@@ -16,6 +16,8 @@ type RayTracingStats struct {
 	// CompactionBytes is temporary storage awaiting the copy slot fence.
 	BLASCompactions int
 	CompactionBytes uint64
+	// RetirementBytes counts fence-cleared storage awaiting driver release.
+	RetirementBytes uint64
 	// WarmHits counts static BLAS restored after their final slot retired.
 	// WarmBytes is the idle portion of AccelerationBytes.
 	WarmHits                                                    int
@@ -128,6 +130,7 @@ func (r *rayRenderer) selectSettings(v *RenderViewFrame) bool {
 // graphics queue. Retire the old scene once each slot has passed its fence
 // and submitted a frame without ray commands.
 func (r *rayRenderer) submitted(g *GPUDevice) {
+	r.accel.retirement.submitted()
 	r.effects.submitted()
 	r.indirect.submitted()
 	if r.inFlight != 0 && !r.settings.active() {
@@ -166,7 +169,8 @@ func (r *rayRenderer) publish(dispatched, indirect bool) {
 	r.mu.Lock()
 	r.stats = RayTracingStats{
 		BLASCompactions: s.BLASCompactions, CompactionBytes: s.CompactionBytes,
-		WarmHits: s.WarmHits, WarmBytes: s.WarmBytes,
+		RetirementBytes: s.RetirementBytes,
+		WarmHits:        s.WarmHits, WarmBytes: s.WarmBytes,
 		BLASCount: s.BLASCount, BLASBuilds: s.BLASBuilds, TLASBuilds: s.TLASBuilds,
 		Instances: s.Instances, AccelerationBytes: s.Bytes, Dispatched: dispatched || indirect,
 	}

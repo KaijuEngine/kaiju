@@ -15,6 +15,7 @@ import (
 )
 
 type rayAccelStats struct {
+	RetirementBytes                              uint64
 	BLASCompactions                              int
 	CompactionBytes                              uint64
 	WarmHits                                     int
@@ -92,14 +93,15 @@ type rayFrame struct {
 }
 
 type rayAccel struct {
-	compact bool
-	warm    rayWarmCache
-	cache   map[rayMeshKey]*rayBLAS
-	frames  [maxFramesInFlight]rayFrame
-	pending []rayBuild
-	packed  []vk.AccelerationStructureInstanceKHR
-	stats   rayAccelStats
-	skin    *Shader
+	retirement rayRetirement
+	compact    bool
+	warm       rayWarmCache
+	cache      map[rayMeshKey]*rayBLAS
+	frames     [maxFramesInFlight]rayFrame
+	pending    []rayBuild
+	packed     []vk.AccelerationStructureInstanceKHR
+	stats      rayAccelStats
+	skin       *Shader
 }
 
 // Vulkan consumes a row-major 3x4 affine matrix. Kaiju stores the columns
@@ -217,7 +219,8 @@ func (s *rayAccel) updateMemoryStats() {
 	}
 	s.stats.WarmBytes = s.warm.bytes
 	s.stats.CompactionBytes = uint64(pending)
-	s.stats.Bytes = uint64(total+pending) + s.warm.bytes
+	s.stats.RetirementBytes = s.retirement.bytes()
+	s.stats.Bytes = uint64(total+pending) + s.warm.bytes + s.stats.RetirementBytes
 }
 
 // Material and shader allocations can trigger eviction after build has
@@ -229,6 +232,7 @@ func (s *rayAccel) flushWarm(device vk.Device) {
 
 func (s *rayAccel) destroy(g *GPUDevice) {
 	device := vk.Device(g.LogicalDevice.Handle)
+	s.retirement.destroy()
 	s.warm.flush(device)
 	for i := range s.frames {
 		f := &s.frames[i]
@@ -400,8 +404,11 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 	}
 	f := &s.frames[slot]
 	device := vk.Device(g.LogicalDevice.Handle)
+	// Avoid competing with driver frees from the last submission. Only
+	// defer optional allocations, never a build needed by the current view.
+	busy := s.retirement.bytes() != 0
 	if f.compaction != nil {
-		f.compaction.resolve(device)
+		f.compaction.resolve(device, &s.retirement)
 	}
 	defer func() {
 		if result == nil {
@@ -409,7 +416,7 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 		}
 		s.retire(device)
 		// Avoid adding maintenance work to frames building new geometry.
-		if err == nil && s.warm.nextCompact != nil && len(s.pending) == 0 {
+		if err == nil && !busy && s.warm.nextCompact != nil && len(s.pending) == 0 {
 			s.stats.BLASCompactions = f.compactIdle(g, cmd, &s.warm)
 		}
 		s.updateMemoryStats()
@@ -433,7 +440,10 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 			f.bottomScratch.free(device)
 		}
 		if len(s.packed) == 0 {
-			f.retireIdleTop(device)
+			// Give a newly empty slot its grace visit before allocating a
+			// whole batch of destinations. Short gaps often end here.
+			busy = busy || len(f.previous) != 0 && len(s.cache) > rayCompactCopies
+			f.retireIdleTop(device, &s.retirement)
 			return nil, nil
 		}
 		if slices.Equal(f.previous, s.packed) {

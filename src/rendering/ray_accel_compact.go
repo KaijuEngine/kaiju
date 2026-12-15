@@ -89,21 +89,21 @@ func (c *rayCompactSlot) bytes() vk.DeviceSize {
 	return n
 }
 
-func (c *rayCompactSlot) releaseCopies(device vk.Device) {
+func (c *rayCompactSlot) releaseCopies(device vk.Device, q *rayRetirement) {
 	for i := range c.count {
 		x := &c.copies[i]
-		x.source.free(device)
+		q.structure(device, &x.source)
 		x.target.copying = nil
 		if x.discard {
-			x.target.structure.free(device)
+			q.structure(device, &x.target.structure)
 		}
 		*x = rayCompactCopy{}
 	}
 	c.count = 0
 }
 
-func (c *rayCompactSlot) resolve(device vk.Device) {
-	c.releaseCopies(device)
+func (c *rayCompactSlot) resolve(device vk.Device, q *rayRetirement) {
+	c.releaseCopies(device, q)
 	if c.queries == 0 {
 		return
 	}
@@ -122,7 +122,7 @@ func (c *rayCompactSlot) resolve(device vk.Device) {
 }
 
 func (c *rayCompactSlot) destroy(device vk.Device) {
-	c.releaseCopies(device)
+	c.releaseCopies(device, nil)
 	if c.pool != nil {
 		vk.DestroyQueryPool(device, c.pool, nil)
 	}

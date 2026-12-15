@@ -114,9 +114,11 @@ Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-
 
 On supported devices the renderer queries compact sizes for up to 512 static BLAS per submission. It reads the results after the existing frame fence without an additional wait. Once the last active reference retires, a frame with no BLAS builds or refits can attempt up to 12 compact copies with at most 8 MiB of destination storage. Missing commands, unavailable results, oversized copies and allocation failures leave the original geometry usable. A returning camera can use the compact address on the next submission. The old allocation remains alive until the copy fence passes.
 
-After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Raster-only launches skip the compaction entry points, queries and maintenance.
+After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Once the owning GPU fence passes, the render thread can hand those allocations and completed copy sources to a background worker for destruction. Only the render thread changes scene ownership, records copies and publishes new addresses. A camera return never needs to wait for the worker to prepare geometry.
 
-`RayTracingStats.WarmHits` counts restored structures and `BLASCompactions` counts copies recorded this frame. `AccelerationBytes` includes both the idle cache (`WarmBytes`) and temporary storage awaiting copy fences (`CompactionBytes`). Lua exposes these counters as `rayTracing.warmHits`, `blasCompactions`, `accelerationBytes`, `warmBytes` and `compactionBytes` in the render profile.
+The worker starts on the first eligible release. It accepts up to 32 queued allocations with a 64 MiB limit across queued and in-progress frees. Larger releases and overflow run synchronously. The render thread signals the batch after the presentation call returns. Starting frees earlier can stall recording or presentation on the driver. If the previous batch is still busy when recording starts, the renderer defers optional compaction. It also skips a large batch on the first empty visit to a slot. Under allocation pressure, required allocations can drain pending frees and retry before evicting reusable geometry. Device teardown joins the worker before releasing the Vulkan device. Raster-only launches skip the compaction entry points, queries, worker and maintenance.
+
+`RayTracingStats.WarmHits` counts restored structures and `BLASCompactions` counts copies recorded this frame. `AccelerationBytes` includes the idle cache (`WarmBytes`), temporary storage awaiting copy fences (`CompactionBytes`) and detached storage awaiting driver release (`RetirementBytes`). Lua exposes these counters as `rayTracing.warmHits`, `blasCompactions`, `accelerationBytes`, `warmBytes`, `compactionBytes` and `retirementBytes` in the render profile.
 
 For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.
 
@@ -209,6 +211,41 @@ $env:KAIJU_JUNGLE_MEMORY_RUN = "$PWD\..\.cache\jungle-rays\after"
 go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayMemoryReports$' -count=1 -v
 go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_MEMORY_BASELINE -candidate $env:KAIJU_JUNGLE_MEMORY_RUN -require-zero
 ```
+
+For CPU recording comparisons, use `f882841be` as the control. Compare matched pairs with the same backend and preset. The replay checks that compaction still finishes, the settled footprint stays within the control, camera cuts keep their cache hits and no pose adds a mesh build or refit. It also accepts two disabled runs and checks for unexpected ray work. Compare timing distributions across multiple launches.
+
+```powershell
+$env:KAIJU_JUNGLE_RECORD_BASELINE = "$PWD\..\.cache\jungle-rays\before"
+$env:KAIJU_JUNGLE_RECORD_RUN = "$PWD\..\.cache\jungle-rays\after"
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayRecordingReports$' -count=1 -v
+go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_RECORD_BASELINE -candidate $env:KAIJU_JUNGLE_RECORD_RUN -require-zero
+```
+
+## CPU recording results
+
+These Jungle Ruins runs compare against `f882841be`, which already compacted idle geometry. The system used a Ryzen 9 7900X, RTX 4080 SUPER, 24 logical processors and Go 1.27.0. Each unpaced launch at 1920 × 1080 used cached textures, adaptive Hi-Z, temporal AA, 180 warmup frames, a 360-frame idle sample and 144 camera poses. Validation was off during timing. The table shows the median of three launch results per build for Advanced using the dedicated ray pipeline. The aerial view spans poses 96–135.
+
+| Advanced metric | Before | After |
+| --- | ---: | ---: |
+| Peak aerial CPU recording | 12.68 ms | 7.43 ms |
+| Aerial CPU recording p95 | 6.23 ms | 5.27 ms |
+| Mean aerial CPU recording | 2.93 ms | 2.46 ms |
+| Worst aerial frame wall time | 14.86 ms | 10.17 ms |
+| Aerial frame wall time p95 | 9.34 ms | 9.72 ms |
+| Mean aerial frame wall time | 6.28 ms | 6.31 ms |
+| GPU acceleration on return, pose 136 | 0.656 ms | 0.656 ms |
+| Worst GPU acceleration interval | 8.72 ms | 8.50 ms |
+| Peak acceleration storage | 351.91 MiB | 351.90 MiB |
+| Mean acceleration storage at poses 116–135 | 89.67 MiB | 89.67 MiB |
+| Traversal FPS | 69.11 | 69.10 |
+
+The largest CPU recording interval fell 41.4% and the worst aerial wall interval fell 31.5%. The mean wall interval and throughput changed little. Every Advanced run built 59 mesh structures, recorded 217 compact copies and restored all 158 meshes on return with no rebuilds. The optimized runs settled by poses 111–113, compared with 108–109 in the control. A single Medium pair reduced peak aerial recording from 12.62 to 8.41 ms and worst aerial wall time from 15.07 to 10.57 ms, with the same 89.67 MiB settled footprint. Memory figures include queued frees and exclude driver-private allocations, CPU bookkeeping and lighting buffers.
+
+An instrumented control measured 9.09 ms releasing a slot's top-level structure and buffers on the slowest cleanup frame, versus 1.02 ms preparing and recording copies. Starting the worker immediately still stalled recording. Starting it between queue submission and presentation moved the delay into presentation, which peaked at 11.06 ms across three Advanced launches. Starting it after presentation kept the median of those peaks at 0.21 ms. Some exploratory launches overlapped compilation. Treat the measurements as specific to this driver and workload.
+
+With tracing disabled the existing ray-renderer check moved past presentation. The raster path performs no extra check and never creates the worker. Over three launches per build, median GPU time moved from 8.67 to 8.63 ms, GPU p95 from 17.03 to 17.14 ms and median wall time from 8.51 to 8.52 ms. The 432 optimized poses reported no ray scene or ray intervals. All 14 paired timing reports recorded zero idle Go allocations and collections. An additional 1080p Advanced run with compute ray queries restored 158 meshes with a 0.656 ms return interval and settled at 89.67 MiB.
+
+All 42 paired 1080p checkpoints and 150 moving and still comparisons at 720p passed. The largest RGB RMSE was 0.316 on the 0–255 scale. The 720p runs used Vulkan validation. NVIDIA and AMD driver tests covered teardown with pending retirements. The targeted Go race tests passed. Two CPU benchmark runs measured 0.94–0.95 µs for queuing and draining a synthetic 12-item batch with zero Go allocations per operation. This microbenchmark excludes native destruction time.
 
 ## Idle memory results
 

@@ -89,7 +89,7 @@ func TestRayCompactionInFlight(t *testing.T) {
 				t.Fatal("lost an immediately reused destination")
 			}
 		}
-		c.resolve(nil)
+		c.resolve(nil, nil)
 		if c.count != 0 || c.bytes() != 0 || b.copying != nil || c.copies[0].target != nil {
 			t.Fatal("fence did not release source")
 		}

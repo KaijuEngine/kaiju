@@ -266,6 +266,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		}
 		check(vk.EndCommandBuffer(cmd))
 		check(vk.QueueSubmit(queue, 1, &vk.SubmitInfo{SType: vulkan_const.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}, nil))
+		accel.retirement.submitted()
 		check(vk.QueueWaitIdle(queue))
 		if (top == nil) != (len(instances) == 0) || accel.stats.Instances != len(instances) || accel.stats.BLASBuilds != blas || accel.stats.TLASBuilds != tlas {
 			t.Fatalf("expected %d BLAS, %d TLAS builds for %d instances, got %+v", blas, tlas, len(instances), accel.stats)
@@ -307,6 +308,10 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	if f := &accel.frames[slot]; f.top.handle != nil || f.input.handle != nil || f.scratch.handle != nil {
 		t.Fatal("empty slot retained its TLAS after the grace period")
 	}
+	worker := accel.retirement.worker
+	if worker == nil || accel.stats.RetirementBytes > accel.stats.Bytes-accel.stats.WarmBytes {
+		t.Fatal("missing or miscounted asynchronous retirement", accel.stats)
+	}
 	slot = 0
 	scene[0].model[12] = -1
 	record(scene, 0, 1)
@@ -335,6 +340,14 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	}
 	record(nil, 0, 0)
 	accel.destroy(g)
+	select {
+	case <-worker.done:
+		if worker.pending.Load() != 0 {
+			t.Fatal("detached Vulkan allocations survived device reset")
+		}
+	default:
+		t.Fatal("device reset did not join the retirement worker")
+	}
 	if accel.bytes() != 0 || opaque.structure.handle != nil || masked.structure.handle != nil || edited.structure.handle != nil {
 		t.Fatal("device reset leaked retained acceleration structures")
 	}

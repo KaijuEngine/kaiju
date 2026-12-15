@@ -367,9 +367,6 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	}
 	g.geometry.depthPyramid.submitted(g)
 	g.temporal.submitted()
-	if g.rays != nil {
-		g.rays.submitted(g)
-	}
 	for _, state := range g.globalUniforms {
 		if p := state.post; p != nil {
 			p.ready = p.recorded
@@ -407,6 +404,11 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		t.active.cpu.Present = t.checkpoint()
 	}
 	qPresent.End()
+	// Let presentation finish before ray resource destruction can contend
+	// for the driver's device lock. Submission succeeded even on a resize.
+	if g.rays != nil {
+		g.rays.submitted(g)
+	}
 	if res == vulkan_const.Success && g.pacing.interval.Load() > 0 {
 		g.paceAfterPresent()
 		if t != nil && t.active != nil {
