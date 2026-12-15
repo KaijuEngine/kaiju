@@ -80,27 +80,52 @@ func integrationTestStageGizmos(host *engine.Host) {
 		left, top, w, h := view.ViewportRect()
 		win.Mouse.SetPosition(left+w*.5+dx, top+h*.5+dy, float32(win.Width()), float32(win.Height()))
 	}
-	for i, mode := range []editor_stage_view.ToolState{editor_stage_view.ToolStateMove, editor_stage_view.ToolStateRotate, editor_stage_view.ToolStateScale} {
+	modes := []editor_stage_view.ToolState{
+		editor_stage_view.ToolStateMove, editor_stage_view.ToolStateRotate,
+		editor_stage_view.ToolStateScale, editor_stage_view.ToolStateUnified,
+	}
+	for i, mode := range modes {
 		start := 12 + 20*i
 		host.RunAfterFrames(start, func() {
 			stage.Doc.GetElementsByGroup("tools")[mode].UI.ExecuteEvent(ui.EventTypeClick)
 			if view.TransformToolState() != mode {
 				fail("toolbar did not select tool")
 			}
-			if mode == editor_stage_view.ToolStateMove {
+			switch mode {
+			case editor_stage_view.ToolStateUnified:
+				// A shallow view used to fold the red arc back on itself.
+				cam.SetYawPitchZoom(9, -21, 4)
+				cam.SetLookAt(matrix.Vec3Zero())
+				move(-180, 0)
+			case editor_stage_view.ToolStateMove:
 				move(56, -7) // outside the painted shaft, inside its larger hit target
-			} else {
+			default:
 				move(0, 0)
 			}
 		})
-		host.RunAfterFrames(start+4, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+		host.RunAfterFrames(start+4, func() {
+			if mode == editor_stage_view.ToolStateUnified {
+				img, err := captureScreenshotImage(host)
+				if err != nil {
+					fail(err.Error())
+				}
+				if err := writeScreenshotImage(img, "integration_test_unified.png"); err != nil {
+					fail(err.Error())
+				}
+				move(-85, 0)
+			}
+			win.Mouse.SetDown(hid.MouseButtonLeft)
+		})
 		host.RunAfterFrames(start+7, func() {
 			if !view.IsManipulatingGizmo() {
 				fail(fmt.Sprintf("mode %d did not acquire handle", mode))
 			}
-			if mode == editor_stage_view.ToolStateMove {
+			switch mode {
+			case editor_stage_view.ToolStateUnified:
+				move(-60, 60)
+			case editor_stage_view.ToolStateMove:
 				move(115, -22)
-			} else {
+			default:
 				move(42, -35)
 			}
 		})
@@ -114,6 +139,10 @@ func integrationTestStageGizmos(host *engine.Host) {
 			}
 			t := &cube.Transform
 			switch mode {
+			case editor_stage_view.ToolStateUnified:
+				if r := t.WorldRotation(); !matrix.Vec3ApproxTo(r, matrix.Vec3{45, 0, 0}, .1) {
+					fail(fmt.Sprintf("expected a 45 degree drag around X, got %v", r))
+				}
 			case editor_stage_view.ToolStateMove:
 				if p := t.WorldPosition(); p.X() <= 0 || p.Y() != 0 || p.Z() != 0 {
 					fail(fmt.Sprintf("off-shaft drag did not constrain to X: %v", p))
@@ -155,7 +184,7 @@ func integrationTestStageGizmos(host *engine.Host) {
 			}
 		})
 	}
-	host.RunAfterFrames(74, func() {
+	host.RunAfterFrames(12+20*len(modes), func() {
 		stage.Close()
 		stage.Shutdown()
 		ed.cleanup()

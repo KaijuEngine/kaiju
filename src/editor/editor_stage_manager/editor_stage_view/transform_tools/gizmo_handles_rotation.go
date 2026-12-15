@@ -7,7 +7,9 @@
 package transform_tools
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"kaijuengine.com/matrix"
 )
@@ -29,7 +31,7 @@ func ringRadius(f *gizmoFrame, axis int) matrix.Float {
 		if axis >= 3 {
 			return f.length + scaleTipGap(f) + 21
 		}
-		return f.length * .8
+		return max(f.length*.8, 60)
 	}
 	if axis >= 3 {
 		return f.length*.86 + max(20, f.length*.21)
@@ -48,6 +50,14 @@ func ringBasis(f *gizmoFrame, axis int) (u, v matrix.Vec2) {
 // to a round screen dial so the cursor never has to follow a narrow sliver.
 func dialBasis(f *gizmoFrame, axis int) (u, v matrix.Vec2) {
 	u, v = ringBasis(f, axis)
+	if f.mode == ToolStateUnified && axis < 3 {
+		// The arc opens into a circular dial at the same radius. Keep the
+		// direction of positive rotation when looking at the axis from behind.
+		if handleCross(u, v) < -.001 {
+			return matrix.Vec2Right(), matrix.Vec2Down()
+		}
+		return matrix.Vec2Right(), matrix.Vec2Up()
+	}
 	if matrix.Abs(handleCross(u, v)) <= .2 {
 		return matrix.Vec2Right(), matrix.Vec2Up()
 	}
@@ -78,27 +88,66 @@ func (r *handleRing) distance(p matrix.Vec2) matrix.Float {
 	return dist
 }
 
-func newHandleRing(f *gizmoFrame, axis int) handleRing {
-	first, last := 0, ringSegments
-	arc := axis < 3 && f.mode == ToolStateUnified && f.active.kind != ToolStateRotate
-	if arc {
-		first, last = 4, ringSegments/4-4
+// Each color occupies the gap between the other two displayed shafts.
+// Measure the gaps in screen space so a foreshortened or end-on axis
+// cannot stretch the curve, fold it back on itself or cross another arc.
+func unifiedArc(f *gizmoFrame, axis int) handleRing {
+	var bearing [3]matrix.Float
+	for i := range bearing {
+		v := shaftVector(f, i)
+		bearing[i] = matrix.Atan2(v.Y(), v.X())
 	}
-	ring := handleRing{segments: last - first}
+	order := [3]int{0, 1, 2}
+	slices.SortFunc(order[:], func(a, b int) int { return cmp.Compare(bearing[a], bearing[b]) })
+
+	type sector struct{ start, span matrix.Float }
+	var gaps [3]sector
+	for i, a := range order {
+		b, opposite := order[(i+1)%3], order[(i+2)%3]
+		span := bearing[b] - bearing[a]
+		if i == 2 {
+			span += matrix.Deg2Rad(360)
+		}
+		gaps[opposite] = sector{bearing[a], span}
+	}
+	// If two shafts coincide, share the widest gap. There is still a
+	// distinct, clickable arc for every axis.
+	for i, gap := range gaps {
+		if gap.span >= matrix.Deg2Rad(50) {
+			continue
+		}
+		j, k := (i+1)%3, (i+2)%3
+		if gaps[k].span > gaps[j].span {
+			j = k
+		}
+		gaps[j].span *= .5
+		gaps[i] = sector{gaps[j].start + gaps[j].span, gaps[j].span}
+	}
+	gap := gaps[axis]
+	radius := ringRadius(f, axis)
+	inset := max(matrix.Deg2Rad(10), 15/radius)
+	sweep := min(matrix.Deg2Rad(160), gap.span-2*inset)
+	start := gap.start + (gap.span-sweep)*.5
+	ring := handleRing{segments: int(matrix.Ceil(sweep / matrix.Deg2Rad(3)))}
+	for i := range ring.segments + 1 {
+		angle := start + sweep*matrix.Float(i)/matrix.Float(ring.segments)
+		dir := matrix.Vec2{matrix.Cos(angle), matrix.Sin(angle)}
+		ring.points[i] = f.center.Add(dir.Scale(radius))
+	}
+	return ring
+}
+
+func newHandleRing(f *gizmoFrame, axis int) handleRing {
+	if axis < 3 && f.mode == ToolStateUnified && f.active.kind != ToolStateRotate {
+		return unifiedArc(f, axis)
+	}
+	ring := handleRing{segments: ringSegments}
 	u, v := ringBasis(f, axis)
 	radius := ringRadius(f, axis)
 	var depth matrix.Vec2
-	// In unified mode the end-on axis is drawn in the empty quadrant.
-	// Its two arcs must follow it or they collapse directly onto the shafts.
-	if arc {
-		if depthAxis(f, (axis+1)%3) {
-			u = shaftVector(f, (axis+1)%3).Normal()
-		}
-		if depthAxis(f, (axis+2)%3) {
-			v = shaftVector(f, (axis+2)%3).Normal()
-		}
-	}
-	if axis < 3 && !arc {
+	if f.mode == ToolStateUnified {
+		u, v = dialBasis(f, axis)
+	} else if axis < 3 {
 		// The cofactors of the projected basis give camera-facing depth,
 		// including in the editor's flipped orthographic panels.
 		depth = matrix.Vec2{handleCross(v, f.axes[axis]), handleCross(f.axes[axis], u)}
@@ -106,20 +155,8 @@ func newHandleRing(f *gizmoFrame, axis int) handleRing {
 			depth = matrix.Vec2Zero()
 		}
 	}
-	edgeOn := arc && matrix.Abs(handleCross(u, v)) <= .2
-	for i := range ring.segments + 1 {
-		sample := ringSamples[i+first]
+	for i, sample := range ringSamples {
 		offset := u.Scale(sample.X()).Add(v.Scale(sample.Y()))
-		if edgeOn {
-			// The edge-on screen dial can start on either side. Bow the
-			// arc away from the third shaft to keep it selectable.
-			offset.SubtractAssign(f.axes[axis].Scale(1.5 * sample.X() * sample.Y()))
-		}
-		// Keep the arcs clear of the plane pads without changing their polar
-		// angle. Grabbing one expands it into the full projected dial.
-		if length := offset.Length(); arc && length > .001 {
-			offset.ScaleAssign((.66 + .34*length*length) / length)
-		}
 		ring.points[i] = f.center.Add(offset.Scale(radius))
 		if i < ring.segments {
 			ring.rear[i] = matrix.Vec2Dot(depth, sample) < 0
@@ -137,6 +174,9 @@ func (h *gizmoHandles) drawRings(c *gizmoCanvas, f *gizmoFrame) {
 	var widths [5]matrix.Float
 	for i := range rings {
 		if i == 3 || (i < 3 && !f.rotationVisible[i]) {
+			continue
+		}
+		if f.mode == ToolStateUnified && f.active.kind == ToolStateRotate && i < 3 && i != f.active.axis {
 			continue
 		}
 		rings[i] = newHandleRing(f, i)

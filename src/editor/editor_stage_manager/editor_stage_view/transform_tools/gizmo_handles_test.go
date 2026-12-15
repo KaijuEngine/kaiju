@@ -139,6 +139,47 @@ func TestUnifiedArcsStayAccessibleBesidePlanesAndDepthTips(t *testing.T) {
 	}
 }
 
+func TestUnifiedArcGeometryAndPicking(t *testing.T) {
+	f := handleTestFrame(ToolStateUnified)
+	for _, axes := range [][3]matrix.Vec2{
+		{{.988, -.056}, {0, .934}, {-.156, -.354}}, // shallow perspective
+		{{.707, 0}, {0, 1}, {.707, 0}},             // coincident shafts
+		{{-.8, .22}, {0, .929}, {-.6, -.297}},      // reverse view
+		f.axes,                                     // end-on depth handle
+	} {
+		f.axes = axes
+		for _, length := range []matrix.Float{60, 106, 220} {
+			f.length = length
+			for axis := range 3 {
+				want := gizmoHandle{kind: ToolStateRotate, axis: axis}
+				arc := newHandleRing(&f, axis)
+				if arc.segments < 2 {
+					t.Fatalf("missing arc %d at %v", axis, axes)
+				}
+				for i, p := range arc.points[:arc.segments+1] {
+					if !matrix.ApproxTo(p.Distance(f.center), ringRadius(&f, axis), .001) {
+						t.Fatalf("arc %d changed radius at sample %d, axes %v", axis, i, axes)
+					}
+					if i > 0 && handleCross(arc.points[i-1].Subtract(f.center), p.Subtract(f.center)) <= 0 {
+						t.Fatalf("arc %d doubles back at sample %d, axes %v", axis, i, axes)
+					}
+					var h gizmoHandles
+					f.cursor = p
+					if got := h.pick(&f); got != want {
+						t.Fatalf("arc %d sample %d at length %g, axes %v picked %+v", axis, i, length, axes, got)
+					}
+				}
+				f.active = want
+				dial := newHandleRing(&f, axis)
+				if d := dial.distance(f.cursor); d > .1 {
+					t.Fatalf("dial jumped %g px on press", d)
+				}
+				f.active = gizmoHandle{}
+			}
+		}
+	}
+}
+
 func TestRotationHandleAcquisition(t *testing.T) {
 	f := handleTestFrame(ToolStateRotate)
 	var handles gizmoHandles

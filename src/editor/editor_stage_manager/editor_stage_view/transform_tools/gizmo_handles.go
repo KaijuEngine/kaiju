@@ -193,15 +193,19 @@ func (h *gizmoHandles) style(f *gizmoFrame, id gizmoHandle) (matrix.Color, matri
 	// give the move handles priority until the pointer approaches them.
 	if f.mode == ToolStateUnified && f.active.kind == ToolStateNone && id.kind != ToolStateMove && highlight == 0 {
 		var distance matrix.Float
+		idle := matrix.Float(.4)
 		switch {
 		case id.kind == ToolStateRotate:
+			if id.axis < 3 {
+				idle = .65
+			}
 			ring := newHandleRing(f, id.axis)
 			distance = ring.distance(f.cursor)
 		case id.axis < 3:
 			shaft := shaftVector(f, id.axis)
 			distance = f.cursor.Distance(f.center.Add(shaft).Add(shaft.Normal().Scale(scaleTipGap(f))))
 		}
-		color[matrix.A] *= float32(matrix.Lerp(1, .4, matrix.Clamp((distance-f.tolerance-4)/36, 0, 1)))
+		color[matrix.A] *= float32(matrix.Lerp(1, idle, matrix.Clamp((distance-f.tolerance-4)/36, 0, 1)))
 	}
 	color[matrix.A] *= float32(f.opacity)
 	return color, highlight
