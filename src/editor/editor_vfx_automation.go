@@ -225,7 +225,7 @@ func (l *liveAdapter) captureVFX(ctx context.Context, a session.Args) (mcp.Resul
 				frame[k] = v
 			}
 		}
-		img, err := l.captureVFXViewport(ctx, o.Settle)
+		img, err := l.capturePreviewViewport(ctx, o.Settle)
 		if err != nil {
 			return mcp.Result{}, err
 		}

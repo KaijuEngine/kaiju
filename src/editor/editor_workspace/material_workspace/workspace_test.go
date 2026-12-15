@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
@@ -101,7 +102,7 @@ func TestControlResetAndStudioBuildOptions(t *testing.T) {
 	}
 	s.PBR, s.Shadows, s.Skinned = true, true, true
 	s.Blend = "masked"
-	o := buildOptions(s, "project-key")
+	o := authoring.StudioOptions(s, "project-key")
 	if o.ID != "project-key" || !o.Picking || !o.CastShadows || !o.Skinned || !o.PBR || o.Blend != "masked" || o.AlphaCutoff != s.Cutoff {
 		t.Fatal(o)
 	}

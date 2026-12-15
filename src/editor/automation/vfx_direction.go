@@ -124,7 +124,7 @@ func sampleBounds(ctx context.Context, data []byte, a, preview Args) (effectBoun
 func (w *workspace) frameShots(ctx context.Context, shots []Args) (Args, error) {
 	var total effectBounds
 	var state Args
-	if w.fx.live {
+	if w.live {
 		raw, err := w.a.Invoke(ctx, "vfx.current", nil)
 		if err != nil {
 			return nil, err
@@ -140,11 +140,11 @@ func (w *workspace) frameShots(ctx context.Context, shots []Args) (Args, error) 
 	for _, a := range shots {
 		var data []byte
 		var preview Args
-		if w.fx.live && a["time"] == nil && a["times"] == nil {
+		if w.live && a["time"] == nil && a["times"] == nil {
 			a["time"] = state["time"]
 		}
 		opts := maps.Clone(a)
-		if w.fx.live {
+		if w.live {
 			inheritVFXPlayback(opts, state)
 			if a["variation"] != nil {
 				snap, err := w.fx.variant(a)
@@ -197,7 +197,7 @@ func (w *workspace) frameShots(ctx context.Context, shots []Args) (Args, error) 
 			return nil, err
 		}
 		a["lookAt"] = center
-		if w.fx.live {
+		if w.live {
 			a["span"] = span
 		} else {
 			a["span"] = span * max(1, matrix.Float(o.Height/o.Rows())/matrix.Float(o.Width/o.Columns))
@@ -267,9 +267,9 @@ func (w *workspace) shotSheet(ctx context.Context, a Args, auto bool, capture ca
 	// A playing editor advances between captures. Freeze all omitted times
 	// once, including named variations (which otherwise default to 1s).
 	if a["time"] == nil && a["path"] == nil && a["id"] == nil {
-		if !w.fx.live && w.fx.options["time"] != nil {
+		if !w.live && w.fx.options["time"] != nil {
 			a["time"] = w.fx.options["time"]
-		} else if w.fx.live && !auto {
+		} else if w.live && !auto {
 			raw, err := w.a.Invoke(ctx, "vfx.current", nil)
 			if err != nil {
 				return mcp.Result{}, err
@@ -280,7 +280,7 @@ func (w *workspace) shotSheet(ctx context.Context, a Args, auto bool, capture ca
 	}
 	budget, maxError := float64(0), float64(.1)
 	if a["gpuBudgetMs"] != nil || a["maxError"] != nil {
-		if !w.fx.live || layout.ProfileFrames == 0 {
+		if !w.live || layout.ProfileFrames == 0 {
 			return mcp.Result{}, errors.New("vfx: GPU selection requires live profileFrames")
 		}
 		if err := readNumber(a["gpuBudgetMs"], &budget); err != nil || budget <= 0 {

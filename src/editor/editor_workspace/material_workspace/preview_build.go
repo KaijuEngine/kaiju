@@ -8,57 +8,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
-	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/materialbuild"
 )
-
-// Build both previews and published assets with the matching SDK headers.
-// A packaged editor has no on-disk shader checkout. Each job owns its temporary
-// include directory so cancelling a preview cannot disturb a concurrent save.
-func buildStudio(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error) {
-	if opt.IncludeDir != "" {
-		return materialbuild.Build(ctx, doc, opt)
-	}
-	const root = "editor/editor_embedded_content/editor_content/renderer/src"
-	var empty rendering.MaterialData
-	fs := project_file_system.EngineFS
-	if fs.EngineFileSystemInterface == nil {
-		return empty, fmt.Errorf("renderer SDK is unavailable")
-	}
-	entries, err := fs.ReadDir(root)
-	if err != nil {
-		return empty, err
-	}
-	dir, err := os.MkdirTemp("", "kaiju-material-")
-	if err != nil {
-		return empty, err
-	}
-	defer os.RemoveAll(dir)
-	for _, entry := range entries {
-		if err := ctx.Err(); err != nil {
-			return empty, err
-		}
-		if entry.IsDir() || filepath.Ext(entry.Name()) != ".glsl" {
-			continue
-		}
-		data, err := fs.ReadFile(root + "/" + entry.Name())
-		if err != nil {
-			return empty, err
-		}
-		if err := os.WriteFile(filepath.Join(dir, entry.Name()), data, 0600); err != nil {
-			return empty, err
-		}
-	}
-	opt.IncludeDir = dir
-	return materialbuild.Build(ctx, doc, opt)
-}
 
 type previewResult struct {
 	key   [32]byte
@@ -162,7 +119,7 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 				return
 			case <-time.After(90 * time.Millisecond):
 			}
-			r.data, r.err = buildStudio(ctx, doc, opt)
+			r.data, r.err = authoring.BuildStudio(ctx, doc, opt)
 		}
 		reply <- r
 	}()

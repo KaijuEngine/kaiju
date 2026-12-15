@@ -35,6 +35,7 @@ type studioPreview struct {
 	previousGeometry          rendering.GeometryViewMode
 	camera                    *cameras.TurntableCamera
 	shape                     *rendering.Mesh
+	meshID                    string
 	floor                     rendering.DrawInstance
 	live, pinned              *previewSample
 	cancel                    context.CancelFunc
@@ -87,6 +88,7 @@ func (p *studioPreview) open(ed editor_workspace.WorkspaceEditorInterface, panel
 	p.frame()
 	if p.shape == nil {
 		p.shape = rendering.NewMeshSphere(ed.Host().MeshCache(), 1, 64, 96)
+		p.meshID = "sphere"
 	}
 	if err := p.createFloor(); err != nil {
 		p.status = err.Error()
@@ -149,7 +151,15 @@ func (p *studioPreview) compare() error {
 }
 
 func (p *studioPreview) mesh(id string) error {
-	host := p.ed.Host()
+	shape, err := previewMesh(p.ed, id)
+	if err != nil {
+		return err
+	}
+	return p.setMesh(id, shape)
+}
+
+func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rendering.Mesh, error) {
+	host := ed.Host()
 	cache := host.MeshCache()
 	var mesh *rendering.Mesh
 	switch id {
@@ -162,24 +172,28 @@ func (p *studioPreview) mesh(id string) error {
 	case "capsule":
 		mesh = rendering.NewMeshCapsule(cache, .55, 1, 48, 24)
 	case "selected":
-		man := p.ed.StageView().Manager()
+		man := ed.StageView().Manager()
 		if man.HasSelection() {
 			mesh = man.LastSelected().StageData.Mesh
 		}
 		if mesh == nil {
-			return fmt.Errorf("select a mesh in Stage first")
+			return nil, fmt.Errorf("select a mesh in Stage first")
 		}
 	default:
 		src, err := kaiju_mesh.ReadMesh(id, host)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		mesh = cache.MeshWithGeometry(id, src.Verts, src.Indexes, src.VirtualizedGeometry)
 	}
 	if mesh.Bounds().Extent.Length() == 0 {
-		return fmt.Errorf("empty preview mesh")
+		return nil, fmt.Errorf("empty preview mesh")
 	}
-	p.shape = mesh
+	return mesh, nil
+}
+
+func (p *studioPreview) setMesh(id string, mesh *rendering.Mesh) error {
+	p.shape, p.meshID = mesh, id
 	for _, sample := range []*previewSample{p.live, p.pinned} {
 		if sample != nil {
 			if err := p.draw(sample); err != nil {
@@ -247,7 +261,7 @@ func (p *studioPreview) lighting(rig int, exposure matrix.Float) {
 	if p.rig != rig {
 		p.azimuth = 0
 	}
-	p.rig = min(max(rig, 0), len(previewRigs))
+	p.rig = min(max(rig, 0), len(rigs)-1)
 	p.exposure = max(.01, min(exposure, 16))
 }
 
@@ -256,36 +270,12 @@ func (p *studioPreview) lighting(rig int, exposure matrix.Float) {
 func (p *studioPreview) environment(path string) error {
 	path = strings.TrimSpace(path)
 	doc := authoring.Document{Files: p.ed.ProjectFileSystem()}
-	profile, err := doc.ImportLighting(previewProfile, authoring.LightingAsset{Path: path, Remove: path == ""}, false)
+	profile, err := doc.ImportLighting(authoring.StudioLighting(), authoring.LightingAsset{Path: path, Remove: path == ""}, false)
 	if err != nil {
 		return err
 	}
 	p.environmentPath, p.panorama = path, profile.Reflections.Map
 	return nil
-}
-
-var previewProfile = func() lighting.Profile {
-	profile, _ := lighting.Preset("off")
-	profile.Reflections = lighting.ReflectionPreset("balanced")
-	return profile
-}()
-
-var previewRigs = [...]rendering.SkyEnvironment{
-	{Zenith: matrix.Vec3{.38, .40, .45}, Horizon: matrix.Vec3{.18, .19, .225}, Ground: matrix.Vec3{.062, .063, .070},
-		SunDirection: matrix.Vec3{-.62, .5, .61}, SunRadiance: matrix.Vec3{3.5, 3.3, 3.05}},
-	{Zenith: matrix.Vec3{.08, .26, .65}, Horizon: matrix.Vec3{.68, .81, 1}, Ground: matrix.Vec3{.18, .16, .12},
-		SunDirection: matrix.Vec3{.61, .75, .29}, SunRadiance: matrix.Vec3{4.5, 4.1, 3.6}},
-	{Zenith: matrix.Vec3{.009, .012, .05}, Horizon: matrix.Vec3{.038, .054, .11}, Ground: matrix.Vec3{.012, .014, .037},
-		SunDirection: matrix.Vec3{-.74, .59, -.3}, SunRadiance: matrix.Vec3{.58, 1.06, 2.5}},
-}
-
-func previewEnvironment(rig int, exposure, angle matrix.Float) rendering.SkyEnvironment {
-	env := previewRigs[rig]
-	env.Exposure = exposure
-	v := env.SunDirection
-	c, s := matrix.Cos(angle), matrix.Sin(angle)
-	env.SunDirection = matrix.Vec3{v[0]*c + v[2]*s, v[1], v[2]*c - v[0]*s}.Normal()
-	return env
 }
 
 func (p *studioPreview) update(dt float64, allowCamera bool) {
@@ -318,15 +308,16 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 	if p.spin {
 		p.azimuth += matrix.Float(dt) * .72
 	}
-	local := p.rig < len(previewRigs)
+	local := rigs[p.rig] != "Stage"
 	view.SetSkyLightOnly(local)
 	if local {
-		profile := previewProfile
+		profile := authoring.StudioLighting()
 		profile.Reflections.Map = p.panorama
 		if view.Lighting() != profile {
 			_ = view.SetLighting(profile)
 		}
-		view.SetSkyEnvironment(previewEnvironment(p.rig, p.exposure, p.azimuth))
+		env, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, p.azimuth)
+		view.SetSkyEnvironment(env)
 	} else {
 		cfg := p.ed.Host().LightingProfiles
 		profile := cfg.Resolve(stage.Manager().StageId(), runtime.GOOS)

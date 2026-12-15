@@ -11,12 +11,11 @@ import (
 	"kaijuengine.com/rendering/gpu_types"
 )
 
-var errVFXViewportUnavailable = errors.New("VFX viewport has no completed opaque frame")
+var errVFXViewportUnavailable = errors.New("preview viewport has no completed opaque frame")
 
-// captureVFXViewport reads the perspective target independently of the UI
-// composite. The caller has settled the private simulation and keeps its tick
-// fixed until readback completes.
-func (l *liveAdapter) captureVFXViewport(ctx context.Context, settle int) (*image.RGBA, error) {
+// capturePreviewViewport reads the shared perspective target independently of
+// the UI composite. Both VFX and Materials settle their previews before use.
+func (l *liveAdapter) capturePreviewViewport(ctx context.Context, settle int) (*image.RGBA, error) {
 	type result struct {
 		img *image.RGBA
 		err error
@@ -80,7 +79,7 @@ func readVFXViewport(device *rendering.GPUDevice, frame engine.RenderFrame, view
 			bgra = true
 		case gpu_types.FormatR8g8b8a8Unorm, gpu_types.FormatR8g8b8a8Srgb:
 		default:
-			return nil, errors.New("unsupported VFX viewport color format")
+			return nil, errors.New("unsupported preview viewport color format")
 		}
 		pixels, err := device.TextureRead(color)
 		if err != nil {
@@ -100,7 +99,7 @@ func readVFXViewport(device *rendering.GPUDevice, frame engine.RenderFrame, view
 // backdrop, so test alpha on the target before adding contact-sheet padding.
 func vfxViewportImage(pixels []byte, w, h int, bgra bool) (*image.RGBA, error) {
 	if w <= 0 || h <= 0 || len(pixels) != 4*w*h {
-		return nil, errors.New("invalid VFX viewport readback size")
+		return nil, errors.New("invalid preview viewport readback size")
 	}
 	if bgra {
 		for i := 0; i < len(pixels); i += 4 {

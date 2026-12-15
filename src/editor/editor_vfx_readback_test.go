@@ -50,7 +50,7 @@ func TestVFXViewportCancelledBeforeRender(t *testing.T) {
 	l := &liveAdapter{ed: &Editor{host: &engine.Host{}}}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := l.captureVFXViewport(ctx, 0); !errors.Is(err, context.Canceled) {
+	if _, err := l.capturePreviewViewport(ctx, 0); !errors.Is(err, context.Canceled) {
 		t.Fatal("expected cancelled readback", err)
 	}
 }

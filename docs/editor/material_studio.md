@@ -239,6 +239,12 @@ Stage, where you can undo it or save the stage. If an existing asset's
 live bindings change incompatibly, reopen the project or save a copy
 and apply that asset.
 
+To review an AI-authored variation, see
+[Author materials through MCP](../engine/automation.md#author-materials-through-mcp).
+The agent can start from your unsaved graph, protect a layer, and preview
+selected edits as one Studio undo step. Session locks constrain automation
+and leave your manual controls editable.
+
 See the [material language](../engine/material_language.md) for the type
 system and the [material runtime](../engine/material_runtime.md) for
 gameplay parameters and renderer limits.

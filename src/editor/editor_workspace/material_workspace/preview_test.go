@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/cameras"
@@ -50,7 +51,7 @@ func TestPreviewTemporaryPanorama(t *testing.T) {
 	if err := p.environment("../other.hdr"); err == nil || p.panorama != last || p.environmentPath != path {
 		t.Fatal("bad path replaced environment")
 	}
-	if err := p.environment(""); err != nil || p.panorama != "" || previewProfile.Reflections.Map != "" {
+	if err := p.environment(""); err != nil || p.panorama != "" || authoring.StudioLighting().Reflections.Map != "" {
 		t.Fatalf("clear panorama: %v", err)
 	}
 }
@@ -106,10 +107,10 @@ func TestStudioPublishedSDKAndLiveOverrides(t *testing.T) {
 	opt := materialbuild.Options{ID: "test", PBR: true, Picking: true, CastShadows: true}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := buildStudio(ctx, doc, opt); !errors.Is(err, context.Canceled) {
+	if _, err := authoring.BuildStudio(ctx, doc, opt); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled build: %v", err)
 	}
-	data, err := buildStudio(t.Context(), doc, opt)
+	data, err := authoring.BuildStudio(t.Context(), doc, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +200,8 @@ func TestStudioPreviewCameraAndBounds(t *testing.T) {
 		t.Fatal("orbit failed")
 	}
 	p.lighting(1, 2)
-	a, b := previewEnvironment(p.rig, p.exposure, 0), previewEnvironment(p.rig, p.exposure, 1)
+	a, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, 0)
+	b, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, 1)
 	if a.SunDirection == b.SunDirection || a.Exposure != 2 || a.SunRadiance != b.SunRadiance || matrix.Abs(a.SunDirection.Length()-1) > .0001 {
 		t.Fatal("unstable lighting")
 	}

@@ -63,6 +63,7 @@ return {id=box.id, summary=stage:summary()}
 
 | Goal | Operations and verification |
 | --- | --- |
+| Materials | Inspect `material.library`, `material.style`, `material.operations` and `material.edits`. Use `kaiju.material.current()` for unsaved work, `open{path=...}` for project assets or `create{preset="toon-glass"}`. Preserve locks and manual layout. [Patch](../../docs/engine/material_edits.md) against the revision, validate and profile. Store a private variation for review. Use `compare` and `accept` on the current draft, then `preview`. Capture `studio` for a real Vulkan image. See [Sea Glass](../../docs/examples/automation/material.lua) and [review and saving](../../docs/engine/automation.md#author-materials-through-mcp). |
 | Stage | Search `stage.components`, `stage.create` and `stage.set`. Read back IDs with `stage.get`. |
 | Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
 | Lighting | Inspect `render.settings`. Preview shadows or skylight with `render.configure`. Use `render.bake` for a fixed stage volume. Capture `production` headlessly or `viewport` in Stage or Lighting. Measure with `render.profile` and persist with `render.save` when authorized. |

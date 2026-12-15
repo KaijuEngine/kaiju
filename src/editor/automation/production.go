@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
+	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/stages"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
@@ -36,6 +37,7 @@ type productionRequest struct {
 	Eye, At, Up                   matrix.Vec3
 	FOV                           matrix.Float
 	Width, Height, Frames, Settle int
+	Studio                        *studioShot `json:",omitempty"`
 }
 type productionReply struct {
 	Data Args
@@ -44,7 +46,7 @@ type productionReply struct {
 
 // The production renderer owns thread-affine native state. Keep it out of
 // the long-running MCP server, and send the private stage over stdin.
-func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config) (mcp.Result, error) {
+func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config, studio *studioShot) (mcp.Result, error) {
 	var empty mcp.Result
 	o := struct {
 		previewOptions
@@ -78,7 +80,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	if err = scene.frameCamera(o.previewOptions); err != nil {
 		return empty, err
 	}
-	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle}
+	req := productionRequest{d.Files.Root.Name(), d.Stage, cfg.Resolve(d.Stage.Id, runtime.GOOS), cfg.BakeFor(d.Stage.Id, runtime.GOOS), scene.eye, scene.at, scene.up, scene.fov, o.Width, o.Height, o.Frames, o.Settle, studio}
 	data, err = json.Marshal(req)
 	if err != nil {
 		return empty, err
@@ -113,9 +115,13 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 type previewAssets struct {
 	editor_embedded_content.EditorContent
 	config lighting.Config
+	studio *studioShot
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
+	if k == studioPreviewAsset && a.studio != nil {
+		return a.studio.Material, nil
+	}
 	if k == lighting.AssetKey {
 		return json.Marshal(a.config)
 	}
@@ -126,7 +132,7 @@ func (a *previewAssets) Read(k string) ([]byte, error) {
 }
 func (a *previewAssets) ReadText(k string) (string, error) { b, e := a.Read(k); return string(b), e }
 func (a *previewAssets) Exists(k string) bool {
-	return k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
+	return k == studioPreviewAsset && a.studio != nil || k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
 }
 
 func RunProductionWorker() error {
@@ -154,7 +160,7 @@ func RunProductionWorker() error {
 		cfg.Default.Skylight.Mode = "off"
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
-	assets := &previewAssets{config: cfg}
+	assets := &previewAssets{config: cfg, studio: r.Studio}
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
 	host := engine.NewHost("Kaiju lighting capture", nil, assets)
@@ -168,6 +174,16 @@ func RunProductionWorker() error {
 	defer host.Teardown()
 	v, _ := host.RenderViews.Default()
 	host.ApplyStageLighting(r.Stage.Id)
+	if r.Studio != nil {
+		// A glass-only scene still needs the opaque color and depth attachments.
+		base, err := host.MaterialCache().Material(engineassets.MaterialDefinitionBasic)
+		if err != nil {
+			return err
+		}
+		host.Drawings.RequireWorldPass(base)
+		v.SetSkyLightOnly(true)
+		v.SetSkyEnvironment(r.Studio.Sky)
+	}
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}

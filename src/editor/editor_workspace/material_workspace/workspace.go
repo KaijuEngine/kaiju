@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -184,7 +185,7 @@ func (w *Workspace) requestPreview() {
 		}
 		w.soloID = ""
 	}
-	w.preview.request(w.state.Doc, buildOptions(w.state, "studio"))
+	w.preview.request(w.state.Doc, authoring.StudioOptions(w.state, "studio"))
 }
 func (w *Workspace) changed() {
 	w.dirty = !reflect.DeepEqual(w.baseline, w.state)
@@ -194,9 +195,6 @@ func (w *Workspace) changed() {
 		w.repalette = true
 	}
 	w.requestPreview()
-}
-func buildOptions(s ms.State, id string) materialbuild.Options {
-	return materialbuild.Options{ID: id, PBR: s.PBR, Blend: s.Blend, Skinned: s.Skinned, CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true}
 }
 func (w *Workspace) edit(fn func(*ms.State) error) bool { return w.gesture("", fn) }
 func (w *Workspace) gesture(key string, fn func(*ms.State) error) bool {

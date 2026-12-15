@@ -38,6 +38,7 @@ nav:
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md
     - Material language and compiler: engine/material_language.md
+    - Material graph edits: engine/material_edits.md
     - Material runtime: engine/material_runtime.md
     - FBX importer: engine/fbx_importer.md
     - Physics constraints: engine/physics_constraints.md

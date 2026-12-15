@@ -60,6 +60,12 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   Run a UI save or import separately from stage edits.
 - Use `animation` for transform keyframes. Inspect `animation.sample` or run
   `kaiju render --project . --time 1 --target material --out pose.png`.
+- Search `material` for Material Studio. Inspect `material.library`, `material.style`
+  and `material.edits`. Start with `kaiju.material.current()` for unsaved work
+  or `kaiju.material.create{preset="toon-glass"}`. Respect locks and patch by
+  revision. Validate and profile before publishing a preview or private variation.
+  Capture `{"target":"studio"}` for Vulkan. Compare and accept selected paths
+  on a fresh draft. Save separately from applying the saved ID to a stage mesh.
 - Search `vfx` to author effects. Start with `kaiju.vfx.current()` for an
   unsaved preview, `kaiju.vfx.open{path="Content/Fire.vfx"}` for a saved asset
   or `kaiju.vfx.create{preset="campfire"}` for a new draft. Inspect
@@ -69,8 +75,8 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   approximate sprites. Attach to VFX for Vulkan and one-step undo. Use
   `kaiju.vfx.profile{time=2}` for live counts, bounds, drops and CPU timings.
 - MCP `capture` returns a PNG. Use `viewport` in the editor's Stage workspace,
-  `ui` after `kaiju.ui.preview{}`, or `game` for a live frame. Headless passes
-  approximate materials. Use the live renderer to check custom shaders.
+  `ui` after `kaiju.ui.preview{}`, or `game` for a live frame. The headless
+  `material` pass approximates stage materials. Use `studio` for custom shaders.
 
 ## Persist and verify
 

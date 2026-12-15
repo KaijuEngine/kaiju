@@ -126,14 +126,14 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 		}
 		return true, nil
 	case "render.profile":
-		if b.fx.live {
+		if b.live {
 			if draft.changed {
 				return nil, errors.New("commit the lighting preview before profiling the editor")
 			}
 			return b.a.Invoke(b.ctx, name, a)
 		}
 
-		result, err := productionPreview(b.ctx, b.doc, a, draft.config)
+		result, err := productionPreview(b.ctx, b.doc, a, draft.config, nil)
 		return result.Data, err
 	}
 	if err := b.independent(); err != nil {

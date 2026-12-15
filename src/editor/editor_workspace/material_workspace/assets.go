@@ -8,12 +8,12 @@ import (
 	"fmt"
 	"uuid"
 
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/rendering"
 )
 
 func (w *Workspace) pick(kind string, fn func(string)) {
@@ -110,11 +110,6 @@ func (w *Workspace) read(id string) ([]byte, error) {
 	return fs.ReadFile(path)
 }
 
-type studioAsset struct {
-	rendering.MaterialData
-	Studio ms.State
-}
-
 // Save publishes a single atomic source + runtime package. The immutable
 // snapshot can be compiled without blocking the inspector or holding a lock.
 func (w *Workspace) Save(asCopy bool) error {
@@ -136,11 +131,7 @@ func (w *Workspace) Save(asCopy bool) error {
 	w.status("Building " + snapshot.Doc.Name)
 	host := w.Host
 	go func() {
-		data, err := buildStudio(ctx, snapshot.Doc, buildOptions(snapshot, id))
-		var raw []byte
-		if err == nil {
-			raw, err = json.Marshal(studioAsset{data, snapshot})
-		}
+		raw, err := authoring.CookStudio(ctx, snapshot, id)
 		if ctx.Err() != nil {
 			return
 		}
@@ -187,6 +178,14 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 		w.ed.Events().OnContentAdded.Execute([]string{id})
 	}
 	w.ed.Events().OnContentChangesSaved.Execute(id)
+	if err := w.reloadMaterial(id); err != nil {
+		return err
+	}
+	w.status("Saved " + cc.Path)
+	return nil
+}
+
+func (w *Workspace) reloadMaterial(id string) error {
 	runtime := w.Host.MaterialCache()
 	if _, ok := runtime.FindMaterial(id); ok {
 		if err := runtime.ReplaceMaterial(id); err != nil {
@@ -195,7 +194,6 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 		}
 	}
 	delete(w.stale, id)
-	w.status("Saved " + cc.Path)
 	return nil
 }
 func (w *Workspace) apply() {

@@ -276,6 +276,9 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 }
 
 func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) {
+	if args["target"] == "studio" {
+		return w.captureStudio(ctx, args)
+	}
 	if args["target"] == "production" {
 		d, err := w.a.Snapshot(ctx)
 		if err != nil {
@@ -297,7 +300,7 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 		} else if w.previewLights != nil {
 			cfg = w.previewLights.config
 		}
-		return productionPreview(ctx, d, args, cfg)
+		return productionPreview(ctx, d, args, cfg, nil)
 	}
 	if args["target"] == "vfx" {
 		return w.captureEffect(ctx, args)
