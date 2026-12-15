@@ -81,10 +81,16 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	// Device layers are deprecated and must not be set (enabledLayerCount must be
 	// 0, VUID-VkDeviceCreateInfo-enabledLayerCount-12384). Validation layers are
 	// enabled at the instance level instead.
-	createInfo.SetEnabledExtensionNames(extensions)
 	defer createInfo.Free()
-	var device vk.Device
-	if code := vk.CreateDevice(vk.PhysicalDevice(physicalDevice.handle), createInfo, nil, &device); code != vulkan_const.Success {
+	var limits *rayQueryLimits
+	if inst.requestRayQueries {
+		limits = physicalDevice.queryRayTracingLimits()
+		if limits == nil {
+			slog.Info("Ray queries unavailable on selected GPU, using raster lighting")
+		}
+	}
+	device, code := g.createDevice(vk.PhysicalDevice(physicalDevice.handle), createInfo, extensions, limits, vk.CreateDevice)
+	if code != vulkan_const.Success {
 		slog.Error("Vulkan failed to create the logical device", "code", code)
 		return errors.New("failed to create logical device")
 	}
@@ -262,5 +268,6 @@ func (g *GPULogicalDevice) destroyFenceImpl(fence *gpu_types.Fence) {
 func (g *GPULogicalDevice) destroyImpl() {
 	defer tracing.NewRegion("GPULogicalDevice.Destroy").End()
 	vk.DestroyDevice(vk.Device(g.Handle), nil)
+	g.rayLimits = nil
 	g.dbg.remove(g.Handle)
 }

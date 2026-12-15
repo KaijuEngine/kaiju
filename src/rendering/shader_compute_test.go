@@ -13,8 +13,8 @@ import (
 func TestBuiltinComputeLayouts(t *testing.T) {
 	const dir = "../editor/editor_embedded_content/editor_content/renderer/spv"
 	paths, err := filepath.Glob(filepath.Join(dir, "*.comp.spv"))
-	if err != nil || len(paths) != 24 {
-		t.Fatalf("expected 24 embedded compute variants, found %d: %v", len(paths), err)
+	if err != nil || len(paths) != 25 {
+		t.Fatalf("expected 25 embedded compute variants, found %d: %v", len(paths), err)
 	}
 	for _, path := range paths {
 		file := filepath.Base(path)
@@ -22,6 +22,11 @@ func TestBuiltinComputeLayouts(t *testing.T) {
 			code, err := os.ReadFile(path)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if file == rayEffectsShader {
+				// Ray queries use a private acceleration-structure descriptor.
+				checkRayEffectsLayout(t, code)
+				return
 			}
 			host := newBuiltinComputeShader(file)
 			data := ShaderData{Name: host.data.Name, ComputeSpv: file}

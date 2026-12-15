@@ -785,6 +785,13 @@
     "set 0 binding 1 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uint/a4} runtime=0/4"
   ],
+  "ray_effects.comp.spv": [
+    "comp main 8x8x1",
+    "push [0,48) {0:vec4 16:vec4 32:vec4}",
+    "set 0 binding 0 combined image sampler x3[3] 2D",
+    "set 0 binding 1 acceleration structure x1",
+    "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uvec2/a8} runtime=0/8"
+  ],
   "scene_casters.comp.spv": [
     "comp main 32x1x1",
     "set 0 binding 0 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",

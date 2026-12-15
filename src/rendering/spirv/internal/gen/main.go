@@ -65,15 +65,18 @@ func main() {
 	}
 	fmt.Fprintln(&b, "\npackage spirv")
 	fmt.Fprintf(&b, "\nconst magicNumber = %s\nconst maxVersion = %#x\n", g.Magic, g.Major<<16|g.Minor<<8)
-	var rules bytes.Buffer
+	var rules, extensionOps, extensionRules bytes.Buffer
 	fmt.Fprintln(&b, "\nconst (")
 	for _, i := range g.Instructions {
 		// Core module and declaration instructions. Function bodies are opaque.
+		sparse := false
 		switch i.Opname {
 		case "OpUntypedVariableKHR", "OpConditionalEntryPointINTEL":
 			// Detect unsupported global declarations without a sparse rule table.
 			fmt.Fprintf(&b, "%s = %d\n", identifier(i.Opname), i.Opcode)
 			continue
+		case "OpTypeAccelerationStructureKHR":
+			sparse = true
 		case "OpDecorate", "OpMemberDecorate", "OpDecorationGroup", "OpGroupDecorate", "OpGroupMemberDecorate", "OpDecorateId", "OpExecutionModeId", "OpModuleProcessed":
 		default:
 			if i.Opcode > 59 {
@@ -81,7 +84,11 @@ func main() {
 			}
 		}
 		name := identifier(i.Opname)
-		fmt.Fprintf(&b, "%s = %d\n", name, i.Opcode)
+		if sparse {
+			fmt.Fprintf(&extensionOps, "const %s = %d\n", name, i.Opcode)
+		} else {
+			fmt.Fprintf(&b, "%s = %d\n", name, i.Opcode)
+		}
 		minArgs, maxArgs, result, idMask, tailIDs := 0, len(i.Operands), -1, 0, false
 		for n, o := range i.Operands {
 			if o.Quantifier == "" {
@@ -102,10 +109,25 @@ func main() {
 				idMask |= 1 << n
 			}
 		}
-		fmt.Fprintf(&rules, "%s: {%q,%d,%d,%d,%#x,%t},\n", name, i.Opname, minArgs, maxArgs, result, idMask, tailIDs)
+		if sparse {
+			fmt.Fprintf(&extensionRules, "case %s: return operandRule{%q,%d,%d,%d,%#x,%t}\n", name, i.Opname, minArgs, maxArgs, result, idMask, tailIDs)
+		} else {
+			fmt.Fprintf(&rules, "%s: {%q,%d,%d,%d,%#x,%t},\n", name, i.Opname, minArgs, maxArgs, result, idMask, tailIDs)
+		}
 	}
 	fmt.Fprintln(&b, ")")
 	fmt.Fprintf(&b, "\nvar opRules = [...]operandRule{\n%s}\n", rules.String())
+	fmt.Fprintf(&b, `
+%s
+func declarationRule(op uint32) operandRule {
+	if op < uint32(len(opRules)) {
+		return opRules[op]
+	}
+	switch op {
+	%s}
+	return operandRule{}
+}
+`, extensionOps.String(), extensionRules.String())
 	for _, k := range g.Kinds {
 		switch k.Kind {
 		case "ExecutionModel", "ExecutionMode", "StorageClass", "Dim", "ImageFormat", "AccessQualifier", "Decoration", "BuiltIn":

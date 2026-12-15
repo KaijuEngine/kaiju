@@ -1,0 +1,268 @@
+package rendering
+
+import (
+	"os"
+	"runtime"
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	vk "kaijuengine.com/rendering/vulkan"
+	"kaijuengine.com/rendering/vulkan_const"
+)
+
+func TestRayQueryPrerequisites(t *testing.T) {
+	gpu := GPUPhysicalDevice{
+		Properties:    GPUPhysicalDeviceProperties{ApiVersion: vulkan_const.ApiVersion12},
+		QueueFamilies: []GPUQueueFamily{{IsGraphics: true, IsCompute: true}},
+	}
+	for _, name := range rayQueryExtensions {
+		gpu.Extensions = append(gpu.Extensions, GPUPhysicalDeviceExtension{Name: name})
+	}
+	if unsafe.Sizeof(Vertex{}.Position) != 12 || unsafe.Sizeof(uintptr(0)) != 8 {
+		if gpu.supportsRayQueryExtensions() {
+			t.Fatal("accepted incompatible vertex or address layout")
+		}
+		return
+	}
+	if !gpu.supportsRayQueryExtensions() {
+		t.Fatal("complete extension set rejected")
+	}
+	for i, ext := range gpu.Extensions {
+		gpu.Extensions[i].Name = ""
+		if gpu.supportsRayQueryExtensions() || gpu.queryRayTracingLimits() != nil {
+			t.Fatalf("accepted device without %s", ext.Name)
+		}
+		gpu.Extensions[i] = ext
+	}
+	gpu.Properties.ApiVersion = vulkan_const.ApiVersion11
+	if gpu.supportsRayQueryExtensions() {
+		t.Fatal("Vulkan 1.1 lacks required core address support")
+	}
+	gpu.Properties.ApiVersion = vulkan_const.ApiVersion12
+	gpu.QueueFamilies[0].IsCompute = false
+	if gpu.supportsRayQueryExtensions() {
+		t.Fatal("graphics queue cannot build acceleration structures")
+	}
+	var f rayQueryFeatures
+	for mask := range 8 {
+		f.acceleration.AccelerationStructure = vk.Bool32(mask & 1)
+		f.address.BufferDeviceAddress = vk.Bool32((mask >> 1) & 1)
+		f.query.RayQuery = vk.Bool32((mask >> 2) & 1)
+		if f.supported() != (mask == 7) {
+			t.Fatalf("incorrect capability result for mask %03b", mask)
+		}
+	}
+}
+
+func TestRayQueryDeviceCreationFallback(t *testing.T) {
+	limits := &rayQueryLimits{MaxInstanceCount: 100}
+	for _, tc := range []struct {
+		name               string
+		limits             *rayQueryLimits
+		failRT, failRaster bool
+		calls              int
+	}{
+		{"off", nil, false, false, 1},
+		{"enabled", limits, false, false, 1},
+		{"retry", limits, true, false, 2},
+		{"both fail", limits, true, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gpu := GPULogicalDevice{rayLimits: limits}
+			draw := vk.PhysicalDeviceShaderDrawParameterFeatures{ShaderDrawParameters: vulkan_const.True}
+			base := &vk.DeviceCreateInfo{PNext: unsafe.Pointer(&draw)}
+			calls := 0
+			create := func(_ vk.PhysicalDevice, info *vk.DeviceCreateInfo, _ *vk.AllocationCallbacks, _ *vk.Device) vulkan_const.Result {
+				calls++
+				if calls == 1 && tc.limits != nil {
+					address := (*vk.PhysicalDeviceBufferDeviceAddressFeatures)(info.PNext)
+					accel := (*vk.PhysicalDeviceAccelerationStructureFeaturesKHR)(address.PNext)
+					query := (*vk.PhysicalDeviceRayQueryFeaturesKHR)(accel.PNext)
+					if address.SType != vulkan_const.StructureTypePhysicalDeviceBufferDeviceAddressFeatures ||
+						accel.SType != vulkan_const.StructureTypePhysicalDeviceAccelerationStructureFeaturesKHR ||
+						query.SType != vulkan_const.StructureTypePhysicalDeviceRayQueryFeaturesKHR ||
+						address.BufferDeviceAddress == 0 || accel.AccelerationStructure == 0 || query.RayQuery == 0 ||
+						address.BufferDeviceAddressCaptureReplay != 0 || accel.AccelerationStructureIndirectBuild != 0 ||
+						query.PNext != unsafe.Pointer(&draw) {
+						t.Fatal("wrong ray query feature chain")
+					}
+					if tc.failRT {
+						return vulkan_const.ErrorFeatureNotPresent
+					}
+				} else {
+					if info != base || info.PNext != unsafe.Pointer(&draw) {
+						t.Fatal("raster feature chain modified")
+					}
+					if tc.failRaster {
+						return vulkan_const.ErrorInitializationFailed
+					}
+				}
+				return vulkan_const.Success
+			}
+			_, code := gpu.createDevice(nil, base, []string{"VK_KHR_swapchain"}, tc.limits, create)
+			enabled := tc.limits != nil && !tc.failRT
+			want := vulkan_const.Success
+			if tc.failRaster {
+				want = vulkan_const.ErrorInitializationFailed
+			}
+			if calls != tc.calls || gpu.RayQueriesEnabled() != enabled || (gpu.RayTracingLimits().MaxInstanceCount != 0) != enabled ||
+				code != want || base.PNext != unsafe.Pointer(&draw) {
+				t.Fatalf("calls=%d code=%v enabled=%t", calls, code, gpu.RayQueriesEnabled())
+			}
+		})
+	}
+}
+
+// Check feature negotiation and the BLAS/TLAS lifecycle without a surface,
+// swapchain, project or editor. Exercise every eligible adapter.
+func TestRayQueryDriver(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1 to test a real driver")
+	}
+	if err := vk.Init(); err != nil {
+		t.Fatal(err)
+	}
+	if !vk.LoaderSupports12() {
+		t.Skip("Vulkan 1.2 unavailable")
+	}
+	check := func(code vulkan_const.Result) {
+		t.Helper()
+		if code != vulkan_const.Success {
+			t.Fatal(vk.Error(code))
+		}
+	}
+	app := vk.ApplicationInfo{SType: vulkan_const.StructureTypeApplicationInfo, ApiVersion: vulkan_const.ApiVersion12}
+	ci := vk.InstanceCreateInfo{SType: vulkan_const.StructureTypeInstanceCreateInfo, PApplicationInfo: &app}
+	if runtime.GOOS == "darwin" && os.Getenv("KAIJU_VULKAN_USE_LOADER") != "" {
+		ci.Flags = 1
+		ci.SetEnabledExtensionNames([]string{"VK_KHR_portability_enumeration"})
+	}
+	var instance vk.Instance
+	check(vk.CreateInstance(&ci, nil, &instance))
+	defer vk.DestroyInstance(instance, nil)
+	if err := vk.InitInstanceWithRayQueries(instance, true); err != nil {
+		t.Fatal(err)
+	}
+	var count uint32
+	check(vk.EnumeratePhysicalDevices(instance, &count, nil))
+	devices := make([]vk.PhysicalDevice, count)
+	check(vk.EnumeratePhysicalDevices(instance, &count, unsafe.SliceData(devices)))
+	tested := 0
+	for _, pd := range devices {
+		var props vk.PhysicalDeviceProperties
+		vk.GetPhysicalDeviceProperties(pd, &props)
+		gpu := GPUPhysicalDevice{handle: unsafe.Pointer(pd), Properties: mapPhysicalDeviceProperties(props)}
+		vk.GetPhysicalDeviceQueueFamilyProperties(pd, &count, nil)
+		families := make([]vk.QueueFamilyProperties, count)
+		vk.GetPhysicalDeviceQueueFamilyProperties(pd, &count, unsafe.SliceData(families))
+		for i, f := range families {
+			gpu.QueueFamilies = append(gpu.QueueFamilies, mapQueueFamily(f, i))
+		}
+		check(vk.EnumerateDeviceExtensionProperties(pd, nil, &count, nil))
+		extensions := make([]vk.ExtensionProperties, count)
+		check(vk.EnumerateDeviceExtensionProperties(pd, nil, &count, unsafe.SliceData(extensions)))
+		for _, e := range extensions {
+			gpu.Extensions = append(gpu.Extensions, GPUPhysicalDeviceExtension{Name: vk.ToString(e.ExtensionName[:])})
+		}
+		if !gpu.supportsRayQueryExtensions() {
+			continue
+		}
+		if !vk.HasRayQueryCommands(pd) {
+			t.Fatal("advertised extensions but missing driver commands")
+		}
+		limits := gpu.queryRayTracingLimits()
+		if limits == nil {
+			continue
+		}
+		priority := float32(1)
+		queue := vk.DeviceQueueCreateInfo{
+			SType:            vulkan_const.StructureTypeDeviceQueueCreateInfo,
+			QueueFamilyIndex: uint32(gpu.FindGraphicsFamiliy().Index),
+			QueueCount:       1, PQueuePriorities: &priority,
+		}
+		info := vk.DeviceCreateInfo{
+			SType:                vulkan_const.StructureTypeDeviceCreateInfo,
+			QueueCreateInfoCount: 1, PQueueCreateInfos: &queue,
+		}
+		g := &GPUDevice{PhysicalDevice: gpu}
+		dev, code := g.LogicalDevice.createDevice(pd, &info, nil, limits, vk.CreateDevice)
+		check(code)
+		defer vk.DestroyDevice(dev, nil)
+		if !g.LogicalDevice.RayQueriesEnabled() {
+			t.Fatal("device unexpectedly fell back to raster")
+		}
+		g.LogicalDevice.Handle = unsafe.Pointer(dev)
+		t.Run(vk.ToString(props.DeviceName[:]), func(t *testing.T) {
+			testRayQueryBuilds(t, g, queue.QueueFamilyIndex)
+		})
+		tested++
+	}
+	if tested == 0 {
+		t.Skip("no compatible adapters")
+	}
+}
+
+func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
+	check := func(code vulkan_const.Result) {
+		t.Helper()
+		if code != vulkan_const.Success {
+			t.Fatal(vk.Error(code))
+		}
+	}
+	dev := vk.Device(g.LogicalDevice.Handle)
+	var queue vk.Queue
+	vk.GetDeviceQueue(dev, family, 0, &queue)
+	var pool vk.CommandPool
+	check(vk.CreateCommandPool(dev, &vk.CommandPoolCreateInfo{
+		SType: vulkan_const.StructureTypeCommandPoolCreateInfo, QueueFamilyIndex: family,
+	}, nil, &pool))
+	defer vk.DestroyCommandPool(dev, pool, nil)
+	var cmd vk.CommandBuffer
+	check(vk.AllocateCommandBuffers(dev, &vk.CommandBufferAllocateInfo{
+		SType: vulkan_const.StructureTypeCommandBufferAllocateInfo, CommandPool: pool,
+		Level: vulkan_const.CommandBufferLevelPrimary, CommandBufferCount: 1,
+	}, &cmd))
+
+	var verts, indices rayBuffer
+	usage := vk.BufferUsageFlags(vulkan_const.BufferUsageTransferSrcBit)
+	if err := verts.ensure(g, 3*rayVertexSize, usage, true); err != nil {
+		t.Fatal(err)
+	}
+	defer verts.free(dev)
+	if err := indices.ensure(g, 12, usage, true); err != nil {
+		t.Fatal(err)
+	}
+	defer indices.free(dev)
+	*(*[3]Vertex)(verts.mapped) = [3]Vertex{{}, {Position: matrix.Vec3{1, 0, 0}}, {Position: matrix.Vec3{0, 1, 0}}}
+	*(*[3]uint32)(indices.mapped) = [3]uint32{0, 1, 2}
+	mesh := &Mesh{MeshId: MeshId{vertexCount: 3, indexCount: 3}}
+	mesh.MeshId.vertexBuffer.Handle = unsafe.Pointer(verts.handle)
+	mesh.MeshId.indexBuffer.Handle = unsafe.Pointer(indices.handle)
+	scene := []rayInstance{{mesh: mesh, model: matrix.Mat4Identity()}, {mesh: mesh, model: matrix.Mat4Identity()}}
+	scene[1].model[12] = 1
+	var accel rayAccel
+	defer accel.destroy(g)
+	record := func(instances []rayInstance, blas, tlas int) {
+		t.Helper()
+		check(vk.ResetCommandPool(dev, pool, 0))
+		check(vk.BeginCommandBuffer(cmd, &vk.CommandBufferBeginInfo{SType: vulkan_const.StructureTypeCommandBufferBeginInfo}))
+		top, err := accel.build(g, cmd, 0, instances)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(vk.EndCommandBuffer(cmd))
+		check(vk.QueueSubmit(queue, 1, &vk.SubmitInfo{SType: vulkan_const.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}, nil))
+		check(vk.QueueWaitIdle(queue))
+		if (top == nil) != (len(instances) == 0) || accel.stats.Instances != len(instances) || accel.stats.BLASBuilds != blas || accel.stats.TLASBuilds != tlas {
+			t.Fatalf("expected %d BLAS, %d TLAS builds for %d instances, got %+v", blas, tlas, len(instances), accel.stats)
+		}
+	}
+	record(scene, 1, 1) // two instances share one BLAS
+	record(scene, 0, 0)
+	scene[1].model[12] = 2
+	record(scene, 0, 1) // rigid motion refits the TLAS
+	record(scene[:1], 0, 1)
+	record(nil, 0, 0)
+	record(scene, 1, 1) // after last use, geometry must be built again
+}

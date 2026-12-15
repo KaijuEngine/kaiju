@@ -18,6 +18,7 @@ type jungleTraversalFrame struct {
 	Staged            int
 	Streaming         rendering.GeometryStreamingStats
 	Placements        rendering.StaticPageStats
+	RayTracing        *rendering.RayTracingStats `json:",omitempty"`
 	GPU               junglePoseTiming
 }
 

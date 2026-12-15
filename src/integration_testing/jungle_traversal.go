@@ -607,6 +607,10 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			f.WallMS = float64(wall[frame-1]) / 1e6
 			f.Streaming = device.GeometryStreamingStats()
 			f.Placements = device.StaticPageStats()
+			if device.LogicalDevice.RayQueriesEnabled() {
+				rays := device.RayTracingStats()
+				f.RayTracing = &rays
+			}
 			// The drained frame is the preceding pose. Capture it before
 			// changing the camera, history, residency window or budgets.
 			if slices.Contains(report.MovingPoses, f.Pose) {

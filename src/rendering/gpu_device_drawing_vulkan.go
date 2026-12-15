@@ -1115,6 +1115,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 				gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
 		}
 		if view.Target() == nil && len(mi.Textures) >= 2 {
+			if g.rays != nil && mi.Textures[0].Key == "opaque.color" {
+				g.rays.record(g, cmd.buffer, view.Key(), mi.Textures)
+			}
 			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
 		}
 		if len(mi.Textures) >= 2 {

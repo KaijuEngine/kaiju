@@ -143,6 +143,19 @@ var opRules = [...]operandRule{
 	opDecorateId:            {"OpDecorateId", 2, -1, -1, 0x1, false},
 }
 
+const opTypeAccelerationStructureKHR = 5341
+
+func declarationRule(op uint32) operandRule {
+	if op < uint32(len(opRules)) {
+		return opRules[op]
+	}
+	switch op {
+	case opTypeAccelerationStructureKHR:
+		return operandRule{"OpTypeAccelerationStructureKHR", 1, 1, 0, 0x1, false}
+	}
+	return operandRule{}
+}
+
 const (
 	executionModelVertex                 = 0
 	executionModelTessellationControl    = 1

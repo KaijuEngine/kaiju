@@ -18,6 +18,7 @@ import (
 type GPULogicalDevice struct {
 	gpu_types.GpuHandle
 	pipelineStatistics bool
+	rayLimits          *rayQueryLimits
 	graphicsQueue      unsafe.Pointer
 	computeQueue       unsafe.Pointer
 	presentQueue       unsafe.Pointer

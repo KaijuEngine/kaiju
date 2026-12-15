@@ -217,11 +217,16 @@ type crossModule struct {
 	Types                                  map[string]struct{ Members []crossItem }
 	Inputs, Outputs, UBOs, SSBOs, Textures []crossItem
 	Attachments                            []crossItem `json:"subpass_inputs"`
+	AccelerationStructures                 []crossItem `json:"acceleration_structures"`
 	Push                                   []crossItem `json:"push_constants"`
 }
 
 func referenceInterface(t *testing.T, path string) []string {
-	if data, err := exec.Command("spirv-val", "--target-env", "vulkan1.1", path).CombinedOutput(); err != nil {
+	target := "vulkan1.1"
+	if filepath.Base(path) == "ray_effects.comp.spv" {
+		target = "vulkan1.2"
+	}
+	if data, err := exec.Command("spirv-val", "--target-env", target, path).CombinedOutput(); err != nil {
 		t.Fatalf("validating %s: %v %s", path, err, data)
 	}
 	data, err := exec.Command("spirv-cross", path, "--reflect").CombinedOutput()
@@ -260,10 +265,13 @@ func referenceInterface(t *testing.T, path string) []string {
 	for kind, descriptors := range map[string][]crossItem{
 		"uniform buffer": m.UBOs, "storage buffer": m.SSBOs,
 		"combined image sampler": m.Textures, "input attachment": m.Attachments,
+		"acceleration structure": m.AccelerationStructures,
 	} {
 		for _, d := range descriptors {
 			line := fmt.Sprintf("set %d binding %d %s x%d%s", d.Set, d.Binding, kind, d.count(), d.shape())
 			switch kind {
+			case "acceleration structure":
+				// Opaque handle, no block or image layout.
 			case "combined image sampler":
 				line += " " + strings.TrimPrefix(d.Type, "sampler")
 			case "input attachment":

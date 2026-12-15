@@ -22,6 +22,7 @@ import (
 )
 
 type GPUDevice struct {
+	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
 	skyShader                  *Shader
 	shadowCapacity             int
@@ -239,6 +240,9 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	clear(g.passes.shadowCache[:])
 	g.shadowScroll.destroy(g)
 	g.temporal.destroy(g)
+	if g.rays != nil {
+		g.rays.destroy(g)
+	}
 	for _, state := range g.globalUniforms {
 		g.destroyGlobalUniformBufferSet(state)
 	}
@@ -462,6 +466,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		}
 	}
 	// Two unused std140 components keep existing material layouts stable.
+	if profile.MemoryMiB == 0 && g.rays != nil && g.rays.settings.ContactShadows {
+		// Legacy views can have a shadow-casting sun without a lighting
+		// profile. Leave explicitly disabled profiles and contact reach alone.
+		ubo.SceneSunRadiance[3] = matrix.Float(viewLights.directionalShadowLightIndex() + 1)
+	}
 	if profile.Enabled && ubo.CascadeCount > 0 {
 		if idx := viewLights.directionalShadowLightIndex(); idx >= 0 {
 			ubo.SceneIndirect[3] = profile.Contact

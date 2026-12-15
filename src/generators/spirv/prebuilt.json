@@ -8,6 +8,7 @@
     {"Source":"outline.vert", "Output":"outline.vert.spv"},
     {"Source":"pbr.vert", "Output":"pbr_paged.vert.spv", "Flags":"-O -DKAIJU_PAGED_VERTEX"},
     {"Source":"post.comp", "Output":"post.comp.spv", "Flags":"-O"},
+    {"Source":"ray_effects.comp", "Output":"ray_effects.comp.spv", "Flags":"--target-env=vulkan1.2 -O"},
     {"Source":"scene_casters.comp", "Output":"scene_casters.comp.spv", "Flags":"-O"},
     {"Source":"scene_casters.comp", "Output":"scene_casters_ballot.comp.spv", "Flags":"--target-env=vulkan1.1 -O -DKAIJU_SHADOW_BALLOT"},
     {"Source":"scene_cells.comp", "Output":"scene_cells.comp.spv", "Flags":"-O"},

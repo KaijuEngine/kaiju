@@ -47,7 +47,7 @@ func instructionError(i instruction, format string, args ...any) error {
 	if i.offset == 0 {
 		return fmt.Errorf("spirv: %s", fmt.Sprintf(format, args...))
 	}
-	return fmt.Errorf("spirv: word %d, %s (%d): %s", i.offset, opRules[i.op].name, i.op, fmt.Sprintf(format, args...))
+	return fmt.Errorf("spirv: word %d, %s (%d): %s", i.offset, declarationRule(i.op).name, i.op, fmt.Sprintf(format, args...))
 }
 
 // EntryPoints returns independent copies in declaration order.
@@ -110,10 +110,10 @@ func Parse(data []byte) (*Module, error) {
 		if op == opUntypedVariableKHR || op == opConditionalEntryPointINTEL {
 			return nil, fmt.Errorf("spirv: word %d: unsupported interface declaration (opcode %d)", i.offset, op)
 		}
-		if op >= uint32(len(opRules)) || opRules[op].name == "" {
+		rule := declarationRule(op)
+		if rule.name == "" {
 			continue
 		}
-		rule := opRules[op]
 		if count-1 < rule.min || (rule.max >= 0 && count-1 > rule.max) {
 			return nil, instructionError(i, "invalid operand count %d", count-1)
 		}

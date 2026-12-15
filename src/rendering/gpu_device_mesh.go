@@ -53,7 +53,9 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	// A formerly shared shadow vertex may split. Keep the allocation
 	// until retirement, but use the updated interleaved mesh for depth.
 	mesh.MeshId.shadow.offset = 0
-	g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts)
+	if err := g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts); err == nil {
+		mesh.geometryRevision++
+	}
 }
 
 // CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer that

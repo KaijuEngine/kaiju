@@ -245,6 +245,7 @@ func (host *Host) InitializeRenderer() error {
 	}
 	host.applySwapChainClearColorToRenderer()
 	gpuDevice := host.Window.GpuInstance.PrimaryDevice()
+	host.Drawings.InitRayTracing(gpuDevice)
 	host.shaderCache = rendering.NewShaderCache(gpuDevice, host.assetDatabase)
 	host.textureCache = rendering.NewTextureCache(gpuDevice, host.assetDatabase)
 	host.meshCache = rendering.NewMeshCache(gpuDevice, host.assetDatabase)

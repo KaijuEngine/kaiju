@@ -59,6 +59,7 @@ type junglePoseTiming struct {
 	Skylight                                                     rendering.SkylightStats
 	SkyMS, CombineMS                                             float64
 	TemporalMS                                                   float64
+	RayBuildMS, RayEffectsMS                                     float64             `json:",omitempty"`
 	OpaqueStages                                                 *jungleOpaqueStages `json:",omitempty"`
 	BetweenMS, AcquireMS, SetupMS, SubmitMS, PresentMS, PacingMS float64
 	Pose, FullCascades, Pages, ShadowDispatches                  int
@@ -99,6 +100,10 @@ func junglePoseTimings(wall []time.Duration, gpu []rendering.GPUFrameTiming) []j
 		for _, pass := range s.Passes[:s.Count] {
 			ms := float64(pass.Duration) / 1e6
 			switch pass.Name {
+			case "ray_build":
+				p.RayBuildMS += ms
+			case "ray_effects":
+				p.RayEffectsMS += ms
 			case "sky_visibility":
 				p.SkyMS += ms
 			case "combine", "combine_distortion":

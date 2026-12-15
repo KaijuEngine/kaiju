@@ -1,0 +1,371 @@
+/******************************************************************************
+ * MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)
+ ******************************************************************************/
+
+package rendering
+
+import (
+	"errors"
+	"slices"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+type rayAccelStats struct {
+	BLASCount, BLASBuilds, TLASBuilds, Instances int
+	Bytes                                        uint64
+}
+
+type rayMeshKey struct {
+	mesh              *Mesh
+	vertices, indices vk.Buffer
+	revision          uint64
+}
+
+type rayBLAS struct {
+	structure rayStructure
+	address   vk.DeviceAddress
+	slots     uint16
+	built     bool
+}
+
+type rayBuild struct {
+	blas *rayBLAS
+	mesh MeshId
+}
+
+type rayFrame struct {
+	top            rayStructure
+	input, scratch rayBuffer
+	// BLAS build inputs and scratch can be large. Release both as soon as
+	// this slot's fence signals if there are no more meshes to upload.
+	staging, bottomScratch rayBuffer
+	previous               []vk.AccelerationStructureInstanceKHR
+	// Keep the Vulkan command parameters resident. Converting addresses for
+	// native calls otherwise moves the locals to the Go heap on every refit.
+	topInfo    vk.AccelerationStructureBuildGeometryInfoKHR
+	geometry   vk.AccelerationStructureGeometryKHR
+	buildRange vk.AccelerationStructureBuildRangeInfoKHR
+	ranges     *vk.AccelerationStructureBuildRangeInfoKHR
+	barrier    vk.MemoryBarrier
+}
+
+type rayAccel struct {
+	cache   map[rayMeshKey]*rayBLAS
+	frames  [maxFramesInFlight]rayFrame
+	pending []rayBuild
+	packed  []vk.AccelerationStructureInstanceKHR
+	stats   rayAccelStats
+}
+
+// Vulkan consumes a row-major 3x4 affine matrix. Kaiju stores the columns
+// contiguously, including translation at indices 12..14.
+func rayPlacement(model matrix.Mat4, address uint64) vk.AccelerationStructureInstanceKHR {
+	var p vk.AccelerationStructureInstanceKHR
+	for r := range 3 {
+		p.Transform[r] = [4]float32{float32(model[r]), float32(model[4+r]), float32(model[8+r]), float32(model[12+r])}
+	}
+	p.InstanceCustomIndexAndMask = 0xff000000
+	p.InstanceShaderBindingTableRecordOffsetAndFlags = vc.GeometryInstanceTriangleFacingCullDisableBitKHR << 24
+	p.AccelerationStructureReference = address
+	return p
+}
+
+func (s *rayAccel) beginSlot(slot int) {
+	s.stats = rayAccelStats{}
+	clear(s.pending)
+	s.pending = s.pending[:0]
+	s.packed = s.packed[:0]
+	if s.cache == nil {
+		s.cache = make(map[rayMeshKey]*rayBLAS)
+	}
+	for _, b := range s.cache {
+		b.slots &^= 1 << slot
+	}
+}
+
+// Each BLAS is owned by the union of the in-flight slots that referenced
+// it. The current slot's old references were dropped after its fence wait.
+func (s *rayAccel) retire(device vk.Device) {
+	for k, b := range s.cache {
+		if b.slots == 0 {
+			b.structure.free(device)
+			delete(s.cache, k)
+		}
+	}
+}
+
+func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limits vk.PhysicalDeviceAccelerationStructurePropertiesKHR) (inputSize, scratchSize vk.DeviceSize, err error) {
+	var last *Mesh
+	var address vk.DeviceAddress
+	for i := range instances {
+		item := &instances[i]
+		m := item.mesh
+		if m == nil {
+			continue
+		}
+		if m != last {
+			id := m.MeshId
+			if m.dynamic || !id.IsValid() || id.vertexCount == 0 || id.indexCount < 3 || id.indexCount%3 != 0 {
+				continue
+			}
+			if uint64(id.indexCount/3) > limits.MaxPrimitiveCount {
+				return 0, 0, errors.New("ray mesh exceeds Vulkan triangle limit")
+			}
+			key := rayMeshKey{m, vk.Buffer(id.vertexBuffer.Handle), vk.Buffer(id.indexBuffer.Handle), m.rayRevision()}
+			b := s.cache[key]
+			if b == nil {
+				b = new(rayBLAS)
+				s.cache[key] = b
+			}
+			if b.slots&(1<<slot) == 0 {
+				b.slots |= 1 << slot
+				s.stats.BLASCount++
+				if !b.built {
+					build := rayBuild{b, id}
+					scratch, err := build.prepare(g)
+					if err != nil {
+						return 0, 0, err
+					}
+					inputSize = max(inputSize, build.inputBytes())
+					scratchSize = max(scratchSize, scratch)
+					s.pending = append(s.pending, build)
+				}
+			}
+			last, address = m, b.address
+		}
+		s.packed = append(s.packed, rayPlacement(item.model, address))
+	}
+	return inputSize, scratchSize, nil
+}
+
+func (s *rayAccel) bytes() uint64 {
+	var total vk.DeviceSize
+	for _, b := range s.cache {
+		total += b.structure.backing.allocated
+	}
+	for i := range s.frames {
+		f := &s.frames[i]
+		total += f.top.backing.allocated + f.input.allocated + f.scratch.allocated + f.staging.allocated + f.bottomScratch.allocated
+	}
+	return uint64(total)
+}
+
+func (s *rayAccel) destroy(g *GPUDevice) {
+	device := vk.Device(g.LogicalDevice.Handle)
+	for i := range s.frames {
+		f := &s.frames[i]
+		f.top.free(device)
+		f.input.free(device)
+		f.scratch.free(device)
+		f.staging.free(device)
+		f.bottomScratch.free(device)
+	}
+	for _, b := range s.cache {
+		b.structure.free(device)
+	}
+	*s = rayAccel{}
+}
+
+const (
+	rayBuildStage    vk.PipelineStageFlags = vc.PipelineStageAccelerationStructureBuildBitKHR
+	rayTransferStage vk.PipelineStageFlags = vk.PipelineStageFlags(vc.PipelineStageTransferBit)
+	rayRead          vk.AccessFlags        = vc.AccessAccelerationStructureReadBitKHR
+	rayWrite         vk.AccessFlags        = vc.AccessAccelerationStructureWriteBitKHR
+	rayInput         vk.BufferUsageFlags   = vc.BufferUsageAccelerationStructureBuildInputReadOnlyBitKHR
+	rayScratchUsage  vk.BufferUsageFlags   = vk.BufferUsageFlags(vc.BufferUsageStorageBufferBit)
+	rayVertexSize                          = vk.DeviceSize(unsafe.Sizeof(Vertex{}))
+	rayInstanceSize                        = vk.DeviceSize(unsafe.Sizeof(vk.AccelerationStructureInstanceKHR{}))
+)
+
+func (f *rayFrame) sync(cmd vk.CommandBuffer, from, to vk.PipelineStageFlags, src, dst vk.AccessFlags) {
+	f.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: src, DstAccessMask: dst}
+	vk.CmdPipelineBarrier(cmd, from, to, 0, 1, &f.barrier, 0, nil, 0, nil)
+}
+
+func rayScratch(address vk.DeviceAddress, alignment uint32) vk.DeviceAddress {
+	mask := uint64(alignment) - 1
+	return (address + mask) &^ mask
+}
+
+func raySizes(g *GPUDevice, info *vk.AccelerationStructureBuildGeometryInfoKHR, count uint32) vk.AccelerationStructureBuildSizesInfoKHR {
+	size := vk.AccelerationStructureBuildSizesInfoKHR{SType: vc.StructureTypeAccelerationStructureBuildSizesInfoKHR}
+	vk.GetAccelerationStructureBuildSizesKHR(vk.Device(g.LogicalDevice.Handle), vc.AccelerationStructureBuildTypeDeviceKHR, info, &count, &size)
+	return size
+}
+
+func (f *rayFrame) record(cmd vk.CommandBuffer, info *vk.AccelerationStructureBuildGeometryInfoKHR, count uint32, dst vk.AccelerationStructureKHR, scratch vk.DeviceAddress) {
+	info.DstAccelerationStructure = dst
+	info.ScratchData.DeviceAddress = scratch
+	f.buildRange = vk.AccelerationStructureBuildRangeInfoKHR{PrimitiveCount: count}
+	f.ranges = &f.buildRange
+	vk.CmdBuildAccelerationStructuresKHR(cmd, 1, info, &f.ranges)
+}
+
+func (b *rayBuild) vertexBytes() vk.DeviceSize {
+	return vk.DeviceSize(b.mesh.vertexCount) * rayVertexSize
+}
+func (b *rayBuild) inputBytes() vk.DeviceSize {
+	return b.vertexBytes() + vk.DeviceSize(b.mesh.indexCount)*4
+}
+
+func (b *rayBuild) info(address vk.DeviceAddress) vk.AccelerationStructureBuildGeometryInfoKHR {
+	triangles := vk.AccelerationStructureGeometryTrianglesDataKHR{
+		SType:        vc.StructureTypeAccelerationStructureGeometryTrianglesDataKHR,
+		VertexFormat: vc.FormatR32g32b32Sfloat, VertexStride: rayVertexSize, MaxVertex: b.mesh.vertexCount - 1,
+		IndexType: vc.IndexTypeUint32,
+	}
+	triangles.VertexData.DeviceAddress = address + uint64(unsafe.Offsetof(Vertex{}.Position))
+	triangles.IndexData.DeviceAddress = address + uint64(b.vertexBytes())
+	return vk.AccelerationStructureBuildGeometryInfoKHR{
+		SType: vc.StructureTypeAccelerationStructureBuildGeometryInfoKHR,
+		Type:  vc.AccelerationStructureTypeBottomLevelKHR, Flags: vc.BuildAccelerationStructurePreferFastTraceBitKHR,
+		Mode: vc.BuildAccelerationStructureModeBuildKHR, GeometryCount: 1,
+		PGeometries: &vk.AccelerationStructureGeometryKHR{
+			SType: vc.StructureTypeAccelerationStructureGeometryKHR, GeometryType: vc.GeometryTypeTrianglesKHR,
+			Geometry: vk.AccelerationStructureGeometryDataKHR{Triangles: triangles}, Flags: vc.GeometryOpaqueBitKHR,
+		},
+	}
+}
+
+func (b *rayBuild) prepare(g *GPUDevice) (vk.DeviceSize, error) {
+	info := b.info(0)
+	size := raySizes(g, &info, b.mesh.indexCount/3)
+	if err := b.blas.structure.ensure(g, size.AccelerationStructureSize, info.Type); err != nil {
+		return 0, err
+	}
+	addr := vk.AccelerationStructureDeviceAddressInfoKHR{SType: vc.StructureTypeAccelerationStructureDeviceAddressInfoKHR, AccelerationStructure: b.blas.structure.handle}
+	b.blas.address = vk.GetAccelerationStructureDeviceAddressKHR(vk.Device(g.LogicalDevice.Handle), &addr)
+	if b.blas.address == 0 {
+		return 0, errors.New("missing bottom-level structure address")
+	}
+	return size.BuildScratchSize, nil
+}
+
+func (b *rayBuild) record(cmd vk.CommandBuffer, f *rayFrame, scratch vk.DeviceAddress) {
+	input := &f.staging
+	verts := vk.BufferCopy{Size: b.vertexBytes()}
+	indices := vk.BufferCopy{DstOffset: verts.Size, Size: vk.DeviceSize(b.mesh.indexCount) * 4}
+	vk.CmdCopyBuffer(cmd, vk.Buffer(b.mesh.vertexBuffer.Handle), input.handle, 1, &verts)
+	vk.CmdCopyBuffer(cmd, vk.Buffer(b.mesh.indexBuffer.Handle), input.handle, 1, &indices)
+	f.sync(cmd, rayTransferStage, rayBuildStage, vk.AccessFlags(vc.AccessTransferWriteBit), vk.AccessFlags(vc.AccessShaderReadBit))
+	info := b.info(input.address)
+	f.record(cmd, &info, b.mesh.indexCount/3, b.blas.structure.handle, scratch)
+	b.blas.built = true
+}
+
+// Refit only transform changes. Rebuilding on a changed BLAS list lets us
+// retire the previous slot's meshes without reading the old TLAS again.
+func (f *rayFrame) canRefit(next []vk.AccelerationStructureInstanceKHR) bool {
+	if len(next) != len(f.previous) || len(next) == 0 {
+		return false
+	}
+	for i := range next {
+		if next[i].AccelerationStructureReference != f.previous[i].AccelerationStructureReference {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *rayFrame) prepareTop(g *GPUDevice, packed []vk.AccelerationStructureInstanceKHR, alignment uint32) (*vk.AccelerationStructureBuildGeometryInfoKHR, error) {
+	count := uint32(len(packed))
+	info := &f.topInfo
+	if err := f.input.ensure(g, vk.DeviceSize(count)*rayInstanceSize, rayInput, true); err != nil {
+		return info, err
+	}
+	instances := vk.AccelerationStructureGeometryInstancesDataKHR{SType: vc.StructureTypeAccelerationStructureGeometryInstancesDataKHR}
+	instances.Data.DeviceAddress = f.input.address
+	f.geometry = vk.AccelerationStructureGeometryKHR{
+		SType: vc.StructureTypeAccelerationStructureGeometryKHR, GeometryType: vc.GeometryTypeInstancesKHR,
+		Geometry: vk.InstancesGeometryData(instances),
+	}
+	*info = vk.AccelerationStructureBuildGeometryInfoKHR{
+		SType: vc.StructureTypeAccelerationStructureBuildGeometryInfoKHR,
+		Type:  vc.AccelerationStructureTypeTopLevelKHR, Flags: vc.BuildAccelerationStructurePreferFastBuildBitKHR | vc.BuildAccelerationStructureAllowUpdateBitKHR,
+		Mode: vc.BuildAccelerationStructureModeBuildKHR, GeometryCount: 1,
+		PGeometries: &f.geometry,
+	}
+	if f.canRefit(packed) {
+		info.Mode = vc.BuildAccelerationStructureModeUpdateKHR
+		info.SrcAccelerationStructure = f.top.handle
+		return info, nil
+	}
+	size := raySizes(g, info, count)
+	if err := f.top.ensure(g, size.AccelerationStructureSize, info.Type); err != nil {
+		return info, err
+	}
+	return info, f.scratch.ensure(g, max(size.BuildScratchSize, size.UpdateScratchSize)+vk.DeviceSize(alignment)-1, rayScratchUsage, false)
+}
+
+// build records once per fence-cleared slot on the graphics queue, before
+// the trace pass. All fallible allocations precede recording, so fallback
+// can never leave a partially recorded BLAS batch.
+func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances []rayInstance) (result vk.AccelerationStructureKHR, err error) {
+	s.beginSlot(slot)
+	f := &s.frames[slot]
+	device := vk.Device(g.LogicalDevice.Handle)
+	defer func() {
+		if result == nil {
+			f.previous = f.previous[:0]
+		}
+		s.retire(device)
+		s.stats.Bytes = s.bytes()
+	}()
+	limits := g.LogicalDevice.RayTracingLimits()
+	alignment := limits.MinAccelerationStructureScratchOffsetAlignment
+	if uint64(len(instances)) > limits.MaxInstanceCount {
+		return nil, errors.New("ray scene exceeds Vulkan instance limit")
+	}
+	inputBytes, scratchBytes, err := s.collect(g, slot, instances, limits)
+	if err != nil {
+		return nil, err
+	}
+	s.stats.Instances = len(s.packed)
+	if len(s.pending) == 0 {
+		f.staging.free(device)
+		f.bottomScratch.free(device)
+		if len(s.packed) == 0 {
+			return nil, nil
+		}
+		if slices.Equal(f.previous, s.packed) {
+			return f.top.handle, nil
+		}
+	} else {
+		if err := f.staging.ensure(g, inputBytes, rayInput|vk.BufferUsageFlags(vc.BufferUsageTransferDstBit), false); err != nil {
+			return nil, err
+		}
+		if err := f.bottomScratch.ensure(g, scratchBytes+vk.DeviceSize(alignment)-1, rayScratchUsage, false); err != nil {
+			return nil, err
+		}
+	}
+	count := uint32(len(s.packed))
+	top, err := f.prepareTop(g, s.packed, alignment)
+	if err != nil {
+		return nil, err
+	}
+	copy(unsafe.Slice((*vk.AccelerationStructureInstanceKHR)(f.input.mapped), len(s.packed)), s.packed)
+	f.previous = append(f.previous[:0], s.packed...)
+
+	if len(s.pending) != 0 {
+		f.sync(cmd, rayTransferStage, rayTransferStage, vk.AccessFlags(vc.AccessTransferWriteBit), vk.AccessFlags(vc.AccessTransferReadBit))
+		for i := range s.pending {
+			if i != 0 {
+				// Reuse one staging region and one scratch region across the
+				// complete batch, even when the scene has many unique meshes.
+				f.sync(cmd, rayBuildStage, rayTransferStage|rayBuildStage, rayWrite|rayRead, rayRead|rayWrite)
+			}
+			s.pending[i].record(cmd, f, rayScratch(f.bottomScratch.address, alignment))
+		}
+		s.stats.BLASBuilds = len(s.pending)
+	}
+	// Also covers BLAS built by an earlier submission and TLAS refits.
+	f.sync(cmd, rayBuildStage, rayBuildStage, rayWrite, rayRead|rayWrite)
+	f.record(cmd, top, count, f.top.handle, rayScratch(f.scratch.address, alignment))
+	f.sync(cmd, rayBuildStage, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit|vc.PipelineStageFragmentShaderBit), rayWrite, rayRead)
+	s.stats.TLASBuilds = 1
+	return f.top.handle, nil
+}
