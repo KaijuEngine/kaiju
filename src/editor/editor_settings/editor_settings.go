@@ -46,6 +46,7 @@ type Settings struct {
 	ShowFirstTimePopups bool `default:"true" label:"Show First Time Popups"`
 	EditorCamera        EditorCameraSettings
 	Snapping            SnapSettings
+	Gizmo               GizmoSettings
 	BuildTools          BuildToolSettings
 	MCP                 MCPSettings                   `visible:"false" label:"MCP"`
 	ActionBindings      []editor_action.ActionBinding `visible:"false" label:"Action Bindings"`
@@ -83,6 +84,15 @@ type SnapSettings struct {
 	ScaleIncrement     float32
 }
 
+type GizmoSettings struct {
+	Size, Thickness, HitRadius float32
+	Opacity, Animation         float32
+}
+
+func DefaultGizmoSettings() GizmoSettings {
+	return GizmoSettings{Size: 106, Thickness: 3, HitRadius: 9, Opacity: 1, Animation: 1}
+}
+
 type BuildToolSettings struct {
 	AndroidNDK string `label:"Android NDK"`
 	JavaHome   string
@@ -115,6 +125,7 @@ func (s *Settings) setDefaults() {
 	s.EditorCamera.FlyBoostMultiplier = 4
 	s.EditorCamera.FlyXSensitivity = 0.2
 	s.EditorCamera.FlyYSensitivity = 0.2
+	s.Gizmo = DefaultGizmoSettings()
 	s.NormalizeMCP()
 }
 

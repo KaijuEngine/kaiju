@@ -6,6 +6,7 @@ import (
 	"image"
 
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/gpu_types"
@@ -13,8 +14,7 @@ import (
 
 var errVFXViewportUnavailable = errors.New("preview viewport has no completed opaque frame")
 
-// capturePreviewViewport reads the shared perspective target independently of
-// the UI composite. Both VFX and Materials settle their previews before use.
+// Read the active workspace's preview target independently of the UI composite.
 func (l *liveAdapter) capturePreviewViewport(ctx context.Context, settle int) (*image.RGBA, error) {
 	type result struct {
 		img *image.RGBA
@@ -26,7 +26,12 @@ func (l *liveAdapter) capturePreviewViewport(ctx context.Context, settle int) (*
 		if ctx.Err() != nil {
 			return
 		}
-		view := l.ed.stageView.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+		var view *rendering.RenderView
+		if w, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
+			view = w.PreviewRenderView()
+		} else {
+			view = l.ed.stageView.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+		}
 		if view == nil {
 			done <- result{err: errVFXViewportUnavailable}
 			return

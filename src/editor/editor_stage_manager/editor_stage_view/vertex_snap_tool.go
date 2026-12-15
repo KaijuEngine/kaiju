@@ -153,7 +153,7 @@ func (t *VertexSnapTool) commitDrag(host *engine.Host) {
 	t.dragging = false
 	if t.transformManager.memento != nil && len(t.transformManager.memento.entities) > 0 {
 		t.transformManager.history.Add(t.transformManager.memento)
-		t.transformManager.manager.RefitBVH(t.transformManager.memento.entities[0])
+		t.transformManager.memento.refit()
 	}
 	t.transformManager.memento = nil
 	t.targetMarker.Hide()
@@ -163,14 +163,8 @@ func (t *VertexSnapTool) cancelDrag() {
 	t.dragging = false
 	memento := t.transformManager.memento
 	if memento != nil {
-		for i, e := range memento.entities {
-			e.Transform.SetWorldPosition(memento.from[i].position)
-			e.Transform.SetWorldRotation(memento.from[i].rotation)
-			e.Transform.SetWorldScale(memento.from[i].scale)
-		}
-		if len(memento.entities) > 0 {
-			t.transformManager.manager.RefitBVH(memento.entities[0])
-		}
+		memento.apply(memento.from)
+		memento.refit()
 	}
 	t.transformManager.memento = nil
 	t.Hide()

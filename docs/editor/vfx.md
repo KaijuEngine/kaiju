@@ -89,10 +89,9 @@ and pillars belong to the integration scene.
 Open [Helix Conduit](../examples/vfx/helix-conduit.vfx) to try the six
 advanced renderers together. Pause at one second. Solo **Ion helix** and
 change **Turns** to −4, then clear solo to see it wrap the core. Toggle
-**Lens** to compare the refracted image. The **Floor auto** control adds
-a temporary lit checkerboard for effects with light, decal or distortion
-layers. Click it to switch the floor off or force it on. The floor belongs
-to the preview and stays out of the stage, effect file and undo history.
+**Lens** to compare the refracted image. Choose **Floor** in the preview
+environment menu to add a lit checkerboard behind the effect. The floor
+stays out of the stage, effect file and undo history.
 
 ### Start with a preset in code
 
@@ -186,7 +185,18 @@ button cycles through 0.25×, 0.5×, 1× and 2×. Step buttons advance or
 rewind by one 60 Hz tick. Backward seeks and committed edits replay the
 seeded simulation from the start, spreading long seeks across frames.
 
-The viewport uses the Stage camera controls. **Frame** recenters the view.
+VFX has its own camera with the same navigation controls as Stage.
+Opening an effect frames it once, leaving you free to pan, orbit and zoom.
+Choose **Frame** to fit the visible layers again after editing. The fit
+estimates the extent of motion, so a late burst or a very large effect
+may need a manual zoom adjustment.
+
+Each time you enter VFX, the environment starts at **Empty** with the grid
+off. Choose **Floor** for a lit surface, **Auto floor** to add it only for
+decals, lights, distortion or depth collisions, or **Stage** to see the
+current scene without editor gizmos. **Follow selection** controls where
+the effect plays independently of this menu.
+
 Click **Night** to cycle through studio and daylight backgrounds. Exposure,
 grid visibility and **Reverse wind** are preview controls. To save a wind
 direction, edit the three **Wind** fields. Comparison pauses the preview and
@@ -549,8 +559,8 @@ surfaces use absolute world coordinates. An initial overlap can escape.
 * `sphere` uses `center` and a positive `radius`.
 * `box` uses `center` and three positive axis-aligned `halfExtents`.
 * `depth` uses the active view's opaque depth buffer for GPU bounce or slide.
-  The preview floor appears automatically. CPU playback uses the scene query.
-  Try [Ember Rain](../examples/vfx/ember-rain.vfx) and toggle the floor.
+  Choose **Floor** or **Auto floor** to give the preview a collision surface.
+  CPU playback uses the scene query. Try [Ember Rain](../examples/vfx/ember-rain.vfx).
 * `scene` calls a synchronous game query. Engine playback uses active stage
   physics by default. A standalone `vfx.Player` or headless preview has no
   scene query by default. Without a query the particle passes through.

@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -53,6 +54,10 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 	result["tags"] = slices.Sorted(maps.Keys(cc.Config.Tags))
 	result["inheritedTags"] = slices.Sorted(maps.Keys(cc.Defaults.Tags))
 	result["filter"] = cc.Filter()
+	if cc.CanSetTextureFilter() {
+		result["filterMode"] = cmp.Or(cc.Config.Filter, "Inherit")
+		result["inheritedFilter"] = cc.Defaults.Filter
+	}
 	if d.Files == nil || cc.Virtual {
 		return result, nil
 	}
@@ -75,6 +80,24 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 		result[strings.ToLower(cc.Config.Type)] = target
 	}
 	return result, nil
+}
+
+// SetTextureFilter runs at commit, under the editor or headless project lock.
+func (d *Document) SetTextureFilter(id, mode string) (args, error) {
+	if d.Files == nil || d.Cache == nil {
+		return nil, errors.New("project assets unavailable")
+	}
+	if d.source != nil {
+		release, err := acquireLock(d.Files.Root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	if err := d.Cache.SetTextureFilter(d.Files, id, mode); err != nil {
+		return nil, err
+	}
+	return args{"id": id, "updated": true, "filterMode": mode}, nil
 }
 
 func (d *Document) readAssetDocument(cc db.CachedContent, target any) error {

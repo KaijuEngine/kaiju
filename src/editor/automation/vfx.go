@@ -228,7 +228,7 @@ func effectCall(b *batch, name string, a Args) (any, error) {
 		for key, value := range a {
 			_, text := value.(string)
 			_, flag := value.(bool)
-			if !(key == "volume" && flag || (key == "entity" || key == "joint") && text) {
+			if !(key == "volume" && flag || (key == "entity" || key == "joint" || key == "environment") && text) {
 				return nil, fmt.Errorf("invalid VFX context option %q", key)
 			}
 		}

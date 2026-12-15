@@ -34,7 +34,8 @@ func (l *liveAdapter) invokeVFX(name string, a session.Args) (any, error) {
 		id, _ := a["entity"].(string)
 		joint, _ := a["joint"].(string)
 		volume, _ := a["volume"].(bool)
-		if err := w.PreviewContext(id, joint, volume); err != nil {
+		environment, _ := a["environment"].(string)
+		if err := w.PreviewContextWithEnvironment(id, joint, volume, environment); err != nil {
 			return nil, err
 		}
 		return w.AutomationState(false)

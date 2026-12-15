@@ -90,6 +90,15 @@
 						<div class="stat"><span>Size</span><span id="entrySize">Size</span></div>
 						<div class="stat"><span>Modified</span><span id="entryModified">Date</span></div>
 					</div>
+					<div id="textureFilterSettings" style="width: 100%;">
+						<div class="label">Texture filter</div>
+						<select id="textureFilterMode" onchange="changeTextureFilter">
+							<option value="Inherit" selected>Inherit</option>
+							<option value="Linear">Linear</option>
+							<option value="Nearest">Nearest</option>
+						</select>
+						<div id="textureFilterStatus" class="label">Use the engine default</div>
+					</div>
 					<div id="meshGeometrySettings" style="width: 100%;">
 						<div class="label">Virtualized Geometry</div>
 						<select id="meshGeometryMode" onchange="changeGeometry" title="Applies to the entire source mesh, including all submeshes">

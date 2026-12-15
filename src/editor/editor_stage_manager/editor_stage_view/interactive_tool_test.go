@@ -1,6 +1,9 @@
 package editor_stage_view
 
-import "testing"
+import (
+	"kaijuengine.com/platform/hid"
+	"testing"
+)
 
 type testViewportOwner struct{}
 
@@ -22,11 +25,11 @@ func TestInteractiveViewportOwnership(t *testing.T) {
 		t.Fatal("activated outside an open viewport")
 	}
 	v.open = true
-	v.transformMan.isBusy = true
-	if v.BeginInteractiveTool(tool) {
+	busy, _ := gizmoTestView(ToolStateMove)
+	gizmoInput(busy, 400, 300, hid.MousePress)
+	if !busy.IsManipulatingGizmo() || busy.BeginInteractiveTool(tool) {
 		t.Fatal("interrupted an active transform")
 	}
-	v.transformMan.isBusy = false
 	v.SetViewportToolOwner(testViewportOwner{})
 	v.StopInteractiveTool()
 	if v.BeginInteractiveTool(tool) {

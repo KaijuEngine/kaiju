@@ -128,6 +128,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
 			"changeGeometry":      w.changeVirtualizedGeometry,
+			"changeTextureFilter": w.changeTextureFilter,
 			"entryMouseEnter":     w.tooltip.Enter,
 			"entryMouseMove":      w.tooltip.Move,
 			"entryMouseLeave":     w.tooltip.Leave,
@@ -164,6 +165,7 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 	edEvts := w.editor.Events()
 	edEvts.OnContentAdded.Add(w.addContent)
 	edEvts.OnContentRefreshed.Add(w.refreshContent)
+	edEvts.OnContentChangesSaved.Add(w.refreshTextureFilter)
 	edEvts.OnContentRemoved.Add(w.removeContentView)
 	edEvts.OnFocusContent.Add(w.focusContent)
 	edEvts.OnContentPreviewGenerated.Add(w.contentPreviewGenerated)
@@ -415,6 +417,10 @@ func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_datab
 			isTransparent := tex.ReadPendingDataForTransparency()
 			w.Host.RunOnMainThread(func() {
 				if current, ok := w.Doc.GetElementById(cc.Id()); ok && current == e {
+					// An earlier filter's preview may finish after a new selection.
+					if latest, _ := w.Host.TextureCache().Find(cc.Id(), textures.TextureFilterLinear); latest != tex {
+						return
+					}
 					w.setPreview(e, tex)
 					if isTransparent {
 						entryPreview(e).UIPanel.SetUseBlending(true)
@@ -990,7 +996,16 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 	ed := ""
 	path, ok := w.contentSourcePath(cc)
 	switch cc.Config.Type {
-	case content_database.Html{}.TypeName(), content_database.Css{}.TypeName(), content_database.Kui{}.TypeName():
+	case content_database.Material{}.TypeName():
+		if studio, ok := w.editor.Workspace("material"); ok {
+			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
+				return
+			}
+		}
+		fallthrough
+	case content_database.RenderPass{}.TypeName(), content_database.ShaderPipeline{}.TypeName(),
+		content_database.Shader{}.TypeName(), content_database.Html{}.TypeName(), content_database.Css{}.TypeName(),
+		content_database.Kui{}.TypeName():
 		ed = w.editor.Settings().CodeEditor
 	case content_database.Mesh{}.TypeName():
 		ed = w.editor.Settings().MeshEditor
@@ -1002,20 +1017,6 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().ImageEditor
 	case content_database.Effect{}.TypeName():
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
-		return
-	case content_database.Material{}.TypeName():
-		if studio, ok := w.editor.Workspace("material"); ok {
-			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
-				return
-			}
-		}
-		fallthrough
-	case content_database.RenderPass{}.TypeName():
-		fallthrough
-	case content_database.ShaderPipeline{}.TypeName():
-		fallthrough
-	case content_database.Shader{}.TypeName():
-		w.editor.Events().OnRequestOpenVulkanSpec.Execute(cc.Id())
 		return
 	case content_database.Stage{}.TypeName():
 		w.editor.Events().OnRequestOpenStage.Execute(cc.Id())

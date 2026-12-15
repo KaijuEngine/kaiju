@@ -12,33 +12,21 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-func TestRotationGizmoDragRotationPreservesSnapForCommit(t *testing.T) {
-	t.Parallel()
-
-	tool := RotationTool{
-		TransformGizmo: TransformGizmo{
-			currentAxis: matrix.Vz,
-			dragging:    true,
-		},
-		rotationDelta: matrix.Deg2Rad(93.061),
-	}
-	committed := matrix.Vec4Zero()
-	tool.OnDragEnd.Add(func(rotation matrix.Vec4) {
-		committed = rotation
-	})
-
-	tool.endDrag(true, 15)
-
-	if !matrix.Approx(committed.W(), 90) {
-		t.Fatalf("committed drag rotation = %v degrees, want 90", committed.W())
-	}
-	if committed.AsVec3() != matrix.Vec3Backward() {
-		t.Fatalf("committed drag axis = %v, want %v", committed.AsVec3(), matrix.Vec3Backward())
-	}
-	if tool.dragging {
-		t.Fatal("rotation gizmo remained in dragging state after commit")
-	}
-	if !matrix.Approx(tool.rotationDelta, 0) {
-		t.Fatalf("rotation delta after commit = %v, want 0", tool.rotationDelta)
+func TestRotationSnappedPreviewAndTurns(t *testing.T) {
+	f := testFrame(t, false, matrix.Vec2{800, 600}, matrix.Vec3Zero())
+	f.snap = 15
+	d := gizmoDrag{handle: gizmoHandle{kind: ToolStateRotate, axis: 2}, start: f.center.Add(matrix.Vec2{90, 0})}
+	d.last = d.start
+	for i := 1; i <= 5; i++ {
+		a := matrix.Deg2Rad(matrix.Float(i)*90 + 3)
+		f.cursor = f.center.Add(matrix.Vec2{matrix.Cos(a) * 90, matrix.Sin(a) * 90})
+		q := d.rotate(&f, 1, 0, false)
+		if f.angle != matrix.Float(90*i) {
+			t.Fatalf("angle %v", f.angle)
+		}
+		if i == 5 && !matrix.Vec3ApproxTo(q.MultiplyVec3(matrix.Vec3Right()), matrix.Vec3Up(), .001) {
+			t.Fatalf("rotation %v", q)
+		}
+		d.last = f.cursor
 	}
 }

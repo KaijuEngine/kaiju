@@ -36,7 +36,7 @@ type Manager struct {
 	modalLayerChanged          bool
 	Host                       *engine.Host
 	Group                      Group
-	pools                      pooling.PoolGroup[UI]
+	pools                      pooling.AtomicPoolGroup[UI] // Parallel layout roots can allocate controls such as scrollbars.
 	itrRoots                   []*UI
 	itrAll                     []*UI
 	updateId                   engine.UpdateId
@@ -186,7 +186,11 @@ func (man *Manager) update(deltaTime float64) {
 	default:
 		man.updateIdle()
 	}
+	if input.pressed {
+		man.Group.dragSource = man.pressedDragSource()
+	}
 	if input.released {
+		man.Group.dragSource = nil
 		man.releaseHolders()
 	}
 	// Rooted previews can attach elements from another manager. Finish layout
@@ -598,6 +602,26 @@ func (man *Manager) AnyHovered() bool {
 		}
 	}
 	return false
+}
+
+// Choose the drag source where the press landed. By the time the cursor
+// crosses the drag threshold it may be over a different, higher panel.
+// A draggable element can be transparent, but cannot drag through a panel
+// that blocked the original press.
+func (man *Manager) pressedDragSource() *UI {
+	var top *UI
+	for _, chunk := range man.engaged {
+		for _, e := range chunk {
+			if !e.flags.hovering() || (top != nil && !e.IsInFrontOf(top)) {
+				continue
+			}
+			if (e.flags.isDown() && e.hasEvent(EventTypeDragStart)) ||
+				(e.hoveredWithBackground() && !e.ToPanel().PanelData().flags.allowClickThrough()) {
+				top = e
+			}
+		}
+	}
+	return top
 }
 
 // appendHovered appends the elements Hovered returns to dst, so callers that

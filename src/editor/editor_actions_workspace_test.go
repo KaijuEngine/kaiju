@@ -7,9 +7,11 @@
 package editor
 
 import (
+	"slices"
 	"testing"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
@@ -35,6 +37,28 @@ func (w *workspaceActionTestWorkspace) Blur()                              {}
 func (w *workspaceActionTestWorkspace) Hotkeys() []common_workspace.HotKey { return nil }
 func (w *workspaceActionTestWorkspace) Update(float64)                     {}
 func (w *workspaceActionTestWorkspace) IsFocusedOnInput() bool             { return false }
+
+func TestMaterialWorkspaceReplacesLegacyVulkanTab(t *testing.T) {
+	ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
+	ed.settings.Workspaces = []editor_settings.WorkspaceConfig{{ID: "vulkan", Enabled: true}}
+	ed.history.Initialize(8)
+	ed.initializeActions()
+	ed.reconcileWorkspaces()
+
+	for _, cfg := range ed.settings.Workspaces {
+		if cfg.ID == "vulkan" {
+			t.Fatal("legacy Vulkan tab persisted in workspace settings")
+		}
+	}
+	if slices.Contains(defaultWorkspaceOrder, "vulkan") || !slices.Contains(ed.workspaceOrder, "material") {
+		t.Fatalf("unexpected workspace order %v", ed.workspaceOrder)
+	}
+	for id, want := range map[string]bool{"material": true, "vulkan": false} {
+		if _, ok := ed.Actions().Registry().Definition(openWorkspaceActionID(id)); ok != want {
+			t.Errorf("workspace action %q registered = %v, want %v", id, ok, want)
+		}
+	}
+}
 
 func TestWorkspaceActionRegisteredForRegisteredWorkspace(t *testing.T) {
 	workspace := &workspaceActionTestWorkspace{

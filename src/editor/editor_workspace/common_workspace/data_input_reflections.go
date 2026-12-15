@@ -23,9 +23,8 @@ import (
 )
 
 type DataUISection struct {
-	Name      string
-	GroupName string // This is added just for material window, maybe better way?
-	Fields    []DataUISectionField
+	Name   string
+	Fields []DataUISectionField
 }
 
 type DataUISectionField struct {

@@ -33,10 +33,16 @@ func TestTransformHistoryRestoresChildInWorldSpace(t *testing.T) {
 		rotation: child.Transform.WorldRotation(),
 		scale:    child.Transform.WorldScale(),
 	}
-	child.Transform.SetWorldPosition(original.position.Add(matrix.NewVec3(5, 0, 0)))
-	history := transformHistory{entities: []*editor_stage_manager.StageEntity{child}}
-
-	history.apply([]transformHistoryPRS{original})
+	view := newTransformTestView()
+	view.manager.SelectEntity(child)
+	view.transformMan.setupMemento()
+	history := view.transformMan.memento
+	history.to[0].position = original.position.Add(matrix.NewVec3(5, 0, 0))
+	history.Redo()
+	if !matrix.Vec3Approx(child.Transform.WorldPosition(), history.to[0].position) {
+		t.Fatal("child was not moved in world space")
+	}
+	history.Undo()
 
 	if !matrix.Vec3Approx(child.Transform.WorldPosition(), original.position) {
 		t.Fatalf("restored world position = %v, want %v", child.Transform.WorldPosition(), original.position)

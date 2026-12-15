@@ -62,27 +62,31 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 - Preview assets before placement
 
 ## Transform Tools
-Transform tools allow precise manipulation of selected entities through visual gizmos:
 
-### Translation Tool (Move)
-- Red arrow: X-axis movement
-- Green arrow: Y-axis movement
-- Blue arrow: Z-axis movement
+Choose **Move** (`W`), **Rotate** (`E`), **Scale** (`R`), or **Unified** (`T`) with the pointer over the viewport. You can also use the Stage toolbar. The active tool stays selected when you clear the selection. Choose **Select** or toggle the same tool again to hide it.
 
-### Rotation Tool
-- Red circle: X-axis rotation
-- Green circle: Y-axis rotation
-- Blue circle: Z-axis rotation
+The gizmo appears at the last selected entity in the active pane. Red, green, and blue represent world X, Y, and Z. Hover near a shaft or ring to see which handle will respond. In perspective, an axis facing the camera has a dot or cross at its end. Drag it vertically.
 
-### Scaling Tool
-- Red box: X-axis scaling
-- Green box: Y-axis scaling
-- Blue box: Z-axis scaling
+| Tool | Handles |
+| --- | --- |
+| Move | Drag an arrow or its shaft along an axis. Drag a colored square in its plane, or the white center parallel to the screen. A ruler and the original bounds show displacement. |
+| Rotate | Drag a colored ring around its axis. Drag the outer white ring for view rotation, or scrub the center horizontally. Hold `L` as you grab the center for trackball rotation. Moving farther from the center gives finer angular control on the rings. |
+| Scale | Drag a box or shaft along an axis, a plane handle along two axes, or the center diamond diagonally up and right to grow uniformly. The opposite direction shrinks the selection. |
+| Unified | Arrows move, arcs rotate, and boxes scale. The center and planes move by default. Hold `L` when grabbing either to scale. |
 
-### Tool Usage
-Choose **Move**, **Rotate**, or **Scale** on the toolbar before or after selecting an entity. The active tool stays highlighted when you clear the selection. Its gizmo appears on the last selected entity. Drag a handle to transform the selection, or hold `Ctrl` while dragging to snap.
+### Precision and placement
 
-Choose **Select** or toggle the active tool again to hide the gizmo. The shortcuts below work with the pointer over the viewport.
+- Hold `Q` before grabbing to expand the tool. Press `B` to bring the handles to the pointer for one drag. The tether points back to the actual pivot.
+- Hold `I` and drag directly on a selected mesh to choose the closest projected axis from your initial direction.
+- Hold `K` and drag the center to place a temporary pivot on a vertex, edge, corner, origin, or surface. It stays when you change tools. Press `Escape` outside a drag or change selection to reset it.
+- Press `X`, `Y`, or `Z` during a drag to constrain it. Repeat the key to return to the center operation. With Move or Scale, `Shift` plus an axis excludes it.
+- Press `Shift` after grabbing for fine adjustments. Holding it **before** starting a Move drag leaves a duplicate at the original position.
+- Hold `Ctrl` (Command on macOS) for increment snapping. Set increments under **Settings → Editor → Snapping**. Zero uses 1 m, 15°, and 0.1× respectively.
+- During Move, hold `N` to preview and snap to nearby centers, edges, vertices, origins, or equal gaps. Hold `U` to place on a surface instead. Add `A` to align the last selected object's up axis with the surface normal. Scroll for height or hold `R` while scrolling for rotation. Keep placement keys down through release.
+- Type a distance, angle in degrees, or scale factor during a drag. Try `25cm`, `360/7`, or `*1.5`. Use Backspace to correct or Delete to clear. Enter or release commits a valid preview in one undo step. Escape cancels. An incomplete expression cancels on release.
+- Adjust size, line thickness, hit radius, opacity, and animation under **Settings → Editor → Transform gizmos**.
+
+Nonuniform world scaling of a rotated object uses the lengths of its stretched local axes. The transform stores rotation and scale without shear. Surface placement uses resident mesh geometry, which can be coarser than the visible detail on streamed assets.
 
 ## Hotkeys
 
@@ -92,6 +96,7 @@ Choose **Select** or toggle the active tool again to hide the gizmo. The shortcu
 | `W` | Move tool |
 | `E` | Rotate tool |
 | `R` | Scale tool |
+| `T` | Unified transform tool |
 | `Alt+W` | Wireframe move |
 | `Alt+E` | Wireframe rotate |
 | `Alt+R` | Wireframe scale |

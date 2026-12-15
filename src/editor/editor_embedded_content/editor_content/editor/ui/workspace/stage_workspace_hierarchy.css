@@ -11,6 +11,8 @@
 }
 .entryHeader:hover { background-color: #393532; color: white; }
 .hierarchyEntrySelected > .entryHeader, .hierarchyEntryDragHover > .entryHeader { background-color: #4E322C; color: white; }
+.hierarchyEntryDragBefore > .entryHeader { box-shadow: inset 0 2px 0 #EFB09D; }
+.hierarchyEntryDragAfter > .entryHeader { box-shadow: inset 0 -2px 0 #EFB09D; }
 .entryHeader .icon { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 16px; color: #BCB6B1; }
 .entryActionIcon { position: absolute; top: 0; width: 21px; cursor: pointer; }
 .entryHeader .entryActionIcon { color: transparent; }
@@ -26,4 +28,4 @@
 	display: flex; align-items: center; height: 100%; pointer-events: none;
 }
 .entryName span { width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#hierarchyDragPreview { position: absolute; width: 32px; height: 32px; z-index: 10; }
+#hierarchyDragPreview { position: absolute; width: 32px; height: 32px; z-index: 10; pointer-events: none; }

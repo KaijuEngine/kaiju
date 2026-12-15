@@ -223,7 +223,6 @@ func (v *StageView) activeCamera() *editor_controls.EditorCamera {
 func (v *StageView) bindActiveViewportCamera() {
 	camera := v.activeCamera()
 	camera.UseAsPrimary(v.host)
-	v.transformMan.cameraModeChanged(camera.Mode())
 	if viewport := v.activeStageViewport(); viewport != nil {
 		v.viewport = viewport.bounds
 		if viewport.renderView != nil {

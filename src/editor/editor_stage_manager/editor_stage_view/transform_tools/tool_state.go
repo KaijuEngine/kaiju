@@ -13,4 +13,5 @@ const (
 	ToolStateMove
 	ToolStateRotate
 	ToolStateScale
+	ToolStateUnified
 )

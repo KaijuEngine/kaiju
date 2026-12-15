@@ -5,7 +5,7 @@ Open **Gallery** next to **Effect library**. The preset browser shows the instal
 ## Try an effect without changing your draft
 
 1. Pick a card. The central viewport runs a separate Vulkan playback. **Play** or Space starts it. Drag the playhead to inspect a specific moment.
-2. Try **Front**, **Side**, **Back** and the three lighting environments. **Fit view** frames the sampled bounds. **Overdraw** reveals areas with overlapping transparent particles. The layer, slot, live and dropped counts refer to the playback on screen.
+2. Try **Front**, **Side**, **Back** and the three lighting environments. The gallery fits the sampled bounds when they are ready. **Reset view** returns to the working camera's framing and **Fit view** fits the samples again. **Overdraw** reveals areas with overlapping transparent particles. The layer, slot, live and dropped counts refer to the playback on screen.
 3. Click a frame in the bottom strip or use **Jump to largest change** to inspect a transition. A variation and the working draft use the same sample times and framing. **Show draft** and **Show variation** switch the viewport at the same time. The strip always describes the candidate.
 4. **Back to editor** restores your draft, playhead and camera. **Open preset** uses the editor's unsaved-change prompt before opening an editable copy. **Apply variation** replaces the current document's source in one undoable edit. It respects layer locks and keeps the current asset's identity. Review the result before saving.
 

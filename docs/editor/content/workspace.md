@@ -54,11 +54,14 @@ converter for projects with the former paired content and configuration folders.
 
 ## Folder settings
 
-Select a folder and choose **Folder settings**. Enter a filter followed by
-optional comma-separated tags, for example `Nearest, pixel, characters`.
-Choose `Inherit` to use the parent's filter, or `Linear` to override it.
-Parent tags accumulate. The closest explicit texture filter wins, and a
-per-file filter in the manifest has priority over all folder settings.
+Select a folder and choose **Folder settings** to set its texture filter
+and add default tags. Parent tags accumulate. **Inherit** uses the closest
+parent filter, or the engine default if no folder sets one.
+
+To override the filter for one texture file, select it and use **Details →
+Texture filter**. Choose **Linear** to smooth pixel edges or **Nearest** to
+keep them sharp. The change saves immediately and takes priority over folder
+settings. Choose **Inherit** to remove the override and follow the folder again.
 
 A manifest might look like this, with IDs shortened for clarity.
 

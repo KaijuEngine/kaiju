@@ -9,39 +9,64 @@ package transform_tools
 import (
 	"testing"
 
+	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/matrix"
 )
 
-func TestTranslationToolDefaultModeShowsAllHandles(t *testing.T) {
-	tool := TranslationTool{}
-	for axis := range 3 {
-		if !tool.axisVisible(axis) {
-			t.Fatalf("default mode axisVisible(%d) = false, want true", axis)
+func TestTranslateAxisPlaneDepthAndScreen(t *testing.T) {
+	f := testFrame(t, true, matrix.Vec2{800, 600}, matrix.Vec3Zero())
+	for _, tc := range []struct {
+		axis  int
+		plane bool
+		want  matrix.Vec3
+	}{
+		{0, false, matrix.Vec3{.2, 0, 0}},
+		{2, false, matrix.Vec3{0, 0, .3}},
+		{2, true, matrix.Vec3{.2, .3, 0}},
+		{3, false, matrix.Vec3{.2, .3, 0}},
+	} {
+		h := gizmoHandle{kind: ToolStateMove, axis: tc.axis, plane: tc.plane}
+		got := moveVector(&f, h, matrix.Vec2{20, 30})
+		if !matrix.Vec3Approx(got, tc.want) {
+			t.Errorf("%+v got %v", tc, got)
 		}
-	}
-	if axis, ok := tool.planarTranslationPlaneAxis(); ok {
-		t.Fatalf("default mode planarTranslationPlaneAxis = %d, true; want no planar override", axis)
 	}
 }
 
-func TestTranslationToolPlaneDragNormals(t *testing.T) {
-	tests := []struct {
-		name string
-		axis int
-		want matrix.Vec3
-	}{
-		{name: "xy plane", axis: matrix.Vx, want: matrix.Vec3Forward()},
-		{name: "yz plane", axis: matrix.Vy, want: matrix.Vec3Right()},
-		{name: "xz plane", axis: matrix.Vz, want: matrix.Vec3Up()},
+func TestPerspectiveDragTracksCursor(t *testing.T) {
+	f := testFrame(t, false, matrix.Vec2{800, 600}, matrix.Vec3Zero())
+	f.cam.SetPositionAndLookAt(matrix.Vec3{6, 4, 8}, matrix.Vec3Zero())
+	if !f.setup(f.cam, editor_controls.EditorCameraMode3d, f.size, matrix.Vec3{.5, .2, 0}, editor_settings.DefaultGizmoSettings()) {
+		t.Fatal("frame")
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			tool := TranslationTool{}
-			tool.currentAxis = tt.axis
-			tool.currentType = TRANSLATION_TYPE_PLANE
-			if got := tool.dragPlaneNormal(nil, matrix.Vec3Zero()); got != tt.want {
-				t.Fatalf("dragPlaneNormal = %v; want %v", got, tt.want)
+	for _, want := range []matrix.Vec3{{2, 0, 0}, {2, 1, 0}} {
+		h := gizmoHandle{kind: ToolStateMove, axis: 0}
+		if want.Y() != 0 {
+			h.axis = 2
+			h.plane = true
+		}
+		m := f.project(f.pivot.Add(want)).Subtract(f.center)
+		got := moveVector(&f, h, m)
+		if !matrix.Vec3ApproxTo(got, want, .001) {
+			t.Fatalf("drag %v got %v want %v", m, got, want)
+		}
+	}
+}
+
+func TestScaleReciprocalAndPlanes(t *testing.T) {
+	f := testFrame(t, true, matrix.Vec2{800, 600}, matrix.Vec3Zero())
+	for _, h := range []gizmoHandle{{axis: 0}, {axis: 2, plane: true}, {axis: 3}} {
+		m := matrix.Vec2{106, 106}
+		plus := scaleVector(&f, h, m, 0, 0, false)
+		minus := scaleVector(&f, h, m.Negative(), 0, 0, false)
+		if !matrix.Vec3Approx(plus.Multiply(minus), matrix.Vec3One()) {
+			t.Errorf("not reciprocal %v %v", plus, minus)
+		}
+		for i, v := range plus {
+			if (v > 1) != (i == 0 || i == 1 && h.plane || h.axis == 3) {
+				t.Errorf("bad scale %v for %+v", plus, h)
 			}
-		})
+		}
 	}
 }

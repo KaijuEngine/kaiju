@@ -1,7 +1,8 @@
 # GPU collisions
 
-Open [Ember Rain](../examples/vfx/ember-rain.vfx) in the VFX workspace. Copper
-trails bounce and coals slide on the preview floor. Turn **Floor** off and
+Open [Ember Rain](../examples/vfx/ember-rain.vfx) in the VFX workspace and
+choose **Floor** in the environment menu. Copper trails bounce and coals
+slide on the preview floor. Choose **Empty** and
 restart playback to see the embers fall freely. In a stage, the same effect
 can hit visible opaque meshes without any physics bodies.
 

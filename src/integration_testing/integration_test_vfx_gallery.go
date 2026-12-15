@@ -91,9 +91,11 @@ func testVFXGallery(host *engine.Host) {
 				if get("galleryRange").InnerLabel().Text() == "" || cards[len(cards)-1].Children[0].UIPanel.Color() != matrix.ColorWhite() {
 					break
 				}
+				check(get("galleryFit").InnerLabel().Text() == "Reset view", "auto frame")
 				sample("integration_test_vfx_gallery.png")
 				click("galleryFit")
-				check(get("galleryFit").InnerLabel().Text() == "Reset view", "auto frame")
+				check(get("galleryFit").InnerLabel().Text() == "Fit view", "reset framing")
+				click("galleryFit")
 				click("galleryOverdraw")
 				check(get("galleryOverdraw").InnerLabel().Text() == "Full color", "overdraw")
 				step++

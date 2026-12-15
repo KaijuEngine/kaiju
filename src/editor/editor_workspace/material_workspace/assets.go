@@ -71,8 +71,8 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 	w.status("Drag to orbit. Scroll to zoom. Compare pins the current view.")
 }
 
-// OpenMaterial returns false for native materials so Content can dispatch
-// them to Vulkan. A broken Studio source never falls through to native editing.
+// OpenMaterial returns false for native materials so Content can open their
+// source in the code editor. Studio handles errors in embedded graphs itself.
 func (w *Workspace) OpenMaterial(id string) bool {
 	raw, err := w.read(id)
 	if err != nil {

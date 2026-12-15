@@ -7,12 +7,158 @@
 package stage_workspace
 
 import (
+	"runtime"
 	"slices"
 	"testing"
 
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	_ "kaijuengine.com/engine/ui/markup/css/properties"
+	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 )
+
+func TestHierarchyPointerDrag(t *testing.T) {
+	db, err := assets.NewFileDatabase("../../editor_embedded_content/editor_content")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	host := engine.NewHost("Hierarchy", nil, db)
+	*host.TextureCache() = rendering.NewTextureCache(nil, db)
+	host.Window = windowing.NewHeadless(1280, 720)
+	host.UIUpdater, host.UILateUpdater = engine.NewUpdater(), engine.NewUpdater()
+	host.UIThreads().Start()
+	host.Threads().Start()
+	defer host.UIThreads().Stop()
+	defer host.Threads().Stop()
+	defer windowing.SetDragData(nil)
+	manager := &ui.Manager{}
+	manager.Init(host)
+	editor := &propertyEditor{}
+	editor.history.Initialize(20)
+	w := &StageWorkspace{ed: editor, stageView: &editor_stage_view.StageView{}}
+	defer runtime.KeepAlive(w)
+	w.Host = host
+	man := w.stageView.Manager()
+	man.Initialize(host, editor.History(), nil)
+	hui := &w.hierarchyUI
+	w.hierarchyDoc, err = markup.DocumentFromHTMLAssetWithCSS(manager,
+		"editor/ui/workspace/stage_workspace_hierarchy.go.html",
+		":root { --ed-menu-bar-height: 0px; --ed-status-bar-height: 0px; }", nil, hui.setupFuncs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hui.setup(w)
+	hui.open()
+	a := man.AddEntity("A", matrix.Vec3Zero())
+	b := man.AddEntity("B", matrix.Vec3Zero())
+	c := man.AddEntity("C", matrix.Vec3Zero())
+	ra, _ := hui.entityRow(a)
+	rb, _ := hui.entityRow(b)
+	rc, _ := hui.entityRow(c)
+	mouse := &host.Window.Mouse
+	frame := func() {
+		host.Window.Cursor.Poll()
+		host.UIUpdater.Update(1.0 / 60)
+		host.UILateUpdater.Update(1.0 / 60)
+		host.WorkGroup().Execute(matrix.TransformWorkGroup, host.Threads())
+		host.WorkGroup().Execute(matrix.TransformResetWorkGroup, host.Threads())
+		mouse.EndUpdate()
+	}
+	for range 4 {
+		frame()
+	}
+	above := func(first, second *document.Element) bool {
+		return entryHeader(first).UI.Entity().Transform.WorldPosition().Y() >
+			entryHeader(second).UI.Entity().Transform.WorldPosition().Y()
+	}
+	drag := func(from, to *document.Element, dy matrix.Float) {
+		t.Helper()
+		start := entryName(from).UI.Entity().Transform.WorldPosition()
+		target := hui.entityList
+		if to != nil {
+			target = entryHeader(to)
+		}
+		end := target.UI.Entity().Transform.WorldPosition()
+		mouse.SetPosition(640+start.X(), 360-start.Y(), 1280, 720)
+		frame()
+		mouse.SetDown(hid.MouseButtonLeft)
+		frame()
+		mouse.SetPosition(646+start.X(), 360-start.Y(), 1280, 720)
+		frame()
+		data, ok := windowing.DragData().(HierarchyEntityDragData)
+		if !ok || !slices.Contains(data.ids, from.Attribute("id")) {
+			t.Fatalf("drag from %s did not start at %v", entryNameLabel(from).Text(), start)
+		}
+		mouse.SetPosition(640+end.X(), 360-end.Y()+dy, 1280, 720)
+		data.DragUpdate()
+		frame()
+		mouse.SetUp(hid.MouseButtonLeft)
+		frame()
+		frame()
+		if windowing.HasDragData() || hui.hierarchyDragPreview.UI.IsActive() || hui.dragHover != nil {
+			t.Fatal("drop did not finish the drag")
+		}
+	}
+	drag(rc, ra, 0)
+	if c.Parent != &a.Entity || rc.Parent.Value() != ra {
+		t.Fatal("center drop did not parent C to A")
+	}
+	drag(rb, ra, -12)
+	if b.Parent != nil || hui.entityList.Children[1] != rb || !above(rb, ra) || man.Snapshot().Entities[0].Name != "B" {
+		t.Fatal("top edge drop did not move B before A")
+	}
+	drag(rb, rc, 12)
+	if b.Parent != &a.Entity || ra.Children[2] != rb || a.Children[1] != &b.Entity {
+		t.Fatal("bottom edge drop did not move B after C under A")
+	}
+	drag(rb, rc, -12)
+	if ra.Children[1] != rb || a.Children[0] != &b.Entity || !above(rb, rc) || man.Snapshot().Entities[0].Children[0].Name != "B" {
+		t.Fatal("nested sibling order differs between the hierarchy and stage")
+	}
+	editor.history.Undo()
+	if ra.Children[1] != rc || a.Children[0] != &c.Entity {
+		t.Fatal("undo did not restore nested order")
+	}
+	editor.history.Undo()
+	if b.Parent != nil || hui.entityList.Children[1] != rb {
+		t.Fatal("undo did not restore the original root position")
+	}
+	editor.history.Redo()
+	frame()
+	drag(rc, nil, 0)
+	if c.Parent != nil || rc.Parent.Value() != hui.entityList || ra.Children[1] != rb {
+		t.Fatal("drop in empty space did not return C to the root")
+	}
+	editor.history.Undo()
+	if ra.Children[1] != rc || a.Children[0] != &c.Entity {
+		t.Fatal("undo did not restore C before B")
+	}
+	man.SelectEntity(b)
+	man.SelectEntity(c)
+	frame()
+	drag(rb, ra, -12)
+	if !slices.Equal(hui.hierarchyRows(), []*document.Element{rc, rb, ra}) || b.Parent != nil || c.Parent != nil {
+		t.Fatal("multi-selection did not move in tree order")
+	}
+	editor.history.Undo()
+	if !slices.Equal(ra.Children[1:], []*document.Element{rc, rb}) || len(a.Children) != 2 {
+		t.Fatal("one undo did not restore both children")
+	}
+	frame()
+	drag(ra, rb, 0)
+	if a.Parent != nil || b.Parent != &a.Entity || c.Parent != &a.Entity {
+		t.Fatal("dropping an unselected parent onto its descendant changed the tree")
+	}
+}
 
 func TestHierarchyNameMatchesIgnoresCaseAndPadding(t *testing.T) {
 	cases := []struct {
@@ -128,7 +274,7 @@ func TestHierarchyReparentTargetsKeepsDraggedSubtreesTogether(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		got := hierarchyReparentTargets(tc.dragged, tc.parent)
+		got := hierarchyReparentTargets(tc.dragged, tc.parent, false)
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("%s: got %d targets %v, want %d %v",
 				tc.name, len(got), got, len(tc.want), tc.want)

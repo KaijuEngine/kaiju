@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"kaijuengine.com/editor/automation"
-	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
@@ -68,26 +67,30 @@ func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byt
 	return c, nil
 }
 
-// SetView borrows the editor camera only for the current capture. Span is
+// SetView borrows the VFX camera only for the current capture. Span is
 // the diameter of a bounding sphere. The tighter half FOV sets the distance.
 func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.Vec3, studio string, exposure *matrix.Float, aspect matrix.Float) error {
 	if c.w.capture != c || c.restore != nil {
 		return errors.New("VFX capture closed or already framed")
 	}
 	w := c.w
-	cam, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera)
-	if !ok {
-		return errors.New("VFX capture requires a turntable camera")
+	cam := w.PreviewCamera()
+	if cam == nil {
+		return errors.New("VFX capture requires an open preview")
+	}
+	// A script can open and capture an effect before the next workspace update.
+	// Apply its framing first so partial shot overrides inherit the new pose.
+	if w.framePending && w.syncViewport() {
+		w.applyPendingFrame()
 	}
 	oldYaw, oldPitch, oldZoom, oldTarget := matrix.Rad2Deg(cam.Yaw()), matrix.Rad2Deg(cam.Pitch()), cam.Zoom(), cam.LookAt()
-	oldStudio, oldExposure, oldFloor := w.studio, w.exposure, w.floor.mode
-	view := w.ed.StageView()
-	grid := view.IsGridVisible()
+	oldStudio, oldExposure, oldEnvironment := w.studio, w.exposure, w.environment
+	grid := w.viewport.grid
 	c.restore = func() {
 		cam.SetYawPitchZoom(oldYaw, oldPitch, oldZoom)
 		cam.SetLookAt(oldTarget)
-		w.studio, w.exposure, w.floor.mode = oldStudio, oldExposure, oldFloor
-		view.SetGridVisible(grid)
+		w.studio, w.exposure, w.environment = oldStudio, oldExposure, oldEnvironment
+		w.viewport.grid = grid
 	}
 	y, p, z, target := oldYaw, oldPitch, oldZoom, oldTarget
 	if yaw != nil {
@@ -117,9 +120,9 @@ func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.
 			return fmt.Errorf("unknown VFX studio %q", studio)
 		}
 		if studio == "black" {
-			w.floor.mode = floorOff
+			w.environment = environmentEmpty
 		}
-		view.SetGridVisible(false)
+		w.viewport.grid = false
 	}
 	if exposure != nil {
 		w.exposure = *exposure

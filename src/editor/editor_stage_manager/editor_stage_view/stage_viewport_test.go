@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/editor_controls"
-	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -57,7 +56,6 @@ func TestViewportIgnoresMeshPickerRelease(t *testing.T) {
 	view := stageViewWithTestWindow()
 	view.host = engine.NewHost("viewport selection", nil, nil)
 	view.host.Window = windowing.NewHeadless(800, 600)
-	view.transformMan.snapSettings = &editor_settings.SnapSettings{}
 	view.selectTool.Init(view.host, view)
 	view.stagePicking.Initialize(view)
 	entity := &editor_stage_manager.StageEntity{}

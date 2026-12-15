@@ -357,7 +357,7 @@ func (w *Workspace) galleryPick(i int) {
 	}
 	g.selected = i
 	g.span = 0
-	g.fit = false
+	g.fit = true
 	entry := &g.list[i]
 	cards := w.element("galleryCards")
 	for k, row := range cards.Children[1:] {
@@ -484,6 +484,7 @@ func (w *Workspace) galleryUse() {
 	w.model = next
 	w.closeGallery()
 	w.changed()
+	w.frameEffect()
 	w.message("Applied " + item.name + " · Undo to restore your draft")
 }
 
@@ -554,6 +555,11 @@ func (w *Workspace) galleryReport(r galleryResult) {
 	report := r.sheet.Report
 	g.worst = report.WorstTime
 	g.center, g.span = r.sheet.Center, r.sheet.Span
+	// Use the same sampled bounds for both sides of a comparison. The
+	// working document may be framed around a completely different origin.
+	if g.fit && g.span > 0 {
+		w.galleryView()
+	}
 	w.element("galleryFit").UI.SetDisabled(g.span <= 0)
 	w.element("galleryWorst").UI.SetDisabled(false)
 	w.element("galleryChange").InnerLabel().SetText(fmt.Sprintf("Mean change    %.2f%%", 100*report.MeanChange))
@@ -588,8 +594,7 @@ func (w *Workspace) updateGallery(dt float64) bool {
 		g.analysis.stop()
 	default:
 	}
-	w.ed.StageView().SyncStageViewport()
-	w.syncPreviewView()
+	w.syncViewport()
 	w.syncFloor()
 	if w.capture == nil {
 		return true

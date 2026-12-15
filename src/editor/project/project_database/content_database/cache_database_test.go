@@ -186,6 +186,53 @@ func TestBrokenManifestDoesNotRepublishOrOverwrite(t *testing.T) {
 	}
 }
 
+func TestTextureFilterOverride(t *testing.T) {
+	root, dir := newConfigFS(t)
+	writeFile(t, dir, "Content/.kaiju.json", []byte(`{"id":"root","defaults":{"filter":"Nearest"}}`))
+	writeFile(t, dir, "Content/UI/icon.png", []byte("pixels"))
+	writeFile(t, dir, "Content/UI/other.png", []byte("pixels"))
+	c := New()
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	icon, err := c.Resolve("UI/icon.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Explicitly pin the current inherited value, then change the parent.
+	if err := c.SetTextureFilter(root, icon.Id(), "Nearest"); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir, "Content/.kaiju.json", []byte(`{"id":"root","defaults":{"filter":"Linear"}}`))
+	if err := c.Build(root); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := c.Read(icon.Id())
+	if err != nil || pinned.Filter() != "Nearest" || pinned.Defaults.Filter != "Linear" {
+		t.Fatal(pinned, err)
+	}
+	if other, err := c.Resolve("UI/other.png"); err != nil || other.Filter() != "Linear" {
+		t.Fatal(other, err)
+	}
+	if err := c.SetTextureFilter(root, icon.Id(), "Inherit"); err != nil {
+		t.Fatal(err)
+	}
+	m, err := ReadManifest(root, "Content/UI")
+	if err != nil || m.Files["icon.png"].Filter != "" || m.Files["icon.png"].ID != icon.Id() {
+		t.Fatal(m, err)
+	}
+	m.Files["icon.png"] = ContentConfig{ID: newID()}
+	if err := WriteManifest(root, "Content/UI", m); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.SetTextureFilter(root, icon.Id(), "Nearest"); err == nil {
+		t.Fatal("a stale selection edited a replacement texture")
+	}
+	if cached, err := c.Read(icon.Id()); err != nil || cached.Config.Filter != "" || cached.Filter() != "Linear" {
+		t.Fatal(cached, err)
+	}
+}
+
 func TestTagEditRejectsChangedSourceIdentity(t *testing.T) {
 	root, dir := newConfigFS(t)
 	writeFile(t, dir, "Content/leaf.png", []byte("leaf"))

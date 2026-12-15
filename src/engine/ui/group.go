@@ -32,8 +32,9 @@ type groupRequest struct {
 }
 
 type Group struct {
-	requests []groupRequest
-	focus    *UI
+	requests   []groupRequest
+	focus      *UI
+	dragSource *UI
 	// Controls can deactivate on separate layout workers. Only the one that
 	// received enter should release the window's I-beam.
 	textCursor   atomic.Pointer[UI]
@@ -267,9 +268,13 @@ func (group *Group) lateUpdate() {
 						EventTypeKeyDown, EventTypeKeyUp, EventTypeChange,
 						EventTypeSubmit:
 						req.target.ExecuteEvent(req.eventType)
+					case EventTypeDragStart:
+						if req.target == group.dragSource {
+							req.target.ExecuteEvent(req.eventType)
+							shouldContinue = false
+						}
 					case EventTypeDown, EventTypeUp,
-						EventTypeRightDown, EventTypeRightUp, EventTypeDropEnter,
-						EventTypeDragStart:
+						EventTypeRightDown, EventTypeRightUp, EventTypeDropEnter:
 						if top == nil || req.target.IsInFrontOf(top) {
 							if req.target.ExecuteEvent(req.eventType) {
 								shouldContinue = false

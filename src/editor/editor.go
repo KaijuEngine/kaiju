@@ -50,7 +50,6 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/vfx_workspace"
-	_ "kaijuengine.com/editor/editor_workspace/vulkan_workspace"
 )
 
 // Editor is the entry point structure for the entire editor. It acts as the
@@ -327,7 +326,6 @@ var defaultWorkspaceOrder = []string{
 	"vfx",
 	"material",
 	"ui",
-	"vulkan",
 	"scripting",
 	"settings",
 }
@@ -531,6 +529,12 @@ func (ed *Editor) update(deltaTime float64) {
 		if ed.currentWorkspace != nil {
 			ed.currentWorkspace.Update(deltaTime)
 		}
+		return
+	}
+	// A transform drag owns keyboard entry, including numeric workspace
+	// shortcuts, until it is committed or cancelled.
+	if ed.stageView.IsManipulatingGizmo() && ed.currentWorkspace != nil {
+		ed.currentWorkspace.Update(deltaTime)
 		return
 	}
 	kb := &ed.host.Window.Keyboard

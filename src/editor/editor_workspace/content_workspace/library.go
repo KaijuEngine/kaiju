@@ -225,6 +225,7 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.el("entrySize").InnerLabel().SetText(size)
 		w.el("entryModified").InnerLabel().SetText(date)
 		w.showDetailPreview(first)
+		w.showTextureFilter(cc)
 		w.showVirtualizedGeometry(cc)
 		w.audio.setAudioPanelVisibility(first)
 	}

@@ -156,6 +156,7 @@ func (d *folderSettingsDialog) save(*document.Element) {
 		if len(w.selectedContent) == 1 {
 			if cc, err := w.cache.Read(w.contentEntryId(w.selectedContent[0])); err == nil {
 				w.showVirtualizedGeometry(cc)
+				w.refreshTextureFilter(cc.Id())
 			}
 		}
 	}

@@ -22,7 +22,7 @@ Shape a level in Kaiju's **visual editor**. Ask an **AI agent** to arrange a doz
 
 ## Art + AI development
 
-Kaiju is an open source **2D and 3D game engine** written in Go and powered by Vulkan. Use the [Stage workspace](editor/stage.md) to place models, [edit materials](editor/shading.md) and [preview particle effects](editor/vfx.md). You can build and ship a game without an AI connection.
+Kaiju is an open source **2D and 3D game engine** written in Go and powered by Vulkan. Use the [Stage workspace](editor/stage.md) to place models, [edit materials](editor/material_studio.md) and [preview particle effects](editor/vfx.md). You can build and ship a game without an AI connection.
 
 When you connect an agent through Kaiju's built-in **Model Context Protocol (MCP) server**, it can see your unsaved work and run Lua scripts in the open editor.
 

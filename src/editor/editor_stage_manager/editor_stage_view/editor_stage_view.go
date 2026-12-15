@@ -184,6 +184,7 @@ func (v *StageView) Open() {
 
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
+	v.transformMan.suspend()
 	v.StopInteractiveTool()
 	v.open = false
 	v.hideMarkerHover()
@@ -222,6 +223,7 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 		return true
 	}
 	if v.activeCamera().Update(v.host, deltaTime) {
+		v.transformMan.drawIdle()
 		v.transformTool.Cancel()
 		v.selectTool.Cancel()
 		return true
@@ -246,6 +248,8 @@ func (v *StageView) FocusSelection() bool {
 	v.activeCamera().Focus(v.manager.SelectionBounds())
 	return true
 }
+
+func (v *StageView) IsManipulatingGizmo() bool { return v.transformMan.IsBusy() }
 
 func (v *StageView) TransformToolState() ToolState {
 	return v.transformMan.currentTool

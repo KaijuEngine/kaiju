@@ -90,6 +90,13 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"EditorCamera.FlyXSensitivity", "Fly X sensitivity", "Horizontal mouse sensitivity in fly mode.", e.EditorCamera.FlyXSensitivity, ""},
 			{"EditorCamera.FlyYSensitivity", "Fly Y sensitivity", "Vertical mouse sensitivity in fly mode.", e.EditorCamera.FlyYSensitivity, ""},
 		}},
+		{"gizmo", "Transform gizmos", []inspectorField{
+			{"Gizmo.Size", "Handle length", "Length of a full axis in the active viewport (60–220).", e.Gizmo.Size, "px"},
+			{"Gizmo.Thickness", "Line thickness", "Width of shafts and rings (1–8).", e.Gizmo.Thickness, "px"},
+			{"Gizmo.HitRadius", "Hit radius", "Distance on either side of a handle that accepts a click (4–20).", e.Gizmo.HitRadius, "px"},
+			{"Gizmo.Opacity", "Opacity", "Visibility of the gizmo (0.2–1).", e.Gizmo.Opacity, ""},
+			{"Gizmo.Animation", "Animation strength", "Hover and expansion animation (0–1). Use zero for instant transitions.", e.Gizmo.Animation, ""},
+		}},
 		{"snapping", "Snapping", []inspectorField{
 			{"Snapping.TranslateIncrement", "Translate increment", "Distance per translation step when snapping.", e.Snapping.TranslateIncrement, ""},
 			{"Snapping.RotateIncrement", "Rotate increment", "Angle per rotation step when snapping.", e.Snapping.RotateIncrement, "°"},

@@ -7,9 +7,9 @@
 package editor_stage_view
 
 import (
+	"slices"
 	"weak"
 
-	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
@@ -21,257 +21,194 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
-type ToolState = uint8
+type ToolState = transform_tools.ToolState
 
 const (
-	ToolStateNone ToolState = iota
-	ToolStateMove
-	ToolStateRotate
-	ToolStateScale
+	ToolStateNone    = transform_tools.ToolStateNone
+	ToolStateMove    = transform_tools.ToolStateMove
+	ToolStateRotate  = transform_tools.ToolStateRotate
+	ToolStateScale   = transform_tools.ToolStateScale
+	ToolStateUnified = transform_tools.ToolStateUnified
 )
 
 type TransformationManager struct {
-	view           weak.Pointer[StageView]
-	translateTool  transform_tools.TranslationTool
-	rotationTool   transform_tools.RotationTool
-	scalingTool    transform_tools.ScalingTool
-	transformStart matrix.Vec3
-	scalingStart   matrix.Vec3
-	manager        *editor_stage_manager.StageManager
-	history        *memento.History
-	memento        *transformHistory
-	snapSettings   *editor_settings.SnapSettings
-	project        *project.Project
-	currentTool    ToolState
-	isBusy         bool
-	translateDupTx bool
+	view                     weak.Pointer[StageView]
+	gizmo                    transform_tools.TransformGizmo
+	manager                  *editor_stage_manager.StageManager
+	history                  *memento.History
+	memento                  *transformHistory
+	currentTool              ToolState
+	duplicating, duplicateTx bool
 }
 
-func (t *TransformationManager) IsBusy() bool { return t.isBusy }
+func (t *TransformationManager) IsBusy() bool { return t.gizmo.Busy() }
 
-func (t *TransformationManager) Initialize(stageView *StageView, history *memento.History, settings *editor_settings.Settings) {
-	t.view = weak.Make(stageView)
-	t.snapSettings = &settings.Snapping
-	t.translateTool.Initialize(stageView.host, stageView)
-	t.rotationTool.Initialize(stageView.host, stageView)
-	t.scalingTool.Initialize(stageView.host, stageView)
-	t.trackSelection(&stageView.manager)
+func (t *TransformationManager) Initialize(view *StageView, history *memento.History, settings *editor_settings.Settings) {
+	t.view = weak.Make(view)
 	t.history = history
-	t.translateTool.OnDragStart.Add(t.translateStart)
-	t.translateTool.OnDragMove.Add(t.translateMove)
-	t.translateTool.OnDragEnd.Add(t.translateEnd)
-	t.rotationTool.OnDragStart.Add(t.rotateStart)
-	t.rotationTool.OnDragRotate.Add(t.rotateSpin)
-	t.rotationTool.OnDragEnd.Add(t.rotateEnd)
-	t.scalingTool.OnDragStart.Add(t.scaleStart)
-	t.scalingTool.OnDragScale.Add(t.scaleScale)
-	t.scalingTool.OnDragEnd.Add(t.scaleEnd)
-	stageView.camera.OnModeChange.Add(t.cameraModeChanged)
+	t.gizmo.Initialize(view.host, view, settings)
+	t.trackSelection(&view.manager)
 }
 
 func (t *TransformationManager) trackSelection(manager *editor_stage_manager.StageManager) {
 	t.manager = manager
-	refresh := func(*editor_stage_manager.StageEntity) { t.RefreshToolVisibility() }
+	refresh := func(*editor_stage_manager.StageEntity) {
+		if !t.duplicating {
+			t.gizmo.ResetPivot()
+			t.RefreshToolVisibility()
+		}
+	}
 	manager.OnEntitySelected.Add(refresh)
 	manager.OnEntityDeselected.Add(refresh)
 }
 
-func (t *TransformationManager) cameraModeChanged(mode editor_controls.EditorCameraMode) {
-	t.translateTool.SetDimensions(mode)
-	t.rotationTool.SetDimensions(mode)
-	t.scalingTool.SetDimensions(mode)
+func (t *TransformationManager) target() (ToolState, matrix.Vec3) {
+	if t.currentTool != ToolStateNone && t.manager != nil && t.manager.HasSelection() {
+		pos := t.manager.LastSelected().Transform.WorldPosition()
+		if !pos.IsNaN() && !pos.IsInf(0) {
+			return t.currentTool, pos
+		}
+	}
+	return ToolStateNone, matrix.Vec3Zero()
 }
 
 func (t *TransformationManager) RefreshToolVisibility() {
-	t.translateTool.Hide()
-	t.rotationTool.Hide()
-	t.scalingTool.Hide()
-	if t.manager == nil || !t.manager.HasSelection() || t.currentTool == ToolStateNone {
-		return
+	t.suspend()
+	t.drawIdle()
+}
+
+func (t *TransformationManager) suspend() {
+	if t.gizmo.Busy() {
+		t.cancel()
 	}
-	pos := t.manager.LastSelected().Transform.WorldPosition()
-	if pos.IsNaN() {
-		return
-	}
-	switch t.currentTool {
-	case ToolStateMove:
-		t.translateTool.Show(pos)
-	case ToolStateRotate:
-		t.rotationTool.Show(pos)
-	case ToolStateScale:
-		t.scalingTool.Show(pos)
+	t.gizmo.Hide()
+}
+
+func (t *TransformationManager) drawIdle() {
+	mode, pos := t.target()
+	if v := t.view.Value(); v != nil && v.open && mode != ToolStateNone && !t.gizmo.Busy() {
+		t.gizmo.Update(mode, pos, false)
 	}
 }
 
 func (t *TransformationManager) Update(host *engine.Host, proj *project.Project) {
-	t.project = proj
-	kb := &host.Window.Keyboard
-	ss := t.snapSettings
-	snap := kb.HasCtrlOrMeta()
-	t.isBusy = t.translateTool.Update(host, snap, ss.TranslateIncrement) ||
-		t.rotationTool.Update(host, snap, ss.RotateIncrement) ||
-		t.scalingTool.Update(host, snap, ss.ScaleIncrement)
+	mode, pos := t.target()
+	if mode == ToolStateNone {
+		return
+	}
+	edit := t.gizmo.Update(mode, pos, true)
+	if edit.Start {
+		if edit.Duplicate && proj != nil && !t.history.IsInTransaction() {
+			t.history.BeginTransaction()
+			t.duplicateTx = true
+			t.duplicating = true
+			t.manager.DuplicateSelectionInPlace(proj)
+			t.duplicating = false
+		}
+		t.setupMemento()
+	}
+	if edit.Cancel {
+		t.cancel()
+		return
+	}
+	if t.memento == nil || edit.Rotation.IsZero() {
+		return
+	}
+	t.apply(edit)
+	if edit.Commit {
+		h := t.memento
+		t.memento = nil
+		if !slices.Equal(h.from, h.to) {
+			t.history.Add(h)
+		}
+		if t.duplicateTx {
+			t.history.CommitTransaction()
+			t.duplicateTx = false
+		}
+		h.refit()
+		t.drawIdle()
+	}
+}
+
+func (t *TransformationManager) cancel() {
+	if h := t.memento; h != nil {
+		t.memento = nil
+		h.apply(h.from)
+		h.refit()
+	}
+	if t.duplicateTx {
+		t.duplicateTx = false
+		t.duplicating = true
+		t.history.RollbackTransaction()
+		t.duplicating = false
+	}
 }
 
 func (t *TransformationManager) EnableToolState(state ToolState) bool {
-	if state > ToolStateScale {
+	if state > ToolStateUnified {
 		return false
 	}
 	if t.currentTool == state {
 		state = ToolStateNone
 	}
 	t.currentTool = state
-	if t.manager != nil && t.manager.HasSelection() {
-		t.RefreshToolVisibility()
-	}
+	t.RefreshToolVisibility()
 	return true
 }
 
-func (t *TransformationManager) translateStart(pos matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.translateStart").End()
-	t.transformStart = pos
-	t.beginTranslateDuplicateTransaction()
-	t.setupMemento()
-}
-
-func (t *TransformationManager) translateMove(pos matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.translateMove").End()
-	sel := t.manager.HierarchyRespectiveSelection()
-	delta := pos.Subtract(t.transformStart)
-	for i := range sel {
-		t.memento.to[i].position = t.memento.from[i].position.Add(delta)
-		sel[i].Transform.SetWorldPosition(t.memento.to[i].position)
+// Map world-axis scale factors onto the entity's local basis. The length
+// of each stretched basis vector is the representable scale in a TRS
+// transform (a general nonuniform world scale would also require shear).
+func gizmoScale(rotation matrix.Quaternion, factors matrix.Vec3) matrix.Vec3 {
+	if factors.X() == factors.Y() && factors.Y() == factors.Z() {
+		return factors
 	}
-	t.updateDataBindings(sel)
-}
-
-func (t *TransformationManager) translateEnd(pos matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.translateEnd").End()
-	t.translateMove(pos)
-	t.history.Add(t.memento)
-	t.manager.RefitBVH(t.manager.Selection()[0])
-	if t.translateDupTx {
-		t.history.CommitTransaction()
-		t.translateDupTx = false
+	var out matrix.Vec3
+	for i := range 3 {
+		var axis matrix.Vec3
+		axis[i] = 1
+		out[i] = rotation.MultiplyVec3(axis).Multiply(factors).Length()
 	}
+	return out
 }
 
-func (t *TransformationManager) beginTranslateDuplicateTransaction() {
-	t.translateDupTx = false
-	view := t.view.Value()
-	if view == nil || t.project == nil || !t.manager.HasSelection() {
-		return
-	}
-	if !view.host.Window.Keyboard.HasShift() {
-		return
-	}
-	t.history.BeginTransaction()
-	t.translateDupTx = true
-	t.manager.DuplicateSelectionInPlace(t.project)
-}
-
-func (t *TransformationManager) rotateStart(rot matrix.Vec4) {
-	defer tracing.NewRegion("TransformationManager.rotateStart").End()
-	t.setupMemento()
-}
-
-func (t *TransformationManager) rotateSpin(rot matrix.Vec4) {
-	defer tracing.NewRegion("TransformationManager.rotateSpin").End()
-	if matrix.Approx(rot.W(), 0) || rot.Equals(matrix.Vec4Zero()) {
-		return
-	}
-	angle := matrix.Deg2Rad(rot.W())
-	pivot := t.memento.toolTarget.Transform.WorldPosition()
-	rotMat := matrix.Mat4Identity()
-	rotMat.Rotate(rot.AsVec3().Scale(rot.W()))
-	sel := t.manager.HierarchyRespectiveSelection()
-	for i := range sel {
-		offset := t.memento.from[i].position.Subtract(pivot)
-		rotated := rotMat.TransformPoint(offset)
-		newPos := rotated.Add(pivot)
-		t.memento.to[i].position = newPos
-		sel[i].Transform.SetWorldPosition(newPos)
-		currentQuat := matrix.QuaternionFromEuler(t.memento.from[i].rotation)
-		incrementalQuat := matrix.QuaternionAxisAngle(rot.AsVec3(), angle)
-		// newQuat := currentQuat.Multiply(incrementalQuat) // Local space
-		newQuat := incrementalQuat.Multiply(currentQuat) // World space
-		newRot := newQuat.ToEuler()
-		t.memento.to[i].rotation = newRot
-		sel[i].Transform.SetWorldRotation(newRot)
-	}
-	t.updateDataBindings(sel)
-}
-
-func (t *TransformationManager) rotateEnd(rot matrix.Vec4) {
-	defer tracing.NewRegion("TransformationManager.rotateEnd").End()
-	t.rotateSpin(rot)
-	t.history.Add(t.memento)
-	t.manager.RefitBVH(t.manager.Selection()[0])
-}
-
-func (t *TransformationManager) scaleStart(scale matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.scaleStart").End()
-	t.scalingStart = scale
-	t.setupMemento()
-}
-
-func (t *TransformationManager) scaleScale(scale matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.translateMove").End()
-	sel := t.manager.HierarchyRespectiveSelection()
-	delta := scale.Subtract(t.scalingStart)
-	for i := range sel {
-		fm := matrix.Mat4Identity()
-		fm.Rotate(sel[i].Transform.WorldRotation())
-		worldAxis := matrix.Vec3Zero()
-		maxDelta := matrix.Float(0)
-		axisIndex := -1
-		for k := 0; k < 3; k++ {
-			absD := matrix.Abs(delta[k])
-			if absD > maxDelta {
-				maxDelta = absD
-				axisIndex = k
-			}
+func (t *TransformationManager) apply(edit transform_tools.GizmoEdit) {
+	h := t.memento
+	for i, initial := range h.from {
+		next := initial
+		q := matrix.QuaternionFromEuler(initial.rotation)
+		if edit.Rotation != matrix.QuaternionIdentity() {
+			next.rotation = edit.Rotation.Multiply(q).Normal().ToEuler()
 		}
-		if axisIndex >= 0 {
-			worldAxis[axisIndex] = 1.0
-			relativeChange := delta[axisIndex] // Relative multiplier change
-			localDir := fm.Transpose().TransformPoint(worldAxis)
-			for k := 0; k < 3; k++ {
-				proj := matrix.Abs(localDir[k])
-				newScale := t.memento.from[i].scale[k] * max(0.001, 1+relativeChange*proj)
-				t.memento.to[i].scale[k] = newScale
-			}
-			sel[i].Transform.SetWorldScale(t.memento.to[i].scale)
+		if edit.Scale != matrix.Vec3One() {
+			next.scale = initial.scale.Multiply(gizmoScale(q, edit.Scale))
 		}
+		if edit.Scale != matrix.Vec3One() || edit.Rotation != matrix.QuaternionIdentity() {
+			offset := initial.position.Subtract(edit.Pivot).Multiply(edit.Scale)
+			next.position = edit.Pivot.Add(edit.Rotation.MultiplyVec3(offset))
+		}
+		next.position.AddAssign(edit.Delta)
+		h.to[i] = next
 	}
-	t.updateDataBindings(sel)
-}
-
-func (t *TransformationManager) scaleEnd(scale matrix.Vec3) {
-	defer tracing.NewRegion("TransformationManager.scaleEnd").End()
-	t.scaleScale(scale)
-	t.history.Add(t.memento)
-	t.manager.RefitBVH(t.manager.Selection()[0])
+	h.apply(h.to)
 }
 
 func (t *TransformationManager) setupMemento() {
 	defer tracing.NewRegion("TransformationManager.setupMemento").End()
 	sel := t.manager.HierarchyRespectiveSelection()
-	t.memento = &transformHistory{
-		tman:       t,
-		toolTarget: t.manager.LastSelected(),
-	}
-	t.memento.entities = make([]*editor_stage_manager.StageEntity, len(sel))
+	t.memento = &transformHistory{tman: t, entities: sel}
 	t.memento.from = make([]transformHistoryPRS, len(sel))
 	t.memento.to = make([]transformHistoryPRS, len(sel))
+	t.memento.local = make([]transformHistoryPRS, len(sel))
 	for i := range sel {
-		t.memento.entities[i] = sel[i]
+		tr := &sel[i].Transform
+		t.memento.local[i] = transformHistoryPRS{tr.LocalPosition(), tr.Rotation(), tr.Scale()}
 		t.memento.from[i].position = sel[i].Transform.WorldPosition()
-		t.memento.to[i].position = t.memento.from[i].position
 		t.memento.from[i].rotation = sel[i].Transform.WorldRotation()
-		t.memento.to[i].rotation = t.memento.from[i].rotation
-		t.memento.from[i].scale = sel[i].Transform.WorldScale()
-		t.memento.to[i].scale = t.memento.from[i].scale
+		// Multipliers operate on the signed local scale even when the
+		// selected root is the child of a scaled or rotated parent.
+		t.memento.from[i].scale = tr.Scale()
+		t.memento.to[i] = t.memento.from[i]
 	}
 }
 

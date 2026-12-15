@@ -148,6 +148,52 @@ func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error {
 	return WriteManifest(root, dir, m)
 }
 
+func (cc CachedContent) CanSetTextureFilter() bool {
+	return !cc.Virtual && !cc.Missing && cc.Config.Type == (Texture{}).TypeName()
+}
+
+// SetTextureFilter edits only the file's override. An explicit filter matching
+// the folder must remain explicit when the folder default changes later.
+func (c *Cache) SetTextureFilter(root *pfs.FileSystem, id, mode string) error {
+	cc, err := c.Read(id)
+	if err != nil {
+		return err
+	}
+	if !cc.CanSetTextureFilter() {
+		return fmt.Errorf("expected a texture source file for %s", id)
+	}
+	if mode == "Inherit" {
+		mode = ""
+	} else if mode == "" || !validFilter(mode) {
+		return fmt.Errorf("invalid texture filter %q", mode)
+	}
+	dir, name := filepath.Dir(cc.Path), filepath.Base(cc.Path)
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	if err := regularProjectFile(root, key); err != nil {
+		return err
+	}
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return err
+	}
+	cfg := m.Files[name]
+	if cfg.ID != id {
+		return fmt.Errorf("content identity changed for %s", cc.Path)
+	}
+	if cfg.Filter != mode {
+		cfg.Filter = mode
+		m.Files[name] = cfg
+		if err := WriteManifest(root, dir, m); err != nil {
+			return err
+		}
+	}
+	cc.Config.Filter = mode
+	c.IndexCachedContent(cc)
+	return nil
+}
+
 // SetTag edits the source manifest before publishing a change to the cache.
 // A virtual asset has its own ID but no separate file in the manifest.
 func (c *Cache) SetTag(root *pfs.FileSystem, id, tag string, present bool) (bool, error) {

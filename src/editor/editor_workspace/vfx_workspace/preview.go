@@ -7,11 +7,9 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/authoring/vfxdoc"
-	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
-	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -36,9 +34,9 @@ type Workspace struct {
 	selected        int
 	origin          matrix.Vec3
 	floor           previewFloor
-	restoreCamera   func()
-	grid            bool
-	previousView    editor_stage_view.StageViewportKind
+	viewport        previewViewport
+	environment     string
+	framePending    bool
 	studio          int
 	exposure        matrix.Float
 	lastReadout     playbackReadout
@@ -67,6 +65,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.ed = ed
 	w.player.cacheEnabled = true
 	w.player.budget.RenderLayer = rendering.RenderLayerVFXPreview
+	w.environment = environmentEmpty
 	w.exposure = 1
 	actions := map[string]func(*document.Element){
 		"restart":       func(_ *document.Element) { w.player.restart() },
@@ -109,14 +108,10 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			}
 			e.UI.ToInput().SetTextWithoutEvent(fmt.Sprint(w.exposure))
 		},
-		"floor": func(e *document.Element) {
-			labels := [...]string{floorAuto: "Floor auto", floorOff: "Floor off", floorOn: "Floor on"}
-			w.floor.mode = (w.floor.mode + 1) % len(labels)
-			e.InnerLabel().SetText(labels[w.floor.mode])
-			w.floor.failed = false
-			w.syncFloor()
+		"previewEnvironment": func(e *document.Element) {
+			w.setEnvironment(e.UI.ToSelect().Value())
 		},
-		"grid":         func(_ *document.Element) { v := w.ed.StageView(); v.SetGridVisible(!v.IsGridVisible()) },
+		"grid":         func(_ *document.Element) { w.setGrid(!w.viewport.grid) },
 		"newEffect":    func(_ *document.Element) { w.confirmReplace(func() { w.newEffect() }) },
 		"openPreset":   func(e *document.Element) { w.pickPreset(e.UI.ToSelect()) },
 		"openEffect":   func(_ *document.Element) { w.openPicker() },
@@ -179,40 +174,43 @@ func (w *Workspace) fail(err error) {
 
 func (w *Workspace) Open() {
 	w.CommonOpen()
-	view := w.ed.StageView()
-	w.previousView, _ = view.ActiveViewportKind()
-	view.SetViewportUI(w.element("vfxView").UI)
-	view.FocusViewportKind(editor_stage_view.StageViewportPerspective)
-	view.SetViewportToolOwner(w)
-	view.Open()
-	w.syncPreviewView()
-	if w.restoreCamera == nil {
-		w.grid = view.IsGridVisible()
-		// World-space colliders and headless samples share a fixed origin.
-		// Retain the Stage camera separately and restore it on close.
-		w.origin = matrix.Vec3Zero()
-		if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
-			yaw, pitch, zoom, target := matrix.Rad2Deg(c.Yaw()), matrix.Rad2Deg(c.Pitch()), c.Zoom(), c.LookAt()
-			w.restoreCamera = func() { c.SetYawPitchZoom(yaw, pitch, zoom); c.SetLookAt(target) }
-			w.frameEffect()
-		}
+	w.setEnvironment(environmentEmpty)
+	w.setGrid(false)
+	if err := w.openViewport(); err != nil {
+		w.fail(err)
+		return
 	}
 	w.player.setVisible(true)
 	if w.model == nil {
 		w.openSource("", vfx.CampfireSource(), true)
 	}
+	w.frameEffect()
 	w.poll = 0
 }
 
+func (w *Workspace) setGrid(visible bool) {
+	w.viewport.grid = visible
+	if visible {
+		w.Doc.SetElementClasses(w.element("grid"), "accent")
+	} else {
+		w.Doc.SetElementClasses(w.element("grid"))
+	}
+}
+
+// Wait for layout and any source overrides before measuring the effect.
 func (w *Workspace) frameEffect() {
-	if c, ok := w.Host.PrimaryCamera().(*cameras.TurntableCamera); ok {
-		c.SetYawPitchZoom(0, -14, 5.4)
-		c.SetLookAt(w.origin.Add(matrix.Vec3{0, 1, 0}))
+	w.framePending = true
+}
+
+func (w *Workspace) applyPendingFrame() {
+	if w.framePending && w.model != nil {
+		w.fitEffect(w.PreviewCamera())
+		w.framePending = false
 	}
 }
 
 func (w *Workspace) Close() {
-	w.clearVolume()
+	w.setVolume(false)
 	if w.scene.entity != "" {
 		w.detachStage()
 	}
@@ -222,23 +220,14 @@ func (w *Workspace) Close() {
 	w.floor.hide()
 	w.shift = nil
 	w.inspector.drag = nil
-	if w.restoreCamera != nil {
-		w.restoreCamera()
-		w.restoreCamera = nil
-	}
-	view := w.ed.StageView()
-	view.ClearViewportToolOwner(w)
-	view.SetGridVisible(w.grid)
+	w.closeViewport()
 	w.CommonClose()
-	view.Close()
-	view.SetViewportUI(nil)
-	view.FocusViewportKind(w.previousView)
 	w.player.setVisible(false)
 }
 
 func (w *Workspace) Shutdown() {
 	w.capture.Close()
-	if w.restoreCamera != nil {
+	if w.PreviewRenderView() != nil {
 		w.Close()
 	}
 	if w.ed != nil {
@@ -253,7 +242,7 @@ func (w *Workspace) Shutdown() {
 }
 
 func (w *Workspace) Update(dt float64) {
-	if w.UiMan.IsUpdateDisabled() || w.IsBlurred {
+	if w.UiMan.IsUpdateDisabled() || w.IsBlurred || w.PreviewRenderView() == nil {
 		return
 	}
 	if w.gallery.open || w.capture != nil {
@@ -277,18 +266,21 @@ func (w *Workspace) Update(dt float64) {
 		w.refreshTimeline()
 		w.refreshInspector()
 	}
-	if w.capture == nil && !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
-		if w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeySpace) {
-			w.player.paused = !w.player.paused
-		}
-		w.ed.StageView().Update(dt, w.ed.Project())
-	} else {
-		w.ed.StageView().SyncStageViewport()
-	}
 	if w.model != nil && w.capture == nil {
 		w.followStage()
 	}
-	w.syncPreviewView()
+	ready := w.syncViewport()
+	if ready && (w.capture == nil || w.capture.restore == nil) {
+		w.applyPendingFrame()
+	}
+	if ready && w.capture == nil && !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
+		if w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeySpace) {
+			w.player.paused = !w.player.paused
+		}
+		if w.updateViewportInput(dt) {
+			w.handleVolumeInput()
+		}
+	}
 	if w.model == nil {
 		return
 	}
@@ -314,25 +306,6 @@ func (w *Workspace) Update(dt float64) {
 		w.refreshPlayback()
 		w.readout = .075
 	}
-}
-
-// The shared viewport can be recreated after layout changes. Only an explicit
-// stage preview needs world geometry. Stage tools stay on the editor layer.
-func (w *Workspace) syncPreviewView() {
-	v := w.ed.StageView().ViewportRenderView(editor_stage_view.StageViewportPerspective)
-	if v == nil {
-		return
-	}
-	mask := rendering.RenderLayerVFXPreview
-	if w.showStage() {
-		mask |= rendering.RenderLayerWorld
-	}
-	v.SetLayerMask(mask)
-	// The HDR compositor adds emission even over empty sky. With a
-	// transparent background, those pixels have zero coverage in the UI.
-	env := studios[w.studio]
-	env.Exposure = w.exposure
-	v.SetSkyEnvironment(env)
 }
 
 var studios = [...]rendering.SkyEnvironment{
