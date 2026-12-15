@@ -256,6 +256,9 @@ func (d *textareaLineDelegate) BindRow(index int, row *UI) {
 	d.ta.applyLabelStyle(lbl)
 	lbl.SetWrap(data.wrap)
 	lbl.SetText(data.doc.line(index))
+	// Anchor a recycled label using this line's height. Its previous line
+	// may have wrapped onto a different number of rows.
+	row.layout.ScaleHeight(data.list.RowHeight(index))
 	if spans, ok := data.lineSpans[index]; ok {
 		for _, s := range spans {
 			lbl.ColorRange(s.Start, s.End, s.FG, s.BG)
@@ -285,9 +288,8 @@ func (textarea *TextArea) applyLabelStyle(lbl *Label) {
 		lbl.SetFontStyle(d.fontStyle)
 	}
 	lbl.SetFontSize(d.effectiveFontSize())
-	if d.lineHeight > 0 {
-		lbl.SetLineHeight(d.lineHeight)
-	}
+	lbl.SetLineHeight(d.lineHeight)
+	lbl.SetLetterSpacing(d.letterSpacing)
 }
 
 func (textarea *TextArea) resolvedLineHeight() float32 {
@@ -344,8 +346,7 @@ func (textarea *TextArea) measureLineHeight(index int) float32 {
 // --- geometry ---------------------------------------------------------------
 
 func (textarea *TextArea) textContentWidth() float32 {
-	ps := textarea.layout.PixelSize()
-	return max(ps.Width()-textareaPadding*2, 1)
+	return max(textarea.Data().list.layout.PixelSize().Width(), 1)
 }
 
 func (textarea *TextArea) lineRects(line int) []matrix.Vec4 {
@@ -689,7 +690,13 @@ func (textarea *TextArea) onLayoutUpdating() {
 	}
 	innerH := max(ps.Height()-top-bottom-textarea.layout.Border().Vertical(), 1)
 	data.list.Base().layout.SetOffset(left, top)
+	// Wrapping and caret positions use the list width after CSS padding and
+	// borders. Recompute row offsets when that width actually changes.
+	oldWidth := textarea.textContentWidth()
 	data.list.Base().layout.Scale(max(ps.Width()-left-right-textarea.layout.Border().Horizontal(), 1), innerH)
+	if data.wrap && textarea.textContentWidth() != oldWidth {
+		data.list.ReloadData()
+	}
 	// Anchor the placeholder at the content top-left; let the label size itself
 	// to the content width (see BindRow — no override width).
 	data.placeholder.layout.SetOffset(0, 0)
@@ -1527,8 +1534,13 @@ func (textarea *TextArea) VisibleLineRange() (first, last int) {
 
 // --- font / color setters ----------------------------------------------------
 
+// CSS can reapply identical metrics on each layout pass. Reloading unchanged
+// rows would recycle their labels and overwrite pending scroll requests.
 func (textarea *TextArea) SetFontFace(face rendering.FontFace) {
 	data := textarea.Data()
+	if data.fontFace == face {
+		return
+	}
 	data.fontFace = face
 	data.placeholder.SetFontFace(face)
 	textarea.refreshRowStyle()
@@ -1536,6 +1548,9 @@ func (textarea *TextArea) SetFontFace(face rendering.FontFace) {
 
 func (textarea *TextArea) SetFontWeight(weight string) {
 	data := textarea.Data()
+	if data.fontWeight == weight {
+		return
+	}
 	data.fontWeight = weight
 	data.placeholder.SetFontWeight(weight)
 	textarea.refreshRowStyle()
@@ -1543,6 +1558,9 @@ func (textarea *TextArea) SetFontWeight(weight string) {
 
 func (textarea *TextArea) SetFontStyle(style string) {
 	data := textarea.Data()
+	if data.fontStyle == style {
+		return
+	}
 	data.fontStyle = style
 	data.placeholder.SetFontStyle(style)
 	textarea.refreshRowStyle()
@@ -1550,6 +1568,9 @@ func (textarea *TextArea) SetFontStyle(style string) {
 
 func (textarea *TextArea) SetFontSize(fontSize float32) {
 	data := textarea.Data()
+	if data.fontSize == fontSize {
+		return
+	}
 	data.fontSize = fontSize
 	data.placeholder.SetFontSize(fontSize)
 	textarea.applyHeightMode()
@@ -1561,6 +1582,9 @@ func (textarea *TextArea) FontFace() rendering.FontFace { return textarea.Data()
 
 func (textarea *TextArea) SetLineHeight(lineHeight float32) {
 	data := textarea.Data()
+	if data.lineHeight == lineHeight {
+		return
+	}
 	data.lineHeight = lineHeight
 	data.placeholder.SetLineHeight(lineHeight)
 	textarea.applyHeightMode()
@@ -1568,7 +1592,11 @@ func (textarea *TextArea) SetLineHeight(lineHeight float32) {
 }
 
 func (textarea *TextArea) SetLetterSpacing(spacing float32) {
-	textarea.Data().letterSpacing = spacing
+	data := textarea.Data()
+	if data.letterSpacing == spacing {
+		return
+	}
+	data.letterSpacing = spacing
 	textarea.refreshRowStyle()
 }
 

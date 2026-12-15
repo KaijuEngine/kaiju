@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"os"
@@ -234,6 +235,37 @@ func integrationUIDesign(host *engine.Host) {
 	click("cancelText")
 	click("codeMode")
 	shot("source")
+	// Mix wrapped and single-line rows. While idle, the same source text
+	// must stay in the same place across frames.
+	do(func() { studio.Doc.SetElementStyleProperty(element("codeMain"), "width", "360px") })
+	area := element("source").UI.ToTextArea()
+	var previous *image.RGBA
+	for range 3 {
+		do(func() {
+			img, err := captureScreenshotImage(host)
+			if err != nil {
+				panic(err)
+			}
+			if previous != nil {
+				r := elementBoundsRectangle(host, img.Bounds(), area.Base()).Inset(10)
+				for y := r.Min.Y; y < r.Max.Y; y++ {
+					i, j := img.PixOffset(r.Min.X, y), img.PixOffset(r.Max.X, y)
+					if !bytes.Equal(previous.Pix[i:j], img.Pix[i:j]) {
+						panic(fmt.Sprintf("idle source text moved at y=%d", y))
+					}
+				}
+			}
+			previous = img
+		})
+	}
+	do(func() { area.SetScrollY(125) })
+	do(func() {
+		if area.ScrollY() < 124 || area.ScrollY() > 126 {
+			panic(fmt.Sprintf("source view lost its scroll position: %g", area.ScrollY()))
+		}
+		element("codeMain").RemoveAttribute("style")
+		studio.Doc.ApplyStyles()
+	})
 	click("applyCode")
 	wait("Vulkan")
 	click("swap")

@@ -122,7 +122,6 @@ func IntegrationTestTextAreaDefault(host *engine.Host) {
 }
 
 func assertTextAreaDefaultStable(textarea *ui.TextArea, initialHeight float32) error {
-	panel := textarea.Base().ToPanel()
 	size := textarea.Base().Layout().PixelSize()
 	if size.X() < 300 || size.Y() < 90 {
 		return fmt.Errorf("expected default textarea size around 320x96, got %.2fx%.2f", size.X(), size.Y())
@@ -130,8 +129,8 @@ func assertTextAreaDefaultStable(textarea *ui.TextArea, initialHeight float32) e
 	if math.Abs(float64(size.Y()-initialHeight)) > 1 {
 		return fmt.Errorf("expected bare textarea height to remain stable at %.2f, got %.2f", initialHeight, size.Y())
 	}
-	if panel.MaxScroll().Y() <= 0 {
-		return fmt.Errorf("expected bare textarea to scroll vertically after long text, max scroll %.2f", panel.MaxScroll().Y())
+	if textarea.MaxScrollY() <= 0 {
+		return fmt.Errorf("expected bare textarea to scroll vertically after long text, max scroll %.2f", textarea.MaxScrollY())
 	}
 	return nil
 }
@@ -146,12 +145,17 @@ func readScreenshotImage(path string) (image.Image, error) {
 }
 
 func assertTextAreaScrolled(host *engine.Host, textarea *ui.TextArea, img image.Image) error {
-	panel := textarea.Base().ToPanel()
+	// The virtual list owns the scroll range and direction.
+	list := textarea.Base().ToPanel().Child(0)
+	if list == nil || !list.IsType(ui.ElementTypeVirtualList) {
+		return fmt.Errorf("missing textarea line list")
+	}
+	panel := list.ToPanel()
 	if panel.ScrollDirection() != ui.PanelScrollDirectionVertical {
 		return fmt.Errorf("expected vertical-only scrolling, got %d", panel.ScrollDirection())
 	}
-	if panel.ScrollY() <= 0 {
-		return fmt.Errorf("expected textarea to scroll down after moving cursor to bottom, got %.2f", panel.ScrollY())
+	if textarea.ScrollY() <= 0 {
+		return fmt.Errorf("expected textarea to scroll down after moving cursor to bottom, got %.2f", textarea.ScrollY())
 	}
 	if panel.MaxScroll().X() > 0 {
 		return fmt.Errorf("expected no horizontal scroll range, got %.2f", panel.MaxScroll().X())
