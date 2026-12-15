@@ -550,6 +550,30 @@ func checkCaretOnPress(t *testing.T, sc *pointerScene, control *UI, cursor *Pane
 	}
 }
 
+func TestDragStartsFromPressedElement(t *testing.T) {
+	sc := newPointerScene(t, false)
+	sc.step(over("source", 0, 0))
+	sc.step(leftDown)
+	// A single pointer sample can cross the threshold and land on a
+	// different panel before the source receives its drag-start event.
+	sc.step(over("target", 0, 0))
+	if !windowing.HasDragData() {
+		t.Fatal("the drop target blocked the pressed source's drag")
+	}
+	sc.step(leftUp)
+
+	// Moving away must not start a drag on a panel behind the press.
+	started := false
+	sc.elems["overA"].AddEvent(EventTypeDragStart, func() { started = true })
+	sc.step(over("overTop", 0, 0))
+	sc.step(leftDown)
+	sc.step(outside)
+	if started {
+		t.Fatal("a covered panel started a drag")
+	}
+	sc.step(leftUp)
+}
+
 func TestPointerFramesMatchFullUpdates(t *testing.T) {
 	scripts := []struct {
 		name  string

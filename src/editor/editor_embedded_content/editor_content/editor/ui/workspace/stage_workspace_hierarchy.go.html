@@ -17,8 +17,10 @@
 			<span class="icon">&#xE8B6;</span>
 		</div>
 		<div id="entityList">
-			<div id="entityTemplate" class="hierarchyEntry" onclick="selectEntity" onrightclick="entityContextMenu" ondragstart="entityDragStart" ondrop="entityDrop" ondragenter="entityDragEnter" ondragleave="entityDragExit">
-				<div class="entryHeader">
+			<div id="entityTemplate" class="hierarchyEntry">
+				<div class="entryHeader" onclick="selectEntity" onrightclick="entityContextMenu"
+					ondragstart="entityDragStart" ondrop="entityDrop" ondragenter="entityDragEnter"
+					onmousemove="entityDragEnter" ondragleave="entityDragExit">
 					<span class="icon entryActionIcon eye" onclick="entityToggleVisibility" title="Toggle visibility">&#xE8F4;</span>
 					<span class="icon entryActionIcon lock" onclick="entityToggleLock" title="Toggle lock">&#xE898;</span>
 					<span class="icon hierarchyToggle" onclick="entityToggleChildren">&#xE5C5;</span>

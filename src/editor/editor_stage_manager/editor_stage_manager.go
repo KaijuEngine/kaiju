@@ -200,6 +200,7 @@ func (m *StageManager) AddEntityWithId(id, name string, point matrix.Vec3) *Stag
 	defer tracing.NewRegion("StageManager.AddEntityWithId").End()
 	e := &StageEntity{}
 	e.Init(m.host.WorkGroup())
+	e.SetChildrenOrdered()
 	m.host.SetEntityId(&e.Entity, engine.EntityId(id))
 	e.SetName(name)
 	e.StageData.Description.Id = id
@@ -241,7 +242,7 @@ func (m *StageManager) AddEntityWithId(id, name string, point matrix.Vec3) *Stag
 		sm.unregisterPickID(se)
 		for i := range sm.entities {
 			if sm.entities[i] == se {
-				sm.entities = klib.RemoveUnordered(sm.entities, i)
+				sm.entities = slices.Delete(sm.entities, i, i+1)
 				return
 			}
 		}
@@ -352,12 +353,53 @@ func (m *StageManager) EntityById(id string) (*StageEntity, bool) {
 
 func (m *StageManager) SetEntityParent(child, parent *StageEntity) {
 	defer tracing.NewRegion("StageManager.SetEntityParent").End()
+	if child != nil && EntityToStageEntity(child.Parent) != parent {
+		m.PlaceEntityBefore(child, parent, nil)
+	}
+}
+
+// NextSibling follows the same order as the saved stage, including at the root.
+func (m *StageManager) NextSibling(child *StageEntity) *StageEntity {
+	if child == nil {
+		return nil
+	}
+	// Scan backwards so newly imported entities at the end cost one visit.
+	var next *StageEntity
+	for _, e := range slices.Backward(m.entities) {
+		if e == child {
+			return next
+		}
+		if e.Parent == child.Parent && !e.isDeleted {
+			next = e
+		}
+	}
+	return nil
+}
+
+// PlaceEntityBefore moves a subtree to a sibling slot. A nil parent means
+// the stage root and a nil sibling means the end of that parent's children.
+func (m *StageManager) PlaceEntityBefore(child, parent, before *StageEntity) {
+	if child == nil || child == before || child == parent ||
+		(parent != nil && parent.HasParent(&child.Entity)) ||
+		(before != nil && EntityToStageEntity(before.Parent) != parent) {
+		return
+	}
 	lastParent := EntityToStageEntity(child.Parent)
+	lastBefore := m.NextSibling(child)
+	if lastParent == parent && lastBefore == before {
+		return
+	}
 	if parent != nil {
 		child.SetParent(&parent.Entity)
+		var sibling *engine.Entity
+		if before != nil {
+			sibling = &before.Entity
+		}
+		moveBefore(parent.Children, &child.Entity, sibling)
 	} else {
 		child.SetParent(nil)
 	}
+	moveBefore(m.entities, child, before)
 	if parent != nil && parent.StageData.Bvh != nil {
 		m.RefitBVH(parent)
 	} else if child.StageData.Bvh != nil {
@@ -369,7 +411,26 @@ func (m *StageManager) SetEntityParent(child, parent *StageEntity) {
 		e:          child,
 		prevParent: lastParent,
 		nextParent: parent,
+		prevBefore: lastBefore,
+		nextBefore: before,
 	})
+}
+
+func moveBefore[T any](items []*T, child, before *T) {
+	if before == nil && len(items) > 0 && items[len(items)-1] == child {
+		return
+	}
+	from, to := slices.Index(items, child), len(items)
+	if before != nil {
+		to = slices.Index(items, before)
+	}
+	if from < 0 || to < 0 {
+		return
+	}
+	if from < to {
+		to--
+	}
+	klib.SliceMove(items, from, to)
 }
 
 // Clear will destroy all entities that are managed by this stage manager.

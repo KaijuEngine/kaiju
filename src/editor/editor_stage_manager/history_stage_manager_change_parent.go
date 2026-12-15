@@ -15,16 +15,18 @@ type changeParentHistory struct {
 	e          *StageEntity
 	prevParent *StageEntity
 	nextParent *StageEntity
+	prevBefore *StageEntity
+	nextBefore *StageEntity
 }
 
 func (h *changeParentHistory) Redo() {
 	defer tracing.NewRegion("changeParentHistory.Redo").End()
-	h.m.SetEntityParent(h.e, h.nextParent)
+	h.m.PlaceEntityBefore(h.e, h.nextParent, h.nextBefore)
 }
 
 func (h *changeParentHistory) Undo() {
 	defer tracing.NewRegion("changeParentHistory.Undo").End()
-	h.m.SetEntityParent(h.e, h.prevParent)
+	h.m.PlaceEntityBefore(h.e, h.prevParent, h.prevBefore)
 }
 
 func (h *changeParentHistory) Delete() {}

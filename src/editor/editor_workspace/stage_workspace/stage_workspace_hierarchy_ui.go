@@ -18,7 +18,6 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
@@ -33,6 +32,7 @@ type WorkspaceHierarchyUI struct {
 	entityTemplate       *document.Element
 	entityList           *document.Element
 	hierarchyDragPreview *document.Element
+	dragHover            *document.Element
 	extensionMenu        *context_menu.ContextMenu
 	searchQuery          string
 	stylesQueued         bool
@@ -552,27 +552,56 @@ func (d HierarchyEntityDragData) DragUpdate() {
 	defer tracing.NewRegion("HierarchyEntityDragData.DragUpdate").End()
 	m := &d.hui.workspace.Value().Host.Window.Mouse
 	mp := m.ScreenPosition()
-	ps := d.hui.hierarchyDragPreview.UI.Layout().PixelSize()
-	d.hui.hierarchyDragPreview.UI.Layout().SetOffset(mp.X()-ps.X()*0.5, mp.Y()-ps.Y()*0.5)
+	d.hui.hierarchyDragPreview.UI.Layout().SetOffset(mp.X()+12, mp.Y()+12)
 }
 
 func (hui *WorkspaceHierarchyUI) entityDragStart(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDragStart").End()
-	id := e.Attribute("id")
-	if id == "" {
+	row := hierarchyRow(e)
+	if row == nil {
 		return
 	}
-	dragData := HierarchyEntityDragData{hui: hui}
-	w := hui.workspace.Value()
-	selection := w.stageView.Manager().Selection()
-	dragData.ids = make([]string, len(selection))
-	for i := range selection {
-		dragData.ids[i] = selection[i].StageData.Description.Id
+	id := row.Attribute("id")
+	man := hui.workspace.Value().stageView.Manager()
+	source, ok := man.EntityById(id)
+	if !ok || source.IsDeleted() || source.IsLocked() {
+		return
 	}
-	dragData.ids = klib.AppendUnique(dragData.ids, id)
+	dragData := HierarchyEntityDragData{hui: hui, ids: []string{id}}
+	// Dragging outside the selection moves only the pressed row. Keep a
+	// multi-selection in tree order regardless of the order it was clicked.
+	if man.IsSelected(source) && len(man.Selection()) > 1 {
+		dragData.ids = dragData.ids[:0]
+		for _, selected := range hui.hierarchyRows() {
+			if id := selected.Attribute("id"); man.IsSelectedById(id) {
+				dragData.ids = append(dragData.ids, id)
+			}
+		}
+	}
 	windowing.SetDragData(dragData)
 	windowing.OnDragStop.Add(hui.dragStopped)
 	hui.hierarchyDragPreview.UI.Show()
+	dragData.DragUpdate()
+}
+
+const (
+	dropBefore = "hierarchyEntryDragBefore"
+	dropInside = "hierarchyEntryDragHover"
+	dropAfter  = "hierarchyEntryDragAfter"
+)
+
+// Use the header's height, since the outer row includes its entire subtree.
+func (hui *WorkspaceHierarchyUI) dropZone(header *document.Element) string {
+	y := hui.workspace.Value().Host.Window.Mouse.CenteredPosition().Y()
+	dy := y - header.UI.Entity().Transform.WorldPosition().Y()
+	middle := header.UI.Layout().PixelSize().Y() * 0.3
+	if dy > middle {
+		return dropBefore
+	}
+	if dy < -middle {
+		return dropAfter
+	}
+	return dropInside
 }
 
 func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
@@ -582,19 +611,33 @@ func (hui *WorkspaceHierarchyUI) entityDrop(e *document.Element) {
 		return
 	}
 	windowing.SetDragData(nil)
-	hui.clearElementDragEnterColor(e)
-	w := hui.workspace.Value()
-	man := w.stageView.Manager()
-	parent, ok := man.EntityById(e.Attribute("id"))
-	if !ok {
+	row := hierarchyRow(e)
+	if row == nil || slices.Contains(dd.ids, row.Attribute("id")) {
 		return
 	}
-	hui.reparentDragged(dd.ids, parent)
+	man := hui.workspace.Value().stageView.Manager()
+	target, ok := man.EntityById(row.Attribute("id"))
+	if !ok || target.IsDeleted() {
+		return
+	}
+	zone := hui.dropZone(e)
+	if zone == dropInside {
+		hui.reparentDragged(dd.ids, target, nil, false)
+		return
+	}
+	before := target
+	if zone == dropAfter {
+		before = man.NextSibling(target)
+		for before != nil && slices.Contains(dd.ids, before.StageData.Description.Id) {
+			before = man.NextSibling(before)
+		}
+	}
+	hui.reparentDragged(dd.ids, editor_stage_manager.EntityToStageEntity(target.Parent), before, true)
 }
 
 // reparentDragged moves the dragged entities under parent, a nil parent
 // moves them to the root of the stage. The whole drop is one undo step.
-func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent *editor_stage_manager.StageEntity) {
+func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent, before *editor_stage_manager.StageEntity, reorder bool) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.reparentDragged").End()
 	w := hui.workspace.Value()
 	man := w.stageView.Manager()
@@ -604,23 +647,23 @@ func (hui *WorkspaceHierarchyUI) reparentDragged(draggedIds []string, parent *ed
 			dragged = append(dragged, e)
 		}
 	}
-	targets := hierarchyReparentTargets(dragged, parent)
+	targets := hierarchyReparentTargets(dragged, parent, reorder)
 	if len(targets) == 0 {
 		return
 	}
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
 	for _, child := range targets {
-		man.SetEntityParent(child, parent)
+		man.PlaceEntityBefore(child, parent, before)
 	}
 }
 
 // hierarchyReparentTargets returns which of the dragged entities to move
 // under parent. Entities that can't be placed under parent are skipped, so
 // are entities with a dragged ancestor, they stay inside of that ancestor's
-// subtree. Entities already directly under parent are skipped last, so that
+// subtree. Unless reordering, direct children are skipped last, so that
 // their dragged children don't get pulled out of them.
-func hierarchyReparentTargets(dragged []*editor_stage_manager.StageEntity, parent *editor_stage_manager.StageEntity) []*editor_stage_manager.StageEntity {
+func hierarchyReparentTargets(dragged []*editor_stage_manager.StageEntity, parent *editor_stage_manager.StageEntity, reorder bool) []*editor_stage_manager.StageEntity {
 	valid := make([]*editor_stage_manager.StageEntity, 0, len(dragged))
 	for _, child := range dragged {
 		if hierarchyCanParent(child, parent) {
@@ -633,7 +676,7 @@ func hierarchyReparentTargets(dragged []*editor_stage_manager.StageEntity, paren
 	}
 	targets := make([]*editor_stage_manager.StageEntity, 0, len(valid))
 	for _, child := range valid {
-		if child.Parent != parentEntity && !hierarchyHasAncestorIn(child, valid) {
+		if (reorder || child.Parent != parentEntity) && !hierarchyHasAncestorIn(child, valid) {
 			targets = append(targets, child)
 		}
 	}
@@ -653,7 +696,7 @@ func hierarchyHasAncestorIn(e *editor_stage_manager.StageEntity, others []*edito
 // can't be placed under itself or under one of its own descendants, a nil
 // parent (the root of the stage) is always allowed.
 func hierarchyCanParent(child, parent *editor_stage_manager.StageEntity) bool {
-	if child == nil || child.IsDeleted() {
+	if child == nil || child.IsDeleted() || child.IsLocked() {
 		return false
 	}
 	if parent == nil {
@@ -662,13 +705,14 @@ func hierarchyCanParent(child, parent *editor_stage_manager.StageEntity) bool {
 	return child != parent && !parent.HasParent(&child.Entity)
 }
 
-// dropAccepted reports if at least one of the dragged entities may be
-// placed under the entity with the given id
-func (hui *WorkspaceHierarchyUI) dropAccepted(draggedIds []string, parentId string) bool {
+func (hui *WorkspaceHierarchyUI) dropAccepted(draggedIds []string, targetId, zone string) bool {
 	man := hui.workspace.Value().stageView.Manager()
-	parent, ok := man.EntityById(parentId)
-	if !ok {
+	parent, ok := man.EntityById(targetId)
+	if !ok || parent.IsDeleted() || slices.Contains(draggedIds, targetId) {
 		return false
+	}
+	if zone != dropInside {
+		parent = editor_stage_manager.EntityToStageEntity(parent.Parent)
 	}
 	for _, id := range draggedIds {
 		if child, ok := man.EntityById(id); ok && hierarchyCanParent(child, parent) {
@@ -684,24 +728,27 @@ func (hui *WorkspaceHierarchyUI) entityDragEnter(e *document.Element) {
 	if !ok {
 		return
 	}
-	// Only highlight rows the dragged entities can actually be dropped on
-	if !hui.dropAccepted(dd.ids, e.Attribute("id")) {
+	row := hierarchyRow(e)
+	zone := hui.dropZone(e)
+	if row == nil || row.HasClass(zone) {
 		return
 	}
-	hui.doc.SetElementClasses(
-		e, hui.buildEntityClasses(e, "hierarchyEntryDragHover")...)
+	if hui.dragHover != nil && hui.dragHover != row {
+		hui.clearElementDragEnterColor(hui.dragHover)
+	}
+	if hui.dropAccepted(dd.ids, row.Attribute("id"), zone) {
+		hui.dragHover = row
+		hui.doc.SetElementClasses(row, hui.buildEntityClasses(row, zone)...)
+	} else if hui.dragHover == row {
+		hui.clearElementDragEnterColor(row)
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) entityDragExit(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDragExit").End()
-	dd, ok := windowing.DragData().(HierarchyEntityDragData)
-	if !ok {
-		return
+	if hui.dragHover != nil && hui.dragHover == hierarchyRow(e) {
+		hui.clearElementDragEnterColor(hui.dragHover)
 	}
-	if slices.Contains(dd.ids, e.Attribute("id")) {
-		return
-	}
-	hui.clearElementDragEnterColor(e)
 }
 
 func (hui *WorkspaceHierarchyUI) hierarchyDrop(*document.Element) {
@@ -711,11 +758,12 @@ func (hui *WorkspaceHierarchyUI) hierarchyDrop(*document.Element) {
 		return
 	}
 	windowing.SetDragData(nil)
-	hui.reparentDragged(dd.ids, nil)
+	hui.reparentDragged(dd.ids, nil, nil, false)
 }
 
 func (hui *WorkspaceHierarchyUI) clearElementDragEnterColor(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.clearElementDragEnterColor").End()
+	hui.dragHover = nil
 	hui.doc.SetElementClasses(e, hui.buildEntityClasses(e)...)
 }
 
@@ -856,6 +904,11 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	}
 	// setIndent applies the document styles for both changes
 	hui.doc.ChangeElementParentWithoutApply(child, parent)
+	if next := hui.workspace.Value().stageView.Manager().NextSibling(e); next != nil {
+		if sibling, ok := hui.entityRow(next); ok && sibling.Parent.Value() == parent {
+			hui.doc.InsertElementBefore(child, sibling)
+		}
+	}
 	hui.setIndent(child)
 	if hui.isSearching() {
 		hui.refreshRowVisibility()
@@ -980,6 +1033,9 @@ func (hui *WorkspaceHierarchyUI) hasHierarchyChildren(row *document.Element) boo
 
 func (hui *WorkspaceHierarchyUI) dragStopped() {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.dragStopped").End()
+	if hui.dragHover != nil {
+		hui.clearElementDragEnterColor(hui.dragHover)
+	}
 	if !hui.hierarchyDragPreview.UI.Entity().IsActive() {
 		return
 	}
