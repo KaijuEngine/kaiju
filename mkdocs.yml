@@ -20,6 +20,7 @@ nav:
       - Table of contents: editor/content/table_of_contents.md
     - Shading: editor/shading.md
     - VFX (particles): editor/vfx.md
+    - Material Studio: editor/material_studio.md
     - UI: editor/ui.md
     - Settings: editor/settings.md
     - Programming:

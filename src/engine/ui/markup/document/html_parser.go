@@ -1148,6 +1148,27 @@ func (d *Document) DuplicateElementToParent(elm, parent *Element) *Element {
 	return cpy
 }
 
+// DuplicateElementToParentWithoutApplyStyles appends a template directly
+// under its destination. Cloning under a hidden template container first
+// would also deactivate its controls. Index only the new tree so creating
+// a panel of rows does not rebuild every document index for every row.
+func (d *Document) DuplicateElementToParentWithoutApplyStyles(elm, parent *Element) *Element {
+	cpy := elm.Clone(parent)
+	cpy.RemoveAttribute("id")
+	var add func(*Element)
+	add = func(e *Element) {
+		if e.UI != nil {
+			setupEvents(e, d.funcMap)
+			d.indexElement(e)
+		}
+		for _, child := range e.Children {
+			add(child)
+		}
+	}
+	add(cpy)
+	return cpy
+}
+
 // DuplicateElementRepeat is the same as [DuplicateElement], but will duplicate
 // the element a specified number of times. This is an optimization to avoid
 // calling [ApplyStyles] on each duplicated element and instead call it at the

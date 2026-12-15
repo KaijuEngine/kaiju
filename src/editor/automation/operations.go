@@ -24,6 +24,8 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("material.library", session.Read, "kaiju.material.library() lists editable presets and layer effects.", inspectStudio),
+	table("material.inspect", session.Read, "kaiju.material.inspect{preset='toon-glass'} or {id='Content/Glass.material'} returns Studio source and layers without compiled binaries.", inspectStudio),
 	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
 	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
 
@@ -49,6 +51,8 @@ var documentMethods = []method{
 	table("ui.validate", session.Draft, "kaiju.ui.validate{data={Score=10}} checks the current draft before saving or previewing.", layout),
 	table("ui.save", session.Save, "kaiju.ui.save{} queues the draft for writing. Read action.id after commit.", layout),
 }
+
+func inspectStudio(b *batch, name string, a Args) (any, error) { return b.doc.InspectMaterial(name, a) }
 
 var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} shows the draft in the editor UI workspace. Capture target ui after commit.", layout)
 

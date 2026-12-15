@@ -130,6 +130,9 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 	case "Template":
 		w.entity(root)
 	case "Material":
+		studio, _ := root["Studio"].(map[string]any)
+		doc, _ := studio["document"].(map[string]any)
+		objects(doc["parameters"], func(p map[string]any) { w.fields(p, "asset") })
 		w.fields(root, "Shader", "ShaderPipeline", "RenderPass", "PrepassMaterial")
 		overrides, _ := root["ViewModeOverrides"].(map[string]any)
 		for k, v := range overrides {

@@ -60,6 +60,20 @@ func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {
 	ubo.SceneSunRadiance = env.SunRadiance.AsVec4WithW(0)
 }
 
+// Material shaders query incident light independently of the background.
+// Supplying the key here avoids creating or temporarily replacing stage
+// entities, including when other views render simultaneously.
+func (ubo *GlobalShaderData) setSkyKey(env SkyEnvironment) {
+	ubo.CascadeCount = 0
+	if env.SunDirection.Length() > 0 {
+		ubo.LightInfos[0] = GPULightInfo{
+			Type: int32(LightTypeDirectional), Direction: env.SunDirection.Normal().Negative(),
+			Diffuse: env.SunRadiance, Specular: env.SunRadiance,
+			Intensity: 1, ShadowIndex: -1,
+		}
+	}
+}
+
 // Snapshots can move between slots, be reused at a new pose or belong to
 // different cameras. Cache the actual inputs to Light.recalculate per view.
 type cascadeCameraKey struct {

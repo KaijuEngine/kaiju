@@ -1,0 +1,225 @@
+package material_workspace
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/engine/ui"
+	m "kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
+)
+
+type paletteItem struct {
+	name, category, description, search, drag string
+	pick                                      func()
+}
+
+func (w *Workspace) items() []paletteItem {
+	var items []paletteItem
+	add := func(name, category, description string, fn func()) {
+		items = append(items, paletteItem{name: name, category: category, description: description, pick: fn})
+	}
+	node := func(n m.Node) {
+		if w.tab != "graph" {
+			w.showTab("graph")
+		}
+		w.graph.Add(n)
+	}
+	switch w.catalog {
+	case "Materials":
+		for _, p := range ms.Library() {
+			add(p.Name, p.Category, p.Description, func() { w.confirm(func() { w.preset(p.ID) }) })
+		}
+	case "Effects":
+		for _, e := range ms.Effects() {
+			add(e.Name, e.Category, e.Description, func() { w.addEffect(e.ID, -1) })
+			items[len(items)-1].drag = e.ID
+		}
+	case "Nodes":
+		typ := m.Type("")
+		if g := w.graph.model; g != nil {
+			typ = g.Types[w.selected]
+		}
+		for _, op := range m.Operations() {
+			add(op.Name, op.Category, op.Description, func() { node(m.Node{Op: op.Name}) })
+			item := &items[len(items)-1]
+			item.search = strings.Join(op.Aliases, " ")
+			if typ != "" && slices.ContainsFunc(op.Signatures, func(s m.Signature) bool { return slices.Contains(s.Inputs, typ) }) {
+				item.category = "Connect " + string(typ)
+				item.search += " " + op.Category
+			}
+		}
+		add("interpolate", "Vertex", "Interpolate a vertex result over the surface.", func() { node(m.Node{Op: "interpolate"}) })
+		slices.SortStableFunc(items, func(a, b paletteItem) int {
+			if strings.HasPrefix(a.category, "Connect ") != strings.HasPrefix(b.category, "Connect ") {
+				if strings.HasPrefix(a.category, "Connect ") {
+					return -1
+				}
+				return 1
+			}
+			return strings.Compare(a.category, b.category)
+		})
+	case "Functions":
+		add("Import from material", "Project", "Copy the functions and dependencies from another Studio asset.", w.importFunctions)
+		for _, f := range w.state.Doc.Functions {
+			name := f.Label
+			if name == "" {
+				name = f.ID
+			}
+			add("Edit "+name, "Functions", f.ID, func() { w.enter(f.ID) })
+			add("+ Call "+name, "Functions", fmt.Sprintf("%d inputs → %s", len(f.Inputs), f.Output), func() { node(m.Node{Op: "call", Ref: f.ID}) })
+			if f.ID == w.graph.Scope() {
+				for _, p := range f.Inputs {
+					add("+ Input "+p.ID, "Functions", string(p.Type), func() { node(m.Node{Op: "input", Ref: p.ID}) })
+				}
+			}
+		}
+	case "Values":
+		add("Texture from Content", "Project", "Create a color texture parameter from a project asset.", func() {
+			w.pick("Texture", func(asset string) {
+				id := ms.UniqueParameter(&w.state.Doc, "albedo")
+				if w.tab != "graph" {
+					w.showTab("graph")
+				}
+				w.graph.edit(func(g *ms.Graph, s *ms.State) error {
+					s.Doc.Parameters = append(s.Doc.Parameters, m.Parameter{ID: id, Type: m.ColorTexture, Asset: asset})
+					key, err := g.Add(m.Node{Op: "param", Ref: id, ID: id, Position: w.graph.world(w.graph.size.Scale(.5))}, "")
+					if err == nil {
+						w.graph.selectIDs([]string{key})
+					}
+					return err
+				})
+			})
+		})
+		for _, color := range []bool{true, false} {
+			name := "Curve"
+			if color {
+				name = "Gradient"
+			}
+			add(name, "Ramps", "Editable three-stop function. Connect a float to position.", func() {
+				var id string
+				if w.edit(func(s *ms.State) error { var err error; id, err = ms.AddRamp(&s.Doc, color); return err }) {
+					node(m.Node{Op: "call", Ref: id})
+				}
+			})
+		}
+		for _, t := range valueTypes {
+			add(string(t), "Constants", "Add a literal. Expose it in Selection to create a control.", func() { node(m.Constant("", t, make([]matrix.Float, width(t))...)) })
+		}
+	case "Parameters":
+		for _, p := range w.state.Doc.Parameters {
+			add(p.ID, "Use parameter", string(p.Type)+" "+p.Label, func() { node(m.Node{Op: "param", Ref: p.ID}) })
+		}
+		for _, t := range append(slices.Clone(valueTypes), m.ColorTexture, m.Texture2D, m.Sampler) {
+			add("+ "+string(t), "New parameter", "Create a material control and insert its node.", func() {
+				id := ms.UniqueParameter(&w.state.Doc, string(t))
+				n := m.Node{Op: "param", Ref: id, ID: id}
+				if w.tab != "graph" {
+					w.showTab("graph")
+				}
+				w.graph.edit(func(g *ms.Graph, s *ms.State) error {
+					p := m.Parameter{ID: id, Type: t, Default: make([]matrix.Float, width(t))}
+					if t == m.ColorTexture || t == m.Texture2D {
+						p.Asset = "square.png"
+					}
+					if t == m.Sampler {
+						p.Asset = "Linear"
+					}
+					s.Doc.Parameters = append(s.Doc.Parameters, p)
+					n.Position = w.graph.world(w.graph.size.Scale(.5))
+					key, err := g.Add(n, "")
+					if err == nil {
+						w.graph.selectIDs([]string{key})
+					}
+					return err
+				})
+			})
+		}
+	}
+	return items
+}
+
+var valueTypes = []m.Type{m.Float, m.Color, m.Vec2, m.Vec3, m.Vec4, m.Bool, m.Int, m.Mat3, m.Mat4, m.UV, m.WorldNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}
+
+func width(t m.Type) int {
+	switch t {
+	case m.Texture2D, m.ColorTexture, m.Sampler:
+		return 0
+	case m.Float, m.Bool, m.Int:
+		return 1
+	case m.UV, m.Vec2:
+		return 2
+	case m.Vec4:
+		return 4
+	case m.Mat3:
+		return 9
+	case m.Mat4:
+		return 16
+	}
+	return 3
+}
+func (w *Workspace) palette() {
+	r := w.rows("palette")
+	q := strings.ToLower(strings.TrimSpace(w.el("search").UI.ToInput().Text()))
+	items := slices.DeleteFunc(w.items(), func(i paletteItem) bool {
+		return !strings.Contains(strings.ToLower(i.name+" "+i.category+" "+i.description+" "+i.search), q)
+	})
+	const count = 24
+	pages := max(1, (len(items)+count-1)/count)
+	w.page = max(0, min(pages-1, w.page))
+	w.el("page").InnerLabel().SetText(fmt.Sprintf("%d / %d  ·  %d", w.page+1, pages, len(items)))
+	w.el("back").UI.SetDisabled(w.page == 0)
+	w.el("next").UI.SetDisabled(w.page+1 == pages)
+	if len(items) == 0 {
+		r.hint("No matches")
+	}
+	group := ""
+	for _, item := range items[w.page*count : min(len(items), (w.page+1)*count)] {
+		if item.category != group {
+			r.heading(item.category)
+			group = item.category
+		}
+		b := r.button(item.name, item.pick)
+		b.UI.AddEvent(ui.EventTypeEnter, func() { w.status(item.description) })
+		if item.drag != "" {
+			b.UI.AddEvent(ui.EventTypeDragStart, func() { w.dragEffect = item.drag })
+		}
+	}
+	r.root.UIPanel.ResetScroll()
+}
+func (w *Workspace) enter(id string) {
+	if w.tab != "graph" {
+		w.showTab("graph")
+	}
+	w.graph.Enter(id)
+	w.inspect("selection")
+	w.repalette = true
+}
+func (w *Workspace) importFunctions() {
+	w.pick("Material", func(id string) {
+		data, err := w.read(id)
+		if err != nil {
+			w.report(err)
+			return
+		}
+		source, err := ms.ReadSource(data)
+		if err != nil {
+			w.report(err)
+			return
+		}
+		if len(source.Doc.Functions) == 0 {
+			w.status("This material has no functions")
+			return
+		}
+		w.edit(func(s *ms.State) error {
+			for _, f := range source.Doc.Functions {
+				if err := ms.ImportFunction(&s.Doc, source.Doc, f.ID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	})
+}

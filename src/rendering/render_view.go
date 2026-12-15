@@ -52,8 +52,11 @@ type RenderViewOptions struct {
 	ViewMode    RenderViewMode
 	// WorldBackground overrides the opaque pass clear color for views without
 	// a sky. Zero alpha preserves the render pass default.
-	WorldBackground     matrix.Color
-	Sky                 SkyEnvironment
+	WorldBackground matrix.Color
+	Sky             SkyEnvironment
+	// SkyLightOnly replaces the scene lights with one unshadowed directional
+	// key matching Sky. Intended for isolated, non-clustered preview views.
+	SkyLightOnly        bool
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool
 	TemporalAA          bool
@@ -179,6 +182,12 @@ func (v *RenderView) SetSkyEnvironment(env SkyEnvironment) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.options.Sky = env
+}
+
+func (v *RenderView) SetSkyLightOnly(enabled bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	v.options.SkyLightOnly = enabled
 }
 
 func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {

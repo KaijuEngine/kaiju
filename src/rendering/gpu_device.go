@@ -420,6 +420,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if profile.OverrideSun {
 		state.lights.sunOverride = profile.Sun()
 	}
+	if view.Options.SkyLightOnly {
+		lights = LightsForRender{}
+	}
 	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
@@ -438,6 +441,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			env = SkyEnvironment{Exposure: 1, Transmission: .3, Zenith: matrix.Vec3{.15, .18, .24}, Horizon: matrix.Vec3{.25, .26, .28}, Ground: matrix.Vec3{.07, .06, .05}}
 		}
 		ubo.setSky(env)
+		if view.Options.SkyLightOnly {
+			ubo.setSkyKey(env)
+		}
 		state.lights.atmosphere.apply(&ubo)
 		state.grade.apply(&ubo, profile)
 		indirect := view.Options.IndirectLighting
@@ -466,7 +472,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if state.post != nil && !(state.request.shafts || state.request.meter || state.request.bloom) {
 		g.releasePost(state, true)
 	}
-	if view.Options.ClusteredLighting {
+	if view.Options.ClusteredLighting && !view.Options.SkyLightOnly {
 		ubo.buildLightClusters(viewCamera, viewLights)
 	}
 	frame := g.Painter.currentFrame

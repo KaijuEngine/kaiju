@@ -6,6 +6,9 @@ keywords: shading, editor, kaiju, graphics, rendering
 
 # Shading
 
+For visual surface authoring, start in [Material Studio](material_studio.md).
+This page covers the native shader workflow in the Vulkan workspace.
+
 ## Give each object its own shader values
 
 Two objects can share a material and still have different tints and intensities.

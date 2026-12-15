@@ -186,6 +186,10 @@ func loadMaterialData(path string) (rendering.MaterialData, bool) {
 }
 
 func (win *ShaderDesigner) materialSave(e *document.Element) {
+	if win.material.Program != nil {
+		slog.Warn("Compiled materials must be edited from their source in Material Studio or materialc")
+		return
+	}
 	win.syncMaterialNameFromInput()
 	win.material.RenderPass = filepath.ToSlash(win.material.RenderPass)
 	win.material.Shader = filepath.ToSlash(win.material.Shader)

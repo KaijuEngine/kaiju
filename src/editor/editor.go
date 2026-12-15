@@ -45,6 +45,7 @@ import (
 	// (e.g. editor_menu_bar_handler.go) re-import them by name.
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
+	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/settings_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
@@ -316,6 +317,7 @@ var defaultWorkspaceOrder = []string{
 	"stage",
 	"content",
 	"vfx",
+	"material",
 	"ui",
 	"vulkan",
 	"scripting",

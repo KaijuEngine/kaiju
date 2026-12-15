@@ -1,0 +1,456 @@
+// Package material_workspace presents the editable source of runtime materials.
+package material_workspace
+
+import (
+	"context"
+	"fmt"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/materials"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering/materialbuild"
+)
+
+const ID = "material"
+
+func init() { editor_workspace_registry.Register(&Workspace{}) }
+
+type Workspace struct {
+	common_workspace.CommonWorkspace
+	panes                                       paneLayout
+	ed                                          editor_workspace.WorkspaceEditorInterface
+	state, baseline                             ms.State
+	history                                     ms.History
+	assetID                                     string
+	original                                    []byte
+	stale                                       map[string]bool
+	cancelSave                                  context.CancelFunc
+	active, dirty, rebuild, repalette, expanded bool
+	graph                                       graphView
+	preview                                     studioPreview
+	selected, layer, tab, inspector, catalog    string
+	paramID, soloID, soloScope                  string
+	page, codePage                              int
+	folded                                      map[string]bool
+	message, build                              string
+	dragEffect, dragLayer                       string
+	frameLabel                                  string
+}
+
+type element = document.Element
+
+func (*Workspace) ID() string                         { return ID }
+func (*Workspace) DisplayName() string                { return "Materials" }
+func (*Workspace) IsRequired() bool                   { return false }
+func (*Workspace) Hotkeys() []common_workspace.HotKey { return nil }
+func (w *Workspace) el(id string) *element            { e, _ := w.Doc.GetElementById(id); return e }
+func (w *Workspace) status(s string) {
+	w.message = s
+	if w.Doc != nil {
+		w.el("message").InnerLabel().SetText(s)
+	}
+}
+func (w *Workspace) report(err error) {
+	if err != nil {
+		w.status(err.Error())
+	}
+}
+func options(e *element, values []string, selected string) {
+	s := e.UI.ToSelect()
+	s.ClearOptions()
+	for _, v := range values {
+		s.AddOption(v, v)
+	}
+	s.PickOptionWithoutEvent(max(0, slices.Index(values, selected)))
+}
+
+var catalogs = []string{"Materials", "Effects", "Nodes", "Values", "Functions", "Parameters"}
+var rigs = []string{"Studio", "Daylight", "Night", "Stage"}
+
+func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
+	*w = Workspace{ed: ed, tab: "appearance", inspector: "controls", catalog: "Materials", folded: map[string]bool{}, stale: map[string]bool{}, frameLabel: "Group"}
+	callbacks := map[string]func(*element){
+		"resize":   func(e *element) { w.panes.drag = e.Attribute("id") },
+		"action":   func(e *element) { w.action(e.Attribute("id")) },
+		"tab":      func(e *element) { w.showTab(e.Attribute("id")) },
+		"inspect":  func(e *element) { w.inspect(e.Attribute("id")) },
+		"category": func(e *element) { w.category(e.UI.ToSelect().Value()) },
+		"search":   func(*element) { w.page = 0; w.repalette = true },
+		"rename": func(e *element) {
+			v := e.UI.ToInput().Text()
+			w.edit(func(s *ms.State) error { s.Doc.Name = v; return nil })
+		},
+		"backend": func(*element) { w.codePage = 0; w.refresh() },
+		"rig":     func(e *element) { w.preview.lighting(slices.Index(rigs, e.UI.ToSelect().Value()), w.preview.exposure) },
+		"mesh": func(e *element) {
+			id := e.UI.ToSelect().Value()
+			if id == "Project" {
+				e.UI.ToSelect().PickOptionWithoutEvent(0)
+				w.pick("Mesh", func(id string) { w.report(w.preview.mesh(id)) })
+			} else {
+				w.report(w.preview.mesh(strings.ToLower(id)))
+			}
+		},
+	}
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/material_workspace.go.html", nil, callbacks); err != nil {
+		return err
+	}
+	options(w.el("catalog"), catalogs, w.catalog)
+	options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Project"}, "Sphere")
+	options(w.el("rig"), rigs, "Studio")
+	options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
+	w.graph.Bind(w)
+	return nil
+}
+func (w *Workspace) Open() {
+	w.CommonOpen()
+	w.active = true
+	w.preview.open(w.ed, w.el("preview").UI)
+	if w.state.Doc.Version == 0 {
+		w.preset("toon-glass")
+	} else {
+		w.changed()
+	}
+	w.repalette = true
+	w.layout()
+	w.render()
+}
+func (w *Workspace) Close() {
+	if !w.active {
+		return
+	}
+	w.active = false
+	w.preview.close()
+	w.CommonClose()
+}
+func (w *Workspace) Shutdown() {
+	if w.cancelSave != nil {
+		w.cancelSave()
+		w.cancelSave = nil
+	}
+	w.Close()
+	w.graph.Close()
+	w.CommonShutdown()
+}
+func (w *Workspace) Update(dt float64) {
+	if !w.active {
+		return
+	}
+	w.layout()
+	w.render()
+	w.preview.update(dt, !w.IsBlurred && !w.expanded)
+	if w.build != w.preview.status {
+		w.build = w.preview.status
+		w.el("build").InnerLabel().SetText(w.build)
+	}
+	if w.IsBlurred {
+		return
+	}
+	if w.tab == "graph" && w.panes.drag == "" {
+		w.graph.Update()
+	}
+	if !w.Host.Window.Mouse.Held(hid.MouseButtonLeft) {
+		w.history.EndGesture()
+		w.dragEffect, w.dragLayer = "", ""
+	}
+}
+
+func (w *Workspace) refresh() {
+	w.rebuild = true
+	if w.tab == "graph" {
+		if w.catalog == "Nodes" || w.catalog == "Functions" {
+			w.repalette = true
+		}
+	}
+}
+func (w *Workspace) requestPreview() {
+	if !w.active {
+		return
+	}
+	if w.soloID != "" {
+		node, err := previewNode(w.state.Doc, w.soloScope, w.soloID)
+		if err == nil {
+			w.preview.request(node, materialbuild.Options{Blend: "transparent"})
+			w.status("Solo preview · " + w.soloID + " · Appearance restores the full material")
+			return
+		}
+		w.soloID = ""
+	}
+	w.preview.request(w.state.Doc, buildOptions(w.state, "studio"))
+}
+func (w *Workspace) changed() {
+	w.dirty = !reflect.DeepEqual(w.baseline, w.state)
+	w.graph.Refresh()
+	w.refresh()
+	if w.catalog == "Functions" || w.catalog == "Parameters" {
+		w.repalette = true
+	}
+	w.requestPreview()
+}
+func buildOptions(s ms.State, id string) materialbuild.Options {
+	return materialbuild.Options{ID: id, PBR: s.PBR, Blend: s.Blend, Skinned: s.Skinned, CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true}
+}
+func (w *Workspace) edit(fn func(*ms.State) error) bool { return w.gesture("", fn) }
+func (w *Workspace) gesture(key string, fn func(*ms.State) error) bool {
+	ok, err := w.history.Edit(&w.state, key, fn)
+	if err != nil {
+		w.report(err)
+		return false
+	}
+	if ok {
+		if key != "" {
+			w.dirty = true
+			w.requestPreview()
+			w.graph.Refresh()
+			w.header()
+		} else {
+			w.changed()
+		}
+	}
+	return ok
+}
+func (w *Workspace) Undo() { w.step(false) }
+func (w *Workspace) Redo() { w.step(true) }
+func (w *Workspace) step(redo bool) {
+	if w.history.Step(&w.state, redo) {
+		if _, err := ms.OpenGraph(&w.state.Doc, w.graph.Scope()); err != nil {
+			w.graph.Reset()
+		}
+		w.changed()
+		if redo {
+			w.status("Redid edit")
+		} else {
+			w.status("Undid edit")
+		}
+	}
+}
+func (w *Workspace) category(c string) {
+	w.catalog = c
+	w.el("catalog").UI.ToSelect().PickOptionWithoutEvent(slices.Index(catalogs, c))
+	w.el("search").UI.ToInput().SetTextWithoutEvent("")
+	w.page = 0
+	w.repalette = true
+}
+func (w *Workspace) inspect(name string) {
+	w.inspector = name
+	w.el("properties").UIPanel.ResetScroll()
+	w.refresh()
+}
+func (w *Workspace) showTab(t string) {
+	w.tab = t
+	if t != "graph" && w.soloID != "" {
+		w.soloID = ""
+		w.requestPreview()
+	}
+	if t == "appearance" {
+		w.expanded = false
+	}
+	switch t {
+	case "graph":
+		w.category("Nodes")
+		w.inspect("selection")
+		w.graph.Refresh()
+	case "layers":
+		w.category("Effects")
+		w.inspect("selection")
+	case "appearance":
+		w.inspect("controls")
+	case "code":
+		w.codePage = 0
+	}
+	w.refresh()
+}
+func (w *Workspace) header() {
+	s := w.ed.Cache().SourcePath(w.assetID)
+	if s == "" {
+		s = "New material"
+	}
+	if w.dirty {
+		s = "* " + s
+	}
+	if w.cancelSave != nil {
+		s = "Building " + s
+	}
+	w.el("source").InnerLabel().SetText(s)
+	if i := w.el("name").UI.ToInput(); i.Text() != w.state.Doc.Name {
+		i.SetTextWithoutEvent(w.state.Doc.Name)
+	}
+	w.el("undo").UI.SetDisabled(!w.history.CanUndo())
+	w.el("redo").UI.SetDisabled(!w.history.CanRedo())
+	w.el("apply").UI.SetDisabled(w.dirty || w.assetID == "" || w.cancelSave != nil || w.stale[w.assetID])
+}
+func (w *Workspace) class(id string, show bool, classes ...string) {
+	if !show {
+		classes = append(classes, "hide")
+	}
+	w.Doc.SetElementClassesWithoutApply(w.el(id), classes...)
+}
+func (w *Workspace) activeButton(id string, chosen bool, classes ...string) {
+	if chosen {
+		classes = append(classes, "active")
+	}
+	w.class(id, true, classes...)
+}
+func (w *Workspace) render() {
+	if !w.rebuild && !w.repalette {
+		return
+	}
+	if w.repalette {
+		w.repalette = false
+		w.palette()
+	}
+	if w.rebuild {
+		w.rebuild = false
+		w.header()
+		for _, id := range []string{"controls", "selection", "settings"} {
+			w.activeButton(id, w.inspector == id, "medium")
+		}
+		for _, id := range []string{"layers", "code", "graph"} {
+			w.activeButton(id, w.tab == id)
+		}
+		w.activeButton("appearance", w.tab == "appearance", "medium")
+		w.activeButton("orbit", w.preview.orbit)
+		w.activeButton("spin", w.preview.spin)
+		w.activeButton("compare", w.preview.pinned != nil, "medium")
+		w.class("expand", w.tab != "appearance", "medium")
+		w.el("expand").InnerLabel().SetText(map[bool]string{true: "Split", false: "Expand"}[w.expanded])
+		mode := ""
+		if w.expanded {
+			mode = "focus"
+		} else if w.tab != "appearance" {
+			mode = "split"
+		}
+		if mode != "" {
+			w.class("center", true, mode)
+		} else {
+			w.class("center", true)
+		}
+		w.class("lower", w.tab != "appearance")
+		w.class("canvas", w.tab == "graph")
+		w.class("graphBar", w.tab == "graph", "strip")
+		w.class("layerRows", w.tab == "layers")
+		w.class("layerBar", w.tab == "layers", "strip")
+		w.class("codeRows", w.tab == "code")
+		w.class("codeBar", w.tab == "code", "strip")
+		if w.tab == "layers" {
+			w.layers()
+		}
+		if w.tab == "code" {
+			w.code()
+		}
+		w.properties()
+	}
+	w.Doc.ApplyStyles()
+}
+func (w *Workspace) action(id string) {
+	switch id {
+	case "open":
+		w.pick("Material", func(id string) {
+			if !w.OpenMaterial(id) {
+				w.status("Choose a Material Studio asset. Native materials open in Vulkan.")
+			}
+		})
+	case "new":
+		w.confirm(func() {
+			d := materials.New("New Material", materials.DomainSurface)
+			n := materials.Constant("base", materials.Color, .55, .55, .55)
+			n.Label = "Base color"
+			d.Nodes = []materials.Node{n}
+			d.Outputs["color"] = n.ID
+			w.install(ms.State{Doc: d, Blend: "opaque", Cutoff: .5}, "", nil)
+			w.showTab("graph")
+			w.graph.Select(n.ID)
+		})
+	case "save", "copyAsset":
+		w.report(w.Save(id == "copyAsset"))
+	case "undo":
+		w.Undo()
+	case "redo":
+		w.Redo()
+	case "apply":
+		w.apply()
+	case "orbit":
+		w.preview.orbit = !w.preview.orbit
+	case "spin":
+		w.preview.spin = !w.preview.spin
+	case "frame":
+		w.preview.frame()
+	case "compare":
+		w.report(w.preview.compare())
+	case "expand":
+		w.expanded = !w.expanded
+		w.graph.Refresh()
+	case "up":
+		w.graph.Up()
+	case "arrange":
+		w.graph.Arrange()
+	case "align":
+		w.graph.Align()
+	case "collapse":
+		w.graph.Collapse()
+	case "delete":
+		w.graph.Delete()
+	case "fit":
+		w.graph.Frame()
+	case "back", "next":
+		if id == "back" {
+			w.page--
+		} else {
+			w.page++
+		}
+		w.repalette = true
+	case "prevCode", "nextCode":
+		if id == "prevCode" {
+			w.codePage--
+		} else {
+			w.codePage++
+		}
+	case "effect":
+		w.category("Effects")
+	}
+	w.refresh()
+}
+
+func (w *Workspace) code() {
+	rows := w.rows("codeRows")
+	b := w.el("backend").UI.ToSelect().Value()
+	var backend materials.Backend = materials.GLSL{}
+	s := w.state
+	if b == "Mesh GLSL" {
+		backend = materials.RendererGLSL{Blend: s.Blend, PBR: s.PBR, Skinned: s.Skinned, AlphaCutoff: s.Cutoff}
+	} else if b == "WGSL" {
+		backend = materials.WGSL{}
+	}
+	p, err := materials.Compile(s.Doc)
+	if err != nil {
+		rows.hint(err.Error())
+		return
+	}
+	src, err := p.Emit(backend)
+	if err != nil {
+		rows.hint(err.Error())
+		return
+	}
+	var lines []string
+	for _, stage := range src {
+		lines = append(lines, "// "+string(stage.Stage))
+		for i, line := range strings.Split(stage.Code, "\n") {
+			lines = append(lines, fmt.Sprintf("%4d   %s", i+1, line))
+		}
+	}
+	n := max(1, (len(lines)+49)/50)
+	w.codePage = min(n-1, max(0, w.codePage))
+	w.el("codePage").InnerLabel().SetText("Page " + strconv.Itoa(w.codePage+1) + " / " + strconv.Itoa(n))
+	for _, line := range lines[w.codePage*50 : min(len(lines), w.codePage*50+50)] {
+		rows.label("line", line)
+	}
+	w.el("codeRows").UIPanel.ResetScroll()
+}

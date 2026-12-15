@@ -451,6 +451,20 @@ return kaiju.editor.tool{
 
 Run the definition alone. Then call `return kaiju.editor.run_tool("Steps",{count=8})` in the same session. In the editor, the command palette opens a parameter form with editable defaults. Session tools live in memory. Package a [Lua extension](../editor/plugins.md) to keep a tool across editor restarts. Registered tools can query state, work with temporary drafts and make reversible edits. Supported parameters are `int`, `float`, `bool`, `string` and `material`.
 
+## Inspect Material Studio assets
+
+Both attached and headless sessions with the `material` capability expose
+the same preset and layer definitions as [Material Studio](../editor/material_studio.md).
+These read operations inspect a preset or a saved project asset. They
+exclude compiled shader binaries and unsaved workspace edits.
+
+```lua
+local library = kaiju.material.library()
+local glass = kaiju.material.inspect{preset="toon-glass"}
+-- For a project asset use kaiju.material.inspect{id="Content/Glass.material"}
+return {effects=library.effects, layers=glass.layers, controls=glass.source.document.parameters}
+```
+
 ## Extend automation
 
 Keep the four MCP tools stable. `src/automation/mcp` handles the protocol and transports, `automation/session` serializes requests and builds Lua bindings, and `automation/scripting` limits the VM and converts values.

@@ -1,5 +1,10 @@
 # Material runtime
 
+The [Materials workspace](../editor/material_studio.md) embeds editable
+source in the same asset as its compiled program. It uses the builder
+described below. Native materials and CLI builds without a Studio section
+still require their original sources.
+
 Build an editable [material document](material_language.md) into a Vulkan
 `.material` asset with `tools/materialc`. A build contains one rigid or
 skinned surface program, its instance layout, texture slots, pass and
@@ -145,6 +150,9 @@ go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 .\kaijuengine.com.exe -integrationtest=material-runtime
 .\kaijuengine.com.exe -integrationtest=material-lighting
+.\kaijuengine.com.exe -integrationtest=material-studio
+.\kaijuengine.com.exe -integrationtest=material-studio-view
+.\kaijuengine.com.exe -integrationtest=material-studio-apply
 .\kaijuengine.com.exe -integrationtest=vfx-materials
 ```
 
@@ -156,3 +164,9 @@ The lighting probe compares native and generated PBR pixels, reports
 opaque GPU timings and instance bytes, then changes a caster's opacity
 without moving it. The VFX probe checks soft depth and blending in the
 shared transparency pass.
+
+The Studio tests use temporary projects. The workspace probe edits a
+material, captures the four tabs, checks pixels and controls, then reopens
+the source and tests conflict handling. The view probe checks isolated
+lighting in simultaneous views. The apply probe assigns the published
+asset to a Stage mesh and checks undo, redo and previous overrides.

@@ -7,11 +7,39 @@
 package stage_workspace
 
 import (
+	"errors"
 	"log/slog"
 
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine/stages"
 )
+
+// ApplyStudioMaterial uses the stage selection, independent of a pinned inspector.
+// This changes the open stage through its normal undo history, without saving it.
+func (w *StageWorkspace) ApplyStudioMaterial(id string) error {
+	selection := w.stageView.Manager().Selection()
+	if len(selection) != 1 || selection[0].StageData.Mesh == nil {
+		return errors.New("Select one mesh in Stage first")
+	}
+	e := selection[0]
+	if e.StageData.PendingMaterialChange {
+		return errors.New("A material change is already in progress")
+	}
+	if e.StageData.Description.Material == id {
+		return nil
+	}
+	h := &detailsMaterialChangeHistory{
+		workspace: w, entity: e, fromMaterialId: e.StageData.Description.Material, toMaterialId: id,
+		fromTextureIds: cloneTextureIDs(e.StageData.Description.Textures),
+		fromShader:     stages.DescribeShaderData(e.StageData.ShaderData),
+	}
+	if !h.apply(id, nil) {
+		return errors.New("Could not apply material to the selected mesh")
+	}
+	h.toTextureIds = cloneTextureIDs(e.StageData.Description.Textures)
+	w.ed.History().Add(h)
+	return nil
+}
 
 type detailsMaterialChangeHistory struct {
 	workspace      *StageWorkspace

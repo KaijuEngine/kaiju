@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <style>
+ body { color:#EBE8E6; font-size:13px; }
+ .strip,.row {display:flex; align-items:center; width:100%; height:32px;}
+ .strip {background-color:#272525; padding-left:7px; height:37px;}
+ button,input,select {height:25px; width:62px; margin-right:4px; font-size:12px;}
+ input[type="text"],input[type="number"] {background-color:#171617; border:1px solid #454142; color:#FFFFFF; padding:4px;}
+ button {background-color:#3A3738; border-radius:3px;}
+ button:hover {background-color:#524B4A;}
+ .active, .primary {background-color:#881E1E;}
+ .active:hover,.primary:hover {background-color:#A22F33;}
+ .mini {width:37px;}
+ .medium {width:84px;}
+ .wide {width:112px;}
+ .title {color:#E7B98D;font-size:14px; height:22px;width:100%;}
+ .muted {font-size:12px;color:#BDB8B8; width:100%;height:34px;}
+ .heading {width:100%;height:27px;padding-top:6px;color:#E7B98D;}
+ .full {width:100%; margin-right:0;}
+ #bar {position:absolute; top:var(--ed-menu-bar-height); left:0;}
+ #name {width:185px;}
+ #source {width:calc(100% - 686px); height:20px;color:#BFB9B6;font-size:12px;}
+ #library,#inspector,#center {position:absolute;top:calc(var(--ed-menu-bar-height) + 37px); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 75px);}
+ #library,#inspector {background-color:#211F1F; padding:10px;}
+ #library {width:226px;left:0;}
+ #palette,#properties,#layerRows,#codeRows {overflow-y:auto; width:100%;}
+ #palette {height:calc(100% - 118px);}
+ #properties {height:calc(100% - 37px);}
+ #inspector {right:0;width:288px;}
+ #center {left:226px; width:calc(100% - 514px);background-color:#191819;}
+ #preview {position:absolute;top:37px;left:0;width:100%;height:calc(100% - 74px);}
+ #center.split #preview {height:calc(40% - 37px);}
+ #center.focus #preview {height:1px;}
+ #tabs {position:absolute;bottom:0;left:0;}
+ #center.split #tabs {top:40%;}
+ #center.focus #tabs {top:37px;}
+ #lower {position:absolute;left:0;top:calc(40% + 37px);height:calc(60% - 37px);width:100%;}
+ #center.focus #lower {top:74px;height:calc(100% - 74px);}
+ #canvas {width:100%;height:calc(100% - 37px);background-color:#FFFFFF;}
+ #layerRows,#codeRows {height:calc(100% - 37px);padding:8px;}
+ #footer {position:absolute;bottom:var(--ed-status-bar-height);left:0;height:38px;width:100%;background-color:#141314;display:flex;align-items:center;padding-left:10px;}
+ #message,#build {width:50%;height:32px;color:#CCC6C2;font-size:12px;}
+ #build {color:#B4CECC;}
+ #search,#catalog {width:100%;}
+ .entry {width:100%;height:29px;margin-bottom:2px;background-color:#302D2E;text-align:left;padding-left:7px;}
+ .group {width:100%;height:27px;margin-top:6px;margin-bottom:3px;text-align:left;background-color:#393132;color:#FFD0A5;padding-left:5px;}
+ .caption {width:94px;height:20px;font-size:12px;color:#CDC7C4;}
+ .value {width:calc(100% - 101px);}
+ .line {width:100%;height:18px;font-size:12px;color:#B8D9D6;}
+ .check {width:19px;height:19px;}
+ .chip {width:57px;}
+ input.slider {width:calc(100% - 78px);height:15px;background-color:#443F3F;border:0;padding:0;}
+ #leftGrip,#rightGrip {position:absolute;top:calc(var(--ed-menu-bar-height) + 37px);height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 75px);width:5px;background-color:#181718;}
+ #splitGrip {position:absolute;left:0;width:100%;height:5px;background-color:#181718;}
+ #leftGrip:hover,#rightGrip:hover,#splitGrip:hover {background-color:#9E544C;}
+ #codeRows {overflow:auto;}
+ #codeRows .line {width:2048px;}
+ .layerName {width:calc(100% - 252px); text-align:left; padding-left:5px;}
+ .hide {display:none;}
+ </style>
+</head>
+<body>
+ <div id="bar" class="strip">
+  <button id="new" onclick="action">New</button><button id="open" onclick="action">Open</button>
+  <input type="text" id="name" onchange="rename" />
+  <button id="save" class="primary" onclick="action">Save</button><button id="copyAsset" class="medium" onclick="action">Save copy</button>
+  <button id="undo" onclick="action">Undo</button><button id="redo" onclick="action">Redo</button>
+  <button id="apply" class="wide" onclick="action">Apply to Stage</button><div id="source">New material</div>
+ </div>
+ <div id="library">
+  <div class="title">Material library</div>
+  <div class="row"><select id="catalog" onchange="category"></select></div>
+  <div class="row"><input id="search" type="text" placeholder="Search library" onchange="search" /></div>
+  <div id="palette"></div>
+  <div class="row"><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">Page 1</label><button id="next" class="mini" onclick="action">&gt;</button></div>
+ </div>
+ <div id="center">
+  <div class="strip">
+   <select class="medium" id="mesh" onchange="mesh"></select>
+   <select class="medium" id="rig" onchange="rig"></select>
+   <button id="orbit" onclick="action">Orbit</button><button id="spin" onclick="action">Sun</button>
+   <button id="frame" onclick="action">Reset</button><button id="compare" class="medium" onclick="action">Compare</button>
+  </div>
+  <img id="preview" src="square.png" />
+  <div id="tabs" class="strip">
+   <button id="appearance" class="medium" onclick="tab">Appearance</button>
+   <button id="layers" onclick="tab">Layers</button><button id="graph" onclick="tab">Graph</button>
+   <button id="code" onclick="tab">Code</button><button id="expand" class="medium" onclick="action">Expand</button>
+  </div>
+  <div id="lower">
+   <div class="strip" id="graphBar">
+    <button id="up" class="mini" onclick="action">Up</button><button id="fit" onclick="action">Frame</button>
+    <button id="arrange" onclick="action">Arrange</button><button id="align" onclick="action">Align</button>
+    <button id="collapse" class="medium" onclick="action">Function</button><button id="delete" onclick="action">Delete</button>
+   </div>
+   <div id="canvas"></div>
+   <div class="strip" id="layerBar"><button id="effect" class="wide" onclick="action">+ Add effect</button><label class="muted">Upper effects run last. Select a layer to edit its mask.</label></div>
+   <div id="layerRows"></div>
+   <div class="strip" id="codeBar"><select id="backend" class="wide" onchange="backend"></select><button id="prevCode" class="mini" onclick="action">&lt;</button><label id="codePage" class="wide">Code</label><button id="nextCode" class="mini" onclick="action">&gt;</button></div>
+   <div id="codeRows"></div>
+  </div>
+  <div id="splitGrip" onmousedown="resize"></div>
+ </div>
+ <div id="inspector">
+  <div class="row"><button id="controls" class="medium" onclick="inspect">Controls</button><button id="selection" class="medium" onclick="inspect">Selection</button><button id="settings" class="medium" onclick="inspect">Settings</button></div>
+  <div id="properties"></div>
+ </div>
+ <div id="footer"><div id="message">Ready</div><div id="build">Preview</div></div>
+ <div id="leftGrip" onmousedown="resize"></div><div id="rightGrip" onmousedown="resize"></div>
+ <div class="hide">
+  <button id="entryTemplate" class="entry">Entry</button>
+  <button id="groupTemplate" class="group">Group</button>
+  <div id="headingTemplate" class="heading">Heading</div>
+  <div id="hintTemplate" class="muted">Hint</div>
+  <div id="lineTemplate" class="line">Line</div>
+  <div id="fieldTemplate" class="row"><label class="caption">Name</label><input type="text" class="value"/></div>
+  <div id="checkTemplate" class="row"><label class="caption">Name</label><input class="check" type="checkbox"/></div>
+  <div id="selectTemplate" class="row"><label class="caption">Name</label><select class="value"></select></div>
+  <div id="sliderTemplate" class="row"><input class="slider" type="range"/><input type="text"/></div>
+  <div id="colorTemplate" class="row"><button class="chip">RGB</button><input type="text" style="width:calc(100% - 66px)"/></div>
+  <div id="pairTemplate" class="row"><button style="width:48%">A</button><button style="width:48%">B</button></div>
+  <div id="layerTemplate" class="row"><button class="layerName">Layer</button><button class="chip">On</button><button class="chip">Solo</button><button class="mini">Up</button><button class="mini">Dn</button><button class="mini">X</button></div>
+ </div>
+</body>
+</html>

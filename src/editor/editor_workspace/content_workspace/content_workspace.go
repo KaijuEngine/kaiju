@@ -1005,6 +1005,11 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		w.editor.Events().OnRequestOpenEffect.Execute(cc.Id())
 		return
 	case content_database.Material{}.TypeName():
+		if studio, ok := w.editor.Workspace("material"); ok {
+			if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok && opener.OpenMaterial(cc.Id()) {
+				return
+			}
+		}
 		fallthrough
 	case content_database.RenderPass{}.TypeName():
 		fallthrough
