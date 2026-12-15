@@ -306,6 +306,11 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.stageView.SyncStageViewport()
+	if w.stageView.IsManipulatingGizmo() {
+		w.stageView.Update(deltaTime, w.ed.Project())
+		w.detailsUI.update()
+		return
+	}
 	if w.DisplayPanel.Update() {
 		return
 	}

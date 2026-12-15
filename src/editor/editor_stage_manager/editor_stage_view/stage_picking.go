@@ -175,9 +175,8 @@ func (p *StagePicking) ensureNamedRenderView(name string, size matrix.Vec2) (*re
 	}
 	camera := p.view.activeCamera().Camera()
 	layerMask := rendering.RenderLayerEditorPicking
-	if name == stageGizmoPickingRenderName {
-		layerMask = rendering.RenderLayerEditorGizmoPicking
-	}
+	// SamplePoint is used by viewport.pick to query entities. Gizmo
+	// handles now do their own screen-space hit tests without a readback.
 	view, ok := host.RenderViews.View(name)
 	if !ok {
 		var err error

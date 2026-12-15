@@ -531,6 +531,12 @@ func (ed *Editor) update(deltaTime float64) {
 		}
 		return
 	}
+	// A transform drag owns keyboard entry, including numeric workspace
+	// shortcuts, until it is committed or cancelled.
+	if ed.stageView.IsManipulatingGizmo() && ed.currentWorkspace != nil {
+		ed.currentWorkspace.Update(deltaTime)
+		return
+	}
 	kb := &ed.host.Window.Keyboard
 	if ed.processActionPaletteShortcut(kb) {
 		return

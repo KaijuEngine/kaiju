@@ -13,11 +13,11 @@ import (
 )
 
 type transformHistory struct {
-	tman       *TransformationManager
-	entities   []*editor_stage_manager.StageEntity
-	toolTarget *editor_stage_manager.StageEntity
-	from       []transformHistoryPRS
-	to         []transformHistoryPRS
+	tman     *TransformationManager
+	entities []*editor_stage_manager.StageEntity
+	from     []transformHistoryPRS
+	to       []transformHistoryPRS
+	local    []transformHistoryPRS
 }
 
 type transformHistoryPRS struct {
@@ -29,39 +29,43 @@ type transformHistoryPRS struct {
 func (h *transformHistory) Redo() {
 	defer tracing.NewRegion("transformHistory.Redo").End()
 	h.apply(h.to)
-	// TODO:  Use the following when the BVH.Refit function is fixed. Just
-	// so there aren't any issues right now, I'm going to use a refit on
-	// the first selected entity as it'll go to the root and refit all.
-	// goroutine - Update all the BVHs
-	//	for _, e := range t.stage.Manager().Selection() {
-	//		e.StageData.Bvh.Refit()
-	//	}
-	man := h.tman.manager
-	man.RefitBVH(h.entities[0])
+	h.refit()
 	h.tman.RefreshToolVisibility()
 }
 
 func (h *transformHistory) Undo() {
 	defer tracing.NewRegion("transformHistory.Undo").End()
 	h.apply(h.from)
-	// TODO:  Use the following when the BVH.Refit function is fixed. Just
-	// so there aren't any issues right now, I'm going to use a refit on
-	// the first selected entity as it'll go to the root and refit all.
-	// goroutine - Update all the BVHs
-	//	for _, e := range t.stage.Manager().Selection() {
-	//		e.StageData.Bvh.Refit()
-	//	}
-	man := h.tman.manager
-	man.RefitBVH(h.entities[0])
+	h.refit()
 	h.tman.RefreshToolVisibility()
+}
+
+func (h *transformHistory) refit() {
+	for _, e := range h.entities {
+		h.tman.manager.RefitBVH(e)
+	}
 }
 
 func (h *transformHistory) apply(values []transformHistoryPRS) {
 	for i, e := range h.entities {
-		e.Transform.SetWorldPosition(values[i].position)
-		e.Transform.SetWorldRotation(values[i].rotation)
-		e.Transform.SetWorldScale(values[i].scale)
+		next := values[i]
+		// Round-tripping through a parent's world matrix can lose a
+		// mirrored scale or a full turn. Preserve untouched components and
+		// restore the exact local values on cancel or undo.
+		initial, local := h.from[i], h.local[i]
+		if next.position == initial.position {
+			e.Transform.SetLocalPosition(local.position)
+		} else {
+			e.Transform.SetWorldPosition(next.position)
+		}
+		if next.rotation == initial.rotation {
+			e.Transform.SetRotation(local.rotation)
+		} else {
+			e.Transform.SetWorldRotation(next.rotation)
+		}
+		e.Transform.SetScale(next.scale)
 	}
+	h.tman.updateDataBindings(h.entities)
 }
 
 func (h *transformHistory) Delete() {}

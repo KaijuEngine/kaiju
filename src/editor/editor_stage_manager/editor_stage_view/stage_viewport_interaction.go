@@ -21,15 +21,18 @@ func (v *StageView) processViewportInteractions(proj *project.Project) {
 	insideViewport := v.viewportContainsScreenPosition(m.ScreenPosition())
 	if !insideViewport && !v.selectTool.IsActive() && !v.transformTool.IsActive() &&
 		!v.transformMan.IsBusy() && !v.vertexSnap.IsBusy() {
+		v.transformMan.drawIdle()
 		return
 	}
 	if v.toolOwner != nil && v.toolOwner.UpdateViewportTool(v) {
 		return
 	}
 	if v.vertexSnap.Update(v.host) {
+		v.transformMan.drawIdle()
 		return
 	}
 	if v.transformTool.Update() {
+		v.transformMan.drawIdle()
 		return
 	}
 	v.transformMan.Update(v.host, proj)

@@ -84,6 +84,7 @@ func TestStageViewActionsDefaultBindings(t *testing.T) {
 		{ActionStageTransformMove, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyW)}}},
 		{ActionStageTransformRotate, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyE)}}},
 		{ActionStageTransformScale, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyR)}}},
+		{ActionStageTransformUnified, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyT)}}},
 		{ActionStageWireframeMove, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyW)}, Alt: true}},
 		{ActionStageWireframeRotate, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyE)}, Alt: true}},
 		{ActionStageWireframeScale, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyR)}, Alt: true}},

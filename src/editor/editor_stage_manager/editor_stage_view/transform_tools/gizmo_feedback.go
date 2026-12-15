@@ -1,0 +1,171 @@
+package transform_tools
+
+import (
+	"fmt"
+
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
+)
+
+func rulerStep(worldPerPixel matrix.Float) matrix.Float {
+	target := worldPerPixel * 36
+	step := matrix.Float(1)
+	for step > target && step > 1e-8 {
+		step *= .1
+	}
+	for step*10 <= target && step < 1e10 {
+		step *= 10
+	}
+	for _, m := range []matrix.Float{1, 2, 5, 10} {
+		if m*step >= target {
+			return m * step
+		}
+	}
+	return step
+}
+
+func (g *TransformGizmo) ruler(f *gizmoFrame) {
+	d := &g.drag
+	if d.handle.axis >= 3 || d.handle.plane || depthAxis(f, d.handle.axis) {
+		return
+	}
+	axis := f.axes[d.handle.axis]
+	dir := axis.Normal()
+	normal := matrix.Vec2{-dir.Y(), dir.X()}
+	color := axisColor(d.handle.axis)
+	color[3] = .58
+	length := f.size.Length()
+	center := d.center
+	g.canvas.line(center.Subtract(dir.Scale(length)), center.Add(dir.Scale(length)), 1.2, color)
+	step := f.snap
+	if step <= 0 {
+		step = rulerStep(f.unit / axis.Length())
+	}
+	spacing := axis.Length() * step / f.unit
+	if spacing < 7 {
+		spacing *= matrix.Ceil(7 / spacing)
+	}
+	count := min(1000, int(length/max(7, spacing)))
+	for i := -count; i <= count; i++ {
+		point := center.Add(dir.Scale(matrix.Float(i) * spacing))
+		tick := matrix.Float(4)
+		if i%5 == 0 {
+			tick = 7
+		}
+		g.canvas.line(point.Subtract(normal.Scale(tick)), point.Add(normal.Scale(tick)), 1.3, color)
+	}
+}
+
+func (g *TransformGizmo) box(f *gizmoFrame, b geometry.AABB, color matrix.Color) {
+	corners := b.Corners()
+	for i, p := range corners {
+		for _, mask := range []int{1, 2, 4} {
+			if i&mask != 0 {
+				continue
+			}
+			a, b := f.project(p), f.project(corners[i|mask])
+			if a.X() > -1e5 && b.X() > -1e5 {
+				g.canvas.line(a, b, 1, color)
+			}
+		}
+	}
+}
+
+// Keep measurements clear of the handles, even when a diagonal drag
+// crosses the pivot. Follow long drags outside the footprint of the tool.
+func (f *gizmoFrame) readoutPosition() matrix.Vec2 {
+	clearance := f.length + 32
+	if f.active.kind == ToolStateRotate {
+		clearance = ringRadius(f, 4) + 30
+	}
+	at := f.center
+	if f.cursor.Distance(f.center) > clearance+50 {
+		at = f.cursor
+		clearance = 40
+	}
+	if at.Y() < clearance+20 && at.Y() < f.size.Y()*.5 {
+		at[1] += clearance
+	} else {
+		at[1] -= clearance
+	}
+	return at
+}
+
+func (g *TransformGizmo) feedback(f *gizmoFrame, edit GizmoEdit) {
+	d := &g.drag
+	h := d.handle
+	c := &g.canvas
+	ink := axisColor(h.axis)
+	name := "View"
+	if h.axis < 3 {
+		name = string("XYZ"[h.axis])
+		if h.plane {
+			name = []string{"YZ", "XZ", "XY"}[h.axis]
+		}
+	} else if h.kind == ToolStateScale {
+		name = "XYZ"
+	} else if h.axis == 5 {
+		name = "Trackball"
+	}
+	ghost := matrix.Color{.85, .93, 1, .32}
+	var text string
+	switch h.kind {
+	case ToolStateMove:
+		if d.pivotEdit {
+			name = "Pivot"
+		}
+		if d.guide {
+			g.snap.draw(c, f)
+		}
+		g.ruler(f)
+		g.box(f, d.bounds, ghost)
+		c.line(d.center, f.center, 2, ghost)
+		for i, v := range f.axes {
+			if f.visible[i] {
+				c.line(d.center, d.center.Add(v.Scale(22)), 2, ghost)
+			}
+		}
+		c.disc(d.center, 4, ghost)
+		amount := edit.Delta.Length()
+		if h.axis < 3 && !h.plane {
+			amount = edit.Delta[h.axis]
+		}
+		text = fmt.Sprintf("Move %s   %+.3f m", name, amount)
+		if d.spin != 0 || d.offset != 0 {
+			text += fmt.Sprintf("   Lift %+.3f m   %+.1f°", d.offset, d.spin)
+		}
+	case ToolStateRotate:
+		text = "Rotate " + name + "   " + angleCaption(f.angle)
+	case ToolStateScale:
+		g.box(f, d.bounds, ghost)
+		b := d.bounds
+		b.Center = b.Center.Subtract(d.pivot).Multiply(edit.Scale).Add(d.pivot)
+		b.Extent = b.Extent.Multiply(edit.Scale)
+		g.box(f, b, matrix.Color{.72, .93, 1, .8})
+		factor := edit.Scale[0]
+		for _, v := range edit.Scale {
+			if v != 1 {
+				factor = v
+			}
+		}
+		text = fmt.Sprintf("Scale %s   %.3f×", name, factor)
+		if h.axis < 3 && !h.plane {
+			text += fmt.Sprintf("   %.3f → %.3f m", d.bounds.Size()[h.axis], b.Size()[h.axis])
+		} else {
+			text += fmt.Sprintf("   %.2f × %.2f × %.2f m", b.Size().X(), b.Size().Y(), b.Size().Z())
+		}
+	}
+	if d.entry != "" {
+		if d.invalid {
+			ink = matrix.ColorRGBInt(255, 124, 115)
+			text = "Incomplete expression"
+		}
+		text += "   [ " + d.entry + " ]"
+	} else if f.snap > 0 {
+		text += fmt.Sprintf("   Snap %g", f.snap)
+	}
+	if d.gesture {
+		text = "Drag along an axis"
+	}
+	c.label(f.readoutPosition(), text, ink)
+}

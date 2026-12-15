@@ -26,6 +26,7 @@ const (
 	ActionStageTransformMove        editor_action.ActionID = "stage.transformMove"
 	ActionStageTransformRotate      editor_action.ActionID = "stage.transformRotate"
 	ActionStageTransformScale       editor_action.ActionID = "stage.transformScale"
+	ActionStageTransformUnified     editor_action.ActionID = "stage.transformUnified"
 	ActionStageWireframeMove        editor_action.ActionID = "stage.wireframeMove"
 	ActionStageWireframeRotate      editor_action.ActionID = "stage.wireframeRotate"
 	ActionStageWireframeScale       editor_action.ActionID = "stage.wireframeScale"
@@ -187,6 +188,18 @@ func registerStageViewActions(ed *Editor, mustRegister editorActionRegistrar) {
 		RequiredWorkspace: stage_workspace.ID,
 	}, ed.actionTransformScale, ed.stageTransformToolCanRun)
 	mustRegister(editor_action.Definition{
+		ID:          ActionStageTransformUnified,
+		Label:       "Unified Transform Tool",
+		Description: "Toggles move, rotate and scale handles together.",
+		Category:    "Stage",
+		Tags:        []string{"gizmo", "move", "rotate", "scale"},
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action: ActionStageTransformUnified, Enabled: true,
+			Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyT)}},
+		}},
+		UndoPolicy: editor_action.UndoPolicyNone, Visible: true, RequiredWorkspace: stage_workspace.ID,
+	}, ed.actionTransformUnified, ed.stageTransformToolCanRun)
+	mustRegister(editor_action.Definition{
 		ID:          ActionStageWireframeMove,
 		Label:       "Wireframe Move Tool",
 		Description: "Toggles the selected stage actor wireframe move tool.",
@@ -323,6 +336,10 @@ func (ed *Editor) actionTransformRotate(editor_action.Context, editor_action.Req
 
 func (ed *Editor) actionTransformScale(editor_action.Context, editor_action.Request) editor_action.Result {
 	return ed.actionTransformTool(editor_stage_view.ToolStateScale, "scale")
+}
+
+func (ed *Editor) actionTransformUnified(editor_action.Context, editor_action.Request) editor_action.Result {
+	return ed.actionTransformTool(editor_stage_view.ToolStateUnified, "unified")
 }
 
 func (ed *Editor) actionTransformTool(state editor_stage_view.ToolState, label string) editor_action.Result {
