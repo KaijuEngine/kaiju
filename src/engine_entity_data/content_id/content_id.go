@@ -13,6 +13,7 @@ import (
 type Css string
 type Font string
 type Html string
+type Kui string
 type Material string
 type Mesh string
 type Music string
@@ -30,6 +31,7 @@ func init() {
 	pod.Register(Css(""))
 	pod.Register(Font(""))
 	pod.Register(Html(""))
+	pod.Register(Kui(""))
 	pod.Register(Material(""))
 	pod.Register(Mesh(""))
 	pod.Register(Music(""))

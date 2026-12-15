@@ -68,7 +68,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "vfx", "material", components.Capability}
+	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "ui.studio", "ui.preview", "ui.scenarios", "ui.variations", "vfx", "material", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}
@@ -93,7 +93,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
-	for _, methods := range [][]method{materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
+	for _, methods := range [][]method{uiStudioMethods, uiScenarioMethods, uiVariationMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
 		for _, m := range methods {
 			register(m)
 		}
@@ -104,10 +104,13 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, op := range components.Operations() {
 		register(method{op, inspectComponents})
 	}
+	register(previewLayout)
 	if mode == "editor" {
-		caps = append(caps, "material.live")
-		caps = append(caps, "viewport", "capture", "actions", "ui.preview", "vfx.live")
-		register(previewLayout)
+		for _, m := range liveUIMethods {
+			register(m)
+		}
+		caps = append(caps, "material.live", "ui.live")
+		caps = append(caps, "viewport", "capture", "actions", "vfx.live")
 		register(table("vfx.context", session.Command, "kaiju.vfx.context{entity='stage-entity-id',joint='12',volume=true,environment='empty'} follows an entity or animated joint in the active VFX workspace. Omit entity to use world origin. Volume defaults to false. Set environment to empty, floor, auto or stage, or omit it to keep the current preview environment.", effectCall))
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
@@ -146,16 +149,20 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target viewport for a Vulkan scene with the session grid and environment, production for the clean scene, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	if capture := s.Capture; capture != nil {
-		s.Capabilities = append(s.Capabilities, "material.capture")
+		s.Capabilities = append(s.Capabilities, "material.capture", "ui.capture")
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
 				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
 				s.Operations[i].Usage += " Use temporal={loop=true,compare='Mobile'} with increasing times to check motion, flicker, brightness, loop transitions and optional variation differences. Use temporal={loop=true} on a flipbook to measure the baked atlas."
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "ui" {
+				return w.captureUI(ctx, a)
+			}
 			if a["target"] == "vfx" {
 				return w.directVFX(ctx, a, capture)
 			}
@@ -171,6 +178,8 @@ type variation struct {
 }
 type workspace struct {
 	live          bool
+	uiPreview     uiDraft
+	uiVariations  map[string]uiVariation
 	studio        materialSession
 	display       rendering.ViewportDisplay
 	previewLights *lightDraft
@@ -191,6 +200,7 @@ type batch struct {
 	schemas        project.ComponentBindings
 	schemaErr      error
 	layout         authoring.UILayout
+	ui             uiDraft
 	write          ContentWrite
 	*workspace
 	ctx                                      context.Context

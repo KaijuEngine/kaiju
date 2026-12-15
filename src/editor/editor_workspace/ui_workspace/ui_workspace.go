@@ -7,16 +7,21 @@
 package ui_workspace
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
-	"log/slog"
-	"os"
-	"os/exec"
-	"slices"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
+	"reflect"
 	"strconv"
 	"strings"
-	"time"
 
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/file_browser"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -24,327 +29,542 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
-	"kaijuengine.com/engine/ui/markup"
-	"kaijuengine.com/engine/ui/markup/css/helpers"
+	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/engine/ui/markup/css"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/platform/filesystem"
-	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
-const (
-	ID             = "ui"
-	DisplayName    = "UI"
-	updateInterval = 1.0
-)
+const ID = "ui"
+const DisplayName = "UI Studio"
 
-func init() {
-	editor_workspace_registry.Register(&UIWorkspace{})
-}
+func init() { editor_workspace_registry.Register(&UIWorkspace{}) }
 
 type UIWorkspace struct {
 	common_workspace.CommonWorkspace
-	ed            editor_workspace.WorkspaceEditorInterface
-	previewDoc    *document.Document
-	previewMan    ui.Manager
-	editBtn       *document.Element
-	previewArea   *document.Element
-	previewHelp   *document.Element
-	ratioX        *document.Element
-	ratioY        *document.Element
-	html          string
-	data          string
-	styles        []string
-	bindingData   any
-	lastMod       time.Time
-	lastTime      float64
-	ratio         matrix.Vec2
-	openHtmlSubID events.Id
+	ed             editor_workspace.WorkspaceEditorInterface
+	source, sample *ui.TextArea
+	draft          *authoring.StudioDocument
+	subscription   events.Id
+	cancel         context.CancelFunc
+	ready          chan frame
+	texture        string
+	canvas         canvasState
+	design         designState
+	layers         layersState
+	tree           *kui.Document
+	nodes          []kui.Node
+	selected       []string
+	metrics        map[string]any
+	viewport       [2]int
+	playing        bool
+	shell          studioShell
+	play           playback
+	sc             scenarioState
 }
 
-func (w *UIWorkspace) ID() string          { return ID }
-func (w *UIWorkspace) DisplayName() string { return DisplayName }
-func (w *UIWorkspace) IsRequired() bool    { return false }
+type frame struct {
+	pixels        *image.RGBA
+	image         []byte
+	diagnostic    string
+	width, height int
+	err           error
+	metrics       map[string]any
+	nodes         []kui.Node
+	audition      bool
+}
+
+func (*UIWorkspace) ID() string          { return ID }
+func (*UIWorkspace) DisplayName() string { return DisplayName }
+func (*UIWorkspace) IsRequired() bool    { return false }
 
 func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
-	defer tracing.NewRegion("UIWorkspace.Initialize").End()
-	host := ed.Host()
 	w.ed = ed
-	w.ratio = matrix.NewVec2(16, 9)
-	if err := w.CommonWorkspace.InitializeWithUI(host,
-		"editor/ui/workspace/ui_workspace.go.html", w.ratio, map[string]func(*document.Element){
-			"clickFile":         w.clickFile,
-			"clickEdit":         w.clickEdit,
-			"clickLoadData":     w.clickLoadData,
-			"changeWidthRatio":  w.changeWidthRatio,
-			"changeHeightRatio": w.changeHeightRatio,
-		}); err != nil {
+	err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/ui_workspace.go.html", nil, map[string]func(*document.Element){
+		"create": func(*document.Element) { w.create() },
+		"open":   func(*document.Element) { w.browse() },
+		"save":   func(*document.Element) { w.save() },
+		"render": func(*document.Element) { w.render() },
+		"undo":   func(*document.Element) { w.travel(false) },
+		"redo":   func(*document.Element) { w.travel(true) },
+		"styles": func(*document.Element) { w.styles() },
+	})
+	if err != nil {
 		return err
 	}
-	w.editBtn, _ = w.Doc.GetElementById("editBtn")
-	w.previewArea, _ = w.Doc.GetElementById("previewArea")
-	w.previewHelp, _ = w.Doc.GetElementById("previewHelp")
-	w.ratioX, _ = w.Doc.GetElementById("ratioX")
-	w.ratioY, _ = w.Doc.GetElementById("ratioY")
-	w.previewMan.Init(host)
-	w.previewArea.UIPanel.DontFitContent()
-	w.openHtmlSubID = ed.Events().OnRequestViewHtmlUi.Add(func(htmlID string) {
-		ed.SelectWorkspace(ID)
-		w.OpenHtml(htmlID)
+	w.source = w.element("source").UI.ToTextArea()
+	w.source.SetWrap(true)
+	w.sample = w.element("sample").UI.ToTextArea()
+	w.sample.SetTextWithoutEvent("{}")
+	w.element("catalog").UI.ToTextArea().SetReadOnly(true)
+	w.element("frame").UIPanel.DontFitContent()
+	w.element("frame").UI.Hide()
+	w.source.SetTextWithoutEvent(starter)
+	w.initStudio()
+	for _, id := range []string{"source", "sample", "width", "height", "dpr", "seconds"} {
+		w.element(id).UI.AddEvent(ui.EventTypeChange, func() {
+			w.stop()
+			w.shell.stale = true
+			w.status("Preview out of date. Render to refresh.")
+		})
+	}
+	w.subscription = ed.Events().OnRequestOpenUI.Add(func(id string) {
+		if e := ed.SelectWorkspace(ID); e == nil {
+			w.load(id)
+		}
 	})
 	return nil
 }
-
-func (w *UIWorkspace) Shutdown() {
-	defer tracing.NewRegion("UIWorkspace.Shutdown").End()
-	if w.previewDoc != nil {
-		w.previewDoc.Destroy()
-		w.previewDoc = nil
-	}
-	if w.ed != nil {
-		w.ed.Events().OnRequestViewHtmlUi.Remove(w.openHtmlSubID)
-	}
-	w.CommonShutdown()
+func (w *UIWorkspace) project() *authoring.Document {
+	return &authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
 }
-
+func (w *UIWorkspace) element(id string) *document.Element {
+	e, _ := w.Doc.GetElementById(id)
+	return e
+}
+func (w *UIWorkspace) input(id string) string {
+	return strings.TrimSpace(w.element(id).UI.ToInput().Text())
+}
+func (w *UIWorkspace) status(msg string) { w.element("status").InnerLabel().SetText(msg) }
 func (w *UIWorkspace) Open() {
-	defer tracing.NewRegion("UIWorkspace.Open").End()
 	w.CommonOpen()
-	w.applyRatio()
-	if w.html != "" {
-		w.previewHelp.UI.Hide()
+	if w.draft == nil && w.source.Text() == starter {
+		// An existing Screen.kui must not block the first preview in a project.
+		name := w.input("path")
+		for i := 2; w.ed.ProjectFileSystem().FileExists(name); i++ {
+			name = fmt.Sprintf("Content/UI/Screen%d.kui", i)
+		}
+		w.setInput("path", name)
+	}
+	if w.texture == "" || w.shell.stale && !w.shell.code {
+		w.render()
 	}
 }
-
 func (w *UIWorkspace) Close() {
-	defer tracing.NewRegion("UIWorkspace.Close").End()
+	if w.play.cancel != nil || w.sc.replay != nil || w.ready != nil {
+		// Closing discards paused input history. Rebuild before allowing a
+		// static pin so it can never claim to reproduce a paused frame.
+		w.shell.stale = true
+	}
+	w.stop()
 	w.CommonClose()
 }
-
+func (w *UIWorkspace) Shutdown() {
+	w.stop()
+	w.ed.Events().OnRequestOpenUI.Remove(w.subscription)
+	w.CommonShutdown()
+	*w = UIWorkspace{}
+}
 func (w *UIWorkspace) Hotkeys() []common_workspace.HotKey {
-	return []common_workspace.HotKey{}
+	return []common_workspace.HotKey{{Ctrl: true, Keys: []hid.KeyboardKey{hid.KeyboardKeyS}, Call: w.save}}
+}
+func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
+	if s := w.draft; s != nil && (s.ID() == c.From || len(c.Affected) > 0) {
+		if err := s.Clone().Check(w.project()); err != nil {
+			w.stop()
+			w.status(err.Error())
+		}
+	}
+}
+func (w *UIWorkspace) styles() {
+	var b strings.Builder
+	for _, c := range css.Catalog(w.input("search")) {
+		fmt.Fprintf(&b, "%s   %s   %s %s\n", c.Property, c.Status, strings.Join(c.Examples, ", "), c.Limit)
+	}
+	if b.Len() == 0 {
+		b.WriteString("No matching properties")
+	}
+	w.element("catalog").UI.ToTextArea().SetTextWithoutEvent(b.String())
 }
 
-func (w *UIWorkspace) clickFile(e *document.Element) {
+func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
+	if len(w.shell.parents) != 0 {
+		w.status("Return to the screen before opening another document.")
+		return
+	}
+	apply := func() {
+		w.activate(s, "{}", nil)
+	}
+	if !w.unsaved() {
+		apply()
+		return
+	}
 	w.ed.BlurInterface()
+	_, err := confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title: "Discard UI changes?", Description: "The current source has unsaved edits.",
+		ConfirmText: "Discard", CancelText: "Keep editing",
+		OnConfirm: func() { w.ed.FocusInterface(); apply() }, OnCancel: w.ed.FocusInterface,
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.status(err.Error())
+	}
+}
+func (w *UIWorkspace) EditingUI(path string) bool {
+	for _, parent := range w.shell.parents {
+		if strings.EqualFold(parent.doc.Path(), path) {
+			return true
+		}
+	}
+	if w.draft == nil {
+		return w.unsaved() && strings.EqualFold(w.input("path"), path)
+	}
+	return strings.EqualFold(w.draft.Path(), path)
+}
+
+func (w *UIWorkspace) unsaved() bool {
+	if w.sc.pending {
+		return true
+	}
+	if w.draft == nil {
+		return w.source.Text() != starter
+	}
+	if w.draft.ID() == "" && w.draft.Source() == starter && w.source.Text() == starter && w.sample.Text() == "{}" {
+		return false
+	}
+	return w.draft.Dirty() || w.draft.Source() != w.source.Text()
+}
+func (w *UIWorkspace) create() {
+	w.newDocument(starter)
+}
+func (w *UIWorkspace) newDocument(source string) {
+	s, err := authoring.NewStudio(w.project(), w.input("path"), source)
+	if err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.replace(s)
+}
+func (w *UIWorkspace) load(key string) {
+	s, err := authoring.OpenStudio(w.project(), key)
+	if err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.replace(s)
+}
+func (w *UIWorkspace) browse() {
+	w.ed.BlurInterface()
+	fs := w.ed.ProjectFileSystem()
 	file_browser.Show(w.Host, file_browser.Config{
-		Title:        "Load HTML file",
-		StartingPath: w.ed.ProjectFileSystem().FullPath(""),
-		ExtFilter:    []string{".html"},
-		OnlyFiles:    true,
-		OnCancel:     w.ed.FocusInterface,
-		OnConfirm: func(paths []string) {
+		Title: "Open UI Studio document", StartingPath: fs.FullPath("Content"), ExtFilter: []string{".kui"}, OnlyFiles: true,
+		OnCancel: w.ed.FocusInterface, OnConfirm: func(paths []string) {
 			w.ed.FocusInterface()
-			if paths[0] != "" {
-				w.OpenHtml(paths[0])
+			if len(paths) > 0 {
+				w.load(fs.NormalizePath(paths[0]))
 			}
 		},
 	})
 }
 
-func (w *UIWorkspace) clickEdit(e *document.Element) {
-	if w.html == "" {
+// The source text may temporarily be invalid. Keep it intact and expose a
+// private, parsed copy to automation without advancing the artist's history.
+func (w *UIWorkspace) StudioSnapshot() (automation.UIState, error) {
+	var snap automation.UIState
+	if err := json.Unmarshal([]byte(w.sample.Text()), &snap.Data); err != nil || snap.Data == nil {
+		return snap, errors.New("Sample data must be a JSON object")
+	}
+	var err error
+	if w.draft == nil {
+		snap.Document, err = authoring.NewStudio(w.project(), w.input("path"), w.source.Text())
+	} else {
+		snap.Document = w.draft.Clone()
+		err = snap.Document.Patch(w.draft.Revision(), []authoring.StudioEdit{{Op: "replace", Value: w.source.Text()}})
+	}
+	return snap, err
+}
+func (w *UIWorkspace) ApplyStudio(base string, next *authoring.StudioDocument, data automation.Args) error {
+	current, err := w.StudioSnapshot()
+	if err != nil {
+		return err
+	}
+	s := current.Document
+	if !reflect.DeepEqual(current.Data, data) {
+		return errors.New("UI sample data differs from the preview, refresh ui.current")
+	}
+	if next == nil || s.Revision() != base || s.Path() != next.Path() || s.ID() != next.ID() {
+		return errors.New("UI Studio changed, inspect ui.current again")
+	}
+	if err = next.Check(w.project()); err != nil {
+		return err
+	}
+	if err = s.Patch(base, []authoring.StudioEdit{{Op: "replace", Value: next.Source()}}); err != nil {
+		return err
+	}
+	if s.Revision() != next.Revision() {
+		return errors.New("UI dependencies changed")
+	}
+	compiled, err := s.Compile(w.project(), current.Data)
+	if err != nil {
+		return err
+	}
+	w.draft = s
+	w.source.SetTextWithoutEvent(s.Source())
+	w.refreshStudio()
+	w.launchPreview(compiled, false)
+	return nil
+}
+func (w *UIWorkspace) syncSource() (*kui.Result, error) {
+	snap, err := w.StudioSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	s := snap.Document
+	compiled, err := s.Compile(w.project(), snap.Data)
+	if err != nil {
+		return nil, err
+	}
+	w.draft = s
+	w.refreshStudio()
+	return compiled, nil
+}
+func (w *UIWorkspace) save() {
+	_, err := w.syncSource()
+	if err != nil {
+		w.status(err.Error())
 		return
 	}
-	path := w.ed.Cache().SourcePath(w.html)
-	pfs := w.ed.ProjectFileSystem()
-	exec.Command("code", pfs.FullPath(""), pfs.FullPath(path)).Run()
-}
-
-func (w *UIWorkspace) clickLoadData(e *document.Element) {
-	if w.html == "" {
+	s := w.draft
+	if err = w.validateComponentSave(s); err != nil {
+		w.status(err.Error())
 		return
 	}
-	w.ed.BlurInterface()
-	file_browser.Show(w.Host, file_browser.Config{
-		Title:        "Load HTML mock data",
-		StartingPath: w.ed.ProjectFileSystem().FullPath(""),
-		ExtFilter:    []string{".json"},
-		OnCancel:     w.ed.FocusInterface,
-		OnlyFiles:    true,
-		OnConfirm: func(paths []string) {
-			w.ed.FocusInterface()
-			w.data = paths[0]
-			w.bindingData = loadBindingData(paths[0])
-			w.OpenHtml(w.html)
-		},
-	})
-}
-
-func (w *UIWorkspace) changeWidthRatio(*document.Element)  { w.readRatio() }
-func (w *UIWorkspace) changeHeightRatio(*document.Element) { w.readRatio() }
-
-func (w *UIWorkspace) readRatio() {
-	if r, err := strconv.ParseFloat(w.ratioX.UI.ToInput().Text(), 64); err == nil {
-		w.ratio.SetX(float32(r))
-		w.applyRatio()
-	}
-	if r, err := strconv.ParseFloat(w.ratioY.UI.ToInput().Text(), 64); err == nil {
-		w.ratio.SetY(float32(r))
-		w.applyRatio()
-	}
-}
-
-func (w *UIWorkspace) applyRatio() {
-	ww := matrix.Float(w.Host.Window.Width())
-	wh := matrix.Float(w.Host.Window.Height())
-	top := w.Host.Window.ScalePixels(common_workspace.MenuBarHeight)
-	bottom := helpers.NumFromLength("3.3em", w.Host.Window)
-	drawArea := matrix.NewVec4(0, top, ww, wh-top-bottom)
-	drawW := drawArea.Z()
-	drawH := drawArea.W()
-	if w.ratio.X() <= 0 && w.ratio.Y() <= 0 {
-		w.previewArea.UI.Layout().Scale(drawW, drawH)
+	fresh := s.ID() == ""
+	id, err := s.Save(w.project(), s.Revision())
+	if err != nil {
+		w.status(err.Error())
 		return
 	}
-	r := w.ratio
-	if w.ratio.X() <= 0 {
-		r.SetX(r.Y())
+	if fresh {
+		w.ed.Events().OnContentAdded.Execute([]string{id})
+	} else {
+		w.ed.Events().OnContentChangesSaved.Execute(id)
 	}
-	if w.ratio.Y() <= 0 {
-		r.SetY(r.X())
+	w.updateTitle()
+	if w.sc.pending {
+		if err := w.persistSuite(w.sc.suite, w.sc.name); err != nil {
+			w.status("Screen saved. Retry Save to retain scenarios. " + err.Error())
+			return
+		}
+	} else if fresh && w.sc.open {
+		w.reloadSuite()
 	}
-	scaleW := drawW / r.X()
-	scaleH := drawH / r.Y()
-	scale := min(scaleW, scaleH)
-	targetWidth := r.X() * scale
-	targetHeight := r.Y() * scale
-	w.previewArea.UI.Layout().Scale(targetWidth, targetHeight)
+	w.status("Saved " + s.Path())
+}
+func (w *UIWorkspace) travel(redo bool) {
+	if w.draft == nil {
+		w.status("Render or save your first edit to start history.")
+		return
+	}
+	s := w.draft
+	if s.Source() != w.source.Text() {
+		w.status("Render your source changes first, or use text undo while editing.")
+		return
+	}
+	var err error
+	if redo {
+		err = s.Redo(s.Revision())
+	} else {
+		err = s.Undo(s.Revision())
+	}
+	if err != nil {
+		w.status(err.Error())
+		return
+	}
+	w.source.SetTextWithoutEvent(s.Source())
+	w.render()
 }
 
-func (w *UIWorkspace) Update(deltaTime float64) {
+func (w *UIWorkspace) stop() {
+	w.stopScenarios()
+	w.stopPlayback()
+	if w.cancel != nil {
+		w.cancel()
+		w.cancel = nil
+	}
+	w.ready = nil
+}
+func (w *UIWorkspace) render() {
+	w.stop()
+	compiled, err := w.syncSource()
+	if err != nil {
+		w.shell.stale = true
+		w.status("Preview out of date. " + err.Error())
+		return
+	}
+	w.launchPreview(compiled, false)
+}
+func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
+	w.stop()
+	w.shell.audition = audition
+	w.shell.stale = true
+	width, e1 := strconv.Atoi(w.input("width"))
+	height, e2 := strconv.Atoi(w.input("height"))
+	dpr, e3 := strconv.ParseFloat(w.input("dpr"), 64)
+	seconds, e4 := strconv.ParseFloat(w.input("seconds"), 64)
+	if errors.Join(e1, e2, e3, e4) != nil {
+		w.status("Enter numeric dimensions, scale and time.")
+		return
+	}
+	root := w.ed.ProjectFileSystem().Root.Name()
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan frame, 1)
+	w.ready, w.cancel = ch, cancel
+	w.status("Rendering native preview...")
+	view := automation.StudioView{Width: width, Height: height, Seconds: seconds, DPR: dpr, Backdrop: w.shell.backdrop}
+	go func() {
+		result, err := view.Render(ctx, root, compiled.HTML)
+		out := frame{image: result.PNG, width: width, height: height, err: err, nodes: compiled.Nodes, audition: audition}
+		if err == nil {
+			var decoded image.Image
+			decoded, out.err = png.Decode(bytes.NewReader(result.PNG))
+			if out.err == nil {
+				out.pixels = image.NewRGBA(decoded.Bounds())
+				draw.Draw(out.pixels, out.pixels.Bounds(), decoded, image.Point{}, draw.Src)
+			}
+		}
+		if meta, ok := result.Data.(automation.Args); ok {
+			out.metrics, _ = meta["metrics"].(map[string]any)
+			if issues, ok := meta["diagnostics"].([]any); ok && len(issues) > 0 {
+				out.diagnostic = fmt.Sprintf("    %d style issue(s)    %v", len(issues), issues[0])
+			}
+		}
+		ch <- out
+	}()
+}
+
+// The retained painter and in-flight frames can still reference a previous
+// material. Use a bounded set of host-owned backing textures, as the material
+// graph does, and update only the occupied rectangle on each presentation.
+func (w *UIWorkspace) present(pixels []byte, width, height int) error {
+	tw, th := 512, 512
+	for tw < width {
+		tw *= 2
+	}
+	for th < height {
+		th *= 2
+	}
+	key := fmt.Sprintf("__editor/ui/preview/%dx%d", tw, th)
+	cache := w.Host.TextureCache()
+	tex, ok := cache.Find(key, textures.TextureFilterLinear)
+	if !ok {
+		img := image.NewRGBA(image.Rect(0, 0, tw, th))
+		for y := 0; y < height; y++ {
+			copy(img.Pix[y*img.Stride:], pixels[y*width*4:(y+1)*width*4])
+		}
+		var err error
+		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterLinear)
+		if err != nil {
+			return err
+		}
+	} else {
+		tex.WritePixels(w.Host.Window.GpuInstance.PrimaryDevice(), []rendering.GPUImageWriteRequest{{
+			Region: matrix.Vec4i{0, 0, int32(width), int32(height)}, Pixels: pixels,
+		}})
+	}
+	view := w.element("frame")
+	view.UI.Show()
+	if view.UIPanel.Background() != tex {
+		view.UIPanel.SetBackground(tex)
+	}
+	uvH := float32(height) / float32(th)
+	view.UI.ShaderData().UVs = matrix.Vec4{0, 1 - uvH, float32(width) / float32(tw), uvH}
+	w.texture = key
+	return nil
+}
+func (w *UIWorkspace) Update(dt float64) {
 	if !w.Doc.IsActive() {
 		return
 	}
-	w.lastTime -= deltaTime
-	if w.lastTime <= 0 {
-		w.processFilesChanges()
-		w.lastTime = updateInterval
+	if !w.IsBlurred {
+		w.updateStudio(dt)
+		w.updateScenarios()
 	}
-}
-
-func (w *UIWorkspace) processFilesChanges() {
-	if w.html == "" {
-		return
-	}
-	pfs := w.ed.ProjectFileSystem()
-	htmlChanged := false
-	if s, err := pfs.Stat(w.ed.Cache().SourcePath(w.html)); err == nil && s.ModTime().After(w.lastMod) {
-		htmlChanged = true
-	}
-	for f := 0; f < len(w.styles) && !htmlChanged; f++ {
-		if s, e := os.Stat(w.styles[f]); e == nil && s.ModTime().After(w.lastMod) {
-			htmlChanged = true
-		}
-	}
-	if s, err := os.Stat(w.data); err == nil && s.ModTime().After(w.lastMod) {
-		w.bindingData = loadBindingData(w.data)
-		htmlChanged = true
-	}
-	if htmlChanged {
-		w.OpenHtml(w.html)
-		w.lastMod = time.Now()
-	}
-}
-
-func (w *UIWorkspace) pullStyles() {
-	w.styles = w.styles[:0]
-	for i := range w.Doc.HeadElements {
-		if w.Doc.HeadElements[i].Data == "link" {
-			if w.Doc.HeadElements[i].Attribute("rel") == "stylesheet" {
-				cssPath := w.Doc.HeadElements[i].Attribute("href")
-				w.styles = append(w.styles, cssPath)
-			}
-		}
-	}
-}
-
-func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
-	if w.html == c.From {
-		w.OpenHtml(c.To)
-	} else if w.html != "" {
-		for _, id := range c.Affected {
-			if w.html == id || slices.Contains(w.styles, id) {
-				w.OpenHtml(w.html)
-				break
-			}
-		}
-	}
-}
-
-func (w *UIWorkspace) OpenHtml(html string) {
-	if html == "" {
-		return
-	}
-	w.previewHelp.UI.Hide()
-	w.html = html
-	if w.previewDoc != nil {
-		w.previewDoc.Destroy()
-		w.previewDoc = nil
-	}
-	w.Host.RunOnMainThread(func() {
-		if w.html != html {
+	select {
+	case f := <-w.ready:
+		w.stop()
+		if f.err != nil {
+			w.status("Preview out of date. " + f.err.Error())
 			return
 		}
-		if doc, err := markup.DocumentFromHTMLAssetRooted(&w.previewMan,
-			w.html, w.bindingData, nil, w.previewArea); err == nil {
-			w.previewDoc = doc
-			w.pullStyles()
-		} else {
-			slog.Error("failed to load the html file", "error", err)
+		if err := w.draft.Check(w.project()); err != nil {
+			w.status(err.Error())
+			return
 		}
-	})
-	w.lastMod = time.Now()
+		if err := w.present(f.pixels.Pix, f.pixels.Rect.Dx(), f.pixels.Rect.Dy()); err != nil {
+			w.status(err.Error())
+			return
+		}
+		w.viewport = [2]int{f.width, f.height}
+		w.nodes, w.metrics = f.nodes, f.metrics
+		w.canvas.png = f.image
+		w.shell.stale = false
+		w.frameCanvas()
+		w.scenarioTarget()
+		w.refreshDesign()
+		if f.audition {
+			w.status("Preview only. Apply to keep or move away to restore.")
+			return
+		}
+		w.status(fmt.Sprintf("Vulkan    %d x %d    %s", f.width, f.height, w.draft.Revision()[:10]) + f.diagnostic)
+	default:
+	}
 }
 
-// PreviewLayout renders the validated markup from authoring.UILayout.Preview
-// on the main thread. It is independent of the previously watched asset.
-func (w *UIWorkspace) PreviewLayout(source string) error {
-	if w.previewArea == nil || !w.previewArea.UI.IsActive() {
-		return errors.New("open the UI workspace before previewing a layout")
-	}
-	w.html, w.data, w.styles, w.bindingData = "", "", nil, nil
-	w.previewHelp.UI.Hide()
-	if w.previewDoc != nil {
-		w.previewDoc.Destroy()
-	}
-	w.previewDoc = markup.DocumentFromHTMLString(&w.previewMan, source, "", nil, nil, w.previewArea)
-	if len(w.previewDoc.TopElements) == 0 {
-		w.previewDoc.Destroy()
-		w.previewDoc = nil
-		w.previewHelp.UI.Show()
-		return errors.New("UI preview produced no elements")
-	}
-	return nil
-}
-
-// PreviewRect reports logical window coordinates with a top-left origin.
-func (w *UIWorkspace) PreviewRect() (x, y, width, height float32) {
-	if w.previewDoc == nil || w.previewArea == nil || !w.previewArea.UI.IsActive() {
-		return 0, 0, 0, 0
-	}
-	// The preview is centered by a CSS translate. Only the paint model
-	// includes that offset along with any ancestor transforms.
-	m := w.previewArea.UI.PaintModel()
-	width, height = matrix.Abs(m[0])+matrix.Abs(m[4]), matrix.Abs(m[1])+matrix.Abs(m[5])
-	return (float32(w.Host.Window.Width())-width)*.5 + m[12],
-		(float32(w.Host.Window.Height())-height)*.5 - m[13], width, height
-}
-
-func loadBindingData(bindingFile string) any {
-	if _, err := os.Stat(bindingFile); err != nil {
-		slog.Error("failed to load the data file", "file", bindingFile, "error", err)
-		return nil
-	}
-	bindingData, err := filesystem.ReadTextFile(bindingFile)
-	if err != nil {
-		return nil
-	}
-	var out any
-	err = klib.JsonDecode(json.NewDecoder(strings.NewReader(bindingData)), &out)
-	if err != nil {
-		return nil
-	}
-	return out
-}
+const starter = `<kui version="1">
+  <prop name="location" type="string" default="North station"/>
+  <action name="viewRoute"/>
+  <style>
+    :root { --accent: #79e0cf; --ink: #11202d; }
+    body { margin: 0; color: #e8f1fa; background-color: #101823; }
+    .panel {
+      margin: 15vh 10vw; padding: 54px;
+      background-image: linear-gradient(125deg, #203c51, #1c283c);
+      border: 1px solid #405568; border-radius: 22px;
+      box-shadow: 0 14px 0 0 #0b111a;
+    }
+    .caption { font-size: 21px; color: var(--accent); }
+    .title { font-size: 68px; margin-top: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; }
+    .time { color: #abc6df; font-size: 24px; }
+    .line { display: flex; align-items: center; margin: 54px 0; }
+    .stop { width: 24px; height: 24px; border-radius: 12px; background-color: var(--accent); }
+    .track { flex: 1; height: 4px; background-color: var(--accent); }
+    .next { background-color: #506b81; }
+    .detail { font-size: 24px; color: #c0cfdf; }
+    .route { padding: 16px 32px; border: 0; border-radius: 8px; font-size: 24px;
+      background-color: var(--accent); color: var(--ink); transition: transform 140ms ease; }
+    .route:hover, .route:focus { transform: translateY(-4px); background-color: #c1f7eb; }
+    .route:active { transform: translateY(2px); }
+    @media (max-width: 760px) {
+      .panel { margin: 8vh 5vw; padding: 24px; }
+      .title { font-size: 38px; }
+      .line { margin: 32px 0; }
+      .caption, .time, .route, .detail { font-size: 16px; }
+      .footer { flex-direction: column; gap: 24px; }
+    }
+  </style>
+  <body key="root">
+    <div key="panel" class="panel">
+      <div key="header" class="row">
+        <div key="caption" class="caption">ARRIVAL</div>
+        <div key="time" class="time">18:42</div>
+      </div>
+      <div key="title" class="title">{location}</div>
+      <div key="line" class="line">
+        <div key="start" class="stop"></div>
+        <div key="past" class="track"></div>
+        <div key="current" class="stop"></div>
+        <div key="future" class="track next"></div>
+        <div key="end" class="stop next"></div>
+      </div>
+      <div key="footer" class="row footer">
+        <div key="detail" class="detail">Platform 04   /   Coastal line</div>
+        <button key="route" class="route" onclick="viewRoute">View route</button>
+      </div>
+    </div>
+  </body>
+</kui>`

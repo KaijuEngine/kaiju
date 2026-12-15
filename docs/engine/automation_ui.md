@@ -1,75 +1,155 @@
-# Author UI layouts from Lua
+# Author UI Studio documents
 
-Use `kaiju.ui` to author the same HTML and CSS assets that Kaiju's UI workspace and games read. Each execution gets one temporary working copy. Return `ui.source{}` to review it, call `ui.preview{}` to render it in the editor, or call `ui.save{}` to persist the source after the script succeeds. Each command takes a Lua table.
+Inspect `session` first. Look for `ui.studio`, `ui.capture`, `ui.live` and `save`. Search `help` for `ui.`. Read the [native document format](ui/kui.md) for typed properties, keyed repetitions, slots, project resources and Go actions.
 
-## Create and preview a HUD
+Use [scenario checks](ui_checks.md) to measure a design, [proposals and protections](ui_variations.md) to review changes, and the [artist guide](../editor/ui_scenarios.md) to record and approve references.
 
-Run the [HUD example](../examples/automation/hud.lua) from the repository root. The first command previews a draft in a running editor with the UI workspace enabled. Set the editor's API key in `KAIJU_MCP_TOKEN` first. The second command creates a source in a separate, closed project. Both expect a new path.
+## Render a draft
+
+Run the [HUD example](../examples/automation/hud.lua) against a project with an unused `Content/UI/Status.kui` path. The first command creates a temporary preview. The second explicitly saves when authorized. The third opens that saved file in a new process.
 
 ```powershell
-.\kaijuengine.com.exe run .\docs\examples\automation\hud.lua --attach --out hud.png
-.\kaijuengine.com.exe run .\docs\examples\automation\hud.lua --project C:\Games\Demo --allow-save
+.\kaijuengine.com.exe run docs/examples/automation/hud.lua --project C:\Games\Demo --out preview.png
+.\kaijuengine.com.exe run docs/examples/automation/hud.lua --project C:\Games\Demo --allow-save --params '{"save":true}'
+.\kaijuengine.com.exe render --project C:\Games\Demo --ui Content/UI/Status.kui --params '{"dock":"Dock 14"}' --width 960 --height 540 --dpr 2 --time 0.25 --out status.png
 ```
 
-The live preview uses the workspace's selected aspect ratio. It replaces the current preview and stops watching its previous file. The `ui` capture target crops the painted preview area after the requested settling frames. Previewing requires the active editor to be in Stage, Scripting or UI unless changing workspaces has been authorized. The headless session can inspect, author and validate UI without starting a renderer.
-
-## Edit an existing layout
+In MCP, use `execute` with this Lua script and request `capture` with `{"target":"ui","width":960,"height":540,"dpr":2,"time":0.25}`. A preview is private to this session, including when attached to the editor. It leaves the artist's active workspace and source intact.
 
 ```lua
-local ui = kaiju.ui
-ui.open{path="Content/UI/Status.html"}
-assert(ui.inspect{id="value"}.parent == "status")
-ui.set{id="value", text="Dock 03", style={color="#99e9dc"}}
-ui.append{
-    parent="status", tag="button", id="confirm", text="Confirm",
-    attrs={onclick="confirmDock"},
-    style={width="120px", height="36px", ["background-color"]="#245584"}
-}
-local report = ui.validate{}
-if kaiju.supports("ui.preview") then
-    ui.preview{}
-    kaiju.render.capture{target="ui",settle=5}
-elseif kaiju.supports("save") then
-    ui.save{}
-end
+local u = kaiju.ui
+local d = u.open{path="Content/UI/Status.kui"}
+local revised = u.patch{revision=d.revision, edits={
+    {op="text", key="title", value="DESTINATION"},
+    {op="css", selector=".title", name="color", value="#ffce87"}
+}}
+local report = u.validate{data={dock="Dock 07"}}
+u.preview{revision=revised.revision}
 return report
 ```
 
-Provide a single Go callback name in each event attribute and bind it in the game's function map. Preview leaves callbacks unbound. To save instead of previewing in the editor, use `ui.save{}` as the sole output request with saving enabled.
+Each script starts with a fresh Lua VM. A successful preview or save keeps the latest native draft, history and sample data in the persistent session. A one-shot CLI process loses them on exit. Call `u.resume()` in a later script to clone the snapshot for editing. If a post-commit capture fails, inspect `ui.context` before retrying.
 
-| Operation | Behavior |
+## Edit unsaved work
+
+In the editor, open UI Studio. With an attached session, start the script above with `local d = u.current()` instead of `u.open`, and use keys from the active document. Keep the artist's sample data for an apply. You can audition other data with the capture request. After reviewing the preview, run a separate script.
+
+```lua
+local u = kaiju.ui
+local d = u.resume()
+u.apply{revision=d.revision}
+```
+
+Apply verifies the base revision, project inputs and sample data on the editor thread. It combines the proposal into one undo step. Save from Studio to persist the accepted edit. To save a private draft opened from disk, call `u.save{revision=d.revision}` with save permission. A live editor refuses an automation write to an open Studio file. Keep each content write separate from stage mutations.
+
+## Operations
+
+| Operation | Contract |
 | --- | --- |
-| `ui.create{path=...,html=...}` | Start a new HTML source. Omitting `html` creates an empty body with ID `root`. Use `css` instead of `html` for a new stylesheet. |
-| `ui.open{path=...}` or `ui.open{id=...}` | Load an indexed source by project path or content ID. Opening or creating a source replaces the working copy. |
-| `ui.inspect{}` | Return source metadata and an ordered list of elements, including tag, attributes, direct child count and text for leaves. `index` and `parentIndex` are one-based, with zero for no parent. For a stylesheet the result includes a rule count. |
-| `ui.inspect{id="score"}` | Return one element by ID. Add `path` to inspect a saved asset independently. |
-| `ui.source{}` | Read the current source. A `path` argument reads a saved source. |
-| `ui.append{parent=...,tag=...,id=...}` | Insert a child. Omit `parent` to append to the body. |
-| `ui.set{id=...,text=...,attrs=...,style=...}` | Replace leaf text, change attributes and update inline CSS declarations. Pass `false` to remove an attribute or `true` for a boolean attribute. Use lowercase attribute and CSS property names. |
-| `ui.remove{id=...}` | Remove an element and its descendants. |
-| `ui.replace{html=...}` or `ui.replace{css=...}` | Replace the complete draft. Use this to edit templated opening tags and stylesheet rules. |
-| `ui.validate{data=...}` | Check syntax, expand bindings against optional mock data and check the result for duplicate IDs and unsupported tags or resources. This does not measure rendered layout or verify Go callback registration. |
-| `ui.preview{data=...}` | Request a live preview with optional mock data. |
-| `ui.save{data=...}` | Queue the source for persistence. Supplying data validates the filled layout too. The response's `action.id` identifies the saved asset. |
+| `ui.library{query="card"}` | Discover project IDs for documents, CSS, fonts and textures. Filter by path. Up to 500 results. |
+| `ui.capabilities{query="shadow"}` | Return the format and style registry versions, blank source, edit names and matching properties. Only listed example values have processor coverage. |
+| `ui.create{path=...,source=...}` | Create a native draft. Omit source for a blank root. |
+| `ui.open{path=...}` | Open an indexed asset by path or use `id`. |
+| `ui.current()` | Copy unsaved Studio source and sample data into the script. Requires the active workspace. |
+| `ui.context()` / `ui.resume()` | Inspect or clone the last private preview. |
+| `ui.inspect{key=...}` / `ui.source()` | Read authored structure, byte spans, props and actions, or the exact source. A path reads a saved asset independently. |
+| `ui.patch{revision=...,edits=...}` | Apply 1–128 ordered edits as one transaction. Any error rejects the whole edit list. |
+| `ui.undo{revision=...}` / `ui.redo{revision=...}` | Move through the private draft's history. Preview again to keep it. |
+| `ui.validate{data=...}` | Compile with sample data and verify assets. Returns expanded paths and authored source keys. Requires no GPU. |
+| `ui.play{revision=...,steps=...,measure=...}` | Send input to an isolated native preview. Read focus, simulated actions, time and requested metrics. Requires Vulkan. |
+| `ui.preview{}` / `ui.apply{}` / `ui.save{}` | Finish a script by publishing privately, applying to the live editor, or persisting the source. |
 
-A save requires the save permission. Run it separately from stage edits, other file writes or workspace actions. The operation rechecks the source revision and manifest before overwriting an existing asset. File writes remain on disk after stage undo. Use `ui.open` and inspect the new source before retrying a conflict.
+Use `key` to address an authored element. The operations `text`, `attr`, `style` and `unset` edit leaf text, an attribute, an inline property or remove an attribute. Supply `name` for attributes and properties and `value` for replacements. Use `css` with `selector`, `name` and `value` for one unambiguous top-level local rule. Use `insert` with a fragment in `value`, or `move` with a key. Both require `parent` and accept a sibling key in `before`. Use `remove` for a subtree and `replace` with full source in `value` for complex or nested rules. Select repeated items by rendered path for measurement and by authored key for edits.
 
-## Bind data and styles
+## Visual edits
+
+The [design inspector](../editor/ui_design.md) and Lua share the same revision-checked edits. A single patch may include structural edits, layout and paint.
+
+| Edit | Address and effect |
+| --- | --- |
+| `duplicate` | Pass `keys` for the subtree roots. Inspect the new keys afterwards. |
+| `group` | Pass adjacent sibling `keys` and a `value` of `Row`, `Column` or `Grid`. Generated edits count against the transaction limit. |
+| `rule` | Write a property using `name` and `value`. Supply an authored `key` for a local override or a CSS `selector` for a shared rule, including a theme token. |
+| `erase` | Address the same rule and property without a value to remove its declaration. |
+
+For a state add `state` with `hover`, `active`, `focus`, `focus-visible`, `disabled` or `checked`. For responsive styles add `maxWidth` from 1 to 4096 logical pixels. To address keyframes use `timeline` with a `selector` of `from`, `to` or a percentage. Bind the timeline using the native `animation` property. Inspect the exact source when selectors are ambiguous or nested.
+
+## Exercise a draft
+
+The [runnable design example](../examples/automation/ui_design.lua) creates a screen, sets local and responsive rules, and checks the button at 480 and 481 pixels before publishing a private preview. Run it with an unused `Content/UI/Arrival.kui` path.
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/ui_design.lua --project C:\Games\Demo --out arrival.png
+```
+
+Within a script, use a path from `ui.validate().instances` to check a particular rendered occurrence.
 
 ```lua
 local ui = kaiju.ui
-ui.create{path="Content/UI/Crew.html",html=[[
-<html><head><style>
-body { color: white; background-color: #202838; }
-.row { height: 36px; padding: 6px; }
-</style></head>
-<body>{{range .Crew}}<div class="row">{{.Name}}</div>{{end}}</body>
-</html>
-]]}
-local data = { Crew={{Name="Alex"},{Name="Sam"}} }
-return ui.validate{data=data}
+local d = ui.resume()
+local target = "root/card/route"
+local p = ui.play{revision=d.revision, width=480, height=256,
+    steps={{op="Tab"}, {op="Enter"}}, measure={target}}
+assert(p.focus == target and p.simulated)
+assert(p.metrics[target].rect.width == 160)
+return p.actions
 ```
 
-The automation template subset accepts data fields, simple comparisons, `if`, `with` and a single level of `range` over data collections. Mock data is limited to 64 KiB. Use explicit closing tags for non-void elements, unique IDs and static CSS. Source and expanded HTML are each limited to 256 KiB, 2,048 elements and 64 levels of nesting.
+Each play starts fresh and leaves the revision and published preview intact. Optional fields are `data`, `width`, `height`, `time`, `dpr` and `backdrop`. For a backdrop pass a project texture ID from `ui.library`. It draws behind the document and adds no measured nodes. The same option works for MCP UI captures.
 
-For a separate stylesheet, save a `.css` source in its own execution. Set the `href` of `<link rel="stylesheet">` to the CSS content ID returned by that save, or to `kaiju:theme`. Up to eight links are accepted. Use a project texture content ID for an image's `src`. Automated outputs reject external navigation, dynamic resource paths, CSS URL loads, scripts, includes, arbitrary template calls and named templates. Existing sources can still be read with `ui.source{path=...}` for inspection.
+Send `move`, `click` or `scroll` with logical `x` and `y` inside the viewport. Scroll takes a vertical `delta` between -100 and 100. Keyboard steps are `Tab`, `Shift+Tab`, `Enter`, `Escape` and `Space`. A `wait` advances by a positive `seconds` value up to 2. Each call accepts 32 steps, 32 paths and 96 expanded input frames. Actions report the name and occurrence path. Game handlers never run in this worker.
+
+## Capture and verification
+
+The `ui` capture accepts `path` for a saved document or uses the private preview. Optional `data` overrides the sample for this capture. Pass `revision` to reject stale requests. Width and height are logical pixels in 64–4096, DPR is 0.5–4, and each physical dimension must be integral and at most 4096. Time is in seconds. The worker requires three matching, settled Vulkan presentations within 60 frames. It returns a PNG, physical and logical dimensions, the revision, per-path metrics in CSS pixels and `diagnostics` for errors reported by active style processors. An unavailable GPU, incorrect viewport, unsettled render or stale input fails the capture. These measurements do not verify callback behavior.
+
+Use a path's `declarations` for the active matched declaration, including selector, origin, source asset, authored value and resolved value where available. Compare with `styles` and the measured `rect` to check what actually changed. The old HTML/CSS source helpers remain script-local. Preview and capture require `.kui`.
+
+## Pin and check a screen
+
+Look for `ui.scenarios` and `ui.variations` in session capabilities. Start with a saved arrival card. The following script needs save permission and creates a new case in the screen's suite. Review the sample data and input first. A new case cannot replace a case of the same name.
+
+```lua
+local u = kaiju.ui
+local d = u.open{path="Content/UI/Screen.kui"}
+local suite = u.scenarios()
+return u.scenario{revision=d.revision, suiteRevision=suite.suiteRevision, scenario={
+    name="Route by keyboard", view={width=1280,height=720,dpr=1},
+    data={location="North station"}, steps={{op="Tab"},{op="Enter"}},
+    requirements={
+        {kind="safe",path="root/panel",min=24},
+        {kind="focus",path="root/panel/footer/route"},
+        {kind="action",path="root/panel/footer/route",value="viewRoute"}
+    }
+}}
+```
+
+Read `action.suiteRevision` on successful commit. Keep this write separate from other saves. The artist can manage existing cases, requirements, protections and approved images in the workspace. Track the entire `database/ui-scenarios` directory in source control. Each screen's JSON filename hashes its asset ID. PNGs are named by their content digest and can be shared between screens. Replacing a reference leaves earlier PNGs intact.
+
+Inspect `ui.scenarios{path=...}` or call `ui.scenarios()` on a draft for the index. Supply `name` to retrieve one fixture. Use a fresh script to check it.
+
+```lua
+local u = kaiju.ui
+local d = u.open{path="Content/UI/Screen.kui"}
+return u.check{revision=d.revision, suiteRevision=d.suiteRevision,
+    name="Route by keyboard", measure={"root/panel/footer/route"}}
+```
+
+Omit `name` to verify all saved cases. Each `reports[i]` matches `views[i]`. A missing or changed reference file, an unavailable worker or a compilation error produces an unverified result or an operation error. A changed project snapshot invalidates the run. Only accept a successful call with `passed=true` and `unverified=0`. An empty suite is an error. Use `widths={760,761}` for a separate layout sweep of one fixture. Use `requireBaseline=true` for a pinned run that must compare against an approved image.
+
+For MCP capture supply `{"target":"ui","path":"Content/UI/Screen.kui","scenario":"Route by keyboard","image":"diff"}`. Choose `actual`, `baseline` or `diff`. Omit the path to use a private preview, or supply `variation` instead. Optional `revision` and `suiteRevision` guard against stale requests. For a proposal, `image="review"` puts the original, proposal and heat map side by side. Use `against` to substitute another proposal from the same base on the left. The review sheet is limited to 8 megapixels per view. It reports differences between proposals independently of approved references.
+
+## Run in CI
+
+Use the [CI script](../examples/automation/ui_ci.lua) from the repository root with a saved project, Vulkan and a working window system. On Linux use Xvfb for a headless runner. A failing or unverified case exits with a Lua error. Pass `name` to split larger suites into one job per scenario within the script time limit.
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/ui_ci.lua --project C:\Games\Demo --params '{"path":"Content/UI/Screen.kui","requireBaseline":true}'
+.\kaijuengine.com.exe render --project C:\Games\Demo --ui Content/UI/Screen.kui --scenario "Route by keyboard" --image diff --out route-diff.png
+```
+
+## Verify a game action
+
+In a development build tagged `ai_driver`, load the screen with `kui.Load`. Inspect `game.ui` with optional `asset`, `instance`, `path`, `limit` (1–500) and `after` (sequence cursor). Controls include their occurrence path and candidate center in window coordinates. Use the returned input coordinate space, drive the actual control and check the completed handler name, path and instance. The last 64 completions remain available even when a button closes its own screen. `historyLost` means the requested interval is incomplete. Also assert the gameplay effect separately.
+
+The [native route test](../examples/automation/ui_game.lua) accepts `asset`, `instance`, `path` and `action` parameters. The repository's `ui-game` integration fixture runs it against an instrumented host and verifies a real Go callback. It requires an editor build with the additional `ai_driver` tag. Regular games have no UI recording overhead.

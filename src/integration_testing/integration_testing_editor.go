@@ -15,7 +15,7 @@ import (
 )
 
 func (IntegrationGame) ContentDatabase() (assets.Database, error) {
-	if engine.LaunchParams.IntegrationTest == "uiconform" {
+	if engine.LaunchParams.IntegrationTest == "uiconform" || engine.LaunchParams.IntegrationTest == "ui-game" {
 		return &conformanceAssets{}, nil
 	}
 	// TODO:  Only do this if it is the editor, otherwise use standard content

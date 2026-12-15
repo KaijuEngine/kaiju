@@ -37,6 +37,24 @@ func (d *Document) SeekAnimations(seconds float64) {
 	d.flushMotion()
 	d.syncMotionClock()
 }
+
+// ResumeAnimations continues a seeked timeline from its sampled time.
+func (d *Document) ResumeAnimations() {
+	if !d.animationFrozen || d.motionDestroyed {
+		return
+	}
+	d.animationFrozen = false
+	for _, m := range d.motion.elements {
+		for _, f := range m.animations {
+			f.sample(d.animationTime, true)
+		}
+		for _, f := range m.transitions {
+			f.sample(d.animationTime, true)
+		}
+	}
+	d.syncMotionClock()
+}
+
 func (e *Element) ValidateAnimation() error {
 	v := e.cssValues("animation", false)
 	if len(v) == 0 {

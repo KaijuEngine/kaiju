@@ -17,6 +17,19 @@ import (
 	"kaijuengine.com/engine"
 )
 
+// IntegrationUIStudio uses the live adapter without opening a user project.
+func IntegrationUIStudio(host *engine.Host, root string) (*ui_workspace.UIWorkspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err = ed.SelectWorkspace(ui_workspace.ID); err != nil {
+		cleanup()
+		return nil, nil, nil, err
+	}
+	return ed.currentWorkspace.(*ui_workspace.UIWorkspace), ed.automationSession().Handler(), cleanup, nil
+}
+
 // IntegrationAutomation opens Stage, Materials, VFX and UI against a temporary
 // project. It never loads the user's settings, plugins, or recent projects.
 func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(), error) {

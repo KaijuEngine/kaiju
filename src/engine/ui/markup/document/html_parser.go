@@ -149,6 +149,7 @@ type Document struct {
 	cursorCache       map[string]*windowing.CSSCursor
 	keyboardCallback  hid.KeyCallbackId
 	keyboardBound     bool
+	navigationPaused  bool
 	pointerFocus      bool
 	funcMap           map[string]func(*Element)
 	// scriptVM is the Lua VM scoped to this document. It is lazily created the

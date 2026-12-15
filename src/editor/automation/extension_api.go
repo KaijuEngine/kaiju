@@ -103,9 +103,22 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")},
 		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
 		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
-		"KaijuLayout":         {field("path", "string"), opt("html", "string"), opt("css", "string")},
+		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
+		"KaijuUIInputStep":    {field("op", "'move'|'click'|'scroll'|'wait'|'Tab'|'Shift+Tab'|'Enter'|'Escape'|'Space'"), opt("x", "number"), opt("y", "number"), opt("delta", "number"), opt("seconds", "number")},
+		"KaijuUIPlay":         {field("revision", "string"), opt("width", "integer"), opt("height", "integer"), opt("dpr", "number"), opt("time", "number"), opt("backdrop", "string"), opt("data", "table"), opt("measure", "string[]"), opt("steps", "KaijuUIInputStep[]")},
+		"KaijuUIPatch":        {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
+		"KaijuUIView":         {field("width", "integer"), field("height", "integer"), field("dpr", "number"), opt("seconds", "number"), opt("backdrop", "string")},
+		"KaijuUIRequirement":  {field("kind", "'visible'|'absent'|'safe'|'inside'|'separate'|'focus'|'reachable'|'hit'|'action'|'metric'|'style'|'accessible'|'performance'"), opt("path", "string"), opt("other", "string"), opt("property", "string"), opt("value", "string"), opt("min", "number"), opt("max", "number")},
+		"KaijuUIScenario":     {field("name", "string"), field("view", "KaijuUIView"), opt("data", "table"), opt("steps", "KaijuUIInputStep[]"), opt("inputs", "table[]"), opt("safe", "table"), opt("requirements", "KaijuUIRequirement[]"), opt("tolerance", "number")},
+		"KaijuUICheck":        {field("revision", "string"), opt("suiteRevision", "string"), opt("name", "string"), opt("variation", "string"), opt("scenario", "KaijuUIScenario"), opt("widths", "integer[]"), opt("measure", "string[]"), opt("requireBaseline", "boolean")},
+		"KaijuUIPin":          {field("revision", "string"), field("suiteRevision", "string"), field("scenario", "KaijuUIScenario")},
+		"KaijuUIVariation":    {field("name", "string"), field("revision", "string"), opt("data", "table")},
+		"KaijuUICompare":      {field("name", "string"), opt("against", "string"), opt("source", "boolean"), opt("version", "string")},
+		"KaijuUIVersion":      {field("name", "string"), field("version", "string")},
+		"KaijuUIAccept":       {field("name", "string"), field("version", "string"), opt("changes", "integer[]")},
+		"KaijuLayout":         {field("path", "string"), opt("source", "string"), opt("html", "string"), opt("css", "string")},
 		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
-		"KaijuLayoutTarget":   {opt("path", "string"), opt("id", "string")},
+		"KaijuLayoutTarget":   {opt("key", "string"), opt("path", "string"), opt("id", "string")},
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
@@ -162,6 +175,22 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuEnvironment", "table", false
 		case "render.lut":
 			options, result, optional = "KaijuLUT", "table", false
+		case "ui.patch":
+			options, result, optional = "KaijuUIPatch", "table", false
+		case "ui.play":
+			options, result, optional = "KaijuUIPlay", "table", false
+		case "ui.check":
+			options, result, optional = "KaijuUICheck", "table", false
+		case "ui.scenario":
+			options, result, optional = "KaijuUIPin", "table", false
+		case "ui.variation":
+			options, result, optional = "KaijuUIVariation", "table", false
+		case "ui.compare":
+			options, result, optional = "KaijuUICompare", "table", false
+		case "ui.accept":
+			options, result, optional = "KaijuUIAccept", "table", false
+		case "ui.share", "ui.discard":
+			options, optional = "KaijuUIVersion", false
 		case "ui.create":
 			options, result, optional = "KaijuLayout", "table", false
 		case "ui.open", "ui.inspect", "ui.source":

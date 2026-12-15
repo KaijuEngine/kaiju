@@ -1,0 +1,8 @@
+<kui version="1">
+  <action name="viewRoute"/>
+  <style>
+    body { margin: 0; background-color: #112536; }
+    button { position: absolute; left: 40px; top: 56px; width: 180px; height: 52px; background-color: #7cdacc; color: #14283b; }
+  </style>
+  <body key="root"><button key="route" onclick="viewRoute">View route</button></body>
+</kui>

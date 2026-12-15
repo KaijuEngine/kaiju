@@ -141,3 +141,40 @@ func TestAutomationGrants(t *testing.T) {
 		t.Fatal("unlisted action")
 	}
 }
+
+func TestUIRenderCLI(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"database", "Content"} {
+		if err := os.Mkdir(filepath.Join(root, name), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "database", "project.json"), []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const setup = `kaiju.ui.create{path="Content/Menu.kui",source=[[<kui version="1"><prop name="title" type="string"/><body key="root">{title}</body></kui>]]}
+		kaiju.ui.save{data={title="Menu"}}`
+	var out bytes.Buffer
+	if err := runAutomationCLI("eval", []string{setup, "--project", root, "--allow-save"}, nil, &out); err != nil {
+		t.Fatal(err)
+	}
+	// Stop at preflight, before needing a Vulkan device. The last case must
+	// successfully resolve the project ID, compile, and bind the --params data.
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"--target", "geometry"}, "--ui requires"},
+		{[]string{"--scenario", "Normal", "--width", "320"}, "owns its view"},
+		{[]string{"--image", "diff"}, "--scenario requires"},
+		{[]string{"--scenario", "Unknown", "--image", "actual"}, "unknown UI scenario"},
+		{[]string{"--dpr", "0"}, "--dpr requires"},
+		{[]string{"--params", "[]"}, "JSON object"},
+		{[]string{"--params", `{"title":"Shop"}`, "--width", "321", "--height", "128", "--time", "0.25", "--dpr", "1.25"}, "whole pixels"},
+	} {
+		args := []string{"--project", root, "--ui", "Content/Menu.kui", "--out", filepath.Join(root, "menu.png")}
+		if err := runAutomationCLI("render", append(args, tc.args...), nil, &out); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("expected %q for %v, got %v", tc.want, tc.args, err)
+		}
+	}
+}

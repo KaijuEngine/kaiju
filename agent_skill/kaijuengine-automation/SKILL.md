@@ -92,13 +92,15 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` with the screen path. Use `ui.check` on the exact draft revision and distinguish failed requirements from unverified cases. A private trial or width sweep skips the approved image. Recheck pinned cases before proposing acceptance. Artist-owned references and protections are managed in Studio. Use [UI proposals](../../docs/engine/ui_variations.md) to compare private edits. Only share a proposal with the artist when requested. Review recordings for typed data before pinning or sharing them.
+
 | Goal | Operations and verification |
 | --- | --- |
 | Materials | Inspect `material.library`, `material.style`, `material.operations` and `material.edits`. Use `kaiju.material.current()` for unsaved work, `open{path=...}` for project assets or `create{preset="toon-glass"}`. Preserve locks and manual layout. [Patch](../../docs/engine/material_edits.md) against the revision, validate and profile. Store a private variation for review. Use `compare` and `accept` on the current draft, then `preview`. Capture `studio` for a real Vulkan image. See [Sea Glass](../../docs/examples/automation/material.lua) and [review and saving](../../docs/engine/automation.md#author-materials-through-mcp). |
 | Stage | Search `stage.components`, `stage.create` and `stage.set`. Read back IDs with `stage.get`. |
 | Import | Review `assets.plan_import` with a project-relative source. Pass its revision to `assets.import`. Use the returned `action.id` in the next script. |
 | Lighting | Inspect `render.settings`. Preview shadows or skylight with `render.configure`. Use `render.bake` for a fixed stage volume. Capture `production` headlessly or `viewport` in Stage or Lighting. Measure with `render.profile` and persist with `render.save` when authorized. |
-| Layout | Use `ui.open` or `ui.create`, edit and `ui.validate` within one script. Use `ui.preview` and capture `ui` in the editor, or finish with `ui.save`. |
+| Layout | [UI Studio](../../docs/engine/automation_ui.md) uses `.kui`. Start with `ui.current()` for unsaved editor work or `ui.open` / `ui.create`. Use `ui.inspect`, revision-checked `ui.patch`, `ui.validate` and `ui.play` for simulated actions and measured paths, then `ui.preview`. Capture `ui` in either mode. In the same session use `ui.resume` and `ui.apply` for accepted live edits or `ui.save` for a separate project file. |
 | Motion | Create transform tracks with `animation.create` and `animation.keyframe`. Compare `animation.sample` with headless `capture` at the same `time` in seconds. |
 | VFX library | Inspect `vfx.library` for presets, textures and layer recipes. Use `kaiju.vfx.create{preset="magma-vent"}` to copy a complete effect. Capture at the suggested `previewTime`. |
 | VFX production | [Compose editable groups](../../docs/engine/vfx_production.md) with `kaiju.vfx.compose{preset="campfire",group="East"}`. Respect locked layers. In a live VFX workspace use `vfx.context` for stage entities and joints. Keep speculative changes private until an artist requests a [gallery review](../../docs/engine/vfx_gallery.md), then use `vfx.share` on a named variation. |

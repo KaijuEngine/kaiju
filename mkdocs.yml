@@ -23,7 +23,8 @@ nav:
     - Material Studio: editor/material_studio.md
     - Visual authoring and exploration: editor/material_exploration.md
     - Sculpting and masks: editor/material_sculpting.md
-    - UI: editor/ui.md
+    - UI Studio: editor/ui.md
+    - Scenarios and review: editor/ui_scenarios.md
     - Settings: editor/settings.md
     - Programming:
       - Data Binding: editor/programming/data_binding.md
@@ -35,6 +36,8 @@ nav:
     - Lua automation: engine/automation.md
     - Import project assets: engine/automation_assets.md
     - Author UI layouts: engine/automation_ui.md
+    - Verify UI scenarios: engine/ui_checks.md
+    - UI proposals and protections: engine/ui_variations.md
     - Animate and test transforms: engine/automation_animation.md
     - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
@@ -54,6 +57,7 @@ nav:
     - Vulkan validation layers: engine/vulkan_validation_layers.md
     - Building new fonts: engine/fonts/building_fonts.md
     - UI:
+      - Native documents: engine/ui/kui.md
       - Writing: engine/ui/writing.md
       - Preview: engine/ui/preview.md
       - Go access: engine/ui/go_access.md

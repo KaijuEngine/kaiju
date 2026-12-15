@@ -70,6 +70,10 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
 		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
+	if build.Ai_driver {
+		s.Capabilities = append(s.Capabilities, "game.ui")
+		s.Operations = append(s.Operations, session.Operation{Name: "game.ui", Effect: session.Read, Bind: true, Usage: "kaiju.game.ui{asset='screenID',path='root/button',after=0} lists loaded .kui screens, focus, window-space centers and completed Go actions after a sequence. Optional instance, limit."})
+	}
 	if build.Debug {
 		d.schemas = components.Registry(go_binding.CompiledSchemas)
 		s.Capabilities = append(s.Capabilities, components.Capability)
@@ -109,6 +113,10 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "game.ui":
+		if build.Ai_driver {
+			return b.inspectUI(data)
+		}
 	case components.List, components.Describe:
 		// The compiled registry is fixed at package initialization. Reading
 		// its metadata doesn't need a frame or access to live entities.

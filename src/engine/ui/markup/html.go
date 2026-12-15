@@ -176,7 +176,11 @@ func documentFromHTMLString(uiMan *ui.Manager, html, cssStr, basePath string, wi
 	for i := range doc.HeadElements {
 		if doc.HeadElements[i].Data == "style" {
 			if len(doc.HeadElements[i].Children) > 0 {
-				s.Add(doc.HeadElements[i].Children[0].Data, style.OriginAuthor, basePath)
+				owner := basePath
+				if id := doc.HeadElements[i].Attribute("data-kui-source"); id != "" {
+					owner = id
+				}
+				s.Add(doc.HeadElements[i].Children[0].Data, style.OriginAuthor, owner)
 			}
 		} else if doc.HeadElements[i].Data == "link" {
 			if doc.HeadElements[i].Attribute("rel") == "stylesheet" {

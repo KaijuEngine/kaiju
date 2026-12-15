@@ -1,68 +1,126 @@
 <!DOCTYPE html>
 <html data-kaiju-trim-indent>
-	<head>
-		<link rel="stylesheet" href="kaiju:theme" />
-		<style>
-			body {
-				background-color: #1b1b1b;
-			}
-			#previewArea {
-				position: absolute;
-				width: revert;
-				overflow: auto;
-				left: 50%;
-				top: calc(50% + (var(--ed-menu-bar-height) - 3.3em) / 2);
-				transform: translate(-50%, -50%);
-				background-color: #2c2c2c;
-			}
-			#previewHelp {
-				width: 100%;
-				height: 100%;
-				background-color: black;
-				color: white;
-				padding: 1em;
-			}
-			.menu {
-				display: flex;
-				position: absolute;
-				width: 100%;
-				height: 2em;
-				bottom: var(--ed-status-bar-height);
-				background-color: #121212;
-				color: white;
-				border-top: 2px solid black;
-			}
-			input {
-				margin-left: 1em;
-				width: 4em;
-				height: 100%;
-			}
-		</style>
-	</head>
-	<body>
-		<div id="previewArea">
-			<div id="previewHelp">
-				<h1>Select a file</h1>
-				<p>
-					- Open the content workspace, select a HTML file to preview,
-					then right-click on it and select "View in UI workspace".
-				</p>
-				<p>
-					- You can also click the "Edit HTML" button at the bottom of
-					this workspace to open the HTML file in a text editor.
-				</p>
-				<p>
-					- As you edit the file, this UI preview will dynamically
-					update to reflect your changes.
-				</p>
-			</div>
-		</div>
-		<div class="menu">
-			<button id="editBtn" data-id="" onclick="clickFile">Load file</button>
-			<button id="editBtn" data-id="" onclick="clickEdit">Edit HTML</button>
-			<button onclick="clickLoadData">Load mock data</button>
-			<input id="ratioX" type="number" placeholder="Width ratio..." value="{{.X}}" onsubmit="changeWidthRatio" />
-			<input id="ratioY" type="number" placeholder="Width height..." value="{{.Y}}" onsubmit="changeHeightRatio" />
-		</div>
-	</body>
+<head>
+    <link rel="stylesheet" href="kaiju:theme" />
+    <style>
+        #studio {
+            position: absolute; top: var(--ed-menu-bar-height); width: 100%;
+            height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height));
+            display: flex; flex-direction: column; background-color: #201f21;
+            font-size: 13px; color: #e9e6e6;
+        }
+        .bar, .line { display: flex; width: 100%; height: 32px; align-items: center; gap: 4px; }
+        .grow { flex: 1; }
+        .muted { color: #b5afb4; }
+        button, input, textarea, select {
+            background-color: #161518; color: #f2eeee; border: 1px solid #433f44;
+            border-radius: 4px; font-size: 13px; height: 26px; padding: 0 6px;
+        }
+        textarea { padding: 8px; width: 100%; }
+        button { background-color: #343136; cursor: pointer; padding: 0 7px; white-space: nowrap; }
+        button:hover { background-color: #4b464d; }
+        button.active, .active { background-color: #682a2d; border-color: #995254; color: #fff; }
+        button.active:hover { background-color: #881e1e; }
+        input:focus, textarea:focus { border-color: #b86665; }
+        .studioTop, .studioBottom, .viewTools { padding: 0 10px; gap: 6px; background-color: #28262a; }
+        .studioTop { height: 42px; border-bottom: 1px solid #413e43; }
+        #title { color: #f4d1c9; overflow: hidden; white-space: nowrap; flex: 1; }
+        #path { width: 186px; }
+        .studioBottom { height: 30px; border-top: 1px solid #413e43; }
+        #status { flex: 1; height: 22px; overflow-y: auto; color: #c5c0c3; }
+        #selection { width: 26%; white-space: nowrap; overflow: hidden; color: #79dfce; }
+        #studioBody { display: flex; width: 100%; height: calc(100% - 72px); }
+        #leftDock, #rightDock { height: 100%; overflow: hidden; }
+        #leftDock { width: 246px; }
+        #rightDock { width: 282px; }
+        .divider { width: 5px; height: 100%; background-color: #302e32; cursor: ew-resize; }
+        .divider:hover { background-color: #975457; }
+        #centerDock { flex: 1; height: 100%; background-color: #161518; overflow: hidden; }
+        .viewTools { height: 36px; background-color: #211f23; }
+        .viewTools input { width: 50px; }
+        #dpr { width: 38px; }
+        #surface { width: 100%; height: calc(100% - 36px); position: relative; }
+        #codeDock { width: 100%; height: 100%; display: flex; padding: 8px; gap: 8px; }
+        #codeMain { width: 63%; height: 100%; }
+        #codeSide { flex: 1; height: 100%; }
+        #source { height: calc(100% - 32px); }
+        #sample { height: calc(58% - 32px); }
+        #catalog { height: calc(42% - 32px); }
+        #search { width: 48%; }
+        #quickEdit { position: absolute; top: 8px; left: 5%; width: 90%; height: 46px; padding: 8px;
+            border: 1px solid #867678; background-color: #28262a; z-index: 20; }
+        #quickText { flex: 1; }
+        <kaiju-include src="ui_studio_canvas.css"/>
+        <kaiju-include src="ui_studio_design.css"/>
+        <kaiju-include src="ui_studio_layers.css"/>
+        <kaiju-include src="ui_studio_scenarios.css"/>
+    </style>
+</head>
+<body>
+    <div id="studio">
+        <div class="bar studioTop">
+            <button id="leftToggle" title="Show or hide layers">Layers</button>
+            <button id="back" title="Return to the containing screen">Back</button>
+            <input type="text" id="path" value="Content/UI/Screen.kui" title="Destination for New and Blank" />
+            <button id="create" onclick="create" title="Create a starter card at this path">New</button>
+            <button id="blank" title="Create an empty screen at this path">Blank</button>
+            <button id="open" onclick="open">Open</button>
+            <button id="save" onclick="save" title="Save document (Ctrl+S)">Save</button>
+            <span id="title">New UI document</span>
+            <button id="undo" onclick="undo" title="Undo (Ctrl+Z)">Undo</button>
+            <button id="redo" onclick="redo" title="Redo (Ctrl+Y)">Redo</button>
+            <button id="designMode" class="active">Design</button>
+            <button id="playMode" title="Interact with the native preview (F5)">Play</button>
+            <button id="codeMode" title="Edit source and sample data">Source</button>
+            <button id="rightToggle" title="Show or hide inspector">Inspector</button>
+        </div>
+        <div id="studioBody">
+            <div id="leftDock"><kaiju-include src="ui_studio_layers.go.html"/></div>
+            <div id="leftSplit" class="divider"></div>
+            <div id="centerDock">
+                <div class="bar viewTools">
+                    <button id="preset" title="Cycle through desktop, handheld, phone and ultrawide">Size</button>
+                    <input type="text" id="width" value="1280" title="Viewport width" />
+                    <button id="swap" title="Swap width and height">x</button>
+                    <input type="text" id="height" value="720" title="Viewport height" />
+                    <span class="muted">DPR</span><input type="text" id="dpr" value="1" />
+                    <span class="muted">Time</span><input type="text" id="seconds" value="0" title="Seconds" />
+                    <button id="render" onclick="render" title="Apply source and sample data, refresh preview">Render</button>
+                    <span class="grow"></span>
+                    <button id="zen" title="Toggle panels (F4)">Focus</button>
+                </div>
+                <div id="surface">
+                    <kaiju-include src="ui_studio_canvas.go.html"/>
+                    <div class="line" id="quickEdit">
+                        <span id="quickName">Text</span><input type="text" id="quickText"/>
+                        <button id="acceptText" class="active">Apply</button>
+                        <button id="cancelText">Cancel</button>
+                    </div>
+                </div>
+            </div>
+            <div id="rightSplit" class="divider"></div>
+            <div id="rightDock">
+                <kaiju-include src="ui_studio_design.go.html"/>
+                <kaiju-include src="ui_studio_scenarios.go.html"/>
+            </div>
+            <div id="codeDock">
+                <div id="codeMain">
+                    <div class="line">Document<span class="grow"></span><button id="applyCode" class="active">Apply and preview</button></div>
+                    <textarea id="source"></textarea>
+                </div>
+                <div id="codeSide">
+                    <div class="line">Sample data (JSON)</div>
+                    <textarea id="sample"></textarea>
+                    <div class="line">Native CSS<input type="text" id="search" placeholder="Property" onsubmit="styles" /><button id="styles" onclick="styles">Find</button></div>
+                    <textarea id="catalog" placeholder="Search CSS properties, examples and limits"></textarea>
+                </div>
+            </div>
+        </div>
+        <div class="bar studioBottom">
+            <button id="scToggle" title="Pin this view, replay recorded input and compare approved images">Scenarios</button>
+            <button id="scReview" title="Review agent proposals and protect parts of the design">Review</button>
+            <span id="selection">Screen</span><div id="status">Preparing UI Studio</div>
+        </div>
+    </div>
+</body>
 </html>

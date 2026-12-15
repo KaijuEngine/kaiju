@@ -1,0 +1,21 @@
+#leftDock { padding: 6px 7px 0 9px; }
+#layerTabs, #layerLogic { gap:4px; }
+#layerTabs button, .layerTriple button { width:31%; }
+#layerLogic button, .layerPair button { width:48%; }
+#layerRows { width:100%; height:calc(100% - 66px); overflow-y:auto; overflow-x:hidden; }
+#layerRows .line { gap:4px; }
+#layerRows button, #layerTabs button, #layerLogic button {
+    font-size:12px; padding:0 3px; white-space:nowrap; overflow:hidden;
+}
+#layerRows .layerTitle { font-size:12px; color:#eec2b2; padding-top:9px; height:31px; width:100%; overflow:hidden; }
+#layerRows .layerHint { font-size:12px; color:#b3aaab; height:38px; width:100%; }
+#layerRows .layerAction { width:98%; text-align:left; margin-bottom:3px; padding-left:8px; }
+#layerRows .layerNode { height:28px; gap:1px; }
+#layerRows .layerNode button { background-color:#282629; height:26px; border:0; }
+#layerRows .layerNode button:hover { background-color:#504a4e; }
+#layerRows .layerNode .active { background-color:#682a2d; color:#ffddd6; }
+#layerRows .layerNode .layerFold { width:22px; color:#dfb3aa; }
+#layerRows .layerNode .layerKind { width:51px; color:#b4a9ac; font-size:11px; }
+#layerRows .layerNode .layerName { width:calc(100% - 79px); text-align:left; }
+#layerRows .layerField label { width:64px; font-size:12px; height:20px; overflow:hidden; white-space:nowrap; color:#d6cdcb; }
+#layerRows .layerField input, #layerRows .layerField select { width:calc(100% - 73px); font-size:12px; height:26px; }

@@ -1,23 +1,29 @@
--- Preview in the editor or create Content/UI/Status.html offline.
+-- Private native preview in either session. Set params.save to write a new asset.
 local ui = kaiju.ui
-ui.create{path="Content/UI/Status.html", html=[[
-<html>
-<head><style>
-body { background-color: #101a2b; color: #ffffff; }
-#status { margin: 32px; width: 360px; height: 156px; background-color: #1c3048; padding: 20px; }
-#title { width: 310px; height: 36px; color: #7dd8e8; font-size: 18px; }
-#value { width: 310px; height: 56px; color: #ffffff; font-size: 36px; }
-</style></head>
-<body><div id="status"><div id="title">LIFT CONTROL</div></div></body>
-</html>
+local d = ui.create{path="Content/UI/Status.kui", source=[[
+<kui version="1">
+  <prop name="dock" type="string" default="Dock 02"/>
+  <style>
+    body { margin: 0; background-color: #101a2b; color: #ffffff; }
+    .status { margin: 32px; width: 360px; padding: 20px; background-color: #1c3048; }
+    .title { color: #7dd8e8; font-size: 18px; }
+    .value { font-size: 36px; }
+  </style>
+  <body key="root">
+    <div key="status" class="status">
+      <div key="title" class="title">LIFT CONTROL</div>
+    </div>
+  </body>
+</kui>
 ]]}
-ui.append{parent="status",tag="div",id="value",text="Ready"}
-ui.set{id="value",text="Dock 02"}
+d = ui.patch{revision=d.revision, edits={
+    {op="insert", parent="status", value='<div key="value" class="value">{dock}</div>'}
+}}
 local report = ui.validate{}
-if kaiju.supports("ui.preview") then
-    ui.preview{}
-    kaiju.render.capture{target="ui",settle=5}
-elseif kaiju.supports("save") then
-    ui.save{}
+if kaiju.params().save then
+    ui.save{revision=d.revision}
+else
+    kaiju.render.capture{target="ui", width=960, height=540}
+    ui.preview{revision=d.revision}
 end
 return report

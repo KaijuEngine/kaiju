@@ -379,6 +379,10 @@ func (e *Element) BindCursor() {
 	}
 }
 
+// PauseKeyboardNavigation lets a nested interactive surface own navigation
+// keys without disabling the surrounding document's pointer controls.
+func (d *Document) PauseKeyboardNavigation(paused bool) { d.navigationPaused = paused }
+
 // Use the document's tab order for standards-mode markup. Native editing and
 // text input continue through the widget's existing keyboard handler.
 func (d *Document) EnableKeyboardNavigation() {
@@ -397,7 +401,7 @@ func (d *Document) EnableKeyboardNavigation() {
 			return
 		}
 		d := owner.Value()
-		if d == nil || d.uiMan == nil || d.uiMan.IsUpdateDisabled() || !d.IsActive() {
+		if d == nil || d.navigationPaused || d.uiMan == nil || d.uiMan.IsUpdateDisabled() || !d.IsActive() {
 			return
 		}
 		focused := d.uiMan.Group.Focused()
@@ -433,7 +437,7 @@ func (d *Document) EnableKeyboardNavigation() {
 			return
 		}
 		d.uiMan.Host.RunNextFrame(func() {
-			if d.uiMan != nil && !d.uiMan.IsUpdateDisabled() {
+			if !d.navigationPaused && d.uiMan != nil && !d.uiMan.IsUpdateDisabled() {
 				d.HandleKey(name)
 			}
 		})

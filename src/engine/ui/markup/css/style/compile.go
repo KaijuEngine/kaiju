@@ -7,6 +7,7 @@ import (
 )
 
 type SelectorGroup struct {
+	Prelude    string `json:"-"`
 	Conditions Conditions
 	Selectors  []Selector
 	Rules      []Rule
@@ -202,8 +203,9 @@ func (c *sheetCompiler) walk(r syntax.Rule, conditions []Condition, inactive str
 		k.Frames = append(k.Frames, Keyframe{offsets, decls})
 		return
 	}
+	prelude := syntax.Text(r.Prelude)
 	for _, sel := range SelectorList(r.Prelude) {
-		group := SelectorGroup{Conditions: conditions, Selectors: []Selector{sel}, Rules: decls}
+		group := SelectorGroup{Prelude: prelude, Conditions: conditions, Selectors: []Selector{sel}, Rules: decls}
 		if starting {
 			c.sheet.StartingGroups = append(c.sheet.StartingGroups, group)
 		} else {
