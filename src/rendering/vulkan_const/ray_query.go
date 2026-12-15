@@ -15,12 +15,14 @@ const (
 	StructureTypeAccelerationStructureGeometryInstancesDataKHR    StructureType  = 1000150004
 	StructureTypeAccelerationStructureGeometryTrianglesDataKHR    StructureType  = 1000150005
 	StructureTypeAccelerationStructureGeometryKHR                 StructureType  = 1000150006
+	StructureTypeCopyAccelerationStructureInfoKHR                 StructureType  = 1000150010
 	StructureTypePhysicalDeviceAccelerationStructureFeaturesKHR   StructureType  = 1000150013
 	StructureTypePhysicalDeviceAccelerationStructurePropertiesKHR StructureType  = 1000150014
 	StructureTypeAccelerationStructureCreateInfoKHR               StructureType  = 1000150017
 	StructureTypeAccelerationStructureBuildSizesInfoKHR           StructureType  = 1000150020
 	StructureTypePhysicalDeviceRayQueryFeaturesKHR                StructureType  = 1000348013
 	DescriptorTypeAccelerationStructureKHR                        DescriptorType = 1000150000
+	QueryTypeAccelerationStructureCompactedSizeKHR                QueryType      = 1000150000
 
 	AccessAccelerationStructureReadBitKHR                    = 0x00200000
 	AccessAccelerationStructureWriteBitKHR                   = 0x00400000
@@ -32,6 +34,8 @@ const (
 	FormatFeatureAccelerationStructureVertexBufferBitKHR     = 0x20000000
 
 	BuildAccelerationStructureAllowUpdateBitKHR     = 1
+	BuildAccelerationStructureAllowCompactionBitKHR = 2
+	CopyAccelerationStructureModeCompactKHR         = 1
 	BuildAccelerationStructurePreferFastTraceBitKHR = 4
 	BuildAccelerationStructurePreferFastBuildBitKHR = 8
 	GeometryInstanceTriangleFacingCullDisableBitKHR = 1

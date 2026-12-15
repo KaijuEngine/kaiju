@@ -15,6 +15,8 @@ import (
 )
 
 type rayAccelStats struct {
+	BLASCompactions                              int
+	CompactionBytes                              uint64
 	WarmHits                                     int
 	WarmBytes                                    uint64
 	BLASCount, BLASBuilds, TLASBuilds, Instances int
@@ -46,6 +48,8 @@ func (item *rayInstance) meshKey(slot int) rayMeshKey {
 }
 
 type rayBLAS struct {
+	compactSize                vk.DeviceSize
+	copying                    *rayCompactCopy
 	idleKey                    rayIdleKey
 	older, newer               *rayBLAS
 	idleSince                  uint64
@@ -58,6 +62,7 @@ type rayBLAS struct {
 }
 
 type rayBuild struct {
+	compact         bool
 	blas            *rayBLAS
 	mesh            MeshId
 	mutable, masked bool
@@ -67,6 +72,7 @@ type rayBuild struct {
 }
 
 type rayFrame struct {
+	compaction     *rayCompactSlot
 	top            rayStructure
 	input, scratch rayBuffer
 	// BLAS build inputs and scratch can be large. Release both as soon as
@@ -86,6 +92,7 @@ type rayFrame struct {
 }
 
 type rayAccel struct {
+	compact bool
 	warm    rayWarmCache
 	cache   map[rayMeshKey]*rayBLAS
 	frames  [maxFramesInFlight]rayFrame
@@ -128,7 +135,7 @@ func (s *rayAccel) retire(device vk.Device) {
 	for k, b := range s.cache {
 		if b.slots == 0 {
 			if !s.warm.keep(k, b) {
-				b.structure.free(device)
+				b.release(device)
 			}
 			delete(s.cache, k)
 		}
@@ -173,6 +180,7 @@ func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limi
 				s.stats.BLASCount++
 				if !b.built || (m.dynamic && m.rayRevision() != b.meshRevision) || (item.pose != nil && item.pose.revision != b.poseRevision) {
 					build := rayBuild{blas: b, mesh: id, pose: item.pose, mutable: key.slot != 0, masked: key.masked, meshRevision: m.rayRevision()}
+					build.compact = s.compact && !build.mutable
 					scratch, err := build.prepare(g)
 					if err != nil {
 						return 0, 0, err
@@ -194,8 +202,8 @@ func (s *rayAccel) collect(g *GPUDevice, slot int, instances []rayInstance, limi
 	return inputSize, scratchSize, nil
 }
 
-func (s *rayAccel) bytes() uint64 {
-	var total vk.DeviceSize
+func (s *rayAccel) updateMemoryStats() {
+	var total, pending vk.DeviceSize
 	for _, b := range s.cache {
 		total += b.structure.backing.allocated
 	}
@@ -203,8 +211,20 @@ func (s *rayAccel) bytes() uint64 {
 		f := &s.frames[i]
 		total += f.top.backing.allocated + f.input.allocated + f.scratch.allocated + f.staging.allocated + f.bottomScratch.allocated
 		total += f.palette.allocated
+		if f.compaction != nil {
+			pending += f.compaction.bytes()
+		}
 	}
-	return uint64(total) + s.warm.bytes
+	s.stats.WarmBytes = s.warm.bytes
+	s.stats.CompactionBytes = uint64(pending)
+	s.stats.Bytes = uint64(total+pending) + s.warm.bytes
+}
+
+// Material and shader allocations can trigger eviction after build has
+// finished. Discarded copies are still live until their slot's fence.
+func (s *rayAccel) flushWarm(device vk.Device) {
+	s.warm.flush(device)
+	s.updateMemoryStats()
 }
 
 func (s *rayAccel) destroy(g *GPUDevice) {
@@ -212,6 +232,9 @@ func (s *rayAccel) destroy(g *GPUDevice) {
 	s.warm.flush(device)
 	for i := range s.frames {
 		f := &s.frames[i]
+		if f.compaction != nil {
+			f.compaction.destroy(device)
+		}
 		f.top.free(device)
 		f.input.free(device)
 		f.scratch.free(device)
@@ -291,6 +314,9 @@ func (b *rayBuild) info(address vk.DeviceAddress, geometry *vk.AccelerationStruc
 		Mode: vc.BuildAccelerationStructureModeBuildKHR, GeometryCount: 1,
 		PGeometries: geometry,
 	}
+	if b.compact {
+		info.Flags |= vc.BuildAccelerationStructureAllowCompactionBitKHR
+	}
 	if b.mutable {
 		info.Flags = vc.BuildAccelerationStructurePreferFastBuildBitKHR | vc.BuildAccelerationStructureAllowUpdateBitKHR
 		if b.blas.built {
@@ -364,21 +390,29 @@ func (f *rayFrame) prepareTop(g *GPUDevice, packed []vk.AccelerationStructureIns
 }
 
 // build records once per fence-cleared slot on the graphics queue, before
-// the trace pass. All fallible allocations precede recording, so fallback
-// can never leave a partially recorded BLAS batch.
+// the trace pass. All required build allocations precede recording, so
+// fallback can never leave a partially recorded BLAS batch.
 func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances []rayInstance) (result vk.AccelerationStructureKHR, err error) {
 	s.beginSlot(slot)
 	if s.warm.frame == 1 && g.PhysicalDevice.handle != nil {
 		s.warm.configure(&g.PhysicalDevice)
+		s.compact = s.warm.limit > 0 && s.warm.maxEntries > 0 && vk.HasRayCompactionCommands(vk.PhysicalDevice(g.PhysicalDevice.handle))
 	}
 	f := &s.frames[slot]
 	device := vk.Device(g.LogicalDevice.Handle)
+	if f.compaction != nil {
+		f.compaction.resolve(device)
+	}
 	defer func() {
 		if result == nil {
 			f.previous = f.previous[:0]
 		}
 		s.retire(device)
-		s.stats.Bytes = s.bytes()
+		// Avoid adding maintenance work to frames building new geometry.
+		if err == nil && s.warm.nextCompact != nil && len(s.pending) == 0 {
+			s.stats.BLASCompactions = f.compactIdle(g, cmd, &s.warm)
+		}
+		s.updateMemoryStats()
 	}()
 	limits := g.LogicalDevice.RayTracingLimits()
 	alignment := limits.MinAccelerationStructureScratchOffsetAlignment
@@ -399,6 +433,7 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 			f.bottomScratch.free(device)
 		}
 		if len(s.packed) == 0 {
+			f.retireIdleTop(device)
 			return nil, nil
 		}
 		if slices.Equal(f.previous, s.packed) {
@@ -423,6 +458,9 @@ func (s *rayAccel) build(g *GPUDevice, cmd vk.CommandBuffer, slot int, instances
 	if len(s.pending) != 0 {
 		f.sync(cmd, rayTransferStage, rayTransferStage, vk.AccessFlags(vc.AccessTransferWriteBit), vk.AccessFlags(vc.AccessTransferReadBit))
 		f.recordBottom(cmd, s, alignment)
+		if s.compact {
+			f.querySizes(device, cmd, s.pending)
+		}
 	}
 	// Also covers BLAS built by an earlier submission and TLAS refits.
 	f.sync(cmd, rayBuildStage, rayBuildStage, rayWrite, rayRead|rayWrite)

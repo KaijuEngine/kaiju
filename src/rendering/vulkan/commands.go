@@ -181,6 +181,8 @@ const (
 	vkGetAccelerationStructureDeviceAddressKHR
 	vkGetAccelerationStructureBuildSizesKHR
 	vkCmdBuildAccelerationStructuresKHR
+	vkCmdWriteAccelerationStructuresPropertiesKHR
+	vkCmdCopyAccelerationStructureKHR
 	vkCreateRayTracingPipelinesKHR
 	vkGetRayTracingShaderGroupHandlesKHR
 	vkCmdTraceRaysKHR
@@ -198,6 +200,8 @@ var commands = [commandCount]struct {
 	vkGetAccelerationStructureDeviceAddressKHR:       {"vkGetAccelerationStructureDeviceAddressKHR", rayQuery},
 	vkGetAccelerationStructureBuildSizesKHR:          {"vkGetAccelerationStructureBuildSizesKHR", rayQuery},
 	vkCmdBuildAccelerationStructuresKHR:              {"vkCmdBuildAccelerationStructuresKHR", rayQuery},
+	vkCmdWriteAccelerationStructuresPropertiesKHR:    {"vkCmdWriteAccelerationStructuresPropertiesKHR", rayCompaction},
+	vkCmdCopyAccelerationStructureKHR:                {"vkCmdCopyAccelerationStructureKHR", rayCompaction},
 	vkCreateRayTracingPipelinesKHR:                   {"vkCreateRayTracingPipelinesKHR", rayPipeline},
 	vkGetRayTracingShaderGroupHandlesKHR:             {"vkGetRayTracingShaderGroupHandlesKHR", rayPipeline},
 	vkCmdTraceRaysKHR:                                {"vkCmdTraceRaysKHR", rayPipeline},

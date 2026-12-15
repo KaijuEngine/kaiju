@@ -22,6 +22,7 @@ const (
 	core
 	optional
 	rayQuery
+	rayCompaction
 	rayPipeline
 )
 
@@ -180,7 +181,8 @@ func InitInstanceWithRayTracing(instance Instance, requested, pipeline bool) err
 	}
 	table := *base
 	for i, cmd := range commands {
-		if cmd.kind == global || (cmd.kind == rayQuery && !requested) || (cmd.kind == rayPipeline && !(requested && pipeline)) {
+		if cmd.kind == global || (!requested && (cmd.kind == rayQuery || cmd.kind == rayCompaction)) ||
+			(cmd.kind == rayPipeline && !(requested && pipeline)) {
 			continue
 		}
 		table[i] = resolve(instance, cmd.name)

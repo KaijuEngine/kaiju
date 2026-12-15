@@ -359,6 +359,7 @@ func RayTracingReport(device *rendering.GPUDevice) Args {
 		"contactShadows": s.ContactShadows, "ambientOcclusion": s.AmbientOcclusion, "denoised": s.Denoised,
 		"instances": s.Instances, "animatedInstances": s.AnimatedInstances, "maskedInstances": s.MaskedInstances,
 		"warmHits": s.WarmHits, "warmBytes": s.WarmBytes,
+		"blasCompactions": s.BLASCompactions, "compactionBytes": s.CompactionBytes,
 		"localLights": s.LocalLights, "blasCount": s.BLASCount, "blasBuilds": s.BLASBuilds,
 		"blasRefits": s.BLASRefits, "tlasBuilds": s.TLASBuilds, "accelerationBytes": s.AccelerationBytes,
 		"outputBytes": s.OutputBytes, "historyBytes": s.HistoryBytes, "maskBytes": s.MaskBytes,

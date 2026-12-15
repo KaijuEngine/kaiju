@@ -26,6 +26,12 @@ func TestRayQueryLayouts(t *testing.T) {
 	checkLayout[AccelerationStructureBuildGeometryInfoKHR](t, 80, 8, 0, 8, 16, 20, 24, 32, 40, 48, 56, 64, 72)
 	checkLayout[AccelerationStructureBuildRangeInfoKHR](t, 16, 4, 0, 4, 8, 12)
 	checkLayout[AccelerationStructureBuildSizesInfoKHR](t, 40, 8, 0, 8, 16, 24, 32)
+	checkLayout[CopyAccelerationStructureInfoKHR](t, 40, 8, 0, 8, 16, 24, 32)
+	if vk.StructureTypeCopyAccelerationStructureInfoKHR != 1000150010 ||
+		vk.QueryTypeAccelerationStructureCompactedSizeKHR != 1000150000 ||
+		vk.BuildAccelerationStructureAllowCompactionBitKHR != 2 || vk.CopyAccelerationStructureModeCompactKHR != 1 {
+		t.Fatal("incorrect VK_KHR_acceleration_structure compaction constants")
+	}
 	instances := AccelerationStructureGeometryInstancesDataKHR{
 		SType:           vk.StructureTypeAccelerationStructureGeometryInstancesDataKHR,
 		ArrayOfPointers: vk.True,
@@ -43,8 +49,11 @@ func TestRayQueryDispatchOptIn(t *testing.T) {
 	defer func() { resolve = old; globals.Store(base) }()
 	globals.Store(nil)
 	var missing string
-	var queryLookups int
+	var queryLookups, compactionLookups int
 	resolve = func(instance Instance, name string) uintptr {
+		if name == "vkCmdWriteAccelerationStructuresPropertiesKHR" || name == "vkCmdCopyAccelerationStructureKHR" {
+			compactionLookups++
+		}
 		if name == "vkEnumerateInstanceVersion" || name == missing {
 			return 0
 		}
@@ -59,7 +68,7 @@ func TestRayQueryDispatchOptIn(t *testing.T) {
 	if LoaderSupports12() {
 		t.Fatal("accepted loader without version query")
 	}
-	probe := func(requested bool) bool {
+	probe := func(requested, compact bool) bool {
 		t.Helper()
 		instance := Instance(unsafe.Pointer(new(int)))
 		if err := InitInstanceWithRayQueries(instance, requested); err != nil {
@@ -69,18 +78,27 @@ func TestRayQueryDispatchOptIn(t *testing.T) {
 		table := dispatchFor(instance)
 		bind(pd, table, nil, nil)
 		defer release(table, nil, nil)
+		if HasRayCompactionCommands(pd) != compact {
+			t.Fatalf("unexpected compaction availability, ray queries requested=%t, missing=%q", requested, missing)
+		}
 		return HasRayQueryCommands(pd)
 	}
-	if probe(false) || queryLookups != 0 {
+	if probe(false, false) || queryLookups != 0 || compactionLookups != 0 {
 		t.Fatal("raster-only startup looked up ray query procedures")
 	}
-	if !probe(true) {
+	if !probe(true, true) || compactionLookups != 2 {
 		t.Fatal("complete table rejected")
 	}
 	for i, cmd := range commands {
+		if cmd.kind == rayCompaction {
+			missing = cmd.name
+			if !probe(true, false) {
+				t.Errorf("missing optional %s disabled ray queries", missing)
+			}
+		}
 		if cmd.kind == rayQuery || i == vkGetPhysicalDeviceProperties2 {
 			missing = cmd.name
-			if probe(true) {
+			if probe(true, true) {
 				t.Errorf("accepted table missing %s", missing)
 			}
 		}

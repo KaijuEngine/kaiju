@@ -39,6 +39,10 @@ func (b *rayBuffer) free(device vk.Device) {
 
 // ensure may replace the buffer. The owning slot must be idle.
 func (b *rayBuffer) ensure(g *GPUDevice, size vk.DeviceSize, usage vk.BufferUsageFlags, host bool) (err error) {
+	return b.ensureBuffer(g, size, usage, host, true)
+}
+
+func (b *rayBuffer) ensureBuffer(g *GPUDevice, size vk.DeviceSize, usage vk.BufferUsageFlags, host, allowEviction bool) (err error) {
 	if size == 0 {
 		return errors.New("empty ray buffer")
 	}
@@ -79,9 +83,9 @@ func (b *rayBuffer) ensure(g *GPUDevice, size vk.DeviceSize, usage vk.BufferUsag
 	var memory vk.DeviceMemory
 	r := vk.AllocateMemory(device, &alloc, nil, &memory)
 	if (r == vc.ErrorOutOfDeviceMemory || r == vc.ErrorOutOfHostMemory || r == vc.ErrorTooManyObjects) &&
-		g.rays != nil && g.rays.accel.warm.bytes != 0 {
+		allowEviction && g.rays != nil && g.rays.accel.warm.bytes != 0 {
 		// Give current geometry priority over optional, fence-retired BLAS.
-		g.rays.accel.warm.flush(device)
+		g.rays.accel.flushWarm(device)
 		r = vk.AllocateMemory(device, &alloc, nil, &memory)
 	}
 	if r != vc.Success {
@@ -121,12 +125,16 @@ func (a *rayStructure) free(device vk.Device) {
 }
 
 func (a *rayStructure) ensure(g *GPUDevice, size vk.DeviceSize, kind int32) error {
+	return a.ensureStructure(g, size, kind, true)
+}
+
+func (a *rayStructure) ensureStructure(g *GPUDevice, size vk.DeviceSize, kind int32, allowEviction bool) error {
 	if a.handle != nil && a.backing.size >= size {
 		return nil
 	}
 	device := vk.Device(g.LogicalDevice.Handle)
 	a.free(device)
-	if err := a.backing.ensure(g, size, vc.BufferUsageAccelerationStructureStorageBitKHR, false); err != nil {
+	if err := a.backing.ensureBuffer(g, size, vc.BufferUsageAccelerationStructureStorageBitKHR, false, allowEviction); err != nil {
 		return err
 	}
 	info := vk.AccelerationStructureCreateInfoKHR{

@@ -303,6 +303,10 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	if want := uint64(opaque.structure.backing.allocated + masked.structure.backing.allocated); want == 0 || accel.stats.WarmBytes != want {
 		t.Fatalf("idle BLAS bytes = %d, want %d", accel.stats.WarmBytes, want)
 	}
+	record(nil, 0, 0)
+	if f := &accel.frames[slot]; f.top.handle != nil || f.input.handle != nil || f.scratch.handle != nil {
+		t.Fatal("empty slot retained its TLAS after the grace period")
+	}
 	slot = 0
 	scene[0].model[12] = -1
 	record(scene, 0, 1)
@@ -351,6 +355,101 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		t.Fatalf("expected all %d batched structures on return, got %+v", len(batch), accel.stats)
 	}
 	accel.destroy(g)
+
+	// Exercise real size queries and a return in a different slot before
+	// the copying slot is reused. The driver chooses the compact size.
+	if vk.HasRayCompactionCommands(vk.PhysicalDevice(g.PhysicalDevice.handle)) {
+		const n = 4096
+		var v, idx rayBuffer
+		if err := v.ensure(g, 3*n*rayVertexSize, usage, true); err != nil {
+			t.Fatal(err)
+		}
+		defer v.free(dev)
+		if err := idx.ensure(g, 12*n, usage, true); err != nil {
+			t.Fatal(err)
+		}
+		defer idx.free(dev)
+		points := unsafe.Slice((*Vertex)(v.mapped), 3*n)
+		order := unsafe.Slice((*uint32)(idx.mapped), 3*n)
+		for i := range n {
+			x, y := matrix.Float(i%64), matrix.Float(i/64)
+			points[i*3].Position = matrix.Vec3{x, y, 0}
+			points[i*3+1].Position = matrix.Vec3{x + .75, y, 0}
+			points[i*3+2].Position = matrix.Vec3{x, y + .75, 0}
+			for j := range 3 {
+				order[i*3+j] = uint32(i*3 + j)
+			}
+		}
+		m := &Mesh{MeshId: MeshId{vertexCount: 3 * n, indexCount: 3 * n}}
+		m.MeshId.vertexBuffer.Handle, m.MeshId.indexBuffer.Handle = unsafe.Pointer(v.handle), unsafe.Pointer(idx.handle)
+		large := []rayInstance{{mesh: m, model: matrix.Mat4Identity()}}
+		record(large, 1, 1)
+		b := accel.cache[large[0].meshKey(slot)]
+		initial := b.structure.backing.allocated
+		if c := accel.frames[slot].compaction; c == nil || c.queries != 1 {
+			t.Fatal("missing compaction query")
+		}
+		record(large, 0, 0)
+		queried := b.compactSize
+		record(nil, 0, 0)
+		t.Logf("idle BLAS %d -> %d bytes, compact size %d, copies %d", initial, b.structure.backing.allocated, queried, accel.stats.BLASCompactions)
+		if accel.stats.BLASCompactions != 0 {
+			if b.structure.backing.allocated >= initial || accel.stats.CompactionBytes != uint64(initial) || b.copying == nil {
+				t.Fatal("invalid compacted storage", accel.stats)
+			}
+		} else if queried != 0 && queried+65536 < initial {
+			t.Fatal("large compaction opportunity missed")
+		}
+		slot = 1
+		record(large, 0, 1)
+		if accel.stats.WarmHits != 1 || accel.packed[0].AccelerationStructureReference != b.address {
+			t.Fatal("compacted BLAS was not reusable on immediate return")
+		}
+		slot = 0
+		record(nil, 0, 0)
+		if accel.stats.CompactionBytes != 0 || b.copying != nil || b.structure.handle == nil {
+			t.Fatal("incorrect release after copy fence", accel.stats)
+		}
+		accel.destroy(g)
+
+		// Retire more than a submission's worth of candidates at once. New
+		// builds take priority. Interrupt the first copy batch with a cut
+		// back to both copied and still queued meshes.
+		// Keep the entire batch within the smaller idle cache on integrated
+		// GPUs. Use just the first quarter of the same triangle buffer.
+		small := m.MeshId
+		small.vertexCount, small.indexCount = 3*n/4, 3*n/4
+		many := make([]rayInstance, rayCompactCopies+3)
+		for i := range many {
+			many[i] = rayInstance{mesh: &Mesh{MeshId: small}, model: matrix.Mat4Identity()}
+		}
+		record(many, len(many), 1)
+		record(scene, 2, 1)
+		if accel.stats.BLASCompactions != 0 {
+			t.Fatal("compaction overlapped new BLAS builds")
+		}
+		record(nil, 0, 0)
+		if accel.stats.BLASCompactions > rayCompactCopies || accel.stats.CompactionBytes > accel.stats.Bytes {
+			t.Fatal("exceeded copy budget or lost source bytes", accel.stats)
+		}
+		var destinations vk.DeviceSize
+		c := accel.frames[slot].compaction
+		for _, copy := range c.copies[:c.count] {
+			destinations += copy.target.structure.backing.allocated
+		}
+		if destinations > rayCompactBudget {
+			t.Fatal("exceeded destination budget", destinations)
+		}
+		slot = 1
+		record(many, 0, 1)
+		if accel.stats.WarmHits != len(many) {
+			t.Fatal("cut during compaction lost geometry", accel.stats)
+		}
+		// Release cached and active structures with copy records still
+		// attached. The test queue has completed every submission.
+		accel.destroy(g)
+		slot = 0
+	}
 
 	// Host-visible staging lets the test inspect exactly the vertex data
 	// consumed by each build, without changing the renderer's buffers.

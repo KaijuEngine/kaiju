@@ -110,7 +110,13 @@ After a mesh leaves the view, its bottom-level acceleration structure (BLAS) sta
 
 The idle cache keeps weak references to meshes and checks mesh identity, buffer handles, geometry revision and opacity class. A change of position or material tint can reuse a BLAS. Vertex edits, mesh replacement and changes between opaque and masked geometry require a matching structure. Animated and mutable meshes continue to use per-slot refits.
 
-Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-local heap. The entry count is capped at 512 or one eighth of the device allocation limit, whichever is smaller. The oldest retired entries leave first. If a ray buffer allocation runs out of memory, the renderer releases idle structures and retries. `RayTracingStats.WarmHits` counts reclaimed structures on the current frame. `WarmBytes` is the idle portion of `AccelerationBytes`. Lua exposes the same values as `rayTracing.warmHits` and `rayTracing.warmBytes` in the render profile.
+Idle storage is capped at the smaller of 256 MiB and 1/48 of the largest device-local heap. The entry count is capped at 512 or one eighth of the device allocation limit, whichever is smaller. The oldest retired entries leave first. If a required ray buffer allocation runs out of memory, the renderer releases idle structures and retries.
+
+On supported devices the renderer queries compact sizes for up to 512 static BLAS per submission. It reads the results after the existing frame fence without an additional wait. Once the last active reference retires, a frame with no BLAS builds or refits can attempt up to 12 compact copies with at most 8 MiB of destination storage. Missing commands, unavailable results, oversized copies and allocation failures leave the original geometry usable. A returning camera can use the compact address on the next submission. The old allocation remains alive until the copy fence passes.
+
+After two consecutive visits with no ray instances, a frame slot releases its top-level structure, instance buffer and scratch buffer. The CPU keeps capacity for repacking on return. Raster-only launches skip the compaction entry points, queries and maintenance.
+
+`RayTracingStats.WarmHits` counts restored structures and `BLASCompactions` counts copies recorded this frame. `AccelerationBytes` includes both the idle cache (`WarmBytes`) and temporary storage awaiting copy fences (`CompactionBytes`). Lua exposes these counters as `rayTracing.warmHits`, `blasCompactions`, `accelerationBytes`, `warmBytes` and `compactionBytes` in the render profile.
 
 For newly visible geometry, the renderer builds up to 32 independent static BLAS per Vulkan call. Each batch uses separate aligned regions of shared input and scratch buffers, with up to 8 MiB per buffer or the largest single mesh's requirement. The renderer can fall back to smaller groups if the preferred allocations fail. A new area with many distinct meshes can still take longer than a return to a cached view. Raster-only launches never create the cache or the batch buffers.
 
@@ -194,6 +200,41 @@ go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_CUT_BASELINE -
 ```
 
 The replay test checks scene coverage, lighting, build counts, idle allocations and reuse on return. It expects enough cache capacity to retain at least half the opening structures. It reports build and frame intervals separately because GPU timestamps include synchronization and wall time also depends on CPU load.
+
+To test idle memory, compare two runs with caching enabled, using the same Medium or Advanced profile on a device with useful compaction and enough cache capacity for the full return. Use commit `767ccad21` as the baseline. Set the two variables below to directories containing traversal reports. Run from `src`.
+
+```powershell
+$env:KAIJU_JUNGLE_MEMORY_BASELINE = "$PWD\..\.cache\jungle-rays\before"
+$env:KAIJU_JUNGLE_MEMORY_RUN = "$PWD\..\.cache\jungle-rays\after"
+go test -tags="debug,editor,filedrop,rawsrc" ./integration_testing -run '^TestJungleRayMemoryReports$' -count=1 -v
+go run ./tools/jungle/cmd/junglecheck -baseline $env:KAIJU_JUNGLE_MEMORY_BASELINE -candidate $env:KAIJU_JUNGLE_MEMORY_RUN -require-zero
+```
+
+## Idle memory results
+
+The control was the camera-cut cache at `767ccad21`. Both builds ran the same Jungle Ruins traversal on a Ryzen 9 7900X and RTX 4080 SUPER with Go 1.27.0, 24 logical processors, cached textures, adaptive Hi-Z, temporal AA and validation off. Each 1920 × 1080 launch had 180 warmup frames, 360 idle frames and 144 unpaced poses. The table shows medians of three launches per build for Advanced with the dedicated pipeline. Memory covers measured acceleration allocations, including pending releases. It excludes lighting buffers and driver-private storage.
+
+| Advanced metric | Before | After |
+| --- | ---: | ---: |
+| Idle mesh structures at pose 135 | 223.61 MiB | 89.67 MiB |
+| Mean acceleration storage at poses 116–135 | 304.95 MiB | 89.67 MiB |
+| Peak acceleration storage over the route | 348.35 MiB | 350.12 MiB |
+| Mesh builds over the route | 59 | 59 |
+| Mesh structures restored at pose 136 | 158 of 158 | 158 of 158 |
+| GPU acceleration interval at pose 136 | 0.653 ms | 0.648 ms |
+| Full GPU frame at pose 136 | 21.01 ms | 21.60 ms |
+| Worst GPU acceleration interval, pose 32 | 8.26 ms | 8.86 ms |
+| Total GPU acceleration time | 45.74 ms | 45.64 ms |
+| Median GPU frame | 13.32 ms | 13.06 ms |
+| Traversal FPS | 70.09 | 69.90 |
+
+Settled acceleration storage fell by 215.28 MiB (70.6%). Each optimized run recorded 217 compact copies over the route. All copies retired by pose 116 and no mesh needed rebuilding on return. Both allocations briefly coexist during each copy. The median of the largest CPU recording times during the aerial leg rose from 5.31 to 11.21 ms, and the largest aerial wall interval rose from 9.00 to 13.37 ms. The median GPU acceleration peak during this leg was 0.036 ms. A single Medium pair dropped from 301.03 to 89.67 MiB with all 158 meshes restored and a return acceleration interval of 0.62 versus 0.61 ms.
+
+With tracing disabled, three launches per build had median GPU frame times of 8.52 and 8.45 ms, GPU p95 of 17.01 and 17.10 ms and throughput of 105.58 and 107.58 FPS. All 432 optimized poses had no ray scene and zero ray intervals. The three compiled frame functions gating ray work matched apart from relocated addresses. Small timing changes vary with system load. Some launches overlapped compilation or testing during setup. Two optimized repetitions and the Medium run preceded a reporting correction for allocation-pressure eviction.
+
+All 14 timed reports passed the zero-allocation check with zero collections. One earlier Advanced attempt stopped before traversal when the process allocated 16 bytes during the idle sample. The cause was not isolated. Repetitions passed with the same strict check.
+
+All 42 paired 1080p checkpoints passed. A separate 1080p Advanced run using compute ray queries also settled at 89.67 MiB and restored all 158 meshes. With validation enabled, 144 moving and six still 720p comparisons passed on that backend. The largest RGB RMSE across both resolutions was 0.258 on the 0–255 scale. Vulkan driver tests on the RTX 4080 SUPER and AMD Radeon Graphics covered compaction, returns before the copy slot was reclaimed, interrupted batches and teardown. Cache capacity still limits reuse on smaller devices.
 
 ## Camera cut results
 

@@ -27,6 +27,7 @@ const rayWarmLifetime = 300
 // this list. It is ordered by retirement, so eviction and reactivation are
 // constant time and a frame with no changes never scans the idle set.
 type rayWarmCache struct {
+	nextCompact         *rayBLAS
 	entries             map[rayIdleKey]*rayBLAS
 	oldest, newest      *rayBLAS
 	frame, bytes, limit uint64
@@ -52,6 +53,9 @@ func (c *rayWarmCache) setBudget(local uint64, allocations uint32) {
 }
 
 func (c *rayWarmCache) unlink(b *rayBLAS) {
+	if c.nextCompact == b {
+		c.nextCompact = b.newer
+	}
 	if b.older == nil {
 		c.oldest = b.newer
 	} else {
@@ -95,6 +99,9 @@ func (c *rayWarmCache) keep(k rayMeshKey, b *rayBLAS) bool {
 		c.oldest = b
 	}
 	c.newest = b
+	if c.nextCompact == nil && b.compactSize != 0 {
+		c.nextCompact = b
+	}
 	c.bytes += size
 	return true
 }
@@ -102,7 +109,7 @@ func (c *rayWarmCache) keep(k rayMeshKey, b *rayBLAS) bool {
 func (c *rayWarmCache) evict(device vk.Device) {
 	b := c.oldest
 	c.unlink(b)
-	b.structure.free(device)
+	b.release(device)
 }
 
 func (c *rayWarmCache) trim(device vk.Device) {

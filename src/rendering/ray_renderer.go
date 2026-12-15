@@ -12,6 +12,10 @@ import (
 // RayTracingStats describes the most recent primary-view recording. Timings
 // are published separately through GPUFrameTiming after the slot fence.
 type RayTracingStats struct {
+	// BLASCompactions counts compact copies recorded in this frame.
+	// CompactionBytes is temporary storage awaiting the copy slot fence.
+	BLASCompactions int
+	CompactionBytes uint64
 	// WarmHits counts static BLAS restored after their final slot retired.
 	// WarmBytes is the idle portion of AccelerationBytes.
 	WarmHits                                                    int
@@ -161,6 +165,7 @@ func (r *rayRenderer) publish(dispatched, indirect bool) {
 	s := r.accel.stats
 	r.mu.Lock()
 	r.stats = RayTracingStats{
+		BLASCompactions: s.BLASCompactions, CompactionBytes: s.CompactionBytes,
 		WarmHits: s.WarmHits, WarmBytes: s.WarmBytes,
 		BLASCount: s.BLASCount, BLASBuilds: s.BLASBuilds, TLASBuilds: s.TLASBuilds,
 		Instances: s.Instances, AccelerationBytes: s.Bytes, Dispatched: dispatched || indirect,
