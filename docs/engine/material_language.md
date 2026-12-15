@@ -237,8 +237,32 @@ $env:KAIJU_TEST_VULKAN = '1'
 go test -count=1 -v ./rendering/offscreen -run TestMaterialComputeReadback
 ```
 
-External validation requires `glslc`, `spirv-val`, `spirv-dis` and a Naga CLI with
-SPIR-V output. Set `NAGA_WASI` to an absolute path to the Naga WASI Node script
-as an alternative to `naga` on PATH. Missing tools skip their respective subtests.
-The optional GPU test uses Vulkan for both SPIR-V outputs, including the path
-translated from WGSL. It does not exercise a native WebGPU runtime.
+### External shader validation
+
+The Windows, Linux and macOS CI jobs compile the portable modules with
+`glslc` and Naga, validate the SPIR-V and compare reflected uniform offsets
+against `spirv-dis`. The compute readback test dispatches both outputs on
+Vulkan and checks the resulting buffer values. Native WebGPU execution remains
+outside this test. The Linux job also cross-compiles the material compiler,
+material builder and renderer packages for Android ARM64.
+
+Local tests skip external checks when a tool is missing. Set
+`KAIJU_REQUIRE_SHADER_TOOLS=1` to fail the compiler tests in that case.
+Install `glslc`, `spirv-val` and `spirv-dis` from the Vulkan SDK. Provide a
+`naga` executable with SPIR-V output on PATH or set `NAGA_WASI` to an
+absolute path to the Naga WASI CLI script. To reproduce the CI toolchain
+from `src` with Node 24 and npm, run the following in PowerShell.
+
+```powershell
+$tools = Join-Path $env:TEMP ("kaiju-naga-" + [guid]::NewGuid())
+Copy-Item -Recurse ../.github/scripts/naga $tools
+npm.cmd ci --prefix $tools --ignore-scripts --no-audit --no-fund
+$env:NAGA_WASI = Join-Path $tools 'node_modules/naga-wasi-cli/bin/naga.mjs'
+$env:CGO_ENABLED = '0'
+$env:KAIJU_REQUIRE_SHADER_TOOLS = '1'
+$env:KAIJU_TEST_VULKAN = '1'
+go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
+```
+
+The pinned validator lives in the temporary directory. Building the engine
+and compiling materials in Go do not require Node.

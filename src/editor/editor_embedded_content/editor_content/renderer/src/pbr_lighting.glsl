@@ -203,13 +203,21 @@ uint pbrClusterMask() {
 void pbrAccumulateLights(ivec4 ids, vec3 albedo, vec3 normal,
 	vec3 viewDirection, float metallic, float roughness, float occlusion, float transmission,
 	inout vec3 directLighting, inout vec3 ambientLighting) {
+#ifdef KAIJU_MATERIAL_LIGHT_MASK
+	// The graph path has no object-specific light IDs. In legacy mode
+	// clusterParams.w already contains its first four active lights.
+	uint mask = pbrClusterMask();
+#else
 	bool clustered = clusterParams.x > 0.0;
 	// In legacy mode each bit identifies an instance slot, preserving order.
 	uint mask = clustered ? pbrClusterMask() : 15u;
+#endif
 	while (mask != 0u) {
 		int index = findLSB(mask);
 		mask &= mask - 1u;
+#ifndef KAIJU_MATERIAL_LIGHT_MASK
 		if (!clustered) index = ids[index];
+#endif
 		pbrAccumulateLight(index, albedo, normal, viewDirection,
 			metallic, roughness, occlusion, transmission, directLighting, ambientLighting);
 	}

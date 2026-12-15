@@ -493,6 +493,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if view.Options.ClusteredLighting && !view.Options.SkyLightOnly {
 		ubo.buildLightClusters(viewCamera, viewLights)
 	}
+	ubo.materialLightMask()
 	// Host-coherent memory remains mapped for the slot's lifetime. The
 	// frame fence has completed before this write.
 	*(*GlobalShaderData)(state.mapped[frame]) = ubo

@@ -274,6 +274,9 @@ func TestMaterialCacheVariantReloadAtomic(t *testing.T) {
 	b.RenderId = a.RenderId
 	update := data.Compile()
 	update.Vertex = "missing.spv"
+	if err := cache.replaceCompatible([]ShaderDataCompiled{update}); err == nil || a.data.Vertex == "missing.spv" || !a.RenderId.IsValid() || !b.RenderId.IsValid() {
+		t.Fatal("synchronous reload failed to report or roll back a bad vertex shader")
+	}
 	if err := cache.ReloadShaders(update); err != nil {
 		t.Fatal(err)
 	}

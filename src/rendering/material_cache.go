@@ -24,6 +24,7 @@ type MaterialCache struct {
 	assetDatabase assets.Database
 	materials     map[string]*Material
 	deviceCall    func(func(*GPUDevice))
+	drawings      *Drawings
 	mutex         sync.RWMutex
 	loadMutex     sync.Mutex
 }
@@ -38,6 +39,12 @@ func NewMaterialCache(device *GPUDevice, assetDatabase assets.Database) Material
 
 func (m *MaterialCache) SetDeviceCall(call func(func(*GPUDevice))) {
 	m.deviceCall = call
+}
+
+// SetDrawings associates the host's frame queue with this cache at startup.
+// Offline caches without a queue may only reload compatible programs.
+func (m *MaterialCache) SetDrawings(drawings *Drawings) {
+	m.drawings = drawings
 }
 
 func (m *MaterialCache) AddMaterial(material *Material) *Material {
@@ -135,13 +142,7 @@ func (m *MaterialCache) loadMaterial(device *GPUDevice, key string, path []strin
 		return nil, fmt.Errorf("material %q: %w", key, err)
 	}
 	if replace && (old.programConfig != nil || data.Program != nil) {
-		if !old.matchesProgram(data) || data.Program == nil {
-			return nil, fmt.Errorf("material %q: changed program bindings require rebuilding drawings", key)
-		}
-		if err := old.ReloadProgram(device.Painter.caches.ShaderCache(), data); err != nil {
-			return nil, err
-		}
-		return old, nil
+		return old, m.replaceProgram(device, old, data)
 	}
 	path = append(path, key)
 	var pre *Material

@@ -13,11 +13,16 @@ func (drawing *Drawing) bindPicking() {
 	}
 	if src, ok := drawing.ShaderData.(*PropertyDrawInstance); ok {
 		src.picking = nil
+		src.boundMaterial = drawing.Material
 		if variant := drawing.Material.SelectRoot().pickingVariant; variant != nil {
 			src.picking = variant.CreateInstance(drawing.Material.Textures)
 		}
 	}
 }
+
+// BoundMaterial is the editor's current surface binding. After a structural
+// reload its texture slots follow the new shader's sampler order.
+func (d *PropertyDrawInstance) BoundMaterial() *Material { return d.boundMaterial }
 
 // PickingInstance follows the source's material parameters, texture bindings,
 // pose and lifetime. Each pick ID and visibility record remains independent.

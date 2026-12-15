@@ -38,18 +38,6 @@ const meshShadowPosition = `    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         }
     }`
 
-// Clustered lighting reads its own tile mask. For legacy scenes the native
-// PBR code consumes a list of up to four live light slots.
-const meshLightSlots = `    fragLightIds = ivec4(-1);
-    if (clusterParams.x <= 0.0) {
-        int slot = 0;
-        for (int i = 0; i < MAX_LIGHTS && slot < 4; ++i) {
-            if (lightInfos[i].intensity > 0.0 || any(greaterThan(lightInfos[i].ambient, vec3(0.0)))) {
-                fragLightIds[slot++] = i;
-            }
-        }
-    }`
-
 const meshNormal = `vec3 materialNormal(vec3 normalSample, vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, inout float variance) {
     #include "pbr_tangent_frame.glsl"
 }`

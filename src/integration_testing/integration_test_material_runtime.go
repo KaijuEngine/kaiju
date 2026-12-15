@@ -79,14 +79,14 @@ func testMaterialRuntime(host *engine.Host) {
 			must(err)
 			c := img.RGBAAt(img.Bounds().Dx()/2, img.Bounds().Dy()/2)
 			samples = append(samples, c)
-			if step == 0 || step == 2 || step == 4 {
+			if step == 0 || step == 2 || step == 3 || step == 5 {
 				var data []byte
 				host.RunOnRenderThread(func(g *rendering.GPUDevice) {
 					data, err = g.TextureReadRegion(ids, matrix.Vec4i{int32(ids.Width / 2), int32(ids.Height / 2), 1, 1})
 				})
 				must(err)
 				want := uint32(73)
-				if step == 4 {
+				if step == 5 {
 					want = 0
 				}
 				if actual := binary.LittleEndian.Uint32(data); actual != want {
@@ -104,12 +104,43 @@ func testMaterialRuntime(host *engine.Host) {
 				doc.Outputs["color"] = "dim"
 				must(mat.ReloadProgram(host.ShaderCache(), build()))
 			case 2:
-				must(instance.ResetProperty("tint"))
+				// Insert a leading parameter and change all live records,
+				// including the picking ID and shadow passes. Reject a bad
+				// depth module before installing the valid revision.
+				before, stride := mat.Shader, instance.Size()
+				doc.Parameters = append([]materials.Parameter{{ID: "gain", Type: materials.Float, Default: []matrix.Float{.5}}}, doc.Parameters...)
+				doc.Nodes = append(doc.Nodes, materials.Node{ID: "scale", Op: "param", Ref: "gain"}, materials.Apply("scaled", "mul", "rgb", "scale"))
+				doc.Outputs["color"] = "scaled"
+				broken := build()
+				broken.Program.Shadow.Fragment = nil
+				if host.MaterialCache().ReplaceProgram(mat.Id, broken) == nil || mat.Shader != before || instance.Size() != stride {
+					panic("invalid structural reload affected the live drawing")
+				}
+				must(host.MaterialCache().ReplaceProgram(mat.Id, build()))
+				if instance.Size() != stride+4 || pickData.Size() != instance.Size()+4 {
+					panic("structural reload did not replace both records")
+				}
 			case 3:
-				must(opacity.Set(0))
+				if c.G < 110 || c.G > 145 || c.R > 10 || c.B > 10 {
+					panic("replacement lost a live tint override or new default")
+				}
+				// A compatible edit following a rebuild must find the new
+				// shader targets without regrouping or resetting overrides.
+				installed := mat.Shader
+				doc.Parameters[0].Default[0] = .75
+				must(host.MaterialCache().ReplaceProgram(mat.Id, build()))
+				if mat.Shader != installed {
+					panic("compatible edit replaced the drawing's shader")
+				}
+				must(instance.ResetProperty("tint"))
 			case 4:
-				skin.Activate()
+				if c.B < 180 || c.B > 205 {
+					panic("compatible edit missed the rebuilt pipeline")
+				}
+				must(opacity.Set(0))
 			case 5:
+				skin.Activate()
+			case 6:
 				// Read the opaque skin behind the translucent quad. The red
 				// channel comes from its depth, green from its blue channel.
 				doc = materials.New("Scene read", materials.DomainUnlit)
@@ -121,17 +152,16 @@ func testMaterialRuntime(host *engine.Host) {
 				}
 				doc.Outputs = map[string]string{"color": "color", "opacity": "alpha"}
 				opt.Blend, opt.CastShadows = "transparent", false
-				glass, err := host.MaterialCache().InstallProgram(build())
-				must(err)
-				front, err := glass.NewInstance()
-				must(err)
+				must(host.MaterialCache().ReplaceProgram(mat.Id, build()))
+				if !mat.IsTransparent() || mat.CastsShadows || opacity.Set(1) == nil {
+					panic("replacement retained old pass, shadows or removed parameter")
+				}
 				model := matrix.Mat4Identity()
 				model.Translate(matrix.Vec3{0, 0, .4})
-				front.SetModel(model)
-				host.Drawings.AddDrawing(rendering.Drawing{Material: glass, Mesh: mesh, ShaderData: front})
-			case 6:
+				instance.SetModel(model)
+			case 7:
 				fmt.Println("material runtime samples", samples)
-				a, b, d, e, f, g := samples[0], samples[1], samples[2], samples[3], samples[4], samples[5]
+				a, b, d, e, f, g := samples[0], samples[1], samples[2], samples[4], samples[5], samples[6]
 				if c.R < 120 || c.G < 120 || c.B > 100 || a.R < 100 || a.G > 10 || b.G < 100 || b.R > 10 || d.G < 25 || d.G+5 >= b.G || d.B > 10 ||
 					e.B < 25 || e.G > 10 || f.B >= e.B || g.B < 100 || g.R > 10 || g.G > 10 {
 					fmt.Fprintln(os.Stderr, "unexpected material runtime samples")

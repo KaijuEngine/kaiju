@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_workspace"
@@ -19,6 +20,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -81,6 +83,8 @@ func materialStudioApply(host *engine.Host) {
 	}
 	var entity *editor_stage_manager.StageEntity
 	var first *rendering.PropertyDrawInstance
+	var opacity rendering.Parameter[matrix.Float]
+	var stride int
 	var old, restored *shader_data_registry.ShaderDataStandard
 	var id, name, oldID string
 	originalColor := matrix.NewColor(.7, .33, .1, 1)
@@ -171,7 +175,47 @@ func materialStudioApply(host *engine.Host) {
 			if label() != name {
 				fail("redo left stale Stage controls: " + label())
 			}
-			fmt.Println("material-studio-apply: published, applied, restored native overrides and redid", name)
+			first = requireStudio()
+			stride = first.Size()
+			opacity, err = first.FloatParameter("opacity")
+			must(err)
+			must(opacity.Set(.42))
+			stage.Close()
+			material.Open()
+		case 34:
+			// Save a new layout under the existing asset ID. The live Stage
+			// should retain both the instance and its current override.
+			info, err := material.AutomationState()
+			must(err)
+			state := info["state"].(ms.State)
+			doc := &state.Doc
+			doc.Parameters = append(doc.Parameters, materials.Parameter{ID: "fade", Type: materials.Float, Default: []matrix.Float{.75}})
+			doc.Nodes = append(doc.Nodes, materials.Node{ID: "fade", Op: "param", Ref: "fade"},
+				materials.Apply("faded", "mul", doc.Outputs["opacity"], "fade"))
+			doc.Outputs["opacity"] = "faded"
+			must(material.Publish(state, id, info["revision"].(string), info["baseRevision"].(string), studio.PreviewOptions{}))
+			must(material.Save(false))
+			start = time.Now()
+		case 35:
+			status := get(material.Doc, "message").InnerLabel().Text()
+			if !strings.HasPrefix(status, "Saved ") {
+				if time.Since(start) > 30*time.Second {
+					fail("structural save timeout: " + status)
+				}
+				frame--
+				break
+			}
+			if first != entity.StageData.ShaderData || first.Size() != stride+4 || first.IsDestroyed() {
+				fail("structural save lost the Stage instance or kept its old layout: " + status)
+			}
+			if v, ok := first.Property("opacity"); !ok || v != matrix.Float(.42) {
+				fail("lost opacity override on structural save")
+			}
+			must(opacity.Set(.55))
+			material.Close()
+			stage.Open()
+		case 41:
+			fmt.Println("material-studio-apply: published, applied, restored native overrides, redid and reloaded", name)
 			material.Shutdown()
 			stage.Close()
 			stage.Shutdown()

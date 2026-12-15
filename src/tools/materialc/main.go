@@ -29,6 +29,7 @@ func run(ctx context.Context, args []string) error {
 	flags.StringVar(&opt.IncludeDir, "include", "editor/editor_embedded_content/editor_content/renderer/src", "Kaiju shader include directory")
 	flags.StringVar(&opt.Blend, "blend", "opaque", "opaque, masked or transparent")
 	flags.BoolVar(&opt.PBR, "pbr", false, "apply engine PBR lighting")
+	flags.BoolVar(&opt.ReceiverPlane, "receiver-plane", false, "correct shadow depth at each filter tap (opaque PBR only)")
 	flags.BoolVar(&opt.CastShadows, "shadows", false, "build directional shadow variant")
 	flags.BoolVar(&opt.Skinned, "skinned", false, "use a skinned mesh")
 	flags.BoolVar(&opt.Picking, "picking", false, "build editor selection variant")

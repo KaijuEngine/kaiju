@@ -94,8 +94,10 @@ type PropertyDrawInstance struct {
 	record                 []uint32
 	skin                   *SkinnedShaderDataHeader
 	picking                *Material
+	boundMaterial          *Material
 	parent                 *PropertyDrawInstance
 	version, parentVersion uint64
+	revisionBase           uint64
 	overrides              [maxAttributeSlots / 64]uint64
 }
 
@@ -166,7 +168,7 @@ func (d *PropertyDrawInstance) DataPointer() unsafe.Pointer {
 }
 
 func (d *PropertyDrawInstance) PropertyRevision() uint64 {
-	return d.source.current.Load().revision
+	return d.revisionBase + d.source.current.Load().revision
 }
 
 func (d *PropertyDrawInstance) Properties() []ShaderProperty {
@@ -199,37 +201,80 @@ func (d *PropertyDrawInstance) overridden(i int) bool {
 // A schema may move two same-typed parameters between locations without
 // changing the GPU record. Migrate explicit overrides by ID, even if a new
 // default equals the old override. Untouched slots follow the new defaults.
-func (d *PropertyDrawInstance) refresh(s *propertySchema) {
-	if d.parent != nil {
-		d.parent.refresh(s)
-	}
-	if s != d.schema {
-		next := slices.Clone(s.defaults)
-		var overrides [maxAttributeSlots / 64]uint64
-		for i, field := range s.fields {
-			prev, ok := d.schema.byID[field.ID]
-			if ok && d.overridden(prev) && d.schema.fields[prev].Type == field.Type && d.schema.fields[prev].Boolean == field.Boolean {
-				overrides[i/64] |= 1 << (i % 64)
-				copy(next[s.offsets[i]:], d.words(prev))
-			} else if d.parent != nil {
-				copy(next[s.offsets[i]:], d.parent.words(i))
-			}
+func (d *PropertyDrawInstance) remap(s *propertySchema) ([]uint32, [maxAttributeSlots / 64]uint64) {
+	next := slices.Clone(s.defaults)
+	var overrides [maxAttributeSlots / 64]uint64
+	for i, field := range s.fields {
+		prev, ok := d.schema.match(field)
+		if ok && d.overridden(prev) {
+			overrides[i/64] |= 1 << (i % 64)
+			copy(next[s.offsets[i]:], d.words(prev))
 		}
+	}
+	return next, overrides
+}
+
+func (s *propertySchema) match(field ShaderProperty) (int, bool) {
+	i, ok := s.byID[field.ID]
+	if !ok {
+		return 0, false
+	}
+	old := &s.fields[i]
+	// Color is display metadata on legacy shaders, a distinct type in graphs.
+	return i, old.Type == field.Type && old.Boolean == field.Boolean &&
+		old.Parameter == field.Parameter && (!old.Parameter || old.Color == field.Color)
+}
+
+// A structural reload can migrate a child while its parent still belongs
+// to another program. Inherit explicit values by ID across that boundary,
+// never the previous program's defaults or its packed record offsets.
+func (d *PropertyDrawInstance) inherited(i int) []uint32 {
+	if d.parent != nil && d.parent.schema == d.schema {
+		return d.parent.words(i)
+	}
+	for p := d.parent; p != nil; p = p.parent {
+		j, ok := p.schema.match(d.schema.fields[i])
+		if !ok {
+			break
+		}
+		if p.overridden(j) {
+			return p.words(j)
+		}
+	}
+	return d.schema.defaults[d.schema.offsets[i]:]
+}
+
+func (d *PropertyDrawInstance) inherit(changed bool) {
+	s := d.schema
+	if d.parent.source != d.source {
+		s = d.parent.source.current.Load()
+	}
+	d.parent.refresh(s)
+	if !changed && d.parentVersion == d.parent.version {
+		return
+	}
+	for i := range d.schema.fields {
+		if !d.overridden(i) {
+			copy(d.words(i), d.inherited(i))
+		}
+	}
+	d.parentVersion = d.parent.version
+	if !changed {
+		d.version++
+	}
+}
+
+func (d *PropertyDrawInstance) refresh(s *propertySchema) {
+	changed := s != d.schema
+	if changed {
+		next, overrides := d.remap(s)
 		// Preserve the model and pointer identity for consumers of DataPointer.
 		copy(d.record[ShaderBaseDataSize/4:], next[ShaderBaseDataSize/4:])
 		d.schema, d.overrides = s, overrides
-		if d.parent != nil {
-			d.parentVersion = d.parent.version
-		}
 		d.version++
-	} else if d.parent != nil && d.parentVersion != d.parent.version {
-		for i := range s.fields {
-			if !d.overridden(i) {
-				copy(d.words(i), d.parent.words(i))
-			}
-		}
-		d.parentVersion = d.parent.version
-		d.version++
+	}
+	if d.parent != nil {
+		d.inherit(changed)
 	}
 }
 
@@ -250,12 +295,11 @@ func (d *PropertyDrawInstance) ResetProperty(id string) error {
 	if !ok {
 		return fmt.Errorf("unknown shader property %q", id)
 	}
-	d.overrides[i/64] &^= 1 << (i % 64)
-	if d.parent != nil {
-		d.write(i, d.parent.words(i))
-	} else {
-		d.write(i, d.schema.defaults[d.schema.offsets[i]:])
+	if d.overridden(i) {
+		d.overrides[i/64] &^= 1 << (i % 64)
+		d.version++
 	}
+	d.write(i, d.inherited(i))
 	return nil
 }
 
@@ -281,7 +325,12 @@ func (d *PropertyDrawInstance) SetProperty(id string, value any) error {
 }
 
 func (d *PropertyDrawInstance) override(i int, words []uint32) {
-	d.overrides[i/64] |= 1 << (i % 64)
+	// Pinning this shader's default can change a child's inherited value
+	// even if the parent's GPU bytes are unchanged after a structural edit.
+	if !d.overridden(i) {
+		d.overrides[i/64] |= 1 << (i % 64)
+		d.version++
+	}
 	d.write(i, words)
 }
 

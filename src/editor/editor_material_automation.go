@@ -103,6 +103,9 @@ func (l *liveAdapter) SaveMaterial(ctx context.Context, before *authoring.Docume
 		} else if cache := l.ed.host.MaterialCache(); cache != nil {
 			if _, loaded := cache.FindMaterial(saved); loaded {
 				err = cache.ReplaceMaterial(saved)
+				if err == nil {
+					l.ed.StageView().Manager().SyncMaterialBindings(saved)
+				}
 			}
 		}
 		if err != nil {

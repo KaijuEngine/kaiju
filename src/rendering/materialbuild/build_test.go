@@ -129,6 +129,22 @@ func TestCookedMeshVariants(t *testing.T) {
 	}
 }
 
+func TestReceiverPlanePBR(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	opt := Options{ID: "opaque", IncludeDir: renderer + "/src", ReceiverPlane: true,
+		PBR: true, CastShadows: true, Picking: true}
+	data, err := Build(t.Context(), materials.StockPBR(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data.ShaderPipeline != "pbr_opaque.shaderpipeline" || data.Program.Shadow == nil || data.Program.Picking == nil {
+		t.Fatal("missing unblended surface or auxiliary pass")
+	}
+	verifyModule(t, data.Program.Surface, data.RenderPass, data.ShaderPipeline)
+}
+
 func TestCookToonGlass(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")

@@ -231,6 +231,7 @@ func (d *Drawings) matchGroup(sd *ShaderDraw, dg *Drawing) int {
 			(!sprites || g.spriteResolution == batch.Resolution && g.spriteMotion == batch.Motion &&
 				g.spriteLighting == batch.Lighting && g.spriteSurface.matches(batch.Surface)) &&
 			g.EffectiveLayer() == dg.EffectiveLayer() &&
+			g.skipShadows == dg.SkipShadows &&
 			g.MaterialInstance == dg.Material {
 			idx = i
 		}
@@ -284,6 +285,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 	} else {
 		group := NewDrawInstanceGroup(drawing.Mesh, drawing.ShaderData.Size(), drawing.ViewCuller)
 		group.static = drawing.Static
+		group.skipShadows = drawing.SkipShadows
 		group.Layer = drawing.EffectiveLayer()
 		group.MaterialInstance = drawing.Material
 		group.AddInstance(drawing.ShaderData)
@@ -464,11 +466,33 @@ func (d *Drawings) setCaptureRounds(begin bool) {
 	}
 }
 
-func (d *Drawings) AddDrawing(drawing Drawing) {
+// A program replacement cannot migrate a draw that hasn't been submitted yet.
+// Never register such an old record against the replacement GPU layout. Check
+// under pendingMu so a swap cannot intervene between validation and enqueue.
+func (drawing *Drawing) prepareRegistration() bool {
+	switch v := drawing.ShaderData.(type) {
+	case *PropertyDrawInstance:
+		if shader := drawing.Material.Shader; shader != nil && v.source != shader.properties && drawing.Material.SelectRoot().programConfig != nil {
+			slog.Error("Skipping stale material instance, create it from the current program", "material", drawing.Material.Id)
+			return false
+		}
+	case *materialPickingInstance:
+		if v.surface.picking != drawing.Material {
+			slog.Error("Skipping stale picking instance, recreate it from the current surface", "material", drawing.Material.Id)
+			return false
+		}
+	}
 	drawing.bindPicking()
+	drawing.Layer = drawing.EffectiveLayer()
+	return true
+}
+
+func (d *Drawings) AddDrawing(drawing Drawing) {
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
-	drawing.Layer = drawing.EffectiveLayer()
+	if !drawing.prepareRegistration() {
+		return
+	}
 	if p := drawing.Material.PrepassMaterial.Value(); p != nil {
 		cpy := drawing
 		cpy.Material = p
@@ -484,16 +508,21 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
 	normalized := make([]Drawing, len(drawings))
+	n := 0
 	for i := range drawings {
-		normalized[i] = drawings[i]
-		normalized[i].bindPicking()
-		normalized[i].Layer = normalized[i].EffectiveLayer()
-		if p := normalized[i].Material.PrepassMaterial.Value(); p != nil {
-			cpy := normalized[i]
+		normalized[n] = drawings[i]
+		drawing := &normalized[n]
+		if !drawing.prepareRegistration() {
+			continue
+		}
+		n++
+		if p := drawing.Material.PrepassMaterial.Value(); p != nil {
+			cpy := *drawing
 			cpy.Material = p
 			d.backDraws = append(d.backDraws, cpy)
 		}
 	}
+	normalized = normalized[:n]
 	d.backDraws = append(d.backDraws, normalized...)
 	for i := range normalized {
 		if normalized[i].Mesh == nil || normalized[i].Material == nil {

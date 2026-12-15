@@ -23,6 +23,9 @@ func validateModule(t *testing.T, target string, stage Stage, source string, fie
 			t.Helper()
 			path, err := exec.LookPath(name)
 			if err != nil {
+				if os.Getenv("KAIJU_REQUIRE_SHADER_TOOLS") == "1" {
+					t.Fatalf("external validation requires %s: %v", name, err)
+				}
 				t.Skipf("external validation requires %s", name)
 			}
 			cmd := exec.Command(path, args...)

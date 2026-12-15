@@ -196,15 +196,16 @@ func (w *Workspace) reloadMaterial(id string) error {
 	if _, ok := runtime.FindMaterial(id); ok {
 		if err := runtime.ReplaceMaterial(id); err != nil {
 			w.stale[id] = true
-			return fmt.Errorf("Saved. Live bindings changed, reopen the project or save a copy to apply. %w", err)
+			return fmt.Errorf("Saved. The previous material is still active. Correct the reload error and save again. %w", err)
 		}
+		w.ed.StageView().Manager().SyncMaterialBindings(id)
 	}
 	delete(w.stale, id)
 	return nil
 }
 func (w *Workspace) apply() {
 	if w.stale[w.assetID] {
-		w.status("The loaded draw layout is out of date. Reopen the project or save a copy before applying.")
+		w.status("The previous material is still active. Resolve the reload error and save before applying.")
 		return
 	}
 	if w.dirty || w.assetID == "" || w.cancelSave != nil {

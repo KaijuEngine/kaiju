@@ -206,19 +206,29 @@ func (m *MaterialCache) InstallProgram(d MaterialData) (*Material, error) {
 	})
 }
 
-// ReloadProgram changes code and parameter defaults while keeping existing
-// mesh groups, texture overrides and resolved parameter handles intact.
-// Changing pass, texture slots or host ABI requires rebuilding those drawings.
+// ReloadProgram queues a compatible shader edit. Use MaterialCache.ReplaceProgram
+// to accept structural edits and synchronously check pipeline creation.
 func (m *Material) ReloadProgram(cache *ShaderCache, d MaterialData) error {
-	surface, shadow, err := d.programs()
+	if cache == nil {
+		return fmt.Errorf("missing shader cache")
+	}
+	batch, err := m.reloadBatch(d)
 	if err != nil {
 		return err
 	}
+	return cache.ReloadShaders(batch...)
+}
+
+func (m *Material) reloadBatch(d MaterialData) ([]ShaderDataCompiled, error) {
+	surface, shadow, err := d.programs()
+	if err != nil {
+		return nil, err
+	}
 	root := m.SelectRoot()
-	if cache == nil || root.Shader == nil || !root.matchesProgram(d) || root.shaderInfo.Name != surface.Name ||
+	if root.Shader == nil || !root.matchesProgram(d) || root.shaderInfo.Name != surface.Name ||
 		root.IsLit != d.IsLit || root.CastsShadows != d.CastsShadows || root.ReceivesShadows != d.ReceivesShadows ||
 		!slices.Equal(root.shaderInfo.SamplerLabels, surface.SamplerLabels) {
-		return fmt.Errorf("%s: incompatible material definition", surface.Name)
+		return nil, fmt.Errorf("%s: incompatible material definition", surface.Name)
 	}
 	batch := []ShaderDataCompiled{surface.Compile()}
 	if d.CastsShadows {
@@ -226,17 +236,17 @@ func (m *Material) ReloadProgram(cache *ShaderCache, d MaterialData) error {
 	}
 	if build.Editor {
 		if (root.pickingVariant != nil) != (d.Program.Picking != nil) {
-			return fmt.Errorf("%s: changed picking configuration", surface.Name)
+			return nil, fmt.Errorf("%s: changed picking configuration", surface.Name)
 		}
 		if d.Program.Picking != nil {
 			pick, err := d.pickingProgram(surface)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			batch = append(batch, pick.Compile())
 		}
 	}
-	return cache.ReloadShaders(batch...)
+	return batch, nil
 }
 
 // NewInstance owns its parameter overrides. Texture sets remain shared by

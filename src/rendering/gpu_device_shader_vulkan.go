@@ -283,8 +283,14 @@ func (g *GPUDevice) createSpvModule(mem []byte) (vk.ShaderModule, bool) {
 
 func (g *GPUDevice) destroyShaderHandleImpl(id ShaderId) {
 	defer tracing.NewRegion("GPUDevice.destroyShaderHandleImpl").End()
-	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	g.LogicalDevice.WaitIdle()
+	g.releaseShaderHandle(id)
+}
+
+// releaseShaderHandle is also used for whole programs after a single
+// device drain, and for private pipelines that were never submitted.
+func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
+	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
 	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline} {

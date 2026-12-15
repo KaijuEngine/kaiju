@@ -20,6 +20,7 @@ type Options struct {
 	ID, IncludeDir            string
 	Blend                     string // opaque (default), masked, transparent
 	Skinned, PBR, CastShadows bool
+	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
 	Picking                   bool                        // include a coverage-aware editor selection pass
 	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
 	AlphaCutoff               matrix.Float
@@ -54,6 +55,10 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		IsLit: opt.PBR || doc.Domain == materials.DomainLighting, ReceivesShadows: opt.PBR, CastsShadows: opt.CastShadows,
 	}
 	switch opt.Blend {
+	case "opaque":
+		if opt.ReceiverPlane {
+			data.ShaderPipeline = "pbr_opaque.shaderpipeline"
+		}
 	case "transparent":
 		data.RenderPass = "transparent.renderpass"
 		data.ShaderPipeline = "basic_transparent.shaderpipeline"
@@ -69,6 +74,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	name += opt.Blend
 	if opt.PBR {
 		name += "/pbr"
+	}
+	if opt.ReceiverPlane {
+		name += "/receiver-plane"
 	}
 	sd := rendering.ShaderData{Name: name}
 	labels := make(map[string]string, len(doc.Parameters))
@@ -118,7 +126,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		sd.SamplerLabels = append(sd.SamplerLabels, slot)
 		data.Textures = append(data.Textures, rendering.MaterialTextureData{Label: slot, Texture: asset, Filter: filter})
 	}
-	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff}
+	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
 	if opt.Diagnostic != nil {
 		if opt.CastShadows || opt.Picking {
 			return empty, fmt.Errorf("diagnostic builds cannot include production variants")

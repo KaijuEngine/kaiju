@@ -274,11 +274,11 @@ func (s *ShaderCache) queuePendingShader(shader *Shader) {
 	s.pendingShaders = append(s.pendingShaders, shader)
 }
 
-func (s *ShaderCache) commitReloads() {
+func (s *ShaderCache) commitReloads(batch map[string]ShaderDataCompiled) error {
 	// runtime.AddCleanup is attached to the original *Shader. Stage on that
 	// same address, restoring its complete previous state on any failure.
 	previous := make(map[*Shader]Shader)
-	for name, data := range s.reloads {
+	for name, data := range batch {
 		for shader := range s.targets(name) {
 			previous[shader] = *shader
 			shader.reload(data)
@@ -290,8 +290,7 @@ func (s *ShaderCache) commitReloads() {
 					}
 					*current = old
 				}
-				slog.Error("Shader reload failed", "shader", name, "error", err)
-				return
+				return fmt.Errorf("shader %q: %w", name, err)
 			}
 		}
 	}
@@ -310,6 +309,7 @@ func (s *ShaderCache) commitReloads() {
 		_, built := previous[shader]
 		return built
 	})
+	return nil
 }
 
 func (s *ShaderCache) CreatePending() {
@@ -317,7 +317,9 @@ func (s *ShaderCache) CreatePending() {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 	if len(s.reloads) > 0 {
-		s.commitReloads()
+		if err := s.commitReloads(s.reloads); err != nil {
+			slog.Error("Shader reload failed", "error", err)
+		}
 		clear(s.reloads)
 	}
 	for i := range s.pendingDestroy {
@@ -353,15 +355,19 @@ func (s *ShaderCache) Destroy() {
 }
 
 func (s *ShaderCache) destroyShaderTree(shader *Shader) {
+	s.releaseShaderTree(shader, s.device.destroyShaderHandleImpl)
+}
+
+func (s *ShaderCache) releaseShaderTree(shader *Shader, release func(ShaderId)) {
 	for _, sub := range shader.subShaders {
-		s.destroyShaderTree(sub)
+		s.releaseShaderTree(sub, release)
 	}
 	if shader.RenderId.IsValid() {
 		shader.cleanup.Stop()
-		s.device.DestroyShaderHandle(shader.RenderId)
+		release(shader.RenderId)
 		shader.RenderId = ShaderId{}
 	} else if shader.RenderId.computePipeline.IsValid() {
-		s.device.destroyShaderHandleImpl(shader.RenderId)
+		release(shader.RenderId)
 		shader.RenderId = ShaderId{}
 	}
 }

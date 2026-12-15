@@ -431,6 +431,7 @@ type DrawInstanceGroup struct {
 	destroyed         bool
 	hasOrderedUI      bool
 	shadowCaster      bool
+	skipShadows       bool
 	spriteBatch       bool
 	spriteSurface     *VFXSurface
 	spriteLighting    *VFXLighting

@@ -22,15 +22,18 @@ import (
 )
 
 type Material struct {
-	orderedUI                 *Material
-	programConfig             *materialProgramConfig
-	Id                        string
-	shaderInfo                ShaderDataCompiled
-	renderPass                *RenderPass
-	pipelineInfo              ShaderPipelineDataCompiled
-	Shader                    *Shader
-	Textures                  []*Texture
-	Instances                 map[MaterialInstanceKey]*Material
+	orderedUI     *Material
+	programConfig *materialProgramConfig
+	Id            string
+	shaderInfo    ShaderDataCompiled
+	renderPass    *RenderPass
+	pipelineInfo  ShaderPipelineDataCompiled
+	Shader        *Shader
+	Textures      []*Texture
+	Instances     map[MaterialInstanceKey]*Material
+	// A removed slot can leave multiple live objects with the same key.
+	// Keep their bindings current without retaining abandoned instances.
+	aliases                   map[weak.Pointer[Material]]MaterialInstanceKey
 	ViewModeOverrides         map[RenderViewMode]*Material
 	Root                      weak.Pointer[Material]
 	PrepassMaterial           weak.Pointer[Material]
@@ -316,6 +319,7 @@ func (m *Material) Destroy(_ *GPUDevice) {
 	if root := m.Root.Value(); root != nil {
 		root.mutex.Lock()
 		defer root.mutex.Unlock()
+		delete(root.aliases, weak.Make(m))
 		for key, instance := range root.Instances {
 			if instance == m {
 				delete(root.Instances, key)
@@ -336,6 +340,7 @@ func (m *Material) Destroy(_ *GPUDevice) {
 	clear(m.shadowVariants[:])
 	m.pickingVariant = nil
 	clear(m.Instances)
+	clear(m.aliases)
 	m.ViewModeOverrides = nil
 	clear(m.viewModePipelineMaterials)
 }

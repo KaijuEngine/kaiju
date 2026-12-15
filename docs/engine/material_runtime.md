@@ -30,9 +30,9 @@ go run ./tools/materialc -id sign -out Sign.material stock-unlit
 
 Import the output as a Material or place it in the game asset database.
 Keep the source document for future edits. Choose a unique, stable `-id`
-per source asset. Reusing it during edits allows compatible hot reload.
-The mesh, blending and lighting options distinguish permutations. An
-incompatible program with the same identity is rejected while loaded.
+per source asset. Reuse it during edits so the runtime can find the
+existing program. The mesh, blending and lighting options distinguish
+permutations. Use the replacement API to update an installed program.
 A failed build leaves the last successfully written file in place.
 
 Use `-pbr` for a custom surface with linear base color and engine lighting.
@@ -109,15 +109,37 @@ needed. Build away from the render loop. Pass the successful result to
 `host.MaterialCache().InstallProgram(data)` and treat its contents as
 immutable after installation.
 
-For an installed program call `mat.ReloadProgram(host.ShaderCache(), next)`.
+For an installed program call `host.MaterialCache().ReplaceProgram(mat.Id, next)`.
 For disk assets publish the new file and call
-`host.MaterialCache().ReplaceMaterial(assetID)`. Live replacements are
-queued for the render thread. If pipeline creation fails the old pipelines
-stay installed and the renderer logs the error. Existing handles follow
-parameter IDs across compatible reloads. Unmodified properties follow
-changed defaults. Changing record layout, parameter types or IDs, texture
-bindings or render passes requires rebuilding the affected drawings.
-Use a fresh ID for a concurrent incompatible revision.
+`host.MaterialCache().ReplaceMaterial(assetID)`. Use the original cache key
+even when the new blend mode changes the generated shader name. Make these
+calls during update, before capture, with no concurrent writes to the
+instances. Device work runs synchronously on the render thread.
+
+Code and default changes reuse the existing groups. A structural change
+stages the new pipelines and prepares replacement records for registered
+and pending draws. The renderer drains GPU work before swapping the
+affected groups. The next frame rebuilds the corresponding streams,
+shadow cascades and picking records. Expect a pause when rebuilding a
+large material. Validation or pipeline failure leaves the old program
+active and returns an error. A successful file save is independent of
+the live swap.
+
+Properties follow stable IDs and compatible types. Unmodified fields
+inherit new defaults. Texture overrides follow sampler labels across
+slot reordering. Removed and retyped property overrides are dropped and
+reported in the log. Keep the same draw instance and resolved handles
+for surviving fields. Recreate an old instance that had never been
+registered before the structural edit. Use a fresh program ID to keep
+two different versions in use at the same time.
+
+Structural replacement supports self-contained compiled materials.
+Changing skinning on a live mesh requires rebinding its skeleton.
+Static instance streams cannot move to transparency. Separate objects
+that share a draw record across unrelated programs before changing its
+size. Preserve the picking variant for an active editor selection pass.
+For code-only edits, `mat.ReloadProgram(host.ShaderCache(), next)` remains
+available as a queued operation that rejects incompatible layouts.
 
 ## Renderer constraints
 
@@ -155,6 +177,7 @@ go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
 Set-Location ..
 .\kaijuengine.com.exe -integrationtest=material-runtime
 .\kaijuengine.com.exe -integrationtest=material-lighting
+.\kaijuengine.com.exe -integrationtest=material-pbr-profile
 .\kaijuengine.com.exe -integrationtest=material-studio
 .\kaijuengine.com.exe -integrationtest=material-studio-view
 .\kaijuengine.com.exe -integrationtest=material-studio-apply
@@ -162,13 +185,15 @@ Set-Location ..
 ```
 
 The runtime probe samples the framebuffer after parameter edits, shader
-reload, reset, alpha rejection, skinning and transparent scene sampling.
+reload, record resizing, reset, alpha rejection, skinning and moving a
+live material to the transparent scene sampling pass.
 It reads the editor object ID before and after reload and verifies the
 ID disappears when the object falls below the cutout threshold.
 The lighting probe compares native and generated PBR pixels, reports
 opaque GPU timings and instance bytes, then changes a caster's opacity
 without moving it. The VFX probe checks soft depth and blending in the
-shared transparency pass.
+shared transparency pass. The [PBR benchmark](material_pbr_profile.md)
+compares full images and GPU timings for both shadow filters.
 
 The Studio tests use temporary projects. The workspace probe edits a
 material, captures the four tabs, checks pixels and controls, then reopens

@@ -28,7 +28,9 @@ func (g *GPUDevice) DrawView(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		return
 	}
-	if !g.LogicalDevice.SwapChain.IsValid() || len(drawings) == 0 {
+	// Moving the final material to another pass still requires clears
+	// for consumers of this pass's color, depth or shadow attachments.
+	if !g.LogicalDevice.SwapChain.IsValid() {
 		return
 	}
 	layerMask = normalizeRenderLayerMask(layerMask)

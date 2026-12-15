@@ -91,6 +91,11 @@ func (g *GPULogicalDevice) RemakeSwapChain(window RenderingContainer, inst *GPUA
 func (g *GPULogicalDevice) DestroyGroup(group *DrawInstanceGroup) {
 	defer tracing.NewRegion("Vulkan.DestroyGroup").End()
 	g.WaitIdle()
+	g.releaseGroup(group)
+}
+
+// releaseGroup releases a group's per-view streams after the device has drained.
+func (g *GPULogicalDevice) releaseGroup(group *DrawInstanceGroup) {
 	group.static = nil
 	for _, state := range group.viewStates {
 		g.destroyGroupViewState(state)

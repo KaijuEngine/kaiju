@@ -18,6 +18,7 @@ type RendererGLSL struct {
 	Skinned          bool
 	Blend            string       // opaque (default), masked or transparent (weighted OIT)
 	PBR              bool         // apply stock lighting to a surface document's linear base color
+	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
 	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
 	DepthOnly        bool         // camera depth prepass
 	Shadow           bool         // depth only, directional cascade selected by push constant
@@ -69,6 +70,9 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	fragment := p.Modules[1]
 	if b.DiagnosticOutput != nil && b.coverageOnly() {
 		return nil, problem("material", "diagnostics require a surface pass")
+	}
+	if b.ReceiverPlane && (!b.PBR || b.Blend != "" && b.Blend != "opaque") {
+		return nil, problem("material", "receiver plane shadows require opaque PBR")
 	}
 	if b.PBR {
 		if _, ok := fragment.Outputs["color"]; !ok || p.Domain != DomainSurface {
@@ -221,6 +225,11 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		}
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
+			e.write("#define KAIJU_MATERIAL_LIGHT_MASK")
+			if e.ReceiverPlane {
+				e.write("#define KAIJU_OPAQUE")
+				e.write("layout(early_fragment_tests) in;")
+			}
 		}
 	}
 	if e.Blend == "masked" {
@@ -266,17 +275,16 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("layout(location = %d) flat FRAG_INOUT uint fragPickID;", location)
 		location++
 	}
-	if lit {
-		if !vertex {
-			e.write("#include \"pbr_lighting.glsl\"")
-			e.write("#include \"scene_indirect.glsl\"")
-			e.write("#include \"sky_visibility.glsl\"")
-			if _, ok := e.Outputs["normal_map"]; ok {
-				e.block(meshNormal)
-			}
+	if lit && !vertex {
+		e.write("#include \"pbr_lighting.glsl\"")
+		e.write("#include \"scene_indirect.glsl\"")
+		e.write("#include \"sky_visibility.glsl\"")
+		// pbr_shade.glsl shares the native call signature. The material
+		// variant ignores its instance IDs in favor of a per-view mask.
+		e.write("const ivec4 fragLightIds = ivec4(-1);")
+		if _, ok := e.Outputs["normal_map"]; ok {
+			e.block(meshNormal)
 		}
-		e.write("layout(location = %d) flat FRAG_INOUT ivec4 fragLightIds;", location)
-		location++
 	}
 	if e.vertexColor {
 		e.write("layout(location = %d) FRAG_INOUT vec4 meshTint;", location)
@@ -406,9 +414,6 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		if e.Picking {
 			e.write("    fragPickID = pickID;")
 		}
-		if e.PBR && !e.coverageOnly() {
-			e.block(meshLightSlots)
-		}
 		if err := e.emitVaryings(""); err != nil {
 			return err
 		}
@@ -476,8 +481,15 @@ func (e *rendererEmitter) fragment() error {
 		e.block(probeFrame)
 	}
 	if e.PBR {
-		e.write("    vec3 dx = dFdx(N), dy = dFdy(N);")
-		e.write("    float variance = (dot(dx, dx) + dot(dy, dy)) / 12.0;")
+		if e.ReceiverPlane {
+			e.write("    vec3 face = cross(dFdx(fragPos), dFdy(fragPos));")
+			e.write("    receiverPlane = face * inversesqrt(max(dot(face, face), 1e-30));")
+		}
+		e.write("    float variance = 0.0;")
+		e.write("    if (reflectionSettings.y > 0.0) {")
+		e.write("        vec3 dx = dFdx(N), dy = dFdy(N);")
+		e.write("        variance = (dot(dx, dx) + dot(dy, dy)) / 12.0;")
+		e.write("    }")
 		if id, ok := e.Outputs["normal_map"]; ok {
 			e.write("    N = materialNormal(%s.rgb, N, dFdx(fragPos), dFdy(fragPos), dFdx(uv0), dFdy(uv0), variance);", e.values[id])
 		}

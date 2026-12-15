@@ -163,6 +163,23 @@ func NewMaterialDraw(shader *rendering.Shader) rendering.DrawInstance {
 	return instance
 }
 
+// SyncMaterialBindings mirrors live slot migration into the Stage document.
+// Texture overrides in a stage are positional, while material slots have IDs.
+func (m *StageManager) SyncMaterialBindings(id string) {
+	for _, e := range m.entities {
+		desc := &e.StageData.Description
+		if desc.Material != id {
+			continue
+		}
+		draw, ok := e.StageData.ShaderData.(*rendering.PropertyDrawInstance)
+		if !ok || draw.IsDestroyed() || draw.BoundMaterial() == nil {
+			continue
+		}
+		desc.Textures = stageEntityMaterialTextureOverrides(draw.BoundMaterial())
+		desc.ShaderData = stages.DescribeShaderData(draw)
+	}
+}
+
 func stageEntityMaterialTextureOverrides(mat *rendering.Material) []string {
 	if mat == nil {
 		return nil

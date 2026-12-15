@@ -95,6 +95,11 @@ func TestRendererLayout(t *testing.T) {
 }
 
 func TestRendererDiagnostics(t *testing.T) {
+	for _, target := range []RendererGLSL{{ReceiverPlane: true}, {ReceiverPlane: true, PBR: true, Blend: "masked"}, {ReceiverPlane: true, PBR: true, Blend: "transparent"}} {
+		if _, err := compileOK(t, StockPBR()).Emit(target); err == nil {
+			t.Fatalf("accepted receiver plane outside opaque PBR: %+v", target)
+		}
+	}
 	d := meshFixture()
 	d.Outputs["roughness"] = "opacity"
 	for _, target := range []Backend{RendererGLSL{}, GLSL{}, WGSL{}} {
@@ -235,10 +240,11 @@ func TestRendererModules(t *testing.T) {
 		{"glass", compileOK(t, glass(t)), RendererGLSL{Blend: "transparent"}, "mat4 world = model", "processFinalColor("},
 		{"rigid", compileOK(t, meshFixture()), RendererGLSL{}, "projection * view * point", "processGBuffer("},
 		{"skinned", masked, RendererGLSL{PBR: true, Skinned: true}, "skinMatrix()", "pbr_shade.glsl"},
-		{"translucent", masked, RendererGLSL{PBR: true, Blend: "transparent"}, "fragLightIds", "#define OIT"},
-		{"cutout", compileOK(t, d), RendererGLSL{PBR: true, Blend: "masked", AlphaCutoff: 0.25}, "fragLightIds", ".a < 0.25) discard;"},
+		{"translucent", masked, RendererGLSL{PBR: true, Blend: "transparent"}, "fragPos", "#define OIT"},
+		{"cutout", compileOK(t, d), RendererGLSL{PBR: true, Blend: "masked", AlphaCutoff: 0.25}, "fragPos", ".a < 0.25) discard;"},
 		{"stock-unlit", compileOK(t, StockUnlit()), RendererGLSL{Blend: "transparent"}, "meshColor = Color", "meshTint"},
 		{"stock-pbr", compileOK(t, StockPBR()), RendererGLSL{PBR: true}, "meshColor = Color", "pbr_tangent_frame.glsl"},
+		{"stock-opaque", compileOK(t, StockPBR()), RendererGLSL{PBR: true, ReceiverPlane: true}, "meshColor = Color", "receiverPlane = face"},
 		{"stock-masked", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true}, "skinMatrix()", "materialNormal("},
 		{"stock-shadow", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Shadow: true}, "CascadeIndex", "discard;"},
 		{"stock-picking", compileOK(t, StockPBR()), RendererGLSL{PBR: true, Blend: "masked", Skinned: true, Picking: true}, "layout(location = 18) in uint pickID;", "texture(textures[0]"},
@@ -253,6 +259,15 @@ func TestRendererModules(t *testing.T) {
 			}
 			if !strings.Contains(src[0].Code, tt.vert) || !strings.Contains(src[1].Code, tt.frag) {
 				t.Fatalf("unexpected variant:\n%s\n%s", src[0].Code, src[1].Code)
+			}
+			if strings.Contains(src[0].Code, "fragLightIds") || strings.Contains(src[0].Code, "lightInfos") && tt.opts.PBR && !tt.opts.coverageOnly() {
+				t.Fatal("mesh vertex stage selected lights per vertex")
+			}
+			if got := strings.Contains(src[1].Code, "#define KAIJU_MATERIAL_LIGHT_MASK"); got != (tt.opts.PBR && !tt.opts.coverageOnly()) {
+				t.Fatal("unexpected view light mask variant")
+			}
+			if got := strings.Contains(src[1].Code, "layout(early_fragment_tests)"); got != tt.opts.ReceiverPlane {
+				t.Fatal("early fragment tests must be restricted to opaque receiver-plane rendering")
 			}
 			if tt.name == "glass" {
 				found := false

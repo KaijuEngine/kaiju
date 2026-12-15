@@ -250,6 +250,7 @@ func (host *Host) InitializeRenderer() error {
 	host.meshCache = rendering.NewMeshCache(gpuDevice, host.assetDatabase)
 	host.fontCache = rendering.NewFontCache(gpuDevice, host.assetDatabase)
 	host.materialCache = rendering.NewMaterialCache(gpuDevice, host.assetDatabase)
+	host.materialCache.SetDrawings(&host.Drawings)
 	host.meshCache.LoadGeometrySettings()
 	if host.renderThread != nil {
 		host.materialCache.SetDeviceCall(host.RunOnRenderThread)

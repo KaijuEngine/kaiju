@@ -239,9 +239,16 @@ Materials. Native materials still open in **Vulkan**.
 
 Select one mesh in **Stage**, return to **Materials**, and choose **Apply
 to Stage** after the material finishes saving. Review the change in
-Stage, where you can undo it or save the stage. If an existing asset's
-live bindings change incompatibly, reopen the project or save a copy
-and apply that asset.
+Stage, where you can undo it or save the stage. Subsequent saves update
+objects using the material, even when you add parameters, change texture
+slots or switch blend modes. Existing overrides survive when their IDs
+and types still match. Review the log for removed overrides and save the
+stage to keep the updated bindings.
+
+If live replacement fails, Studio keeps the previous material on screen
+and reports the error separately from the file save. Correct the problem
+and save again. Changing a mesh between rigid and skinned rendering needs
+a skeleton rebind. See [runtime constraints](../engine/material_runtime.md#development-and-reload).
 
 To review an AI-authored variation, see
 [Author materials through MCP](../engine/automation.md#author-materials-through-mcp).

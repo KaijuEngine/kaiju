@@ -42,6 +42,7 @@ nav:
     - Material language and compiler: engine/material_language.md
     - Material graph edits: engine/material_edits.md
     - Material runtime: engine/material_runtime.md
+    - Profiling generated PBR: engine/material_pbr_profile.md
     - Gameplay responses: engine/material_responses.md
     - Material diagnostics: engine/material_diagnostics.md
     - Quality profiles and baking: engine/material_quality.md

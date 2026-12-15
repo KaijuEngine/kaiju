@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Keep Naga outside the checkout and require real SPIR-V validation on each OS.
+# The standalone WGSL and GLSL compute outputs both run through Vulkan here.
+cp -R ../.github/scripts/naga "$RUNNER_TEMP/material-naga"
+npm ci --prefix "$RUNNER_TEMP/material-naga" --ignore-scripts --no-audit --no-fund
+NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi-cli/bin/naga.mjs" \
+  KAIJU_REQUIRE_SHADER_TOOLS=1 KAIJU_TEST_VULKAN=1 \
+  go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
+
 go test -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./platform/filesystem ./platform/chrono ./platform/hid ./localization ./platform/power
 # Headless UI tests: layout, input, and the guards that keep idle and
 # layout-only frames free of heap allocations.
