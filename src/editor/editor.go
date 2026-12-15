@@ -232,18 +232,21 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 	return klib.Clamp(refreshRate, 0, 320)
 }
 
-func (ed *Editor) postProjectLoad(onComplete func()) {
+func (ed *Editor) postProjectLoad(blank bool, onComplete func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
 	if err := ed.lockProject(); err != nil {
 		ed.retryNewProjectOverlay(err)
 		return
 	}
 	ed.settings.AddRecentProject(ed.project.FileSystem().FullPath(""))
-	slog.Info("compiling the project to get things ready")
-
 	go func() {
-		// Read the project source asynchronously so we don't freeze the UI
-		ed.project.ReadSourceCode()
+		// Templates and existing projects can restore a stage during workspace
+		// initialization. They need their project-specific bindings first.
+		if blank {
+			ed.project.LoadBuiltInBindings()
+		} else {
+			ed.project.ReadSourceCode()
+		}
 
 		ed.host.RunOnMainThread(func() {
 			editorContent := ed.host.AssetDatabase().(*editor_embedded_content.EditorContent)
@@ -278,8 +281,6 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 			if id := ed.firstSelectableWorkspaceID(); id != WorkspaceStateNone {
 				ed.setWorkspaceState(id)
 			}
-			// goroutine
-			go ed.project.CompileDebug()
 			if build.Debug && ed.initAutoTest() {
 				ed.updateId = ed.host.Updater.AddUpdate(ed.runAutoTest)
 			} else {
@@ -304,6 +305,13 @@ func (ed *Editor) postProjectLoad(onComplete func()) {
 			if onComplete != nil {
 				onComplete()
 			}
+			// Start discovery after the workspaces have subscribed to updates.
+			go func() {
+				if blank {
+					ed.project.ReadSourceCode()
+				}
+				ed.project.CompileDebug()
+			}()
 		})
 	}()
 }

@@ -102,6 +102,27 @@ func walkedLightEntityData(t *testing.T) codegen.GeneratedType {
 	return codegen.GeneratedType{}
 }
 
+func TestBlankProjectBindingsMatchSDK(t *testing.T) {
+	var p Project
+	p.LoadBuiltInBindings()
+	initial, err := p.ComponentSchemas()
+	if err != nil {
+		t.Fatal(err)
+	}
+	discovered, err := codegen.Discover("../..", []string{"./engine_entity_data/..."}, []string{"debug"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := compareCompiledBindings(discovered, initial); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range discovered {
+		if _, ok := p.EntityDataBinding(g.RegisterKey); !ok {
+			t.Errorf("missing initial binding for %s", g.RegisterKey)
+		}
+	}
+}
+
 func TestEnsureBuiltInEntityDataBindingsIncludesPhysics(t *testing.T) {
 	p := Project{}
 	p.ensureBuiltInEntityDataBindings()

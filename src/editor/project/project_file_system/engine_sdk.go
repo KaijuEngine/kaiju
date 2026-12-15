@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 
 	"golang.org/x/mod/modfile"
 )
@@ -183,18 +184,36 @@ func installSDK(root string, files []sdkFile) error {
 		return err
 	}
 	defer os.RemoveAll(temp)
-	for _, file := range files {
-		local, err := filepath.Localize(file.name)
-		if err != nil {
-			return err
-		}
-		path := filepath.Join(temp, local)
-		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, file.data, 0644); err != nil {
-			return err
-		}
+	// Overlap small file writes without opening thousands of files at once.
+	// All workers must finish before cleanup or publication of the tree.
+	const workers = 8
+	var wg sync.WaitGroup
+	var errs [workers]error
+	for i := range min(workers, len(files)) {
+		wg.Go(func() {
+			for j := i; j < len(files); j += workers {
+				if err := writeSDKFile(temp, files[j]); err != nil {
+					errs[i] = err
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs[:]...); err != nil {
+		return err
 	}
 	return os.Rename(temp, root)
+}
+
+func writeSDKFile(root string, file sdkFile) error {
+	local, err := filepath.Localize(file.name)
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(root, local)
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, file.data, 0644)
 }
