@@ -15,6 +15,7 @@ import (
 const skyClusterIndices = 3 * 48
 
 type skySurface struct {
+	rayUV    []matrix.Vec2
 	points   []matrix.Vec3
 	indices  []uint32
 	clusters []geometry.AABB
@@ -44,7 +45,7 @@ func (m *Mesh) setVisibilityGeometry(verts []Vertex, indices []uint32) {
 		}
 		clusters = append(clusters, geometry.AABBFromMinMax(lo, hi))
 	}
-	m.sky = &skySurface{p, slices.Clone(indices), clusters}
+	m.sky = &skySurface{points: p, indices: slices.Clone(indices), clusters: clusters}
 }
 
 // Mesh placements are affine. Avoid a homogeneous divide for every vertex.

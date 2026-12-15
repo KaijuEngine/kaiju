@@ -58,16 +58,18 @@ const (
 )
 
 type Mesh struct {
-	sky            *skySurface
-	MeshId         MeshId
-	key            string
-	pendingVerts   []Vertex
-	pendingIndexes []uint32
-	bounds         geometry.AABB
-	virtual        *virtualMesh
-	dynamic        bool
-	packShadow     bool
-	cleanup        runtime.Cleanup
+	rayData          *rayMeshData
+	sky              *skySurface
+	MeshId           MeshId
+	key              string
+	pendingVerts     []Vertex
+	pendingIndexes   []uint32
+	bounds           geometry.AABB
+	virtual          *virtualMesh
+	dynamic          bool
+	packShadow       bool
+	geometryRevision uint32
+	cleanup          runtime.Cleanup
 }
 
 func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {

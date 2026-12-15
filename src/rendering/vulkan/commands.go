@@ -174,6 +174,18 @@ const (
 	vkSetMoltenVKDeviceConfigurationMVK
 	vkGetPhysicalDeviceMetalFeaturesMVK
 	vkGetSwapchainPerformanceMVK
+	vkGetPhysicalDeviceFeatures2
+	vkGetBufferDeviceAddress
+	vkCreateAccelerationStructureKHR
+	vkDestroyAccelerationStructureKHR
+	vkGetAccelerationStructureDeviceAddressKHR
+	vkGetAccelerationStructureBuildSizesKHR
+	vkCmdBuildAccelerationStructuresKHR
+	vkCmdWriteAccelerationStructuresPropertiesKHR
+	vkCmdCopyAccelerationStructureKHR
+	vkCreateRayTracingPipelinesKHR
+	vkGetRayTracingShaderGroupHandlesKHR
+	vkCmdTraceRaysKHR
 	commandCount
 )
 
@@ -181,6 +193,18 @@ var commands = [commandCount]struct {
 	name string
 	kind commandKind
 }{
+	vkGetPhysicalDeviceFeatures2:                     {"vkGetPhysicalDeviceFeatures2", rayQuery},
+	vkGetBufferDeviceAddress:                         {"vkGetBufferDeviceAddress", rayQuery},
+	vkCreateAccelerationStructureKHR:                 {"vkCreateAccelerationStructureKHR", rayQuery},
+	vkDestroyAccelerationStructureKHR:                {"vkDestroyAccelerationStructureKHR", rayQuery},
+	vkGetAccelerationStructureDeviceAddressKHR:       {"vkGetAccelerationStructureDeviceAddressKHR", rayQuery},
+	vkGetAccelerationStructureBuildSizesKHR:          {"vkGetAccelerationStructureBuildSizesKHR", rayQuery},
+	vkCmdBuildAccelerationStructuresKHR:              {"vkCmdBuildAccelerationStructuresKHR", rayQuery},
+	vkCmdWriteAccelerationStructuresPropertiesKHR:    {"vkCmdWriteAccelerationStructuresPropertiesKHR", rayCompaction},
+	vkCmdCopyAccelerationStructureKHR:                {"vkCmdCopyAccelerationStructureKHR", rayCompaction},
+	vkCreateRayTracingPipelinesKHR:                   {"vkCreateRayTracingPipelinesKHR", rayPipeline},
+	vkGetRayTracingShaderGroupHandlesKHR:             {"vkGetRayTracingShaderGroupHandlesKHR", rayPipeline},
+	vkCmdTraceRaysKHR:                                {"vkCmdTraceRaysKHR", rayPipeline},
 	vkCreateInstance:                                 {"vkCreateInstance", global},
 	vkDestroyInstance:                                {"vkDestroyInstance", core},
 	vkEnumeratePhysicalDevices:                       {"vkEnumeratePhysicalDevices", core},

@@ -4,6 +4,8 @@ Kaiju exposes four Model Context Protocol (MCP) tools through the same executabl
 
 The examples use PowerShell and an editor build named `kaijuengine.com.exe`. For a `rawsrc` build, run commands from the repository root so the executable can find `src`. See [Building from source](build_from_source.md).
 
+For [lighting diagnostics](lighting.md#lighting-diagnostics), check for `lighting` in the session capabilities. Use `execute` with `return kaiju.render.capabilities{}` to inspect the device. Use `render.configure` and `render.profile` to measure a preview. In the game, call `render.reset{}` to restore the original view. Use `render.compare` in the editor or headless session for isolated before and after renders.
+
 ## Run a gameplay test
 
 This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.

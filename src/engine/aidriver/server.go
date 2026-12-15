@@ -70,6 +70,8 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
 		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
+	s.Capabilities = append(s.Capabilities, "lighting")
+	s.Operations = append(s.Operations, lightingOperations...)
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.ui")
 		s.Operations = append(s.Operations, session.Operation{Name: "game.ui", Effect: session.Read, Bind: true, Usage: "kaiju.game.ui{asset='screenID',path='root/button',after=0} lists loaded .kui screens, focus, window-space centers and completed Go actions after a sequence. Optional instance, limit."})
@@ -113,6 +115,8 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "render.settings", "render.configure", "render.reset", "render.capabilities", "render.profile":
+		return b.render(name, a)
 	case "game.ui":
 		if build.Ai_driver {
 			return b.inspectUI(data)

@@ -1,0 +1,275 @@
+package rendering
+
+import (
+	"errors"
+	"slices"
+	"unsafe"
+
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// Mesh allocations already support transfer for ray builds. Secondary hits
+// additionally read their attributes via physical storage buffer addresses.
+// Staging, uniform and unrelated compute buffers retain their original flags.
+func rayMeshBuffer(usage gpu_types.BufferUsageFlags) bool {
+	return usage&gpu_types.BufferUsageTransferSrcBit != 0 && usage&(gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndexBufferBit) != 0
+}
+
+type rayMeshData struct {
+	vertices, indices vk.DeviceAddress
+	dynamic           []Vertex
+}
+
+func (d *rayMeshData) captureDynamic(verts []Vertex) {
+	if d != nil {
+		d.dynamic = append(d.dynamic[:0], verts...)
+	}
+}
+
+func (g *GPUDevice) rayMeshAddresses(id *MeshId) *rayMeshData {
+	if !id.rayTriangles() {
+		return nil
+	}
+	device := vk.Device(g.LogicalDevice.Handle)
+	info := vk.BufferDeviceAddressInfo{SType: vc.StructureTypeBufferDeviceAddressInfo, Buffer: vk.Buffer(id.vertexBuffer.Handle)}
+	vertices := vk.GetBufferDeviceAddress(device, &info)
+	info.Buffer = vk.Buffer(id.indexBuffer.Handle)
+	indices := vk.GetBufferDeviceAddress(device, &info)
+	if vertices == 0 || indices == 0 {
+		return nil
+	}
+	return &rayMeshData{vertices: vertices, indices: indices}
+}
+
+// The acceleration builder and material packer must skip exactly the same
+// entries. InstanceId is the position in the compact TLAS instance array.
+func (id *MeshId) rayTriangles() bool {
+	return id.IsValid() && id.vertexCount > 0 && id.indexCount >= 3 && id.indexCount%3 == 0
+}
+
+type rayMaterialSlot struct {
+	records, atlas *geometryBlock
+	written        int
+	vertices       rayBuffer
+}
+
+type rayVertexPatch struct {
+	record, first int
+}
+
+type rayMaterials struct {
+	slots          [maxFramesInFlight]rayMaterialSlot
+	records, atlas []uint32
+	tiles          map[*rayImage]uint32
+	count          int
+	bytes          uint64
+	repackAfter    uint64
+	dynamic        map[*rayMeshData]int
+	patches        []rayVertexPatch
+	vertexCount    int
+}
+
+func (m *rayMaterials) tile(mat *Material, index int) uint32 {
+	if mat == nil || index >= len(mat.Textures) || mat.Textures[index] == nil {
+		return 0
+	}
+	image := mat.Textures[index].rayImage
+	if image == nil {
+		return 0
+	}
+	if offset := m.tiles[image]; offset != 0 {
+		return offset
+	}
+	offset := uint32(len(m.atlas))
+	m.tiles[image] = offset
+	m.atlas = append(m.atlas, uint32(image.width), uint32(image.height))
+	m.atlas = append(m.atlas, image.pixels...)
+	return offset
+}
+
+const rayMaterialWords = 15
+
+func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
+	id, data, s := &item.mesh.MeshId, item.mesh.rayData, item.material
+	if data == nil {
+		return 0
+	}
+	offset := uint32(len(m.records))
+	if item.mesh.dynamic || data.dynamic != nil {
+		if len(data.dynamic) != int(id.vertexCount) {
+			return 0
+		}
+		if m.dynamic == nil {
+			m.dynamic = make(map[*rayMeshData]int)
+		}
+		first, ok := m.dynamic[data]
+		if !ok {
+			first = m.vertexCount
+			m.dynamic[data] = first
+			m.vertexCount += len(data.dynamic)
+		}
+		m.patches = append(m.patches, rayVertexPatch{int(offset), first})
+	}
+	var joints []uint32
+	if item.pose != nil && len(item.pose.world) > 0 {
+		joints = unsafe.Slice((*uint32)(unsafe.Pointer(&item.pose.world[0])), len(item.pose.world)*16)
+	}
+	var emissive uint32
+	if s.emissive != 0 {
+		emissive = m.tile(s.material, 3)
+	}
+	m.records = append(m.records,
+		uint32(data.vertices), uint32(data.vertices>>32), uint32(data.indices), uint32(data.indices>>32),
+		id.vertexCount, id.indexCount/3,
+		m.tile(s.material, 0), m.tile(s.material, 1), m.tile(s.material, 2), emissive,
+		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)/16))
+	m.records = append(m.records, joints...)
+	m.count++
+	return offset
+}
+
+func (m *rayMaterials) resetAtlas() {
+	if m.tiles == nil {
+		m.tiles = make(map[*rayImage]uint32)
+	} else {
+		clear(m.tiles)
+	}
+	m.atlas = append(m.atlas[:0], 0)
+	for i := range m.slots {
+		m.slots[i].written = 0
+	}
+}
+
+// Consecutive placements of a field share the same record. Only four bytes
+// per instance are needed to resolve its mesh, material and optional pose.
+func (m *rayMaterials) pack(instances []rayInstance) int {
+	if len(m.atlas) == 0 {
+		m.resetAtlas()
+	}
+	m.count = 0
+	if m.vertexCount != 0 {
+		clear(m.dynamic)
+		m.patches = m.patches[:0]
+		m.vertexCount = 0
+	}
+	m.records = slices.Grow(m.records[:0], len(instances))[:len(instances)]
+	n := 0
+	var last *rayInstance
+	var offset uint32
+	for i := range instances {
+		item := &instances[i]
+		if item.mesh == nil {
+			continue
+		}
+		if last == nil || item.mesh != last.mesh || item.pose != last.pose || item.material != last.material {
+			if !item.mesh.MeshId.rayTriangles() {
+				continue
+			}
+			offset = m.appendRecord(item)
+			last = item
+		}
+		m.records[n] = offset
+		n++
+	}
+	clear(m.records[n:len(instances)])
+	m.bytes = uint64(len(m.records)+len(m.atlas))*4 + uint64(m.vertexCount)*uint64(rayVertexSize)
+	return n
+}
+
+// UpdateDynamicMeshVertices can overwrite the raster vertex stream while
+// earlier submissions still trace hits. Copy each distinct stream into the
+// retired slot's coherent allocation before queue submission. Index buffers
+// and static meshes stay shared across submissions.
+func (m *rayMaterials) snapshotVertices(g *GPUDevice, f *rayMaterialSlot) error {
+	size := vk.DeviceSize(m.vertexCount) * rayVertexSize
+	if err := f.vertices.ensure(g, size, rayScratchUsage, true); err != nil {
+		return err
+	}
+	dst := unsafe.Slice((*Vertex)(f.vertices.mapped), m.vertexCount)
+	for data, first := range m.dynamic {
+		copy(dst[first:], data.dynamic)
+	}
+	for _, p := range m.patches {
+		address := f.vertices.address + vk.DeviceAddress(vk.DeviceSize(p.first)*rayVertexSize)
+		m.records[p.record] = uint32(address)
+		m.records[p.record+1] = uint32(address >> 32)
+	}
+	return nil
+}
+
+// Keep atlas pages stable across camera motion. Once an atlas would exceed
+// its budget, discard old texture references and repack just the current
+// scene. Each retired GPU slot receives only its missing suffix.
+func (m *rayMaterials) upload(g *GPUDevice, slot int, instances []rayInstance) error {
+	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
+	n := m.pack(instances)
+	if uint64(len(m.atlas))*4 > min(limit, max(m.repackAfter, 64<<20)) {
+		m.resetAtlas()
+		n = m.pack(instances)
+		// A scene with over 64 MiB of live tiles must not compact every
+		// frame. Allow 50% growth over its actual working set.
+		m.repackAfter = uint64(len(m.atlas)) * 6
+	}
+	if n == 0 || n != g.rays.accel.stats.Instances {
+		return errors.New("ray material table does not match TLAS")
+	}
+	if uint64(len(m.atlas))*4 > limit || uint64(len(m.records))*4 > limit {
+		return errors.New("ray material buffers exceed storage range")
+	}
+	f := &m.slots[slot]
+	if m.vertexCount != 0 {
+		if err := m.snapshotVertices(g, f); err != nil {
+			return err
+		}
+	} else if f.vertices.mapped != nil {
+		f.vertices.free(vk.Device(g.LogicalDevice.Handle))
+	}
+	if !uploadRayWords(g, &f.records, m.records, 0) || !uploadRayWords(g, &f.atlas, m.atlas, f.written) {
+		return errors.New("allocating ray material data")
+	}
+	f.written = len(m.atlas)
+	return nil
+}
+
+func uploadRayWords(g *GPUDevice, dst **geometryBlock, words []uint32, start int) bool {
+	size := len(words) * 4
+	if *dst == nil || (*dst).capacity < size {
+		if *dst != nil {
+			(*dst).destroy(g)
+		}
+		// Round growth up for scenes adding small batches of new materials.
+		capacity := min((size+65535)&^65535, int(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange))
+		*dst = allocateGeometryBlock(g, capacity, gpu_types.BufferUsageStorageBufferBit, gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+		if *dst == nil {
+			return false
+		}
+		start = 0
+	}
+	copy(unsafe.Slice((*uint32)(unsafe.Pointer(&(*dst).mapped[0])), len(words))[start:], words[start:])
+	return true
+}
+
+func (r *rayRenderer) materialBuffers(slot int) [2]vk.DescriptorBufferInfo {
+	m := &r.materials
+	f := &m.slots[slot]
+	return [2]vk.DescriptorBufferInfo{
+		bufferInfo(vk.Buffer(f.records.buffer.Handle), vk.DeviceSize(len(m.records)*4)),
+		bufferInfo(vk.Buffer(f.atlas.buffer.Handle), vk.DeviceSize(len(m.atlas)*4)),
+	}
+}
+
+func (m *rayMaterials) destroy(g *GPUDevice) {
+	for i := range m.slots {
+		f := &m.slots[i]
+		f.vertices.free(vk.Device(g.LogicalDevice.Handle))
+		if f.records != nil {
+			f.records.destroy(g)
+		}
+		if f.atlas != nil {
+			f.atlas.destroy(g)
+		}
+	}
+	*m = rayMaterials{}
+}

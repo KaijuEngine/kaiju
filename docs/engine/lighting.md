@@ -1,5 +1,7 @@
 # Lighting, atmosphere and camera
 
+Games can opt into [hardware ray tracing](ray_tracing.md) for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.
+
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.
 
 Choose the game default, one platform, the current saved stage, or a stage on one platform. The viewport previews that scope immediately. **Save** writes `database/lighting.json`. **Undo** and **Redo** step through the current workspace session. Save again to persist an undo. **Profile → Reset** removes the selected override or restores the Balanced game default. **Reload** discards previews and reads the file. Switching back to Stage shows the effective profile for the current machine.
@@ -12,6 +14,33 @@ Choose the game default, one platform, the current saved stage, or a stage on on
 | Disabled (`off` or clear Enabled) | — | — | 0 | — | — | — |
 
 Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use `stageID@platform`, `stageID@` and `@platform`. Supported platforms are `windows`, `linux`, `darwin` and `android`. The debug build and release archive both package the resolved configuration as the asset `lighting.json`. The last stage loaded on the host determines default-view lighting.
+
+## Rays
+
+Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.
+
+The **Rays** footer shows the latest instance counts and local lights. When GPU timestamps are available, it also shows separate times for building geometry, direct effects and indirect lighting. The backend label identifies the indirect pass. In Lua, `kaiju.render.profile{frames=30}.rayTracing` reports whether the device enabled ray queries (`deviceEnabled`) and the latest primary view ran the effects (`dispatched`). `reflections`, `globalIllumination` and `dedicatedPipeline` show which features ran. Its counts and buffer sizes describe that recording. Use the timing report for measurements across frames.
+
+| Base quality | Samples | View range | Shadow reach | Local lights | Animated meshes and foliage |
+|---|---:|---:|---:|---|---|
+| Low | 1 | 16 m | 6 m | Off | Off |
+| Medium | 2 | 24 m | 10 m | Up to 4 | On |
+| High | 4 | 48 m | 20 m | Up to 8 | On |
+| Advanced | 2 | 24 m | 10 m | Up to 4 | On |
+
+**Advanced** adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See [how secondary hits are shaded](ray_tracing.md#reflections-and-global-illumination) for material limits.
+
+**View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
+
+In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, `"high"` or `"advanced"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
+
+```lua
+kaiju.render.configure{platform="windows", rayTracing={quality="advanced", maxLights=2}}
+kaiju.render.configure{platform="windows", rayTracing={historyWeight=.8, aoRadius=.75, giDistance=4, reflectionStrength=.7}}
+local settings = kaiju.render.settings{platform="windows"}
+assert(settings.config.overrides["@windows"].rayTracing.maxLights == 2)
+-- With save permission, call kaiju.render.save{} to persist the draft.
+```
 
 ## Air & fog
 
@@ -157,6 +186,43 @@ $game = 'C:\Games\Demo'
 MCP `capture` accepts `{"target":"production","width":1280,"height":720,"frames":12}` in a headless session. A separate process uses the game's Vulkan renderer in a hidden window. This requires a working desktop Vulkan surface. It loads stage meshes, materials and built-in lights without launching game code, running game scripts or simulating physics. Supply a camera name or ID, or both `eye` and `lookAt` vectors, to skip automatic mesh framing for large stages. Supported sizes are 64–4,096 per axis. The defaults are 960 × 540, 12 settling frames plus four pipeline frames and one sample.
 
 Headless `render.profile` measures the same worker. Mean GPU and shadow times are milliseconds. Page and cascade counts are totals. Check `timestamps` and the sample count. In the editor, commit a preview in one script, then use `render.profile{frames=30}` in a second. This reports completed editor GPU frame and pass percentiles in nanoseconds, including other visible views. Use `capture` with `target="viewport"` for the live image.
+
+### Lighting diagnostics
+
+Use MCP `execute` or the [Lua comparison example](../examples/automation/lighting-diagnostics.lua). Start with `kaiju.render.capabilities{}`. Inspect `deviceName`, `queryExtensions`, `pipelineExtension`, `deviceEnabled`, `pipelineEnabled`, `requestedBackend`, `activeBackend` and `fallbackReason`. An advertised extension alone cannot establish support. A headless check negotiates the draft's requested features in a hidden worker without drawing. Use `kaiju.render.capabilities{probe=true}` headlessly to try Advanced even on a raster project. Check the actual dispatch in a production capture or profile. Live capabilities describe the running device and its latest dispatch.
+
+| Operation | Headless | Attached editor | Instrumented game |
+|---|---|---|---|
+| `render.configure` | Session draft | Editor preview | Immediate, temporary change to the default view |
+| `render.profile` | Private production render | Live editor frames | Live frames, even while simulation is paused |
+| `render.traverse`, `render.compare` | Stage snapshot | Stage snapshot with unsaved changes | Unavailable |
+| `render.reset` | Unavailable | Unavailable | Restore the view from before the first live patch |
+
+A game reserves device features, geometry capture and shadow memory at launch. Use `render.settings` to check its effective profile. A legacy view starts edits from Balanced. Apply only the fields you want to change. The game rejects unavailable requests before applying a patch. Reset skips a profile replaced by the game. Live edits never save the project. See [ray debug views](ray_tracing.md#diagnostic-views) to isolate a pass.
+
+```lua
+local r = kaiju.render.traverse{
+    poses={
+        {eye={4,2,6}, lookAt={0,1,0}, hold=12},
+        {camera="Overview", hold=8},
+        {eye={4,2,6}, lookAt={0,1,0}, hold=4}
+    },
+    settle=16, budgets={recordMaxMS=6, gpuP95MS=16.67}
+}
+return {passed=r.budgetPassed, violations=r.violations,
+        peak=r.metrics.recordMaxMS, firstReturn=r.samples[21]}
+```
+
+A route warms up once and cuts directly between poses in a single renderer. Use a camera name or ID, or supply both vectors. Each pose lasts `hold` frames, defaulting to `frames` (one headlessly). Use 1–240 measured frames in total and 0–240 settling frames. A live profile accepts only `frames`, `settle` and `budgets`, defaulting to 30 samples after four settling frames.
+
+Each entry in `samples` pairs a submission's CPU and GPU times with its `rayTracing` counters, including builds, warm hits and memory. Frames and route poses start at 1. A missing timestamp or sequence gap fails the request. Check `droppedPasses` before using pass times. The `metrics` keys also name the available inclusive upper bounds in `budgets`.
+
+- Append `MeanMS`, `P50MS`, `P95MS`, `P99MS` or `MaxMS` to `record`, `wall`, `gpu`, `fence`, `submit`, `present`, `rayBuild`, `rayEffects` or `rayIndirect`. Percentiles use nearest rank. Wall time sums CPU phases including pacing.
+- `accelerationBytes` is peak resident acceleration memory. `builds`, `refits` and `compactions` count BLAS operations. `missedDispatches` counts every frame without a ray dispatch, including disabled lighting and views with no eligible geometry.
+
+`render.compare` accepts the same route or a single production view. The optional `before` and required `after` patches each start from the current profile, in separate workers. Neither changes the draft. The result includes both reports, metric differences in `delta` (after minus before), and the last frame's RGB `image.rmse`, `image.maxError` and `image.changedPixels`. Set `maxRMSE` in 0–255 to gate the image. Top-level `passed` checks the candidate budgets and the image threshold. Inspect `after.capabilities` or budget `missedDispatches` to catch raster fallback.
+
+### Runtime overrides
 
 ```go
 view, _ := host.RenderViews.Default()

@@ -6,12 +6,18 @@ import (
 	"slices"
 )
 
+const (
+	storageRayPayloadKHR         = 5338
+	storageHitAttributeKHR       = 5339
+	storageIncomingRayPayloadKHR = 5342
+)
+
 // Reflect returns an independent snapshot of the selected shader interface.
 // It is safe to call concurrently. Prior to SPIR-V 1.4, OpEntryPoint lists
 // only inputs and outputs. In that case a single entry receives all declared
 // resources. Multiple entries require static use analysis and are rejected.
 func (m *Module) Reflect(name string, model ExecutionModel) (*Interface, error) {
-	if model > Compute {
+	if model > Compute && model != RayGeneration && model != AnyHit && model != ClosestHit && model != Miss {
 		return nil, fmt.Errorf("spirv: unsupported execution model %d", model)
 	}
 	idx := slices.IndexFunc(m.entries, func(e EntryPoint) bool { return e.Model == model && e.Name == name })
@@ -47,6 +53,13 @@ func (m *Module) Reflect(name string, model ExecutionModel) (*Interface, error) 
 		}
 		switch sc {
 		case storageClassPrivate, storageClassWorkgroup:
+			continue
+		case storageRayPayloadKHR, storageIncomingRayPayloadKHR, storageHitAttributeKHR:
+			// Inter-stage payloads and hit attributes have no location,
+			// descriptor or host binding. Only accept them in ray stages.
+			if model <= Compute {
+				return nil, instructionError(inst, "unexpected ray storage class %d on variable %d", sc, id)
+			}
 			continue
 		case storageClassInput, storageClassOutput, storageClassUniform, storageClassStorageBuffer, storageClassUniformConstant, storageClassPushConstant:
 		default:

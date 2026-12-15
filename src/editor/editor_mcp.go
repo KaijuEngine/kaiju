@@ -331,6 +331,11 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 				return nil, errors.New("invalid viewport display")
 			}
 			return true, view.SetViewportDisplay(display)
+		case "render.capabilities":
+			if len(args) != 0 {
+				return nil, errors.New("render.capabilities takes no options")
+			}
+			return ed.host.Window.GpuInstance.PrimaryDevice().RayTracingCapabilities(), nil
 		case "render.configure":
 			if !reflect.DeepEqual(args["before"], ed.host.LightingProfiles) {
 				return nil, errors.New("lighting changed while script ran, inspect and retry")

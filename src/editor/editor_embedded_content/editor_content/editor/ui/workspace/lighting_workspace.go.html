@@ -24,6 +24,7 @@
  h2 { flex:1; height:22px; font-size:13px; margin:0; }
  #inspector .propertyRow { height:27px; border:none; }
  .propertyRow button { flex:1; min-width:0; }
+ #environmentTabs .tab { padding:0 2px; }
  label { width:144px; }
  .propertyRow .vectorLabel { width:85px; }
  #status { height:32px; width:100%; color:var(--text); overflow-y:auto; }
@@ -47,7 +48,7 @@
  <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
  <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
  </div>
- <div class="propertyRow">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
+ <div class="propertyRow" id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
  </div>
  <div id="controls">
  <div id="profilePanel" class="group hidden">

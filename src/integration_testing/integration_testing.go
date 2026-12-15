@@ -19,12 +19,14 @@ var tests = map[string]func(host *engine.Host){}
 type IntegrationGame struct {
 	width, height int
 	scaleWindow   bool
+	rayPreview    bool
 	test          func(host *engine.Host)
 }
 
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}
+		g.rayPreview = testName == "lighting-workspace"
 		if testName == "viewport-benchmark" {
 			switch size := os.Getenv("KAIJU_VIEWPORT_RESOLUTION"); size {
 			case "", "1920x1080":
@@ -59,6 +61,8 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 func (g *IntegrationGame) WindowGeometry() (int, int, int, int) { return g.width, g.height, -1, -1 }
 
 func (g *IntegrationGame) AutomaticWindowScaling() bool { return g.scaleWindow }
+
+func (g *IntegrationGame) RayTracingPreview() bool { return g.rayPreview }
 
 func (IntegrationGame) PluginRegistry() []reflect.Type { return []reflect.Type{} }
 

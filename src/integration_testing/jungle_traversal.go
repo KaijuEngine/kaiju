@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"kaijuengine.com/automation/renderdiag"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/geometry"
@@ -542,6 +543,9 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				switch frame {
 				case -80:
 					view.SetTemporalAA(false)
+					if device.RayTracingStats().Denoised {
+						view.ResetTemporalHistory()
+					}
 				case -48:
 					var err error
 					w.opening, err = captureScreenshotImage(host)
@@ -607,6 +611,10 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 			f.WallMS = float64(wall[frame-1]) / 1e6
 			f.Streaming = device.GeometryStreamingStats()
 			f.Placements = device.StaticPageStats()
+			if device.LogicalDevice.RayQueriesEnabled() {
+				rays := device.RayTracingStats()
+				f.RayTracing = &rays
+			}
 			// The drained frame is the preceding pose. Capture it before
 			// changing the camera, history, residency window or budgets.
 			if slices.Contains(report.MovingPoses, f.Pose) {
@@ -640,6 +648,27 @@ func (w *jungleWalk) run(host *engine.Host, c jungle.Camera) {
 				report.Frames[i].GPU = t
 			}
 			w.profile.finish(w.output, c.Width, c.Height, gpu)
+			// Exercise the same report as MCP after the final sample has retired.
+			// No additional capture, storage or instrumentation during traversal.
+			if os.Getenv("KAIJU_JUNGLE_DIAGNOSTICS") == "1" {
+				rays := make([]rendering.RayTracingStats, len(report.Frames))
+				for i, f := range report.Frames {
+					if f.RayTracing != nil {
+						rays[i] = *f.RayTracing
+					}
+				}
+				data, err := renderdiag.Report(gpu, rays, nil)
+				if err != nil {
+					panic(err)
+				}
+				encoded, err := json.Marshal(data)
+				if err != nil {
+					panic(err)
+				}
+				if err = os.WriteFile(filepath.Join(w.output, "render-diagnostics.json"), encoded, 0644); err != nil {
+					panic(err)
+				}
+			}
 			var err error
 			report.Legs, err = summarizeTraversal(report.Frames, w.legs, w.pool, w.upload, !w.custom && w.pool <= 32)
 			w.write(&report)
@@ -717,7 +746,10 @@ func (w *jungleWalk) checkpoints(host *engine.Host, v *rendering.RenderView, c j
 			v.ResetTemporalHistory()
 		}
 		hold++
-		if hold < 24 {
+		// The opening readback follows exactly 32 non-jittered frames.
+		// Give the returning denoiser the same number of samples and the
+		// same disk-sampling phase. Keep this out of the timed path.
+		if hold < 24 || (i == 0 && hold <= 32 && host.Window.GpuInstance.PrimaryDevice().RayTracingStats().Denoised) {
 			return
 		}
 		stats := v.GeometryStats()

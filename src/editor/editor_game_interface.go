@@ -24,6 +24,9 @@ import (
 // bootstrap the editor (as it would a game).
 type EditorGame struct{}
 
+// Lighting profiles can change after the editor has opened its device.
+func (EditorGame) RayTracingPreview() bool { return true }
+
 func (EditorGame) AutomaticWindowScaling() bool { return true }
 
 func (EditorGame) PluginRegistry() []reflect.Type {

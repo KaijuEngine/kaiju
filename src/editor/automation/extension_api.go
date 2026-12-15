@@ -71,6 +71,8 @@ func ExtensionAPI() (map[string][]byte, error) {
 }
 
 func extensionClasses() map[string][]luaField {
+	lightingPatch := []luaField{opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table"), opt("rayTracing", "KaijuRayTracing")}
+	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := append(transform, opt("worldPosition", "KaijuVec3"), opt("worldRotation", "KaijuVec3"), opt("worldScale", "KaijuVec3"),
 		opt("name", "string"), opt("locked", "boolean"), opt("parent", "string|KaijuEntity"), opt("material", "string|table"), opt("mesh", "string|table"),
@@ -100,7 +102,27 @@ func extensionClasses() map[string][]luaField {
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
-		"KaijuLighting":       {opt("stage", "boolean"), opt("platform", "string"), opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("remove", "boolean"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")},
+		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
+		"KaijuLightingPatch":  lightingPatch,
+		"KaijuRenderProbe":    {opt("probe", "boolean")},
+		"KaijuRenderPose":     {opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("hold", "integer")},
+		"KaijuRenderProfile":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]")),
+		"KaijuRenderRoute":    append(slices.Clone(renderOptions), field("poses", "KaijuRenderPose[]")),
+		"KaijuRenderCompare":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), opt("before", "KaijuLightingPatch"), field("after", "KaijuLightingPatch"), opt("maxRMSE", "number")),
+		"KaijuRayTracing": {
+			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'"),
+			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),
+			opt("reflections", "boolean"), opt("globalIllumination", "boolean"),
+			opt("reflectionDistance", "number"), opt("reflectionStrength", "number"), opt("maxRoughness", "number"),
+			opt("giDistance", "number"), opt("giStrength", "number"), opt("indirectSamples", "integer"),
+			opt("directionalShadows", "boolean"), opt("localShadows", "boolean"),
+			opt("contactShadows", "boolean"), opt("ambientOcclusion", "boolean"),
+			opt("animated", "boolean"), opt("foliage", "boolean"), opt("denoise", "boolean"),
+			opt("samples", "integer"), opt("maxLights", "integer"),
+			opt("shadowDistance", "number"), opt("sunRadius", "number"), opt("localRadius", "number"),
+			opt("historyWeight", "number"), opt("contactDistance", "number"), opt("aoRadius", "number"),
+			opt("aoStrength", "number"), opt("maxDistance", "number"),
+		},
 		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
 		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
 		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
@@ -165,6 +187,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFrame", "table", false
 		case "assets.plan_import":
 			options, result, optional = "KaijuImport", "table", false
+		case "render.capabilities":
+			options, result, optional = "KaijuRenderProbe", "table", true
+		case "render.profile":
+			options, result, optional = "KaijuRenderProfile", "table", true
+		case "render.traverse":
+			options, result, optional = "KaijuRenderRoute", "table", false
+		case "render.compare":
+			options, result, optional = "KaijuRenderCompare", "table", false
 		case "render.configure":
 			options, result = "KaijuLighting", "table"
 		case "viewport.configure":

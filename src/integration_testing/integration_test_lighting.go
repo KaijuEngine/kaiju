@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"fmt"
 	"os"
 	"time"
 
@@ -97,6 +98,23 @@ func init() {
 				el.UI.ToSelect().PickOptionWithoutEvent(index)
 				el.UI.ExecuteEvent(ui.EventTypeChange)
 			}
+			click("rayTracingTab")
+			pick("platform", 1)
+			pick("rayQuality", 2)
+			rays, _ := w.Doc.GetElementById("rayEnabled")
+			rays.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+			rays.UI.ExecuteEvent(ui.EventTypeChange)
+			edit("rayHistory", "0.7")
+			click("undo")
+			click("redo")
+			click("save")
+			cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+			rt := cfg.Resolve("", "windows").RayTracing
+			if err != nil || !rt.Enabled || rt.Quality != "high" || rt.Samples != 4 || rt.HistoryWeight != .7 ||
+				cfg.Default.RayTracing != (lighting.RayTracing{}) {
+				panic("ray tracing edits must persist in the selected platform only")
+			}
+			pick("platform", 0)
 			click("atmosphereTab")
 			edit("fogDensity", "0.006")
 			pick("atmosphereSlot", 3)
@@ -150,10 +168,37 @@ func init() {
 					click("atmosphereTab")
 					host.RunAfterFrames(8, func() {
 						takeScreenshotToFile(host, ".cache/lighting/workspace.png")
-						w.Close()
-						w.Shutdown()
-						ed.cleanup()
-						os.Exit(0)
+						click("rayTracingTab")
+						pick("platform", 1)
+						pick("rayQuality", 3)
+						edit("rayIndirectSamples", "2")
+						edit("rayGIDistance", "4")
+						click("save")
+						cfg, err = lighting.ReadProject(ed.ProjectFileSystem())
+						advanced := cfg.Resolve("", "windows").RayTracing
+						if err != nil || !advanced.Reflections || !advanced.GlobalIllumination || advanced.IndirectSamples != 2 || advanced.GIDistance != 4 {
+							panic("advanced lighting profile did not persist")
+						}
+						host.RunAfterFrames(16, func() {
+							takeScreenshotToFile(host, ".cache/lighting/rays.png")
+							device := host.Window.GpuInstance.PrimaryDevice()
+							stats := device.RayTracingStats()
+							fmt.Printf("Lighting preview %+v\n", stats)
+							verify := device.LogicalDevice.RayQueriesEnabled() && os.Getenv("KAIJU_RAY_TRACING") == ""
+							if verify && (!stats.Dispatched || !stats.Denoised || !stats.Reflections || !stats.GlobalIllumination || stats.Materials == 0) {
+								panic("saved advanced profile did not render in stage viewport")
+							}
+							pick("platform", 0)
+							host.RunAfterFrames(8, func() {
+								if verify && device.RayTracingStats().Dispatched {
+									panic("preview retained previous platform lighting")
+								}
+								w.Close()
+								w.Shutdown()
+								ed.cleanup()
+								os.Exit(0)
+							})
+						})
 					})
 				})
 			})

@@ -167,6 +167,8 @@ func (r *resolver) readType(i instruction, entry *resolvedType) error {
 		t.Kind = SampledImage
 	case opTypeSampler:
 		t.Kind = SamplerType
+	case opTypeAccelerationStructureKHR:
+		t.Kind = AccelerationStructureType
 	default:
 		return instructionError(i, "unsupported type ID %d", t.ID)
 	}

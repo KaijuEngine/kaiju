@@ -27,6 +27,10 @@ func (m *Module) descriptor(r *resolver, id, sc uint32, t *Type) (Descriptor, er
 		t = t.Element
 	}
 	if sc == storageClassUniformConstant {
+		if t.Kind == AccelerationStructureType {
+			d.Kind = AccelerationStructure
+			return d, nil
+		}
 		if t.Kind == SamplerType {
 			d.Kind = Sampler
 			return d, nil

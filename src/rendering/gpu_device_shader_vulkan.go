@@ -105,6 +105,15 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 		slog.Error("Failed to load fragment shader", "module", shader.data.Fragment, "error", err)
 		return err
 	}
+	if g.rays != nil && g.rays.production {
+		if variant := rayShadowVariant(shader.data.Fragment); variant != "" {
+			// Old game packages without the optional modules retain raster
+			// shadows. Only these variants mark receivers for replacement.
+			if code, err := (&ShaderDataCompiled{Name: variant}).readStage(assetDB, "Fragment", variant); err == nil {
+				fMem = code
+			}
+		}
+	}
 	frag, ok = g.createSpvModule(fMem)
 	if !ok {
 		return fmt.Errorf("failed to load fragment module %s", shader.data.Fragment)
@@ -208,7 +217,6 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 
 func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database) error {
 	defer tracing.NewRegion("GPUDevice.createComputeShader").End()
-	compStage := vk.PipelineShaderStageCreateInfo{}
 	cMem, err := shader.data.readStage(assetDB, "Compute", shader.data.Compute)
 	if err != nil {
 		return err
@@ -217,26 +225,36 @@ func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database)
 	if !ok {
 		return fmt.Errorf("failed to load compute module %s", shader.data.Compute)
 	}
-	compStage.SType = vulkan_const.StructureTypePipelineShaderStageCreateInfo
-	compStage.Stage = vulkan_const.ShaderStageComputeBit
-	compStage.Module = comp
-	compStage.PName = (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0]))
 	shader.RenderId.compModule.Handle = unsafe.Pointer(comp)
 	id := &shader.RenderId
 	shader.DriverData.setup(&shader.data)
-	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	id.descriptorSetLayout, err = g.createDescriptorSetLayout(shader.DriverData.DescriptorSetLayoutStructure)
 	if err != nil {
 		return err
 	}
-	pSetLayouts := vk.DescriptorSetLayout(shader.RenderId.descriptorSetLayout.Handle)
+	var pc ShaderPipelinePushConstantCompiled
+	if shader.pipelineInfo != nil {
+		pc = shader.pipelineInfo.PushConstant
+	}
+	return g.createComputePipeline(id, pc)
+}
+
+// Kernels with private descriptor pools supply their own set layout.
+func (g *GPUDevice) createComputePipeline(id *ShaderId, pc ShaderPipelinePushConstantCompiled) error {
+	vkDevice := vk.Device(g.LogicalDevice.Handle)
+	compStage := vk.PipelineShaderStageCreateInfo{
+		SType:  vulkan_const.StructureTypePipelineShaderStageCreateInfo,
+		Stage:  vulkan_const.ShaderStageComputeBit,
+		Module: vk.ShaderModule(id.compModule.Handle),
+		PName:  (*vk.Char)(unsafe.Pointer(&([]byte("main\x00"))[0])),
+	}
+	pSetLayouts := vk.DescriptorSetLayout(id.descriptorSetLayout.Handle)
 	pipelineLayoutInfo := vk.PipelineLayoutCreateInfo{
 		SType:          vulkan_const.StructureTypePipelineLayoutCreateInfo,
 		SetLayoutCount: 1,
 		PSetLayouts:    &pSetLayouts,
 	}
-	if shader.pipelineInfo != nil && shader.pipelineInfo.PushConstant.Size > 0 {
-		pc := shader.pipelineInfo.PushConstant
+	if pc.Size > 0 {
 		pipelineLayoutInfo.PushConstantRangeCount = 1
 		pipelineLayoutInfo.PPushConstantRanges = &vk.PushConstantRange{StageFlags: pc.StageFlags.ToVulkan(), Size: pc.Size}
 	}
@@ -247,7 +265,7 @@ func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database)
 	} else {
 		g.LogicalDevice.dbg.track(unsafe.Pointer(pLayout))
 	}
-	shader.RenderId.pipelineLayout.Handle = unsafe.Pointer(pLayout)
+	id.pipelineLayout.Handle = unsafe.Pointer(pLayout)
 	pipelineInfo := vk.ComputePipelineCreateInfo{
 		SType:  vulkan_const.StructureTypeComputePipelineCreateInfo,
 		Stage:  compStage,

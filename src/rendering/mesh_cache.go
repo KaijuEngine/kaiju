@@ -213,6 +213,11 @@ func (m *MeshCache) ProcessPending() {
 	for mesh, next := range m.refresh {
 		m.release(mesh)
 		m.removePendingMeshLocked(mesh)
+		if m.device != nil && m.device.rays != nil {
+			// Hot reload retains the mesh pointer and Vulkan can recycle both
+			// buffer handles. Keep old acceleration keys distinct.
+			next.geometryRevision = mesh.geometryRevision + 1
+		}
 		*mesh = *next
 		m.pendingMeshes = append(m.pendingMeshes, mesh)
 	}

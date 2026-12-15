@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"os"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -32,6 +33,17 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 		EngineVersion:      engineVersion,
 		ApiVersion:         vulkan_const.ApiVersion11,
 	}
+	settings := rayTracingSettings()
+	profiles := os.Getenv("KAIJU_RAY_TRACING") == ""
+	request := settings.active() || (app.RequestRayQueries && profiles)
+	g.requestRayQueries = request && vk.LoaderSupports12()
+	g.rayRequested, g.rayForced = request, !profiles
+	wantsPipeline := g.requestRayQueries && (settings.indirect() || (profiles && app.requestIndirect))
+	g.pipelineBlocked = wantsPipeline && os.Getenv("KAIJU_RAY_PIPELINE") == "0"
+	g.requestRayPipeline = wantsPipeline && !g.pipelineBlocked
+	if g.requestRayQueries {
+		info.ApiVersion = vulkan_const.ApiVersion12
+	}
 	createInfo := vk.InstanceCreateInfo{
 		SType:            vulkan_const.StructureTypeInstanceCreateInfo,
 		PApplicationInfo: &info,
@@ -53,11 +65,17 @@ func (g *GPUInstance) setupImpl(window RenderingContainer, app *GPUApplication) 
 	}
 	var instance vk.Instance
 	result := vk.CreateInstance(&createInfo, nil, &instance)
+	if g.requestRayQueries && result == vulkan_const.ErrorIncompatibleDriver {
+		g.requestRayQueries = false
+		g.requestRayPipeline = false
+		info.ApiVersion = vulkan_const.ApiVersion11
+		result = vk.CreateInstance(&createInfo, nil, &instance)
+	}
 	if result != vulkan_const.Success {
 		slog.Error("Failed to get the VK instance", slog.Int("code", int(result)))
 		return fmt.Errorf("failed to get the VK instance, code: %d", int(result))
 	}
-	if err := vk.InitInstance(instance); err != nil {
+	if err := vk.InitInstanceWithRayTracing(instance, g.requestRayQueries, g.requestRayPipeline); err != nil {
 		vk.DestroyInstance(instance, nil)
 		return err
 	}

@@ -117,6 +117,7 @@ func (view RenderViewFrame) shadowCascadeCount() int {
 }
 
 type Drawings struct {
+	rays             *rayRenderer
 	renderPassGroups []RenderPassGroup
 	plan             []passStep
 	// captureViews is reused by every capture so it does not allocate. The
@@ -408,6 +409,10 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	}
 	if retireShadows {
 		d.retireShadowCasters()
+	}
+	// Keep all ray-specific work out of the per-group capture loop.
+	if d.rays != nil {
+		d.rays.capture(d, views)
 	}
 }
 

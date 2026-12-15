@@ -105,6 +105,8 @@ func TestDecoderMalformedInstruction(t *testing.T) {
 		{"zero count", []uint32{0}, "word count"},
 		{"truncated", []uint32{65535<<16 | opNop}, "word count"},
 		{"short instruction", []uint32{2<<16 | opTypePointer, 11}, "operand count"},
+		{"missing acceleration structure ID", []uint32{1<<16 | opTypeAccelerationStructureKHR}, "operand count"},
+		{"invalid acceleration structure ID", []uint32{2<<16 | opTypeAccelerationStructureKHR, 0}, "ID 0"},
 		{"long instruction", []uint32{2<<16 | opNop, 0}, "operand count"},
 		{"ID zero", []uint32{2<<16 | opTypeBool, 0}, "ID 0"},
 		{"ID bound", []uint32{2<<16 | opTypeBool, 12}, "ID 12"},

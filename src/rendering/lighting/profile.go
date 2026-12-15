@@ -23,6 +23,7 @@ type Profile struct {
 	Reflections Reflections  `json:"reflections"`
 	Post        Post         `json:"post"`
 	Skylight    Skylight     `json:"skylight"`
+	RayTracing  RayTracing   `json:"rayTracing"`
 	Enabled     bool         `json:"enabled"`
 	Near        matrix.Float `json:"near"`
 	Distance    matrix.Float `json:"distance"`
@@ -72,6 +73,9 @@ func Preset(name string) (Profile, error) {
 func Default() Config { p, _ := Preset("balanced"); return Config{Default: p} }
 
 func (p Profile) Validate() error {
+	if err := p.RayTracing.Validate(); err != nil {
+		return err
+	}
 	if err := p.Atmosphere.Validate(); err != nil {
 		return err
 	}

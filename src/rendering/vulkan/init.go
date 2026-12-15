@@ -21,6 +21,9 @@ const (
 	global commandKind = iota
 	core
 	optional
+	rayQuery
+	rayCompaction
+	rayPipeline
 )
 
 type dispatch [commandCount]uintptr
@@ -155,6 +158,18 @@ func Init() error {
 // InitInstance resolves a separate immutable table for each instance. Global
 // commands must be retained from the null-instance pass on some loaders.
 func InitInstance(instance Instance) error {
+	return InitInstanceWithRayQueries(instance, false)
+}
+
+// InitInstanceWithRayQueries looks up additional optional entry points only
+// for instances created with ray queries requested.
+func InitInstanceWithRayQueries(instance Instance, requested bool) error {
+	return InitInstanceWithRayTracing(instance, requested, false)
+}
+
+// InitInstanceWithRayTracing keeps optional pipeline entry points out of
+// both the raster and the query-only dispatch tables.
+func InitInstanceWithRayTracing(instance Instance, requested, pipeline bool) error {
 	loaderMu.Lock()
 	defer loaderMu.Unlock()
 	base := globals.Load()
@@ -166,7 +181,8 @@ func InitInstance(instance Instance) error {
 	}
 	table := *base
 	for i, cmd := range commands {
-		if cmd.kind == global {
+		if cmd.kind == global || (!requested && (cmd.kind == rayQuery || cmd.kind == rayCompaction)) ||
+			(cmd.kind == rayPipeline && !(requested && pipeline)) {
 			continue
 		}
 		table[i] = resolve(instance, cmd.name)

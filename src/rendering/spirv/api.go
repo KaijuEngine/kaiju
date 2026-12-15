@@ -13,6 +13,10 @@ const (
 	Geometry               ExecutionModel = executionModelGeometry
 	Fragment               ExecutionModel = executionModelFragment
 	Compute                ExecutionModel = executionModelGLCompute
+	RayGeneration          ExecutionModel = 5313
+	AnyHit                 ExecutionModel = 5315
+	ClosestHit             ExecutionModel = 5316
+	Miss                   ExecutionModel = 5317
 )
 
 // EntryPoint identifies one function and the global IDs in its interface list.
@@ -57,6 +61,8 @@ const (
 	ImageType    TypeKind = "image"
 	SampledImage TypeKind = "sampled image"
 	SamplerType  TypeKind = "sampler"
+
+	AccelerationStructureType TypeKind = "acceleration structure"
 )
 
 // Type is a shared type declaration within a reflection result. For vectors,
@@ -110,6 +116,8 @@ const (
 	InputAttachment      DescriptorKind = "input attachment"
 	UniformTexelBuffer   DescriptorKind = "uniform texel buffer"
 	StorageTexelBuffer   DescriptorKind = "storage texel buffer"
+
+	AccelerationStructure DescriptorKind = "acceleration structure"
 )
 
 // Image describes the texels and dimensions of a single image descriptor.

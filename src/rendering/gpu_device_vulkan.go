@@ -60,6 +60,11 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		Usage:       usage.ToVulkan(),
 		SharingMode: vulkan_const.SharingModeExclusive,
 	}
+	// Secondary hits fetch the original indexed mesh through device addresses.
+	// Keep the ordinary raster and shadow-only upload flags untouched.
+	if g.rays != nil && g.rays.advanced && rayMeshBuffer(usage) {
+		bufferInfo.Usage |= vulkan_const.BufferUsageShaderDeviceAddressBit
+	}
 	var localBuffer vk.Buffer
 	res := vk.CreateBuffer(vk.Device(g.LogicalDevice.Handle), &bufferInfo, nil, &localBuffer)
 	if res != vulkan_const.Success {
@@ -73,6 +78,10 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 	aInfo := vk.MemoryAllocateInfo{
 		SType:          vulkan_const.StructureTypeMemoryAllocateInfo,
 		AllocationSize: memRequirements.Size,
+	}
+	if bufferInfo.Usage&vulkan_const.BufferUsageShaderDeviceAddressBit != 0 {
+		flags := vk.MemoryAllocateFlagsInfo{SType: vulkan_const.StructureTypeMemoryAllocateFlagsInfo, Flags: vulkan_const.MemoryAllocateDeviceAddressBit}
+		aInfo.PNext = unsafe.Pointer(&flags)
 	}
 	// Indirect streams are bidirectional. The CPU reads completed counters,
 	// page feedback and slot keys after the frame fence. Avoid uncached PCIe
@@ -395,6 +404,11 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		t.active.cpu.Present = t.checkpoint()
 	}
 	qPresent.End()
+	// Let presentation finish before ray resource destruction can contend
+	// for the driver's device lock. Submission succeeded even on a resize.
+	if g.rays != nil {
+		g.rays.submitted(g)
+	}
 	if res == vulkan_const.Success && g.pacing.interval.Load() > 0 {
 		g.paceAfterPresent()
 		if t != nil && t.active != nil {

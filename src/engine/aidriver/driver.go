@@ -10,12 +10,14 @@ package aidriver
 import (
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/rendering"
 )
 
 type driver struct {
-	host    *engine.Host
-	focused bool
-	schemas components.Source
+	host     *engine.Host
+	focused  bool
+	schemas  components.Source
+	lighting rendering.LightingPreview
 }
 
 // framebufferSize returns the swap-chain pixel dimensions (what a screenshot

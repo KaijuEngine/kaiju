@@ -53,7 +53,12 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	// A formerly shared shadow vertex may split. Keep the allocation
 	// until retirement, but use the updated interleaved mesh for depth.
 	mesh.MeshId.shadow.offset = 0
-	g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts)
+	if err := g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts); err == nil {
+		mesh.geometryRevision++
+		if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+			mesh.sky.captureUV(verts)
+		}
+	}
 }
 
 // CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer that
@@ -66,6 +71,10 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id.indexCount = uint32(len(indices))
 	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts)
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
+	if g.rays != nil && g.rays.advanced {
+		mesh.rayData = g.rayMeshAddresses(id)
+		mesh.rayData.captureDynamic(verts)
+	}
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {
@@ -85,10 +94,17 @@ func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
 		return
 	}
 	g.updateDynamicVertexBufferImpl(mesh.MeshId.vertexBufferMemory, verts)
+	if g.rays != nil {
+		mesh.geometryRevision++
+		mesh.rayData.captureDynamic(verts)
+	}
 }
 
 func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
+	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+		mesh.sky.captureUV(verts)
+	}
 	id := &mesh.MeshId
 	vNum := uint32(len(verts))
 	iNum := uint32(len(indices))
@@ -110,6 +126,9 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 		id.vertexBuffer, id.vertexBufferMemory, _ = g.CreateVertexBuffer(verts)
 	}
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices) // TODO:  Don't discard
+	if g.rays != nil && g.rays.advanced {
+		mesh.rayData = g.rayMeshAddresses(id)
+	}
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
 		if d == nil || !d.LogicalDevice.IsValid() {

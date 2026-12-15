@@ -52,6 +52,11 @@ func (s *ShaderDataPBR) SelectLights(lights rendering.LightsForRender) {
 
 func (s *ShaderDataPBR) ShadowOpacity() float32 { return s.VertColors[3] }
 
+// RayPBRFactors snapshots the same instance factors used by pbr.vert.
+func (s *ShaderDataPBR) RayPBRFactors() (matrix.Color, matrix.Vec4) {
+	return s.VertColors, s.MeRoEmAo
+}
+
 func selectPBRLights(base *rendering.ShaderDataBase, ids *[4]int32, lights rendering.LightsForRender) {
 	shouldUpdate := lights.HasChanges
 	t := base.Transform()

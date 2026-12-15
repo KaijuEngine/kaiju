@@ -4,7 +4,13 @@ const vec3 indirectLuma = vec3(0.2126, 0.7152, 0.0722);
 
 bool indirectEnabled() {
 	return (sceneSky.w > 0.0 || skyParams.x > 0.0) && sceneIndirect.x > 0.0
-		&& (sceneIndirect.y > 0.0 || sceneIndirect.z > 0.0);
+		&& (sceneIndirect.y > 0.0 || sceneIndirect.z > 0.0
+#ifdef KAIJU_RAY_SHADOWS
+			// GI can replace the last screen-space term after ray AO has
+			// requested the ambient share. Keep it for the ray pass.
+			|| (shadowOrigins & 0x40000000u) != 0u
+#endif
+		);
 }
 
 float indirectMaterial(vec3 ambient, vec3 radiance, vec3 diffuse, float visibility) {
