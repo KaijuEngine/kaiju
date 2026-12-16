@@ -489,7 +489,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		var globalBuffer gpu_types.Buffer
 		if hasGlobal || sd.skyField || sd.postField {
 			var err error
-			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame)
+			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame, material.renderPass.construction.Name == "gizmo_overlay")
 			if err != nil {
 				slog.Error("failed to resolve global uniform buffer", "error", err)
 				g.passes.shadowFailed = true
@@ -797,11 +797,11 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				surface = &r.surface
 			}
 			data := unsafe.Pointer(surface)
-			t := &g.temporal
+			t := g.globalUniformsForView(view.Key()).temporal
 			if s.data.Vertex == "vfx_motion.vert.spv" {
 				t.motion.push.VFXSurface = *surface
 				data = unsafe.Pointer(&t.motion.push)
-			} else if group.spriteMotion != nil && view.Target() == nil && t.active && !t.recorded && t.push.valid != 0 {
+			} else if group.spriteMotion != nil && t != nil && t.active && !t.recorded && t.push.valid != 0 {
 				t.motion.groups = append(t.motion.groups, groups[i:i+1])
 			}
 			writePushConstants(s, cmd, vk.PipelineLayout(groupLayout.Handle), data)
@@ -1096,8 +1096,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	if !ok {
 		return nil
 	}
-	if view.Target() == nil && g.temporal.active && !g.temporal.recorded {
-		g.temporal.drawParticleMotion(g, view)
+	temporal := g.globalUniformsForView(view.Key()).temporal
+	if temporal != nil && temporal.active && !temporal.recorded {
+		temporal.drawParticleMotion(g, view)
 	}
 	cmd := &g.Painter.combineCmds[g.Painter.currentFrame]
 	if view.Target() != nil {
@@ -1121,8 +1122,8 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		if g.rays != nil && view.Target() == g.rays.target && len(mi.Textures) >= 3 && mi.Textures[0].Key == "opaque.color" {
 			g.rays.record(g, cmd.buffer, view.Key(), mi.Textures)
 		}
-		if view.Target() == nil && len(mi.Textures) >= 2 {
-			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
+		if temporal != nil && len(mi.Textures) >= 2 {
+			temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
 		}
 		if len(mi.Textures) >= 2 {
 			g.recordPost(cmd.buffer, view.Key(), mi.Textures)

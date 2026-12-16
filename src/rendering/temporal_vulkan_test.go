@@ -8,8 +8,46 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestTemporalPaneProjectionAndHistory(t *testing.T) {
+	target := newRenderTarget(RenderTargetOptions{Name: "pane", Width: 640, Height: 360}, nil)
+	frame := newRenderViewFrame(newRenderView(RenderViewOptions{Name: "pane", Target: target, TemporalAA: true}, 1))
+	pane := &gpuTemporal{width: 1280, height: 720, overlay: new(viewUniforms)}
+	state := &globalUniformBufferSet{temporal: pane}
+	g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{frame.Key(): state}}
+	src := GlobalShaderData{View: matrix.Mat4Identity(), Projection: matrix.Mat4Identity(), ScreenSize: matrix.Vec2{640, 360}}
+	var scene, overlay GlobalShaderData
+	state.mapped[0] = unsafe.Pointer(&scene)
+	pane.overlay.mapped[0] = unsafe.Pointer(&overlay)
+	var rays rayHistory
+	for i := range 8 {
+		scene = src
+		pane.jitter(frame, &scene)
+		if scene.ScreenSize != src.ScreenSize ||
+			matrix.Abs(scene.Projection[8])*1280 > 1 || matrix.Abs(scene.Projection[9])*720 > 1 {
+			t.Fatal("jitter exceeded a half pixel of the opaque attachment")
+		}
+		if _, err := g.globalUniformBuffer(frame.Key(), 0, true); err != nil ||
+			overlay != src || scene.Projection == overlay.Projection {
+			t.Fatal("overlay and raster projections were not isolated")
+		}
+		if rays.samplePhase(&scene, pane, true) != i || rays.ready != (i != 0) {
+			t.Fatal("pane jitter invalidated the ray denoiser")
+		}
+		rays.recorded, pane.recorded = true, true
+		rays.submitted()
+		pane.submitted()
+	}
+	// Same aspect ratio, same camera, different pane size.
+	scene = src
+	scene.ScreenSize = matrix.Vec2{960, 540}
+	pane.jitter(frame, &scene)
+	if pane.push.valid != 0 || rays.samplePhase(&scene, pane, true) != 0 || rays.ready {
+		t.Fatal("pane resize retained temporal history")
+	}
+}
+
 func TestTemporalSubmissionAndReset(t *testing.T) {
-	var taa gpuTemporal
+	taa := gpuTemporal{width: 1280, height: 720}
 	if unsafe.Offsetof(taa.push.depth) != 64 || unsafe.Offsetof(taa.push.valid)+4 != temporalPushBytes {
 		t.Fatal("temporal push layout differs from temporal.comp")
 	}

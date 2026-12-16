@@ -462,10 +462,11 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 			viewport.renderView = view
 		} else if viewport.target != nil {
 			view, err := v.host.RenderViews.Create(rendering.RenderViewOptions{
-				Name:      name,
-				Target:    viewport.target,
-				Camera:    viewport.camera.Camera(),
-				LayerMask: rendering.RenderLayerWorld | rendering.RenderLayerEditor,
+				Name:       name,
+				Target:     viewport.target,
+				Camera:     viewport.camera.Camera(),
+				LayerMask:  rendering.RenderLayerWorld | rendering.RenderLayerEditor,
+				TemporalAA: true,
 				// UI composition needs coverage behind additive particles, even
 				// in an empty stage. A sky, when present, takes precedence.
 				WorldBackground: matrix.Color{.18, .18, .18, 1},
@@ -494,6 +495,7 @@ func (v *StageView) SetLightingProfiles(cfg lighting.Config, saved bool) {
 		for i := range v.stageViewports {
 			if view := v.stageViewports[i].renderView; view != nil {
 				view.InvalidateSkylight()
+				view.ResetTemporalHistory()
 			}
 		}
 	}

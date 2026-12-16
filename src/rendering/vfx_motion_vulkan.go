@@ -38,7 +38,14 @@ func (t *gpuTemporal) drawParticleMotion(g *GPUDevice, view RenderViewFrame) {
 	if r == nil || !r.Buffer.IsValid() || len(r.textures) == 0 || mat.Shader == nil || !mat.Shader.RenderId.graphicsPipeline.IsValid() {
 		return
 	}
-	r.useDefaultCommandSet()
+	if view.Target() != nil {
+		if err := r.useViewCommandSet(g, g.Painter.currentFrame); err != nil {
+			return
+		}
+		defer r.useDefaultCommandSet()
+	} else {
+		r.useDefaultCommandSet()
+	}
 	scratch := &g.Painter.drawScratch
 	scratch.begin(0, len(r.construction.ImageClears))
 	r.beginNextSubpass(g, vk.Extent2D{Width: uint32(t.width), Height: uint32(t.height)}, scratch.clears, nil)

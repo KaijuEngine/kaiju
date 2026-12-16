@@ -182,6 +182,18 @@ func init() {
 						host.RunAfterFrames(16, func() {
 							takeScreenshotToFile(host, ".cache/lighting/rays.png")
 							device := host.Window.GpuInstance.PrimaryDevice()
+							if timing := device.GPUTiming(); timing.Supported {
+								temporal := false
+								for _, pass := range timing.Passes[:timing.Count] {
+									if pass.Name == "temporal" {
+										fmt.Printf("Lighting viewport temporal AA: %v\n", pass.Duration)
+										temporal = true
+									}
+								}
+								if !temporal {
+									panic("missing temporal AA in Lighting viewport")
+								}
+							}
 							stats := device.RayTracingStats()
 							fmt.Printf("Lighting preview %+v\n", stats)
 							verify := device.LogicalDevice.RayQueriesEnabled() && os.Getenv("KAIJU_RAY_TRACING") == ""

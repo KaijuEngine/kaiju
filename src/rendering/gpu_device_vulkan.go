@@ -366,8 +366,10 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		t.active.cpu.Submit = t.checkpoint()
 	}
 	g.geometry.depthPyramid.submitted(g)
-	g.temporal.submitted()
 	for _, state := range g.globalUniforms {
+		if t := state.temporal; t != nil {
+			t.submitted()
+		}
 		if p := state.post; p != nil {
 			p.ready = p.recorded
 			if c := p.camera; c != nil {
@@ -518,7 +520,11 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	ld.bufferTrash.Cycle()
 	ld.vfxArena.advance(g)
 	g.recycleGPUTiming(frame)
-	g.temporal.active, g.temporal.recorded = false, false
+	for _, state := range g.globalUniforms {
+		if t := state.temporal; t != nil {
+			t.active, t.recorded = false, false
+		}
+	}
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)
 	if err != nil {
 		return false

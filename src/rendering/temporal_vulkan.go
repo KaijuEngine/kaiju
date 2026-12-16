@@ -13,7 +13,6 @@ import (
 // the swapchain image index and the number of frames in flight.
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
-	shader                         *Shader
 	pool                           gpu_types.DescriptorPool
 	sets                           [maxFramesInFlight]gpu_types.DescriptorSet
 	history                        [2]*geometryBlock
@@ -25,6 +24,8 @@ type gpuTemporal struct {
 	set                            vk.DescriptorSet
 	images                         [3]vk.DescriptorImageInfo
 	motion                         vfxMotionFrame
+	overlay                        *viewUniforms
+	overlayPrepared                bool
 	buffers                        [2]vk.DescriptorBufferInfo
 	writes                         [3]vk.WriteDescriptorSet
 	barrier                        vk.MemoryBarrier
@@ -34,6 +35,8 @@ type gpuTemporal struct {
 
 type temporalKey struct {
 	view       *RenderView
+	target     *RenderTarget
+	viewSize   matrix.Vec2
 	revision   uint64
 	mask       RenderLayerMask
 	projection matrix.Mat4
@@ -59,43 +62,65 @@ func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 		!g.PhysicalDevice.FindGraphicsFamiliy().IsCompute || g.Painter.caches == nil || !g.Painter.caches.AssetDatabase().Exists(path) {
 		return
 	}
-	shader := newBuiltinComputeShader(path)
-	if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
-		g.destroyShaderHandleImpl(shader.RenderId)
-		return
+	if g.temporalShader == nil {
+		shader := newBuiltinComputeShader(path)
+		if g.CreateShader(shader, g.Painter.caches.AssetDatabase()) != nil {
+			g.destroyShaderHandleImpl(shader.RenderId)
+			return
+		}
+		g.temporalShader = shader
 	}
-	sets, pool, err := g.createDescriptorSet(shader.RenderId.descriptorSetLayout, 0)
+	sets, pool, err := g.createDescriptorSet(g.temporalShader.RenderId.descriptorSetLayout, 0)
 	if err != nil {
-		g.destroyShaderHandleImpl(shader.RenderId)
 		return
 	}
-	t.sets, t.pool, t.shader = sets, pool, shader
+	t.sets, t.pool = sets, pool
 	for i := range t.history {
 		t.history[i] = allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit|gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyDeviceLocalBit)
 		if t.history[i] == nil {
-			t.destroy(g)
-			t.tried = true
+			t.release(g, false)
 			return
 		}
 	}
 	t.width, t.height = w, h
 }
 
-func (t *gpuTemporal) destroy(g *GPUDevice) {
-	if t.shader != nil {
-		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(t.pool, validDescriptorSets(t.sets))
-		g.destroyShaderHandleImpl(t.shader.RenderId)
+func (g *GPUDevice) releaseTemporal(state *globalUniformBufferSet, deferFree bool) {
+	if t := state.temporal; t != nil {
+		t.release(g, deferFree)
+		state.temporal = nil
+	}
+}
+
+func (t *gpuTemporal) release(g *GPUDevice, deferFree bool) {
+	if t.overlay != nil {
+		if deferFree {
+			g.retireViewUniforms(t.overlay)
+		} else {
+			g.destroyViewUniforms(t.overlay)
+		}
+	}
+	if t.pool.IsValid() {
+		if deferFree {
+			g.LogicalDevice.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight + 1, pool: t.pool, sets: t.sets})
+		} else {
+			gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(t.pool, validDescriptorSets(t.sets))
+		}
 	}
 	for _, b := range t.history {
-		if b != nil {
+		if b == nil {
+			continue
+		}
+		if deferFree {
+			g.LogicalDevice.retireGeometryBlock(b)
+		} else {
 			b.destroy(g)
 		}
 	}
-	*t = gpuTemporal{}
+	*t = gpuTemporal{tried: true}
 }
 
 func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderData) {
-	w, h := int(u.ScreenSize[0]), int(u.ScreenSize[1])
 	// A project may supply its own opaque pass. Never jitter an incompatible
 	// attachment or issue a copy into an image without transfer usage.
 	pass := g.LogicalDevice.renderPassCache["opaque"]
@@ -103,10 +128,14 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 		return
 	}
 	color, pos := &pass.textures[0], &pass.textures[1]
+	// Target views render at the shared opaque extent before the final
+	// resize into the pane. Jitter and history use these source pixels.
+	w, h := color.Width, color.Height
 	attachments := pass.construction.AttachmentDescriptions
 	if attachments[0].Image.Usage&gpu_types.ImageUsageTransferDstBit == 0 ||
 		color.Key != "opaque.color" || pos.Key != "opaque.position" ||
-		color.Format != gpu_types.FormatR16g16b16a16Sfloat || color.Width != w || color.Height != h ||
+		color.Format != gpu_types.FormatR16g16b16a16Sfloat ||
+		(v.Target() == nil && (w != int(u.ScreenSize[0]) || h != int(u.ScreenSize[1]))) ||
 		pos.Width != w || pos.Height != h || attachments[0].Samples != gpu_types.SampleCount1Bit || attachments[1].Samples != gpu_types.SampleCount1Bit {
 		return
 	}
@@ -114,14 +143,17 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 	if !t.tried {
 		t.init(g, w, h)
 	}
-	if t.shader == nil || w != t.width || h != t.height || !t.sets[g.Painter.currentFrame].IsValid() {
+	if w != t.width || h != t.height || !t.sets[g.Painter.currentFrame].IsValid() {
 		return
 	}
 	t.jitter(v, u)
 }
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
-	key := temporalKey{v.View, v.Options.temporalRevision, v.LayerMask(), u.Projection, v.Options.Sky, v.Options.ClusteredLighting}
+	key := temporalKey{
+		view: v.View, target: v.Target(), viewSize: u.ScreenSize, revision: v.Options.temporalRevision,
+		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.ClusteredLighting,
+	}
 	t.push.valid = 0
 	if !t.ready || t.key != key {
 		t.phase = 0
@@ -135,9 +167,10 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	// Halton bases 2 and 3, centered over one eight-frame cycle.
 	offsets := [8]matrix.Vec2{{.5, 3}, {.25, 6}, {.75, 1}, {.125, 4}, {.625, 7}, {.375, 2}, {.875, 5}, {.0625, 8}}
 	offset := offsets[t.phase]
-	u.Projection[8] -= 2 * (offset[0] - .4453125) / u.ScreenSize[0]
-	u.Projection[9] -= 2 * (offset[1]/9 - .5) / u.ScreenSize[1]
+	u.Projection[8] -= 2 * (offset[0] - .4453125) / matrix.Float(t.width)
+	u.Projection[9] -= 2 * (offset[1]/9 - .5) / matrix.Float(t.height)
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
+	t.overlayPrepared = false
 	t.motion.reset(t.push.previous, u.Time)
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
@@ -181,7 +214,7 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	// Wait for earlier reads (including copy-out) before reusing a slot.
 	t.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit | vc.AccessColorAttachmentWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit | vc.AccessShaderWriteBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), compute, 0, 1, &t.barrier, 0, nil, 0, nil)
-	id := &t.shader.RenderId
+	id := &g.temporalShader.RenderId
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &t.set, 0, nil)
@@ -203,5 +236,6 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	vk.CmdCopyBufferToImage(cmd, vk.Buffer(t.history[t.dst].buffer.Handle), ib.Image, ib.NewLayout, 1, &t.region)
 	ib.OldLayout, ib.NewLayout = ib.NewLayout, ib.OldLayout
 	ib.SrcAccessMask, ib.DstAccessMask = ib.DstAccessMask, ib.SrcAccessMask
-	vk.CmdPipelineBarrier(cmd, transfer, vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, ib)
+	// Both compute post effects and the fragment compositor read this copy.
+	vk.CmdPipelineBarrier(cmd, transfer, compute|vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 0, nil, 0, nil, 1, ib)
 }

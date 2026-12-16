@@ -50,11 +50,10 @@ type rayHistory struct {
 
 func (h *rayHistory) resetHistory() { *h = rayHistory{} }
 
-// The editor's stage-main pane renders through the full opaque G-buffer,
-// then blits to a resizable target. Its own projection changes with the pane
-// aspect ratio. The swapchain view's TAA jitter is unrelated to this view.
-func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, target *RenderTarget, denoise bool) int {
-	if target == nil && temporal.active {
+// Only the current view's TAA knows whether a projection change is
+// subpixel jitter or a cut. Unjittered views track their own projection.
+func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, denoise bool) int {
+	if temporal != nil && temporal.active {
 		if temporal.push.valid == 0 {
 			h.resetHistory()
 		}
@@ -347,7 +346,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		return errors.New("missing ray query view uniforms")
 	}
 	u := (*GlobalShaderData)(state.mapped[slot])
-	phase := e.samplePhase(u, &g.temporal, g.rays.target, settings.Denoise)
+	phase := e.samplePhase(u, state.temporal, settings.Denoise)
 	e.push = rayPush(u, settings, phase)
 	if e.push.camera[3] == 0 || indirect == nil && e.push.sunlight[3] == 0 && e.push.shadows[0] == 0 && e.push.ao[0] == 0 && !settings.LocalShadows {
 		return nil

@@ -262,7 +262,8 @@ func (v *RenderView) SetClusteredLighting(enabled bool) {
 	v.options.ClusteredLighting = enabled
 }
 
-// SetTemporalAA enables camera reprojection on the default perspective HDR view.
+// SetTemporalAA enables camera reprojection on a perspective HDR view.
+// Each enabled target accumulates its own history at the opaque pass resolution.
 func (v *RenderView) SetTemporalAA(enabled bool) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()

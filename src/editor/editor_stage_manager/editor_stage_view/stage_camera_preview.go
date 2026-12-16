@@ -164,6 +164,9 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 			v.cameraPreview.renderView.SetSkyBake(cfg.BakeFor(v.manager.StageId(), runtime.GOOS))
 		}
 	}
+	if p.status.Entity != status.Entity || p.status.Source != status.Source {
+		p.renderView.ResetTemporalHistory()
+	}
 	v.cameraPreview.renderView.SetCamera(v.cameraPreview.camera)
 	p.status = status
 	v.bindCameraPreviewTexture()
@@ -226,12 +229,13 @@ func (v *StageView) ensureCameraPreviewRenderView() {
 		return
 	}
 	view, err := v.host.RenderViews.Create(rendering.RenderViewOptions{
-		Name:      stageCameraPreviewRenderName,
-		Target:    v.cameraPreview.target,
-		Camera:    v.cameraPreview.camera,
-		LayerMask: rendering.RenderLayerWorld,
-		Clear:     true,
-		Sort:      -90,
+		Name:       stageCameraPreviewRenderName,
+		Target:     v.cameraPreview.target,
+		Camera:     v.cameraPreview.camera,
+		LayerMask:  rendering.RenderLayerWorld,
+		TemporalAA: true,
+		Clear:      true,
+		Sort:       -90,
 	})
 	if err != nil {
 		slog.Error("failed to create stage camera preview render view", "error", err)

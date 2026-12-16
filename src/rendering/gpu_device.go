@@ -33,7 +33,7 @@ type GPUDevice struct {
 	pacing                     framePacing
 	timing                     atomic.Pointer[gpuTimer]
 	geometry                   geometryPool
-	temporal                   gpuTemporal
+	temporalShader             *Shader
 	shadowScroll               gpuShadowScroll
 	static                     staticInstanceCompute
 	vfx                        vfxCompute
@@ -55,12 +55,13 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	request postRequest
-	camera  cameraPlan
-	post    *postGPU
-	grade   gradeCache
-	sky     *skyGPU
-	lights  viewLights
+	temporal *gpuTemporal
+	request  postRequest
+	camera   cameraPlan
+	post     *postGPU
+	grade    gradeCache
+	sky      *skyGPU
+	lights   viewLights
 	viewUniforms
 }
 
@@ -253,7 +254,6 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 	g.static.feedbackFrame = 0
 	clear(g.passes.shadowCache[:])
 	g.shadowScroll.destroy(g)
-	g.temporal.destroy(g)
 	if g.rays != nil {
 		g.rays.destroy(g)
 	}
@@ -264,12 +264,13 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 		g.destroyShaderHandleImpl(g.skyShader.RenderId)
 		g.skyShader = nil
 	}
-	for _, shader := range []*Shader{g.shaftsShader, g.postShader, g.cameraShader} {
+	for _, shader := range []*Shader{g.shaftsShader, g.postShader, g.cameraShader, g.temporalShader} {
 		if shader != nil {
 			g.destroyShaderHandleImpl(shader.RenderId)
 		}
 	}
 	g.shaftsShader, g.postShader, g.cameraShader = nil, nil, nil
+	g.temporalShader = nil
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
@@ -281,6 +282,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releaseTemporal(state, false)
 	g.releasePost(state, false)
 	g.destroyViewUniforms(&state.viewUniforms)
 }
@@ -318,6 +320,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releaseTemporal(state, true)
 	g.releasePost(state, true)
 	g.retireViewUniforms(&state.viewUniforms)
 }
@@ -360,10 +363,28 @@ func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUnifor
 	return state, nil
 }
 
-func (g *GPUDevice) globalUniformBuffer(view *RenderView, frame int) (gpu_types.Buffer, error) {
+func (g *GPUDevice) globalUniformBuffer(view *RenderView, frame int, overlay bool) (gpu_types.Buffer, error) {
 	state, err := g.ensureGlobalUniformsForView(view)
 	if err != nil {
 		return gpu_types.Buffer{}, err
+	}
+	// Gizmos and markers are composited after the opaque resolve. Keep
+	// their raster positions aligned with picking throughout the cycle.
+	if t := state.temporal; overlay && t != nil && t.active {
+		if t.overlay == nil {
+			buffers := new(viewUniforms)
+			if err := g.allocateViewUniforms(buffers); err != nil {
+				return gpu_types.Buffer{}, err
+			}
+			t.overlay = buffers
+		}
+		if !t.overlayPrepared {
+			dst := (*GlobalShaderData)(t.overlay.mapped[frame])
+			*dst = *(*GlobalShaderData)(state.mapped[frame])
+			dst.Projection = t.key.projection
+			t.overlayPrepared = true
+		}
+		return t.overlay.buffers[frame], nil
 	}
 	return state.buffers[frame], nil
 }
@@ -481,11 +502,17 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		state.grade.apply(&ubo, profile)
 		indirect := view.Options.IndirectLighting
 		ubo.SceneIndirect = matrix.Vec4{max(0, indirect.Radius), max(0, indirect.Strength), max(0, indirect.Bounce), 0}
-		if view.Options.TemporalAA && view.Target() == nil && view.Name() == DefaultRenderViewName &&
-			view.IsEnabled() && viewCamera != nil && !viewCamera.IsOrthographic() &&
-			view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
-			g.temporal.prepare(g, view, &ubo)
+	}
+	if view.Options.TemporalAA && view.hasSky() && view.IsEnabled() &&
+		(view.Target() != nil || view.Name() == DefaultRenderViewName) &&
+		viewCamera != nil && !viewCamera.IsOrthographic() &&
+		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+		if state.temporal == nil {
+			state.temporal = new(gpuTemporal)
 		}
+		state.temporal.prepare(g, view, &ubo)
+	} else if state.temporal != nil {
+		g.releaseTemporal(state, true)
 	}
 	// Two unused std140 components keep existing material layouts stable.
 	if profile.MemoryMiB == 0 && g.rays != nil && (g.rays.defaults.ContactShadows || g.rays.defaults.DirectionalShadows || g.rays.defaults.indirect()) {

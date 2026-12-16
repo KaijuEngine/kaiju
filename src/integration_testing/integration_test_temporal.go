@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/gpu_types"
 )
 
 func init() { tests["temporal-aa"] = testTemporalAA }
@@ -36,6 +37,38 @@ func testTemporalAA(host *engine.Host) {
 	}
 	add(32, 0, matrix.ColorBlack())
 	add(1.5, .005, matrix.ColorRed())
+	// Render a smaller pane alongside the swapchain. Scaling alone can
+	// produce intermediate colors, so measure the pane's own baseline.
+	const width, height = 800, 450
+	target, err := host.RenderTargets.Create(rendering.RenderTargetOptions{
+		Name: "temporal-pane", Width: width, Height: height, Depth: true,
+		ColorFormat: gpu_types.FormatR8g8b8a8Unorm,
+	})
+	if err != nil {
+		panic(err)
+	}
+	pane, err := host.RenderViews.Create(rendering.RenderViewOptions{
+		Name: target.Name(), Target: target, Camera: host.PrimaryCamera(),
+		LayerMask: rendering.RenderLayerWorld, Clear: true, Sky: view.Options().Sky,
+	})
+	if err != nil {
+		panic(err)
+	}
+	capturePane := func() *image.RGBA {
+		img := image.NewRGBA(image.Rect(0, 0, width, height))
+		host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+			color, e := target.Texture(rendering.RenderTargetOutputColor)
+			if e != nil {
+				err = e
+				return
+			}
+			img.Pix, err = device.TextureRead(color)
+		})
+		if err != nil {
+			panic(err)
+		}
+		return img
+	}
 	capture := func() *image.RGBA {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
@@ -43,8 +76,7 @@ func testTemporalAA(host *engine.Host) {
 		}
 		return img
 	}
-	host.RunAfterFrames(24, func() {
-		base := capture()
+	check := func(name string, base, filtered *image.RGBA) {
 		x, y := base.Rect.Dx()/2, base.Rect.Dy()/2
 		hi, lo := int(base.RGBAAt(x, y).R), int(base.RGBAAt(2, 2).R)
 		if hi-lo < 60 {
@@ -60,20 +92,33 @@ func testTemporalAA(host *engine.Host) {
 			}
 			return count
 		}
+		before, after := partial(base), partial(filtered)
+		fmt.Printf("Temporal AA %s intermediate edge pixels %d -> %d\n", name, before, after)
+		// The projected edge length scales with the height of the image.
+		if after < before+100*base.Rect.Dy()/720 || filtered.RGBAAt(x, y) != base.RGBAAt(x, y) {
+			panic("temporal resolve failed edge or interior check")
+		}
+	}
+	host.RunAfterFrames(24, func() {
+		base, paneBase := capture(), capturePane()
 		view.SetTemporalAA(true)
+		pane.SetTemporalAA(true)
 		host.RunAfterFrames(32, func() {
-			filtered := capture()
-			before, after := partial(base), partial(filtered)
-			fmt.Printf("Temporal AA intermediate edge pixels %d -> %d\n", before, after)
-			if after < before+100 || filtered.RGBAAt(x, y) != base.RGBAAt(x, y) {
-				panic("temporal resolve failed edge or interior check")
-			}
+			check("swapchain", base, capture())
+			check("pane", paneBase, capturePane())
 			view.SetTemporalAA(false)
 			host.RunAfterFrames(12, func() {
 				if !slices.Equal(base.Pix, capture().Pix) {
 					panic("temporal AA did not restore unjittered image")
 				}
-				os.Exit(0)
+				check("pane alone", paneBase, capturePane())
+				pane.SetTemporalAA(false)
+				host.RunAfterFrames(12, func() {
+					if !slices.Equal(paneBase.Pix, capturePane().Pix) {
+						panic("temporal AA did not restore unjittered pane")
+					}
+					os.Exit(0)
+				})
 			})
 		})
 	})

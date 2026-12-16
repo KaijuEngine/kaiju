@@ -275,9 +275,8 @@ func TestRayHistorySubmissionAndViewport(t *testing.T) {
 	var h rayHistory
 	u := GlobalShaderData{Projection: matrix.Mat4Identity()}
 	taa := gpuTemporal{active: true, phase: 6}
-	viewport := newRenderTarget(RenderTargetOptions{Name: "stage-main", Width: 683, Height: 512}, nil)
 	for i := range 17 {
-		if got := h.samplePhase(&u, &taa, viewport, true); got != i%8 || h.dst != i%2 || h.ready != (i > 0) {
+		if got := h.samplePhase(&u, nil, true); got != i%8 || h.dst != i%2 || h.ready != (i > 0) {
 			t.Fatalf("editor history at frame %d: phase=%d dst=%d ready=%t", i, got, h.dst, h.ready)
 		}
 		h.next[0], h.recorded = matrix.Float(i+1), true
@@ -287,7 +286,7 @@ func TestRayHistorySubmissionAndViewport(t *testing.T) {
 		}
 	}
 	u.Projection[0] *= 2
-	if h.samplePhase(&u, &taa, viewport, true) != 0 || h.ready {
+	if h.samplePhase(&u, nil, true) != 0 || h.ready {
 		t.Fatal("pane resize kept stale history")
 	}
 	h.recorded = true
@@ -297,16 +296,16 @@ func TestRayHistorySubmissionAndViewport(t *testing.T) {
 		t.Fatal("missed frame did not invalidate history")
 	}
 	h.ready = true
-	if h.samplePhase(&u, &taa, nil, true) != taa.phase || h.ready {
+	if h.samplePhase(&u, &taa, true) != taa.phase || h.ready {
 		t.Fatal("TAA cut did not invalidate ray history")
 	}
 	taa.push.valid = 2
 	h.ready = true
-	if h.samplePhase(&u, &taa, nil, true) != taa.phase || !h.ready {
+	if h.samplePhase(&u, &taa, true) != taa.phase || !h.ready {
 		t.Fatal("TAA jitter broke reprojection")
 	}
 	taa.active = false
-	if h.samplePhase(&u, &taa, nil, false) != 0 {
+	if h.samplePhase(&u, &taa, false) != 0 {
 		t.Fatal("unfiltered rays should stay stable")
 	}
 }

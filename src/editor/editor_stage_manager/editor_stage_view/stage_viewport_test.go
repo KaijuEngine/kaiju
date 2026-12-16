@@ -333,6 +333,9 @@ func TestStageViewportSyncDestroysHiddenViewportRenderViews(t *testing.T) {
 		t.Fatal("the recreated viewport lost its geometry visualization")
 	}
 	perspective := view.ViewportRenderView(StageViewportPerspective)
+	if !perspective.Options().TemporalAA {
+		t.Fatal("perspective pane did not request temporal AA")
+	}
 	if perspective.GeometryView() != rendering.GeometryShaded || perspective.GeometryFrozen() {
 		t.Fatal("geometry visualization leaked to another viewport")
 	}
