@@ -7,8 +7,6 @@
 package engine_entity_data_audio
 
 import (
-	"log/slog"
-
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine_entity_data/content_id"
@@ -34,14 +32,6 @@ type PlaySoundEntityData struct {
 }
 
 func (c PlaySoundEntityData) Init(e *engine.Entity, host *engine.Host) {
-	if host.Audio() == nil || c.SoundId == "" {
-		return
-	}
-	clip, err := host.Audio().LoadSound(host.AssetDatabase(), string(c.SoundId))
-	if err != nil {
-		slog.Error("failed to load sound clip", "id", c.SoundId, "error", err)
-		return
-	}
-	player := &Player{Clip: clip, loop: c.Loop, volume: c.Volume, trigger: c.Trigger, delay: c.DelaySeconds, radius: c.Radius}
-	player.attach(host, e, SoundBindingKey())
+	player := &Player{loop: c.Loop, volume: c.Volume, trigger: c.Trigger, delay: c.DelaySeconds, radius: c.Radius}
+	player.load(host, e, string(c.SoundId), true)
 }

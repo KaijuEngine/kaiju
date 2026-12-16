@@ -47,7 +47,7 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/settings_workspace"
-	_ "kaijuengine.com/editor/editor_workspace/stage_workspace"
+	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/vfx_workspace"
 )
@@ -63,6 +63,7 @@ import (
 type Editor struct {
 	contentScan           contentScan
 	buildJobs             buildJobs
+	audioMonitor          *gameAudioMonitor
 	host                  *engine.Host
 	settings              editor_settings.Settings
 	project               project.Project
@@ -524,6 +525,11 @@ func (ed *Editor) update(deltaTime float64) {
 		ed.pollContent(deltaTime)
 	}
 	if ed.blurred > 0 {
+		// A modal such as the audio monitor blocks Stage input. Keep the
+		// read-only game feed draining so it can detect a closed game.
+		if w, ok := ed.currentWorkspace.(*stage_workspace.StageWorkspace); ok {
+			w.UpdateLiveGame()
+		}
 		return
 	}
 	if context_menu.IsOpen() {

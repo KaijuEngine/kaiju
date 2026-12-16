@@ -33,6 +33,10 @@ nav:
     - Design goals: engine/design_goals.md
     - Build from source: engine/build_from_source.md
     - Gameplay components: engine/gameplay_components.md
+    - Stage references: engine/stage_references.md
+    - Blender reimport: engine/blender_reimport.md
+    - Live game preview: engine/live_game_preview.md
+    - Audio diagnostics: engine/audio_diagnostics.md
     - Lua automation: engine/automation.md
     - Import project assets: engine/automation_assets.md
     - Author UI layouts: engine/automation_ui.md

@@ -667,6 +667,7 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 			w.Host.TextureCache().ReloadTexture(cc.Id(), textures.TextureFilterLinear)
 		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			editor_workspace.RefreshParticleMeshes(w.Host, cc)
+			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		}
 		w.loadEntryImage(w.selectedContent[i], &cc)
 	}
@@ -781,6 +782,9 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 	if cc, err := w.cache.Read(id); err == nil {
 		if !cc.Virtual {
 			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
+			if !cc.Missing && cc.Config.Mesh != nil && (strings.EqualFold(filepath.Ext(cc.Path), ".glb") || strings.EqualFold(filepath.Ext(cc.Path), ".gltf")) {
+				options = append(options, context_menu.ContextMenuOption{Label: "Review Blender reimport...", Call: func() { w.chooseModelExport(cc) }})
+			}
 			if cc.Missing {
 				options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
 			}

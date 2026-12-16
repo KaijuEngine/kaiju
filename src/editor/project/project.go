@@ -670,6 +670,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Waypoint{}), gameplay.Waypoint{}),
 		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Cover{}), gameplay.Cover{}),
 		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Pickup{}), gameplay.Pickup{}),
+		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.StageReference{}), gameplay.StageReference{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),

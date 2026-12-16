@@ -95,6 +95,27 @@ The game stays open across CLI calls. Keep the editor key in your shell environm
 
 To replay a route, run `& $kaiju test $route --attach --port $job.port --job $id --checkpoints $directory` before quitting. See [gameplay checkpoints](automation.md#gameplay-checkpoints) for recording reviewed baselines. On Windows, close a running game before replacing its executable.
 
+### Inspect the game while it runs
+
+Before launch, review any [Blender reimport](blender_reimport.md) and check
+[Stage references](stage_references.md) with `inspect stage.references`.
+After the job succeeds, run these commands before quitting the game. Keep
+the editor connection for Stage actions. Send game queries to the job port.
+
+```powershell
+& $kaiju eval "actions.run('stage.liveGamePreview',{jobId='$id'})" --attach
+& $kaiju eval "actions.run('stage.gamePreviewStatus')" --attach
+& $kaiju inspect game.audio --attach --port $job.port --job $id
+& $kaiju eval "actions.run('stage.stopGamePreview')" --attach
+```
+
+Wait for `action.data.state` to become `live` before capturing target
+`editor`. Stop polling on `disconnected` and check `action.data.error`.
+A paused game may need startup ticks before its audio bindings appear.
+See [Live game preview](live_game_preview.md) and
+[Audio diagnostics](audio_diagnostics.md) for camera snapshots, event
+history and temporary mixer controls.
+
 ### Check the build revision and recover failures
 
 Compare the debug and release jobs' `revision` values to check that both used the same saved project inputs. The SHA-256 digest covers game source, Content, project resource sources, project and lighting settings, the engine pin and Go workspace files. It excludes generated binding code and build products. Changes to the compiler or a custom engine checkout can still change the output. A failed compile, import or package operation leaves the previous executable and archive in place. Debug games read live assets, so their appearance can still change.

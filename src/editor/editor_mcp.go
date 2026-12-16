@@ -19,6 +19,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -283,6 +284,12 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		}
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
+			if result["kind"] == "Mesh" {
+				ed.events.OnContentRefreshed.Execute([]string{id})
+				if cc, err := ed.Cache().Read(id); err == nil {
+					editor_workspace.RefreshParticleMeshes(ed.host, cc)
+				}
+			}
 			ed.events.OnContentChangesSaved.Execute(id)
 		}
 		if err := ed.project.PackageDebug(); err != nil {
@@ -491,10 +498,12 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 		if !p.Save {
 			return errors.New("save permission required")
 		}
+	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor:
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
 		ActionStageSpawnSound, ActionStageSpawnMusic, ActionStagePreviewAudio, ActionStageStopAudio,
 		ActionStageSpawnPatrol, ActionStageSpawnCover, ActionStageSpawnPickup,
+		ActionStageSpawnReference, ActionStageCheckReferences,
 		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,

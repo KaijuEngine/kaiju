@@ -686,6 +686,17 @@ use `kaiju.material.apply{entity="Bottle",path="Content/Lagoon.material"}`
 to change a mesh in Stage. Stage history and stage persistence are separate
 from saving the material.
 
+## From imported assets to a running game
+
+1. [Place or refresh a Blender hierarchy](blender_reimport.md) with
+   `assets.place_model` or review `assets.plan_reimport` before `assets.reimport`.
+2. [Bind Stage roles to Go](stage_references.md) and inspect
+   `kaiju.stage.references{}` for broken targets before launching.
+3. [Preview a live game with the HUD](live_game_preview.md) in Stage and
+   capture a camera snapshot from a running development build.
+4. [Inspect audio sources and triggers](audio_diagnostics.md) in the monitor
+   or use `kaiju.game.audio{}` to check a cue across simulation ticks.
+
 ## Extend automation
 
 Keep the four MCP tools stable. `src/automation/mcp` handles the protocol and transports, `automation/session` serializes requests and builds Lua bindings, and `automation/scripting` limits the VM and converts values.

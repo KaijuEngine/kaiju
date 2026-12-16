@@ -125,6 +125,19 @@ keys and modifiers. Release any held keys and reset axes after the test.
 
 ## Simulation and diagnostics
 
+For a rendered HUD and its camera metadata, capture target `game` on the driver.
+With an editor launch, use [Live game preview](../../docs/engine/live_game_preview.md)
+to monitor the game in Stage. Keep preview actions on the editor connection.
+Check `kaiju.stage.references{}` in the authoring session before launch.
+
+If the game advertises `game.audio`, read `kaiju.game.audio{}` before sending
+input. Query `kaiju.game.audio{after=before.cursor,trigger="loot"}` afterward.
+Check historyLost, playback events, errors and stream time. A started voice alone
+cannot establish audible output. Preserve `before.mixer.trim` and restore it via
+`kaiju.game.audio_mix(before.mixer.trim)` after temporary attenuation. The attached
+editor offers `actions.run("stage.audioMonitor")`. See
+[Audio diagnostics](../../docs/engine/audio_diagnostics.md).
+
 Find entities using `kaiju.game.list({query="Player"})` and inspect an ID or
 unique name with `kaiju.game.find("Player")`. Fixed steps pause the simulation.
 While paused, an input frame advances the simulation by one tick. Restore

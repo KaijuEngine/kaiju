@@ -556,6 +556,11 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 			},
 		},
 	}
+	if key == "" {
+		if cc, err := w.ed.Cache().Read(id); err == nil && supportsModelLayout(cc) {
+			options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
+		}
+	}
 	w.ed.BlurInterface()
 	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
 }

@@ -1,0 +1,307 @@
+package editor
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine/ui/markup/document"
+	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
+	"kaijuengine.com/platform/audio"
+)
+
+type audioSnapshot struct {
+	Backend string
+	Mixer   struct {
+		Sound, Music             float32
+		MusicVoices, SoundVoices int
+		Trim                     audio.DiagnosticMix
+	}
+	Sources   []stageaudio.SourceStatus
+	Events    []stageaudio.AudioEvent
+	Cursor    uint64
+	Truncated bool
+}
+
+type gameAudioMonitor struct {
+	ed                          *Editor
+	call                        mcp.Handler
+	manager                     ui.Manager
+	doc                         *document.Document
+	cancel                      context.CancelFunc
+	queued                      map[string]any
+	data                        audioSnapshot
+	events, frozen, busy, ready bool
+	page                        int
+}
+
+const audioRows = 8
+
+func (ed *Editor) showAudioMonitor() error {
+	if ed.audioMonitor != nil {
+		return nil
+	}
+	call, _, connectErr := ed.liveGameClient("")
+	m := &gameAudioMonitor{ed: ed, call: call}
+	m.manager.Init(ed.host)
+	cfg := struct {
+		Buses []string
+		Rows  [audioRows]int
+	}{Buses: []string{"Master", "Music", "Sound"}}
+	for i := range cfg.Rows {
+		cfg.Rows[i] = i
+	}
+	doc, err := markup.DocumentFromHTMLAsset(&m.manager, "editor/ui/overlay/audio_monitor.go.html", cfg, map[string]func(*document.Element){
+		"closeMonitor": m.close,
+		"sources":      func(*document.Element) { m.events = false; m.page = 0; m.draw() },
+		"events":       func(*document.Element) { m.events = true; m.page = 0; m.draw() },
+		"next":         func(*document.Element) { m.page++; m.draw() },
+		"previous":     func(*document.Element) { m.page--; m.draw() },
+		"pause": func(*document.Element) {
+			m.frozen = !m.frozen
+			m.text("pause", map[bool]string{true: "Resume", false: "Freeze"}[m.frozen])
+		},
+		"level": m.level,
+		"reset": func(*document.Element) {
+			if m.ready {
+				m.data.Mixer.Trim = audio.DiagnosticMix{Master: 1, Music: 1, Sound: 1}
+				m.changeMix()
+			}
+		},
+	})
+	if err != nil {
+		m.manager.Shutdown()
+		return err
+	}
+	m.doc = doc
+	ed.audioMonitor = m
+	ed.BlurInterface()
+	m.draw()
+	if connectErr != nil {
+		m.text("status", connectErr.Error())
+		return nil
+	}
+	m.poll()
+	return nil
+}
+
+func (m *gameAudioMonitor) close(*document.Element) {
+	if m.ed.audioMonitor != m {
+		return
+	}
+	m.ed.audioMonitor = nil
+	if m.cancel != nil {
+		m.cancel()
+	}
+	m.doc.Destroy()
+	m.manager.Shutdown()
+	m.ed.FocusInterface()
+}
+
+func (m *gameAudioMonitor) text(id, value string) {
+	e, _ := m.doc.GetElementById(id)
+	l := e.InnerLabel()
+	if e.UI.IsType(ui.ElementTypeButton) {
+		l = e.UI.ToButton().Label()
+	}
+	if l != nil && l.Text() != value {
+		l.SetText(value)
+	}
+}
+
+func (m *gameAudioMonitor) poll() {
+	if m.ed.audioMonitor != m || m.call == nil {
+		return
+	}
+	if !m.frozen {
+		m.fetch(nil)
+	}
+	m.ed.host.RunAfterTime(400*time.Millisecond, m.poll)
+}
+
+func (m *gameAudioMonitor) level(el *document.Element) {
+	if !m.ready {
+		return
+	}
+	t := &m.data.Mixer.Trim
+	var v *float32
+	switch el.Attribute("data-bus") {
+	case "Master":
+		v = &t.Master
+	case "Music":
+		v = &t.Music
+	case "Sound":
+		v = &t.Sound
+	default:
+		return
+	}
+	step := 1
+	if el.Attribute("data-step") == "-1" {
+		step = -1
+	}
+	*v = float32(min(10, max(0, int(*v*10+.5)+step))) / 10
+	m.changeMix()
+}
+
+// Coalesce rapid button presses while a previous request is in flight.
+func (m *gameAudioMonitor) changeMix() {
+	t := m.data.Mixer.Trim
+	m.queued = map[string]any{"master": t.Master, "music": t.Music, "sound": t.Sound}
+	m.draw()
+	m.fetch(m.queued)
+}
+
+// Never block the editor on a stalled or exiting game. Bind this monitor to
+// one job for its lifetime so a queued change cannot land on a new launch.
+func (m *gameAudioMonitor) fetch(levels map[string]any) {
+	if m.call == nil || m.busy {
+		return
+	}
+	m.queued = nil
+	m.busy = true
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	m.cancel = cancel
+	call := m.call
+	host := m.ed.host
+	go func() {
+		defer cancel()
+		data, err := readGameAudio(ctx, call, levels)
+		host.RunOnMainThread(func() {
+			if m.ed.audioMonitor != m {
+				return
+			}
+			m.busy = false
+			if err != nil {
+				m.text("status", "Game audio unavailable. "+err.Error())
+				m.ready = false
+				m.call = nil
+				return
+			}
+			if m.queued != nil {
+				m.fetch(m.queued)
+				return
+			}
+			if !m.frozen || levels != nil {
+				m.data = data
+				m.ready = true
+				m.draw()
+			}
+		})
+	}()
+}
+
+func readGameAudio(ctx context.Context, call mcp.Handler, levels map[string]any) (audioSnapshot, error) {
+	var response struct{ Result audioSnapshot }
+	if levels != nil {
+		raw, err := json.Marshal(map[string]any{"script": "return kaiju.game.audio_mix(kaiju.params())", "params": levels})
+		if err != nil {
+			return audioSnapshot{}, err
+		}
+		if _, err = call(ctx, "execute", raw); err != nil {
+			return audioSnapshot{}, err
+		}
+	}
+	res, err := call(ctx, "inspect", json.RawMessage(`{"query":"game.audio","limit":500}`))
+	if err != nil {
+		return audioSnapshot{}, err
+	}
+	raw, err := json.Marshal(res.Data)
+	if err != nil {
+		return audioSnapshot{}, err
+	}
+	if err = json.Unmarshal(raw, &response); err != nil {
+		return audioSnapshot{}, err
+	}
+	if response.Result.Backend == "" {
+		return audioSnapshot{}, errors.New("missing game.audio response")
+	}
+	return response.Result, nil
+}
+
+func monitorRow(s stageaudio.SourceStatus, event string) (state, name, level string) {
+	trigger := s.Trigger
+	if trigger == "" {
+		trigger = "autoplay"
+	}
+	name = fmt.Sprintf("%s  /  %s  /  %s", s.Name, trigger, s.Clip)
+	level = fmt.Sprintf("%s   gain %.2f", s.Kind, s.Gain)
+	if s.Voice != 0 {
+		level = fmt.Sprintf("#%d   %.1fs   %.2f", s.Voice, s.StreamTime, s.Gain)
+	}
+	switch {
+	case event != "":
+		state = event
+	case s.Error != "":
+		state = "Failed"
+	case !s.EntityActive:
+		state = "Inactive"
+	case s.Pending:
+		state = fmt.Sprintf("Pending %.2fs", s.Remaining)
+	case s.Playing && s.Gain == 0:
+		state = "Silent"
+	case s.Playing:
+		state = "Playing"
+	default:
+		state = "Idle"
+	}
+	if s.Error != "" {
+		name = s.Name + "  /  " + s.Error
+	}
+	return
+}
+
+func (m *gameAudioMonitor) draw() {
+	d := m.data
+	t := d.Mixer.Trim
+	if m.ready {
+		m.text("status", fmt.Sprintf("%s    Music   %d voices at %.0f%%     Sound   %d voices at %.0f%%", d.Backend, d.Mixer.MusicVoices, d.Mixer.Music*100, d.Mixer.SoundVoices, d.Mixer.Sound*100))
+	}
+	for name, gain := range map[string]float32{"Master": t.Master, "Music": t.Music, "Sound": t.Sound} {
+		label := name
+		if m.ready && d.Backend != "unavailable" {
+			label = fmt.Sprintf("%s %.0f%%", name, gain*100)
+		}
+		m.text(name, label)
+	}
+	n := len(d.Sources)
+	summary := fmt.Sprintf("%d Stage sources", n)
+	if d.Truncated {
+		summary += " (more via game.audio filter)"
+	}
+	if m.events {
+		n = len(d.Events)
+		summary = fmt.Sprintf("%d of %d events, newest first", n, d.Cursor)
+	}
+	m.text("summary", summary)
+	pages := max(1, (n+audioRows-1)/audioRows)
+	m.page = min(pages-1, max(m.page, 0))
+	m.text("page", fmt.Sprintf("%d / %d", m.page+1, pages))
+	for i := range audioRows {
+		row, _ := m.doc.GetElementById(fmt.Sprint("row", i))
+		j := m.page*audioRows + i
+		if j >= n {
+			row.UI.Hide()
+			continue
+		}
+		row.UI.Show()
+		var status, name, gain string
+		if m.events {
+			e := d.Events[n-1-j]
+			status, name, gain = monitorRow(e.SourceStatus, fmt.Sprintf("%d  %s", e.Tick, e.Event))
+		} else {
+			status, name, gain = monitorRow(d.Sources[j], "")
+		}
+		for k, v := range []string{status, name, gain} {
+			cell := row.Children[k]
+			if l := cell.InnerLabel(); l.Text() != v {
+				l.SetText(v)
+				cell.SetAttribute("title", v)
+			}
+		}
+	}
+}

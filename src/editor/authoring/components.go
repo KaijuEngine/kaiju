@@ -39,6 +39,7 @@ var componentTypes = map[string]engine.EntityData{
 	"waypoint":         gameplay.Waypoint{},
 	"cover":            gameplay.Cover{},
 	"pickup":           gameplay.Pickup{},
+	"reference":        gameplay.StageReference{},
 	"light":            light.LightEntityData{},
 	"materialResponse": response.MaterialResponse{},
 	"effect":           effect.EffectEntityData{},

@@ -37,6 +37,9 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	if err := json.Unmarshal(rawData, &ss); err != nil {
 		return rawData, err
 	}
+	if err := CheckStageReferences(ss).Err(); err != nil {
+		return rawData, fmt.Errorf("stage %q: %w", ss.Id, err)
+	}
 	s := stages.Stage{}
 	s.FromMinimized(ss)
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error

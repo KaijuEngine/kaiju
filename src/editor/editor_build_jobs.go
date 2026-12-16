@@ -132,8 +132,11 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	if sm.IsNew() && job.WillSave && req.Source == editor_action.SourceMCP {
 		return job, errors.New("save the new stage with a name before building")
 	}
-	if job.AIDriver && job.Play && (req.Source != editor_action.SourceMCP || ed.settings.MCP.APIKey == "") {
-		return job, errors.New("an instrumented launch requires editor automation and its configured MCP key")
+	if job.AIDriver && job.Play {
+		interactive := req.Source == editor_action.SourceMenu || req.Source == editor_action.SourcePalette
+		if (!interactive && req.Source != editor_action.SourceMCP) || ed.settings.MCP.APIKey == "" {
+			return job, errors.New("an instrumented launch requires the editor UI or MCP and its configured key")
+		}
 	}
 	job.Stage = ed.project.Settings.EntryPointStage
 	if job.currentStage || job.Stage == "" {
@@ -191,6 +194,12 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 }
 
 func (ed *Editor) runBuild(job buildJob, token string) {
+	if job.Play {
+		if err := ed.project.ValidateStageReferences(job.Stage); err != nil {
+			ed.buildJobs.finish(job, err)
+			return
+		}
+	}
 	var tags []string
 	if job.Mode == "debug" {
 		tags = append(tags, "debug")

@@ -1,0 +1,61 @@
+# Place a Blender model and review a reimport
+
+Export a GLB into the project's **Imports** directory. Keep object names unique. Use glTF nodes for collections, for example empties parenting the meshes, so the exporter records the hierarchy. Keep mesh origins and local translation, rotation and scale. Export vertex colors for a painted material. Use a self-contained GLB when updating buffers or images.
+
+## In the editor
+
+1. Import the model in **Content**. Stage also works with existing imported models.
+2. In the Stage content panel, right-click the model and choose **Place Blender hierarchy**. Kaiju creates a root at the editor focus, preserves the exported local transforms and mesh ancestors, and creates a child for each additional material part. Linked static objects use a shared mesh reference. The entire placement is one undo operation. Existing drag and drop is unchanged.
+3. Customize the entities in Stage. Save the stage. Export the next version from Blender into Imports.
+4. In **Content**, right-click the destination model and select **Review Blender reimport...**. Enter the project-relative export path, such as `Imports/Crew.glb`. Review the affected instances in the open stage, changed names, new parts and local pose changes. Choose **Reimport** to replace the Content model outside Stage undo. Cancel to leave it alone.
+5. If a renamed part is missing, choose **Map missing part**. Enter the corresponding incoming key and review again. Kaiju records the new object and mesh names against the original key on success. The next review prefills the last successful source path. Save or commit the source and Content manifest together. The ordinary Reload button and automatic watching of files under Content still perform direct refreshes. To review before replacement, export to Imports.
+
+Reimport refreshes cached geometry and the picking bounds for each open Stage instance. It keeps the model ID, surviving part keys, entity IDs, names, transforms, materials, shader overrides and components. New parts are available in Content. Reimport does not create or delete entities, reparent existing instances, or reset customized transforms to new source poses.
+
+## With Lua or MCP
+
+Use `inspect session` first. Check for Stage, assets and save access. Use separate calls for importing, placing, planning and applying. Pass `--allow-save` to headless commands that write. The live editor owns the write lock on an open project.
+
+To place a previously imported model with a shared project material, run the following in a Stage session. Omit `material` to use each part's imported default. Omit `linked` or set it to false to give linked nodes independent mesh keys. The editor menu enables linked placement.
+
+```lua
+local m = kaiju.assets.place_model{
+    id="Content/Crew.glb", name="Patrol",
+    position=vec3(2,0,1), linked=true,
+    material="Content/Enamel.material"
+}
+return {root=m.id, instances=m.instances}
+```
+
+This is a Stage edit. Review and save normally. A one-shot headless script must call `kaiju.stage.current():save("Main")` before returning to persist a new stage. A second placement creates another independent set of entities. Optional root fields include `parent` (ID), `rotation` and `scale`.
+
+Preview an update without writing.
+
+```lua
+return kaiju.assets.plan_reimport{
+    id="Content/Crew.glb",
+    source="Imports/Crew.glb"
+}
+```
+
+Inspect `sourceChanged`, `instances`, `incoming`, `parts`, `added`, `removed`, `renamed`, `moved`, `materials`, `canApply` and `revision`. The instance list covers the current stage. A source byte change can modify vertices without changing the part list. The review compares part metadata.
+
+If a Blender rename would orphan an old key, plan again with `remap={chief="guard"}` to bind the incoming normalized key `chief` to the old key `guard`. A mapping requires an unambiguous existing target. Removed parts block replacement until restored or remapped. To change imported defaults, include a shared project `material` in the plan. Existing instances keep their Stage material assignments.
+
+Apply a reviewed plan by repeating its exact options and passing its revision in a separate call.
+
+```lua
+kaiju.assets.reimport{
+    id="Content/Crew.glb", source="Imports/Crew.glb",
+    revision=kaiju.params().revision
+}
+```
+
+Read `action.id` and `action.parts` in the result. A changed export, destination, recipe or tracked manifest invalidates the revision. Once the export path and part assignments are saved, subsequent plans can omit those options.
+
+## Scope
+
+- Use GLB or glTF with project-relative dependencies. Existing external companion files with different bytes are protected against replacement. Use GLB or new companion names.
+- Placement targets static hierarchies with TRS nodes. It imports every mesh-bearing branch and its ancestors. Matrix-only nodes, rig construction, constraints, animation controllers and Blender-specific collection metadata need authoring outside this operation.
+- Shared references continue to follow the same canonical part. To unlink a duplicate, assign a distinct part in Stage. Re-export skinned or animated content with compatible bindings.
+- A bare model ID resolves the first part. Keep it first when expanding an existing single-part model. Prefer keyed references for new models.

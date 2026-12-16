@@ -34,6 +34,7 @@ type ProjectImport struct {
 	inputs                       map[string][]byte // destination -> validated bytes
 	existing                     map[string]bool
 	manifests                    map[string][]byte
+	replacement                  *meshReplacement
 }
 
 const importBudget = 256 << 20
@@ -42,6 +43,10 @@ const importBudget = 256 << 20
 func (p *ProjectImport) SourceText() string { return string(p.inputs[p.Path]) }
 
 func PlanProjectImport(root *pfs.FileSystem, source, destination string) (*ProjectImport, error) {
+	return planProjectImport(root, source, destination, nil)
+}
+
+func planProjectImport(root *pfs.FileSystem, source, destination string, replacement *meshReplacement) (*ProjectImport, error) {
 	if err := ValidateSourcePath(root, source); err != nil {
 		return nil, err
 	}
@@ -59,7 +64,7 @@ func PlanProjectImport(root *pfs.FileSystem, source, destination string) (*Proje
 		return nil, CategoryNotFoundError{Path: source}
 	}
 	plan := &ProjectImport{
-		Source: source, Path: destination, Kind: cat.TypeName(), root: root,
+		Source: source, Path: destination, Kind: cat.TypeName(), root: root, replacement: replacement,
 		inputs: map[string][]byte{}, existing: map[string]bool{},
 		manifests: map[string][]byte{}, Dependencies: []string{},
 	}
@@ -113,7 +118,14 @@ func (p *ProjectImport) add(source, dest string) error {
 	if err := validateImport(source, raw); err != nil {
 		return fmt.Errorf("invalid %s: %w", source, err)
 	}
-	if source == dest {
+	if p.replacement != nil && dest == p.Path {
+		old, err := p.root.ReadFile(dest)
+		if err != nil {
+			return err
+		}
+		p.replacement.previous = sha256.Sum256(old)
+		p.existing[dest] = true
+	} else if source == dest {
 		p.existing[dest] = true
 	} else if info, err := p.root.Stat(dest); err == nil {
 		if info.Size() != int64(len(raw)) {

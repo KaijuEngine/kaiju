@@ -34,6 +34,8 @@ func init() { addCategory(Mesh{}) }
 // are assigned to the meshes. The textures will be imported as dependencies.
 type Mesh struct{}
 type MeshConfig struct {
+	// Project-relative Blender export used by reviewed reimports.
+	ReimportSource      string `json:",omitempty"`
 	VirtualizedGeometry string `json:",omitempty"`
 	// Foliage opts static MASK sections into coverage-preserving geometry
 	// cooking. It does not select or replace the authored cutout material.

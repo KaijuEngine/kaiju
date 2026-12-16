@@ -6,7 +6,10 @@
 
 package aidriver
 
-import "kaijuengine.com/matrix"
+import (
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/matrix"
+)
 
 type sizeXY struct {
 	Width  int `json:"width"`
@@ -48,6 +51,13 @@ type cameraState struct {
 	Projection   matrix.Mat4 `json:"projection"`
 }
 
+func describeCamera(cam cameras.Camera) *cameraState {
+	if cam == nil {
+		return nil
+	}
+	return &cameraState{cam.Position(), cam.LookAt(), cam.Up(), cam.Width(), cam.Height(), cam.NearPlane(), cam.FarPlane(), cam.IsOrthographic(), cam.Projection()}
+}
+
 func computeScale(winW, winH, fbW, fbH int) scaleXY {
 	sx, sy := float32(1), float32(1)
 	if winW > 0 {
@@ -68,12 +78,8 @@ func (c *stateCommand) apply(d *driver) {
 	winW := d.host.Window.Width()
 	winH := d.host.Window.Height()
 	fbW, fbH := d.framebufferSize(winW, winH)
-	var camera *cameraState
-	if cam := d.host.PrimaryCamera(); cam != nil {
-		camera = &cameraState{cam.Position(), cam.LookAt(), cam.Up(), cam.Width(), cam.Height(), cam.NearPlane(), cam.FarPlane(), cam.IsOrthographic(), cam.Projection()}
-	}
 	c.reply <- stateResponse{
-		Camera:          camera,
+		Camera:          describeCamera(d.host.PrimaryCamera()),
 		Simulation:      simulationState(d.host),
 		Runtime:         d.host.Runtime(),
 		Physics:         d.host.Physics().IsActive(),

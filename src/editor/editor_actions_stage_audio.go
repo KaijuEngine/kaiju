@@ -6,10 +6,12 @@ import (
 )
 
 const (
-	ActionStageSpawnSound   editor_action.ActionID = "stage.spawnSound"
-	ActionStageSpawnMusic   editor_action.ActionID = "stage.spawnMusic"
-	ActionStagePreviewAudio editor_action.ActionID = "stage.previewAudio"
-	ActionStageStopAudio    editor_action.ActionID = "stage.stopAudio"
+	ActionStageAudioMonitor      editor_action.ActionID = "stage.audioMonitor"
+	ActionStageCloseAudioMonitor editor_action.ActionID = "stage.closeAudioMonitor"
+	ActionStageSpawnSound        editor_action.ActionID = "stage.spawnSound"
+	ActionStageSpawnMusic        editor_action.ActionID = "stage.spawnMusic"
+	ActionStagePreviewAudio      editor_action.ActionID = "stage.previewAudio"
+	ActionStageStopAudio         editor_action.ActionID = "stage.stopAudio"
 )
 
 func init() {
@@ -26,6 +28,8 @@ func registerStageAudioActions(ed *Editor, mustRegister editorActionRegistrar) {
 		{ActionStageSpawnMusic, "Spawn Music", "Creates a music source at the stage focus.", editor_action.UndoPolicyManaged},
 		{ActionStagePreviewAudio, "Audition Audio", "Plays the first sound or music on the selected entity.", editor_action.UndoPolicyNone},
 		{ActionStageStopAudio, "Stop Audio Preview", "Stops the stage audition.", editor_action.UndoPolicyNone},
+		{ActionStageAudioMonitor, "Game audio monitor", "Inspect the latest instrumented game's sources, voices, mix and event history.", editor_action.UndoPolicyNone},
+		{ActionStageCloseAudioMonitor, "Close game audio monitor", "Dismiss the monitor without changing the game mix.", editor_action.UndoPolicyNone},
 	} {
 		mustRegister(editor_action.Definition{
 			ID: item.id, Label: item.label, Description: item.description, UndoPolicy: item.undo,
@@ -37,6 +41,16 @@ func registerStageAudioActions(ed *Editor, mustRegister editorActionRegistrar) {
 func (ed *Editor) actionStageAudio(_ editor_action.Context, req editor_action.Request) editor_action.Result {
 	w := ed.StageWorkspace()
 	switch req.ID {
+	case ActionStageCloseAudioMonitor:
+		if ed.audioMonitor != nil {
+			ed.audioMonitor.close(nil)
+		}
+		return editor_action.Success("closed game audio monitor")
+	case ActionStageAudioMonitor:
+		if err := ed.showAudioMonitor(); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		return editor_action.Success("opened game audio monitor")
 	case ActionStagePreviewAudio:
 		if err := w.PreviewAudio(); err != nil {
 			return editor_action.Failure(err.Error())

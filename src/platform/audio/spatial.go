@@ -28,7 +28,7 @@ func (a *Audio) Play3D(clip *AudioClip, position matrix.Vec3, inner, outer, gain
 	if !ok || clip == nil || !clip.isSFX || !(inner > 0 && outer > inner && gain >= 0 && gain <= 1) {
 		return InvalidVoiceHandle
 	}
-	h := b.playSpatial(clip, position, inner, outer, gain*a.sfxVolume, loop)
+	h := b.playSpatial(clip, position, inner, outer, gain*a.BusGain(true), loop)
 	if h != InvalidVoiceHandle {
 		a.trackGain(&a.soundGains, h, gain)
 	}
@@ -44,7 +44,7 @@ func (a *Audio) Move3D(h VoiceHandle, pos matrix.Vec3, inner, outer, gain float3
 		b.moveSpatial(h, pos, inner, outer)
 		if previous != gain {
 			a.soundGains[h] = gain
-			a.platform.setVolume(h, gain*a.sfxVolume)
+			a.platform.setVolume(h, gain*a.BusGain(true))
 		}
 	}
 }
@@ -55,7 +55,7 @@ func (a *Audio) PlayMusicVoice(clip *AudioClip, gain float32) VoiceHandle {
 	if a.platform == nil || clip == nil || clip.isSFX || !(gain >= 0 && gain <= 1) {
 		return InvalidVoiceHandle
 	}
-	h := a.platform.play(clip, gain*a.bgmVolume)
+	h := a.platform.play(clip, gain*a.BusGain(false))
 	if h != InvalidVoiceHandle {
 		a.platform.setLooping(h, true)
 		a.trackGain(&a.musicGains, h, gain)
@@ -66,7 +66,7 @@ func (a *Audio) PlayMusicVoice(clip *AudioClip, gain float32) VoiceHandle {
 func (a *Audio) SetMusicVoiceGain(h VoiceHandle, gain float32) {
 	if _, ok := a.musicGains[h]; ok && gain >= 0 && gain <= 1 {
 		a.musicGains[h] = gain
-		a.platform.setVolume(h, gain*a.bgmVolume)
+		a.platform.setVolume(h, gain*a.BusGain(false))
 	}
 }
 

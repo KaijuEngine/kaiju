@@ -79,6 +79,10 @@ func NewSession(host *engine.Host) session.Session {
 	s.Capabilities = append(s.Capabilities, "lighting")
 	s.Operations = append(s.Operations, lightingOperations...)
 	if build.Ai_driver {
+		s.Capabilities = append(s.Capabilities, "game.audio")
+		s.Operations = append(s.Operations,
+			session.Operation{Name: "game.audio", Effect: session.Read, Bind: true, Usage: "kaiju.game.audio{after=0} returns sources, events, cursor, historyLost and mixer. Optional id (entity ID or name), trigger and limit (1..500 sources). Events are the newest 128 Stage playback transitions."},
+			session.Operation{Name: "game.audio_mix", Effect: session.Command, Bind: true, Usage: "kaiju.game.audio_mix{music=0, sound=1, master=1} attenuates live game audio only. Optional linear levels 0..1. Use {reset=true} to clear diagnostic attenuation."})
 		s.Capabilities = append(s.Capabilities, "game.ui")
 		s.Operations = append(s.Operations, session.Operation{Name: "game.ui", Effect: session.Read, Bind: true, Usage: "kaiju.game.ui{asset='screenID',path='root/button',after=0} lists loaded .kui screens, focus, window-space centers and completed Go actions after a sequence. Optional instance, limit."})
 	}
@@ -124,6 +128,10 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "game.audio", "game.audio_mix":
+		if build.Ai_driver {
+			return b.inspectAudio(name, data)
+		}
 	case "render.settings", "render.configure", "render.reset", "render.capabilities", "render.profile":
 		return b.render(name, a)
 	case "game.ui":
@@ -253,6 +261,7 @@ func Capture(ctx context.Context, h *engine.Host, a session.Args) (mcp.Result, e
 		pixels        []byte
 		width, height int
 		frame         engine.FrameId
+		camera        *cameraState
 		err           error
 	}
 	r, err := dispatch(ctx, h, func(ch chan shot) {
@@ -262,7 +271,7 @@ func Capture(ctx context.Context, h *engine.Host, a session.Args) (mcp.Result, e
 					return
 				}
 				pixels, w, height, err := readDevicePixels(device)
-				ch <- shot{pixels, w, height, frame.ID, err}
+				ch <- shot{pixels, w, height, frame.ID, describeCamera(h.PrimaryCamera()), err}
 			})
 		})
 	})
@@ -273,5 +282,9 @@ func Capture(ctx context.Context, h *engine.Host, a session.Args) (mcp.Result, e
 		return mcp.Result{}, r.err
 	}
 	png, err := encodePNG(r.pixels, r.width, r.height)
-	return mcp.Result{PNG: png, Data: session.Args{"width": r.width, "height": r.height, "frame": r.frame}}, err
+	meta := session.Args{"width": r.width, "height": r.height, "frame": r.frame}
+	if opts.Target == "game" {
+		meta["camera"] = r.camera
+	}
+	return mcp.Result{PNG: png, Data: meta}, err
 }

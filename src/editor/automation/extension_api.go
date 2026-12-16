@@ -102,6 +102,8 @@ func extensionClasses() map[string][]luaField {
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
+		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string")},
+		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("material", "string"), opt("linked", "boolean")},
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
 		"KaijuRenderProbe":    {opt("probe", "boolean")},
@@ -171,6 +173,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	if op.Bind {
 		options, result, optional := "table", "any", true
 		switch op.Name {
+		case "stage.references":
+			return []luaFunction{fn("kaiju.stage.references", "table")}
 		case "extensions.list", "components.list", "animation.list":
 			options, result = "KaijuList", "table[]"
 		case "extensions.describe", "components.describe", "animation.get", "ui.remove":
@@ -187,6 +191,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFrame", "table", false
 		case "assets.plan_import":
 			options, result, optional = "KaijuImport", "table", false
+		case "assets.plan_reimport":
+			options, result, optional = "KaijuModelReview", "table", false
+		case "assets.place_model":
+			options, result, optional = "KaijuModelPlacement", "table", false
 		case "render.capabilities":
 			options, result, optional = "KaijuRenderProbe", "table", true
 		case "render.profile":

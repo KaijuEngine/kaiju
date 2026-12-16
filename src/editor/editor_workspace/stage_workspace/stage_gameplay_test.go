@@ -7,11 +7,51 @@ import (
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/matrix"
 )
+
+type referenceEditor struct {
+	propertyEditor
+	project project.Project
+}
+
+func (e *referenceEditor) Project() *project.Project { return &e.project }
+
+func TestStageReferenceSelectionUndoRedo(t *testing.T) {
+	ed := &referenceEditor{}
+	ed.history.Initialize(20)
+	ed.project.LoadBuiltInBindings()
+	w := &StageWorkspace{ed: ed, stageView: &editor_stage_view.StageView{}}
+	w.Host = engine.NewHost("reference history", nil, nil)
+	m := w.stageView.Manager()
+	m.Initialize(w.Host, ed.History(), nil)
+	target := m.AddEntity("Player", matrix.Vec3Zero())
+	m.SelectEntity(target)
+	link, ok := w.CreateNewGameplay("Stage Reference")
+	if !ok || len(m.Selection()) != 1 || m.Selection()[0] != link {
+		t.Fatal("reference creation failed")
+	}
+	target.SetName("Renamed")
+	check := func() {
+		s := m.Snapshot()
+		report := project.CheckStageReferences(s.ToMinimized())
+		ids := report.Roles["Player"]
+		if !report.Valid || len(ids) != 1 || string(ids[0]) != target.StageData.Description.Id {
+			t.Fatal(report)
+		}
+	}
+	check()
+	ed.history.Undo()
+	if len(m.List()) != 1 || m.List()[0] != target {
+		t.Fatal("undo failed")
+	}
+	ed.history.Redo()
+	check()
+}
 
 func TestPatrolRouteUndoRedo(t *testing.T) {
 	editor := &propertyEditor{}

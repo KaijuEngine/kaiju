@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/project"
 )
 
 // A document method supplies a single descriptor for dispatch, discoverability,
@@ -24,8 +25,12 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.references", session.Read, "kaiju.stage.references{} reports roles, target IDs and issues. Create with s:create('reference',{fields={Role='Player',Target=e.id}}). Many=true for lists. Optional Component and Trigger constraints.", inspectReferences),
 	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
 	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
+	table("assets.plan_reimport", session.Read, "kaiju.assets.plan_reimport{id=model,source='Imports/Bank.glb'} previews changes and Stage instances. Optional remap={newkey='oldkey'}, material=sharedID. Omit source to reuse saved export.", modelReimport),
+	table("assets.reimport", session.Save, "kaiju.assets.reimport{id=model,source='Imports/Bank.glb',revision=plan.revision} replaces only the reviewed GLB/glTF source. Repeat all options from plan_reimport.", modelReimport),
+	table("assets.place_model", session.Edit, "kaiju.assets.place_model{id=model,name='Bank',position=vec3(),material=sharedID} places the imported Blender hierarchy. Optional linked=true shares identical primitives. Returns root and instance IDs.", placeModel),
 	table("assets.set_texture_filter", session.Save, "kaiju.assets.set_texture_filter{id=asset.id,mode='Nearest'} saves Linear, Nearest or Inherit for a texture file. assets.get reports filterMode, inheritedFilter and filter.", setTextureFilter),
 
 	table("animation.list", session.Read, "kaiju.animation.list{query='Player',limit=10} lists transform timelines.", animate),
@@ -54,6 +59,23 @@ var documentMethods = []method{
 var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} publishes a private preview. Capture target ui after commit. Use ui.resume to continue .kui work.", layout)
 
 func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
+
+func placeModel(b *batch, _ string, a Args) (any, error) { return b.doc.PlaceModel(a) }
+
+func modelReimport(b *batch, name string, a Args) (any, error) {
+	if name == "assets.plan_reimport" {
+		return b.doc.ModelReimport(b.ctx, a, false)
+	}
+	if err := b.independent(); err != nil {
+		return nil, err
+	}
+	b.write = func(ctx context.Context, d *Document) (Args, error) { return d.ModelReimport(ctx, a, true) }
+	return true, nil
+}
+
+func inspectReferences(b *batch, _ string, _ Args) (any, error) {
+	return project.CheckStageReferences(b.doc.Stage.ToMinimized()), nil
+}
 
 func (b *batch) loadSchemas() error {
 	if b.schemas == nil {

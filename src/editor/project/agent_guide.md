@@ -9,6 +9,15 @@ there with `--project .` or pass its absolute path. A developer build with
 
 ## Choose a session
 
+For Blender models, review `assets.plan_reimport` before an authorized
+`assets.reimport`. Use `assets.place_model` for hierarchy placement.
+Check `kaiju.stage.references{}` before running a game with named roles.
+With an existing editor-launched instrumented job, open the HUD using
+`actions.run("stage.liveGamePreview",{jobId=id})` and the audio monitor
+with `actions.run("stage.audioMonitor")` in separate scripts. Close the inset
+using `stage.stopGamePreview`. In the game session, capture target game for
+the full frame and inspect `game.audio` for voice and trigger diagnostics.
+
 If Kaiju MCP is connected, call `inspect` with `{"query":"session"}`. Check
 `mode` and `capabilities`, then call `help` with `{"query":"stage"}` or a
 relevant namespace. Use the running version's help for exact arguments.

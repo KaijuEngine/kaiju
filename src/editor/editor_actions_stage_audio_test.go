@@ -11,8 +11,9 @@ func TestStageAuthoringActionsAvailableToLiveAutomation(t *testing.T) {
 	ed.initializeActions()
 	live := &liveAdapter{ed: ed}
 	for _, id := range []editor_action.ActionID{
-		ActionStageSpawnSound, ActionStageSpawnMusic, ActionStagePreviewAudio, ActionStageStopAudio,
+		ActionStageSpawnSound, ActionStageSpawnMusic, ActionStagePreviewAudio, ActionStageStopAudio, ActionStageAudioMonitor,
 		ActionStageSpawnPatrol, ActionStageSpawnCover, ActionStageSpawnPickup,
+		ActionStageSpawnReference, ActionStageCheckReferences,
 	} {
 		if _, ok := ed.actions.Registry().Registered(id); !ok {
 			t.Fatalf("unregistered action %s", id)

@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"slices"
 
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
@@ -15,7 +16,7 @@ type viewMenuRow struct{ Action, Title, Icon, Color, Heading string }
 
 func (r viewMenuRow) Toggle() bool {
 	switch r.Action {
-	case "GameWide", "GameClassic", "Stats", "Freeze", "Collision", "Navigation":
+	case "GameWide", "GameClassic", "Stats", "Freeze", "Collision", "Navigation", "stage.gamePreviewGuides":
 		return true
 	}
 	return false
@@ -35,6 +36,7 @@ func stageViewPages() []viewMenuPage {
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, ""},
 		{"GameWide", "Main camera  16:9", "\uE3B0", tint, "Game preview"},
 		{"GameClassic", "Main camera  4:3", "\uE3B0", tint, ""},
+		{"LiveGame", "Live game and HUD", "\uE5CC", tint, ""},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays"},
 		{"Navigation", "Navigation", "\uE55B", tint, ""},
 		stats,
@@ -50,7 +52,15 @@ func stageViewPages() []viewMenuPage {
 	geometry.Rows = append(geometry.Rows,
 		viewMenuRow{"Original", "Original", "\uE53B", tint, ""},
 		viewMenuRow{"Freeze", "Freeze selection", "\uE034", tint, ""}, stats)
-	return []viewMenuPage{main, geometry}
+	live := viewMenuPage{"viewLive", []viewMenuRow{
+		{"Back", "Live game and HUD", "\uE5CB", tint, ""},
+		{"stage.runLiveGame", "Run with live preview", "\uE037", tint, "Game"},
+		{"stage.liveGamePreview", "Attach to running game", "\uE895", tint, ""},
+		{"stage.gamePreviewGuides", "Safe area", "\uE3B0", tint, "Preview"},
+		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, ""},
+		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, ""},
+	}}
+	return []viewMenuPage{main, geometry, live}
 }
 
 type stageViewMenu struct {
@@ -190,6 +200,7 @@ func (w *StageWorkspace) styleViewMenu() {
 	w.Doc.SetElementClassesWithoutApply(m.page, classes...)
 	pw, _ := w.stageView.CameraPreviewSize()
 	toggles := map[string]bool{"GameWide": pw == 1280, "GameClassic": pw == 1024, "Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
+	toggles["stage.gamePreviewGuides"] = w.live.guides
 	for _, row := range m.rows {
 		key := row.Attribute("data-action")
 		classes := []string{"viewRow"}
@@ -198,6 +209,11 @@ func (w *StageWorkspace) styleViewMenu() {
 		case "Geometry":
 			mark = "\uE5CC"
 			if m.saved != rendering.GeometryShaded && m.savedView == rendering.RenderViewModeNormal {
+				classes = append(classes, "chosen")
+			}
+		case "LiveGame":
+			mark = "\uE5CC"
+			if w.live.frames != nil || w.live.wait != nil {
 				classes = append(classes, "chosen")
 			}
 		default:
@@ -279,6 +295,14 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 	o := w.stageViewport.geometry[m.kind]
 	w.restorePreview()
 	switch row.Attribute("data-action") {
+	case "LiveGame":
+		w.showViewPage("viewLive")
+		return
+	case "stage.runLiveGame", "stage.liveGamePreview", "stage.stopGamePreview", "stage.gamePreviewGuides", "stage.copyGameCamera":
+		id := editor_action.ActionID(row.Attribute("data-action"))
+		w.closeViewMenu()
+		w.ed.Actions().Run(editor_action.Request{ID: id, Source: editor_action.SourceMenu})
+		return
 	case "Geometry":
 		w.showViewPage("viewGeometry")
 		return
@@ -306,6 +330,7 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		}
 		w.closeViewMenu()
 	case "Reset":
+		w.StopLiveGame()
 		w.stageView.PinCameraPreview(0, 0)
 		o.showStats, o.collision, o.navigation, o.compare = false, false, false, false
 		o.fraction = .5
@@ -381,7 +406,7 @@ func (w *StageWorkspace) handleViewInput() bool {
 		w.stageViewport.statsDelay = 0
 		w.styleViewMenu()
 	case kb.KeyDown(hid.KeyboardKeyEscape) || m.page != nil && kb.KeyDown(hid.KeyboardKeyLeft):
-		if m.page == w.viewElement("viewGeometry") {
+		if m.page == w.viewElement("viewGeometry") || m.page == w.viewElement("viewLive") {
 			w.showViewPage("viewMain")
 		} else if m.page != nil {
 			w.closeViewMenu()
@@ -397,7 +422,11 @@ func (w *StageWorkspace) handleViewInput() bool {
 			w.viewAction(m.focus)
 		}
 	case kb.KeyDown(hid.KeyboardKeyRight) && m.page == w.viewElement("viewMain"):
-		w.showViewPage("viewGeometry")
+		if m.focus != nil && m.focus.Attribute("data-action") == "LiveGame" {
+			w.showViewPage("viewLive")
+		} else {
+			w.showViewPage("viewGeometry")
+		}
 	default:
 		i, n := slices.Index(m.rows, m.focus), len(m.rows)
 		switch {

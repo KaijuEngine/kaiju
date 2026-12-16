@@ -59,6 +59,7 @@ type StageWorkspace struct {
 	viewMenu         stageViewMenu
 	DisplayPanel     viewport_display.Panel
 	cameraPreview    stageWorkspaceCameraPreview
+	live             liveGame
 	isOpen           bool
 	toolbar          *document.Element
 	hideTree         bool
@@ -130,7 +131,10 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.OpenStage(stageID)
 		ed.SelectWorkspace(ID)
 	})
-	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(w.refreshEffect)
+	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(func(id string) {
+		w.refreshModel(id)
+		w.refreshEffect(id)
+	})
 	w.loadLastOpenStage()
 	return nil
 }
@@ -211,6 +215,7 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	w.StopLiveGame()
 	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Shutdown").End()
 	w.closeDiagnostics()
@@ -261,6 +266,7 @@ func (w *StageWorkspace) Open() {
 }
 
 func (w *StageWorkspace) Close() {
+	w.StopLiveGame()
 	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Close").End()
 	w.closeDiagnostics()
@@ -300,6 +306,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.stageViewport.applyLayout(w, area)
 		w.cameraPreview.updatePlacement(w)
 	}
+	w.UpdateLiveGame()
 	if w.UiMan.IsUpdateDisabled() {
 		return
 	}

@@ -1,9 +1,11 @@
 package engine_entity_data_audio
 
 import (
+	"log/slog"
 	"sync/atomic"
 	"weak"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/audio"
 )
@@ -19,6 +21,7 @@ type Player struct {
 	loop                  bool
 	requested             atomic.Bool
 	remaining             float32
+	trace                 *sourceTrace
 }
 
 type MusicPlayer = Player
@@ -39,6 +42,39 @@ func Trigger(e *engine.Entity, name string) bool {
 		}
 	}
 	return matched
+}
+
+func (p *Player) load(h *engine.Host, e *engine.Entity, id string, sound bool) {
+	kind, key := "music", MusicBindingKey()
+	if sound {
+		kind, key = "sound", SoundBindingKey()
+	}
+	if build.Ai_driver {
+		p.host = weak.Make(h)
+		p.monitor(h, e, kind, id)
+	}
+	a := h.Audio()
+	if id == "" {
+		p.record(a, "failed", "no clip assigned")
+		return
+	}
+	if a == nil {
+		p.record(a, "failed", "audio device unavailable")
+		return
+	}
+	var err error
+	if sound {
+		p.Clip, err = a.LoadSound(h.AssetDatabase(), id)
+	} else {
+		p.Clip, err = a.LoadMusic(h.AssetDatabase(), id)
+	}
+	if err != nil {
+		slog.Error("failed to load audio clip", "id", id, "error", err)
+		p.record(a, "failed", err.Error())
+		return
+	}
+	p.record(a, "loaded", "")
+	p.attach(h, e, key)
 }
 
 func (p *Player) attach(h *engine.Host, e *engine.Entity, key string) {
@@ -62,19 +98,27 @@ func (p *Player) tick(a *audio.Audio, e *engine.Entity, dt float32) {
 	if a == nil {
 		return
 	}
+	if p.trace != nil && p.Handle != 0 && !a.IsValidVoiceHandle(p.Handle) {
+		p.record(a, "finished", "")
+		p.Handle = 0
+	}
 	if !e.IsActive() {
 		if p.Handle != 0 {
 			a.Stop(p.Handle)
+			p.record(a, "stopped", "")
 			p.Handle = 0
 		}
 		p.remaining = 0
 		if p.trigger == "" && (requested || p.loop) {
 			p.requested.Store(true)
+		} else if requested {
+			p.record(a, "inactive", "")
 		}
 		return
 	}
 	if requested {
 		p.remaining = max(p.delay, 0)
+		p.record(a, "requested", "")
 	}
 	start := requested || p.remaining > 0
 	if start {
@@ -83,6 +127,7 @@ func (p *Player) tick(a *audio.Audio, e *engine.Entity, dt float32) {
 	}
 	if start && p.Handle != 0 {
 		a.Stop(p.Handle)
+		p.record(a, "stopped", "")
 		p.Handle = 0
 	}
 	gain := min(max(p.volume, 0), 1)
@@ -107,6 +152,13 @@ func (p *Player) tick(a *audio.Audio, e *engine.Entity, dt float32) {
 			a.SetLooping(p.Handle, true)
 		}
 	}
+	if start {
+		if p.Handle == 0 {
+			p.record(a, "failed", "mixer could not start voice")
+		} else {
+			p.record(a, "started", "")
+		}
+	}
 }
 
 // Stop cancels both scheduled and currently playing audio on the host thread.
@@ -115,6 +167,7 @@ func (p *Player) Stop() {
 	p.remaining = 0
 	if host := p.host.Value(); host != nil && host.Audio() != nil && p.Handle != 0 {
 		host.Audio().Stop(p.Handle)
+		p.record(host.Audio(), "stopped", "")
 	}
 	p.Handle = 0
 }

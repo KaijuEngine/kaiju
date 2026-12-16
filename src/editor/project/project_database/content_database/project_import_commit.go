@@ -3,6 +3,7 @@ package content_database
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -59,9 +60,19 @@ func (p *ProjectImport) Commit(ctx context.Context, cache *Cache) ([]CachedConte
 			return nil, err
 		}
 	}
+	if p.replacement != nil {
+		if err := WriteConfig(p.Path, p.replacement.seed, tmp); err != nil {
+			return nil, err
+		}
+	}
 	entries, err := convertSources(tmp, p.Path)
 	if err != nil {
 		return nil, err
+	}
+	if p.replacement != nil {
+		if err := p.replacement.verify(tmp, entries[0]); err != nil {
+			return nil, err
+		}
 	}
 	if err = p.publish(ctx, cache, tmp, entries); err != nil {
 		return nil, err
@@ -149,7 +160,8 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 			}
 		}
 	}
-	// Source files are create-only. Publish metadata last. If publication
+	// Only a reviewed model replacement can overwrite its source.
+	// Publish metadata last. If publication
 	// fails, revert only files this operation actually modified.
 	type change struct {
 		name   string
@@ -190,10 +202,14 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 				return fmt.Errorf("manifest changed: %s", name)
 			}
 			data := files[name]
+			replace := p.replacement != nil && name == p.Path
+			if replace && (before == nil || sha256.Sum256(before) != p.replacement.previous) {
+				return fmt.Errorf("reimport destination changed: %s", name)
+			}
 			if bytes.Equal(before, data) {
 				continue
 			}
-			if p.existing[name] || before != nil && inContent(name) && !manifest {
+			if !replace && (p.existing[name] || before != nil && inContent(name) && !manifest) {
 				return fmt.Errorf("destination conflict: %s", name)
 			}
 			if before == nil {

@@ -94,6 +94,26 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+For imported Blender scenes, read [Blender reimport](../../docs/engine/blender_reimport.md).
+Use `kaiju.assets.place_model{id=model,linked=true}` for a hierarchy. Before replacing
+a GLB or glTF, call `kaiju.assets.plan_reimport{id=model,source="Imports/Crew.glb"}`.
+Review changed parts and affected instances. Resolve removed keys with an explicit
+new-to-old remap. For an authorized replacement repeat the same options and
+revision in `assets.reimport` in its own script. Inspect existing overrides afterward.
+
+Use [Stage references](../../docs/engine/stage_references.md) for stable Go bindings.
+Create a reference with `s:create("reference",{fields={Role="Player",Target=e.id}})`.
+Use Many for lists. Inspect `kaiju.stage.references{}` before play and fix every
+issue. Bind after load with `stages.Bind[Scene](loaded)`.
+
+For an existing instrumented editor launch, run
+`actions.run("stage.liveGamePreview",{jobId=id})`. Poll
+`actions.run("stage.gamePreviewStatus")` in separate calls until action.data.state
+is live. Capture target editor for the inset and game on the driver for full pixels.
+Use `stage.copyGameCamera` only for authorized edits. Close with
+`stage.stopGamePreview`. See [Live game preview](../../docs/engine/live_game_preview.md)
+and [Audio diagnostics](../../docs/engine/audio_diagnostics.md) for the HUD and mixer.
+
 For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` with the screen path. Use `ui.check` on the exact draft revision and distinguish failed requirements from unverified cases. A private trial or width sweep skips the approved image. Recheck pinned cases before proposing acceptance. Artist-owned references and protections are managed in Studio. Use [UI proposals](../../docs/engine/ui_variations.md) to compare private edits. Only share a proposal with the artist when requested. Review recordings for typed data before pinning or sharing them.
 
 | Goal | Operations and verification |

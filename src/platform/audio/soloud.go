@@ -71,6 +71,7 @@ type AudioClip struct {
 // Audio owns the clip caches and playback controls. Use its methods on the
 // owning game or editor thread. Device mixing runs on a separate thread.
 type Audio struct {
+	mix              *DiagnosticMix
 	cleanup          runtime.Cleanup
 	musicGains       map[VoiceHandle]float32
 	soundGains       map[VoiceHandle]float32 // relative levels of live attenuated one-shots
@@ -267,25 +268,13 @@ func (a *Audio) LoadPreview(db assets.Database, key string, sound bool) (*AudioC
 		return nil, fmt.Errorf("decode audio %q: %w", key, err)
 	}
 	clip := &AudioClip{key: key, platform: platform, isSFX: sound}
-	gain := a.bgmVolume
-	if sound {
-		gain = a.sfxVolume
-	}
-	a.platform.setClipVolume(clip, gain)
+	a.platform.setClipVolume(clip, a.BusGain(sound))
 	return clip, nil
 }
 
 func (a *Audio) Play(clip *AudioClip) VoiceHandle {
-	if a.platform == nil || clip == nil {
-		return InvalidVoiceHandle
-	}
-	h := a.platform.play(clip, -1)
-	if clip.isSFX {
-		a.trackGain(&a.soundGains, h, 1)
-	} else {
-		a.trackGain(&a.musicGains, h, 1)
-	}
-	return h
+	// A preview clip may outlive the mix it was loaded under.
+	return a.PlayWithGain(clip, 1)
 }
 
 // PlayWithGain applies a per-voice multiplier without changing the cached clip.
@@ -295,11 +284,11 @@ func (a *Audio) PlayWithGain(clip *AudioClip, gain float32) VoiceHandle {
 		return InvalidVoiceHandle
 	}
 	gain = klib.Clamp(gain, 0, 1)
-	gains, master := &a.musicGains, a.bgmVolume
+	gains := &a.musicGains
 	if clip.isSFX {
-		gains, master = &a.soundGains, a.sfxVolume
+		gains = &a.soundGains
 	}
-	h := a.platform.play(clip, gain*master)
+	h := a.platform.play(clip, gain*a.BusGain(clip.isSFX))
 	a.trackGain(gains, h, gain)
 	return h
 }
@@ -406,12 +395,13 @@ func (a *Audio) BackendName() string {
 
 func (a *Audio) SetSoundVolume(volume float32) {
 	a.sfxVolume = klib.Clamp(volume, 0.0, 1.0)
+	level := a.BusGain(true)
 	for _, clip := range a.sfx {
-		a.platform.setClipVolume(clip, a.sfxVolume)
+		a.platform.setClipVolume(clip, level)
 	}
 	for h, gain := range a.soundGains {
 		if a.platform.isValidVoiceHandle(h) {
-			a.platform.setVolume(h, gain*a.sfxVolume)
+			a.platform.setVolume(h, gain*level)
 		} else {
 			delete(a.soundGains, h)
 		}
@@ -420,15 +410,16 @@ func (a *Audio) SetSoundVolume(volume float32) {
 
 func (a *Audio) SetMusicVolume(volume float32) {
 	a.bgmVolume = klib.Clamp(volume, 0.0, 1.0)
+	level := a.BusGain(false)
 	for handle, gain := range a.musicGains {
 		if a.platform.isValidVoiceHandle(handle) {
-			a.platform.setVolume(handle, gain*a.bgmVolume)
+			a.platform.setVolume(handle, gain*level)
 		} else {
 			delete(a.musicGains, handle)
 		}
 	}
 	for _, clip := range a.bgm {
-		a.platform.setClipVolume(clip, a.bgmVolume)
+		a.platform.setClipVolume(clip, level)
 	}
 }
 

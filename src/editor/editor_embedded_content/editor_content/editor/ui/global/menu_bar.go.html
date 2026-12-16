@@ -108,6 +108,7 @@
 			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnPatrol">Patrol with waypoints</div>
 			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnCover">Cover</div>
 			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnPickup">Pickup</div>
+			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnReference">Stage Reference</div>
 			<hr />
 			<div class="popupEntry" onclick="clickCreateSphere">Sphere</div>
 			<div class="popupEntry" onclick="clickCreateCube">Cube (texturable)</div>
@@ -118,8 +119,10 @@
 			<div class="popupEntry" onclick="clickCreateArrow">Arrow</div>
 		</div>
 		<div id="viewPopup" class="popup" onmiss="popupMiss">
+			<div class="popupEntry" onclick="clickStageAction" data-action="stage.checkReferences">Check Stage References</div>
 			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
 			<div class="popupEntry" id="viewportDisplay" onclick="clickViewportDisplay">Viewport Display</div>
+			<div class="popupEntry" onclick="clickStageAction" data-action="stage.audioMonitor">Game Audio Monitor</div>
 			<div class="popupEntry" onclick="clickScreenshot">Screenshot</div>
 		</div>
 		{{if .ToolGroups}}

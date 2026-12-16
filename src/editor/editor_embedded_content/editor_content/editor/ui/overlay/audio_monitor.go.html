@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
+ <link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+ <link rel="stylesheet" href="editor/ui/overlay/picker.css" />
+ <style>
+ body { z-index: 97; }
+ .modal { width: 760px; height: 494px; }
+ .strip { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 10px; height: 38px; }
+ .strip button { min-width: 28px; }
+ .level { width: 98px; text-align: center; }
+ .pickerRow { height: 32px; border-bottom: 1px solid var(--line); }
+ .lead { width: 126px; }
+ .status { width: 100%; padding: 8px 10px; background-color: var(--base); }
+ .readout { width: 190px; }
+ .note { flex: 1; min-width: 0; color: var(--subtle); }
+ </style>
+</head>
+<body>
+ <div class="backdrop"></div>
+ <div class="modal" onmiss="closeMonitor">
+  <div class="edPanelTitle modalHeader">
+   <div class="modalTitle">Game audio monitor</div>
+   <button class="icon modalClose" title="Close" onclick="closeMonitor">&#xE5CD;</button>
+  </div>
+  <div class="status" id="status">Connecting to game...</div>
+  <div class="strip">
+   {{range .Buses}}
+   <button onclick="level" data-bus="{{.}}" data-step="-1" title="Reduce {{.}} by 10%">-</button>
+   <span class="level" id="{{.}}">{{.}}</span>
+   <button onclick="level" data-bus="{{.}}" data-step="1" title="Raise {{.}} by 10%">+</button>
+   {{end}}
+   <button onclick="reset" title="Remove all diagnostic attenuation">Reset mix</button>
+  </div>
+  <div class="strip">
+   <button onclick="sources">Sources</button>
+   <button onclick="events">Recent events</button>
+   <span class="note" id="summary">Stage audio</span>
+   <button onclick="pause" id="pause">Freeze</button>
+  </div>
+  <div class="pickerList">
+   {{range .Rows}}
+   <div class="pickerRow" id="row{{.}}">
+    <span class="lead pickerMeta">State</span>
+    <span class="pickerText">Entity</span>
+    <span class="readout">Voice</span>
+   </div>
+   {{end}}
+  </div>
+  <div class="modalFooter">
+   <span class="note">Mix changes last until reset or game exit. Gain is before spatial attenuation.</span>
+   <button onclick="previous">Previous</button>
+   <span id="page">1 / 1</span>
+   <button onclick="next">Next</button>
+  </div>
+ </div>
+</body>
+</html>
