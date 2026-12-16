@@ -548,8 +548,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	state.camera.prepare(&ubo, &profile.Post, background)
 	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {
 		state.camera.count = 0
+	} else if build.Editor && (view.Target() != nil || view.Options.viewportDisplay() != nil) &&
+		ubo.SceneSky[3] > 0 && ubo.SkyTint[3] <= 0 && ubo.SceneIndirect[3] >= 0 {
+		state.camera.accumulate = state.camera.canAccumulate(state.temporal, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
 	}
-	if state.post != nil && state.camera.count == 0 && !(state.request.shafts || state.request.meter || state.request.bloom) {
+	if state.post != nil && !state.camera.enabled() && !(state.request.shafts || state.request.meter || state.request.bloom) {
 		g.releasePost(state, true)
 	}
 	if view.Options.ClusteredLighting && !view.Options.SkyLightOnly {

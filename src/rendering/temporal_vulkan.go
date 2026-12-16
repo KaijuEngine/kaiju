@@ -185,7 +185,11 @@ func (t *gpuTemporal) submitted() {
 	}
 }
 
-func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Texture) {
+func (t *gpuTemporal) stationary() bool {
+	return t.active && t.push.valid == 2 && t.motion.texture == nil
+}
+
+func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Texture, historyOnly bool) {
 	if !t.active || t.recorded || color.Key != "opaque.color" || pos.Key != "opaque.position" ||
 		color.Format != gpu_types.FormatR16g16b16a16Sfloat || color.Width != t.width || color.Height != t.height ||
 		pos.Width != t.width || pos.Height != t.height {
@@ -221,6 +225,9 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, temporalPushBytes, unsafe.Pointer(&t.push))
 	w, h := uint32(t.width), uint32(t.height)
 	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	if historyOnly {
+		return
+	}
 
 	// Only copy the packed RGBA16F prefix. The depth plane stays private.
 	ib := &t.imageBarrier

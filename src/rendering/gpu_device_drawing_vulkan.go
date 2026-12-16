@@ -1096,7 +1096,8 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	if !ok {
 		return nil
 	}
-	temporal := g.globalUniformsForView(view.Key()).temporal
+	state := g.globalUniformsForView(view.Key())
+	temporal := state.temporal
 	if temporal != nil && temporal.active && !temporal.recorded {
 		temporal.drawParticleMotion(g, view)
 	}
@@ -1122,11 +1123,19 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		if g.rays != nil && view.Target() == g.rays.target && len(mi.Textures) >= 3 && mi.Textures[0].Key == "opaque.color" {
 			g.rays.record(g, cmd.buffer, view.Key(), mi.Textures)
 		}
-		if temporal != nil && len(mi.Textures) >= 2 {
-			temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
-		}
 		if len(mi.Textures) >= 2 {
+			// A stationary pane resolves each raw sample at its own depth.
+			// Keep the HDR history current for when the camera moves again.
+			still := state.camera.accumulate && temporal.stationary()
+			if temporal != nil && !still {
+				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], false)
+			}
 			g.recordPost(cmd.buffer, view.Key(), mi.Textures)
+			if still {
+				p := state.post
+				resolved := p != nil && p.recorded && p.camera != nil && p.camera.recorded
+				temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1], resolved)
+			}
 		}
 	}
 	// View overrides apply to the scene, never the full-screen composite quad.

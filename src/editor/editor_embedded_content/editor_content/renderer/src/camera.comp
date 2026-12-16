@@ -96,9 +96,34 @@ vec3 applyPass(ivec2 p) {
 	return readPixel(p);
 }
 
+// Each stationary editor pixel keeps one byte per channel per jitter phase.
+// Shift in the current display sample, including its own fog and sky, before
+// artistic filters. After warmup every phase contributes exactly once.
+vec3 integratePixel(uint i, vec3 color) {
+	uint base = src + i*3u;
+	uvec3 newest = uvec3(0), oldest = uvec3(0);
+	if (params.x > 1.) {
+		newest = uvec3(pixels[base], pixels[base+1u].x);
+		oldest = uvec3(pixels[base+1u].y, pixels[base+2u]);
+	}
+	uvec3 sampleRGB = uvec3(round(color*255.));
+	oldest = (oldest << 8u) | (newest >> 24u);
+	newest = (newest << 8u) | sampleRGB;
+	pixels[base] = newest.xy;
+	pixels[base+1u] = uvec2(newest.z,oldest.x);
+	pixels[base+2u] = oldest.yz;
+	// Preserve the original precision in flat interiors.
+	if (all(equal(newest,oldest)) && all(equal(newest,sampleRGB*0x01010101u))) return color;
+	const uint mask = 0x00ff00ffu;
+	uvec3 pairs = (newest & mask) + ((newest >> 8u) & mask)
+	            + (oldest & mask) + ((oldest >> 8u) & mask);
+	return vec3((pairs & 65535u) + (pairs >> 16u)) / (255.*params.x);
+}
+
 void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(p,ivec2(screenSize)))) return;
 	vec3 c = clamp(applyPass(p),0.,1.);
+	if (kernel == 0u && params.x > 0.) c = integratePixel(indexOf(p), c);
 	pixels[dst + indexOf(p)] = uvec2(packHalf2x16(c.rg),packHalf2x16(vec2(c.b,1.)));
 }

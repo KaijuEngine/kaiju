@@ -17,13 +17,36 @@ type cameraPush struct {
 	params, background           matrix.Vec4
 }
 type cameraPlan struct {
-	active lighting.CameraStack
-	graphs bool
-	count  int
-	steps  [lighting.MaxCameraPasses + 1]cameraPush
+	accumulate bool
+	active     lighting.CameraStack
+	graphs     bool
+	count      int
+	steps      [lighting.MaxCameraPasses + 1]cameraPush
+}
+
+func (plan *cameraPlan) enabled() bool { return plan.accumulate || plan.count > 0 }
+
+// A resolve alone needs a single image. Filters ping-pong between two,
+// and temporal graphs retain a third image from the previous submission.
+func (plan *cameraPlan) imageCount(history bool) int {
+	if history {
+		return 3
+	}
+	if plan.count > 0 {
+		return 2
+	}
+	return 1
+}
+
+// Reserve three extra uvec2s per pixel for the eight RGB8 samples.
+// Budget for graph history before choosing the order of the two resolves.
+func (plan *cameraPlan) canAccumulate(t *gpuTemporal, limit uint32) bool {
+	return t != nil && t.active && uint64(t.width)*uint64(t.height)*8*uint64(plan.imageCount(plan.graphs)+3) <= uint64(limit)
 }
 
 func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {
+	plan.accumulate = false
+	plan.steps[0] = cameraPush{background: background}
 	plan.count = 0
 	plan.graphs = false
 	plan.active = lighting.CameraStack{}
@@ -49,11 +72,11 @@ func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, backgr
 	if plan.count == 0 {
 		return
 	}
-	plan.steps[0] = cameraPush{background: background}
 	plan.route(uint32(u.ScreenSize[0])*uint32(u.ScreenSize[1]), false, false, 0, 0)
 }
 
 type cameraGPU struct {
+	samples       int
 	valid         bool
 	active        lighting.CameraStack
 	width, height int
@@ -125,14 +148,16 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 		return
 	}
 	width, height := inputs[0].Width, inputs[0].Height
-	// Two FP16 RGBA images per view, shared across all steps and ordered by
-	// queue barriers. Only graphs using history need a third image.
+	// Keep the sample window separate from the filter and graph images.
 	temporal := g.prepareCameraPrograms(p, &state.camera)
-	size := uint64(width) * uint64(height) * 16
-	if temporal {
-		size += uint64(width) * uint64(height) * 8
+	images := state.camera.imageCount(temporal)
+	imageBytes := uint64(width) * uint64(height) * 8
+	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
+	size := imageBytes * uint64(images)
+	if state.camera.accumulate {
+		size += 3 * imageBytes
 	}
-	if len(inputs) < 3 || inputs[1].Width != width || inputs[1].Height != height || size > uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange) {
+	if len(inputs) < 3 || inputs[1].Width != width || inputs[1].Height != height || size > limit {
 		return
 	}
 	c := g.cameraPipeline(p, int(size))
@@ -144,6 +169,16 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	// has already been consumed by exposure and bloom for this frame.
 	valid := c.valid && p.last.revision == state.request.revision && c.active == state.camera.active && c.width == width && c.height == height && delta >= 0
 	final := state.camera.route(uint32(width*height), temporal, valid, p.dst, delta)
+	if state.camera.accumulate && state.temporal.stationary() {
+		if !valid {
+			c.samples = 0
+		}
+		c.samples = min(c.samples+1, 8)
+		state.camera.steps[0].src = uint32(images * width * height)
+		state.camera.steps[0].params[0] = matrix.Float(c.samples)
+	} else {
+		c.samples = 0
+	}
 	c.active, c.width, c.height = state.camera.active, width, height
 	defer g.beginGPUTiming(cmd, "camera passes").end()
 	set := vk.DescriptorSet(c.sets[frame].Handle)

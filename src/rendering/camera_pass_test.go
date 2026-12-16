@@ -7,6 +7,30 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
+func TestViewportSampleWindow(t *testing.T) {
+	const pixels = 640 * 480
+	taa := &gpuTemporal{active: true, width: 640, height: 480}
+	plan := cameraPlan{}
+	for i := 1; i <= 3; i++ {
+		plan.count = i - 1
+		plan.graphs = i == 3
+		limit := uint32((i + 3) * pixels * 8)
+		if !plan.canAccumulate(taa, limit) || plan.canAccumulate(taa, limit-1) {
+			t.Fatalf("incorrect sample storage budget for %d camera images", i)
+		}
+	}
+	for _, mode := range []uint32{0, 1, 2} {
+		taa.push.valid = mode
+		if taa.stationary() != (mode == 2) {
+			t.Fatalf("unexpected stationary resolve for mode %d", mode)
+		}
+	}
+	taa.motion.texture = &Texture{}
+	if taa.stationary() {
+		t.Fatal("particle motion must use velocity reprojection")
+	}
+}
+
 func TestCameraHistoryRouting(t *testing.T) {
 	const n = 197 * 113
 	for count := 1; count <= lighting.MaxCameraPasses; count++ {

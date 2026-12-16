@@ -149,7 +149,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		return
 	}
 	r := state.request
-	if state.camera.count == 0 && !(r.shafts || r.meter || r.bloom) {
+	if !state.camera.enabled() && !(r.shafts || r.meter || r.bloom) {
 		return
 	}
 	frame := g.Painter.currentFrame
@@ -238,7 +238,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	}
 	p.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &p.barrier, 0, nil, 0, nil)
-	if state.camera.count > 0 {
+	if state.camera.enabled() {
 		g.recordCamera(cmd, state, inputs, current)
 	} else {
 		g.releaseCamera(p, true)
