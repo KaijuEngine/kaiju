@@ -17,6 +17,12 @@ PATH="$vulkan_path" NAGA_WASI="$RUNNER_TEMP/material-naga/node_modules/naga-wasi
   KAIJU_REQUIRE_SHADER_TOOLS=1 KAIJU_TEST_VULKAN=1 \
   go test -count=1 -v ./materials ./rendering/materialbuild ./rendering/offscreen ./editor/authoring/materialstudio
 
+# Compile the generated starter and documented Go examples with the exported SDK.
+go test -count=1 -run '^Test(DocumentedSDKExamples|InputActionRevisions|StarterInputActions)$' ./editor/project/project_file_system
+go test -count=1 -tags=debug,editor,filedrop,rawsrc \
+  -run '^Test(RawSourceRoot|InputActionDraft|InputActionsSession|HostInputTick)$' \
+  . ./engine ./editor/automation ./editor/editor_workspace/settings_workspace
+
 # Exercise the shared clip sampler, skin buffer layout and Studio preview
 # on native desktop runners, including hosts without a physical stylus.
 go test -count=1 ./rendering/loaders/... ./framework ./rendering ./registry/shader_data_registry

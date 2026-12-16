@@ -9,6 +9,34 @@ import (
 	"kaijuengine.com/platform/windowing/internal/win32"
 )
 
+func TestScriptedInputSurvivesBlur(t *testing.T) {
+	w := Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard(), width: 800, height: 600}
+	w.processWin32Event(win32.Event{Kind: win32.Focus})
+	w.Keyboard.SetKeyDown(hid.KeyboardKeyA)
+	w.processWin32Event(win32.Event{Kind: win32.Blur})
+	if w.Keyboard.KeyHeld(hid.KeyboardKeyA) {
+		t.Fatal("interactive mode retained a key across focus loss")
+	}
+	w.EndUpdate()
+	w.EnableScriptedInput()
+	w.processWin32Event(win32.Event{Kind: win32.Focus})
+	w.Keyboard.SetKeyDown(hid.KeyboardKeyA)
+	w.Mouse.MoveTo(120, 90, 800, 600)
+	w.EndUpdate()
+	w.processWin32Event(win32.Event{Kind: win32.Blur})
+	w.processWin32Event(win32.Event{Kind: win32.MouseMove, X: 210, Y: 10})
+	w.processWin32Event(win32.Event{Kind: win32.MouseButton, X: 10, Y: 30})
+	w.processWin32Event(win32.Event{Kind: win32.MouseScroll, DeltaY: 1})
+	if w.IsFocused() || !w.Keyboard.KeyHeld(hid.KeyboardKeyA) ||
+		w.Mouse.ScreenPosition() != matrix.NewVec2(120, 90) || w.Mouse.ScrollY != 0 {
+		t.Fatal("window events disrupted a scripted input sequence")
+	}
+	w.processWin32Event(win32.Event{Kind: win32.Close})
+	if !w.isClosed {
+		t.Fatal("scripted mode swallowed the close request")
+	}
+}
+
 func TestWin32MouseCaptureTransitions(t *testing.T) {
 	// No native handle. Feed the same events that the Win32 backend emits.
 	w := Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard(), width: 800, height: 600}

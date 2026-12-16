@@ -77,10 +77,15 @@ func (d *Document) ComponentBindings(ctx context.Context) (project.ComponentBind
 }
 
 func initialBinding(data engine.EntityData) (stages.EntityDataBinding, error) {
+	binding, _, err := describeBinding(data)
+	return binding, err
+}
+
+func describeBinding(data engine.EntityData) (stages.EntityDataBinding, component_schema.Component, error) {
 	t := reflect.TypeOf(data)
 	schema, err := go_binding.Describe(pod.QualifiedNameForLayout(data), t.Name(), reflect.VisibleFields(t), nil)
 	if err != nil {
-		return stages.EntityDataBinding{}, err
+		return stages.EntityDataBinding{}, schema, err
 	}
 	// Keep concrete reference and enum types for the stage without registering
 	// a temporary layout in the runtime POD registry.
@@ -89,11 +94,11 @@ func initialBinding(data engine.EntityData) (stages.EntityDataBinding, error) {
 	for _, field := range schema.Fields {
 		dst := go_binding.FieldValue(instance, field.Name)
 		if err := go_binding.ApplyDefault(dst, field); err != nil {
-			return stages.EntityDataBinding{}, fmt.Errorf("%s.%s: %w", schema.ID, field.Name, err)
+			return stages.EntityDataBinding{}, schema, fmt.Errorf("%s.%s: %w", schema.ID, field.Name, err)
 		}
 		fields[field.Name] = dst.Interface()
 	}
-	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, nil
+	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, schema, nil
 }
 
 // NeedsComponentBindings keeps ordinary built-in edits available even if a
@@ -127,14 +132,37 @@ func (d *Document) componentLayout(name string) (component_schema.Component, ref
 	return c, nil, fmt.Errorf("missing layout for component %q", name)
 }
 
-func componentSpecs() ([]args, error) {
-	out := make([]args, 0, len(componentTypes))
-	for _, name := range slices.Sorted(maps.Keys(componentTypes)) {
-		binding, err := initialBinding(componentTypes[name])
+// StageKindSpec returns the field defaults and inspector metadata from the
+// very same binding used for stage.create. Mesh and template need an asset.
+func StageKindSpec(name string) (args, error) {
+	spec := args{"name": name}
+	if typ, ok := componentTypes[name]; ok {
+		binding, schema, err := describeBinding(typ)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, args{"name": name, "fields": componentFields(name, binding.Fields)})
+		spec["schema"] = schema
+		spec["fields"] = componentFields(name, binding.Fields)
+	} else if name == "mesh" || name == "template" {
+		spec["required"] = []string{name}
+	}
+	return spec, nil
+}
+
+func componentSpecs(query string, limit int) ([]args, error) {
+	out := make([]args, 0, len(componentTypes))
+	for _, name := range slices.Sorted(maps.Keys(componentTypes)) {
+		if !matches(query, name) {
+			continue
+		}
+		spec, err := StageKindSpec(name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, spec)
+		if len(out) == limit {
+			break
+		}
 	}
 	return out, nil
 }

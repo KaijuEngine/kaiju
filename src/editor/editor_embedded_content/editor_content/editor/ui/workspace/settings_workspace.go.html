@@ -121,6 +121,12 @@
 		.content #gitPluginUrl, .content #luaPluginUrl { width: calc(100% - 100px); }
 		.extensionError { color: var(--hot); width: 100%; padding: 4px 8px; }
 		.addPlugin { width: 96px; }
+		#actionForm, #bindingForm { width: 100%; }
+		#inputSettingsBox .propertyRow { padding: 0 8px; }
+		#inputSettingsBox .propertyRow label { width: 32%; }
+		#inputSettingsBox .propertyRow > button { width: 70px; }
+		#inputSettingsBox .toolbar { justify-content: flex-end; }
+		#inputSettingsBox .toolbarText { font-weight: 600; }
 		@media (max-width: 950px) {
 			.sidebar { width: 192px; }
 			.fieldLabel { width: 40%; }
@@ -154,6 +160,9 @@
 					<span class="icon">&#xE2C7;</span><span>Project</span>
 				</div>
 				{{template "links" .Project}}
+				<div class="navItem" id="navInput" data-page="input" data-title="Input actions" data-scope="This project" onclick="showPage">
+					<span class="icon">&#xE021;</span><span>Input actions</span>
+				</div>
 				<div class="navItem" id="navEditor" data-page="editor" data-title="Editor" data-scope="All projects" data-help="These preferences apply to all projects." onclick="showPage">
 					<span class="icon">&#xE429;</span><span>Editor</span>
 				</div>
@@ -179,6 +188,66 @@
 					<div id="noResults" class="hint">No settings found. Try “camera” or “stage”.</div>
 					{{template "groups" .Project}}
 					{{template "groups" .Editor}}
+					<div class="page" id="inputSettingsBox">
+						<div class="toolbar listRow" data-search="Input actions keyboard key bindings gamepad controller button axis deadzone scale repeat gameplay">
+							<div class="toolbarText">Game controls</div>
+							<button id="newInputAction" onclick="editInputMap">Add action</button>
+							<button id="reloadInputMap" title="Discard edits and reload saved actions" onclick="editInputMap">Reload</button>
+							<button id="saveInputMap" class="primary" onclick="editInputMap">Save actions</button>
+						</div>
+						<div id="inputStatus" class="hint">Game controls</div>
+						<div id="emptyInputMap" class="hint">Add an action, give it a name and choose at least one binding.</div>
+						<div id="actionForm">
+							<div class="propertyRow">
+								<label for="gameActions">Action</label>
+								<select id="gameActions" onchange="editInputMap"></select>
+								<button id="removeAction" title="Remove this action and all its bindings" onclick="editInputMap">Remove</button>
+							</div>
+							<div class="propertyRow">
+								<label for="gameActionName">Name in Go</label>
+								<input type="text" id="gameActionName" onchange="inputChanged" />
+							</div>
+							<div class="propertyRow">
+								<label for="repeatDelay">Repeat delay (s)</label>
+								<input type="text" id="repeatDelay" onchange="inputChanged" />
+							</div>
+							<div class="propertyRow">
+								<label for="repeatInterval">Repeat interval (s)</label>
+								<input type="text" id="repeatInterval" onchange="inputChanged" />
+							</div>
+							<div class="hint">Set both times to zero to disable repeat. A zero delay uses the interval.</div>
+							<div class="toolbar">
+								<div class="toolbarText">Bindings</div>
+								<button id="addKey" onclick="editInputMap">+ Key</button>
+								<button id="addButton" onclick="editInputMap">+ Button</button>
+								<button id="addAxis" onclick="editInputMap">+ Axis</button>
+							</div>
+							<div id="bindingForm">
+								<div class="propertyRow">
+									<label for="gameBindings">Binding</label>
+									<select id="gameBindings" onchange="editInputMap"></select>
+									<button id="removeBinding" onclick="editInputMap">Remove</button>
+								</div>
+								<div class="propertyRow">
+									<label id="controlLabel" for="bindingControl">Key</label>
+									<select id="bindingControl" onchange="inputChanged"></select>
+								</div>
+								<div class="propertyRow" id="padRow">
+									<label for="gamepadDevice">Gamepad index</label>
+									<input type="text" id="gamepadDevice" onchange="inputChanged" />
+								</div>
+								<div class="propertyRow" id="deadzoneRow">
+									<label for="bindingDeadzone">Deadzone</label>
+									<input type="text" id="bindingDeadzone" onchange="inputChanged" />
+								</div>
+								<div class="propertyRow">
+									<label for="bindingScale">Scale</label>
+									<input type="text" id="bindingScale" onchange="inputChanged" />
+								</div>
+								<div class="hint">Use -1 to reverse direction. A scale of zero defaults to 1. Gamepad indices start at 0.</div>
+							</div>
+						</div>
+					</div>
 					<div class="page" id="workspaceSettingsBox">
 						<div class="hint">Choose which workspace tabs appear and in what order. Changes apply immediately.</div>
 						{{range $i, $w := .Workspaces}}

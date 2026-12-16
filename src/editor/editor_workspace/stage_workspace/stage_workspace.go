@@ -257,6 +257,9 @@ func (w *StageWorkspace) Open() {
 	w.layoutPanels()
 	w.stageView.OpenStage()
 	w.stageView.OnOpenDisplay = w.toggleDisplay
+	w.stageView.OnPickAudio = w.chooseAudioSource
+	w.stageView.AudioMarkerLabel = w.audioMarkerLabel
+	w.stageView.AudioRadius.OnEdit = w.recordSoundRadius
 	w.updateToolbar()
 	if !w.ed.Settings().ShowFirstTimePopups {
 		w.removeFtde()

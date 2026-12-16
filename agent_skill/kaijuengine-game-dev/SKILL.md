@@ -93,6 +93,12 @@ func getGame() bootstrap.GameInterface { return &Game{} }
 
 See `reference/making-a-game.md` for the full entity+drawing example.
 
+These complete examples use a loose `game_content` directory. For a Stage
+project retain the generated content database and use `GameHost.MainLoaded`.
+From the engine's `src/` directory, run
+`go test -count=1 -run '^TestDocumentedSDKExamples$' ./editor/project/project_file_system`
+to compile the starter and complete documented packages against an exported SDK.
+
 ## Frame / update order
 
 Each frame the host runs, in order:
@@ -104,6 +110,19 @@ Each frame the host runs, in order:
 4. **Update** — main game logic (`host.Updater`)
 5. **LateUpdate** — physics, collision (`host.LateUpdater`)
 6. **EndUpdate** — internal frame preparation (input state transitions)
+
+## Gameplay controls
+
+Use [input actions](../../docs/engine/automation.md#input-actions) for keyboard
+and controller bindings. In new games, **Settings → Input actions** edits
+`src/game_host/input_actions.json`. Save and rebuild. Older games must install
+the map on `host.Input` explicitly. The host samples it before simulation
+callbacks, including fixed single steps. Read `Pressed` for taps, `Held`
+for sustained input, `Value` for axes and `State(name).Repeats` for timed
+repeat counts. Leave updates to the host. Pausing the simulation freezes
+the snapshot, so use a UI callback or external control to resume it.
+When reading the keyboard directly, use `KeyPresses()` to catch a complete
+tap inside one frame. Verify with `game.actions` in a paused driver session.
 
 ## Reference index (read on demand)
 
@@ -127,6 +146,15 @@ Each frame the host runs, in order:
   video). Read to build, run, or visually test.
 
 ## Verifying visually
+
+Use the Stage **Pin preview** presets to check the world even on a stage
+without a camera. Check the actual Go camera and HUD with an instrumented
+game. A project route in `Playtest/default.lua` runs via **File → Run
+playtest**. To expose game-specific assertions, add an optional
+`PlaytestState() map[string]any` method to the object registered with
+`host.SetGame`. Return a small JSON-compatible snapshot without side effects
+or secrets. Assert against `kaiju.game.state().gameplay`. See the
+[game testing skill](../kaijuengine-aidriver/SKILL.md).
 
 For Lua stage authoring, live editor MCP or headless previews, see the
 `kaijuengine-automation` skill or run the editor executable with `guide`.

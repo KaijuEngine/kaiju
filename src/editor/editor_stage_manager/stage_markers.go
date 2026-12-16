@@ -1,6 +1,7 @@
 package editor_stage_manager
 
 import (
+	"cmp"
 	"slices"
 
 	"kaijuengine.com/engine/cameras"
@@ -110,6 +111,40 @@ func (m *StageManager) HoverMarker(e *StageEntity) {
 		}
 		s.hovered = e
 	}
+}
+
+func (m *StageManager) AudioMarkersVisible() bool {
+	return markers.Enabled(markers.Sound, m.markers.display)
+}
+
+// AudioMarkerStack resolves coincident anchors on demand instead of moving
+// global sounds away from their authored position. Return one row per actor.
+func (m *StageManager) AudioMarkerStack(anchor *StageEntity) []*StageEntity {
+	if anchor == nil || !m.AudioMarkersVisible() {
+		return nil
+	}
+	hasAudio := func(e *StageEntity) bool {
+		for _, icon := range m.markers.byEntity[e] {
+			if icon.kind == markers.Sound || icon.kind == markers.Music {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasAudio(anchor) {
+		return nil
+	}
+	var stack []*StageEntity
+	pos := anchor.Transform.WorldPosition()
+	for e := range m.markers.byEntity {
+		if !e.IsDeleted() && !e.IsDestroyed() && !e.IsLocked() && e.IsActive() && hasAudio(e) && e.Transform.WorldPosition().Equals(pos) {
+			stack = append(stack, e)
+		}
+	}
+	slices.SortFunc(stack, func(a, b *StageEntity) int {
+		return cmp.Or(cmp.Compare(a.Name(), b.Name()), cmp.Compare(a.PickID, b.PickID))
+	})
+	return stack
 }
 
 // MarkerAtPoint uses the same atlas coverage as the picking pass. Hovering

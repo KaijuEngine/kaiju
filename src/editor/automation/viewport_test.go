@@ -19,7 +19,7 @@ assert(editing.configured.grid.visible and editing.effective.environment.fog)
 local m = editing.effective.markers
 assert(m.enabled and m.lights and m.cameras and m.effects and m.size==24 and m.occlusion=="ghost")
 v.preset("modeling")
-v.configure{markers={size=32,occlusion="visible",lights=false}}
+v.configure{markers={size=32,occlusion="visible",lights=false,audio=false}}
 local changed = v.configure{markers={effects=false}}.effective.markers
 assert(changed.size==32 and changed.occlusion=="visible" and changed.cameras and not changed.lights and not changed.effects)
 v.configure{grid={visible=false,majorDivisions=8,contrast="custom",color=vec3(.25,.5,.75)},environment={brightness=.25},helpers=false}
@@ -34,7 +34,7 @@ assert(x.configured.environment.background=="neutral" and x.effective.environmen
 		t.Fatal(err)
 	}
 	d := report.Data.(Args)["result"].(Args)["configured"].(rendering.ViewportDisplay)
-	if d.Grid.Visible || d.Helpers || d.Grid.Spacing != 2 || d.Markers.Lights || d.Markers.Size != 32 {
+	if d.Grid.Visible || d.Helpers || d.Grid.Spacing != 2 || d.Markers.Lights || d.Markers.Audio || d.Markers.Size != 32 {
 		t.Fatal("inspect lost session display")
 	}
 	for _, script := range []string{

@@ -191,6 +191,10 @@ func (w *StageWorkspace) UpdateLiveGame() {
 	var occupied matrix.Vec2
 	if preview := w.cameraPreview.image; preview != nil && preview.Base().IsActive() {
 		occupied = preview.Base().Layout().Offset()
+		// A pinned preview also reserves a source label above its image.
+		if caption := w.cameraPreview.caption; caption != nil && caption.Base().IsActive() {
+			occupied = caption.Base().Layout().Offset()
+		}
 	}
 	frame := liveBounds(area, p.last.width, p.last.height, scale, occupied)
 	if frame.width <= 8*scale || frame.height <= 0 || w.viewMenu.page != nil || w.DisplayPanel.IsOpen() {

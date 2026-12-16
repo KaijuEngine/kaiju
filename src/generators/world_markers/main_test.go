@@ -20,8 +20,8 @@ func TestStockAtlas(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, ok := img.(*image.Gray)
-	if !ok || got.Bounds() != image.Rect(0, 0, 512, 128) {
-		t.Fatalf("expected a 512×128 grayscale atlas, got %T %v", img, img.Bounds())
+	if !ok || got.Bounds() != image.Rect(0, 0, icons.Count*cell, cell) {
+		t.Fatalf("expected %d grayscale cells, got %T %v", icons.Count, img, img.Bounds())
 	}
 	want := atlas()
 	for y := range cell {
@@ -48,6 +48,8 @@ func TestMarkerSilhouettes(t *testing.T) {
 		{"camera hood and light cutout", 19, 12, 7, 9.6},
 		{"effect sparkle", 17.6, 6.4, 14, 8},
 		{"pin tip and center hole", 12, 19, 12, 10},
+		{"speaker and gap", 19.8, 12, 13.2, 12},
+		{"note and space between stems", 8.9, 17.8, 14, 12},
 	} {
 		if icons.Distance(i, tc.insideX, tc.insideY) <= 0 || icons.Distance(i, tc.outsideX, tc.outsideY) >= 0 {
 			t.Errorf("unexpected silhouette for %s", tc.name)

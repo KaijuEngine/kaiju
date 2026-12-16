@@ -67,7 +67,7 @@ input := man.Add().ToInput();       input.Init("placeholder")
 image := man.Add().ToImage();       image.Init(texture)
 slider := man.Add().ToSlider();     slider.Init()
 checkbox := man.Add().ToCheckbox(); checkbox.Init()
-progress := man.Add().ToProgressBar(); progress.Init()
+progress := man.Add().ToProgressBar(); progress.Init(texture, texture)
 ```
 
 ### Element types
@@ -144,8 +144,8 @@ label.SetWidthAutoHeight(width)
 ## Input operations
 
 ```go
-input.Value(); input.SetValue("text")
-input.Placeholder(); input.SetPlaceholder("...")
+input.Text(); input.SetText("text")
+input.Placeholder().Text(); input.SetPlaceholder("...")
 input.Base().AddEvent(ui.EventTypeSubmit, func() { /* enter key */ })
 input.Base().AddEvent(ui.EventTypeChange, func() { /* value change */ })
 ```
@@ -178,32 +178,63 @@ rootPanel := doc.Elements[0].UI.ToPanel()
 ## Complete example
 
 ```go
-func (g *Game) Launch(host *engine.Host) {
-    g.host = host
-    g.uiMan.Init(host)
+package main
 
-    g.myPanel = g.uiMan.Add().ToPanel()
-    g.myPanel.Init(nil, ui.ElementTypePanel)
-    g.myPanel.SetColor(matrix.ColorGray().ScaleAlpha(0.8))
-    g.myPanel.SetMargin(10, 10, 10, 10)
-    g.myPanel.SetPadding(10, 10, 10, 10)
+import (
+    "reflect"
 
-    g.myLabel = g.uiMan.Add().ToLabel()
-    g.myLabel.Init("Hello, Kaiju!")
-    g.myLabel.SetFontSize(24.0)
-    g.myLabel.SetColor(matrix.ColorWhite())
-    g.myPanel.AddChild(g.myLabel.Base())
+    "kaijuengine.com/bootstrap"
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/assets"
+    "kaijuengine.com/engine/ui"
+    "kaijuengine.com/matrix"
+    "kaijuengine.com/rendering/textures"
+)
 
-    g.myButton = g.uiMan.Add().ToButton()
-    tex, _ := host.TextureCache().Texture("square", rendering.TextureFilterLinear)
-    g.myButton.Init(tex, "Click Me")
-    g.myButton.Base().Layout().SetMargin(0, 10, 0, 0)
-    g.myPanel.AddChild(g.myButton.Base())
+type Game struct{ uiMan ui.Manager }
 
-    g.myButton.Base().AddEvent(ui.EventTypeClick, func() { g.myLabel.SetText("Button Clicked!") })
-    g.myButton.Base().AddEvent(ui.EventTypeEnter, func() { g.myButton.SetColor(matrix.ColorGreen()) })
-    g.myButton.Base().AddEvent(ui.EventTypeExit,  func() { g.myButton.SetColor(matrix.ColorWhite()) })
+func (Game) PluginRegistry() []reflect.Type { return nil }
+
+func (Game) ContentDatabase() (assets.Database, error) {
+    return assets.NewFileDatabase("game_content")
 }
+
+func (g *Game) Launch(host *engine.Host) {
+    g.uiMan.Init(host)
+    tex, err := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
+    if err != nil {
+        panic(err)
+    }
+
+    panel := g.uiMan.Add().ToPanel()
+    panel.Init(tex, ui.ElementTypePanel)
+    panel.SetColor(matrix.NewColor(0.5, 0.5, 0.5, 0.8))
+    panel.Base().Layout().SetMargin(10, 10, 10, 10)
+    panel.Base().Layout().SetPadding(10, 10, 10, 10)
+
+    label := g.uiMan.Add().ToLabel()
+    label.Init("Hello, Kaiju!")
+    label.SetFontSize(24)
+    label.SetColor(matrix.ColorWhite())
+    panel.AddChild(label.Base())
+
+    button := g.uiMan.Add().ToButton()
+    button.Init(tex, "Click Me")
+    button.Base().Layout().Scale(150, 40)
+    button.Base().Layout().SetMargin(0, 10, 0, 0)
+    panel.AddChild(button.Base())
+    button.Base().AddEvent(ui.EventTypeClick, func() {
+        label.SetText("Button Clicked!")
+    })
+    button.Base().AddEvent(ui.EventTypeEnter, func() {
+        button.SetColor(matrix.ColorGreen())
+    })
+    button.Base().AddEvent(ui.EventTypeExit, func() {
+        button.SetColor(matrix.ColorWhite())
+    })
+}
+
+func getGame() bootstrap.GameInterface { return &Game{} }
 ```
 
 ## Update cycle & camera

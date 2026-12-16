@@ -28,6 +28,40 @@ func newMarkerTestScene() (*StageManager, *StageEntity, *StageEntity) {
 	return m, a, b
 }
 
+func TestAudioMarkerStack(t *testing.T) {
+	m, a, b := newMarkerTestScene()
+	cam := cameras.NewStandardCamera(640, 480, 640, 480, matrix.Vec3Zero())
+	a.SetName("Sound")
+	b.SetName("Music")
+	m.markers.byEntity[a] = []stageMarker{{kind: markers.Sound}}
+	m.markers.byEntity[b] = []stageMarker{{kind: markers.Music}}
+	center := matrix.Vec2{320, 240}
+	if m.MarkerAtPoint(cam, center) != a || len(m.AudioMarkerStack(a)) != 1 {
+		t.Fatal("a distant source should not be in the same group")
+	}
+	b.Transform.SetPosition(a.Transform.Position())
+	stack := m.AudioMarkerStack(a)
+	if len(stack) != 2 || stack[0] != b || stack[1] != a {
+		t.Fatal("expected both coincident sources in alphabetical order")
+	}
+	m.SetEntityLocked(a, true)
+	if m.MarkerAtPoint(cam, center) != b || len(m.AudioMarkerStack(b)) != 1 {
+		t.Fatal("locked source intercepted audio selection")
+	}
+	m.SetEntityLocked(a, false)
+	a.Deactivate()
+	if len(m.AudioMarkerStack(b)) != 1 {
+		t.Fatal("inactive source in picker")
+	}
+	a.Activate()
+	d := rendering.DefaultViewportDisplay()
+	d.Markers.Audio = false
+	m.SetMarkerDisplay(d)
+	if m.MarkerAtPoint(cam, center) != nil || len(m.AudioMarkerStack(a)) != 0 {
+		t.Fatal("disabled audio markers still pickable")
+	}
+}
+
 func TestMarkerHoverUsesVisibleKindsAndWorldAnchor(t *testing.T) {
 	m, a, b := newMarkerTestScene()
 	cam := cameras.NewStandardCamera(640, 480, 640, 480, matrix.Vec3Zero())

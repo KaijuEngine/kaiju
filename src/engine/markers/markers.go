@@ -22,6 +22,8 @@ const (
 	Camera
 	Effect
 	Pin
+	Sound
+	Music
 )
 
 type Marker struct {
@@ -213,7 +215,7 @@ func (m *Marker) SetDisplay(d rendering.ViewportMarkers) {
 }
 
 func Enabled(kind Kind, d rendering.ViewportMarkers) bool {
-	return d.Enabled && int(kind) < icons.Count && [icons.Count]bool{d.Lights, d.Cameras, d.Effects, true}[kind]
+	return d.Enabled && int(kind) < icons.Count && [icons.Count]bool{d.Lights, d.Cameras, d.Effects, true, d.Audio, d.Audio}[kind]
 }
 
 // Hit uses the same silhouette and outline as the GPU pick shader. Offset is

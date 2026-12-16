@@ -31,6 +31,9 @@ type StageView struct {
 	SavedLighting    lighting.Config
 	OnLightingChange func(lighting.Config, bool)
 	OnOpenDisplay    func()
+	OnPickAudio      func([]*editor_stage_manager.StageEntity, editor_stage_manager.SelectionMode) bool
+	AudioMarkerLabel func(*editor_stage_manager.StageEntity, bool) string
+	AudioRadius      audioRadiusTool
 	host             *engine.Host
 	camera           editor_controls.EditorCamera
 	settings         *editor_settings.Settings
@@ -194,6 +197,10 @@ func (v *StageView) Close() {
 	v.restoreDefaultRenderView()
 	v.displayContext = otherDisplay
 	v.OnOpenDisplay = nil
+	v.OnPickAudio = nil
+	v.AudioMarkerLabel = nil
+	v.AudioRadius.cancel()
+	v.AudioRadius.OnEdit = nil
 }
 
 // Update will update the stage view and return `true` if the view is taking
@@ -208,7 +215,12 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()
-	v.updateMarkerHover()
+	if v.updateAudioRadius() {
+		return true
+	}
+	if !v.AudioRadius.hover {
+		v.updateMarkerHover()
+	}
 	if v.toolOwner != nil && v.host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
 		v.StopInteractiveTool()
 	}

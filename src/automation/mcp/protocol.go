@@ -116,7 +116,7 @@ var tools = []tool{
 		"filter": {"string", "Text or glob filter for stage, asset and component lists."},
 	}, nil}},
 	{"help", "Discover supported Kaiju operations and Lua examples.", schema{"object", map[string]property{
-		"query": {"string", "Namespace or search term."},
+		"query": {"string", "Namespace or search term. In authoring sessions try stage.create for all kinds, stage.create.sound for one field schema, or audio and gameplay for examples. In a live editor, search an action ID for its parameters and required permissions."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
 		"target":         {"string", "Editor, viewport, ui, studio (Material Studio), vfx, game window, headless production (Vulkan with shadows) or offline geometry pass."},

@@ -43,6 +43,12 @@ type StandardCamera struct {
 	csmProjections   []matrix.Mat4
 }
 
+// NewDefaultCamera is the initial game view before Stage or game code installs
+// a camera. Editor previews use their own instance at the requested resolution.
+func NewDefaultCamera(width, height float32) *StandardCamera {
+	return NewStandardCamera(width, height, width, height, matrix.Vec3Backward())
+}
+
 // NewStandardCamera creates a new perspective camera using the width/height
 // for the viewport and the position to place the camera.
 func NewStandardCamera(width, height, viewWidth, viewHeight float32, position matrix.Vec3) *StandardCamera {

@@ -103,6 +103,19 @@ return kaiju.game.input({
 
 ## Input reference
 
+Check for the `game.actions` capability. In a paused game, inspect
+`kaiju.game.actions()` after each injection to see the last simulation frame
+and its named actions. A false `configured` means the game has no host map.
+In a new project use `g.press("Space")` with `g=kaiju.game` and assert
+`g.actions().actions.jump.pressed` and `.released` in the same tick. For a
+hold, send `key_down`, inspect, step and inspect again, then send `key_up`.
+Avoid settle frames when checking edges. Test analog values with
+`gamepad_axis`. Check movement during the hold and the released state
+after the automatic return to zero. Restore the original pause state.
+Editor and headless sessions expose the saved bindings via `input.current`.
+See [input actions](../../docs/engine/automation.md#input-actions) for rebuild
+requirements and the migration path for existing games.
+
 Actions run in order. A click or key press spans a press and a release.
 Typing advances one character per frame with a US-QWERTY mapping. Inspect
 the returned warnings for skipped characters. Use `coordinate_space="window"`
@@ -137,6 +150,27 @@ cannot establish audible output. Preserve `before.mixer.trim` and restore it via
 `kaiju.game.audio_mix(before.mixer.trim)` after temporary attenuation. The attached
 editor offers `actions.run("stage.audioMonitor")`. See
 [Audio diagnostics](../../docs/engine/audio_diagnostics.md).
+
+For repeatable editor tests, save `Playtest/default.lua` in the game project.
+Optionally add `Playtest/default.json` containing
+`{"stage":"current","width":1280,"height":720,"fixedHz":60,"timeoutSeconds":30}`.
+Use `entry` or a saved stage ID for a different target. Omit fixedHz to
+keep the game's own timestep. With authorization to save, build and launch,
+check `actions.can_run("editor.runPlaytest",{profile="default"})` in the
+editor and review `data.willSave`. Dispatch
+`actions.run("editor.runPlaytest",{profile="default"})` separately.
+Poll `actions.status(id)` using `action.data.jobId` until succeeded or failed.
+The job owns the paused game and closes it. Current SDKs isolate scripted
+input in that child. Use ordinary Play for manual control. Read its project-relative
+`report`, game.log and final.png in build/playtests/<jobId>. Use
+`kaiju.game.pause()` before checkpoints. Completed routes also save any
+checkpoint PNGs under frames. Compare approved baselines separately.
+
+Prefer assertions on `kaiju.game.state().gameplay` when the Go host provides
+`PlaytestState() map[string]any`. Otherwise check entities or UI. Verify the
+actual camera and HUD in the running game. The editor's camera_preview
+can show the default engine camera before Go changes it. See
+[saved playtests](../../docs/engine/automation_mcp.md#run-a-saved-playtest).
 
 Find entities using `kaiju.game.list({query="Player"})` and inspect an ID or
 unique name with `kaiju.game.find("Player")`. Fixed steps pause the simulation.

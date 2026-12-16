@@ -65,6 +65,27 @@ write lock and grants for an open project.
 
 ## Inspect, edit and check
 
+Search `help` for `stage.create.sound`, `audio` or `gameplay`. Read the
+returned topics, field schemas and examples. Use
+`kaiju.stage.components{query="sound"}` for field details. Check attached
+action help by ID, then `actions.can_run` for current grants and selection.
+Use existing Patrol, Waypoint, Cover and Pickup data and the runtime helpers
+in [gameplay components](../../docs/engine/gameplay_components.md) before
+duplicating their behavior in project code.
+
+In Stage, call `kaiju.viewport.camera{width=1280,height=720}` separately.
+Inspect `viewport.camera_status` for the source and mainCount, then capture
+`camera_preview` for a clean world image. A pinned preview falls back to
+the engine default when there is no main camera. It creates no entity.
+Use `kaiju.viewport.camera{}` to unpin. Capture the game window for
+Go-driven camera changes, runtime drawings and the HUD.
+
+Audio sources have selectable speaker and note markers. Choose overlapping
+sources from the list. Use `kaiju.viewport.configure{markers={audio=false}}`
+to hide their icons. A sound with positive Radius has a spatial gizmo.
+For an authorized audition select the entity and run
+`actions.run("stage.previewAudio")`, then `actions.run("stage.stopAudio")`.
+
 For a saved stage, try `kaiju inspect stage.summary --project DIR --stage NAME`.
 For MCP, use `inspect` with `{"query":"stage.list","filter":"Block*","limit":20}`.
 Use IDs where names collide. Pass inputs in `params` or `--params` and read
@@ -114,6 +135,15 @@ Use `stage.copyGameCamera` only for authorized edits. Close with
 `stage.stopGamePreview`. See [Live game preview](../../docs/engine/live_game_preview.md)
 and [Audio diagnostics](../../docs/engine/audio_diagnostics.md) for the HUD and mixer.
 
+For [input actions](../../docs/engine/automation.md#input-actions), inspect
+`input.current` and `input.controls` in an editor or headless session.
+Preserve other actions. Use [input_actions.lua](../../docs/examples/automation/input_actions.lua)
+for a dry run. Validate with `kaiju.input.validate{actions=list}` before
+calling `kaiju.input.save{revision=saved.revision,actions=list}` with approval.
+Save replaces the entire on-disk map. The live Settings draft is separate.
+Reinspect on conflict and rebuild before testing. A `rawsrc` executable
+at the checkout root accepts project-relative paths from a game folder.
+
 For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` with the screen path. Use `ui.check` on the exact draft revision and distinguish failed requirements from unverified cases. A private trial or width sweep skips the approved image. Recheck pinned cases before proposing acceptance. Artist-owned references and protections are managed in Studio. Use [UI proposals](../../docs/engine/ui_variations.md) to compare private edits. Only share a proposal with the artist when requested. Review recordings for typed data before pinning or sharing them.
 
 | Goal | Operations and verification |
@@ -136,7 +166,7 @@ For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` w
 | VFX controls | Read `kaiju.vfx.current().parameters` for declarations and `.overrides` for temporary values. Use `parameters={charge=0.5}` in preview, profile or capture to replace overrides, `parameters={}` to clear. See [Aurora signal](../../docs/examples/automation/vfx-parameters.lua). |
 | Procedural VFX | Start with `kaiju.vfx.create{preset="silkwing"}`. See [Silkwing halo](../../docs/examples/automation/vfx-procedural.lua) for a morph and timed curves. Match timing arrays to the value counts. Use `kaiju.vfx.bake_surface{layer="Right scales",mesh="cube"}` to copy a static mesh into a draft. Bake again after mesh edits. |
 | Build in an open editor | Check `actions.can_run` and its `data.willSave`. Dispatch `actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true})` or `actions.run('editor.build',{mode='release'})`. Poll `actions.status(id)` with the returned `action.data.jobId`. Check the terminal state and compare revisions. See [build and play](../../docs/engine/automation_mcp.md#build-and-play-from-the-attached-editor). |
-| Playtest | Use `test FILE.lua --attach --port PORT --job ID` for an editor-launched instrumented game. For a standalone game omit `--job`. With the editor closed, `--launch` builds and runs project code in a temporary development game. |
+| Playtest | For an authorized saved route `Playtest/default.lua`, check `actions.can_run("editor.runPlaytest",{profile="default"})` and willSave. Run the action and poll `actions.status(id)` for the report. It closes its own child. For interactive jobs use `test FILE.lua --attach --port PORT --job ID`. See [saved playtests](../../docs/engine/automation_mcp.md#run-a-saved-playtest). |
 
 Save, build and launch only within the user's authorization. Headless
 persistence requires `--allow-save` and an explicit save or import. For a new

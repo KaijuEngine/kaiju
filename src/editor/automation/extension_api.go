@@ -70,16 +70,22 @@ func ExtensionAPI() (map[string][]byte, error) {
 	return map[string][]byte{"kaiju-api.json": append(data, '\n'), "kaiju.d.lua": lua, "kaiju-api.md": md}, nil
 }
 
+// entityOptions is shared by stage.create help and the generated Lua API.
+func entityOptions() []luaField {
+	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
+	return append(transform, opt("worldPosition", "KaijuVec3"), opt("worldRotation", "KaijuVec3"), opt("worldScale", "KaijuVec3"),
+		opt("name", "string"), opt("locked", "boolean"), opt("parent", "string|KaijuEntity"), opt("material", "string|table"), opt("mesh", "string|table"),
+		opt("components", "table"), opt("fields", "table"), opt("shader", "table"), opt("textures", "table"))
+}
+
 func extensionClasses() map[string][]luaField {
 	lightingPatch := []luaField{opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table"), opt("rayTracing", "KaijuRayTracing")}
 	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
-	options := append(transform, opt("worldPosition", "KaijuVec3"), opt("worldRotation", "KaijuVec3"), opt("worldScale", "KaijuVec3"),
-		opt("name", "string"), opt("locked", "boolean"), opt("parent", "string|KaijuEntity"), opt("material", "string|table"), opt("mesh", "string|table"),
-		opt("components", "table"), opt("fields", "table"), opt("shader", "table"), opt("textures", "table"))
+	options := entityOptions()
 	return map[string][]luaField{
 		"KaijuDisplayOptions":      {opt("grid", "KaijuViewportGrid"), opt("markers", "KaijuViewportMarkers"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
-		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean")},
+		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean"), opt("audio", "boolean")},
 		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
 		"KaijuViewportEnvironment": {opt("background", "'sky'|'neutral'|'custom'|'hidden'"), opt("color", "number[]"), opt("brightness", "number"), opt("fog", "boolean"), opt("shafts", "boolean"), opt("cameraEffects", "boolean")},
 
@@ -146,6 +152,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
+		"KaijuInputBinding":   {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
+		"KaijuInputAction":    {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
+		"KaijuActionMap":      {field("actions", "KaijuInputAction[]")},
 		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
 		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
@@ -175,6 +184,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		switch op.Name {
 		case "stage.references":
 			return []luaFunction{fn("kaiju.stage.references", "table")}
+		case "input.validate":
+			options, result, optional = "KaijuActionMap", "table", false
+		case "input.controls", "input.current":
+			result = "table"
 		case "extensions.list", "components.list", "animation.list":
 			options, result = "KaijuList", "table[]"
 		case "extensions.describe", "components.describe", "animation.get", "ui.remove":
@@ -207,7 +220,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuLighting", "table"
 		case "viewport.configure":
 			options, result, optional = "KaijuDisplayOptions", "table", false
-		case "viewport.display", "viewport.reset":
+		case "viewport.display", "viewport.reset", "viewport.camera_status":
 			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "render.environment":
 			options, result, optional = "KaijuEnvironment", "table", false
@@ -299,7 +312,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	case "stage.duplicate":
 		return []luaFunction{fn("KaijuEntity:duplicate", "KaijuEntity")}
 	case "stage.components":
-		return []luaFunction{fn("kaiju.stage.components", "table[]")}
+		return []luaFunction{fn("kaiju.stage.components", "table[]", opt("options", "table"))}
 	case "assets.get":
 		return []luaFunction{fn("kaiju.assets.get", "table", key)}
 	case "assets.list":

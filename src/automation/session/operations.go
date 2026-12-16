@@ -21,6 +21,12 @@ type Operation struct {
 	Name   string `json:"name"`
 	Usage  string `json:"usage"`
 	Effect Effect `json:"effect,omitempty"`
+	// These fields are populated only by Help. Topics describe accepted
+	// values of an operation, never additional dispatchable names.
+	Mode         string   `json:"mode,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	Requires     []string `json:"requires,omitempty"`
+	Topics       []Args   `json:"topics,omitempty"`
 	// Extension describes the command behind a tools.<qualified name>
 	// help entry. This metadata never participates in operation dispatch.
 	Extension *ExtensionCommand `json:"extension,omitempty"`

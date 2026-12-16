@@ -7,9 +7,23 @@
 package aidriver
 
 import (
+	"encoding/json"
+
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 )
+
+// PlaytestState is an opt-in, read-only snapshot for Lua test assertions.
+// Marshal on the host thread so the driver never retains game-owned maps.
+func gameplaySnapshot(game any) json.RawMessage {
+	if source, ok := game.(interface{ PlaytestState() map[string]any }); ok {
+		b, err := json.Marshal(source.PlaytestState())
+		if err == nil && len(b) <= 65536 {
+			return b
+		}
+	}
+	return nil
+}
 
 type sizeXY struct {
 	Width  int `json:"width"`
@@ -26,6 +40,7 @@ type scaleXY struct {
 // expects: window is logical size, framebuffer is the screenshot's pixel size,
 // and scale is framebuffer/window per axis (2.0 on a Retina display).
 type stateResponse struct {
+	Gameplay        json.RawMessage  `json:"gameplay,omitempty"`
 	Camera          *cameraState     `json:"camera,omitempty"`
 	Simulation      simulationStatus `json:"simulation"`
 	Runtime         float64          `json:"runtime"`
@@ -79,6 +94,7 @@ func (c *stateCommand) apply(d *driver) {
 	winH := d.host.Window.Height()
 	fbW, fbH := d.framebufferSize(winW, winH)
 	c.reply <- stateResponse{
+		Gameplay:        gameplaySnapshot(d.host.Game()),
 		Camera:          describeCamera(d.host.PrimaryCamera()),
 		Simulation:      simulationState(d.host),
 		Runtime:         d.host.Runtime(),

@@ -2,7 +2,7 @@
 
 Kaiju exposes four Model Context Protocol (MCP) tools through the same executable that runs the editor. Choose the session first. A headless session owns a stage in memory, the editor exposes live unsaved changes, and an instrumented game exposes the running simulation.
 
-The examples use PowerShell and an editor build named `kaijuengine.com.exe`. For a `rawsrc` build, run commands from the repository root so the executable can find `src`. See [Building from source](build_from_source.md).
+The examples use PowerShell and an editor build named `kaijuengine.com.exe`. A `rawsrc` build looks for the Kaiju module beside the executable or in its `src` child, then checks the working directory and its `src` child. You can run an editor built at the checkout root from a game folder. Relative paths stay relative to the caller. See [Building from source](build_from_source.md).
 
 For [lighting diagnostics](lighting.md#lighting-diagnostics), check for `lighting` in the session capabilities. Use `execute` with `return kaiju.render.capabilities{}` to inspect the device. Use `render.configure` and `render.profile` to measure a preview. In the game, call `render.reset{}` to restore the original view. Use `render.compare` in the editor or headless session for isolated before and after renders.
 
@@ -115,6 +115,52 @@ A paused game may need startup ticks before its audio bindings appear.
 See [Live game preview](live_game_preview.md) and
 [Audio diagnostics](audio_diagnostics.md) for camera snapshots, event
 history and temporary mixer controls.
+
+### Run a saved playtest
+
+Create `Playtest/default.lua` in a trusted project. Choose **File → Run playtest**. A single route runs immediately. With multiple routes the menu lists the files. The command palette and MCP use `default` or the sole route when no profile is supplied. Names accept 1–64 letters, digits, underscores or hyphens. The editor launches only the chosen project's game. It owns a private game connection and closes that process when the test finishes.
+
+```lua
+local game = kaiju.game
+game.pause()
+game.step(2)
+game.checkpoint{name="start"}
+game.hold("W", 30)
+game.checkpoint{name="moved"}
+return game.state().simulation
+```
+
+An optional sibling `Playtest/default.json` configures that route. The following settings request the current stage and a 60 Hz simulation.
+
+```json
+{"stage":"current","width":1280,"height":720,"fixedHz":60,"timeoutSeconds":30,"params":{"level":1}}
+```
+
+Use `current` (default), `entry` or a saved Stage asset ID. Width and height default to 1280 × 720, with 64–4096 per axis. The driver starts paused. Omit `fixedHz` or set it to zero to keep the game's step. A value of 1–240 requests and checks a rate on current SDKs. Read `params` with `kaiju.params()`. The route and resize share a 1–30 second timeout, separate from compilation and startup. Use the per-job report for errors, including older SDKs that ignore a requested rate.
+
+On current SDKs the editor sets `AI_DRIVER_SCRIPTED_INPUT=1` for this paused child. The driver owns gameplay input so focus changes cannot release held keys and physical input cannot steer the route. The game still receives window close and focus events. Use an ordinary Play session for manual input.
+
+The attached editor requires save, build and launch grants. The test can save pending stage changes. Inspect `data.willSave` before dispatch. Use separate requests.
+
+```lua
+return actions.can_run("editor.runPlaytest",{profile="default"})
+```
+
+```lua
+actions.run("editor.runPlaytest",{profile="default"})
+```
+
+Poll `actions.status(id)` with the returned `action.data.jobId` until `succeeded` or `failed`. A running route reports `testing`. Instrumented builds publish `build/game-instrumented` (with .exe on Windows). Choose **File → Open playtest results** and open the job folder under `build/playtests/<jobId>/`. The report includes the stage, revision, effective settings, build and total times in milliseconds, Lua output or error. Review `report.json`, `game.log` (up to 1 MiB) and `final.png`. A failing assertion still requests a final frame when the game responds. Successful checkpoint calls in a completed script also produce `frames/checkpoints.json` and PNGs. These files are separate from approved baselines. Use the CLI checkpoint comparison workflow to compare references.
+
+To expose game-defined values for assertions, implement this optional method on the object registered with `host.SetGame` and rebuild against the updated SDK.
+
+```go
+func (g *GameHost) PlaytestState() map[string]any {
+    return map[string]any{"keys": g.keys, "won": g.won}
+}
+```
+
+In Lua, use `assert(kaiju.game.state().gameplay.won)`. The method runs on the host thread. Return only safe, read-only diagnostics. Invalid JSON or snapshots exceeding 64 KiB are omitted.
 
 ### Check the build revision and recover failures
 

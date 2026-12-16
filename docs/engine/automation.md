@@ -8,7 +8,26 @@ Use [Lighting](lighting.md) for directional shadows, skylight, ambient occlusion
 
 Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
-[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In the Stage view menu select **Main camera 16:9** or **Main camera 4:3**. Select it again to return to the selection inset. With a live editor, run `kaiju.viewport.camera{width=1280,height=720}` alone, capture `editor` and use `kaiju.viewport.camera{}` to unpin. The inset shows the world. To include runtime drawings and HUD, capture the game window after a simulation step and inspect `game.state` for the resolved camera.
+[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose **Pin preview 16:9** or **Pin preview 4:3**. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.
+
+With Stage open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.
+
+```sh
+kaiju eval "kaiju.viewport.camera{width=1280,height=720}" --attach
+kaiju inspect viewport.camera_status --attach
+kaiju render --target camera_preview --out camera.png --attach
+kaiju eval "kaiju.viewport.camera{}" --attach
+```
+
+Check `source` (default, main, selection or none) and `mainCount` in `kaiju.viewport.camera_status()`. Use `editor` for the caption and surrounding UI. The preview shows the world only. A game can replace the camera from Go or draw its own HUD. Inspect `game.state` and capture the game window after a simulation step for those changes.
+
+## Find supported components and actions
+
+Use `kaiju help stage.create` to discover kinds. Narrow the result with `kaiju help stage.create.sound`, `kaiju help audio` or `kaiju help gameplay`. Inspect `kaiju.stage.components{query="sound"}` for fields and defaults. In a live editor, `kaiju help editor.runPlaytest --attach` looks up the registered action and its required grants. Always check `actions.can_run` against the current workspace, selection and project before committing a command.
+
+Stage shows sound and music as selectable speaker and note markers. Hover to check the clip and trigger. Click a stack of sources at the same position to choose one by name. Select a spatial sound and drag its wire sphere to edit the radius. Release to commit one undo step or press Escape to cancel. A radius of zero means global playback. Use **Viewport Display → Markers → Audio** or `kaiju.viewport.configure{markers={audio=false}}` to hide them. The markers are editor helpers. For audition, select the entity and run `actions.run("stage.previewAudio")`, then `actions.run("stage.stopAudio")` separately.
+
+For a saved Lua route see [Run a saved playtest](automation_mcp.md#run-a-saved-playtest).
 
 ## Start as an agent
 
@@ -696,6 +715,128 @@ from saving the material.
    capture a camera snapshot from a running development build.
 4. [Inspect audio sources and triggers](audio_diagnostics.md) in the monitor
    or use `kaiju.game.audio{}` to check a cue across simulation ticks.
+
+## Input actions
+
+Open **Settings → Input actions** to bind named controls in a game project.
+New projects start with moveX (A/D or left stick), moveY (S/W or left stick),
+jump (Space or the bottom face button) and pause (P or Start). These are
+inputs for game code. Binding pause alone does not pause a game.
+
+Choose an action, edit its bindings, then select **Save actions** and rebuild.
+The map lives in `src/game_host/input_actions.json`. The new project template
+embeds it in debug and release builds. An editor session and a headless
+session both read the saved map. Pending Settings edits remain local until
+saved. Reload discards them. Inspect the latest revision before retrying a
+conflict.
+
+| Operation | Use |
+| --- | --- |
+| `input.current` | Read the path, revision and complete ordered action list. An absent file returns an empty list and revision `missing`. |
+| `input.controls` | List accepted key, button and axis names and the number of gamepad devices. |
+| `input.validate` | Check a proposed list without writing. Inspect `valid` and the optional `error`. |
+| `input.save` | Submit the complete list and current revision in a separate script with save permission. An explicit empty list clears bindings. Check `action.revision` and reopen. |
+| `game.actions` | In a running instrumented game, inspect `configured`, simulation `frame` and a table indexed by action name. |
+
+Run [input_actions.lua](../examples/automation/input_actions.lua) for a
+read-only example. To add or replace menuNext in a closed game project,
+pass `--params '{"save":true}' --allow-save`. Use `--attach` and the editor's
+save grant for an open project. The example preserves unrelated bindings.
+
+Each action has a unique case-sensitive `name` and one or more `bindings`.
+Each binding chooses one of `key`, `button` or `axis`. Controller `device`
+indices start at zero. Use a negative `scale` for the opposite direction.
+Omitted or zero scale means one. An axis `deadzone` in [0, 1) removes center
+drift and rescales the remaining travel. Values add and clamp to [-1, 1].
+A positive `repeatInterval` enables repeat in simulation seconds. The first
+repeat occurs after `repeatDelay`, or one interval when the delay is zero.
+
+### Read actions in Go
+
+The host samples `host.Input` once before gameplay components and concurrent
+updaters on each simulation tick. Read it in gameplay callbacks. Do not
+update it again or reconfigure it from a worker. A complete tap can report
+both Pressed and Released with Held false. Repeats excludes the initial press.
+This example uses the starter bindings plus menuNext from the Lua example.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/matrix"
+)
+
+type Player struct {
+    X, Charge, LastJump matrix.Float
+    MenuIndex int
+}
+
+func (p *Player) Update(host *engine.Host, deltaTime float64) {
+    dt := matrix.Float(deltaTime)
+    p.X += host.Input.Value("moveX") * 5 * dt
+    if host.Input.Pressed("jump") {
+        p.Charge = 1
+    }
+    if host.Input.Held("jump") {
+        p.Charge = min(2, p.Charge + dt)
+    }
+    if host.Input.Released("jump") {
+        p.LastJump = p.Charge
+    }
+    next := host.Input.State("menuNext")
+    if next.Pressed {
+        p.MenuIndex++
+    }
+    p.MenuIndex += next.Repeats
+}
+```
+
+Existing projects keep their Go files. Select a compatible SDK and save an
+action map first. Import `_ "embed"` and `"kaijuengine.com/platform/hid"`
+in `src/game_host/game_host.go`. Add the following at package scope and call
+`installInput(host)` during launch, handling its error before starting gameplay.
+
+```go
+//go:embed input_actions.json
+var inputActions []byte
+
+func installInput(host *engine.Host) error {
+    config, err := hid.ParseActionConfig(inputActions)
+    if err != nil {
+        return err
+    }
+    host.Input, err = hid.NewActionMap(config)
+    return err
+}
+```
+
+For a temporary runtime remap, call `host.Input.Configure(config)` on the
+host thread between ticks. It resets action state on success and preserves
+the old bindings on failure. The editor file remains unchanged.
+
+### Test a mapped action
+
+In a freshly launched, paused game with the starter bindings, run the following.
+Avoid extra steps or settle frames until the edge has been inspected.
+
+```lua
+local g = kaiju.game
+assert(g.actions().configured)
+g.press("Space")
+local jump = g.actions().actions.jump
+assert(jump.pressed and jump.released and not jump.held)
+g.step(1)
+assert(not g.actions().actions.jump.pressed)
+g.input{actions={{type="gamepad_axis",device=0,axis="left_x",value=.6}}}
+local x = g.actions().actions.moveX
+assert(x.released and x.value==0)
+```
+
+The driver holds a controller axis for `hold_frames` ticks (one by default)
+and centers it before returning. Check the resulting movement to verify
+the applied magnitude. With the starter deadzone of 0.2, an input of 0.6
+produces a value of 0.5 during the hold.
 
 ## Extend automation
 

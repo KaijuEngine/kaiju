@@ -109,18 +109,6 @@ type inputAction struct {
 	Value      float32  `json:"value"`
 }
 
-var gamepadButtons = map[string]hid.GamepadButton{
-	"up": hid.GamepadButtonUp, "down": hid.GamepadButtonDown, "left": hid.GamepadButtonLeft, "right": hid.GamepadButtonRight,
-	"start": hid.GamepadButtonStart, "select": hid.GamepadButtonSelect, "left_stick": hid.GamepadButtonLeftStick, "right_stick": hid.GamepadButtonRightStick,
-	"left_bumper": hid.GamepadButtonLeftBumper, "right_bumper": hid.GamepadButtonRightBumper,
-	"bottom": hid.GamepadButtonActionBottom, "top": hid.GamepadButtonActionTop, "action_left": hid.GamepadButtonActionLeft, "action_right": hid.GamepadButtonActionRight,
-}
-var gamepadAxes = map[string]int{
-	"left_x": hid.GamepadAxisLeftHorizontal, "left_y": hid.GamepadAxisLeftVertical,
-	"right_x": hid.GamepadAxisRightHorizontal, "right_y": hid.GamepadAxisRightVertical,
-	"left_trigger": hid.GamepadAxisLeftTrigger, "right_trigger": hid.GamepadAxisRightTrigger,
-}
-
 func (r *inputRequest) space() string {
 	if r.CoordinateSpace == "" {
 		return spaceFramebuffer
@@ -147,10 +135,10 @@ func validateInput(req *inputRequest) *apiError {
 				return reqErr("invalid gamepad device")
 			}
 			if a.Type == actionGamepadPress {
-				if _, ok := gamepadButtons[a.Button]; !ok {
+				if _, ok := hid.LookupGamepadButton(a.Button); !ok {
 					return reqErr("unknown gamepad button")
 				}
-			} else if _, ok := gamepadAxes[a.Axis]; !ok || a.Value < -1 || a.Value > 1 {
+			} else if _, ok := hid.LookupGamepadAxis(a.Axis); !ok || a.Value < -1 || a.Value > 1 {
 				return reqErr("unknown gamepad axis or value outside [-1,1]")
 			}
 		case actionMouseMove:
@@ -243,7 +231,7 @@ func (c *inputCommand) apply(d *driver) {
 		a := &c.req.Actions[i]
 		switch a.Type {
 		case actionGamepadPress:
-			btn := gamepadButtons[a.Button]
+			btn, _ := hid.LookupGamepadButton(a.Button)
 			hold := max(a.HoldFrames, 1)
 			holdFor(cursor, hold, func() {
 				host.Window.Gamepad.Connected(a.Device)
@@ -251,7 +239,7 @@ func (c *inputCommand) apply(d *driver) {
 			}, func() { host.Window.Gamepad.SetButtonUp(a.Device, btn) })
 			cursor += hold + 1
 		case actionGamepadAxis:
-			axis := gamepadAxes[a.Axis]
+			axis, _ := hid.LookupGamepadAxis(a.Axis)
 			hold := max(a.HoldFrames, 1)
 			holdFor(cursor, hold, func() {
 				host.Window.Gamepad.Connected(a.Device)

@@ -41,7 +41,7 @@ mat.Scale(scale Vec3)
 // Vector operations
 vec.Add(other)
 vec.Subtract(other)
-vec.Multiply(scalar)
+vec.Scale(scalar)
 vec.Normal()
 vec.Cross(other)
 vec.Dot(other)
@@ -49,4 +49,4 @@ vec.Length()
 ```
 
 Colors are also in this package (`matrix.ColorRed()`, `matrix.ColorWhite()`,
-`color.ScaleAlpha(a)`, etc.).
+`matrix.NewColor(r, g, b, a)`, etc.).

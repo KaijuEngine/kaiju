@@ -20,7 +20,8 @@ func (ed *Editor) liveGameClient(jobID string) (mcp.Handler, string, error) {
 		if jobID != "" && j.ID != jobID {
 			continue
 		}
-		if !j.AIDriver || !j.Play || j.State != "succeeded" || j.Port < 1 || j.Port > 65535 {
+		// Saved playtests own a private driver and exit before reporting success.
+		if j.Profile != "" || !j.AIDriver || !j.Play || j.State != "succeeded" || j.Port < 1 || j.Port > 65535 {
 			continue
 		}
 		if ed.settings.MCP.APIKey == "" {

@@ -1,7 +1,6 @@
 package stage_workspace
 
 import (
-	"log/slog"
 	"slices"
 
 	"kaijuengine.com/editor/editor_action"
@@ -34,8 +33,8 @@ func stageViewPages() []viewMenuPage {
 		{"Shaded", "Shaded", "\uE40A", tint, "View mode"},
 		{"Wireframe", "Wireframe", "\uE53B", tint, ""},
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, ""},
-		{"GameWide", "Main camera  16:9", "\uE3B0", tint, "Game preview"},
-		{"GameClassic", "Main camera  4:3", "\uE3B0", tint, ""},
+		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview"},
+		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, ""},
 		{"LiveGame", "Live game and HUD", "\uE5CC", tint, ""},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays"},
 		{"Navigation", "Navigation", "\uE55B", tint, ""},
@@ -198,8 +197,8 @@ func (w *StageWorkspace) styleViewMenu() {
 		classes = append(classes, "noDetails")
 	}
 	w.Doc.SetElementClassesWithoutApply(m.page, classes...)
-	pw, _ := w.stageView.CameraPreviewSize()
-	toggles := map[string]bool{"GameWide": pw == 1280, "GameClassic": pw == 1024, "Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
+	pw, ph := w.stageView.CameraPreviewSize()
+	toggles := map[string]bool{"GameWide": pw == 1280 && ph == 720, "GameClassic": pw == 1024 && ph == 768, "Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
 	toggles["stage.gamePreviewGuides"] = w.live.guides
 	for _, row := range m.rows {
 		key := row.Attribute("data-action")
@@ -322,12 +321,10 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		if row.Attribute("data-action") == "GameClassic" {
 			width, height = 1024, 768
 		}
-		if current, _ := w.stageView.CameraPreviewSize(); current == width {
+		if pw, ph := w.stageView.CameraPreviewSize(); pw == width && ph == height {
 			width, height = 0, 0
 		}
-		if !w.stageView.PinCameraPreview(width, height) {
-			slog.Warn("Set IsMainCamera on a Stage camera to pin a game preview")
-		}
+		w.stageView.PinCameraPreview(width, height)
 		w.closeViewMenu()
 	case "Reset":
 		w.StopLiveGame()

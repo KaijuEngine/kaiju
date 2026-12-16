@@ -4,7 +4,7 @@ package icons
 
 import "math"
 
-var glyphs = [...]func(x, y float64) float64{bulb, camera, effects, pin}
+var glyphs = [...]func(x, y float64) float64{bulb, camera, effects, pin, speaker, note}
 
 const Count = len(glyphs)
 
@@ -81,4 +81,22 @@ func pin(x, y float64) float64 {
 		head = -math.Hypot(x, y-tip)
 	}
 	return min(head+.8, math.Hypot(x, y)-2.7)
+}
+
+func speaker(x, y float64) float64 {
+	y = math.Abs(y - 12)
+	body := min(x-4.2, 8.5-x, 2.7-y)
+	cone := min(x-7, 11.6-x, 7.1-y, (x-4.7-y)/math.Sqrt2)
+	wave := func(r float64) float64 {
+		return min(1-math.Abs(math.Hypot(x-10, y)-r), (x-10-y)/math.Sqrt2+.5)
+	}
+	return max(body+.7, cone+.7, wave(5.5), wave(9.8))
+}
+
+func note(x, y float64) float64 {
+	beam := min(x-9.8, 19.4-x, 1.8-math.Abs(y-5.7-(19.4-x)*.2))
+	stem := func(x, y float64) float64 {
+		return max(stroke(x, y, 0, -10, 0, 0, 1.15), 3.1-math.Hypot(x+2, y*1.16))
+	}
+	return max(beam, stem(x-10.9, y-17.8), stem(x-18.4, y-15.9))
 }

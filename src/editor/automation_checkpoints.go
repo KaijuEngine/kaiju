@@ -51,9 +51,13 @@ func (c *checkpointOptions) validate(cmd string, game bool) error {
 // This is the only side of the connection with access to baseline files.
 // An attached game supplies data, never paths or permission to update.
 func (c *checkpointOptions) process(data any) error {
+	return c.processRoot(nil, c.dir, data)
+}
+
+func (c *checkpointOptions) processRoot(parent *os.Root, dir string, data any) error {
 	result, _ := data.(session.Args)
 	records, _ := result["checkpoints"].(session.Args)
-	if c.dir == "" {
+	if dir == "" {
 		for _, v := range records {
 			record, _ := v.(session.Args)
 			delete(record, "png")
@@ -103,12 +107,17 @@ func (c *checkpointOptions) process(data any) error {
 	if len(manifest) > 1<<20 {
 		return errors.New("checkpoint state exceeds 1 MiB")
 	}
-	if c.update {
-		if err := os.MkdirAll(c.dir, 0755); err != nil {
+	if c.update && parent == nil {
+		if err := os.MkdirAll(dir, 0755); err != nil {
 			return err
 		}
 	}
-	root, err := os.OpenRoot(c.dir)
+	var root *os.Root
+	if parent != nil {
+		root, err = parent.OpenRoot(dir)
+	} else {
+		root, err = os.OpenRoot(dir)
+	}
 	if err != nil {
 		return fmt.Errorf("checkpoint directory (create baselines with --update-checkpoints): %w", err)
 	}

@@ -2,7 +2,7 @@
 
 In Stage, open the viewport mode menu (normally **Shaded**, or press **Shift+V**). Choose **Live game and HUD → Run with live preview** to save, build and run the current stage in debug mode. The editor starts the local game driver using a separate credential for the launch. The Stage inset shows the rendered game window, including code-created cameras, HUD and post-processing. Play in the game window. The inset accepts no gameplay input.
 
-Choose **Attach to running game** to use the most recent successful instrumented launch in this editor session. A regular debug or release launch has no game driver. If the game has exited, start another instrumented run. Closing the preview or leaving Stage stops sampling and leaves the game running. Check the editor log for connection failures.
+Choose **Attach to running game** to use the most recent successful instrumented launch in this editor session. A regular debug or release launch has no game driver. [Saved playtests](automation_mcp.md#run-a-saved-playtest) own a private game process and close it automatically, so they are excluded from live preview and audio monitoring. If the game has exited, start another instrumented run. Closing the preview or leaving Stage stops sampling and leaves the game running. Check the editor log for connection failures.
 
 **Safe area** marks the inner 90% of the displayed image. The overlay affects only the inset. The label shows the original framebuffer dimensions. To keep editing responsive the editor requests up to four PNGs per second, with one capture in flight, and scales the image to fit a 1024 pixel texture. For pixel inspection capture the game window directly.
 

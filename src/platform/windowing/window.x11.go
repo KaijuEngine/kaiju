@@ -450,7 +450,7 @@ func (w *Window) poll() {
 				w.processMouseButtonEvent(&MouseButtonWindowEvent{code - 1, WindowEventButtonType(fields[0] - 3), x, y})
 			}
 		case 6:
-			if w.cursorLocked {
+			if w.cursorLocked && !w.scriptedInput {
 				if int(x) != w.lockX || int(y) != w.lockY {
 					w.Mouse.SetMoveDelta(float32(int(x)-w.lockX), float32(w.lockY-int(y)))
 					w.setCursorPosition(w.lockX, w.lockY)

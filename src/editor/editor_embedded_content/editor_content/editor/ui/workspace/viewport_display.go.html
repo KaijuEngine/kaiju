@@ -18,8 +18,8 @@
    height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 16px);
    max-height: 346px;
  }
- #displayPanel.compact { max-height: 268px; }
- #displayPanel.lighting.compact { max-height: 242px; }
+ #displayPanel.compact { max-height: 294px; }
+ #displayPanel.lighting.compact { max-height: 268px; }
  .row { display: flex; align-items: center; width: 100%; height: 26px; gap: 4px; }
  label { width: 133px; }
  .checks label { width: 65px; }
@@ -64,7 +64,8 @@
  <div class="propertyRow"><label>Show markers</label><input type="checkbox" id="markersEnabled" onchange="edit" /></div>
  <div class="propertyRow"><label>Size (12–96 px)</label><input type="number" id="markerSize" onchange="edit" /></div>
  <div class="propertyRow"><label>Behind geometry</label><select id="markerOcclusion" onchange="edit"></select></div>
- <div class="propertyRow checks"><input type="checkbox" id="markerLights" onchange="edit" /><label>Lights</label><input type="checkbox" id="markerCameras" onchange="edit" /><label>Cameras</label><input type="checkbox" id="markerEffects" onchange="edit" /><label>Effects</label></div>
+ <div class="propertyRow checks"><input type="checkbox" id="markerLights" onchange="edit" /><label>Lights</label><input type="checkbox" id="markerCameras" onchange="edit" /><label>Cameras</label></div>
+ <div class="propertyRow checks"><input type="checkbox" id="markerEffects" onchange="edit" /><label>Effects</label><input type="checkbox" id="markerAudio" onchange="edit" /><label>Audio</label></div>
  <div class="row"><button id="markersSave" onclick="saveMarkers">Save marker defaults</button><button id="markersReset" onclick="resetMarkers">Restore markers</button></div>
  <div class="hint" id="markerHint">Markers fade to 25% behind geometry.</div>
  </div>

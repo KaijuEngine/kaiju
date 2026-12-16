@@ -19,9 +19,11 @@ const (
 	ActionEditorBuildAndRunDebug   editor_action.ActionID = "editor.buildAndRunDebug"
 	ActionEditorBuildAndRunRelease editor_action.ActionID = "editor.buildAndRunRelease"
 	ActionEditorRunCurrentStage    editor_action.ActionID = "editor.runCurrentStage"
+	ActionEditorRunPlaytest        editor_action.ActionID = "editor.runPlaytest"
 )
 
 type buildActionArgs struct {
+	Profile      string `json:"profile,omitempty"`
 	AIDriver     bool   `json:"aiDriver,omitempty"`
 	StartPaused  bool   `json:"startPaused,omitempty"`
 	Mode         string `json:"mode"`
@@ -33,6 +35,14 @@ func init() {
 }
 
 func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorRunPlaytest, Label: "Run Playtest",
+		Description: "Save pending changes, build a private debug game, run a saved Playtest route and collect results.",
+		Category:    "Editor", Tags: []string{"test", "build", "play", "automation"},
+		NewParams:  func() any { return &buildActionArgs{} },
+		Parameters: []editor_action.Parameter{{Name: "profile", Label: "Playtest name", Type: "string", Description: "Name in Playtest/ without extension. Defaults to default or the only route."}},
+		UndoPolicy: editor_action.UndoPolicyNone, Visible: true,
+	}, ed.actionBuild, ed.canBuild)
 	mustRegister(editor_action.Definition{
 		ID:            ActionEditorBuild,
 		Label:         "Build Game",

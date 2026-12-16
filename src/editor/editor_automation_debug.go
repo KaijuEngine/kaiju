@@ -57,6 +57,25 @@ func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(),
 	}, nil
 }
 
+// IntegrationPlaytest enables build and launch only for the dedicated
+// playtest fixture. Other automation fixtures keep their read/save grants.
+func IntegrationPlaytest(host *engine.Host, root string) (mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	ed.settings.MCP.AllowBuild = true
+	ed.settings.MCP.AllowLaunch = true
+	if id := ed.project.Settings.EntryPointStage; ed.stageView.Manager().StageId() != id {
+		if err := ed.stageView.Manager().LoadStage(id, host, ed.Cache(), &ed.project); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		ed.history.Clear()
+	}
+	return ed.automationSession().Handler(), cleanup, nil
+}
+
 // IntegrationVFXClip exercises the CLI encoder over an authenticated MCP
 // connection. The caller supplies the path outside the Lua environment.
 func IntegrationVFXClip(ctx context.Context, h mcp.Handler, path string) error {
@@ -103,6 +122,7 @@ func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) 
 	}
 	if db, ok := host.AssetDatabase().(*editor_embedded_content.EditorContent); ok {
 		db.Pfs = ed.ProjectFileSystem()
+		db.SetProjectContentIndex(ed.Cache().List())
 		ed.events.OnContentAdded.Add(func([]string) { db.SetProjectContentIndex(ed.Cache().List()) })
 	}
 	if err := ed.loadLighting(); err != nil {

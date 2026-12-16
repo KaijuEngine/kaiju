@@ -42,6 +42,12 @@ func Start(host *engine.Host) {
 	// Bootstrap starts us before the game registers its first update. Pause
 	// only after a controller can connect, so failed startup can't strand it.
 	if os.Getenv("AI_DRIVER_PAUSED") == "1" {
+		if os.Getenv("AI_DRIVER_SCRIPTED_INPUT") == "1" {
+			host.Window.EnableScriptedInput()
+		}
+		if hz, err := strconv.Atoi(os.Getenv("AI_DRIVER_FIXED_HZ")); err == nil && hz > 0 && hz <= 240 {
+			host.FixedClock().SetFixedTimeStep(1 / float64(hz))
+		}
 		host.SetSimulationPaused(true)
 	}
 	slog.Info("Game MCP listening", "address", srv.Addr)
@@ -64,7 +70,8 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
 		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the entity's transform timeline."},
 		{Name: "game.seek", Effect: session.Command, Bind: true, Usage: "kaiju.game.seek{id='Player',time=0.5} pauses and applies the pose at this clip time in seconds."},
-		{Name: "game.state", Effect: session.Read, Usage: "kaiju.game.state() returns window, framebuffer, scale, frame and simulation {paused,frame,seconds,step}"},
+		{Name: "game.state", Effect: session.Read, Usage: "kaiju.game.state() returns window, framebuffer, scale, frame, simulation {paused,frame,seconds,step} and optional gameplay values from the game's PlaytestState() map[string]any."},
+		{Name: "game.actions", Effect: session.Read, Bind: true, Usage: "kaiju.game.actions() returns {configured,frame,actions} for the last simulation tick. Each named action has value, pressed, released, held, repeated and repeats. Pause before injecting input for deterministic checks."},
 		{Name: "game.pause", Usage: "kaiju.game.pause() pauses gameplay and physics. UI and host callbacks continue."},
 		{Name: "game.resume", Usage: "kaiju.game.resume() resumes real-time updates"},
 		{Name: "game.step", Usage: "kaiju.game.step(n) pauses, runs n fixed simulation steps and returns the simulation status"},
@@ -76,7 +83,7 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
 		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
-	s.Capabilities = append(s.Capabilities, "lighting")
+	s.Capabilities = append(s.Capabilities, "lighting", "game.actions")
 	s.Operations = append(s.Operations, lightingOperations...)
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.audio")
@@ -146,6 +153,17 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		}
 	case "game.state":
 		return dispatch(b.ctx, h, func(ch chan stateResponse) { (&stateCommand{reply: ch}).apply(b.d) })
+	case "game.actions":
+		return dispatch(b.ctx, h, func(ch chan session.Args) {
+			_, frame, _ := h.SimulationState()
+			states := session.Args{}
+			if h.Input != nil {
+				for _, name := range h.Input.Names() {
+					states[name] = h.Input.State(name)
+				}
+			}
+			ch <- session.Args{"configured": h.Input != nil, "frame": frame, "actions": states}
+		})
 	case "game.checkpoint":
 		return b.checkpoint(data)
 	case "game.pause", "game.resume":

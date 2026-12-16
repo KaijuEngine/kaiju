@@ -16,7 +16,8 @@ void main() {
 	// A 128px cell encodes +/-16 texels. Negative distances lie outside.
 	float size = markerStyle.y;
 	vec2 cell = clamp(uv, vec2(0.5 / 128.0), vec2(1.0 - 0.5 / 128.0));
-	vec2 coord = vec2((cell.x + markerStyle.x) * 0.25, cell.y);
+	float columns = float(textureSize(atlas[0], 0).x) / 128.0;
+	vec2 coord = vec2((cell.x + markerStyle.x) / columns, cell.y);
 	float dist = (textureLod(atlas[0], coord, 0.0).r - 0.5) * (size * 0.25);
 	float edge = dist + max(1.0, size / 24.0);
 	int state = int(markerStyle.w);

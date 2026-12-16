@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/automation/mcp"
@@ -413,14 +414,22 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return job, nil
 		case "selection":
 			return stageEntityIDs(m.Selection()), nil
+		case "viewport.camera_status":
+			if len(args) != 0 {
+				return nil, errors.New("viewport.camera_status takes no options")
+			}
+			return l.cameraPreviewStatus()
 		case "viewport.camera":
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
+				return nil, errors.New("open the Stage workspace before pinning a preview")
+			}
 			var size struct{ Width, Height int }
 			data, err := json.Marshal(args)
-			if err != nil || json.Unmarshal(data, &size) != nil || len(args) > 0 && (len(args) != 2 || size.Width < 64 || size.Height < 64 || size.Width > 4096 || size.Height > 4096) {
-				return nil, errors.New("provide width and height in 64..4096, or {} to unpin")
+			if err != nil || json.Unmarshal(data, &size) != nil || len(args) > 0 && (len(args) != 2 || size.Width == 0 || size.Height == 0) {
+				return nil, errors.New("provide width and height, or {} to unpin")
 			}
 			if !ed.stageView.PinCameraPreview(size.Width, size.Height) {
-				return nil, errors.New("no main camera in stage")
+				return nil, errors.New("width and height must be in 64..4096")
 			}
 			return true, nil
 		case "viewport.mode":
@@ -482,23 +491,38 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 	p.Save = p.Save && cfg.AllowSave
 	p.Build = p.Build && cfg.AllowBuild
 	p.Launch = p.Launch && cfg.AllowLaunch
+	required, ok := actionAccess(id)
+	if !ok {
+		return fmt.Errorf("action %q unavailable through automation", id)
+	}
+	if required.Launch && !p.Launch {
+		return errors.New("launch permission required")
+	}
+	if required.Build && !p.Build {
+		return errors.New("build permission required")
+	}
+	if required.Save && !p.Save {
+		if strings.HasPrefix(string(id), "editor.openWorkspace.") {
+			return errors.New("changing workspaces can save settings, save permission required")
+		}
+		return errors.New("save permission required")
+	}
+	return nil
+}
+
+// actionAccess is the shared allowlist for authorization and help. Never
+// infer permission to invoke an action from its presence in the registry.
+func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 	// Build actions also save the current stage before compiling.
 	switch id {
-	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
-		if !p.Launch {
-			return errors.New("launch permission required")
-		}
-		fallthrough
+	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
+		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
-		if !p.Build {
-			return errors.New("build permission required")
-		}
-		fallthrough
+		return automation.Permissions{Build: true, Save: true}, true
 	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
-		if !p.Save {
-			return errors.New("save permission required")
-		}
+		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor:
+		return automation.Permissions{}, true
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
 		ActionStageSpawnSound, ActionStageSpawnMusic, ActionStagePreviewAudio, ActionStageStopAudio,
@@ -509,16 +533,49 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,
 		ActionStageRenameActor, ActionStageFocusSelection, ActionStageAlignWithView, ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale,
 		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale:
+		return automation.Permissions{}, true
 	default:
 		if strings.HasPrefix(string(id), "editor.openWorkspace.") {
-			if !p.Save {
-				return errors.New("changing workspaces can save settings, save permission required")
-			}
-		} else {
-			return fmt.Errorf("action %q unavailable through automation", id)
+			return automation.Permissions{Save: true}, true
 		}
+		return automation.Permissions{}, false
 	}
-	return nil
+}
+
+// ActionHelp reads definitions under the registry lock. Dynamic availability
+// (selection, busy state, workspace) still requires actions.can_run.
+func (l *liveAdapter) ActionHelp(query string) []session.Args {
+	var topics []session.Args
+	if l.ed.actions == nil {
+		return nil
+	}
+	query = strings.TrimPrefix(query, "actions.run.")
+	for _, def := range l.ed.actions.Definitions() {
+		id := string(def.ID)
+		if !strings.EqualFold(query, id) && !strings.EqualFold(query, def.Label) && !slices.Contains(def.Tags, query) {
+			continue
+		}
+		p, ok := actionAccess(def.ID)
+		if !ok {
+			continue
+		}
+		requires := []string{"actions"}
+		if p.Save {
+			requires = append(requires, "save")
+		}
+		if p.Build {
+			requires = append(requires, "build")
+		}
+		if p.Launch {
+			requires = append(requires, "launch")
+		}
+		topics = append(topics, session.Args{
+			"name": id, "description": def.Description, "parameters": def.Parameters,
+			"defaultParams": def.DefaultParams, "requiredWorkspace": def.RequiredWorkspace,
+			"requires": requires, "example": fmt.Sprintf("return actions.can_run(%q,kaiju.params())", id),
+		})
+	}
+	return topics
 }
 
 func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, error) {
@@ -527,6 +584,9 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return mcp.Result{}, errors.New("render a private variation in a headless session or accept it before capturing the editor")
 	}
 	target, _ := a["target"].(string)
+	if target == "camera_preview" {
+		return l.captureCameraPreview(ctx, a)
+	}
 	if target == "vfx" {
 		return l.captureVFX(ctx, a)
 	}
@@ -537,7 +597,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" {
-		return mcp.Result{}, errors.New("choose editor, viewport, ui, studio or vfx")
+		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, ui, studio or vfx")
 	}
 	if a["settle"] == nil {
 		a["settle"] = 3

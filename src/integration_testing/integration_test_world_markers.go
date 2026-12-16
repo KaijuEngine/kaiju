@@ -54,6 +54,8 @@ func testWorldMarkers(host *engine.Host) {
 	effect := attach(markers.Effect, matrix.Vec3{2, 1, 0}, 43)
 	effect.SetHovered(true)
 	pin := attach(markers.Pin, matrix.Vec3{0, -1, 0}, 44)
+	sound := attach(markers.Sound, matrix.Vec3{-2, -1, 0}, 45)
+	music := attach(markers.Music, matrix.Vec3{2, -1, 0}, 46)
 	device := host.Window.GpuInstance.PrimaryDevice()
 	stop := device.ObserveGPUTiming()
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionMarkerPick)
@@ -74,6 +76,19 @@ func testWorldMarkers(host *engine.Host) {
 		at := func(x, y int) uint32 { return binary.LittleEndian.Uint32(data[4*(y*48+x):]) }
 		if at(24, 24) != 41 || at(4, 4) != 0 || at(44, 44) != 0 {
 			panic("marker pick mask missed the bulb or included transparent corners")
+		}
+		host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+			data, err = g.TextureReadRegion(tex, matrix.Vec4i{0, 0, int32(tex.Width), int32(tex.Height)})
+		})
+		must(err)
+		coverage := map[uint32]int{}
+		for i := 0; i < len(data); i += 4 {
+			coverage[binary.LittleEndian.Uint32(data[i:])]++
+		}
+		for _, id := range []uint32{45, 46} {
+			if coverage[id] < 12 {
+				panic(fmt.Sprintf("missing audio marker %d in GPU picking", id))
+			}
 		}
 		picking.SetEnabled(false)
 	}
@@ -107,11 +122,13 @@ func testWorldMarkers(host *engine.Host) {
 			cam.Destroy()
 			effect.Destroy()
 			pin.Destroy()
+			sound.Destroy()
+			music.Destroy()
 			// Runtime markers still render with editor helpers off.
 			for i := range 4096 {
 				e := host.NewEntity()
 				e.Transform.SetPosition(matrix.Vec3{float32(i%96-48) * .135, float32(i/96-21) * .135, 0})
-				_, err := markers.Attach(host, e, markers.Kind(i%4))
+				_, err := markers.Attach(host, e, markers.Kind(i%6))
 				must(err)
 			}
 		}},

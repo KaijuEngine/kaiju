@@ -17,7 +17,7 @@ Keep one Stage Reference component per reference object. A single actor can be a
 Define the roles the game needs. In this example the two guard entities each have a Patrol component. The camera and other unused roles can stay out of this struct.
 
 ```go
-package game_host
+package example
 
 import (
     "kaijuengine.com/engine"

@@ -30,8 +30,11 @@ type Session struct {
 	Mode         string
 	Capabilities []string
 	Operations   []Operation
-	Begin        func(context.Context) Batch
-	Capture      func(context.Context, Args) (mcp.Result, error)
+	// HelpTopics may only read immutable or synchronized registry metadata.
+	// Help can run concurrently with execution and never opens a transaction.
+	HelpTopics func(operation, query string) []Args
+	Begin      func(context.Context) Batch
+	Capture    func(context.Context, Args) (mcp.Result, error)
 }
 
 func (s Session) Help(q string) []Operation {
@@ -45,7 +48,17 @@ func (s Session) Help(q string) []Operation {
 		out = append(out, Operation{Name: "render.capture", Usage: "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."})
 	}
 	for _, op := range append(s.catalogOperations(), s.Tools.operations()...) {
-		if strings.Contains(strings.ToLower(op.Name+" "+op.Usage), query) {
+		if s.HelpTopics != nil && query != "" {
+			op.Topics = s.HelpTopics(op.Name, query)
+		}
+		if len(op.Topics) > 0 || strings.Contains(strings.ToLower(op.Name+" "+op.Usage), query) {
+			op.Mode = s.Mode
+			if op.Name == "session" {
+				op.Capabilities = slices.Clone(s.Capabilities)
+			}
+			if op.Effect == Save {
+				op.Requires = []string{"save"}
+			}
 			out = append(out, op)
 		}
 	}

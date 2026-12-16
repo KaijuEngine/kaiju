@@ -30,6 +30,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/audio"
 	"kaijuengine.com/platform/concurrent"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/plugins"
@@ -79,6 +80,9 @@ type Host struct {
 	LightingProfiles  profiles.Config
 	RayTracingPreview bool
 	HiddenWindow      bool
+	// Input is optional. Install it on the host thread during launch.
+	// Gameplay callbacks share a read-only snapshot for each simulation tick.
+	Input *hid.ActionMap
 	// AutomaticWindowScaling must be set before Initialize.
 	AutomaticWindowScaling      bool
 	name                        string
@@ -150,7 +154,7 @@ type Host struct {
 func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database) *Host {
 	w := float32(DefaultWindowWidth)
 	h := float32(DefaultWindowHeight)
-	primaryCamera := cameras.NewStandardCamera(w, h, w, h, matrix.Vec3Backward())
+	primaryCamera := cameras.NewDefaultCamera(w, h)
 	uiCamera := cameras.NewStandardCameraOrthographic(w, h, w, h, matrix.Vec3{0, 0, 250})
 	host := &Host{
 		name:          name,
@@ -591,6 +595,9 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	if singleStep {
 		host.stepRequested = false
 		deltaTime = host.FixedClock().FixedTimeStep()
+	}
+	if host.Input != nil && host.Window != nil {
+		host.Input.Update(&host.Window.Keyboard, &host.Window.Gamepad, deltaTime)
 	}
 	host.beginComponents()
 	tweening.Update(deltaTime)

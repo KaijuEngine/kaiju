@@ -39,9 +39,27 @@ type stageCameraPreview struct {
 	renderView                *rendering.RenderView
 	texture                   *rendering.Texture
 	camera                    cameras.Camera
-	entity                    *editor_stage_manager.StageEntity
-	data                      *entity_data_binding.EntityDataEntry
+	status                    CameraPreviewStatus
 }
+
+// CameraPreviewStatus describes a resolved editor view, never a runtime override
+// from game code. Width and height are render target pixels.
+type CameraPreviewStatus struct {
+	Pinned    bool   `json:"pinned"`
+	Source    string `json:"source"`
+	Entity    string `json:"entity,omitempty"`
+	Name      string `json:"name,omitempty"`
+	MainCount int    `json:"mainCount"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+}
+
+// CameraPreviewRenderView is available only while Stage renders the inset.
+func (v *StageView) CameraPreviewRenderView() *rendering.RenderView {
+	return v.cameraPreview.renderView
+}
+
+func (v *StageView) CameraPreviewStatus() CameraPreviewStatus { return v.cameraPreview.status }
 
 func (v *StageView) SetCameraPreviewUI(preview *ui.UI) {
 	defer tracing.NewRegion("StageView.SetCameraPreviewUI").End()
@@ -58,28 +76,35 @@ func (v *StageView) syncCameraPreview() {
 		v.hideCameraPreview()
 		return
 	}
-	entity, data, ok := v.selectedCameraPreviewBinding()
-	if !ok {
+	entity, data, count := v.cameraPreviewBinding()
+	if entity == nil && v.cameraPreview.pinnedWidth == 0 {
 		v.hideCameraPreview()
 		return
 	}
-	v.updateCameraPreview(entity, data)
+	v.updateCameraPreview(entity, data, count)
 }
 
-func (v *StageView) selectedCameraPreviewBinding() (*editor_stage_manager.StageEntity, *entity_data_binding.EntityDataEntry, bool) {
+func (v *StageView) cameraPreviewBinding() (*editor_stage_manager.StageEntity, *entity_data_binding.EntityDataEntry, int) {
 	if v.cameraPreview.pinnedWidth > 0 {
 		var main *editor_stage_manager.StageEntity
 		var data *entity_data_binding.EntityDataEntry
+		count := 0
 		key := engine_entity_data_camera.BindingKey()
 		for _, e := range v.manager.List() {
 			for _, d := range e.DataBindings() {
 				if d.Gen.RegisterKey == key && d.FieldValueByName("IsMainCamera") == true {
 					main, data = e, d
+					count++
 				}
 			}
 		}
-		return main, data, main != nil
+		return main, data, count
 	}
+	entity, data, _ := v.selectedCameraPreviewBinding()
+	return entity, data, 0
+}
+
+func (v *StageView) selectedCameraPreviewBinding() (*editor_stage_manager.StageEntity, *entity_data_binding.EntityDataEntry, bool) {
 	selection := v.manager.Selection()
 	if len(selection) == 0 {
 		return nil, nil, false
@@ -95,7 +120,7 @@ func (v *StageView) selectedCameraPreviewBinding() (*editor_stage_manager.StageE
 	return entity, bindings[0], true
 }
 
-func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
+func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry, count int) {
 	if v.host == nil || v.cameraPreview.ui == nil || !v.cameraPreview.ui.IsType(ui.ElementTypeImage) {
 		return
 	}
@@ -113,13 +138,25 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 	if resized {
 		v.setCameraPreviewPlaceholderTexture()
 	}
-	v.cameraPreview.camera = cameraPreviewCameraFromBinding(
-		entity, data, projectionWidth, projectionHeight)
+	p := &v.cameraPreview
+	status := CameraPreviewStatus{Pinned: p.pinnedWidth > 0, Source: "default", MainCount: count, Width: targetWidth, Height: targetHeight}
+	if entity != nil {
+		status.Entity, status.Name = entity.StageData.Description.Id, entity.Name()
+		status.Source = "selection"
+		if status.Pinned {
+			status.Source = "main"
+		}
+	}
+	// The default pose is immutable. Bound poses can change between frames.
+	if entity != nil || p.camera == nil || p.status != status {
+		p.camera = cameraPreviewCameraFromBinding(entity, data, projectionWidth, projectionHeight)
+	}
+	newView := p.renderView == nil
 	v.ensureCameraPreviewRenderView()
 	if v.cameraPreview.renderView == nil {
 		return
 	}
-	if v.cameraPreview.entity == nil || v.cameraPreview.stageID != v.manager.StageId() {
+	if newView || v.cameraPreview.stageID != v.manager.StageId() {
 		v.cameraPreview.stageID = v.manager.StageId()
 		cfg := v.host.LightingProfiles
 		if cfg.Default.MemoryMiB > 0 {
@@ -128,8 +165,7 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 		}
 	}
 	v.cameraPreview.renderView.SetCamera(v.cameraPreview.camera)
-	v.cameraPreview.entity = entity
-	v.cameraPreview.data = data
+	p.status = status
 	v.bindCameraPreviewTexture()
 	v.cameraPreview.ui.Show()
 }
@@ -205,6 +241,9 @@ func (v *StageView) ensureCameraPreviewRenderView() {
 }
 
 func cameraPreviewCameraFromBinding(entity *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry, width, height float32) cameras.Camera {
+	if entity == nil {
+		return cameras.NewDefaultCamera(width, height)
+	}
 	c := previewSettings(data)
 	return c.NewCamera(&entity.Transform, width, height)
 }
@@ -224,17 +263,14 @@ func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_da
 	return c
 }
 
-// PinCameraPreview keeps the main camera visible while editing other actors.
+// PinCameraPreview follows the main camera, falling back to the engine camera.
 // Passing zeroes restores the small selection preview.
 func (v *StageView) PinCameraPreview(w, h int) bool {
-	prevW, prevH := v.CameraPreviewSize()
-	v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight = w, h
-	if w > 0 {
-		if _, _, ok := v.selectedCameraPreviewBinding(); !ok {
-			v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight = prevW, prevH
-			return false
-		}
+	if (w != 0 || h != 0) && (w < 64 || h < 64 || w > 4096 || h > 4096) {
+		return false
 	}
+	v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight = w, h
+	v.syncCameraPreview()
 	return true
 }
 
@@ -287,8 +323,7 @@ func (v *StageView) hideCameraPreview() {
 	v.cameraPreview.renderView = nil
 	v.cameraPreview.texture = nil
 	v.cameraPreview.camera = nil
-	v.cameraPreview.entity = nil
-	v.cameraPreview.data = nil
+	v.cameraPreview.status = CameraPreviewStatus{Source: "none"}
 }
 
 func cameraPreviewFieldFloat(data *entity_data_binding.EntityDataEntry, name string, fallback matrix.Float) matrix.Float {

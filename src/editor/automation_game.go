@@ -71,7 +71,10 @@ func gameJobToken(editorKey, jobID string) string {
 
 func startInstrumentedGame(ctx context.Context, cmd *exec.Cmd, token string) (*automationGame, error) {
 	cmd.Env = append(cmd.Environ(), "KAIJU_MCP_TOKEN="+token, "AI_DRIVER_PORT=0")
-	cmd.Stderr = os.Stderr
+	if cmd.Stderr == nil {
+		cmd.Stderr = os.Stderr
+	}
+	logOutput := cmd.Stderr
 	stdout, writer, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -94,10 +97,10 @@ func startInstrumentedGame(ctx context.Context, cmd *exec.Cmd, token string) (*a
 			line, err := reader.ReadSlice('\n')
 			if addr, ok := strings.CutPrefix(string(line), "KAIJU_GAME_MCP_READY="); ok && err == nil {
 				ready <- strings.TrimSpace(addr)
-				io.Copy(os.Stderr, reader)
+				io.Copy(logOutput, reader)
 				return
 			}
-			os.Stderr.Write(line)
+			logOutput.Write(line)
 			if err != nil && err != bufio.ErrBufferFull {
 				return
 			}

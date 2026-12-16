@@ -33,6 +33,7 @@ func TestPreviewJobAccess(t *testing.T) {
 	job.State = "succeeded"
 	ed.buildJobs.publish(job)
 	ed.buildJobs.publish(buildJob{ID: "build", State: "succeeded"})
+	ed.buildJobs.publish(buildJob{ID: "test", Profile: "default", State: "succeeded", AIDriver: true, Play: true, Port: port})
 	for _, name := range []string{id, ""} {
 		call, jobID, err := ed.liveGameClient(name)
 		if err != nil || jobID != id {
@@ -43,7 +44,7 @@ func TestPreviewJobAccess(t *testing.T) {
 			t.Fatal(frame, err)
 		}
 	}
-	for _, name := range []string{"unknown", "build"} {
+	for _, name := range []string{"unknown", "build", "test"} {
 		if _, _, err := ed.liveGameClient(name); err == nil {
 			t.Fatal("attached to invalid job", name)
 		}

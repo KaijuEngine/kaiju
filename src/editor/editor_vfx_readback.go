@@ -16,6 +16,17 @@ var errVFXViewportUnavailable = errors.New("preview viewport has no completed op
 
 // Read the active workspace's preview target independently of the UI composite.
 func (l *liveAdapter) capturePreviewViewport(ctx context.Context, settle int) (*image.RGBA, error) {
+	return l.capturePreviewView(ctx, settle, func() *rendering.RenderView {
+		if w, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
+			return w.PreviewRenderView()
+		}
+		return l.ed.stageView.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+	})
+}
+
+// resolve runs on the main thread after settling. Only the chosen target
+// is read on the render thread, never the UI or another workspace's view.
+func (l *liveAdapter) capturePreviewView(ctx context.Context, settle int, resolve func() *rendering.RenderView) (*image.RGBA, error) {
 	type result struct {
 		img *image.RGBA
 		err error
@@ -26,12 +37,7 @@ func (l *liveAdapter) capturePreviewViewport(ctx context.Context, settle int) (*
 		if ctx.Err() != nil {
 			return
 		}
-		var view *rendering.RenderView
-		if w, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
-			view = w.PreviewRenderView()
-		} else {
-			view = l.ed.stageView.ViewportRenderView(editor_stage_view.StageViewportPerspective)
-		}
+		view := resolve()
 		if view == nil {
 			done <- result{err: errVFXViewportUnavailable}
 			return
