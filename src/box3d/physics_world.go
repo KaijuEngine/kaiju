@@ -3051,6 +3051,7 @@ func WorldCollideMover(worldId WorldId, origin Pos, mover *Capsule, filter Query
 }
 
 type b3WorldRayCastContext struct {
+	compound    *b3CompoundRayScratch
 	world       *b3World
 	fcn         CastResultFcn
 	filter      QueryFilter
@@ -3080,7 +3081,7 @@ func b3RayCastCallback(input *RayCastInput, proxyId int, userData uint64, contex
 
 	localInput := *input
 	localInput.Origin = Vec3Zero
-	output := b3RayCastShape(shape, transform, &localInput)
+	output := b3RayCastShapeScratch(shape, transform, &localInput, worldContext.compound)
 
 	if output.Hit {
 		b3Assert(output.Fraction <= input.MaxFraction, "output.Fraction <= input.MaxFraction")
@@ -3231,13 +3232,14 @@ func WorldCastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter Q
 // RayCastScratch holds reusable storage for synchronous closest-hit queries.
 // The zero value is ready to use. Use separate scratch for concurrent callers.
 type RayCastScratch struct {
+	compound b3CompoundRayScratch
 	context  b3WorldRayCastContext
 	result   RayResult
 	subInput RayCastInput
 }
 
 // CastRayClosest is equivalent to WorldCastRayClosest and reuses the callback
-// state across calls. Nested shape queries and recording may still allocate.
+// state across calls, including compound traversal. Recording may still allocate.
 func (s *RayCastScratch) CastRayClosest(worldId WorldId, origin Pos, translation Vec3, filter QueryFilter) RayResult {
 	result := &s.result
 	*result = RayResult{}
@@ -3263,6 +3265,7 @@ func (s *RayCastScratch) CastRayClosest(worldId WorldId, origin Pos, translation
 	input := RayCastInput{Origin: ToVec3(origin), Translation: translation, MaxFraction: 1.0}
 	worldContext := &s.context
 	*worldContext = b3WorldRayCastContext{
+		compound:    &s.compound,
 		world:       world,
 		fcn:         b3RayCastClosestFcn,
 		filter:      filter,

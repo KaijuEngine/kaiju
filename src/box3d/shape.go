@@ -833,6 +833,10 @@ func b3ComputeShapeMinExtent(shape *b3Shape, localCenter Vec3) float32 {
 }
 
 func b3RayCastShape(shape *b3Shape, transform Transform, input *RayCastInput) CastOutput {
+	return b3RayCastShapeScratch(shape, transform, input, nil)
+}
+
+func b3RayCastShapeScratch(shape *b3Shape, transform Transform, input *RayCastInput, scratch *b3CompoundRayScratch) CastOutput {
 	localInput := *input
 	localInput.Origin = InvTransformPoint(transform, input.Origin)
 	localInput.Translation = InvRotateVector(transform.Q, input.Translation)
@@ -842,7 +846,11 @@ func b3RayCastShape(shape *b3Shape, transform Transform, input *RayCastInput) Ca
 	case CapsuleShape:
 		output = RayCastCapsule(&shape.capsule, &localInput)
 	case CompoundShape:
-		output = RayCastCompound(shape.compound, &localInput)
+		if scratch != nil {
+			output = scratch.cast(shape.compound, &localInput)
+		} else {
+			output = RayCastCompound(shape.compound, &localInput)
+		}
 	case SphereShape:
 		output = RayCastSphere(&shape.sphere, &localInput)
 	case HullShape:

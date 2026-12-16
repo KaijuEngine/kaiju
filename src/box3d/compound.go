@@ -100,6 +100,19 @@ func GetCompoundSphere(compound *CompoundData, index int) CompoundSphere {
 
 // GetCompoundChild resolves childIndex (capsules -> hulls -> meshes -> spheres) into a ChildShape.
 func GetCompoundChild(compound *CompoundData, childIndex int) ChildShape {
+	return b3CompoundChild(compound, childIndex, nil)
+}
+
+func b3ChildMaterial(storage *[1]uint16, index uint16) []uint16 {
+	if storage == nil {
+		return []uint16{index}
+	}
+	storage[0] = index
+	return storage[:]
+}
+
+// Internal visitors can lend storage for the one-element material table.
+func b3CompoundChild(compound *CompoundData, childIndex int, material *[1]uint16) ChildShape {
 	// Capsule?
 	if 0 <= childIndex && childIndex < compound.CapsuleCount {
 		b3Assert(len(compound.Capsules) > 0, "capsule array present")
@@ -107,7 +120,7 @@ func GetCompoundChild(compound *CompoundData, childIndex int) ChildShape {
 		return ChildShape{
 			Capsule:         c.Capsule,
 			Transform:       TransformIdentity,
-			MaterialIndices: []uint16{c.MaterialIndex},
+			MaterialIndices: b3ChildMaterial(material, c.MaterialIndex),
 			Type:            CapsuleShape,
 		}
 	}
@@ -120,7 +133,7 @@ func GetCompoundChild(compound *CompoundData, childIndex int) ChildShape {
 		return ChildShape{
 			Hull:            h.Hull,
 			Transform:       h.Transform,
-			MaterialIndices: []uint16{h.MaterialIndex},
+			MaterialIndices: b3ChildMaterial(material, h.MaterialIndex),
 			Type:            HullShape,
 		}
 	}
@@ -149,7 +162,7 @@ func GetCompoundChild(compound *CompoundData, childIndex int) ChildShape {
 	return ChildShape{
 		Sphere:          s.Sphere,
 		Transform:       TransformIdentity,
-		MaterialIndices: []uint16{s.MaterialIndex},
+		MaterialIndices: b3ChildMaterial(material, s.MaterialIndex),
 		Type:            SphereShape,
 	}
 }
@@ -1267,7 +1280,8 @@ func b3CompoundRayCastCallback(input *RayCastInput, proxyId int, userData uint64
 	compound := castContext.compound
 
 	childIndex := int(userData)
-	child := GetCompoundChild(compound, childIndex)
+	var material [1]uint16
+	child := b3CompoundChild(compound, childIndex, &material)
 
 	// Get the input in child local space.
 	localInput := *input
@@ -1311,15 +1325,25 @@ func b3CompoundRayCastCallback(input *RayCastInput, proxyId int, userData uint64
 
 // RayCastCompound performs a ray cast against a compound in its local frame.
 func RayCastCompound(shape *CompoundData, input *RayCastInput) CastOutput {
-	var result CastOutput
+	var scratch b3CompoundRayScratch
+	return scratch.cast(shape, input)
+}
 
-	context := b3CompoundCastContext{
-		compound: shape,
-		output:   &result,
-	}
+// A compound traverses a second tree inside the world's ray callback. Its
+// callback input must be distinct from the outer tree's active ray.
+type b3CompoundRayScratch struct {
+	context b3CompoundCastContext
+	input   RayCastInput
+	result  CastOutput
+}
+
+func (s *b3CompoundRayScratch) cast(shape *CompoundData, input *RayCastInput) CastOutput {
+	s.result = CastOutput{}
+	s.context = b3CompoundCastContext{compound: shape, output: &s.result}
 	view := b3GetCompoundTreeView(shape)
-	b3TreeViewRayCast(&view, input, ^uint64(0), false, b3CompoundRayCastCallback, &context)
-	return result
+	b3RayCastTreeView(&view, input, ^uint64(0), false, b3CompoundRayCastCallback, &s.context, false, false, &s.input)
+	s.context = b3CompoundCastContext{}
+	return s.result
 }
 
 func b3CompoundShapeCastCallback(input *BoxCastInput, proxyId int, userData uint64, context any) float32 {
