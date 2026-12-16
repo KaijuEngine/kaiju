@@ -30,6 +30,7 @@ type Element struct {
 	Start, Inner, Close, End int
 	children                 []*Element
 	text                     string
+	control                  string
 }
 
 type Prop struct {
@@ -69,6 +70,7 @@ func ParseEnumValues(raw string) ([]string, error) {
 type Document struct {
 	Nodes, Styles []*Element
 	Props         []Prop
+	Controls      []Control
 	Actions       []string
 	Dependencies  map[string]string
 	assets        map[string]bool
@@ -187,6 +189,9 @@ func Parse(source string) (*Document, error) {
 	}
 	if len(d.Nodes) == 0 {
 		return nil, fmt.Errorf("missing <body>")
+	}
+	if err := d.collectControls(); err != nil {
+		return nil, err
 	}
 	return d, nil
 }
@@ -314,6 +319,8 @@ func (d *Document) visit(n *Element, seen map[string]bool, root bool) error {
 			if !field.MatchString(v) {
 				return fmt.Errorf("invalid if field %q", v)
 			}
+		case k == "data-kui-bind":
+			return fmt.Errorf("reserved attribute %q", k)
 		case k == "style":
 			if err := validateCSS(v, true, d.assets); err != nil {
 				return fmt.Errorf("key %q: %w", n.Key, err)

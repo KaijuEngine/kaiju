@@ -1,4 +1,4 @@
-package engine_entity_data_gameplay
+package velvet
 
 import (
 	"testing"
@@ -13,17 +13,15 @@ func TestRouteSnapshotsStageHierarchy(t *testing.T) {
 	}
 	var h engine.Host
 	h.WorkGroup().Init()
-	var load engine.ComponentLoad
 	guard := h.NewEntity()
-	load.Bind(&h, guard, Patrol{Wait: 1.5})
+	engine.AddComponent(guard, Patrol{Wait: 1.5})
 	for i, w := range []Waypoint{{Order: 2, Wait: -1}, {Order: 1, Wait: 0}} {
 		c := h.NewEntity()
 		c.SetParent(guard)
 		c.Transform.SetLocalPosition(matrix.Vec3{matrix.Float(i + 1), 0, 1})
-		load.Bind(&h, c, w)
+		engine.AddComponent(c, w)
 	}
 	h.NewEntity().SetParent(guard)
-	load.Finish(&h)
 	guard.Transform.SetScale(matrix.Vec3{2, 1, 1})
 	guard.Transform.SetPosition(matrix.Vec3{10, 0, -3})
 	path := Route(guard)

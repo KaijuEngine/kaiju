@@ -35,7 +35,11 @@ func (d *Document) PlaceModel(a args) (args, error) {
 		}
 		material = mat.Id()
 	}
-	nodes, err := db.ModelLayout(d.Files, cc, linked)
+	metadata, ok := a["metadata"].(bool)
+	if _, present := a["metadata"]; present && !ok {
+		return nil, errors.New("metadata must be boolean")
+	}
+	nodes, err := db.ReadModelLayout(d.Files, cc, linked, metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -62,17 +66,24 @@ func (d *Document) PlaceModel(a args) (args, error) {
 	options := args{}
 	for k, v := range a {
 		switch k {
-		case "id", "linked", "material":
+		case "id", "linked", "material", "metadata":
 		case "name", "position", "scale", "rotation", "parent":
 			options[k] = v
 		default:
 			return nil, fmt.Errorf("unknown placement option %q", k)
 		}
 	}
+	result := args{"id": root.Id, "instances": instances}
+	if metadata {
+		result["metadata"], err = d.modelMetadata(nodes, &root)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if _, err := d.put(root, nil, options); err != nil {
 		return nil, err
 	}
-	return args{"id": root.Id, "instances": instances}, nil
+	return result, nil
 }
 
 func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, error) {
@@ -81,6 +92,12 @@ func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, 
 	}
 	var options db.ModelOptions
 	for k, v := range a {
+		if k == "metadata" {
+			if _, ok := v.(bool); !ok {
+				return nil, errors.New("metadata must be boolean")
+			}
+			continue
+		}
 		s, ok := v.(string)
 		if k != "remap" && (!ok || s == "") {
 			return nil, fmt.Errorf("%s must be a non-empty string", k)
@@ -150,6 +167,12 @@ func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, 
 	result["moved"] = diff.Moved
 	result["materials"] = diff.Materials
 	result["canApply"] = len(diff.Removed) == 0
+	if a["metadata"] == true {
+		result["metadata"], err = d.previewModelMetadata(p)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if !save {
 		return result, nil
 	}

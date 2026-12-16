@@ -7,11 +7,9 @@ import (
 )
 
 const (
-	ActionStageSpawnPatrol     editor_action.ActionID = "stage.spawnPatrol"
-	ActionStageSpawnCover      editor_action.ActionID = "stage.spawnCover"
-	ActionStageSpawnPickup     editor_action.ActionID = "stage.spawnPickup"
 	ActionStageSpawnReference  editor_action.ActionID = "stage.spawnReference"
 	ActionStageCheckReferences editor_action.ActionID = "stage.checkReferences"
+	ActionStageFitBox          editor_action.ActionID = "stage.fitBox"
 )
 
 func init() {
@@ -19,6 +17,18 @@ func init() {
 }
 
 func registerStageGameplayActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionStageFitBox, Label: "Fit Box Collider to Selection", Category: "Stage", Visible: true,
+		Description:       "Fit a new box collider to the selected mesh or empty hierarchy.",
+		Tags:              []string{"physics", "collision", "bounds"},
+		RequiredWorkspace: stage_workspace.ID, UndoPolicy: editor_action.UndoPolicyManaged,
+	}, func(_ editor_action.Context, _ editor_action.Request) editor_action.Result {
+		if err := ed.StageWorkspace().FitSelection(); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		selected := ed.stageView.Manager().Selection()
+		return stageResult("fitted box", selected[0], selected)
+	}, ed.stageSingleSelectionCanRun)
 	mustRegister(editor_action.Definition{
 		ID: ActionStageCheckReferences, Label: "Check Stage References",
 		Description: "Check role assignments and select the first broken Stage Reference.",
@@ -34,25 +44,15 @@ func registerStageGameplayActions(ed *Editor, mustRegister editorActionRegistrar
 		}
 		return editor_action.Success("Stage references are valid")
 	}, ed.stageCanRun)
-	for _, item := range []struct {
-		id                editor_action.ActionID
-		name, description string
-	}{
-		{ActionStageSpawnPatrol, "Patrol", "Create a guard with two editable waypoint children."},
-		{ActionStageSpawnCover, "Cover", "Create a cover footprint that blocks movement and sight."},
-		{ActionStageSpawnPickup, "Pickup", "Create a pickup with an editable item kind and trigger radius."},
-		{ActionStageSpawnReference, "Stage Reference", "Assign a stable entity target to a named Go role."},
-	} {
-		mustRegister(editor_action.Definition{
-			ID: item.id, Label: "Spawn " + item.name, Description: item.description,
-			Category: "Stage", Tags: []string{"gameplay", "waypoint", "guard", "item"}, Visible: true,
-			RequiredWorkspace: stage_workspace.ID, UndoPolicy: editor_action.UndoPolicyManaged,
-		}, func(_ editor_action.Context, _ editor_action.Request) editor_action.Result {
-			e, ok := ed.StageWorkspace().CreateNewGameplay(item.name)
-			if !ok {
-				return editor_action.Failure("cannot create " + item.name)
-			}
-			return stageResult("created "+item.name, e, ed.stageView.Manager().Selection())
-		}, ed.stageCanRun)
-	}
+	mustRegister(editor_action.Definition{
+		ID: ActionStageSpawnReference, Label: "Spawn Stage Reference", Description: "Assign a stable entity target to a named Go role.",
+		Category: "Stage", Tags: []string{"references", "role", "target"}, Visible: true,
+		RequiredWorkspace: stage_workspace.ID, UndoPolicy: editor_action.UndoPolicyManaged,
+	}, func(_ editor_action.Context, _ editor_action.Request) editor_action.Result {
+		e, ok := ed.StageWorkspace().CreateStageReference()
+		if !ok {
+			return editor_action.Failure("cannot create Stage Reference")
+		}
+		return stageResult("created Stage Reference", e, ed.stageView.Manager().Selection())
+	}, ed.stageCanRun)
 }

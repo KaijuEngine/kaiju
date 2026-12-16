@@ -311,21 +311,22 @@ func QuatAngleBetween(lhs, rhs Vec3) Quaternion {
 	return q
 }
 
+// QuaternionLookAt rotates local +Z toward to - from. The direction must
+// be nonzero. QuaternionAxisAngle takes radians.
 func QuaternionLookAt(from, to Vec3) Quaternion {
 	diff := to.Subtract(from)
 	direction := diff.Normal()
 	back := Vec3Backward()
 	dot := Vec3Dot(back, direction)
-	if Abs(dot-(-1.0)) < 0.000001 {
-		u := Vec3Up()
-		return QuaternionAxisAngle(u, Rad2Deg(Float(math.Pi)))
-	} else if Abs(dot-(1.0)) < 0.000001 {
+	cross := Vec3Cross(back, direction)
+	sin := cross.Length()
+	if sin == 0 {
+		if dot < 0 {
+			return QuaternionAxisAngle(Vec3Up(), math.Pi)
+		}
 		return QuaternionIdentity()
 	}
-	angle := -Rad2Deg(Acos(dot))
-	cross := Vec3Cross(back, direction)
-	nmlCross := cross.Normal()
-	return QuaternionAxisAngle(nmlCross, angle)
+	return QuaternionAxisAngle(cross.Normal(), Atan2(sin, dot))
 }
 
 func (q Quaternion) IsZero() bool {

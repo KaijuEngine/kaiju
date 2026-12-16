@@ -40,6 +40,7 @@ const (
 type Box3DBodyEntityData struct {
 	AssetKey    content_id.Mesh
 	Extent      matrix.Vec3 `default:"1,1,1"`
+	BoxOffset   matrix.Vec3 `tip:"Local center of the box relative to the entity pivot"`
 	Radius      float32     `default:"1"`
 	Height      float32     `default:"1"`
 	Shape       Shape
@@ -105,8 +106,9 @@ func (r Box3DBodyEntityData) createShape(host *engine.Host, body box3d.BodyId, d
 	const sides = 16
 	switch r.Shape {
 	case ShapeBox:
-		if min(half.X, half.Y, half.Z) > 0 {
-			hull := box3d.MakeBoxHull(half.X, half.Y, half.Z)
+		offset := engine.PhysicsVector(r.BoxOffset.Multiply(worldScale))
+		if min(half.X, half.Y, half.Z) > 0 && box3d.IsValidVec3(offset) {
+			hull := box3d.MakeOffsetBoxHull(half.X, half.Y, half.Z, offset)
 			return box3d.CreateHullShape(body, def, &hull.Base)
 		}
 	case ShapeSphere:

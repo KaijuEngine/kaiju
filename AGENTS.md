@@ -21,7 +21,7 @@ From this checkout, build the editor as described under Integration testing belo
 
 See [Lua commands and API](docs/engine/automation.md), [MCP setup](docs/engine/automation_mcp.md) and [runnable examples](docs/examples/automation/). Capture a one-shot change with `run script.lua --project DIR --out preview.png` before it expires. Save, build and launch only when authorized. For new editor features, follow [Extend automation](docs/engine/automation.md#extend-automation) to expose shared operations and test the relevant sessions.
 
-Search `help stage.create.sound` or `help gameplay` for binding schemas and examples. Attached action help includes required grants. Pin an empty Stage with `kaiju.viewport.camera{width=1280,height=720}`, inspect `viewport.camera_status` and capture `camera_preview` for the world view. Check cameras created in Go and HUDs in the game window. For [saved playtests](docs/engine/automation_mcp.md#run-a-saved-playtest), check `actions.can_run("editor.runPlaytest",{profile="default"})` and pending saves before launching `Playtest/default.lua`. Poll `actions.status` with the returned job ID.
+Search `help stage.create.sound` or `help stage.create.reference` for binding schemas and examples. Attached action help includes required grants. Pin an empty Stage with `kaiju.viewport.camera{width=1280,height=720}`, inspect `viewport.camera_status` and capture `camera_preview` for the world view. Check cameras created in Go and HUDs in the game window. For [saved playtests](docs/engine/automation_mcp.md#run-a-saved-playtest), check `actions.can_run("editor.runPlaytest",{profile="default"})` and pending saves before launching `Playtest/default.lua`. Poll `actions.status` with the returned job ID.
 
 ## Project Overview
 

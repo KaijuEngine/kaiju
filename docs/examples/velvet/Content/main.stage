@@ -126,7 +126,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -189,7 +189,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "opal",
             "Radius": 0.83
@@ -318,7 +318,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "ruby",
             "Radius": 0.76
@@ -351,7 +351,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Patrol",
+          "RegistraionKey": "velvet.Patrol",
           "Fields": {
             "ContactRadius": 0.62,
             "SightAngle": 73.73979,
@@ -386,7 +386,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 1,
                 "Wait": -1
@@ -419,7 +419,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 2,
                 "Wait": -1
@@ -452,7 +452,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 3,
                 "Wait": -1
@@ -485,7 +485,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 4,
                 "Wait": -1
@@ -518,7 +518,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 5,
                 "Wait": -1
@@ -551,7 +551,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 6,
                 "Wait": -1
@@ -584,7 +584,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 7,
                 "Wait": -1
@@ -617,7 +617,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 8,
                 "Wait": -1
@@ -650,7 +650,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 9,
                 "Wait": -1
@@ -710,7 +710,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "key",
             "Radius": 0.84
@@ -743,7 +743,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "ruby",
             "Radius": 0.76
@@ -776,7 +776,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -815,7 +815,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -854,7 +854,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -893,7 +893,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -932,7 +932,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Patrol",
+          "RegistraionKey": "velvet.Patrol",
           "Fields": {
             "ContactRadius": 0.62,
             "SightAngle": 73.73979,
@@ -967,7 +967,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 1,
                 "Wait": -1
@@ -1000,7 +1000,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 2,
                 "Wait": -1
@@ -1033,7 +1033,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 3,
                 "Wait": -1
@@ -1066,7 +1066,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 4,
                 "Wait": -1
@@ -1099,7 +1099,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 5,
                 "Wait": -1
@@ -1132,7 +1132,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 6,
                 "Wait": -1
@@ -1165,7 +1165,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 7,
                 "Wait": -1
@@ -1198,7 +1198,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 8,
                 "Wait": -1
@@ -1231,7 +1231,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 9,
                 "Wait": -1
@@ -1264,7 +1264,7 @@
           ],
           "Data": [
             {
-              "RegistraionKey": "engine_entity_data_gameplay.Waypoint",
+              "RegistraionKey": "velvet.Waypoint",
               "Fields": {
                 "Order": 10,
                 "Wait": -1
@@ -1324,7 +1324,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "key",
             "Radius": 0.84
@@ -1357,7 +1357,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Pickup",
+          "RegistraionKey": "velvet.Pickup",
           "Fields": {
             "Kind": "ruby",
             "Radius": 0.76
@@ -1390,7 +1390,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -1429,7 +1429,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -1468,7 +1468,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -1507,7 +1507,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -1873,7 +1873,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -1912,7 +1912,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -2245,7 +2245,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -2284,7 +2284,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -2323,7 +2323,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,
@@ -2362,7 +2362,7 @@
       ],
       "Data": [
         {
-          "RegistraionKey": "engine_entity_data_gameplay.Cover",
+          "RegistraionKey": "velvet.Cover",
           "Fields": {
             "Offset": [
               0,

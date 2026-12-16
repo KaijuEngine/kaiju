@@ -33,6 +33,8 @@ nav:
     - Design goals: engine/design_goals.md
     - Build from source: engine/build_from_source.md
     - Gameplay components: engine/gameplay_components.md
+    - Procedural animation: engine/procedural_animation.md
+    - Runtime drawing: engine/runtime_drawing.md
     - Stage references: engine/stage_references.md
     - Blender reimport: engine/blender_reimport.md
     - Live game preview: engine/live_game_preview.md

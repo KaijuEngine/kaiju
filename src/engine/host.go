@@ -114,6 +114,7 @@ type Host struct {
 	fontCache                   rendering.FontCache
 	materialCache               rendering.MaterialCache
 	Drawings                    rendering.Drawings
+	primitives                  primitiveRenderer
 	RenderTargets               rendering.RenderTargetManager
 	RenderViews                 rendering.RenderViewManager
 	Localization                localization.Localization
@@ -515,6 +516,7 @@ func (host *Host) Update(deltaTime float64) {
 	host.UILateUpdater.Update(deltaTime)
 	host.flushAfterUI()
 	host.updateSimulation(deltaTime)
+	host.primitives.flush(host)
 	if host.Window.IsClosed() || host.Window.IsCrashed() {
 		host.Closing = true
 	}
@@ -531,6 +533,7 @@ func (host *Host) AdvanceSimulation(deltaTime float64) {
 	}
 	host.processDestroyedEntities()
 	host.updateSimulation(max(0, deltaTime))
+	host.primitives.resetTransient()
 }
 
 // SetSimulationPaused controls gameplay on the main thread. Host callbacks,

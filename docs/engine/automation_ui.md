@@ -2,6 +2,12 @@
 
 Inspect `session` first. Look for `ui.studio`, `ui.capture`, `ui.live` and `save`. Search `help` for `ui.`. Read the [native document format](ui/kui.md) for typed properties, keyed repetitions, slots, project resources and Go actions.
 
+Inspect [typed live HUD controls](ui/kui.md#typed-controls-for-a-live-hud)
+with `kaiju.ui.bindings{path="Content/UI/Hud.kui"}`. Each entry in
+`controls` has the authored `key`, Go `field` and native UI `type`.
+Use `kaiju.ui.bindings()` on a draft after a patch to check the fields before
+saving. The operation reads the binding declarations without creating controls.
+
 Use [scenario checks](ui_checks.md) to measure a design, [proposals and protections](ui_variations.md) to review changes, and the [artist guide](../editor/ui_scenarios.md) to record and approve references.
 
 ## Render a draft

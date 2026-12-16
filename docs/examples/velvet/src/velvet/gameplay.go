@@ -1,6 +1,5 @@
-// Package engine_entity_data_gameplay supplies editable XZ-plane gameplay data.
-// A game chooses when to move its actors and how to respond to a sighting.
-package engine_entity_data_gameplay
+// Package velvet implements the museum game mechanics.
+package velvet
 
 import (
 	"cmp"
@@ -12,7 +11,7 @@ import (
 
 // Patrol uses direct Waypoint children, in ascending Order.
 //
-//kaiju:component
+//kaiju:component velvet.Patrol
 type Patrol struct {
 	Speed         float32 `default:"2" tip:"World units per second"`
 	Wait          float32 `default:"0.56" tip:"Default seconds at each waypoint"`
@@ -23,7 +22,7 @@ type Patrol struct {
 
 // Waypoint is positioned with the Stage move gizmo.
 //
-//kaiju:component
+//kaiju:component velvet.Waypoint
 type Waypoint struct {
 	Order int     `tip:"Lower numbers come first"`
 	Wait  float32 `default:"-1" tip:"Seconds at this point, negative to use patrol default"`
@@ -31,7 +30,7 @@ type Waypoint struct {
 
 // Cover defines a solid, opaque rectangle in local XZ coordinates.
 //
-//kaiju:component
+//kaiju:component velvet.Cover
 type Cover struct {
 	Size   matrix.Vec2 `default:"1,1" tip:"Full width and depth before scaling"`
 	Offset matrix.Vec2 `tip:"Center relative to the object's origin in local XZ"`
@@ -39,31 +38,11 @@ type Cover struct {
 
 // Pickup provides a tag and world-space trigger radius for the game's rules.
 //
-//kaiju:component
+//kaiju:component velvet.Pickup
 type Pickup struct {
 	Kind   string  `default:"ruby" tip:"Game-defined item type"`
 	Radius float32 `default:"0.76" tip:"Pickup distance in world units"`
 }
-
-func init() {
-	engine.RegisterEntityData(Patrol{})
-	engine.RegisterEntityData(Waypoint{})
-	engine.RegisterEntityData(Cover{})
-	engine.RegisterEntityData(Pickup{})
-}
-
-// Legacy stage loaders call Init directly. Generated hooks have already
-// attached the typed slot before calling Init.
-func attach[T any](e *engine.Entity, value T) {
-	if !engine.HasComponent[T](e) {
-		engine.AddComponent(e, value)
-	}
-}
-
-func (p Patrol) Init(e *engine.Entity, _ *engine.Host)   { attach(e, p) }
-func (w Waypoint) Init(e *engine.Entity, _ *engine.Host) { attach(e, w) }
-func (c Cover) Init(e *engine.Entity, _ *engine.Host)    { attach(e, c) }
-func (p Pickup) Init(e *engine.Entity, _ *engine.Host)   { attach(e, p) }
 
 type Stop struct {
 	Position matrix.Vec2

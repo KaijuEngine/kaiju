@@ -543,6 +543,16 @@ func TestQuatAngleBetweenOpposite(t *testing.T) {
 
 // ---- QuaternionLookAt ----
 
+func TestQuaternionLookAtDirection(t *testing.T) {
+	from := Vec3{1, -3, 2}
+	for _, d := range []Vec3{Vec3Right(), Vec3Left(), Vec3Up(), Vec3Down(), Vec3Forward(), Vec3Backward(), {1, 2, -3}} {
+		got := QuaternionLookAt(from, from.Add(d)).ToMat4().Forward()
+		if got.Subtract(d.Normal()).Length() > 1e-5 || got.IsNaN() {
+			t.Errorf("aiming at %v produced %v", d, got)
+		}
+	}
+}
+
 func TestQuaternionLookAtSamePosition(t *testing.T) {
 	p := Vec3{1, 2, 3}
 	q := QuaternionLookAt(p, p)

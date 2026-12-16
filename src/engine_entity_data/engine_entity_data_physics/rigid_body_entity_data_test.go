@@ -50,6 +50,19 @@ func TestAuthoredColliderShapes(t *testing.T) {
 	}
 }
 
+func TestBoxOffsetUsesEntityScale(t *testing.T) {
+	host := testPhysicsHost(t)
+	e := engine.NewEntity(host.WorkGroup())
+	e.Transform.SetScale(matrix.Vec3{2, 1, 1})
+	Box3DBodyEntityData{Extent: matrix.Vec3{.5, .5, .5}, BoxOffset: matrix.Vec3{3, 0, 0}}.Init(e, host)
+	for _, x := range []float32{0, 3, 6} {
+		hit := box3d.WorldCastRayClosest(host.Physics().World(), box3d.Pos{X: x, Y: 4}, box3d.Vec3{Y: -6}, box3d.DefaultQueryFilter())
+		if hit.Hit != (x == 6) {
+			t.Fatalf("unexpected offset box hit at x=%v: %+v", x, hit)
+		}
+	}
+}
+
 func TestAuthoredSensorDetectsSolidBody(t *testing.T) {
 	host := testPhysicsHost(t)
 	sensor := engine.NewEntity(host.WorkGroup())

@@ -15,13 +15,17 @@ type StageReference struct {
 	Role      string          `tip:"Unique role used by stages.Bind, for example Player"`
 	Target    engine.EntityId `tip:"Pick the entity to bind to this role"`
 	Many      bool            `tip:"Enable on every member of a list role, for example Guards"`
-	Component string          `tip:"Optional required component ID, or patrol, waypoint, cover, pickup, sound, music or camera"`
+	Component string          `tip:"Optional required component ID, or sound, music or camera"`
 	Trigger   string          `tip:"Optional required sound or music trigger on the target"`
 }
 
 func init() { engine.RegisterEntityData(StageReference{}) }
 
-func (r StageReference) Init(e *engine.Entity, _ *engine.Host) { attach(e, r) }
+func (r StageReference) Init(e *engine.Entity, _ *engine.Host) {
+	if !engine.HasComponent[StageReference](e) {
+		engine.AddComponent(e, r)
+	}
+}
 
 // ReferenceIndex checks role cardinality identically during authoring and load.
 // The targets for a list follow stage traversal order.

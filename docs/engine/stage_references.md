@@ -6,15 +6,15 @@ A Stage Reference connects a role such as `Player` to an entity ID. Renaming an 
 
 1. Create or select the actor you want the game to use.
 2. Choose **Create → Stage Reference**. With one actor selected the editor pre-fills **Target** and suggests the current name for **Role**. Change the role to `Player`. Click **Target** to pick another actor, or drag the actor from the hierarchy onto the field. Store the reference on a separate object so deleting the actor leaves a broken link that the editor can flag.
-3. For a list, create one reference per target with the same role, for example `Guards`. Enable **Many** on each. List order follows the reference objects in stage traversal order. Each target must be distinct within that list.
-4. Optionally require one component by entering its schema ID in **Component**. Built-in shortcuts include `patrol`, `waypoint`, `cover`, `pickup`, `sound`, `music` and `camera`. **Trigger** requires a matching sound or music event with a clip assigned on the target.
+3. For a list, create one reference per target with the same role, for example `Lights`. Enable **Many** on each. List order follows the reference objects in stage traversal order. Each target must be distinct within that list.
+4. Optionally require one component by entering its schema ID in **Component**. Built-in shortcuts include `sound`, `music` and `camera`. **Trigger** requires a matching sound or music event with a clip assigned on the target.
 5. Choose **View → Check Stage References** to select the first broken assignment. Repair its role, target or constraints in Details. Save the stage as usual.
 
 Keep one Stage Reference component per reference object. A single actor can be assigned to different roles. Duplicate a hierarchy containing both a reference and its target to retarget the copy automatically. Change the copied role or turn both assignments into a list before launch.
 
 ## Bind in Go
 
-Define the roles the game needs. In this example the two guard entities each have a Patrol component. The camera and other unused roles can stay out of this struct.
+Define the roles the game needs. In this example the two light entities share a role. The camera and other unused roles can stay out of this struct.
 
 ```go
 package example
@@ -22,12 +22,11 @@ package example
 import (
     "kaijuengine.com/engine"
     "kaijuengine.com/engine/stages"
-    gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 )
 
 type Scene struct {
     Player *engine.Entity
-    Watch []stages.Component[gameplay.Patrol] `stage:"Guards"`
+    Fixtures []*engine.Entity `stage:"Lights"`
 }
 
 func bindScene(loaded stages.LoadResult) (Scene, error) {
@@ -35,7 +34,7 @@ func bindScene(loaded stages.LoadResult) (Scene, error) {
 }
 ```
 
-Call `bindScene(mainStage)` in `GameHost.MainLoaded` and check its error before registering updates. On success `scene.Player` is the selected actor. For each entry in `scene.Watch`, `entry.Entity` gives the guard and `entry.Get()` returns the patrol pointer and a boolean. Check that boolean if the component can be removed during play. Snapshot `gameplay.Route(entry.Entity)` before moving guards. See [patrols and cover](gameplay_components.md#patrols-cover-and-pickups).
+Call `bindScene(mainStage)` in `GameHost.MainLoaded` and check its error before registering updates. On success `scene.Player` is the selected actor. `scene.Fixtures` holds the light entities in reference order. For typed components, call `entry.Get()` and check the returned boolean before using the component.
 
 Fields use the exact role name unless a `stage` tag overrides it. Use `stage:"-"` to ignore a field. Single roles bind to `*engine.Entity` or `stages.Component[T]`. Many roles bind to slices of those types. Use a component field for a registered typed component, or an entity field for legacy behaviors such as sound sources. Bind again when loading another stage.
 

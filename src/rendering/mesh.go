@@ -96,7 +96,9 @@ func newMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
 }
 
 func NewDynamicMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
-	m := newMesh(key, verts, indexes)
+	// Own the upload buffer so dynamic updates can reuse it without mutating
+	// the caller's staging data or racing the next simulation frame.
+	m := newMesh(key, slices.Clone(verts), indexes)
 	m.dynamic = true
 	return m
 }
@@ -123,7 +125,11 @@ func (m *Mesh) DelayedCreate(device *GPUDevice) {
 			device.CreateMesh(m, m.pendingVerts, m.pendingIndexes)
 		}
 	}
-	m.pendingVerts = make([]Vertex, 0)
+	if m.dynamic {
+		m.pendingVerts = m.pendingVerts[:0]
+	} else {
+		m.pendingVerts = nil
+	}
 	m.pendingIndexes = make([]uint32, 0)
 }
 
@@ -132,7 +138,11 @@ func (m Mesh) IsReady() bool         { return m.MeshId.IsValid() }
 func (m Mesh) Bounds() geometry.AABB { return m.bounds }
 
 func (m *Mesh) SetPendingVertices(verts []Vertex) {
-	m.pendingVerts = slices.Clone(verts)
+	if m.dynamic {
+		m.pendingVerts = append(m.pendingVerts[:0], verts...)
+	} else {
+		m.pendingVerts = slices.Clone(verts)
+	}
 	if len(verts) == 0 {
 		return
 	}

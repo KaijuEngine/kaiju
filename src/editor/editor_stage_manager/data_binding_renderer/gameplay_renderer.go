@@ -1,51 +1,41 @@
 package data_binding_renderer
 
 import (
-	"cmp"
 	"fmt"
 	"slices"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/markers"
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
-	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
 var (
-	patrolKey   = pod.QualifiedNameForLayout(gameplay.Patrol{})
-	waypointKey = pod.QualifiedNameForLayout(gameplay.Waypoint{})
-	coverKey    = pod.QualifiedNameForLayout(gameplay.Cover{})
-	pickupKey   = pod.QualifiedNameForLayout(gameplay.Pickup{})
-	soundKey    = stageaudio.SoundBindingKey()
-	musicKey    = stageaudio.MusicBindingKey()
+	soundKey = stageaudio.SoundBindingKey()
+	musicKey = stageaudio.MusicBindingKey()
 )
 
-type gameplayRenderer map[*entity_data_binding.EntityDataEntry]*gameplayGizmo
+type audioRenderer map[*entity_data_binding.EntityDataEntry]*audioGizmo
 
 // SoundRadiusLines exposes the drawn line pairs for viewport hit testing.
 // The returned slice is owned by the renderer and valid for this frame.
 func SoundRadiusLines(d *entity_data_binding.EntityDataEntry) []matrix.Vec3 {
-	if g := renderers[soundKey].(gameplayRenderer)[d]; g != nil && g.update.IsValid() {
+	if g := renderers[soundKey].(audioRenderer)[d]; g != nil && g.update.IsValid() {
 		return g.outline.drawn
 	}
 	return nil
 }
 
-type gameplayGizmo struct {
-	manager        *editor_stage_manager.StageManager
-	update         engine.UpdateId
-	outline, sight gameplayWire
-	stops          []gameplay.Stop
-	walls          []gameplay.Box
-	fan            []matrix.Vec2
+type audioGizmo struct {
+	manager *editor_stage_manager.StageManager
+	update  engine.UpdateId
+	outline audioWire
 }
 
-type gameplayWire struct {
+type audioWire struct {
 	points, drawn []matrix.Vec3
 	key           string
 	version       int
@@ -53,17 +43,17 @@ type gameplayWire struct {
 }
 
 func init() {
-	r := make(gameplayRenderer)
-	for _, key := range []string{patrolKey, waypointKey, coverKey, pickupKey, soundKey, musicKey} {
+	r := make(audioRenderer)
+	for _, key := range []string{soundKey, musicKey} {
 		AddRenderer(key, r)
 	}
 }
 
-func (r gameplayRenderer) Attached(h *engine.Host, m *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r audioRenderer) Attached(h *engine.Host, m *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	if r[d] != nil {
 		return
 	}
-	g := &gameplayGizmo{manager: m}
+	g := &audioGizmo{manager: m}
 	r[d] = g
 	switch d.Gen.RegisterKey {
 	case soundKey:
@@ -82,7 +72,7 @@ func (r gameplayRenderer) Attached(h *engine.Host, m *editor_stage_manager.Stage
 	}
 }
 
-func (r gameplayRenderer) Detatched(h *engine.Host, m *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r audioRenderer) Detatched(h *engine.Host, m *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	r.Hide(h, e, d)
 	delete(r, d)
 	key := d.Gen.RegisterKey
@@ -102,7 +92,7 @@ func (r gameplayRenderer) Detatched(h *engine.Host, m *editor_stage_manager.Stag
 	}
 }
 
-func (r gameplayRenderer) Show(h *engine.Host, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r audioRenderer) Show(h *engine.Host, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	if d.Gen.RegisterKey == musicKey {
 		return
 	}
@@ -113,23 +103,21 @@ func (r gameplayRenderer) Show(h *engine.Host, e *editor_stage_manager.StageEnti
 	}
 }
 
-func (r gameplayRenderer) Hide(h *engine.Host, _ *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r audioRenderer) Hide(h *engine.Host, _ *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	if g := r[d]; g != nil && g.update.IsValid() {
 		h.LateUpdater.RemoveUpdate(&g.update)
 		g.outline.clear(h)
-		g.sight.clear(h)
 	}
 }
 
-func (r gameplayRenderer) Update(h *engine.Host, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r audioRenderer) Update(h *engine.Host, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	if g := r[d]; g != nil && g.update.IsValid() {
 		g.preview(e, d)
 		g.outline.draw(h, matrix.NewColor(.08, 1, .8, 1))
-		g.sight.draw(h, matrix.NewColor(1, .6, .12, 1))
 	}
 }
 
-func (w *gameplayWire) clear(h *engine.Host) {
+func (w *audioWire) clear(h *engine.Host) {
 	if w.instance != nil {
 		w.instance.Destroy()
 		w.instance = nil
@@ -141,7 +129,7 @@ func (w *gameplayWire) clear(h *engine.Host) {
 	w.drawn = w.drawn[:0]
 }
 
-func (w *gameplayWire) draw(h *engine.Host, color matrix.Color) {
+func (w *audioWire) draw(h *engine.Host, color matrix.Color) {
 	if slices.Equal(w.drawn, w.points) {
 		return
 	}
@@ -150,17 +138,17 @@ func (w *gameplayWire) draw(h *engine.Host, color matrix.Color) {
 		return
 	}
 	w.version++
-	w.key = fmt.Sprintf("gameplay_%p_%d", w, w.version)
+	w.key = fmt.Sprintf("audio_%p_%d", w, w.version)
 	mesh := rendering.NewMeshGrid(h.MeshCache(), w.key, w.points, matrix.ColorWhite())
 	w.instance, _ = addWireDrawing(h, mesh, nil, color)
 	w.drawn = append(w.drawn, w.points...)
 }
 
-func (w *gameplayWire) line(a, b matrix.Vec2, y matrix.Float) {
+func (w *audioWire) line(a, b matrix.Vec2, y matrix.Float) {
 	w.points = append(w.points, matrix.Vec3{a[0], y, a[1]}, matrix.Vec3{b[0], y, b[1]})
 }
 
-func (w *gameplayWire) ring(p matrix.Vec2, y, radius matrix.Float) {
+func (w *audioWire) ring(p matrix.Vec2, y, radius matrix.Float) {
 	if radius <= 0 {
 		return
 	}
@@ -173,116 +161,23 @@ func (w *gameplayWire) ring(p matrix.Vec2, y, radius matrix.Float) {
 	}
 }
 
-func previewCover(e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) gameplay.Box {
-	var c gameplay.Cover
-	c.Size, _ = d.FieldValueByName("Size").(matrix.Vec2)
-	c.Offset, _ = d.FieldValueByName("Offset").(matrix.Vec2)
-	return c.Box(&e.Transform)
-}
-
-func (g *gameplayGizmo) preview(e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (g *audioGizmo) preview(e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	g.outline.points = g.outline.points[:0]
-	g.sight.points = g.sight.points[:0]
-	if e.IsDeleted() {
+	if e.IsDeleted() || d.Gen.RegisterKey != soundKey || !g.manager.AudioMarkersVisible() {
 		return
 	}
-	if d.Gen.RegisterKey == waypointKey {
-		e = editor_stage_manager.EntityToStageEntity(e.Parent)
-		if e == nil || e.IsDeleted() {
-			return
-		}
-		patrol := e.DataBindingsByKey(patrolKey)
-		if len(patrol) == 0 {
-			return
-		}
-		d = patrol[0]
+	radius, _ := d.FieldValueByName("Radius").(float32)
+	if radius <= 0 {
+		return
 	}
 	v := e.Transform.WorldPosition()
-	p, y := matrix.Vec2{v[0], v[2]}, v[1]+.12
-	switch d.Gen.RegisterKey {
-	case pickupKey:
-		radius, _ := d.FieldValueByName("Radius").(float32)
-		g.outline.ring(p, y, radius)
-	case soundKey:
-		radius, _ := d.FieldValueByName("Radius").(float32)
-		if radius > 0 && g.manager.AudioMarkersVisible() {
-			// Playback uses a world-space radius, independent of actor scale.
-			g.outline.ring(p, v[1], radius)
-			equator := g.outline.points
-			for _, q := range equator {
-				g.outline.points = append(g.outline.points, matrix.Vec3{q[0], v[1] + q[2] - v[2], v[2]})
-			}
-			for _, q := range equator {
-				g.outline.points = append(g.outline.points, matrix.Vec3{v[0], v[1] + q[0] - v[0], q[2]})
-			}
-		}
-	case coverKey:
-		b := previewCover(e, d)
-		corners := b.Corners()
-		for i, a := range corners {
-			g.outline.line(a, corners[(i+1)%4], y)
-		}
-	case patrolKey:
-		g.previewPatrol(e, d, p, y)
+	// Playback uses a world-space radius, independent of actor scale.
+	g.outline.ring(matrix.Vec2{v[0], v[2]}, v[1], radius)
+	equator := g.outline.points
+	for _, q := range equator {
+		g.outline.points = append(g.outline.points, matrix.Vec3{q[0], v[1] + q[2] - v[2], v[2]})
 	}
-}
-
-func (g *gameplayGizmo) previewPatrol(e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry, p matrix.Vec2, y matrix.Float) {
-	g.stops = g.stops[:0]
-	for _, child := range e.Children {
-		c := editor_stage_manager.EntityToStageEntity(child)
-		if c.IsDeleted() {
-			continue
-		}
-		for _, w := range c.DataBindings() {
-			if w.Gen.RegisterKey != waypointKey {
-				continue
-			}
-			order, _ := w.FieldValueByName("Order").(int)
-			v := c.Transform.WorldPosition()
-			g.stops = append(g.stops, gameplay.Stop{Position: matrix.Vec2{v[0], v[2]}, Order: order})
-			break
-		}
-	}
-	slices.SortStableFunc(g.stops, func(a, b gameplay.Stop) int { return cmp.Compare(a.Order, b.Order) })
-	last := p
-	var forward matrix.Vec2
-	for _, stop := range g.stops {
-		if forward.Length() == 0 {
-			forward = stop.Position.Subtract(p)
-		}
-		g.outline.line(last, stop.Position, y)
-		g.outline.ring(stop.Position, y, .13)
-		last = stop.Position
-	}
-	if len(g.stops) > 2 {
-		g.outline.line(last, g.stops[0].Position, y)
-	}
-	if forward.Length() == 0 {
-		v := e.Transform.Forward()
-		forward = matrix.Vec2{v[0], v[2]}
-	}
-	g.walls = g.walls[:0]
-	for _, obj := range g.manager.Entities() {
-		if obj.IsDeleted() {
-			continue
-		}
-		for _, entry := range obj.DataBindings() {
-			if entry.Gen.RegisterKey == coverKey {
-				g.walls = append(g.walls, previewCover(obj, entry))
-			}
-		}
-	}
-	var patrol gameplay.Patrol
-	patrol.SightRange, _ = d.FieldValueByName("SightRange").(float32)
-	patrol.SightAngle, _ = d.FieldValueByName("SightAngle").(float32)
-	g.fan = patrol.Fan(g.fan[:0], p, forward, g.walls, 64)
-	last = p
-	for _, v := range g.fan {
-		g.sight.line(last, v, y)
-		last = v
-	}
-	if len(g.fan) > 0 {
-		g.sight.line(last, p, y)
+	for _, q := range equator {
+		g.outline.points = append(g.outline.points, matrix.Vec3{v[0], v[1] + q[0] - v[0], q[2]})
 	}
 }

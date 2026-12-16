@@ -25,20 +25,28 @@ func run(t *testing.T, h mcp.Handler, script string) mcp.Result {
 	}
 	return r
 }
-func TestPatrolExample(t *testing.T) {
-	o, h := testSession()
-	script, err := os.ReadFile("../../../docs/examples/automation/patrol.lua")
-	if err != nil {
-		t.Fatal(err)
+func TestStageBuiltins(t *testing.T) {
+	for _, name := range []string{"patrol", "waypoint", "cover", "pickup"} {
+		if len(stageHelp("stage.create."+name)) != 0 {
+			t.Errorf("unexpected built-in %q", name)
+		}
 	}
-	run(t, h, string(script))
+	if len(stageHelp("stage.create.reference")) != 1 {
+		t.Fatal("missing stage reference help")
+	}
+	o, h := testSession()
+	run(t, h, `local s=kaiju.stage.current()
+	local rig=s:create("camera")
+	s:create("light",{parent=rig,position=vec3(4,0,0)})
+	s:create("light",{parent=rig,position=vec3(-4,0,0)})
+	s:create("reference",{fields={Role="Rig",Target=rig.id}})`)
 	entities := o.Current.Stage.Entities
-	if len(entities) != 3 || len(entities[0].Children) != 2 || entities[0].Children[1].Position[0] != -4 {
-		t.Fatal("missing patrol or waypoints")
+	if len(entities) != 2 || len(entities[0].Children) != 2 || entities[0].Children[1].Position[0] != -4 {
+		t.Fatal("missing rig or lights")
 	}
 	run(t, h, "kaiju.history.undo()")
 	if len(o.Current.Stage.Entities) != 0 {
-		t.Fatal("patrol creation should be a single undoable edit")
+		t.Fatal("rig creation should be a single undoable edit")
 	}
 }
 func TestAtomicScript(t *testing.T) {

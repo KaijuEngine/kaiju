@@ -31,6 +31,10 @@ func (d *Document) Geometry(key string) ([]rendering.Vertex, []uint32, error) {
 }
 
 func (d *Document) projectMesh(key string) (kaiju_mesh.KaijuMesh, error) {
+	return d.projectMeshCached(key, nil)
+}
+
+func (d *Document) projectMeshCached(key string, cache map[string]kaiju_mesh.KaijuMeshSet) (kaiju_mesh.KaijuMesh, error) {
 	ref := kaiju_mesh.ParseMeshRef(key)
 	cc, err := d.asset(ref.Asset, "Mesh")
 	if err != nil {
@@ -39,9 +43,15 @@ func (d *Document) projectMesh(key string) (kaiju_mesh.KaijuMesh, error) {
 	if d.Files == nil {
 		return kaiju_mesh.KaijuMesh{}, errors.New("mesh requires a project filesystem")
 	}
-	set, err := d.meshSet(cc)
-	if err != nil {
-		return kaiju_mesh.KaijuMesh{}, fmt.Errorf("load mesh %s: %w", cc.Path, err)
+	set, cached := cache[cc.Id()]
+	if !cached {
+		set, err = d.meshSet(cc)
+		if err != nil {
+			return kaiju_mesh.KaijuMesh{}, fmt.Errorf("load mesh %s: %w", cc.Path, err)
+		}
+		if cache != nil {
+			cache[cc.Id()] = set
+		}
 	}
 	mesh, ok := set.MeshByKey(ref.Key)
 	if !ok && cc.Config.Mesh != nil {

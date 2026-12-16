@@ -35,13 +35,9 @@ func (r StageReferenceReport) Err() error {
 
 var referenceKey = pod.QualifiedNameForLayout(gameplay.StageReference{})
 var referenceComponents = map[string]string{
-	"patrol":   pod.QualifiedNameForLayout(gameplay.Patrol{}),
-	"cover":    pod.QualifiedNameForLayout(gameplay.Cover{}),
-	"waypoint": pod.QualifiedNameForLayout(gameplay.Waypoint{}),
-	"pickup":   pod.QualifiedNameForLayout(gameplay.Pickup{}),
-	"sound":    audio.SoundBindingKey(),
-	"music":    audio.MusicBindingKey(),
-	"camera":   camera.BindingKey(),
+	"sound":  audio.SoundBindingKey(),
+	"music":  audio.MusicBindingKey(),
+	"camera": camera.BindingKey(),
 }
 
 // CheckStageReferences works on the authoring snapshot before packaging strips

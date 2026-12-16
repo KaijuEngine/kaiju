@@ -45,9 +45,13 @@ func TestOperationDiscovery(t *testing.T) {
     assert(op.schema.undoable and op.schema.returns=="KaijuEntity")
     assert(op.schema.parameters[1].name=="kind" and not op.schema.parameters[1].optional)
     assert(op.schema.classes.KaijuVec3[1].name=="x")
-    assert(kaiju.operations.describe{name="stage.create.patrol"}.topics[1].fields.Speed==2)
+    assert(kaiju.operations.describe{name="stage.create.sound"}.topics[1].fields.Volume==1)
     assert(kaiju.describe("input.save").schema.classes.KaijuInputBinding[1].name=="key")
-    assert(kaiju.describe("assets.reimport").schema.parameters[5].name=="revision")
+    local review=kaiju.describe("assets.reimport").schema.parameters
+    assert(review[5].name=="metadata" and review[5].optional)
+    assert(review[6].name=="revision" and not review[6].optional)
+    assert(kaiju.describe("stage.generate_collision").schema.parameters[1].name=="id")
+    assert(kaiju.describe("ui.bindings").schema.returns=="table")
     assert(kaiju.describe("material.gpu_profile").schema.defaults.frames==30)
     assert(kaiju.help.describe("stage.save")[1].schema.returns=="boolean")
    `)
@@ -61,7 +65,7 @@ func TestOperationDiscovery(t *testing.T) {
      assert(kaiju.describe("playtest.results").schema.parameters[1].name=="jobId")
     `)
 			}
-			invalid := []string{"", "stage.cre", "game.step", "stage.create.gameplay"}
+			invalid := []string{"", "stage.cre", "game.step", "stage.create.gameplay", "stage.create.patrol"}
 			if mode == "headless" {
 				invalid = append(invalid, "actions.run", "playtest.results")
 			}

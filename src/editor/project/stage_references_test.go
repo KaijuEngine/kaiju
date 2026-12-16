@@ -38,7 +38,7 @@ func TestStageReferenceLaunchCheck(t *testing.T) {
 }
 
 func TestStageReferenceConstraints(t *testing.T) {
-	fields := map[string]any{"Role": "Loot", "Target": engine.EntityId("prize"), "Component": "pickup", "Trigger": "win"}
+	fields := map[string]any{"Role": "Loot", "Target": engine.EntityId("prize"), "Component": "example.Prize", "Trigger": "win"}
 	sound := map[string]any{"Trigger": "wrong", "SoundId": content_id.Sound("clip")}
 	s := stages.Stage{Entities: []stages.EntityDescription{
 		{Id: "link", DataBinding: []stages.EntityDataBinding{{RegistraionKey: referenceKey, Fields: fields}}},
@@ -65,9 +65,9 @@ func TestStageReferenceConstraints(t *testing.T) {
 			t.Fatal("archive gate", err)
 		}
 	}
-	check("pickup")
+	check("example.Prize")
 	target := &s.Entities[1].Children[0]
-	target.DataBinding = append(target.DataBinding, stages.EntityDataBinding{RegistraionKey: referenceComponents["pickup"]})
+	target.DataBinding = append(target.DataBinding, stages.EntityDataBinding{RegistraionKey: "example.Prize"})
 	check("win")
 	sound["Trigger"] = "win"
 	check("")

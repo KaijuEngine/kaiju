@@ -35,10 +35,6 @@ import (
 // discovery. Gameplay components are addressed by stable schema ID.
 var componentTypes = map[string]engine.EntityData{
 	"camera":           camera.CameraEntityData{},
-	"patrol":           gameplay.Patrol{},
-	"waypoint":         gameplay.Waypoint{},
-	"cover":            gameplay.Cover{},
-	"pickup":           gameplay.Pickup{},
 	"reference":        gameplay.StageReference{},
 	"light":            light.LightEntityData{},
 	"materialResponse": response.MaterialResponse{},

@@ -14,6 +14,7 @@ import (
 )
 
 var uiStudioMethods = []method{
+	table("ui.bindings", session.Read, "kaiju.ui.bindings{path='Content/UI/Hud.kui'} lists typed Go control fields for bind attributes. Omit path for the working draft. Expose to Go in Content and build to generate gamecontent.<Name>Controls.", studioUI),
 	table("ui.play", session.Draft, "kaiju.ui.play{revision=d.revision,width=1280,height=720,steps={{op='click',x=100,y=40}},measure={'root/button'}} plays a private .kui preview. Steps: move, click, scroll, Tab, Shift+Tab, Enter, Space, Escape or wait. Returns simulated actions, focus and measured controls. Requires Vulkan.", studioUI),
 	table("ui.capabilities", session.Read, "kaiju.ui.capabilities{query='shadow'} lists registered native styles, processor-tested examples and limits. Registration does not guarantee rendering.", studioUI),
 	table("ui.library", session.Read, "kaiju.ui.library{query='inventory'} lists project .kui, CSS, font and texture IDs.", studioUI),
@@ -106,7 +107,7 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 			*u = last
 		}
 		return last.info(), nil
-	case "ui.open", "ui.create", "ui.source", "ui.inspect":
+	case "ui.open", "ui.create", "ui.source", "ui.inspect", "ui.bindings":
 		path, _ := a["path"].(string)
 		if name == "ui.open" && path == "" {
 			path, _ = a["id"].(string)
@@ -154,12 +155,16 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 	switch name {
 	case "ui.open", "ui.create":
 		return u.info(), nil
-	case "ui.inspect":
+	case "ui.inspect", "ui.bindings":
 		parsed, e := kui.Parse(s.Source())
 		if e != nil {
 			return nil, e
 		}
 		info := u.info()
+		if name == "ui.bindings" {
+			info["controls"] = parsed.Controls
+			return info, nil
+		}
 		key, _ := a["key"].(string)
 		nodes := []Args{}
 		for _, n := range parsed.Nodes {

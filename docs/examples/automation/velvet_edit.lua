@@ -17,7 +17,7 @@ end
 assert(close(s:get("SouthCase1").position[1],0))
 assert(close(s:get("Stop1_1").position[3],1.6))
 assert(close(s:get("MainCamera").position[1],1))
-assert(s:get("RubyExtra").components.pickup.Kind=="ruby")
+assert(s:get("RubyExtra").components["velvet.Pickup"].Kind=="ruby")
 local score = s:get("Score").components.music
 assert(close(score.Volume,.4) and (not p.music or score.MusicId==p.music))
 return s:summary()

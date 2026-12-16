@@ -13,6 +13,12 @@ func (d *Document) prepareImport(a args) (*db.ProjectImport, error) {
 		return nil, errors.New("project assets unavailable")
 	}
 	for key, v := range a {
+		if key == "metadata" {
+			if _, ok := v.(bool); !ok {
+				return nil, errors.New("metadata must be boolean")
+			}
+			continue
+		}
 		if key != "source" && key != "path" && key != "revision" {
 			return nil, fmt.Errorf("unknown import option %q", key)
 		}
@@ -50,7 +56,14 @@ func (d *Document) PlanImport(a args) (args, error) {
 	if err != nil {
 		return nil, err
 	}
-	return args{"source": p.Source, "path": p.Path, "kind": p.Kind, "size": p.Size, "dependencies": p.Dependencies, "revision": p.Revision}, nil
+	result := args{"source": p.Source, "path": p.Path, "kind": p.Kind, "size": p.Size, "dependencies": p.Dependencies, "revision": p.Revision}
+	if a["metadata"] == true {
+		result["metadata"], err = d.previewModelMetadata(p)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return result, nil
 }
 
 // ImportAsset is invoked at commit after the session grants save access.
@@ -62,6 +75,13 @@ func (d *Document) ImportAsset(ctx context.Context, a args) (args, error) {
 	plan, err := d.prepareImport(a)
 	if err != nil {
 		return nil, err
+	}
+	var metadata args
+	if a["metadata"] == true {
+		metadata, err = d.previewModelMetadata(plan)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if d.source != nil {
 		release, err := acquireLock(d.Files.Root)
@@ -75,6 +95,9 @@ func (d *Document) ImportAsset(ctx context.Context, a args) (args, error) {
 		return nil, err
 	}
 	result := assetInfo(entries[0])
+	if metadata != nil {
+		result["metadata"] = metadata
+	}
 	ids := make([]string, len(entries))
 	for i, e := range entries {
 		ids[i] = e.Id()

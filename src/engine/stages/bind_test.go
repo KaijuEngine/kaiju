@@ -14,6 +14,9 @@ import (
 )
 
 func TestStageReferencesBindAfterRoundTrip(t *testing.T) {
+	if err := registerStageComponents(); err != nil {
+		t.Fatal(err)
+	}
 	s := Stage{}
 	role := func(id, name, target string, many bool) {
 		r := gameplay.StageReference{Role: name, Target: engine.EntityId(target), Many: many}
@@ -26,9 +29,9 @@ func TestStageReferencesBindAfterRoundTrip(t *testing.T) {
 	role("first", "Guards", "guard1", true)
 	s.Entities = append(s.Entities, EntityDescription{Id: "pip", Name: "Renamed", Scale: matrix.Vec3One()})
 	for _, id := range []string{"guard1", "guard2"} {
-		p := gameplay.Patrol{Speed: 3}
+		p := stageComponentData{Value: 3}
 		s.Entities = append(s.Entities, EntityDescription{Id: id, Name: "Guard", Scale: matrix.Vec3One(), DataBinding: []EntityDataBinding{{
-			RegistraionKey: pod.QualifiedNameForLayout(p), Fields: map[string]any{"Speed": 3},
+			RegistraionKey: pod.QualifiedNameForLayout(p), Fields: map[string]any{"Value": 3},
 		}}, RawDataBinding: []any{p}})
 	}
 	var buf bytes.Buffer
@@ -53,7 +56,7 @@ func TestStageReferencesBindAfterRoundTrip(t *testing.T) {
 	loaded := decoded.Load(h)
 	type scene struct {
 		Player *engine.Entity `stage:"hero"`
-		Guards []Component[gameplay.Patrol]
+		Guards []Component[stageComponentData]
 		Local  bool `stage:"-"`
 	}
 	refs, err := Bind[scene](loaded)
@@ -64,8 +67,8 @@ func TestStageReferencesBindAfterRoundTrip(t *testing.T) {
 		t.Fatal(refs)
 	}
 	guard := refs.Guards[0]
-	if p, ok := guard.Get(); !ok || p.Speed != 3 {
-		t.Fatal("patrol was not bound")
+	if p, ok := guard.Get(); !ok || p.Value != 3 {
+		t.Fatal("test component was not bound")
 	}
 	if _, err := Bind[struct{ Guards *engine.Entity }](loaded); err == nil {
 		t.Fatal("list accepted as single")
@@ -73,13 +76,15 @@ func TestStageReferencesBindAfterRoundTrip(t *testing.T) {
 	if _, err := Bind[struct{ Prize *engine.Entity }](loaded); err == nil {
 		t.Fatal("missing role accepted")
 	}
-	if _, err := Bind[struct{ Guards []Component[gameplay.Pickup] }](loaded); err == nil {
+	if _, err := Bind[struct {
+		Guards []Component[stageComponentBehavior]
+	}](loaded); err == nil {
 		t.Fatal("bound incompatible component")
 	}
 	if _, err := Bind[int](loaded); err == nil {
 		t.Fatal("nonstruct accepted")
 	}
-	if !engine.RemoveComponent[gameplay.Patrol](guard.Entity) {
+	if !engine.RemoveComponent[stageComponentData](guard.Entity) {
 		t.Fatal("missing attachment")
 	}
 	if _, ok := guard.Get(); ok {

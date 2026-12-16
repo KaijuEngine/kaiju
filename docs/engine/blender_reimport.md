@@ -12,6 +12,48 @@ Export a GLB into the project's **Imports** directory. Keep object names unique.
 
 Reimport refreshes cached geometry and the picking bounds for each open Stage instance. It keeps the model ID, surviving part keys, entity IDs, names, transforms, materials, shader overrides and components. New parts are available in Content. Reimport does not create or delete entities, reparent existing instances, or reset customized transforms to new source poses.
 
+## Author metadata in Blender
+
+Add custom properties to Blender **objects**, including empties. Enable **Custom Properties** when exporting glTF or GLB (`export_extras=True` in Python). Keep at least one mesh in the file. In Stage choose **Place Blender hierarchy with metadata**. Regular hierarchy placement still ignores custom properties. Placement is one undoable edit.
+
+| Object property | Effect |
+| --- | --- |
+| `kaiju.role` | Add a separate [Stage reference](stage_references.md) targeting the object, even on an empty. |
+| `kaiju.many` | Set true on every member of a list role. Single roles must be unique across the stage. |
+| `kaiju.collision.autoBounds` | Set true to fit a box rigid body. A meshless parent uses its descendant meshes. |
+
+For example, run this in a scene with two chairs and a table before export.
+
+```python
+import bpy
+objects = bpy.data.objects
+for name in ["Chair A", "Chair B"]:
+    objects[name]["kaiju.role"] = "Seats"
+    objects[name]["kaiju.many"] = True
+objects["Table"]["kaiju.collision.autoBounds"] = True
+```
+
+Review the component and reference counts before importing. Run each of the following scripts separately in the same project.
+
+```lua
+local p = kaiju.assets.plan_import{source="Imports/Crew.glb", metadata=true}
+return {revision=p.revision, metadata=p.metadata}
+```
+
+```lua
+kaiju.assets.import{source="Imports/Crew.glb", metadata=true, revision=kaiju.params().revision}
+```
+
+```lua
+local m = kaiju.assets.place_model{id="Content/Crew.glb", linked=true, metadata=true}
+assert(kaiju.stage.references{}.valid)
+return {root=m.id, metadata=m.metadata}
+```
+
+Pass the reviewed revision to the import script as `params.revision`. Save the Stage after reviewing placement. Metadata lives in exported node extras, so an already imported model can use metadata placement too. Planning validates custom properties and role cardinality. Placement also checks stage role conflicts and computes bounds from converted geometry. A bad property or invalid fit aborts placement. Other namespaces are ignored.
+
+Use `metadata=true` on `assets.plan_reimport` and `assets.reimport` to check the incoming settings. These settings apply to **future placements**. Existing Stage references and collision shapes remain untouched. Refit changed geometry with `stage.plan_collision` followed by `stage.generate_collision` using `replace=true` after review.
+
 ## With Lua or MCP
 
 Use `inspect session` first. Check for Stage, assets and save access. Use separate calls for importing, placing, planning and applying. Pass `--allow-save` to headless commands that write. The live editor owns the write lock on an open project.

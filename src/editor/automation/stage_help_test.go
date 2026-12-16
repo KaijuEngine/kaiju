@@ -81,7 +81,8 @@ func TestStageHelpMatchesBindings(t *testing.T) {
 				for _,field in ipairs(sound.schema.fields) do fields[field.name]=field end
 				assert(fields.SoundId.type=="content" and fields.SoundId.contentType=="Sound")
 				assert(fields.Volume.min==0 and fields.Volume.max==1)
-				assert(#kaiju.help.search("stage.create.gameplay")[1].topics==4)
+				assert(#kaiju.help.search("stage.create.gameplay")==0)
+				assert(#kaiju.help.search("stage.create.reference")[1].topics==1)
 			`)
 			if o.Current != before {
 				t.Fatal("help edited the Stage")

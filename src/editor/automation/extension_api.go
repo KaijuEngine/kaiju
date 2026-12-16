@@ -101,13 +101,14 @@ func extensionClasses() map[string][]luaField {
 		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
 		"KaijuID":             {field("id", "string")},
 		"KaijuPlaytestJob":    {field("jobId", "string")},
+		"KaijuCollisionFit":   {field("id", "string"), opt("type", "'box'"), opt("descendants", "boolean"), opt("padding", "number"), opt("replace", "boolean")},
 		"KaijuTime":           {field("id", "string"), field("time", "number")},
 		"KaijuTimeline":       {field("id", "string"), opt("name", "string"), opt("mode", "'once'|'loop'|'pingpong'"), opt("speed", "number"), opt("autoplay", "boolean"), opt("duration", "number"), opt("keyframes", "KaijuKey[]")},
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
-		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
-		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string")},
-		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3"), opt("parent", "string"), opt("material", "string"), opt("linked", "boolean")},
+		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string"), opt("metadata", "boolean")},
+		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string"), opt("metadata", "boolean")},
+		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3"), opt("parent", "string"), opt("material", "string"), opt("linked", "boolean"), opt("metadata", "boolean")},
 		"KaijuOperation":      {field("name", "string")},
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
@@ -187,6 +188,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			return []luaFunction{fn("kaiju.stage.references", "table")}
 		case "playtest.results":
 			options, result, optional = "KaijuPlaytestJob", "table", false
+		case "stage.plan_collision", "stage.generate_collision":
+			options, result, optional = "KaijuCollisionFit", "table", false
 		case "input.validate":
 			options, result, optional = "KaijuActionMap", "table", false
 		case "input.controls", "input.current":
@@ -247,7 +250,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, optional = "KaijuUIVersion", false
 		case "ui.create":
 			options, result, optional = "KaijuLayout", "table", false
-		case "ui.open", "ui.inspect", "ui.source":
+		case "ui.open", "ui.inspect", "ui.source", "ui.bindings":
 			options, result, optional = "KaijuLayoutTarget", "table", op.Name != "ui.open"
 			if op.Name == "ui.source" {
 				result = "string"

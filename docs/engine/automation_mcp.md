@@ -14,7 +14,7 @@ Direct inspection includes the absolute project root. Lua `kaiju.session()` omit
 
 | MCP inspect arguments | What to check |
 | --- | --- |
-| `{"query":"operations.describe","params":{"name":"stage.create.patrol"}}` | Operation schema and topic fields, including patrol defaults |
+| `{"query":"operations.describe","params":{"name":"stage.create.sound"}}` | Operation schema and topic fields, including sound defaults |
 | `{"query":"editor.state"}` | Live workspace, Stage status, camera and capture readiness |
 | `{"query":"capture.targets"}` | PNG targets supported in this session |
 | `{"query":"capture.targets","params":{"target":"studio"}}` | Fields accepted by this renderer, required workspace and setup hints |

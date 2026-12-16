@@ -2,16 +2,13 @@ package stage_workspace
 
 import (
 	"testing"
-	"weak"
 
-	"kaijuengine.com/editor/codegen"
-	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/encoding/pod"
-	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
+	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
 type referenceEditor struct {
@@ -20,6 +17,37 @@ type referenceEditor struct {
 }
 
 func (e *referenceEditor) Project() *project.Project { return &e.project }
+
+func TestFitSelectionUndoRedo(t *testing.T) {
+	ed := &referenceEditor{}
+	ed.history.Initialize(20)
+	ed.project.LoadBuiltInBindings()
+	w := &StageWorkspace{ed: ed, stageView: &editor_stage_view.StageView{}}
+	w.Host = engine.NewHost("fit history", nil, nil)
+	m := w.stageView.Manager()
+	m.Initialize(w.Host, ed.History(), nil)
+	if err := w.FitSelection(); err == nil {
+		t.Fatal("expected selection error")
+	}
+	target := m.AddEntity("Counter", matrix.Vec3Zero())
+	target.StageData.Description.Mesh = string(rendering.PrimitiveMeshTexturableCube)
+	m.SelectEntity(target)
+	if err := w.FitSelection(); err != nil {
+		t.Fatal(err)
+	}
+	key := physics.BindingKey()
+	if err := w.FitSelection(); err == nil {
+		t.Fatal("overwrote an existing box collider")
+	}
+	ed.history.Undo()
+	if len(target.DataBindingsByKey(key)) != 0 {
+		t.Fatal("undo retained box collider")
+	}
+	ed.history.Redo()
+	if len(target.DataBindingsByKey(key)) != 1 || target.DataBindingsByKey(key)[0].FieldValueByName("Extent") != (matrix.Vec3{.5, .5, .5}) {
+		t.Fatal("redo did not restore box collider")
+	}
+}
 
 func TestStageReferenceSelectionUndoRedo(t *testing.T) {
 	ed := &referenceEditor{}
@@ -31,7 +59,7 @@ func TestStageReferenceSelectionUndoRedo(t *testing.T) {
 	m.Initialize(w.Host, ed.History(), nil)
 	target := m.AddEntity("Player", matrix.Vec3Zero())
 	m.SelectEntity(target)
-	link, ok := w.CreateNewGameplay("Stage Reference")
+	link, ok := w.CreateStageReference()
 	if !ok || len(m.Selection()) != 1 || m.Selection()[0] != link {
 		t.Fatal("reference creation failed")
 	}
@@ -51,33 +79,4 @@ func TestStageReferenceSelectionUndoRedo(t *testing.T) {
 	}
 	ed.history.Redo()
 	check()
-}
-
-func TestPatrolRouteUndoRedo(t *testing.T) {
-	editor := &propertyEditor{}
-	editor.history.Initialize(20)
-	w := &StageWorkspace{ed: editor, stageView: &editor_stage_view.StageView{}}
-	w.Host = engine.NewHost("patrol history", nil, nil)
-	m := w.stageView.Manager()
-	m.Initialize(w.Host, editor.History(), nil)
-	editor.history.BeginTransaction()
-	guard := m.AddEntity("Patrol", matrix.Vec3{5, 0, 4})
-	key := pod.QualifiedNameForLayout(gameplay.Waypoint{})
-	w.addPatrolRoute(guard, codegen.GeneratedTypeFromValue(key, gameplay.Waypoint{}))
-	editor.history.CommitTransaction()
-	editor.history.Undo()
-	if len(m.List()) != 0 {
-		t.Fatal("undo left part of the route behind")
-	}
-	editor.history.Redo()
-	if len(m.List()) != 3 || len(guard.Children) != 2 {
-		t.Fatal("redo failed to restore the hierarchy")
-	}
-	for i, e := range m.List()[1:] {
-		d := e.DataBindingsByKey(key)[0]
-		defer data_binding_renderer.Detatched(d, weak.Make(w.Host), m, e)
-		if d.FieldValueByName("Order") != i+1 || e.Transform.WorldPosition() != (matrix.Vec3{matrix.Float(7 - 4*i), 0, 4}) {
-			t.Fatalf("waypoint %d: order %v at %v", i, d.FieldValueByName("Order"), e.Transform.WorldPosition())
-		}
-	}
 }

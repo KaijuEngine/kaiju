@@ -65,6 +65,88 @@ updates or load a fresh document. `Load` checks all declared callbacks and
 selected texture IDs before creating controls. Previewing a document does
 not run game handlers.
 
+## Typed controls for a live HUD
+
+Use `bind` to keep typed Go handles to controls that change during play.
+Save this screen as `Content/UI/Hud.kui`.
+
+```html
+<kui version="1">
+  <style>
+    .hud { display: flex; gap: 16px; padding: 12px; background-color: #11213a; }
+    label { color: #ffe394; }
+    progress { width: 140px; height: 14px; }
+  </style>
+  <body key="screen">
+    <header key="bar" class="hud">
+      <label key="goal" bind="objective">Collect two keys</label>
+      <label key="money" bind="cash">$0</label>
+      <progress key="meter" bind="cloakCharge" value="1"></progress>
+    </header>
+  </body>
+</kui>
+```
+
+In Content, choose **Expose to Go** and enter `HUD`. Build in Kaiju.
+The editor generates `gamecontent.HUD` for the asset ID and
+`gamecontent.HUDControls` in `src/gamecontent/kui_gen.go` for the controls.
+Import `game/gamecontent` in a starter project. Bind once after `kui.Load`.
+
+```go
+doc, err := kui.Load(manager, gamecontent.HUD, nil, nil)
+if err != nil {
+    return err
+}
+hud, err := kui.Bind[gamecontent.HUDControls](doc)
+if err != nil {
+    doc.Destroy()
+    return err
+}
+hud.Objective.SetText("Open the vault")
+hud.Cash.SetText("$350")
+hud.CloakCharge.SetValue(0.75)
+```
+
+Keep the document and controls together while the screen is open. Update the
+controls from the game loop. Progress values use the range 0 to 1. Discard
+the handles on `doc.Destroy()`. Rebuild after editing the bindings so Go can
+check calls against the new fields. For a hand-written subset, name fields
+like the binding with its first letter capitalized.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine/ui"
+    "kaijuengine.com/engine/ui/kui"
+    "kaijuengine.com/engine/ui/markup/document"
+)
+
+type HUD struct {
+    Objective *ui.Label
+    CloakCharge *ui.ProgressBar
+}
+
+func bindHUD(doc *document.Document) (HUD, error) {
+    return kui.Bind[HUD](doc)
+}
+```
+
+Binding names start with an ASCII letter and contain letters, digits and
+underscores. Names must remain unique after capitalization. A binding points
+to one unconditional control in the screen. Place it outside `if`, `repeat`,
+`slot` and `use`. Components keep their own bindings when loaded separately.
+Use the usual paths and events for repeated rows. `kui.Bind` returns a zero
+struct and an error if a requested field is missing or has the wrong type.
+
+| KUI element | Go handle |
+| --- | --- |
+| `label` containing only text | `*ui.Label` |
+| `progress` | `*ui.ProgressBar` |
+| `input` with a fixed type | `*ui.Input`, `*ui.Checkbox` (checkbox or radio), or `*ui.Slider` (range or slider) |
+| `img`, `select`, `textarea` | `*ui.Image`, `*ui.Select`, `*ui.TextArea` |
+| `div`, `button`, `section`, `header`, `footer`, `aside`, `main`, `nav`, `article` | `*ui.Panel` |
+
 ## Data and identity
 
 - Give every element in the body a unique `key` within its own file. Start

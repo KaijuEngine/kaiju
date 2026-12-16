@@ -25,6 +25,8 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.plan_collision", session.Read, "kaiju.stage.plan_collision{id='Counter'} previews local mesh bounds as a box collider. Returns components, existing and locked. Optional padding per side, descendants (default true for empty nodes).", collisionBounds),
+	table("stage.generate_collision", session.Edit, "kaiju.stage.generate_collision{id='Counter'} fits a rigidbody box. Same options as stage.plan_collision. Use replace=true to refit an existing shape.", collisionBounds),
 	table("stage.references", session.Read, "kaiju.stage.references{} reports roles, target IDs and issues. Create with s:create('reference',{fields={Role='Player',Target=e.id}}). Many=true for lists. Optional Component and Trigger constraints.", inspectReferences),
 
 	table("input.controls", session.Read, "kaiju.input.controls() lists keyboard keys, gamepad buttons, axes and device count.", inputActions),
@@ -32,11 +34,11 @@ var documentMethods = []method{
 	table("input.validate", session.Read, "kaiju.input.validate{actions={{name='jump',bindings={{key='Space'},{button='bottom'}}}}} returns valid and optional error. Bind key, button or axis with optional scale, gamepad device and axis deadzone. Action repeatDelay and repeatInterval use seconds.", inputActions),
 	table("input.save", session.Save, "kaiju.input.save{revision=current.revision,actions=current.actions} replaces the project input map on commit. Use input.current and input.validate first. Read action.revision after save.", inputActions),
 
-	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
-	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
-	table("assets.plan_reimport", session.Read, "kaiju.assets.plan_reimport{id=model,source='Imports/Bank.glb'} previews changes and Stage instances. Optional remap={newkey='oldkey'}, material=sharedID. Omit source to reuse saved export.", modelReimport),
+	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing. Add metadata=true for GLB/glTF kaiju.* extras, roles and component counts.", importAsset),
+	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. metadata=true validates Blender extras. Read action.id after commit.", importAsset),
+	table("assets.plan_reimport", session.Read, "kaiju.assets.plan_reimport{id=model,source='Imports/Bank.glb'} previews changes and Stage instances. Optional remap={newkey='oldkey'}, material=sharedID. Omit source to reuse saved export. metadata=true reviews extras for future placements.", modelReimport),
 	table("assets.reimport", session.Save, "kaiju.assets.reimport{id=model,source='Imports/Bank.glb',revision=plan.revision} replaces only the reviewed GLB/glTF source. Repeat all options from plan_reimport.", modelReimport),
-	table("assets.place_model", session.Edit, "kaiju.assets.place_model{id=model,name='Bank',position=vec3(),material=sharedID} places the imported Blender hierarchy. Optional linked=true shares identical primitives. Returns root and instance IDs.", placeModel),
+	table("assets.place_model", session.Edit, "kaiju.assets.place_model{id=model,name='Bank',position=vec3(),material=sharedID} places the imported Blender hierarchy. Optional linked=true shares identical primitives. metadata=true maps kaiju.role, kaiju.many and kaiju.collision.autoBounds. Returns root and instance IDs.", placeModel),
 	table("assets.set_texture_filter", session.Save, "kaiju.assets.set_texture_filter{id=asset.id,mode='Nearest'} saves Linear, Nearest or Inherit for a texture file. assets.get reports filterMode, inheritedFilter and filter.", setTextureFilter),
 
 	table("animation.list", session.Read, "kaiju.animation.list{query='Player',limit=10} lists transform timelines.", animate),
@@ -65,6 +67,10 @@ var documentMethods = []method{
 var previewLayout = table("ui.preview", session.Command, "kaiju.ui.preview{data={Score=10}} publishes a private preview. Capture target ui after commit. Use ui.resume to continue .kui work.", layout)
 
 func animate(b *batch, name string, a Args) (any, error) { return b.doc.Animation(name, a) }
+
+func collisionBounds(b *batch, name string, a Args) (any, error) {
+	return b.doc.GenerateCollision(a, name == "stage.generate_collision")
+}
 
 func placeModel(b *batch, _ string, a Args) (any, error) { return b.doc.PlaceModel(a) }
 

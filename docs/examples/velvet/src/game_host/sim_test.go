@@ -1,7 +1,7 @@
 package game_host
 
 import (
-	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
+	"game/velvet"
 	"kaijuengine.com/matrix"
 	"testing"
 )
@@ -10,11 +10,11 @@ func testMuseum() layout {
 	var t matrix.Transform
 	t.SetupRawTransform()
 	t.SetPosition(matrix.Vec3{0, 0, -3.86})
-	door := gameplay.Cover{Size: point{3.46, .52}}
+	door := velvet.Cover{Size: point{3.46, .52}}
 	return layout{keys: []pickup{{pos: point{-8, -2.62}, radius: .84}, {pos: point{8, -2.62}, radius: .84}},
 		opal: pickup{pos: point{0, -5}, radius: .83}, exit: point{0, 5.63},
-		hasDoor: true, walls: []gameplay.Box{door.Box(&t)},
-		guards: [2]patrol{{pos: point{-2, .5}, dir: point{-1, 0}, settings: gameplay.Patrol{SightRange: 5.2, SightAngle: 74}}}}
+		hasDoor: true, walls: []velvet.Box{door.Box(&t)},
+		guards: [2]patrol{{pos: point{-2, .5}, dir: point{-1, 0}, settings: velvet.Patrol{SightRange: 5.2, SightAngle: 74}}}}
 }
 
 func TestGuardAndVanish(t *testing.T) {

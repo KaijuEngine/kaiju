@@ -46,7 +46,7 @@ protections in Studio.
 If connected through MCP, call `inspect` with `{"query":"session"}`. Confirm
 `project.root` and the managed `sdk.version` pin when present. Inspect
 `editor.state` for the live workspace and `capture.targets` for preview
-readiness and accepted options. Use `kaiju.describe("stage.create.patrol")`
+readiness and accepted options. Use `kaiju.describe("stage.create.sound")`
 for an exact schema. After a saved playtest, inspect `playtest.results` with
 `params.jobId` and capture target `playtest` with `jobId` and optional
 `checkpoint` for the saved PNG. Check
@@ -71,13 +71,12 @@ write lock and grants for an open project.
 
 ## Inspect, edit and check
 
-Search `help` for `stage.create.sound`, `audio` or `gameplay`. Read the
+Search `help` for `stage.create.sound`, `audio` or `stage.create.reference`. Read the
 returned topics, field schemas and examples. Use
 `kaiju.stage.components{query="sound"}` for field details. Check attached
 action help by ID, then `actions.can_run` for current grants and selection.
-Use existing Patrol, Waypoint, Cover and Pickup data and the runtime helpers
-in [gameplay components](../../docs/engine/gameplay_components.md) before
-duplicating their behavior in project code.
+Define [project components](../../docs/engine/gameplay_components.md) in Go
+for game-specific behavior.
 
 In Stage, call `kaiju.viewport.camera{width=1280,height=720}` separately.
 Inspect `viewport.camera_status` for the source and mainCount, then capture
@@ -122,7 +121,10 @@ return {id=box.id, summary=stage:summary()}
 ## Choose a workflow
 
 For imported Blender scenes, read [Blender reimport](../../docs/engine/blender_reimport.md).
-Use `kaiju.assets.place_model{id=model,linked=true}` for a hierarchy. Before replacing
+Use `kaiju.assets.place_model{id=model,linked=true}` for a hierarchy. Export Blender
+Custom Properties and add `metadata=true` to `assets.plan_import`, `assets.import`
+and `assets.place_model` for box colliders and Stage references. Review the counts and check `kaiju.stage.references{}`.
+Reimport preserves existing overrides. Before replacing
 a GLB or glTF, call `kaiju.assets.plan_reimport{id=model,source="Imports/Crew.glb"}`.
 Review changed parts and affected instances. Resolve removed keys with an explicit
 new-to-old remap. For an authorized replacement repeat the same options and

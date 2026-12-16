@@ -12,6 +12,9 @@ Keep the executable at the checkout root to call it from any game folder.
 
 For Blender models, review `assets.plan_reimport` before an authorized
 `assets.reimport`. Use `assets.place_model` for hierarchy placement.
+For Blender exports with custom properties, pass `metadata=true` to
+`assets.plan_import`, `assets.import` and `assets.place_model` to review and
+apply Stage references and box colliders. Reimport preserves existing overrides.
 Check `kaiju.stage.references{}` before running a game with named roles.
 With an existing editor-launched instrumented job, open the HUD using
 `actions.run("stage.liveGamePreview",{jobId=id})` and the audio monitor
@@ -117,7 +120,7 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
 
 ## Persist and verify
 
-For Stage metadata, search help for `stage.create.sound` or `gameplay`.
+For Stage metadata, search help for `stage.create.sound` or `stage.create.reference`.
 In Stage pin `kaiju.viewport.camera{width=1280,height=720}`, inspect
 `viewport.camera_status` and capture `camera_preview`. The default camera
 works without a placed camera. Use `kaiju.viewport.camera{}` to unpin.

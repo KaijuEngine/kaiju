@@ -1,8 +1,8 @@
 package game_host
 
 import (
+	"game/velvet"
 	"kaijuengine.com/engine"
-	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/matrix"
 )
 
@@ -17,7 +17,7 @@ type layout struct {
 	spawn, exit  point
 	vault        matrix.Vec3
 	guards       [2]patrol
-	walls        []gameplay.Box
+	walls        []velvet.Box
 	hasDoor      bool
 	keys, rubies []pickup
 	opal         pickup
@@ -30,9 +30,9 @@ func location(e *engine.Entity) point {
 
 func (g *GameHost) readLayout(entities []*engine.Entity) layout {
 	l := layout{spawn: location(g.scene["Velvet"]), exit: location(g.scene["Exit"]), vault: g.scene["Vault"].Transform.WorldPosition()}
-	var door gameplay.Box
+	var door velvet.Box
 	for _, e := range entities {
-		if c, ok := engine.GetComponent[gameplay.Cover](e); ok {
+		if c, ok := engine.GetComponent[velvet.Cover](e); ok {
 			box := c.Box(&e.Transform)
 			if e == g.scene["Vault"] {
 				door = box
@@ -41,7 +41,7 @@ func (g *GameHost) readLayout(entities []*engine.Entity) layout {
 				l.walls = append(l.walls, box)
 			}
 		}
-		if item, ok := engine.GetComponent[gameplay.Pickup](e); ok {
+		if item, ok := engine.GetComponent[velvet.Pickup](e); ok {
 			p := pickup{location(e), e.Transform.WorldPosition()[1], scalar(item.Radius), e}
 			switch item.Kind {
 			case "ruby":
@@ -58,8 +58,8 @@ func (g *GameHost) readLayout(entities []*engine.Entity) layout {
 	}
 	for i, name := range []string{"Sentry1", "Sentry2"} {
 		e := g.scene[name]
-		a := patrol{pos: location(e), dir: point{0, 1}, route: gameplay.Route(e)}
-		if settings, ok := engine.GetComponent[gameplay.Patrol](e); ok {
+		a := patrol{pos: location(e), dir: point{0, 1}, route: velvet.Route(e)}
+		if settings, ok := engine.GetComponent[velvet.Patrol](e); ok {
 			a.settings = *settings
 		}
 		if len(a.route) > 0 && a.route[0].Position != a.pos {
@@ -71,10 +71,10 @@ func (g *GameHost) readLayout(entities []*engine.Entity) layout {
 }
 
 type patrol struct {
-	settings     gameplay.Patrol
+	settings     velvet.Patrol
 	spotting     bool
 	pos, dir     point
-	route        []gameplay.Stop
+	route        []velvet.Stop
 	next         int
 	wait, stride scalar
 }
@@ -123,7 +123,7 @@ type run struct {
 	player, face                                point
 	guards                                      [2]patrol
 	keys, rubies                                []bool
-	walls                                       []gameplay.Box
+	walls                                       []velvet.Box
 	hasDoor                                     bool
 	treasure                                    bool
 	elapsed, walk, door, alarm, smoke, cooldown scalar
@@ -136,7 +136,7 @@ type run struct {
 func fresh(l layout) run {
 	return run{player: l.spawn, face: point{0, 1}, guards: l.guards, walls: l.walls, hasDoor: l.hasDoor, keys: make([]bool, len(l.keys)), rubies: make([]bool, len(l.rubies))}
 }
-func (r *run) solid() []gameplay.Box {
+func (r *run) solid() []velvet.Box {
 	if r.hasDoor && r.door >= .97 {
 		return r.walls[:len(r.walls)-1]
 	}

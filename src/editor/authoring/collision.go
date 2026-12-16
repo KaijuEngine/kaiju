@@ -1,0 +1,137 @@
+package authoring
+
+import (
+	"errors"
+	"fmt"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+)
+
+// Scope the decoded model cache to one placement or fit. Reimporting the
+// same asset later in a persistent session must read the new geometry.
+type boundsFitter struct {
+	doc  *Document
+	sets map[string]kaiju_mesh.KaijuMeshSet
+}
+
+func newBoundsFitter(d *Document) boundsFitter {
+	return boundsFitter{doc: d, sets: make(map[string]kaiju_mesh.KaijuMeshSet)}
+}
+
+// autoBounds uses the same local-space fit for detached model placement and
+// existing Stage objects. Entity scale and rotation are applied at runtime.
+func (f boundsFitter) autoBounds(e *entity) (args, error) {
+	return f.fitBounds(e, e.Mesh == "", 0)
+}
+
+func (f boundsFitter) fitBounds(e *entity, descendants bool, padding matrix.Float) (args, error) {
+	bounds := matrix.NewVec3MinMax()
+	found := false
+	var include func(*entity, matrix.Mat4) error
+	include = func(node *entity, local matrix.Mat4) error {
+		if node.Mesh != "" {
+			verts, indices, ok := rendering.BuiltInMeshData(node.Mesh)
+			if !ok {
+				mesh, err := f.doc.projectMeshCached(node.Mesh, f.sets)
+				if err != nil {
+					return fmt.Errorf("bounds for %q: %w", node.Name, err)
+				}
+				verts, indices = mesh.Verts, mesh.Indexes
+			}
+			for _, index := range indices {
+				p := local.TransformPoint(verts[index].Position)
+				if p.IsNaN() || p.IsInf(0) {
+					return fmt.Errorf("non-finite vertex on %q", node.Name)
+				}
+				bounds.Min = matrix.Vec3Min(bounds.Min, p)
+				bounds.Max = matrix.Vec3Max(bounds.Max, p)
+				found = true
+			}
+		}
+		if descendants {
+			for i := range node.Children {
+				child := &node.Children[i]
+				m := transform(child, nil).Matrix()
+				m.MultiplyAssign(local)
+				if err := include(child, m); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	if err := include(e, matrix.Mat4Identity()); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, errors.New("no indexed mesh geometry to fit")
+	}
+	center := bounds.Min.Scale(.5).Add(bounds.Max.Scale(.5))
+	size := bounds.Max.Subtract(bounds.Min).Add(matrix.NewVec3XYZ(padding * 2))
+	if size.IsInf(0) || size[0] <= 0 || size[2] <= 0 || size[1] <= 0 {
+		return nil, errors.New("bounds must have finite positive dimensions (use padding for a flat mesh)")
+	}
+	return args{"rigidbody": args{"Shape": 0, "Extent": size.Scale(.5), "BoxOffset": center}}, nil
+}
+
+// GenerateCollision previews or applies a box collider as one
+// normal Stage edit. Re-fitting preserves unrelated material and body fields.
+func (d *Document) GenerateCollision(a args, apply bool) (args, error) {
+	id, _ := a["id"].(string)
+	l, err := d.find(id)
+	if err != nil {
+		return nil, err
+	}
+	e := l.get()
+	descendants := e.Mesh == ""
+	var replace bool
+	var padding matrix.Float
+	for key, v := range a {
+		switch key {
+		case "id":
+		case "type":
+			if v != "box" {
+				return nil, errors.New("type must be box")
+			}
+		case "padding":
+			padding, err = number(v)
+			if err != nil || padding < 0 {
+				return nil, errors.New("padding must be finite and nonnegative")
+			}
+		case "descendants", "replace":
+			b, ok := v.(bool)
+			if !ok {
+				return nil, fmt.Errorf("%s must be a boolean", key)
+			}
+			if key == "descendants" {
+				descendants = b
+			} else {
+				replace = b
+			}
+		default:
+			return nil, fmt.Errorf("unknown collision option %q", key)
+		}
+	}
+	components, err := newBoundsFitter(d).fitBounds(e, descendants, padding)
+	if err != nil {
+		return nil, err
+	}
+	existing := []string{}
+	for _, b := range e.DataBinding {
+		name := componentNames[b.RegistraionKey]
+		if components[name] != nil {
+			existing = append(existing, name)
+		}
+	}
+	if apply {
+		if len(existing) > 0 && !replace {
+			return nil, fmt.Errorf("%q already has %v, review stage.plan_collision and use replace=true to refit", e.Name, existing)
+		}
+		if _, err := d.Call("stage.set", args{"id": e.Id, "components": components}); err != nil {
+			return nil, err
+		}
+	}
+	return args{"id": e.Id, "components": components, "existing": existing, "locked": e.Locked}, nil
+}

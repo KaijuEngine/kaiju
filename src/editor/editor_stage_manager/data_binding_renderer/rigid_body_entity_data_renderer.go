@@ -26,6 +26,7 @@ import (
 )
 
 type rigidBodyGizmo struct {
+	BoxOffset  matrix.Vec3
 	ShaderData rendering.DrawInstance
 	Extent     matrix.Vec3
 	Radius     float32
@@ -170,6 +171,7 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 	if g.Shape == engine_entity_data_physics.ShapeBox {
 		model := matrix.Mat4Identity()
 		model.Scale(g.Extent.Scale(2))
+		model.Translate(g.BoxOffset)
 		gsd.SetModel(model)
 	} else if g.Shape == engine_entity_data_physics.ShapeMesh {
 		model := matrix.Mat4Identity()
@@ -206,6 +208,7 @@ func rigidBodyMeshBounds(host *engine.Host, assetKey content_id.Mesh) (geometry.
 func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, host *engine.Host) bool {
 	assetKey := data.FieldValueByName("AssetKey").(content_id.Mesh)
 	e := data.FieldValueByName("Extent").(matrix.Vec3)
+	offset, _ := data.FieldValueByName("BoxOffset").(matrix.Vec3)
 	r := data.FieldValueByName("Radius").(float32)
 	height := data.FieldValueByName("Height").(float32)
 	s := engine_entity_data_physics.Shape(reflect.ValueOf(data.FieldValueByName("Shape")).Int())
@@ -214,6 +217,7 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, h
 		meshBounds, hasMesh = rigidBodyMeshBounds(host, assetKey)
 	}
 	changed := g.Shape != s ||
+		(s == engine_entity_data_physics.ShapeBox && g.BoxOffset != offset) ||
 		g.AssetKey != assetKey ||
 		(!g.Extent.Equals(e) &&
 			(s == engine_entity_data_physics.ShapeBox ||
@@ -228,6 +232,7 @@ func (g *rigidBodyGizmo) reloadData(data *entity_data_binding.EntityDataEntry, h
 		(s == engine_entity_data_physics.ShapeMesh &&
 			(g.HasMesh != hasMesh || g.Mesh != meshBounds))
 	g.Extent = e
+	g.BoxOffset = offset
 	g.Radius = r
 	g.Height = height
 	g.Shape = s

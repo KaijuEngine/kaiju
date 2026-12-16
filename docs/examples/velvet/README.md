@@ -18,6 +18,8 @@ Compress-Archive -Path .\docs\examples\velvet\* -DestinationPath $zip -Force
 
 ## What to edit
 
+The editable game components live in this project under `src/velvet`. Build through Kaiju to generate their Go bindings.
+
 * Open **Content → Looks → Nocturne** in Material Studio. Change the cel shadow color or edge, preview on the Velvet mesh, validate and save. Watch has an `alert` response per guard. Nocturne uses `vanish` on the player. Treasure controls highlights, Marble and Night style the room, and Sight styles the clipped vision meshes. The small plane below the room named **SightStyle** selects the material for both cones. The Go code sends instance events and builds moving geometry.
 * Select **MainCamera** in Stage. Change its pose or the minimum orthographic extents. Pin either main camera aspect from the view menu while moving props. The preview shows authored objects before gameplay. The HUD, character motion and live vision cones appear in Play.
 * Select **Sentry1** or **Sentry2**. Drag their child stops, change Order or Wait, and adjust the patrol speed or sight angle. Negative waits inherit the guard setting. Paths are sampled on load. The two named guards and their shadow meshes are paired in Go.

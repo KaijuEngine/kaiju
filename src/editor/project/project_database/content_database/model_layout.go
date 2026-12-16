@@ -15,12 +15,19 @@ import (
 type ModelNode struct {
 	Name, Key, Material       string
 	Position, Rotation, Scale matrix.Vec3
-	Children                  []ModelNode
+	// Properties contains only kaiju.* node extras when metadata is requested.
+	Properties map[string]any
+	Children   []ModelNode
 }
 
 // ModelLayout reads local transforms from the exported hierarchy. Static
 // linked duplicates may share a mesh buffer while retaining separate poses.
 func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNode, error) {
+	return ReadModelLayout(root, cc, linked, false)
+}
+
+// ReadModelLayout optionally retains tagged empties, including role markers.
+func ReadModelLayout(root *pfs.FileSystem, cc CachedContent, linked, metadata bool) ([]ModelNode, error) {
 	if cc.Config.Mesh == nil || cc.Missing || cc.Virtual {
 		return nil, errors.New("expected an imported model")
 	}
@@ -38,8 +45,19 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 	if err != nil {
 		return nil, err
 	}
+	return modelLayout(raw, cc.Path, cc.Config.Mesh, linked, metadata)
+}
+
+// MetadataLayout inspects the exact input bytes covered by the import revision.
+// Before conversion there are no saved material assignments or key overrides.
+func (p *ProjectImport) MetadataLayout() ([]ModelNode, error) {
+	return modelLayout(p.inputs[p.Path], p.Path, nil, false, true)
+}
+
+func modelLayout(raw []byte, filename string, mesh *MeshConfig, linked, metadata bool) ([]ModelNode, error) {
 	var doc map[string]any
-	switch strings.ToLower(path.Ext(cc.Path)) {
+	var err error
+	switch strings.ToLower(path.Ext(filename)) {
 	case ".glb":
 		doc, _, err = meshFastGLBChunks(raw)
 	case ".gltf":
@@ -61,21 +79,23 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 	if len(parts) == 0 || len(parts) > 100000 {
 		return nil, errors.New("model needs 1 to 100000 parts")
 	}
-	meshFastGLTFPreserveSubmeshKeys(parts, cc.Config.Mesh)
 	settings := map[string]MeshSubmeshConfig{}
-	for _, s := range cc.Config.Mesh.Submeshes {
-		if !s.Missing {
-			settings[s.Key] = s
+	if mesh != nil {
+		meshFastGLTFPreserveSubmeshKeys(parts, mesh)
+		for _, s := range mesh.Submeshes {
+			if !s.Missing {
+				settings[s.Key] = s
+			}
 		}
-	}
-	if len(settings) != len(parts) {
-		return nil, errors.New("model changed, reimport before placement")
+		if len(settings) != len(parts) {
+			return nil, errors.New("model changed, reimport before placement")
+		}
 	}
 	shared := map[primitiveID]string{}
 	objects := make([]ModelNode, len(nodes))
 	for _, s := range parts {
 		config, ok := settings[s.Key]
-		if !ok || s.Name != config.Name || s.NodeName != config.NodeName {
+		if mesh != nil && (!ok || s.Name != config.Name || s.NodeName != config.NodeName) {
 			return nil, errors.New("model changed, reimport before placement")
 		}
 		parent := &objects[s.NodeIndex]
@@ -101,6 +121,17 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 			return nil, fmt.Errorf("export node %d with TRS transforms instead of a matrix", i)
 		}
 		obj := &objects[i]
+		if metadata {
+			extras, _ := meshFastMap(n["extras"])
+			for k, v := range extras {
+				if field, ok := strings.CutPrefix(k, "kaiju."); ok {
+					if obj.Properties == nil {
+						obj.Properties = map[string]any{}
+					}
+					obj.Properties[field] = v
+				}
+			}
+		}
 		obj.Name, _ = meshFastStringField(n, "name")
 		if obj.Name == "" {
 			obj.Name = fmt.Sprintf("Object %d", i+1)
@@ -130,7 +161,7 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 			if err := collect(j, depth+1); err != nil {
 				return err
 			}
-			if objects[j].Key != "" || len(objects[j].Children) > 0 {
+			if objects[j].Key != "" || len(objects[j].Children) > 0 || len(objects[j].Properties) > 0 {
 				objects[i].Children = append(objects[i].Children, objects[j])
 			}
 		}
@@ -144,7 +175,7 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 		if err := collect(i, 1); err != nil {
 			return nil, err
 		}
-		if objects[i].Key != "" || len(objects[i].Children) > 0 {
+		if objects[i].Key != "" || len(objects[i].Children) > 0 || len(objects[i].Properties) > 0 {
 			roots = append(roots, objects[i])
 		}
 	}

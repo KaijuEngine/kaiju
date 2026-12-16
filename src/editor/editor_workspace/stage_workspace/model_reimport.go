@@ -5,6 +5,7 @@ import (
 	"path"
 	"strings"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_stage_manager"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/matrix"
@@ -14,6 +15,32 @@ import (
 func supportsModelLayout(cc db.CachedContent) bool {
 	ext := strings.ToLower(path.Ext(cc.Path))
 	return cc.Config.Mesh != nil && !cc.Missing && !cc.Virtual && (ext == ".glb" || ext == ".gltf")
+}
+
+// Use the same detached plan and component validation as assets.place_model.
+func (w *StageWorkspace) placeMetadataModel(cc db.CachedContent) {
+	history := w.ed.History()
+	if history.IsInTransaction() {
+		return
+	}
+	man := w.stageView.Manager()
+	doc := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache(), Stage: man.Snapshot()}
+	placement, err := doc.PlaceModel(map[string]any{
+		"id": cc.Id(), "position": w.stageView.LookAtPoint(), "linked": true, "metadata": true,
+	})
+	if err != nil {
+		slog.Error("planning Blender metadata placement", "error", err)
+		return
+	}
+	history.BeginTransaction()
+	if err := man.ApplyStage(w.ed.Project(), doc.Stage); err != nil {
+		history.RollbackTransaction()
+		slog.Error("placing Blender metadata hierarchy", "error", err)
+		return
+	}
+	man.ClearSelection()
+	man.SelectEntityById(placement["id"].(string))
+	history.CommitTransaction()
 }
 
 func (w *StageWorkspace) placeModel(cc db.CachedContent) {

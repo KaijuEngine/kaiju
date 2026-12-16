@@ -345,6 +345,9 @@ func (c *compiler) instance(n *Element, ctx scope, path string, depth int) error
 	}
 	c.result.Nodes = append(c.result.Nodes, Node{Key: n.Key, Path: path, Tag: tag, Source: ctx.source, Start: n.Start, End: n.End})
 	c.out.WriteString("<" + tag + ` data-kui-path="` + escape(path) + `"`)
+	if n.control != "" && ctx.source == "" {
+		c.out.WriteString(` data-kui-bind="` + n.control + `"`)
+	}
 	if err := c.attributes(n, ctx); err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -352,10 +355,15 @@ func (c *compiler) instance(n *Element, ctx scope, path string, depth int) error
 	if isVoid(tag) {
 		return nil
 	}
+	start := c.out.Len()
 	for _, ch := range children {
 		if err := c.render(ch, child, path, depth+1); err != nil {
 			return err
 		}
+	}
+	// A label only gets a native child when markup contains a text node.
+	if n.control != "" && tag == "label" && strings.TrimSpace(c.out.String()[start:]) == "" {
+		c.out.WriteString("&#8203;")
 	}
 	c.out.WriteString("</" + tag + ">")
 	return nil
@@ -368,7 +376,7 @@ func (c *compiler) attributes(n *Element, ctx scope) error {
 		}
 		v := n.Attrs[k]
 		switch k {
-		case "key", "if", "repeat", "by", "slot":
+		case "key", "if", "repeat", "by", "slot", "bind":
 			continue
 		case "style": // already parsed as static CSS
 		default:
