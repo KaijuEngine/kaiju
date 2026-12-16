@@ -15,49 +15,126 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
-func (g *GPUDevice) createVertexBufferImpl(verts []Vertex, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
-	var vertexBuffer gpu_types.Buffer
-	var vertexBufferMemory gpu_types.DeviceMemory
-	if len(verts) == 0 {
-		return vertexBuffer, vertexBufferMemory, errors.New("buffer size is 0")
-	}
-	vertBuff := klib.StructSliceToByteArray(verts)
-	layout := shadow.layout(len(verts))
-	bufferSize := uintptr(len(vertBuff)) + layout.bytes
-	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(
-		bufferSize, gpu_types.BufferUsageTransferSrcBit,
-		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
-	if err != nil {
-		slog.Error("Failed to create the staging buffer for the verts")
-		return vertexBuffer, vertexBufferMemory, err
-	}
-	defer g.freeVertexStaging(stagingBuffer, stagingBufferMemory)
-	var data unsafe.Pointer
-	if err = g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data); err != nil {
-		return vertexBuffer, vertexBufferMemory, err
-	}
-	g.Memcopy(data, vertBuff)
-	shadow.write(data, layout)
-	g.UnmapMemory(stagingBufferMemory)
-	useFlags := gpu_types.BufferUsageTransferSrcBit | gpu_types.BufferUsageTransferDstBit | gpu_types.BufferUsageVertexBufferBit
-	if layout.index != 0 {
-		useFlags |= gpu_types.BufferUsageIndexBufferBit
-	}
-	vertexBuffer, vertexBufferMemory, err = g.CreateBuffer(
-		bufferSize, useFlags, gpu_types.MemoryPropertyDeviceLocalBit)
-	if err != nil {
-		slog.Error("Failed to create from staging buffer for the verts")
-		return vertexBuffer, vertexBufferMemory, err
-	}
-	g.CopyBuffer(stagingBuffer, vertexBuffer, bufferSize)
-	return vertexBuffer, vertexBufferMemory, nil
+// A cache drain records copies into distinct device-local buffers from a
+// shared coherent mapping. Fence before reusing any bytes or returning to
+// the caller. Extra-large streams can exceed the staging target individually.
+type meshUploadBatch struct {
+	device       *GPUDevice
+	staging      *geometryBlock
+	cmd          *CommandRecorder
+	target, used int
 }
 
-func (g *GPUDevice) freeVertexStaging(stagingBuffer gpu_types.Buffer, stagingBufferMemory gpu_types.DeviceMemory) {
-	g.DestroyBuffer(stagingBuffer)
-	g.FreeMemory(stagingBufferMemory)
+const meshStagingLimit = 8 << 20
+
+func meshStagingSize(meshes []*Mesh) int {
+	bytes := 0
+	for _, m := range meshes {
+		if m.dynamic || m.IsReady() || len(m.pendingVerts) == 0 {
+			continue
+		}
+		bytes += len(m.pendingVerts)*geometryStride + len(m.pendingIndexes)*4
+		if bytes >= meshStagingLimit {
+			return meshStagingLimit
+		}
+	}
+	return bytes
+}
+
+func (b *meshUploadBatch) flush() {
+	if b.cmd == nil {
+		return
+	}
+	barrier := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier,
+		SrcAccessMask: vk.AccessFlags(vc.AccessTransferWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessMemoryReadBit)}
+	vk.CmdPipelineBarrier(b.cmd.buffer, vk.PipelineStageFlags(vc.PipelineStageTransferBit),
+		vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), 0, 1, &barrier, 0, nil, 0, nil)
+	b.device.endSingleTimeCommands(b.cmd)
+	b.cmd = nil
+	b.used = 0
+}
+
+func (b *meshUploadBatch) close() {
+	b.flush()
+	if b.staging != nil {
+		b.staging.destroy(b.device)
+		b.staging = nil
+	}
+}
+
+func (b *meshUploadBatch) reserve(size int) error {
+	if b.staging != nil {
+		if size <= b.staging.capacity-b.used {
+			return nil
+		}
+		b.flush()
+		if size <= b.staging.capacity {
+			return nil
+		}
+		b.close()
+	}
+	capacity := max(size, b.target)
+	b.staging = newGeometryBlock(b.device, capacity, gpu_types.BufferUsageTransferSrcBit)
+	if b.staging == nil && capacity > size {
+		b.staging = newGeometryBlock(b.device, size, gpu_types.BufferUsageTransferSrcBit)
+	}
+	if b.staging == nil {
+		return fmt.Errorf("failed to allocate mesh staging buffer of %d bytes", size)
+	}
+	return nil
+}
+
+func (b *meshUploadBatch) upload(src []byte, shadow shadowStream, layout shadowLayout, usage gpu_types.BufferUsageFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	size := len(src) + int(layout.bytes)
+	if err := b.reserve(size); err != nil {
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
+	}
+	dst, memory, err := b.device.CreateBuffer(uintptr(size),
+		usage|gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit, gpu_types.MemoryPropertyDeviceLocalBit)
+	if err != nil {
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
+	}
+	region := b.stage(src, shadow, layout)
+	if b.cmd == nil {
+		b.cmd = b.device.beginSingleTimeCommands()
+	}
+	vk.CmdCopyBuffer(b.cmd.buffer, vk.Buffer(b.staging.buffer.Handle), vk.Buffer(dst.Handle), 1, &region)
+	return dst, memory, nil
+}
+
+// Vertex records, packed shadow streams and uint32 indices are all
+// four-byte aligned. Each destination buffer begins at offset zero.
+func (b *meshUploadBatch) stage(src []byte, shadow shadowStream, layout shadowLayout) vk.BufferCopy {
+	size := len(src) + int(layout.bytes)
+	data := b.staging.mapped[b.used : b.used+size]
+	copy(data, src)
+	shadow.write(unsafe.Pointer(&data[0]), layout)
+	region := vk.BufferCopy{SrcOffset: vk.DeviceSize(b.used), Size: vk.DeviceSize(size)}
+	b.used += size
+	return region
+}
+
+func (b *meshUploadBatch) vertices(verts []Vertex, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	if len(verts) == 0 {
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("empty vertex buffer")
+	}
+	usage := gpu_types.BufferUsageVertexBufferBit
+	layout := shadow.layout(len(verts))
+	if layout.index != 0 {
+		usage |= gpu_types.BufferUsageIndexBufferBit
+	}
+	return b.upload(klib.StructSliceToByteArray(verts), shadow, layout, usage)
+}
+
+func (b *meshUploadBatch) indices(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	if len(indices) == 0 {
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("empty index buffer")
+	}
+	return b.upload(klib.StructSliceToByteArray(indices), shadowStream{}, shadowLayout{}, gpu_types.BufferUsageIndexBufferBit)
 }
 
 func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex) error {
@@ -112,40 +189,6 @@ func (g *GPUDevice) updateDynamicVertexBufferImpl(memory gpu_types.DeviceMemory,
 	g.MapMemory(memory, 0, bufferSize, 0, &data)
 	g.Memcopy(data, vertBuff)
 	g.UnmapMemory(memory)
-}
-
-func (g *GPUDevice) createIndexBufferImpl(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
-	var indexBuffer gpu_types.Buffer
-	var indexBufferMemory gpu_types.DeviceMemory
-	indexBuff := klib.StructSliceToByteArray(indices)
-	if len(indexBuff) <= 0 {
-		return indexBuffer, indexBufferMemory, errors.New("buffer size is 0")
-	}
-	bufferSize := uintptr(len(indexBuff))
-	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(
-		bufferSize, gpu_types.BufferUsageTransferSrcBit,
-		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
-	if err != nil {
-		slog.Error("Failed to create the staging index buffer")
-		return indexBuffer, indexBufferMemory, err
-	}
-	var data unsafe.Pointer
-	g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data)
-	g.Memcopy(data, indexBuff)
-	g.UnmapMemory(stagingBufferMemory)
-	indexBuffer, indexBufferMemory, err = g.CreateBuffer(bufferSize,
-		gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageIndexBufferBit,
-		gpu_types.MemoryPropertyDeviceLocalBit)
-	if err != nil {
-		slog.Error("Failed to create the index buffer")
-		return indexBuffer, indexBufferMemory, err
-	}
-	g.CopyBuffer(stagingBuffer, indexBuffer, bufferSize)
-	g.DestroyBuffer(stagingBuffer)
-	g.LogicalDevice.dbg.remove(stagingBuffer.Handle)
-	g.FreeMemory(stagingBufferMemory)
-	g.LogicalDevice.dbg.remove(stagingBufferMemory.Handle)
-	return indexBuffer, indexBufferMemory, nil
 }
 
 func (g *GPUDevice) meshReadImpl(id MeshId) ([]Vertex, []uint32, error) {

@@ -8,6 +8,7 @@ package rendering
 
 import (
 	"errors"
+	"log/slog"
 	"runtime"
 	"weak"
 
@@ -22,12 +23,16 @@ type MeshCleanup struct {
 
 func (g *GPUDevice) CreateVertexBuffer(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	defer tracing.NewRegion("GPUDevice.CreateVertexBuffer").End()
-	return g.createVertexBufferImpl(verts, shadowStream{})
+	uploads := meshUploadBatch{device: g}
+	defer uploads.close()
+	return uploads.vertices(verts, shadowStream{})
 }
 
 func (g *GPUDevice) CreateIndexBuffer(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	defer tracing.NewRegion("GPUDevice.CreateIndexBuffer").End()
-	return g.createIndexBufferImpl(indices)
+	uploads := meshUploadBatch{device: g}
+	defer uploads.close()
+	return uploads.indices(indices)
 }
 
 func (g *GPUDevice) MeshIsReady(mesh Mesh) bool {
@@ -101,6 +106,12 @@ func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
 }
 
 func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
+	uploads := meshUploadBatch{device: g}
+	defer uploads.close()
+	g.createMesh(mesh, verts, indices, &uploads)
+}
+
+func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, uploads *meshUploadBatch) {
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
 	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
 		mesh.sky.captureUV(verts)
@@ -115,17 +126,32 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 		stream := buildShadowStream(verts, indices)
 		if len(stream.vertices) > 0 {
 			var err error
-			id.vertexBuffer, id.vertexBufferMemory, err = g.createVertexBufferImpl(verts, stream)
+			id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, stream)
 			if err == nil {
 				id.shadow = stream.layout(len(verts))
-				g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 			}
 		}
 	}
+	var err error
 	if id.shadow.offset == 0 {
-		id.vertexBuffer, id.vertexBufferMemory, _ = g.CreateVertexBuffer(verts)
+		id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, shadowStream{})
+		if err != nil {
+			slog.Error("failed to create mesh vertices", "error", err)
+			*id = MeshId{}
+			return
+		}
 	}
-	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices) // TODO:  Don't discard
+	id.indexBuffer, id.indexBufferMemory, err = uploads.indices(indices)
+	if err != nil {
+		// The queued vertex copy still references its destination.
+		uploads.flush()
+		g.DestroyBuffer(id.vertexBuffer)
+		g.FreeMemory(id.vertexBufferMemory)
+		*id = MeshId{}
+		slog.Error("failed to create mesh indices", "error", err)
+		return
+	}
+	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.rayMeshAddresses(id)
 	}

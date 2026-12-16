@@ -625,7 +625,7 @@ func (p *Project) ReadSourceCode() {
 	defer p.readCodeMu.Unlock()
 	slog.Info("reading through project code to find bindable data")
 	p.buildMu.Lock()
-	data, err := p.discoverEntityData([]string{"debug"}, gobuild.Environment())
+	data, err := p.inspectorBindings()
 	if err != nil {
 		slog.Error("failed to refresh entity data", "error", err)
 		if p.EntityData() != nil {

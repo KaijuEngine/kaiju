@@ -886,14 +886,15 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		// Bind contiguous mesh and instance streams together on the first
 		// page. Later page changes only replace the mesh binding.
 		instances := vk.Buffer(state.instanceBuffer.buffers[frame].Handle)
+		offset := state.instanceOffset(frame)
 		pair := state.instanceBuffer.bindingId == 1
 		if !pair {
-			scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instances, 0)
+			scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instances, offset)
 		}
 		bindMesh := func(vertices, indices vk.Buffer) {
 			if pair {
 				scratch.buffers[0], scratch.buffers[1] = vertices, instances
-				scratch.offsets[0], scratch.offsets[1] = 0, 0
+				scratch.offsets[0], scratch.offsets[1] = 0, offset
 				vk.CmdBindVertexBuffers(cmd, 0, 2, &scratch.buffers[0], &scratch.offsets[0])
 				pair = false
 			} else {

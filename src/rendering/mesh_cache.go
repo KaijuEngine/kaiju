@@ -226,9 +226,11 @@ func (m *MeshCache) ProcessPending() {
 		m.device.destroyMeshHandle(m.pendingFree[i])
 	}
 	m.pendingFree = klib.WipeSlice(m.pendingFree)
+	uploads := meshUploadBatch{device: m.device, target: meshStagingSize(m.pendingMeshes)}
 	for _, mesh := range m.pendingMeshes {
-		mesh.DelayedCreate(m.device)
+		mesh.delayedCreate(m.device, &uploads)
 	}
+	uploads.close()
 	m.pendingMeshes = klib.WipeSlice(m.pendingMeshes)
 }
 

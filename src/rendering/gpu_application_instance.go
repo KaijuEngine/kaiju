@@ -132,6 +132,7 @@ func (g *GPUApplicationInstance) Destroy() {
 		device.Painter.combinedTargets.Destroy(device)
 		device.LogicalDevice.bufferTrash.Purge()
 		device.LogicalDevice.vfxArena.blocks.destroy(device)
+		device.LogicalDevice.instanceArena.destroy(device)
 		for _, shader := range device.vfx.shaders {
 			if shader != nil {
 				device.destroyShaderHandleImpl(shader.RenderId)

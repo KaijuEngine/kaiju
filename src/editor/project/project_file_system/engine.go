@@ -118,13 +118,22 @@ func (fs *FileSystem) SetActiveEngineRoot(config EngineConfig, root string) {
 	fs.activeEngine.Store(&activeEngine{config, root})
 }
 
+// ActiveEngineRoot only returns an already validated SDK. A cache lookup
+// must not install a new SDK if engine.json changed outside the editor.
+func (fs *FileSystem) ActiveEngineRoot(config EngineConfig) (string, bool) {
+	if cached := fs.activeEngine.Load(); cached != nil && cached.config == config {
+		return cached.root, true
+	}
+	return "", false
+}
+
 func (fs *FileSystem) EngineRoot() (string, error) {
 	c, err := fs.EngineConfig()
 	if err != nil {
 		return "", err
 	}
-	if cached := fs.activeEngine.Load(); cached != nil && cached.config == c {
-		return cached.root, nil
+	if root, ok := fs.ActiveEngineRoot(c); ok {
+		return root, nil
 	}
 	_, root, err := fs.ResolveEngine(c, false)
 	return root, err

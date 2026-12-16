@@ -27,6 +27,8 @@ type GPULogicalDevice struct {
 	SwapChain          GPUSwapChain
 	bufferTrash        bufferDestroyer
 	vfxArena           vfxArena
+	instanceArena      staticArena
+	instanceArenaBytes int
 	dbg                memoryDebugger
 	renderPassCache    map[string]*RenderPass
 }
@@ -133,6 +135,7 @@ func (g *GPULogicalDevice) destroyGroupViewState(state *DrawInstanceViewState) {
 		return
 	}
 	pd := bufferTrash{delay: maxFramesInFlight}
+	g.retireInstanceStream(state)
 	pd.pool = state.descriptorPool
 	for i := 0; i < maxFramesInFlight; i++ {
 		pd.buffers[i] = state.instanceBuffer.buffers[i]

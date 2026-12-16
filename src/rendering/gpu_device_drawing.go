@@ -92,6 +92,42 @@ func (g *GPUPhysicalDevice) instanceVertexStride(shader *Shader) uintptr {
 	return g.PadBufferSize(stride)
 }
 
+func (g *GPUDevice) allocateInstanceStream(state *DrawInstanceViewState, frameBytes uintptr) error {
+	// Keep oversized streams on dedicated buffers. A large transient UI or
+	// sprite batch should not leave a giant spare slab in the arena.
+	const slabBytes = 4 << 20
+	if frameBytes <= slabBytes/(2*maxFramesInFlight) {
+		ld := &g.LogicalDevice
+		span := ld.instanceArena.reserveBlock(g, int(frameBytes)*maxFramesInFlight, true, slabBytes, &ld.instanceArenaBytes)
+		if span.block != nil {
+			state.instanceStream = span
+			for i := range maxFramesInFlight {
+				offset := uintptr(span.offset) + uintptr(i)*frameBytes
+				state.instanceBuffer.buffers[i] = span.block.buffer
+				state.rawData.byteMapping[i] = unsafe.Pointer(&span.block.mapped[offset])
+			}
+			return nil
+		}
+	}
+	for i := range maxFramesInFlight {
+		buf, mem, err := g.CreateBuffer(frameBytes,
+			gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageTransferDstBit,
+			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
+		if err != nil {
+			return err
+		}
+		state.instanceBuffer.buffers[i], state.instanceBuffer.memories[i] = buf, mem
+		var data unsafe.Pointer
+		if err := g.MapMemory(mem, 0, GPUWholeSize, 0, &data); err != nil {
+			return err
+		} else if data == nil {
+			return errors.New("instance buffer mapping returned nil")
+		}
+		state.rawData.byteMapping[i] = data
+	}
+	return nil
+}
+
 func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState) error {
 	defer tracing.NewRegion("GPUDevice.resizeUniformBuffer").End()
 	currentCount := len(group.Instances)
@@ -126,7 +162,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 	state.upload.invalidate()
 	state.instanceCapacity.Reset()
 	for i := range maxFramesInFlight {
-		if state.instanceBuffer.memories[i].IsValid() {
+		if state.instanceBuffer.memories[i].IsValid() && state.rawData.byteMapping[i] != nil {
 			g.UnmapMemory(state.instanceBuffer.memories[i])
 		}
 		state.rawData.byteMapping[i] = nil
@@ -134,7 +170,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 	for k := range state.boundBuffers {
 		nid := state.boundInstanceData[k]
 		for i := range maxFramesInFlight {
-			if state.boundBuffers[k].memories[i].IsValid() {
+			if state.boundBuffers[k].memories[i].IsValid() && nid.byteMapping[i] != nil {
 				g.UnmapMemory(state.boundBuffers[k].memories[i])
 			}
 			nid.byteMapping[i] = nil
@@ -142,6 +178,7 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		state.boundInstanceData[k] = nid
 	}
 	if state.instanceBuffer.buffers[0].IsValid() {
+		g.LogicalDevice.retireInstanceStream(state)
 		pd := bufferTrash{delay: maxFramesInFlight}
 		for i := 0; i < maxFramesInFlight; i++ {
 			pd.buffers[i] = state.instanceBuffer.buffers[i]
@@ -189,14 +226,8 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 			state.InstanceDriverData.descriptorCache.Invalidate()
 			return nil
 		}
-		var err error
-		for i := 0; i < maxFramesInFlight; i++ {
-			state.instanceBuffer.buffers[i], state.instanceBuffer.memories[i], err = g.CreateBuffer(iSize*uintptr(capacity),
-				gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageTransferDstBit,
-				gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
-			if err != nil {
-				return err
-			}
+		if err := g.allocateInstanceStream(state, iSize*uintptr(capacity)); err != nil {
+			return err
 		}
 		for binding := range state.boundBuffers {
 			buff := &state.boundBuffers[binding]
@@ -229,18 +260,6 @@ func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, 
 		group.syncViewStateTemplates()
 		state.rawData.padding = group.rawData.padding
 		state.rawData.length = group.rawData.length
-	}
-	for i := range maxFramesInFlight {
-		var data unsafe.Pointer
-		if err := g.MapMemory(state.instanceBuffer.memories[i], 0, GPUWholeSize, 0, &data); err != nil {
-			slog.Error("Failed to map instance memory", "error", err)
-			return err
-		} else if data == nil {
-			slog.Error("MapMemory was a success, but data is nil")
-			return errors.New("MapMemory was a success, but data is nil")
-		} else {
-			state.rawData.byteMapping[i] = data
-		}
 	}
 	state.InstanceDriverData.instanceCapacity.Commit(capacity)
 	state.InstanceDriverData.descriptorCache.Invalidate()

@@ -108,6 +108,12 @@ func (m *Mesh) SetKey(key string) {
 }
 
 func (m *Mesh) DelayedCreate(device *GPUDevice) {
+	uploads := meshUploadBatch{device: device}
+	defer uploads.close()
+	m.delayedCreate(device, &uploads)
+}
+
+func (m *Mesh) delayedCreate(device *GPUDevice, uploads *meshUploadBatch) {
 	defer tracing.NewRegion("Mesh.DelayedCreate").End()
 	if len(m.pendingVerts) == 0 {
 		return
@@ -122,7 +128,7 @@ func (m *Mesh) DelayedCreate(device *GPUDevice) {
 		if m.dynamic {
 			device.CreateDynamicMesh(m, m.pendingVerts, m.pendingIndexes)
 		} else {
-			device.CreateMesh(m, m.pendingVerts, m.pendingIndexes)
+			device.createMesh(m, m.pendingVerts, m.pendingIndexes, uploads)
 		}
 	}
 	if m.dynamic {

@@ -519,6 +519,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	ld.bufferTrash.Cycle()
 	ld.vfxArena.advance(g)
+	ld.instanceArena.reclaim(g, &ld.instanceArenaBytes)
 	g.recycleGPUTiming(frame)
 	for _, state := range g.globalUniforms {
 		if t := state.temporal; t != nil {

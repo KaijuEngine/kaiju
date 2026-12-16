@@ -149,13 +149,14 @@ func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, ma
 // time, so a run skips binds that would not change anything. The constants
 // last pushed are kept in vulkanDrawScratch.uiConstants.
 type uiBindState struct {
-	pipeline vk.Pipeline
-	layout   vk.PipelineLayout
-	pushed   bool
-	set      vk.DescriptorSet
-	instance vk.Buffer
-	vertex   vk.Buffer
-	index    vk.Buffer
+	pipeline       vk.Pipeline
+	layout         vk.PipelineLayout
+	pushed         bool
+	set            vk.DescriptorSet
+	instance       vk.Buffer
+	instanceOffset vk.DeviceSize
+	vertex         vk.Buffer
+	index          vk.Buffer
 }
 
 // recordUIRun records the draws of run's spans, binding only what differs
@@ -191,9 +192,11 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		scratch.bindSet(cmd, layout, set)
 		bind.set = set
 	}
-	if instance := vk.Buffer(state.instanceBuffer.buffers[frame].Handle); instance != bind.instance {
-		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, 0)
+	offset := state.instanceOffset(frame)
+	if instance := vk.Buffer(state.instanceBuffer.buffers[frame].Handle); instance != bind.instance || offset != bind.instanceOffset {
+		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, offset)
 		bind.instance = instance
+		bind.instanceOffset = offset
 	}
 	meshId := group.Mesh.MeshId
 	if state.geometry.original != nil {

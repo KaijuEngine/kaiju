@@ -37,11 +37,32 @@ type InstanceDriverData struct {
 	descriptorSets   [maxFramesInFlight]gpu_types.DescriptorSet
 	descriptorLayout gpu_types.DescriptorSetLayout
 	instanceBuffer   ShaderBuffer
+	instanceStream   staticSlice
 	imageInfos       []gpu_types.DescriptorImageInfo
 	boundBuffers     []ShaderBuffer
 	instanceCapacity InstanceBufferCapacity
 	descriptorCache  DescriptorWriteCache
 	generatedSets    bool
+}
+
+// Small groups share a mapped buffer. Each view owns one range split
+// into independent frame slots, so a retained upload can survive a wrap.
+func (d *InstanceDriverData) instanceOffset(frame int) vk.DeviceSize {
+	if d.instanceStream.block == nil {
+		return 0
+	}
+	return d.instanceStream.offset + vk.DeviceSize(frame*d.instanceCapacity.Capacity())*vk.DeviceSize(d.instanceBuffer.size)
+}
+
+// Drop borrowed handles before the caller retires any dedicated buffers.
+// The arena owns the memory mapping and fences reuse of the whole range.
+func (ld *GPULogicalDevice) retireInstanceStream(state *DrawInstanceViewState) {
+	if state.instanceStream.block != nil {
+		ld.instanceArena.retire(state.instanceStream)
+		state.instanceStream = staticSlice{}
+		clear(state.instanceBuffer.buffers[:])
+		clear(state.rawData.byteMapping[:])
+	}
 }
 
 func (b *ComputeShaderBuffer) Initialize(device *GPUDevice, size uintptr, usage gpu_types.BufferUsageFlags, properties gpu_types.MemoryPropertyFlags) error {
