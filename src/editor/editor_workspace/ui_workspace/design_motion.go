@@ -192,6 +192,7 @@ func (w *UIWorkspace) rebuildMarkers() {
 	d := &w.design
 	d.markersDirty = false
 	rail := w.element("dsMarkers")
+	w.tooltips.Hide()
 	for len(rail.Children) > 0 {
 		w.Doc.RemoveElementWithoutApplyStyles(rail.Children[len(rail.Children)-1])
 	}
@@ -202,7 +203,12 @@ func (w *UIWorkspace) rebuildMarkers() {
 		}
 		group := d.keys[i:j]
 		button := w.Doc.DuplicateElementToParentWithoutApplyStyles(w.element("dsMarkTemplate"), rail)
-		button.SetAttribute("title", group[0].selector+"  /  "+group[0].property)
+		help := fmt.Sprintf("Seek to %s and load %s = %s for editing.", group[0].selector, group[0].property, group[0].value)
+		if len(group) > 1 {
+			help = fmt.Sprintf("Seek to %s. Load the current property if keyed here, otherwise load %s.", group[0].selector, group[0].property)
+		}
+		button.SetAttribute("title", help)
+		w.tooltips.BindRow(button)
 		w.Doc.SetElementStylePropertyWithoutApply(button, "left", fmt.Sprintf("%g%%", group[0].offset))
 		button.UI.AddEvent(ui.EventTypeClick, func() {
 			track := w.input("dsTrack")

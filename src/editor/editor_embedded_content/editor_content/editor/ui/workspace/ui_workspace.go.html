@@ -58,16 +58,16 @@
         <div class="bar studioTop">
             <button id="leftToggle" title="Show or hide layers">Layers</button>
             <button id="back" title="Return to the containing screen">Back</button>
-            <input type="text" id="path" value="Content/UI/Screen.kui" title="Destination for New and Blank" />
+            <input type="text" id="path" value="Content/UI/Screen.kui" title="Set the project path for a new starter or blank .kui document." />
             <button id="create" onclick="create" title="Create a starter card at this path">New</button>
             <button id="blank" title="Create an empty screen at this path">Blank</button>
-            <button id="open" onclick="open">Open</button>
+            <button id="open" onclick="open" title="Browse the project for a UI document to open.">Open</button>
             <button id="save" class="primary" onclick="save" title="Save document (Ctrl+S)">Save</button>
-            <span id="title">New UI document</span>
+            <span id="title" title="Shows the open document and its parent screens. An asterisk marks unsaved edits.">New UI document</span>
             <button id="undo" onclick="undo" title="Undo (Ctrl+Z)">Undo</button>
             <button id="redo" onclick="redo" title="Redo (Ctrl+Y)">Redo</button>
-            <button id="designMode" class="active">Design</button>
-            <button id="playMode" title="Interact with the native preview (F5)">Play</button>
+            <button id="designMode" class="active" title="Return to the canvas to select and edit layers.">Design</button>
+            <button id="playMode" title="Start interactive playback or pause it with F5. Pin a scenario after pausing to keep the recorded input.">Play</button>
             <button id="codeMode" title="Edit source and sample data">Source</button>
             <button id="rightToggle" title="Show or hide inspector">Inspector</button>
         </div>
@@ -77,18 +77,18 @@
             <div id="centerDock">
                 <div class="bar viewTools">
                     <button id="preset" title="Cycle through desktop, handheld, phone and ultrawide">Size</button>
-                    <input type="text" id="width" value="1280" title="Viewport width" />
+                    <input type="text" id="width" value="1280" title="Set the preview width in logical pixels. Press Enter to render at this width and recheck responsive rules." />
                     <button id="swap" title="Swap width and height">x</button>
-                    <input type="text" id="height" value="720" title="Viewport height" />
-                    <span class="muted">DPR</span><input type="text" id="dpr" value="1" />
-                    <span class="muted">Time</span><input type="text" id="seconds" value="0" title="Seconds" />
+                    <input type="text" id="height" value="720" title="Set the preview height in logical pixels. Press Enter to refresh the layout." />
+                    <span title="Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render." class="muted">DPR</span><input title="Set the device pixel ratio. At 2, each logical pixel spans two rendered pixels on each axis. Press Enter to render." type="text" id="dpr" value="1" />
+                    <span title="Set the preview clock in seconds. Press Enter to render animations at that time." class="muted">Time</span><input title="Set the preview clock in seconds. Press Enter to render animations at that time." type="text" id="seconds" value="0" />
                     <button id="render" onclick="render" title="Apply source and sample data, refresh preview">Render</button>
                     <span class="grow"></span>
                     <button id="zen" title="Toggle panels (F4)">Focus</button>
                 </div>
                 <div id="surface">
                     <kaiju-include src="ui_studio_canvas.go.html"/>
-                    <div class="line" id="quickEdit">
+                    <div class="line" id="quickEdit" title="Edit the selected layer's text. Apply commits the change and Cancel leaves the original text intact.">
                         <span id="quickName">Text</span><input type="text" id="quickText"/>
                         <button id="acceptText" class="primary">Apply</button>
                         <button id="cancelText">Cancel</button>
@@ -102,13 +102,13 @@
             </div>
             <div id="codeDock">
                 <div id="codeMain">
-                    <div class="line">Document<span class="grow"></span><button id="applyCode" class="primary">Apply and preview</button></div>
+                    <div class="line" title="Edit the .kui markup, styles and declarations. Apply and preview renders the source with the current sample data.">Document<span class="grow"></span><button id="applyCode" class="primary">Apply and preview</button></div>
                     <textarea id="source"></textarea>
                 </div>
                 <div id="codeSide">
-                    <div class="line">Sample data (JSON)</div>
+                    <div class="line" title="Supply a JSON object of example field values for the preview. Its keys correspond to the document's declared properties.">Sample data (JSON)</div>
                     <textarea id="sample"></textarea>
-                    <div class="line">Native CSS<input type="text" id="search" placeholder="Property" onsubmit="styles" /><button id="styles" onclick="styles">Find</button></div>
+                    <div class="line" title="Search native CSS property names to see implementation status, example values and known limits.">Native CSS<input type="text" id="search" placeholder="Property" onsubmit="styles" /><button id="styles" onclick="styles">Find</button></div>
                     <textarea id="catalog" placeholder="Search CSS properties, examples and limits"></textarea>
                 </div>
             </div>

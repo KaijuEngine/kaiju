@@ -1,53 +1,53 @@
 <div id="scPanel">
-    <div class="line">
+    <div class="line" title="Switch between scenario checks, agent proposals and the design inspector.">
         <button id="scCases">Scenarios</button><button id="scTeam">Review</button>
         <button id="scClose" class="scSmall">Design</button>
     </div>
     <div id="scSuite">
         <div class="propertyHeading">Pin current view</div>
-        <div class="line">
+        <div class="line" title="Name a new scenario and pin the current sample data, viewport, pixel ratio, backdrop, time and recorded input.">
             <input type="text" id="scName" value="Normal" placeholder="Scenario name"/>
             <button id="scPin" class="primary scSmall" title="Save sample data, viewport, backdrop, clock and recorded playback under a new name">Pin</button>
         </div>
-        <div id="scTape" class="scNote">Play then pause to include input</div>
+        <div id="scTape" class="scNote" title="Shows the recorded input that will be included when you pin this view. Play and pause to record interactions.">Play then pause to include input</div>
         <div class="propertyHeading">Saved scenarios</div>
-        <div class="line"><select id="scList"></select><button id="scReload" class="scSmall">Reload</button></div>
-        <div class="scNote" id="scDetails">No scenarios</div>
-        <div class="line">
+        <div class="line" title="Choose the scenario to replay or edit. Reload reads the saved scenario suite again."><select id="scList"></select><button id="scReload" class="scSmall">Reload</button></div>
+        <div class="scNote" id="scDetails" title="Shows the selected scenario's viewport size, requirement count and whether it has an approved image.">No scenarios</div>
+        <div class="line" title="Replay restores the selected view and input. Run all checks every scenario off canvas. Delete removes the selected scenario.">
             <button id="scRun" class="primary" title="Restore sample and viewport, then play the recorded input">Replay</button>
             <button id="scAll" title="Check every scenario without changing the canvas">Run all</button>
             <button id="scDelete">Delete</button>
         </div>
         <div class="propertyHeading">Results</div>
         <textarea id="scReport" placeholder="Replay to measure the final frame and compare with an approved image."></textarea>
-        <div class="line">
+        <div class="line" title="Locate selects the first failure. Diff toggles the image comparison. Approve makes the last replay frame the new reference.">
             <button id="scJump" title="Select the first failing path in the replayed scene">Locate</button>
             <button id="scDiff" title="Toggle between the actual frame and the visual difference">Diff</button>
             <button id="scApprove" title="Set the last replay frame as the approved reference image">Approve</button>
         </div>
         <div class="propertyHeading">Keep a requirement</div>
-        <div id="scTarget" class="scNote">Select an element</div>
-        <div class="line">
+        <div id="scTarget" class="scNote" title="Shows the rendered element that new checks will target. Select two elements to check for overlap.">Select an element</div>
+        <div class="line" title="Require the selected element to be visible or focused after replay. Separate requires two selected boxes to stay apart.">
             <button id="scVisible">Visible</button><button id="scFocus">Focused</button>
             <button id="scSeparate" title="Select two elements to check that their boxes do not overlap">Separate</button>
         </div>
-        <div class="line">
+        <div class="line" title="Check keyboard access or hit testing at the element's center. Action requires the last recorded or replayed action on its original target.">
             <button id="scReach" title="Require keyboard access">Reachable</button>
             <button id="scHit" title="Check native hit testing at the center">Hit target</button>
             <button id="scAction" title="Require the last simulated action from a recording or replay">Action</button>
         </div>
-        <div class="line">
+        <div class="line" title="Safe inset requires this many CSS pixels between the element and the safe edges. Access checks accessibility across the whole screen.">
             <input type="text" id="scInset" value="24" class="scSmall" title="Minimum distance from safe edges in CSS pixels"/>
             <button id="scSafe">Safe inset</button>
             <button id="scA11y" title="Require the entire screen to pass the accessibility audit">Access</button>
         </div>
-        <div class="line">
+        <div class="line" title="Set the maximum average frame time in milliseconds. The scenario fails when its measured average exceeds this budget.">
             <input type="text" id="scMs" value="16.67" class="scSmall" title="Maximum average frame time in milliseconds"/>
             <button id="scBudget">Frame budget (ms)</button>
         </div>
-        <div class="line"><select id="scRules"></select><button id="scRemove" class="scSmall">Remove</button></div>
+        <div class="line" title="Choose a requirement to remove from this scenario. The other checks stay in place."><select id="scRules"></select><button id="scRemove" class="scSmall">Remove</button></div>
         <div class="propertyHeading">Check widths without image comparison</div>
-        <div class="line">
+        <div class="line" title="Enter comma-separated logical widths in pixels. Sweep tests this scenario at each width without comparing reference images.">
             <input type="text" id="scWidths" value="480, 760, 761, 1280" title="Logical viewport widths to check with the selected scenario"/>
             <button id="scSweep" class="scSmall">Sweep</button>
         </div>
@@ -55,16 +55,16 @@
     </div>
     <div id="scCollab">
         <div class="propertyHeading">Agent proposals</div>
-        <div class="line"><select id="scOffers"></select></div>
+        <div class="line" title="Choose a shared proposal to inspect its numbered changes below."><select id="scOffers"></select></div>
         <textarea id="scChanges" placeholder="Share a proposal from an attached agent to review it here."></textarea>
-        <div class="line"><input id="scIndices" type="text" placeholder="All changes or numbers such as 1,3"/></div>
-        <div class="line"><button id="scPreview">Preview</button><button id="scAccept" class="primary">Accept</button><button id="scDiscard">Dismiss</button></div>
+        <div class="line" title="Enter change numbers separated by commas to preview or accept only those changes. Leave blank for all changes."><input id="scIndices" type="text" placeholder="All changes or numbers such as 1,3"/></div>
+        <div class="line" title="Preview renders the chosen changes temporarily. Accept applies them in one undoable edit. Dismiss drops the whole proposal."><button id="scPreview">Preview</button><button id="scAccept" class="primary">Accept</button><button id="scDiscard">Dismiss</button></div>
         <div class="scHint">Preview leaves your source untouched. Accept applies one undoable edit.</div>
         <div class="propertyHeading">Protect against agent edits</div>
-        <div id="scLayer" class="scNote">Select a layer</div>
-        <div class="line"><input id="scSelector" type="text" placeholder="CSS selector or selected layer" title="Leave empty to protect the selected layer"/></div>
-        <div class="line"><input id="scProperty" type="text" placeholder="Property or all" title="An optional CSS property or token"/><button id="scProtect" class="scSmall">Protect</button></div>
-        <div class="line"><select id="scLocks"></select><button id="scUnlock" class="scSmall">Release</button></div>
+        <div id="scLayer" class="scNote" title="Shows which layer will be protected if the selector field is empty.">Select a layer</div>
+        <div class="line" title="Enter a CSS selector to protect a shared rule from agent edits, or leave blank to target the selected layer."><input id="scSelector" type="text" placeholder="CSS selector or selected layer" title="Leave empty to protect the selected layer"/></div>
+        <div class="line" title="Protect one CSS property or theme token from agent edits. Leave blank to protect the whole rule or layer subtree."><input id="scProperty" type="text" placeholder="Property or all" title="An optional CSS property or token"/><button id="scProtect" class="scSmall">Protect</button></div>
+        <div class="line" title="Choose a protection to release so agents can edit that target again."><select id="scLocks"></select><button id="scUnlock" class="scSmall">Release</button></div>
         <div class="scHint">Enter a selector for a shared rule or use the selected layer. Leave the property blank for the entire rule or subtree.</div>
     </div>
     <div class="scEnd"></div>

@@ -63,6 +63,40 @@ func layerBindings(tree *kui.Document, data map[string]any) []layerBinding {
 	return out
 }
 
+func layerValueHelp(n *kui.Element) string {
+	switch n.Tag {
+	case "progress":
+		return "Set the amount completed. The filled fraction is this value divided by max, which defaults to 1."
+	case "select":
+		return "Select the option whose value matches this initial value."
+	case "option":
+		return "Set the value the select returns when this option is chosen. The visible label comes from Text."
+	case "button":
+		return "Set the value attribute a handler can read from this button. Text controls the visible caption."
+	}
+	switch n.Attrs["type"] {
+	case "checkbox", "radio":
+		return "Set the value associated with this choice. The checked attribute controls whether it is selected."
+	case "range":
+		return "Set the slider's initial position from 0 at the left end to 1 at the right end."
+	default:
+		return "Set the initial contents of this input. Use {field} to populate it from screen data."
+	}
+}
+
+func (field layerBinding) help() string {
+	switch field.kind {
+	case "list":
+		return "Repeat the target layer for each item in " + field.path + ", using id as the item key."
+	case "bool":
+		return "Bind " + field.path + " to a checkbox's checked state or use it to show a layer only when true."
+	case "object":
+		return "Choose a nested field of " + field.path + " to bind a single value."
+	default:
+		return "Bind " + field.path + " to the target's text, image source, input value or progress. Click for the selection or drag to a layer."
+	}
+}
+
 func (r layerPanel) data() {
 	w := r.w
 	n := w.node(w.primary())
@@ -72,7 +106,7 @@ func (r layerPanel) data() {
 			if src, err := w.draft.Resolve(n.Attrs["src"]); err == nil {
 				if component, err := kui.Parse(src); err == nil {
 					for _, p := range component.Props {
-						r.attribute(n, p.Name, strings.ToLower(p.Name))
+						r.attribute(n, p.Name, strings.ToLower(p.Name), fmt.Sprintf("Supply the %s value for %s on this component instance. Use {field} to bind screen data.", p.Type, p.Name))
 					}
 					for _, slot := range component.Nodes {
 						if slot.Tag == "slot" {
@@ -81,7 +115,7 @@ func (r layerPanel) data() {
 							if name == "" {
 								label = "default"
 							}
-							r.button("+ Fill "+label+" slot", func() {
+							r.button("+ Fill "+label+" slot", "Insert editable content into the "+label+" slot of this instance.", func() {
 								key := w.newLayerKey("content")
 								w.insertLayer(n.Key, key, `<div key="`+key+`" slot="`+html.EscapeString(name)+`">Slot content</div>`)
 							})
@@ -90,29 +124,29 @@ func (r layerPanel) data() {
 				}
 			}
 		} else if n.Tag == "img" {
-			r.attribute(n, "Texture", "src")
+			r.attribute(n, "Texture", "src", "Choose the image to display by texture asset ID or a {textureField} binding.")
 		} else if layerHasText(n, w.tree) {
 			if src := w.source.Text(); len(src) >= n.Close {
-				r.field("Text", html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
+				r.field("Text", layerTextHelp, html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
 			}
 		}
 		switch n.Tag {
 		case "input", "progress", "option", "button", "select":
-			r.attribute(n, "Value", "value")
+			r.attribute(n, "Value", "value", layerValueHelp(n))
 		case "slot":
-			r.attribute(n, "Name", "name")
+			r.attribute(n, "Name", "name", "Match content with this slot name. Leave blank to receive the default content.")
 		}
 		if n.Parent != "" {
-			r.attribute(n, "If", "if")
-			repeat := r.field("Repeat", n.Attrs["repeat"], nil)
+			r.attribute(n, "If", "if", "Render this layer and its children only when the named boolean field is true. Leave blank to render unconditionally.")
+			repeat := r.field("Repeat", "Name the list to render this layer once per item. Inside the layer, use {item.name} to read an item field.", n.Attrs["repeat"], nil)
 			id := n.Attrs["by"]
 			if id == "" {
 				id = "id"
 			}
-			by := r.field("Key by", id, nil)
-			r.button("Apply list binding", func() { w.repeatLayer(n, strings.TrimSpace(repeat.Text()), strings.TrimSpace(by.Text())) })
+			by := r.field("Key by", "Name the field that identifies each repeated item. Every item needs a unique, nonempty string or numeric key.", id, nil)
+			r.button("Apply list binding", "Apply Repeat and Key by together. Clear Repeat and apply to return to a single layer.", func() { w.repeatLayer(n, strings.TrimSpace(repeat.Text()), strings.TrimSpace(by.Text())) })
 		}
-		r.attribute(n, "Variant", "variant")
+		r.attribute(n, "Variant", "variant", layerVariantHelp)
 	}
 	r.title("Data fields")
 	r.hint("Click or drag to bind. Edit sample values in Source.")
@@ -120,7 +154,7 @@ func (r layerPanel) data() {
 	_ = json.Unmarshal([]byte(w.sample.Text()), &sample)
 	for _, field := range layerBindings(w.tree, sample) {
 		add := func(key string) { w.bindLayer(key, field) }
-		b := r.button(field.path+"   /   "+field.kind, func() { add(w.primary()) })
+		b := r.button(field.path+"   /   "+field.kind, field.help(), func() { add(w.primary()) })
 		r.drag(b, add)
 	}
 	r.fieldDeclaration()
@@ -128,12 +162,12 @@ func (r layerPanel) data() {
 
 func (r layerPanel) fieldDeclaration() {
 	r.title("Declare a field")
-	name := r.field("Name", "", nil)
-	kind := r.choose("Type", []string{"string", "integer", "number", "bool", "texture", "object", "list", "enum"}, "string")
-	valueRow := r.labeledRow("Field", "Default")
-	optionsRow := r.labeledRow("Field", "Options")
+	name := r.field("Name", "Name the new data field that bindings will reference as {name}.", "", nil)
+	kind := r.choose("Type", "Choose which values this field accepts. Lists drive repeated layers and enums restrict values to named options.", []string{"string", "integer", "number", "bool", "texture", "object", "list", "enum"}, "string")
+	valueRow := r.labeledRow("Field", "Default", "Use this value when the caller omits the field. Textures take an asset ID. Objects and lists use sample data instead.")
+	optionsRow := r.labeledRow("Field", "Options", "List the allowed enum values, separated by commas. The choices below update as you type.")
 	options := optionsRow.Children[1].UI.ToInput()
-	defaultRow := r.labeledRow("Select", "Default")
+	defaultRow := r.labeledRow("Select", "Default", "Choose the enum option to use when the caller omits this field.")
 	choice := defaultRow.Children[1].UI.ToSelect()
 	hint := r.add("Hint").InnerLabel()
 	const example = "Separate options with commas, e.g. Easy, Very Hard"
@@ -166,7 +200,7 @@ func (r layerPanel) fieldDeclaration() {
 		choice.SetDisabled(err != nil)
 		setLayerOptions(choice, values, preferred)
 	})
-	r.button("+ Add field", func() {
+	r.button("+ Add field", "Declare this field in the document. Adding a list or object also supplies sample data if missing.", func() {
 		value := valueRow.Children[1].UI.ToInput().Text()
 		if kind.Value() == "enum" {
 			value = choice.Value()
@@ -271,15 +305,15 @@ func (r layerPanel) events() {
 		for _, event := range layerEvents {
 			if v := n.Attrs[event]; v != "" {
 				found = true
-				r.button("Remove "+event+" / "+v, func() { w.setLayerAttr(n.Key, event, "") })
+				r.button("Remove "+event+" / "+v, "Disconnect "+v+" from "+event+" on this layer. Keep the action declaration.", func() { w.setLayerAttr(n.Key, event, "") })
 			}
 		}
 		if !found {
 			r.hint("No actions on this layer yet.")
 		}
-		event := r.choose("When", layerEvents, "onclick")
-		action := r.field("Action", "", nil)
-		r.button("Bind action", func() {
+		event := r.choose("When", "Choose which event on this control triggers the action, such as a click, value change or focus change.", layerEvents, "onclick")
+		action := r.field("Action", "Name the Go handler to call for this event. Type a name or pick a declared action below.", "", nil)
+		r.button("Bind action", "Assign the action to the chosen event, replacing any previous binding. Declare the action if needed.", func() {
 			name := strings.TrimSpace(action.Text())
 			edits := []authoring.StudioEdit{}
 			if !slices.Contains(w.tree.Actions, name) {
@@ -296,22 +330,22 @@ func (r layerPanel) events() {
 		})
 		r.hint("Type a Go handler name or choose a declared action below.")
 		for _, name := range w.tree.Actions {
-			r.button(name, func() { action.SetTextWithoutEvent(name) })
+			r.button(name, "Copy "+name+" into Action. Choose Bind action to connect it to the event.", func() { action.SetTextWithoutEvent(name) })
 		}
 		r.title("Payload and focus")
-		r.attribute(n, "Data ID", "data-id")
-		r.attribute(n, "Tab index", "tabindex")
-		r.attribute(n, "ID", "id")
+		r.attribute(n, "Data ID", "data-id", "Give the handler an identifier to read from data-id. Use {item.id} to identify which repeated item fired the event.")
+		r.attribute(n, "Tab index", "tabindex", "Use 0 to include this layer in document-order Tab navigation or -1 to skip it while keeping it focusable.")
+		r.attribute(n, "ID", "id", "Set the rendered HTML ID used by CSS selectors, links and dialog commands. This leaves the layer key unchanged.")
 		if n.Tag == "a" {
 			r.title("Navigate to a layer")
-			r.attribute(n, "Link", "href")
+			r.attribute(n, "Link", "href", "Enter # followed by an HTML ID to navigate to that element when the link is activated.")
 			r.hint("Use # followed by a target HTML ID.")
 		}
 		if n.Tag == "button" {
 			r.title("Dialog")
-			command := r.choose("Action", []string{"show-modal", "close", "request-close"}, n.Attrs["command"])
-			target := r.field("Target ID", n.Attrs["commandfor"], nil)
-			r.button("Link dialog", func() {
+			command := r.choose("Action", "Show-modal opens the target as a modal dialog. Both close and request-close dismiss it.", []string{"show-modal", "close", "request-close"}, n.Attrs["command"])
+			target := r.field("Target ID", "Enter the HTML ID of the dialog this button controls, without a leading #.", n.Attrs["commandfor"], nil)
+			r.button("Link dialog", "Apply the chosen command and target dialog ID to this button.", func() {
 				id := strings.TrimSpace(target.Text())
 				if id == "" {
 					w.status("Enter the target dialog's HTML ID")
@@ -320,7 +354,7 @@ func (r layerPanel) events() {
 				w.edit([]authoring.StudioEdit{{Op: "attr", Key: n.Key, Name: "command", Value: command.Value()}, {Op: "attr", Key: n.Key, Name: "commandfor", Value: id}})
 			})
 			if n.Attrs["command"] != "" && n.Attrs["commandfor"] != "" {
-				r.button("Unlink dialog", func() {
+				r.button("Unlink dialog", "Remove the button's dialog command and target ID. The dialog stays in the document.", func() {
 					w.edit([]authoring.StudioEdit{{Op: "unset", Key: n.Key, Name: "command"}, {Op: "unset", Key: n.Key, Name: "commandfor"}})
 				})
 			}
@@ -329,8 +363,8 @@ func (r layerPanel) events() {
 		r.hint("Select a control or enter its component definition.")
 	}
 	r.title(fmt.Sprintf("Screen actions   /   %d", len(w.tree.Actions)))
-	field := r.field("Name", "", nil)
-	r.button("+ Declare action", func() {
+	field := r.field("Name", "Name a screen action that controls can bind to a Go handler.", "", nil)
+	r.button("+ Declare action", "Add this action to the screen's declarations. Bind it to an event separately.", func() {
 		w.addDeclaration(`<action name="` + html.EscapeString(strings.TrimSpace(field.Text())) + `"/>`)
 	})
 }

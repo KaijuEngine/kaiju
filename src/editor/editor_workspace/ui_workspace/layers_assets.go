@@ -46,12 +46,13 @@ func (r layerPanel) insert() {
 	r.hint("Click to insert, or drag a control onto the canvas.")
 	for idx := 0; idx < len(layerPresets); idx += 2 {
 		a, b := layerPresets[idx], layerPresets[idx+1]
-		rows := r.pair(a.name, func() { w.insertPreset(a, w.primary()) }, b.name, func() { w.insertPreset(b, w.primary()) })
+		help := "Insert a " + a.name + " or " + b.name + " in the selected container, or drag one to a layer or the canvas."
+		rows := r.pair(help, a.name, func() { w.insertPreset(a, w.primary()) }, b.name, func() { w.insertPreset(b, w.primary()) })
 		r.drag(rows[0], func(dest string) { w.insertPreset(a, dest) })
 		r.drag(rows[1], func(dest string) { w.insertPreset(b, dest) })
 	}
 	r.title("Project")
-	r.button("Images and components", func() { w.showLayers("Assets") })
+	r.button("Images and components", "Browse project components, stylesheets and images in Assets.", func() { w.showLayers("Assets") })
 }
 
 func (w *UIWorkspace) insertPreset(p layerPreset, dest string) {
@@ -74,21 +75,32 @@ func (w *UIWorkspace) insertLayer(dest, key, markup string) {
 
 type layerAsset struct{ kind, name, id string }
 
+func (a layerAsset) help() string {
+	switch a.kind {
+	case "Css":
+		return a.name + " - Link this stylesheet to the whole screen."
+	case "Kui":
+		return a.name + " - Insert a component instance and bind matching screen fields by name and type."
+	default:
+		return a.name + " - Replace an image or insert a new one. Hold Shift for a sliced frame or Alt for a preview backdrop."
+	}
+}
+
 func (r layerPanel) assets() {
 	w := r.w
-	field := r.field("Search", w.layers.filter, nil)
+	field := r.field("Search", "Filter project assets by any part of their path. Press Enter to search.", w.layers.filter, nil)
 	search := func() {
 		w.layers.filter = strings.TrimSpace(field.Text())
 		w.layers.offset = 0
 		w.showLayers("Assets")
 	}
 	field.Base().AddEvent(ui.EventTypeSubmit, search)
-	r.button("Find assets", search)
+	r.button("Find assets", "Show components, stylesheets and images whose paths contain the search text.", search)
 	r.hint("Click or drag to use a component, image or stylesheet.")
 	r.hint("Shift + drop an image for a frame. Adjust guides with Slices.")
 	r.hint("Alt + click a gameplay image to preview it behind the UI.")
 	if w.shell.backdrop != "" {
-		r.button("Clear preview backdrop", func() { w.setBackdrop("") })
+		r.button("Clear preview backdrop", "Remove the image behind the preview without changing the screen markup.", func() { w.setBackdrop("") })
 	}
 	var library []layerAsset
 	for _, cc := range w.ed.Cache().List() {
@@ -116,7 +128,7 @@ func (r layerPanel) assets() {
 	offset := min(w.layers.offset, (len(library)-1)/page*page)
 	if len(library) > page {
 		r.title(fmt.Sprintf("%d – %d of %d", offset+1, min(offset+page, len(library)), len(library)))
-		r.pair("Previous", func() { w.layers.offset = max(0, offset-page); w.showLayers("Assets") }, "Next", func() {
+		r.pair("Page through the matching project assets.", "Previous", func() { w.layers.offset = max(0, offset-page); w.showLayers("Assets") }, "Next", func() {
 			if offset+page < len(library) {
 				w.layers.offset = offset + page
 				w.showLayers("Assets")
@@ -129,8 +141,7 @@ func (r layerPanel) assets() {
 			group = a.kind
 			r.title(map[string]string{"Kui": "Components", "Css": "Shared styles", "Texture": "Images"}[a.kind])
 		}
-		b := r.button(path.Base(a.name), func() { w.useLayerAsset(a, w.primary()) })
-		b.SetAttribute("title", a.name)
+		b := r.button(path.Base(a.name), a.help(), func() { w.useLayerAsset(a, w.primary()) })
 		r.drag(b, func(dest string) { w.useLayerAsset(a, dest) })
 	}
 }

@@ -69,6 +69,7 @@ func (w *UIWorkspace) updateLayers(_ float64) {
 		return
 	}
 	state.dirty = false
+	w.tooltips.Hide()
 	root := w.element("layerRows")
 	if state.reset {
 		root.UIPanel.ResetScroll()
@@ -111,25 +112,31 @@ type layerPanel struct {
 func (r layerPanel) add(kind string) *document.Element {
 	return r.w.Doc.DuplicateElementToParentWithoutApplyStyles(r.w.element("layer"+kind), r.root)
 }
+func (r layerPanel) row(kind, help string) *document.Element {
+	row := r.add(kind)
+	row.SetAttribute("title", help)
+	r.w.tooltips.BindRow(row)
+	return row
+}
 func (r layerPanel) title(text string) { r.add("Title").InnerLabel().SetText(text) }
 func (r layerPanel) hint(text string)  { r.add("Hint").InnerLabel().SetText(text) }
 func layerButton(e *document.Element, text string, click func()) {
 	e.InnerLabel().SetText(text)
 	e.UI.AddEvent(ui.EventTypeClick, click)
 }
-func (r layerPanel) button(text string, click func()) *document.Element {
-	b := r.add("Action")
+func (r layerPanel) button(text, help string, click func()) *document.Element {
+	b := r.row("Action", help)
 	layerButton(b, text, click)
 	return b
 }
-func (r layerPanel) pair(a string, f func(), b string, g func()) []*document.Element {
-	c := r.add("Pair").Children
+func (r layerPanel) pair(help, a string, f func(), b string, g func()) []*document.Element {
+	c := r.row("Pair", help).Children
 	layerButton(c[0], a, f)
 	layerButton(c[1], b, g)
 	return c
 }
-func (r layerPanel) triple(a string, f func(), b string, g func(), c string, h func()) {
-	row := r.add("Triple").Children
+func (r layerPanel) triple(help, a string, f func(), b string, g func(), c string, h func()) {
+	row := r.row("Triple", help).Children
 	layerButton(row[0], a, f)
 	layerButton(row[1], b, g)
 	layerButton(row[2], c, h)
@@ -140,13 +147,13 @@ func (r layerPanel) drag(e *document.Element, drop func(string)) {
 		r.w.status("Drop on a layer or an element on the canvas")
 	})
 }
-func (r layerPanel) labeledRow(kind, label string) *document.Element {
-	row := r.add(kind)
+func (r layerPanel) labeledRow(kind, label, help string) *document.Element {
+	row := r.row(kind, help)
 	row.Children[0].InnerLabel().SetText(label)
 	return row
 }
-func (r layerPanel) field(label, value string, apply func(string)) *ui.Input {
-	i := r.labeledRow("Field", label).Children[1].UI.ToInput()
+func (r layerPanel) field(label, help, value string, apply func(string)) *ui.Input {
+	i := r.labeledRow("Field", label, help).Children[1].UI.ToInput()
 	i.SetTextWithoutEvent(value)
 	if apply != nil {
 		commit := func() {
@@ -160,8 +167,8 @@ func (r layerPanel) field(label, value string, apply func(string)) *ui.Input {
 	}
 	return i
 }
-func (r layerPanel) choose(label string, opts []string, value string) *ui.Select {
-	s := r.labeledRow("Select", label).Children[1].UI.ToSelect()
+func (r layerPanel) choose(label, help string, opts []string, value string) *ui.Select {
+	s := r.labeledRow("Select", label, help).Children[1].UI.ToSelect()
 	editor_theme.StyleSelect(s)
 	setLayerOptions(s, opts, value)
 	return s
@@ -242,20 +249,29 @@ func (r layerPanel) hierarchy() {
 	rows, total := w.layers.hierarchyPage(w.tree.Nodes, w.primary())
 	r.title(fmt.Sprintf("Hierarchy   /   %d", len(w.tree.Nodes)))
 	if len(w.tree.Nodes) > hierarchyPageSize || w.layers.query != "" {
-		r.field("Filter", w.layers.query, func(text string) {
+		r.field("Filter", "Search layer keys, tags and classes, including layers inside collapsed groups.", w.layers.query, func(text string) {
 			w.layers.query = strings.ToLower(strings.TrimSpace(text))
 			w.layers.page = 0
 			w.showLayers("Layers")
 		})
 	}
 	if total > hierarchyPageSize {
-		r.pair("Previous", func() { w.layers.page--; w.showLayers("Layers") }, "Next", func() { w.layers.page++; w.showLayers("Layers") })
+		r.pair("Page through the matching layers in document order.", "Previous", func() { w.layers.page--; w.showLayers("Layers") }, "Next", func() { w.layers.page++; w.showLayers("Layers") })
 	} else if total == 0 {
 		r.hint("No matching layers.")
 	}
 	for _, item := range rows {
 		n := item.node
-		row := r.add("Node").Children
+		help := "Click the name to select this layer. Shift-click to toggle selection."
+		if n.Parent != "" {
+			help += " Drag the name to move it."
+		}
+		if n.Tag == "use" {
+			help += " Click the tag to edit the component."
+		} else {
+			help += " Click the tag to edit data bindings."
+		}
+		row := r.row("Node", help).Children
 		fold := "·"
 		if item.hasChildren && w.layers.query == "" {
 			fold = "-"
@@ -312,17 +328,17 @@ func (r layerPanel) hierarchy() {
 	}
 	r.title("Selection   /   " + n.Key)
 	if n.Tag == "use" {
-		r.button("Edit component", func() { w.enterComponent(n.Attrs["src"]) })
+		r.button("Edit component", "Open the shared component definition. Saved changes affect every instance.", func() { w.enterComponent(n.Attrs["src"]) })
 	}
 	if src := w.source.Text(); layerHasText(n, w.tree) && len(src) >= n.Close {
-		r.field("Text", html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
+		r.field("Text", layerTextHelp, html.UnescapeString(src[n.Inner:n.Close]), func(v string) { w.edit([]authoring.StudioEdit{{Op: "text", Key: n.Key, Value: v}}) })
 	}
-	r.attribute(n, "Variant", "variant")
+	r.attribute(n, "Variant", "variant", layerVariantHelp)
 	if n.Parent == "" {
 		return
 	}
-	r.triple("Up", func() { w.stepLayer(n, -1) }, "Down", func() { w.stepLayer(n, 1) }, "Outdent", func() { w.outdent(n) })
-	r.pair("Duplicate", w.duplicateSelection, "Delete", w.deleteSelection)
+	r.triple("Move this layer one place among its siblings. Outdent moves it just after its parent.", "Up", func() { w.stepLayer(n, -1) }, "Down", func() { w.stepLayer(n, 1) }, "Outdent", func() { w.outdent(n) })
+	r.pair("Copy or remove the selected layers together with their children.", "Duplicate", w.duplicateSelection, "Delete", w.deleteSelection)
 	r.title("Group selection")
 	group := func(layout string) func() {
 		return func() {
@@ -334,11 +350,11 @@ func (r layerPanel) hierarchy() {
 			w.edit(edits, key)
 		}
 	}
-	r.triple("Row", group("Row"), "Column", group("Column"), "Grid", group("Grid"))
+	r.triple("Wrap the selected layers in a new container that arranges them horizontally, vertically or in a grid.", "Row", group("Row"), "Column", group("Column"), "Grid", group("Grid"))
 	if n.Tag != "use" {
 		r.title("Reusable component")
-		name := r.field("File", n.Key, nil)
-		r.button("Save component as…", func() { w.saveComponent(n.Key, name.Text()) })
+		name := r.field("File", "Name the new .kui component file in the same folder as this document.", n.Key, nil)
+		r.button("Save component as…", "Create a reusable component and replace this layer with an instance. Undo keeps the new file.", func() { w.saveComponent(n.Key, name.Text()) })
 	}
 }
 
@@ -397,8 +413,14 @@ func (w *UIWorkspace) insertionParent(dest string) string {
 	}
 	return n.Key
 }
-func (r layerPanel) attribute(n *kui.Element, label, name string) {
-	r.field(label, n.Attrs[name], func(v string) { r.w.setLayerAttr(n.Key, name, v) })
+
+const (
+	layerTextHelp    = "Set the text this layer displays. Use {field} to show a value from the screen data."
+	layerVariantHelp = "Set the data-variant attribute on the rendered element so CSS can target this variation."
+)
+
+func (r layerPanel) attribute(n *kui.Element, label, name, help string) {
+	r.field(label, help, n.Attrs[name], func(v string) { r.w.setLayerAttr(n.Key, name, v) })
 }
 func (w *UIWorkspace) setLayerAttr(key, name, v string) {
 	op := "attr"

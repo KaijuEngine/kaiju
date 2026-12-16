@@ -55,6 +55,7 @@ type UIWorkspace struct {
 	canvas         canvasState
 	design         designState
 	layers         layersState
+	tooltips       common_workspace.RowTooltips
 	tree           *kui.Document
 	nodes          []kui.Node
 	selected       []string
@@ -104,6 +105,7 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 	w.element("frame").UI.Hide()
 	w.source.SetTextWithoutEvent(starter)
 	w.initStudio()
+	w.initTooltips()
 	for _, id := range []string{"source", "sample", "width", "height", "dpr", "seconds"} {
 		w.element(id).UI.AddEvent(ui.EventTypeChange, func() {
 			w.stop()
@@ -118,6 +120,26 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 	})
 	return nil
 }
+func (w *UIWorkspace) initTooltips() {
+	w.tooltips.Init(&w.UiMan)
+	w.tooltips.Bind(w.Doc, "dsInfo", "scNote")
+	w.tooltips.BindRow(w.element("dsSeek"))
+	// The layer templates share these classes. Only their populated copies
+	// have titles and are bound when the layer panel builds them.
+	bindTitled := func(rows []*document.Element) {
+		for _, row := range rows {
+			if row.Attribute("title") != "" {
+				w.tooltips.BindRow(row)
+			}
+		}
+	}
+	bindTitled(w.Doc.GetElementsByClass("line"))
+	bindTitled(w.Doc.GetElementsByClass("propertyRow"))
+	for _, bar := range w.Doc.GetElementsByClass("bar") {
+		bindTitled(bar.Children)
+	}
+}
+
 func (w *UIWorkspace) project() *authoring.Document {
 	return &authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
 }
@@ -143,7 +165,12 @@ func (w *UIWorkspace) Open() {
 		w.render()
 	}
 }
+func (w *UIWorkspace) Blur() {
+	w.tooltips.Hide()
+	w.CommonWorkspace.Blur()
+}
 func (w *UIWorkspace) Close() {
+	w.tooltips.Hide()
 	if w.play.cancel != nil || w.sc.replay != nil || w.ready != nil {
 		// Closing discards paused input history. Rebuild before allowing a
 		// static pin so it can never claim to reproduce a paused frame.
@@ -486,6 +513,7 @@ func (w *UIWorkspace) Update(dt float64) {
 	if !w.IsBlurred {
 		w.updateStudio(dt)
 		w.updateScenarios()
+		w.tooltips.Update(dt)
 	}
 	select {
 	case f := <-w.ready:
