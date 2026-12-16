@@ -11,6 +11,7 @@ import (
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
 func TestGameplayPreviewReflectsEdits(t *testing.T) {
@@ -64,7 +65,19 @@ func TestGameplayPreviewReflectsEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.preview(pickup, sound)
-	if len(g.outline.points) != 64 || g.outline.points[0] != (matrix.Vec3{3.5, 0, 0}) {
+	if len(g.outline.points) != 3*64 || g.outline.points[0] != (matrix.Vec3{3.5, 0, 0}) {
 		t.Fatal("missing sound radius")
+	}
+	for _, p := range g.outline.points {
+		if matrix.Abs(p.Length()-3.5) > .0001 {
+			t.Fatal("radius is not spherical", p)
+		}
+	}
+	d := rendering.DefaultViewportDisplay()
+	d.Markers.Audio = false
+	m.SetMarkerDisplay(d)
+	g.preview(pickup, sound)
+	if len(g.outline.points) != 0 {
+		t.Fatal("audio radius remained visible after hiding markers")
 	}
 }

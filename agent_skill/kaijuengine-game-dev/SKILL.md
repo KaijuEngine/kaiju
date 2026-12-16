@@ -147,6 +147,15 @@ tap inside one frame. Verify with `game.actions` in a paused driver session.
 
 ## Verifying visually
 
+Use the Stage **Pin preview** presets to check the world even on a stage
+without a camera. Check the actual Go camera and HUD with an instrumented
+game. A project route in `Playtest/default.lua` runs via **File → Run
+playtest**. To expose game-specific assertions, add an optional
+`PlaytestState() map[string]any` method to the object registered with
+`host.SetGame`. Return a small JSON-compatible snapshot without side effects
+or secrets. Assert against `kaiju.game.state().gameplay`. See the
+[game testing skill](../kaijuengine-aidriver/SKILL.md).
+
 For Lua stage authoring, live editor MCP or headless previews, see the
 `kaijuengine-automation` skill or run the editor executable with `guide`.
 

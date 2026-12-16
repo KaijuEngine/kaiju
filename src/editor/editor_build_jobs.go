@@ -30,6 +30,10 @@ type buildJob struct {
 	PID         int    `json:"pid,omitempty"`
 	Port        int    `json:"port,omitempty"`
 	Error       string `json:"error,omitempty"`
+	Profile     string `json:"profile,omitempty"`
+	Report      string `json:"report,omitempty"`
+	DurationMS  int64  `json:"durationMS,omitempty"`
+	playtest    *playtestPlan
 
 	action       editor_action.ActionID
 	currentStage bool
@@ -64,6 +68,7 @@ func (jobs *buildJobs) active() bool {
 // Only one build can run at a time. Otherwise an earlier job could silently
 // compile a later action's stage or launch a different binary.
 func (jobs *buildJobs) publish(job buildJob) {
+	job.playtest = nil // Retain status, not a copy of every script.
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
 	n := len(jobs.recent)
@@ -82,7 +87,11 @@ func (jobs *buildJobs) finish(job buildJob, err error) {
 	if err != nil {
 		job.State = "failed"
 		job.Error = err.Error()
-		slog.Error("project build failed", "job", job.ID, "error", err)
+		if job.Profile != "" {
+			slog.Error("playtest failed", "profile", job.Profile, "report", job.Report, "error", err)
+		} else {
+			slog.Error("project build failed", "job", job.ID, "error", err)
+		}
 	}
 	jobs.publish(job)
 }
@@ -97,6 +106,11 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 		job.Mode = "debug"
 	}
 	switch req.ID {
+	case ActionEditorRunPlaytest:
+		if args.Mode != "" && job.Mode != "debug" {
+			return job, errors.New("playtests require debug mode")
+		}
+		job.Play, job.AIDriver, job.StartPaused = true, true, true
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
 		job.Play = true
 		job.currentStage = args.CurrentStage || req.ID == ActionEditorRunCurrentStage
@@ -132,11 +146,24 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	if sm.IsNew() && job.WillSave && req.Source == editor_action.SourceMCP {
 		return job, errors.New("save the new stage with a name before building")
 	}
-	if job.AIDriver && job.Play && (req.Source != editor_action.SourceMCP || ed.settings.MCP.APIKey == "") {
+	if req.ID == ActionEditorRunPlaytest {
+		plan, err := loadPlaytest(ed.ProjectFileSystem().Root, args.Profile)
+		if err != nil {
+			return job, err
+		}
+		job.playtest, job.Profile = plan, plan.name
+		job.currentStage = plan.Stage == "current"
+	} else if job.AIDriver && job.Play && (req.Source != editor_action.SourceMCP || ed.settings.MCP.APIKey == "") {
 		return job, errors.New("an instrumented launch requires editor automation and its configured MCP key")
 	}
 	job.Stage = ed.project.Settings.EntryPointStage
-	if job.currentStage || job.Stage == "" {
+	if job.playtest != nil && !job.currentStage && job.playtest.Stage != "entry" {
+		stage, err := ed.Cache().Read(job.playtest.Stage)
+		if err != nil || stage.Missing || stage.Config.Type != "Stage" {
+			return job, fmt.Errorf("unknown playtest stage ID %q", job.playtest.Stage)
+		}
+		job.Stage = stage.Id()
+	} else if job.currentStage || job.Stage == "" {
 		job.Stage = sm.StageId()
 	}
 	if job.Stage == "" && !job.WillSave {
@@ -152,7 +179,7 @@ func (ed *Editor) canBuild(_ editor_action.Context, req editor_action.Request) e
 	}
 	return editor_action.Result{OK: true, Data: map[string]any{
 		"willSave": job.WillSave, "stage": job.Stage, "mode": job.Mode, "play": job.Play,
-		"aiDriver": job.AIDriver, "startPaused": job.StartPaused,
+		"aiDriver": job.AIDriver, "startPaused": job.StartPaused, "profile": job.Profile,
 	}}
 }
 
@@ -175,14 +202,18 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 			ed.buildJobs.finish(job, err)
 			return
 		}
-		job.Stage = ed.project.Settings.EntryPointStage
+		if job.playtest == nil || job.playtest.Stage == "entry" {
+			job.Stage = ed.project.Settings.EntryPointStage
+		}
 		if job.currentStage {
 			job.Stage = ed.stageView.Manager().StageId()
 		}
 		job.State = "building"
 		ed.buildJobs.publish(job)
 		token := ""
-		if job.Play && job.AIDriver {
+		if job.playtest != nil {
+			token = rand.Text()
+		} else if job.Play && job.AIDriver {
 			token = gameJobToken(ed.settings.MCP.APIKey, job.ID)
 		}
 		go ed.runBuild(job, token)
@@ -191,6 +222,11 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 }
 
 func (ed *Editor) runBuild(job buildJob, token string) {
+	if job.playtest != nil {
+		err := ed.runPlaytest(&job, token)
+		ed.buildJobs.finish(job, err)
+		return
+	}
 	var tags []string
 	if job.Mode == "debug" {
 		tags = append(tags, "debug")

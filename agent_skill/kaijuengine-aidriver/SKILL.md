@@ -138,6 +138,27 @@ keys and modifiers. Release any held keys and reset axes after the test.
 
 ## Simulation and diagnostics
 
+For repeatable editor tests, save `Playtest/default.lua` in the game project.
+Optionally add `Playtest/default.json` containing
+`{"stage":"current","width":1280,"height":720,"fixedHz":60,"timeoutSeconds":30}`.
+Use `entry` or a saved stage ID for a different target. Omit fixedHz to
+keep the game's own timestep. With authorization to save, build and launch,
+check `actions.can_run("editor.runPlaytest",{profile="default"})` in the
+editor and review `data.willSave`. Dispatch
+`actions.run("editor.runPlaytest",{profile="default"})` separately.
+Poll `actions.status(id)` using `action.data.jobId` until succeeded or failed.
+The job owns the paused game and closes it. Current SDKs isolate scripted
+input in that child. Use ordinary Play for manual control. Read its project-relative
+`report`, game.log and final.png in build/playtests/<jobId>. Use
+`kaiju.game.pause()` before checkpoints. Completed routes also save any
+checkpoint PNGs under frames. Compare approved baselines separately.
+
+Prefer assertions on `kaiju.game.state().gameplay` when the Go host provides
+`PlaytestState() map[string]any`. Otherwise check entities or UI. Verify the
+actual camera and HUD in the running game. The editor's camera_preview
+can show the default engine camera before Go changes it. See
+[saved playtests](../../docs/engine/automation_mcp.md#run-a-saved-playtest).
+
 Find entities using `kaiju.game.list({query="Player"})` and inspect an ID or
 unique name with `kaiju.game.find("Player")`. Fixed steps pause the simulation.
 While paused, an input frame advances the simulation by one tick. Restore

@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
@@ -48,6 +49,68 @@ func TestSelectedCameraPreviewBindingIgnoresNonCameraSelection(t *testing.T) {
 
 	if _, _, ok := view.selectedCameraPreviewBinding(); ok {
 		t.Fatal("did not expect camera preview binding")
+	}
+}
+
+func TestPinnedPreviewResolvesRuntimeDefaultAndTracksUndo(t *testing.T) {
+	host := engine.NewHost("preview", nil, nil)
+	var history memento.History
+	history.Initialize(32)
+	view := StageView{host: host}
+	view.manager.Initialize(host, &history, nil)
+	game := host.Cameras.Primary.Camera
+	for _, size := range [][2]int{{1280, 720}, {1024, 768}, {720, 1280}} {
+		if !view.PinCameraPreview(size[0], size[1]) {
+			t.Fatal("pinning a blank stage failed")
+		}
+		e, d, n := view.cameraPreviewBinding()
+		if e != nil || d != nil || n != 0 || len(view.manager.List()) != 0 {
+			t.Fatal("a preview must not create a camera entity")
+		}
+		w, h := view.cameraPreviewProjectionSize(d)
+		game.ViewportChanged(w, h)
+		preview := cameraPreviewCameraFromBinding(e, d, w, h)
+		if preview == game || preview.View() != game.View() || preview.Projection() != game.Projection() || game != host.Cameras.Primary.Camera {
+			t.Fatalf("default camera did not match runtime at %v", size)
+		}
+	}
+	if view.PinCameraPreview(0, 720) || view.PinCameraPreview(8192, 720) {
+		t.Fatal("accepted invalid target size")
+	}
+	if w, h := view.CameraPreviewSize(); w != 720 || h != 1280 {
+		t.Fatal("invalid pin changed previous size")
+	}
+	cam := view.manager.AddEntity("Main", matrix.Vec3Zero())
+	d := cameraPreviewTestBinding()
+	cam.AddDataBinding(d)
+	view.manager.SelectEntity(cam)
+	if e, _, _ := view.cameraPreviewBinding(); e != nil {
+		t.Fatal("a non-main selection replaced the default")
+	}
+	d.SetFieldByName("IsMainCamera", true)
+	if e, _, n := view.cameraPreviewBinding(); e != cam || n != 1 {
+		t.Fatal("main camera was not picked up")
+	}
+	view.manager.DestroySelected()
+	if e, _, n := view.cameraPreviewBinding(); e != nil || n != 0 {
+		t.Fatal("deleted camera still pinned")
+	}
+	history.Undo()
+	if e, _, n := view.cameraPreviewBinding(); e != cam || n != 1 {
+		t.Fatal("undo did not restore the main camera")
+	}
+	second := view.manager.AddEntity("Second", matrix.Vec3Zero())
+	other := cameraPreviewTestBinding()
+	other.SetFieldByName("IsMainCamera", true)
+	second.AddDataBinding(other)
+	if e, _, n := view.cameraPreviewBinding(); e != second || n != 2 {
+		t.Fatal("conflicting main cameras not detected")
+	}
+	view.manager.ClearSelection()
+	view.manager.SelectEntity(cam)
+	view.PinCameraPreview(0, 0)
+	if e, _, _ := view.cameraPreviewBinding(); e != cam {
+		t.Fatal("unpin did not restore selection")
 	}
 }
 

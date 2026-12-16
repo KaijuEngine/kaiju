@@ -66,13 +66,15 @@ func (w *Window) processWin32Event(e win32.Event) {
 			w.processMouseMoveEvent(&MouseMoveWindowEvent{x: e.X, y: e.Y})
 		}
 	case win32.MouseDelta:
-		if w.cursorLocked {
+		if w.cursorLocked && !w.scriptedInput {
 			w.Mouse.SetMoveDelta(float32(e.X), -float32(e.Y))
 		}
 	case win32.MouseScroll:
-		w.Mouse.SetScroll(w.Mouse.ScrollX+e.DeltaX, w.Mouse.ScrollY+e.DeltaY)
+		if !w.scriptedInput {
+			w.Mouse.SetScroll(w.Mouse.ScrollX+e.DeltaX, w.Mouse.ScrollY+e.DeltaY)
+		}
 	case win32.MouseButton:
-		if !e.Down && !w.cursorLocked {
+		if !e.Down && !w.cursorLocked && !w.scriptedInput {
 			// The last sampled move can be several pixels short of the drop.
 			w.Mouse.MoveTo(float32(e.X), float32(e.Y), float32(w.width), float32(w.height))
 		}

@@ -8,7 +8,26 @@ Use [Lighting](lighting.md) for directional shadows, skylight, ambient occlusion
 
 Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
-[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In the Stage view menu select **Main camera 16:9** or **Main camera 4:3**. Select it again to return to the selection inset. With a live editor, run `kaiju.viewport.camera{width=1280,height=720}` alone, capture `editor` and use `kaiju.viewport.camera{}` to unpin. The inset shows the world. To include runtime drawings and HUD, capture the game window after a simulation step and inspect `game.state` for the resolved camera.
+[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose **Pin preview 16:9** or **Pin preview 4:3**. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.
+
+With Stage open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.
+
+```sh
+kaiju eval "kaiju.viewport.camera{width=1280,height=720}" --attach
+kaiju inspect viewport.camera_status --attach
+kaiju render --target camera_preview --out camera.png --attach
+kaiju eval "kaiju.viewport.camera{}" --attach
+```
+
+Check `source` (default, main, selection or none) and `mainCount` in `kaiju.viewport.camera_status()`. Use `editor` for the caption and surrounding UI. The preview shows the world only. A game can replace the camera from Go or draw its own HUD. Inspect `game.state` and capture the game window after a simulation step for those changes.
+
+## Find supported components and actions
+
+Use `kaiju help stage.create` to discover kinds. Narrow the result with `kaiju help stage.create.sound`, `kaiju help audio` or `kaiju help gameplay`. Inspect `kaiju.stage.components{query="sound"}` for fields and defaults. In a live editor, `kaiju help editor.runPlaytest --attach` looks up the registered action and its required grants. Always check `actions.can_run` against the current workspace, selection and project before committing a command.
+
+Stage shows sound and music as selectable speaker and note markers. Hover to check the clip and trigger. Click a stack of sources at the same position to choose one by name. Select a spatial sound and drag its wire sphere to edit the radius. Release to commit one undo step or press Escape to cancel. A radius of zero means global playback. Use **Viewport Display → Markers → Audio** or `kaiju.viewport.configure{markers={audio=false}}` to hide them. The markers are editor helpers. For audition, select the entity and run `actions.run("stage.previewAudio")`, then `actions.run("stage.stopAudio")` separately.
+
+For a saved Lua route see [Run a saved playtest](automation_mcp.md#run-a-saved-playtest).
 
 ## Start as an agent
 

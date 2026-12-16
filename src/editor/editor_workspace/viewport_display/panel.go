@@ -250,6 +250,7 @@ func (p *Panel) refresh() {
 	check("markerLights", m.Lights)
 	check("markerCameras", m.Cameras)
 	check("markerEffects", m.Effects)
+	check("markerAudio", m.Audio)
 	num("markerSize", m.Size)
 	p.el("markerOcclusion").UI.ToSelect().PickOptionWithoutEvent(slices.Index(occlusion, m.Occlusion))
 	hint := p.el("markerHint").InnerLabel()
@@ -320,7 +321,8 @@ func (p *Panel) edit() {
 	d.Markers = rendering.ViewportMarkers{
 		Enabled: checked("markersEnabled"), Size: number("markerSize"),
 		Occlusion: p.el("markerOcclusion").UI.ToSelect().Value(),
-		Lights:    checked("markerLights"), Cameras: checked("markerCameras"), Effects: checked("markerEffects"),
+		Lights:    checked("markerLights"), Cameras: checked("markerCameras"),
+		Effects: checked("markerEffects"), Audio: checked("markerAudio"),
 	}
 	g.Visible, g.Axes = checked("gridVisible"), checked("axes")
 	g.Contrast = p.el("contrast").UI.ToSelect().Value()

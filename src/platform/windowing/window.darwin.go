@@ -125,7 +125,7 @@ func (w *Window) poll() {
 		case 1, 2, 3, 4, 25, 26:
 			w.processMouseButtonEvent(&MouseButtonWindowEvent{e.button, action, e.x, e.y})
 		case 5, 6, 7, 27:
-			if w.cursorLocked {
+			if w.cursorLocked && !w.scriptedInput {
 				w.Mouse.SetMoveDelta(e.dx, -e.dy)
 			} else {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{e.x, e.y})
@@ -133,7 +133,9 @@ func (w *Window) poll() {
 		case 10, 11, 12:
 			w.processKeyboardButtonEvent(&KeyboardButtonWindowEvent{e.button, action})
 		case 22:
-			w.Mouse.SetScroll(w.Mouse.ScrollX+e.dx, w.Mouse.ScrollY+e.dy)
+			if !w.scriptedInput {
+				w.Mouse.SetScroll(w.Mouse.ScrollX+e.dx, w.Mouse.ScrollY+e.dy)
+			}
 		}
 	}
 }

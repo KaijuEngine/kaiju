@@ -34,20 +34,21 @@ type Permissions struct{ Save, Build, Launch bool }
 
 var editorOperations = []session.Operation{
 	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
-	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns action parameters and metadata."},
+	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns registered editor actions. Search help for an action ID, label or tag to see automation topics with parameters, required workspace and permissions. Check actions.can_run before dispatch."},
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
-	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}) or actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}). Poll action.data.jobId with actions.status."},
-	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, succeeded or failed), revision, paths and error. For an instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
+	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}), actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}) or actions.run('editor.runPlaytest',{profile='default'}) for Playtest/default.lua. Poll action.data.jobId with actions.status."},
+	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, testing, succeeded or failed), revision, paths, playtest report and error. For an interactive instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
-	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins the Stage main camera at a game resolution. Pass {} to restore selection preview. Capture editor to include the inset."},
+	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
+	{Name: "viewport.camera_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.camera_status() returns pinned, source (default, main, selection or none), width, height, mainCount and optional entity and name. Stage only. Game code may override the runtime camera."},
 	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
 	{Name: "viewport.frame_all", Effect: session.Command, Usage: "kaiju.viewport.frame_all() fits the stage. Capture target viewport or editor."},
 }
 
 var workspaceOperations = []session.Operation{
 	{Name: "viewport.display", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.display() returns configured and effective display settings. Lighting suspends Stage environment overrides."},
-	{Name: "viewport.configure", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.configure{grid={visible=true,contrast='auto',color={1,1,1},opacity=.65,scale='adaptive',spacing=1,majorDivisions=10,thickness=1,axes=true,axisOpacity=.9},markers={enabled=true,size=24,occlusion='ghost',lights=true,cameras=true,effects=true},environment={background='sky',color={.1,.1,.1},brightness=1,fog=true,shafts=true,cameraEffects=true},helpers=true} patches session display only. Contrast auto/light/dark/custom, scale adaptive/fixed/snap, marker size 12–96 logical px, occlusion ghost/visible/occluded, background sky/neutral/custom/hidden. Helpers must be on to see markers. Capture target viewport to see changes."},
+	{Name: "viewport.configure", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.configure{grid={visible=true,contrast='auto',color={1,1,1},opacity=.65,scale='adaptive',spacing=1,majorDivisions=10,thickness=1,axes=true,axisOpacity=.9},markers={enabled=true,size=24,occlusion='ghost',lights=true,cameras=true,effects=true,audio=true},environment={background='sky',color={.1,.1,.1},brightness=1,fog=true,shafts=true,cameraEffects=true},helpers=true} patches session display only. Contrast auto/light/dark/custom, scale adaptive/fixed/snap, marker size 12–96 logical px, occlusion ghost/visible/occluded, background sky/neutral/custom/hidden. Helpers must be on to see markers. Capture target viewport to see changes."},
 	{Name: "viewport.preset", Effect: session.Draft, Usage: "kaiju.viewport.preset('modeling') selects editing, modeling or production for this session. Production hides helpers and grid."},
 	{Name: "viewport.reset", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.reset() restores saved artist display preferences or headless editing defaults."},
 	{Name: "session", Usage: "kaiju.session(), kaiju.supports('viewport'), kaiju.help.search('stage')"},
@@ -57,11 +58,11 @@ var workspaceOperations = []session.Operation{
 }
 
 var handleOperations = []session.Operation{
-	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components() lists built-in aliases. Pass components in create or set e.components={light={Intensity=2},['my-script-id']={speed=30}}. Use false to detach. Set a patrol's path with waypoint children ordered by Order. Use cover.Size={width,depth} and pickup.Kind."},
+	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components{query='sound',limit=1} returns aliases, field defaults and schemas. Omit options for all. Use e.components={light={Intensity=2},['my-script-id']={speed=30}} or false to detach a component. Search help for 'components' for project scripts."},
 	{Name: "stage.summary", Effect: session.Read, Usage: "local s=kaiju.stage.current(); return s:summary()"},
 	{Name: "stage.list", Effect: session.Read, Usage: "s:find('Tree_*'), s:find_in_radius(vec3(0,0,0),20), s:query{kind='cube',limit=100}"},
 	{Name: "stage.get", Effect: session.Read, Usage: "s:get(id_or_name) returns an entity handle. e:describe() refreshes values and lists editable custom shaderProperties with ID, Label, Type and Default."},
-	{Name: "stage.create", Effect: session.Edit, Usage: "s:create('cube',{name='Box',position=vec3(0,1,0)}) supports entity, mesh (pass mesh=asset), cube, sphere, plane, capsule, cone, cylinder, arrow, camera, light, patrol, waypoint, cover, pickup. Use s:create('template',{template=id,components={patrol={Speed=2}}}) to override a guard."},
+	{Name: "stage.create", Effect: session.Edit, Usage: "local s=kaiju.stage.current() local e=s:create('cube',{name='Box',position=vec3(0,1,0)}). Pass mesh or template for asset instances. Search help for a kind (e.g. stage.create.sound) for its schema and example. Supported kinds include " + strings.Join(authoring.StageKinds(), ", ")},
 	{Name: "stage.set", Effect: session.Edit, Usage: "e.position=vec3(1,2,3); e.parent=another; e:set{rotation=vec3(0,45,0),scale=vec3(2,2,2)}. Also worldPosition/worldRotation/worldScale, locked, material, fields. Use e:set{shader={loc12={1,0,0,1},loc13=0.5}} with IDs from e:describe().shaderProperties."},
 	{Name: "stage.delete", Effect: session.Edit, Usage: "e:delete() deletes a subtree"},
 	{Name: "stage.duplicate", Effect: session.Edit, Usage: "local copy=e:duplicate()"},
@@ -117,12 +118,23 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
 		register(table("vfx.gpu_profile", session.Command, "kaiju.vfx.gpu_profile{frames=30} samples Vulkan frame and pass timings in the active VFX workspace. Read action after commit. Includes other editor rendering. KAIJU_GPU_STATS=1 adds VFX vertex and fragment invocation counts when supported.", effectCall))
-		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, live viewport, ui or vfx. Use production to render the Stage snapshot separately without viewport overrides. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
+		ops = append(ops, session.Operation{Name: "capture", Usage: "Capture editor, live viewport, camera_preview (Stage camera inset without UI), ui or vfx. Use production to render the Stage snapshot separately without viewport overrides. For vfx use time in seconds or times and columns for a contact sheet. Optional parameters table or trigger at tick zero."})
 		ops = append(ops, editorOperations...)
 	}
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
+	s.HelpTopics = func(op, q string) []Args {
+		if op == "stage.create" {
+			return stageHelp(q)
+		}
+		if op == "actions.run" {
+			if registry, ok := a.(interface{ ActionHelp(string) []Args }); ok {
+				return registry.ActionHelp(q)
+			}
+		}
+		return nil
+	}
 	if live, ok := a.(interface {
 		Capture(context.Context, Args) (mcp.Result, error)
 	}); ok && w.live {
@@ -251,7 +263,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "viewport.pick":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "viewport.pick", "viewport.camera_status":
 		return b.a.Invoke(b.ctx, name, a)
 	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode":
 		if b.base != nil || b.frame {

@@ -25,6 +25,7 @@ type ViewportMarkers struct {
 	Lights    bool    `json:"lights"`
 	Cameras   bool    `json:"cameras"`
 	Effects   bool    `json:"effects"`
+	Audio     bool    `json:"audio"`
 }
 
 type ViewportGrid struct {
@@ -62,7 +63,7 @@ func DefaultViewportDisplay() ViewportDisplay {
 		Helpers: true,
 		Markers: ViewportMarkers{
 			Enabled: true, Size: 24, Occlusion: "ghost",
-			Lights: true, Cameras: true, Effects: true,
+			Lights: true, Cameras: true, Effects: true, Audio: true,
 		},
 		Grid: ViewportGrid{
 			Visible: true, Contrast: "auto", Color: matrix.Vec3{.65, .65, .65}, Opacity: .65,

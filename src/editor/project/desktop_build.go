@@ -81,6 +81,9 @@ func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]co
 	}
 	defer os.Remove(temp)
 	name := "game"
+	if slices.Contains(tags, "ai_driver") {
+		name = "game-instrumented"
+	}
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}

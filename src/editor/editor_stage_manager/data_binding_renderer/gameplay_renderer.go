@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
+	"kaijuengine.com/engine/markers"
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/matrix"
@@ -21,9 +22,19 @@ var (
 	coverKey    = pod.QualifiedNameForLayout(gameplay.Cover{})
 	pickupKey   = pod.QualifiedNameForLayout(gameplay.Pickup{})
 	soundKey    = stageaudio.SoundBindingKey()
+	musicKey    = stageaudio.MusicBindingKey()
 )
 
 type gameplayRenderer map[*entity_data_binding.EntityDataEntry]*gameplayGizmo
+
+// SoundRadiusLines exposes the drawn line pairs for viewport hit testing.
+// The returned slice is owned by the renderer and valid for this frame.
+func SoundRadiusLines(d *entity_data_binding.EntityDataEntry) []matrix.Vec3 {
+	if g := renderers[soundKey].(gameplayRenderer)[d]; g != nil && g.update.IsValid() {
+		return g.outline.drawn
+	}
+	return nil
+}
 
 type gameplayGizmo struct {
 	manager        *editor_stage_manager.StageManager
@@ -43,7 +54,7 @@ type gameplayWire struct {
 
 func init() {
 	r := make(gameplayRenderer)
-	for _, key := range []string{patrolKey, waypointKey, coverKey, pickupKey, soundKey} {
+	for _, key := range []string{patrolKey, waypointKey, coverKey, pickupKey, soundKey, musicKey} {
 		AddRenderer(key, r)
 	}
 }
@@ -54,6 +65,12 @@ func (r gameplayRenderer) Attached(h *engine.Host, m *editor_stage_manager.Stage
 	}
 	g := &gameplayGizmo{manager: m}
 	r[d] = g
+	switch d.Gen.RegisterKey {
+	case soundKey:
+		m.AttachMarker(e, markers.Sound)
+	case musicKey:
+		m.AttachMarker(e, markers.Music)
+	}
 	e.OnDestroy.Add(func() {
 		if r[d] == g {
 			r.Detatched(h, m, e, d)
@@ -65,12 +82,30 @@ func (r gameplayRenderer) Attached(h *engine.Host, m *editor_stage_manager.Stage
 	}
 }
 
-func (r gameplayRenderer) Detatched(h *engine.Host, _ *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+func (r gameplayRenderer) Detatched(h *engine.Host, m *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
 	r.Hide(h, e, d)
 	delete(r, d)
+	key := d.Gen.RegisterKey
+	if key != soundKey && key != musicKey {
+		return
+	}
+	// Multiple sound components can share one marker on the same actor.
+	for _, other := range e.DataBindings() {
+		if other.Gen.RegisterKey == key && r[other] != nil {
+			return
+		}
+	}
+	if key == soundKey {
+		m.DetachMarker(e, markers.Sound)
+	} else {
+		m.DetachMarker(e, markers.Music)
+	}
 }
 
 func (r gameplayRenderer) Show(h *engine.Host, e *editor_stage_manager.StageEntity, d *entity_data_binding.EntityDataEntry) {
+	if d.Gen.RegisterKey == musicKey {
+		return
+	}
 	if g := r[d]; g != nil && !g.update.IsValid() {
 		// Other entities can move without changing the selected component.
 		g.update = h.LateUpdater.AddUpdate(func(float64) { r.Update(h, e, d) })
@@ -165,12 +200,22 @@ func (g *gameplayGizmo) preview(e *editor_stage_manager.StageEntity, d *entity_d
 	v := e.Transform.WorldPosition()
 	p, y := matrix.Vec2{v[0], v[2]}, v[1]+.12
 	switch d.Gen.RegisterKey {
-	case pickupKey, soundKey:
+	case pickupKey:
 		radius, _ := d.FieldValueByName("Radius").(float32)
-		if d.Gen.RegisterKey == soundKey {
-			y = v[1]
-		}
 		g.outline.ring(p, y, radius)
+	case soundKey:
+		radius, _ := d.FieldValueByName("Radius").(float32)
+		if radius > 0 && g.manager.AudioMarkersVisible() {
+			// Playback uses a world-space radius, independent of actor scale.
+			g.outline.ring(p, v[1], radius)
+			equator := g.outline.points
+			for _, q := range equator {
+				g.outline.points = append(g.outline.points, matrix.Vec3{q[0], v[1] + q[2] - v[2], v[2]})
+			}
+			for _, q := range equator {
+				g.outline.points = append(g.outline.points, matrix.Vec3{v[0], v[1] + q[0] - v[0], q[2]})
+			}
+		}
 	case coverKey:
 		b := previewCover(e, d)
 		corners := b.Corners()

@@ -65,6 +65,7 @@ type Window struct {
 	lockX, lockY             int
 	rawMouseEnabled          bool
 	isFocused                bool
+	scriptedInput            bool
 	dialogOpen               bool
 	cachedScreenSizeWidthMM  int
 	cacheScreenSizeHeightMM  int
@@ -232,6 +233,14 @@ func (w *Window) Height() int     { return w.height }
 
 func (w *Window) Viewport() matrix.Vec4 {
 	return matrix.NewVec4(0, 0, w.width, w.height)
+}
+
+// EnableScriptedInput reserves input for a dedicated automation process.
+// Native window events (including close and focus) still reach the game.
+// Call once on the host thread before running the first simulation frame.
+func (w *Window) EnableScriptedInput() {
+	w.resetInput()
+	w.scriptedInput = true
 }
 
 func (w *Window) Poll() {
@@ -765,12 +774,18 @@ func (w *Window) processWindowActivityEvent(evt *WindowActivityEvent) {
 }
 
 func (w *Window) processMouseMoveEvent(evt *MouseMoveWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processMouseMoveEvent").End()
 	w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
 	UpdateDragData(w, int(evt.x), int(evt.y))
 }
 
 func (w *Window) processMouseButtonEvent(evt *MouseButtonWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processMouseButtonEvent").End()
 	var targetButton int
 	switch evt.buttonId {
@@ -798,12 +813,18 @@ func (w *Window) processMouseButtonEvent(evt *MouseButtonWindowEvent) {
 }
 
 func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processMouseScrollEvent").End()
 	s := w.Mouse.Scroll()
 	w.Mouse.SetScroll(s.X()+float32(evt.deltaX), s.Y()+float32(evt.deltaY))
 }
 
 func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processKeyboardButtonEvent").End()
 	switch evt.action {
 	case windowEventButtonTypeDown:
@@ -822,6 +843,9 @@ func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {
 }
 
 func (w *Window) processGamepadStateEvent(evt *GamepadStateWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processGamepadStateEvent").End()
 	if evt.connectionType == windowEventGamepadConnectionTypeDisconnected {
 		w.Gamepad.Disconnected(int(evt.gamepadId))
@@ -850,6 +874,9 @@ func (w *Window) processGamepadStateEvent(evt *GamepadStateWindowEvent) {
 }
 
 func (w *Window) processTouchStateEvent(evt *TouchStateWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processTouchStateEvent").End()
 	switch evt.actionState {
 	case touchActionStateUp:
@@ -862,6 +889,9 @@ func (w *Window) processTouchStateEvent(evt *TouchStateWindowEvent) {
 }
 
 func (w *Window) processStylusStateEvent(evt *StylusStateWindowEvent) {
+	if w.scriptedInput {
+		return
+	}
 	defer tracing.NewRegion("Window.processStylusStateEvent").End()
 	switch evt.actionState {
 	case stylusActionStateHoverEnter:
@@ -898,12 +928,18 @@ func (w *Window) becameInactive() {
 	defer tracing.NewRegion("Window.becameInactive").End()
 	w.isFocused = false
 	w.suspendMouse()
+	if !w.scriptedInput {
+		w.resetInput()
+	}
+	w.OnDeactivate.Execute()
+}
+
+func (w *Window) resetInput() {
 	w.Keyboard.Reset()
 	w.Mouse.Reset()
 	w.Touch.Reset()
 	w.Stylus.Reset()
 	w.Gamepad.Reset()
-	w.OnDeactivate.Execute()
 }
 
 func (w *Window) becameActive() {

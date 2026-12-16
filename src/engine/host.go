@@ -154,7 +154,7 @@ type Host struct {
 func NewHost(name string, logStream *logging.LogStream, assetDb assets.Database) *Host {
 	w := float32(DefaultWindowWidth)
 	h := float32(DefaultWindowHeight)
-	primaryCamera := cameras.NewStandardCamera(w, h, w, h, matrix.Vec3Backward())
+	primaryCamera := cameras.NewDefaultCamera(w, h)
 	uiCamera := cameras.NewStandardCameraOrthographic(w, h, w, h, matrix.Vec3{0, 0, 250})
 	host := &Host{
 		name:          name,

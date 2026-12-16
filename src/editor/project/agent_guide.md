@@ -108,6 +108,21 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
 
 ## Persist and verify
 
+For Stage metadata, search help for `stage.create.sound` or `gameplay`.
+In Stage pin `kaiju.viewport.camera{width=1280,height=720}`, inspect
+`viewport.camera_status` and capture `camera_preview`. The default camera
+works without a placed camera. Use `kaiju.viewport.camera{}` to unpin.
+Check the game window for runtime cameras and HUDs. Select sound and
+music by their viewport icons. Use the Audio marker toggle to hide them.
+
+For an authorized automated test save `Playtest/default.lua`. Use File →
+Run playtest or inspect `actions.can_run("editor.runPlaytest")` and its
+`data.willSave`, then dispatch `actions.run("editor.runPlaytest")`.
+Poll `actions.status(id)` with `action.data.jobId`. The test closes its
+private game and records a report and captures in build/playtests/<jobId>.
+Implement `PlaytestState() map[string]any` on the Go host's game object
+for optional assertions via `kaiju.game.state().gameplay`.
+
 Save, build and launch only with authorization. For a new stage add
 `s:save("Main")` before the return in the authoring script and grant
 `--allow-save` on that headless run. For an existing stage use `s:save()`.

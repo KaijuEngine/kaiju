@@ -26,6 +26,7 @@ import (
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
+	audioData "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
@@ -277,7 +278,8 @@ func RunProductionWorker() error {
 	var markerKinds map[string]markers.Kind
 	if r.Display != nil && r.Display.Helpers && r.Display.Markers.Enabled {
 		markerKinds = map[string]markers.Kind{lights.BindingKey(): markers.Light,
-			cameraData.BindingKey(): markers.Camera, effectData.BindingKey(): markers.Effect}
+			cameraData.BindingKey(): markers.Camera, effectData.BindingKey(): markers.Effect,
+			audioData.SoundBindingKey(): markers.Sound, audioData.MusicBindingKey(): markers.Music}
 	}
 	add = func(list []stages.EntityDescription, parent *engine.Entity) error {
 		for i := range list {

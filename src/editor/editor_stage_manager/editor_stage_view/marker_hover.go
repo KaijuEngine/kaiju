@@ -1,6 +1,8 @@
 package editor_stage_view
 
 import (
+	"fmt"
+
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine"
@@ -22,7 +24,13 @@ func (v *StageView) updateMarkerHover() {
 		point := v.viewport.LocalTopFromScreen(mouse.ScreenPosition())
 		if e := v.manager.MarkerAtPoint(v.activeCamera().Camera(), point); e != nil {
 			v.manager.HoverMarker(e)
-			v.markerTip.show(v.host, e.Name())
+			label := e.Name()
+			if n := len(v.manager.AudioMarkerStack(e)); n > 1 {
+				label = fmt.Sprintf("%d audio sources · Click to choose", n)
+			} else if n == 1 && v.AudioMarkerLabel != nil {
+				label = v.AudioMarkerLabel(e, true)
+			}
+			v.markerTip.show(v.host, label)
 			return
 		}
 	}

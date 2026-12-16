@@ -4,14 +4,86 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 	stageaudio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	"kaijuengine.com/matrix"
 )
+
+func (w *StageWorkspace) recordSoundRadius(d *entity_data_binding.EntityDataEntry, from, to float32) {
+	w.ed.History().Add(&detailsDataChangeHistory{
+		From: from, To: to, ValueChangeProcedure: func(value reflect.Value) {
+			d.SetFieldByName("Radius", value.Interface())
+			w.detailsUI.reload()
+		},
+	})
+	w.detailsUI.reload()
+}
+
+func (w *StageWorkspace) audioMarkerLabel(e *editor_stage_manager.StageEntity, details bool) string {
+	label := e.Name()
+	for _, entry := range e.DataBindings() {
+		if !isAudioBinding(entry) {
+			continue
+		}
+		field := "SoundId"
+		if entry.Gen.RegisterKey == stageaudio.MusicBindingKey() {
+			field = "MusicId"
+		}
+		if cc, err := w.ed.Cache().Read(fmt.Sprint(entry.FieldValueByName(field))); err == nil {
+			label += " · " + cc.Config.Name
+		} else {
+			label += " · Missing clip"
+		}
+		if !details {
+			break
+		}
+		trigger, _ := entry.FieldValueByName("Trigger").(string)
+		if trigger == "" {
+			trigger = "Autoplay"
+		}
+		label += " · " + trigger
+		if loop, _ := entry.FieldValueByName("Loop").(bool); loop {
+			label += " · Loop"
+		}
+		if gain, ok := entry.FieldValueByName("Volume").(float32); ok {
+			label += fmt.Sprintf(" · Gain %.2f", gain)
+		}
+		if field == "SoundId" {
+			if radius, _ := entry.FieldValueByName("Radius").(float32); radius > 0 {
+				label += fmt.Sprintf(" · Radius %.2f", radius)
+			} else {
+				label += " · Global"
+			}
+			if delay, _ := entry.FieldValueByName("DelaySeconds").(float32); delay > 0 {
+				label += fmt.Sprintf(" · Delay %.2fs", delay)
+			}
+		}
+	}
+	return label
+}
+
+func (w *StageWorkspace) chooseAudioSource(stack []*editor_stage_manager.StageEntity, mode editor_stage_manager.SelectionMode) bool {
+	options := make([]context_menu.ContextMenuOption, 0, len(stack))
+	for i, e := range stack {
+		options = append(options, context_menu.ContextMenuOption{
+			Label: fmt.Sprintf("%d. %s", i+1, w.audioMarkerLabel(e, false)),
+			Call: func() {
+				if w.isOpen && !e.IsDestroyed() && !e.IsDeleted() && !e.IsLocked() && e.IsActive() {
+					w.stageView.Manager().SelectEntities([]*editor_stage_manager.StageEntity{e}, mode)
+				}
+			},
+		})
+	}
+	w.ed.BlurInterface()
+	_, err := context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
+	return err == nil
+}
 
 func (w *StageWorkspace) CreateNewAudio(music bool) (*editor_stage_manager.StageEntity, bool) {
 	if music {

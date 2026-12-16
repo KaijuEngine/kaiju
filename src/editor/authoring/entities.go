@@ -29,6 +29,15 @@ var primitives = map[string]rendering.PrimitiveMesh{
 	"arrow":    rendering.PrimitiveMeshArrow,
 }
 
+// StageKinds includes aliases added by package initializers (e.g. joints).
+func StageKinds() []string {
+	kinds := []string{"entity", "mesh", "template"}
+	kinds = slices.AppendSeq(kinds, maps.Keys(primitives))
+	kinds = slices.AppendSeq(kinds, maps.Keys(componentTypes))
+	slices.Sort(kinds)
+	return kinds
+}
+
 func newEntity(kind string) (entity, error) {
 	e := entity{Id: uuid.NewV4().String(), Scale: matrix.Vec3One()}
 	if kind == "" {
@@ -247,7 +256,7 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 	}
 	switch name {
 	case "stage.components":
-		return componentSpecs()
+		return componentSpecs(query, limit)
 	case "stage.summary":
 		count := 0
 		kinds := map[string]int{}

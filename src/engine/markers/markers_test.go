@@ -4,9 +4,29 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
+
+func TestAudioMarkerHitAndVisibility(t *testing.T) {
+	d := rendering.DefaultViewportDisplay().Markers
+	for _, kind := range []Kind{Sound, Music} {
+		for _, size := range []float32{12, 24, 48, 96} {
+			if !Hit(kind, matrix.Vec2Zero(), size) || Hit(kind, matrix.Vec2{size * .49, size * .49}, size) {
+				t.Fatalf("bad audio marker hit test for %d at size %v", kind, size)
+			}
+		}
+		if !Enabled(kind, d) {
+			t.Fatal("audio markers should be on by default")
+		}
+		d.Audio = false
+		if Enabled(kind, d) || !Enabled(Light, d) {
+			t.Fatal("audio filter leaked")
+		}
+		d.Audio = true
+	}
+}
 
 func TestAnchorAndDisplayVisibility(t *testing.T) {
 	e := engine.NewEntity(nil)

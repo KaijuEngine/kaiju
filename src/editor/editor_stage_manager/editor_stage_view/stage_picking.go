@@ -94,7 +94,31 @@ func (p *StagePicking) Update() {
 	}
 	ids := decodePickIDs(data)
 	entities := p.view.manager.EntitiesByPickIDs(ids)
+	if req.kind == stagePickingRequestClick && len(entities) == 1 && p.pickAudioStack(req, entities[0]) {
+		return
+	}
 	p.view.manager.SelectEntities(entities, req.mode)
+}
+
+// A single picking pixel can only encode one ID. Offer all sources at
+// this anchor, without intercepting clicks elsewhere on the entity's mesh.
+func (p *StagePicking) pickAudioStack(req stagePickingRequest, e *editor_stage_manager.StageEntity) bool {
+	v := p.view
+	if v.OnPickAudio == nil {
+		return false
+	}
+	stack := v.manager.AudioMarkerStack(e)
+	if len(stack) < 2 {
+		return false
+	}
+	point := matrix.Vec2{req.point.X(), req.viewportSize.Y() - req.point.Y()}
+	hit := v.manager.MarkerAtPoint(v.activeCamera().Camera(), point)
+	for _, candidate := range stack {
+		if candidate == hit {
+			return v.OnPickAudio(stack, req.mode)
+		}
+	}
+	return false
 }
 
 func (p *StagePicking) RequestClick(point matrix.Vec2, mode editor_stage_manager.SelectionMode, ray geometry.Ray) bool {
@@ -329,7 +353,9 @@ func (p *StagePicking) tryMarker(req stagePickingRequest) bool {
 	if e == nil {
 		return false
 	}
-	p.view.manager.SelectEntities([]*editor_stage_manager.StageEntity{e}, req.mode)
+	if !p.pickAudioStack(req, e) {
+		p.view.manager.SelectEntities([]*editor_stage_manager.StageEntity{e}, req.mode)
+	}
 	return true
 }
 

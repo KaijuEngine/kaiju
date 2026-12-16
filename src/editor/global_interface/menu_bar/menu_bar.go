@@ -156,18 +156,30 @@ func (b *MenuBar) renderDocument() error {
 					open()
 				}
 			},
-			"clickScreenshot":          b.clickScreenshot,
-			"clickWorkspace":           b.clickWorkspace,
-			"clickNewStage":            b.clickNewStage,
-			"clickOpenStage":           b.clickOpenStage,
-			"clickSaveStage":           b.clickSaveStage,
-			"clickOpenCodeEditor":      b.clickOpenCodeEditor,
-			"clickProjectEngine":       b.clickProjectEngine,
-			"clickBuild":               b.clickBuild,
-			"clickBuildAndRun":         b.clickBuildAndRun,
-			"clickBuildRelease":        b.clickBuildRelease,
-			"clickBuildAndRunRelease":  b.clickBuildAndRunRelease,
-			"clickRunCurrentStage":     b.clickRunCurrentStage,
+			"clickScreenshot":         b.clickScreenshot,
+			"clickWorkspace":          b.clickWorkspace,
+			"clickNewStage":           b.clickNewStage,
+			"clickOpenStage":          b.clickOpenStage,
+			"clickSaveStage":          b.clickSaveStage,
+			"clickOpenCodeEditor":     b.clickOpenCodeEditor,
+			"clickProjectEngine":      b.clickProjectEngine,
+			"clickBuild":              b.clickBuild,
+			"clickBuildAndRun":        b.clickBuildAndRun,
+			"clickBuildRelease":       b.clickBuildRelease,
+			"clickBuildAndRunRelease": b.clickBuildAndRunRelease,
+			"clickRunCurrentStage":    b.clickRunCurrentStage,
+			"clickRunPlaytest":        func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
+			"clickPlaytestResults": func(*document.Element) {
+				b.hidePopups()
+				fs := b.handler.ProjectFileSystem()
+				if !fs.Exists("build/playtests") {
+					slog.Info("Run a playtest to create the results folder")
+					return
+				}
+				if err := filesystem.OpenFileBrowserToFolder(fs.FullPath("build/playtests")); err != nil {
+					slog.Error("cannot open playtest results", "error", err)
+				}
+			},
 			"clickBuildAndroid":        b.clickBuildAndroid,
 			"clickBuildRunAndroid":     b.clickBuildRunAndroid,
 			"clickExportProject":       b.clickExportProject,
