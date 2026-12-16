@@ -98,7 +98,9 @@ func TestDocumentedSDKExamples(t *testing.T) {
 	}
 	cmd := exec.CommandContext(t.Context(), "go", "build", "-o", "../build/", "./...")
 	cmd.Dir = filepath.Join(project.Name(), ProjectCodeFolder)
-	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK="+filepath.Join(project.Name(), ProjectWorkFile))
+	// Set PWD from cmd.Dir so Go sees the same path as GOWORK even when
+	// the temporary directory is under a symlink (e.g. /var on macOS).
+	cmd.Env = append(cmd.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK="+filepath.Join(project.Name(), ProjectWorkFile))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build documented examples against exported SDK: %v\n%s", err, out)
 	}
