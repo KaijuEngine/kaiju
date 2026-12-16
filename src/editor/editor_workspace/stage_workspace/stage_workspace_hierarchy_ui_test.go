@@ -25,27 +25,28 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func TestHierarchyPointerDrag(t *testing.T) {
+func newHierarchyWorkspace(t *testing.T) (*StageWorkspace, *propertyEditor) {
+	t.Helper()
 	db, err := assets.NewFileDatabase("../../editor_embedded_content/editor_content")
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(func() { db.Close() })
 	host := engine.NewHost("Hierarchy", nil, db)
 	*host.TextureCache() = rendering.NewTextureCache(nil, db)
 	host.Window = windowing.NewHeadless(1280, 720)
 	host.UIUpdater, host.UILateUpdater = engine.NewUpdater(), engine.NewUpdater()
 	host.UIThreads().Start()
 	host.Threads().Start()
-	defer host.UIThreads().Stop()
-	defer host.Threads().Stop()
-	defer windowing.SetDragData(nil)
+	t.Cleanup(host.UIThreads().Stop)
+	t.Cleanup(host.Threads().Stop)
+	t.Cleanup(func() { windowing.SetDragData(nil) })
 	manager := &ui.Manager{}
 	manager.Init(host)
 	editor := &propertyEditor{}
 	editor.history.Initialize(20)
 	w := &StageWorkspace{ed: editor, stageView: &editor_stage_view.StageView{}}
-	defer runtime.KeepAlive(w)
+	t.Cleanup(func() { runtime.KeepAlive(w) })
 	w.Host = host
 	man := w.stageView.Manager()
 	man.Initialize(host, editor.History(), nil)
@@ -58,6 +59,56 @@ func TestHierarchyPointerDrag(t *testing.T) {
 	}
 	hui.setup(w)
 	hui.open()
+	return w, editor
+}
+
+func TestHierarchyBulkRowsRespectUndoSearchAndSelection(t *testing.T) {
+	w, editor := newHierarchyWorkspace(t)
+	man, hui := w.stageView.Manager(), &w.hierarchyUI
+	editor.history.BeginTransaction()
+	parent := man.AddEntity("group", matrix.Vec3Zero())
+	var last *editor_stage_manager.StageEntity
+	for range hierarchyRowsPerFrame * 3 {
+		last = man.AddEntity("child", matrix.Vec3Zero())
+		man.SetEntityParent(last, parent)
+	}
+	editor.history.CommitTransaction()
+	if got := w.HierarchyRowCount(); got != hierarchyRowsPerFrame {
+		t.Fatalf("created %d rows in one frame", got)
+	}
+	editor.history.Undo()
+	hui.flushRows()
+	if w.HierarchyRowCount() != 0 {
+		t.Fatal("a cancelled batch left hierarchy rows")
+	}
+	editor.history.Redo()
+	last.SetName("selected")
+	man.SelectEntity(last)
+	for range 5 {
+		hui.flushRows()
+	}
+	root, _ := hui.entityRow(parent)
+	row, ok := hui.entityRow(last)
+	if !ok || row.Parent.Value() != root || root.Children[len(root.Children)-1] != row ||
+		entryNameLabel(row).Text() != "selected" || !row.UI.IsActive() || w.HierarchyRowCount() != len(man.List()) {
+		t.Fatal("deferred selection lost a row, order, updated name, or visibility")
+	}
+	hui.setHierarchyCollapsed(root, true)
+	hui.searchQuery = "selected"
+	hui.refreshRowVisibility()
+	if !row.UI.IsActive() || root.Children[1].UI.IsActive() {
+		t.Fatal("search did not reveal just the matching descendant")
+	}
+	hui.searchQuery = ""
+	hui.refreshRowVisibility()
+	if row.UI.IsActive() {
+		t.Fatal("clearing search lost the collapsed state")
+	}
+}
+
+func TestHierarchyPointerDrag(t *testing.T) {
+	w, editor := newHierarchyWorkspace(t)
+	man, hui, host := w.stageView.Manager(), &w.hierarchyUI, w.Host
 	a := man.AddEntity("A", matrix.Vec3Zero())
 	b := man.AddEntity("B", matrix.Vec3Zero())
 	c := man.AddEntity("C", matrix.Vec3Zero())

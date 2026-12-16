@@ -21,7 +21,7 @@ func TestBlenderInvalidMetadata(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := new(Document)
-			_, err := d.modelMetadata([]db.ModelNode{{Name: "Bad", Properties: test.props}}, nil)
+			_, err := d.modelMetadata(t.Context(), []db.ModelNode{{Name: "Bad", Properties: test.props}}, nil)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("want %q, got %v", test.want, err)
 			}

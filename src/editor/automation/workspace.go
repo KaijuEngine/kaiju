@@ -478,7 +478,10 @@ type Offline struct {
 }
 
 func (o *Offline) Snapshot(context.Context) (*Document, error) { return o.Current, nil }
-func (o *Offline) Apply(_ context.Context, before, after *Document, save, frame bool) error {
+func (o *Offline) Apply(ctx context.Context, before, after *Document, save, frame bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if frame {
 		return errors.New("viewport requires a live editor")
 	}

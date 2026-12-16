@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
@@ -205,53 +206,78 @@ func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document,
 }
 
 func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Document, save, frame bool) error {
-	_, err := l.main(ctx, func() (any, error) {
-		ed := l.ed
-		m := ed.stageView.Manager()
-		if ed.history.IsInTransaction() {
-			return nil, errors.New("finish the current editor operation first")
-		}
-		if !reflect.DeepEqual(l.document().Stage, before.Stage) {
-			return nil, errors.New("stage changed while script ran, inspect and retry")
-		}
-		if save && (!l.permissions.Save || !ed.settings.MCP.AllowSave) {
-			return nil, errors.New("save permission required")
-		}
-		ed.history.BeginTransaction()
-		defer func() {
+	models := editor_stage_manager.NewStageImport(before.Stage, after.Stage)
+	var draws <-chan struct{}
+	for {
+		done, err := l.main(ctx, func() (any, error) {
+			ed := l.ed
+			m := ed.stageView.Manager()
+			if before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() || before.Stage.Id != m.StageId() {
+				return nil, errors.New("project or stage changed during import")
+			}
 			if ed.history.IsInTransaction() {
-				ed.history.RollbackTransaction()
+				return nil, errors.New("finish the current editor operation first")
 			}
-		}()
-		if err := m.ApplyStage(&ed.project, after.Stage); err != nil {
-			return nil, err
-		}
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if save {
-			name := strings.TrimSpace(after.Name)
-			if name == "" {
-				name = "Main"
-			}
-			if err := ed.writeStage(name); err != nil {
+			if ready, err := models.Prepare(ctx, ed.host); err != nil || !ready {
 				return nil, err
 			}
-		}
-		// The stage itself has been written. Even if updating the project or
-		// debug index fails, keep history aligned with the persisted stage.
-		ed.history.CommitTransaction()
-		if save {
-			if err := ed.recordStageSave(); err != nil {
+			if !reflect.DeepEqual(l.document().Stage, before.Stage) {
+				return nil, errors.New("stage changed while script ran, inspect and retry")
+			}
+			if save && (!l.permissions.Save || !ed.settings.MCP.AllowSave) {
+				return nil, errors.New("save permission required")
+			}
+			ed.history.BeginTransaction()
+			defer func() {
+				if ed.history.IsInTransaction() {
+					ed.history.RollbackTransaction()
+				}
+			}()
+			if err := m.ApplyStageContext(ctx, &ed.project, after.Stage, models); err != nil {
 				return nil, err
 			}
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if save {
+				name := strings.TrimSpace(after.Name)
+				if name == "" {
+					name = "Main"
+				}
+				if err := ed.writeStage(name); err != nil {
+					return nil, err
+				}
+			}
+			// The stage itself has been written. Even if updating the project or
+			// debug index fails, keep history aligned with the persisted stage.
+			ed.history.CommitTransaction()
+			draws = models.SubmitDraws(ed.host)
+			if save {
+				if err := ed.recordStageSave(); err != nil {
+					return nil, err
+				}
+			}
+			if frame && len(m.List()) > 0 {
+				ed.stageView.Camera().FrameBounds(m.StageBounds())
+			}
+			return true, nil
+		})
+		if err != nil {
+			return err
 		}
-		if frame && len(m.List()) > 0 {
-			ed.stageView.Camera().FrameBounds(m.StageBounds())
+		if done == true {
+			break
 		}
-		return true, nil
-	})
-	return err
+	}
+	// Order subsequent captures after registration. After commit a
+	// disconnect stops waiting, but cannot roll back a saved Stage.
+	if draws != nil {
+		select {
+		case <-draws:
+		case <-ctx.Done():
+		}
+	}
+	return nil
 }
 
 // CheckUIWrite runs on the editor main thread inside WriteContent, immediately

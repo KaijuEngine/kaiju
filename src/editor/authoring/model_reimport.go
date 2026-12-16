@@ -14,6 +14,13 @@ import (
 // PlaceModel builds a detached tree so a bad key, material, parent or depth
 // cannot leave partially created entities in the script's private document.
 func (d *Document) PlaceModel(a args) (args, error) {
+	return d.PlaceModelContext(context.Background(), a)
+}
+
+func (d *Document) PlaceModelContext(ctx context.Context, a args) (args, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if d.Files == nil {
 		return nil, errors.New("project assets unavailable")
 	}
@@ -39,7 +46,7 @@ func (d *Document) PlaceModel(a args) (args, error) {
 	if _, present := a["metadata"]; present && !ok {
 		return nil, errors.New("metadata must be boolean")
 	}
-	nodes, err := db.ReadModelLayout(d.Files, cc, linked, metadata)
+	nodes, err := db.ReadModelLayoutContext(ctx, d.Files, cc, linked, metadata)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +55,9 @@ func (d *Document) PlaceModel(a args) (args, error) {
 	build = func(nodes []db.ModelNode) []entity {
 		children := make([]entity, len(nodes))
 		for i, n := range nodes {
+			if ctx.Err() != nil {
+				return nil
+			}
 			e, _ := newEntity("entity")
 			e.Name, e.Position, e.Rotation, e.Scale = n.Name, n.Position, n.Rotation, n.Scale
 			if n.Key != "" {
@@ -63,6 +73,9 @@ func (d *Document) PlaceModel(a args) (args, error) {
 	root, _ := newEntity("entity")
 	root.Name = cc.Config.Name
 	root.Children = build(nodes)
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	options := args{}
 	for k, v := range a {
 		switch k {
@@ -75,10 +88,13 @@ func (d *Document) PlaceModel(a args) (args, error) {
 	}
 	result := args{"id": root.Id, "instances": instances}
 	if metadata {
-		result["metadata"], err = d.modelMetadata(nodes, &root)
+		result["metadata"], err = d.modelMetadata(ctx, nodes, &root)
 		if err != nil {
 			return nil, err
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	if _, err := d.put(root, nil, options); err != nil {
 		return nil, err
@@ -141,7 +157,7 @@ func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, 
 		}
 		defer release()
 	}
-	p, diff, err := db.PlanModelReimport(d.Files, cc, options)
+	p, diff, err := db.PlanModelReimportContext(ctx, d.Files, cc, options)
 	if err != nil {
 		return nil, err
 	}
@@ -168,7 +184,7 @@ func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, 
 	result["materials"] = diff.Materials
 	result["canApply"] = len(diff.Removed) == 0
 	if a["metadata"] == true {
-		result["metadata"], err = d.previewModelMetadata(p)
+		result["metadata"], err = d.previewModelMetadata(ctx, p)
 		if err != nil {
 			return nil, err
 		}

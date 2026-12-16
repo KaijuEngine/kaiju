@@ -40,6 +40,9 @@ func (p *ProjectImport) Commit(ctx context.Context, cache *Cache) ([]CachedConte
 	tmp := &pfs.FileSystem{Root: r}
 	for _, files := range []map[string][]byte{p.inputs, p.manifests} {
 		for key, data := range files {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			if data == nil {
 				continue
 			}
@@ -65,8 +68,14 @@ func (p *ProjectImport) Commit(ctx context.Context, cache *Cache) ([]CachedConte
 			return nil, err
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	entries, err := convertSources(tmp, p.Path)
 	if err != nil {
+		return nil, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if p.replacement != nil {
@@ -123,6 +132,9 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 	}
 	defer cache.isBuilding.Store(false)
 	for _, name := range slices.Sorted(maps.Keys(p.manifests)) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		root.Lock(name)
 		defer root.Unlock(name)
 		current, err := optionalBytes(root, name)
@@ -135,6 +147,9 @@ func (p *ProjectImport) publish(ctx context.Context, cache *Cache, tmp *pfs.File
 	}
 	files := maps.Clone(p.inputs)
 	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if old, err := cache.Read(e.Id()); err == nil && old.Path != e.Path {
 			return fmt.Errorf("asset ID already used by %s", old.Path)
 		}

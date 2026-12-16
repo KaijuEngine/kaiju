@@ -36,6 +36,10 @@ type WorkspaceHierarchyUI struct {
 	extensionMenu        *context_menu.ContextMenu
 	searchQuery          string
 	stylesQueued         bool
+	rowFrame             engine.FrameId
+	createdThisFrame     int
+	waiting              map[*editor_stage_manager.StageEntity]bool
+	pending              []*editor_stage_manager.StageEntity
 }
 
 const (
@@ -323,6 +327,12 @@ func (hui *WorkspaceHierarchyUI) selectEntityRange(id string) {
 			break
 		}
 	}
+}
+
+// HierarchyRowCount counts materialized rows, including folded descendants.
+// During a bulk edit this can lag behind the Stage entity count.
+func (w *StageWorkspace) HierarchyRowCount() int {
+	return len(w.hierarchyUI.hierarchyRows())
 }
 
 func (hui *WorkspaceHierarchyUI) hierarchyRows() []*document.Element {
@@ -769,17 +779,114 @@ func (hui *WorkspaceHierarchyUI) clearElementDragEnterColor(e *document.Element)
 
 func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityCreated").End()
-	cpy := hui.doc.DuplicateElement(hui.entityTemplate)
-	hui.doc.SetElementId(cpy, e.StageData.Description.Id)
+	w := hui.workspace.Value()
+	frame := w.Host.Frame()
+	if frame != hui.rowFrame {
+		hui.rowFrame = frame
+		hui.createdThisFrame = 0
+	}
+	// Keep individual edits synchronous. Large imports also have to pay for
+	// label creation and layout, so distribute those rows across UI updates.
+	if hui.waiting == nil && hui.createdThisFrame < hierarchyRowsPerFrame {
+		hui.createdThisFrame++
+		hui.addRow(e, hui.entityList)
+		return
+	}
+	if hui.waiting == nil {
+		hui.waiting = make(map[*editor_stage_manager.StageEntity]bool)
+		w.Host.RunNextFrame(hui.flushRows)
+	}
+	hui.waiting[e] = true
+	hui.pending = nil
+}
+
+const hierarchyRowsPerFrame = 24
+
+func (hui *WorkspaceHierarchyUI) flushRows() {
+	w := hui.workspace.Value()
+	if w == nil || w.hierarchyDoc != hui.doc {
+		hui.pending = nil
+		hui.waiting = nil
+		return
+	}
+	// Build the queue in current Stage order, including any reorders or
+	// undo/redo since the previous frame. Cancelled entities have no row.
+	if hui.pending == nil && len(hui.waiting) > 0 {
+		hui.pending = make([]*editor_stage_manager.StageEntity, 0, len(hui.waiting))
+		for _, e := range w.stageView.Manager().List() {
+			if hui.waiting[e] {
+				hui.pending = append(hui.pending, e)
+			}
+		}
+	}
+	for n := 0; n < hierarchyRowsPerFrame && len(hui.pending) > 0; {
+		e := hui.pending[0]
+		hui.pending[0] = nil
+		hui.pending = hui.pending[1:]
+		if hui.waiting[e] {
+			hui.realizeRow(e)
+			n++
+		}
+	}
+	if hui.isSearching() {
+		hui.refreshRowVisibility()
+	}
+	if len(hui.pending) > 0 {
+		w.Host.RunNextFrame(hui.flushRows)
+	} else {
+		hui.pending = nil
+		hui.waiting = nil
+	}
+}
+
+// Use the current parent, name, and flags. A queued row may have been
+// reparented or deleted by an undo before it was ever drawn.
+func (hui *WorkspaceHierarchyUI) realizeRow(e *editor_stage_manager.StageEntity) {
+	if !hui.waiting[e] {
+		return
+	}
+	delete(hui.waiting, e)
+	parent := hui.entityList
+	if p := editor_stage_manager.EntityToStageEntity(e.Parent); p != nil {
+		hui.realizeRow(p)
+		if row, ok := hui.entityRow(p); ok {
+			parent = row
+		}
+	}
+	hui.addRow(e, parent)
+	if hui.workspace.Value().stageView.Manager().IsSelected(e) {
+		hui.entitySelected(e)
+	}
+}
+
+func (hui *WorkspaceHierarchyUI) addRow(e *editor_stage_manager.StageEntity, parent *document.Element) {
+	cpy := hui.doc.DuplicateElementToParentWithoutApplyStyles(hui.entityTemplate, parent)
+	hui.doc.SetElementIdWithoutApplyStyles(cpy, e.StageData.Description.Id)
 	cpy.SetAttribute("data-collapsed", "false")
 	eye := entryHeader(cpy).Children[0]
 	refreshEye := func(visible bool) {
+		// Undo removes the row immediately, but its UI destruction callback
+		// runs later. A redo in the same frame can activate the entity again.
+		if row, ok := hui.entityRow(e); !ok || row != cpy {
+			return
+		}
 		hui.setActionState(eye, "eye", !visible, hierarchyEyeOpen, hierarchyEyeClosed)
 	}
 	refreshEye(e.IsActive())
 	hui.refreshEntityLock(cpy, e.IsLocked())
 	entryNameLabel(cpy).SetText(e.Name())
 	hui.refreshHierarchyToggle(cpy)
+	if parent != hui.entityList {
+		// Fold wide groups once during bulk insertion. Re-laying out every
+		// expanded sibling on each subsequent frame dominates large imports.
+		if hui.waiting != nil && len(parent.Children) == hierarchyEntryChildStart+hierarchyRowsPerFrame {
+			hui.setHierarchyCollapsed(parent, true)
+		} else {
+			hui.refreshHierarchyToggle(parent)
+		}
+		SetHierarchyRowDepth(hui.doc, cpy, hui.rowDepth(cpy))
+		cpy.UI.SetVisibility(parent.Attribute("data-collapsed") != "true")
+	}
 	activateEvtId := e.OnActivate.Add(func() {
 		refreshEye(true)
 	})
@@ -790,9 +897,9 @@ func (hui *WorkspaceHierarchyUI) entityCreated(e *editor_stage_manager.StageEnti
 		e.OnActivate.Remove(activateEvtId)
 		e.OnDeactivate.Remove(deactivateEvtId)
 	})
+	hui.doc.ApplySubtreeStyles(cpy)
 	if hui.isSearching() {
 		hui.applySearchVisibility(cpy)
-		hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
 	}
 }
 
@@ -806,15 +913,14 @@ func (hui *WorkspaceHierarchyUI) entityLockChanged(e *editor_stage_manager.Stage
 
 func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityDestroyed").End()
+	delete(hui.waiting, e)
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		parent := elm.Parent.Value()
-		hui.doc.RemoveElement(elm)
-		if hui.isSearching() {
-			hui.refreshRowVisibility()
-		} else if parent != nil && parent != hui.entityList {
+		hui.doc.RemoveElementWithoutApplyStyles(elm)
+		if parent != nil && parent != hui.entityList {
 			hui.refreshHierarchyToggle(parent)
-			hui.applyChildrenVisibility(parent)
 		}
+		hui.queueApplyStyles()
 	}
 }
 
@@ -878,9 +984,12 @@ func (hui *WorkspaceHierarchyUI) queueApplyStyles() {
 		if w == nil {
 			return
 		}
-		w.hierarchyUI.stylesQueued = false
 		// The workspace may have closed its documents since this was queued
 		if w.hierarchyDoc == doc {
+			w.hierarchyUI.stylesQueued = false
+			if w.hierarchyUI.isSearching() {
+				w.hierarchyUI.refreshRowVisibility()
+			}
 			doc.ApplyStyles()
 		}
 	})
@@ -888,6 +997,10 @@ func (hui *WorkspaceHierarchyUI) queueApplyStyles() {
 
 func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.entityChangedParent").End()
+	if hui.waiting[e] {
+		hui.pending = nil
+		return
+	}
 	child, ok := hui.doc.GetElementById(e.StageData.Description.Id)
 	if !ok {
 		return
@@ -896,44 +1009,49 @@ func (hui *WorkspaceHierarchyUI) entityChangedParent(e *editor_stage_manager.Sta
 	p := editor_stage_manager.EntityToStageEntity(e.Parent)
 	var parent *document.Element
 	if p != nil {
+		hui.realizeRow(p)
 		if parent, ok = hui.doc.GetElementById(p.StageData.Description.Id); !ok {
 			return
 		}
 	} else {
 		parent = hui.entityList
 	}
-	// setIndent applies the document styles for both changes
+	next := hui.workspace.Value().stageView.Manager().NextSibling(e)
+	entryNameLabel(child).SetText(e.Name())
+	if oldParent == parent {
+		// Description edits also publish this event. Avoid detaching a
+		// whole subtree and restyling the document for a transform change.
+		i := parent.IndexOfChild(child) + 1
+		if (next == nil && i == len(parent.Children)) ||
+			(next != nil && i < len(parent.Children) && parent.Children[i].Attribute("id") == next.StageData.Description.Id) {
+			if hui.isSearching() {
+				hui.queueApplyStyles()
+			}
+			return
+		}
+	}
 	hui.doc.ChangeElementParentWithoutApply(child, parent)
-	if next := hui.workspace.Value().stageView.Manager().NextSibling(e); next != nil {
+	if next != nil {
 		if sibling, ok := hui.entityRow(next); ok && sibling.Parent.Value() == parent {
 			hui.doc.InsertElementBefore(child, sibling)
 		}
 	}
-	hui.setIndent(child)
-	if hui.isSearching() {
-		hui.refreshRowVisibility()
-		return
-	}
+	hui.setIndentDepth(child, hui.rowDepth(child))
+	hui.queueApplyStyles()
 	if oldParent != nil && oldParent != hui.entityList {
 		hui.refreshHierarchyToggle(oldParent)
-		hui.applyChildrenVisibility(oldParent)
 	}
 	if parent != hui.entityList {
 		hui.refreshHierarchyToggle(parent)
-		hui.applyChildrenVisibility(parent)
-	} else {
-		child.UI.Show()
+	}
+	// Existing siblings keep their visibility. Visiting them for every new
+	// child would make a wide hierarchy quadratic even with styles batched.
+	if !hui.isSearching() {
+		child.UI.SetVisibility(parent == hui.entityList || parent.Attribute("data-collapsed") != "true")
 		hui.applyChildrenVisibility(child)
 	}
 	hui.refreshHierarchyToggle(child)
 	hui.entityList.UI.SetDirty(ui.DirtyTypeLayout)
-}
-
-// setIndent indents the row for its depth in the tree. Every descendant is
-// re-indented as well, since moving a row changes their depth too.
-func (hui *WorkspaceHierarchyUI) setIndent(row *document.Element) {
-	hui.setIndentDepth(row, hui.rowDepth(row))
-	hui.doc.ApplyStyles()
 }
 
 func (hui *WorkspaceHierarchyUI) setIndentDepth(row *document.Element, depth int) {
@@ -1011,7 +1129,8 @@ func (hui *WorkspaceHierarchyUI) setActionState(el *document.Element, class stri
 			classes = append(classes, "set")
 		}
 		hui.doc.SetElementClassesWithoutApply(el, classes...)
-		hui.queueApplyStyles()
+		// The icon's set class only affects the icon and its label.
+		hui.doc.ApplySubtreeStyles(el)
 	}
 }
 

@@ -1,6 +1,7 @@
 package authoring
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -44,17 +45,20 @@ func parseModelProperties(p args) (modelProperties, error) {
 	return m, nil
 }
 
-func (d *Document) previewModelMetadata(p *db.ProjectImport) (args, error) {
-	nodes, err := p.MetadataLayout()
+func (d *Document) previewModelMetadata(ctx context.Context, p *db.ProjectImport) (args, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	nodes, err := p.MetadataLayoutContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return d.modelMetadata(nodes, nil)
+	return d.modelMetadata(ctx, nodes, nil)
 }
 
 // A nil root previews the source before conversion. Only placement fits geometry
 // and creates reference entities, as siblings of the top-level objects.
-func (d *Document) modelMetadata(nodes []db.ModelNode, root *entity) (args, error) {
+func (d *Document) modelMetadata(ctx context.Context, nodes []db.ModelNode, root *entity) (args, error) {
 	counts := map[string]int{}
 	fitter := newBoundsFitter(d)
 	roles := map[string]int{}
@@ -64,6 +68,9 @@ func (d *Document) modelMetadata(nodes []db.ModelNode, root *entity) (args, erro
 	var walk func([]db.ModelNode, *entity) error
 	walk = func(nodes []db.ModelNode, parent *entity) error {
 		for i, n := range nodes {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			var e *entity
 			if parent != nil {
 				e = &parent.Children[i]

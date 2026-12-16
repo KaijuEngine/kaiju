@@ -2,6 +2,7 @@ package content_database
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"encoding/xml"
@@ -43,10 +44,17 @@ const importBudget = 256 << 20
 func (p *ProjectImport) SourceText() string { return string(p.inputs[p.Path]) }
 
 func PlanProjectImport(root *pfs.FileSystem, source, destination string) (*ProjectImport, error) {
-	return planProjectImport(root, source, destination, nil)
+	return PlanProjectImportContext(context.Background(), root, source, destination)
 }
 
-func planProjectImport(root *pfs.FileSystem, source, destination string, replacement *meshReplacement) (*ProjectImport, error) {
+func PlanProjectImportContext(ctx context.Context, root *pfs.FileSystem, source, destination string) (*ProjectImport, error) {
+	return planProjectImport(ctx, root, source, destination, nil)
+}
+
+func planProjectImport(ctx context.Context, root *pfs.FileSystem, source, destination string, replacement *meshReplacement) (*ProjectImport, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := ValidateSourcePath(root, source); err != nil {
 		return nil, err
 	}
@@ -71,12 +79,15 @@ func planProjectImport(root *pfs.FileSystem, source, destination string, replace
 	if err := plan.add(source, destination); err != nil {
 		return nil, err
 	}
-	if err := plan.companions(); err != nil {
+	if err := plan.companions(ctx); err != nil {
 		return nil, err
 	}
 	h := sha256.New()
 	for _, files := range []map[string][]byte{plan.inputs, plan.manifests} {
 		for _, name := range slices.Sorted(maps.Keys(files)) {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			fmt.Fprintf(h, "%q %t %x\n", name, plan.existing[name], sha256.Sum256(files[name]))
 		}
 	}
@@ -308,7 +319,10 @@ func validateStaticSVG(data []byte) error {
 
 // Parse the same document as the native converter before permitting it to
 // resolve a buffer/image URI. Reject traversal after URL decoding, too.
-func (p *ProjectImport) companions() (err error) {
+func (p *ProjectImport) companions(ctx context.Context) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	defer func() {
 		if v := recover(); v != nil {
 			err = fmt.Errorf("invalid model %s: %v", p.Source, v)
@@ -317,7 +331,7 @@ func (p *ProjectImport) companions() (err error) {
 	var doc map[string]any
 	switch strings.ToLower(path.Ext(p.Source)) {
 	case ".fbx":
-		return p.fbxCompanions()
+		return p.fbxCompanions(ctx)
 	case ".glb":
 		doc, _, err = meshFastGLBChunks(p.inputs[p.Path])
 	case ".gltf":
@@ -330,6 +344,9 @@ func (p *ProjectImport) companions() (err error) {
 	}
 	for _, section := range []string{"buffers", "images"} {
 		for _, entry := range meshFastArrayField(doc, section) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			object, _ := meshFastMap(entry)
 			uri, _ := meshFastStringField(object, "uri")
 			if uri == "" || strings.HasPrefix(uri, "data:") {
@@ -356,7 +373,7 @@ func (p *ProjectImport) companions() (err error) {
 	return nil
 }
 
-func (p *ProjectImport) fbxCompanions() error {
+func (p *ProjectImport) fbxCompanions(ctx context.Context) error {
 	doc, err := fbx.Parse(p.inputs[p.Path])
 	if err != nil {
 		return err
@@ -367,6 +384,9 @@ func (p *ProjectImport) fbxCompanions() error {
 	}
 	for _, mesh := range res.Meshes {
 		for _, rel := range mesh.Textures {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if strings.HasPrefix(rel, "embedded_") {
 				continue
 			}

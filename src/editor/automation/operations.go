@@ -77,7 +77,7 @@ func collisionBounds(b *batch, name string, a Args) (any, error) {
 	return b.doc.GenerateCollision(a, name == "stage.generate_collision")
 }
 
-func placeModel(b *batch, _ string, a Args) (any, error) { return b.doc.PlaceModel(a) }
+func placeModel(b *batch, _ string, a Args) (any, error) { return b.doc.PlaceModelContext(b.ctx, a) }
 
 func modelReimport(b *batch, name string, a Args) (any, error) {
 	if name == "assets.plan_reimport" {
@@ -122,7 +122,7 @@ func (b *batch) independent() error {
 
 func importAsset(b *batch, name string, a Args) (any, error) {
 	if name == "assets.plan_import" {
-		return b.doc.PlanImport(a)
+		return b.doc.PlanImportContext(b.ctx, a)
 	}
 	if err := b.independent(); err != nil {
 		return nil, err

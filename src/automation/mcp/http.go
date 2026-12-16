@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 func localHost(addr string) bool {
@@ -22,6 +24,12 @@ func localHost(addr string) bool {
 // HTTPHandler serves just POST /mcp. Bind its listener to 127.0.0.1.
 // Replies are request-scoped JSON. There is no independent SSE stream.
 func HTTPHandler(token string, h Handler) http.Handler {
+	// Notifications arrive on a separate POST, outside the session's tool
+	// queue. Stateless clients may reuse each other's IDs, so never guess
+	// between concurrent calls with the same ID.
+	type callKey struct{ session, id string }
+	var mu sync.Mutex
+	pending := make(map[callKey]map[context.Context]context.CancelFunc)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/mcp" {
 			http.NotFound(w, r)
@@ -63,12 +71,44 @@ func HTTPHandler(token string, h Handler) http.Handler {
 			res = validateHeaders(req, r.Header)
 		}
 		if res.Error == nil {
+			session := r.Header.Get("Mcp-Session-Id")
 			if req.ID == nil {
+				if req.Method == "notifications/cancelled" {
+					mu.Lock()
+					if calls := pending[callKey{session, string(req.Params.RequestID)}]; len(calls) == 1 {
+						for _, cancel := range calls {
+							cancel()
+						}
+					}
+					mu.Unlock()
+				}
 				w.WriteHeader(http.StatusAccepted)
 				return
 			}
-			res = dispatch(r.Context(), req, h)
-			if r.Context().Err() != nil {
+			ctx := r.Context()
+			if req.Method == "tools/call" {
+				key := callKey{session, string(req.ID)}
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithCancel(ctx)
+				mu.Lock()
+				if pending[key] == nil {
+					pending[key] = make(map[context.Context]context.CancelFunc)
+				}
+				pending[key][ctx] = cancel
+				mu.Unlock()
+				defer func() {
+					mu.Lock()
+					delete(pending[key], ctx)
+					if len(pending[key]) == 0 {
+						delete(pending, key)
+					}
+					mu.Unlock()
+					cancel()
+				}()
+			}
+			res = dispatch(ctx, req, h)
+			if ctx.Err() != nil {
+				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			status = http.StatusOK

@@ -1,6 +1,7 @@
 package content_database
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path"
@@ -28,6 +29,13 @@ func ModelLayout(root *pfs.FileSystem, cc CachedContent, linked bool) ([]ModelNo
 
 // ReadModelLayout optionally retains tagged empties, including role markers.
 func ReadModelLayout(root *pfs.FileSystem, cc CachedContent, linked, metadata bool) ([]ModelNode, error) {
+	return ReadModelLayoutContext(context.Background(), root, cc, linked, metadata)
+}
+
+func ReadModelLayoutContext(ctx context.Context, root *pfs.FileSystem, cc CachedContent, linked, metadata bool) ([]ModelNode, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if cc.Config.Mesh == nil || cc.Missing || cc.Virtual {
 		return nil, errors.New("expected an imported model")
 	}
@@ -45,16 +53,23 @@ func ReadModelLayout(root *pfs.FileSystem, cc CachedContent, linked, metadata bo
 	if err != nil {
 		return nil, err
 	}
-	return modelLayout(raw, cc.Path, cc.Config.Mesh, linked, metadata)
+	return modelLayout(ctx, raw, cc.Path, cc.Config.Mesh, linked, metadata)
 }
 
 // MetadataLayout inspects the exact input bytes covered by the import revision.
 // Before conversion there are no saved material assignments or key overrides.
 func (p *ProjectImport) MetadataLayout() ([]ModelNode, error) {
-	return modelLayout(p.inputs[p.Path], p.Path, nil, false, true)
+	return p.MetadataLayoutContext(context.Background())
 }
 
-func modelLayout(raw []byte, filename string, mesh *MeshConfig, linked, metadata bool) ([]ModelNode, error) {
+func (p *ProjectImport) MetadataLayoutContext(ctx context.Context) ([]ModelNode, error) {
+	return modelLayout(ctx, p.inputs[p.Path], p.Path, nil, false, true)
+}
+
+func modelLayout(ctx context.Context, raw []byte, filename string, mesh *MeshConfig, linked, metadata bool) ([]ModelNode, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	var doc map[string]any
 	var err error
 	switch strings.ToLower(path.Ext(filename)) {
@@ -94,6 +109,9 @@ func modelLayout(raw []byte, filename string, mesh *MeshConfig, linked, metadata
 	shared := map[primitiveID]string{}
 	objects := make([]ModelNode, len(nodes))
 	for _, s := range parts {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		config, ok := settings[s.Key]
 		if mesh != nil && (!ok || s.Name != config.Name || s.NodeName != config.NodeName) {
 			return nil, errors.New("model changed, reimport before placement")
@@ -113,6 +131,9 @@ func modelLayout(raw []byte, filename string, mesh *MeshConfig, linked, metadata
 	children := make([][]int, len(nodes))
 	hasParent := make([]bool, len(nodes))
 	for i, raw := range nodes {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		n, ok := meshFastMap(raw)
 		if !ok {
 			return nil, fmt.Errorf("invalid node %d", i)
@@ -153,6 +174,9 @@ func modelLayout(raw []byte, filename string, mesh *MeshConfig, linked, metadata
 	visited := 0
 	var collect func(int, int) error
 	collect = func(i, depth int) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if depth > 126 {
 			return errors.New("model hierarchy too deep")
 		}

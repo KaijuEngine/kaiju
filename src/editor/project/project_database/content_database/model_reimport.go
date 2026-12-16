@@ -1,6 +1,7 @@
 package content_database
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -65,6 +66,10 @@ func (r *meshReplacement) verify(root *pfs.FileSystem, cc CachedContent) (err er
 // Never allow overwriting companions or unrelated Content files. Removals
 // must be reconciled explicitly so stale references cannot silently retarget.
 func PlanModelReimport(root *pfs.FileSystem, cc CachedContent, opt ModelOptions) (*ProjectImport, ModelDiff, error) {
+	return PlanModelReimportContext(context.Background(), root, cc, opt)
+}
+
+func PlanModelReimportContext(ctx context.Context, root *pfs.FileSystem, cc CachedContent, opt ModelOptions) (*ProjectImport, ModelDiff, error) {
 	var diff ModelDiff
 	ext := strings.ToLower(path.Ext(cc.Path))
 	if cc.Config.Mesh == nil || cc.Config.Type != "Mesh" || cc.Virtual || cc.Missing || (ext != ".glb" && ext != ".gltf") {
@@ -78,7 +83,7 @@ func PlanModelReimport(root *pfs.FileSystem, cc CachedContent, opt ModelOptions)
 		source = cc.Path
 	}
 	rep := &meshReplacement{}
-	p, err := planProjectImport(root, source, cc.Path, rep)
+	p, err := planProjectImport(ctx, root, source, cc.Path, rep)
 	if err != nil {
 		return nil, diff, err
 	}
@@ -104,6 +109,9 @@ func PlanModelReimport(root *pfs.FileSystem, cc CachedContent, opt ModelOptions)
 		doc, err = meshFastDecodeJSON(data)
 	}
 	if err != nil {
+		return nil, diff, err
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, diff, err
 	}
 	parts, err := meshFastGLTFSubmeshes(doc, nil)

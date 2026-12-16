@@ -1,13 +1,13 @@
 package editor_stage_manager
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"reflect"
 
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/stages"
-	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 // Snapshot uses the exact same description that SaveStage serializes. The
@@ -18,6 +18,15 @@ func (m *StageManager) Snapshot() stages.Stage { return m.toStage() }
 // would invalidate references held by the editor's existing undo history.
 // The caller owns the outer history transaction and rolls back on failure.
 func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
+	return m.ApplyStageContext(context.Background(), p, s, new(StageImport))
+}
+
+// ApplyStageContext checks for cancellation between edits. As with ApplyStage
+// the caller must roll back the history transaction on any error.
+func (m *StageManager) ApplyStageContext(ctx context.Context, p *project.Project, s stages.Stage, models *StageImport) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if s.Id != m.stageId {
 		return errors.New("active stage has changed")
 	}
@@ -25,10 +34,12 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 	for _, e := range m.List() {
 		old[e.StageData.Description.Id] = e
 	}
-	var models kaiju_mesh.MeshReader
 	var apply func([]stages.EntityDescription, *StageEntity) error
 	apply = func(list []stages.EntityDescription, parent *StageEntity) error {
 		for _, d := range list {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			kids := d.Children
 			d.Children = nil
 			e := old[d.Id]
@@ -36,7 +47,7 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 			if e == nil {
 				hadMesh := d.Mesh != ""
 				var err error
-				e, err = m.importEntity(m.host, p, parent, &d, &models)
+				e, err = m.importEntity(m.host, p, parent, &d, models)
 				if err != nil {
 					return err
 				}
@@ -51,7 +62,7 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 				if parent != prevParent || !reflect.DeepEqual(prev, d) {
 					change := &descriptionChange{m: m, e: e, project: p, prev: prev, next: d, prevParent: prevParent, nextParent: parent}
 					m.history.Add(change)
-					if err := change.set(d, parent); err != nil {
+					if err := change.set(d, parent, models); err != nil {
 						return err
 					}
 				}
@@ -68,6 +79,9 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 	if len(old) > 0 {
 		deleted := &objectDeleteHistory{m: m}
 		for _, e := range m.List() {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if old[e.StageData.Description.Id] != nil {
 				if m.IsSelected(e) {
 					m.DeselectEntity(e)
@@ -78,7 +92,7 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 		m.history.Add(deleted)
 		deleted.Redo()
 	}
-	return nil
+	return ctx.Err()
 }
 
 type descriptionChange struct {
@@ -91,9 +105,9 @@ type descriptionChange struct {
 
 func (c *descriptionChange) Delete() {}
 func (c *descriptionChange) Exit()   {}
-func (c *descriptionChange) Undo()   { c.set(c.prev, c.prevParent) }
-func (c *descriptionChange) Redo()   { c.set(c.next, c.nextParent) }
-func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity) error {
+func (c *descriptionChange) Undo()   { c.set(c.prev, c.prevParent, new(StageImport)) }
+func (c *descriptionChange) Redo()   { c.set(c.next, c.nextParent, new(StageImport)) }
+func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity, models *StageImport) error {
 	e, m := c.e, c.m
 	from := e.StageData.Description
 	if !reflect.DeepEqual(from.DataBinding, d.DataBinding) {
@@ -123,7 +137,7 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity)
 		e.StageData.ShaderData = nil
 		e.StageData.SnapVertices = nil
 		if d.Mesh != "" {
-			if err := m.spawnLoadedEntity(e, m.host, new(kaiju_mesh.MeshReader)); err != nil {
+			if err := m.spawnLoadedEntity(e, m.host, models); err != nil {
 				return err
 			}
 		}

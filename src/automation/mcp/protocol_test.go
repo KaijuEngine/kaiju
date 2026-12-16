@@ -136,6 +136,45 @@ func TestStdioCancel(t *testing.T) {
 	}
 }
 
+func TestHTTPToolCancellation(t *testing.T) {
+	started := make(chan context.Context, 1)
+	handler := HTTPHandler("secret", func(ctx context.Context, _ string, _ json.RawMessage) (Result, error) {
+		started <- ctx
+		<-ctx.Done()
+		return Result{}, ctx.Err()
+	})
+	post := func(session, body string) int {
+		req := httptest.NewRequestWithContext(t.Context(), "POST", "http://127.0.0.1/mcp", strings.NewReader(body))
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer secret")
+		req.Header.Set("MCP-Protocol-Version", legacyVersion)
+		req.Header.Set("Mcp-Session-Id", session)
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	const cancel = `{"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"a"}}`
+	done := make(chan int, 1)
+	go func() { done <- post("editor", execMessage) }()
+	select {
+	case ctx := <-started:
+		if post("other", cancel) != 202 || ctx.Err() != nil {
+			t.Fatal("another session cancelled the import")
+		}
+		if post("editor", cancel) != 202 || !errors.Is(ctx.Err(), context.Canceled) {
+			t.Fatal("notification failed to cancel the import")
+		}
+	case code := <-done:
+		t.Fatalf("unexpected status %d", code)
+	case <-time.After(3 * time.Second):
+		t.Fatal("request failed to start")
+	}
+	if code := <-done; code != 204 {
+		t.Fatalf("unexpected cancelled response %d", code)
+	}
+}
+
 func TestHTTPValidation(t *testing.T) {
 	handler := HTTPHandler("secret", func(context.Context, string, json.RawMessage) (Result, error) {
 		t.Fatal("invalid request reached handler")

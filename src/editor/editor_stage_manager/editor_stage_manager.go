@@ -33,7 +33,6 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -604,7 +603,7 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	}
 	s := stages.Stage{}
 	s.FromMinimized(ss)
-	var models kaiju_mesh.MeshReader
+	var models StageImport
 	for i := range s.Entities {
 		if _, err := m.importEntity(host, proj, nil, &s.Entities[i], &models); err != nil {
 			return err
@@ -701,10 +700,10 @@ func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, c
 }
 
 func (m *StageManager) importEntityByDescription(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription) (*StageEntity, error) {
-	return m.importEntity(host, proj, parent, desc, new(kaiju_mesh.MeshReader))
+	return m.importEntity(host, proj, parent, desc, new(StageImport))
 }
 
-func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription, models *kaiju_mesh.MeshReader) (*StageEntity, error) {
+func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription, models *StageImport) (*StageEntity, error) {
 	defer tracing.NewRegion("StageManager.importEntityByDescription").End()
 	e := m.AddEntityWithId(desc.Id, desc.Name, matrix.Vec3Zero())
 	e.StageData.Description = *desc
@@ -738,28 +737,19 @@ func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, pa
 	return e, nil
 }
 
-func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, models *kaiju_mesh.MeshReader) error {
+func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, models *StageImport) error {
 	defer tracing.NewRegion("StageManager.spawnLoadedEntity").End()
 	desc := &e.StageData.Description
 	meshId := desc.Mesh
 	materialId := desc.Material
 	textureIds := desc.Textures
-	var km kaiju_mesh.KaijuMesh
-	var err error
-	var builtIn bool
-	meshRef := kaiju_mesh.ParseMeshRef(meshId)
-	if meshRef.Key == "" {
-		km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
+	data, err := models.load(meshId, host)
+	if err != nil {
+		slog.Error("failed to load the mesh data", "id", meshId, "error", err)
+		return err
 	}
-	if !builtIn {
-		km, err = models.Read(meshId, host)
-		if err != nil {
-			slog.Error("failed to load the mesh data", "id", meshId, "error", err)
-			return err
-		}
-	}
-	mesh := host.MeshCache().MeshWithGeometry(meshId, km.Verts, km.Indexes, km.VirtualizedGeometry)
-	e.StageData.SnapVertices = snapVerticesFromMesh(km.Verts)
+	mesh := data.mesh
+	e.StageData.SnapVertices = data.snap
 	if materialId == "" {
 		slog.Warn("no material provided for SpawnMesh, will use fallback material")
 		materialId = assets.MaterialDefinitionBasic
@@ -795,11 +785,13 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 		return errors.New("invalid material shader properties")
 	}
 	e.StageData.Mesh = mesh
-	e.StageData.Bvh = km.GenerateBVH(host.Threads(), &e.Transform, e)
+	if len(data.snap) > 0 {
+		e.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{mesh.Bounds()}, &e.Transform, e)
+	}
 	m.AddBVH(e)
 	shader := e.StageData.ShaderData
-	host.RunOnMainThread(func() {
-		if e.StageData.ShaderData != shader {
+	models.queueDraw(host, func() {
+		if e.StageData.ShaderData != shader || shader.IsDestroyed() {
 			return
 		}
 		host.RunOnRenderThread(func(device *rendering.GPUDevice) {

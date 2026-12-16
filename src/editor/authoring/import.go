@@ -8,7 +8,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 )
 
-func (d *Document) prepareImport(a args) (*db.ProjectImport, error) {
+func (d *Document) prepareImport(ctx context.Context, a args) (*db.ProjectImport, error) {
 	if d.Files == nil || d.Cache == nil {
 		return nil, errors.New("project assets unavailable")
 	}
@@ -28,7 +28,7 @@ func (d *Document) prepareImport(a args) (*db.ProjectImport, error) {
 	}
 	source, _ := a["source"].(string)
 	dest, _ := a["path"].(string)
-	p, err := db.PlanProjectImport(d.Files, source, dest)
+	p, err := db.PlanProjectImportContext(ctx, d.Files, source, dest)
 	if err != nil {
 		return nil, err
 	}
@@ -52,13 +52,17 @@ func (d *Document) prepareImport(a args) (*db.ProjectImport, error) {
 // PlanImport checks source paths, size, companion references and conflicts.
 // It never creates a cache folder, takes a write lock or runs converters.
 func (d *Document) PlanImport(a args) (args, error) {
-	p, err := d.prepareImport(a)
+	return d.PlanImportContext(context.Background(), a)
+}
+
+func (d *Document) PlanImportContext(ctx context.Context, a args) (args, error) {
+	p, err := d.prepareImport(ctx, a)
 	if err != nil {
 		return nil, err
 	}
 	result := args{"source": p.Source, "path": p.Path, "kind": p.Kind, "size": p.Size, "dependencies": p.Dependencies, "revision": p.Revision}
 	if a["metadata"] == true {
-		result["metadata"], err = d.previewModelMetadata(p)
+		result["metadata"], err = d.previewModelMetadata(ctx, p)
 		if err != nil {
 			return nil, err
 		}
@@ -72,13 +76,13 @@ func (d *Document) ImportAsset(ctx context.Context, a args) (args, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	plan, err := d.prepareImport(a)
+	plan, err := d.prepareImport(ctx, a)
 	if err != nil {
 		return nil, err
 	}
 	var metadata args
 	if a["metadata"] == true {
-		metadata, err = d.previewModelMetadata(plan)
+		metadata, err = d.previewModelMetadata(ctx, plan)
 		if err != nil {
 			return nil, err
 		}
