@@ -38,9 +38,9 @@ func describeOperation(op session.Operation) session.Schema {
 			d.Example = op.Usage
 		}
 	case "game.checkpoint":
-		d.Parameters = []session.Field{req("name", "string"), opt("entities", "string[]"), opt("fields", "string[]"), opt("width", "integer"), opt("height", "integer"), opt("tick", "integer"), opt("region", "table")}
+		d.Parameters = []session.Field{req("name", "string"), opt("entities", "string[]"), opt("fields", "string[]"), opt("width", "integer"), opt("height", "integer"), opt("tick", "integer"), opt("region", "table"), opt("hud", "table")}
 		d.Defaults = session.Args{"fields": []string{"active", "position", "rotation", "scale"}}
-		d.ResultFields = []session.Field{width, height, req("tick", "integer"), req("step", "number"), req("entities", "table"), opt("camera", "table")}
+		d.ResultFields = []session.Field{width, height, req("tick", "integer"), req("step", "number"), req("entities", "table"), opt("camera", "table"), opt("hud", "table")}
 		d.Example = `kaiju.game.pause() return kaiju.game.checkpoint{name="start"}`
 	case "game.check_resolutions":
 		d.Parameters = []session.Field{req("name", "string"), req("sizes", "KaijuWindowSize[]"), opt("entities", "string[]"), opt("fields", "string[]"), opt("hud", "table")}

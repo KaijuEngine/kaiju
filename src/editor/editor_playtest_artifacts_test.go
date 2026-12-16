@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"os"
 	"strings"
 	"testing"
@@ -24,11 +25,11 @@ type artifactTestAdapter struct {
 }
 
 func (a artifactTestAdapter) read(args session.Args, capture bool) (mcp.Result, error) {
-	j, err := a.live.playtestJob(args["jobId"])
+	j, err := a.live.playtestJobs(args, capture)
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	return j.readPlaytest(args, capture)
+	return j.read(context.Background(), args, capture)
 }
 func (a artifactTestAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
 	if name != "playtest.results" {
@@ -121,6 +122,69 @@ func TestPlaytestArtifacts(t *testing.T) {
 			t.Errorf("%s: %s, PNG %d, %v", tc.in, data, len(r.PNG), err)
 		}
 	}
+	const sheet = `{"target":"playtest","jobId":"ABC","checkpoints":["west","@final"],"columns":1}`
+	for _, tc := range []struct {
+		tool, input string
+		w, h        int
+	}{
+		{"capture", sheet, cellW, 2 * cellH},
+		{"execute", `{"script":"local r=kaiju.playtest.results{jobId='ABC'}; assert(r.captures.frames.west.checkpoint=='west'); kaiju.render.capture(r.captures.sheet)"}`, 2 * cellW, cellH},
+		{"capture", `{"target":"playtest","jobId":"ABC","checkpoints":["west"],"against":"ABC"}`, 3 * cellW, cellH},
+	} {
+		r, err := h(t.Context(), tc.tool, json.RawMessage(tc.input))
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(r.PNG))
+		if err != nil || cfg.Width != tc.w || cfg.Height != tc.h {
+			t.Fatal(tc, cfg, err)
+		}
+		if tc.tool == "capture" && r.Data.(session.Args)["passed"] != true {
+			t.Fatal(r.Data)
+		}
+	}
+	for _, bad := range []string{`"checkpoints":[]`, `"checkpoints":["west","west"]`, `"checkpoints":["../west"]`, `"checkpoints":["west"],"against":"other"`, `"checkpoints":["west"],"maxError":0.1`, `"checkpoints":["west"],"columns":5`, `"checkpoints":["west"],"checkpoint":"west"`} {
+		if _, err := h(t.Context(), "capture", json.RawMessage(`{"target":"playtest","jobId":"ABC",`+bad+`}`)); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	// Compare a second retained job against the first. A pixel difference
+	// may be tolerated, but a different simulation tick must still fail.
+	const second = "build/playtests/SECOND"
+	if err := root.MkdirAll(second+"/frames", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile(second+"/frames/west.png", final, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		tick      int
+		tolerance float64
+		pass      bool
+	}{
+		{17, 0, false}, {17, 1, true}, {18, 1, false},
+	} {
+		report, err := json.Marshal(playtestReport{Result: checkpointFixture(t, "west", tc.tick, 20)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := root.WriteFile(second+"/report.json", report, 0600); err != nil {
+			t.Fatal(err)
+		}
+		ed.buildJobs.finish(buildJob{ID: "SECOND", action: ActionEditorRunPlaytest, artifacts: &playtestArtifacts{
+			root: root, report: sha256.Sum256(report), frames: map[string][sha256.Size]byte{"west": sha256.Sum256(final)},
+		}}, nil)
+		request, _ := json.Marshal(session.Args{"target": "playtest", "jobId": "SECOND", "checkpoints": []string{"west"}, "against": "ABC", "maxError": tc.tolerance})
+		r, err := h(t.Context(), "capture", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := r.Data.(session.Args)
+		f := meta["frames"].([]session.Args)[0]
+		if meta["passed"] != tc.pass || f["changedPixels"] != 1 || f["stateMatch"] != (tc.tick == 17) {
+			t.Fatal(meta)
+		}
+	}
 	if err := out.WriteFile("frames/extra.png", final, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +208,9 @@ func TestPlaytestArtifacts(t *testing.T) {
 	ed.ProjectFileSystem().Root = root
 	if err := out.WriteFile("final.png", west, 0600); err != nil {
 		t.Fatal(err)
+	}
+	if _, err := h(t.Context(), "capture", json.RawMessage(sheet)); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatal("accepted altered frame in sheet", err)
 	}
 	if err := out.WriteFile("report.json", []byte("{}"), 0600); err != nil {
 		t.Fatal(err)

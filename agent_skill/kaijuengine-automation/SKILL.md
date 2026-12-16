@@ -69,6 +69,11 @@ Use `KAIJU_MCP_TOKEN` for attachment or bearer authentication for direct HTTP
 at `/mcp`. Keep credentials out of commands and files. The editor owns the
 write lock and grants for an open project.
 
+For Go code, check the `sdk` capability. Try
+`kaiju.sdk.search{query="dynamic mesh",limit=5}` and
+`kaiju.sdk.describe{symbol="rendering.MeshCache.DynamicMesh"}`.
+Read the project's actual signatures and Go comments before coding.
+
 ## Inspect, edit and check
 
 Search `help` for `stage.create.sound`, `audio` or `stage.create.reference`. Read the

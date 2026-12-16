@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"maps"
 	"path/filepath"
 	"regexp"
 	"strings"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/build"
 )
 
 const (
@@ -31,6 +33,7 @@ type checkpointRequest struct {
 	Tick             *uint64
 	Entities, Fields []string
 	Region           *CheckpointRegion
+	HUD              session.Args
 }
 
 // CheckpointRegion uses physical pixels from the upper left. Keep the entire
@@ -84,16 +87,23 @@ func (b *batch) checkpoint(data []byte) (any, error) {
 	if b.pausedAt == nil {
 		return nil, errors.New("call game.pause() in this script before game.checkpoint")
 	}
+	if req.HUD != nil && !build.Ai_driver {
+		return nil, errors.New("HUD validation requires game.hud")
+	}
 	if len(req.Fields) == 0 {
 		req.Fields = []string{"active", "position", "rotation", "scale"}
 	}
 	for _, field := range req.Fields {
 		switch field {
-		case "active", "position", "rotation", "scale", "children", "velocity", "awake":
+		case "active", "position", "rotation", "scale", "children", "velocity", "awake", "render":
 		default:
 			return nil, fmt.Errorf("unsupported checkpoint field %q", field)
 		}
 	}
+	return b.captureCheckpoint(req, true)
+}
+
+func (b *batch) captureCheckpoint(req checkpointRequest, retry bool) (any, error) {
 	type snapshot struct {
 		state session.Args
 		err   error
@@ -116,7 +126,29 @@ func (b *batch) checkpoint(data []byte) (any, error) {
 	}
 	size := image.Data.(session.Args)
 	if size["width"] != snap.state["width"] || size["height"] != snap.state["height"] {
-		return nil, errors.New("framebuffer changed while capturing checkpoint")
+		// A logical resize may finish before the renderer publishes the new
+		// framebuffer. Discard the mismatched pair and re-sample once at the
+		// same simulation tick, without injecting input or stepping the game.
+		if retry {
+			tick := snap.state["tick"].(uint64)
+			req.Tick = &tick
+			return b.captureCheckpoint(req, false)
+		}
+		return nil, fmt.Errorf("checkpoint %s: framebuffer changed from %dx%d to %dx%d during capture", req.Name, snap.state["width"], snap.state["height"], size["width"], size["height"])
+	}
+	result := snap.state
+	if req.HUD != nil {
+		hud, err := b.execute("game.hud", req.HUD)
+		if err != nil {
+			return nil, err
+		}
+		// Keep the live HUD frame for callers of check_resolutions. Only the
+		// persisted state must ignore host frames at the same simulation tick.
+		result = maps.Clone(snap.state)
+		result["hud"] = hud
+		stable := maps.Clone(hud.(session.Args))
+		delete(stable, "frame")
+		snap.state["hud"] = stable
 	}
 	b.imageBytes += len(image.PNG)
 	if b.imageBytes > MaxCheckpointBytes {
@@ -126,7 +158,7 @@ func (b *batch) checkpoint(data []byte) (any, error) {
 		b.checkpoints = make(map[string]checkpoint)
 	}
 	b.checkpoints[req.Name] = checkpoint{snap.state, image.PNG}
-	return snap.state, nil
+	return result, nil
 }
 
 // Read all gameplay data in one main-thread callback. The relative clock omits
@@ -149,12 +181,17 @@ func (d *driver) checkpointState(start simulationStatus, req checkpointRequest, 
 	}
 	entities := session.Args{}
 	for _, id := range req.Entities {
-		values, err := entityOperation(h, id, "game.entity", nil)
+		entity, err := lookupEntity(h, id)
 		if err != nil {
 			return nil, err
 		}
+		values := describeEntity(h, entity)
 		selected := session.Args{}
 		for _, field := range req.Fields {
+			if field == "render" {
+				selected[field] = inspectDrawings(h, entity)
+				continue
+			}
 			v, ok := values[field]
 			if !ok {
 				return nil, fmt.Errorf("entity %q lacks %s", id, field)

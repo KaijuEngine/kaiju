@@ -16,6 +16,8 @@ Direct inspection includes the absolute project root. Lua `kaiju.session()` omit
 | --- | --- |
 | `{"query":"operations.describe","params":{"name":"stage.create.sound"}}` | Operation schema and topic fields, including sound defaults |
 | `{"query":"editor.state"}` | Live workspace, Stage status, camera and capture readiness |
+| `{"query":"sdk.search","params":{"query":"dynamic mesh","limit":5}}` | Ranked exported Go declarations from the active game SDK |
+| `{"query":"sdk.describe","params":{"symbol":"rendering.MeshCache.DynamicMesh"}}` | Signature, import path, source location and Go documentation |
 | `{"query":"capture.targets"}` | PNG targets supported in this session |
 | `{"query":"capture.targets","params":{"target":"studio"}}` | Fields accepted by this renderer, required workspace and setup hints |
 
@@ -133,6 +135,21 @@ See [Live game preview](live_game_preview.md) and
 [Audio diagnostics](audio_diagnostics.md) for camera snapshots, event
 history and temporary mixer controls.
 
+### Look up Go code in the project SDK
+
+In an editor or headless session with the `sdk` capability, use `inspect` as above or combine queries in Lua.
+
+```lua
+local sdk = kaiju.sdk
+local hits = sdk.search{query="dynamic mesh", limit=5}
+if hits.total == 0 then return hits end
+return sdk.describe{symbol=hits.matches[1].symbol}
+```
+
+Search matches all whitespace-separated terms, ignoring case. It ranks names ahead of import paths, signatures and comments. The default limit is 10, with a maximum of 50. Use a package-qualified symbol or a full import path such as `kaijuengine.com/rendering.MeshCache.DynamicMesh` for ambiguous names. A type lists its members. Describe a member to read its own comment. Examples come directly from Go doc comments when present.
+
+The first request parses the project's game module for the host OS and architecture with the debug tag and CGO off. It skips tests, internal packages, editor code, nested modules and vendored dependencies. The index describes source declarations and preserves generic parameters. It does not run a compiler or infer promoted methods. Source locations are relative to the SDK root. Managed SDKs reuse the index for the selected pin. For embedded and custom SDKs, the next request checks file names, sizes and modification times. Reconnect if an external sync preserves all three.
+
 ### Run a saved playtest
 
 Create `Playtest/default.lua` in a trusted project. Choose **File → Run playtest**. A single route runs immediately. With multiple routes the menu lists the files. The command palette and MCP use `default` or the sole route when no profile is supplied. Names accept 1–64 letters, digits, underscores or hyphens. The editor launches only the chosen project's game. It owns a private game connection and closes that process when the test finishes.
@@ -176,8 +193,40 @@ Retrieve the saved report and frames through the same attached editor, including
 | inspect | `{"query":"playtest.results","params":{"jobId":"JOB"}}` |
 | capture | `{"target":"playtest","jobId":"JOB"}` |
 | capture | `{"target":"playtest","jobId":"JOB","checkpoint":"start"}` |
+| capture | `{"target":"playtest","jobId":"JOB","checkpoints":["start","moved","@final"],"columns":2}` |
+| capture | `{"target":"playtest","jobId":"JOB","checkpoints":["start","moved"],"against":"BASE_JOB","maxError":0.005}` |
 
 Read `result.report`, `result.final` and `result.checkpoints` before requesting a frame. Use a returned checkpoint name without the PNG extension. The Lua equivalent is `kaiju.playtest.results{jobId=id}`. These operations read the saved run without launching a game.
+
+### Review playtest frames
+
+Use the requests under `result.captures` directly with the capture tool. `frames[name]` and `final` fetch original PNGs. When checkpoints exist, `sheet` orders them by simulation tick with ties sorted by name. It adds `@final` if there is room. To select your own order, supply 1–16 unique names in `checkpoints`. Use 1–4 columns or omit this field for an automatic grid. In Lua, this also works with clients whose capture tool schema is out of date.
+
+```lua
+local p = kaiju.params()
+local r = kaiju.playtest.results{jobId=p.jobId}
+local sheet = assert(r.captures.sheet, "No checkpoints in this run")
+sheet.against = p.baselineJobId
+kaiju.render.capture(sheet)
+return r.state
+```
+
+With `against`, each row shows the baseline, current image and difference. Both jobs must have the requested names and matching framebuffer sizes. Metrics use original pixels within the checkpoint region or the entire frame. A row passes when the normalized RGBA RMS is at most `maxError` (0–1, default 0), checkpoint state matches and any requested HUD check passes. The final frame has no recorded state. Read `frames` for per-row measurements and `passed` for the overall outcome, which also requires successful jobs. A mismatch returns a review image. Use the CLI checkpoint workflow for persistent approved baselines.
+
+In the game route, include `render` in `fields` for drawing counts, materials, culling and warnings on selected entities. Use `game.assert_visible` separately for pixel evidence. Add `hud` for label checks. These options require an updated game SDK. Older playtest PNGs can still be reviewed without them.
+
+```lua
+local g = kaiju.game
+g.pause()
+g.step(2)
+local check = g.check_resolutions{
+    name="intro", sizes={{width=1280,height=720},{width=1024,height=768}},
+    entities={"Hero"}, fields={"active","render"}, hud={minContrast=4.5}
+}
+return check.passed
+```
+
+Replace `Hero` with a unique name or ID in the project. Inspect `report.result.checkpoints[name].state` for the camera, tick, selected entity fields and HUD findings at each resolution. Returning the outcome allows the editor to save frames for a failing HUD check.
 
 To expose game-defined values for assertions, implement this optional method on the object registered with `host.SetGame` and rebuild against the updated SDK.
 

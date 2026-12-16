@@ -80,12 +80,7 @@ func (b *batch) checkResolutions(raw []byte) (result any, err error) {
 		return nil, errors.New("simulation is no longer paused")
 	}
 	tick := original.Frame - b.pausedAt.Frame
-	resize := func(ctx context.Context, s sizeXY) error {
-		if _, err := dispatch(ctx, h, func(ch chan resizeResult) {
-			(&resizeCommand{width: s.Width, height: s.Height, settle: 3, reply: ch}).apply(b.d)
-		}); err != nil {
-			return err
-		}
+	checkSize := func(ctx context.Context, s sizeXY) error {
 		after, err := state(ctx)
 		if err != nil {
 			return err
@@ -97,6 +92,14 @@ func (b *batch) checkResolutions(raw []byte) (result any, err error) {
 			return errors.New("simulation advanced during resolution check")
 		}
 		return nil
+	}
+	resize := func(ctx context.Context, s sizeXY) error {
+		if _, err := dispatch(ctx, h, func(ch chan resizeResult) {
+			(&resizeCommand{width: s.Width, height: s.Height, settle: 3, reply: ch}).apply(b.d)
+		}); err != nil {
+			return err
+		}
+		return checkSize(ctx, s)
 	}
 	// Cancellation must not strand the user's window at a test size.
 	defer func() {
@@ -112,7 +115,7 @@ func (b *batch) checkResolutions(raw []byte) (result any, err error) {
 		if err := resize(b.ctx, req.Sizes[i]); err != nil {
 			return nil, err
 		}
-		data, err := json.Marshal(checkpointRequest{Name: name, Tick: &tick, Entities: req.Entities, Fields: req.Fields})
+		data, err := json.Marshal(checkpointRequest{Name: name, Tick: &tick, Entities: req.Entities, Fields: req.Fields, HUD: req.HUD})
 		if err != nil {
 			return nil, err
 		}
@@ -120,12 +123,12 @@ func (b *batch) checkResolutions(raw []byte) (result any, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
+		if err := checkSize(b.ctx, req.Sizes[i]); err != nil {
+			return nil, err
+		}
 		entry := session.Args{"name": name, "window": req.Sizes[i], "state": captured}
 		if req.HUD != nil {
-			hud, err := b.execute("game.hud", req.HUD)
-			if err != nil {
-				return nil, err
-			}
+			hud := captured.(session.Args)["hud"]
 			entry["hud"] = hud
 			passed = passed && hud.(session.Args)["passed"] == true
 		}

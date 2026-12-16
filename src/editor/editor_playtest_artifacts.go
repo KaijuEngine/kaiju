@@ -29,12 +29,40 @@ type playtestArtifacts struct {
 // Authorize on the editor thread, then do all file I/O on the request goroutine.
 func (l *liveAdapter) readPlaytest(ctx context.Context, args session.Args, capture bool) (mcp.Result, error) {
 	v, err := l.main(ctx, func() (any, error) {
-		return l.playtestJob(args["jobId"])
+		return l.playtestJobs(args, capture)
 	})
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	return v.(buildJob).readPlaytest(args, capture)
+	return v.(playtestJobs).read(ctx, args, capture)
+}
+
+type playtestJobs struct {
+	current  buildJob
+	baseline *buildJob
+}
+
+func (l *liveAdapter) playtestJobs(args session.Args, capture bool) (playtestJobs, error) {
+	job, err := l.playtestJob(args["jobId"])
+	if err != nil {
+		return playtestJobs{}, err
+	}
+	jobs := playtestJobs{current: job}
+	if id, ok := args["against"]; capture && ok {
+		base, err := l.playtestJob(id)
+		if err != nil {
+			return playtestJobs{}, fmt.Errorf("baseline: %w", err)
+		}
+		jobs.baseline = &base
+	}
+	return jobs, nil
+}
+
+func (jobs playtestJobs) read(ctx context.Context, args session.Args, capture bool) (mcp.Result, error) {
+	if _, sheet := args["checkpoints"]; capture && sheet {
+		return jobs.sheet(ctx, args)
+	}
+	return jobs.current.readPlaytest(args, capture)
 }
 
 func (l *liveAdapter) playtestJob(arg any) (buildJob, error) {
@@ -66,7 +94,7 @@ func (job buildJob) readPlaytest(args session.Args, capture bool) (mcp.Result, e
 	if capture {
 		for key := range args {
 			if key != "target" && key != "jobId" && key != "checkpoint" {
-				return mcp.Result{}, errors.New("playtest capture accepts only target, jobId and optional checkpoint")
+				return mcp.Result{}, errors.New("playtest capture expects jobId and optional checkpoint, or checkpoints for a sheet")
 			}
 		}
 		meta["target"] = "playtest"
@@ -109,6 +137,7 @@ func (job buildJob) readPlaytest(args session.Args, capture bool) (mcp.Result, e
 		names := slices.AppendSeq([]string{}, maps.Keys(a.frames))
 		slices.Sort(names)
 		meta["report"], meta["final"], meta["checkpoints"] = json.RawMessage(raw), haveFinal, names
+		meta["captures"] = job.captureRequests(names, haveFinal, raw)
 		return mcp.Result{Data: meta}, nil
 	}
 	cfg, err := png.DecodeConfig(bytes.NewReader(raw))

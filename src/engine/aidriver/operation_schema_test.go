@@ -16,6 +16,7 @@ func TestGameOperationDiscovery(t *testing.T) {
 		assert(s.defaults.frames==1 and s.parameters[1].optional and not s.undoable)
 		assert(kaiju.describe('game.checkpoint').schema.defaults.fields[1]=='active')
 		assert(kaiju.describe('game.checkpoint').schema.parameters[7].name=='region')
+		assert(kaiju.describe('game.checkpoint').schema.parameters[8].name=='hud')
 		assert(kaiju.describe('game.check_resolutions').schema.classes.KaijuWindowSize[1].name=='width')
 		assert(kaiju.describe('game.inspect_entity').schema.parameters[2].name=='name')
 		assert(kaiju.describe('game.assert_entity').schema.parameters[3].name=='active')

@@ -25,6 +25,8 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("sdk.search", session.Read, "kaiju.sdk.search{query='dynamic mesh',limit=10} ranks exported Go declarations by symbol, import path, signature and Go documentation in the project's active SDK. Use a returned symbol with sdk.describe.", sdkLookup),
+	table("sdk.describe", session.Read, "kaiju.sdk.describe{symbol='rendering.MeshCache.DynamicMesh'} returns the game SDK signature, Go comment including documented examples, members and module-relative source location. Qualify ambiguous names with the import path.", sdkLookup),
 	table("stage.plan_collision", session.Read, "kaiju.stage.plan_collision{id='Counter'} previews local mesh bounds as a box collider. Returns components, existing and locked. Optional padding per side, descendants (default true for empty nodes).", collisionBounds),
 	table("stage.generate_collision", session.Edit, "kaiju.stage.generate_collision{id='Counter'} fits a rigidbody box. Same options as stage.plan_collision. Use replace=true to refit an existing shape.", collisionBounds),
 	table("stage.references", session.Read, "kaiju.stage.references{} reports roles, target IDs and issues. Create with s:create('reference',{fields={Role='Player',Target=e.id}}). Many=true for lists. Optional Component and Trigger constraints.", inspectReferences),
@@ -198,17 +200,14 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	if m.Effect == session.Save && !b.p.Save {
 		return nil, errors.New("save permission required")
 	}
-	// Effect edits need the project index, never a clone of the stage.
+	// Project reads and effect edits don't need to clone the Stage.
+	if strings.HasPrefix(name, "sdk.") {
+		return m.run(b, name, a)
+	}
 	if strings.HasPrefix(name, "vfx.") {
 		if b.effect.project == nil {
 			var err error
-			if live, ok := b.a.(interface {
-				VFXProject(context.Context) (*Document, error)
-			}); ok {
-				b.effect.project, err = live.VFXProject(b.ctx)
-			} else {
-				b.effect.project, err = b.a.Snapshot(b.ctx)
-			}
+			b.effect.project, err = b.projectSnapshot()
 			if err != nil {
 				return nil, err
 			}
@@ -237,4 +236,13 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 		b.dirty = true
 	}
 	return v, err
+}
+
+func (b *batch) projectSnapshot() (*Document, error) {
+	if live, ok := b.a.(interface {
+		ProjectSnapshot(context.Context) (*Document, error)
+	}); ok {
+		return live.ProjectSnapshot(b.ctx)
+	}
+	return b.a.Snapshot(b.ctx)
 }

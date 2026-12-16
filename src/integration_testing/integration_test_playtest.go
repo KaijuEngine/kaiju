@@ -55,6 +55,9 @@ func integrationPlaytest(host *engine.Host) {
 				return result
 			}
 			invoke("inspect", session.Args{"query": "session"})
+			invoke("execute", session.Args{"script": `local sdk=kaiju.sdk
+				local r=sdk.search{query="engine.Host",limit=1}
+				assert(sdk.describe{symbol=r.matches[1].symbol}.importPath=="kaijuengine.com/engine")`})
 			invoke("help", session.Args{"query": "editor.runPlaytest"})
 			invoke("execute", session.Args{"script": "kaiju.viewport.camera{width=640,height=360}"})
 			preview, err := call(ctx, "capture", json.RawMessage(`{"target":"editor","settle":5}`))
@@ -72,6 +75,7 @@ func integrationPlaytest(host *engine.Host) {
 			if err := os.WriteFile(filepath.Join(root, "build", "playtest-viewport.png"), viewport.PNG, 0600); err != nil {
 				panic(err)
 			}
+			var baseline string
 			run := func(profile string, want string) {
 				args := fmt.Sprintf("('editor.runPlaytest',{profile=%q})", profile)
 				invoke("execute", session.Args{"script": "assert(actions.can_run" + args + ".ok)"})
@@ -113,6 +117,26 @@ func integrationPlaytest(host *engine.Host) {
 						checkFrame(session.Args{"target": "playtest", "jobId": id}, "final.png")
 						for _, checkpoint := range result["checkpoints"].([]any) {
 							checkFrame(session.Args{"target": "playtest", "jobId": id, "checkpoint": checkpoint}, "frames/"+checkpoint.(string)+".png")
+						}
+						if opts, ok := result["captures"].(session.Args)["sheet"].(session.Args); ok && want == "succeeded" {
+							if baseline != "" {
+								opts["against"] = baseline
+							}
+							raw, err := json.Marshal(opts)
+							if err != nil {
+								panic(err)
+							}
+							sheet, err := call(ctx, "capture", raw)
+							if err != nil {
+								panic(err)
+							}
+							if len(sheet.PNG) == 0 {
+								panic("missing playtest sheet")
+							}
+							if err := os.WriteFile(filepath.Join(dir, "sheet.png"), sheet.PNG, 0600); err != nil {
+								panic(err)
+							}
+							baseline = id.(string)
 						}
 						return
 					}

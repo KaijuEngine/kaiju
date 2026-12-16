@@ -194,7 +194,7 @@ func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error)
 	return v.(*authoring.Document), nil
 }
 
-func (l *liveAdapter) VFXProject(ctx context.Context) (*authoring.Document, error) {
+func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) {
 		return &authoring.Document{Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
 	})

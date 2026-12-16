@@ -51,6 +51,15 @@ func TestCheckpointClockAndEntities(t *testing.T) {
 		t.Fatal("accepted clipped rectangle")
 	}
 	req.Region = nil
+	req.Fields = []string{"render"}
+	rendered, err := d.checkpointState(start, req, 1280, 720)
+	if err != nil {
+		t.Fatal(err)
+	}
+	diag := rendered["entities"].(session.Args)["Velvet"].(session.Args)["render"].(diagnostic)
+	if diag.ID != "hero" || len(diag.Warnings) == 0 {
+		t.Fatal(diag)
+	}
 	req.Entities = []string{"missing"}
 	if _, err := d.checkpointState(start, req, 1280, 720); err == nil {
 		t.Fatal("accepted missing entity")

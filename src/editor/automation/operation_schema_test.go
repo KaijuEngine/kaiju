@@ -47,6 +47,8 @@ func TestOperationDiscovery(t *testing.T) {
     assert(op.schema.classes.KaijuVec3[1].name=="x")
     assert(kaiju.operations.describe{name="stage.create.sound"}.topics[1].fields.Volume==1)
     assert(kaiju.describe("input.save").schema.classes.KaijuInputBinding[1].name=="key")
+    assert(kaiju.describe("sdk.search").schema.defaults.limit==10)
+    assert(kaiju.describe("sdk.describe").schema.parameters[1].name=="symbol")
     local review=kaiju.describe("assets.reimport").schema.parameters
     assert(review[5].name=="metadata" and review[5].optional)
     assert(review[6].name=="revision" and not review[6].optional)

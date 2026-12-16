@@ -37,6 +37,13 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "sdk.search":
+		d.Example = `return kaiju.sdk.search{query="dynamic mesh",limit=5}`
+		d.Defaults = session.Args{"limit": 10}
+		d.ResultFields = []luaField{field("total", "integer"), field("matches", "table[]")}
+	case "sdk.describe":
+		d.Example = `return kaiju.sdk.describe{symbol="rendering.MeshCache.DynamicMesh"}`
+		d.ResultFields = []luaField{field("symbol", "string"), field("kind", "string"), field("importPath", "string"), field("signature", "string"), opt("doc", "string"), opt("members", "string[]"), field("file", "string"), field("line", "integer")}
 	case "stage.create":
 		d.Parameters = append([]luaField{field("kind", "string")}, classes["KaijuCreateOptions"]...)
 		d.Example = stage + `return s:create("cube",{name="Box"})`
@@ -96,7 +103,7 @@ func describeOperation(op session.Operation) session.Schema {
 	case "playtest.results":
 		d.Parameters = []luaField{field("jobId", "string")}
 		d.Returns = "table"
-		d.ResultFields = []luaField{field("jobId", "string"), field("state", "string"), field("report", "table"), field("final", "boolean"), field("checkpoints", "string[]")}
+		d.ResultFields = []luaField{field("jobId", "string"), field("state", "string"), field("report", "table"), field("final", "boolean"), field("checkpoints", "string[]"), field("captures", "table")}
 	case "editor.state":
 		d.Returns = "table"
 		d.Parameters = []luaField{}

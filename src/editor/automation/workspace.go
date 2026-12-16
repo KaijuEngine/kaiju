@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/authoring/sdkdoc"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/rendering"
 )
@@ -39,7 +40,7 @@ var editorOperations = []session.Operation{
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
 	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}), actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}) or actions.run('editor.runPlaytest',{profile='default'}) for Playtest/default.lua. Poll action.data.jobId with actions.status."},
 	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, testing, succeeded or failed), revision, paths, playtest report and error. For an interactive instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
-	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} or inspect playtest.results with params.jobId returns jobId, state, report, final (boolean) and checkpoint names in checkpoints for a completed editor.runPlaytest. Capture target playtest with jobId for the final PNG or add checkpoint for a named frame."},
+	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} returns the completed editor.runPlaytest report and ready capture options in captures.final, captures.frames[name] and captures.sheet when available. Pass captures.sheet to kaiju.render.capture for labeled checkpoints. Set against to a baseline jobId for state, RMS and pixel differences."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
 	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
@@ -95,7 +96,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression")
+	caps = append(caps, "render.regression", "sdk")
 	for _, m := range documentMethods {
 		register(m)
 	}
@@ -117,7 +118,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			register(m)
 		}
 		caps = append(caps, "material.live", "ui.live")
-		caps = append(caps, "viewport", "capture", "actions", "vfx.live", "playtest.results")
+		caps = append(caps, "viewport", "capture", "actions", "vfx.live", "playtest.results", "playtest.sheet")
 		register(table("vfx.context", session.Command, "kaiju.vfx.context{entity='stage-entity-id',joint='12',volume=true,environment='empty'} follows an entity or animated joint in the active VFX workspace. Omit entity to use world origin. Volume defaults to false. Set environment to empty, floor, auto or stage, or omit it to keep the current preview environment.", effectCall))
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
@@ -202,6 +203,7 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	sdkCache      sdkdoc.Cache
 	live          bool
 	uiPreview     uiDraft
 	uiVariations  map[string]uiVariation
@@ -215,6 +217,7 @@ type workspace struct {
 	methods       map[string]method
 }
 type batch struct {
+	sdk      *sdkdoc.Index
 	material materialDraft
 	// A draft can queue one publication, executed only after a successful script.
 	publish        func() (any, error)

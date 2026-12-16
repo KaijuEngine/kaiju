@@ -57,6 +57,7 @@ func TestCaptureTargetDiscovery(t *testing.T) {
 	}
 	run(t, editor, `local s=kaiju.editor.state()
  assert(s.workspace=="stage" and s.captures.viewport.ready and s.captures.playtest.ready)
+ assert(s.captures.playtest.types.checkpoints=="array" and s.captures.playtest.types.against=="string")
  assert(s.captures.studio.ready==false and s.captures.geometry==nil)
  assert(s.captures.camera_preview.ready==false)`)
 	live.workspace = "material"

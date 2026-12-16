@@ -101,6 +101,8 @@ func extensionClasses() map[string][]luaField {
 		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
 		"KaijuID":             {field("id", "string")},
 		"KaijuPlaytestJob":    {field("jobId", "string")},
+		"KaijuSDKSearch":      {field("query", "string"), opt("limit", "integer")},
+		"KaijuSDKSymbol":      {field("symbol", "string")},
 		"KaijuCollisionFit":   {field("id", "string"), opt("type", "'box'"), opt("descendants", "boolean"), opt("padding", "number"), opt("replace", "boolean")},
 		"KaijuTime":           {field("id", "string"), field("time", "number")},
 		"KaijuTimeline":       {field("id", "string"), opt("name", "string"), opt("mode", "'once'|'loop'|'pingpong'"), opt("speed", "number"), opt("autoplay", "boolean"), opt("duration", "number"), opt("keyframes", "KaijuKey[]")},
@@ -194,6 +196,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			return []luaFunction{fn("kaiju.stage.references", "table")}
 		case "playtest.results":
 			options, result, optional = "KaijuPlaytestJob", "table", false
+		case "sdk.search":
+			options, result, optional = "KaijuSDKSearch", "table", false
+		case "sdk.describe":
+			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
 		case "input.validate":

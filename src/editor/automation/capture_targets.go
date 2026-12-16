@@ -72,7 +72,7 @@ func (b *batch) captureTargets(state Args) Args {
 	studio["workspaces"] = []string{"material"}
 	studio["responseSheet"] = responseSheet
 	add("vfx", vfx+" overdraw qualityPercent resolution profileFrames gpuBudgetMs maxError settle", state["workspace"] == "vfx" && state["previewReady"] == true, "Preview an effect in VFX.")["workspaces"] = []string{"vfx"}
-	job := add("playtest", "jobId checkpoint", b.p.Save && b.p.Build && b.p.Launch && state["playtestAllowed"] != false, "Use a completed editor.runPlaytest job ID. Omit checkpoint for the final frame.")
+	job := add("playtest", "jobId checkpoint checkpoints columns against maxError", b.p.Save && b.p.Build && b.p.Launch && state["playtestAllowed"] != false, "Use playtest.results.captures for the final frame, a checkpoint or a labeled sheet. With checkpoints, use columns or compare against another jobId with optional maxError.")
 	job["required"] = []string{"jobId"}
 	job["requires"] = []string{"save", "build", "launch"}
 	return targets
