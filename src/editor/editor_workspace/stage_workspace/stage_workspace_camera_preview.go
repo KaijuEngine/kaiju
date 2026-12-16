@@ -48,11 +48,16 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 		area.height -= 32 * w.Host.UIScale()
 	}
 	inset := w.Host.Window.ScalePixels(stageCameraPreviewInsetX)
-	scale := min(w.Host.UIScale(), (area.width-2*inset)/260, (area.height-2*inset)/146)
-	if scale <= 0 {
+	aspect := w.stageView.CameraPreviewAspect()
+	width := min(260*w.Host.UIScale(), 160*w.Host.UIScale()*aspect)
+	if pw, _ := w.stageView.CameraPreviewSize(); pw > 0 {
+		width = area.width * .58
+	}
+	width = min(width, area.width-2*inset, (area.height-2*inset)*aspect)
+	if width <= 0 {
 		return
 	}
-	size := matrix.NewVec2(260, 146).Scale(scale)
+	size := matrix.NewVec2(width, width/aspect)
 	applyStageWorkspaceUIBounds(p.image.Base(), stageWorkspaceUIBounds{
 		left:   area.left + area.width - inset - size.X(),
 		top:    area.top + area.height - inset - size.Y(),

@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/audio"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -44,6 +45,7 @@ func init() {
 
 type StageWorkspace struct {
 	common_workspace.CommonWorkspace
+	audioPreview     audio.VoiceHandle
 	ed               editor_workspace.WorkspaceEditorInterface
 	stageView        *editor_stage_view.StageView
 	pageData         WorkspaceUIData
@@ -209,6 +211,7 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Shutdown").End()
 	w.closeDiagnostics()
 	w.contentUI.contentLoader.Stop()
@@ -258,6 +261,7 @@ func (w *StageWorkspace) Open() {
 }
 
 func (w *StageWorkspace) Close() {
+	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Close").End()
 	w.closeDiagnostics()
 	w.isOpen = false

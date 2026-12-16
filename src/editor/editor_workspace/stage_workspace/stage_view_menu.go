@@ -1,6 +1,7 @@
 package stage_workspace
 
 import (
+	"log/slog"
 	"slices"
 
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
@@ -14,7 +15,7 @@ type viewMenuRow struct{ Action, Title, Icon, Color, Heading string }
 
 func (r viewMenuRow) Toggle() bool {
 	switch r.Action {
-	case "Stats", "Freeze", "Collision", "Navigation":
+	case "GameWide", "GameClassic", "Stats", "Freeze", "Collision", "Navigation":
 		return true
 	}
 	return false
@@ -32,6 +33,8 @@ func stageViewPages() []viewMenuPage {
 		{"Shaded", "Shaded", "\uE40A", tint, "View mode"},
 		{"Wireframe", "Wireframe", "\uE53B", tint, ""},
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, ""},
+		{"GameWide", "Main camera  16:9", "\uE3B0", tint, "Game preview"},
+		{"GameClassic", "Main camera  4:3", "\uE3B0", tint, ""},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays"},
 		{"Navigation", "Navigation", "\uE55B", tint, ""},
 		stats,
@@ -185,7 +188,8 @@ func (w *StageWorkspace) styleViewMenu() {
 		classes = append(classes, "noDetails")
 	}
 	w.Doc.SetElementClassesWithoutApply(m.page, classes...)
-	toggles := map[string]bool{"Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
+	pw, _ := w.stageView.CameraPreviewSize()
+	toggles := map[string]bool{"GameWide": pw == 1280, "GameClassic": pw == 1024, "Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
 	for _, row := range m.rows {
 		key := row.Attribute("data-action")
 		classes := []string{"viewRow"}
@@ -289,7 +293,20 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		o.collision = !o.collision
 	case "Navigation":
 		o.navigation = !o.navigation
+	case "GameWide", "GameClassic":
+		width, height := 1280, 720
+		if row.Attribute("data-action") == "GameClassic" {
+			width, height = 1024, 768
+		}
+		if current, _ := w.stageView.CameraPreviewSize(); current == width {
+			width, height = 0, 0
+		}
+		if !w.stageView.PinCameraPreview(width, height) {
+			slog.Warn("Set IsMainCamera on a Stage camera to pin a game preview")
+		}
+		w.closeViewMenu()
 	case "Reset":
+		w.stageView.PinCameraPreview(0, 0)
 		o.showStats, o.collision, o.navigation, o.compare = false, false, false, false
 		o.fraction = .5
 		view.SetGeometryFrozen(false)

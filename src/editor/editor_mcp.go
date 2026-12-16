@@ -406,6 +406,16 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return job, nil
 		case "selection":
 			return stageEntityIDs(m.Selection()), nil
+		case "viewport.camera":
+			var size struct{ Width, Height int }
+			data, err := json.Marshal(args)
+			if err != nil || json.Unmarshal(data, &size) != nil || len(args) > 0 && (len(args) != 2 || size.Width < 64 || size.Height < 64 || size.Width > 4096 || size.Height > 4096) {
+				return nil, errors.New("provide width and height in 64..4096, or {} to unpin")
+			}
+			if !ed.stageView.PinCameraPreview(size.Width, size.Height) {
+				return nil, errors.New("no main camera in stage")
+			}
+			return true, nil
 		case "viewport.mode":
 			mode, _ := args["mode"].(string)
 			kind, _ := ed.stageView.ActiveViewportKind()
@@ -483,6 +493,8 @@ func (l *liveAdapter) authorize(id editor_action.ActionID) error {
 		}
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,
+		ActionStageSpawnSound, ActionStageSpawnMusic, ActionStagePreviewAudio, ActionStageStopAudio,
+		ActionStageSpawnPatrol, ActionStageSpawnCover, ActionStageSpawnPickup,
 		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
 		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageRemoveFromParent,
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,

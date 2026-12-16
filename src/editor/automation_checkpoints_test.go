@@ -29,6 +29,22 @@ func checkpointFixture(t *testing.T, name string, tick int, red byte) session.Ar
 	}}}
 }
 
+func TestCheckpointCameraSignedZero(t *testing.T) {
+	before := []byte(`{"view":[-0,0],"name":"-0","tick":9007199254740992}`)
+	if !equalCheckpointState(before, []byte(`{"view":[0,-0],"name":"-0","tick":9007199254740992}`)) {
+		t.Fatal("signed camera zeros changed the checkpoint")
+	}
+	for _, after := range []string{
+		`{"view":[0,0],"name":"0","tick":9007199254740992}`,
+		`{"view":[0,0],"name":"-0","tick":9007199254740993}`,
+		`{"view":[0,1e-9],"name":"-0","tick":9007199254740992}`,
+	} {
+		if equalCheckpointState(before, []byte(after)) {
+			t.Fatal("missed checkpoint difference", after)
+		}
+	}
+}
+
 func TestGameplayCheckpointBaselines(t *testing.T) {
 	dir := t.TempDir()
 	c := checkpointOptions{dir: dir, tolerance: .01}

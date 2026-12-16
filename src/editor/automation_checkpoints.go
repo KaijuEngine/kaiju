@@ -155,7 +155,7 @@ func (c *checkpointOptions) process(data any) error {
 		}
 		before, _ := json.Marshal(expected[name])
 		after, _ := json.Marshal(states[name])
-		if !bytes.Equal(before, after) {
+		if !equalCheckpointState(before, after) {
 			err = errors.Join(err, errors.New("state mismatch (see checkpoints.actual.json)"))
 		}
 		if err != nil {
@@ -169,6 +169,34 @@ func (c *checkpointOptions) process(data any) error {
 		failures = append(failures, writeCheckpoint(root, "checkpoints.actual.json", manifest))
 	}
 	return errors.Join(failures...)
+}
+
+// A different camera basis can flip the sign bit of a zero matrix entry.
+// Keep exact comparisons for labels, large integer IDs and all nonzero values.
+func equalCheckpointState(before, after []byte) bool {
+	if bytes.Equal(before, after) {
+		return true
+	}
+	a := json.NewDecoder(bytes.NewReader(before))
+	b := json.NewDecoder(bytes.NewReader(after))
+	a.UseNumber()
+	b.UseNumber()
+	for {
+		x, errX := a.Token()
+		y, errY := b.Token()
+		if errX != nil || errY != nil {
+			return errX == io.EOF && errY == io.EOF
+		}
+		if x == json.Number("-0") {
+			x = json.Number("0")
+		}
+		if y == json.Number("-0") {
+			y = json.Number("0")
+		}
+		if x != y {
+			return false
+		}
+	}
 }
 
 func readCheckpoint(root *os.Root, name string, maxBytes int64) ([]byte, error) {

@@ -170,6 +170,8 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"resetEffectParameter":    dui.resetEffectParameter,
 		"pasteEntityDataAsNew":    dui.pasteEntityDataAsNew,
 		"pasteEntityData":         dui.pasteEntityData,
+		"previewAudio":            dui.previewAudio,
+		"stopAudio":               func(*document.Element) { dui.workspace.Value().StopAudioPreview() },
 		"copyEntityData":          dui.copyEntityData,
 		"removeEntityData":        dui.removeEntityData,
 		"showColorPicker":         dui.showColorPicker,
@@ -516,7 +518,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	if len(header.Children) > 1 {
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
-			if g.BoundData == nil && !control.HasClass("deleteButton") {
+			if (g.BoundData == nil && !control.HasClass("deleteButton")) || (control.HasClass("audioButton") && !isAudioBinding(g)) {
 				control.UI.Hide()
 			}
 		}
@@ -1261,6 +1263,7 @@ func enumOptionName(fieldName, enumName string) string {
 
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
+	dui.workspace.Value().StopAudioPreview()
 	sel := dui.selection()
 	dui.detailsEmpty.UI.SetVisibility(len(sel) == 0)
 	dui.detailsBody.UI.SetVisibility(len(sel) > 0)

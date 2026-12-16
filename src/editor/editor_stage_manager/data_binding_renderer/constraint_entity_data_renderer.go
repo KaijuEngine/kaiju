@@ -363,27 +363,27 @@ func (g *constraintGizmo) color() matrix.Color {
 
 func constraintDrawWireSphere(host *engine.Host, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
 	mesh := rendering.NewMeshWireSphere(host.MeshCache(), constraintAnchorRadius, 8, 8)
-	return constraintAddWireDrawing(host, mesh, transform, color)
+	return addWireDrawing(host, mesh, transform, color)
 }
 
 func constraintDrawLine(host *engine.Host, key string, a, b matrix.Vec3, color matrix.Color) (rendering.DrawInstance, string, error) {
 	mesh := rendering.NewMeshLine(host.MeshCache(), key, a, b, matrix.ColorWhite())
-	sd, err := constraintAddWireDrawing(host, mesh, nil, color)
+	sd, err := addWireDrawing(host, mesh, nil, color)
 	return sd, key, err
 }
 
 func constraintDrawArc(host *engine.Host, key string, center, axis matrix.Vec3, minDegrees, maxDegrees matrix.Float, color matrix.Color) (rendering.DrawInstance, string, error) {
 	points := constraintArcPoints(center, axis, minDegrees, maxDegrees)
 	mesh := rendering.NewMeshGrid(host.MeshCache(), key, points, matrix.ColorWhite())
-	sd, err := constraintAddWireDrawing(host, mesh, nil, color)
+	sd, err := addWireDrawing(host, mesh, nil, color)
 	return sd, key, err
 }
 
-func constraintAddWireDrawing(host *engine.Host, mesh *rendering.Mesh, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
+func addWireDrawing(host *engine.Host, mesh *rendering.Mesh, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionEdTransformWire)
 	if err != nil {
-		slog.Error("failed to load constraint gizmo wire material", "error", err)
-		return nil, errors.New("failed to load constraint gizmo wire material")
+		slog.Error("failed to load gizmo wire material", "error", err)
+		return nil, errors.New("failed to load gizmo wire material")
 	}
 	sd := shader_data_registry.Create("ed_transform_wire")
 	gsd := sd.(*shader_data_registry.ShaderDataEdTransformWire)

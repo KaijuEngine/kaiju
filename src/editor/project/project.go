@@ -33,6 +33,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
@@ -665,6 +666,10 @@ func (p *Project) discoverEntityData(tags, env []string) ([]codegen.GeneratedTyp
 
 func (p *Project) ensureBuiltInEntityDataBindings() {
 	builtIns := []codegen.GeneratedType{
+		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Patrol{}), gameplay.Patrol{}),
+		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Waypoint{}), gameplay.Waypoint{}),
+		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Cover{}), gameplay.Cover{}),
+		codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(gameplay.Pickup{}), gameplay.Pickup{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_camera.BindingKey(), engine_entity_data_camera.CameraEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),

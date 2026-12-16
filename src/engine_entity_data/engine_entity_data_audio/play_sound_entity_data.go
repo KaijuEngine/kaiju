@@ -8,49 +8,40 @@ package engine_entity_data_audio
 
 import (
 	"log/slog"
-	"time"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine_entity_data/content_id"
 )
 
-var soundBindingKey = ""
+var soundBindingKey = pod.QualifiedNameForLayout(PlaySoundEntityData{})
 
 func init() {
 	engine.RegisterEntityData(PlaySoundEntityData{})
 }
 
 func SoundBindingKey() string {
-	if soundBindingKey == "" {
-		soundBindingKey = pod.QualifiedNameForLayout(PlaySoundEntityData{})
-	}
 	return soundBindingKey
 }
 
 type PlaySoundEntityData struct {
 	SoundId      content_id.Sound
 	DelaySeconds float32
+	Loop         bool
+	Volume       float32 `clamp:"1,0,1" tip:"Gain relative to the category volume"`
+	Trigger      string  `tip:"Leave blank for autoplay or enter a game event name"`
+	Radius       float32 `tip:"Fade to silence at this distance from the camera, zero for global"`
 }
 
 func (c PlaySoundEntityData) Init(e *engine.Entity, host *engine.Host) {
-	adb := host.AssetDatabase()
-	if !adb.Exists(string(c.SoundId)) {
-		slog.Error("the sound could not be found", "id", c.SoundId)
+	if host.Audio() == nil || c.SoundId == "" {
 		return
 	}
-	a := host.Audio()
-	clip, err := a.LoadSound(adb, string(c.SoundId))
+	clip, err := host.Audio().LoadSound(host.AssetDatabase(), string(c.SoundId))
 	if err != nil {
-		slog.Error("failed to load the sound clip", "id", c.SoundId, "error", err)
+		slog.Error("failed to load sound clip", "id", c.SoundId, "error", err)
 		return
 	}
-	if c.DelaySeconds <= 0 {
-		a.Play(clip)
-	} else {
-		ms := c.DelaySeconds * 1000
-		host.RunAfterTime(time.Millisecond*time.Duration(ms), func() {
-			a.Play(clip)
-		})
-	}
+	player := &Player{Clip: clip, loop: c.Loop, volume: c.Volume, trigger: c.Trigger, delay: c.DelaySeconds, radius: c.Radius}
+	player.attach(host, e, SoundBindingKey())
 }

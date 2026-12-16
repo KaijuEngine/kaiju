@@ -119,7 +119,7 @@ func TestCameraPreviewCameraUsesRuntimeCameraUp(t *testing.T) {
 	entity.Transform.SetupRawTransform()
 	entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
 
-	camera := cameraPreviewCameraFromBinding(entity, cameraPreviewTestBinding(), 16, 9, 160, 90)
+	camera := cameraPreviewCameraFromBinding(entity, cameraPreviewTestBinding(), 16, 9)
 
 	if !matrix.Vec3ApproxTo(camera.Up(), matrix.Vec3Up(), 0.0001) {
 		t.Fatalf("preview camera up = %v, want %v", camera.Up(), matrix.Vec3Up())
@@ -131,4 +131,31 @@ func cameraPreviewTestBinding() *entity_data_binding.EntityDataEntry {
 	entry := entity_data_binding.ToDataBinding("", &data)
 	entry.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
 	return &entry
+}
+
+func TestMainCameraPreviewMatchesRuntimeAfterResize(t *testing.T) {
+	entity := &editor_stage_manager.StageEntity{}
+	entity.Transform.SetupRawTransform()
+	entity.Transform.SetPosition(matrix.Vec3{0, 21, 21})
+	entity.Transform.SetRotation(matrix.Vec3{-43.83086, 0, 0})
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	data.Type = engine_entity_data_camera.CameraTypeOrthographic
+	data.IsMainCamera = true
+	data.FitViewport = true
+	data.Width, data.Height = 22.4, 14.55
+	b := entity_data_binding.ToDataBinding("", &data)
+	b.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
+	for _, size := range [][2]float32{{1280, 720}, {1024, 768}} {
+		w, h := size[0], size[1]
+		preview := cameraPreviewCameraFromBinding(entity, &b, w, h)
+		game := data.NewCamera(&entity.Transform, w, h)
+		if preview.Projection() != game.Projection() || preview.View() != game.View() ||
+			preview.Width() < 22.399 || preview.Height() < 14.549 || !matrix.ApproxTo(preview.Width()/preview.Height(), w/h, .0001) {
+			t.Fatalf("preview mismatch at %v: %v by %v", size, preview.Width(), preview.Height())
+		}
+		want := matrix.Vec3{0, .84 - 21, -21}.Normal()
+		if !matrix.Vec3ApproxTo(game.LookAt().Subtract(game.Position()).Normal(), want, .001) {
+			t.Fatalf("target direction %v want %v", game.LookAt().Subtract(game.Position()), want)
+		}
+	}
 }

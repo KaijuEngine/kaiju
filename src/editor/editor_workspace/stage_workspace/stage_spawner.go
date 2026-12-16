@@ -195,6 +195,8 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		}
 	case content_database.Effect:
 		w.spawnEffect(cc, hit)
+	case content_database.Sound, content_database.Music:
+		w.spawnAudio(cc, hit)
 	default:
 		slog.Error("dropping this type of content into the stage is not supported",
 			"id", cc.Id(), "type", cc.Config.Type)
@@ -238,6 +240,10 @@ func (w *StageWorkspace) spawnTemplate(cc *content_database.CachedContent, hit m
 		}
 	}
 	attachData(e)
+	// SpawnTemplate selects the root before its binding renderers exist.
+	if man.IsSelected(e) {
+		data_binding_renderer.Show(weak.Make(w.Host), e)
+	}
 }
 
 func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedContent, point matrix.Vec3) {
@@ -253,10 +259,14 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 		w.spawnTexture(cc, point)
 	case content_database.Mesh:
 		w.spawnMesh(cc, point)
+	case content_database.Template:
+		w.spawnTemplate(cc, point)
 	case content_database.Stage:
 		w.OpenStage(cc.Id())
 	case content_database.Effect:
 		w.spawnEffect(cc, point)
+	case content_database.Sound, content_database.Music:
+		w.spawnAudio(cc, point)
 	default:
 		slog.Error("double clicking this type of content is not supported",
 			"id", cc.Id(), "type", cc.Config.Type)
@@ -264,6 +274,7 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 }
 
 func (w *StageWorkspace) OpenStage(id string) {
+	w.StopAudioPreview()
 	if w.ed.History().HasPendingChanges() {
 		w.ed.BlurInterface()
 		confirm_prompt.Show(w.Host, confirm_prompt.Config{

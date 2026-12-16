@@ -4,6 +4,12 @@ Use the same Lua script in the Scripting workspace, in a terminal or from an [MC
 
 Use [Lighting](lighting.md) for directional shadows, skylight, ambient occlusion, atmosphere, reflections and camera grading. [Preview a lighting profile](lighting.md#preview-and-automate) with `render.configure`, import HDR maps and 3D LUTs with `render.environment` and `render.lut`, and measure the result with `render.profile`. See [lighting diagnostics](lighting.md#lighting-diagnostics) for game controls, camera routes, budgets and comparisons.
 
+## Game materials and framing
+
+Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
+
+[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In the Stage view menu select **Main camera 16:9** or **Main camera 4:3**. Select it again to return to the selection inset. With a live editor, run `kaiju.viewport.camera{width=1280,height=720}` alone, capture `editor` and use `kaiju.viewport.camera{}` to unpin. The inset shows the world. To include runtime drawings and HUD, capture the game window after a simulation step and inspect `game.state` for the resolved camera.
+
 ## Start as an agent
 
 Run the editor executable with `--help` for commands, `guide` for a standalone Markdown walkthrough or `help stage` for JSON examples from this build. None needs a project. New games include the walkthrough in `AGENTS.md` and a `CLAUDE.md` pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.
@@ -108,6 +114,8 @@ return s:find("Block_*")
 - Set `e.parent` to another handle or `nil`. Use `e.locked` to protect an object. Create a primitive, an empty `entity`, a built-in component or a `template` with `{template=id}`.
 - Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets. The basic shader supports RGBA `Color`.
 - Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, effects (`s:create("effect",{fields={Id=effectId}})`), music, sound, skin animation and transform tweens. Custom game bindings are preserved.
+- [Sound and music](../editor/stage.md#sound-and-music) covers asset references, audition actions, event triggers, looping and spatial sound.
+- See [patrol.lua](../examples/automation/patrol.lua) for a guard with ordered waypoint children, a cover footprint and a pickup. Use [Stage previews](gameplay_components.md#patrols-cover-and-pickups) to check the route and sight lines.
 - In the editor, use `kaiju.viewport.selection()`, `kaiju.viewport.pick(x,y)` and `kaiju.viewport.frame_all()`. Run `kaiju.viewport.mode("wireframe")` separately. Other modes are `normal`, `unlit` and `profile`.
 - `actions.definitions()`, `actions.list("spawn")`, `actions.can_run(id,params)` and `actions.run(id,params)` expose editor actions. A permitted run queues one action in its own script. Check the response's `action` field. Discovery can include actions excluded from remote use, including the unrestricted plugin script runner.
 

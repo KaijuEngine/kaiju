@@ -67,6 +67,10 @@ func (v *ContentAudioView) setAudioPanelVisibility(target *document.Element) {
 func (v *ContentAudioView) playAudioId(id string) {
 	defer tracing.NewRegion("ContentAudioView.playAudioId").End()
 	w := v.workspace.Value()
+	if w.Host.Audio() == nil {
+		slog.Warn("audio preview needs an audio device")
+		return
+	}
 	cc, err := w.cache.Read(id)
 	if err != nil {
 		slog.Error("failed to find the config to add tag to content", "id", id, "error", err)

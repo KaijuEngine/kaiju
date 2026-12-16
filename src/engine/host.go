@@ -103,6 +103,7 @@ type Host struct {
 	Cameras                     hostCameras
 	collisionManager            collision_system.Manager
 	audio                       *audio.Audio
+	spatialAudioPending         bool
 	shaderCache                 rendering.ShaderCache
 	textureCache                rendering.TextureCache
 	meshCache                   rendering.MeshCache
@@ -466,6 +467,19 @@ func (host *Host) Audio() *audio.Audio {
 	return host.audio
 }
 
+// FollowAudioCamera uses the primary camera as the listener for Stage sources.
+// Call on the host thread before playing or moving a spatial voice. The mixer
+// recalculates all voices together after the final transforms are sampled.
+func (host *Host) FollowAudioCamera() {
+	if host.spatialAudioPending || host.audio == nil {
+		return
+	}
+	if cam := host.PrimaryCamera(); cam != nil {
+		host.audio.SetListener(cam.Position(), cam.Forward(), cam.Up())
+	}
+	host.spatialAudioPending = true
+}
+
 // Lighting returns a pointer to the internal lighting information
 func (host *Host) Lighting() *lighting.LightingInformation {
 	return &host.lighting
@@ -592,6 +606,10 @@ func (host *Host) updateSimulation(deltaTime float64) {
 	host.collisionManager.Update(deltaTime)
 	host.endComponents()
 	runAnimationUpdates(&host.poseFollowers, deltaTime)
+	if host.spatialAudioPending {
+		host.audio.Update3D()
+		host.spatialAudioPending = false
+	}
 	host.simulationFrame++
 	host.simulationTime += deltaTime
 }

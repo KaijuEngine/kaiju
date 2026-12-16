@@ -33,6 +33,7 @@ var recipes = []libraryRecipe{
 	{Preset{"clear-coat", "Clear Coat", "Standard", "Lacquer approximation with a tight second glint.", "opaque", true}, matrix.Vec3{.06, .35, .19}, 1, .23, .13, "coat"},
 	{Preset{"toon-glass", "Toon Glass", "Stylized", "Aqua glass with hard key reflections and luminous edges.", "transparent", false}, matrix.Vec3{.055, .61, .83}, .37, 0, 0, "toon highlight rim"},
 	{Preset{"toon", "Toon Lighting", "Stylized", "Three warm steps from light to shadow.", "opaque", false}, matrix.Vec3{1, .52, .11}, 1, 0, 0, "toon"},
+	{Preset{"vertex-toon", "Vertex Color Toon", "Stylized", "Keep painted mesh colors under cel shadows, highlights and a narrow rim.", "opaque", false}, matrix.Vec3{1, 1, 1}, 1, 0, 0, "cel highlight rim"},
 	{Preset{"painted", "Painted Highlight", "Stylized", "Hard-edged reflected strokes on cel-shaded porcelain.", "opaque", false}, matrix.Vec3{.5, .28, .72}, 1, 0, 0, "cel highlight"},
 	{Preset{"cel", "Cel Shading", "Stylized", "Cool graphic shadows on vermilion.", "opaque", false}, matrix.Vec3{.94, .18, .08}, 1, 0, 0, "cel"},
 	{Preset{"halftone", "Halftone", "Stylized", "Comic print dots sized by light angle.", "opaque", false}, matrix.Vec3{.98, .73, .54}, 1, 0, 0, "halftone"},
@@ -95,6 +96,12 @@ func (r libraryRecipe) build() (materials.Document, error) {
 		d.Outputs["opacity"] = "opacity"
 	}
 	switch r.ID {
+	case "vertex-toon":
+		d.Nodes = append(d.Nodes,
+			materials.Apply("pigment", "vertex_color"),
+			materials.Apply("paint", "rgb", "pigment"),
+			materials.Apply("painted", "mul", "paint", "tint"))
+		d.Outputs["color"] = "painted"
 	case "glass", "toon-glass":
 		control(libraryScalar("falloff", "Edge density", 3, .2, 12))
 		d.Nodes = append(d.Nodes,
@@ -141,6 +148,14 @@ func (r libraryRecipe) build() (materials.Document, error) {
 		if err := AddLayer(&d, effect); err != nil {
 			return materials.Document{}, err
 		}
+	}
+	if r.ID == "vertex-toon" {
+		// The full-strength glass effects would obscure dark painted details.
+		Parameter(&d, "layer.cel.shadow").Default = []matrix.Float{.58, .6, .8}
+		Parameter(&d, "layer.highlight.tint").Default = []matrix.Float{.14, .12, .08}
+		Parameter(&d, "layer.highlight.width").Default = []matrix.Float{.045}
+		Parameter(&d, "layer.rim.intensity").Default = []matrix.Float{.18}
+		Parameter(&d, "layer.rim.power").Default = []matrix.Float{5}
 	}
 	return d, nil
 }

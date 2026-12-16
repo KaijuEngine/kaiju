@@ -1,0 +1,332 @@
+{
+  "id": "01a27be5-b5de-7ff5-a6ea-b35bc10c3bae",
+  "files": {
+    "Nocturne.glb": {
+      "id": "01a27bee-2e10-74c3-bbfe-4f6312902351",
+      "group": "01a27bee-2e10-74c3-bbfe-4f6312902351",
+      "mesh": {
+        "Submeshes": [
+          {
+            "Key": "bullion",
+            "Name": "Bullion",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Bullion",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "exit",
+            "Name": "Exit",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Exit",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "gallery",
+            "Name": "Gallery",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Gallery",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "glimmer",
+            "Name": "Glimmer",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Glimmer",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "halo",
+            "Name": "Halo",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Halo",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "key",
+            "Name": "Key",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Key",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "marble",
+            "Name": "Marble",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Marble",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "opal",
+            "Name": "Opal",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Opal",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "palm",
+            "Name": "Palm",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Palm",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "plinth",
+            "Name": "Plinth",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Plinth",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "ruby",
+            "Name": "Ruby",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Ruby",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "sentry",
+            "Name": "Sentry",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Sentry",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "shade",
+            "Name": "Shade",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Shade",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "vault",
+            "Name": "Vault",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Vault",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          {
+            "Key": "velvet",
+            "Name": "Velvet",
+            "Material": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+            "NodeName": "Velvet",
+            "Position": [
+              0,
+              0,
+              0
+            ],
+            "Rotation": [
+              0,
+              0,
+              0
+            ],
+            "Scale": [
+              1,
+              1,
+              1
+            ]
+          }
+        ]
+      }
+    },
+    "Nocturne_Bullion_mat.material": {
+      "id": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+      "group": "01a27bee-2e10-74c3-bbfe-4f6312902351"
+    }
+  }
+}

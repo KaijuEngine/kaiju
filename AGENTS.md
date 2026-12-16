@@ -4,6 +4,8 @@ This file provides essential information for AI agents working with the Kaiju En
 
 ## Start here for editor automation, headless Lua and MCP
 
+Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
+
 For stage, asset, UI or animation work, read [the automation skill](agent_skill/kaijuengine-automation/SKILL.md). For gameplay input and simulation see [the game testing skill](agent_skill/kaijuengine-aidriver/SKILL.md). Both are plain Markdown and work without installing a skill.
 
 With a Kaiju MCP connection, call `inspect` with `{"query":"session"}` first. Check `mode` and `capabilities`, search `help` for an operation, then use `execute` for Lua and `capture` for PNGs. Attach to see unsaved editor changes. Headless commands start from the saved project.

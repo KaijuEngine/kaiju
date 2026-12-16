@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/encoding/pod"
+	"kaijuengine.com/matrix"
 )
 
 var bindingKey = ""
@@ -41,6 +42,7 @@ type CameraEntityData struct {
 	FarPlane     float32 `default:"500.0"`
 	Type         CameraType
 	IsMainCamera bool
+	FitViewport  bool `tip:"Orthographic: expand the view to keep Width and Height visible at any aspect ratio"`
 }
 
 type CameraModule struct {
@@ -48,6 +50,7 @@ type CameraModule struct {
 	host     *engine.Host
 	updateId engine.UpdateId
 	camera   cameras.Camera
+	settings CameraEntityData
 }
 
 func NewCameraDataBinding() CameraEntityData {
@@ -64,30 +67,21 @@ func (c CameraEntityData) Init(e *engine.Entity, host *engine.Host) {
 	e.AddNamedData("CameraModule", cm)
 	cm.entity = e
 	cm.host = host
-	w := c.Width
-	h := c.Height
-	if w <= 0 {
-		w = float32(host.Window.Width())
-	}
-	if h <= 0 {
-		h = float32(host.Window.Height())
-	}
-	switch c.Type {
-	case CameraTypeOrthographic:
-		cm.camera = cameras.NewStandardCameraOrthographic(w, h, w, h, e.Transform.Position())
-	case CameraTypeTurntable:
-		cm.camera = cameras.ToTurntable(cameras.NewStandardCamera(w, h, w, h, e.Transform.Position()))
-	case CameraTypePerspective:
-		fallthrough
-	default:
-		cm.camera = cameras.NewStandardCamera(w, h, w, h, e.Transform.Position())
-	}
-	cm.camera.SetProperties(c.FOV, c.NearPlane, c.FarPlane, w, h)
+	cm.settings = c
+	vw, vh := cm.viewport()
+	cm.camera = c.NewCamera(&e.Transform, vw, vh)
 	cm.updateId = host.Updater.AddUpdate(cm.update)
 	cm.entity.OnDestroy.Add(func() { host.Updater.RemoveUpdate(&cm.updateId) })
 	if c.IsMainCamera {
 		cm.SetAsActive()
 	}
+}
+
+func (c *CameraModule) viewport() (float32, float32) {
+	if w := c.host.Window; w != nil {
+		return max(1, float32(w.Width())), max(1, float32(w.Height()))
+	}
+	return max(1, c.settings.Width), max(1, c.settings.Height)
 }
 
 func (c *CameraModule) SetAsActive() {
@@ -99,7 +93,66 @@ func (c *CameraModule) update(deltaTime float64) {
 	if !c.entity.IsActive() || !p.Equal(c.camera) {
 		return
 	}
-	t := &c.entity.Transform
-	lookAt := t.Position().Subtract(t.Forward())
-	p.Camera.SetPositionAndLookAt(t.Position(), lookAt)
+	if c.settings.Type == CameraTypeOrthographic && c.settings.FitViewport {
+		w, h := c.settings.ProjectionSize(c.viewport())
+		if w != c.camera.Width() || h != c.camera.Height() {
+			c.camera.SetProperties(c.settings.FOV, c.settings.NearPlane, c.settings.FarPlane, w, h)
+		}
+	}
+	applyPose(c.camera, &c.entity.Transform)
+}
+
+// ProjectionSize resolves authored world extents against a game window or preview.
+func (c CameraEntityData) ProjectionSize(vw, vh float32) (float32, float32) {
+	vw, vh = max(vw, 1), max(vh, 1)
+	w, h := c.Width, c.Height
+	if c.Type == CameraTypeOrthographic && c.FitViewport && (w > 0 || h > 0) {
+		h = max(h, w*vh/vw)
+		return h * vw / vh, h
+	}
+	if w <= 0 {
+		w = vw
+	}
+	if h <= 0 {
+		h = vh
+	}
+	return w, h
+}
+
+// NewCamera is also used by Stage to preview the same framing and parent transform.
+func (c CameraEntityData) NewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera {
+	w, h := c.ProjectionSize(vw, vh)
+	pos := t.WorldPosition()
+	var cam cameras.Camera
+	switch c.Type {
+	case CameraTypeOrthographic:
+		cam = cameras.NewStandardCameraOrthographic(w, h, vw, vh, pos)
+	case CameraTypeTurntable:
+		cam = cameras.ToTurntable(cameras.NewStandardCamera(w, h, vw, vh, pos))
+	default:
+		cam = cameras.NewStandardCamera(w, h, vw, vh, pos)
+	}
+	cam.SetProperties(c.FOV, c.NearPlane, c.FarPlane, w, h)
+	applyPose(cam, t)
+	return cam
+}
+
+func applyPose(cam cameras.Camera, t *matrix.Transform) {
+	pos := t.WorldPosition()
+	f := t.WorldMatrix().Forward()
+	if f.Length() <= matrix.FloatSmallestNonzero {
+		f = matrix.Vec3{0, 0, 1}
+	}
+	f = f.Normal()
+	at := pos.Subtract(f)
+	if standard, ok := cam.(*cameras.StandardCamera); ok {
+		// Keep the runtime's world-up convention, including on rolled entities.
+		up := matrix.Vec3Up()
+		if matrix.Abs(f[1]) > .99999 {
+			up = matrix.Vec3{0, 0, -1}
+		}
+		standard.SetPositionAndLookAtWithUp(pos, at, up)
+		return
+	}
+	cam.SetPositionAndLookAt(pos, at)
 }

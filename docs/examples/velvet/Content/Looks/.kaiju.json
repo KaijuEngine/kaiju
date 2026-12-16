@@ -1,0 +1,23 @@
+{
+  "id": "01a27c22-d37c-729d-95cd-1c0c8570c7ee",
+  "files": {
+    "Marble.material": {
+      "id": "01a27c22-dd16-740b-9b47-ee746d38e8c2"
+    },
+    "Night.material": {
+      "id": "01a27c23-1004-707e-863c-f27d1df98f2d"
+    },
+    "Nocturne.material": {
+      "id": "01a27c22-d421-787f-9ace-19ec206f88ba"
+    },
+    "Sight.material": {
+      "id": "01a27c22-e333-7724-9944-255fcbd72acd"
+    },
+    "Treasure.material": {
+      "id": "01a27c22-d8ee-74e1-b778-736d8a026d9e"
+    },
+    "Watch.material": {
+      "id": "01a27c22-d02d-7284-8d18-8f81f6eb5fd1"
+    }
+  }
+}

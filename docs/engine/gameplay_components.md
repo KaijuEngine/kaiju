@@ -43,6 +43,52 @@ tag sets the authored field key. Preserve these keys when renaming Go
 declarations. Assigning a new key does not migrate existing content. Keep
 the underlying POD names unique too. Release archives use the current layout.
 
+## Patrols, cover and pickups
+
+The built-in components below describe an XZ playfield. Choose **Create →
+Patrol with waypoints**, **Cover** or **Pickup** to place an empty object
+at the Stage view focus. These commands create gameplay data. For imported
+models, select the existing object and use **Add component** instead.
+The [Lua example](../examples/automation/patrol.lua) creates a small test
+scene using the same components.
+
+1. Add **Patrol** to the guard. Set **Speed** in world units per second,
+   **Wait** in seconds, **SightRange** in world units and **SightAngle** in
+   degrees across the full cone. **ContactRadius** permits a nearby target
+   behind the guard, subject to sight range and cover.
+2. The Create menu supplies two waypoints. Duplicate a child for more stops.
+   For an existing guard, add empty entities as direct children and give
+   each a **Waypoint**. Drag each into place and set **Order**. Smaller
+   values come first. Ties follow sibling order. Negative **Wait** inherits
+   the guard's wait. Zero skips it.
+   Select the guard or a waypoint to see the teal route and amber sight
+   outline toward the first distinct stop.
+3. Add **Cover** to a case or wall. **Size** is its full local width and
+   depth. **Offset** shifts the center in local XZ. The selected outline
+   follows rotation and scale. Move a case, then select the patrol to check
+   how the case clips its view.
+4. Add **Pickup** to an item and choose a game-defined **Kind** such as
+   `ruby` or `key`. The ring shows the trigger **Radius** in world units.
+5. Select the guard root and choose **Create → Template selected** to
+   include its route. In Stage's content browser, double-click the template
+   to place an instance at the camera focus, or drag it into the viewport.
+   Edit its speed or child positions and save the stage to keep those edits
+   local. Template creation also works for cases and items.
+
+The game supplies movement and pickup rules. Import
+`gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"`.
+After stage load, call `gameplay.Route(guard)` **before** moving the guard.
+Keep the returned world-space stops for the whole patrol, including restarts.
+The waypoint children move with the parent. Read settings with
+`engine.GetComponent[gameplay.Patrol](guard)` and the corresponding
+`Cover` and `Pickup` types. Call `cover.Box(&entity.Transform)` for each
+obstacle, rebuilding the box when it moves or changes size. Use
+`box.Contains(point, padding)` for movement. Pass the same boxes to
+`patrol.Sees(origin, forward, target, boxes)` and
+`patrol.Fan(nil, origin, forward, boxes, 64)`. The fan returns 65 clipped
+perimeter points for 64 triangles sharing the origin. Contact is a separate
+distance test and is outside the cone preview.
+
 ## Migrate saved data
 
 For an existing component, pin its **existing** registration key before

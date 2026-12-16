@@ -2,11 +2,13 @@
 name: kaijuengine-automation
 description: >-
   Use Kaiju MCP or the editor's headless Lua CLI to inspect projects, edit
-  stages, import assets, author UI and transform animations, and verify changes
+  stages, import assets, author Material Studio shaders, UI and transform animations, and verify changes
   with screenshots. Use for Kaiju editor and saved-project automation.
 ---
 
 # Automate a Kaiju project
+
+Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../../docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
 For [visual material authoring](../../docs/editor/material_exploration.md),
 try [Enchanted Glass](../../docs/examples/automation/material_exploration.lua).

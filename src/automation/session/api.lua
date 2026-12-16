@@ -111,7 +111,7 @@ kaiju={
     accept=function(name,ids,version) return call("history.accept",{name=name,ids=ids,version=version}) end,
     discard=function(name,version) return call("history.discard",{name=name,version=version}) end,
     list=op("history.list")},
-    viewport={mode=function(mode) return call("viewport.mode",{mode=mode}) end,
+    viewport={camera=op("viewport.camera"),mode=function(mode) return call("viewport.mode",{mode=mode}) end,
         preset=function(name) return call("viewport.preset",{name=name}) end,
         pick=function(x,y) return call("viewport.pick",{x=x,y=y}) end,
         selection=op("selection"),frame_all=op("viewport.frame_all")},

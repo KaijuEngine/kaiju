@@ -238,14 +238,25 @@ func (a *Audio) cache(sound bool) map[string]*AudioClip {
 }
 
 func (a *Audio) load(db assets.Database, key string, sound bool) (*AudioClip, error) {
-	if a.platform == nil {
+	if c := a.cache(sound)[key]; c != nil {
+		return c, nil
+	}
+	clip, err := a.LoadPreview(db, key, sound)
+	if err != nil {
+		return nil, err
+	}
+	a.cache(sound)[key] = clip
+	return clip, nil
+}
+
+// LoadPreview reads the current asset without replacing or reusing a cached
+// clip. An editor audition must not stop other voices using the same asset.
+func (a *Audio) LoadPreview(db assets.Database, key string, sound bool) (*AudioClip, error) {
+	if a == nil || a.platform == nil {
 		return nil, errors.New("audio device is closed")
 	}
 	if key == "" {
 		return nil, errors.New("blank audio asset key")
-	}
-	if c := a.cache(sound)[key]; c != nil {
-		return c, nil
 	}
 	data, err := db.Read(key)
 	if err != nil {
@@ -255,19 +266,13 @@ func (a *Audio) load(db assets.Database, key string, sound bool) (*AudioClip, er
 	if err != nil {
 		return nil, fmt.Errorf("decode audio %q: %w", key, err)
 	}
-	clip := &AudioClip{key: key, platform: platform}
-	return a.install(clip, sound), nil
-}
-
-func (a *Audio) install(clip *AudioClip, sound bool) *AudioClip {
-	clip.isSFX = sound
+	clip := &AudioClip{key: key, platform: platform, isSFX: sound}
 	gain := a.bgmVolume
 	if sound {
 		gain = a.sfxVolume
 	}
 	a.platform.setClipVolume(clip, gain)
-	a.cache(sound)[clip.key] = clip
-	return clip
+	return clip, nil
 }
 
 func (a *Audio) Play(clip *AudioClip) VoiceHandle {
@@ -280,6 +285,22 @@ func (a *Audio) Play(clip *AudioClip) VoiceHandle {
 	} else {
 		a.trackGain(&a.musicGains, h, 1)
 	}
+	return h
+}
+
+// PlayWithGain applies a per-voice multiplier without changing the cached clip.
+// Start even silent loops so the playhead advances while muted or out of range.
+func (a *Audio) PlayWithGain(clip *AudioClip, gain float32) VoiceHandle {
+	if a == nil || a.platform == nil || clip == nil {
+		return InvalidVoiceHandle
+	}
+	gain = klib.Clamp(gain, 0, 1)
+	gains, master := &a.musicGains, a.bgmVolume
+	if clip.isSFX {
+		gains, master = &a.soundGains, a.sfxVolume
+	}
+	h := a.platform.play(clip, gain*master)
+	a.trackGain(gains, h, gain)
 	return h
 }
 
@@ -338,10 +359,7 @@ func (a *Audio) PlaySoundWithGain(key string, gain float32) VoiceHandle {
 	if clip == nil || !(gain > 0) || a.sfxVolume == 0 {
 		return InvalidVoiceHandle
 	}
-	gain = min(gain, 1)
-	h := a.platform.play(clip, gain*a.sfxVolume)
-	a.trackGain(&a.soundGains, h, gain)
-	return h
+	return a.PlayWithGain(clip, gain)
 }
 
 func (a *Audio) PlayMusic(key string) (*AudioClip, VoiceHandle) {

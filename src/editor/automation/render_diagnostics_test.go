@@ -2,12 +2,53 @@ package automation
 
 import (
 	"bytes"
+	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
 	"testing"
+
+	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	"kaijuengine.com/matrix"
 )
+
+func TestProductionCameraVulkan(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1")
+	}
+	studioSDK(t)
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `local s=kaiju.stage.current()
+ local rig=s:create("entity",{position=vec3(1,2,3)})
+ s:create("camera",{name="Main",parent=rig,position=vec3(0,19,18),rotation=vec3(-44,0,0),
+     fields={Type=1,Width=24,Height=14.55,FitViewport=true,NearPlane=.05,FarPlane=250}})`)
+	var transform matrix.Transform
+	transform.SetupRawTransform()
+	transform.SetPosition(matrix.Vec3{1, 21, 21})
+	transform.SetRotation(matrix.Vec3{-44, 0, 0})
+	settings := cameraData.NewCameraDataBinding()
+	settings.Type, settings.Width, settings.Height, settings.FitViewport = cameraData.CameraTypeOrthographic, 24, 14.55, true
+	settings.NearPlane, settings.FarPlane = .05, 250
+	for _, size := range [][2]int{{1280, 720}, {1024, 768}} {
+		w, height := size[0], size[1]
+		raw, _ := json.Marshal(Args{"target": "production", "camera": "Main", "width": w, "height": height, "settle": 0})
+		r, err := h(t.Context(), "capture", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got struct{ View, Projection matrix.Mat4 }
+		data, _ := json.Marshal(r.Data.(Args)["camera"])
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		want := settings.NewCamera(&transform, float32(w), float32(height))
+		if got.View != want.View() || got.Projection != want.Projection() {
+			t.Fatalf("production camera at %dx%d = %v, want %v %v", w, height, got, want.View(), want.Projection())
+		}
+	}
+}
 
 func TestRenderDiagnosticsVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {

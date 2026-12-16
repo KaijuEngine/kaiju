@@ -6,6 +6,8 @@
 
 package aidriver
 
+import "kaijuengine.com/matrix"
+
 type sizeXY struct {
 	Width  int `json:"width"`
 	Height int `json:"height"`
@@ -21,6 +23,7 @@ type scaleXY struct {
 // expects: window is logical size, framebuffer is the screenshot's pixel size,
 // and scale is framebuffer/window per axis (2.0 on a Retina display).
 type stateResponse struct {
+	Camera          *cameraState     `json:"camera,omitempty"`
 	Simulation      simulationStatus `json:"simulation"`
 	Runtime         float64          `json:"runtime"`
 	Physics         bool             `json:"physics"`
@@ -30,6 +33,19 @@ type stateResponse struct {
 	Framebuffer     sizeXY           `json:"framebuffer"`
 	Scale           scaleXY          `json:"scale"`
 	CoordinateSpace string           `json:"coordinate_space"`
+}
+
+// Include the actual projection so clients can reproduce Go-driven zoom and FOV.
+type cameraState struct {
+	Position     matrix.Vec3 `json:"position"`
+	LookAt       matrix.Vec3 `json:"lookAt"`
+	Up           matrix.Vec3 `json:"up"`
+	Width        float32     `json:"width"`
+	Height       float32     `json:"height"`
+	Near         float32     `json:"near"`
+	Far          float32     `json:"far"`
+	Orthographic bool        `json:"orthographic"`
+	Projection   matrix.Mat4 `json:"projection"`
 }
 
 func computeScale(winW, winH, fbW, fbH int) scaleXY {
@@ -52,7 +68,12 @@ func (c *stateCommand) apply(d *driver) {
 	winW := d.host.Window.Width()
 	winH := d.host.Window.Height()
 	fbW, fbH := d.framebufferSize(winW, winH)
+	var camera *cameraState
+	if cam := d.host.PrimaryCamera(); cam != nil {
+		camera = &cameraState{cam.Position(), cam.LookAt(), cam.Up(), cam.Width(), cam.Height(), cam.NearPlane(), cam.FarPlane(), cam.IsOrthographic(), cam.Projection()}
+	}
 	c.reply <- stateResponse{
+		Camera:          camera,
 		Simulation:      simulationState(d.host),
 		Runtime:         d.host.Runtime(),
 		Physics:         d.host.Physics().IsActive(),

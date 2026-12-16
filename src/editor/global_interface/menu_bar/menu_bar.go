@@ -184,6 +184,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickNewCamera":           b.clickNewCamera,
 			"clickNewEntity":           b.clickNewEntity,
 			"clickNewLight":            b.clickNewLight,
+			"clickStageAction":         b.clickStageAction,
 			"clickCreateSphere":        b.clickCreateSphere,
 			"clickCreateCube":          b.clickCreateCube,
 			"clickCreateCapsule":       b.clickCreateCapsule,
@@ -515,6 +516,13 @@ func (b *MenuBar) clickNewEntity(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickNewEntity").End()
 	b.hidePopups()
 	b.handler.CreateNewEntity()
+}
+
+func (b *MenuBar) clickStageAction(el *document.Element) {
+	b.hidePopups()
+	if handler, ok := b.handler.(extensionHandler); ok {
+		handler.Actions().Run(editor_action.Request{ID: editor_action.ActionID(el.Attribute("data-action")), Source: editor_action.SourceMenu})
+	}
 }
 
 func (b *MenuBar) clickNewLight(*document.Element) {

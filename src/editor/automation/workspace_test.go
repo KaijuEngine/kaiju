@@ -25,6 +25,22 @@ func run(t *testing.T, h mcp.Handler, script string) mcp.Result {
 	}
 	return r
 }
+func TestPatrolExample(t *testing.T) {
+	o, h := testSession()
+	script, err := os.ReadFile("../../../docs/examples/automation/patrol.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, h, string(script))
+	entities := o.Current.Stage.Entities
+	if len(entities) != 3 || len(entities[0].Children) != 2 || entities[0].Children[1].Position[0] != -4 {
+		t.Fatal("missing patrol or waypoints")
+	}
+	run(t, h, "kaiju.history.undo()")
+	if len(o.Current.Stage.Entities) != 0 {
+		t.Fatal("patrol creation should be a single undoable edit")
+	}
+}
 func TestAtomicScript(t *testing.T) {
 	o, h := testSession()
 	run(t, h, `local s=kaiju.stage.current()

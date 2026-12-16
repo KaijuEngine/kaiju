@@ -22,6 +22,7 @@ type renderPose struct {
 }
 
 type renderShot struct {
+	Camera      string
 	Eye, At, Up matrix.Vec3
 	FOV         matrix.Float
 	Hold        int
@@ -99,7 +100,7 @@ func (o diagnosticsOptions) shots(ctx context.Context, d *Document) ([]renderSho
 		if err != nil {
 			return nil, 0, fmt.Errorf("pose %d: %w", i+1, err)
 		}
-		shots = append(shots, renderShot{scene.eye, scene.at, scene.up, scene.fov, hold})
+		shots = append(shots, renderShot{p.Camera, scene.eye, scene.at, scene.up, scene.fov, hold})
 	}
 	return shots, total, nil
 }
@@ -143,6 +144,7 @@ func (b *batch) renderDiagnostics(name string, a Args, cfg lighting.Config) (any
 	}
 	first := shots[0]
 	req := productionRequest{Root: d.Files.Root.Name(), Stage: d.Stage, Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		Camera: first.Camera, OverridePose: o.Eye != nil || o.LookAt != nil,
 		Eye: first.Eye, At: first.At, Up: first.Up, FOV: first.FOV, Width: o.Width, Height: o.Height, Settle: o.Settle, Frames: n, Shots: shots, Budgets: o.Budgets}
 	if name == "render.compare" {
 		// Validate both inputs before launching either worker. Both use the

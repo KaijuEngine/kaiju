@@ -61,6 +61,56 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 - Drag assets directly into the scene
 - Preview assets before placement
 
+## Sound and music
+
+Drag a WAV sound or an Ogg or MP3 music track from **Content** into Stage.
+Double-clicking the asset places it at the camera focus. You can also use
+**Create → Sound** or **Create → Music** and choose the file in **Details**.
+For a sound that moves with a character, attach **PlaySoundEntityData** to
+the character through **Add component**.
+
+Use the play and stop icons in the component header to audition the current
+asset. Each audition reads the asset again and uses the source's **Volume**
+and **Loop** settings. It plays immediately at the center of the stereo field
+so you can check the clip independently of gameplay. Starting another
+audition or leaving Stage stops the previous one.
+
+- **Volume** multiplies the game’s sound or music level. Zero silences the
+  source and one uses the full category level.
+- **Trigger** is an optional, case-sensitive event name. Leave it empty for
+  autoplay. Retriggering restarts the source. Separate entities can play the
+  same clip independently.
+- **Delay Seconds** holds a sound for the given amount of simulation time.
+- **Radius** sets the distance in world units where a sound fades to silence.
+  A positive radius shows a ring around the selected source and enables
+  stereo positioning relative to the primary camera.
+  Zero makes the sound global. Music is always global.
+
+For example, import a ruby pickup cue and a looping score, then create both
+sources with [Stage automation](../engine/automation.md).
+
+```lua
+local stage = kaiju.stage.current()
+stage:create("sound", {name="CueRuby", fields={
+    SoundId="Content/Audio/ruby.wav", Trigger="ruby", Volume=0.85
+}})
+stage:create("music", {name="Score", fields={
+    MusicId="Content/Audio/velvet.ogg", Loop=true, Volume=0.7
+}})
+```
+
+In Go, import `kaijuengine.com/engine_entity_data/engine_entity_data_audio`
+as `stageaudio`. Call `stageaudio.Trigger(cueEntity, "ruby")` when the player
+collects a ruby. The function returns whether a matching source was found.
+Playback starts after gameplay updates. Destroying the entity stops its voice.
+
+With an attached editor and a source selected in Stage, run
+`kaiju.editor.actions.run("stage.previewAudio")` to audition the first audio
+component and `kaiju.editor.actions.run("stage.stopAudio")` in a separate
+script to stop it. The creation actions are `stage.spawnSound` and
+`stage.spawnMusic`. Headless scripts can create and edit sources without
+opening an audio device.
+
 ## Transform Tools
 
 Choose **Move** (`W`), **Rotate** (`E`), **Scale** (`R`), or **Unified** (`T`) with the pointer over the viewport. You can also use the Stage toolbar. The active tool stays selected when you clear the selection. Choose **Select** or toggle the same tool again to hide it.

@@ -149,6 +149,74 @@ func TestStudioSaveCanceled(t *testing.T) {
 	}
 }
 
+func TestVertexToonExample(t *testing.T) {
+	studioSDK(t)
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	example, err := os.ReadFile("../../../docs/examples/automation/vertex_toon.lua")
+	if err != nil {
+		t.Fatal(err)
+	}
+	execute := func(mode, id string) mcp.Result {
+		t.Helper()
+		raw, _ := json.Marshal(Args{"script": string(example), "params": Args{"mode": mode, "id": id, "entity": "Actor"}})
+		r, err := h(t.Context(), "execute", raw)
+		if err != nil {
+			t.Fatal(mode, err)
+		}
+		return r
+	}
+	execute("inspect", "")
+	execute("preview", "")
+	action := execute("save", "").Data.(Args)["action"].(Args)
+	id := action["id"].(string)
+	run(t, h, `local s=kaiju.stage.current()
+ s:create("cube",{name="Actor"})
+ s:save("Painted")`)
+	execute("apply", id)
+	fresh, err := authoring.Open(root, "Painted")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fresh.Close()
+	h = Session("headless", &Offline{Current: fresh}, Permissions{}).Handler()
+	execute("verify", id)
+
+	raw, err := fresh.Files.ReadFile(action["path"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mat rendering.MaterialData
+	if err := json.Unmarshal(raw, &mat); err != nil {
+		t.Fatal(err)
+	}
+	shader := rendering.NewShader(mat.Program.Surface.Shader.Compile())
+	a, b := shader.NewPropertyDrawInstance(), shader.NewPropertyDrawInstance()
+	const rim = "layer.rim.intensity"
+	if err := a.SetFloat(rim, .42); err != nil {
+		t.Fatal(err)
+	}
+	alert, err := a.Response("alert")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := alert.Set(1); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := a.Property(rim); got != float32(1.2) {
+		t.Fatalf("alert rim = %v", got)
+	}
+	if got, _ := b.Property(rim); got != float32(.18) {
+		t.Fatalf("alert changed another instance's rim to %v", got)
+	}
+	if err := alert.Reset(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := a.Property(rim); got != float32(.42) {
+		t.Fatalf("artist override lost after alert, got %v", got)
+	}
+}
+
 func TestStudioPersistentArtistProtections(t *testing.T) {
 	studioSDK(t)
 	root, o := contentProject(t)

@@ -508,6 +508,10 @@ func (v *StageView) SetLightingProfiles(cfg lighting.Config, saved bool) {
 	v.PreviewLighting(cfg.Resolve(v.manager.StageId(), runtime.GOOS), cfg.BakeFor(v.manager.StageId(), runtime.GOOS))
 }
 func (v *StageView) PreviewLighting(p lighting.Profile, bake *lighting.Bake) {
+	if view := v.cameraPreview.renderView; view != nil {
+		view.SetLighting(p)
+		view.SetSkyBake(bake)
+	}
 	for i := range v.stageViewports {
 		if view := v.stageViewports[i].renderView; view != nil {
 			view.SetLighting(p)

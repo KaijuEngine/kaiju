@@ -43,6 +43,8 @@ type productionRequest struct {
 	Stage                         stages.Stage
 	Profile                       lighting.Profile
 	Bake                          *lighting.Bake
+	Camera                        string
+	OverridePose                  bool
 	Eye, At, Up                   matrix.Vec3
 	FOV                           matrix.Float
 	Width, Height, Frames, Settle int
@@ -85,6 +87,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	req := productionRequest{
 		Display: display, Root: d.Files.Root.Name(), Stage: d.Stage,
 		Profile: cfg.Resolve(d.Stage.Id, runtime.GOOS), Bake: cfg.BakeFor(d.Stage.Id, runtime.GOOS),
+		Camera: o.Camera, OverridePose: o.Eye != nil || o.LookAt != nil,
 		Eye: scene.eye, At: scene.at, Up: scene.up, FOV: scene.fov,
 		Width: o.Width, Height: o.Height, Frames: o.Frames, Settle: o.Settle,
 	}
@@ -263,6 +266,14 @@ func RunProductionWorker() error {
 	}
 	var add func([]stages.EntityDescription, *engine.Entity) error
 	count := 0
+	// Rebuild only the requested camera bindings on the same transform tree
+	// as the meshes. The runtime resolves projection, viewport fit and pose.
+	stageCameras := map[string]cameras.Camera{}
+	for _, shot := range r.Shots {
+		stageCameras[shot.Camera] = nil
+	}
+	stageCameras[r.Camera] = nil
+	delete(stageCameras, "")
 	var markerKinds map[string]markers.Kind
 	if r.Display != nil && r.Display.Helpers && r.Display.Markers.Enabled {
 		markerKinds = map[string]markers.Kind{lights.BindingKey(): markers.Light,
@@ -284,6 +295,22 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == cameraData.BindingKey() {
+					for _, key := range []string{s.Id, s.Name} {
+						if _, requested := stageCameras[key]; !requested {
+							continue
+						}
+						settings := cameraData.NewCameraDataBinding()
+						raw, err := json.Marshal(b.Fields)
+						if err != nil {
+							return err
+						}
+						if err := json.Unmarshal(raw, &settings); err != nil {
+							return fmt.Errorf("camera %s: %w", key, err)
+						}
+						stageCameras[key] = settings.NewCamera(&e.Transform, float32(r.Width), float32(r.Height))
+					}
+				}
 				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {
 					m := markers.AttachEditor(host, e, kind, 0)
 					if m == nil {
@@ -314,6 +341,18 @@ func RunProductionWorker() error {
 	if err = add(r.Stage.Entities, nil); err != nil {
 		return err
 	}
+	for key, c := range stageCameras {
+		if c == nil {
+			return fmt.Errorf("camera %s not found", key)
+		}
+	}
+	if c := stageCameras[r.Camera]; c != nil {
+		if r.OverridePose {
+			c.SetPositionAndLookAt(r.Eye, r.At)
+			c.SetLookAtWithUp(r.At, r.Up)
+		}
+		host.Cameras.Primary.ChangeCamera(c)
+	}
 	device := host.Window.GpuInstance.PrimaryDevice()
 	device.SetGPUTimingEnabled(true)
 	var samples []rendering.GPUFrameTiming
@@ -334,10 +373,13 @@ func RunProductionWorker() error {
 				return errors.New("invalid camera hold")
 			}
 			if pose > 0 {
-				if shot.FOV != r.Shots[pose-1].FOV {
+				if c := stageCameras[shot.Camera]; c != nil {
+					host.Cameras.Primary.ChangeCamera(c)
+				} else {
 					cam.SetProperties(shot.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
+					cam.SetPositionAndLookAtWithUp(shot.Eye, shot.At, shot.Up)
+					host.Cameras.Primary.ChangeCamera(cam)
 				}
-				cam.SetPositionAndLookAtWithUp(shot.Eye, shot.At, shot.Up)
 			}
 			for range shot.Hold {
 				host.Update(1.0 / 60)
@@ -399,6 +441,10 @@ func RunProductionWorker() error {
 		}
 	}
 	data := LightingTimings(samples)
+	if r.Studio == nil {
+		c := host.PrimaryCamera()
+		data["camera"] = Args{"view": c.View(), "projection": c.Projection()}
+	}
 	data["rayTracing"] = latest
 	data["capabilities"] = caps
 	if len(r.Shots) > 0 {

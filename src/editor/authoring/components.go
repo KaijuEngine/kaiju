@@ -21,6 +21,7 @@ import (
 	audio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
@@ -34,6 +35,10 @@ import (
 // discovery. Gameplay components are addressed by stable schema ID.
 var componentTypes = map[string]engine.EntityData{
 	"camera":           camera.CameraEntityData{},
+	"patrol":           gameplay.Patrol{},
+	"waypoint":         gameplay.Waypoint{},
+	"cover":            gameplay.Cover{},
+	"pickup":           gameplay.Pickup{},
 	"light":            light.LightEntityData{},
 	"materialResponse": response.MaterialResponse{},
 	"effect":           effect.EffectEntityData{},

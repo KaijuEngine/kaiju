@@ -60,12 +60,15 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   Run a UI save or import separately from stage edits.
 - Use `animation` for transform keyframes. Inspect `animation.sample` or run
   `kaiju render --project . --time 1 --target material --out pose.png`.
-- Search `material` for Material Studio. Inspect `material.library`, `material.style`
-  and `material.edits`. Start with `kaiju.material.current()` for unsaved work
-  or `kaiju.material.create{preset="toon-glass"}`. Respect locks and patch by
+- Use Material Studio first for game shaders so artists can edit the graph,
+  controls and instance responses. Search `shader` and inspect `material.library`,
+  `material.operations` and `material.edits`. Start with `kaiju.material.current()`
+  for unsaved work or `kaiju.material.open{preset="vertex-toon"}` for a painted
+  mesh. Respect locks and patch by
   revision. Validate and profile before publishing a preview or private variation.
-  Capture `{"target":"studio"}` for Vulkan. Compare and accept selected paths
-  on a fresh draft. Save separately from applying the saved ID to a stage mesh.
+  Capture `{"target":"studio"}` on a project mesh. Check the saved material ID,
+  apply separately, save Stage and reopen. Report unsupported operations before
+  writing shader code.
 - Search `vfx` to author effects. Start with `kaiju.vfx.current()` for an
   unsaved preview, `kaiju.vfx.open{path="Content/Fire.vfx"}` for a saved asset
   or `kaiju.vfx.create{preset="campfire"}` for a new draft. Inspect
