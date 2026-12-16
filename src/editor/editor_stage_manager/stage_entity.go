@@ -12,6 +12,7 @@ import (
 	"slices"
 	"unsafe"
 
+	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
@@ -22,11 +23,12 @@ import (
 
 type StageEntity struct {
 	engine.Entity
-	StageData    StageEntityEditorData
-	PickID       uint32
-	dataBindings []*entity_data_binding.EntityDataEntry
-	isDeleted    bool
-	isLocked     bool
+	StageData       StageEntityEditorData
+	PickID          uint32
+	dataBindings    []*entity_data_binding.EntityDataEntry
+	pendingBindings []stages.EntityDataBinding
+	isDeleted       bool
+	isLocked        bool
 }
 
 func EntityToStageEntity(e *engine.Entity) *StageEntity {
@@ -43,26 +45,32 @@ func (e *StageEntity) DataBindings() []*entity_data_binding.EntityDataEntry { re
 func (e *StageEntity) loadDataBindings(p *project.Project, saved []stages.EntityDataBinding) {
 	e.dataBindings = make([]*entity_data_binding.EntityDataEntry, 0, len(saved))
 	for _, db := range saved {
-		entry := &entity_data_binding.EntityDataEntry{}
-		g, ok := p.EntityDataBinding(db.RegistraionKey)
-		if ok {
-			if err := entry.LoadSaved(g, db.Version, db.Fields, true); err != nil {
-				slog.Warn("preserving unresolved entity binding", "entity", e.Name(), "key", db.RegistraionKey, "error", err)
-				ok = false
-			}
-		} else {
-			slog.Warn("preserving missing entity binding", "entity", e.Name(), "key", db.RegistraionKey)
-		}
-		if !ok {
-			entry = &entity_data_binding.EntityDataEntry{
-				Name:             "Unresolved " + db.RegistraionKey,
-				Version:          db.Version,
-				UnresolvedKey:    db.RegistraionKey,
-				UnresolvedFields: maps.Clone(db.Fields),
-			}
-		}
-		e.AddDataBinding(entry)
+		e.AddDataBinding(e.resolveBinding(p.EntityDataBinding, db))
 	}
+}
+
+type bindingLookup func(string) (codegen.GeneratedType, bool)
+
+func (e *StageEntity) resolveBinding(lookup bindingLookup, db stages.EntityDataBinding) *entity_data_binding.EntityDataEntry {
+	entry := &entity_data_binding.EntityDataEntry{}
+	g, ok := lookup(db.RegistraionKey)
+	if ok {
+		if err := entry.LoadSaved(g, db.Version, db.Fields, true); err != nil {
+			slog.Warn("preserving unresolved entity binding", "entity", e.Name(), "key", db.RegistraionKey, "error", err)
+			ok = false
+		}
+	} else {
+		slog.Warn("preserving missing entity binding", "entity", e.Name(), "key", db.RegistraionKey)
+	}
+	if !ok {
+		entry = &entity_data_binding.EntityDataEntry{
+			Name:             "Unresolved " + db.RegistraionKey,
+			Version:          db.Version,
+			UnresolvedKey:    db.RegistraionKey,
+			UnresolvedFields: maps.Clone(db.Fields),
+		}
+	}
+	return entry
 }
 
 func (e *StageEntity) IsDeleted() bool { return e.isDeleted }

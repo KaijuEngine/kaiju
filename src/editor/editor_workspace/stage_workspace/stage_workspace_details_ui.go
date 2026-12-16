@@ -254,15 +254,15 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	})
 	// Discovery may finish on a worker, or after the workspace was closed.
 	host, doc := w.Host, weak.Make(dui.doc)
-	refresh := func(all []codegen.GeneratedType) {
+	refresh := func(_ []codegen.GeneratedType) {
 		host.RunOnMainThread(func() {
 			if w.detailsDoc != nil && w.detailsDoc == doc.Value() {
-				dui.reloadDataList(all)
+				dui.reloadDataList(w.ed.Project().EntityData())
 			}
 		})
 	}
 	w.ed.Project().OnEntityDataUpdated.Add(refresh)
-	refresh(w.ed.Project().EntityData())
+	refresh(nil)
 }
 
 func (dui *WorkspaceDetailsUI) open() {

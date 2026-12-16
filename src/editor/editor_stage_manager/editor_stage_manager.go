@@ -15,6 +15,7 @@ import (
 	"uuid"
 	"weak"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_events"
@@ -56,6 +57,8 @@ type StageManager struct {
 	pickIDToEntity        map[uint32]*StageEntity
 	worldBVH              *geometry.BVH
 	markers               stageMarkers
+	bindingLoad           *BindingLoad
+	stageLoadErr          error
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
@@ -81,7 +84,11 @@ func (m *StageManager) Initialize(host *engine.Host, history *memento.History, e
 
 func (m *StageManager) NewStage() {
 	defer tracing.NewRegion("StageManager.NewStage").End()
+	if m.stageImportLocked() {
+		return
+	}
 	m.Clear()
+	m.stageLoadErr = nil
 	m.history.Clear()
 	m.stageId = ""
 }
@@ -132,6 +139,9 @@ func (m *StageManager) Entities() []*StageEntity {
 
 func (m *StageManager) SetStageId(name string, cache *content_database.Cache) error {
 	defer tracing.NewRegion("StageManager.SetStageId").End()
+	if err := m.CheckStageReady(); err != nil {
+		return err
+	}
 	newId := uuid.NewV4().String()
 	if _, err := cache.Read(newId); err == nil {
 		return StageAlreadyExistsError{newId}
@@ -288,6 +298,9 @@ func (m *StageManager) DestroySelected() {
 
 func (m *StageManager) DuplicateSelected(proj *project.Project) {
 	defer tracing.NewRegion("StageManager.DuplicateSelected").End()
+	if m.CheckStageReady() != nil {
+		return
+	}
 	sel := slices.Clone(m.Selection())
 	m.history.BeginTransaction()
 	defer m.history.CommitTransaction()
@@ -446,6 +459,9 @@ func moveBefore[T any](items []*T, child, before *T) {
 // Clear will destroy all entities that are managed by this stage manager.
 func (m *StageManager) Clear() {
 	defer tracing.NewRegion("StageManager.Clear").End()
+	if m.stageImportLocked() {
+		return
+	}
 	for i := len(m.entities) - 1; i >= 0; i-- {
 		m.OnEntityDestroy.Execute(m.entities[i])
 		m.host.DestroyEntity(&m.entities[i].Entity)
@@ -543,6 +559,9 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	desc.DataBinding = make([]stages.EntityDataBinding, 0, len(parent.dataBindings))
 	desc.ShaderData = stages.DescribeShaderData(parent.StageData.ShaderData)
 	desc.RawDataBinding = make([]any, 0, len(parent.dataBindings))
+	if parent.pendingBindings != nil {
+		desc.DataBinding = slices.Clone(parent.pendingBindings)
+	}
 	desc.Children = make([]stages.EntityDescription, 0, len(h[&parent.Entity]))
 	for _, d := range parent.dataBindings {
 		if d.BoundData == nil {
@@ -583,6 +602,9 @@ func (m *StageManager) toStage() stages.Stage {
 
 func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file_system.FileSystem) error {
 	defer tracing.NewRegion("StageManager.SaveStage").End()
+	if err := m.CheckStageReady(); err != nil {
+		return err
+	}
 	s := m.toStage()
 	data, err := json.Marshal(s.ToMinimized())
 	if err != nil {
@@ -595,25 +617,38 @@ func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file
 	return nil
 }
 
-func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_database.Cache, proj *project.Project) error {
+func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_database.Cache, proj *project.Project) (err error) {
 	defer tracing.NewRegion("StageManager.LoadStage").End()
+	if m.stageImportLocked() {
+		return ErrStageLoading
+	}
+	previous := m.stageLoadErr
+	replacing := false
+	m.stageLoadErr = ErrStageLoading
+	defer func() {
+		m.stageLoadErr = err
+		if m.bindingLoad != nil {
+			m.bindingLoad.imported = err == nil
+		} else if !replacing {
+			// A failed file read left the current stage untouched.
+			m.stageLoadErr = previous
+		}
+	}()
 	fs := proj.FileSystem()
-	m.Clear()
 	cc, err := cache.Read(id)
 	if err != nil {
 		return err
 	}
-	f, err := fs.Open(cc.ContentPath())
+	raw, err := fs.ReadFile(cc.ContentPath())
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	var ss stages.StageJson
-	if err := json.NewDecoder(f).Decode(&ss); err != nil {
+	s, err := authoring.DecodeStage(raw)
+	if err != nil {
 		return err
 	}
-	s := stages.Stage{}
-	s.FromMinimized(ss)
+	replacing = true
+	m.Clear()
 	var models StageImport
 	for i := range s.Entities {
 		if _, err := m.importEntity(host, proj, nil, &s.Entities[i], &models); err != nil {
@@ -627,6 +662,9 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 
 func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEvents, proj *project.Project) error {
 	defer tracing.NewRegion("StageManager.CreateTemplateFromSelected").End()
+	if err := m.CheckStageReady(); err != nil {
+		return err
+	}
 	sel := m.Selection()
 	switch len(sel) {
 	case 0:
@@ -684,6 +722,9 @@ func (m *StageManager) CreateTemplateFromSelected(edEvts *editor_events.EditorEv
 
 func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, cc *content_database.CachedContent, point matrix.Vec3) (*StageEntity, error) {
 	defer tracing.NewRegion("StageManager.SpawnTemplate").End()
+	if err := m.CheckStageReady(); err != nil {
+		return nil, err
+	}
 	m.history.BeginTransaction()
 	defer m.history.CommitTransaction()
 	f, err := proj.FileSystem().Open(cc.ContentPath())
@@ -744,10 +785,17 @@ func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, pa
 	if !prepared {
 		if desc.Mesh != "" {
 			if err := m.spawnLoadedEntity(e, host, models); err != nil {
+				if m.bindingLoad != nil {
+					return nil, err
+				}
 				desc.Mesh = ""
 			}
 		}
-		e.loadDataBindings(proj, desc.DataBinding)
+		if m.bindingLoad != nil {
+			e.pendingBindings = desc.DataBinding
+		} else {
+			e.loadDataBindings(proj, desc.DataBinding)
+		}
 		if e.StageData.ShaderData != nil {
 			if err := stages.ApplyShaderData(e.StageData.ShaderData, desc.ShaderData); err != nil {
 				return e, err

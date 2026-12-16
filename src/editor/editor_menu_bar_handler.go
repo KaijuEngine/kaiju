@@ -115,6 +115,10 @@ var errSaveCancelled = errors.New("stage save cancelled")
 
 func (ed *Editor) saveForAction(done func(error)) {
 	defer tracing.NewRegion("Editor.SaveCurrentStage").End()
+	if err := ed.stageView.Manager().CheckStageReady(); err != nil {
+		done(err)
+		return
+	}
 	if !ed.history.HasPendingChanges() {
 		done(nil)
 		return
@@ -270,6 +274,9 @@ func (ed *Editor) saveStage(name string) error {
 // its history position only after the caller commits that transaction.
 func (ed *Editor) writeStage(name string) error {
 	sm := ed.stageView.Manager()
+	if err := sm.CheckStageReady(); err != nil {
+		return err
+	}
 	fresh := sm.IsNew()
 	if fresh {
 		if name == "" {

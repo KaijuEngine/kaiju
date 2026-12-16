@@ -92,17 +92,10 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	var raw *stages.StageJson
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("decode %s: %w", cc.Path, err)
-	}
-	if raw == nil {
-		return nil, fmt.Errorf("expected stage document at %s", cc.Path)
-	}
-	if err := validateStage(*raw); err != nil {
+	d.Stage, err = DecodeStage(data)
+	if err != nil {
 		return nil, fmt.Errorf("invalid stage %s: %w", cc.Path, err)
 	}
-	d.Stage.FromMinimized(*raw)
 	d.Stage.Id = cc.Id()
 	d.Name = cc.Config.Name
 	d.source.path = cc.Path
@@ -110,8 +103,24 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	return d, nil
 }
 
-// FromMinimized expects valid indices. Reject malformed input before resolving
-// references, including ambiguous identities that would make edits unsafe.
+// DecodeStage applies the same checks to live and offline editor loads.
+// FromMinimized assumes valid indices and edits require unambiguous IDs.
+func DecodeStage(data []byte) (stages.Stage, error) {
+	var s stages.Stage
+	var raw *stages.StageJson
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return s, err
+	}
+	if raw == nil {
+		return s, errors.New("expected stage document")
+	}
+	if err := validateStage(*raw); err != nil {
+		return s, err
+	}
+	s.FromMinimized(*raw)
+	return s, nil
+}
+
 func validateStage(s stages.StageJson) error {
 	seen := map[string]bool{}
 	var check func([]stages.EntityDescriptionJson) error

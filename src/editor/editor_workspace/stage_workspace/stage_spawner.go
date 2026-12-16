@@ -293,20 +293,32 @@ func (w *StageWorkspace) OpenStage(id string) {
 	}
 }
 
+// RetryStageRestore is only used while the initial scene is read-only.
+// A partial import can have generated history, but no developer edits.
+func (w *StageWorkspace) RetryStageRestore(load *editor_stage_manager.BindingLoad) {
+	if !load.Active() || load.ImportError() == nil {
+		return
+	}
+	w.ed.History().Clear()
+	w.loadStage(w.ed.Project().Settings.EditorSettings.LatestOpenStage)
+}
+
 func (w *StageWorkspace) loadStage(id string) {
 	defer tracing.NewRegion("StageWorkspace.loadStage").End()
 	w.stageView.StopInteractiveTool()
 	man := w.stageView.Manager()
 	if err := man.LoadStage(id, w.Host, w.ed.Cache(), w.ed.Project()); err != nil {
 		slog.Error("failed to load the stage", "id", id, "error", err)
-	} else {
+		return
+	}
+	if man.CheckStageReady() == nil {
 		for _, e := range man.List() {
 			for _, b := range e.DataBindings() {
 				data_binding_renderer.Attached(b, weak.Make(w.Host), man, e)
 			}
 		}
-		w.ed.History().Clear()
 	}
+	w.ed.History().Clear()
 	w.ed.Project().Settings.EditorSettings.LatestOpenStage = id
 	w.ed.Project().Settings.Save(w.ed.ProjectFileSystem())
 }

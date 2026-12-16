@@ -14,6 +14,16 @@ import (
 
 func bindingTestStage(t *testing.T) (*StageManager, *project.Project) {
 	t.Helper()
+	m, p := undiscoveredStage(t)
+	p.ReadSourceCode()
+	if _, ok := p.EntityDataBinding("gameplay.Spinner"); !ok {
+		t.Fatal("failed to discover fixture")
+	}
+	return m, p
+}
+
+func undiscoveredStage(t *testing.T) (*StageManager, *project.Project) {
+	t.Helper()
 	host := engine.NewHost("binding-test", nil, nil)
 	history := &memento.History{}
 	history.Initialize(32)
@@ -65,10 +75,6 @@ type Controller struct {
 `
 	if err := root.WriteFile("src/gameplay/spinner.go", []byte(source), 0644); err != nil {
 		t.Fatal(err)
-	}
-	p.ReadSourceCode()
-	if _, ok := p.EntityDataBinding("gameplay.Spinner"); !ok {
-		t.Fatal("failed to discover fixture")
 	}
 	return m, p
 }

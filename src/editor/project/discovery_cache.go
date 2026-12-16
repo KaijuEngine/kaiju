@@ -2,7 +2,9 @@ package project
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -42,14 +44,41 @@ func (p *Project) cachedBindings(key []byte) ([]codegen.GeneratedType, bool) {
 // The inspector may reuse discovery. Build and export must always type check
 // the actual target packages, independent of this machine-local snapshot.
 func (p *Project) inspectorBindings() ([]codegen.GeneratedType, error) {
+	return p.inspectorBindingsContext(context.Background())
+}
+
+// DiscoverInspector builds a detached catalog. Only the editor thread can
+// publish it, after checking that this is still the active stage load.
+func (p *Project) DiscoverInspector(ctx context.Context) ([]codegen.GeneratedType, error) {
+	p.readCodeMu.Lock()
+	defer p.readCodeMu.Unlock()
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	return p.inspectorBindingsContext(ctx)
+}
+
+func (p *Project) PublishInspector(data []codegen.GeneratedType) {
+	p.OnEntityDataUpdated.Execute(p.replaceBindings(data))
+}
+
+func (p *Project) inspectorBindingsContext(ctx context.Context) ([]codegen.GeneratedType, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	key := p.discoveryKey()
 	if data, ok := p.cachedBindings(key); ok {
 		slog.Debug("using cached component discovery", "count", len(data))
 		return data, nil
 	}
-	data, err := p.discoverEntityData([]string{"debug"}, gobuild.Environment())
+	data, err := codegen.DiscoverContext(ctx, p.fileSystem.Name(), componentPackages, []string{"debug"}, p.buildEnvironment(gobuild.Environment()))
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	// Do not cache a partial catalog, or a scan that overlapped an edit.
-	if err == nil && key != nil && bytes.Equal(key, p.discoveryKey()) {
+	if err == nil && key != nil {
+		if !bytes.Equal(key, p.discoveryKey()) {
+			return nil, errors.New("component sources changed during discovery")
+		}
 		if payload, err := codegen.MarshalDiscovery(data); err == nil {
 			sum := sha256.Sum256(append(key, payload...))
 			// Readers reject partial writes via the checksum above.

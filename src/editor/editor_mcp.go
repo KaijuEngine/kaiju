@@ -154,11 +154,18 @@ type liveAdapter struct {
 
 func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, error) {
 	return l.onEditorThread(ctx, func() (any, error) {
-		if _, ok := l.ed.Workspace("stage"); !ok || l.ed.stageView.WorkspaceHost() == nil {
-			return nil, errors.New("open a project with the stage workspace enabled first")
-		}
-		return fn()
+		return l.withReadyStage(fn)
 	})
+}
+
+func (l *liveAdapter) withReadyStage(fn func() (any, error)) (any, error) {
+	if err := l.ed.stageView.Manager().CheckStageReady(); err != nil {
+		return nil, err
+	}
+	if _, ok := l.ed.Workspace("stage"); !ok || l.ed.stageView.WorkspaceHost() == nil {
+		return nil, errors.New("open a project with the stage workspace enabled first")
+	}
+	return fn()
 }
 
 // Session discovery must also work before a project has been opened.

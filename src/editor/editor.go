@@ -61,6 +61,8 @@ import (
 // will supply interface functions that are needed to the systems that it holds
 // internally.
 type Editor struct {
+	projectSelected       bool
+	opening               *openingStage
 	contentScan           contentScan
 	buildJobs             buildJobs
 	audioMonitor          *gameAudioMonitor
@@ -233,87 +235,97 @@ func (ed *Editor) effectiveRefreshRate(status platformPower.Status) int32 {
 	return klib.Clamp(refreshRate, 0, 320)
 }
 
-func (ed *Editor) postProjectLoad(blank bool, onComplete func()) {
+func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 	defer tracing.NewRegion("Editor.lateLoadUI").End()
 	if err := ed.lockProject(); err != nil {
 		ed.retryNewProjectOverlay(err)
 		return
 	}
 	ed.settings.AddRecentProject(ed.project.FileSystem().FullPath(""))
-	go func() {
-		// Templates and existing projects can restore a stage during workspace
-		// initialization. They need their project-specific bindings first.
+	ed.host.RunOnMainThread(func() {
+		var load *openingStage
 		if blank {
 			ed.project.LoadBuiltInBindings()
 		} else {
+			load = ed.beginStageDiscovery()
+		}
+		editorContent := ed.host.AssetDatabase().(*editor_embedded_content.EditorContent)
+		editorContent.Pfs = ed.project.FileSystem()
+		ed.contentScan = contentScan{ready: true}
+		editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
+		ed.events.OnContentAdded.Add(func(ids []string) {
+			editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
+		})
+		ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
+		ed.events.OnContentRemoved.Add(func([]string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
+		ed.events.OnContentGuidChanged.Add(func(change project.ContentGuidChange) {
+			editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
+			editor_workspace.ApplyContentGuidChange(ed, change)
+		})
+		if err := ed.loadLighting(); err != nil {
+			slog.Error("Loading lighting", "error", err)
+		}
+		ed.host.MeshCache().SetGeometrySettings(ed.project.Settings.VirtualizedGeometry)
+		ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
+			MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,
+			MaxBytesPerFrame:   launchMaxTextureBytesPerFrame,
+		})
+		ed.activeWorkspaces = map[string]editor_workspace.Workspace{}
+		ed.initializedWorkspaces = map[string]struct{}{}
+		ed.reconcileWorkspaces()
+		ed.initializeWorkspaces()
+		ed.rebuildMenuBarTabs()
+
+		// Close the project chooser, but keep all editor input disabled
+		// until every component and its preview have been restored.
+		if closeChooser != nil {
+			closeChooser()
+		}
+		finish := func() {
+			ed.finishProjectLoad(blank)
+			ed.FocusInterface()
+		}
+		if load != nil {
+			ed.showStagePreview(load, finish)
+		} else {
+			finish()
+		}
+	})
+}
+
+func (ed *Editor) finishProjectLoad(blank bool) {
+	ed.setupWindowActivity()
+	ed.watchLuaExtensions()
+	ed.connectFileDropRouter()
+	if id := ed.firstSelectableWorkspaceID(); id != WorkspaceStateNone {
+		ed.setWorkspaceState(id)
+	}
+	if build.Debug && ed.initAutoTest() {
+		ed.updateId = ed.host.Updater.AddUpdate(ed.runAutoTest)
+	} else {
+		ed.updateId = ed.host.Updater.AddUpdate(ed.update)
+	}
+	for k, v := range editorPluginRegistry {
+		if err := v.Launch(ed); err != nil {
+			slog.Error("failed to launch plugin", "key", k, "error", err)
+			continue
+		}
+		ed.plugins = append(ed.plugins, v)
+	}
+	// A plugin's Launch may have called RegisterWorkspace late. Pick up any
+	// new entries, initialize them, and refresh the menu bar.
+	if ed.reconcileWorkspaces() {
+		ed.initializeWorkspaces()
+		ed.rebuildMenuBarTabs()
+	}
+	// Pre-warm the, quite large, material icons PNG file
+	ed.host.TextureCache().Texture("MaterialIcons-Regular.png", textures.TextureFilterLinear)
+
+	go func() {
+		if blank {
 			ed.project.ReadSourceCode()
 		}
-
-		ed.host.RunOnMainThread(func() {
-			editorContent := ed.host.AssetDatabase().(*editor_embedded_content.EditorContent)
-			editorContent.Pfs = ed.project.FileSystem()
-			ed.contentScan = contentScan{ready: true}
-			editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
-			ed.events.OnContentAdded.Add(func(ids []string) {
-				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
-			})
-			ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
-			ed.events.OnContentRemoved.Add(func([]string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
-			ed.events.OnContentGuidChanged.Add(func(change project.ContentGuidChange) {
-				editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
-				editor_workspace.ApplyContentGuidChange(ed, change)
-			})
-			if err := ed.loadLighting(); err != nil {
-				slog.Error("Loading lighting", "error", err)
-			}
-			ed.host.MeshCache().SetGeometrySettings(ed.project.Settings.VirtualizedGeometry)
-			ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
-				MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,
-				MaxBytesPerFrame:   launchMaxTextureBytesPerFrame,
-			})
-			ed.setupWindowActivity()
-			ed.activeWorkspaces = map[string]editor_workspace.Workspace{}
-			ed.initializedWorkspaces = map[string]struct{}{}
-			ed.reconcileWorkspaces()
-			ed.initializeWorkspaces()
-			ed.rebuildMenuBarTabs()
-			ed.watchLuaExtensions()
-			ed.connectFileDropRouter()
-			if id := ed.firstSelectableWorkspaceID(); id != WorkspaceStateNone {
-				ed.setWorkspaceState(id)
-			}
-			if build.Debug && ed.initAutoTest() {
-				ed.updateId = ed.host.Updater.AddUpdate(ed.runAutoTest)
-			} else {
-				ed.updateId = ed.host.Updater.AddUpdate(ed.update)
-			}
-			for k, v := range editorPluginRegistry {
-				if err := v.Launch(ed); err != nil {
-					slog.Error("failed to launch plugin", "key", k, "error", err)
-					continue
-				}
-				ed.plugins = append(ed.plugins, v)
-			}
-			// A plugin's Launch may have called RegisterWorkspace late. Pick up any
-			// new entries, initialize them, and refresh the menu bar.
-			if ed.reconcileWorkspaces() {
-				ed.initializeWorkspaces()
-				ed.rebuildMenuBarTabs()
-			}
-			// Pre-warm the, quite large, material icons PNG file
-			ed.host.TextureCache().Texture("MaterialIcons-Regular.png", textures.TextureFilterLinear)
-
-			if onComplete != nil {
-				onComplete()
-			}
-			// Start discovery after the workspaces have subscribed to updates.
-			go func() {
-				if blank {
-					ed.project.ReadSourceCode()
-				}
-				ed.project.CompileDebug()
-			}()
-		})
+		ed.project.CompileDebug()
 	}()
 }
 

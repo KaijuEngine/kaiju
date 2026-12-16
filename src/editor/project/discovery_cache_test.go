@@ -2,6 +2,8 @@ package project
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -144,5 +146,42 @@ func TestDiscoveryCacheInputs(t *testing.T) {
 	t.Setenv("GOFLAGS", "-tags=example")
 	if bytes.Equal(key, p.discoveryKey()) {
 		t.Fatal("build flags should change cache key")
+	}
+}
+
+func TestDiscoveryWorkerCancelFailureAndRetry(t *testing.T) {
+	p := discoveryProject(t)
+	p.LoadBuiltInBindings()
+	before := p.EntityData()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := p.DiscoverInspector(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled scan: %v", err)
+	}
+	if err := p.FileSystem().WriteFile("src/broken.go", []byte("package main\nvar ="), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DiscoverInspector(t.Context()); err == nil {
+		t.Fatal("expected a source error")
+	}
+	if !reflect.DeepEqual(before, p.EntityData()) || p.FileSystem().Exists(discoveryPath) {
+		t.Fatal("failed discovery published partial bindings")
+	}
+	if err := p.FileSystem().Remove("src/broken.go"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := p.DiscoverInspector(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(before, p.EntityData()) {
+		t.Fatal("worker replaced live registry")
+	}
+	p.PublishInspector(data)
+	if _, ok := p.EntityDataBinding("hero"); !ok {
+		t.Fatal("retry did not publish custom component")
+	}
+	if _, err := p.DiscoverInspector(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cache hit ignored cancellation: %v", err)
 	}
 }

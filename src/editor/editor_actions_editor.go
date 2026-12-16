@@ -119,6 +119,9 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 }
 
 func (ed *Editor) actionSaveStage(editor_action.Context, editor_action.Request) editor_action.Result {
+	if err := ed.stageView.Manager().CheckStageReady(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
 	ed.SaveCurrentStage()
 	return editor_action.Success("stage save requested")
 }

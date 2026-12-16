@@ -32,6 +32,7 @@ func (ed *Editor) newProjectOverlay() {
 }
 
 func (ed *Editor) retryNewProjectOverlay(err error) {
+	ed.projectSelected = false
 	cfg := ed.projectSelectConfig()
 	cfg.Error = err.Error()
 	new_project.Show(ed.host, cfg)
@@ -56,6 +57,10 @@ func (ed *Editor) projectSelectConfig() new_project.Config {
 
 func (ed *Editor) createProject(name, path, templatePath string, closeFunc func()) {
 	defer tracing.NewRegion("Editor.createProject").End()
+	if ed.projectSelected {
+		return
+	}
+	ed.projectSelected = true
 	go func() {
 		err := ed.project.Initialize(path, templatePath, EditorVersion)
 		ed.host.RunOnMainThread(func() {
@@ -71,12 +76,7 @@ func (ed *Editor) createProject(name, path, templatePath string, closeFunc func(
 				return
 			}
 			ed.setProjectName(name)
-			ed.postProjectLoad(templatePath == "", func() {
-				if closeFunc != nil {
-					closeFunc()
-				}
-				ed.FocusInterface()
-			})
+			ed.postProjectLoad(templatePath == "", closeFunc)
 		})
 	}()
 }
@@ -97,6 +97,10 @@ func openEditorProject(p *project.Project, path string) error {
 
 func (ed *Editor) openProject(path string, closeFunc func()) {
 	defer tracing.NewRegion("Editor.openProject").End()
+	if ed.projectSelected {
+		return
+	}
+	ed.projectSelected = true
 	go func() {
 		err := openEditorProject(&ed.project, path)
 		hasEngineSource := err == nil && ed.project.FileSystem().HasEngineCode()
@@ -119,12 +123,7 @@ func (ed *Editor) openProject(path string, closeFunc func()) {
 			projectVersion := ed.project.Settings.EditorVersion
 			finishLoad := func() {
 				ed.setProjectName(ed.project.Name())
-				ed.postProjectLoad(false, func() {
-					if closeFunc != nil {
-						closeFunc()
-					}
-					ed.FocusInterface()
-				})
+				ed.postProjectLoad(false, closeFunc)
 			}
 			// Shift or Ctrl/Cmd requests a refresh even on the current editor version.
 			kb := &ed.host.Window.Keyboard

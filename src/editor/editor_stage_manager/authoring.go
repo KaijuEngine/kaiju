@@ -27,6 +27,9 @@ func (m *StageManager) ApplyStageContext(ctx context.Context, p *project.Project
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if err := m.CheckStageReady(); err != nil {
+		return err
+	}
 	if s.Id != m.stageId {
 		return errors.New("active stage has changed")
 	}

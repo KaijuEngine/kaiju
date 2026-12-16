@@ -13,6 +13,9 @@ import (
 )
 
 func (ed *Editor) stageCanRun(editor_action.Context, editor_action.Request) editor_action.Result {
+	if err := ed.stageView.Manager().CheckStageReady(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
 	if _, ok := ed.Workspace(stage_workspace.ID); !ok {
 		return editor_action.Failure("stage workspace is not available")
 	}
