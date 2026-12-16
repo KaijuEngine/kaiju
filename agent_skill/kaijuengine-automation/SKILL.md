@@ -94,6 +94,15 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+For [input actions](../../docs/engine/automation.md#input-actions), inspect
+`input.current` and `input.controls` in an editor or headless session.
+Preserve other actions. Use [input_actions.lua](../../docs/examples/automation/input_actions.lua)
+for a dry run. Validate with `kaiju.input.validate{actions=list}` before
+calling `kaiju.input.save{revision=saved.revision,actions=list}` with approval.
+Save replaces the entire on-disk map. The live Settings draft is separate.
+Reinspect on conflict and rebuild before testing. A `rawsrc` executable
+at the checkout root accepts project-relative paths from a game folder.
+
 For [UI Studio checks](../../docs/engine/ui_checks.md), inspect `ui.scenarios` with the screen path. Use `ui.check` on the exact draft revision and distinguish failed requirements from unverified cases. A private trial or width sweep skips the approved image. Recheck pinned cases before proposing acceptance. Artist-owned references and protections are managed in Studio. Use [UI proposals](../../docs/engine/ui_variations.md) to compare private edits. Only share a proposal with the artist when requested. Review recordings for typed data before pinning or sharing them.
 
 | Goal | Operations and verification |

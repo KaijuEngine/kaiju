@@ -52,6 +52,7 @@ const (
 	gamepadButtonStateDown
 	gamepadButtonStateHeld
 	gamepadButtonStateUp
+	gamepadButtonStateTap // pressed and released before EndUpdate
 )
 
 type GamepadDevice struct {
@@ -93,7 +94,7 @@ func (c *Gamepad) Available(id int) bool {
 func (c *Gamepad) Connected(id int) {
 	err := validateJoystick(id)
 	if err == nil && c.devices[id].id < 0 {
-		c.devices[id].id = id
+		c.devices[id] = GamepadDevice{id: id}
 	}
 }
 
@@ -111,7 +112,7 @@ func (device *GamepadDevice) endUpdate() {
 		switch device.buttons[i] {
 		case gamepadButtonStateDown:
 			device.buttons[i] = gamepadButtonStateHeld
-		case gamepadButtonStateUp:
+		case gamepadButtonStateUp, gamepadButtonStateTap:
 			device.buttons[i] = gamepadButtonStateIdle
 		}
 	}
@@ -129,7 +130,8 @@ func (c *Gamepad) EndUpdate() {
 // SetButtonDown sets the button down on the given gamepad. This is called
 // automatically by the system and should not be called by the end-developer
 func (c *Gamepad) SetButtonDown(id int, button GamepadButton) {
-	if c.devices[id].buttons[button] == gamepadButtonStateIdle {
+	switch c.devices[id].buttons[button] {
+	case gamepadButtonStateIdle, gamepadButtonStateUp, gamepadButtonStateTap:
 		c.devices[id].buttons[button] = gamepadButtonStateDown
 	}
 }
@@ -137,7 +139,10 @@ func (c *Gamepad) SetButtonDown(id int, button GamepadButton) {
 // SetButtonUp sets the button up on the given gamepad. This is called
 // automatically by the system and should not be called by the end-developer
 func (c *Gamepad) SetButtonUp(id int, button GamepadButton) {
-	if c.devices[id].buttons[button] != gamepadButtonStateIdle {
+	switch c.devices[id].buttons[button] {
+	case gamepadButtonStateDown:
+		c.devices[id].buttons[button] = gamepadButtonStateTap
+	case gamepadButtonStateHeld:
 		c.devices[id].buttons[button] = gamepadButtonStateUp
 	}
 }
@@ -158,7 +163,8 @@ func (c *Gamepad) Axis(id, stick int) float32 {
 
 // IsButtonUp returns true if the button is up
 func (c *Gamepad) IsButtonUp(id, button GamepadButton) bool {
-	return c.devices[id].buttons[button] == gamepadButtonStateUp
+	state := c.devices[id].buttons[button]
+	return state == gamepadButtonStateUp || state == gamepadButtonStateTap
 }
 
 // IsButtonDown returns true if the button is down

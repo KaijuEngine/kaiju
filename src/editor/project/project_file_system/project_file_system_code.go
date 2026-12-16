@@ -27,6 +27,7 @@ import (
 var skipFiles = []string{
 	"main.ed.go",
 	"main.ed.dbg.go",
+	"main.ed.dbg_test.go",
 	"main.test.go",
 	"build/generator.go",
 }
@@ -74,23 +75,47 @@ const srcModFileData = `module game
 go %s
 `
 
+const defaultInputActionsJSON = `[
+  {"name":"moveX","bindings":[{"key":"A","scale":-1},{"key":"D"},{"axis":"left_x","deadzone":0.2}]},
+  {"name":"moveY","bindings":[{"key":"S","scale":-1},{"key":"W"},{"axis":"left_y","deadzone":0.2}]},
+  {"name":"jump","bindings":[{"key":"Space"},{"button":"bottom"}]},
+  {"name":"pause","bindings":[{"key":"P"},{"button":"start"}]}
+]
+`
+
 const srcGameHostFileData = `package game_host
 
 import (
+	_ "embed"
+	"log/slog"
+
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/platform/hid"
 )
+
+//go:embed input_actions.json
+var inputActions []byte
 
 type GameHost struct {
 	// Developer should fill in structure and NewGameHost as needed
 }
 
 func NewGameHost(host *engine.Host) *GameHost {
+	config, err := hid.ParseActionConfig(inputActions)
+	if err == nil {
+		host.Input, err = hid.NewActionMap(config)
+	}
+	if err != nil {
+		slog.Error("invalid game_host/input_actions.json", "error", err)
+		host.Close()
+	}
 	return &GameHost{}
 }
 
 func (g *GameHost) MainLoaded(host *engine.Host, mainStage stages.LoadResult) {
-	
+	// In a gameplay update, use host.Input.Pressed("jump") for a tap,
+	// host.Input.Held("jump") for a hold and host.Input.Value("moveX") for movement.
 }`
 
 const srcGameFileData = `package main
@@ -242,6 +267,11 @@ func (pfs *FileSystem) createCodeProject(engineRoot string) error {
 	}
 	slog.Info("creating game bootstrap code files")
 	if !pfs.Exists(ProjectCodeGameHost) {
+		if !pfs.Exists(InputActionsPath) {
+			if err := pfs.WriteFile(InputActionsPath, []byte(defaultInputActionsJSON), 0644); err != nil {
+				return err
+			}
+		}
 		if err := pfs.WriteFile(ProjectCodeGameHost, []byte(srcGameHostFileData), os.ModePerm); err != nil {
 			return err
 		}

@@ -24,6 +24,11 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("input.controls", session.Read, "kaiju.input.controls() lists keyboard keys, gamepad buttons, axes and device count.", inputActions),
+	table("input.current", session.Read, "kaiju.input.current() returns saved project actions, path and revision. Rebuild after changing the embedded map.", inputActions),
+	table("input.validate", session.Read, "kaiju.input.validate{actions={{name='jump',bindings={{key='Space'},{button='bottom'}}}}} returns valid and optional error. Bind key, button or axis with optional scale, gamepad device and axis deadzone. Action repeatDelay and repeatInterval use seconds.", inputActions),
+	table("input.save", session.Save, "kaiju.input.save{revision=current.revision,actions=current.actions} replaces the project input map on commit. Use input.current and input.validate first. Read action.revision after save.", inputActions),
+
 	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing.", importAsset),
 	table("assets.import", session.Save, "kaiju.assets.import{source='Imports/box.obj',path='Content/Models/box.obj',revision=plan.revision} queues import. Read action.id after commit.", importAsset),
 	table("assets.set_texture_filter", session.Save, "kaiju.assets.set_texture_filter{id=asset.id,mode='Nearest'} saves Linear, Nearest or Inherit for a texture file. assets.get reports filterMode, inheritedFilter and filter.", setTextureFilter),

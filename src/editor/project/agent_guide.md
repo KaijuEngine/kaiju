@@ -4,7 +4,8 @@ Use the Kaiju editor executable for Lua and MCP. In the examples below, replace
 `kaiju` with its path (often `kaijuengine.com.exe` on Windows). The project
 root contains `database/project.json`, `Content/` and `src/`. Run commands
 there with `--project .` or pass its absolute path. A developer build with
-`rawsrc` runs from the engine checkout with absolute project and script paths.
+`rawsrc` finds the engine beside the binary or via the working directory.
+Keep the executable at the checkout root to call it from any game folder.
 `kaiju guide` prints this guide offline.
 
 ## Choose a session
@@ -22,6 +23,16 @@ relevant namespace. Use the running version's help for exact arguments.
 For attachment, supply the server's key through `KAIJU_MCP_TOKEN` in the client
 environment. Direct HTTP clients use a bearer token at `http://127.0.0.1:1337/mcp`
 for the editor by default. Keep keys out of scripts, reports and version control.
+
+## Configure gameplay input
+
+Inspect `input.current` and `input.controls` in an editor or headless session.
+Validate the full list with `kaiju.input.validate{actions=list}`. With save
+permission, use `kaiju.input.save{actions=list,revision=previous.revision}`
+in a separate script. This replaces the saved input map. Rebuild the game.
+New projects embed `src/game_host/input_actions.json` and sample `host.Input`
+once per simulation tick. Use `Pressed("jump")` for taps and `Value("moveX")`
+for movement. In a paused development game inspect `game.actions` after each input.
 
 ## Inspect and preview without saving
 

@@ -2,7 +2,7 @@
 
 Kaiju exposes four Model Context Protocol (MCP) tools through the same executable that runs the editor. Choose the session first. A headless session owns a stage in memory, the editor exposes live unsaved changes, and an instrumented game exposes the running simulation.
 
-The examples use PowerShell and an editor build named `kaijuengine.com.exe`. For a `rawsrc` build, run commands from the repository root so the executable can find `src`. See [Building from source](build_from_source.md).
+The examples use PowerShell and an editor build named `kaijuengine.com.exe`. A `rawsrc` build looks for the Kaiju module beside the executable or in its `src` child, then checks the working directory and its `src` child. You can run an editor built at the checkout root from a game folder. Relative paths stay relative to the caller. See [Building from source](build_from_source.md).
 
 For [lighting diagnostics](lighting.md#lighting-diagnostics), check for `lighting` in the session capabilities. Use `execute` with `return kaiju.render.capabilities{}` to inspect the device. Use `render.configure` and `render.profile` to measure a preview. In the game, call `render.reset{}` to restore the original view. Use `render.compare` in the editor or headless session for isolated before and after renders.
 

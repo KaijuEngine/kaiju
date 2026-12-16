@@ -36,7 +36,8 @@ GPU abstraction files: `gpu_application.go` (Vulkan app instance), `gpu_device.g
 
 ```go
 // 1. Mesh from cache
-mesh := host.MeshCache().Mesh("path/to/mesh.obj") // or a UUID key
+mesh, ok := host.MeshCache().FindMesh(meshKey)
+if !ok { return }
 
 // 2. Material
 mat, _ := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
@@ -62,6 +63,6 @@ host.Drawings.AddDrawing(draw)
 
 ```go
 rendering.NewMeshSphere(cache, radius, widthSegments, heightSegments)
-rendering.NewMeshCube(cache, size)
-rendering.NewMeshPlane(cache, width, depth)
+rendering.NewMeshCube(cache)
+rendering.NewMeshPlane(cache) // Scale the entity to change dimensions
 ```

@@ -144,6 +144,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
+		"KaijuInputBinding":   {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
+		"KaijuInputAction":    {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
+		"KaijuActionMap":      {field("actions", "KaijuInputAction[]")},
 		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
 		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
 		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
@@ -171,6 +174,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	if op.Bind {
 		options, result, optional := "table", "any", true
 		switch op.Name {
+		case "input.validate":
+			options, result, optional = "KaijuActionMap", "table", false
+		case "input.controls", "input.current":
+			result = "table"
 		case "extensions.list", "components.list", "animation.list":
 			options, result = "KaijuList", "table[]"
 		case "extensions.describe", "components.describe", "animation.get", "ui.remove":

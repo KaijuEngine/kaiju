@@ -179,7 +179,7 @@ mat.Scale(scale Vec3)
 // Vector operations
 vec.Add(otherVec3)
 vec.Subtract(otherVec3)
-vec.Multiply(scalar)
+vec.Scale(scalar)
 vec.Normal()
 vec.Cross(otherVec3)
 vec.Dot(otherVec3)
@@ -251,7 +251,9 @@ func getGame() bootstrap.GameInterface { return &Game{} }
 
 ## Complete Example: Creating an Entity with Drawing
 
-This is a distillation of `src/main.test.go`:
+This example and the complete UI example below replace `src/game.go` in a generated game. They use a loose `game_content` asset directory. Keep the generated project's content database setup when working with Stage or packaged game assets.
+
+From `src/`, run `go test -count=1 -run '^TestDocumentedSDKExamples$' ./editor/project/project_file_system` to build the starter project and documented Go packages against a freshly exported SDK. CI checks Go fences beginning with `package main`, `package example` or `package gameplay` in the listed guides. Add new guides to `documented_sdk_test.go`.
 
 ```go
 package main
@@ -263,7 +265,7 @@ import (
     "kaijuengine.com/matrix"
     "kaijuengine.com/registry/shader_data_registry"
     "kaijuengine.com/rendering"
-    "math"
+    "kaijuengine.com/rendering/textures"
     "reflect"
 )
 
@@ -300,7 +302,7 @@ func (g *Game) Launch(host *engine.Host) {
     if err != nil {
         panic("Material not found - check asset database path")
     }
-    tex, err := host.TextureCache().Texture(assets.TextureSquare, rendering.TextureFilterLinear)
+    tex, err := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
     if err != nil {
         panic("Texture not found - check asset database path")
     }
@@ -330,10 +332,10 @@ func (g *Game) Launch(host *engine.Host) {
 
 func (g *Game) update(deltaTime float64) {
     // Animate the ball using sin wave
-    x := math.Sin(g.host.Runtime())
+    x := matrix.Sin(matrix.Float(g.host.Runtime()))
     // SetPosition automatically updates the world matrix
     // The drawing automatically follows because it uses &g.ball.Transform
-    g.ball.Transform.SetPosition(matrix.NewVec3(matrix.Float(x), 0, -3))
+    g.ball.Transform.SetPosition(matrix.NewVec3(x, 0, -3))
 }
 
 func getGame() bootstrap.GameInterface { return &Game{} }
@@ -345,6 +347,16 @@ func getGame() bootstrap.GameInterface { return &Game{} }
 2. **Transform Attachment**: `Transform: &g.ball.Transform` - this is the critical link that makes the drawing follow the entity
 3. **Automatic Updates**: When you call `entity.Transform.SetPosition()`, the world matrix is marked dirty and automatically updated before rendering
 4. **Cleanup**: Always clean up ShaderData in `OnDestroy` to prevent memory leaks
+
+## Gameplay input
+
+Use [input actions](docs/engine/automation.md#input-actions) for configurable
+keyboard and controller bindings. New game hosts embed the project map from
+**Settings → Input actions**. Existing games can install a map explicitly.
+Gameplay callbacks read `host.Input.Pressed("jump")`, `Held`, `Released`,
+`Repeated` or `Value("moveX")` after the host samples the map. When handling
+raw keyboard events use `KeyPresses()` for taps and `KeyHeld()` for movement.
+Use `input.current` on the authoring side and `game.actions` in the driver.
 
 ## Host System (`src/engine/host.go`)
 
@@ -546,7 +558,8 @@ GPUApplication
 
 ```go
 // 1. Get mesh from cache
-mesh := host.MeshCache().Mesh("path/to/mesh.obj") // Or a UUID key
+mesh, ok := host.MeshCache().FindMesh(meshKey)
+if !ok { return }
 
 // 2. Get material
 mat, _ := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
@@ -574,8 +587,8 @@ The engine provides utility functions for common shapes (in src/rendering/mesh.g
 
 ```go
 rendering.NewMeshSphere(cache, radius, widthSegments, heightSegments)
-rendering.NewMeshCube(cache, size)
-rendering.NewMeshPlane(cache, width, depth)
+rendering.NewMeshCube(cache)
+rendering.NewMeshPlane(cache) // Scale the entity to change dimensions
 ```
 
 ## UI System (`src/engine/ui/`)
@@ -675,7 +688,7 @@ checkbox.Init()
 
 // Create a progress bar
 progress := man.Add().ToProgressBar()
-progress.Init()
+progress.Init(texture, texture)
 ```
 
 ### Element Types
@@ -735,7 +748,7 @@ button.Base().AddEvent(ui.EventTypeEnter, func() {
 
 // Add change handler (for inputs, sliders, etc.)
 input.Base().AddEvent(ui.EventTypeChange, func() {
-    fmt.Println("Input changed:", input.Value())
+    fmt.Println("Input changed:", input.Text())
 })
 
 // Remove event handler
@@ -842,11 +855,11 @@ label.SetWidthAutoHeight(width)
 
 ```go
 // Get/set value
-input.Value()        // Get current text
-input.SetValue("text") // Set text
+input.Text()          // Get current text
+input.SetText("text") // Set text
 
 // Placeholder
-input.Placeholder()        // Get placeholder text
+input.Placeholder().Text() // Get placeholder text
 input.SetPlaceholder("...") // Set placeholder
 
 // Events
@@ -897,63 +910,63 @@ rootPanel := doc.Elements[0].UI.ToPanel()
 ### Complete Example: Creating a Simple UI
 
 ```go
+package main
+
 import (
+    "reflect"
+
+    "kaijuengine.com/bootstrap"
     "kaijuengine.com/engine"
+    "kaijuengine.com/engine/assets"
     "kaijuengine.com/engine/ui"
     "kaijuengine.com/matrix"
-    "kaijuengine.com/rendering"
-    "kaijuengine.com/registry/shader_data_registry"
+    "kaijuengine.com/rendering/textures"
 )
 
-type Game struct {
-    host       *engine.Host
-    uiMan      ui.Manager
-    myButton   *ui.Button
-    myLabel    *ui.Label
-    myPanel    *ui.Panel
+type Game struct{ uiMan ui.Manager }
+
+func (Game) PluginRegistry() []reflect.Type { return nil }
+
+func (Game) ContentDatabase() (assets.Database, error) {
+    return assets.NewFileDatabase("game_content")
 }
 
 func (g *Game) Launch(host *engine.Host) {
-    g.host = host
-    
-    // Initialize UI Manager
     g.uiMan.Init(host)
-    
-    // Create a root panel (fills window)
-    g.myPanel = g.uiMan.Add().ToPanel()
-    g.myPanel.Init(nil, ui.ElementTypePanel)
-    g.myPanel.SetColor(matrix.ColorGray().ScaleAlpha(0.8))
-    g.myPanel.SetMargin(10, 10, 10, 10)
-    g.myPanel.SetPadding(10, 10, 10, 10)
-    
-    // Create a label
-    g.myLabel = g.uiMan.Add().ToLabel()
-    g.myLabel.Init("Hello, Kaiju!")
-    g.myLabel.SetFontSize(24.0)
-    g.myLabel.SetColor(matrix.ColorWhite())
-    g.myPanel.AddChild(g.myLabel.Base())
-    
-    // Create a button
-    g.myButton = g.uiMan.Add().ToButton()
-    // Get texture from cache
-    tex, _ := host.TextureCache().Texture("square", rendering.TextureFilterLinear)
-    g.myButton.Init(tex, "Click Me")
-    g.myButton.Base().Layout().SetMargin(0, 10, 0, 0)
-    g.myPanel.AddChild(g.myButton.Base())
-    
-    // Add click event
-    g.myButton.Base().AddEvent(ui.EventTypeClick, func() {
-        g.myLabel.SetText("Button Clicked!")
+    tex, err := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
+    if err != nil {
+        panic(err)
+    }
+
+    panel := g.uiMan.Add().ToPanel()
+    panel.Init(tex, ui.ElementTypePanel)
+    panel.SetColor(matrix.NewColor(0.5, 0.5, 0.5, 0.8))
+    panel.Base().Layout().SetMargin(10, 10, 10, 10)
+    panel.Base().Layout().SetPadding(10, 10, 10, 10)
+
+    label := g.uiMan.Add().ToLabel()
+    label.Init("Hello, Kaiju!")
+    label.SetFontSize(24)
+    label.SetColor(matrix.ColorWhite())
+    panel.AddChild(label.Base())
+
+    button := g.uiMan.Add().ToButton()
+    button.Init(tex, "Click Me")
+    button.Base().Layout().Scale(150, 40)
+    button.Base().Layout().SetMargin(0, 10, 0, 0)
+    panel.AddChild(button.Base())
+    button.Base().AddEvent(ui.EventTypeClick, func() {
+        label.SetText("Button Clicked!")
     })
-    
-    // Add hover events
-    g.myButton.Base().AddEvent(ui.EventTypeEnter, func() {
-        g.myButton.SetColor(matrix.ColorGreen())
+    button.Base().AddEvent(ui.EventTypeEnter, func() {
+        button.SetColor(matrix.ColorGreen())
     })
-    g.myButton.Base().AddEvent(ui.EventTypeExit, func() {
-        g.myButton.SetColor(matrix.ColorWhite())
+    button.Base().AddEvent(ui.EventTypeExit, func() {
+        button.SetColor(matrix.ColorWhite())
     })
 }
+
+func getGame() bootstrap.GameInterface { return &Game{} }
 ```
 
 ### Update Cycle

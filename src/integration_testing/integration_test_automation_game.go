@@ -22,14 +22,24 @@ func init() {
 }
 
 func integrationAutomationGame(host *engine.Host) {
+	input, err := hid.NewActionMap(hid.ActionConfig{
+		{Name: "lift", Bindings: []hid.Binding{{Key: "W"}}},
+		{Name: "jump", Bindings: []hid.Binding{{Key: "Space"}, {Button: "bottom"}}},
+		{Name: "move", Bindings: []hid.Binding{{Axis: "left_x", Deadzone: .2}}},
+	})
+	if err != nil {
+		panic(err)
+	}
+	host.Input = input
 	sphere := createRedSphere(host)
 	sphere.SetName("Player")
 	host.SetEntityId(sphere, "player-1")
 	sphere.Transform.SetPosition(matrix.Vec3{0, 0.5, 0})
 	host.Updater.AddUpdate(func(float64) {
-		if host.Window.Keyboard.KeyHeld(hid.KeyboardKeyW) {
+		if host.Input.Held("lift") || host.Input.Held("move") {
 			pos := sphere.Transform.Position()
-			pos[1] += 0.125
+			pos[0] += host.Input.Value("move") * .125
+			pos[1] += host.Input.Value("lift") * .125
 			sphere.Transform.SetPosition(pos)
 		}
 	})
@@ -53,6 +63,17 @@ func integrationAutomationGame(host *engine.Host) {
 			assert(g.find("player-1").position.y==1)
 			local s=g.state().simulation
 			assert(s.paused and s.frame-before.frame==12)
+			g.press("Space")
+			local tap=g.actions()
+			assert(tap.configured and tap.frame==s.frame+1)
+			assert(tap.actions.jump.pressed and tap.actions.jump.released and not tap.actions.jump.held)
+			g.step(1)
+			assert(not g.actions().actions.jump.pressed)
+			g.input{actions={{type="gamepad_axis",axis="left_x",device=0,value=.6}}}
+			assert(math.abs(g.find("Player").position.x-.0625)<.001)
+			assert(g.actions().actions.move.released)
+			g.input{actions={{type="gamepad_press",button="bottom",device=0}}}
+			assert(g.actions().actions.jump.released)
 			assert(not g.resume().paused)
 			return s
 		`

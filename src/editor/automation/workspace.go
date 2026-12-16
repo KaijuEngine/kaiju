@@ -70,7 +70,7 @@ var handleOperations = []session.Operation{
 }
 
 func Session(mode string, a Adapter, p Permissions) session.Session {
-	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "ui.studio", "ui.preview", "ui.scenarios", "ui.variations", "vfx", "material", components.Capability}
+	caps := []string{"lighting", "viewport.display", "stage", "assets", "history", "animation", "ui", "ui.studio", "ui.preview", "ui.scenarios", "ui.variations", "vfx", "material", "input.actions", components.Capability}
 	if p.Save {
 		caps = append(caps, "save")
 	}

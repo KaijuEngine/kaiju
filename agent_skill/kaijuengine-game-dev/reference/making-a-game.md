@@ -61,7 +61,6 @@ instance, and shader data, create an entity, then bind them in a `Drawing` whose
 package main
 
 import (
-    "math"
     "reflect"
 
     "kaijuengine.com/bootstrap"
@@ -70,6 +69,7 @@ import (
     "kaijuengine.com/matrix"
     "kaijuengine.com/registry/shader_data_registry"
     "kaijuengine.com/rendering"
+    "kaijuengine.com/rendering/textures"
 )
 
 type Game struct {
@@ -101,7 +101,7 @@ func (g *Game) Launch(host *engine.Host) {
     if err != nil {
         panic("Material not found - check asset database path")
     }
-    tex, err := host.TextureCache().Texture(assets.TextureSquare, rendering.TextureFilterLinear)
+    tex, err := host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
     if err != nil {
         panic("Texture not found - check asset database path")
     }
@@ -129,10 +129,10 @@ func (g *Game) Launch(host *engine.Host) {
 }
 
 func (g *Game) update(deltaTime float64) {
-    x := math.Sin(g.host.Runtime())
+    x := matrix.Sin(matrix.Float(g.host.Runtime()))
     // SetPosition marks the world matrix dirty; the drawing follows because it
     // references &g.ball.Transform.
-    g.ball.Transform.SetPosition(matrix.NewVec3(matrix.Float(x), 0, -3))
+    g.ball.Transform.SetPosition(matrix.NewVec3(x, 0, -3))
 }
 
 func getGame() bootstrap.GameInterface { return &Game{} }

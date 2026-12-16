@@ -103,6 +103,19 @@ return kaiju.game.input({
 
 ## Input reference
 
+Check for the `game.actions` capability. In a paused game, inspect
+`kaiju.game.actions()` after each injection to see the last simulation frame
+and its named actions. A false `configured` means the game has no host map.
+In a new project use `g.press("Space")` with `g=kaiju.game` and assert
+`g.actions().actions.jump.pressed` and `.released` in the same tick. For a
+hold, send `key_down`, inspect, step and inspect again, then send `key_up`.
+Avoid settle frames when checking edges. Test analog values with
+`gamepad_axis`. Check movement during the hold and the released state
+after the automatic return to zero. Restore the original pause state.
+Editor and headless sessions expose the saved bindings via `input.current`.
+See [input actions](../../docs/engine/automation.md#input-actions) for rebuild
+requirements and the migration path for existing games.
+
 Actions run in order. A click or key press spans a press and a release.
 Typing advances one character per frame with a US-QWERTY mapping. Inspect
 the returned warnings for skipped characters. Use `coordinate_space="window"`

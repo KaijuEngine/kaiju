@@ -67,6 +67,7 @@ type SettingsWorkspace struct {
 	downloadingPlugin   bool
 	shortcutCapture     *shortcutCaptureState
 	isSettingKeybinding bool
+	inputs              inputEditor
 }
 
 // workspaceRowData is the per-row data the Workspaces panel template loops over.
@@ -132,6 +133,7 @@ func (w *SettingsWorkspace) Open() {
 		w.reloadedUI()
 	}
 	w.CommonOpen()
+	w.loadInputMap(false)
 	grid := w.element("ShowGrid")
 	grid.UI.ToCheckbox().SetCheckedWithoutEvent(w.editorSettings.ShowGrid)
 	w.syncToggle(grid)
@@ -538,6 +540,8 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"resetShortcuts":         w.resetShortcuts,
 		"exportShortcuts":        w.exportShortcuts,
 		"importShortcuts":        w.importShortcuts,
+		"editInputMap":           w.editInputMap,
+		"inputChanged":           w.inputChanged,
 	}
 }
 
@@ -548,6 +552,9 @@ func (w *SettingsWorkspace) reloadedUI() {
 		w.collapsed = make(map[string]bool)
 	}
 	w.element("BatteryRefreshRate").UI.SetDisabled(!w.editorSettings.UseBatteryRefreshRate)
+	if w.inputs.revision != "" {
+		w.showInputMap()
+	}
 }
 
 func (w *SettingsWorkspace) refreshMCPStatus() {
