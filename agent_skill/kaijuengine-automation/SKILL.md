@@ -8,7 +8,9 @@ description: >-
 
 # Automate a Kaiju project
 
-Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../../docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
+For **full-screen camera effects** use Lighting → Camera. Inspect `render.camera_passes` and `render.settings`, then preview ordered `post.passes` with `render.configure`. Preserve existing passes and unrelated lighting. Capture `production` headlessly or `viewport` in Lighting. Check the camera pass catalog before considering custom shaders for lens distortion, grain or other whole-frame effects.
+
+Use **Material Studio** first for surface shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../../docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
 For [visual material authoring](../../docs/editor/material_exploration.md),
 try [Enchanted Glass](../../docs/examples/automation/material_exploration.lua).

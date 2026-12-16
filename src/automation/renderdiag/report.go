@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"kaijuengine.com/matrix"
@@ -33,7 +34,7 @@ func RayFrame(s rendering.RayTracingStats) Args {
 	}
 }
 
-var series = [...]string{"record", "wall", "gpu", "fence", "submit", "present", "rayBuild", "rayEffects", "rayIndirect"}
+var series = [...]string{"record", "wall", "gpu", "fence", "submit", "present", "rayBuild", "rayEffects", "rayIndirect", "cameraPasses"}
 var suffixes = [...]string{"MeanMS", "P50MS", "P95MS", "P99MS", "MaxMS"}
 
 func limit(value any) (float64, bool) {
@@ -103,8 +104,8 @@ func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats
 		}
 		if s.Dropped > 0 {
 			for key := range budgets {
-				if len(key) >= 3 && key[:3] == "ray" {
-					return nil, fmt.Errorf("dropped GPU passes at frame %d invalidate ray budgets", i+1)
+				if strings.HasPrefix(key, "ray") || strings.HasPrefix(key, "cameraPasses") {
+					return nil, fmt.Errorf("dropped GPU passes at frame %d invalidate pass budgets", i+1)
 				}
 			}
 		}
@@ -119,6 +120,8 @@ func Report(samples []rendering.GPUFrameTiming, rays []rendering.RayTracingStats
 				d[7] += pass.Duration
 			case "ray_indirect":
 				d[8] += pass.Duration
+			case "camera passes":
+				d[9] += pass.Duration
 			}
 		}
 		frame := Args{"frame": i + 1, "sequence": s.Sequence, "rayTracing": RayFrame(*r), "droppedPasses": s.Dropped,

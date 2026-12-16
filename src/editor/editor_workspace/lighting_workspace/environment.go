@@ -101,6 +101,8 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			control("tint", "Tint RGB", &c.Tint),
 			control("lutStrength", "LUT strength", &c.LUTStrength),
 			{Kind: "asset", ID: "grade", Label: "3D grading LUT", Hint: "Content/Warm.cube", value: &c.LUT},
+			control("bypassPasses", "Bypass all passes", &c.BypassPasses),
+			{Kind: "cameraPasses"},
 			{Kind: "slot", Label: "Local camera grades"},
 			control("localGrade", "Center XYZ", &grade.Center),
 			control("localGradeRadius", "Radius (m)", &grade.Radius),
@@ -159,6 +161,9 @@ func editableRays(r lighting.RayTracing) lighting.RayTracing {
 
 func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 	p.RayTracing = editableRays(p.RayTracing)
+	if p.Post == (lighting.Post{}) {
+		p.Post = lighting.PostPreset("off")
+	}
 	set := func(id string, x matrix.Float) {
 		w.el(id).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
 	}

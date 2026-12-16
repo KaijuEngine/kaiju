@@ -18,6 +18,12 @@ type lightDraft struct {
 }
 
 func (b *batch) lightingCall(name string, a Args) (any, error) {
+	if name == "render.camera_passes" {
+		if err := renderdiag.Decode(a, &struct{}{}); err != nil {
+			return nil, err
+		}
+		return Args{"effects": lighting.CameraEffects(), "limit": lighting.MaxCameraPasses, "input": "display RGB after grading", "output": "before overlays and UI"}, nil
+	}
 	if name == "render.regression" {
 		return renderdiag.Regression(a, b.lightingCall)
 	}
@@ -169,7 +175,9 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 	return renderdiag.Settings(draft.config.Resolve(stage, opts.Platform)), nil
 }
 
-const environmentHelp = `New sections accept partial edits. Example:
+const cameraPassHelp = `Full-screen camera passes run after grading and before overlays and UI. Inspect kaiju.render.camera_passes{} for effects, defaults and ranges. Read render.settings().effective.post.passes first. Replace the ordered list with kaiju.render.configure{post={enabled=true,passes={{id="lens",effect="lensDistortion",params={amount=-.12}},{id="grain",effect="filmGrain",params={amount=.15,rate=0}}}}}. Use post.bypassPasses=true to compare without changing grading, disabled=true on a pass to bypass it, passes={} to clear all. Omit passes to keep the stack. Capture production headlessly or viewport in Lighting. Persist with render.save.`
+
+const environmentHelp = cameraPassHelp + "\n" + `New sections accept partial edits. Example:
 kaiju.render.configure{
  rayTracing={quality="medium",enabled=true,directionalShadows=true,localShadows=true,contactShadows=true,ambientOcclusion=true,animated=true,foliage=true,denoise=true,samples=2,maxLights=4,maxDistance=24,shadowDistance=10,sunRadius=.008,localRadius=.06,historyWeight=.85,contactDistance=.35,aoRadius=1,aoStrength=.75},
  atmosphere={enabled=true,clock=true,hour=16,daySeconds=0,air=1,haze=1,strength=1,fogDensity=.002,fogHeight=0,fogFalloff=.03,fogStart=5,fogColor={.34,.43,.54},shafts=.5,samples=8,volumes={{center={0,1,0},radius=7,color={.4,.5,.6},density=.02}}},
@@ -180,6 +188,7 @@ For one bounce use kaiju.render.configure{rayTracing={quality="advanced",reflect
 Up to 4 fog volumes, 2 reflection probes and 2 post volumes. Use {} to skip a slot, radius=0 to disable. Use render.environment and render.lut to import maps. Tone maps are aces, neutral and reinhard.`
 
 var lightMethods = []method{
+	table("render.camera_passes", session.Read, cameraPassHelp, (*batch).lightingCall),
 	table("render.regression", session.Read, renderdiag.RegressionHelp, (*batch).lightingCall),
 	table("render.capabilities", session.Read, "kaiju.render.capabilities{} reports Vulkan ray extensions, negotiated features, backend, limits and fallback reason. Headless checks the current profile without rendering. Use probe=true headlessly to try Advanced without changing the draft. Use render.profile to check actual dispatch.", (*batch).lightingCall),
 	table("render.traverse", session.Read, "kaiju.render.traverse{poses={{eye={2,1,3},lookAt={0,0,0},hold=8},{camera='Overview'}},budgets={recordMaxMS=6,gpuP95MS=16.67}} measures up to 240 frames in one private production scene. Warmup applies once. Each pose holds for hold or frames (default 1). Returns samples, metrics, budgetPassed and violations.", (*batch).lightingCall),
@@ -190,5 +199,5 @@ var lightMethods = []method{
 	table("render.configure", session.Draft, "kaiju.render.configure{preset='balanced',shadows={near=44,distance=320,memoryMiB=64,enabled=true,cache=true,stable=false,minRadius=18,detail=0.65,blend=0.1,contact=0.2,pages=0,overrideSun=true,azimuth=45,elevation=35,debug='cascades'}}. Also accepts skylight={mode='dynamic',distance=24,resolution=32,interval=1,color={1,1,1},intensity=1,strength=.85,transmission=.72,indoor=.18,outdoor=1,screenRadius=1.2,screenStrength=.9,debug='off'}. Modes off/dynamic/static/baked, debug off/sky_visibility/bent_normals/occlusion. Optional stage=true, platform='windows', remove=true. Presets off/performance/balanced/ultra. Preview until saved. "+environmentHelp, (*batch).lightingCall),
 	table("render.bake", session.Draft, "kaiju.render.bake{center={0,0,0}} bakes world visibility into the current stage override and selects baked mode. Optional platform, remove=true. Use render.save to persist.", (*batch).lightingCall),
 	table("render.save", session.Save, "kaiju.render.save{} commits lighting to the project. Requires save permission.", (*batch).lightingCall),
-	table("render.profile", session.Read, "kaiju.render.profile{frames=16,settle=12,budgets={gpuP95MS=16.67,recordMaxMS=6}} measures Vulkan frames. Returns samples with paired RT counters, metrics, budgetPassed and violations. Other budgets include wallP99MS, accelerationBytes, builds and missedDispatches. Headless supports width, height, time, camera or eye and lookAt. In the editor samples the active viewport after preview commit. rayTracing reports deviceEnabled, dispatched, effects, geometry and memory for the latest primary view.", (*batch).lightingCall),
+	table("render.profile", session.Read, "kaiju.render.profile{frames=16,settle=12,budgets={gpuP95MS=16.67,recordMaxMS=6}} measures Vulkan frames. Returns samples with paired RT counters, metrics, budgetPassed and violations. Other budgets include cameraPassesP95MS, wallP99MS, accelerationBytes, builds and missedDispatches. Headless supports width, height, time, camera or eye and lookAt. In the editor samples the active viewport after preview commit. rayTracing reports deviceEnabled, dispatched, effects, geometry and memory for the latest primary view.", (*batch).lightingCall),
 }

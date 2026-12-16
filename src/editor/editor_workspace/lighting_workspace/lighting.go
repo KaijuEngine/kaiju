@@ -30,6 +30,7 @@ type Workspace struct {
 	delay        float64
 	invalid      bool
 	slots        [3]int
+	passIndex    int
 	DisplayPanel viewport_display.Panel
 }
 
@@ -53,6 +54,7 @@ var numbers = []struct{ ID, Label string }{
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
 	callbacks := map[string]func(*document.Element){
+		"cameraPass":    func(e *document.Element) { w.cameraAction(e.Attribute("data-action"), e.Attribute("data-index")) },
 		"toggleDisplay": func(*document.Element) { w.DisplayPanel.Toggle(false) },
 		"preset":        func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
 		"edit":          func(*document.Element) { w.edit() },
@@ -79,7 +81,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"unbake":      func(*document.Element) { w.bake(true) },
 	}
 	forms := w.environmentForms(&lighting.Profile{})
-	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms}, callbacks); err != nil {
+	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
 		return err
 	}
 	options := func(id string, labels, values []string) {
@@ -95,6 +97,11 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	options("skyMode", []string{"Off", "Dynamic", "Static", "Baked"}, skyModes)
 	options("skyDebug", []string{"Shaded", "Sky visibility", "Bent normals", "Occlusion"}, skyDebugModes)
 	options("skyResolution", []string{"16³ × 2", "24³ × 2", "32³ × 2", "40³ × 2", "48³ × 2"}, []string{"16", "24", "32", "40", "48"})
+	catalog := w.el("cameraCatalog").UI.ToSelect()
+	for _, effect := range lighting.CameraEffects() {
+		catalog.AddOption(effect.Label, effect.Key)
+	}
+	catalog.PickOptionWithoutEvent(0)
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral"}, toneMaps)
 	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
 	for _, form := range forms {
@@ -281,6 +288,7 @@ func (w *Workspace) refresh() {
 	p := w.config.Resolve(stage, platform)
 	w.refreshSky(p.Skylight)
 	w.refreshEnvironment(p)
+	w.refreshPasses(p.Post)
 	for i, val := range []matrix.Float{p.Near, p.Distance, p.Blend, p.Contact, p.Detail, p.MinRadius, matrix.Float(p.Pages), p.Azimuth, p.Elevation} {
 		w.el(numbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(val), 'f', -1, 32))
 	}
@@ -410,6 +418,16 @@ func (w *Workspace) Update(dt float64) {
 		}
 		if !t.Supported || t.Sequence == 0 || t.Duration == 0 {
 			w.el("timing").InnerLabel().SetText("Waiting for Vulkan timestamps")
+			return
+		}
+		if w.el("postTab").HasClass("active") {
+			var cameraMS float64
+			for _,pass:=range t.Passes[:t.Count] {
+				if pass.Name=="camera passes" {cameraMS+=float64(pass.Duration)/1e6}
+			}
+			label:="No camera passes timed"
+			if cameraMS>0 {label=fmt.Sprintf("%.2f ms camera passes",cameraMS)}
+			w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s",platform,float64(t.Duration)/1e6,label))
 			return
 		}
 		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   depth %d MiB   /   sky %d KiB   /   %d probes updated", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32, t.Skylight.BufferBytes/1024, t.Skylight.Updated))

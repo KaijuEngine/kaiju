@@ -24,6 +24,7 @@ import (
 type GPUDevice struct {
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
+	cameraShader               *Shader
 	skyShader                  *Shader
 	shadowCapacity             int
 	passes                     passScratch
@@ -54,6 +55,7 @@ type GPUDevice struct {
 
 type globalUniformBufferSet struct {
 	request postRequest
+	camera  cameraPlan
 	post    *postGPU
 	grade   gradeCache
 	sky     *skyGPU
@@ -250,12 +252,12 @@ func (g *GPUDevice) destroyGlobalUniforms() {
 		g.destroyShaderHandleImpl(g.skyShader.RenderId)
 		g.skyShader = nil
 	}
-	for _, shader := range []*Shader{g.shaftsShader, g.postShader} {
+	for _, shader := range []*Shader{g.shaftsShader, g.postShader, g.cameraShader} {
 		if shader != nil {
 			g.destroyShaderHandleImpl(shader.RenderId)
 		}
 	}
-	g.shaftsShader, g.postShader = nil, nil
+	g.shaftsShader, g.postShader, g.cameraShader = nil, nil, nil
 	g.globalUniforms = nil
 	g.globalUniformBuffers = [maxFramesInFlight]gpu_types.Buffer{}
 	g.globalUniformBuffersMemory = [maxFramesInFlight]gpu_types.DeviceMemory{}
@@ -486,15 +488,21 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		}
 	}
 	frame := g.Painter.currentFrame
+	background := matrix.Vec4{0, 0, 0, 1}
 	if display := view.Options.viewportDisplay(); display != nil {
 		display.apply(&ubo, &state.request)
 		uniforms := display.uniforms
 		if bg := view.Options.WorldBackground; bg[3] > 0 && uniforms.Background[3] >= 0 {
 			copy(uniforms.Background[:3], bg[:3])
 		}
+		background = uniforms.Background
 		(*viewportShaderData)(state.mapped[frame]).display = uniforms
 	}
-	if state.post != nil && !(state.request.shafts || state.request.meter || state.request.bloom) {
+	state.camera.prepare(&ubo, &profile.Post, background)
+	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {
+		state.camera.count = 0
+	}
+	if state.post != nil && state.camera.count == 0 && !(state.request.shafts || state.request.meter || state.request.bloom) {
 		g.releasePost(state, true)
 	}
 	if view.Options.ClusteredLighting && !view.Options.SkyLightOnly {

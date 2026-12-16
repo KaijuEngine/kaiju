@@ -43,6 +43,10 @@ func (v *RenderView) SetLighting(p lighting.Profile) error {
 	return nil
 }
 func (v *RenderView) applyLightingLocked(p lighting.Profile) {
+	// Display-only edits never feed temporal reconstruction, exposure
+	// metering or shadows. Preserve those histories while tuning a pass.
+	v.options.Lighting.Post.Passes = p.Post.Passes
+	v.options.Lighting.Post.BypassPasses = p.Post.BypassPasses
 	if v.options.Lighting == p {
 		return
 	}

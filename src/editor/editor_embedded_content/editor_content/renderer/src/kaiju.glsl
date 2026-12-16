@@ -408,7 +408,7 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 ////////////////////////////////////////////////////////////////////////////////
 // Fragment shader helper functions
 ////////////////////////////////////////////////////////////////////////////////
-#ifdef FRAGMENT_SHADER
+#if defined(FRAGMENT_SHADER) || defined(KAIJU_CAMERA_COMPUTE)
 	vec3 pbrLinearToSrgb(vec3 color) {
 		vec3 c = max(color, vec3(0.0));
 		return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
@@ -420,6 +420,8 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
 	}
 
+#endif
+#ifdef FRAGMENT_SHADER
 	const vec2 poissonDisk[16] = vec2[](
 		vec2(-0.94201624, -0.39906216),
 		vec2(0.94558609, -0.76890725),

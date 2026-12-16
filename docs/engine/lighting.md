@@ -66,6 +66,45 @@ For a custom look, import a red-fastest 3D `.cube` file from `Content/`. Use **L
 
 Both HDR and LUT imports live in the preview until **Save**. The game reads the baked data directly from the lighting profile. The source files stay untouched. Applying a preset replaces the entire selected profile, including imports and local settings.
 
+### Full-screen camera passes
+
+Use **Lighting → Camera** to work on the finished image. Material Studio controls surface appearance. Camera passes see the entire graded frame, including the sky and transparent surfaces. They leave the HUD, grid, selection outlines and editor controls outside the effect.
+
+1. Choose the project, current stage or platform scope. Select an effect and click **Add**. Adding a pass enables camera processing.
+2. Select its numbered row to edit the settings. Use **Up** and **Down** to change the order. Each pass receives the previous image. For example, grain after pixelation keeps a fine texture. Grain before pixelation produces coarse blocks.
+3. Uncheck one row to bypass that pass or use **Bypass all passes** to compare while keeping exposure and grading active. **Reset** on a selected pass restores its parameter defaults. Use **Undo** and **Redo** to review edits.
+4. Check **Grid & helpers → Camera effects** if a stack looks inactive. Review GPU time in the Camera footer. **Save** writes the lighting profile.
+
+| Effect | Controls |
+| --- | --- |
+| `lensDistortion` | Signed `amount` bends the image. Negative bends lines outward. `zoom` crops around the center. |
+| `filmGrain` | `amount`, pixel `size`, `rate` in frames per second and `seed`. Set rate to zero to freeze grain. |
+| `pixelate` | Square block `size` in pixels. |
+| `blur` | Sampling `radius` in pixels and blend `amount`. |
+| `sharpen` | Edge enhancement `amount`. |
+| `chromaticAberration` | Signed red and blue `offset` in pixels at the corners. |
+
+Inspect `render.camera_passes` through MCP or run `kaiju.render.camera_passes{}` in Lua for the limit, keys, ranges and defaults. Read `render.settings` first. `effective` is the current view, while `config.default` and `config.overrides` describe the saved or previewed scopes. [Try the Lua example](../examples/automation/camera_passes.lua) to append lens distortion and static grain without replacing existing passes or changing ray tracing. The example previews the project default.
+
+```lua
+local r = kaiju.render
+local passes = r.settings().config.default.post.passes or {}
+for _, pass in ipairs(passes) do
+    if pass.id == "preview-grain" then pass.params.amount = 0.1 end
+end
+return r.configure{post={passes=passes}}
+```
+
+`post.passes` replaces the whole ordered list in the selected scope. Use unique string IDs. Omitted parameters take their effect defaults. Use `disabled=true` to keep a pass in place while skipping it. Omit `passes` to preserve the list or supply `passes={}` to clear it. Use `stage=true` and/or `platform` on `render.configure` for overrides. Capture `production` headlessly or `viewport` in Lighting. Check `render.profile` for `metrics.cameraPassesP95MS`, which includes the camera resolve. Persist with `render.save{}` when authorized, then reopen to verify.
+
+The renderer runs at most eight passes per view. The input is display RGB after atmospheric scattering, bloom, exposure, tone mapping and grading. Each pass reads a complete image and writes to the alternate FP16 image. The two images cost 16 bytes per pixel together, about 32 MiB at 1080p. They are allocated only for active stacks. A view without compute support, sufficient storage buffer range or scratch memory uses the ordinary composite. An empty or bypassed stack requires no camera dispatch. Changing only the stack preserves shadow and temporal histories. Games can use `view.Lighting()`, `lighting.NewCameraPass` and `view.SetLighting(profile)` for view-specific effects.
+
+#### Extending the camera stack
+
+For a built-in display filter, define the effect key, controls, defaults, ranges and a new kernel number in `rendering/lighting/camera_pass.go`. Implement the corresponding branch in `camera.comp`. Use `readPixel` for integer coordinates and `sampleImage` for bilinear taps. Each pass reads only its source image. The dispatcher owns synchronization, image reuse and the final composite. Preserve existing keys in saved profiles. Regenerate the embedded shaders with `go run ./generators/spirv` from `src`. Test a stack in both orders, then bypass it and compare against the baseline.
+
+The current catalog ships with the engine. Project-defined camera graphs would need a separate Material Studio target with screen UV, previous-pass color sampling, pixel size, time and a display RGB output. A graph could then supply a pass implementation while Lighting owns ordering, scope and preview. Scene-linear effects, depth-dependent effects and temporal feedback require explicit input and lifetime contracts before exposing them to graphs.
+
 ### Preview and automate
 
 The editor, headless CLI and MCP use the same profiles. Use [the sample script](../examples/automation/environment.lua) with a saved stage and a directional light. It previews the current stage without saving. For example, in PowerShell run

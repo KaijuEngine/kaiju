@@ -130,6 +130,10 @@ func describeOperation(op session.Operation) session.Schema {
 	case "viewport.frame_all":
 		d.Returns = "boolean"
 		d.Example = "return kaiju.viewport.frame_all()"
+	case "render.camera_passes":
+		d.Parameters = []luaField{}
+		d.Returns = "table"
+		d.Example = "return kaiju.render.camera_passes{}"
 	case "render.settings":
 		d.Parameters = []luaField{opt("platform", "string")}
 		d.Returns = "table"

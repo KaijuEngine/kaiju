@@ -1,0 +1,183 @@
+package lighting
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"kaijuengine.com/matrix"
+)
+
+// Camera passes run in list order on display RGB after grading, before overlays.
+// Keep the snapshot comparable and independent of both UI and JSON storage.
+const MaxCameraPasses = 8
+
+type CameraStack [MaxCameraPasses]CameraPass
+
+type CameraPass struct {
+	ID, Effect string
+	Disabled   bool
+	Values     matrix.Vec4
+}
+
+type CameraControl struct {
+	Key     string       `json:"key"`
+	Label   string       `json:"label"`
+	Min     matrix.Float `json:"min"`
+	Max     matrix.Float `json:"max"`
+	Default matrix.Float `json:"default"`
+}
+
+type CameraEffect struct {
+	Key      string          `json:"key"`
+	Label    string          `json:"label"`
+	Help     string          `json:"help"`
+	Controls []CameraControl `json:"controls"`
+	// Kernel and control order match camera.comp. Only names are persisted.
+	Kernel uint32 `json:"-"`
+}
+
+var cameraEffects = []CameraEffect{
+	{"lensDistortion", "Lens distortion", "Negative bends lines outward, positive inward. Zoom crops the frame.", []CameraControl{
+		{"amount", "Bend", -.5, .5, -.12}, {"zoom", "Zoom", 1, 2, 1},
+	}, 1},
+	{"filmGrain", "Film grain", "Monochrome grain. Set rate to zero for a fixed pattern.", []CameraControl{
+		{"amount", "Strength", 0, 1, .15}, {"size", "Size (px)", 1, 8, 1}, {"rate", "Frames/s", 0, 120, 24}, {"seed", "Seed", 0, 65535, 0},
+	}, 2},
+	{"pixelate", "Pixelate", "Sample the center of each square block.", []CameraControl{
+		{"size", "Block (px)", 1, 128, 6},
+	}, 3},
+	{"blur", "Soft blur", "Blend the neighboring pixels into the image.", []CameraControl{
+		{"radius", "Radius (px)", 0, 4, 1}, {"amount", "Mix", 0, 1, 1},
+	}, 4},
+	{"sharpen", "Sharpen", "Increase contrast at edges.", []CameraControl{
+		{"amount", "Strength", 0, 2, .4},
+	}, 5},
+	{"chromaticAberration", "Chromatic aberration", "Separate red and blue toward the frame edges.", []CameraControl{
+		{"offset", "Offset (px)", -16, 16, 2},
+	}, 6},
+}
+
+// CameraEffects returns the read-only authoring catalog.
+func CameraEffects() []CameraEffect { return cameraEffects }
+
+func (p CameraPass) Definition() (CameraEffect, bool) {
+	for _, e := range cameraEffects {
+		if e.Key == p.Effect {
+			return e, true
+		}
+	}
+	return CameraEffect{}, false
+}
+
+func NewCameraPass(id, effect string) (CameraPass, error) {
+	p := CameraPass{ID: id, Effect: effect}
+	e, ok := p.Definition()
+	if !ok {
+		return CameraPass{}, fmt.Errorf("unknown camera effect %q", effect)
+	}
+	for i, c := range e.Controls {
+		p.Values[i] = c.Default
+	}
+	return p, nil
+}
+
+func (s CameraStack) Len() int {
+	for i, p := range s {
+		if p.Effect == "" {
+			return i
+		}
+	}
+	return len(s)
+}
+
+func (s CameraStack) Validate() error {
+	for i, p := range s {
+		if p == (CameraPass{}) {
+			continue
+		}
+		if i > 0 && s[i-1].Effect == "" {
+			return fmt.Errorf("camera pass %d follows an empty slot", i+1)
+		}
+		if strings.TrimSpace(p.ID) == "" || len(p.ID) > 64 {
+			return fmt.Errorf("camera pass %d needs an id of 1 to 64 bytes", i+1)
+		}
+		for _, prev := range s[:i] {
+			if prev.ID == p.ID {
+				return fmt.Errorf("duplicate camera pass id %q", p.ID)
+			}
+		}
+		e, ok := p.Definition()
+		if !ok {
+			return fmt.Errorf("unknown camera effect %q", p.Effect)
+		}
+		for j, c := range e.Controls {
+			if x := p.Values[j]; !(x >= c.Min && x <= c.Max) {
+				return fmt.Errorf("camera pass %q %s must be %g..%g", p.ID, c.Key, c.Min, c.Max)
+			}
+		}
+	}
+	return nil
+}
+
+// Named parameters allow controls to be added without reinterpreting saved data.
+type cameraPassJSON struct {
+	ID       string                   `json:"id"`
+	Effect   string                   `json:"effect"`
+	Disabled bool                     `json:"disabled"`
+	Params   map[string]*matrix.Float `json:"params"`
+}
+
+func (s CameraStack) MarshalJSON() ([]byte, error) {
+	if err := s.Validate(); err != nil {
+		return nil, err
+	}
+	list := make([]cameraPassJSON, s.Len())
+	for i := range list {
+		p := &s[i]
+		e, _ := p.Definition()
+		item := cameraPassJSON{p.ID, p.Effect, p.Disabled, make(map[string]*matrix.Float)}
+		for j, c := range e.Controls {
+			item.Params[c.Key] = &p.Values[j]
+		}
+		list[i] = item
+	}
+	return json.Marshal(list)
+}
+
+func (s *CameraStack) UnmarshalJSON(raw []byte) error {
+	var list []cameraPassJSON
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&list); err != nil {
+		return err
+	}
+	if list == nil || len(list) > MaxCameraPasses {
+		return fmt.Errorf("post.passes expects a list of up to %d camera passes", MaxCameraPasses)
+	}
+	var next CameraStack
+	for i, item := range list {
+		p, err := NewCameraPass(item.ID, item.Effect)
+		if err != nil {
+			return err
+		}
+		p.Disabled = item.Disabled
+		e, _ := p.Definition()
+		for j, c := range e.Controls {
+			if v := item.Params[c.Key]; v != nil {
+				p.Values[j] = *v
+				delete(item.Params, c.Key)
+			}
+		}
+		for key := range item.Params {
+			return fmt.Errorf("invalid %s parameter %q", item.Effect, key)
+		}
+		next[i] = p
+	}
+	if err := next.Validate(); err != nil {
+		return err
+	}
+	*s = next
+	return nil
+}

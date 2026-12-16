@@ -16,6 +16,7 @@ type postRequest struct {
 }
 
 type postGPU struct {
+	camera             *cameraGPU
 	sets               [maxFramesInFlight]gpu_types.DescriptorSet
 	pool               gpu_types.DescriptorPool
 	history            [2]*geometryBlock
@@ -40,6 +41,7 @@ func (g *GPUDevice) releasePost(state *globalUniformBufferSet, deferFree bool) {
 	if p == nil {
 		return
 	}
+	g.releaseCamera(p, deferFree)
 	for _, b := range p.history {
 		if b == nil {
 			continue
@@ -85,7 +87,8 @@ func (g *GPUDevice) postPipeline(p *postGPU) bool {
 // Double buffer by successful submission, independent of swapchain image order.
 // The optional prefix stores a depth and scattering pair per quarter-res pixel.
 // The remainder stores one exposure and optional packed FP16 bloom.
-func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, color, pos *Texture) {
+func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []*Texture) {
+	color, pos := inputs[0], inputs[1]
 	if color.Key != "opaque.color" || pos.Key != "opaque.position" {
 		return
 	}
@@ -94,7 +97,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, color, po
 		return
 	}
 	r := state.request
-	if !(r.shafts || r.meter || r.bloom) {
+	if state.camera.count == 0 && !(r.shafts || r.meter || r.bloom) {
 		return
 	}
 	frame := g.Painter.currentFrame
@@ -179,6 +182,11 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, color, po
 	}
 	p.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
 	vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &p.barrier, 0, nil, 0, nil)
+	if state.camera.count > 0 {
+		g.recordCamera(cmd, state, inputs, current)
+	} else {
+		g.releaseCamera(p, true)
+	}
 	p.recorded = true
 	p.lastTime = u.Time
 	p.last = r

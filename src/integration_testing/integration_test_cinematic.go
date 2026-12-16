@@ -105,6 +105,17 @@ func testCinematicLighting(host *engine.Host) {
 	manual.Post.AutoExposure, manual.Post.Bloom = false, 0
 	metering, bloom := manual, manual
 	metering.Post.AutoExposure, bloom.Post.Bloom = true, p.Post.Bloom
+	lens := p
+	lens.Post.Passes[0], _ = lighting.NewCameraPass("lens", "lensDistortion")
+	grain := p
+	grain.Post.Passes[0], _ = lighting.NewCameraPass("grain", "filmGrain")
+	grain.Post.Passes[0].Values[2] = 0
+	stack := lens
+	stack.Post.Passes[1] = grain.Post.Passes[0]
+	reverse := stack
+	reverse.Post.Passes[0], reverse.Post.Passes[1] = reverse.Post.Passes[1], reverse.Post.Passes[0]
+	bypass := stack
+	bypass.Post.Passes[0].Disabled, bypass.Post.Passes[1].Disabled = true, true
 	shots := [...]struct {
 		name    string
 		profile lighting.Profile
@@ -114,6 +125,8 @@ func testCinematicLighting(host *engine.Host) {
 		{"fog", fog, "reflections"}, {"shafts", shafts, "fog"},
 		{"manual", manual, "shafts"}, {"metering", metering, "manual"},
 		{"bloom", bloom, "manual"}, {"ultra", p, "metering"},
+		{"lens", lens, "ultra"}, {"grain", grain, "ultra"}, {"stack", stack, "lens"},
+		{"reverse", reverse, "stack"}, {"bypass", bypass, "reverse"},
 		{"restored", base, "ultra"},
 	}
 	stop := host.Window.GpuInstance.PrimaryDevice().ObserveGPUTiming()
@@ -138,6 +151,9 @@ func testCinematicLighting(host *engine.Host) {
 				if diff < .01 {
 					panic("cinematic pass has no visible effect: " + s.name)
 				}
+			}
+			if s.name == "bypass" && cinematicDelta(frames["ultra"], img) > .25 {
+				panic("bypassed camera passes changed output")
 			}
 			frames[s.name] = img
 			if i+1 < len(shots) {

@@ -105,7 +105,12 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   Run a UI save or import separately from stage edits.
 - Use `animation` for transform keyframes. Inspect `animation.sample` or run
   `kaiju render --project . --time 1 --target material --out pose.png`.
-- Use Material Studio first for game shaders so artists can edit the graph,
+- For full-screen camera passes, inspect `render.camera_passes` and
+  `render.settings`. Preview `post.passes` with `render.configure` in Lighting →
+  Camera. Preserve existing passes and lighting. Check lens distortion, grain
+  and other effects in `production` headlessly or `viewport` in Lighting.
+  Use `render.save` only when authorized.
+- Use Material Studio first for surface shaders so artists can edit the graph,
   controls and instance responses. Search `shader` and inspect `material.library`,
   `material.operations` and `material.edits`. Start with `kaiju.material.current()`
   for unsaved work or `kaiju.material.open{preset="vertex-toon"}` for a painted

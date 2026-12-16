@@ -46,6 +46,9 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 	if opts.Skylight != nil && p.Skylight.Resolution == 0 {
 		p.Skylight = lighting.SkyPreset("balanced")
 	}
+	if len(opts.Post) > 0 && p.Post == (lighting.Post{}) {
+		p.Post = lighting.PostPreset("off")
+	}
 	if len(opts.RayTracing) > 0 {
 		if quality, ok := opts.RayTracing["quality"].(string); ok {
 			preset, err := lighting.RayTracingPreset(quality)
@@ -119,6 +122,14 @@ func PatchGroup(group string, patch Args, dst any) error {
 		}
 		if key == "map" || key == "lut" {
 			return errors.New("use render.environment or render.lut to import or clear baked data")
+		}
+		// Camera passes are a complete ordered list. Decode atomically via
+		// CameraStack, including an empty Lua table to clear the list.
+		if field.Type() == reflect.TypeOf(lighting.CameraStack{}) {
+			if empty, ok := value.(Args); ok && len(empty) == 0 {
+				patch[key] = []any{}
+			}
+			continue
 		}
 		if field.Kind() != reflect.Array {
 			continue

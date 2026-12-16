@@ -1,0 +1,104 @@
+#version 460
+#define KAIJU_GLOBALS_ONLY
+#define KAIJU_CAMERA_COMPUTE
+#include "kaiju.glsl"
+#include "scene_indirect.glsl"
+
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=1) uniform sampler2D textures[4];
+layout(std430,binding=2) readonly buffer PostBuffer { uint postData[]; };
+layout(std430,binding=3) buffer CameraImages { uvec2 pixels[]; };
+layout(push_constant) uniform CameraPass {
+	uint kernel, src, dst, distortion;
+	vec4 params;
+	vec4 viewportBackground;
+};
+
+// Editor background controls are passed explicitly. Runtime uses gain 1.
+#define KAIJU_VIEWPORT_DISPLAY
+uint gBufferFlags(vec4 pos) { return floatBitsToUint(pos.w); }
+bool isOccupied(uint flags) { return (flags & 0x40000000u) != 0u; }
+#include "camera_scene.glsl"
+
+uint indexOf(ivec2 p) {
+	return uint(p.y) * uint(screenSize.x) + uint(p.x);
+}
+
+vec3 readPixel(ivec2 p) {
+	uvec2 v = pixels[src + indexOf(clamp(p,ivec2(0),ivec2(screenSize)-1))];
+	return vec3(unpackHalf2x16(v.x), unpackHalf2x16(v.y).x);
+}
+
+// Pixel coordinates are relative to texel centers. Every tap clamps at the edge.
+vec3 sampleImage(vec2 p) {
+	ivec2 b = ivec2(floor(p));
+	vec2 f = fract(p);
+	return mix(mix(readPixel(b),readPixel(b+ivec2(1,0)),f.x),
+	           mix(readPixel(b+ivec2(0,1)),readPixel(b+1),f.x), f.y);
+}
+
+float grain(ivec2 p) {
+	uvec2 cell = uvec2(floor(vec2(p)/params.y));
+	uint frame = uint(floor(max(time,0.)*params.z));
+	uint h = cell.x*0x1f1f1f1fu ^ cell.y*0x85ebca6bu ^ frame*0x9e3779b9u ^ uint(params.w);
+	h ^= h>>16; h *= 0x7feb352du; h ^= h>>15; h *= 0x846ca68bu; h ^= h>>16;
+	return float(h & 65535u)/65535. - .5;
+}
+
+vec3 applyPass(ivec2 p) {
+	vec2 pixel = vec2(p)+.5;
+	if (kernel == 0u) {
+		if (distortion != 0u) {
+			vec2 offset = texelFetch(textures[3],p,0).rg;
+			pixel = clamp(pixel+clamp(offset,-64.,64.),vec2(.5),screenSize-.5);
+		}
+		vec2 uv = pixel/screenSize;
+		vec4 scene = textureLod(textures[0],uv,0.);
+		vec4 pos = texelFetch(textures[1],ivec2(pixel),0);
+		return resolveCamera(scene,pos,ivec2(pixel),ivec2(screenSize)-1,uv);
+	}
+	vec2 center = screenSize*.5;
+	vec2 delta = pixel-center;
+	vec2 r = delta / length(center);
+	switch (kernel) {
+		case 1u: { // Radial inverse mapping, normalized by the frame diagonal.
+			// Fit the corners at negative bend. The mapping is monotonic
+			// over the whole control range, including extreme aspect ratios.
+			float scale = (1. + min(0.,params.x))/((1. + params.x*dot(r,r))*params.y);
+			return sampleImage(center+delta*scale-.5);
+		}
+		case 2u: {
+			vec3 c = readPixel(p);
+			float luma = dot(c,indirectLuma);
+			return c + grain(p)*params.x*luma*(1.-luma);
+		}
+		case 3u: {
+			float size = round(params.x);
+			return readPixel(ivec2((floor(vec2(p)/size)+.5)*size));
+		}
+		case 4u: {
+			vec2 d = vec2(params.x*.5);
+			vec3 blur = (sampleImage(vec2(p)+d)+sampleImage(vec2(p)-d)
+			           +sampleImage(vec2(p)+vec2(d.x,-d.y))+sampleImage(vec2(p)+vec2(-d.x,d.y)))*.25;
+			return mix(readPixel(p),blur,params.y);
+		}
+		case 5u: {
+			vec3 avg = (readPixel(p+ivec2(1,0))+readPixel(p-ivec2(1,0))
+			          +readPixel(p+ivec2(0,1))+readPixel(p-ivec2(0,1)))*.25;
+			vec3 c = readPixel(p);
+			return c + params.x*(c-avg);
+		}
+		case 6u: {
+			vec2 offset = r*params.x;
+			return vec3(sampleImage(vec2(p)+offset).r,readPixel(p).g,sampleImage(vec2(p)-offset).b);
+		}
+	}
+	return readPixel(p);
+}
+
+void main() {
+	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(p,ivec2(screenSize)))) return;
+	vec3 c = clamp(applyPass(p),0.,1.);
+	pixels[dst + indexOf(p)] = uvec2(packHalf2x16(c.rg),packHalf2x16(vec2(c.b,1.)));
+}

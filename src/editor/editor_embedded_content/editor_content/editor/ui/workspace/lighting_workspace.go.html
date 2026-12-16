@@ -98,6 +98,23 @@
  <div class="propertyHeading">{{.Label}}</div>
  {{else if eq .Kind "help"}}
  <div class="help">{{.Label}}</div>
+ {{else if eq .Kind "cameraPasses"}}
+ <div class="propertyHeading">Full-screen camera passes</div>
+ <div class="help" id="cameraSummary">After grading, before UI. Add a pass to begin.</div>
+ <div class="propertyRow"><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">Add</button></div>
+ {{range $i, $_ := $.Passes}}
+ <div class="propertyRow hidden" id="cameraRow{{$i}}">
+ <button class="tab" id="cameraPick{{$i}}" data-action="pick" data-index="{{$i}}" onclick="cameraPass">Pass</button>
+ <input type="checkbox" id="cameraOn{{$i}}" data-index="{{$i}}" data-action="toggle" onchange="cameraPass" title="Enable pass" />
+ </div>
+ {{end}}
+ <div id="cameraInspector" class="group hidden">
+ <div class="propertyRow"><button onclick="cameraPass" data-action="up">Up</button><button onclick="cameraPass" data-action="down">Down</button><button onclick="cameraPass" data-action="reset">Reset</button><button onclick="cameraPass" data-action="remove">Remove</button></div>
+ <div class="help" id="cameraHelp">Pass controls</div>
+ {{range $i, $_ := $.Controls}}
+ <div class="propertyRow" id="cameraControl{{$i}}"><label id="cameraLabel{{$i}}" for="cameraValue{{$i}}">Parameter</label><input id="cameraValue{{$i}}" type="number" data-action="edit" data-index="{{$i}}" onchange="cameraPass" /></div>
+ {{end}}
+ </div>
  {{else if eq .Kind "slot"}}
  <div class="propertyHeading">{{.Label}}</div>
  <div class="propertyRow"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>

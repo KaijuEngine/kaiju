@@ -1,0 +1,169 @@
+package rendering
+
+import (
+	"log/slog"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// One resolve followed by N display-space filters. Alternate complete images,
+// choosing the initial destination so the composite always reads offset zero.
+type cameraPush struct {
+	kernel, src, dst, distortion uint32
+	params, background           matrix.Vec4
+}
+type cameraPlan struct {
+	count int
+	steps [lighting.MaxCameraPasses + 1]cameraPush
+}
+
+func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {
+	plan.count = 0
+	if post.BypassPasses || u.Post.Grade[3] == 0 || u.SceneSky[3] <= 0 || u.SkyTint[3] > 0 || u.SceneIndirect[3] < 0 {
+		return
+	}
+	for _, pass := range post.Passes {
+		if pass.Effect == "" {
+			break
+		}
+		if pass.Disabled {
+			continue
+		}
+		def, ok := pass.Definition()
+		if !ok {
+			continue
+		}
+		plan.count++
+		plan.steps[plan.count] = cameraPush{kernel: def.Kernel, params: pass.Values}
+	}
+	if plan.count == 0 {
+		return
+	}
+	plan.steps[0] = cameraPush{background: background}
+	n := uint32(u.ScreenSize[0]) * uint32(u.ScreenSize[1])
+	for i := 0; i <= plan.count; i++ {
+		step := &plan.steps[i]
+		step.dst = uint32((plan.count-i)%2) * n
+		step.src = n - step.dst
+	}
+}
+
+type cameraGPU struct {
+	sets     [maxFramesInFlight]gpu_types.DescriptorSet
+	pool     gpu_types.DescriptorPool
+	scratch  *geometryBlock
+	recorded bool
+	images   [4]vk.DescriptorImageInfo
+	buffers  [3]vk.DescriptorBufferInfo
+	writes   [4]vk.WriteDescriptorSet
+	barrier  vk.MemoryBarrier
+}
+
+func (g *GPUDevice) releaseCamera(p *postGPU, deferFree bool) {
+	c := p.camera
+	if c == nil {
+		return
+	}
+	if deferFree {
+		g.LogicalDevice.retireGeometryBlock(c.scratch)
+		g.LogicalDevice.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight + 1, pool: c.pool, sets: c.sets})
+	} else {
+		c.scratch.destroy(g)
+		gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(c.pool, validDescriptorSets(c.sets))
+	}
+	p.camera = nil
+	g.invalidateDescriptorCache()
+}
+
+func (g *GPUDevice) cameraPipeline(p *postGPU, size int) *cameraGPU {
+	if p.camera != nil {
+		if p.camera.scratch.capacity == size {
+			return p.camera
+		}
+		g.releaseCamera(p, true)
+	}
+	if g.cameraShader == nil {
+		shader := newBuiltinComputeShader("camera.comp.spv")
+		if err := g.CreateShader(shader, g.Painter.caches.AssetDatabase()); err != nil {
+			slog.Error("camera passes", "error", err)
+			g.destroyShaderHandleImpl(shader.RenderId)
+			return nil
+		}
+		g.cameraShader = shader
+	}
+	scratch := allocateGeometryBlock(g, size, gpu_types.BufferUsageStorageBufferBit, gpu_types.MemoryPropertyDeviceLocalBit)
+	if scratch == nil {
+		return nil
+	}
+	sets, pool, err := g.createDescriptorSet(g.cameraShader.RenderId.descriptorSetLayout, 0)
+	if err != nil {
+		scratch.destroy(g)
+		slog.Error("camera pass descriptors", "error", err)
+		return nil
+	}
+	p.camera = &cameraGPU{sets: sets, pool: pool, scratch: scratch}
+	return p.camera
+}
+
+func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBufferSet, inputs []*Texture, post *geometryBlock) {
+	p := state.post
+	if p.camera != nil {
+		p.camera.recorded = false
+	}
+	frame := g.Painter.currentFrame
+	u := (*GlobalShaderData)(state.mapped[frame])
+	// Skylight debug is selected later than global uniform preparation.
+	if u.SkyTint[3] > 0 {
+		return
+	}
+	width, height := inputs[0].Width, inputs[0].Height
+	// Two FP16 RGBA images per view, shared across all steps and ordered by
+	// queue barriers. No frame history or full-size copies per effect.
+	size := uint64(width) * uint64(height) * 16
+	if len(inputs) < 3 || inputs[1].Width != width || inputs[1].Height != height || size > uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange) {
+		return
+	}
+	c := g.cameraPipeline(p, int(size))
+	if c == nil || !c.sets[frame].IsValid() {
+		return
+	}
+	defer g.beginGPUTiming(cmd, "camera passes").end()
+	set := vk.DescriptorSet(c.sets[frame].Handle)
+	for i := range c.images {
+		tex := inputs[min(i, len(inputs)-1)]
+		c.images[i] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
+	}
+	if len(inputs) >= 4 {
+		state.camera.steps[0].distortion = 1
+	}
+	c.buffers[0] = bufferInfo(vk.Buffer(state.buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
+	c.writes[0] = prepareSetWriteBuffer(set, c.buffers[:1], 0, vc.DescriptorTypeUniformBuffer)
+	c.writes[1] = prepareSetWriteImage(set, c.images[:], 1, false)
+	for i, b := range [2]*geometryBlock{post, c.scratch} {
+		c.buffers[i+1] = bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity))
+		c.writes[i+2] = prepareSetWriteBuffer(set, c.buffers[i+1:i+2], uint32(i+2), vc.DescriptorTypeStorageBuffer)
+	}
+	vk.UpdateDescriptorSets(vk.Device(g.LogicalDevice.Handle), 4, &c.writes[0], 0, nil)
+	id := g.cameraShader.RenderId
+	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
+	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &set, 0, nil)
+	c.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessMemoryWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit | vc.AccessShaderWriteBit)}
+	source := vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit)
+	for i := 0; i <= state.camera.count; i++ {
+		vk.CmdPipelineBarrier(cmd, source, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+		step := &state.camera.steps[i]
+		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(*step)), unsafe.Pointer(step))
+		vk.CmdDispatch(cmd, uint32((width+7)/8), uint32((height+7)/8), 1)
+		source = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
+	}
+	c.barrier.DstAccessMask = vk.AccessFlags(vc.AccessShaderReadBit)
+	vk.CmdPipelineBarrier(cmd, source, vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
+	c.recorded = true
+	u.Post.Lens[3] = 1
+}

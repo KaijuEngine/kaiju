@@ -7,6 +7,7 @@
     {"Source":"outline.frag", "Output":"outline.frag.spv"},
     {"Source":"outline.vert", "Output":"outline.vert.spv"},
     {"Source":"pbr.vert", "Output":"pbr_paged.vert.spv", "Flags":"-O -DKAIJU_PAGED_VERTEX"},
+    {"Source":"camera.comp", "Output":"camera.comp.spv", "Flags":"-O"},
     {"Source":"post.comp", "Output":"post.comp.spv", "Flags":"-O"},
     {"Source":"ray_effects.comp", "Output":"ray_effects.comp.spv", "Flags":"--target-env=vulkan1.2 -O"},
     {"Source":"ray_indirect.comp", "Output":"ray_indirect.comp.spv", "Flags":"--target-env=vulkan1.2 -O"},

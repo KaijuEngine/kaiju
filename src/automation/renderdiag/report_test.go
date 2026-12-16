@@ -24,7 +24,8 @@ func TestReportBudgetAndPairing(t *testing.T) {
 		f.Sequence = uint64(i + 10)
 		rays[i].Dispatched = true
 	}
-	frames[0].Count = 2
+	frames[0].Count = 3
+	frames[0].Passes[2] = rendering.GPUPassTiming{Name: "camera passes", Duration: time.Millisecond / 2}
 	frames[0].Passes[0] = rendering.GPUPassTiming{Name: "ray_build", Duration: time.Millisecond}
 	frames[0].Passes[1] = frames[0].Passes[0]
 	rays[0] = rendering.RayTracingStats{BLASBuilds: 5, BLASCompactions: 3, AccelerationBytes: 101, RetirementBytes: 50}
@@ -36,7 +37,7 @@ func TestReportBudgetAndPairing(t *testing.T) {
 		t.Fatal(data["violations"])
 	}
 	m := data["metrics"].(Args)
-	for name, want := range map[string]float64{"recordP50MS": 10, "recordP95MS": 19, "recordMaxMS": 20, "recordMeanMS": 10.5, "rayBuildMaxMS": 2, "wallMaxMS": 24, "compactions": 3, "accelerationBytes": 101} {
+	for name, want := range map[string]float64{"recordP50MS": 10, "recordP95MS": 19, "recordMaxMS": 20, "recordMeanMS": 10.5, "cameraPassesMaxMS": .5, "rayBuildMaxMS": 2, "wallMaxMS": 24, "compactions": 3, "accelerationBytes": 101} {
 		if m[name] != want {
 			t.Errorf("%s got %v want %v", name, m[name], want)
 		}

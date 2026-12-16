@@ -9,9 +9,24 @@ import (
 	"time"
 
 	"golang.org/x/net/html"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
+
+func TestCameraPassInspectorAdd(t *testing.T) {
+	var p lighting.Post
+	for i := range lighting.MaxCameraPasses {
+		idx, err := addCameraPass(&p, "blur")
+		if err != nil || idx != i || !p.Enabled || p.Validate() != nil {
+			t.Fatal(i, err, p.Validate())
+		}
+	}
+	before := p
+	if _, err := addCameraPass(&p, "blur"); err == nil || before != p {
+		t.Fatal("full stack replaced an existing pass")
+	}
+}
 
 func TestLightingInspectorControls(t *testing.T) {
 	p := lighting.Default().Default
@@ -22,7 +37,7 @@ func TestLightingInspectorControls(t *testing.T) {
 		t.Fatal(err)
 	}
 	var buf bytes.Buffer
-	if err := page.Execute(&buf, map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms}); err != nil {
+	if err := page.Execute(&buf, map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}); err != nil {
 		t.Fatal(err)
 	}
 	tree, err := html.Parse(&buf)
@@ -40,6 +55,16 @@ func TestLightingInspectorControls(t *testing.T) {
 				t.Fatalf("duplicate id %q", id)
 			}
 			ids[id] = a
+		}
+	}
+	for i := range lighting.MaxCameraPasses {
+		if ids["cameraPick"+strconv.Itoa(i)]["onclick"] != "cameraPass" || ids["cameraOn"+strconv.Itoa(i)]["onchange"] != "cameraPass" {
+			t.Fatal("missing camera row", i)
+		}
+	}
+	for i := range 4 {
+		if ids["cameraValue"+strconv.Itoa(i)]["onchange"] != "cameraPass" {
+			t.Fatal("missing pass parameter", i)
 		}
 	}
 	bindings := map[string]any{}

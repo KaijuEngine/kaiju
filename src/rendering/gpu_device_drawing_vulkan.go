@@ -549,6 +549,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		if sd.postField {
 			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.post != nil && uniforms.post.recorded {
 				b := uniforms.post.history[uniforms.post.dst]
+				if c := uniforms.post.camera; c != nil && c.recorded {
+					b = c.scratch
+				}
 				postBuffer, postSize = b.buffer, b.capacity
 			}
 			seed.AddHandle(postBuffer.GpuHandle)
@@ -1121,7 +1124,7 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 			g.temporal.record(g, cmd.buffer, mi.Textures[0], mi.Textures[1])
 		}
 		if len(mi.Textures) >= 2 {
-			g.recordPost(cmd.buffer, view.Key(), mi.Textures[0], mi.Textures[1])
+			g.recordPost(cmd.buffer, view.Key(), mi.Textures)
 		}
 	}
 	// View overrides apply to the scene, never the full-screen composite quad.

@@ -16,6 +16,8 @@ import (
 // Post applies to the linear scene before editor overlays or UI. The LUT
 // is an immutable baked display-space cube, shared by profile snapshots.
 type Post struct {
+	BypassPasses bool          `json:"bypassPasses,omitempty"`
+	Passes       CameraStack   `json:"passes,omitzero"`
 	Enabled      bool          `json:"enabled"`
 	AutoExposure bool          `json:"autoExposure"`
 	ToneMap      string        `json:"toneMap"`
@@ -55,6 +57,9 @@ func PostPreset(name string) Post {
 func (p Post) Validate() error {
 	if p == (Post{}) {
 		return nil
+	}
+	if err := p.Passes.Validate(); err != nil {
+		return err
 	}
 	switch p.ToneMap {
 	case "aces", "neutral", "reinhard":

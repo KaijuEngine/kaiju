@@ -24,6 +24,9 @@ func newBuiltinComputeShader(path string) *Shader {
 	case "atmosphere.comp.spv":
 		name, local, push = "Volumetric sunlight", [3]uint32{8, 8, 1}, shaftPushBytes
 		images, imageBinding, buffers = 4, 1, []int{2, 3}
+	case "camera.comp.spv":
+		name, local, push = "Camera passes", [3]uint32{8, 8, 1}, uint32(unsafe.Sizeof(cameraPush{}))
+		images, imageBinding, buffers = 4, 1, []int{2, 3}
 	case "post.comp.spv":
 		name, local, push = "Meter and bloom", [3]uint32{8, 8, 1}, 16
 		images, buffers = 1, []int{1, 2}
@@ -76,7 +79,7 @@ func newBuiltinComputeShader(path string) *Shader {
 		}
 	}
 	group := ShaderLayoutGroup{Type: "Compute", WorkGroups: local}
-	if path == "atmosphere.comp.spv" {
+	if path == "atmosphere.comp.spv" || path == "camera.comp.spv" {
 		group.Layouts = append(group.Layouts, ShaderLayout{
 			Binding: 0, Count: 1, Type: "UniformBufferObject", Kind: spirv.UniformBuffer, Source: "uniform", Location: -1, InputAttachment: -1,
 		})
