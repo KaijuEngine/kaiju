@@ -4,6 +4,7 @@ package integration_testing
 
 import (
 	"fmt"
+	"image"
 	"os"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 )
 
 func init() {
+	tests["lighting-tooltips"] = testLightingTooltips
 	tests["lighting-workspace"] = func(host *engine.Host) {
 		ed, err := newWorkspaceTestEditorWithStageView(host)
 		if err != nil {
@@ -216,4 +218,75 @@ func init() {
 			})
 		})
 	}
+}
+
+func testLightingTooltips(host *engine.Host) {
+	ed, err := newWorkspaceTestEditorWithStageView(host)
+	if err != nil {
+		panic(err)
+	}
+	w := new(lighting_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		panic(err)
+	}
+	w.Open()
+	// Advance the hover delay independently of GPU frame time.
+	host.Updater.AddUpdate(func(float64) { w.Update(.05) })
+	if err := os.MkdirAll(".cache/lighting", 0755); err != nil {
+		panic(err)
+	}
+	const screenshot = ".cache/lighting/tooltip.png"
+	win := host.Window
+	input, _ := w.Doc.GetElementById("skyStrength")
+	row := input.Parent.Value()
+	host.RunAfterFrames(12, func() {
+		moveToPaintedCenter(host, row.Children[0].UI)
+	})
+	var border image.Point
+	check := func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		point, width := assetTooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20)))
+		if width == 0 || width > int(win.ScalePixels(340)) {
+			_ = writeScreenshotImage(img, screenshot)
+			panic(fmt.Sprintf("expected wrapped row tooltip, got width %d", width))
+		}
+		border = point
+	}
+	host.RunAfterFrames(26, func() {
+		check()
+		moveToPaintedCenter(host, input.UI)
+	})
+	host.RunAfterFrames(30, func() {
+		check() // Crossing onto the input must not restart the delay.
+		takeScreenshotToFile(host, screenshot)
+		win.Mouse.SetPosition(1, 1, float32(win.Width()), float32(win.Height()))
+	})
+	host.RunAfterFrames(35, func() {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if isTooltipEdge(img, border.X, border.Y) {
+			panic("tooltip remained visible after leaving the row")
+		}
+		post, _ := w.Doc.GetElementById("postTab")
+		post.UI.ExecuteEvent(ui.EventTypeClick)
+		add, _ := w.Doc.GetElementById("cameraAdd")
+		catalog, _ := w.Doc.GetElementById("cameraCatalog")
+		param, _ := w.Doc.GetElementById("cameraControl0")
+		for i, effect := range lighting.CameraEffects()[:2] {
+			catalog.UI.ToSelect().PickOptionWithoutEvent(i)
+			add.UI.ExecuteEvent(ui.EventTypeClick)
+			if param.Attribute("title") != effect.Controls[0].Help {
+				panic("parameter tooltip did not follow the selected camera pass")
+			}
+		}
+		w.Close()
+		w.Shutdown()
+		ed.cleanup()
+		os.Exit(0)
+	})
 }

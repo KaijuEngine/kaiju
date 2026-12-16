@@ -39,54 +39,54 @@
  <div id="timing">Waiting for GPU timings</div>
  <div id="inspector">
  <div id="lightingTitle" class="edPanelTitle"><h2>Lighting</h2><button id="lightingDisplay" onclick="toggleDisplay" title="Viewport Display">Grid &amp; helpers</button></div>
- <div class="propertyRow"><button class="primary" id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
+ <div class="propertyRow" title="Save writes the lighting profiles to the project. Undo and Redo step through edits in this session. Save again to keep the result."><button class="primary" id="save" onclick="save">Save</button><button onclick="undo" id="undo">Undo</button><button onclick="redo" id="redo">Redo</button></div>
  <div id="status">Live preview</div>
- <div class="propertyRow"><label>Platform</label><select id="platform" onchange="scope"></select></div>
- <div class="propertyRow"><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
- <div class="propertyRow">
+ <div class="propertyRow" title="Selects which platform to preview and edit. All platforms changes the shared profile. More specific overrides take priority."><label>Platform</label><select id="platform" onchange="scope"></select></div>
+ <div class="propertyRow" title="Limits edits to this saved stage on the selected platform. Clear it to edit the profile shared by stages."><label>Current stage only</label><input type="checkbox" id="stage" onchange="scope" /></div>
+ <div class="propertyRow" title="Profile replaces or resets lighting. Sky &amp; AO controls ambient light and occlusion. Shadows controls directional shadow maps and the sun.">
  <button id="profileTab" class="tab" onclick="panel" data-panel="profile">Profile</button>
  <button id="skyTab" class="tab active" onclick="panel" data-panel="sky">Sky &amp; AO</button>
  <button id="shadowTab" class="tab" onclick="panel" data-panel="shadow">Shadows</button>
  </div>
- <div class="propertyRow" id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
+ <div class="propertyRow" title="Choose a group to edit atmosphere and fog, material reflections, camera processing or hardware ray tracing." id="environmentTabs">{{range .Forms}}<button id="{{.ID}}Tab" class="tab" onclick="panel" data-panel="{{.ID}}">{{.Name}}</button>{{end}}</div>
  </div>
  <div id="controls">
  <div id="profilePanel" class="group hidden">
  <div class="propertyHeading">Replace profile</div>
  <div class="help">Presets replace this scope, including any imported maps, grading and local volumes.</div>
- <div class="propertyRow"><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
- <div class="propertyRow"><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
+ <div class="propertyRow" title="Replaces the entire selected profile, including imports and local settings. Fast favors speed, Balanced uses the defaults and Ultra extends shadow range and detail."><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
+ <div class="propertyRow" title="Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
  <div class="help">Reload discards previews. Reset removes this override or restores the game default.</div>
  </div>
  <div id="skyPanel" class="group">
  <div class="propertyHeading">World skylight</div>
- <div class="propertyRow"><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
- <div class="propertyRow"><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
- <div class="propertyRow"><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
+ <div class="propertyRow" title="Dynamic tracks moving objects. Static updates when the grid moves or is invalidated. Baked uses saved visibility. Off skips the world grids."><label>Visibility</label><select id="skyMode" onchange="skyEdit"></select></div>
+ <div class="propertyRow" title="Shaded shows the scene. Sky visibility shows open sky in white, Bent normals shows its direction in RGB, and Occlusion shows blocked light in white."><label>Show</label><select id="skyDebug" onchange="skyEdit"></select></div>
+ <div class="propertyRow" title="Sets the number of probes per axis in each of two grids. Doubling resolution uses eight times as many probes. Rebuild any bake after changing it."><label>Resolution</label><select id="skyResolution" onchange="skyEdit"></select></div>
  <div id="skyCost">Visibility budget</div>
  {{range .Sky}}
  {{if eq .ID "skyR"}}<div class="propertyHeading">Sky color · linear RGB</div>{{end}}
  {{if eq .ID "skyInterval"}}<div class="propertyHeading">Updates and screen detail</div>{{end}}
- <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
+ <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="skyEdit" /></div>
  {{end}}
  <div class="propertyHeading">Static visibility</div>
  <div class="help">Bake the current stage around the camera. Rebuild after geometry changes.</div>
- <div class="propertyRow"><button id="bake" onclick="bake">Bake here</button><button id="unbake" onclick="unbake">Clear bake</button></div>
+ <div class="propertyRow" title="Bake here records sky visibility around the camera for this stage and platform. Clear bake removes that data and switches Baked mode to Dynamic."><button id="bake" onclick="bake">Bake here</button><button id="unbake" onclick="unbake">Clear bake</button></div>
  </div>
  <div id="shadowPanel" class="group hidden">
  <div class="propertyHeading">Directional shadows</div>
- <div class="propertyRow"><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow"><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow"><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
- <div class="propertyRow"><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
- <div class="propertyRow"><label>Show</label><select id="debug" onchange="edit"></select></div>
+ <div class="propertyRow" title="Enables shadow maps for the first directional light that casts shadows. Turn it off to skip those maps."><label>Enabled</label><input id="enabled" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="Reuses unchanged parts of each directional shadow map between frames. Moving casters and camera changes can trigger redraws."><label>Cache static depth</label><input id="cache" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="Anchors distant shadows to a grid so turning the camera reuses more of the far map. Requires caching, perspective and at least two maps."><label>Stable far map</label><input id="stable" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="Allocates one 4096 × 4096 shadow map per 32 MiB. More maps split the view into finer distance ranges."><label>Depth budget</label><select id="memory" onchange="edit"></select></div>
+ <div class="propertyRow" title="Shaded shows the scene. Cascades colors each shadow range. Contact shows blocked areas in dark tones when contact reach is above zero."><label>Show</label><select id="debug" onchange="edit"></select></div>
  {{range .Shadows}}
  {{if eq .ID "azimuth"}}
  <div class="help">Pages limit detail refreshes on a stable far map. Zero allows immediate updates.</div>
  <div class="propertyHeading">Sun direction</div>
- <div class="propertyRow"><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
+ <div class="propertyRow" title="Uses the angles below for the sun without moving the stage light. When Animate sun is on, those angles define noon."><label>Override stage sun</label><input id="sun" type="checkbox" onchange="edit" /></div>
  {{end}}
- <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label><input id="{{.ID}}" type="number" onchange="edit" /></div>
  {{end}}
  <div class="help">Uses the first directional light with shadows enabled. Reset removes the selected override.</div>
  </div>
@@ -101,38 +101,38 @@
  {{else if eq .Kind "cameraPasses"}}
  <div class="propertyHeading">Full-screen camera passes</div>
  <div class="help" id="cameraSummary">After grading, before UI. Add a pass to begin.</div>
- <div class="propertyRow"><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">Add</button></div>
+ <div class="propertyRow" title="Choose a full-screen effect and add it after the last pass. Adding a pass enables camera processing and clears the stack bypass."><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">Add</button></div>
  {{range $i, $_ := $.Passes}}
- <div class="propertyRow hidden" id="cameraRow{{$i}}">
+ <div class="propertyRow hidden" title="Select a pass to edit its parameters. Clear its checkbox to skip just this pass without removing it." id="cameraRow{{$i}}">
  <button class="tab" id="cameraPick{{$i}}" data-action="pick" data-index="{{$i}}" onclick="cameraPass">Pass</button>
  <input type="checkbox" id="cameraOn{{$i}}" data-index="{{$i}}" data-action="toggle" onchange="cameraPass" title="Enable pass" />
  </div>
  {{end}}
  <div id="cameraInspector" class="group hidden">
- <div class="propertyRow"><button onclick="cameraPass" data-action="up">Up</button><button onclick="cameraPass" data-action="down">Down</button><button onclick="cameraPass" data-action="reset">Reset</button><button onclick="cameraPass" data-action="remove">Remove</button></div>
+ <div class="propertyRow" title="Up and Down change when the selected effect runs. Reset restores its parameter defaults. Remove deletes it from this stack."><button onclick="cameraPass" data-action="up">Up</button><button onclick="cameraPass" data-action="down">Down</button><button onclick="cameraPass" data-action="reset">Reset</button><button onclick="cameraPass" data-action="remove">Remove</button></div>
  <div class="help" id="cameraHelp">Pass controls</div>
- <div class="propertyRow hidden" id="cameraGraphRow"><button onclick="cameraPass" data-action="openGraph">Edit graph in Material Studio</button></div>
+ <div class="propertyRow hidden" title="Opens the selected Camera Effect asset in Material Studio. Saving the graph changes every pass that uses this asset." id="cameraGraphRow"><button onclick="cameraPass" data-action="openGraph">Edit graph in Material Studio</button></div>
  {{range $i, $_ := $.Controls}}
  <div class="propertyRow" id="cameraControl{{$i}}"><label id="cameraLabel{{$i}}" for="cameraValue{{$i}}">Parameter</label><input id="cameraValue{{$i}}" type="number" data-action="edit" data-index="{{$i}}" onchange="cameraPass" /></div>
  {{end}}
  </div>
  {{else if eq .Kind "slot"}}
  <div class="propertyHeading">{{.Label}}</div>
- <div class="propertyRow"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
+ <div class="propertyRow" title="{{.Help}}"><button id="{{$panel}}Center" data-panel="{{$panel}}" onclick="center">Place at camera</button><select id="{{$panel}}Slot" data-panel="{{$panel}}" onchange="slot"></select></div>
  <div class="help">Center uses world coordinates. Set radius to zero to disable this slot.</div>
  {{else if eq .Kind "asset"}}
  <div class="propertyHeading" id="{{.ID}}State">{{.Label}}</div>
- <div class="propertyRow"><input type="text" id="{{.ID}}Path" placeholder="{{.Hint}}" /></div>
- <div class="propertyRow"><button id="{{.ID}}Import" data-asset="{{.ID}}" onclick="asset">Import</button><button id="{{.ID}}Clear" data-asset="{{.ID}}" data-clear="true" onclick="asset">Clear</button></div>
+ <div class="propertyRow" title="{{.Help}}"><input type="text" id="{{.ID}}Path" placeholder="{{.Hint}}" /></div>
+ <div class="propertyRow" title="Import bakes the file into the preview. Clear removes the baked {{.Label}} from this profile. Save to keep the change. The source file stays intact."><button id="{{.ID}}Import" data-asset="{{.ID}}" onclick="asset">Import</button><button id="{{.ID}}Clear" data-asset="{{.ID}}" data-clear="true" onclick="asset">Clear</button></div>
  {{else if eq .Kind "vector"}}
- <div class="propertyRow"><label class="vectorLabel">{{.Label}}</label>
+ <div class="propertyRow" title="{{.Help}}"><label class="vectorLabel">{{.Label}}</label>
  <div class="edVector axes">
  <input id="{{.ID}}0" type="number" data-panel="{{$panel}}" onchange="environment" />
  <input id="{{.ID}}1" type="number" data-panel="{{$panel}}" onchange="environment" />
  <input id="{{.ID}}2" type="number" data-panel="{{$panel}}" onchange="environment" />
  </div></div>
  {{else}}
- <div class="propertyRow"><label for="{{.ID}}">{{.Label}}</label>
+ <div class="propertyRow" title="{{.Help}}"><label for="{{.ID}}">{{.Label}}</label>
  {{if eq .Kind "choice"}}<select id="{{.ID}}" data-panel="{{$panel}}" onchange="environment"></select>
  {{else if eq .Kind "check"}}<input id="{{.ID}}" type="checkbox" data-panel="{{$panel}}" onchange="environment" />
  {{else}}<input id="{{.ID}}" type="number" data-panel="{{$panel}}" onchange="environment" />{{end}}

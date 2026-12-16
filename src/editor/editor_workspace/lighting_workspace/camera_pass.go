@@ -70,6 +70,7 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 			continue
 		}
 		c := def.Controls[i]
+		w.el("cameraControl"+k).SetAttribute("title", c.Help)
 		w.el("cameraLabel" + k).InnerLabel().SetText(fmt.Sprintf("%s (%g–%g)", c.Label, c.Min, c.Max))
 		w.el("cameraValue" + k).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
 	}
@@ -235,7 +236,7 @@ func (w *Workspace) cameraAction(action, index string) {
 	case "edit":
 		def, _ := stack[i].Definition()
 		for j, c := range def.Controls {
-			if err := w.readField(control("cameraValue"+strconv.Itoa(j), c.Label, &stack[i].Values[j])); err != nil {
+			if err := w.readField(control("cameraValue"+strconv.Itoa(j), c.Label, &stack[i].Values[j], c.Help)); err != nil {
 				w.invalid = true
 				w.status(err.Error())
 				return

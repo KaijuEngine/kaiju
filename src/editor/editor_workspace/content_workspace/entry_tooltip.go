@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
-	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
@@ -16,34 +15,14 @@ import (
 // EntryTooltip displays asset metadata in the Stage and Content workspaces.
 type EntryTooltip struct {
 	cache *content_database.Cache
-	panel *ui.Panel
-	label *ui.Label
+	tip   common_workspace.Tooltip
 	owner *document.Element
 }
 
 func (t *EntryTooltip) Init(man *ui.Manager, cache *content_database.Cache) {
 	t.cache = cache
-	t.panel = man.Add().ToPanel()
-	t.panel.Init(nil, ui.ElementTypePanel)
-	t.panel.EnableMarkupOrder()
-	t.panel.SetPointerEvents(-1)
-	t.panel.SetColor(editor_theme.Header)
-	border := man.Host.Window.ScalePixels(1)
-	radius := man.Host.Window.ScalePixels(2)
-	t.panel.SetBorderSize(border, border, border, border)
-	t.panel.SetBorderRadius(radius, radius, radius, radius)
-	t.panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
-	edge := editor_theme.Edge
-	t.panel.SetBorderColor(edge, edge, edge, edge)
-	layout := t.panel.Base().Layout()
-	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetZ(20)
-	t.label = man.Add().ToLabel()
-	t.label.Init("")
-	t.label.SetFontSize(man.Host.Window.ScalePixels(12))
-	t.label.SetColor(editor_theme.Text)
-	t.panel.AddChild(t.label.Base())
-	t.Hide()
+	t.owner = nil
+	t.tip.Init(man)
 }
 
 func (t *EntryTooltip) Enter(e *document.Element) {
@@ -70,15 +49,7 @@ func (t *EntryTooltip) Enter(e *document.Element) {
 		text += "\nTags: " + strings.Join(cc.Config.Tags.ToSlice(), ",")
 	}
 	t.owner = e
-	layout := t.panel.Base().Layout()
-	win := e.UI.Host().Window
-	px, py := win.ScalePixels(8), win.ScalePixels(4)
-	layout.SetPadding(px, py, px, py)
-	t.label.SetMaxWidth(max(1, float32(win.Width())-layout.Padding().Horizontal()-layout.Border().Horizontal()))
-	t.label.SetText(text)
-	t.panel.Base().Show()
-	t.panel.Base().Clean()
-	common_workspace.PositionTooltip(t.panel.Base())
+	t.tip.Show(text, 0)
 }
 
 func (t *EntryTooltip) Move(e *document.Element) {
@@ -87,7 +58,7 @@ func (t *EntryTooltip) Move(e *document.Element) {
 	} else if t.owner != e {
 		t.Enter(e)
 	} else {
-		common_workspace.PositionTooltip(t.panel.Base())
+		t.tip.Move()
 	}
 }
 
@@ -99,7 +70,5 @@ func (t *EntryTooltip) Leave(e *document.Element) {
 
 func (t *EntryTooltip) Hide() {
 	t.owner = nil
-	if t.panel != nil {
-		t.panel.Base().Hide()
-	}
+	t.tip.Hide()
 }

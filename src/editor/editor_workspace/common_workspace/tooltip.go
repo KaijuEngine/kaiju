@@ -1,0 +1,136 @@
+package common_workspace
+
+import (
+	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/editor/editor_theme"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
+)
+
+// Tooltip is a non-interactive overlay owned by the workspace's UI manager.
+type Tooltip struct {
+	panel *ui.Panel
+	label *ui.Label
+}
+
+func (t *Tooltip) Init(man *ui.Manager) {
+	t.panel = man.Add().ToPanel()
+	t.panel.Init(nil, ui.ElementTypePanel)
+	t.panel.EnableMarkupOrder()
+	t.panel.SetPointerEvents(-1)
+	t.panel.SetColor(editor_theme.Header)
+	border := man.Host.Window.ScalePixels(1)
+	radius := man.Host.Window.ScalePixels(2)
+	t.panel.SetBorderSize(border, border, border, border)
+	t.panel.SetBorderRadius(radius, radius, radius, radius)
+	t.panel.SetBorderStyle(ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid, ui.BorderStyleSolid)
+	edge := editor_theme.Edge
+	t.panel.SetBorderColor(edge, edge, edge, edge)
+	layout := t.panel.Base().Layout()
+	layout.SetPositioning(ui.PositioningAbsolute)
+	layout.SetZ(20)
+	t.label = man.Add().ToLabel()
+	t.label.Init("")
+	t.label.SetFontSize(man.Host.Window.ScalePixels(12))
+	t.label.SetColor(editor_theme.Text)
+	t.panel.AddChild(t.label.Base())
+	t.Hide()
+}
+
+// Show wraps at maxWidth logical pixels, or at the window edge for zero.
+func (t *Tooltip) Show(text string, maxWidth float32) {
+	if text == "" {
+		t.Hide()
+		return
+	}
+	panel := t.panel.Base()
+	layout := panel.Layout()
+	win := panel.Host().Window
+	px, py := win.ScalePixels(8), win.ScalePixels(4)
+	layout.SetPadding(px, py, px, py)
+	width := float32(win.Width()) - layout.Padding().Horizontal() - layout.Border().Horizontal()
+	if maxWidth > 0 {
+		width = min(width, win.ScalePixels(maxWidth))
+	}
+	width = max(1, width)
+	if panel.IsActive() && t.label.Text() == text && t.label.MaxWidth() == width {
+		t.Move()
+		return
+	}
+	t.label.SetMaxWidth(width)
+	t.label.SetText(text)
+	panel.Show()
+	panel.Clean()
+	t.Move()
+}
+
+func (t *Tooltip) Move() { PositionTooltip(t.panel.Base()) }
+
+func (t *Tooltip) Hide() {
+	if t.panel != nil && t.panel.Base().IsActive() {
+		t.panel.Base().Hide()
+	}
+}
+
+// RowTooltips reads the current title of the hovered property row. Markup
+// hover includes descendants, so moving onto a control keeps the same timer.
+type RowTooltips struct {
+	tip     Tooltip
+	row     *document.Element
+	selects []*document.Element
+	elapsed float64
+}
+
+func (t *RowTooltips) Init(man *ui.Manager, doc *document.Document) {
+	t.tip.Init(man)
+	t.selects = doc.GetElementsByTagName("select")
+	for _, row := range doc.GetElementsByClass("propertyRow") {
+		row.UI.AddEvent(ui.EventTypeEnter, func() {
+			t.Hide()
+			t.row = row
+		})
+		row.UI.AddEvent(ui.EventTypeExit, func() {
+			if t.row == row {
+				t.Hide()
+			}
+		})
+	}
+}
+
+func (t *RowTooltips) Hide() {
+	t.row = nil
+	t.elapsed = 0
+	t.tip.Hide()
+}
+
+func (t *RowTooltips) Update(dt float64) {
+	if t.row == nil {
+		return
+	}
+	target := t.row.UI
+	win := target.Host().Window
+	mouse := &win.Mouse
+	if !target.IsActive() || !win.IsFocused() || context_menu.IsOpen() ||
+		mouse.Pressed(hid.MouseButtonLeft) || mouse.Held(hid.MouseButtonLeft) ||
+		mouse.Pressed(hid.MouseButtonRight) || mouse.Held(hid.MouseButtonRight) {
+		t.Hide()
+		return
+	}
+	for _, e := range t.selects {
+		if e.UI.ToSelect().IsOpen() {
+			t.Hide()
+			return
+		}
+	}
+	if mouse.Scrolled() {
+		t.elapsed = 0
+		t.tip.Hide()
+		return
+	}
+	t.elapsed += dt
+	if t.elapsed < .4 {
+		return
+	}
+	t.tip.Show(t.row.Attribute("title"), 320)
+}

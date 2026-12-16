@@ -50,11 +50,25 @@ func TestLightingInspectorControls(t *testing.T) {
 		for _, attr := range n.Attr {
 			a[attr.Key] = attr.Val
 		}
+		// Camera parameter rows take their titles from the active effect.
+		if strings.Contains(" "+a["class"]+" ", " propertyRow ") &&
+			!strings.HasPrefix(a["id"], "cameraControl") && strings.TrimSpace(a["title"]) == "" {
+			var row strings.Builder
+			_ = html.Render(&row, n)
+			t.Errorf("missing Lighting row tooltip in %s", row.String())
+		}
 		if id := a["id"]; id != "" {
 			if ids[id] != nil {
 				t.Fatalf("duplicate id %q", id)
 			}
 			ids[id] = a
+		}
+	}
+	for _, effect := range lighting.CameraEffects() {
+		for _, c := range effect.Controls {
+			if strings.TrimSpace(c.Help) == "" || c.Help == c.Label {
+				t.Errorf("missing help for %s.%s", effect.Key, c.Key)
+			}
 		}
 	}
 	for i := range lighting.MaxCameraPasses {

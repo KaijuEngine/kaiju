@@ -31,6 +31,7 @@ type Workspace struct {
 	invalid      bool
 	slots        [3]int
 	passIndex    int
+	tooltips     common_workspace.RowTooltips
 	DisplayPanel viewport_display.Panel
 }
 
@@ -43,12 +44,35 @@ func (w *Workspace) status(s string)                  { w.el("status").InnerLabe
 
 var skyModes = []string{"off", "dynamic", "static", "baked"}
 var skyDebugModes = []string{"off", "sky_visibility", "bent_normals", "occlusion"}
-var skyNumbers = []struct{ ID, Label string }{
-	{"skyIntensity", "Intensity"}, {"skyStrength", "Occlusion strength"}, {"skyDistance", "Distance (m)"}, {"skyIndoor", "Indoor fill"}, {"skyOutdoor", "Outdoor gain"}, {"skyThin", "Transmission"}, {"skyR", "Red"}, {"skyG", "Green"}, {"skyB", "Blue"}, {"skyInterval", "Update interval"}, {"skyRadius", "Screen range (m)"}, {"skySSAO", "Screen strength"},
+
+type numberField struct{ ID, Label, Help string }
+
+var skyNumbers = []numberField{
+	{"skyIntensity", "Intensity", "Multiplies the brightness of ambient skylight. At 0 the sky contributes no ambient light."},
+	{"skyStrength", "Occlusion strength", "Controls how much sky visibility affects ambient light. At 0 cover has no effect. At 1 the indoor and outdoor values apply fully."},
+	{"skyDistance", "Distance (m)", "Sets the width of the inner grid in meters. The outer grid is four times as wide. Rebuild any bake after changing this distance."},
+	{"skyIndoor", "Indoor fill", "Sets the ambient light multiplier under complete cover. Raise it to brighten enclosed spaces."},
+	{"skyOutdoor", "Outdoor gain", "Sets the ambient light multiplier under open sky. A value of 1 keeps the original brightness."},
+	{"skyThin", "Transmission", "Sets how much skylight passes through masked or transparent surfaces, from none (0) to all (1). Rebuild any bake after changing it."},
+	{"skyR", "Red", "Scales the red channel of linear ambient skylight. At 0 it adds no red."},
+	{"skyG", "Green", "Scales the green channel of linear ambient skylight. At 0 it adds no green."},
+	{"skyB", "Blue", "Scales the blue channel of linear ambient skylight. At 0 it adds no blue."},
+	{"skyInterval", "Update interval", "Sets the number of frames between checks for moving objects in Dynamic mode. The grids still recenter as the camera moves."},
+	{"skyRadius", "Screen range (m)", "Sets how far the screen-space pass looks for nearby surfaces in meters. Zero skips the pass, including any bounce light."},
+	{"skySSAO", "Screen strength", "Scales extra darkening from nearby surfaces visible on screen. Zero turns off this extra occlusion."},
 }
+
 var debugModes = []string{"off", "cascades", "contact"}
-var numbers = []struct{ ID, Label string }{
-	{"near", "Near range (m)"}, {"distance", "Shadow distance (m)"}, {"blend", "Transition (0 to 0.4)"}, {"contact", "Contact reach (m)"}, {"detail", "Shadow detail"}, {"radius", "Far cutoff (texels)"}, {"pages", "Pages per frame"}, {"azimuth", "Azimuth (degrees)"}, {"elevation", "Elevation (degrees)"},
+var numbers = []numberField{
+	{"near", "Near range (m)", "Sets where high-detail shadows end when using multiple maps. Shorten this distance to sharpen shadows near the camera."},
+	{"distance", "Shadow distance (m)", "Sets how far directional shadow maps reach from the camera, up to the far clipping plane."},
+	{"blend", "Transition (0 to 0.4)", "Sets the fraction of each shadow range that blends into the next. The last fades to no shadow. Use 0 for hard transitions."},
+	{"contact", "Contact reach (m)", "Sets how far to check visible surfaces toward the sun for small contact shadows. Zero skips this screen-space check."},
+	{"detail", "Shadow detail", "Scales mesh detail for shadow casters independently of the camera view. Higher values select finer geometry."},
+	{"radius", "Far cutoff (texels)", "Skips a group of streamed instances on the last of multiple maps if its largest radius falls below this many shadow texels. Zero keeps all sizes."},
+	{"pages", "Pages per frame", "Budgets optional detail updates on the stable far map. Lower values spread the work over more frames. Zero removes the limit."},
+	{"azimuth", "Azimuth (degrees)", "Turns the sun around the vertical axis. At 0° the sun is on the negative Z side, at 90° on positive X. With animation this sets noon."},
+	{"elevation", "Elevation (degrees)", "Sets the sun angle above the horizon. At 0° light travels horizontally, at 90° straight down. With animation this sets noon."},
 }
 
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
@@ -84,6 +108,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
 		return err
 	}
+	w.tooltips.Init(&w.UiMan, w.Doc)
 	options := func(id string, labels, values []string) {
 		s := w.el(id).UI.ToSelect()
 		for i, label := range labels {
@@ -249,7 +274,12 @@ func (w *Workspace) reload() {
 	w.refresh()
 	w.status("Preview live. Save to apply to the game.")
 }
+func (w *Workspace) Blur() {
+	w.tooltips.Hide()
+	w.CommonWorkspace.Blur()
+}
 func (w *Workspace) Close() {
+	w.tooltips.Hide()
 	w.DisplayPanel.Close()
 	if w.stop != nil {
 		w.stop()
@@ -267,6 +297,7 @@ func (w *Workspace) Shutdown() {
 		w.Close()
 	}
 	w.DisplayPanel.Destroy()
+	w.tooltips = common_workspace.RowTooltips{}
 	w.CommonShutdown()
 }
 func (w *Workspace) selectEffective(c lighting.Config) {
@@ -396,7 +427,13 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	v := w.ed.StageView()
-	if w.DisplayPanel.Update() || w.UiMan.Group.HasRequests() || w.IsFocusedOnInput() {
+	displayOpen := w.DisplayPanel.Update()
+	if displayOpen {
+		w.tooltips.Hide()
+	} else {
+		w.tooltips.Update(dt)
+	}
+	if displayOpen || w.UiMan.Group.HasRequests() || w.IsFocusedOnInput() {
 		v.SyncStageViewport()
 	} else {
 		v.Update(dt, w.ed.Project())

@@ -60,6 +60,7 @@ type CameraControl struct {
 	Min     matrix.Float `json:"min"`
 	Max     matrix.Float `json:"max"`
 	Default matrix.Float `json:"default"`
+	Help    string       `json:"help"`
 }
 
 type CameraEffect struct {
@@ -73,24 +74,31 @@ type CameraEffect struct {
 
 var cameraEffects = []CameraEffect{
 	{"lensDistortion", "Lens distortion", "Negative bends lines outward, positive inward. Zoom crops the frame.", []CameraControl{
-		{"amount", "Bend", -.5, .5, -.12}, {"zoom", "Zoom", 1, 2, 1},
+		{"amount", "Bend", -.5, .5, -.12, "Bends straight lines outward at negative values and inward at positive values. Zero keeps lines straight."},
+		{"zoom", "Zoom", 1, 2, 1, "Magnifies the image around its center. A value of 1 keeps the original framing and higher values crop the edges."},
 	}, 1},
 	{"filmGrain", "Film grain", "Monochrome grain. Set rate to zero for a fixed pattern.", []CameraControl{
-		{"amount", "Strength", 0, 1, .15}, {"size", "Size (px)", 1, 8, 1}, {"rate", "Frames/s", 0, 120, 24}, {"seed", "Seed", 0, 65535, 0},
+		{"amount", "Strength", 0, 1, .15, "Scales the brightness variation of monochrome grain. It is strongest in the midtones. Zero removes the grain."},
+		{"size", "Size (px)", 1, 8, 1, "Sets the width and height of a grain cell in pixels. Larger values produce coarser grain."},
+		{"rate", "Frames/s", 0, 120, 24, "Sets how many times per second the grain pattern changes. Zero freezes the pattern."},
+		{"seed", "Seed", 0, 65535, 0, "Selects the starting noise pattern. Use the same seed and time to reproduce the same grain."},
 	}, 2},
 	{"pixelate", "Pixelate", "Sample the center of each square block.", []CameraControl{
-		{"size", "Block (px)", 1, 128, 6},
+		{"size", "Block (px)", 1, 128, 6, "Sets the side length of each square block in pixels. Every pixel in a block takes the color at its center."},
 	}, 3},
 	{"blur", "Soft blur", "Blend the neighboring pixels into the image.", []CameraControl{
-		{"radius", "Radius (px)", 0, 4, 1}, {"amount", "Mix", 0, 1, 1},
+		{"radius", "Radius (px)", 0, 4, 1, "Sets the spread of the blur samples in pixels. Larger values soften wider details. Zero keeps the image sharp."},
+		{"amount", "Mix", 0, 1, 1, "Blends the blurred image with the input. Zero keeps the input and 1 shows only the blur."},
 	}, 4},
 	{"sharpen", "Sharpen", "Increase contrast at edges.", []CameraControl{
-		{"amount", "Strength", 0, 2, .4},
+		{"amount", "Strength", 0, 2, .4, "Boosts the difference between each pixel and its neighbors. Higher values emphasize edges. Zero leaves the image unchanged."},
 	}, 5},
 	{"chromaticAberration", "Chromatic aberration", "Separate red and blue toward the frame edges.", []CameraControl{
-		{"offset", "Offset (px)", -16, 16, 2},
+		{"offset", "Offset (px)", -16, 16, 2, "Shifts red and blue in opposite directions by this many pixels at the corners. Negative values reverse the shift. The center stays aligned."},
 	}, 6},
-	{CameraGraph, "Camera Effect", "A saved Material Studio graph. Mix blends the graph output with its input.", []CameraControl{{"mix", "Mix", 0, 1, 1}}, 7},
+	{CameraGraph, "Camera Effect", "A saved Material Studio graph. Mix blends the graph output with its input.", []CameraControl{
+		{"mix", "Mix", 0, 1, 1, "Blends the saved graph output with the incoming image. Zero keeps the input and 1 uses only the graph output."},
+	}, 7},
 }
 
 // CameraEffects returns the read-only authoring catalog.
