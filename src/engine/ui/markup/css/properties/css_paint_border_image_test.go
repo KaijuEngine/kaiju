@@ -27,6 +27,8 @@ func TestProjectBorderFrame(t *testing.T) {
 	host.Window = &windowing.Window{}
 	manager := &ui.Manager{Host: host}
 	doc := document.DocumentFromHTMLStringWithMode(manager, "<div></div>", "", nil, nil, true)
+	// The element only holds weak references to its document and UI manager.
+	t.Cleanup(doc.Destroy)
 	e := doc.GetElementsByTagName("div")[0]
 	apply := func(url string) error {
 		return (BorderImageSource{}).Process(e.UIPanel, e, style.ParseValues("url(\""+url+"\")"), host)
