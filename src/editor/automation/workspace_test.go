@@ -25,6 +25,37 @@ func run(t *testing.T, h mcp.Handler, script string) mcp.Result {
 	}
 	return r
 }
+func TestStageLayoutBounds(t *testing.T) {
+	for _, mode := range []string{"headless", "editor"} {
+		t.Run(mode, func(t *testing.T) {
+			o, _ := testSession()
+			h := Session(mode, o, Permissions{}).Handler()
+			run(t, h, `
+local s=kaiju.stage.current()
+local root=s:create("entity",{name="Group",position=vec3(4,5,6),rotation=vec3(0,0,90)})
+local e=s:create("cube",{name="Panel",parent=root,position=vec3(2,0,0),scale=vec3(4,2,1)})
+local b=kaiju.stage.bounds{id=root.id}
+assert(math.abs(b.center[1]-6)<.001 and math.abs(b.size[1]-2)<.001)
+assert(math.abs(b.min[2]-3)<.001 and math.abs(b.max[2]-7)<.001)
+e.position=vec3(4,0,0)
+local moved=kaiju.stage.bounds{id=e.id}
+assert(math.abs(moved.center[1]-8)<.001 and math.abs(moved.center[2]-5)<.001)
+assert(math.abs(kaiju.stage.bounds{id=root.id}.center[1]-moved.center[1])<.001)
+s:create("plane",{name="Floor"})`)
+			for _, params := range []string{`{"id":"Floor"}`, `{"id":"Panel","descendants":false}`} {
+				if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"stage.bounds","params":`+params+`}`)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, params := range []string{`{"id":"Group","descendants":false}`, `{"id":"Panel","descendants":0}`, `{"id":"missing"}`, `{"id":"Panel","bogus":1}`} {
+				if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"stage.bounds","params":`+params+`}`)); err == nil {
+					t.Fatal(params)
+				}
+			}
+		})
+	}
+}
+
 func TestStageBuiltins(t *testing.T) {
 	for _, name := range []string{"patrol", "waypoint", "cover", "pickup"} {
 		if len(stageHelp("stage.create."+name)) != 0 {

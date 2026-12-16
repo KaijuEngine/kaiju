@@ -12,6 +12,8 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -170,6 +172,26 @@ func TestKaijuMeshSetSerializeMultiMesh(t *testing.T) {
 	if !IsGLB(data) {
 		t.Fatal("expected KaijuMeshSet.Serialize to write GLB data")
 	}
+	t.Run("adjacent submeshes share one decode", func(t *testing.T) {
+		db := assets.NewMockDB(map[string][]byte{"multi": data})
+		host := engine.NewHost("mesh reader", nil, db)
+		var reader MeshReader
+		left, err := reader.Read(MeshRefString("multi", "left"), host)
+		if err != nil || left.Key != "left" {
+			t.Fatalf("left: %q, %v", left.Key, err)
+		}
+		db.RemoveFile("multi")
+		right, err := reader.Read(MeshRefString("multi", "right"), host)
+		if err != nil || right.Key != "right" {
+			t.Fatalf("right: %q, %v", right.Key, err)
+		}
+		if _, err := reader.Read(MeshRefString("multi", "missing"), host); err == nil {
+			t.Fatal("missing key should fail")
+		}
+		if _, err := ReadMesh("multi", host); err == nil {
+			t.Fatal("a fresh read should see the removed asset")
+		}
+	})
 	_, doc, _, err := decodeGLB(data)
 	if err != nil {
 		t.Fatal(err)

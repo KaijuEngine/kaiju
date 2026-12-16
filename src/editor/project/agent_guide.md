@@ -13,6 +13,21 @@ Keep game rules and custom components in the project's `src/` folder. Treat
 examples and presets as optional. Choose roles, actions and controls that
 fit this game.
 
+## Keep layouts editable
+
+Build persistent scenery as named Stage entities with a useful pivot per
+object. Group its material parts below it. For geometry generated in Go,
+export a GLB from the project with `kaiju_mesh.KaijuMeshSet.Serialize` into
+`Imports/`. Review `assets.plan_import`, import with the reviewed revision,
+then use `assets.place_model` or place individual mesh keys. Bind moving
+objects with Stage references. Animate the loaded entities in Go and remove
+any duplicate runtime drawing of those objects.
+
+Use `stage.get`, `stage.set` and `stage.bounds` to inspect and adjust a layout.
+In the editor, check `actions.can_run` for `stage.selectById` and
+`stage.focusSelection` and run each action separately. Capture `viewport`
+to check the selection and `camera_preview` to check camera composition.
+
 ## Choose a session
 
 For Blender models, review `assets.plan_reimport` before an authorized

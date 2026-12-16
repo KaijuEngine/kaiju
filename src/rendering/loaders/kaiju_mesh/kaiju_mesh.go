@@ -314,18 +314,34 @@ func meshNodeFromLoadResult(node *load_result.Node) KaijuMeshNode {
 }
 
 func ReadMesh(ref string, host *engine.Host) (KaijuMesh, error) {
+	return new(MeshReader).Read(ref, host)
+}
+
+// MeshReader reuses the last decoded model while placing adjacent submeshes.
+// Use one per synchronous load so reimports are visible on the next edit.
+// Mesh buffers are shared and must be treated as immutable.
+type MeshReader struct {
+	host  *engine.Host
+	asset string
+	set   KaijuMeshSet
+}
+
+func (r *MeshReader) Read(ref string, host *engine.Host) (KaijuMesh, error) {
 	defer tracing.NewRegion("kaiju_mesh.ReadMesh").End()
 	meshRef := ParseMeshRef(ref)
-	data, err := host.AssetDatabase().Read(meshRef.Asset)
-	if err != nil {
-		slog.Error("failed to read the mesh", "id", meshRef.Asset, "error", err)
-		return KaijuMesh{}, err
+	if r.host != host || r.asset != meshRef.Asset || len(r.set.Meshes) == 0 {
+		data, err := host.AssetDatabase().Read(meshRef.Asset)
+		if err != nil {
+			slog.Error("failed to read the mesh", "id", meshRef.Asset, "error", err)
+			return KaijuMesh{}, err
+		}
+		set, err := DeserializeSet(data)
+		if err != nil {
+			return KaijuMesh{}, err
+		}
+		r.host, r.asset, r.set = host, meshRef.Asset, set
 	}
-	set, err := DeserializeSet(data)
-	if err != nil {
-		return KaijuMesh{}, err
-	}
-	if mesh, ok := set.MeshByKey(meshRef.Key); ok {
+	if mesh, ok := r.set.MeshByKey(meshRef.Key); ok {
 		return mesh, nil
 	}
 	return KaijuMesh{}, fmt.Errorf("mesh %q not found in %q", meshRef.Key, meshRef.Asset)

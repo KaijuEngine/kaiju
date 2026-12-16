@@ -847,6 +847,8 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 				vertData[i].Tangent = matrix.Vec4Zero()
 			}
 			if hasTex0 {
+				// The sampler wraps after interpolation. Wrapping individual
+				// vertices breaks tiled textures and custom UV attributes.
 				vertData[i].UV0 = matrix.Vec2{
 					tex0.float(i, 0),
 					tex0.float(i, 1),
@@ -865,12 +867,6 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 					col0.normalizedFloat(i, 2),
 					alpha,
 				}
-			}
-			for vertData[i].UV0.X() > 1.0 {
-				vertData[i].UV0[matrix.Vx] -= 1.0
-			}
-			for vertData[i].UV0.Y() > 1.0 {
-				vertData[i].UV0[matrix.Vy] -= 1.0
 			}
 		}
 	})

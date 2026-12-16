@@ -282,6 +282,7 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
 	}
 	var bindings engine.ComponentLoad
+	var models kaiju_mesh.MeshReader
 	// Older stages can omit newly added fields. Start with the same defaults
 	// used by release packaging, computed once per Go type for this load.
 	type layout struct {
@@ -368,7 +369,7 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 			}
 		}
 		if se.Mesh != "" {
-			if _, err := SetupEntityFromDescription(e, host, se); err != nil {
+			if _, err := setupEntityFromDescription(e, host, se, &models); err != nil {
 				slog.Error("failed to load entity drawing", "entity", se.Id, "error", err)
 			}
 		}
@@ -384,6 +385,10 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 }
 
 func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error) {
+	return setupEntityFromDescription(e, host, se, new(kaiju_mesh.MeshReader))
+}
+
+func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader) (*engine.Entity, error) {
 	ad := host.AssetDatabase()
 	meshId := se.Mesh
 	materialId := se.Material
@@ -409,7 +414,7 @@ func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 			km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
 		}
 		if !builtIn {
-			km, err = kaiju_mesh.ReadMesh(meshId, host)
+			km, err = models.Read(meshId, host)
 		}
 		if err != nil {
 			slog.Error("failed to deserialize the mesh data", "id", meshId, "error", err)

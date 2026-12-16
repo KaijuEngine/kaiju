@@ -127,6 +127,9 @@ func TestGLTFAccessorsAndPrimitiveData(t *testing.T) {
 	if got, want := res.Meshes[1].Verts[2].Position, (matrix.Vec3{0, 1, 1}); got != want {
 		t.Fatalf("byte-offset position = %#v, want %#v", got, want)
 	}
+	if got, want := res.Meshes[1].Verts[2].UV0, (matrix.Vec2{11, 42.75}); got != want {
+		t.Fatalf("tiled UV = %#v, want %#v", got, want)
+	}
 	if got, want := res.Meshes[1].Verts[2].MorphTarget, (matrix.Vec3{0.3, 0.4, 0.5}); got != want {
 		t.Fatalf("morph target = %#v, want %#v", got, want)
 	}
@@ -280,7 +283,7 @@ func testGLTFFixture(t testing.TB, binPath string, firstPrimitiveVerts int) (str
 	pos1, nml1, uv1, idx1 := builder.addOffsetPrimitiveAccessors([]gltfTestVertex{
 		{matrix.Vec3{0, 0, 1}, matrix.Vec3{0, 0, 1}, matrix.Vec2{0, 0}},
 		{matrix.Vec3{1, 0, 1}, matrix.Vec3{0, 0, 1}, matrix.Vec2{1, 0}},
-		{matrix.Vec3{0, 1, 1}, matrix.Vec3{0, 0, 1}, matrix.Vec2{0, 1}},
+		{matrix.Vec3{0, 1, 1}, matrix.Vec3{0, 0, 1}, matrix.Vec2{11, 42.75}},
 	}, []uint16{0, 2, 1})
 	morph := builder.addMorphAccessor([]matrix.Vec3{{0.1, 0.2, 0.3}, {0.2, 0.3, 0.4}, {0.3, 0.4, 0.5}})
 	pos2, nml2, uv2, idx2 := builder.addTightPrimitiveAccessors([]gltfTestVertex{

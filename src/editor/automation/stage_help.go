@@ -27,6 +27,9 @@ func stageHelp(query string) []Args {
 		switch kind {
 		case "mesh", "template":
 			example = fmt.Sprintf("return s:create(%q,{%s=kaiju.params().asset})", kind, kind)
+			if kind == "mesh" {
+				spec["notes"] = "Keep scenery editable with a named entity per object. For procedural meshes, export a GLB with KaijuMeshSet.Serialize in the game project, review assets.plan_import, then use assets.import and assets.place_model. Use stage.bounds and capture to check placement."
+			}
 		case "sound":
 			example = "return s:create('sound',{name='KeyCue',fields={SoundId='Content/key.wav',Trigger='key',Volume=0.7}})"
 			spec["notes"] = "Use an imported Sound asset. Radius 0 is global. With stageaudio imported from kaijuengine.com/engine_entity_data/engine_entity_data_audio, call stageaudio.Trigger(entity, \"key\") in Go. Leave Trigger blank for autoplay."

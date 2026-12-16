@@ -125,6 +125,13 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+Keep scenery editable in Stage by default. Give each object a name and pivot.
+If the game draws the layout entirely in Go, [export its generated meshes](../../docs/engine/automation.md#editable-generated-scenery)
+and place them as Stage entities. Bind gameplay to those entities in the project.
+Check world extents with `kaiju.stage.bounds{id=e.id}`. For live selection, check
+`actions.can_run` and run `stage.selectById` and `stage.focusSelection` separately.
+Review `viewport` and the pinned `camera_preview` after a change.
+
 For imported Blender scenes, read [Blender reimport](../../docs/engine/blender_reimport.md).
 Use `kaiju.assets.place_model{id=model,linked=true}` for a hierarchy. Export Blender
 Custom Properties and add `metadata=true` to `assets.plan_import`, `assets.import`

@@ -18,6 +18,11 @@ presets as optional starting points.
 
 ## Start here for editor automation, headless Lua and MCP
 
+Author persistent scenery as individually editable Stage objects. When a
+project generates the layout in Go, [export the geometry and bind the loaded
+entities](docs/engine/automation.md#editable-generated-scenery). Measure with
+`stage.bounds` and review the layout with viewport and camera captures.
+
 Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
 For stage, asset, UI or animation work, read [the automation skill](agent_skill/kaijuengine-automation/SKILL.md). For gameplay input and simulation see [the game testing skill](agent_skill/kaijuengine-aidriver/SKILL.md). Both are plain Markdown and work without installing a skill.

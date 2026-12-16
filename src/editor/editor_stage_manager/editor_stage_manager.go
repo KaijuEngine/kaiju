@@ -604,8 +604,9 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	}
 	s := stages.Stage{}
 	s.FromMinimized(ss)
+	var models kaiju_mesh.MeshReader
 	for i := range s.Entities {
-		if _, err := m.importEntityByDescription(host, proj, nil, &s.Entities[i]); err != nil {
+		if _, err := m.importEntity(host, proj, nil, &s.Entities[i], &models); err != nil {
 			return err
 		}
 	}
@@ -700,6 +701,10 @@ func (m *StageManager) SpawnTemplate(host *engine.Host, proj *project.Project, c
 }
 
 func (m *StageManager) importEntityByDescription(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription) (*StageEntity, error) {
+	return m.importEntity(host, proj, parent, desc, new(kaiju_mesh.MeshReader))
+}
+
+func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription, models *kaiju_mesh.MeshReader) (*StageEntity, error) {
 	defer tracing.NewRegion("StageManager.importEntityByDescription").End()
 	e := m.AddEntityWithId(desc.Id, desc.Name, matrix.Vec3Zero())
 	e.StageData.Description = *desc
@@ -715,7 +720,7 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 	e.Transform.SetScale(desc.Scale)
 	// TODO:  Setup all the other data for the entity
 	if desc.Mesh != "" {
-		if err := m.spawnLoadedEntity(e, host, proj.FileSystem()); err != nil {
+		if err := m.spawnLoadedEntity(e, host, models); err != nil {
 			desc.Mesh = ""
 		}
 	}
@@ -726,14 +731,14 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 		}
 	}
 	for i := range desc.Children {
-		if _, err := m.importEntityByDescription(host, proj, e, &desc.Children[i]); err != nil {
+		if _, err := m.importEntity(host, proj, e, &desc.Children[i], models); err != nil {
 			return e, err
 		}
 	}
 	return e, nil
 }
 
-func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *project_file_system.FileSystem) error {
+func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, models *kaiju_mesh.MeshReader) error {
 	defer tracing.NewRegion("StageManager.spawnLoadedEntity").End()
 	desc := &e.StageData.Description
 	meshId := desc.Mesh
@@ -747,7 +752,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, fs *
 		km.Verts, km.Indexes, builtIn = rendering.BuiltInMeshData(meshId)
 	}
 	if !builtIn {
-		km, err = kaiju_mesh.ReadMesh(meshId, host)
+		km, err = models.Read(meshId, host)
 		if err != nil {
 			slog.Error("failed to load the mesh data", "id", meshId, "error", err)
 			return err

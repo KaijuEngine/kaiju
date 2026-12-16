@@ -26,7 +26,11 @@ func (f boundsFitter) autoBounds(e *entity) (args, error) {
 	return f.fitBounds(e, e.Mesh == "", 0)
 }
 
-func (f boundsFitter) fitBounds(e *entity, descendants bool, padding matrix.Float) (args, error) {
+func (f boundsFitter) meshBounds(e *entity, descendants bool, world *matrix.Transform) (matrix.Vec3MinMax, error) {
+	basis := matrix.Mat4Identity()
+	if world != nil {
+		basis = world.WorldMatrix()
+	}
 	bounds := matrix.NewVec3MinMax()
 	found := false
 	var include func(*entity, matrix.Mat4) error
@@ -55,6 +59,11 @@ func (f boundsFitter) fitBounds(e *entity, descendants bool, padding matrix.Floa
 				child := &node.Children[i]
 				m := transform(child, nil).Matrix()
 				m.MultiplyAssign(local)
+				if world != nil {
+					// Stage loads with SetPosition, a world-axis offset from the
+					// parent. Only rotation and scale compose in local axes.
+					m.SetTranslation(local.ExtractPosition().Add(child.Position))
+				}
 				if err := include(child, m); err != nil {
 					return err
 				}
@@ -62,11 +71,51 @@ func (f boundsFitter) fitBounds(e *entity, descendants bool, padding matrix.Floa
 		}
 		return nil
 	}
-	if err := include(e, matrix.Mat4Identity()); err != nil {
-		return nil, err
+	if err := include(e, basis); err != nil {
+		return bounds, err
 	}
 	if !found {
-		return nil, errors.New("no indexed mesh geometry to fit")
+		return bounds, errors.New("no indexed mesh geometry to fit")
+	}
+	return bounds, nil
+}
+
+// StageBounds measures the actual indexed geometry, including flat surfaces.
+// Transform vertices before fitting so a rotated object has tight world bounds.
+func (d *Document) StageBounds(a args) (args, error) {
+	id, _ := a["id"].(string)
+	l, err := d.find(id)
+	if err != nil {
+		return nil, err
+	}
+	descendants := true
+	for k, v := range a {
+		switch k {
+		case "id":
+		case "descendants":
+			var ok bool
+			if descendants, ok = v.(bool); !ok {
+				return nil, errors.New("descendants must be a boolean")
+			}
+		default:
+			return nil, fmt.Errorf("unknown bounds option %q", k)
+		}
+	}
+	b, err := newBoundsFitter(d).meshBounds(l.get(), descendants, l.transform())
+	if err != nil {
+		return nil, err
+	}
+	size := b.Max.Subtract(b.Min)
+	if size.IsInf(0) {
+		return nil, errors.New("non-finite bounds size")
+	}
+	return args{"id": l.id(), "min": b.Min, "max": b.Max, "size": size, "center": b.Min.Add(size.Scale(.5))}, nil
+}
+
+func (f boundsFitter) fitBounds(e *entity, descendants bool, padding matrix.Float) (args, error) {
+	bounds, err := f.meshBounds(e, descendants, nil)
+	if err != nil {
+		return nil, err
 	}
 	center := bounds.Min.Scale(.5).Add(bounds.Max.Scale(.5))
 	size := bounds.Max.Subtract(bounds.Min).Add(matrix.NewVec3XYZ(padding * 2))

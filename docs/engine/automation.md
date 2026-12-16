@@ -528,6 +528,52 @@ kaiju.history.accept("Taller")
 
 A session holds up to eight named variations in memory. Review `changes` and `version` from the list. To accept only selected changes, use `kaiju.history.accept(name,{id1,id2},version)`. Pass `nil` for the IDs to accept everything. Accepting consumes the entire draft. Use `kaiju.history.discard(name,version)` to drop it. A version check protects against a draft being replaced between review and approval. The merge preserves unrelated changes and rejects conflicts or missing dependencies. Restarting the session clears drafts. Everyone connected to one server shares the session.
 
+## Editable generated scenery
+
+Use named Stage primitives for simple layouts. If the game builds meshes in Go,
+reuse that generator from an export command or an opt-in test in the game project.
+Split the output at logical object boundaries before combining by material.
+Keep vertices relative to the pivot where the artist should move or rotate the
+object. For example, with `km` imported from
+`kaijuengine.com/rendering/loaders/kaiju_mesh`, append one part at a time.
+
+```go
+set.Meshes = append(set.Meshes, km.KaijuMesh{
+    Name: name, Key: key, Verts: vertices, Indexes: indices,
+    Node: km.KaijuMeshNode{Name: name, Position: pivot, Scale: matrix.Vec3One()},
+})
+```
+
+Write the bytes from `set.Serialize()` to a GLB under the project's `Imports/`.
+Review `assets.plan_import` and pass the revision to `assets.import` in a separate
+call. Use `assets.place_model` for a hierarchy or create each mesh using the
+imported asset ID and its returned `#mesh=` key. Parent material parts with the
+same pivot under the named object at zero offset. Share assets across repeated
+instances. Use Stage references and `stages.Bind` for moving objects and animate
+the loaded entities from Go. Remove the corresponding runtime creation loop.
+
+```lua
+local s = kaiju.stage.current()
+local e = s:get("Arch")
+e:set{worldPosition=vec3(4,0,-8),rotation=vec3(0,30,0)}
+return kaiju.stage.bounds{id=e.id}
+```
+
+For a project material that uses a stock engine shader, inspect
+`e:describe().shaderProperties` before editing. PBR exposes `VertColors`
+and `MeRoEmAo` (metallic, roughness, emissive, ambient occlusion).
+Use `e:set{shader={VertColors={1,0.5,0.25,1}}}` to tint one instance.
+Unlit materials expose `Color` and `UVs`.
+
+Bounds report the world-space minimum, maximum, center and size of indexed
+vertices. Pass `descendants=false` to measure only the selected mesh. Use
+the center as the capture target (`lookAt`). In the editor, check
+`actions.can_run` and call `actions.run("stage.selectById",{id=id})`, then
+`actions.run("stage.focusSelection")` in a separate script. Capture `viewport`
+to see the selection. Pin a Stage camera and capture `camera_preview` for
+composition. Verify references, save when authorized and check the saved
+scene in a playtest, especially when game code adds effects or drives a camera.
+
 ## Verify a result
 
 Use MCP `capture` or include `capture` options alongside `script` in `execute`. A script can also request one image with `kaiju.render.capture{target="viewport",settle=3}` or `kaiju.test.capture`. The image arrives in the tool response after commit. A capture failure at that point leaves edits applied. The CLI writes PNG bytes only when an output path is provided.

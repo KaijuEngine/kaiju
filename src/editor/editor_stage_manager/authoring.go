@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 // Snapshot uses the exact same description that SaveStage serializes. The
@@ -24,6 +25,7 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 	for _, e := range m.List() {
 		old[e.StageData.Description.Id] = e
 	}
+	var models kaiju_mesh.MeshReader
 	var apply func([]stages.EntityDescription, *StageEntity) error
 	apply = func(list []stages.EntityDescription, parent *StageEntity) error {
 		for _, d := range list {
@@ -34,7 +36,7 @@ func (m *StageManager) ApplyStage(p *project.Project, s stages.Stage) error {
 			if e == nil {
 				hadMesh := d.Mesh != ""
 				var err error
-				e, err = m.importEntityByDescription(m.host, p, parent, &d)
+				e, err = m.importEntity(m.host, p, parent, &d, &models)
 				if err != nil {
 					return err
 				}
@@ -121,7 +123,7 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity)
 		e.StageData.ShaderData = nil
 		e.StageData.SnapVertices = nil
 		if d.Mesh != "" {
-			if err := m.spawnLoadedEntity(e, m.host, c.project.FileSystem()); err != nil {
+			if err := m.spawnLoadedEntity(e, m.host, new(kaiju_mesh.MeshReader)); err != nil {
 				return err
 			}
 		}

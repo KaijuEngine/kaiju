@@ -70,7 +70,7 @@ func (d *Document) editAppearance(e *entity, a args) error {
 
 // Resolve the material's saved schema, without compiling sources or creating
 // GPU resources. This path is shared by offline and live stage transactions.
-func (d *Document) propertyInstance(e *entity) (*rendering.PropertyDrawInstance, error) {
+func (d *Document) propertyInstance(e *entity) (rendering.DrawInstance, error) {
 	lookup := func(id, kind string, target any) error {
 		cc, err := d.asset(id, kind)
 		if err != nil {
@@ -88,8 +88,28 @@ func (d *Document) propertyInstance(e *entity) (*rendering.PropertyDrawInstance,
 			return nil, err
 		}
 		sh = m.Program.Surface.Shader
-	} else if err := lookup(m.Shader, "Shader", &sh); err != nil {
-		return nil, err
+	} else {
+		// Project materials may use engine shaders with no project Shader
+		// asset. Only resolve known layouts, never the registry fallback.
+		var layout string
+		switch m.Shader {
+		case "basic.shader":
+			layout = "basic"
+		case "unlit.shader", "unlit_transparent.shader":
+			layout = "unlit"
+		case "pbr.shader", "pbr_opaque.shader", "pbr_transparent.shader", "pbr_masked.shader":
+			layout = "pbr"
+		}
+		if layout != "" {
+			draw := shader_data_registry.Create(layout)
+			if err := stages.ApplyShaderData(draw, e.ShaderData); err != nil {
+				return nil, err
+			}
+			return draw, nil
+		}
+		if err := lookup(m.Shader, "Shader", &sh); err != nil {
+			return nil, err
+		}
 	}
 	if len(sh.Properties) == 0 {
 		return nil, fmt.Errorf("shader %q has no reflected properties", sh.Name)
@@ -104,14 +124,53 @@ func (d *Document) propertyInstance(e *entity) (*rendering.PropertyDrawInstance,
 	return draw, nil
 }
 
+// Match the inspector's visible fields, excluding flags and renderer state.
+func stockProperties(draw rendering.DrawInstance) []rendering.ShaderProperty {
+	var props []rendering.ShaderProperty
+	for _, f := range stages.DescribeShaderData(draw) {
+		p := rendering.ShaderProperty{ID: f.Name, Label: f.Name, Active: true, Visible: true, Type: "vec4"}
+		switch f.Value.(type) {
+		case matrix.Color:
+			p.Color = true
+		case matrix.Vec4:
+		default:
+			continue
+		}
+		props = append(props, p)
+	}
+	return props
+}
+
 func (d *Document) editProperties(e *entity, raw any) error {
 	values, ok := raw.(args)
 	if !ok || len(values) == 0 {
 		return errors.New("shader requires a table of property IDs and values")
 	}
-	draw, err := d.propertyInstance(e)
+	instance, err := d.propertyInstance(e)
 	if err != nil {
 		return err
+	}
+	draw, custom := instance.(*rendering.PropertyDrawInstance)
+	if !custom {
+		props := stockProperties(instance)
+		var changes []stages.EntityDescriptionShaderDataField
+		for _, p := range props {
+			if raw, ok := values[p.ID]; ok {
+				v, err := p.Value(raw)
+				if err != nil {
+					return err
+				}
+				changes = append(changes, stages.EntityDescriptionShaderDataField{Name: p.ID, Value: v})
+			}
+		}
+		if len(changes) != len(values) {
+			return errors.New("unknown or hidden shader field, use the IDs in shaderProperties")
+		}
+		if err := stages.ApplyShaderData(instance, changes); err != nil {
+			return err
+		}
+		e.ShaderData = stages.DescribeShaderData(instance)
+		return nil
 	}
 	remaining := len(values)
 	for _, p := range draw.Properties() {
@@ -137,11 +196,19 @@ func (d *Document) describeAppearance(e *entity, info args) {
 	if e.Material == "" || e.Material == assets.MaterialDefinitionBasic {
 		return
 	}
-	draw, err := d.propertyInstance(e)
+	instance, err := d.propertyInstance(e)
 	if err != nil {
 		return
 	}
 	values := args{}
+	draw, custom := instance.(*rendering.PropertyDrawInstance)
+	if !custom {
+		for _, f := range stages.DescribeShaderData(instance) {
+			values[f.Name] = f.Value
+		}
+		info["shaderProperties"], info["shader"] = stockProperties(instance), values
+		return
+	}
 	var fields []rendering.ShaderProperty
 	for _, p := range draw.Properties() {
 		if p.Active && p.Visible {
