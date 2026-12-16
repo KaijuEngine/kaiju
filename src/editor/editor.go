@@ -325,9 +325,10 @@ func (ed *Editor) postProjectLoad(blank bool, onComplete func()) {
 var defaultWorkspaceOrder = []string{
 	"stage",
 	"content",
+	"ui",
 	"vfx",
 	"material",
-	"ui",
+	"lighting",
 	"scripting",
 	"settings",
 }

@@ -38,6 +38,18 @@ func (w *workspaceActionTestWorkspace) Hotkeys() []common_workspace.HotKey { ret
 func (w *workspaceActionTestWorkspace) Update(float64)                     {}
 func (w *workspaceActionTestWorkspace) IsFocusedOnInput() bool             { return false }
 
+func TestDefaultWorkspaceOrder(t *testing.T) {
+	ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
+	ed.history.Initialize(8)
+	ed.initializeActions()
+	ed.reconcileWorkspaces()
+
+	want := []string{"stage", "content", "ui", "vfx", "material", "lighting", "scripting", "settings"}
+	if got := ed.workspaceOrder; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
+		t.Fatalf("workspace order %v, want built-in tabs first in order %v", got, want)
+	}
+}
+
 func TestMaterialWorkspaceReplacesLegacyVulkanTab(t *testing.T) {
 	ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
 	ed.settings.Workspaces = []editor_settings.WorkspaceConfig{{ID: "vulkan", Enabled: true}}
