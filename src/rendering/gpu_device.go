@@ -511,6 +511,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			state.temporal = new(gpuTemporal)
 		}
 		state.temporal.prepare(g, view, &ubo)
+		// Tell both camera resolves when fractional surface coverage can
+		// extend beyond the current G-buffer. Ordinary OIT also has alpha.
+		if state.temporal.active && state.temporal.push.valid == 1 && ubo.SceneSky[3] > 0 {
+			ubo.SceneSky[3] = 2
+		}
 	} else if state.temporal != nil {
 		g.releaseTemporal(state, true)
 	}

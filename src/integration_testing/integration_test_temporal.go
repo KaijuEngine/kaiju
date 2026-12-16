@@ -15,7 +15,133 @@ import (
 
 func init() {
 	tests["temporal-aa"] = testTemporalAA
+	tests["temporal-silhouette"] = testTemporalSilhouette
 	tests["temporal-fog"] = testTemporalFog
+}
+
+// A single opaque surface against sky. Unlike temporal-aa, the far side
+// has no position to reproject. An exact one-pixel pan lets us remove the
+// camera motion and measure the residual crawl over two Halton cycles.
+func testTemporalSilhouette(host *engine.Host) {
+	cam := host.PrimaryCamera()
+	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
+	view, _ := host.RenderViews.Default()
+	view.SetSkyEnvironment(rendering.SkyEnvironment{
+		Zenith: matrix.Vec3One(), Horizon: matrix.Vec3One(), Ground: matrix.Vec3One(), Exposure: .25,
+	})
+	d, m := newPBRTestSphereDrawing(host)
+	d.Mesh = rendering.NewMeshQuad(host.MeshCache())
+	d.Transform.SetScale(matrix.Vec3{1.5, 1.5, 1})
+	d.Transform.SetRotation(matrix.Vec3{0, 0, 23})
+	m.VertColors = matrix.ColorBlack()
+	m.MeRoEmAo = matrix.Vec4{0, 1, 0, 1}
+	host.Drawings.AddDrawing(d)
+
+	var prev *image.RGBA
+	var fog bool
+	const (
+		panEnd   = 1 + 3*8 // warm up one cycle, measure two
+		slowEnd  = panEnd + 8
+		orbitEnd = slowEnd + 8
+		stopped  = orbitEnd + 1
+		cut      = stopped + 1
+	)
+	var sample func(int)
+	sample = func(n int) {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		w, h := img.Rect.Dx(), img.Rect.Dy()
+		// The flat quad and constant sky give two known endpoints.
+		lo, hi := int(img.RGBAAt(w/2, h/2).G), int(img.RGBAAt(2, 2).G)
+		contrast := hi - lo
+		if contrast < 100 {
+			panic(fmt.Sprintf("insufficient silhouette contrast %d..%d", lo, hi))
+		}
+		partial, flips, delta := 0, 0, 0
+		for y := 1; y < h-1; y++ {
+			for x := 1; x < w-1; x++ {
+				i := img.PixOffset(x, y) + 1
+				v := int(img.Pix[i])
+				if v > lo+4 && v < hi-4 {
+					partial++
+				}
+				if n > 1 && n <= panEnd {
+					diff := matrix.Abs(v - int(prev.Pix[i+4]))
+					delta += diff
+					if diff*5 > contrast*4 {
+						flips++
+					}
+				}
+			}
+		}
+		if n > 1 && n <= panEnd {
+			fmt.Printf("Silhouette fog=%t frame=%d partial=%d flips=%d residual=%.2f\n", fog, n, partial, flips, float64(delta)/float64(contrast))
+		}
+		switch {
+		case n == 0:
+			if partial != 0 {
+				panic("unexpected filtering in silhouette control")
+			}
+			view.SetTemporalAA(true)
+			host.RunAfterFrames(32, func() { sample(1) })
+			return
+		case n == 1 || n == stopped:
+			if partial < h/2 {
+				panic("missing stationary silhouette coverage")
+			}
+		case n > 1 && n <= orbitEnd:
+			if partial < h/2 || partial > h*3 {
+				panic(fmt.Sprintf("lost coverage or excessive blur on frame %d: %d partial pixels", n, partial))
+			}
+			if n > 9 && n <= panEnd && (flips > h/64 || delta > h*contrast/10) {
+				panic("unstable moving silhouette")
+			}
+		case n == cut:
+			if partial != 0 {
+				panic("camera cut retained silhouette history")
+			}
+			if fog {
+				os.Exit(0)
+			}
+			fog = true
+			display, _ := rendering.ViewportPreset("production")
+			if err := view.SetViewportDisplay(display, rendering.GridXZ, 1); err != nil {
+				panic(err)
+			}
+			profile := lighting.Default().Default
+			// Saturate the distant ray uniformly, leaving the quad unfogged.
+			profile.Atmosphere.FogDensity, profile.Atmosphere.FogStart, profile.Atmosphere.FogFalloff = .01, 6, 0
+			profile.Atmosphere.FogColor = matrix.Vec3{.7, .7, .7}
+			if err := view.SetLighting(profile); err != nil {
+				panic(err)
+			}
+			view.SetTemporalAA(false)
+			host.RunAfterFrames(16, func() { sample(0) })
+			return
+		}
+		prev = img
+		if n == orbitEnd {
+			host.RunAfterFrames(32, func() { sample(stopped) })
+			return
+		}
+		step := 8 / (matrix.Float(w) * cam.Projection()[0])
+		switch {
+		case n == stopped:
+			view.ResetTemporalHistory()
+			cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
+		case n >= slowEnd:
+			angle := matrix.Float(n-slowEnd+1) * .025
+			cam.SetPositionAndLookAt(matrix.Vec3{4 * matrix.Sin(angle), 0, 4 * matrix.Cos(angle)}, matrix.Vec3Zero())
+		default:
+			x := (matrix.Float(min(n, panEnd-1)) + .25*matrix.Float(max(0, n-panEnd+1))) * step
+			cam.SetPositionAndLookAt(matrix.Vec3{x, 0, 4}, matrix.Vec3{x, 0, 0})
+		}
+		host.RunAfterFrames(1, func() { sample(n + 1) })
+	}
+	view.SetTemporalAA(false)
+	host.RunAfterFrames(24, func() { sample(0) })
 }
 
 // A dark slanted frame against bright, distant fog. Half of the frame

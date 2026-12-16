@@ -7,6 +7,7 @@ layout(std430,binding=2) writeonly buffer Resolved { uint outputWords[]; };
 layout(push_constant) uniform Temporal {
 	mat4 previousVP;
 	vec4 cameraDepth;
+	vec4 jitter; // current.xy and previous.zw raster offsets in pixels
 	uint valid; // 0 reset, 1 camera motion, 2 fixed camera, bit 2 particle velocities
 };
 
@@ -45,9 +46,9 @@ vec4 particleHistory(ivec2 p, ivec2 size, vec4 current, vec4 motion) {
 	return clipHistory(p, size, current, prior, mix(0.45, 0.75, min(motion.a, 1.0)));
 }
 
-// Reproject static surfaces using the previous jittered camera. Check each
-// bilinear tap separately to avoid leaking foreground across disocclusions.
-vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip) {
+// Interior radiance still follows the jittered raster. A previously partial
+// texel contains premultiplied light, so normalize it by covered weight.
+vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip, vec3 lo, vec3 hi) {
 	if (clip.w <= 0.0) return current;
 	vec2 q = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
@@ -62,26 +63,113 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip) {
 			float depth = uintBitsToFloat(history[2 * size.x * size.y + i]);
 			if (depth <= 0.0 || abs(depth - clip.w) > 0.02 + 0.01 * clip.w) continue;
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
-			sum += w * vec3(unpackHalf2x16(history[2*i]), unpackHalf2x16(history[2*i+1]).x);
-			weight += w;
+			vec4 prior = historyColor(i);
+			sum += w * prior.rgb;
+			weight += w * prior.a;
 		}
 	}
 	if (weight < 0.05) return current;
 
-	vec3 lo = current, hi = current;
+	float speed = length(q - vec2(p));
+	float reuse = mix(0.875, 0.55, smoothstep(1.0, 16.0, speed));
+	return mix(current, clamp(sum / weight, lo, hi), weight * reuse);
+}
+
+// Coverage lives on the unjittered pixel grid. Empty taps contribute zero
+// without renormalizing the foreground to opaque. Reject unrelated surfaces
+// and fall back to the current footprint where reprojection is unreliable.
+vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, vec3 lo, vec3 hi) {
+	vec2 q = vec2(p) + velocity;
+	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return current;
+	ivec2 base = ivec2(floor(q));
+	vec2 f = fract(q);
+	vec4 prior = vec4(0);
+	for (int y = 0; y < 2; ++y) {
+		for (int x = 0; x < 2; ++x) {
+			ivec2 tap = min(base + ivec2(x,y), size-1);
+			int i = tap.y * size.x + tap.x;
+			float depth = abs(uintBitsToFloat(history[2 * size.x * size.y + i]));
+			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
+			vec4 sampleColor = historyColor(i);
+			// A zero depth with nonzero color can also be an OIT layer.
+			if (depth == 0.0 ? sampleColor.a != 0.0 : abs(depth-z) > 0.02 + 0.01*z) {
+				prior += w * current;
+			} else {
+				prior += w * sampleColor;
+			}
+		}
+	}
+	// Repeated bilinear reprojection spreads a subpixel edge over its
+	// neighbors. Restore a little contrast in proportion to filter variance,
+	// preserving premultiplication and leaving integer translations alone.
+	float variance = dot(f, 1.0-f);
+	float alpha = clamp(prior.a + (prior.a-0.5)*variance*0.5, 0.0, 1.0);
+	prior.rgb *= alpha / max(prior.a, 1e-6);
+	prior.a = alpha;
+	prior.rgb = clamp(prior.rgb, lo * prior.a, hi * prior.a);
+	float reuse = mix(0.875, 0.4, smoothstep(1.0, 16.0, length(velocity)));
+	return mix(current, prior, reuse);
+}
+
+vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth) {
+	bool hit = depth > 0.0;
+	// OIT without an opaque surface has no reliable camera velocity.
+	if (!hit && current.a != 0.0) return current;
+	vec3 lo = vec3(65504.0), hi = vec3(-65504.0);
+	ivec2 donor = p;
+	float nearest = 5.0;
+	float covered = 0.0, total = 0.0;
+	bool empty = false, transparent = false;
 	for (int y = -1; y <= 1; ++y) {
 		for (int x = -1; x <= 1; ++x) {
 			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
 			vec4 color = texelFetch(scene[0], tap, 0);
+			// Tent reconstruction centered on the unjittered pixel. The
+			// clear color may be white, so never include RGB from a miss.
+			vec2 dist = vec2(x,y) - jitter.xy;
+			// A small shoulder keeps the spatial fallback antialiased
+			// even at near-zero jitter after a fast camera move.
+			vec2 kernel = max(vec2(0), 1.05 - abs(dist));
+			float weight = kernel.x * kernel.y;
+			total += weight;
 			if (color.a > 0.0) {
 				lo = min(lo, color.rgb);
 				hi = max(hi, color.rgb);
+				covered += weight;
+				// Match processFinalColor's opaque cutoff. Interpolated
+				// alpha can round just below one on a tilted surface.
+				transparent = transparent || color.a < 0.999;
+				float d = dot(dist,dist);
+				if (d < nearest) {
+					nearest = d;
+					donor = tap;
+				}
+			} else {
+				empty = true;
 			}
 		}
 	}
-	float speed = length(q - vec2(p));
-	float reuse = mix(0.875, 0.55, smoothstep(1.0, 16.0, speed));
-	return mix(current, clamp(sum / weight, lo, hi), weight * reuse);
+	if (!empty || transparent || nearest == 5.0) {
+		if (hit) current.rgb = accumulate(p, size, current.rgb, previousVP * position, lo, hi);
+		return current;
+	}
+	// Borrow motion, never geometry. Negative depth in the private history
+	// identifies an outside sample that must not feed interior radiance.
+	if (!hit) {
+		position = texelFetch(scene[1], donor, 0);
+		if ((floatBitsToUint(position.w) & 0x40000000u) == 0u) return current;
+		position.w = 1.0;
+		depth = -dot(cameraDepth, position);
+		current = texelFetch(scene[0], donor, 0);
+	} else {
+		donor = p;
+	}
+	vec4 spatial = vec4(current.rgb, 1.0) * (covered / total);
+	vec4 clip = previousVP * position;
+	if (clip.w <= 0.0) return spatial;
+	vec2 previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
+	vec2 velocity = previous - vec2(donor) + jitter.xy - jitter.zw;
+	return silhouette(p, size, spatial, velocity, clip.w, lo, hi);
 }
 
 void main() {
@@ -97,10 +185,10 @@ void main() {
 	if ((floatBitsToUint(position.w) & 0x40000000u) != 0u) {
 		position.w = 1.0;
 		depth = dot(cameraDepth, position);
-		if ((valid & 3u) == 1u && motion.a < 0.01) color.rgb = accumulate(p, size, color.rgb, previousVP * position);
 	}
 	int i = p.y * size.x + p.x;
 	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
+	else if ((valid & 3u) == 1u) color = moving(p, size, color, position, depth);
 	else if ((valid & 3u) == 2u) color = clipHistory(p, size, color, historyColor(i), 0.875);
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);

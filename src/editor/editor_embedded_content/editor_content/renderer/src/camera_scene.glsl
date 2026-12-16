@@ -66,10 +66,31 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 #include "post.glsl"
 #include "atmosphere.glsl"
 
-// The forward pass writes linear light into the floating-point scene target.
-// Apply aerial perspective and the display transform once, after OIT resolve
-// and before the selection outline or any display-referred UI layers.
-vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
+vec3 sceneRadiance(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
+	if (atmoFog.w > 0.0) return atmosphereScene(scene,position,ray,uv);
+	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
+	// Forward-scattered sunlight, with a separate half-degree solar disc.
+	float mu = clamp(dot(ray, sceneSun.xyz), -1.0, 1.0);
+	float phase = 1.0 / (1.0 + 64.0 * (1.0 - mu));
+	sky += sceneSunRadiance.rgb * (0.18 * phase * phase);
+	if (isOccupied(gBufferFlags(position))) {
+		float distanceToSurface = length(position.xyz - cameraPosition.xyz);
+		float transmittance = exp(-sceneSun.w * distanceToSurface);
+		// Temporal coverage can leave some sky visible at a cutout edge.
+		return mix(sky, scene.rgb + sky * (1.0 - scene.a), transmittance);
+	}
+	float disc = smoothstep(0.999983, 0.999994, mu);
+	sky += sceneSunRadiance.rgb * (disc * 16.0);
+#ifdef KAIJU_VIEWPORT_DISPLAY
+	sky *= viewportBackground.w;
+#endif
+	// The OIT resolve can cover sky without writing opaque depth.
+	return scene.rgb + sky * (1.0 - scene.a);
+}
+
+// A moving silhouette can cover two very different fog distances. Resolve
+// each in linear light before applying the display curve once.
+vec3 displayScene(vec4 scene, vec4 position, vec2 uv, float coverage) {
 #ifdef KAIJU_VIEWPORT_DISPLAY
 	// An editor swatch is already in display space. Keep it out of exposure,
 	// the color grade and fog, retaining any OIT coverage over the background.
@@ -83,26 +104,12 @@ vec3 displayScene(vec4 scene, vec4 position, vec2 uv) {
 	vec2 ndc = uv * 2.0 - 1.0;
 	vec2 slope = (ndc + projection[2].xy) / vec2(projection[0][0], projection[1][1]);
 	vec3 ray = normalize(transpose(mat3(view)) * vec3(slope * (1.0 - cameraPosition.w), -1.0));
-	if (atmoFog.w > 0.0) return cameraDisplay(atmosphereScene(scene,position,ray,uv),uv);
-	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
-	// Forward-scattered sunlight, with a separate half-degree solar disc.
-	float mu = clamp(dot(ray, sceneSun.xyz), -1.0, 1.0);
-	float phase = 1.0 / (1.0 + 64.0 * (1.0 - mu));
-	sky += sceneSunRadiance.rgb * (0.18 * phase * phase);
-	vec3 linear;
-	if (isOccupied(gBufferFlags(position))) {
-		float distanceToSurface = length(position.xyz - cameraPosition.xyz);
-		float transmittance = exp(-sceneSun.w * distanceToSurface);
-		// Temporal coverage can leave some sky visible at a cutout edge.
-		linear = mix(sky, scene.rgb + sky * (1.0 - scene.a), transmittance);
-	} else {
-		float disc = smoothstep(0.999983, 0.999994, mu);
-		sky += sceneSunRadiance.rgb * (disc * 16.0);
+	vec3 linear = sceneRadiance(scene,position,ray,uv);
+	if (coverage < 1.0) {
 #ifdef KAIJU_VIEWPORT_DISPLAY
-		sky *= viewportBackground.w;
+		if (viewportBackground.w < 0.0) return mix(viewportBackground.rgb, cameraDisplay(linear,uv), coverage);
 #endif
-		// The OIT resolve can cover sky without writing opaque depth.
-		linear = scene.rgb + sky * (1.0 - scene.a);
+		linear = mix(sceneRadiance(vec4(0),vec4(0),ray,uv), linear, coverage);
 	}
 	return cameraDisplay(linear,uv);
 }
@@ -135,6 +142,34 @@ float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
 // Both the direct composite and the optional full-resolution camera chain
 // resolve the same light, fog, exposure and display transform exactly once.
 vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
+	float coverage = 1.0;
+	// sceneSky.w == 2 marks a moving temporal view. Match the opaque
+	// cutoff in temporal.comp so interpolation noise stays fully covered.
+	if (sceneSky.w == 2.0 && scene.a > 0.0 && scene.a < 0.999) {
+		// Only an occupied, partially covered neighbor can lend its
+		// lighting to the exterior half of an edge. The temporal pass
+		// excludes neighborhoods containing partial transparency.
+		if (!isOccupied(gBufferFlags(pos))) {
+			float nearest = 3.0;
+			ivec2 center = pixel;
+			for (int y = -1; y <= 1; ++y) {
+				for (int x = -1; x <= 1; ++x) {
+					float d = float(x*x+y*y);
+					if (d == 0.0 || d >= nearest) continue;
+					ivec2 tap = clamp(center + ivec2(x,y),ivec2(0),last);
+					vec4 neighbor = texelFetch(textures[1],tap,0);
+					if (!isOccupied(gBufferFlags(neighbor)) || texelFetch(textures[0],tap,0).a >= 0.999) continue;
+					nearest = d;
+					pos = neighbor;
+					pixel = tap;
+				}
+			}
+		}
+		if (isOccupied(gBufferFlags(pos))) {
+			coverage = scene.a;
+			scene /= coverage;
+		}
+	}
 	if (sceneIndirect.w > 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(pos))) {
 		vec4 n = texelFetch(textures[2], pixel, 0);
 		float shade = contactShadow(pos.xyz, n.xyz, sceneIndirect.w, last+1);
@@ -142,5 +177,5 @@ vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
 		scene.rgb *= 1.0 - 0.65 * shade * directShare;
 	}
 	scene.rgb = indirectLighting(scene.rgb, pos, pixel, last);
-	return sceneSky.w > 0.0 ? displayScene(scene, pos, uv) : scene.rgb;
+	return sceneSky.w > 0.0 ? displayScene(scene, pos, uv, coverage) : scene.rgb;
 }

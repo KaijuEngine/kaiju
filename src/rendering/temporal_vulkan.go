@@ -47,10 +47,11 @@ type temporalKey struct {
 type temporalPush struct {
 	previous matrix.Mat4
 	depth    matrix.Vec4
+	jitter   matrix.Vec4 // current and last submitted raster offsets, in pixels
 	valid    uint32
 }
 
-const temporalPushBytes = 84
+const temporalPushBytes = 100
 
 func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 	t.tried = true
@@ -167,8 +168,9 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	// Halton bases 2 and 3, centered over one eight-frame cycle.
 	offsets := [8]matrix.Vec2{{.5, 3}, {.25, 6}, {.75, 1}, {.125, 4}, {.625, 7}, {.375, 2}, {.875, 5}, {.0625, 8}}
 	offset := offsets[t.phase]
-	u.Projection[8] -= 2 * (offset[0] - .4453125) / matrix.Float(t.width)
-	u.Projection[9] -= 2 * (offset[1]/9 - .5) / matrix.Float(t.height)
+	t.push.jitter[0], t.push.jitter[1] = offset[0]-.4453125, offset[1]/9-.5
+	u.Projection[8] -= 2 * t.push.jitter[0] / matrix.Float(t.width)
+	u.Projection[9] -= 2 * t.push.jitter[1] / matrix.Float(t.height)
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
 	t.overlayPrepared = false
 	t.motion.reset(t.push.previous, u.Time)
@@ -180,6 +182,7 @@ func (t *gpuTemporal) submitted() {
 	t.ready = t.recorded
 	if t.ready {
 		t.push.previous = t.next
+		t.push.jitter[2], t.push.jitter[3] = t.push.jitter[0], t.push.jitter[1]
 		t.dst ^= 1
 		t.phase = (t.phase + 1) % 8
 	}
