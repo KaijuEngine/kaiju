@@ -30,37 +30,47 @@ func (p *ContentPreviewer) renderMesh(id string) {
 	}
 	host := p.ed.Host()
 	adjustMeshSetColorAndLocation(p.cam, &set)
-	meshes := make([]*rendering.Mesh, 0, len(set.Meshes))
-	shaderData := make([]rendering.DrawInstance, 0, len(set.Meshes))
-	for i := range set.Meshes {
-		km := &set.Meshes[i]
-		if len(km.Verts) == 0 || len(km.Indexes) == 0 {
-			continue
-		}
-		mesh := rendering.NewMesh(fmt.Sprintf("tmp_%s_%d", id, i), km.Verts, km.Indexes)
-		sd := shader_data_registry.Create(p.mat.Shader.DrawInstanceDataName())
-		sd.(*shader_data_registry.ShaderDataEdThumbPreviewMesh).SetCamera(
-			p.cam.View(), p.cam.Projection())
-		draw := rendering.Drawing{
-			Material:   p.mat,
-			Mesh:       mesh,
-			ShaderData: sd,
-		}
-		host.Drawings.AddDrawing(draw)
-		meshes = append(meshes, mesh)
-		shaderData = append(shaderData, sd)
-	}
-	if len(meshes) == 0 {
+	verts, indices := previewGeometry(set.Meshes)
+	if len(indices) == 0 {
 		slog.Error("failed to generate a preview for mesh with no drawable submeshes", "id", id)
 		p.completeProc()
 		return
 	}
+	mesh := rendering.NewMesh("tmp_"+id, verts, indices)
+	sd := shader_data_registry.Create(p.mat.Shader.DrawInstanceDataName())
+	sd.(*shader_data_registry.ShaderDataEdThumbPreviewMesh).SetCamera(p.cam.View(), p.cam.Projection())
+	host.Drawings.AddDrawing(rendering.Drawing{Material: p.mat, Mesh: mesh, ShaderData: sd})
 	host.RunBeforeRender(func() {
-		for _, mesh := range meshes {
-			mesh.DelayedCreate(host.Window.GpuInstance.PrimaryDevice())
-		}
-		p.readRenderPassAfterNextRender(host, id, shaderData...)
+		mesh.DelayedCreate(host.Window.GpuInstance.PrimaryDevice())
+		p.readRenderPassAfterNextRender(host, id, sd)
 	})
+}
+
+// Thumbnail parts share the same camera, transform and material. Submit one
+// drawing instead of allocating GPU buffers and waiting on fences per part.
+func previewGeometry(parts []kaiju_mesh.KaijuMesh) ([]rendering.Vertex, []uint32) {
+	if len(parts) == 1 && len(parts[0].Verts) > 0 {
+		return parts[0].Verts, parts[0].Indexes
+	}
+	nv, ni := 0, 0
+	for i := range parts {
+		nv += len(parts[i].Verts)
+		ni += len(parts[i].Indexes)
+	}
+	verts := make([]rendering.Vertex, 0, nv)
+	indices := make([]uint32, 0, ni)
+	for i := range parts {
+		part := &parts[i]
+		if len(part.Verts) == 0 || len(part.Indexes) == 0 {
+			continue
+		}
+		base := uint32(len(verts))
+		verts = append(verts, part.Verts...)
+		for _, index := range part.Indexes {
+			indices = append(indices, base+index)
+		}
+	}
+	return verts, indices
 }
 
 func readMeshSet(id string, ed EditorInterface) (kaiju_mesh.KaijuMeshSet, error) {

@@ -231,14 +231,6 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		submeshes := meshSubmeshes(cc.Config.Mesh)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
 		cui.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
-		last := cpys[i]
-		for _, submesh := range submeshes {
-			child := cui.doc.DuplicateElementWithoutApplyStyles(cui.entryTemplate)
-			cui.doc.InsertElementAfter(child, last)
-			cui.setupSubmeshEntry(child, cc, submesh)
-			child.UI.Hide()
-			last = child
-		}
 	}
 	cui.doc.ApplyStyles()
 	cui.runFilter()
@@ -581,6 +573,8 @@ func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {
 		parent.SetAttribute("data-expanded", "false")
 		e.InnerLabel().SetText("+")
 	} else {
+		w := cui.workspace.Value()
+		content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

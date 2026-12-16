@@ -88,13 +88,13 @@ func HTTPHandler(token string, h Handler) http.Handler {
 			ctx := r.Context()
 			if req.Method == "tools/call" {
 				key := callKey{session, string(req.ID)}
-				var cancel context.CancelFunc
-				ctx, cancel = context.WithCancel(ctx)
+				var notify, cancel context.CancelFunc
+				ctx, notify, cancel = cancellableRequest(ctx)
 				mu.Lock()
 				if pending[key] == nil {
 					pending[key] = make(map[context.Context]context.CancelFunc)
 				}
-				pending[key][ctx] = cancel
+				pending[key][ctx] = notify
 				mu.Unlock()
 				defer func() {
 					mu.Lock()

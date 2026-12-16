@@ -140,6 +140,7 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity,
 			if err := m.spawnLoadedEntity(e, m.host, models); err != nil {
 				return err
 			}
+			m.AddBVH(e)
 		}
 	}
 	if e.StageData.ShaderData != nil {

@@ -103,6 +103,9 @@ func integrationTestStageImport(host *engine.Host, interrupt bool) {
 		var advance func()
 		advance = func() {
 			ready, err := models.Prepare(ctx, host)
+			if ready && err == nil {
+				ready, err = models.PrepareEntities(ctx, m, &ed.project)
+			}
 			if err != nil {
 				panic(err)
 			}

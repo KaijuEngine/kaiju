@@ -173,6 +173,21 @@ func TestHTTPToolCancellation(t *testing.T) {
 	if code := <-done; code != 204 {
 		t.Fatalf("unexpected cancelled response %d", code)
 	}
+
+	// A notification during post-commit drawing registration must not
+	// turn an applied edit into an empty cancellation response.
+	handler = HTTPHandler("secret", func(ctx context.Context, _ string, _ json.RawMessage) (Result, error) {
+		if err := BeginCommit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if post("editor", cancel) != 202 || ctx.Err() != nil {
+			t.Fatal("late notification cancelled a committed edit")
+		}
+		return Result{}, nil
+	})
+	if code := post("editor", execMessage); code != 200 {
+		t.Fatalf("unexpected committed response %d", code)
+	}
 }
 
 func TestHTTPValidation(t *testing.T) {

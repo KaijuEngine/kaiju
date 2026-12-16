@@ -92,8 +92,8 @@ func ServeStdio(ctx context.Context, r io.Reader, w io.Writer, h Handler) error 
 				if msg.Method == "initialize" && msg.Params.Meta.Version == "" {
 					initialized = true
 				}
-				child, cancel := context.WithCancel(ctx)
-				pending[string(msg.ID)] = cancel
+				child, notify, cancel := cancellableRequest(ctx)
+				pending[string(msg.ID)] = notify
 				queue = append(queue, call{msg.request, child, cancel})
 				continue
 			}

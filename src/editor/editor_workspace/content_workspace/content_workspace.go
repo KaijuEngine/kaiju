@@ -351,11 +351,6 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
 		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
 		w.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
-		for _, submesh := range submeshes {
-			child := w.Doc.DuplicateElementWithoutApplyStyles(w.entryTemplate)
-			w.setupSubmeshEntry(child, cc, submesh)
-			child.UI.Hide()
-		}
 	}
 	w.orderEntries()
 	w.refreshFilters()
@@ -837,6 +832,39 @@ func (w *ContentWorkspace) clickClearSelection(e *document.Element) {
 	w.clearSelection()
 }
 
+// ExpandSubmeshes builds a model's children on first use. Both shelves keep
+// collapsed models cheap, even when an asset contains thousands of parts.
+func ExpandSubmeshes(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
+	setup func(*document.Element, *content_database.CachedContent, content_database.MeshSubmeshConfig)) {
+	if parent.Attribute("data-loaded") == "true" {
+		return
+	}
+	cc, err := ed.Cache().Read(parent.Attribute("data-content-id"))
+	if err != nil || cc.Missing {
+		return
+	}
+	parts := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
+	if len(parts) == 0 {
+		return
+	}
+	container := parent.Parent.Value()
+	order := make(map[*document.Element]int, len(container.Children)+len(parts))
+	for i, entry := range container.Children {
+		order[entry] = i
+	}
+	refs := make([]string, len(parts))
+	for i, child := range doc.DuplicateElementRepeatWithoutApplyStyles(template, len(parts)) {
+		setup(child, &cc, parts[i])
+		order[child] = order[parent]
+		refs[i] = kaiju_mesh.MeshRefString(cc.Id(), parts[i].Key)
+	}
+	// A stable sort inserts the appended children just after their parent.
+	doc.SortChildrenWithoutApply(container, func(a, b *document.Element) int { return order[a] - order[b] })
+	parent.SetAttribute("data-loaded", "true")
+	doc.ApplyStyles()
+	ed.ContentPreviewer().GeneratePreviews(refs)
+}
+
 func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.toggleMeshEntry").End()
 	parent := e.Parent.Value()
@@ -848,6 +876,7 @@ func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 		parent.SetAttribute("data-expanded", "false")
 		e.InnerLabel().SetText("+")
 	} else {
+		ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

@@ -206,6 +206,8 @@ func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document,
 }
 
 func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Document, save, frame bool) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	models := editor_stage_manager.NewStageImport(before.Stage, after.Stage)
 	var draws <-chan struct{}
 	for {
@@ -219,6 +221,9 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 				return nil, errors.New("finish the current editor operation first")
 			}
 			if ready, err := models.Prepare(ctx, ed.host); err != nil || !ready {
+				return nil, err
+			}
+			if ready, err := models.PrepareEntities(ctx, m, &ed.project); err != nil || !ready {
 				return nil, err
 			}
 			if !reflect.DeepEqual(l.document().Stage, before.Stage) {
@@ -236,7 +241,7 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 			if err := m.ApplyStageContext(ctx, &ed.project, after.Stage, models); err != nil {
 				return nil, err
 			}
-			if err := ctx.Err(); err != nil {
+			if err := mcp.BeginCommit(ctx); err != nil {
 				return nil, err
 			}
 			if save {

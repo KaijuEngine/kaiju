@@ -7,6 +7,7 @@
 package content_previews
 
 import (
+	"slices"
 	"testing"
 
 	"kaijuengine.com/editor/editor_events"
@@ -99,3 +100,15 @@ func (e previewTestEditor) ProjectFileSystem() *project_file_system.FileSystem {
 	return nil
 }
 func (e previewTestEditor) Cache() *content_database.Cache { return e.cache }
+
+func TestPreviewGeometryOffsetsSubmeshes(t *testing.T) {
+	triangle := kaiju_mesh.KaijuMesh{Verts: make([]rendering.Vertex, 3), Indexes: []uint32{2, 0, 1}}
+	parts := []kaiju_mesh.KaijuMesh{triangle, {}, {Verts: make([]rendering.Vertex, 1)}, triangle}
+	verts, indices := previewGeometry(parts)
+	if len(verts) != 6 || !slices.Equal(indices, []uint32{2, 0, 1, 5, 3, 4}) {
+		t.Fatalf("preview has %d vertices, indices %v", len(verts), indices)
+	}
+	if !slices.Equal(triangle.Indexes, []uint32{2, 0, 1}) {
+		t.Fatal("source indices changed")
+	}
+}

@@ -6,6 +6,10 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
@@ -63,5 +67,95 @@ func TestStageImportSharedMeshesAndEarlyCancel(t *testing.T) {
 	}
 	if unchanged := NewStageImport(after, after); unchanged.ready != nil {
 		t.Fatal("unchanged scene should not start a bulk import")
+	}
+}
+
+type blockingMeshDatabase struct {
+	assets.Database
+	started, release chan struct{}
+}
+
+func (db *blockingMeshDatabase) Read(string) ([]byte, error) {
+	close(db.started)
+	<-db.release
+	return nil, errors.New("delayed read")
+}
+
+func TestStageImportDoesNotWaitForRead(t *testing.T) {
+	db := &blockingMeshDatabase{started: make(chan struct{}), release: make(chan struct{})}
+	host := engine.NewHost("prepare", nil, db)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	task := &StageImport{ready: make(map[string]stageMesh), pending: []string{"slow-mesh"}}
+	polled := make(chan bool, 1)
+	go func() {
+		ready, err := task.Prepare(ctx, host)
+		polled <- !ready && err == nil
+	}()
+	defer close(db.release)
+	select {
+	case <-db.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("read did not start")
+	}
+	select {
+	case ok := <-polled:
+		if !ok {
+			t.Fatal("poll reported completion while read blocked")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("editor blocked on read")
+	}
+	cancel()
+	if ready, err := task.Prepare(ctx, host); ready || !errors.Is(err, context.Canceled) {
+		t.Fatalf("ready=%v err=%v", ready, err)
+	}
+}
+
+func TestDetachedStageImport(t *testing.T) {
+	m, p := bindingTestStage(t)
+	root := m.AddEntity("Parent", matrix.Vec3One())
+	m.history.SetSavePosition()
+	before, after := m.Snapshot(), m.Snapshot()
+	for i := range entitiesPerFrame + 1 {
+		child := stages.EntityDescription{Id: fmt.Sprint(i), Name: "Child", Position: matrix.Vec3One(), Scale: matrix.Vec3One()}
+		after.Entities[0].Children = append(after.Entities[0].Children, child)
+	}
+	task := NewStageImport(before, after)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if ready, err := task.PrepareEntities(ctx, m, p); ready || err != nil || len(task.entities) == 0 || len(task.entities) > entitiesPerFrame {
+		t.Fatalf("first batch: ready=%v err=%v entities=%d", ready, err, len(task.entities))
+	}
+	cancel()
+	if ready, err := task.PrepareEntities(ctx, m, p); ready || !errors.Is(err, context.Canceled) {
+		t.Fatalf("ready=%v err=%v", ready, err)
+	}
+	if len(m.List()) != 1 || m.history.HasPendingChanges() || !reflect.DeepEqual(before, m.Snapshot()) {
+		t.Fatal("preparation changed live stage")
+	}
+
+	task = NewStageImport(before, after)
+	for {
+		ready, err := task.PrepareEntities(t.Context(), m, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ready {
+			break
+		}
+	}
+	child := task.entities["0"]
+	m.history.BeginTransaction()
+	if err := m.ApplyStageContext(t.Context(), p, after, task); err != nil {
+		t.Fatal(err)
+	}
+	m.history.CommitTransaction()
+	if len(m.List()) != entitiesPerFrame+2 || m.List()[1] != child || child.Parent != &root.Entity || child.Transform.Position() != matrix.Vec3One() {
+		t.Fatal("prepared child was not attached correctly")
+	}
+	m.history.Undo()
+	if !reflect.DeepEqual(before, m.Snapshot()) {
+		t.Fatal("undo did not restore the stage")
 	}
 }

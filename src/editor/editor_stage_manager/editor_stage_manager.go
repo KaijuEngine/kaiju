@@ -197,15 +197,20 @@ func (m *StageManager) duplicateEntity(target *StageEntity, proj *project.Projec
 // automatically added to it as named data named "stage".
 func (m *StageManager) AddEntityWithId(id, name string, point matrix.Vec3) *StageEntity {
 	defer tracing.NewRegion("StageManager.AddEntityWithId").End()
+	e := m.newStageEntity(id, name, point)
+	m.publishEntity(e)
+	return e
+}
+
+// A detached entity has no host ID, picking entry, BVH membership or undo
+// record. It is safe to discard before it reaches publishEntity.
+func (m *StageManager) newStageEntity(id, name string, point matrix.Vec3) *StageEntity {
 	e := &StageEntity{}
 	e.Init(m.host.WorkGroup())
 	e.SetChildrenOrdered()
-	m.host.SetEntityId(&e.Entity, engine.EntityId(id))
 	e.SetName(name)
 	e.StageData.Description.Id = id
 	e.Transform.SetPosition(point)
-	m.entities = append(m.entities, e)
-	m.AssignPickID(e)
 	e.AddNamedData("stage", e.StageData)
 	wm := weak.Make(m)
 	we := weak.Make(e)
@@ -246,12 +251,18 @@ func (m *StageManager) AddEntityWithId(id, name string, point matrix.Vec3) *Stag
 			}
 		}
 	})
+	return e
+}
+
+func (m *StageManager) publishEntity(e *StageEntity) {
+	m.host.SetEntityId(&e.Entity, engine.EntityId(e.StageData.Description.Id))
+	m.entities = append(m.entities, e)
+	m.AssignPickID(e)
 	m.history.Add(&objectSpawnHistory{
 		m: m,
 		e: e,
 	})
 	m.OnEntitySpawn.Execute(e)
-	return e
 }
 
 func (m *StageManager) DestroySelected() {
@@ -705,7 +716,19 @@ func (m *StageManager) importEntityByDescription(host *engine.Host, proj *projec
 
 func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, parent *StageEntity, desc *stages.EntityDescription, models *StageImport) (*StageEntity, error) {
 	defer tracing.NewRegion("StageManager.importEntityByDescription").End()
-	e := m.AddEntityWithId(desc.Id, desc.Name, matrix.Vec3Zero())
+	e, prepared := models.entities[desc.Id]
+	if prepared {
+		// Asset hot reload can also run between preparation and publication.
+		if desc.Mesh != "" {
+			if _, err := models.load(desc.Mesh, host); err != nil {
+				return nil, err
+			}
+		}
+		delete(models.entities, desc.Id)
+		m.publishEntity(e)
+	} else {
+		e = m.AddEntityWithId(desc.Id, desc.Name, matrix.Vec3Zero())
+	}
 	e.StageData.Description = *desc
 	e.SetLocked(desc.Locked)
 	if desc.Locked {
@@ -718,17 +741,20 @@ func (m *StageManager) importEntity(host *engine.Host, proj *project.Project, pa
 	e.Transform.SetRotation(desc.Rotation)
 	e.Transform.SetScale(desc.Scale)
 	// TODO:  Setup all the other data for the entity
-	if desc.Mesh != "" {
-		if err := m.spawnLoadedEntity(e, host, models); err != nil {
-			desc.Mesh = ""
+	if !prepared {
+		if desc.Mesh != "" {
+			if err := m.spawnLoadedEntity(e, host, models); err != nil {
+				desc.Mesh = ""
+			}
+		}
+		e.loadDataBindings(proj, desc.DataBinding)
+		if e.StageData.ShaderData != nil {
+			if err := stages.ApplyShaderData(e.StageData.ShaderData, desc.ShaderData); err != nil {
+				return e, err
+			}
 		}
 	}
-	e.loadDataBindings(proj, desc.DataBinding)
-	if e.StageData.ShaderData != nil {
-		if err := stages.ApplyShaderData(e.StageData.ShaderData, desc.ShaderData); err != nil {
-			return e, err
-		}
-	}
+	m.AddBVH(e)
 	for i := range desc.Children {
 		if _, err := m.importEntity(host, proj, e, &desc.Children[i], models); err != nil {
 			return e, err
@@ -788,7 +814,6 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 	if len(data.snap) > 0 {
 		e.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{mesh.Bounds()}, &e.Transform, e)
 	}
-	m.AddBVH(e)
 	shader := e.StageData.ShaderData
 	models.queueDraw(host, func() {
 		if e.StageData.ShaderData != shader || shader.IsDestroyed() {

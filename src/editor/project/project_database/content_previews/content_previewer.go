@@ -65,7 +65,9 @@ func (p *ContentPreviewer) GeneratePreviews(ids []string) {
 	defer tracing.NewRegion("ContentPreviewer.GeneratePreviews").End()
 	p.mutex.Lock()
 	defer p.mutex.Unlock()
-	p.pending = append(p.pending, p.expandPreviewIds(ids)...)
+	// The shelves request submesh thumbnails only when expanded. Keep
+	// expandPreviewIds for invalidation, which must include unseen children.
+	p.pending = append(p.pending, ids...)
 	if p.inProc {
 		return
 	}

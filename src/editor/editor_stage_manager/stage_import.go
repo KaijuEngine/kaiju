@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/matrix"
@@ -14,14 +15,17 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-// StageImport prepares the mesh cache on the editor thread before opening
-// the history transaction. No Stage entities or drawings exist between steps.
+// StageImport decodes in the background and queues bounded GPU work on the
+// editor thread. Preparation does not publish any Stage edits.
 type StageImport struct {
-	reader   kaiju_mesh.MeshReader
-	pending  []string
-	textures []string
-	ready    map[string]stageMesh
-	draws    []func()
+	reader    kaiju_mesh.MeshReader
+	pending   []string
+	textures  []string
+	decoded   chan decodedMesh
+	ready     map[string]stageMesh
+	additions []*stages.EntityDescription
+	entities  map[string]*StageEntity
+	draws     []func()
 }
 
 const drawsPerFrame = 16
@@ -40,6 +44,9 @@ func NewStageImport(before, after stages.Stage) *StageImport {
 	visit = func(list []stages.EntityDescription, collect bool) {
 		for i := range list {
 			e := &list[i]
+			if collect && old[e.Id] == nil {
+				task.additions = append(task.additions, e)
+			}
 			if !collect {
 				old[e.Id] = e
 			} else if prev := old[e.Id]; e.Mesh != "" && (prev == nil || prev.Mesh != e.Mesh ||
@@ -61,40 +68,121 @@ func NewStageImport(before, after stages.Stage) *StageImport {
 	}
 	visit(before.Entities, false)
 	visit(after.Entities, true)
-	if drawCount < drawsPerFrame {
+	if drawCount < drawsPerFrame && len(task.additions) < entitiesPerFrame {
 		return &StageImport{}
 	}
 	task.ready = make(map[string]stageMesh)
+	task.entities = make(map[string]*StageEntity, len(task.additions))
 	return &task
 }
 
-// Prepare advances one frame's worth of work. Bound both CPU time and
-// uploads, since even small meshes can take time on the render thread.
-func (task *StageImport) Prepare(ctx context.Context, host *engine.Host) (bool, error) {
-	deadline := time.Now().Add(6 * time.Millisecond)
-	for n := 0; len(task.pending) > 0 || len(task.textures) > 0; n++ {
+const entitiesPerFrame = 32
+
+// PrepareEntities constructs new entities in cancellable batches. All live
+// registrations, parent changes and edits to existing entities stay in the
+// final history transaction, after the caller's conflict check.
+func (task *StageImport) PrepareEntities(ctx context.Context, m *StageManager, p *project.Project) (bool, error) {
+	deadline := time.Now().Add(4 * time.Millisecond)
+	for n := 0; len(task.additions) > 0; n++ {
 		if err := ctx.Err(); err != nil {
 			return false, err
 		}
-		if n >= 12 || (n > 0 && time.Now().After(deadline)) {
+		if n >= entitiesPerFrame || (n > 0 && time.Now().After(deadline)) {
 			return false, nil
 		}
-		if len(task.textures) > 0 {
-			if _, err := host.TextureCache().Texture(task.textures[0], textures.TextureFilterLinear); err != nil {
+		desc := task.additions[0]
+		task.additions = task.additions[1:]
+		e := m.newStageEntity(desc.Id, desc.Name, matrix.Vec3Zero())
+		task.entities[desc.Id] = e
+		e.StageData.Description = *desc
+		e.StageData.Description.Children = nil
+		e.loadDataBindings(p, desc.DataBinding)
+		if desc.Mesh != "" {
+			if err := m.spawnLoadedEntity(e, m.host, task); err != nil {
 				return false, err
 			}
-			task.textures = task.textures[1:]
-			return false, ctx.Err()
+			if err := stages.ApplyShaderData(e.StageData.ShaderData, desc.ShaderData); err != nil {
+				return false, err
+			}
 		}
-		key := task.pending[0]
-		task.pending = task.pending[1:]
-		mesh, err := task.load(key, host)
-		if err != nil {
-			return false, err
-		}
-		task.ready[key] = mesh
 	}
 	return true, ctx.Err()
+}
+
+type decodedMesh struct {
+	key  string
+	mesh kaiju_mesh.KaijuMesh
+	snap []matrix.Vec3
+	err  error
+}
+
+const uploadsPerFrame = 12
+
+// Keep one reader for adjacent parts and a bounded buffer for backpressure.
+// Never hold a render cache lock while reading, decoding or deduplicating.
+func decodeStageAssets(ctx context.Context, host *engine.Host, images, meshes []string, out chan<- decodedMesh) {
+	defer close(out)
+	send := func(result decodedMesh) bool {
+		select {
+		case out <- result:
+			return result.err == nil
+		case <-ctx.Done():
+			return false
+		}
+	}
+	for _, key := range images {
+		if ctx.Err() != nil {
+			return
+		}
+		// TextureCache coalesces concurrent loads with the content shelf.
+		if _, err := host.TextureCache().Texture(key, textures.TextureFilterLinear); err != nil {
+			send(decodedMesh{err: err})
+			return
+		}
+	}
+	var reader kaiju_mesh.MeshReader
+	for _, key := range meshes {
+		if ctx.Err() != nil {
+			return
+		}
+		if !send(decodeStageMesh(key, host, &reader)) {
+			return
+		}
+	}
+}
+
+// Prepare polls without waiting for I/O. The caller must cancel ctx if it
+// stops polling, including on a project switch or a conflicting edit.
+func (task *StageImport) Prepare(ctx context.Context, host *engine.Host) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if task.ready == nil {
+		return true, nil
+	}
+	if task.decoded == nil {
+		task.decoded = make(chan decodedMesh, uploadsPerFrame)
+		go decodeStageAssets(ctx, host, task.textures, task.pending, task.decoded)
+	}
+	deadline := time.Now().Add(6 * time.Millisecond)
+	for n := 0; n < uploadsPerFrame; n++ {
+		select {
+		case result, ok := <-task.decoded:
+			if !ok {
+				return true, ctx.Err()
+			}
+			if result.err != nil {
+				return false, result.err
+			}
+			task.ready[result.key] = result.upload(host)
+		default:
+			return false, ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+	}
+	return false, ctx.Err()
 }
 
 // Registering a new drawing also allocates per-frame GPU buffers. Spread
@@ -142,6 +230,14 @@ func (task *StageImport) load(key string, host *engine.Host) (stageMesh, error) 
 		}
 		return data, nil
 	}
+	result := decodeStageMesh(key, host, &task.reader)
+	if result.err != nil {
+		return stageMesh{}, result.err
+	}
+	return result.upload(host), nil
+}
+
+func decodeStageMesh(key string, host *engine.Host, reader *kaiju_mesh.MeshReader) decodedMesh {
 	var km kaiju_mesh.KaijuMesh
 	var builtin bool
 	if kaiju_mesh.ParseMeshRef(key).Key == "" {
@@ -149,10 +245,16 @@ func (task *StageImport) load(key string, host *engine.Host) (stageMesh, error) 
 	}
 	if !builtin {
 		var err error
-		km, err = task.reader.Read(key, host)
+		km, err = reader.Read(key, host)
 		if err != nil {
-			return stageMesh{}, err
+			return decodedMesh{err: err}
 		}
 	}
-	return stageMesh{host.MeshCache().MeshWithGeometry(key, km.Verts, km.Indexes, km.VirtualizedGeometry), snapVerticesFromMesh(km.Verts)}, nil
+	return decodedMesh{key: key, mesh: km, snap: snapVerticesFromMesh(km.Verts)}
+}
+
+func (data decodedMesh) upload(host *engine.Host) stageMesh {
+	km := &data.mesh
+	mesh := host.MeshCache().MeshWithGeometry(data.key, km.Verts, km.Indexes, km.VirtualizedGeometry)
+	return stageMesh{mesh, data.snap}
 }
