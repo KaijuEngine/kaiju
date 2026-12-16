@@ -55,48 +55,48 @@
 </head>
 <body>
  <div id="bar" class="strip">
-  <button id="new" onclick="action">New</button><button id="open" onclick="action">Open</button>
-  <input type="text" id="name" onchange="rename" />
-  <button id="save" class="primary" onclick="action">Save</button><button id="copyAsset" class="medium" onclick="action">Save copy</button>
-  <button id="undo" onclick="action">Undo</button><button id="redo" onclick="action">Redo</button>
-  <button id="apply" class="wide" onclick="action">Apply to Stage</button><div id="source">New material</div>
+  <button id="new" title="Start a new opaque surface graph with a single base color." onclick="action">New</button><button id="open" title="Open a project material with an editable Studio graph." onclick="action">Open</button>
+  <input type="text" id="name" title="Set the material name used for the graph and new assets. Existing graph references keep their IDs." onchange="rename" />
+  <button id="save" title="Build the shaders and save the graph and controls. The first save creates a project asset." class="primary" onclick="action">Save</button><button id="copyAsset" title="Build and save the current graph as a new material asset." class="medium" onclick="action">Save copy</button>
+  <button id="undo" title="Undo the last edit to the working material." onclick="action">Undo</button><button id="redo" title="Reapply the last undone material edit." onclick="action">Redo</button>
+  <button id="apply" class="wide" onclick="action">Apply to Stage</button><div id="source" title="Shows the source path and build state. An asterisk marks unsaved changes.">New material</div>
  </div>
  <div id="library">
   <div class="edPanelTitle">Material library</div>
-  <div class="row"><select id="catalog" onchange="category"></select></div>
-  <div class="row"><div class="edSearch"><input id="search" type="text" placeholder="Search library" onchange="search" /><span class="icon">&#xE8B6;</span></div></div>
+  <div class="row" title="Choose which library entries to browse. Materials open a preset, Effects add layers and the other categories provide graph elements."><select id="catalog" onchange="category"></select></div>
+  <div class="row" title="Filter this category by name, category, description or alias. Clear the text to show all entries again."><div class="edSearch"><input id="search" type="text" placeholder="Search library" onchange="search" /><span class="icon">&#xE8B6;</span></div></div>
   <div id="palette"></div>
-  <div class="row"><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">Page 1</label><button id="next" class="mini" onclick="action">&gt;</button></div>
+  <div class="row" title="Move between pages of library results. The count shows the current page, total pages and number of matches."><button id="back" class="mini" onclick="action">&lt;</button><label id="page" class="wide">Page 1</label><button id="next" class="mini" onclick="action">&gt;</button></div>
  </div>
  <div id="center">
   <div class="strip">
-   <select class="medium" id="mesh" onchange="mesh"></select>
-   <select class="medium" id="rig" onchange="rig"></select>
-   <button id="orbit" onclick="action">Orbit</button><button id="spin" onclick="action">Sun</button>
-   <button id="frame" onclick="action">Reset</button><button id="compare" class="medium" onclick="action">Compare</button>
+   <select class="medium" id="mesh" title="Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker." onchange="mesh"></select>
+   <select class="medium" id="rig" title="Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview." onchange="rig"></select>
+   <button id="orbit" title="Rotate the preview camera around the mesh automatically. Click again to stop." onclick="action">Orbit</button><button id="spin" title="Rotate the sun around the preview mesh to inspect changing highlights and shading in the local lighting rigs." onclick="action">Sun</button>
+   <button id="frame" title="Reset the preview camera angle, distance and focus point." onclick="action">Reset</button><button id="compare" class="medium" onclick="action">Compare</button>
   </div>
   <img id="preview" src="square.png" />
   <div id="tabs" class="strip">
-   <button id="appearance" class="medium" onclick="tab">Appearance</button>
-   <button id="layers" onclick="tab">Layers</button><button id="graph" onclick="tab">Graph</button>
-   <button id="code" onclick="tab">Code</button><button id="explore" class="medium" onclick="action">Explore</button><button id="expand" class="medium" onclick="action">Expand</button>
+   <button id="appearance" title="Show the full material preview and leave any isolated node preview." class="medium" onclick="tab">Appearance</button>
+   <button id="layers" title="Show the effect stack. Select a layer to edit its controls, blend and mask." onclick="tab">Layers</button><button id="graph" title="Open the node graph to edit shader operations, functions and connections." onclick="tab">Graph</button>
+   <button id="code" title="Inspect the shader source generated from the current graph." onclick="tab">Code</button><button id="explore" title="Open the inspector tools for pixel sampling, painting, responses, comparisons and profiling. Click again to return to Controls." class="medium" onclick="action">Explore</button><button id="expand" title="Toggle between a full-height editing area and a split view with the preview above it." class="medium" onclick="action">Expand</button>
   </div>
   <div id="lower">
    <div class="strip" id="graphBar">
-    <button id="up" class="mini" onclick="action">Up</button><button id="fit" onclick="action">Frame</button>
-    <button id="arrange" onclick="action">Arrange</button><button id="align" onclick="action">Align</button>
-    <button id="collapse" class="medium" onclick="action">Function</button><button id="delete" onclick="action">Delete</button>
+    <button id="up" title="Leave the current function and return to its parent graph." class="mini" onclick="action">Up</button><button id="fit" title="Pan and zoom to fit the whole graph in the canvas." onclick="action">Frame</button>
+    <button id="arrange" title="Arrange the graph nodes automatically without changing their connections." onclick="action">Arrange</button><button id="align" title="Stack the selected nodes in a single column aligned with the topmost selection." onclick="action">Align</button>
+    <button id="collapse" title="Extract the selected nodes into a reusable function and replace them with a call." class="medium" onclick="action">Function</button><button id="delete" title="Remove the selected nodes from the current graph." onclick="action">Delete</button>
    </div>
    <div id="canvas"></div>
-   <div class="strip" id="layerBar"><button id="effect" class="wide" onclick="action">+ Add effect</button><label class="muted">Upper effects run last. Select a layer to edit its mask.</label></div>
+   <div class="strip" id="layerBar"><button id="effect" title="Open the Effects library. Click an effect to add it at the top or drag it onto an existing layer to choose its position." class="wide" onclick="action">+ Add effect</button><label class="muted">Upper effects run last. Select a layer to edit its mask.</label></div>
    <div id="layerRows"></div>
-   <div class="strip" id="codeBar"><select id="backend" class="wide" onchange="backend"></select><button id="prevCode" class="mini" onclick="action">&lt;</button><label id="codePage" class="wide">Code</label><button id="nextCode" class="mini" onclick="action">&gt;</button></div>
+   <div class="strip" id="codeBar"><select id="backend" title="Choose Mesh GLSL for the engine shader or GLSL or WGSL for the generic graph output. Camera effects use Camera GLSL." class="wide" onchange="backend"></select><button id="prevCode" title="Show the previous page of generated shader code." class="mini" onclick="action">&lt;</button><label id="codePage" title="Shows the current page of generated shader code and the total page count." class="wide">Code</label><button id="nextCode" title="Show the next page of generated shader code." class="mini" onclick="action">&gt;</button></div>
    <div id="codeRows"></div>
   </div>
   <div id="splitGrip" onmousedown="resize"></div>
  </div>
  <div id="inspector">
-  <div class="row"><button id="controls" class="medium" onclick="inspect">Controls</button><button id="selection" class="medium" onclick="inspect">Selection</button><button id="settings" class="medium" onclick="inspect">Settings</button></div>
+  <div class="row" title="Controls edits exposed defaults. Selection edits the active layer or node. Settings configures rendering, protections and build diagnostics."><button id="controls" class="medium" onclick="inspect">Controls</button><button id="selection" class="medium" onclick="inspect">Selection</button><button id="settings" class="medium" onclick="inspect">Settings</button></div>
   <div id="properties"></div>
  </div>
  <div id="footer"><div id="message">Ready</div><div id="build">Preview</div></div>

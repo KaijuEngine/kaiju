@@ -17,7 +17,7 @@ func (q *qualityState) samplePicker(r controls) {
 	if q.samples == 0 {
 		q.samples = 30
 	}
-	r.choose("GPU frames", []string{"30", "60", "120", "240"}, strconv.Itoa(q.samples), func(v string) {
+	r.choose("GPU frames", "Number of frozen frames to measure per GPU timing run. More samples take longer and make percentiles less sensitive to individual frames.", []string{"30", "60", "120", "240"}, strconv.Itoa(q.samples), func(v string) {
 		q.samples, _ = strconv.Atoi(v)
 	})
 }
@@ -30,7 +30,7 @@ func (w *Workspace) gpuPanel(r controls) {
 	if len(layers) == 0 {
 		q.bypass = ""
 	} else {
-		row := r.add("select")
+		row := r.row("select", "Choose a layer to omit in a second timing run. None measures only the full material. The layer stack stays unchanged.")
 		row.Children[0].InnerLabel().SetText("Bypass layer")
 		picker := row.Children[1].UI.ToSelect()
 		picker.ClearOptions()
@@ -50,7 +50,7 @@ func (w *Workspace) gpuPanel(r controls) {
 	if q.bypass != "" {
 		label = "Measure with and without layer"
 	}
-	r.button(label, func() {
+	r.button(label, "Time the frozen preview including lighting and compositing. With a bypass layer selected, repeat the measurement without that layer.", func() {
 		job := automation.StudioJob{Frames: q.samples, WithoutLayer: q.bypass}
 		w.status("Measuring GPU time…")
 		w.refresh()
@@ -66,8 +66,8 @@ func (w *Workspace) gpuPanel(r controls) {
 	})
 	if p := x.profile; p != nil {
 		r.heading("Last frozen frame")
-		r.hint(p.Device)
-		r.hint(fmt.Sprintf("%s · %d × %d · %.3f s", p.Mesh, p.Width, p.Height, p.Time))
+		r.readout(p.Device, "Graphics device that produced these results. Compare timings on the same GPU and driver.")
+		r.readout(fmt.Sprintf("%s · %d × %d · %.3f s", p.Mesh, p.Width, p.Height, p.Time), "The mesh, viewport dimensions and shader time held fixed for this measurement.")
 		if p.StagePose {
 			r.hint("Selected Stage pose")
 		} else if p.Clip != "" {
@@ -80,9 +80,9 @@ func (w *Workspace) gpuPanel(r controls) {
 			r.hint(p.Reason)
 			return
 		}
-		r.hint(fmt.Sprintf("%d / %d complete · %d warmup · %d skipped · %d dropped passes", p.Frames, p.Requested, p.Warmup, p.Skipped, p.DroppedPasses))
-		r.heading(fmt.Sprintf("Median %.3f ms · p95 %.3f ms", p.MedianMS, p.P95MS))
-		r.hint(fmt.Sprintf("Median absolute deviation %.4f ms", p.MADMS))
+		r.readout(fmt.Sprintf("%d / %d complete · %d warmup · %d skipped · %d dropped passes", p.Frames, p.Requested, p.Warmup, p.Skipped, p.DroppedPasses), "Completed samples count toward the timing statistics. Warmup and skipped frames are excluded. Dropped passes have no usable timing.")
+		r.help(r.label("heading", fmt.Sprintf("Median %.3f ms · p95 %.3f ms", p.MedianMS, p.P95MS)), "Median is the middle GPU frame duration. The 95th percentile shows how long the slower frames take. Lower is faster.")
+		r.readout(fmt.Sprintf("Median absolute deviation %.4f ms", p.MADMS), "Typical distance from the median frame time. Smaller values indicate more consistent measurements.")
 		if c := p.Comparison; c != nil {
 			name := c.WithoutLayer
 			for _, l := range layers {
@@ -93,7 +93,7 @@ func (w *Workspace) gpuPanel(r controls) {
 			}
 			r.hint("Without " + name)
 			if c.Bypassed.Supported {
-				r.hint(fmt.Sprintf("%d frames · %.3f / %.3f ms", c.Bypassed.Frames, c.Bypassed.MedianMS, c.Bypassed.P95MS))
+				r.readout(fmt.Sprintf("%d frames · %.3f / %.3f ms", c.Bypassed.Frames, c.Bypassed.MedianMS, c.Bypassed.P95MS), "Measured frame count, median duration and 95th percentile duration with the selected effect layer bypassed.")
 				showFrameChange(r, c.Change)
 			} else {
 				r.hint(c.Bypassed.Reason)
@@ -102,7 +102,7 @@ func (w *Workspace) gpuPanel(r controls) {
 		r.heading("Pass · median / p95")
 		for _, name := range sortedPasses(p.Passes) {
 			t := p.Passes[name]
-			r.hint(fmt.Sprintf("%s · %.4f / %.4f ms · n=%d", name, t.MedianMS, t.P95MS, t.Samples))
+			r.readout(fmt.Sprintf("%s · %.4f / %.4f ms · n=%d", name, t.MedianMS, t.P95MS, t.Samples), "Median and 95th percentile GPU time for this pass and the number of samples. Overlapping passes cannot be added to get frame time.")
 		}
 	}
 }
@@ -118,7 +118,7 @@ func showFrameChange(r controls, delta *ms.FrameChange) {
 		r.hint("No comparable GPU measurements.")
 		return
 	}
-	r.hint(fmt.Sprintf("Change from original · median %+.4f ms · p95 %+.4f ms", delta.MedianMS, delta.P95MS))
+	r.readout(fmt.Sprintf("Change from original · median %+.4f ms · p95 %+.4f ms", delta.MedianMS, delta.P95MS), "Difference from the original GPU times. Negative values indicate faster rendering and positive values indicate slower rendering.")
 	if delta.WithinSpread {
 		r.hint("Median change is within combined timing spread. Repeat before deciding.")
 	}

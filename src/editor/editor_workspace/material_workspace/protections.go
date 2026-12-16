@@ -18,7 +18,23 @@ func (v *graphView) nodeProtection(id string) (ms.Lock, bool) {
 
 func (w *Workspace) protectionToggle(r controls, label string, target ms.Lock) {
 	enabled := slices.Contains(w.state.Protections, target)
-	r.check(label, enabled, func(on bool) { w.setProtection(target, on) })
+	var help string
+	switch target.Kind {
+	case "node":
+		help = "Protect this node and any parameter or function it references. Connected input nodes remain editable."
+		if target.ID == ms.GraphOutput {
+			help = "Lock the graph's output connections. You can still edit the nodes that supply those outputs."
+		}
+	case "parameter":
+		help = "Protect the control's value and settings, including response tracks that drive it."
+	case "function":
+		help = "Protect this function's definition and the functions and parameters it references."
+	case "group":
+		help = "Protect the frame and all nodes it contains, including their referenced functions and parameters."
+	case "layer":
+		help = "Protect the layer's settings, mask, lighting curve, controls and effect function from manual and automated edits."
+	}
+	r.check(label, help, enabled, func(on bool) { w.setProtection(target, on) })
 	r.root.Children[len(r.root.Children)-1].Children[1].SetAttribute("data-protection", target.Kind)
 }
 
@@ -49,6 +65,6 @@ func (w *Workspace) protectionSettings(r controls) {
 		if target.Scope != "" {
 			name = target.Scope + " / " + name
 		}
-		r.button("Release "+target.Kind+" · "+name, func() { w.setProtection(target, false) })
+		r.button("Release "+target.Kind+" · "+name, "Remove this protection from the "+target.Kind+". Other protections still apply.", func() { w.setProtection(target, false) })
 	}
 }

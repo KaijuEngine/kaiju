@@ -42,7 +42,7 @@ func (w *Workspace) layers() {
 	ls := ms.Layers(w.state.Doc)
 	for i := len(ls) - 1; i >= 0; i-- {
 		l := ls[i]
-		b := r.add("layer").Children
+		b := r.row("layer", "Select "+l.Name+" to edit it. On toggles the effect, Solo limits the stack to solo layers and X removes it. Drag or use Up and Dn to reorder. Higher layers run later.").Children
 		title := l.Name
 		if w.quality.overlay {
 			title = fmt.Sprintf("%d IR  %s", w.quality.layers[l.ID], l.Name)
@@ -79,7 +79,7 @@ func (w *Workspace) layers() {
 		click(b[5], func() { w.edit(func(s *ms.State) error { return ms.RemoveStudioLayer(s, l.ID) }) })
 	}
 	r.heading("Base  /  " + w.state.Doc.Name)
-	r.button("Import effect stack from material", func() {
+	r.button("Import effect stack from material", "Append the layers and dependencies from another Studio material to the current effect stack.", func() {
 		w.pick("Material", func(id string) {
 			data, err := w.read(id)
 			if err != nil {
@@ -109,10 +109,9 @@ func (w *Workspace) layerControls(r controls) {
 	l := ls[i]
 	r.heading("Layer  /  " + l.Name)
 	w.protectionToggle(r, "Protect layer", ms.Lock{Kind: "layer", ID: l.ID})
-	r.field("Name", l.Name, func(v string) { l.Name = v; w.saveLayer(l) })
-	r.choose("Blend", []string{"mix", "add", "multiply"}, l.Blend, func(v string) { l.Blend = v; w.saveLayer(l) })
-	r.heading("Amount")
-	r.slider(l.Amount, 0, 1, false, func(x matrix.Float, drag bool) {
+	r.field("Name", "Rename this effect layer and its linked control group. The underlying function keeps its ID.", l.Name, func(v string) { l.Name = v; w.saveLayer(l) })
+	r.choose("Blend", "Mix fades toward the effect result. Add sums it with the previous color. Multiply scales the previous color by the result. Amount and Mask set the blend weight.", []string{"mix", "add", "multiply"}, l.Blend, func(v string) { l.Blend = v; w.saveLayer(l) })
+	r.labeledSlider("Amount", "Sets how much of the blended result reaches the next layer. Zero bypasses it and 1 applies the full result wherever the mask is white.", l.Amount, 0, 1, false, func(x matrix.Float, drag bool) {
 		l.Amount = x
 		key := ""
 		if drag {
@@ -127,7 +126,7 @@ func (w *Workspace) layerControls(r controls) {
 			masks = append(masks, id)
 		}
 	}
-	r.choose("Mask", masks, l.Mask, func(v string) {
+	r.choose("Mask", "Multiply Amount by a float from the graph, clamped from 0 to 1. Zero hides the effect and 1 applies the full amount. None uses Amount alone.", masks, l.Mask, func(v string) {
 		if v == "None" {
 			v = ""
 		}
@@ -135,9 +134,13 @@ func (w *Workspace) layerControls(r controls) {
 		w.saveLayer(l)
 	})
 	if !l.Local {
-		r.button("Make local copy", func() { w.edit(func(s *ms.State) error { return ms.MakeLocal(&s.Doc, l.ID) }) })
+		r.button("Make local copy", "Give this layer its own copy of the effect function so its graph can be edited independently of other layers.", func() { w.edit(func(s *ms.State) error { return ms.MakeLocal(&s.Doc, l.ID) }) })
 	}
-	r.button("Edit effect graph", func() { w.enter(l.Function) })
+	help := "Open the effect function. Edits affect all layers sharing this function."
+	if l.Local {
+		help = "Open this layer's local copy of the effect function for editing."
+	}
+	r.button("Edit effect graph", help, func() { w.enter(l.Function) })
 	for _, n := range w.state.Doc.Nodes {
 		if n.Op == "param" && n.Role == "control:"+l.ID {
 			if p := ms.Parameter(&w.state.Doc, n.Ref); p != nil {

@@ -77,11 +77,11 @@ func (w *Workspace) items() []paletteItem {
 			if name == "" {
 				name = f.ID
 			}
-			add("Edit "+name, "Functions", f.ID, func() { w.enter(f.ID) })
-			add("+ Call "+name, "Functions", fmt.Sprintf("%d inputs → %s", len(f.Inputs), f.Output), func() { node(m.Node{Op: "call", Ref: f.ID}) })
+			add("Edit "+name, "Functions", "Open the shared graph for function "+f.ID+". Edits affect all its calls.", func() { w.enter(f.ID) })
+			add("+ Call "+name, "Functions", fmt.Sprintf("Insert a call with %d inputs that returns %s.", len(f.Inputs), f.Output), func() { node(m.Node{Op: "call", Ref: f.ID}) })
 			if f.ID == w.graph.Scope() {
 				for _, p := range f.Inputs {
-					add("+ Input "+p.ID, "Functions", string(p.Type), func() { node(m.Node{Op: "input", Ref: p.ID}) })
+					add("+ Input "+p.ID, "Functions", "Insert a reference to this function's "+string(p.Type)+" input.", func() { node(m.Node{Op: "input", Ref: p.ID}) })
 				}
 			}
 		}
@@ -121,7 +121,7 @@ func (w *Workspace) items() []paletteItem {
 		}
 	case "Parameters":
 		for _, p := range w.state.Doc.Parameters {
-			add(p.ID, "Use parameter", string(p.Type)+" "+p.Label, func() { node(m.Node{Op: "param", Ref: p.ID}) })
+			add(p.ID, "Use parameter", "Add a graph reference to this control. "+parameterHelp(&w.state.Doc, p), func() { node(m.Node{Op: "param", Ref: p.ID}) })
 		}
 		types := valueTypes
 		if w.state.Doc.Domain != m.DomainCamera {
@@ -196,7 +196,7 @@ func (w *Workspace) palette() {
 			r.heading(item.category)
 			group = item.category
 		}
-		b := r.button(item.name, item.pick)
+		b := r.button(item.name, item.description, item.pick)
 		b.UI.AddEvent(ui.EventTypeEnter, func() { w.status(item.description) })
 		if item.drag != "" {
 			b.UI.AddEvent(ui.EventTypeDragStart, func() { w.dragEffect = item.drag })

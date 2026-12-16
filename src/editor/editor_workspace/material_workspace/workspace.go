@@ -31,6 +31,7 @@ type Workspace struct {
 	quality     qualityState
 	binding     bindingState
 	common_workspace.CommonWorkspace
+	tooltips                                    common_workspace.RowTooltips
 	panes                                       paneLayout
 	ed                                          editor_workspace.WorkspaceEditorInterface
 	state, baseline                             ms.State
@@ -111,6 +112,15 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/material_workspace.go.html", nil, callbacks); err != nil {
 		return err
 	}
+	w.tooltips.Init(&w.UiMan)
+	w.tooltips.Bind(w.Doc, "row")
+	for _, bar := range w.Doc.GetElementsByClass("strip") {
+		for _, item := range bar.Children {
+			if item.Attribute("id") != "" {
+				w.tooltips.BindRow(item)
+			}
+		}
+	}
 	options(w.el("catalog"), catalogs, w.catalog)
 	options(w.el("mesh"), []string{"Sphere", "Cube", "Plane", "Capsule", "Selected", "Bottle", "Project"}, "Sphere")
 	options(w.el("rig"), rigs, "Studio")
@@ -132,7 +142,12 @@ func (w *Workspace) Open() {
 	w.layout()
 	w.render()
 }
+func (w *Workspace) Blur() {
+	w.tooltips.Hide()
+	w.CommonWorkspace.Blur()
+}
 func (w *Workspace) Close() {
+	w.tooltips.Hide()
 	if !w.active {
 		return
 	}
@@ -153,6 +168,7 @@ func (w *Workspace) Shutdown() {
 	}
 	w.Close()
 	w.graph.Close()
+	w.tooltips = common_workspace.RowTooltips{}
 	w.CommonShutdown()
 }
 func (w *Workspace) Update(dt float64) {
@@ -175,6 +191,7 @@ func (w *Workspace) Update(dt float64) {
 	if w.IsBlurred {
 		return
 	}
+	w.tooltips.Update(dt)
 	if w.tab == "graph" && w.panes.drag == "" {
 		w.graph.Update()
 	}
@@ -326,13 +343,20 @@ func (w *Workspace) header() {
 	w.el("undo").UI.SetDisabled(!w.history.CanUndo())
 	w.el("redo").UI.SetDisabled(!w.history.CanRedo())
 	label := "Apply to Stage"
+	applyHelp := "Assign the saved material to the Stage selection. Review and save the change in Stage."
+	compareHelp := "Pin the current preview alongside your edits. Click again to remove the pinned copy."
 	if w.state.Doc.Domain == materials.DomainCamera {
 		label = "Add to Camera"
+		applyHelp = "Add the saved camera effect to the camera pass list in Lighting."
+		compareHelp = "Toggle between the camera effect and the image before the effect is applied."
 		if w.returnToCamera != nil {
 			label = "Back to Camera"
+			applyHelp = "Return to the existing camera pass in Lighting after saving the effect."
 		}
 	}
 	w.el("apply").InnerLabel().SetText(label)
+	w.el("apply").SetAttribute("title", applyHelp)
+	w.el("compare").SetAttribute("title", compareHelp)
 	w.el("apply").UI.SetDisabled(w.dirty || w.assetID == "" || w.cancelSave != nil || w.stale[w.assetID])
 }
 func (w *Workspace) class(id string, show bool, classes ...string) {

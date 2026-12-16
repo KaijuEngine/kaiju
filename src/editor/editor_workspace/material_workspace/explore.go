@@ -155,7 +155,7 @@ func (w *Workspace) syncStudyMenus() {
 }
 func (w *Workspace) explorePanel(r controls) {
 	x := &w.exploration
-	r.choose("Explore", tools, x.tool, func(tool string) {
+	r.choose("Explore", "Choose a tool for inspecting pixels, sculpting lighting, painting masks, comparing variants, testing responses or measuring shader cost.", tools, x.tool, func(tool string) {
 		w.quality.cancelJob()
 		w.cancelDiagnostics()
 		x.drag, x.busy, x.paintJob = nil, false, nil
@@ -186,7 +186,7 @@ func (w *Workspace) explorePanel(r controls) {
 	case "Quality":
 		w.qualityPanel(r)
 	}
-	r.check("Dock left", w.panes.inspectorLeft, func(v bool) { w.panes.inspectorLeft = v; w.panes.width = 0; w.refresh() })
+	r.check("Dock left", "Move the inspector to the left side of the workspace and the material library to the right.", w.panes.inspectorLeft, func(v bool) { w.panes.inspectorLeft = v; w.panes.width = 0; w.refresh() })
 }
 func (w *Workspace) updateExploration(dt float64) {
 	x, p := &w.exploration, &w.preview
@@ -392,42 +392,42 @@ func (w *Workspace) probePanel(r controls) {
 	x := &w.exploration
 	r.heading("Pixel inspector")
 	r.hint("Click a point on the model. Choose a graph path to sample a specific value.")
-	r.field("Node path", x.origin, func(v string) { x.origin = v })
+	r.field("Node path", "Enter a graph path such as nodes/tint to inspect that node's value at the next point you click on the mesh.", x.origin, func(v string) { x.origin = v })
 	if w.selected != "" && w.graph.Scope() == "" {
-		r.button("Use selected node", func() { x.origin = "nodes/" + w.selected; w.refresh() })
+		r.button("Use selected node", "Use the selected top-level node as the value to sample the next time you click the model.", func() { x.origin = "nodes/" + w.selected; w.refresh() })
 	}
 	v := x.probe
 	if !v.Hit {
 		return
 	}
 	r.heading("Visible fragment")
-	row := func(name string, val ...matrix.Float) { r.hint(name + "  " + format(val...)) }
-	row("UV", v.UV[:]...)
-	row("Position", v.Position[:]...)
-	row("Normal", v.Normal[:]...)
-	row("Tangent", v.Tangent[:]...)
-	row("View", v.View[:]...)
-	row("Light", v.Light[:]...)
-	row("Diffuse / specular / rim", v.Diffuse, v.Highlight, v.Rim)
-	row("Roughness / metal", v.Roughness, v.Metallic)
-	row("Occlusion / transmission", v.Occlusion, v.Transmission)
-	row("Linear HDR", v.HDR[:]...)
-	row("Composited", v.Display[:]...)
+	row := func(name, help string, val ...matrix.Float) { r.readout(name+"  "+format(val...), help) }
+	row("UV", "Texture coordinates at the sampled point. U runs across the texture and V runs along its other axis.", v.UV[:]...)
+	row("Position", "Interpolated position of the visible point on the preview mesh.", v.Position[:]...)
+	row("Normal", "Surface direction used at the sampled point for lighting calculations.", v.Normal[:]...)
+	row("Tangent", "Direction along the mesh's U coordinate used to orient tangent-space detail.", v.Tangent[:]...)
+	row("View", "Direction from this point toward the preview camera.", v.View[:]...)
+	row("Light", "Direction toward the light used by the probe at this point.", v.Light[:]...)
+	row("Diffuse / specular / rim", "Lighting coordinates for diffuse shading, the reflected highlight and the view-dependent rim at the selected pixel.", v.Diffuse, v.Highlight, v.Rim)
+	row("Roughness / metal", "Surface roughness controls reflection spread. Metallic controls how much the base color tints the reflection.", v.Roughness, v.Metallic)
+	row("Occlusion / transmission", "Occlusion regulates ambient light. Transmission describes how much light passes through the surface.", v.Occlusion, v.Transmission)
+	row("Linear HDR", "Linear color before the preview maps high dynamic range values to the display.", v.HDR[:]...)
+	row("Composited", "Final display color after combining the surface with the scene and applying the display transform.", v.Display[:]...)
 	if len(v.Value) > 0 {
-		row(v.Type, v.Value...)
+		row(v.Type, "Value computed by the requested graph node at this pixel.", v.Value...)
 	}
 	if len(v.Differences) > 0 {
 		r.heading("Visual change without layer")
 	}
 	for _, d := range v.Differences {
-		r.button(d.Layer, func() { w.goToOrigin(d.Path) })
-		row("Display delta", d.DisplayDelta[:]...)
+		r.button(d.Layer, "Select the graph operation for "+d.Layer+" to inspect the layer responsible for this pixel change.", func() { w.goToOrigin(d.Path) })
+		row("Display delta", "Change in displayed color at this point when this layer is removed.", d.DisplayDelta[:]...)
 	}
 	if len(v.Origins) > 0 || len(v.Dependencies) > 0 {
 		r.heading("Trace in graph")
 	}
 	for _, path := range append(slices.Clone(v.Origins), v.Dependencies...) {
-		r.button(path, func() { w.goToOrigin(path) })
+		r.button(path, "Open the graph at "+path+" to inspect this contributor to the sampled pixel.", func() { w.goToOrigin(path) })
 	}
 }
 func (w *Workspace) goToOrigin(path string) {

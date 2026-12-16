@@ -100,11 +100,11 @@ func (w *Workspace) galleryPanel(r controls) {
 		return
 	}
 	if g.data.Asset != w.assetID {
-		r.button("Load gallery", w.loadGallery)
+		r.button("Load gallery", "Load the saved material's shared branches and their source revisions from the project.", w.loadGallery)
 		return
 	}
 	r.heading("Project branches")
-	r.button("Render branch comparisons", func() {
+	r.button("Render branch comparisons", "Render matching views of the working material and gallery branches so their appearance can be compared.", func() {
 		rig := []string{"studio", "daylight", "night", "studio"}[w.preview.rig]
 		shots := []studyShot{{"Working copy", rig, w.state}}
 		for _, b := range g.data.Branches {
@@ -119,13 +119,13 @@ func (w *Workspace) galleryPanel(r controls) {
 		w.renderSheet(shots, true)
 	})
 	w.showSheet(r)
-	r.pair("Working copy", func() { g.selected = ""; g.picks = nil; w.restoreStudy() }, "Refresh", w.loadGallery)
+	r.pair("Return to the working material and clear branch picks, or refresh the branch list from the project.", "Working copy", func() { g.selected = ""; g.picks = nil; w.restoreStudy() }, "Refresh", w.loadGallery)
 	for _, row := range branchRows(g.data.Branches) {
 		label := row.label
 		if g.selected == row.name {
 			label = "• " + label
 		}
-		r.button(label, func() { g.selected = row.name; g.picks = nil; w.restoreStudy() }).SetAttribute("data-branch", row.name)
+		r.button(label, "Select "+row.name+" for comparison, copying or merging. Selecting a branch leaves the working graph intact.", func() { g.selected = row.name; g.picks = nil; w.restoreStudy() }).SetAttribute("data-branch", row.name)
 	}
 	if b, err := g.data.Find(g.selected); err == nil {
 		source := g.data.Sources[b.Revision]
@@ -133,14 +133,14 @@ func (w *Workspace) galleryPanel(r controls) {
 		if b.Description != "" {
 			r.hint(b.Description)
 		}
-		r.pair("Compare", func() { w.compareStudy(source) }, "Restore", w.restoreStudy)
+		r.pair("Preview the branch alongside the working material, or restore the working preview without applying changes.", "Compare", func() { w.compareStudy(source) }, "Restore", w.restoreStudy)
 		r.root.Children[len(r.root.Children)-1].Children[0].SetAttribute("data-review", "compare")
-		r.pair("Use branch", func() { w.useStudy(source) }, "Save copy", func() {
+		r.pair("Replace the working graph with this branch or save the branch as a separate material asset.", "Use branch", func() { w.useStudy(source) }, "Save copy", func() {
 			if w.useStudy(source) {
 				w.report(w.Save(true))
 			}
 		})
-		r.button("Blend numeric controls 50%", func() {
+		r.button("Blend numeric controls 50%", "Move compatible numeric controls halfway from the working values toward this branch's values.", func() {
 			s, err := ms.BlendControls(w.state, source, .5, nil)
 			if err != nil {
 				w.report(err)
@@ -157,8 +157,8 @@ func (w *Workspace) galleryPanel(r controls) {
 			if !slices.Contains(ids, g.layer) {
 				g.layer = ids[0]
 			}
-			r.choose("Effect", ids, g.layer, func(value string) { g.layer = value })
-			r.button("Copy effect into working graph", func() {
+			r.choose("Effect", "Choose the effect layer to copy from the selected branch into the working graph.", ids, g.layer, func(value string) { g.layer = value })
+			r.button("Copy effect into working graph", "Import the selected layer and its dependencies from this branch into the working material.", func() {
 				s, err := ms.Transplant(w.state, source, g.layer, nil)
 				if err != nil {
 					w.report(err)
@@ -174,14 +174,14 @@ func (w *Workspace) galleryPanel(r controls) {
 		if len(review.Available) > 0 {
 			r.heading("Accept from this branch")
 			for _, p := range review.Available {
-				r.check(p, slices.Contains(g.picks, p), func(on bool) {
+				r.check(p, "Include the branch's change to "+p+" the next time you merge selected changes.", slices.Contains(g.picks, p), func(on bool) {
 					g.picks = slices.DeleteFunc(g.picks, func(x string) bool { return x == p })
 					if on {
 						g.picks = append(g.picks, p)
 					}
 				})
 			}
-			r.button("Merge selected changes", func() {
+			r.button("Merge selected changes", "Apply the checked changes from this branch to the working material.", func() {
 				if len(g.picks) == 0 {
 					w.status("Select at least one change.")
 					return
@@ -197,9 +197,9 @@ func (w *Workspace) galleryPanel(r controls) {
 		}
 	}
 	r.heading("Fork or generate")
-	r.field("Name", g.name, func(s string) { g.name = s })
-	r.field("Notes", g.description, func(s string) { g.description = s })
-	r.field("Seed", strconv.FormatInt(g.seed, 10), func(s string) {
+	r.field("Name", "Sets the name of the next branch created with Fork working or Generate.", g.name, func(s string) { g.name = s })
+	r.field("Notes", "Record a description with the next branch so collaborators can see what it explores.", g.description, func(s string) { g.description = s })
+	r.field("Seed", "Sets the random sequence used by Generate. Use the same seed, source and ranges to reproduce a variation.", strconv.FormatInt(g.seed, 10), func(s string) {
 		v, err := strconv.ParseInt(s, 10, 64)
 		if err != nil {
 			w.report(err)
@@ -207,7 +207,7 @@ func (w *Workspace) galleryPanel(r controls) {
 		}
 		g.seed = v
 	})
-	r.pair("Fork working", func() { w.forkGallery(false) }, "Generate", func() { w.forkGallery(true) })
+	r.pair("Fork working creates a branch from the working copy. Generate varies eligible controls on the selected branch or working copy.", "Fork working", func() { w.forkGallery(false) }, "Generate", func() { w.forkGallery(true) })
 	r.hint("Generate uses the selected branch or working copy. Leave ranges unchecked to vary all eligible controls.")
 	from := w.state
 	if b, e := g.data.Find(g.selected); e == nil {
@@ -218,7 +218,7 @@ func (w *Workspace) galleryPanel(r controls) {
 			continue
 		}
 		v, on := g.ranges[p.ID]
-		r.check(p.ID, on, func(on bool) {
+		r.check(p.ID, "Include "+p.ID+" in the controls to vary. Leave all ranges unchecked to vary every eligible control.", on, func(on bool) {
 			if g.ranges == nil {
 				g.ranges = map[string][2]matrix.Float{}
 			}
@@ -230,11 +230,11 @@ func (w *Workspace) galleryPanel(r controls) {
 			w.refresh()
 		})
 		if on {
-			r.vector("Range", v[:], func(v []matrix.Float) { g.ranges[p.ID] = [2]matrix.Float(v) })
+			r.vector("Range", "Sets the lowest and highest values Generate may choose for "+p.ID+".", v[:], func(v []matrix.Float) { g.ranges[p.ID] = [2]matrix.Float(v) })
 		}
 	}
 	protect := func(lock ms.Lock) {
-		r.check("Keep "+lock.ID, slices.Contains(g.protect, lock), func(on bool) {
+		r.check("Keep "+lock.ID, "Preserve this "+lock.Kind+" when generating a variation.", slices.Contains(g.protect, lock), func(on bool) {
 			g.protect = slices.DeleteFunc(g.protect, func(v ms.Lock) bool { return v == lock })
 			if on {
 				g.protect = append(g.protect, lock)
@@ -313,10 +313,9 @@ func (w *Workspace) auditionPanel(r controls) {
 	x, p := &w.exploration, &w.preview
 	w.motionPanel(r)
 	r.heading("Shader clock")
-	r.check("Freeze time", x.frozen, func(v bool) { x.frozen = v })
-	r.slider(x.clock, 0, 30, false, func(v matrix.Float, _ bool) { x.clock = v; x.frozen = true })
-	r.heading("Exposure")
-	r.slider(p.exposure, .01, 8, false, func(v matrix.Float, _ bool) { p.exposure = v })
+	r.check("Freeze time", "Hold the shader's time input at the current preview time. Turn off to let time-dependent effects animate.", x.frozen, func(v bool) { x.frozen = v })
+	r.slider("Set shader time in seconds and freeze it at that point so animated effects can be compared on a single frame.", x.clock, 0, 30, false, func(v matrix.Float, _ bool) { x.clock = v; x.frozen = true })
+	r.labeledSlider("Exposure", "Set preview brightness for local lighting rigs. Stage uses its own lighting environment.", p.exposure, .01, 8, false, func(v matrix.Float, _ bool) { p.exposure = v })
 	r.heading("Lighting studies")
 	for _, scene := range []struct {
 		title, mesh string
@@ -325,7 +324,7 @@ func (w *Workspace) auditionPanel(r controls) {
 	}{
 		{"Reflection · glass", "sphere", 1, 0}, {"Character · selected mesh", "selected", 0, 0}, {"Hard surface", "cube", 1, 0}, {"Stylized", "capsule", 0, 0}, {"Accumulation", "plane", 1, 0}, {"Emission", "sphere", 2, 1.5},
 	} {
-		r.button(scene.title, func() {
+		r.button(scene.title, fmt.Sprintf("Preview the %s mesh under %s lighting at exposure 1 with shader time frozen at %g seconds.", scene.mesh, rigs[scene.rig], scene.time), func() {
 			if err := p.mesh(scene.mesh); err != nil {
 				w.report(err)
 				return
@@ -336,7 +335,7 @@ func (w *Workspace) auditionPanel(r controls) {
 			w.refresh()
 		})
 	}
-	r.button("Render lighting contact sheet", func() {
+	r.button("Render lighting contact sheet", "Render the current material in Studio, Daylight and Night lighting for side-by-side review.", func() {
 		var shots []studyShot
 		for _, rig := range []string{"studio", "daylight", "night"} {
 			shots = append(shots, studyShot{rig, rig, w.state})
@@ -349,7 +348,7 @@ func (w *Workspace) auditionPanel(r controls) {
 func (w *Workspace) showSheet(r controls) {
 	g := &w.exploration.gallery
 	if g.job != nil {
-		r.button("Cancel render", func() { g.cancelSheet(); w.refresh() })
+		r.button("Cancel render", "Stop the contact sheet render in progress. The working material stays unchanged.", func() { g.cancelSheet(); w.refresh() })
 	}
 	for i, card := range g.images {
 		r.heading(card.label)
@@ -456,7 +455,7 @@ func (w *Workspace) perfPanel(r controls) {
 	x := &w.exploration
 	r.heading("Vulkan frame timings")
 	if w.diagnostics.cancel != nil {
-		r.button("Cancel measurement", func() {
+		r.button("Cancel measurement", "Stop the running diagnostic measurement without changing the material.", func() {
 			w.cancelDiagnostics()
 			w.status("Measurement canceled")
 			w.refresh()
@@ -464,7 +463,7 @@ func (w *Workspace) perfPanel(r controls) {
 		return
 	}
 	w.gpuPanel(r)
-	r.button("Show fragment coverage", func() {
+	r.button("Show fragment coverage", "Color pixels by the number of overlapping fragments with depth testing disabled. Cyan means one and red means five or more.", func() {
 		w.status("Replaying geometry…")
 		w.refresh()
 		w.RequestOverdraw(func(img *image.RGBA, err error) {

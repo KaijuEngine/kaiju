@@ -134,7 +134,7 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 	}
 	if bound >= 0 {
 		r.hint("Linked to " + list[bound].Field + " on " + e.Name())
-		r.button("Detach input", func() { commit(true) })
+		r.button("Detach input", "Remove the link from this Stage entity to the response input. The material's response tracks stay intact.", func() { commit(true) })
 	}
 	if len(names) == 0 {
 		r.hint("Attach a compatible gameplay component to " + e.Name() + " in Stage.")
@@ -143,14 +143,14 @@ func (w *Workspace) responseBindingPanel(r controls, id string) {
 	if _, ok := choices[w.binding.field]; !ok {
 		w.binding.field = names[0]
 	}
-	r.choose("Source field", names, w.binding.field, func(v string) { w.binding.field = v })
+	r.choose("Source field", "Choose a compatible field on the selected entity's gameplay component to drive the response at runtime.", names, w.binding.field, func(v string) { w.binding.field = v })
 	if input.Type != "bool" {
-		r.check("Remap range", w.binding.remap, func(v bool) { w.binding.remap = v; w.refresh() })
+		r.check("Remap range", "Map a source field range onto the response input range. Leave off to use the field value directly.", w.binding.remap, func(v bool) { w.binding.remap = v; w.refresh() })
 		if w.binding.remap {
-			r.vector("Min Max", w.binding.bounds[:], func(v []matrix.Float) { copy(w.binding.bounds[:], v) })
+			r.vector("Min Max", "Enter the source field values that map to the low and high ends of the response. The second must exceed the first.", w.binding.bounds[:], func(v []matrix.Float) { copy(w.binding.bounds[:], v) })
 		}
 	}
-	r.button("Bind input", func() { commit(false) })
+	r.button("Bind input", "Save this field link on the selected Stage entity. Other instances of the material keep their own bindings.", func() { commit(false) })
 }
 
 type bindingChange struct {

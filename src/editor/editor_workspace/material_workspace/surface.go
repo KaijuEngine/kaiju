@@ -64,7 +64,7 @@ func (w *Workspace) surfacePanel(r controls) {
 			}
 			w.chooseSurfaceLayer(id)
 		}
-		r.choose("Effect", ids, x.layer, w.chooseSurfaceLayer)
+		r.choose("Effect", "Choose the layer to edit. Sculpt changes its lighting curve and Paint changes where the layer is visible.", ids, x.layer, w.chooseSurfaceLayer)
 	}
 	add := func(effect string) {
 		if w.edit(func(s *ms.State) error { return ms.AddLayer(&s.Doc, effect) }) {
@@ -72,8 +72,8 @@ func (w *Workspace) surfacePanel(r controls) {
 			w.chooseSurfaceLayer(l[len(l)-1].ID)
 		}
 	}
-	r.pair("+ Highlight", func() { add("highlight") }, "+ Rim", func() { add("rim") })
-	r.pair("+ Cel", func() { add("cel") }, "+ Toon", func() { add("toon") })
+	r.pair("Add a highlight that follows the key light or a rim that brightens edges facing away from the camera.", "+ Highlight", func() { add("highlight") }, "+ Rim", func() { add("rim") })
+	r.pair("Add two-tone cel shading or a toon layer with adjustable bands and a minimum shadow brightness.", "+ Cel", func() { add("cel") }, "+ Toon", func() { add("toon") })
 	if len(ids) == 0 {
 		r.hint("Add a lighting effect to start.")
 		return
@@ -85,14 +85,14 @@ func (w *Workspace) surfacePanel(r controls) {
 	r.heading("Light response")
 	r.hint("Choose a stop, then drag its boundary onto a point on the model.")
 	c := w.currentCurve()
-	r.choose("Coordinate", []string{"diffuse", "highlight", "rim"}, c.Axis, func(v string) { c.Axis = v; x.axis = v; w.setCurve(c) })
+	r.choose("Coordinate", "Choose what drives the color stops. Diffuse uses the surface facing the light, Highlight follows the reflection and Rim emphasizes grazing views.", []string{"diffuse", "highlight", "rim"}, c.Axis, func(v string) { c.Axis = v; x.axis = v; w.setCurve(c) })
 	var labels []string
 	for i, s := range c.Stops {
 		labels = append(labels, fmt.Sprintf("%d   %.3f", i+1, s.Position))
 	}
 	x.stop = max(0, min(x.stop, len(labels)-1))
 	i := x.stop
-	r.choose("Stop", labels, labels[i], func(v string) { x.stop = slices.Index(labels, v); w.refresh() })
+	r.choose("Stop", "Choose which color or boundary to edit. Drag on the model to move the selected boundary to a sampled lighting value.", labels, labels[i], func(v string) { x.stop = slices.Index(labels, v); w.refresh() })
 	s := &c.Stops[i]
 	w.plot(r, lightingTrack(c), true, s.Position, func(t matrix.Float) {
 		best := matrix.Float(2)
@@ -104,14 +104,14 @@ func (w *Workspace) surfacePanel(r controls) {
 		}
 		w.refresh()
 	})
-	r.color(s.Color[:], func(v []matrix.Float) { s.Color = matrix.Vec3(v); w.setCurve(c) })
+	r.color("Sets the RGB color at this stop. The first stop supplies the base color before the first transition.", s.Color[:], func(v []matrix.Float) { s.Color = matrix.Vec3(v); w.setCurve(c) })
 	if i > 0 {
-		r.choose("Transition", modes, s.Mode, func(v string) { s.Mode = v; w.setCurve(c) })
-		r.vector("Edge / width", []matrix.Float{s.Position, s.Width}, func(v []matrix.Float) { s.Position, s.Width = v[0], v[1]; w.setCurve(c) })
+		r.choose("Transition", "Choose how the previous color changes into this one. Step switches at the edge, Linear blends evenly and Smooth eases the blend.", modes, s.Mode, func(v string) { s.Mode = v; w.setCurve(c) })
+		r.vector("Edge / width", "Edge is the lighting value where this color takes over. Width extends the transition back toward the previous stop. Step ignores width.", []matrix.Float{s.Position, s.Width}, func(v []matrix.Float) { s.Position, s.Width = v[0], v[1]; w.setCurve(c) })
 	} else {
 		r.hint("This is the base color. Select a later stop to move its edge.")
 	}
-	r.pair("Insert stop", func() {
+	r.pair("Insert a stop halfway between neighboring colors and positions, or delete the selected stop. Keep the base and at least one edge.", "Insert stop", func() {
 		j := min(i+1, len(c.Stops)-1)
 		a, b := c.Stops[j-1], c.Stops[j]
 		b.Color = a.Color.Add(b.Color).Scale(.5)
@@ -127,8 +127,11 @@ func (w *Workspace) surfacePanel(r controls) {
 		c.Stops = slices.Delete(c.Stops, i, i+1)
 		w.setCurve(c)
 	})
-	r.button("Open response graph", func() { w.showTab("graph"); w.graph.Enter(c.Layer + ".local") })
+	r.button("Open response graph", "Open the local graph that implements this layer's lighting response.", func() { w.showTab("graph"); w.graph.Enter(c.Layer + ".local") })
 }
+
+const uvOriginHelp = "Sets the integer U and V coordinates of the first tile. Negative values include tiles below or left of the UV origin."
+const uvTilesHelp = "Sets how many whole tiles to cover along U and V, starting at the chosen origin."
 
 func (w *Workspace) paintPanel(r controls) {
 	x := &w.exploration
@@ -161,13 +164,13 @@ func (w *Workspace) paintPanel(r controls) {
 			options = append(options, strconv.Itoa(n))
 		}
 	}
-	r.choose("Texels / tile", options, strconv.Itoa(setup.resolution), func(s string) {
+	r.choose("Texels / tile", "Sets the width and height of each UV tile in texels. Higher resolution preserves finer brush marks and uses more texture memory.", options, strconv.Itoa(setup.resolution), func(s string) {
 		next := mask
 		next.Resolution, _ = strconv.Atoi(s)
 		update(next)
 	})
-	grid := func(label string, pair [2]int, set func(*ms.PaintMask, [2]int)) {
-		r.vector(label, []matrix.Float{matrix.Float(pair[0]), matrix.Float(pair[1])}, func(v []matrix.Float) {
+	grid := func(label, help string, pair [2]int, set func(*ms.PaintMask, [2]int)) {
+		r.vector(label, help, []matrix.Float{matrix.Float(pair[0]), matrix.Float(pair[1])}, func(v []matrix.Float) {
 			if len(v) != 2 || v[0] != matrix.Floor(v[0]) || v[1] != matrix.Floor(v[1]) {
 				w.status("Use integer UV tiles.")
 				w.refresh()
@@ -178,12 +181,12 @@ func (w *Workspace) paintPanel(r controls) {
 			update(next)
 		})
 	}
-	grid("UV origin", setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
-	grid("Tiles U / V", setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
+	grid("UV origin", uvOriginHelp, setup.origin, func(m *ms.PaintMask, v [2]int) { m.Origin = v })
+	grid("Tiles U / V", uvTilesHelp, setup.tiles, func(m *ms.PaintMask, v [2]int) { m.Tiles = v })
 	width, height, _ := mask.Dimensions()
 	r.hint(fmt.Sprintf("%d × %d texels · %d/%d pages", width, height, len(mask.TextureIDs()), ms.MaxMaskPages))
 	info := w.preview.checkUV()
-	r.button("Fit to mesh", func() {
+	r.button("Fit to mesh", "Adjust the mask origin and tile counts to cover the preview mesh's UV coordinates.", func() {
 		next, err := info.fit(mask)
 		if err != nil {
 			w.report(err)
@@ -198,19 +201,21 @@ func (w *Workspace) paintPanel(r controls) {
 	}
 	r.heading("UV brush")
 	r.hint("Brush and eraser stay inside the touched UV chart. Overlapping surfaces share marks.")
-	r.check("Erase", x.brush.Erase, func(b bool) { x.brush.Erase = b })
-	r.check("Wrap U", x.brush.WrapU, func(b bool) { x.brush.WrapU = b })
-	r.check("Wrap V", x.brush.WrapV, func(b bool) { x.brush.WrapV = b })
-	r.check("Pen pressure", x.penPressure, func(b bool) { x.penPressure = b })
+	r.check("Erase", "Remove coverage from the layer mask along a stroke. Turn off to paint coverage back in.", x.brush.Erase, func(b bool) { x.brush.Erase = b })
+	r.check("Wrap U", "Wrap brush marks across the left and right boundaries of the mask so painting continues on the opposite edge.", x.brush.WrapU, func(b bool) { x.brush.WrapU = b })
+	r.check("Wrap V", "Wrap brush marks across the top and bottom boundaries of the mask so painting continues on the opposite edge.", x.brush.WrapV, func(b bool) { x.brush.WrapV = b })
+	r.check("Pen pressure", "Use stylus pressure to multiply brush strength along the stroke. Light pressure leaves a weaker mark.", x.penPressure, func(b bool) { x.penPressure = b })
 	for _, control := range []struct {
-		name   string
-		target *matrix.Float
-		lo, hi matrix.Float
+		name, help string
+		target     *matrix.Float
+		lo, hi     matrix.Float
 	}{
-		{"Radius", &x.brush.Radius, 1.0 / matrix.Float(setup.resolution), 1}, {"Hardness", &x.brush.Hardness, 0, 1}, {"Strength", &x.brush.Strength, 0, 1}, {"Spacing", &x.brush.Spacing, .05, 2},
+		{"Radius", "Sets brush radius in UV tiles. A radius of 0.5 spans one full tile across the brush diameter.", &x.brush.Radius, 1.0 / matrix.Float(setup.resolution), 1},
+		{"Hardness", "Sets how much of the brush stays at full strength before fading at the edge. A value of 1 gives a hard edge.", &x.brush.Hardness, 0, 1},
+		{"Strength", "Sets the maximum coverage added or erased by a stroke before pressure and edge falloff.", &x.brush.Strength, 0, 1},
+		{"Spacing", "Sets the distance between brush stamps as a multiple of radius. Smaller values place stamps closer together.", &x.brush.Spacing, .05, 2},
 	} {
-		r.heading(control.name)
-		r.slider(*control.target, control.lo, control.hi, false, func(v matrix.Float, _ bool) { *control.target = v })
+		r.labeledSlider(control.name, control.help, *control.target, control.lo, control.hi, false, func(v matrix.Float, _ bool) { *control.target = v })
 	}
 	if len(mask.Strokes) == 0 {
 		return
@@ -232,10 +237,10 @@ func (w *Workspace) paintPanel(r controls) {
 		x.brush.Chart = ""
 		w.refresh()
 	}
-	r.choose("Stroke", labels, labels[idx], func(v string) { x.stroke = slices.Index(labels, v); load() })
-	r.button("Load brush from stroke", load)
+	r.choose("Stroke", "Select a recorded stroke and load its brush settings. Changing the brush alone leaves the recorded stroke intact.", labels, labels[idx], func(v string) { x.stroke = slices.Index(labels, v); load() })
+	r.button("Load brush from stroke", "Restore brush settings from the selected stroke while keeping its recorded path in the mask.", load)
 	save := func() { w.commitPaint(mask, nil, ms.Stroke{}, nil) }
-	r.pair("Apply brush", func() {
+	r.pair("Repaint the selected stroke using the current brush and its original path and pressure, or delete it and rebuild the mask.", "Apply brush", func() {
 		stroke := x.brush
 		stroke.Points = mask.Strokes[idx].Points
 		stroke.Pressure = mask.Strokes[idx].Pressure

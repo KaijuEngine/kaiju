@@ -82,21 +82,21 @@ func (w *Workspace) costPanel(r controls) {
 	}
 	for _, stage := range []m.Stage{m.Vertex, m.Fragment} {
 		if v := c.Stages[stage]; v != nil {
-			r.hint(fmt.Sprintf("%s · %d IR · %d reads", stage, v.Instructions, v.Samples))
+			r.readout(fmt.Sprintf("%s · %d IR · %d reads", stage, v.Instructions, v.Samples), "Compiled intermediate operations and texture sampling instructions for this shader stage.")
 		}
 	}
-	r.hint(fmt.Sprintf("%d B per object · %d samplers", c.Instance, c.Slots))
-	r.hint(fmt.Sprintf("Estimated %d B per evaluation before caching", c.Traffic))
+	r.readout(fmt.Sprintf("%d B per object · %d samplers", c.Instance, c.Slots), "Bytes of material data per object and the number of sampler slots used by the shader.")
+	r.readout(fmt.Sprintf("Estimated %d B per evaluation before caching", c.Traffic), "Estimated texture bytes read in one evaluation, before accounting for cache reuse.")
 	for _, t := range c.Textures {
-		r.hint(t.Parameter + " · " + t.Format)
-		r.hint(fmt.Sprintf("%dx%d · %d mips · %.2f MiB", t.Width, t.Height, t.Mips, float64(t.Bytes)/(1<<20)))
+		r.readout(t.Parameter+" · "+t.Format, "The texture parameter and the pixel format stored for that texture.")
+		r.readout(fmt.Sprintf("%dx%d · %d mips · %.2f MiB", t.Width, t.Height, t.Mips, float64(t.Bytes)/(1<<20)), "Base texture dimensions, number of mip levels and estimated memory used by the texture.")
 	}
 	if len(c.Programs) == 0 {
 		r.hint("Save to measure compiled programs.")
 	}
 	for _, pass := range []string{"surface", "shadow", "picking"} {
 		if n := c.Programs[pass]; n > 0 {
-			r.hint(fmt.Sprintf("%s · %.1f KiB", pass, float64(n)/1024))
+			r.readout(fmt.Sprintf("%s · %.1f KiB", pass, float64(n)/1024), "Compiled shader program size for this rendering pass, in kibibytes.")
 		}
 	}
 	for _, msg := range c.Warnings {
@@ -112,7 +112,7 @@ func (w *Workspace) costPanel(r controls) {
 	last := (len(c.Wires) - 1) / 8
 	q.wirePage = min(max(q.wirePage, 0), last)
 	r.heading(fmt.Sprintf("Operations · %d / %d", q.wirePage+1, last+1))
-	r.pair("Previous", func() { q.wirePage--; w.refresh() }, "Next", func() { q.wirePage++; w.refresh() })
+	r.pair("Page through the shader operations and their estimated costs. Select an operation to locate it in the graph.", "Previous", func() { q.wirePage--; w.refresh() }, "Next", func() { q.wirePage++; w.refresh() })
 	for _, op := range c.Wires[q.wirePage*8 : min((q.wirePage+1)*8, len(c.Wires))] {
 		label := string(op.Stage) + " · " + op.Op
 		if len(op.Origins) == 0 {
@@ -120,7 +120,7 @@ func (w *Workspace) costPanel(r controls) {
 			continue
 		}
 		path := op.Origins[0]
-		r.button(label+" · "+strings.TrimPrefix(path, "nodes/"), func() { w.goToOrigin(path) })
+		r.button(label+" · "+strings.TrimPrefix(path, "nodes/"), "Jump to the graph node responsible for this cost. Counts describe compiled instructions and texture reads.", func() { w.goToOrigin(path) })
 	}
 }
 
@@ -128,10 +128,10 @@ func (w *Workspace) bakeInputs(r controls) {
 	q := &w.quality
 	clocks := []string{"Static", "Snapshot"}
 	if q.kind == "uv" {
-		r.check("Bake mesh inputs", q.geometry, func(on bool) { q.geometry = on; w.refresh() })
+		r.check("Bake mesh inputs", "Sample geometry-dependent inputs from the preview mesh when baking UVs. Overlapping UVs share the same texture pixels.", q.geometry, func(on bool) { q.geometry = on; w.refresh() })
 		if q.geometry {
 			r.hint("Overlapping UVs share texels. Extend island edges to prevent filtering seams.")
-			r.field("Padding (px)", strconv.Itoa(q.padding), func(value string) {
+			r.field("Padding (px)", "Extend colors this many pixels beyond UV island edges to reduce seams when filtering the baked texture.", strconv.Itoa(q.padding), func(value string) {
 				n, err := strconv.Atoi(value)
 				if err != nil || n < 0 || n > 32 {
 					w.status("Enter a whole number from 0 to 32 for mesh padding.")
@@ -153,7 +153,7 @@ func (w *Workspace) bakeInputs(r controls) {
 				}
 			}
 			if len(poses) > 1 {
-				r.choose("Mesh pose", poses, current, func(label string) {
+				r.choose("Mesh pose", "Choose the rest pose or a clip to sample when baking inputs from the mesh.", poses, current, func(label string) {
 					clip, animated := strings.CutPrefix(label, "Clip · ")
 					if w.preview.pinned != nil && animated != (motion.palette != nil) {
 						w.status("Dismiss the comparison before switching between rest and animated poses.")
@@ -169,7 +169,7 @@ func (w *Workspace) bakeInputs(r controls) {
 					w.changePose(pose, false)
 				})
 				if motion.pose().Clip != "" {
-					r.button("Use audition pose", func() {
+					r.button("Use audition pose", "Copy the audition clip, current time, looping and root motion into a snapshot bake.", func() {
 						pose := motion.pose()
 						q.clip, q.start = pose.Clip, matrix.Float(pose.Time)
 						q.loopClip, q.rootMotion = pose.Loop, pose.RootMotion
@@ -183,19 +183,19 @@ func (w *Workspace) bakeInputs(r controls) {
 				if q.clock == "Static" {
 					q.clock = "Snapshot"
 				}
-				r.check("Loop clip", q.loopClip, func(on bool) { q.loopClip = on })
-				r.check("Root motion", q.rootMotion, func(on bool) { q.rootMotion = on })
+				r.check("Loop clip", "Repeat the animation when sample times extend past the end of the clip.", q.loopClip, func(on bool) { q.loopClip = on })
+				r.check("Root motion", "Include the animated root's movement when sampling mesh positions for the bake.", q.rootMotion, func(on bool) { q.rootMotion = on })
 				r.hint("Clip and shader share the same start time and frame rate.")
 			}
 		}
-		r.check("UV tile region", q.tiled, func(on bool) { q.tiled = on; w.refresh() })
+		r.check("UV tile region", "Bake a rectangular region of UV tiles instead of just the unit square. Every frame covers the full region.", q.tiled, func(on bool) { q.tiled = on; w.refresh() })
 		if q.tiled {
 			r.hint("Each frame covers the full UV region.")
 			for _, input := range []struct {
-				label string
-				pair  *[2]int
-			}{{"Origin U / V", &q.origin}, {"Tiles U / V", &q.tiles}} {
-				r.vector(input.label, []matrix.Float{matrix.Float(input.pair[0]), matrix.Float(input.pair[1])}, func(v []matrix.Float) {
+				label, help string
+				pair        *[2]int
+			}{{"Origin U / V", uvOriginHelp, &q.origin}, {"Tiles U / V", uvTilesHelp, &q.tiles}} {
+				r.vector(input.label, input.help, []matrix.Float{matrix.Float(input.pair[0]), matrix.Float(input.pair[1])}, func(v []matrix.Float) {
 					if v[0] != matrix.Round(v[0]) || v[1] != matrix.Round(v[1]) || matrix.Abs(v[0]) > 4096 || matrix.Abs(v[1]) > 4096 {
 						w.status("Enter whole numbers within 4096 tiles of the origin.")
 						w.refresh()
@@ -207,19 +207,19 @@ func (w *Workspace) bakeInputs(r controls) {
 		}
 		clocks = append(clocks, "Flipbook")
 	}
-	r.choose("Shader time", clocks, q.clock, func(v string) { q.clock = v; w.refresh() })
+	r.choose("Shader time", "Static bakes a time-independent result. Snapshot samples a single time. Flipbook stores a sequence of frames in one texture.", clocks, q.clock, func(v string) { q.clock = v; w.refresh() })
 	if q.clock == "Static" {
 		return
 	}
-	r.vector("Start (s)", []matrix.Float{q.start}, func(v []matrix.Float) { q.start = v[0] })
+	r.vector("Start (s)", "Sets the shader time in seconds for a snapshot or the first flipbook frame. A selected mesh clip starts at the same time.", []matrix.Float{q.start}, func(v []matrix.Float) { q.start = v[0] })
 	if q.clock == "Flipbook" {
 		r.hint("Set the size of one frame below. Use 0 columns for automatic layout.")
-		r.vector("FPS", []matrix.Float{q.fps}, func(v []matrix.Float) { q.fps = v[0] })
+		r.vector("FPS", "Sets how many frames to sample per second. With a fixed frame count, increasing FPS shortens the sequence.", []matrix.Float{q.fps}, func(v []matrix.Float) { q.fps = v[0] })
 		for _, field := range []struct {
-			name  string
-			value *int
-		}{{"Frames", &q.frames}, {"Columns", &q.columns}} {
-			r.field(field.name, strconv.Itoa(*field.value), func(value string) {
+			name, help string
+			value      *int
+		}{{"Frames", "Sets the number of sampled images in the sequence. A flipbook requires at least two frames.", &q.frames}, {"Columns", "Sets how many frames fit in each row of the sheet. Zero chooses the layout automatically.", &q.columns}} {
+			r.field(field.name, field.help, strconv.Itoa(*field.value), func(value string) {
 				n, err := strconv.Atoi(value)
 				if err != nil {
 					w.report(err)
@@ -270,10 +270,10 @@ func bakeSummary(r controls, recipe ms.BakeRecipe, playback bool) {
 			return
 		}
 		x := &r.w.exploration
-		r.check("Play flipbook", !x.frozen, func(on bool) { x.frozen = !on; r.w.refresh() })
+		r.check("Play flipbook", "Advance the baked frames in the preview at the recipe's frame rate. Turn off to inspect a single frame.", !x.frozen, func(on bool) { x.frozen = !on; r.w.refresh() })
 		if x.frozen {
 			r.hint("Preview frame")
-			r.slider(matrix.Float(recipe.PlaybackFrame(x.clock)), 0, matrix.Float(recipe.Frames-1), true, func(v matrix.Float, _ bool) {
+			r.slider("Select a baked frame starting at 0. Frame 0 already includes the start time specified by the recipe.", matrix.Float(recipe.PlaybackFrame(x.clock)), 0, matrix.Float(recipe.Frames-1), true, func(v matrix.Float, _ bool) {
 				// Move just inside the frame to avoid a rounded boundary.
 				x.clock = (v + .001) / recipe.FPS
 			})
@@ -294,11 +294,11 @@ func (w *Workspace) qualityPanel(r controls) {
 	}
 	if q.job != nil {
 		r.hint("Preparing candidate…")
-		r.button("Cancel", func() { q.cancelJob(); w.refresh() })
+		r.button("Cancel", "Stop preparing this candidate and keep the current material.", func() { q.cancelJob(); w.refresh() })
 		return
 	}
 	w.costToggle(r)
-	r.choose("Profile", []string{"Desktop", "Handheld", "Mobile"}, q.profile, func(v string) { q.profile = v; w.refresh() })
+	r.choose("Profile", "Choose which device profile to evaluate and edit. Each profile has its own cost limits and approved release material.", []string{"Desktop", "Handheld", "Mobile"}, q.profile, func(v string) { q.profile = v; w.refresh() })
 	budget, err := w.state.Budget(q.profile)
 	if err != nil {
 		r.hint(err.Error())
@@ -307,8 +307,8 @@ func (w *Workspace) qualityPanel(r controls) {
 	if p, err := m.Compile(w.state.Doc); err == nil {
 		doc := authoring.Document{Cache: w.ed.Cache(), Files: w.ed.ProjectFileSystem()}
 		if c, e := doc.MaterialProfile(w.state, p, q.profile, nil); e == nil {
-			r.hint(fmt.Sprintf("%d IR ops  /  %d samples", c.Instructions, c.Samples))
-			r.hint(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(c.Bytes)/(1<<20), c.Instance))
+			r.readout(fmt.Sprintf("%d IR ops  /  %d samples", c.Instructions, c.Samples), "Totals for compiled intermediate instructions and texture samples. Compare them to the selected profile limits.")
+			r.readout(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(c.Bytes)/(1<<20), c.Instance), "Estimated texture memory and material data size per object. Compare these values with the selected profile limits.")
 			for _, msg := range c.Warnings {
 				r.hint(msg)
 			}
@@ -316,10 +316,15 @@ func (w *Workspace) qualityPanel(r controls) {
 	}
 	r.heading("Profile limits")
 	for _, v := range []struct {
-		name string
-		ptr  *int
-	}{{"IR ops", &budget.Instructions}, {"Samples", &budget.Samples}, {"Texture MiB", &budget.TextureMiB}, {"Object bytes", &budget.InstanceBytes}} {
-		r.field(v.name, strconv.Itoa(*v.ptr), func(value string) {
+		name, help string
+		ptr        *int
+	}{
+		{"IR ops", "Sets the profile limit on compiled intermediate shader instructions across stages.", &budget.Instructions},
+		{"Samples", "Sets the profile limit on texture sampling instructions in the compiled shader.", &budget.Samples},
+		{"Texture MiB", "Sets the profile's texture memory budget in mebibytes, including mipmaps.", &budget.TextureMiB},
+		{"Object bytes", "Sets the maximum bytes of material instance data per rendered object for this profile.", &budget.InstanceBytes},
+	} {
+		r.field(v.name, v.help, strconv.Itoa(*v.ptr), func(value string) {
 			n, e := strconv.Atoi(value)
 			if e != nil {
 				w.report(e)
@@ -333,7 +338,7 @@ func (w *Workspace) qualityPanel(r controls) {
 	if w.state.IsAlternative() {
 		r.heading("Published alternative")
 		bakeSummary(r, *w.state.Quality.Recipe, !comparing)
-		r.button("Restore editable source", func() {
+		r.button("Restore editable source", "Replace this working alternative with the original editable graph stored with its bake recipe.", func() {
 			w.edit(func(s *ms.State) error {
 				src, e := s.SourceMaterial()
 				if e == nil {
@@ -342,7 +347,7 @@ func (w *Workspace) qualityPanel(r controls) {
 				return e
 			})
 		})
-		r.button("Regenerate from recipe", func() {
+		r.button("Regenerate from recipe", "Rebuild a candidate from the stored editable source using the published bake settings.", func() {
 			source, e := w.state.SourceMaterial()
 			if e != nil {
 				w.report(e)
@@ -352,8 +357,8 @@ func (w *Workspace) qualityPanel(r controls) {
 		})
 	} else {
 		r.heading("Make an alternative")
-		r.button("Find cheaper alternative", func() { w.makeAlternative(w.state, ms.BakeRecipe{}) })
-		r.choose("Operation", []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; q.clock = "Static"; q.geometry = false; w.refresh() })
+		r.button("Find cheaper alternative", "Search for a lower-cost variant of this material and preview the result before publishing it.", func() { w.makeAlternative(w.state, ms.BakeRecipe{}) })
+		r.choose("Operation", "UV bakes a graph value into a texture. LUT samples one axis. Pack combines channels, Resize resamples a data texture and Optional skips a layer.", []string{"uv", "lut", "pack", "resize", "optional"}, q.kind, func(v string) { q.kind = v; q.node = ""; q.clock = "Static"; q.geometry = false; w.refresh() })
 		nodes, axes := []string{}, []string{}
 		if g, e := ms.OpenGraph(&w.state.Doc, ""); e == nil {
 			for _, id := range g.Order {
@@ -374,10 +379,10 @@ func (w *Workspace) qualityPanel(r controls) {
 					opt = append(opt, l.ID)
 				}
 			}
-			r.choose("Skip layer", append([]string{""}, opt...), q.layer, func(v string) { q.layer = v })
+			r.choose("Skip layer", "Choose the effect layer to omit from this alternative. The original stack stays intact.", append([]string{""}, opt...), q.layer, func(v string) { q.layer = v })
 		case "pack":
 			r.hint("Scalar channel node IDs, in RGBA order")
-			r.field("Channels", q.channels, func(v string) { q.channels = v })
+			r.field("Channels", "Enter space-separated scalar node IDs in red, green, blue and alpha order. They become channels of one texture.", q.channels, func(v string) { q.channels = v })
 		case "resize":
 			tex := []string{""}
 			for _, p := range w.state.Doc.Parameters {
@@ -385,25 +390,25 @@ func (w *Workspace) qualityPanel(r controls) {
 					tex = append(tex, p.ID)
 				}
 			}
-			r.choose("Data texture", tex, q.node, func(v string) { q.node = v })
+			r.choose("Data texture", "Choose the data texture to resample at the requested output dimensions.", tex, q.node, func(v string) { q.node = v })
 		default:
-			r.choose("Wire", append([]string{""}, nodes...), q.node, func(v string) { q.node = v })
+			r.choose("Wire", "Choose the graph node whose output will be replaced by a texture lookup in this alternative.", append([]string{""}, nodes...), q.node, func(v string) { q.node = v })
 			if q.kind == "lut" {
-				r.choose("Axis", append([]string{""}, axes...), q.axis, func(v string) { q.axis = v })
+				r.choose("Axis", "Choose the scalar input that indexes the lookup table. The bake samples the chosen wire along this axis.", append([]string{""}, axes...), q.axis, func(v string) { q.axis = v })
 			}
 			r.hint("Freeze current values by parameter ID")
-			r.field("Freeze", q.frozen, func(v string) { q.frozen = v })
+			r.field("Freeze", "Enter space-separated parameter IDs to bake at their current defaults. Those inputs can no longer change the baked result at runtime.", q.frozen, func(v string) { q.frozen = v })
 			w.bakeInputs(r)
 		}
 		if q.kind != "optional" {
 			r.heading("Texture output")
-			r.choose("Format", []string{"r8", "rg8", "rgba8", "r16f", "rg16f", "rgba16f", "rgba32f"}, q.storage, func(v string) { q.storage = v; w.refresh() })
+			r.choose("Format", "Choose the channels and precision of each texel. Eight-bit formats store values from 0 to 1. Floating-point formats preserve a wider range.", []string{"r8", "rg8", "rgba8", "r16f", "rg16f", "rgba16f", "rgba32f"}, q.storage, func(v string) { q.storage = v; w.refresh() })
 			if strings.HasSuffix(q.storage, "f") {
 				r.hint("Linear floating point · KTX")
 			} else {
 				r.hint("Linear data · values from 0 to 1")
 			}
-			r.field("Width", strconv.Itoa(q.width), func(v string) {
+			r.field("Width", "Sets the width in texels of the output or each flipbook frame. For a lookup table this sets the number of samples along its axis.", strconv.Itoa(q.width), func(v string) {
 				n, e := strconv.Atoi(v)
 				if e != nil {
 					w.report(e)
@@ -412,7 +417,7 @@ func (w *Workspace) qualityPanel(r controls) {
 				}
 			})
 			if q.kind != "lut" {
-				r.field("Height", strconv.Itoa(q.height), func(v string) {
+				r.field("Height", "Sets the output height in texels. For a flipbook this is the height of one frame before packing.", strconv.Itoa(q.height), func(v string) {
 					n, e := strconv.Atoi(v)
 					if e != nil {
 						w.report(e)
@@ -422,10 +427,10 @@ func (w *Workspace) qualityPanel(r controls) {
 				})
 			}
 			if q.kind != "resize" {
-				r.choose("Filter", []string{"linear", "nearest"}, q.filter, func(v string) { q.filter = v })
+				r.choose("Filter", "Choose how the generated texture is sampled. Linear blends nearby texels and Nearest uses the closest texel.", []string{"linear", "nearest"}, q.filter, func(v string) { q.filter = v })
 			}
 		}
-		r.button("Generate and compare", func() {
+		r.button("Generate and compare", "Build a candidate using the chosen operation and compare it with the editable source before saving.", func() {
 			recipe := ms.BakeRecipe{Kind: q.kind, Node: q.node, Width: q.width, Height: q.height, Filter: q.filter, Format: q.storage}
 			switch q.kind {
 			case "lut":
@@ -489,21 +494,21 @@ func (w *Workspace) qualityPanel(r controls) {
 		}
 		w.evaluatePanel(r, *q.candidate)
 		if q.cost != nil {
-			r.hint(fmt.Sprintf("%d IR ops  /  %d samples", q.cost.Instructions, q.cost.Samples))
-			r.hint(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(q.cost.Bytes)/(1<<20), q.cost.Instance))
+			r.readout(fmt.Sprintf("%d IR ops  /  %d samples", q.cost.Instructions, q.cost.Samples), "Compiled shader operations and texture reads in the candidate material.")
+			r.readout(fmt.Sprintf("%.2f MiB  /  %d B per object", float64(q.cost.Bytes)/(1<<20), q.cost.Instance), "The candidate's estimated texture memory and material data size per rendered object.")
 		}
-		r.field("Save path", q.file, func(v string) { q.file = v })
-		r.button("Publish as new asset", w.publishAlternative)
-		r.button("Dismiss comparison", func() { q.candidate = nil; w.clearAudition(); w.requestPreview(); w.refresh() })
+		r.field("Save path", "Sets the project path where Publish as new asset will write the candidate material.", q.file, func(v string) { q.file = v })
+		r.button("Publish as new asset", "Save the candidate as a separate material including its bake recipe and editable source.", w.publishAlternative)
+		r.button("Dismiss comparison", "Discard the preview candidate and return to the working material. Published assets remain on disk.", func() { q.candidate = nil; w.clearAudition(); w.requestPreview(); w.refresh() })
 	}
 	r.heading("Release profile")
 	if w.state.Quality != nil {
 		if a, ok := w.state.Quality.Approved[q.profile]; ok {
-			r.hint("Approved " + a.Asset)
-			r.button("Remove approval", func() { w.edit(func(s *ms.State) error { delete(s.Quality.Approved, q.profile); return nil }) })
+			r.readout("Approved "+a.Asset, "The asset selected to replace the master for this release profile.")
+			r.button("Remove approval", "Clear the release material assigned to this profile without deleting that asset.", func() { w.edit(func(s *ms.State) error { delete(s.Quality.Approved, q.profile); return nil }) })
 		}
 	}
-	r.button("Approve published material", func() {
+	r.button("Approve published material", "Choose a separate published material to use for this release profile. Save the master to keep the approval.", func() {
 		w.pick("Material", func(key string) {
 			if key == w.assetID {
 				w.status("Choose a separate material")

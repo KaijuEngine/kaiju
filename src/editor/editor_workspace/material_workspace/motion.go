@@ -172,8 +172,8 @@ func (w *Workspace) motionPanel(r controls) {
 	m := &p.motion
 	m.slider = nil
 	r.heading("Shadow study")
-	r.check("Checker ground", !p.hideGround, func(v bool) { w.report(p.setStudy(p.shadows, !v)) })
-	r.check("Directional shadows", p.shadows, func(v bool) {
+	r.check("Checker ground", "Show a checkered ground plane under the preview mesh to make shadows and scale easier to see.", !p.hideGround, func(v bool) { w.report(p.setStudy(p.shadows, !v)) })
+	r.check("Directional shadows", "Preview shadows from a directional light in local lighting rigs. The saved Cast shadows option is independent.", p.shadows, func(v bool) {
 		if p.pinned != nil {
 			w.status("Release Compare before changing shadow variants.")
 			w.refresh()
@@ -216,7 +216,7 @@ func (w *Workspace) motionPanel(r controls) {
 	} else if pose.Clip != "" {
 		current = "Clip · " + pose.Clip
 	}
-	r.choose("Source", options, current, func(name string) {
+	r.choose("Source", "Choose the pose used to preview this rigged mesh, including available animation clips and the selected Stage pose.", options, current, func(name string) {
 		switch name {
 		case "Rest pose":
 			w.changePose(authoring.StudioPose{}, false)
@@ -229,15 +229,14 @@ func (w *Workspace) motionPanel(r controls) {
 		}
 	})
 	if pose.Stage {
-		r.check("Follow Stage pose", m.playing, func(v bool) { m.playing = v })
+		r.check("Follow Stage pose", "Keep the preview synchronized with the selected character in Stage. Turn off to hold the current pose.", m.playing, func(v bool) { m.playing = v })
 		return
 	}
 	if pose.Clip == "" {
 		return
 	}
 	duration := m.duration()
-	r.heading(fmt.Sprintf("Clip time · %.3f s", duration))
-	r.slider(matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
+	r.labeledSlider(fmt.Sprintf("Clip time · %.3f s", duration), "Seek to this time in seconds from the start of the animation clip and pause on the sampled pose.", matrix.Float(pose.Time), 0, matrix.Float(duration), false, func(v matrix.Float, drag bool) {
 		q := m.pose()
 		q.Time = float64(v)
 		m.playing = false
@@ -261,17 +260,16 @@ func (w *Workspace) motionPanel(r controls) {
 	if m.playing {
 		play = "Pause"
 	}
-	r.pair(play, func() {
+	r.pair("Play or pause the animation on the preview mesh. Rewind returns to the first frame and pauses.", play, func() {
 		q := m.pose()
 		if !m.playing && q.Time >= duration {
 			q.Time = 0
 		}
 		w.changePose(q, !m.playing)
 	}, "Rewind", func() { q := m.pose(); q.Time = 0; w.changePose(q, false) })
-	r.check("Loop", pose.Loop, func(v bool) { q := m.pose(); q.Loop = v; w.changePose(q, m.playing) })
-	r.check("Root motion", pose.RootMotion, func(v bool) { q := m.pose(); q.RootMotion = v; w.changePose(q, m.playing) })
-	r.heading("Playback speed")
-	r.slider(matrix.Float(m.speed), .1, 3, false, func(v matrix.Float, _ bool) { m.speed = float64(v) })
+	r.check("Loop", "Repeat the animation from the beginning when the preview reaches the end of the clip.", pose.Loop, func(v bool) { q := m.pose(); q.Loop = v; w.changePose(q, m.playing) })
+	r.check("Root motion", "Include the animated root's movement in the preview pose. Turn off to keep the animation in place.", pose.RootMotion, func(v bool) { q := m.pose(); q.RootMotion = v; w.changePose(q, m.playing) })
+	r.labeledSlider("Playback speed", "Multiplies the clip playback rate. A value of 1 plays at the original speed and 2 plays twice as fast.", matrix.Float(m.speed), .1, 3, false, func(v matrix.Float, _ bool) { m.speed = float64(v) })
 	r.hint("Inspect, Sculpt and Paint hold this pose for exact surface sampling.")
 }
 

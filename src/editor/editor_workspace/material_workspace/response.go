@@ -65,9 +65,9 @@ func (w *Workspace) responsePanel(r controls) {
 	}
 	choose := func(id string) { w.clearAudition(); x.response = id; x.value = 0; w.requestPreview(); w.refresh() }
 	if len(inputs) > 0 {
-		r.choose("Edit input", inputs, x.response, choose)
+		r.choose("Edit input", "Choose the material response to preview, edit or bind to a gameplay field.", inputs, x.response, choose)
 	}
-	r.field("New input", "", func(name string) {
+	r.field("New input", "Enter a new response ID. Add a parameter track to define how this input changes the material.", "", func(name string) {
 		if name != "" {
 			choose(name)
 		}
@@ -78,7 +78,7 @@ func (w *Workspace) responsePanel(r controls) {
 	if len(response.Tracks) > 0 {
 		lo, hi := response.Bounds()
 		discrete := response.Type == "int" || response.Type == "bool"
-		r.slider(lo+(hi-lo)*x.value, lo, hi, discrete, func(v matrix.Float, _ bool) {
+		r.slider("Preview "+x.response+" at this input value. Moving the slider stops playback and samples all its tracks without changing the saved default.", lo+(hi-lo)*x.value, lo, hi, discrete, func(v matrix.Float, _ bool) {
 			x.playing = false
 			x.value = (v - lo) / (hi - lo)
 			w.scrub()
@@ -92,7 +92,7 @@ func (w *Workspace) responsePanel(r controls) {
 			row.Children[0].UI.ToSlider().SetValueWithoutEvent((value - lo) / (hi - lo))
 			row.Children[1].UI.ToInput().SetTextWithoutEvent(format(value))
 		}
-		r.pair(map[bool]string{true: "Pause", false: "Loop"}[x.playing], func() { x.playing = !x.playing; w.refresh() }, "Restore", func() { w.clearAudition(); w.requestPreview(); w.refresh() })
+		r.pair("Loop through the input range or pause at the current value. Restore clears the preview overrides and shows the working material.", map[bool]string{true: "Pause", false: "Loop"}[x.playing], func() { x.playing = !x.playing; w.refresh() }, "Restore", func() { w.clearAudition(); w.requestPreview(); w.refresh() })
 		tracks := make([]string, len(response.Tracks))
 		selected := 0
 		for i, t := range response.Tracks {
@@ -101,7 +101,7 @@ func (w *Workspace) responsePanel(r controls) {
 				selected = i
 			}
 		}
-		r.choose("Plot", tracks, tracks[selected], func(id string) { x.plotTarget = id; w.refresh() })
+		r.choose("Plot", "Choose the driven parameter to plot against the input. Click the graph to preview that point on every track.", tracks, tracks[selected], func(id string) { x.plotTarget = id; w.refresh() })
 		param := ms.Parameter(&w.state.Doc, tracks[selected])
 		w.plot(r, response.Tracks[selected], param != nil && param.Type == m.Color, x.value, func(t matrix.Float) {
 			x.playing = false
@@ -113,10 +113,10 @@ func (w *Workspace) responsePanel(r controls) {
 		if typ == "" {
 			typ = "float"
 		}
-		r.choose("Type", []string{"float", "int", "bool"}, typ, func(v string) { response.Type = v; save() })
-		r.field("Description", response.Description, func(v string) { response.Description = v; save() })
-		r.vector("Min / max", []matrix.Float{lo, hi}, func(v []matrix.Float) { bounds := [2]matrix.Float(v); response.Range = &bounds; save() })
-		r.vector("Default", []matrix.Float{response.Default}, func(v []matrix.Float) { response.Default = v[0]; save() })
+		r.choose("Type", "Sets which values this input accepts. Float allows fractions, int uses whole numbers and bool switches between off and on.", []string{"float", "int", "bool"}, typ, func(v string) { response.Type = v; save() })
+		r.field("Description", "Describe what this gameplay input represents and how it changes the material.", response.Description, func(v string) { response.Description = v; save() })
+		r.vector("Min / max", "Sets the input values corresponding to positions 0 and 1 on the tracks. Changing these bounds rescales every key together.", []matrix.Float{lo, hi}, func(v []matrix.Float) { bounds := [2]matrix.Float(v); response.Range = &bounds; save() })
+		r.vector("Default", "Sets the starting value of this response input before it is driven by a runtime value.", []matrix.Float{response.Default}, func(v []matrix.Float) { response.Default = v[0]; save() })
 		w.responseBindingPanel(r, response.ID)
 	}
 	var controls []string
@@ -132,8 +132,8 @@ func (w *Workspace) responsePanel(r controls) {
 		if !slices.Contains(controls, x.target) {
 			x.target = controls[0]
 		}
-		r.choose("Target", controls, x.target, func(id string) { x.target = id })
-		r.button("Add parameter track", func() {
+		r.choose("Target", "Choose which exposed material parameter the next track will drive.", controls, x.target, func(id string) { x.target = id })
+		r.button("Add parameter track", "Add a track for the target parameter with keys at both ends of the input range. Both start at its current default.", func() {
 			p := ms.Parameter(&w.state.Doc, x.target)
 			if p == nil {
 				return
@@ -147,8 +147,8 @@ func (w *Workspace) responsePanel(r controls) {
 			save()
 		})
 	}
-	r.choose("Example", []string{"charge", "freeze", "wetness", "damage", "corruption"}, x.preset, func(v string) { x.preset = v })
-	r.button("Add example input", func() {
+	r.choose("Example", "Choose a sample response to create using compatible controls in this material.", []string{"charge", "freeze", "wetness", "damage", "corruption"}, x.preset, func(v string) { x.preset = v })
+	r.button("Add example input", "Create the chosen example input and its parameter tracks in this material.", func() {
 		if slices.Contains(inputs, x.preset) {
 			w.status("That example already exists.")
 			return
@@ -167,20 +167,20 @@ func (w *Workspace) responsePanel(r controls) {
 		r.heading(t.Parameter)
 		for j := range t.Keys {
 			k := &t.Keys[j]
-			r.vector(fmt.Sprintf("Key %d", j+1), []matrix.Float{k.Position}, func(v []matrix.Float) { k.Position = v[0]; save() })
+			r.vector(fmt.Sprintf("Key %d", j+1), "Sets where this key falls in the input range for "+t.Parameter+". Zero is the minimum and 1 is the maximum.", []matrix.Float{k.Position}, func(v []matrix.Float) { k.Position = v[0]; save() })
 			if j > 0 {
-				r.choose("Mode", modes, k.Mode, func(v string) { k.Mode = v; save() })
+				r.choose("Mode", "Controls how the previous key reaches this one. Step holds the old value until this key, Linear changes steadily and Smooth eases at both ends.", modes, k.Mode, func(v string) { k.Mode = v; save() })
 			}
 			if len(k.Value) == 3 && ms.Parameter(&w.state.Doc, t.Parameter).Type == m.Color {
-				r.color(k.Value, func(v []matrix.Float) { k.Value = v; save() })
+				r.color("Sets the RGB color of "+t.Parameter+" when the input reaches this key. Use the swatch or enter the three components.", k.Value, func(v []matrix.Float) { k.Value = v; save() })
 			} else {
-				r.vector("Value", k.Value, func(v []matrix.Float) { k.Value = v; save() })
+				r.vector("Value", "Sets the value sent to "+t.Parameter+" when the input reaches this key.", k.Value, func(v []matrix.Float) { k.Value = v; save() })
 			}
 			if len(t.Keys) > 2 {
-				r.button("Remove key", func() { t.Keys = slices.Delete(t.Keys, j, j+1); save() })
+				r.button("Remove key", "Delete this key from the track. Each track must keep at least two keys.", func() { t.Keys = slices.Delete(t.Keys, j, j+1); save() })
 			}
 		}
-		r.pair("Key at playhead", func() {
+		r.pair("Insert a key with the sampled value at the current input position, or remove this entire parameter track.", "Key at playhead", func() {
 			for j, k := range t.Keys {
 				if k.Position == x.value {
 					w.status("A key already exists at this point.")

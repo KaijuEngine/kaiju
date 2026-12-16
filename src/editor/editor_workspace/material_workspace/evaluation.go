@@ -23,7 +23,7 @@ func (w *Workspace) evaluatePanel(r controls, candidate ms.State) {
 		}
 	}
 	q.samplePicker(r)
-	r.button("Measure visual and GPU changes", func() {
+	r.button("Measure visual and GPU changes", "Render the original and candidate under the same conditions to compare their images and GPU timings.", func() {
 		original := w.state.Clone()
 		frame, err := w.studyFrame(original, 640, 360)
 		if err != nil {
