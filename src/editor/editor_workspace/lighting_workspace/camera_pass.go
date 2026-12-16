@@ -140,6 +140,26 @@ func (w *Workspace) AddCameraEffect(id string) (err error) {
 	return nil
 }
 
+// Return to the same scope and pass even when a graph is used more than once.
+func (w *Workspace) focusCameraPass(stage, platform string, pass lighting.CameraPass) {
+	w.panel("post")
+	if stage != "" && stage != w.ed.StageView().Manager().StageId() {
+		w.status("The original stage is no longer open.")
+		return
+	}
+	p := w.config.Resolve(stage, platform)
+	for i, current := range p.Post.Passes {
+		if current.ID != pass.ID || current.Asset != pass.Asset {
+			continue
+		}
+		w.selectScope(stage, platform)
+		w.passIndex = i
+		w.refresh()
+		return
+	}
+	w.status("The original camera pass is no longer in this stack.")
+}
+
 func (w *Workspace) cameraAction(action, index string) {
 	p := w.config.Resolve(w.scope())
 	stack := &p.Post.Passes
@@ -182,8 +202,10 @@ func (w *Workspace) cameraAction(action, index string) {
 		w.passIndex = next
 	case "openGraph":
 		studio, _ := w.ed.Workspace("material")
-		target, ok := studio.(interface{ OpenMaterial(string) bool })
-		if !ok || stack[i].Asset == "" || !target.OpenMaterial(stack[i].Asset) {
+		target, ok := studio.(interface{ OpenCameraEffect(string, func()) bool })
+		stage, platform := w.scope()
+		pass := stack[i]
+		if !ok || pass.Asset == "" || !target.OpenCameraEffect(pass.Asset, func() { w.focusCameraPass(stage, platform, pass) }) {
 			w.status("Could not open the saved Camera Effect")
 		}
 		return

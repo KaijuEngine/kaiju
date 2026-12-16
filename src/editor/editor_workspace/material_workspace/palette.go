@@ -46,7 +46,11 @@ func (w *Workspace) items() []paletteItem {
 			if !m.AllowedInDomain(w.state.Doc.Domain, op.Name) {
 				continue
 			}
-			add(op.Name, op.Category, op.Description, func() { node(m.Node{Op: op.Name}) })
+			category := op.Category
+			if w.state.Doc.Domain == m.DomainCamera && op.Name == "time" {
+				category = "Camera Effect"
+			}
+			add(op.Name, category, op.Description, func() { node(m.Node{Op: op.Name}) })
 			item := &items[len(items)-1]
 			item.search = strings.Join(op.Aliases, " ")
 			if typ != "" && slices.ContainsFunc(op.Signatures, func(s m.Signature) bool { return slices.Contains(s.Inputs, typ) }) {

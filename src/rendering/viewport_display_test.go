@@ -43,6 +43,47 @@ func TestViewportDisplayControls(t *testing.T) {
 	}
 }
 
+func TestViewportPostExtent(t *testing.T) {
+	var g GPUDevice
+	var src, dst viewportShaderData
+	src.ScreenSize = matrix.Vec2{766, 209}
+	src.Time = 1.25
+	src.display.Background = matrix.Vec4{.3, .4, .5, 1}
+	s := globalUniformBufferSet{post: &postGPU{camera: &cameraGPU{}}}
+	s.mapped[0] = unsafe.Pointer(&src)
+	prepare := func(size matrix.Vec2) {
+		if err := g.preparePostUniforms(&s, 0, size); err != nil {
+			t.Fatal(err)
+		}
+	}
+	prepare(src.ScreenSize)
+	if s.postUniforms() != &s.viewUniforms || s.post.composite != nil {
+		t.Fatal("native size should share scene uniforms")
+	}
+	// Supply mapped memory for the mock device's offscreen composite.
+	s.post.composite = &viewUniforms{}
+	s.post.composite.mapped[0] = unsafe.Pointer(&dst)
+	extent := matrix.Vec2{1280, 720}
+	prepare(extent)
+	if dst.ScreenSize != extent || src.ScreenSize != (matrix.Vec2{766, 209}) || dst.Time != src.Time || build.Editor && dst.display != src.display {
+		t.Fatal("incorrect post dimensions or missing display data")
+	}
+	dst.Post.Lens[3] = 3
+	if src.Post.Lens[3] != 0 {
+		t.Fatal("camera state leaked into the scene")
+	}
+	s.post.ready, s.post.camera.valid = true, true
+	prepare(extent)
+	if !s.post.ready || !s.post.camera.valid || dst.Post.Lens[3] != 0 {
+		t.Fatal("steady preview dropped history or kept stale post flags")
+	}
+	src.ScreenSize[1]++
+	prepare(extent)
+	if s.post.ready || s.post.camera.valid {
+		t.Fatal("pane resize reused temporal history")
+	}
+}
+
 func TestViewportDisplaySnapshot(t *testing.T) {
 	var u viewportShaderData
 	if unsafe.Offsetof(u.display) != unsafe.Sizeof(GlobalShaderData{}) || unsafe.Sizeof(u) > 16*1024 {

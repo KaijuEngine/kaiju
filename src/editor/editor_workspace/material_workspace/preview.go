@@ -140,6 +140,10 @@ func (p *studioPreview) frame() {
 	p.camera.SetLookAt(matrix.Vec3Zero())
 }
 
+func (p *studioPreview) comparing() bool {
+	return p.pinned != nil || p.live != nil && p.live.camera != nil && p.live.bypass
+}
+
 func (p *studioPreview) compare() error {
 	if p.pinned != nil {
 		p.pinned.destroy()

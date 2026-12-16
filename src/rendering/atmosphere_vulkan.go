@@ -70,7 +70,7 @@ func (g *GPUDevice) shaftPipeline(c *atmosphereCache) *shaftGPU {
 
 func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBufferSet, pos *Texture, current, previous *geometryBlock, historyValid bool) {
 	frame := g.Painter.currentFrame
-	ubo := (*GlobalShaderData)(state.mapped[frame])
+	ubo := (*GlobalShaderData)(state.postUniforms().mapped[frame])
 	c := &state.lights.atmosphere
 	if !c.active || ubo.Atmosphere.Controls[0] <= 0 || ubo.Atmosphere.Controls[1] <= 0 ||
 		ubo.SceneSunRadiance[3] <= 0 || ubo.CascadeCount <= 0 || ubo.SceneSun[1] < 0 ||
@@ -94,7 +94,7 @@ func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBuffe
 		tex := &c.shadows[min(i, int(ubo.CascadeCount)-1)]
 		s.images[i+1] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
 	}
-	s.buffers[0] = bufferInfo(vk.Buffer(state.buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
+	s.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
 	s.writes[0] = prepareSetWriteBuffer(s.set, s.buffers[0:1], 0, vc.DescriptorTypeUniformBuffer)
 	s.writes[1] = prepareSetWriteImage(s.set, s.images[:], 1, false)
 	w, h := (pos.Width+3)/4, (pos.Height+3)/4

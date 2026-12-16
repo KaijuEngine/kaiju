@@ -34,7 +34,7 @@ type workspaceTestEditor struct {
 	project        project.Project
 	projectDir     string
 	projectFS      project_file_system.FileSystem
-	cache          content_database.Cache
+	cache          *content_database.Cache
 	contentPreview content_previews.ContentPreviewer
 	stageView      editor_stage_view.StageView
 }
@@ -64,7 +64,7 @@ func newWorkspaceTestEditor(host *engine.Host) (*workspaceTestEditor, error) {
 		host:       host,
 		projectDir: projectDir,
 		projectFS:  fs,
-		cache:      content_database.New(),
+
 		settings: editor_settings.Settings{
 			RefreshRate:           60,
 			BatteryRefreshRate:    60,
@@ -80,6 +80,10 @@ func newWorkspaceTestEditor(host *engine.Host) (*workspaceTestEditor, error) {
 			},
 		},
 	}
+	// Publish and PackageDebug must use the same files and index as the editor.
+	*ed.project.FileSystem() = fs
+	ed.cache = ed.project.CacheDatabase()
+	*ed.cache = content_database.New()
 	ed.history.Initialize(512)
 	ed.project.Settings.Name = "Workspace Integration"
 	ed.project.Settings.EditorSettings.CameraMode = editor_controls.EditorCameraMode3d
@@ -97,7 +101,7 @@ func (e *workspaceTestEditor) cleanup() {
 
 func (e *workspaceTestEditor) Host() *engine.Host { return e.host }
 
-func (e *workspaceTestEditor) Cache() *content_database.Cache { return &e.cache }
+func (e *workspaceTestEditor) Cache() *content_database.Cache { return e.cache }
 
 func (e *workspaceTestEditor) ContentPreviewer() *content_previews.ContentPreviewer {
 	return &e.contentPreview

@@ -41,6 +41,9 @@ func (w *Workspace) properties() {
 			label := group
 			if label == "" {
 				label = "Material"
+				if w.state.Doc.Domain == m.DomainCamera {
+					label = "Camera Effect"
+				}
 			}
 			if w.folded[group] {
 				label = "+  " + label
@@ -237,7 +240,7 @@ func (w *Workspace) settings(r controls) {
 	w.protectionSettings(r)
 	if s.Doc.Domain == m.DomainCamera {
 		r.heading("Camera Effect")
-		r.hint("Display RGB after grading. Save, then use Add to Camera to preview this pass in Lighting.")
+		r.hint("Output display RGB after grading. Save the graph to update all uses in Lighting.")
 		r.hint("Use previous_pass for this frame and history_color for the last complete frame.")
 		return
 	}

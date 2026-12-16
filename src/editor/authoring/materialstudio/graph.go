@@ -81,7 +81,7 @@ func OpenGraph(d *m.Document, scope string) (*Graph, error) {
 	if g.fn != nil {
 		sink.Label = "Function result"
 	} else if d.Domain == m.DomainCamera {
-		sink.Label = "Camera Effect · Display RGB"
+		sink.Label = "Display RGB"
 	}
 	for _, p := range g.outputs {
 		g.Pins[GraphOutput] = append(g.Pins[GraphOutput], p.ID)

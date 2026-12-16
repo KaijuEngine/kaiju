@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"unsafe"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -16,6 +17,8 @@ type postRequest struct {
 }
 
 type postGPU struct {
+	composite          *viewUniforms
+	viewSize           matrix.Vec2
 	camera             *cameraGPU
 	graphs             *cameraPrograms
 	sets               [maxFramesInFlight]gpu_types.DescriptorSet
@@ -36,11 +39,58 @@ type postGPU struct {
 	barrier vk.MemoryBarrier
 }
 
+// A docked pane can be smaller than the shared render attachments. Scene
+// draws use the pane dimensions. All post dispatches and the combine draw
+// address the attachments before the image is scaled into the pane.
+func (s *globalUniformBufferSet) postUniforms() *viewUniforms {
+	if s.post != nil && s.post.composite != nil {
+		return s.post.composite
+	}
+	return &s.viewUniforms
+}
+
+func (g *GPUDevice) preparePostUniforms(s *globalUniformBufferSet, frame int, extent matrix.Vec2) error {
+	p := s.post
+	src := (*GlobalShaderData)(s.mapped[frame])
+	if p.viewSize != src.ScreenSize {
+		p.viewSize = src.ScreenSize
+		p.ready = false
+		if p.camera != nil {
+			p.camera.valid = false
+		}
+	}
+	if p.composite == nil {
+		if src.ScreenSize == extent {
+			return nil
+		}
+		buffers := new(viewUniforms)
+		if err := g.allocateViewUniforms(buffers); err != nil {
+			return err
+		}
+		p.composite = buffers
+	}
+	dst := p.composite.mapped[frame]
+	if build.Editor {
+		*(*viewportShaderData)(dst) = *(*viewportShaderData)(s.mapped[frame])
+	} else {
+		*(*GlobalShaderData)(dst) = *src
+	}
+	(*GlobalShaderData)(dst).ScreenSize = extent
+	return nil
+}
+
 func (g *GPUDevice) releasePost(state *globalUniformBufferSet, deferFree bool) {
 	g.releaseShafts(state, deferFree)
 	p := state.post
 	if p == nil {
 		return
+	}
+	if p.composite != nil {
+		if deferFree {
+			g.retireViewUniforms(p.composite)
+		} else {
+			g.destroyViewUniforms(p.composite)
+		}
 	}
 	g.releaseCamera(p, deferFree)
 	g.releaseCameraPrograms(p)
@@ -103,8 +153,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		return
 	}
 	frame := g.Painter.currentFrame
-	u := (*GlobalShaderData)(state.mapped[frame])
-	if color.Width != int(u.ScreenSize[0]) || color.Height != int(u.ScreenSize[1]) || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
+	if color.Width != pos.Width || color.Height != pos.Height || !g.PhysicalDevice.FindGraphicsFamiliy().IsCompute {
 		return
 	}
 	w, h := (color.Width+3)/4, (color.Height+3)/4
@@ -139,6 +188,11 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	if p.recorded {
 		return
 	}
+	if err := g.preparePostUniforms(state, frame, matrix.Vec2{matrix.Float(color.Width), matrix.Float(color.Height)}); err != nil {
+		slog.Error("post-processing uniforms", "error", err)
+		return
+	}
+	u := (*GlobalShaderData)(state.postUniforms().mapped[frame])
 	valid := p.ready && p.last == r
 	p.ready = false
 	current, previous := p.history[p.dst], p.history[p.dst^1]

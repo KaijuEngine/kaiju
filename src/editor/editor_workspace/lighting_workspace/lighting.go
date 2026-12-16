@@ -271,6 +271,9 @@ func (w *Workspace) Shutdown() {
 }
 func (w *Workspace) selectEffective(c lighting.Config) {
 	s, t := c.Scope(w.ed.StageView().Manager().StageId(), runtime.GOOS)
+	w.selectScope(s, t)
+}
+func (w *Workspace) selectScope(s, t string) {
 	w.el("stage").UI.ToCheckbox().SetCheckedWithoutEvent(s != "")
 	w.el("platform").UI.ToSelect().PickOptionWithoutEvent(slices.Index([]string{"", "windows", "linux", "darwin", "android"}, t))
 }
@@ -422,12 +425,16 @@ func (w *Workspace) Update(dt float64) {
 		}
 		if w.el("postTab").HasClass("active") {
 			var cameraMS float64
-			for _,pass:=range t.Passes[:t.Count] {
-				if pass.Name=="camera passes" {cameraMS+=float64(pass.Duration)/1e6}
+			for _, pass := range t.Passes[:t.Count] {
+				if pass.Name == "camera passes" {
+					cameraMS += float64(pass.Duration) / 1e6
+				}
 			}
-			label:="No camera passes timed"
-			if cameraMS>0 {label=fmt.Sprintf("%.2f ms camera passes",cameraMS)}
-			w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s",platform,float64(t.Duration)/1e6,label))
+			label := "No camera passes timed"
+			if cameraMS > 0 {
+				label = fmt.Sprintf("%.2f ms camera passes", cameraMS)
+			}
+			w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %s", platform, float64(t.Duration)/1e6, label))
 			return
 		}
 		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   depth %d MiB   /   sky %d KiB   /   %d probes updated", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32, t.Skylight.BufferBytes/1024, t.Skylight.Updated))

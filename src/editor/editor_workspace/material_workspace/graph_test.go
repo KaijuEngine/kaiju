@@ -31,6 +31,52 @@ func canvasFixture(t testing.TB) *graphView {
 	return v
 }
 
+func TestCameraEffectGraphWiring(t *testing.T) {
+	s, err := ms.FromPreset("camera-effect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &Workspace{state: s, baseline: s}
+	v := &w.graph
+	v.Bind(w)
+	t.Cleanup(v.Close)
+	v.size = matrix.Vec2{1024, 550}
+	v.fitAll()
+	v.Select("current")
+	v.Add(m.Node{Op: "one_minus"})
+	invert := w.selected
+	if invert == "" || v.model.Nodes[invert].Args[0] != "current" {
+		t.Fatal("did not connect previous pass to inversion")
+	}
+	v.Arrange()
+	v.fitAll()
+	mouse := hid.NewMouse()
+	var keys hid.Keyboard
+	mouse.SetDown(hid.MouseButtonLeft)
+	v.pointer(v.screen(v.point(graphHit{invert, -1})), &mouse, &keys)
+	mouse.EndUpdate()
+	mouse.SetUp(hid.MouseButtonLeft)
+	v.pointer(v.screen(v.point(graphHit{outputID, 0})), &mouse, &keys)
+	if w.state.Doc.Outputs["color"] != invert {
+		t.Fatal("could not wire display output", w.message)
+	}
+	program, err := m.Compile(w.state.Doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := program.Emit(m.CameraGLSL{}); err != nil {
+		t.Fatal(err)
+	}
+	w.Undo()
+	if w.state.Doc.Outputs["color"] != "current" {
+		t.Fatal("undo lost original pass-through")
+	}
+	w.Redo()
+	if w.state.Doc.Outputs["color"] != invert {
+		t.Fatal("redo lost graph connection")
+	}
+}
+
 func TestGraphDrawAndNavigation(t *testing.T) {
 	v := canvasFixture(t)
 	v.draw()

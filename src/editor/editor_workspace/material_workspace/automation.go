@@ -44,7 +44,7 @@ func (w *Workspace) AutomationState() (map[string]any, error) {
 		"state": source, "id": w.assetID, "path": path, "revision": ms.Revision(source),
 		"baseRevision": base, "dirty": w.dirty, "active": w.active, "build": w.previewStatus(),
 		"mesh": w.preview.meshID, "rig": strings.ToLower(rigs[w.preview.rig]),
-		"exposure": w.preview.exposure, "compare": w.preview.pinned != nil, "node": w.soloID, "scope": w.soloScope,
+		"exposure": w.preview.exposure, "compare": w.preview.comparing(), "node": w.soloID, "scope": w.soloScope,
 	}
 	x := &w.exploration
 	info["pose"], info["shadows"], info["ground"] = w.preview.motion.pose(), w.preview.shadows, !w.preview.hideGround
@@ -231,7 +231,7 @@ func (w *Workspace) Publish(s ms.State, id, revision, baseRevision string, o Pre
 		}
 	}
 	p := &w.preview
-	if o.Compare != nil && *o.Compare != (p.pinned != nil) {
+	if o.Compare != nil && *o.Compare != p.comparing() {
 		if err := p.compare(); err != nil {
 			return err
 		}

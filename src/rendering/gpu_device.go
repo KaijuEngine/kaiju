@@ -61,6 +61,10 @@ type globalUniformBufferSet struct {
 	grade   gradeCache
 	sky     *skyGPU
 	lights  viewLights
+	viewUniforms
+}
+
+type viewUniforms struct {
 	mapped  [maxFramesInFlight]unsafe.Pointer
 	buffers [maxFramesInFlight]gpu_types.Buffer
 	memory  [maxFramesInFlight]gpu_types.DeviceMemory
@@ -209,28 +213,35 @@ func (g *GPUDevice) createGlobalUniforms() error {
 }
 
 func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, error) {
+	state := &globalUniformBufferSet{}
+	if err := g.allocateViewUniforms(&state.viewUniforms); err != nil {
+		return nil, err
+	}
+	return state, nil
+}
+
+func (g *GPUDevice) allocateViewUniforms(state *viewUniforms) error {
 	// The editor composite reads a 64-byte extension. The regular scene
 	// shaders and the game upload only the original GlobalShaderData prefix.
 	bufferSize := unsafe.Sizeof(GlobalShaderData{})
 	if build.Editor {
 		bufferSize = unsafe.Sizeof(viewportShaderData{})
 	}
-	state := &globalUniformBufferSet{}
 	for i := range g.LogicalDevice.SwapChain.Images {
 		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit|gpu_types.BufferUsageStorageBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if err != nil {
-			g.destroyGlobalUniformBufferSet(state)
-			return nil, err
+			g.destroyViewUniforms(state)
+			return err
 		}
 		state.buffers[i] = b
 		state.memory[i] = m
 		if err = g.MapMemory(m, 0, bufferSize, 0, &state.mapped[i]); err != nil {
-			g.destroyGlobalUniformBufferSet(state)
-			return nil, err
+			g.destroyViewUniforms(state)
+			return err
 		}
 	}
-	return state, nil
+	return nil
 }
 
 func (g *GPUDevice) invalidateDescriptorCache() {
@@ -271,6 +282,10 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 	}
 	g.releaseSky(state, false)
 	g.releasePost(state, false)
+	g.destroyViewUniforms(&state.viewUniforms)
+}
+
+func (g *GPUDevice) destroyViewUniforms(state *viewUniforms) {
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
@@ -304,6 +319,10 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 	}
 	g.releaseSky(state, true)
 	g.releasePost(state, true)
+	g.retireViewUniforms(&state.viewUniforms)
+}
+
+func (g *GPUDevice) retireViewUniforms(state *viewUniforms) {
 	pd := bufferTrash{delay: maxFramesInFlight + 1}
 	for i := range maxFramesInFlight {
 		if state.mapped[i] != nil {

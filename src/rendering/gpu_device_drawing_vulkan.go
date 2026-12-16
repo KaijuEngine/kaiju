@@ -548,6 +548,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		postBuffer, postSize := globalBuffer, 16
 		if sd.postField {
 			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.post != nil && uniforms.post.recorded {
+				globalBuffer = uniforms.postUniforms().buffers[frame]
 				b := uniforms.post.history[uniforms.post.dst]
 				if c := uniforms.post.camera; c != nil && c.recorded {
 					b = c.scratch

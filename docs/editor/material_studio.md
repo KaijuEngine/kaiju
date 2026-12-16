@@ -29,17 +29,19 @@ view, drag the divider above the tab strip to change the preview height.
 
 Choose **Materials → Camera Effect** for a pass-through graph or **Depth Echo**
 for animated feedback on nearby geometry. In **Graph**, connect one display
-RGB value to **Camera Effect · Display RGB**. Try inserting `one_minus`
+RGB value to **Display RGB**. Try inserting `one_minus`
 between `previous_pass` and the output to invert the image. The preview uses
 a metal reference surface and the selected lighting rig. **Compare** toggles
-the entire pass. Orbit the view to see how the effect responds to motion.
+the entire pass off. Click **Show effect** to restore it. Orbit the view to see how the effect responds to motion.
 
 Save the graph as a project `.material` and click **Add to Camera**. In
 [Lighting → Camera](../engine/lighting.md#full-screen-camera-passes), check
 the scope, reorder the pass and adjust **Mix**. Save Lighting separately.
 To reuse a saved graph, choose **Camera Effect** in Lighting and click
 **Add**. The graph's numeric controls are compiled when saved. Editing the
-asset updates all uses. Each use has its own mix and bypass.
+asset updates all uses. Each use has its own mix and bypass. From a pass, choose **Edit graph in
+Material Studio**. Save changes and click **Back to Camera** to return to
+that pass without adding a duplicate.
 
 | Node | Meaning |
 | --- | --- |

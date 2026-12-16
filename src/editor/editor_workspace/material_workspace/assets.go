@@ -62,6 +62,8 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 	w.quality = qualityState{}
 	w.exploration = explorationState{}
 	w.state, w.baseline, w.assetID, w.original = s, s, id, raw
+	w.returnToCamera = nil
+	w.expanded = false
 	w.history = ms.History{}
 	w.selected, w.layer = "", ""
 	w.folded = map[string]bool{}
@@ -92,6 +94,15 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 // OpenMaterial returns false for native materials so Content can open their
 // source in the code editor. Studio handles errors in embedded graphs itself.
 func (w *Workspace) OpenMaterial(id string) bool {
+	return w.openMaterial(id, nil)
+}
+
+// OpenCameraEffect remembers which use of a shared graph the artist was editing.
+func (w *Workspace) OpenCameraEffect(id string, back func()) bool {
+	return w.openMaterial(id, back)
+}
+
+func (w *Workspace) openMaterial(id string, back func()) bool {
 	raw, err := w.read(id)
 	if err != nil {
 		if w.active {
@@ -116,6 +127,10 @@ func (w *Workspace) OpenMaterial(id string) bool {
 			return
 		}
 		w.install(s, id, raw)
+		if back != nil && s.Doc.Domain == materials.DomainCamera {
+			w.returnToCamera = back
+			w.status("Save changes to update all uses. Back to Camera returns to this pass.")
+		}
 	})
 	return true
 }
@@ -196,6 +211,9 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 	if err != nil {
 		return err
 	}
+	if w.assetID != id {
+		w.returnToCamera = nil
+	}
 	w.assetID, w.original, w.baseline = id, written, snapshot
 	w.changed()
 	if create {
@@ -246,7 +264,11 @@ func (w *Workspace) apply() {
 			w.report(err)
 			return
 		}
-		w.report(target.AddCameraEffect(id))
+		if w.returnToCamera != nil {
+			w.returnToCamera()
+		} else {
+			w.report(target.AddCameraEffect(id))
+		}
 		return
 	}
 	stage, _ := w.ed.Workspace("stage")

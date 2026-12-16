@@ -119,7 +119,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 		p.camera.recorded = false
 	}
 	frame := g.Painter.currentFrame
-	u := (*GlobalShaderData)(state.mapped[frame])
+	u := (*GlobalShaderData)(state.postUniforms().mapped[frame])
 	// Skylight debug is selected later than global uniform preparation.
 	if u.SkyTint[3] > 0 {
 		return
@@ -154,7 +154,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	if len(inputs) >= 4 {
 		state.camera.steps[0].distortion = 1
 	}
-	c.buffers[0] = bufferInfo(vk.Buffer(state.buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
+	c.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
 	c.writes[0] = prepareSetWriteBuffer(set, c.buffers[:1], 0, vc.DescriptorTypeUniformBuffer)
 	c.writes[1] = prepareSetWriteImage(set, c.images[:], 1, false)
 	for i, b := range [2]*geometryBlock{post, c.scratch} {

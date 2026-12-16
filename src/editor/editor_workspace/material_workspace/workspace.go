@@ -36,6 +36,7 @@ type Workspace struct {
 	state, baseline                             ms.State
 	history                                     ms.History
 	assetID                                     string
+	returnToCamera                              func()
 	original                                    []byte
 	stale                                       map[string]bool
 	cancelSave                                  context.CancelFunc
@@ -308,6 +309,9 @@ func (w *Workspace) header() {
 	s := w.ed.Cache().SourcePath(w.assetID)
 	if s == "" {
 		s = "New material"
+		if w.state.Doc.Domain == materials.DomainCamera {
+			s = "New Camera Effect"
+		}
 	}
 	if w.dirty {
 		s = "* " + s
@@ -324,6 +328,9 @@ func (w *Workspace) header() {
 	label := "Apply to Stage"
 	if w.state.Doc.Domain == materials.DomainCamera {
 		label = "Add to Camera"
+		if w.returnToCamera != nil {
+			label = "Back to Camera"
+		}
 	}
 	w.el("apply").InnerLabel().SetText(label)
 	w.el("apply").UI.SetDisabled(w.dirty || w.assetID == "" || w.cancelSave != nil || w.stale[w.assetID])
@@ -364,7 +371,16 @@ func (w *Workspace) render() {
 		camera := w.state.Doc.Domain == materials.DomainCamera
 		w.el("layers").UI.SetDisabled(camera)
 		w.el("explore").UI.SetDisabled(camera)
-		w.activeButton("compare", w.preview.pinned != nil || camera && w.preview.live != nil && w.preview.live.bypass, "medium")
+		if camera {
+			w.class("layers", false)
+			w.class("explore", false)
+		}
+		label := "Compare"
+		if camera && w.preview.comparing() {
+			label = "Show effect"
+		}
+		w.el("compare").InnerLabel().SetText(label)
+		w.activeButton("compare", w.preview.comparing(), "medium")
 		w.class("expand", w.tab != "appearance", "medium")
 		w.el("expand").InnerLabel().SetText(map[bool]string{true: "Split", false: "Expand"}[w.expanded])
 		mode := ""
