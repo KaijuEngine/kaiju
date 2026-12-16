@@ -8,23 +8,50 @@ import (
 )
 
 func TestStarterInputActions(t *testing.T) {
-	config, err := hid.ParseActionConfig([]byte(defaultInputActionsJSON))
+	fs, err := New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
+	}
+	defer fs.Close()
+	if err := fs.createCodeProject("../../.."); err != nil {
+		t.Fatal(err)
+	}
+	config, revision, err := ReadInputActions(&fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if revision == "missing" || len(config) != 0 {
+		t.Fatalf("expected an empty input file for embedding, got %v (revision %q)", config, revision)
 	}
 	m, err := hid.NewActionMap(config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	k, p := hid.NewKeyboard(), hid.NewGamepad()
-	k.SetKeyDown(hid.KeyboardKeyA)
-	k.SetKeyDownUp(hid.KeyboardKeySpace)
-	p.Connected(0)
-	p.SetAxis(0, hid.GamepadAxisLeftVertical, 1)
-	p.SetButtonDown(0, hid.GamepadButtonStart)
 	m.Update(&k, &p, 1.0/60)
-	if m.Value("moveX") != -1 || m.Value("moveY") != 1 || !m.Pressed("pause") || !m.Pressed("jump") || !m.Released("jump") {
-		t.Fatal("starter bindings differ from the documented controls")
+	if names := m.Names(); len(names) != 0 {
+		t.Fatalf("unexpected starter actions: %v", names)
+	}
+}
+
+func TestStarterInputActionsPreserveProjectBindings(t *testing.T) {
+	fs, err := New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	if err := fs.MkdirAll(ProjectCodeGameHostFolder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	const existing = `[{"name":"custom","bindings":[{"key":"Q"}]}]`
+	if err := fs.WriteFile(InputActionsPath, []byte(existing), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.createCodeProject("../../.."); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := fs.ReadFile(InputActionsPath); err != nil || string(data) != existing {
+		t.Fatalf("project bindings changed: %q %v", data, err)
 	}
 }
 

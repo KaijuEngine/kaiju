@@ -114,8 +114,9 @@ Each frame the host runs, in order:
 ## Gameplay controls
 
 Use [input actions](../../docs/engine/automation.md#input-actions) for keyboard
-and controller bindings. In new games, **Settings → Input actions** edits
-`src/game_host/input_actions.json`. Save and rebuild. Older games must install
+and controller bindings. New games start with an empty action map. Check
+`src/game_host/input_actions.json` for existing controls and add only actions
+the game needs in **Settings → Input actions**. Save and rebuild. Older games must install
 the map on `host.Input` explicitly. The host samples it before simulation
 callbacks, including fixed single steps. Read `Pressed` for taps, `Held`
 for sustained input, `Value` for axes and `State(name).Repeats` for timed

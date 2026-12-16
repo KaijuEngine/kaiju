@@ -8,6 +8,11 @@ there with `--project .` or pass its absolute path. A developer build with
 Keep the executable at the checkout root to call it from any game folder.
 `kaiju guide` prints this guide offline.
 
+Use the project's design and existing code to decide how the game behaves.
+Keep game rules and custom components in the project's `src/` folder. Treat
+examples and presets as optional. Choose roles, actions and controls that
+fit this game.
+
 ## Choose a session
 
 For Blender models, review `assets.plan_reimport` before an authorized
@@ -38,13 +43,15 @@ for the editor by default. Keep keys out of scripts, reports and version control
 
 ## Configure gameplay input
 
-Inspect `input.current` and `input.controls` in an editor or headless session.
+New projects embed an empty action list from `src/game_host/input_actions.json`.
+Inspect `input.current` for project bindings and `input.controls` for available
+controls. Preserve unrelated actions when editing the list.
 Validate the full list with `kaiju.input.validate{actions=list}`. With save
 permission, use `kaiju.input.save{actions=list,revision=previous.revision}`
 in a separate script. This replaces the saved input map. Rebuild the game.
-New projects embed `src/game_host/input_actions.json` and sample `host.Input`
-once per simulation tick. Use `Pressed("jump")` for taps and `Value("moveX")`
-for movement. In a paused development game inspect `game.actions` after each input.
+The host samples `host.Input` once per simulation tick. Use the project's
+action names with `Pressed(name)`, `Held(name)` or `Value(name)`. In a paused
+development game inspect `game.actions` after each input.
 
 ## Inspect and preview without saving
 

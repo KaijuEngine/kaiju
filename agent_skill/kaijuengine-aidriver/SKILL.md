@@ -106,13 +106,14 @@ return kaiju.game.input({
 Check for the `game.actions` capability. In a paused game, inspect
 `kaiju.game.actions()` after each injection to see the last simulation frame
 and its named actions. A false `configured` means the game has no host map.
-In a new project use `g.press("Space")` with `g=kaiju.game` and assert
-`g.actions().actions.jump.pressed` and `.released` in the same tick. For a
+New projects have a configured but empty map. Inspect `input.current` in an
+editor or headless session and check which names the running game exposes.
+For a keyboard binding, use `g.press(key)` with `g=kaiju.game` and check
+`g.actions().actions[name].pressed` and `.released` in the same tick. For a
 hold, send `key_down`, inspect, step and inspect again, then send `key_up`.
 Avoid settle frames when checking edges. Test analog values with
-`gamepad_axis`. Check movement during the hold and the released state
+`gamepad_axis`. Check the game's response during the hold and the released state
 after the automatic return to zero. Restore the original pause state.
-Editor and headless sessions expose the saved bindings via `input.current`.
 See [input actions](../../docs/engine/automation.md#input-actions) for rebuild
 requirements and the migration path for existing games.
 
@@ -151,7 +152,8 @@ to monitor the game in Stage. Keep preview actions on the editor connection.
 Check `kaiju.stage.references{}` in the authoring session before launch.
 
 If the game advertises `game.audio`, read `kaiju.game.audio{}` before sending
-input. Query `kaiju.game.audio{after=before.cursor,trigger="loot"}` afterward.
+input. Query `kaiju.game.audio{after=before.cursor}` afterward. Filter by
+`trigger` when the project defines a named cue.
 Check historyLost, playback events, errors and stream time. A started voice alone
 cannot establish audible output. Preserve `before.mixer.trim` and restore it via
 `kaiju.game.audio_mix(before.mixer.trim)` after temporary attenuation. The attached
@@ -179,31 +181,33 @@ actual camera and HUD in the running game. The editor's camera_preview
 can show the default engine camera before Go changes it. See
 [saved playtests](../../docs/engine/automation_mcp.md#run-a-saved-playtest).
 
-Find entities using `kaiju.game.list({query="Player"})` and inspect an ID or
-unique name with `kaiju.game.find("Player")`. Fixed steps pause the simulation.
+Find entities using `kaiju.game.list({query=name})` and inspect an ID or
+unique name with `kaiju.game.find(id)`. Supply an entity ID and a bound key
+as `params.id` and `params.key` for the example. Fixed steps pause the simulation.
 While paused, an input frame advances the simulation by one tick. Restore
 the prior simulation state after testing.
 
 ```lua
 local game = kaiju.game
+local params = kaiju.params()
 local paused = game.state().simulation.paused
 game.pause()
-game.press("Space")
+game.press(params.key)
 game.step(12)
-local player = game.find("Player")
+local entity = game.find(params.id)
 if not paused then game.resume() end
-return player
+return entity
 ```
 
 - Resize with `kaiju.game.resize({width=1280,height=720})`. The OS may clamp
   the requested window size. Capture a new frame before using coordinates.
 - Record input and step calls with
-  `local tape=kaiju.game.record(function() kaiju.game.press("W") end)`.
+  `local tape=kaiju.game.record(function() kaiju.game.press(key) end)`.
   Replay from a comparable state with `kaiju.game.replay(tape)`.
 - For repeatable visual checks, use a fresh instrumented game launched with
   `startPaused=true` from the editor or `AI_DRIVER_PAUSED=1` for standalone tests.
   Call `kaiju.game.pause()`, fix the viewport and call
-  `kaiju.game.checkpoint{name="gate",entities={"Player"},width=1280,height=720}`.
+  `kaiju.game.checkpoint{name="check",entities={id},width=1280,height=720}`.
   Use `test route.lua --checkpoints DIR` with the launch or attach options.
   Only add `--update-checkpoints` to intentionally replace baselines.
   See [gameplay checkpoints](../../docs/engine/automation.md#gameplay-checkpoints).

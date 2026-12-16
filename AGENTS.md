@@ -2,6 +2,20 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
+## Keep gameplay in the game project
+
+Keep the engine, editor, automation APIs and new project templates game-agnostic.
+Implement mechanics, rules, roles and control schemes in the game project.
+The same applies to examples, benchmarks and playtests. Keep their behavior
+with the example or test that needs it.
+
+Before adding an engine feature, identify the general capability a project
+is missing. For example, the engine can expose a spatial query while the
+game decides what an entity can see and how it reacts. Avoid registering
+game-specific behaviors as built-in components, editor actions or MCP shortcuts.
+Derive controls and behavior from the project's design. Treat examples and
+presets as optional starting points.
+
 ## Start here for editor automation, headless Lua and MCP
 
 Use **Material Studio** first for game shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
@@ -353,10 +367,11 @@ func getGame() bootstrap.GameInterface { return &Game{} }
 ## Gameplay input
 
 Use [input actions](docs/engine/automation.md#input-actions) for configurable
-keyboard and controller bindings. New game hosts embed the project map from
-**Settings → Input actions**. Existing games can install a map explicitly.
-Gameplay callbacks read `host.Input.Pressed("jump")`, `Held`, `Released`,
-`Repeated` or `Value("moveX")` after the host samples the map. When handling
+keyboard and controller bindings. New projects embed an empty action map.
+Inspect the project's bindings before choosing action names. Add actions in
+**Settings → Input actions**, save and rebuild. Older games can install a map
+explicitly. Gameplay callbacks read `host.Input.Pressed(name)`, `Held`, `Released`,
+`Repeated` or `Value(name)` after the host samples the map. When handling
 raw keyboard events use `KeyPresses()` for taps and `KeyHeld()` for movement.
 Use `input.current` on the authoring side and `game.actions` in the driver.
 

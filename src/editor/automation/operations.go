@@ -30,8 +30,8 @@ var documentMethods = []method{
 	table("stage.references", session.Read, "kaiju.stage.references{} reports roles, target IDs and issues. Create with s:create('reference',{fields={Role='Player',Target=e.id}}). Many=true for lists. Optional Component and Trigger constraints.", inspectReferences),
 
 	table("input.controls", session.Read, "kaiju.input.controls() lists keyboard keys, gamepad buttons, axes and device count.", inputActions),
-	table("input.current", session.Read, "kaiju.input.current() returns saved project actions, path and revision. Rebuild after changing the embedded map.", inputActions),
-	table("input.validate", session.Read, "kaiju.input.validate{actions={{name='jump',bindings={{key='Space'},{button='bottom'}}}}} returns valid and optional error. Bind key, button or axis with optional scale, gamepad device and axis deadzone. Action repeatDelay and repeatInterval use seconds.", inputActions),
+	table("input.current", session.Read, "kaiju.input.current() returns saved project actions, path and revision. New projects start with no actions. Rebuild after changing the embedded map.", inputActions),
+	table("input.validate", session.Read, "kaiju.input.validate{actions=kaiju.input.current().actions} returns valid and optional error. Bind key, button or axis with optional scale, gamepad device and axis deadzone. Action repeatDelay and repeatInterval use seconds.", inputActions),
 	table("input.save", session.Save, "kaiju.input.save{revision=current.revision,actions=current.actions} replaces the project input map on commit. Use input.current and input.validate first. Read action.revision after save.", inputActions),
 
 	table("assets.plan_import", session.Read, "kaiju.assets.plan_import{source='Imports/box.obj',path='Content/Models/box.obj'} checks project sources and destination without writing. Add metadata=true for GLB/glTF kaiju.* extras, roles and component counts.", importAsset),

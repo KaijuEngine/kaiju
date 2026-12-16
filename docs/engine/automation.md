@@ -725,11 +725,11 @@ from saving the material.
 ## Input actions
 
 Open **Settings → Input actions** to bind named controls in a game project.
-New projects start with moveX (A/D or left stick), moveY (S/W or left stick),
-jump (Space or the bottom face button) and pause (P or Start). These are
-inputs for game code. Binding pause alone does not pause a game.
+New projects start with an empty action map (`[]`). Choose **Add action**,
+give it a name and add at least one binding. Game code decides how to
+respond to each action.
 
-Choose an action, edit its bindings, then select **Save actions** and rebuild.
+Select **Save actions** and rebuild.
 The map lives in `src/game_host/input_actions.json`. The new project template
 embeds it in debug and release builds. An editor session and a headless
 session both read the saved map. Pending Settings edits remain local until
@@ -763,38 +763,23 @@ The host samples `host.Input` once before gameplay components and concurrent
 updaters on each simulation tick. Read it in gameplay callbacks. Do not
 update it again or reconfigure it from a worker. A complete tap can report
 both Pressed and Released with Held false. Repeats excludes the initial press.
-This example uses the starter bindings plus menuNext from the Lua example.
+This example uses `menuNext` from the optional Lua example above.
 
 ```go
 package example
 
-import (
-    "kaijuengine.com/engine"
-    "kaijuengine.com/matrix"
-)
+import "kaijuengine.com/engine"
 
-type Player struct {
-    X, Charge, LastJump matrix.Float
-    MenuIndex int
+type Menu struct {
+    Index int
 }
 
-func (p *Player) Update(host *engine.Host, deltaTime float64) {
-    dt := matrix.Float(deltaTime)
-    p.X += host.Input.Value("moveX") * 5 * dt
-    if host.Input.Pressed("jump") {
-        p.Charge = 1
-    }
-    if host.Input.Held("jump") {
-        p.Charge = min(2, p.Charge + dt)
-    }
-    if host.Input.Released("jump") {
-        p.LastJump = p.Charge
-    }
+func (m *Menu) Update(host *engine.Host) {
     next := host.Input.State("menuNext")
     if next.Pressed {
-        p.MenuIndex++
+        m.Index++
     }
-    p.MenuIndex += next.Repeats
+    m.Index += next.Repeats
 }
 ```
 
@@ -823,25 +808,25 @@ the old bindings on failure. The editor file remains unchanged.
 
 ### Test a mapped action
 
-In a freshly launched, paused game with the starter bindings, run the following.
+In a paused game, `configured` indicates that the host has an action map.
+A new project reports `configured=true` with no actions. To run this check,
+save the optional `menuNext` example, rebuild and launch the game paused.
 Avoid extra steps or settle frames until the edge has been inspected.
 
 ```lua
 local g = kaiju.game
-assert(g.actions().configured)
-g.press("Space")
-local jump = g.actions().actions.jump
-assert(jump.pressed and jump.released and not jump.held)
+local map = g.actions()
+assert(map.configured and map.actions.menuNext)
+g.press("Down")
+local tap = g.actions().actions.menuNext
+assert(tap.pressed and tap.released and not tap.held)
 g.step(1)
-assert(not g.actions().actions.jump.pressed)
-g.input{actions={{type="gamepad_axis",device=0,axis="left_x",value=.6}}}
-local x = g.actions().actions.moveX
-assert(x.released and x.value==0)
+assert(not g.actions().actions.menuNext.pressed)
 ```
 
 The driver holds a controller axis for `hold_frames` ticks (one by default)
-and centers it before returning. Check the resulting movement to verify
-the applied magnitude. With the starter deadzone of 0.2, an input of 0.6
+and centers it before returning. Check the game's response to verify
+the applied magnitude. For an axis bound with a deadzone of 0.2, an input of 0.6
 produces a value of 0.5 during the hold.
 
 ## Extend automation

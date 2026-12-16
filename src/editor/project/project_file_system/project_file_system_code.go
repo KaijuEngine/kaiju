@@ -75,14 +75,6 @@ const srcModFileData = `module game
 go %s
 `
 
-const defaultInputActionsJSON = `[
-  {"name":"moveX","bindings":[{"key":"A","scale":-1},{"key":"D"},{"axis":"left_x","deadzone":0.2}]},
-  {"name":"moveY","bindings":[{"key":"S","scale":-1},{"key":"W"},{"axis":"left_y","deadzone":0.2}]},
-  {"name":"jump","bindings":[{"key":"Space"},{"button":"bottom"}]},
-  {"name":"pause","bindings":[{"key":"P"},{"button":"start"}]}
-]
-`
-
 const srcGameHostFileData = `package game_host
 
 import (
@@ -114,8 +106,8 @@ func NewGameHost(host *engine.Host) *GameHost {
 }
 
 func (g *GameHost) MainLoaded(host *engine.Host, mainStage stages.LoadResult) {
-	// In a gameplay update, use host.Input.Pressed("jump") for a tap,
-	// host.Input.Held("jump") for a hold and host.Input.Value("moveX") for movement.
+	// Define actions in Settings → Input actions, save and rebuild.
+	// Read host.Input.Pressed(name), Held(name) or Value(name) in a gameplay update.
 }`
 
 const srcGameFileData = `package main
@@ -268,7 +260,7 @@ func (pfs *FileSystem) createCodeProject(engineRoot string) error {
 	slog.Info("creating game bootstrap code files")
 	if !pfs.Exists(ProjectCodeGameHost) {
 		if !pfs.Exists(InputActionsPath) {
-			if err := pfs.WriteFile(InputActionsPath, []byte(defaultInputActionsJSON), 0644); err != nil {
+			if err := pfs.WriteFile(InputActionsPath, []byte("[]\n"), 0644); err != nil {
 				return err
 			}
 		}

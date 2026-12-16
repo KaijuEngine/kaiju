@@ -131,7 +131,7 @@ new-to-old remap. For an authorized replacement repeat the same options and
 revision in `assets.reimport` in its own script. Inspect existing overrides afterward.
 
 Use [Stage references](../../docs/engine/stage_references.md) for stable Go bindings.
-Create a reference with `s:create("reference",{fields={Role="Player",Target=e.id}})`.
+Use a project-defined role with `s:create("reference",{fields={Role=role,Target=e.id}})`.
 Use Many for lists. Inspect `kaiju.stage.references{}` before play and fix every
 issue. Bind after load with `stages.Bind[Scene](loaded)`.
 
@@ -145,7 +145,8 @@ and [Audio diagnostics](../../docs/engine/audio_diagnostics.md) for the HUD and 
 
 For [input actions](../../docs/engine/automation.md#input-actions), inspect
 `input.current` and `input.controls` in an editor or headless session.
-Preserve other actions. Use [input_actions.lua](../../docs/examples/automation/input_actions.lua)
+New projects start with an empty map. Choose actions and bindings for the
+project's design and preserve unrelated actions. Use [input_actions.lua](../../docs/examples/automation/input_actions.lua)
 for a dry run. Validate with `kaiju.input.validate{actions=list}` before
 calling `kaiju.input.save{revision=saved.revision,actions=list}` with approval.
 Save replaces the entire on-disk map. The live Settings draft is separate.
