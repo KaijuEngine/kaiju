@@ -12,6 +12,10 @@ Managed SDKs live in the OS user cache under `Kaiju/SDKs/<version>`. Set `KAIJU_
 
 Keep managed SDK files unchanged. If the pin is missing, Kaiju can restore it from an editor with the same runtime. For an older pin, copy the matching SDK directory from another machine or use the matching editor. Kaiju reports a modified or unavailable SDK. Selecting managed again explicitly picks the current editor's SDK.
 
+New exports omit debugger executables, including numbered copies such as `__debug_bin.exe123`. Older SDKs keep their original pins. Leave any such files in those SDKs until you switch the project to a new version.
+
+Kaiju records a successful install or full verification in the local user cache under `Kaiju/SDKVerification`. On subsequent opens it checks the paths, sizes, modification times and file modes against that record. A missing record or a change triggers a full SHA-256 check. A same-size edit with a preserved modification time can escape the metadata check. Set `KAIJU_VERIFY_SDK=1` before launching the editor or a build to force a full check when resolving the SDK.
+
 ## Switching from the command line
 
 Close the project in the editor before switching its engine from the command line. These PowerShell examples use the editor executable.

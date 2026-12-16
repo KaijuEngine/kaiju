@@ -68,7 +68,7 @@ func ManagedSDK(version string) (root string, resolvedVersion string, err error)
 	if err := os.MkdirAll(base, 0755); err != nil {
 		return "", "", err
 	}
-	if err := installSDK(root, files); err != nil {
+	if err := installSDK(root, files, current); err != nil {
 		// Another process may have published the same version concurrently.
 		if installed, verifyErr := installedSDK(root, current); installed || verifyErr != nil {
 			return root, current, verifyErr
@@ -89,6 +89,17 @@ func installedSDK(root, version string) (bool, error) {
 	if !info.IsDir() {
 		return false, fmt.Errorf("expected a managed SDK directory at %s", root)
 	}
+	// Take the snapshot before reading the contents. A later edit must not
+	// be recorded as verified just because it happened after the read.
+	stamp, err := sdkStamp(root, version)
+	if err != nil {
+		return false, fmt.Errorf("inspect managed SDK %s: %w", root, err)
+	}
+	if os.Getenv("KAIJU_VERIFY_SDK") != "1" && stamp.matches(root) {
+		return true, nil
+	}
+	// A failed full check must not leave a previously trusted stamp behind.
+	_ = os.Remove(sdkStampPath(root))
 	_, actual, err := readSDK(os.DirFS(root), false)
 	if err != nil {
 		return false, fmt.Errorf("read managed SDK %s: %w", root, err)
@@ -96,6 +107,7 @@ func installedSDK(root, version string) (bool, error) {
 	if actual != version {
 		return false, fmt.Errorf("managed SDK at %s was modified, restore the original or select a custom checkout", root)
 	}
+	stamp.save(root)
 	return true, nil
 }
 
@@ -112,7 +124,14 @@ func EmbedSDK(projectRoot, sdkRoot string) error {
 	if err != nil {
 		return fmt.Errorf("read engine sources at %s: %w", sdkRoot, err)
 	}
-	return installSDK(root, files)
+	return installSDK(root, files, "")
+}
+
+// Delve builds __debug_bin on Unix and __debug_bin.exe on Windows.
+// A running executable can also leave a copy with a numeric suffix.
+func sdkBinary(name string) bool {
+	base := strings.TrimRight(name, "0123456789")
+	return strings.EqualFold(base, "__debug_bin") || strings.EqualFold(filepath.Ext(base), ".exe")
 }
 
 type sdkFile struct {
@@ -143,7 +162,7 @@ func readSDK(source fs.FS, export bool) ([]sdkFile, string, error) {
 				return nil
 			}
 			if slices.Contains(skipFiles, name) || name == "build/title.go" || name == "editor_plugin_registry.go" ||
-				name == "go.work" || name == "go.work.sum" || name == "kaijuengine.com" || strings.EqualFold(filepath.Ext(name), ".exe") {
+				name == "go.work" || name == "go.work.sum" || name == "kaijuengine.com" || sdkBinary(d.Name()) {
 				return nil
 			}
 		}
@@ -178,7 +197,7 @@ func readSDK(source fs.FS, export bool) ([]sdkFile, string, error) {
 }
 
 // Publish only complete trees. Rename cannot replace an existing directory.
-func installSDK(root string, files []sdkFile) error {
+func installSDK(root string, files []sdkFile, version string) error {
 	temp, err := os.MkdirTemp(filepath.Dir(root), ".kaiju-sdk-")
 	if err != nil {
 		return err
@@ -203,7 +222,22 @@ func installSDK(root string, files []sdkFile) error {
 	if err := errors.Join(errs[:]...); err != nil {
 		return err
 	}
-	return os.Rename(temp, root)
+	// The private tree was written from the exact bytes that formed the
+	// pin. Capture its metadata before publishing it to other processes.
+	var stamp sdkVerification
+	if version != "" {
+		stamp, err = sdkStamp(temp, version)
+		if err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(temp, root); err != nil {
+		return err
+	}
+	if version != "" {
+		stamp.save(root)
+	}
+	return nil
 }
 
 func writeSDKFile(root string, file sdkFile) error {

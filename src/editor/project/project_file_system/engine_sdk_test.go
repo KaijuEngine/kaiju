@@ -6,10 +6,16 @@ import (
 	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 )
 
 func sdkFixture(t *testing.T) fstest.MapFS {
 	t.Helper()
+	cache := t.TempDir()
+	t.Setenv("LOCALAPPDATA", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("HOME", cache)
+	t.Setenv("KAIJU_VERIFY_SDK", "")
 	t.Setenv("KAIJU_SDK_ROOT", filepath.Join(t.TempDir(), "shared SDKs"))
 	original := EngineFS
 	t.Cleanup(func() { EngineFS = original })
@@ -24,12 +30,14 @@ func sdkFixture(t *testing.T) fstest.MapFS {
 func TestManagedSDKRuntimeExport(t *testing.T) {
 	src := sdkFixture(t)
 	included := []string{
+		"engine/__debug_bin.go", "engine/file.exe123.txt",
 		"vfx/campfire.vfx", "vfx/effect.schema.json", "vfx/library/helix-conduit.vfx", "vfx/textures/flame_turbulent.png",
 		"go.mod", "engine/entity.go", "build/raw_game.go", "main.go", "main.std.go", "main.darwin.go", "main.android.go",
 		"platform/dynlib/pthread_linux.go", "platform/dynlib/threads_linux_arm64.s", "platform/dynlib/abi_darwin_amd64.s",
 		"platform/windowing/android.h", "automation/session/api.lua", "file_templates/entity_data_file_template.go.txt",
 	}
 	excluded := []string{"build/title.go", "build/generator.go", "main.ed.go", "main.ed.dbg.go", "main.test.go",
+		"__debug_bin", "__debug_bin4536", "__debug_bin.exe", "__debug_bin.exe1386670993", "engine/__debug_bin.EXE12",
 		"editor_plugin_registry.go", "editor/editor.go", "kaijuengine.com.exe", "kaijuengine.com", "go.work", "go.work.sum", ".git/config"}
 	for _, name := range append(included, excluded...) {
 		if src[name] == nil {
@@ -55,6 +63,7 @@ func TestManagedSDKRuntimeExport(t *testing.T) {
 		}
 	}
 	src["editor/editor.go"].Data = []byte("editor-only change")
+	src["__debug_bin.exe1386670993"].Data = []byte("another debugger build")
 	if other, pin, err := ManagedSDK(""); err != nil || other != root || pin != version {
 		t.Fatalf("editor-only change invalidated cache: %q %q %v", other, pin, err)
 	}
@@ -80,10 +89,103 @@ func TestManagedSDKConcurrentInstallation(t *testing.T) {
 	}
 }
 
+func TestManagedSDKVerificationCache(t *testing.T) {
+	sdkFixture(t)
+	root, version, err := ManagedSDK("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	EngineFS = EngineFileSystem{}
+	checkStamp := func() {
+		t.Helper()
+		stamp, err := sdkStamp(root, version)
+		if err != nil || !stamp.matches(root) {
+			t.Fatalf("missing or stale verification stamp: %v", err)
+		}
+	}
+	checkStamp()
+	cache := sdkStampPath(root)
+	// A cache hit should leave the existing record alone, even across opens.
+	old := time.Unix(1234567890, 0)
+	if err := os.Chtimes(cache, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := ManagedSDK(version); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(cache); err != nil || !info.ModTime().Equal(old) {
+		t.Fatalf("verification record was replaced on a cache hit: %v", err)
+	}
+	path := filepath.Join(root, "engine/entity.go")
+	for _, change := range []func() error{
+		func() error { return os.Remove(cache) },
+		func() error { return os.WriteFile(cache, []byte("truncated"), 0600) },
+		func() error { return os.Chtimes(path, old, old) },
+	} {
+		if err := change(); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := ManagedSDK(version); err != nil {
+			t.Fatal(err)
+		}
+		checkStamp()
+	}
+	// Strict verification must catch even a same-size edit with a restored
+	// timestamp and invalidate the previous shortcut.
+	if err := os.WriteFile(path, []byte("package edited"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	for _, strict := range []string{"1", ""} {
+		t.Setenv("KAIJU_VERIFY_SDK", strict)
+		if _, _, err := ManagedSDK(version); err == nil {
+			t.Fatal("accepted modified runtime")
+		}
+	}
+}
+
+func TestManagedSDKInvalidatesModifiedTree(t *testing.T) {
+	for _, change := range []string{"added", "removed", "renamed", "same size", "symlink"} {
+		t.Run(change, func(t *testing.T) {
+			sdkFixture(t)
+			root, version, err := ManagedSDK("")
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(root, "engine/entity.go")
+			switch change {
+			case "added":
+				// Export filters must never apply to an existing pin.
+				err = os.WriteFile(filepath.Join(root, "__debug_bin.exe123"), []byte("new"), 0644)
+			case "removed":
+				err = os.Remove(path)
+			case "renamed":
+				err = os.Rename(path, path+".bak")
+			case "same size":
+				if err = os.WriteFile(path, []byte("package edited"), 0644); err == nil {
+					err = os.Chtimes(path, time.Now(), time.Unix(1234567890, 0))
+				}
+			case "symlink":
+				if err = os.Symlink(path, path+".link"); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := ManagedSDK(version); err == nil {
+				t.Fatal("accepted modified SDK")
+			}
+		})
+	}
+}
+
 func TestSDKFailedInstallLeavesNoPartialTree(t *testing.T) {
 	base := t.TempDir()
 	files := []sdkFile{{"go.mod", []byte("module kaijuengine.com")}, {"../outside.go", nil}}
-	if err := installSDK(filepath.Join(base, KaijuSrcFolder), files); err == nil {
+	if err := installSDK(filepath.Join(base, KaijuSrcFolder), files, ""); err == nil {
 		t.Fatal("accepted file outside the SDK")
 	}
 	if entries, err := os.ReadDir(base); err != nil || len(entries) != 0 {
