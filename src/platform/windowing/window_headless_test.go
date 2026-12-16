@@ -11,6 +11,20 @@ import (
 	"testing"
 )
 
+func TestHeadlessPollUpdatesCursor(t *testing.T) {
+	w := NewHeadless(640, 360)
+	w.Mouse.TeleportTo(100, 80, 640, 360)
+	w.Poll()
+	if !w.Cursor.Moved() {
+		t.Fatal("Poll did not sample the injected mouse position")
+	}
+	w.EndUpdate()
+	w.Poll()
+	if w.Cursor.Moved() {
+		t.Fatal("stationary cursor reported movement on the next frame")
+	}
+}
+
 // UI code changes the cursor and measures the display while it updates, and
 // its tests run on a window with no native window behind it. Those calls must
 // not reach the platform: on Linux they crashed on the missing X11 display,

@@ -20,9 +20,10 @@ import "kaijuengine.com/platform/hid"
 // queries (DotsPerMillimeter, SizeMM, ScreenSizeMM, the monitor queries)
 // report one standard 96 DPI display the size of the window, so UI code that
 // changes the cursor or measures the display runs headless on every platform.
-// A bare &Window{} behaves the same way, at 0 x 0. Other methods that reach
-// the platform (Poll, SetSize, SetPosition, Destroy, clipboard, dialogs) must
-// not be called.
+// A bare &Window{} supports those same queries at 0 x 0. Poll updates the
+// cursor from injected input without pumping native events and requires the
+// initialized devices from NewHeadless. Other methods that reach the platform
+// (SetSize, SetPosition, Destroy, clipboard, dialogs) must not be called.
 func NewHeadless(width, height int) *Window {
 	w := &Window{
 		Keyboard: hid.NewKeyboard(),

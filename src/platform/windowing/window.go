@@ -250,7 +250,9 @@ func (w *Window) Poll() {
 		<-w.windowSync
 		w.syncRequest = false
 	}
-	w.poll()
+	if w.hasNative() {
+		w.poll()
+	}
 	w.fileDrop.processQueuedFileDrops()
 	if w.resizedFromNativeAPI {
 		slog.Debug("window resize has been requested")
