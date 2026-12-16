@@ -48,7 +48,7 @@ func TestTemporalPaneProjectionAndHistory(t *testing.T) {
 
 func TestTemporalSubmissionAndReset(t *testing.T) {
 	taa := gpuTemporal{width: 1280, height: 720}
-	if unsafe.Offsetof(taa.push.depth) != 64 || unsafe.Offsetof(taa.push.valid)+4 != temporalPushBytes {
+	if unsafe.Offsetof(taa.push.depth) != 64 || unsafe.Offsetof(taa.push.jitter) != 80 || unsafe.Offsetof(taa.push.valid)+4 != temporalPushBytes {
 		t.Fatal("temporal push layout differs from temporal.comp")
 	}
 	view := newRenderView(RenderViewOptions{TemporalAA: true}, 0)
@@ -73,10 +73,17 @@ func TestTemporalSubmissionAndReset(t *testing.T) {
 	if taa.push.valid != 0 || taa.phase != 0 || taa.dst != 0 {
 		t.Fatal("advanced without submission")
 	}
-	var total matrix.Vec2
+	var total, last matrix.Vec2
 	for i := range 8 {
 		u := src
 		taa.jitter(frame, &u)
+		current := matrix.Vec2{-u.Projection[8] * 640, -u.Projection[9] * 360}
+		for j := range current {
+			if matrix.Abs(taa.push.jitter[j]-current[j]) > 1e-6 || matrix.Abs(taa.push.jitter[j+2]-last[j]) > 1e-6 {
+				t.Fatal("temporal raster offsets do not match submitted projections")
+			}
+		}
+		last = current
 		total[0] += u.Projection[8] - src.Projection[8]
 		total[1] += u.Projection[9] - src.Projection[9]
 		taa.recorded = true

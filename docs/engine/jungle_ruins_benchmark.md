@@ -211,6 +211,8 @@ These features are opt-in per render view. The HDR Jungle run enables all three 
 * `SetClusteredLighting(true)` lets PBR fragments evaluate up to the engine's 20 lights. The CPU writes 16 horizontal, eight vertical and eight depth masks, plus parameters, in 144 bytes per view. Each fragment intersects three masks and includes global lights. Perspective depth uses logarithmic slices. Point and spot lights default to 50 and 10 world units with a smooth fade over the last 10%. `Light.SetClusterRange` overrides this radius and a nonpositive value gives unlimited range. The Jungle sun alone uses the global mask. The separate five-light test exercises local assignment.
 * `SetTemporalAA(true)` uses eight centered jitter offsets on the default perspective HDR view. The camera matrices used for geometry selection and shadow caching stay stable. A fixed camera accumulates subpixel coverage with neighborhood bounds. Moving cameras reproject from world positions and reject history taps by depth. Call `ResetTemporalHistory()` on a cut or scene change. There are no per-object motion vectors. Moving foliage and transparency can still alias or leave trails. Static Hi-Z verification requires identical projections, so the benchmark disables TAA when both Hi-Z switches are set.
 
+At opaque silhouettes against empty sky, the moving camera resolves premultiplied color and coverage on the unjittered pixel grid. An exterior sample borrows a nearby surface's camera motion. Its depth is negative in the private history so it cannot supply interior radiance. The G-buffer keeps its original geometry and selection flags. Both camera paths evaluate surface and background fog at their respective depths before the display transform. Particle velocity takes precedence and neighborhoods with partial transparency skip the silhouette filter. Edges between two occupied surfaces still use depth rejection.
+
 The temporal pass runs before indirect light and display composition. Each of two device-local buffers stores eight bytes of color and four bytes of depth per pixel, totaling 21.1 MiB at 1280 × 720. Only resolved color copies back to the opaque attachment. The benchmark checks for a `temporal` GPU timing in both intervals when timestamps are supported.
 
 From the repository root, the following tests read back rendered pixels without loading the Jungle dataset.
@@ -219,7 +221,15 @@ From the repository root, the following tests read back rendered pixels without 
 .\kaijuengine.com.exe -integrationtest=pbr-indirect
 .\kaijuengine.com.exe -integrationtest=clustered-lights
 .\kaijuengine.com.exe -integrationtest=temporal-aa
+.\kaijuengine.com.exe -integrationtest=temporal-silhouette
+.\kaijuengine.com.exe -integrationtest=temporal-fog
 ```
+
+`temporal-silhouette` compares a slanted quad against sky and dense fog. During a one-pixel pan it shifts consecutive readbacks into alignment and measures the remaining changes in the green channel. A flip exceeds 80% of the surface-to-background contrast. The residual is the sum of absolute changes divided by that contrast. The test also checks coverage during a quarter-pixel pan, an orbit, a stop and a history reset.
+
+For #938, three 1280 × 720 runs per build on the RTX 4080 SUPER gave a median moving temporal pass of 0.1792 ms on `f96452c65` and 0.1805 ms with silhouette reconstruction. The corresponding median GPU frames were 5.870 and 5.821 ms, within the run-to-run variation. Timings used the full `jungle-scene` path with validation disabled.
+
+A separate validation run replayed the 120 poses eight times with 33 frames at the opening pose between traversals to advance the jitter phase by one. Screenshots at zero-based poses 16, 56 and 96 measured sensitivity to jitter at the same moving poses. In the upper-right 256 × 48 sky and foliage crop, the RMS deviation of display luma from each pixel's eight-replay mean fell from 20.24 to 12.54 on a 0–255 scale. The full-frame result went from 9.62 to 9.36. The lower half stayed at 6.21. This measures temporal stability, not accuracy against a reference render.
 
 ### Visibility buffer experiment
 
