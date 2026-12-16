@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"runtime"
 	"time"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/aidriver"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
@@ -31,6 +34,11 @@ func integrationAutomationGame(host *engine.Host) {
 		panic(err)
 	}
 	host.Input = input
+	var hud ui.Manager
+	if build.Ai_driver {
+		hud.Init(host)
+		createRenderViewModeLabel(&hud, "Score", 24, 24)
+	}
 	sphere := createRedSphere(host)
 	sphere.SetName("Player")
 	host.SetEntityId(sphere, "player-1")
@@ -74,6 +82,28 @@ func integrationAutomationGame(host *engine.Host) {
 			assert(g.actions().actions.move.released)
 			g.input{actions={{type="gamepad_press",button="bottom",device=0}}}
 			assert(g.actions().actions.jump.released)
+			local inspected=g.inspect_entity{name="Player"}
+			assert(inspected.id=="player-1" and inspected.activeDrawings>=1)
+			g.assert_entity{id="player-1",active=true,rendered=true}
+			local pixels=g.assert_visible{name="Player",minimumPixels=100}
+			assert(pixels.changedPixels>=100)
+			local view=g.state()
+			local opts={name="sphere",sizes={{width=800,height=600},{width=960,height=540}},entities={"Player"}}
+			if kaiju.supports("game.hud") then opts.hud={margin=2} end
+			local sweep=g.check_resolutions(opts)
+			assert(sweep.passed and #sweep.cases==2)
+			if opts.hud then assert(sweep.cases[2].hud.checked==1) end
+			assert(sweep.cases[1].state.tick==sweep.cases[2].state.tick)
+			assert(sweep.cases[1].state.width~=sweep.cases[2].state.width)
+			local after=g.state()
+			assert(after.window.width==view.window.width and after.window.height==view.window.height)
+			assert(after.simulation.frame==view.simulation.frame)
+			local ok=pcall(g.check_resolutions,{name="bad",sizes={{width=800,height=600}},entities={"missing"}})
+			assert(not ok)
+			local restored=g.state().window
+			assert(restored.width==view.window.width and restored.height==view.window.height)
+			local r=kaiju.render.regression{frames=4,settle=4,baseline={gpuP95MS=0}}
+			assert(not r.passed and r.frames==4 and r.checks.gpuP95MS.delta>0)
 			assert(not g.resume().paused)
 			return s
 		`
@@ -83,6 +113,7 @@ func integrationAutomationGame(host *engine.Host) {
 			os.Exit(1)
 		}
 		capture, err := h(ctx, "capture", json.RawMessage(`{"settle":2}`))
+		runtime.KeepAlive(&hud)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "capture:", err)
 			os.Exit(1)

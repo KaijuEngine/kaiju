@@ -42,6 +42,15 @@ func TestCheckpointClockAndEntities(t *testing.T) {
 		t.Fatal("accepted different tick")
 	}
 	tick = 1
+	req.Region = &CheckpointRegion{X: 1000, Y: 600, Width: 280, Height: 120}
+	if got, err := d.checkpointState(start, req, 1280, 720); err != nil || got["region"] != *req.Region {
+		t.Fatal(got, err)
+	}
+	req.Region.X++
+	if _, err := d.checkpointState(start, req, 1280, 720); err == nil {
+		t.Fatal("accepted clipped rectangle")
+	}
+	req.Region = nil
 	req.Entities = []string{"missing"}
 	if _, err := d.checkpointState(start, req, 1280, 720); err == nil {
 		t.Fatal("accepted missing entity")
@@ -52,10 +61,14 @@ func TestCheckpointValidationAndReplay(t *testing.T) {
 	// No renderer is needed. Every invalid request must fail before dispatch.
 	h := NewSession(&engine.Host{Window: &windowing.Window{}}).Handler()
 	for script, msg := range map[string]string{
-		`kaiju.game.checkpoint{name="../bad"}`:                               "checkpoint name",
-		`kaiju.game.checkpoint{name="good"}`:                                 "game.pause",
-		`kaiju.game.replay({{name="game.checkpoint", args={name="valid"}}})`: "game.pause",
-		`kaiju.game.replay({{name="game.quit"}})`:                            "invalid recording",
+		`kaiju.game.checkpoint{name="../bad"}`:                                                     "checkpoint name",
+		`kaiju.game.checkpoint{name="good"}`:                                                       "game.pause",
+		`kaiju.game.replay({{name="game.checkpoint", args={name="valid"}}})`:                       "game.pause",
+		`kaiju.game.replay({{name="game.quit"}})`:                                                  "invalid recording",
+		`kaiju.game.check_resolutions{name="a",sizes={{width=64,height=90}}}`:                      "game.pause",
+		`kaiju.game.check_resolutions{name="a",sizes={{width=64,height=90},{width=64,height=90}}}`: "duplicate checkpoint",
+		`kaiju.game.check_resolutions{name="a",sizes={{width=64,height=4097}}}`:                    "64..4096",
+		`kaiju.game.check_resolutions{name="a",sizes={{width=64,height=90,unknown=true}}}`:         "unknown",
 	} {
 		raw, _ := json.Marshal(session.Args{"script": script})
 		if _, err := h(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), msg) {

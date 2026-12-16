@@ -18,12 +18,15 @@ func TestGameRenderDiscoveryAndLimits(t *testing.T) {
 	if !slices.Contains(s.Capabilities, "lighting") {
 		t.Fatal("missing lighting capability")
 	}
-	for _, name := range []string{"settings", "capabilities", "configure", "reset", "profile"} {
+	for _, name := range []string{"settings", "capabilities", "configure", "reset", "profile", "regression"} {
 		if len(s.Help("render."+name)) == 0 {
 			t.Fatal("missing help", name)
 		}
 	}
 	h := s.Handler()
+	if _, err := h(t.Context(), "execute", json.RawMessage(`{"script":"return kaiju.render.regression{baseline={typo=1}}"}`)); err == nil || !strings.Contains(err.Error(), "typo") {
+		t.Fatal(err)
+	}
 	for _, q := range []string{"render.configure", "render.reset", "render.save"} {
 		raw, _ := json.Marshal(session.Args{"query": q})
 		if _, err := h(t.Context(), "inspect", raw); err == nil || !strings.Contains(err.Error(), "unknown inspection") {

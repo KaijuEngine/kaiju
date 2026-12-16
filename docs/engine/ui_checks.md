@@ -63,6 +63,43 @@ return result
 
 Each report includes the final focus, simulated actions, time, measured paths, warnings, failures and performance profile. A missing measured path fails the case. An unavailable renderer, invalid baseline, stale input or failed presentation cannot pass. An unresolved case appears under `unverified` or aborts the call on a revision conflict. A successful command can return failing assertions. Check `passed` explicitly for CI. The worker observes action dispatch without executing game handlers. Use the [game driver](automation.md) to verify gameplay effects.
 
+## Check a HUD at several resolutions
+
+Pass one private scenario or select one pinned case. The worker replays each logical width and height with its own device pixel ratio (DPR). Omit `dpr` on an entry to inherit the original case's DPR. Each run keeps the original data, backdrop, insets, animation time and requirements. Check `reports[i]` against `views[i]` in input order. These trials skip approved images. Use the pinned case at its original view for a baseline comparison.
+
+```lua
+local u = kaiju.ui
+local d = u.create{path="Content/UI/HudTrial.kui",source=[[
+<kui version="1">
+<style>body{margin:0;background-color:#000000}
+div{width:180px;height:44px;color:#ffffff;background-color:#000000}</style>
+<body key="root"><div key="score">Score</div></body></kui>]]}
+local result = u.check{
+    revision=d.revision,
+    scenario={name="Score",view={width=640,height=360,dpr=1},
+        requirements={{kind="hud",min=4.5},{kind="visible",path="root/score"}}},
+    resolutions={{width=240,height=400,dpr=2},{width=1280,height=720}}
+}
+assert(result.passed and result.unverified==0)
+return result
+```
+
+Choose up to 32 `resolutions` or 32 `widths`. Combining the two options or passing `requireBaseline=true` with a sweep is an error. Each resolution must satisfy the same limits as a single view. The worker validates every view before starting the first replay. Pointer coordinates stay fixed.
+
+### Native game HUD
+
+An instrumented game with the `game.hud` capability also checks labels built directly in Go with `ui.Manager.Init`. Inspect after layout has settled. Name native label entities with `label.Base().Entity().SetName("score")` for readable paths. Unnamed labels receive a temporary index. The reply omits text content.
+
+```lua
+local report = kaiju.game.hud{minContrast=4.5,margin=8}
+assert(report.passed)
+return report
+```
+
+The game checks all live managers together in window pixels. Optional `margin` applies to all four sides and defaults to zero. Studio checks direct text on rendered occurrences and uses the scenario's `safe` insets, converted to physical pixels by DPR. Read `checked` in game or `hudChecked` in a Studio report. Both fail if there is no active nonempty label to measure or more than 512 measured labels. Each returns the first 128 failures and 128 warnings.
+
+The check compares aligned, transformed text bounds with the safe area, ancestor clips and other text. It checks for overflow, empty layout and estimated sRGB contrast on solid backgrounds. Contrast minimum defaults to 4.5 and accepts 1–21. Warnings flag cutout, translucent or multicolored text with uncertain contrast and labels resolving to the root backdrop, where glyph boxes can appear over gameplay. Review these against a game capture. Intentional scrolling, text shadows built from labels and overlapping lines can trigger findings. This check cannot establish occlusion or prove the final pixel colors.
+
 ## Inputs and limits
 
 - Supply a single-line `name` of 1–128 bytes, a `view` with logical `width` and `height` of 64–4096, and `dpr` of 0.5–4. Physical dimensions must be integral and at most 4096 each. Optional `seconds` sets the starting animation time from 0 to 86400. Optional `backdrop` takes an indexed texture ID.
@@ -87,6 +124,7 @@ Up to 128 requirements run against the final frame. Action checks look at the en
 | `hit` | The center of `path` falls in the viewport and passes the element's native test for transforms, ancestor clips, modal restrictions and pointer events. |
 | `action` | At least one callback named by `value` fired. Add `path` to require an exact source occurrence. |
 | `accessible` | Require no accessibility warnings on the optional `path` or across the screen. |
+| `hud` | Check the whole screen's active direct text once per scenario. Optional `min` sets the minimum contrast ratio. Review `hud.*` failures and warnings. |
 | `performance` | Compare one profile `property` to an inclusive nonnegative `max`. |
 
 A box or center test alone cannot establish sibling occlusion. To verify that a control wins event dispatch over an overlay, replay a pointer click and require the expected `action` and occurrence path. Accessibility warnings cover measured direct text exceeding its box and active enabled controls with missing labels, skipped Tab navigation, invisible boxes or targets smaller than 24 × 24 logical pixels. Treat them as design diagnostics. Inspect scrolling controls and modal focus boundaries in context.

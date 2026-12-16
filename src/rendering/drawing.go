@@ -117,6 +117,7 @@ func (view RenderViewFrame) shadowCascadeCount() int {
 }
 
 type Drawings struct {
+	omitNext         *matrix.Transform
 	rays             *rayRenderer
 	renderPassGroups []RenderPassGroup
 	plan             []passStep
@@ -362,6 +363,9 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	defer tracing.NewRegion("Drawings.CaptureFrameData").End()
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
+	if d.omitNext != nil {
+		defer d.omitForCapture()()
+	}
 	d.captureViews = appendDrawViews(d.captureViews[:0], views)
 	views = d.captureViews
 	defer clear(views)

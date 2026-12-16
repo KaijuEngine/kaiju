@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 )
 
@@ -57,6 +59,7 @@ type StudioReport struct {
 	Actions       []string        `json:"actions"`
 	Failures      []StudioFinding `json:"failures"`
 	Warnings      []StudioFinding `json:"warnings"`
+	HUDChecked    int             `json:"hudChecked,omitempty"`
 	Profile       StudioProfile   `json:"profile"`
 	Seconds       float64         `json:"seconds"`
 	Compared      bool            `json:"compared"`
@@ -92,7 +95,14 @@ func (s StudioScenario) Validate() error {
 	if len(s.Requirements) > 128 {
 		return errors.New("at most 128 requirements per scenario")
 	}
+	hud := false
 	for idx, r := range s.Requirements {
+		if r.Kind == "hud" {
+			if hud {
+				return errors.New("at most one HUD requirement per scenario")
+			}
+			hud = true
+		}
 		if err := r.validate(); err != nil {
 			return fmt.Errorf("requirement %d: %w", idx+1, err)
 		}
@@ -140,7 +150,7 @@ func (r StudioRequirement) validate() error {
 	if len(r.Path) > 4096 || len(r.Other) > 4096 || len(r.Property) > 256 || len(r.Value) > 4096 {
 		return errors.New("requirement field too long")
 	}
-	if r.Path == "" && r.Kind != "accessible" && r.Kind != "performance" && r.Kind != "action" {
+	if r.Path == "" && r.Kind != "accessible" && r.Kind != "performance" && r.Kind != "action" && r.Kind != "hud" {
 		return errors.New("expected a rendered path")
 	}
 	if r.Min != nil && !(*r.Min >= -1e15 && *r.Min <= 1e15) || r.Max != nil && !(*r.Max >= -1e15 && *r.Max <= 1e15) || r.Min != nil && r.Max != nil && *r.Min > *r.Max {
@@ -149,10 +159,15 @@ func (r StudioRequirement) validate() error {
 	// Reject unused fields so misspelled assertions can never silently pass.
 	left := r
 	left.Kind = ""
-	if r.Kind != "performance" {
+	if r.Kind != "performance" && r.Kind != "hud" {
 		left.Path = ""
 	}
 	switch r.Kind {
+	case "hud":
+		if r.Min != nil && (*r.Min < 1 || *r.Min > 21) {
+			return errors.New("hud minimum contrast must be in 1..21")
+		}
+		left.Min = nil
 	case "visible", "absent", "focus", "accessible", "reachable", "hit":
 	case "safe":
 		if r.Min != nil && *r.Min < 0 {
@@ -207,6 +222,16 @@ func RunStudioScenario(ctx context.Context, root, html string, actions []string,
 	if err != nil {
 		return r, err
 	}
+	for _, q := range scenario.Requirements {
+		if q.Kind == "hud" {
+			minimum := float32(4.5)
+			if q.Min != nil {
+				minimum = float32(*q.Min)
+			}
+			i := scenario.Safe
+			shot.HUD = &ui.HUDCheck{Width: w, Height: h, MinContrast: minimum, Safe: matrix.Vec4{float32(i.Left * v.DPR), float32(i.Top * v.DPR), float32(i.Right * v.DPR), float32(i.Bottom * v.DPR)}}
+		}
+	}
 	result, err := runProduction(ctx, productionRequest{Root: root, Width: w, Height: h, UI: shot})
 	if err != nil {
 		return r, err
@@ -249,6 +274,23 @@ func RunStudioScenario(ctx context.Context, root, html string, actions []string,
 		}
 	}
 	r.evaluate(scenario)
+	if shot.HUD != nil {
+		var hud ui.HUDReport
+		if err = materialDecode(data["hud"], &hud); err != nil {
+			return StudioReport{}, err
+		}
+		if !hud.Passed && len(hud.Failures) == 0 || hud.Passed && hud.Checked == 0 {
+			return StudioReport{}, errors.New("incomplete HUD evidence")
+		}
+		r.HUDChecked = hud.Checked
+		for _, f := range hud.Failures {
+			r.Failures = append(r.Failures, StudioFinding{"hud." + f.Kind, f.Path, f.Message})
+		}
+		for _, f := range hud.Warnings {
+			r.Warnings = append(r.Warnings, StudioFinding{"hud." + f.Kind, f.Path, f.Message})
+		}
+		r.Passed = len(r.Failures) == 0
+	}
 	return r, nil
 }
 
@@ -316,6 +358,9 @@ func visibleBox(m Args, view StudioView) bool {
 func (r *StudioReport) evaluate(s StudioScenario) {
 	r.Warnings = r.accessIssues(s.View)
 	for _, q := range s.Requirements {
+		if q.Kind == "hud" {
+			continue
+		} // Evaluated by the native worker before keyboard traversal.
 		if q.Kind == "accessible" && q.Path == "" && len(r.Warnings) > 0 {
 			r.Failures = append(r.Failures, r.Warnings[0])
 			continue

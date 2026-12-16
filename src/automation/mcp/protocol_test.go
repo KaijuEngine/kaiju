@@ -58,6 +58,17 @@ func TestStdioLegacy(t *testing.T) {
 	}
 }
 
+func TestStudioResponseCaptureOptions(t *testing.T) {
+	if err := validate("capture", json.RawMessage(`{"target":"studio","path":"Content/Orb.material","states":[{"name":"Idle"},{"name":"Full","inputs":{"charge":1}}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []string{`{"states":{}}`, `{"states":null}`} {
+		if err := validate("capture", json.RawMessage(args)); err == nil {
+			t.Errorf("accepted invalid capture %s", args)
+		}
+	}
+}
+
 func TestVFXCaptureOptions(t *testing.T) {
 	if err := validate("capture", json.RawMessage(`{"target":"vfx","trigger":"rain","moving":false,"parameters":{"charge":0.4,"tint":[1,0,1,1]}}`)); err != nil {
 		t.Fatal(err)

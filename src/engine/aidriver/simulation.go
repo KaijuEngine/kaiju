@@ -62,7 +62,7 @@ func describeEntity(host *engine.Host, e *engine.Entity) session.Args {
 	return data
 }
 
-func entityOperation(h *engine.Host, key, name string, seek *float64) (session.Args, error) {
+func lookupEntity(h *engine.Host, key string) (*engine.Entity, error) {
 	if key == "" {
 		return nil, errors.New("an entity ID or name is required")
 	}
@@ -80,6 +80,14 @@ func entityOperation(h *engine.Host, key, name string, seek *float64) (session.A
 	}
 	if e == nil {
 		return nil, fmt.Errorf("unknown entity %q", key)
+	}
+	return e, nil
+}
+
+func entityOperation(h *engine.Host, key, name string, seek *float64) (session.Args, error) {
+	e, err := lookupEntity(h, key)
+	if err != nil {
+		return nil, err
 	}
 	if name == "game.entity" {
 		return describeEntity(h, e), nil
@@ -156,7 +164,7 @@ func (b *batch) Call(name string, a session.Args) (any, error) {
 		b.recording = nil
 		return events, nil
 	}
-	record := b.recording != nil && (name == "game.input" || name == "game.step" || name == "game.checkpoint")
+	record := b.recording != nil && (name == "game.input" || name == "game.step" || name == "game.checkpoint" || name == "game.check_resolutions")
 	if record && len(b.recording) >= 512 {
 		return nil, errors.New("input recording exceeds 512 events")
 	}

@@ -61,6 +61,19 @@ func verifyUIWorker(host *engine.Host, doc *document.Document, s *uiShot, out io
 		return errors.New("incomplete UI screenshot")
 	}
 	diagnostics := problems()
+	if s.HUD != nil {
+		for _, e := range doc.Elements {
+			path := e.Attribute("data-kui-path")
+			if e.UIPanel == nil || path == "" {
+				continue
+			}
+			for _, child := range e.Children {
+				if child.UI != nil && child.IsText() && child.UI.IsType(ui.ElementTypeLabel) {
+					s.HUD.Add(path, child.UI.ToLabel())
+				}
+			}
+		}
+	}
 	metrics, focus, err := verifyUIMetrics(doc, w, h)
 	if err != nil {
 		return err
@@ -71,6 +84,9 @@ func verifyUIWorker(host *engine.Host, doc *document.Document, s *uiShot, out io
 		return err
 	}
 	data := Args{"metrics": metrics, "actions": events, "focus": focus, "profile": p, "seconds": clock, "diagnostics": diagnostics}
+	if s.HUD != nil {
+		data["hud"] = s.HUD.Report()
+	}
 	return json.NewEncoder(out).Encode(productionReply{data, buf.Bytes()})
 }
 

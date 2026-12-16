@@ -131,6 +131,11 @@ func extensionClasses() map[string][]luaField {
 			opt("historyWeight", "number"), opt("contactDistance", "number"), opt("aoRadius", "number"),
 			opt("aoStrength", "number"), opt("maxDistance", "number"),
 		},
+
+		"KaijuRenderRegression": append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), field("baseline", "table<string, number>"), opt("noise", "table<string, number>"), opt("maxIncreasePercent", "number"), opt("requirePass", "boolean")),
+		"KaijuResponseState":    {field("name", "string"), opt("inputs", "table<string, number>")},
+		"KaijuResponseStates":   {field("states", "KaijuResponseState[]"), opt("revision", "string"), opt("path", "string"), opt("id", "string"), opt("variation", "string")},
+
 		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
 		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
 		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
@@ -138,9 +143,10 @@ func extensionClasses() map[string][]luaField {
 		"KaijuUIPlay":         {field("revision", "string"), opt("width", "integer"), opt("height", "integer"), opt("dpr", "number"), opt("time", "number"), opt("backdrop", "string"), opt("data", "table"), opt("measure", "string[]"), opt("steps", "KaijuUIInputStep[]")},
 		"KaijuUIPatch":        {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
 		"KaijuUIView":         {field("width", "integer"), field("height", "integer"), field("dpr", "number"), opt("seconds", "number"), opt("backdrop", "string")},
-		"KaijuUIRequirement":  {field("kind", "'visible'|'absent'|'safe'|'inside'|'separate'|'focus'|'reachable'|'hit'|'action'|'metric'|'style'|'accessible'|'performance'"), opt("path", "string"), opt("other", "string"), opt("property", "string"), opt("value", "string"), opt("min", "number"), opt("max", "number")},
+		"KaijuUIRequirement":  {field("kind", "'visible'|'absent'|'safe'|'inside'|'separate'|'focus'|'reachable'|'hit'|'action'|'metric'|'style'|'accessible'|'performance'|'hud'"), opt("path", "string"), opt("other", "string"), opt("property", "string"), opt("value", "string"), opt("min", "number"), opt("max", "number")},
+		"KaijuUIResolution":   {field("width", "integer"), field("height", "integer"), opt("dpr", "number")},
 		"KaijuUIScenario":     {field("name", "string"), field("view", "KaijuUIView"), opt("data", "table"), opt("steps", "KaijuUIInputStep[]"), opt("inputs", "table[]"), opt("safe", "table"), opt("requirements", "KaijuUIRequirement[]"), opt("tolerance", "number")},
-		"KaijuUICheck":        {field("revision", "string"), opt("suiteRevision", "string"), opt("name", "string"), opt("variation", "string"), opt("scenario", "KaijuUIScenario"), opt("widths", "integer[]"), opt("measure", "string[]"), opt("requireBaseline", "boolean")},
+		"KaijuUICheck":        {field("revision", "string"), opt("suiteRevision", "string"), opt("name", "string"), opt("variation", "string"), opt("scenario", "KaijuUIScenario"), opt("widths", "integer[]"), opt("resolutions", "KaijuUIResolution[]"), opt("measure", "string[]"), opt("requireBaseline", "boolean")},
 		"KaijuUIPin":          {field("revision", "string"), field("suiteRevision", "string"), field("scenario", "KaijuUIScenario")},
 		"KaijuUIVariation":    {field("name", "string"), field("revision", "string"), opt("data", "table")},
 		"KaijuUICompare":      {field("name", "string"), opt("against", "string"), opt("source", "boolean"), opt("version", "string")},
@@ -218,6 +224,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuRenderProbe", "table", true
 		case "render.profile":
 			options, result, optional = "KaijuRenderProfile", "table", true
+		case "render.regression":
+			options, result, optional = "KaijuRenderRegression", "table", false
+		case "material.response_states":
+			options, result, optional = "KaijuResponseStates", "table", false
 		case "render.traverse":
 			options, result, optional = "KaijuRenderRoute", "table", false
 		case "render.compare":

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -29,6 +30,23 @@ type checkpointRequest struct {
 	Width, Height    int
 	Tick             *uint64
 	Entities, Fields []string
+	Region           *CheckpointRegion
+}
+
+// CheckpointRegion uses physical pixels from the upper left. Keep the entire
+// PNG for review even when only this rectangle gates the comparison.
+type CheckpointRegion struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+
+func (r CheckpointRegion) Bounds(w, h int) (image.Rectangle, error) {
+	if r.Width < 1 || r.Height < 1 || r.X < 0 || r.Y < 0 || r.X > w-r.Width || r.Y > h-r.Height {
+		return image.Rectangle{}, fmt.Errorf("checkpoint region must fit within %dx%d framebuffer", w, h)
+	}
+	return image.Rect(r.X, r.Y, r.X+r.Width, r.Y+r.Height), nil
 }
 
 type checkpoint struct {
@@ -146,9 +164,16 @@ func (d *driver) checkpointState(start simulationStatus, req checkpointRequest, 
 		entities[id] = selected
 	}
 	camera := h.PrimaryCamera()
-	return session.Args{
+	state := session.Args{
 		"tick": tick, "step": now.Step, "width": w, "height": height,
 		"camera":   session.Args{"view": camera.View(), "projection": camera.Projection()},
 		"entities": entities,
-	}, nil
+	}
+	if req.Region != nil {
+		if _, err := req.Region.Bounds(w, height); err != nil {
+			return nil, err
+		}
+		state["region"] = *req.Region
+	}
+	return state, nil
 }

@@ -41,6 +41,61 @@ m.preview{}
 return sample
 ```
 
+## Compare several gameplay states
+
+Use `material.response_states` to check up to eight named states before rendering.
+Each state samples the material independently. Supply numeric response inputs in
+their declared units, after any component remapping. An omitted input leaves its
+parameters at their authored values. A name alone gives the unmodified material.
+Use 0 or 1 for booleans and whole numbers for integer inputs.
+
+```lua
+local m = kaiju.material
+m.create{preset="magic"}
+m.response{preset="charge"}
+local report = m.response_states{states={
+    {name="Idle", inputs={charge=0}},
+    {name="Half", inputs={charge=.5}},
+    {name="Full", inputs={charge=1}}
+}}
+assert(report.states[3].parameters["layer.rim.intensity"][1] == 5)
+m.preview{mesh=kaiju.params().mesh or "sphere"}
+return report
+```
+
+The read operation accepts an open draft, `path`, `id` or `variation`. It returns
+the source revision and each state's requested inputs, normalized values and
+driven parameters. Supply multiple inputs together, such as
+`inputs={charge=.5,alarm=1}`, when both are defined. Pass a previous `revision`
+to reject edits made since review.
+
+In the same MCP session, capture the sheet with the following arguments.
+
+```json
+{
+  "target": "studio", "width": 1152, "height": 384, "columns": 3, "time": 1,
+  "states": [
+    {"name":"Idle","inputs":{"charge":0}},
+    {"name":"Half","inputs":{"charge":0.5}},
+    {"name":"Full","inputs":{"charge":1}}
+  ]
+}
+```
+
+Editor and headless sessions render the sheet on an isolated Vulkan stage.
+The current Studio source and mesh are used by default. To bypass the active
+preview, specify a saved `path`, `id` or `variation` and a project `mesh` ID.
+Use `rig`, `exposure`, `time`, `pose`, `ground` and `shadows` for a common study.
+The worker frames the mesh automatically and defaults to studio lighting and
+shader time zero. Use a clip pose for animation, since a live Stage pose needs
+the editor viewport. A temporary audition does not affect this comparison.
+
+Read `frames[i].state` for the name and sampled values, and `frames[i].rmse`
+for the normalized RGBA difference from the first cell, including the background.
+A change to a parameter may be invisible under some lighting or camera angles.
+Check the bound component in a running game separately to verify field remapping
+and gameplay updates. The comparison never writes the Stage, asset or playhead.
+
 ## Control an instance in Go
 
 Resolve the handle once for an individual draw. Update on the gameplay thread before capture. Keep the handle alive while the effect owns its target overrides.

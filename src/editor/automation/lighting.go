@@ -18,6 +18,9 @@ type lightDraft struct {
 }
 
 func (b *batch) lightingCall(name string, a Args) (any, error) {
+	if name == "render.regression" {
+		return renderdiag.Regression(a, b.lightingCall)
+	}
 	if b.doc.Files == nil {
 		return nil, errors.New("lighting requires a project")
 	}
@@ -177,6 +180,7 @@ For one bounce use kaiju.render.configure{rayTracing={quality="advanced",reflect
 Up to 4 fog volumes, 2 reflection probes and 2 post volumes. Use {} to skip a slot, radius=0 to disable. Use render.environment and render.lut to import maps. Tone maps are aces, neutral and reinhard.`
 
 var lightMethods = []method{
+	table("render.regression", session.Read, renderdiag.RegressionHelp, (*batch).lightingCall),
 	table("render.capabilities", session.Read, "kaiju.render.capabilities{} reports Vulkan ray extensions, negotiated features, backend, limits and fallback reason. Headless checks the current profile without rendering. Use probe=true headlessly to try Advanced without changing the draft. Use render.profile to check actual dispatch.", (*batch).lightingCall),
 	table("render.traverse", session.Read, "kaiju.render.traverse{poses={{eye={2,1,3},lookAt={0,0,0},hold=8},{camera='Overview'}},budgets={recordMaxMS=6,gpuP95MS=16.67}} measures up to 240 frames in one private production scene. Warmup applies once. Each pose holds for hold or frames (default 1). Returns samples, metrics, budgetPassed and violations.", (*batch).lightingCall),
 	table("render.compare", session.Read, "kaiju.render.compare{before={rayTracing={quality='off'}},after={rayTracing={quality='advanced'}},frames=12,maxRMSE=10} compares private production renders without editing the project. Same options as traverse or profile. before defaults to current lighting. Returns timing deltas, final image errors and candidate budget result.", (*batch).lightingCall),

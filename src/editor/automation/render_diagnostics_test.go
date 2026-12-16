@@ -68,6 +68,8 @@ func TestRenderDiagnosticsVulkan(t *testing.T) {
  assert(p.deviceEnabled or p.fallbackReason~="")
  assert(not r.settings().effective.rayTracing.enabled)`)
 	run(t, h, `kaiju.stage.current():create("cube",{name="Block"})`)
+	run(t, h, `local report=kaiju.render.regression{frames=3,width=256,height=144,settle=2,baseline={gpuP95MS=0}}
+ assert(not report.passed and report.frames==3 and report.checks.gpuP95MS.delta>0)`)
 	run(t, h, `local r=kaiju.render
  local poses={{eye={2,1,3},lookAt={0,0,0},hold=3},{eye={-2,1,-3},lookAt={0,0,0},hold=2}}
  local t=r.traverse{width=256,height=144,poses=poses,settle=0,budgets={accelerationBytes=0,recordMaxMS=0}}

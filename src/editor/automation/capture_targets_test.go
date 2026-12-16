@@ -45,7 +45,10 @@ func TestCaptureTargetDiscovery(t *testing.T) {
 	live := &captureFixture{offline, "stage"}
 	editor := Session("editor", live, Permissions{Save: true, Build: true, Launch: true}).Handler()
 	for _, handler := range []mcp.Handler{editor, h} {
-		run(t, handler, `for _,target in pairs(kaiju.capture.targets()) do
+		run(t, handler, `assert(kaiju.capture.targets().studio.types.states=="array")
+ local sheet=kaiju.capture.targets().studio.responseSheet
+ assert(sheet.types.width and sheet.types.height and sheet.types.path and sheet.required[1]=="states")
+ for _,target in pairs(kaiju.capture.targets()) do
  for _,key in ipairs(target.fields) do assert(target.types[key] and target.types[key]~="", key) end
  end`)
 	}

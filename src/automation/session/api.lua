@@ -132,7 +132,7 @@ kaiju={
           end,
           replay=function(tape)
               for _,event in ipairs(tape) do
-                  assert(event.name=="game.input" or event.name=="game.step" or event.name=="game.checkpoint","invalid recording")
+                  assert(event.name=="game.input" or event.name=="game.step" or event.name=="game.checkpoint" or event.name=="game.check_resolutions","invalid recording")
                   call(event.name,event.args)
               end
               return #tape

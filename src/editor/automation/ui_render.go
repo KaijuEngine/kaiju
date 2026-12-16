@@ -35,6 +35,7 @@ import (
 type uiShot struct {
 	Play          bool
 	Verify        bool
+	HUD           *ui.HUDCheck
 	Inputs        []StudioInput
 	Actions       []string
 	HTML          string

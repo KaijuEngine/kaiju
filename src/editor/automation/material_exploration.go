@@ -15,6 +15,7 @@ import (
 )
 
 var explorationMethods = []method{
+	table("material.response_states", session.Read, "kaiju.material.response_states{states={{name='Idle'},{name='Glow',inputs={charge=1}}}} samples 1..8 named states independently. Supply simultaneous numeric gameplay inputs. Omitted inputs keep authored parameters. Returns normalized inputs and driven parameters. Accepts path, id, variation or open draft, optional revision. Pass the same states to capture target studio for a Vulkan comparison.", materialResponseStates),
 	table("material.gallery", session.Read, "kaiju.material.gallery{path='Content/Glass.material'} lists published branches. Optional branch name returns a review against the draft.", materialGallery),
 	table("material.fork", session.Save, "kaiju.material.fork{name='Dawn',parent='Warm',description='Light amber'} saves the opened draft to its gallery. Optional galleryRevision.", materialGallery),
 	table("material.share", session.Save, "kaiju.material.share{variation='Warm'} promotes one private proposal. Optional name, parent, description, revision, galleryRevision.", materialGallery),

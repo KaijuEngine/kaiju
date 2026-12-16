@@ -12,6 +12,7 @@ import (
 )
 
 var lightingOperations = []session.Operation{
+	{Name: "render.regression", Effect: session.Read, Bind: true, Usage: renderdiag.RegressionHelp},
 	{Name: "render.settings", Effect: session.Read, Bind: true, Usage: "kaiju.render.settings{} returns the default game view's effective lighting profile, platform, preview state and latest rayTracing dispatch counters. legacy=true means the game uses camera and code defaults."},
 	{Name: "render.capabilities", Effect: session.Read, Bind: true, Usage: "kaiju.render.capabilities{} reports the running device's ray tracing support, enabled features, active backend and fallback reason."},
 	{Name: "render.configure", Effect: session.Command, Bind: true, Usage: "kaiju.render.configure{rayTracing={quality='advanced',backend='auto',globalIllumination=true,reflections=true}} changes the current game view immediately without saving. Also accepts preset, shadows, skylight, atmosphere, reflections and post. Code-only views start from balanced. A game must reserve features at launch. Use render.reset{} to restore."},
@@ -20,6 +21,9 @@ var lightingOperations = []session.Operation{
 }
 
 func (b *batch) render(name string, a session.Args) (any, error) {
+	if name == "render.regression" {
+		return renderdiag.Regression(a, b.render)
+	}
 	h := b.d.host
 	if name == "render.profile" {
 		opts := struct {

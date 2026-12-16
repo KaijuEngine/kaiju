@@ -57,6 +57,11 @@ func TestExtensionAPI(t *testing.T) {
 	if !strings.Contains(lua, "---@field parameters? table<string, KaijuParameter>") {
 		t.Fatal("tool field declarations missing")
 	}
+	for _, field := range []string{"resolutions? KaijuUIResolution[]", "baseline table<string, number>", "states KaijuResponseState[]"} {
+		if !strings.Contains(lua, "---@field "+field) {
+			t.Errorf("missing visual test declaration %s", field)
+		}
+	}
 	if !strings.Contains(lua, "---@field rayTracing? KaijuRayTracing") {
 		t.Fatal("missing ray tracing configuration")
 	}

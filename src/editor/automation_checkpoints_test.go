@@ -79,6 +79,40 @@ func TestGameplayCheckpointBaselines(t *testing.T) {
 	}
 }
 
+func TestCheckpointRegion(t *testing.T) {
+	c := checkpointOptions{dir: t.TempDir(), update: true}
+	fixture := func(x int, red byte) session.Args {
+		data := checkpointFixture(t, "hud", 1, red)
+		data["checkpoints"].(session.Args)["hud"].(session.Args)["state"].(session.Args)["region"] = session.Args{"x": x, "y": 0, "width": 1, "height": 1}
+		return data
+	}
+	if err := c.process(fixture(1, 0)); err != nil {
+		t.Fatal(err)
+	}
+	c.update = false
+	if err := c.process(fixture(1, 255)); err != nil {
+		t.Fatal("outside region", err)
+	}
+	if err := c.process(fixture(0, 0)); err == nil || !strings.Contains(err.Error(), "state mismatch") {
+		t.Fatal(err)
+	}
+	c.update = true
+	if err := c.process(fixture(2, 0)); err == nil {
+		t.Fatal("accepted out-of-frame region")
+	}
+	if err := c.process(fixture(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	c.update = false
+	data := fixture(0, 255)
+	if err := c.process(data); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatal("missed changed pixel", err)
+	}
+	if got := data["checkpoints"].(session.Args)["hud"].(session.Args)["rms"]; got != .5 {
+		t.Fatal(got)
+	}
+}
+
 func TestGameplayCheckpointOutputBoundary(t *testing.T) {
 	c := checkpointFlags(flag.NewFlagSet("test", flag.ContinueOnError))
 	data := checkpointFixture(t, "vault", 2, 0)

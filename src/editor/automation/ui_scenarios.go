@@ -19,7 +19,7 @@ import (
 var uiScenarioMethods = []method{
 	table("ui.scenarios", session.Read, "kaiju.ui.scenarios{path='Content/UI/Menu.kui'} lists pinned scenarios, baseline hashes and protections. Omit path for current draft. Pass name for a full fixture.", studioScenarios),
 	table("ui.scenario", session.Save, "kaiju.ui.scenario{revision=d.revision,suiteRevision=list.suiteRevision,scenario={name='Small',view={width=640,height=360,dpr=1},requirements={{kind='visible',path='root'}}}} adds a new scenario to a saved screen. Existing checks and approved images are artist-owned.", studioScenarios),
-	table("ui.check", session.Draft, "kaiju.ui.check{revision=d.revision} replays all pinned cases in Vulkan. Optional name, widths={639,640,641} for one case, measure={'root/title'}, requireBaseline=true, suiteRevision or variation. Pass scenario={name='Trial',view={width=640,height=360,dpr=1}} for a private trial. Inspect passed, reports and unverified.", studioScenarios),
+	table("ui.check", session.Draft, "kaiju.ui.check{revision=d.revision} replays all pinned cases in Vulkan. Optional name, measure={'root/title'}, requireBaseline=true, suiteRevision or variation. Sweep a single case without baselines using widths={639,640,641} or resolutions={{width=480,height=800,dpr=2},{width=1280,height=720}}. Pass scenario={name='Trial',view={width=640,height=360,dpr=1},requirements={{kind='hud',min=4.5}}} for a private HUD layout and text contrast check. Inspect passed, reports, views and unverified.", studioScenarios),
 }
 
 func studioScenarios(b *batch, name string, a Args) (any, error) {
@@ -27,7 +27,7 @@ func studioScenarios(b *batch, name string, a Args) (any, error) {
 	if name == "ui.check" {
 		// Routing and concurrency checks below depend on exact key names.
 		// JSON decoding alone would also accept e.g. "SuiteRevision".
-		if err := materialOptions(name, a, "name", "scenario", "suiteRevision", "variation", "measure", "requireBaseline", "widths"); err != nil {
+		if err := materialOptions(name, a, "name", "scenario", "suiteRevision", "variation", "measure", "requireBaseline", "widths", "resolutions"); err != nil {
 			return nil, err
 		}
 	}
@@ -145,7 +145,38 @@ type scenarioCheckOptions struct {
 	Scenario                                 *StudioScenario
 	Measure                                  []string
 	Widths                                   []int
+	Resolutions                              []studioResolution
 	RequireBaseline                          bool
+}
+
+type studioResolution struct {
+	Width, Height int
+	DPR           *float64
+}
+
+// Resolve all cases before starting a worker. Every case inherits the
+// original fixture, including its DPR when the resolution omits it.
+func (opt scenarioCheckOptions) sweep(item StudioScenario) ([]StudioScenario, error) {
+	if len(opt.Resolutions) > 0 && len(opt.Widths) > 0 {
+		return nil, errors.New("choose widths or resolutions")
+	}
+	views := opt.Resolutions
+	for _, w := range opt.Widths {
+		views = append(views, studioResolution{Width: w, Height: item.View.Height})
+	}
+	cases := make([]StudioScenario, len(views))
+	for i, v := range views {
+		c := item
+		c.View.Width, c.View.Height = v.Width, v.Height
+		if v.DPR != nil {
+			c.View.DPR = *v.DPR
+		}
+		if err := c.Validate(); err != nil {
+			return nil, fmt.Errorf("resolution %d (%d x %d): %w", i+1, v.Width, v.Height, err)
+		}
+		cases[i] = c
+	}
+	return cases, nil
 }
 
 func (b *batch) checkScenarios(a Args, doc *authoring.StudioDocument, suite StudioSuite) (Args, error) {
@@ -153,8 +184,11 @@ func (b *batch) checkScenarios(a Args, doc *authoring.StudioDocument, suite Stud
 	if err := materialDecode(a, &opt); err != nil {
 		return nil, err
 	}
-	if len(opt.Measure) > 32 || len(opt.Widths) > 32 {
-		return nil, errors.New("at most 32 measured paths and widths")
+	if len(opt.Measure) > 32 || len(opt.Widths) > 32 || len(opt.Resolutions) > 32 {
+		return nil, errors.New("at most 32 measured paths and 32 widths or resolutions")
+	}
+	if a["resolutions"] != nil && len(opt.Resolutions) == 0 {
+		return nil, errors.New("supply at least one resolution")
 	}
 	cases := suite.Scenarios
 	if opt.Scenario != nil {
@@ -172,18 +206,15 @@ func (b *batch) checkScenarios(a Args, doc *authoring.StudioDocument, suite Stud
 	if len(cases) == 0 {
 		return nil, errors.New("no pinned scenarios, supply a private scenario or pin one in Studio")
 	}
-	if len(opt.Widths) > 0 {
+	sweep := len(opt.Widths) > 0 || len(opt.Resolutions) > 0
+	if sweep {
 		if len(cases) != 1 || opt.RequireBaseline {
-			return nil, errors.New("width sweep requires a single case without requireBaseline")
+			return nil, errors.New("a sweep requires a single case without requireBaseline")
 		}
-		item := cases[0]
-		cases = nil
-		for _, width := range opt.Widths {
-			item.View.Width = width
-			if err := item.Validate(); err != nil {
-				return nil, fmt.Errorf("width %d: %w", width, err)
-			}
-			cases = append(cases, item)
+		var err error
+		cases, err = opt.sweep(cases[0])
+		if err != nil {
+			return nil, err
 		}
 	}
 	reports := make([]StudioReport, 0, len(cases))
@@ -196,7 +227,7 @@ func (b *batch) checkScenarios(a Args, doc *authoring.StudioDocument, suite Stud
 		}
 		snapshot := doc.Clone()
 		// Sweeps and ad hoc scenarios can never inherit an unrelated golden.
-		compare := opt.Scenario == nil && len(opt.Widths) == 0
+		compare := opt.Scenario == nil && !sweep
 		report, err := runCheckedScenario(b.ctx, b.doc, snapshot, suite, item, compare, opt.RequireBaseline)
 		if err != nil {
 			unverified++

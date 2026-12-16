@@ -38,10 +38,36 @@ func describeOperation(op session.Operation) session.Schema {
 			d.Example = op.Usage
 		}
 	case "game.checkpoint":
-		d.Parameters = []session.Field{req("name", "string"), opt("entities", "string[]"), opt("fields", "string[]"), opt("width", "integer"), opt("height", "integer"), opt("tick", "integer")}
+		d.Parameters = []session.Field{req("name", "string"), opt("entities", "string[]"), opt("fields", "string[]"), opt("width", "integer"), opt("height", "integer"), opt("tick", "integer"), opt("region", "table")}
 		d.Defaults = session.Args{"fields": []string{"active", "position", "rotation", "scale"}}
 		d.ResultFields = []session.Field{width, height, req("tick", "integer"), req("step", "number"), req("entities", "table"), opt("camera", "table")}
 		d.Example = `kaiju.game.pause() return kaiju.game.checkpoint{name="start"}`
+	case "game.check_resolutions":
+		d.Parameters = []session.Field{req("name", "string"), req("sizes", "KaijuWindowSize[]"), opt("entities", "string[]"), opt("fields", "string[]"), opt("hud", "table")}
+		d.Classes = map[string][]session.Field{"KaijuWindowSize": {width, height}}
+		d.ResultFields = []session.Field{req("passed", "boolean"), req("cases", "table[]")}
+		d.Example = `kaiju.game.pause() return kaiju.game.check_resolutions{name="start",sizes={{width=960,height=540},{width=800,height=600}}}`
+	case "game.hud":
+		d.Parameters = []session.Field{opt("minContrast", "number"), opt("margin", "number")}
+		d.Defaults = session.Args{"minContrast": 4.5, "margin": 0}
+		d.ResultFields = []session.Field{frame, width, height, req("passed", "boolean"), req("checked", "integer"), req("failures", "table[]"), req("warnings", "table[]")}
+	case "game.inspect_entity", "game.assert_entity", "game.assert_visible":
+		d.Parameters = []session.Field{opt("id", "string"), opt("name", "string")}
+		d.ResultFields = []session.Field{id, req("name", "string"), req("active", "boolean"), req("activeDrawings", "integer"), req("drawings", "table[]"), req("warnings", "string[]")}
+		d.Example = `return kaiju.game.inspect_entity{name="Hero"}`
+		switch op.Name {
+		case "game.assert_entity":
+			d.Parameters = append(d.Parameters, opt("active", "boolean"), opt("activeDrawings", "integer"), opt("rendered", "boolean"))
+			d.Example = `return kaiju.game.assert_entity{name="Hero",active=true}`
+		case "game.assert_visible":
+			d.Parameters = append(d.Parameters, opt("minimumPixels", "integer"), opt("maximumPixels", "integer"))
+			d.Example = `kaiju.game.pause() return kaiju.game.assert_visible{name="Hero",minimumPixels=1}`
+		}
+		if op.Name != "game.inspect_entity" {
+			d.Parameters = append(d.Parameters, opt("region", "table"), opt("tolerance", "integer"))
+			d.ResultFields = append(d.ResultFields, opt("changedPixels", "integer"))
+			d.Defaults = session.Args{"tolerance": 2}
+		}
 	case "game.resize":
 		d.Parameters = []session.Field{width, height, opt("settle_frames", "integer")}
 		d.ResultFields = []session.Field{frame, width, height}
@@ -70,6 +96,10 @@ func describeOperation(op session.Operation) session.Schema {
 	case "render.configure":
 		d.Parameters = []session.Field{opt("rayTracing", "table"), opt("preset", "string"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")}
 		d.Example = `return kaiju.render.configure{preset="balanced"}`
+	case "render.regression":
+		d.Parameters = []session.Field{req("baseline", "table"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table"), opt("noise", "table"), opt("maxIncreasePercent", "number"), opt("requirePass", "boolean")}
+		d.Defaults = session.Args{"frames": 30, "settle": 4, "maxIncreasePercent": 0, "requirePass": false}
+		d.Example = `return kaiju.render.regression{baseline={gpuP95MS=8},maxIncreasePercent=10}`
 	case "render.profile":
 		d.Parameters = []session.Field{opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table")}
 		d.Defaults = session.Args{"frames": 30, "settle": 4}

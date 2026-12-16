@@ -15,6 +15,12 @@ func TestGameOperationDiscovery(t *testing.T) {
 		local s=kaiju.describe('game.step').schema
 		assert(s.defaults.frames==1 and s.parameters[1].optional and not s.undoable)
 		assert(kaiju.describe('game.checkpoint').schema.defaults.fields[1]=='active')
+		assert(kaiju.describe('game.checkpoint').schema.parameters[7].name=='region')
+		assert(kaiju.describe('game.check_resolutions').schema.classes.KaijuWindowSize[1].name=='width')
+		assert(kaiju.describe('game.inspect_entity').schema.parameters[2].name=='name')
+		assert(kaiju.describe('game.assert_entity').schema.parameters[3].name=='active')
+		assert(kaiju.describe('game.assert_visible').schema.defaults.tolerance==2)
+		assert(kaiju.describe('render.regression').schema.parameters[1].name=='baseline')
 		assert(kaiju.describe('game.input').schema.classes.KaijuInputEvent[1].name=='type')
 		assert(kaiju.describe('render.profile').schema.defaults.settle==4)
 		assert(kaiju.describe('capture.targets').schema.parameters[1].name=='target')

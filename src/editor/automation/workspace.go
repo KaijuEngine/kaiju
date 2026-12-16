@@ -95,6 +95,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
+	caps = append(caps, "render.regression")
 	for _, m := range documentMethods {
 		register(m)
 	}
@@ -169,17 +170,21 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	if capture := s.Capture; capture != nil {
 		s.Capabilities = append(s.Capabilities, "capture.targets")
 		s.Operations = append(s.Operations, session.Operation{Name: "capture.targets", Bind: true, Effect: session.Read, Usage: "kaiju.capture.targets() lists PNG target names, options, readiness and next steps for this session. Pass target to inspect one."})
-		s.Capabilities = append(s.Capabilities, "material.capture", "ui.capture")
+		s.Capabilities = append(s.Capabilities, "material.capture", "material.response_states", "ui.capture")
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
 				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
+				s.Operations[i].Usage += " In both modes, target studio with states={{name='Idle'},{name='Glow',inputs={charge=1}}} renders a private Vulkan comparison from the preview or a path, id or variation. Optional mesh, time, columns and sheet width/height. See material.response_states."
 				s.Operations[i].Usage += " With vfx.direction, kaiju.render.capture{target='vfx',time=1,autoFrame=true,shots={{yaw=0},{yaw=90,studio='day'}}} compares 1..16 views, parameter overrides or variations. Use flipbook={start=1,duration=2,frames=16,blend=3} instead to bake a loop. Live shots support profileFrames and gpuBudgetMs."
 				s.Operations[i].Usage += " Use temporal={loop=true,compare='Mobile'} with increasing times to check motion, flicker, brightness, loop transitions and optional variation differences. Use temporal={loop=true} on a flipbook to measure the baked atlas."
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "studio" && a["states"] != nil {
+				return w.captureResponseStates(ctx, a)
+			}
 			if a["target"] == "ui" {
 				return w.captureUI(ctx, a)
 			}

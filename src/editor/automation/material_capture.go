@@ -79,10 +79,27 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	if err != nil {
 		return empty, err
 	}
+	source := studioFrameSource{doc: d, studio: w.studio, state: draft.previewState(), revision: ms.Revision(draft.State)}
+	return source.render(ctx, a, nil)
+}
+
+// One program per study. The mesh pose and shadow options stay fixed
+// between states, only the runtime response inputs change.
+type studioFrameSource struct {
+	doc      *Document
+	studio   materialSession
+	state    ms.State
+	revision string
+	cooked   []byte
+}
+
+func (s *studioFrameSource) render(ctx context.Context, a Args, inputs map[string]matrix.Float) (mcp.Result, error) {
+	d, studio, state := s.doc, s.studio, s.state
+	var empty mcp.Result
 	if d.Files == nil {
 		return empty, errors.New("material preview requires a project")
 	}
-	mesh := w.studio.mesh
+	mesh := studio.mesh
 	if v, ok := a["mesh"].(string); ok {
 		mesh = v
 	}
@@ -90,7 +107,6 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	if err != nil {
 		return empty, err
 	}
-	state := draft.previewState()
 	f, err := studioFrame(a, ms.Revision(state))
 	if err != nil {
 		return empty, err
@@ -99,7 +115,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	if mesh == "" {
 		f.Mesh = "sphere"
 	}
-	if err := configureStudioFrame(d, &f, a, w.studio); err != nil {
+	if err := configureStudioFrame(d, &f, a, studio); err != nil {
 		return empty, err
 	}
 	frames, settle := 1, 12
@@ -128,13 +144,15 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 			return encodeSheet(ctx, result.Image, result.Statistics)
 		}
 	}
-	state.Skinned = f.Palette != nil
-	state.Shadows = f.Lighting.Enabled && state.Blend != "transparent"
-	raw, err := cookMaterial(ctx, d, state)
-	if err != nil {
-		return empty, err
+	if s.cooked == nil {
+		state.Skinned = f.Palette != nil
+		state.Shadows = f.Lighting.Enabled && state.Blend != "transparent"
+		s.cooked, err = cookMaterial(ctx, d, state)
+		if err != nil {
+			return empty, err
+		}
 	}
-	req := studioRequest(d.Files.Root.Name(), raw, &studioReplay{Frame: f}, frames)
+	req := studioRequest(d.Files.Root.Name(), s.cooked, &studioReplay{Frame: f, Inputs: inputs}, frames)
 	req.Settle = settle
 	result, err := runProduction(ctx, req)
 	if err != nil {
@@ -142,7 +160,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 	}
 	meta := result.Data.(Args)
 	f.describe(meta)
-	meta["target"], meta["revision"], meta["mesh"] = "studio", ms.Revision(draft.State), key
+	meta["target"], meta["revision"], meta["mesh"] = "studio", s.revision, key
 	rig, _ := a["rig"].(string)
 	if rig == "" {
 		rig = "studio"
@@ -159,13 +177,32 @@ func (w *workspace) studioSheet(ctx context.Context, a Args) (mcp.Result, error)
 	if !ok || len(shots) < 1 || len(shots) > 8 {
 		return empty, errors.New("provide 1..8 studio shots")
 	}
-	cols := int(matrix.Ceil(matrix.Sqrt(float64(len(shots)))))
+	return renderStudioSheet(ctx, a, len(shots), func(i int, opts Args) (mcp.Result, error) {
+		shot, ok := shots[i].(Args)
+		if !ok {
+			return empty, fmt.Errorf("expected a table for studio shot %d", i+1)
+		}
+		for k, v := range shot {
+			switch k {
+			case "variation", "rig", "mesh", "exposure", "revision", "time", "overdraw", "pose", "shadows", "ground":
+				opts[k] = v
+			default:
+				return empty, fmt.Errorf("unexpected studio shot option %q", k)
+			}
+		}
+		return w.captureStudio(ctx, opts)
+	})
+}
+
+func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, Args) (mcp.Result, error)) (mcp.Result, error) {
+	var empty mcp.Result
+	cols := int(matrix.Ceil(matrix.Sqrt(float64(count))))
 	if a["columns"] != nil {
-		if err := readNumber(a["columns"], &cols); err != nil || cols < 1 || cols > len(shots) {
+		if err := readNumber(a["columns"], &cols); err != nil || cols < 1 || cols > count {
 			return empty, errors.New("expected 1..shot count columns")
 		}
 	}
-	rows := (len(shots) + cols - 1) / cols
+	rows := (count + cols - 1) / cols
 	width, height := cols*384, rows*384
 	for key, dst := range map[string]*int{"width": &width, "height": &height} {
 		if a[key] != nil {
@@ -184,25 +221,13 @@ func (w *workspace) studioSheet(ctx context.Context, a Args) (mcp.Result, error)
 	base["width"], base["height"] = cw, ch
 	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
 	var first *image.RGBA
-	frames := make([]Args, len(shots))
-	for i, raw := range shots {
+	frames := make([]Args, count)
+	for i := range count {
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		shot, ok := raw.(Args)
-		if !ok {
-			return empty, fmt.Errorf("expected a table for studio shot %d", i+1)
-		}
 		opts := maps.Clone(base)
-		for k, v := range shot {
-			switch k {
-			case "variation", "rig", "mesh", "exposure", "revision", "time", "overdraw", "pose", "shadows", "ground":
-				opts[k] = v
-			default:
-				return empty, fmt.Errorf("unexpected studio shot option %q", k)
-			}
-		}
-		r, err := w.captureStudio(ctx, opts)
+		r, err := render(i, opts)
 		if err != nil {
 			return empty, fmt.Errorf("studio shot %d: %w", i+1, err)
 		}

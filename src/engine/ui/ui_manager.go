@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"weak"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/pooling"
 	"kaijuengine.com/engine/systems/events"
@@ -649,6 +650,9 @@ func (man *Manager) Init(host *engine.Host) {
 	man.Host = host
 	man.native.manager = paintManagerIDs.Add(1)
 	wMan := weak.Make(man)
+	if build.Ai_driver {
+		registerHUDManager(man)
+	}
 	man.updateId = host.UIUpdater.AddUpdate(func(deltaTime float64) {
 		if wMan.Value() != nil {
 			wMan.Value().update(deltaTime)

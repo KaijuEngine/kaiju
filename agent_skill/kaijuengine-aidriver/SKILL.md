@@ -138,6 +138,13 @@ keys and modifiers. Release any held keys and reset axes after the test.
 
 ## Simulation and diagnostics
 
+For [visual and performance regression](../../docs/engine/visual_regression.md),
+pause before `game.check_resolutions`. Assert its `passed` value when using
+`hud`. Compare a stable physical pixel `region` in a checkpoint when the
+rest of the screen moves. Use `game.inspect_entity` for draw state and
+`game.assert_visible` for pixel evidence on a stable paused scene. Use
+`render.regression` with a reviewed baseline and `requirePass=true` for CI.
+
 For a rendered HUD and its camera metadata, capture target `game` on the driver.
 With an editor launch, use [Live game preview](../../docs/engine/live_game_preview.md)
 to monitor the game in Stage. Keep preview actions on the editor connection.

@@ -3,8 +3,8 @@ package materialstudio
 
 import (
 	"fmt"
-	"math"
 	"slices"
+	"strings"
 
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
@@ -81,29 +81,68 @@ func SetResponse(s *State, r Response) error {
 // SampleResponse creates a disposable preview. Never commit the temporary
 // parameter values to the authored defaults or the undo stack.
 func SampleResponse(s State, id string, input matrix.Float) (State, error) {
-	if !(input >= -math.MaxFloat32 && input <= math.MaxFloat32) {
-		return State{}, fmt.Errorf("nonfinite response input")
-	}
-	if err := validateResponses(s); err != nil {
+	samples, err := SampleResponseStates(s, []ResponseState{{Name: "audition", Inputs: map[string]matrix.Float{id: input}}})
+	if err != nil {
 		return State{}, err
 	}
-	for _, r := range s.Responses {
-		if r.ID != id {
-			continue
-		}
-		x, err := r.Normalize(input)
-		if err != nil {
-			return State{}, err
-		}
-		next := s.clone()
-		for _, t := range r.Tracks {
-			v := t.Sample(x)
-			p := Parameter(&next.Doc, t.Parameter)
-			p.Default = slices.Clone(v[:len(t.Keys[0].Value)])
-		}
-		return next, nil
+	next := s.clone()
+	for id, v := range samples[0].Parameters {
+		Parameter(&next.Doc, id).Default = v
 	}
-	return State{}, fmt.Errorf("missing response %q", id)
+	return next, nil
+}
+
+type ResponseState struct {
+	Name   string                  `json:"name"`
+	Inputs map[string]matrix.Float `json:"inputs,omitempty"`
+}
+
+// ResponseSample keeps only the driven controls per cell.
+type ResponseSample struct {
+	ResponseState
+	Normalized map[string]matrix.Float   `json:"normalized"`
+	Parameters map[string][]matrix.Float `json:"parameters"`
+}
+
+// SampleResponseStates evaluates simultaneous inputs in gameplay units.
+// Each state starts from authored parameter defaults, even during an audition.
+func SampleResponseStates(s State, states []ResponseState) ([]ResponseSample, error) {
+	if len(states) == 0 || len(states) > 8 {
+		return nil, fmt.Errorf("provide 1..8 gameplay states")
+	}
+	if err := validateResponses(s); err != nil {
+		return nil, err
+	}
+	responses := make(map[string]Response, len(s.Responses))
+	for _, r := range s.Responses {
+		responses[r.ID] = r
+	}
+	names := map[string]bool{}
+	samples := make([]ResponseSample, len(states))
+	for i, state := range states {
+		if strings.TrimSpace(state.Name) == "" || len(state.Name) > 64 || names[state.Name] {
+			return nil, fmt.Errorf("state %d needs a unique name of 1..64 bytes", i+1)
+		}
+		names[state.Name] = true
+		sample := ResponseSample{ResponseState: state, Normalized: map[string]matrix.Float{}, Parameters: map[string][]matrix.Float{}}
+		for id, input := range state.Inputs {
+			r, ok := responses[id]
+			if !ok {
+				return nil, fmt.Errorf("state %q: missing response %q", state.Name, id)
+			}
+			x, err := r.Normalize(input)
+			if err != nil {
+				return nil, fmt.Errorf("state %q: %w", state.Name, err)
+			}
+			sample.Normalized[id] = x
+			for _, t := range r.Tracks {
+				v := t.Sample(x)
+				sample.Parameters[t.Parameter] = v[:len(t.Keys[0].Value)]
+			}
+		}
+		samples[i] = sample
+	}
+	return samples, nil
 }
 
 // ResponsePreset builds editable tracks only for controls present on this

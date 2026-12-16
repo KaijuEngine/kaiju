@@ -45,6 +45,7 @@ type StudioFrame struct {
 }
 
 type studioReplay struct {
+	Inputs                  map[string]matrix.Float `json:",omitempty"`
 	Timing                  bool
 	Frame                   StudioFrame
 	Points                  []image.Point
@@ -160,6 +161,15 @@ func setupStudioReplay(h *engine.Host, cam *cameras.StandardCamera, r *studioRep
 		data, err := mat.NewInstance()
 		if err != nil {
 			return err
+		}
+		for id, value := range r.Inputs {
+			handle, err := data.Response(id)
+			if err != nil {
+				return err
+			}
+			if err := handle.Set(value); err != nil {
+				return err
+			}
 		}
 		data.SetModel(f.Model)
 		if f.Palette != nil {

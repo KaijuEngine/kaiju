@@ -50,6 +50,8 @@ func (b *batch) captureTargets(state Args) Args {
 	}
 	const scene = "width height camera eye lookAt variation time"
 	const production = scene + " frames settle"
+	responseFields := strings.Fields("target states path id variation mesh columns width height eye lookAt rig exposure time pose shadows ground settle revision")
+	responseSheet := Args{"fields": responseFields, "types": mcp.CaptureFieldTypes(responseFields), "required": []string{"states"}}
 	const vfx = "time times columns width height span lookAt autoFrame layer solo moving trigger parameters yaw pitch studio exposure variation shots flipbook temporal"
 	add("production", production, true, "")
 	add("ui", "path variation scenario suiteRevision image against revision data width height dpr time backdrop settle", true, "Use ui.preview, a variation or pass a .kui path.")["hasPreview"] = b.uiPreview.doc != nil
@@ -58,7 +60,7 @@ func (b *batch) captureTargets(state Args) Args {
 			add(target, scene, true, "")
 		}
 		add("viewport", production, true, "")
-		add("studio", "variation mesh width height eye lookAt frames settle rig exposure revision time overdraw pose shadows ground shots columns", b.studio.preview.State.Doc.Version != 0 || len(b.studio.variants) > 0, "Use material.preview or a named material variation.")
+		add("studio", "variation mesh width height eye lookAt frames settle rig exposure revision time overdraw pose shadows ground shots columns states", b.studio.preview.State.Doc.Version != 0 || len(b.studio.variants) > 0, "Use material.preview or a named material variation. See responseSheet for states with a material path or id.")["responseSheet"] = responseSheet
 		add("vfx", vfx+" path id transparent", true, "Use vfx.preview, a variation, path or asset ID.")
 		return targets
 	}
@@ -66,7 +68,9 @@ func (b *batch) captureTargets(state Args) Args {
 	add("window", "settle", true, "")
 	add("viewport", "settle", state["viewportReady"] == true, "Open Stage or Lighting with a visible viewport.")["workspaces"] = []string{"stage", "lighting"}
 	add("camera_preview", "settle", state["cameraReady"] == true, "Select a Stage camera or call kaiju.viewport.camera{width=1280,height=720}.")["workspaces"] = []string{"stage"}
-	add("studio", "settle revision overdraw", state["workspace"] == "material" && state["previewReady"] == true, "Use material.preview and wait for a live preview. Dimensions come from the view.")["workspaces"] = []string{"material"}
+	studio := add("studio", "settle revision overdraw states", state["workspace"] == "material" && state["previewReady"] == true, "Use material.preview and wait for a live preview. Dimensions come from the view. See responseSheet for offscreen captures with states.")
+	studio["workspaces"] = []string{"material"}
+	studio["responseSheet"] = responseSheet
 	add("vfx", vfx+" overdraw qualityPercent resolution profileFrames gpuBudgetMs maxError settle", state["workspace"] == "vfx" && state["previewReady"] == true, "Preview an effect in VFX.")["workspaces"] = []string{"vfx"}
 	job := add("playtest", "jobId checkpoint", b.p.Save && b.p.Build && b.p.Launch && state["playtestAllowed"] != false, "Use a completed editor.runPlaytest job ID. Omit checkpoint for the final frame.")
 	job["required"] = []string{"jobId"}

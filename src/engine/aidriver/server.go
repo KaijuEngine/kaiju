@@ -66,7 +66,7 @@ func NewSession(host *engine.Host) session.Session {
 	host.Window.OnDeactivate.Add(func() { d.focused = false })
 	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
 		{Name: "session", Effect: session.Read, Usage: "kaiju.session() returns game session metadata and capabilities."},
-		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='vault',entities={'Hero','Door'},fields={'active'},width=1280,height=720} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. The execute response includes PNGs. Compare with test --checkpoints DIR."},
+		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='vault',entities={'Hero','Door'},fields={'active'},width=1280,height=720} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. The execute response includes PNGs. Compare with test --checkpoints DIR. Optional region={x=0,y=0,width=320,height=80} restricts image comparison to upper-left-origin framebuffer pixels while preserving full PNGs."},
 		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed."},
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
 		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the entity's transform timeline."},
@@ -85,17 +85,21 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.quit", Effect: session.Command, Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
 	s.Describe = describeOperation
-	s.Capabilities = append(s.Capabilities, "lighting", "game.actions", "capture.targets")
+	s.Capabilities = append(s.Capabilities, "lighting", "render.regression", "game.actions", "capture.targets", "game.check_resolutions")
 	s.Operations = append(s.Operations, session.Operation{Name: "capture.targets", Effect: session.Read, Bind: true, Usage: "kaiju.capture.targets() lists game and window PNG fields. Pass target to inspect one."})
+	s.Operations = append(s.Operations, session.Operation{Name: "game.check_resolutions", Effect: session.Command, Bind: true, Usage: resolutionsHelp})
 	s.Operations = append(s.Operations, lightingOperations...)
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.audio")
 		s.Operations = append(s.Operations,
 			session.Operation{Name: "game.audio", Effect: session.Read, Bind: true, Usage: "kaiju.game.audio{after=0} returns sources, events, cursor, historyLost and mixer. Optional id (entity ID or name), trigger and limit (1..500 sources). Events are the newest 128 Stage playback transitions."},
 			session.Operation{Name: "game.audio_mix", Effect: session.Command, Bind: true, Usage: "kaiju.game.audio_mix{music=0, sound=1, master=1} attenuates live game audio only. Optional linear levels 0..1. Use {reset=true} to clear diagnostic attenuation."})
-		s.Capabilities = append(s.Capabilities, "game.ui")
+		s.Capabilities = append(s.Capabilities, "game.ui", "game.hud")
+		s.Operations = append(s.Operations, session.Operation{Name: "game.hud", Effect: session.Read, Bind: true, Usage: "kaiju.game.hud{minContrast=4.5,margin=0} checks settled native UI labels including Go-built HUDs. Returns passed, checked, failures and warnings. Contrast is a layout estimate, not a pixel comparison. Optional margin uses window pixels."})
 		s.Operations = append(s.Operations, session.Operation{Name: "game.ui", Effect: session.Read, Bind: true, Usage: "kaiju.game.ui{asset='screenID',path='root/button',after=0} lists loaded .kui screens, focus, window-space centers and completed Go actions after a sequence. Optional instance, limit."})
 	}
+	s.Capabilities = append(s.Capabilities, "game.inspect_entity", "game.assert_entity", "game.assert_visible")
+	s.Operations = append(s.Operations, entityDiagnosticOperations...)
 	if build.Debug {
 		d.schemas = components.Registry(go_binding.CompiledSchemas)
 		s.Capabilities = append(s.Capabilities, components.Capability)
@@ -152,12 +156,18 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 			return targets[key], nil
 		}
 		return targets, nil
+	case "game.inspect_entity", "game.assert_entity", "game.assert_visible":
+		return b.entityDiagnostic(name, data)
 	case "game.audio", "game.audio_mix":
 		if build.Ai_driver {
 			return b.inspectAudio(name, data)
 		}
-	case "render.settings", "render.configure", "render.reset", "render.capabilities", "render.profile":
+	case "render.settings", "render.configure", "render.reset", "render.capabilities", "render.profile", "render.regression":
 		return b.render(name, a)
+	case "game.hud":
+		if build.Ai_driver {
+			return b.inspectHUD(data)
+		}
 	case "game.ui":
 		if build.Ai_driver {
 			return b.inspectUI(data)
@@ -181,6 +191,8 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 			}
 			ch <- session.Args{"configured": h.Input != nil, "frame": frame, "actions": states}
 		})
+	case "game.check_resolutions":
+		return b.checkResolutions(data)
 	case "game.checkpoint":
 		return b.checkpoint(data)
 	case "game.pause", "game.resume":

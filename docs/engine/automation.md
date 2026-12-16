@@ -82,6 +82,11 @@ Use `--attach --port 1337` to direct calls to an existing server. With `mcp --at
 
 ## Gameplay checkpoints
 
+See [visual and performance regression tests](visual_regression.md) for
+multi-resolution game captures, optional HUD validation, checkpoint
+regions and automated frame cost checks. Use [entity diagnostics](entity_diagnostics.md)
+to compare an actor's activation, prepared drawings and actual pixel contribution.
+
 Use `test` with `--launch` or `--attach` to compare a route against reviewed game states and screenshots. The [Velvet example](../examples/automation/velvet.lua) requires the Velvet / The Jade Job project. It pauses during movement, deliberately gets caught, retries, collects both keys and all three rubies, opens the vault and escapes with the opal. To use it, set `$project` to the Velvet project directory.
 
 ```powershell

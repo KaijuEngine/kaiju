@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"image"
 	"image/png"
 	"io"
 	"math"
@@ -70,6 +71,7 @@ func (c *checkpointOptions) processRoot(parent *os.Root, dir string, data any) e
 	}
 	states := session.Args{}
 	images := map[string][]byte{}
+	regions := map[string]image.Rectangle{}
 	seen := map[string]bool{}
 	remaining := aidriver.MaxCheckpointBytes
 	for name, v := range records {
@@ -92,6 +94,22 @@ func (c *checkpointOptions) processRoot(parent *os.Root, dir string, data any) e
 		cfg, err := png.DecodeConfig(bytes.NewReader(img))
 		if err != nil || cfg.Width > aidriver.MaxCheckpointSide || cfg.Height > aidriver.MaxCheckpointSide {
 			return fmt.Errorf("invalid image or dimensions for checkpoint %q", name)
+		}
+		if v, ok := state["region"]; ok {
+			raw, err := json.Marshal(v)
+			if err != nil {
+				return err
+			}
+			var region aidriver.CheckpointRegion
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(&region); err != nil {
+				return fmt.Errorf("checkpoint %s region: %w", name, err)
+			}
+			regions[name], err = region.Bounds(cfg.Width, cfg.Height)
+			if err != nil {
+				return fmt.Errorf("checkpoint %s: %w", name, err)
+			}
 		}
 		if c.update {
 			if _, err = png.Decode(bytes.NewReader(img)); err != nil {
@@ -162,7 +180,7 @@ func (c *checkpointOptions) processRoot(parent *os.Root, dir string, data any) e
 		if err == nil {
 			var rms float64
 			var changed int
-			diff, rms, changed, err = automation.CompareStudioPNGs(reference, img)
+			diff, rms, changed, err = automation.ComparePNGRegion(reference, img, regions[name])
 			if err == nil {
 				record["rms"] = rms
 				record["changedPixels"] = changed
