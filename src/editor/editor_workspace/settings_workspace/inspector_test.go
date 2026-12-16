@@ -1,12 +1,68 @@
 package settings_workspace
 
 import (
+	"bytes"
+	"html/template"
 	"reflect"
+	"strings"
 	"testing"
 
+	"golang.org/x/net/html"
+	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
 )
+
+func TestSettingsRowTooltips(t *testing.T) {
+	const secret = "private-test-value"
+	data := settingsWorkspaceData{
+		Project:    inspectorPage{"project", projectGroups(&project.Settings{ArchiveEncryptionKey: secret})},
+		Editor:     inspectorPage{"editor", editorGroups(&editor_settings.Settings{MCP: editor_settings.MCPSettings{APIKey: secret}})},
+		Workspaces: []workspaceRowData{{DisplayName: "Stage"}, {DisplayName: "Settings", IsRequired: true}},
+		Shortcuts: []shortcutSectionData{{Rows: []shortcutRowData{
+			{Label: "Save", Description: "Saves the current stage."}, {Label: "Custom action"},
+		}}},
+		Extensions: []editor_plugin.LuaExtension{{Name: "Global"}, {Name: "Local", Project: "test"}},
+		Plugins: []editor_plugin.PluginInfo{
+			{Config: editor_plugin.PluginConfig{Name: "Local"}},
+			{Config: editor_plugin.PluginConfig{Name: "Git", GitModule: "example.com/plugin"}},
+		},
+	}
+	page, err := template.ParseFiles("../../editor_embedded_content/editor_content/" + uiFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := page.Execute(&buf, data); err != nil {
+		t.Fatal(err)
+	}
+	tree, err := html.Parse(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := range tree.Descendants() {
+		if n.Data != "div" {
+			continue
+		}
+		var title, class string
+		for _, a := range n.Attr {
+			switch a.Key {
+			case "title":
+				title = a.Val
+			case "class":
+				class = a.Val
+			}
+		}
+		for _, c := range strings.Fields(class) {
+			switch c {
+			case "propertyRow", "listRow", "shortcutRow", "actionRow":
+				if strings.TrimSpace(title) == "" || strings.Contains(title, secret) {
+					t.Errorf("missing tooltip or exposed secret on %s", class)
+				}
+			}
+		}
+	}
+}
 
 // The same path drives display, search and writeback. Check that every
 // editable field is represented exactly once and still has its original type.

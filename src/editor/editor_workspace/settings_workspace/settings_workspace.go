@@ -53,6 +53,7 @@ type editorWorkspaceController interface {
 
 type SettingsWorkspace struct {
 	common_workspace.CommonWorkspace
+	tooltips            common_workspace.RowTooltips
 	page                string
 	collapsed           map[string]bool
 	editor              editor_workspace.WorkspaceEditorInterface
@@ -102,6 +103,7 @@ func (w *SettingsWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterf
 	if err := w.CommonWorkspace.InitializeWithUI(host, uiFile, w.uiData(), w.funcMap()); err != nil {
 		return err
 	}
+	w.tooltips.Init(&w.UiMan)
 	w.reloadedUI()
 	w.editor.Events().OnContentRemoved.Add(func(ids []string) {
 		for i := range ids {
@@ -118,7 +120,13 @@ func (w *SettingsWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterf
 func (w *SettingsWorkspace) Shutdown() {
 	defer tracing.NewRegion("SettingsWorkspace.Shutdown").End()
 	w.stopShortcutCapture()
+	w.tooltips = common_workspace.RowTooltips{}
 	w.CommonShutdown()
+}
+
+func (w *SettingsWorkspace) Blur() {
+	w.tooltips.Hide()
+	w.CommonWorkspace.Blur()
 }
 
 func (w *SettingsWorkspace) IsFocusedOnInput() bool {
@@ -145,6 +153,7 @@ func (w *SettingsWorkspace) Open() {
 func (w *SettingsWorkspace) Close() {
 	defer tracing.NewRegion("SettingsWorkspace.Close").End()
 	w.stopShortcutCapture()
+	w.tooltips.Hide()
 	w.maskSecrets()
 	w.CommonClose()
 	s := w.projectSettings.VirtualizedGeometry.Normalized()
@@ -547,6 +556,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 
 func (w *SettingsWorkspace) reloadedUI() {
 	defer tracing.NewRegion("SettingsWorkspace.reloadedUI").End()
+	w.tooltips.Bind(w.Doc, "propertyRow", "listRow", "shortcutRow", "actionRow")
 	w.reloadRequested = false
 	if w.collapsed == nil {
 		w.collapsed = make(map[string]bool)

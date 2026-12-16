@@ -164,13 +164,17 @@ func (w *SettingsWorkspace) showInputMap() {
 		picker.SetAttribute("data-source", b.source)
 		controls.ClearOptions()
 		var options []string
+		row := w.element("bindingControlRow")
 		switch b.source {
 		case "Button":
 			options = hid.ButtonNames()
+			row.SetAttribute("title", "Chooses the button on the selected gamepad. Holding it contributes the binding’s scale to the action.")
 		case "Axis":
 			options = hid.AxisNames()
+			row.SetAttribute("title", "Chooses the stick axis or trigger on the selected gamepad. Deadzone and scale adjust its analog value.")
 		default:
 			options = hid.KeyboardNames()
+			row.SetAttribute("title", "Chooses the keyboard key for this binding. Holding it contributes the binding’s scale to the action.")
 		}
 		for _, name := range options {
 			controls.AddOption(name, name)

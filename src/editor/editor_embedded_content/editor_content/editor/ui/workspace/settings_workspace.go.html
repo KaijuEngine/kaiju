@@ -10,7 +10,7 @@
 		<div class="rows" id="{{.ID}}Rows">
 			{{range .Fields}}
 			<div class="propertyRow settingRow" data-search="{{$.ID}} {{$group.Title}} {{.Label}} {{.Path}} {{.Help}}"
-				data-label="{{.Label}}" data-help="{{.Help}}" onmouseenter="fieldHelp">
+				data-label="{{.Label}}" title="{{.Help}}" onmouseenter="fieldHelp">
 				<label class="fieldLabel" for="{{.Path}}">{{.Label}}</label>
 				<div class="control">
 					{{if eq .Kind "checkbox"}}
@@ -189,7 +189,7 @@
 					{{template "groups" .Project}}
 					{{template "groups" .Editor}}
 					<div class="page" id="inputSettingsBox">
-						<div class="toolbar listRow" data-search="Input actions keyboard key bindings gamepad controller button axis deadzone scale repeat gameplay">
+						<div class="toolbar listRow" title="Add a game action, reload saved actions to discard edits, or save the whole action map. Rebuild the game to use saved changes." data-search="Input actions keyboard key bindings gamepad controller button axis deadzone scale repeat gameplay">
 							<div class="toolbarText">Game controls</div>
 							<button id="newInputAction" onclick="editInputMap">Add action</button>
 							<button id="reloadInputMap" title="Discard edits and reload saved actions" onclick="editInputMap">Reload</button>
@@ -198,49 +198,49 @@
 						<div id="inputStatus" class="hint">Game controls</div>
 						<div id="emptyInputMap" class="hint">Add an action, give it a name and choose at least one binding.</div>
 						<div id="actionForm">
-							<div class="propertyRow">
+							<div class="propertyRow" title="Chooses the game action to edit. Remove deletes the selected action and all its bindings from the draft.">
 								<label for="gameActions">Action</label>
 								<select id="gameActions" onchange="editInputMap"></select>
 								<button id="removeAction" title="Remove this action and all its bindings" onclick="editInputMap">Remove</button>
 							</div>
-							<div class="propertyRow">
+							<div class="propertyRow" title="Sets the unique, case-sensitive name the game reads through host.Input. Update references in Go if you rename the action.">
 								<label for="gameActionName">Name in Go</label>
 								<input type="text" id="gameActionName" onchange="inputChanged" />
 							</div>
-							<div class="propertyRow">
+							<div class="propertyRow" title="Sets the wait in seconds before a held action first repeats. Zero uses the repeat interval.">
 								<label for="repeatDelay">Repeat delay (s)</label>
 								<input type="text" id="repeatDelay" onchange="inputChanged" />
 							</div>
-							<div class="propertyRow">
+							<div class="propertyRow" title="Sets the seconds between repeats while the action stays held. Set both repeat times to zero to disable repeats.">
 								<label for="repeatInterval">Repeat interval (s)</label>
 								<input type="text" id="repeatInterval" onchange="inputChanged" />
 							</div>
 							<div class="hint">Set both times to zero to disable repeat. A zero delay uses the interval.</div>
-							<div class="toolbar">
+							<div class="toolbar actionRow" title="Adds a keyboard key, gamepad button or analog axis to this action. The game adds their values together and limits the result to −1 through 1.">
 								<div class="toolbarText">Bindings</div>
 								<button id="addKey" onclick="editInputMap">+ Key</button>
 								<button id="addButton" onclick="editInputMap">+ Button</button>
 								<button id="addAxis" onclick="editInputMap">+ Axis</button>
 							</div>
 							<div id="bindingForm">
-								<div class="propertyRow">
+								<div class="propertyRow" title="Selects one input assigned to this action. Remove deletes only that binding. Keep at least one binding to save the action.">
 									<label for="gameBindings">Binding</label>
 									<select id="gameBindings" onchange="editInputMap"></select>
 									<button id="removeBinding" onclick="editInputMap">Remove</button>
 								</div>
-								<div class="propertyRow">
+								<div class="propertyRow" id="bindingControlRow" title="Chooses the physical control that contributes to this action.">
 									<label id="controlLabel" for="bindingControl">Key</label>
 									<select id="bindingControl" onchange="inputChanged"></select>
 								</div>
-								<div class="propertyRow" id="padRow">
+								<div class="propertyRow" title="Selects which gamepad supplies this binding. Use 0 for the first controller through 7 for the eighth." id="padRow">
 									<label for="gamepadDevice">Gamepad index</label>
 									<input type="text" id="gamepadDevice" onchange="inputChanged" />
 								</div>
-								<div class="propertyRow" id="deadzoneRow">
+								<div class="propertyRow" title="Ignores axis movement at or below this magnitude, then rescales the remaining range to full travel. Use a value from 0 up to, but below, 1." id="deadzoneRow">
 									<label for="bindingDeadzone">Deadzone</label>
 									<input type="text" id="bindingDeadzone" onchange="inputChanged" />
 								</div>
-								<div class="propertyRow">
+								<div class="propertyRow" title="Multiplies this binding’s contribution before combining it with the others. A negative value reverses direction. Zero defaults to 1.">
 									<label for="bindingScale">Scale</label>
 									<input type="text" id="bindingScale" onchange="inputChanged" />
 								</div>
@@ -251,7 +251,7 @@
 					<div class="page" id="workspaceSettingsBox">
 						<div class="hint">Choose which workspace tabs appear and in what order. Changes apply immediately.</div>
 						{{range $i, $w := .Workspaces}}
-						<div class="listRow" data-search="Workspaces {{$w.DisplayName}} {{$w.ID}}">
+						<div class="listRow" title="{{if $w.IsRequired}}The {{$w.DisplayName}} workspace must stay enabled.{{else}}Enables or disables the {{$w.DisplayName}} workspace and its tab across projects.{{end}} The arrows move the tab earlier or later immediately." data-search="Workspaces {{$w.DisplayName}} {{$w.ID}}">
 							<div class="listName">{{$w.DisplayName}}</div>
 							{{if $w.IsRequired}}
 							<span class="muted">Required</span>
@@ -264,7 +264,7 @@
 						{{end}}
 					</div>
 					<div class="page" id="keyboardSettingsBox">
-						<div class="toolbar">
+						<div class="toolbar actionRow" title="Reset restores all default shortcuts. Export writes your bindings to a JSON file. Import replaces your shortcut profile with one from a file.">
 							<div class="toolbarText">Shortcut profile</div>
 							<button onclick="resetShortcuts">Reset</button>
 							<button onclick="exportShortcuts">Export</button>
@@ -275,7 +275,7 @@
 							<div class="subheading">{{$s.Name}}</div>
 							<div class="shortcutList">
 								{{range $r := $s.Rows}}
-								<div class="shortcutRow" data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
+								<div class="shortcutRow" title="{{if $r.Description}}{{$r.Description}}{{else}}Assigns a shortcut to {{$r.Label}}.{{end}} Click a shortcut to replace it, + to add another or × to clear all bindings for this action." data-action="{{$r.Action}}" data-workspace="{{$r.Workspace}}" data-search="{{$s.Name}} {{$r.Workspace}} {{$r.Label}} {{$r.Action}} {{$r.Description}}">
 									<div class="action">
 										<div class="actionName">{{$r.Label}}</div>
 										<div class="actionId">{{$r.Action}}</div>
@@ -296,11 +296,11 @@
 						{{end}}
 					</div>
 					<div class="page" id="pluginSettingsBox">
-						<div class="toolbar">
+						<div class="toolbar actionRow" title="Opens the editor’s global plugins folder, shared across projects.">
 							<div class="toolbarText">Lua extensions</div>
 							<button onclick="clickOpenPlugins">Global folder</button>
 						</div>
-						<div class="listRow" data-search="Plugins Lua extensions GitHub install repository URL project local lock">
+						<div class="listRow" title="Installs a Lua extension from a public GitHub URL. Select project only to pin it in extensions.lock and allow a local folder as the source." data-search="Plugins Lua extensions GitHub install repository URL project local lock">
 							<div class="listName">
 								<div class="toolbar">
 									<input id="luaPluginUrl" type="text" placeholder="https://github.com/author/extension" />
@@ -315,7 +315,7 @@
 						</div>
 						{{if .ExtensionError}}<div class="extensionError">{{.ExtensionError}}</div>{{end}}
 						{{range $i, $p := .Extensions}}
-						<div class="listRow pluginEntry" data-search="Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
+						<div class="listRow pluginEntry" title="{{if $p.Project}}Approves or disables this revision of {{$p.Name}} for this project on this computer. Review the files before enabling it.{{else}}Enables or disables {{$p.Name}} for all projects on this computer and reloads Lua extensions.{{end}}" data-search="Plugins Lua extensions {{$p.ID}} {{$p.Name}} {{$p.Author}} {{$p.Description}}">
 							<div class="listName">
 								<div class="pluginName">{{$p.Name}}</div>
 								{{if $p.Description}}<div>{{$p.Description}}</div>{{end}}
@@ -326,13 +326,13 @@
 							<label for="luaExtension{{$i}}" class="state">Enabled</label>
 						</div>
 						{{end}}
-						<div class="toolbar">
+						<div class="toolbar actionRow" title="Rebuilds the editor with the enabled native Go plugins. Recompile after changing their source or enabled state.">
 							<div class="toolbarText">Native Go plugins</div>
 							<button onclick="recompileEditor">Recompile editor</button>
 						</div>
 						<div class="hint">Native plugins run with full editor access. Recompile after editing a plugin or changing which plugins are enabled.</div>
 						{{range $i, $p := .Plugins}}
-						<div class="listRow pluginEntry" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
+						<div class="listRow pluginEntry" title="{{if $p.Config.GitModule}}Turning off {{$p.Config.Name}} removes the Git plugin from storage. Add its URL again to restore it.{{else}}Includes {{$p.Config.Name}} in the next editor build when enabled. Recompile the editor to apply the change.{{end}}" data-search="Plugins {{$p.Config.Name}} {{$p.Config.Author}} {{$p.Config.Description}}">
 							<div class="listName">
 								<div class="pluginName">{{$p.Config.Name}}</div>
 								<div>{{$p.Config.Description}}</div>
@@ -343,7 +343,7 @@
 							<label for="plugin{{$i}}" class="state">Enabled</label>
 						</div>
 						{{end}}
-						<div class="listRow" data-search="Plugins Add from Git repository URL">
+						<div class="listRow" title="Enter a public Git repository URL to add a native Go plugin. Adding it rebuilds and restarts the editor with the plugin enabled." data-search="Plugins Add from Git repository URL">
 							<div class="listName">
 								<div class="subheading">Add a native Go plugin from Git</div>
 								<div class="toolbar">

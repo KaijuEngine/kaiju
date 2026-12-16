@@ -248,7 +248,7 @@ func testLightingTooltips(host *engine.Host) {
 		if err != nil {
 			panic(err)
 		}
-		point, width := assetTooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20)))
+		point, width := tooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20)))
 		if width == 0 || width > int(win.ScalePixels(340)) {
 			_ = writeScreenshotImage(img, screenshot)
 			panic(fmt.Sprintf("expected wrapped row tooltip, got width %d", width))

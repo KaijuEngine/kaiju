@@ -108,7 +108,8 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/lighting_workspace.go.html", map[string]any{"Shadows": numbers, "Sky": skyNumbers, "Forms": forms, "Passes": lighting.CameraStack{}, "Controls": matrix.Vec4{}}, callbacks); err != nil {
 		return err
 	}
-	w.tooltips.Init(&w.UiMan, w.Doc)
+	w.tooltips.Init(&w.UiMan)
+	w.tooltips.Bind(w.Doc, "propertyRow")
 	options := func(id string, labels, values []string) {
 		s := w.el(id).UI.ToSelect()
 		for i, label := range labels {

@@ -24,7 +24,74 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
-func init() { tests["settings-inputs"] = testSettingsInputs }
+func init() {
+	tests["settings-inputs"] = testSettingsInputs
+	tests["settings-tooltips"] = testSettingsTooltips
+}
+
+func testSettingsTooltips(host *engine.Host) {
+	ed, err := newWorkspaceTestEditor(host)
+	if err != nil {
+		panic(err)
+	}
+	ed.actions = editor_action.NewService()
+	w := new(settings_workspace.SettingsWorkspace)
+	if err := w.Initialize(ed); err != nil {
+		panic(err)
+	}
+	w.Open()
+	host.Updater.AddUpdate(func(float64) { w.Update(.05) })
+	get := func(id string) *document.Element {
+		e, ok := w.Doc.GetElementById(id)
+		if !ok || !e.UI.IsActive() {
+			panic("missing Settings element " + id)
+		}
+		return e
+	}
+	if err := os.MkdirAll(".cache/settings", 0755); err != nil {
+		panic(err)
+	}
+	check := func(path string) {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err := writeScreenshotImage(img, path); err != nil {
+			panic(err)
+		}
+		win := host.Window
+		if _, width := tooltipBorder(img, win.Mouse.ScreenPosition(), int(win.ScalePixels(20))); width == 0 {
+			panic("missing Settings tooltip in " + path)
+		}
+	}
+	host.RunAfterFrames(10, func() { get("navEditor").UI.ExecuteEvent(ui.EventTypeClick) })
+	host.RunAfterFrames(16, func() { moveToPaintedCenter(host, get("RefreshRate").UI) })
+	doc := w.Doc
+	host.RunAfterFrames(30, func() {
+		check(".cache/settings/tooltip.png")
+		row := get("RefreshRate")
+		for row != nil && !row.HasClass("settingRow") {
+			row = row.Parent.Value()
+		}
+		if text := get("helpText").InnerLabel().Text(); row == nil || text == "" || text != row.Attribute("title") {
+			panic("Settings footer and tooltip disagree")
+		}
+		get("navPlugins").UI.ExecuteEvent(ui.EventTypeClick)
+		w.RequestReload()
+	})
+	host.RunAfterFrames(38, func() {
+		if doc == w.Doc {
+			panic("expected a new Settings document")
+		}
+		moveToPaintedCenter(host, get("projectLua").UI)
+	})
+	host.RunAfterFrames(52, func() {
+		check(".cache/settings/plugin-tooltip.png")
+		w.Shutdown()
+		ed.cleanup()
+		os.Exit(0)
+	})
+}
 
 type settingsExtensionEditor struct {
 	*workspaceTestEditor

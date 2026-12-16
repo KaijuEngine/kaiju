@@ -37,6 +37,12 @@ func testSettingsActions(host *engine.Host) {
 	}
 	click := func(id string) { get(id).ExecuteEvent(ui.EventTypeClick) }
 	set := func(id, value string) { get(id).ToInput().SetText(value) }
+	checkControlHelp := func(want string) {
+		row, _ := w.Doc.GetElementById("bindingControlRow")
+		if !strings.Contains(row.Attribute("title"), want) {
+			panic("binding tooltip did not follow the input type")
+		}
+	}
 	host.RunAfterFrames(5, func() {
 		click("navInput")
 		click("newInputAction")
@@ -44,10 +50,13 @@ func testSettingsActions(host *engine.Host) {
 		set("repeatDelay", "0.35")
 		set("repeatInterval", "0.08")
 		click("addKey")
+		checkControlHelp("keyboard")
 		get("bindingControl").ToSelect().PickOptionByLabel("d")
 		click("addButton")
+		checkControlHelp("button")
 		get("bindingControl").ToSelect().PickOptionByLabel("right")
 		click("addAxis")
+		checkControlHelp("analog")
 		set("bindingScale", "-1")
 		set("gamepadDevice", "1")
 		set("bindingDeadzone", "1")

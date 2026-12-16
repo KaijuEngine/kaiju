@@ -9,6 +9,7 @@
 package integration_testing
 
 import (
+	"image"
 	"os"
 
 	"kaijuengine.com/editor/editor_action"
@@ -16,6 +17,7 @@ import (
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
+	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
@@ -23,7 +25,37 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/matrix"
 )
+
+func isTooltipEdge(img *image.RGBA, x, y int) bool {
+	p := img.RGBAAt(x, y)
+	return (matrix.Color8{p.R, p.G, p.B, 255}).Similar(editor_theme.Edge.AsColor8(), 6)
+}
+
+// Look for the horizontal border and dark padding. The tooltip can flip
+// horizontally or vertically to stay inside the window.
+func tooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Point, int) {
+	for _, dx := range []int{1, -1} {
+		x := int(cursor.X()) + dx*gap
+		for _, dy := range []int{1, -1} {
+			for offset := -2; offset <= 2; offset++ {
+				y := int(cursor.Y()) + dy*gap + offset
+				if img.RGBAAt(x, y+dy*4).R > 80 {
+					continue
+				}
+				width := 0
+				for width < img.Bounds().Dx() && isTooltipEdge(img, x+dx*width, y) {
+					width++
+				}
+				if width >= 60 {
+					return image.Pt(x+dx*(width-5), y), width
+				}
+			}
+		}
+	}
+	return image.Point{}, 0
+}
 
 type workspaceTestEditor struct {
 	host           *engine.Host

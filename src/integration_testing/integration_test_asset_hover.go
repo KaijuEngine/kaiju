@@ -14,7 +14,6 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/matrix"
 )
 
 func init() {
@@ -94,7 +93,7 @@ func testAssetHover(host *engine.Host, workspace string) {
 				}
 			}
 			if target != nil {
-				p, width := assetTooltipBorder(img, host.Window.Mouse.ScreenPosition(), int(host.Window.ScalePixels(20)))
+				p, width := tooltipBorder(img, host.Window.Mouse.ScreenPosition(), int(host.Window.ScalePixels(20)))
 				if width == 0 {
 					fail("no tooltip rendered beside the pointer")
 				}
@@ -115,31 +114,4 @@ func testAssetHover(host *engine.Host, workspace string) {
 			}
 		})
 	}
-}
-
-func isTooltipEdge(img *image.RGBA, x, y int) bool {
-	p := img.RGBAAt(x, y)
-	return (matrix.Color8{p.R, p.G, p.B, 255}).Similar(editor_theme.Edge.AsColor8(), 6)
-}
-
-// Look for the tooltip's horizontal border and dark padding. Near the
-// bottom edge of the window the tooltip ends above the pointer instead.
-func assetTooltipBorder(img *image.RGBA, cursor matrix.Vec2, gap int) (image.Point, int) {
-	x := int(cursor.X()) + gap
-	for _, side := range []int{1, -1} {
-		for dy := -2; dy <= 2; dy++ {
-			y := int(cursor.Y()) + side*gap + dy
-			if img.RGBAAt(x, y+side*4).R > 80 {
-				continue
-			}
-			width := 0
-			for x+width < img.Bounds().Max.X && isTooltipEdge(img, x+width, y) {
-				width++
-			}
-			if width >= 60 {
-				return image.Pt(x+width-5, y), width
-			}
-		}
-	}
-	return image.Point{}, 0
 }

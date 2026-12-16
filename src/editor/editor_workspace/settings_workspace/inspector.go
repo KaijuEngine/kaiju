@@ -51,21 +51,21 @@ func (f inspectorField) Kind() string {
 func projectGroups(p *project.Settings) []inspectorGroup {
 	return []inspectorGroup{
 		{"general", "General", []inspectorField{
-			{"Name", "Project name", "The display name for this project.", p.Name, ""},
-			{"EntryPointStage", "Entry point stage", "The stage to load when the game starts.", p.EntryPointStage, ""},
-			{"ArchiveEncryptionKey", "Archive encryption key", "Optional key used to encrypt the game archive.", p.ArchiveEncryptionKey, ""},
-			{"MaterialQuality", "Material quality", "Leave blank for authored materials. Enter Desktop, Handheld or Mobile to package approved alternatives.", p.MaterialQuality, ""},
+			{"Name", "Project name", "Sets the project name shown in the editor and the game title generated for builds.", p.Name, ""},
+			{"EntryPointStage", "Entry point stage", "Chooses the stage the game loads at startup. Select None to clear the entry point.", p.EntryPointStage, ""},
+			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
+			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 		}},
 		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{
-			{"VirtualizedGeometry.Enabled", "Enabled by default", "Prepare supported static meshes automatically. Change individual assets in Content. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},
-			{"VirtualizedGeometry.MinimumTriangles", "Minimum triangles", "Minimum triangle count for automatic processing. Explicitly enabled meshes can be smaller.", p.VirtualizedGeometry.MinimumTriangles, ""},
-			{"VirtualizedGeometry.PixelError", "Target screen error", "Lower values preserve more detail. Each viewport uses its own resolution and projection.", p.VirtualizedGeometry.PixelError, "px"},
-			{"VirtualizedGeometry.MemoryBudgetMiB", "Geometry memory budget", "Memory available for streamed detail across all views. Maximum 1024 MiB.", p.VirtualizedGeometry.MemoryBudgetMiB, "MiB"},
-			{"VirtualizedGeometry.UploadBudgetMiB", "Upload budget per frame", "Limits the amount of new geometry detail uploaded in a frame.", p.VirtualizedGeometry.UploadBudgetMiB, "MiB"},
+			{"VirtualizedGeometry.Enabled", "Enabled by default", "Automatically prepares compatible static meshes for streamed detail. Per-asset choices in Content take priority. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},
+			{"VirtualizedGeometry.MinimumTriangles", "Minimum triangles", "Sets the smallest triangle count that qualifies for automatic streaming. Explicitly enabled meshes can be smaller. Values below 1 use 8192.", p.VirtualizedGeometry.MinimumTriangles, ""},
+			{"VirtualizedGeometry.PixelError", "Target screen error", "Sets the target error in screen pixels for each view. Lower values preserve finer mesh detail. Values at or below zero use 1 pixel.", p.VirtualizedGeometry.PixelError, "px"},
+			{"VirtualizedGeometry.MemoryBudgetMiB", "Geometry memory budget", "Limits memory for streamed geometry detail across all views. The maximum is 1024 MiB. Values below 1 use 128 MiB.", p.VirtualizedGeometry.MemoryBudgetMiB, "MiB"},
+			{"VirtualizedGeometry.UploadBudgetMiB", "Upload budget per frame", "Limits new geometry detail uploaded per frame. Higher values load detail faster. Values below 1 use 2 MiB, capped by the memory budget.", p.VirtualizedGeometry.UploadBudgetMiB, "MiB"},
 		}},
 		{"android", "Android", []inspectorField{
-			{"Android.RootProjectName", "Root project name", "The root project name used by the Android build.", p.Android.RootProjectName, ""},
-			{"Android.ApplicationId", "Application ID", "Unique Android package identifier, such as com.example.game.", p.Android.ApplicationId, ""},
+			{"Android.RootProjectName", "Root project name", "Sets the Gradle root project name and the app name displayed on Android.", p.Android.RootProjectName, ""},
+			{"Android.ApplicationId", "Application ID", "Sets the Android app identifier, namespace and activity package. Use a unique name such as com.example.game.", p.Android.ApplicationId, ""},
 		}},
 	}
 }
@@ -73,52 +73,52 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 	return []inspectorGroup{
 		{"display", "Display", []inspectorField{
-			{"RefreshRate", "Refresh rate", "Target frame rate for the editor.", e.RefreshRate, "fps"},
-			{"UseBatteryRefreshRate", "Use battery refresh rate", "Use a separate frame rate on battery power.", e.UseBatteryRefreshRate, ""},
-			{"BatteryRefreshRate", "Battery refresh rate", "Target frame rate on battery power.", e.BatteryRefreshRate, "fps"},
+			{"RefreshRate", "Refresh rate", "Caps the editor at up to 320 fps unless the battery rate applies. Zero removes the cap.", e.RefreshRate, "fps"},
+			{"UseBatteryRefreshRate", "Use battery refresh rate", "Switches to the battery frame rate when the computer runs on battery power. Turn off to use the normal rate on all power sources.", e.UseBatteryRefreshRate, ""},
+			{"BatteryRefreshRate", "Battery refresh rate", "Caps the editor frame rate on battery power when the override is enabled. Zero removes the cap. The maximum is 320 fps.", e.BatteryRefreshRate, "fps"},
 		}},
 		{"interface", "Interface", []inspectorField{
-			{"UIScrollSpeed", "UI scroll speed", "Controls how fast panels scroll.", e.UIScrollSpeed, ""},
-			{"ShowGrid", "Show viewport grid", "Show the placement grid in the viewport.", e.ShowGrid, ""},
-			{"UseSystemFileBrowser", "Use system file browser", "Open the operating system’s file picker by default.", e.UseSystemFileBrowser, ""},
-			{"ShowFirstTimePopups", "Show first-time tips", "Show introductory tips in new projects.", e.ShowFirstTimePopups, ""},
+			{"UIScrollSpeed", "UI scroll speed", "Multiplies mouse wheel movement when scrolling editor panels. Larger values scroll farther per step. Zero uses 1.", e.UIScrollSpeed, ""},
+			{"ShowGrid", "Show viewport grid", "Shows or hides the placement grid in the editor viewport. Snapping works independently.", e.ShowGrid, ""},
+			{"UseSystemFileBrowser", "Use system file browser", "Uses the operating system’s file and folder picker where available. Turn off to use Kaiju’s built-in browser.", e.UseSystemFileBrowser, ""},
+			{"ShowFirstTimePopups", "Show first-time tips", "Shows introductory prompts in the editor, including the getting-started tips in Stage.", e.ShowFirstTimePopups, ""},
 		}},
 		{"camera", "Camera", []inspectorField{
-			{"EditorCamera.ZoomSpeed", "Zoom speed", "Controls how fast the camera zooms.", e.EditorCamera.ZoomSpeed, ""},
-			{"EditorCamera.FlySpeed", "Fly speed", "Camera movement speed in fly mode.", e.EditorCamera.FlySpeed, ""},
-			{"EditorCamera.FlyBoostMultiplier", "Fly boost multiplier", "Speed multiplier while boosting.", e.EditorCamera.FlyBoostMultiplier, "×"},
-			{"EditorCamera.FlyXSensitivity", "Fly X sensitivity", "Horizontal mouse sensitivity in fly mode.", e.EditorCamera.FlyXSensitivity, ""},
-			{"EditorCamera.FlyYSensitivity", "Fly Y sensitivity", "Vertical mouse sensitivity in fly mode.", e.EditorCamera.FlyYSensitivity, ""},
+			{"EditorCamera.ZoomSpeed", "Zoom speed", "Limits how much mouse wheel input the viewport uses for zoom in one update. Lower values soften large scroll steps.", e.EditorCamera.ZoomSpeed, ""},
+			{"EditorCamera.FlySpeed", "Fly speed", "Sets the base movement speed in world units per second in fly mode. The wheel adjusts it while flying. Values at or below zero use 10.", e.EditorCamera.FlySpeed, ""},
+			{"EditorCamera.FlyBoostMultiplier", "Fly boost multiplier", "Multiplies fly speed while Shift is held. Use 1 for unchanged speed. Values at or below zero use 4.", e.EditorCamera.FlyBoostMultiplier, "×"},
+			{"EditorCamera.FlyXSensitivity", "Fly X sensitivity", "Sets how many degrees the camera turns per unit of horizontal mouse movement in fly mode. Negative values reverse the direction.", e.EditorCamera.FlyXSensitivity, ""},
+			{"EditorCamera.FlyYSensitivity", "Fly Y sensitivity", "Sets how many degrees the camera tilts per unit of vertical mouse movement in fly mode. Negative values reverse the direction.", e.EditorCamera.FlyYSensitivity, ""},
 		}},
 		{"gizmo", "Transform gizmos", []inspectorField{
-			{"Gizmo.Size", "Handle length", "Length of a full axis in the active viewport (60–220).", e.Gizmo.Size, "px"},
-			{"Gizmo.Thickness", "Line thickness", "Width of shafts and rings (1–8).", e.Gizmo.Thickness, "px"},
-			{"Gizmo.HitRadius", "Hit radius", "Distance on either side of a handle that accepts a click (4–20).", e.Gizmo.HitRadius, "px"},
-			{"Gizmo.Opacity", "Opacity", "Visibility of the gizmo (0.2–1).", e.Gizmo.Opacity, ""},
-			{"Gizmo.Animation", "Animation strength", "Hover and expansion animation (0–1). Use zero for instant transitions.", e.Gizmo.Animation, ""},
+			{"Gizmo.Size", "Handle length", "Sets the on-screen length of a transform axis from the pivot to its tip, between 60 and 220 pixels.", e.Gizmo.Size, "px"},
+			{"Gizmo.Thickness", "Line thickness", "Sets the visible width of transform shafts and rotation rings, from 1 to 8 pixels. Hit radius controls how easy they are to select.", e.Gizmo.Thickness, "px"},
+			{"Gizmo.HitRadius", "Hit radius", "Sets how far on either side of a handle a click can land and still select it. Increase from 4 to 20 pixels for easier picking.", e.Gizmo.HitRadius, "px"},
+			{"Gizmo.Opacity", "Opacity", "Sets the opacity of transform handles. At 0.2 they are faint and at 1 they are fully opaque.", e.Gizmo.Opacity, ""},
+			{"Gizmo.Animation", "Animation strength", "Controls how long handle highlighting and expansion take. Zero makes changes instant and 1 gives the full transition.", e.Gizmo.Animation, ""},
 		}},
 		{"snapping", "Snapping", []inspectorField{
-			{"Snapping.TranslateIncrement", "Translate increment", "Distance per translation step when snapping.", e.Snapping.TranslateIncrement, ""},
-			{"Snapping.RotateIncrement", "Rotate increment", "Angle per rotation step when snapping.", e.Snapping.RotateIncrement, "°"},
-			{"Snapping.ScaleIncrement", "Scale increment", "Amount per scale step when snapping.", e.Snapping.ScaleIncrement, ""},
+			{"Snapping.TranslateIncrement", "Translate increment", "Sets the distance in world units per snapped move. Hold Ctrl or Command while dragging a move handle to snap.", e.Snapping.TranslateIncrement, ""},
+			{"Snapping.RotateIncrement", "Rotate increment", "Sets the angle in degrees per snapped turn. Hold Ctrl or Command while dragging a rotation ring to snap.", e.Snapping.RotateIncrement, "°"},
+			{"Snapping.ScaleIncrement", "Scale increment", "Sets the change in scale per step when snapping. Hold Ctrl or Command while dragging a scale handle to snap.", e.Snapping.ScaleIncrement, ""},
 		}},
 		{"external", "External editors", []inspectorField{
-			{"CodeEditor", "Code editor", "Command or path to the source code editor.", e.CodeEditor, ""},
-			{"ImageEditor", "Image editor", "Command or path to the image editor.", e.ImageEditor, ""},
-			{"MeshEditor", "Mesh editor", "Command or path to the mesh editor.", e.MeshEditor, ""},
-			{"AudioEditor", "Audio editor", "Command or path to the audio editor.", e.AudioEditor, ""},
+			{"CodeEditor", "Code editor", "Sets the command used to open the project and source files. The editor appends the folder or file path to the command.", e.CodeEditor, ""},
+			{"ImageEditor", "Image editor", "Sets the external program that opens a texture’s source image from Content. Enter its command or executable path.", e.ImageEditor, ""},
+			{"MeshEditor", "Mesh editor", "Sets the external program that opens a mesh’s source file from Content. Enter its command or executable path.", e.MeshEditor, ""},
+			{"AudioEditor", "Audio editor", "Sets the external program that opens music and sound source files from Content. Enter its command or executable path.", e.AudioEditor, ""},
 		}},
 		{"build", "Build tools", []inspectorField{
-			{"BuildTools.AndroidNDK", "Android NDK", "Path to the Android Native Development Kit.", e.BuildTools.AndroidNDK, ""},
-			{"BuildTools.JavaHome", "Java home", "Path to the Java installation.", e.BuildTools.JavaHome, ""},
+			{"BuildTools.AndroidNDK", "Android NDK", "Points Android builds to the Native Development Kit directory containing the toolchain that compiles native game code.", e.BuildTools.AndroidNDK, ""},
+			{"BuildTools.JavaHome", "Java home", "Sets the Java installation directory used to run Gradle for Android builds. Select the JDK folder containing bin.", e.BuildTools.JavaHome, ""},
 		}},
 		{"api", "MCP", []inspectorField{
-			{"MCP.Enabled", "Enable MCP", "Listen on localhost at /mcp using bearer authentication.", e.MCP.Enabled, ""},
-			{"MCP.AllowSave", "Allow saving", "Allow scripts to save stages and UI files and import project assets.", e.MCP.AllowSave, ""},
-			{"MCP.AllowBuild", "Allow builds", "Let scripts compile project code.", e.MCP.AllowBuild, ""},
-			{"MCP.AllowLaunch", "Allow launching", "Let scripts launch the built game.", e.MCP.AllowLaunch, ""},
-			{"MCP.Port", "Port", "Port used by the editor MCP.", e.MCP.Port, ""},
-			{"MCP.APIKey", "API key", "Rotating this key invalidates the previous key.", e.MCP.APIKey, ""},
+			{"MCP.Enabled", "Enable MCP", "Starts or stops the editor’s local automation server at /mcp. Clients must authenticate with the API key.", e.MCP.Enabled, ""},
+			{"MCP.AllowSave", "Allow saving", "Allows connected automation clients to write project changes, including saving stages and UI files and importing assets.", e.MCP.AllowSave, ""},
+			{"MCP.AllowBuild", "Allow builds", "Allows connected automation clients to compile project code. Launching the result requires separate permission.", e.MCP.AllowBuild, ""},
+			{"MCP.AllowLaunch", "Allow launching", "Allows connected automation clients to start the game or a playtest. Actions that compile code also need build permission.", e.MCP.AllowLaunch, ""},
+			{"MCP.Port", "Port", "Sets the local port clients connect to for editor automation. Values outside 1–65535 use port 1337.", e.MCP.Port, ""},
+			{"MCP.APIKey", "API key", "Sets the bearer token clients use to connect. Rotate replaces the key immediately. A blank field generates a new key.", e.MCP.APIKey, ""},
 		}},
 	}
 }
@@ -154,14 +154,16 @@ func (w *SettingsWorkspace) refreshStages() {
 	sel.PickOptionWithoutEvent(selected)
 }
 
-func (w *SettingsWorkspace) Update(float64) {
+func (w *SettingsWorkspace) Update(dt float64) {
 	if w.IsBlurred || w.shortcutCapture != nil {
+		w.tooltips.Hide()
 		return
 	}
 	if w.reloadRequested && !w.isSettingKeybinding && (w.page == "plugin" || w.page == "keyboard" ||
 		w.element("settingsSearch").UI.ToInput().Text() != "") {
 		w.refreshPluginSettings()
 	}
+	w.tooltips.Update(dt)
 	kb := &w.Host.Window.Keyboard
 	if kb.HasCtrlOrMeta() && kb.KeyDown(hid.KeyboardKeyF) && !kb.HasAlt() && !kb.HasShift() {
 		search := w.element("settingsSearch").UI.ToInput()
@@ -185,7 +187,7 @@ func (w *SettingsWorkspace) setHelp(title, description string) {
 func (w *SettingsWorkspace) fieldHelp(e *document.Element) {
 	for ; e != nil; e = e.Parent.Value() {
 		if title := e.Attribute("data-label"); title != "" {
-			w.setHelp(title, e.Attribute("data-help"))
+			w.setHelp(title, e.Attribute("title"))
 			return
 		}
 	}

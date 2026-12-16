@@ -73,7 +73,7 @@ func (t *Tooltip) Hide() {
 	}
 }
 
-// RowTooltips reads the current title of the hovered property row. Markup
+// RowTooltips reads the current title of the hovered row. Markup
 // hover includes descendants, so moving onto a control keeps the same timer.
 type RowTooltips struct {
 	tip     Tooltip
@@ -82,19 +82,24 @@ type RowTooltips struct {
 	elapsed float64
 }
 
-func (t *RowTooltips) Init(man *ui.Manager, doc *document.Document) {
-	t.tip.Init(man)
+func (t *RowTooltips) Init(man *ui.Manager) { t.tip.Init(man) }
+
+// Bind once per document, reusing the manager's overlay across UI reloads.
+func (t *RowTooltips) Bind(doc *document.Document, classes ...string) {
+	t.Hide()
 	t.selects = doc.GetElementsByTagName("select")
-	for _, row := range doc.GetElementsByClass("propertyRow") {
-		row.UI.AddEvent(ui.EventTypeEnter, func() {
-			t.Hide()
-			t.row = row
-		})
-		row.UI.AddEvent(ui.EventTypeExit, func() {
-			if t.row == row {
+	for _, class := range classes {
+		for _, row := range doc.GetElementsByClass(class) {
+			row.UI.AddEvent(ui.EventTypeEnter, func() {
 				t.Hide()
-			}
-		})
+				t.row = row
+			})
+			row.UI.AddEvent(ui.EventTypeExit, func() {
+				if t.row == row {
+					t.Hide()
+				}
+			})
+		}
 	}
 }
 
