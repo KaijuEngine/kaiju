@@ -95,6 +95,7 @@ kaiju={
     session=op("session"),
     params=op("params"),
     help={search=help,describe=help},
+    describe=function(name) return call("operations.describe",{name=name}) end,
     stage={current=function() return stage end,components=op("stage.components")},
     assets={get=function(k) return call("assets.get",{id=k,name=k}) end,
             list=function(q) return call("assets.list",{query=q}) end},

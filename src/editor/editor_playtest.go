@@ -3,6 +3,7 @@ package editor
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -181,6 +182,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 	defer out.Close()
 	start := time.Now()
 	report := playtestReport{Profile: job.Profile, Settings: plan, Stage: job.Stage}
+	artifacts := &playtestArtifacts{root: fs.Root}
 	var log playtestLog
 	var game *automationGame
 	// Launch the exact verified executable while the build lock is held.
@@ -204,7 +206,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 		job.State = "testing"
 		job.PID = game.cmd.Process.Pid
 		ed.buildJobs.publish(*job)
-		report.Result, err = plan.execute(game.Handler, out)
+		report.Result, err = plan.execute(game.Handler, out, artifacts)
 		game.Close()
 	} else if report.BuildMS == 0 {
 		report.BuildMS = time.Since(start).Milliseconds()
@@ -222,6 +224,8 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 		return errors.Join(err, writeErr)
 	}
 	job.Report = dir + "/report.json"
+	artifacts.report = sha256.Sum256(raw)
+	job.artifacts = artifacts
 	err = errors.Join(err, writeCheckpoint(out, "game.log", log.snapshot()))
 	if err == nil {
 		slog.Info("playtest passed", "profile", job.Profile, "report", job.Report, "ms", job.DurationMS)
@@ -229,7 +233,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 	return err
 }
 
-func (p *playtestPlan) execute(call mcp.Handler, out *os.Root) (any, error) {
+func (p *playtestPlan) execute(call mcp.Handler, out *os.Root, artifacts *playtestArtifacts) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
 	setup := fmt.Sprintf("local g=kaiju.game local s=g.pause() g.resize{width=%d,height=%d}", p.Width, p.Height)
@@ -255,8 +259,8 @@ func (p *playtestPlan) execute(call mcp.Handler, out *os.Root) (any, error) {
 	if frameErr == nil {
 		if len(frame.PNG) == 0 {
 			frameErr = errors.New("game returned no final image")
-		} else {
-			frameErr = writeCheckpoint(out, "final.png", frame.PNG)
+		} else if frameErr = writeCheckpoint(out, "final.png", frame.PNG); frameErr == nil {
+			artifacts.final = sha256.Sum256(frame.PNG)
 		}
 	}
 	if data, ok := res.Data.(session.Args); ok && data["checkpoints"] != nil {
@@ -264,7 +268,10 @@ func (p *playtestPlan) execute(call mcp.Handler, out *os.Root) (any, error) {
 		if mkErr := out.Mkdir("frames", 0700); mkErr != nil {
 			return nil, errors.Join(err, frameErr, mkErr)
 		}
-		checks := checkpointOptions{update: true}
+		artifacts.frames = make(map[string][sha256.Size]byte)
+		checks := checkpointOptions{update: true, onSaved: func(name string, img []byte) {
+			artifacts.frames[name] = sha256.Sum256(img)
+		}}
 		if checkErr := checks.processRoot(out, "frames", res.Data); checkErr != nil {
 			return nil, errors.Join(err, frameErr, checkErr)
 		}

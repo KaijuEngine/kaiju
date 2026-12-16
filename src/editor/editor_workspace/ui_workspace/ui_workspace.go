@@ -215,6 +215,10 @@ func (w *UIWorkspace) EditingUI(path string) bool {
 	return strings.EqualFold(w.draft.Path(), path)
 }
 
+func (w *UIWorkspace) AutomationPreviewStatus() (ready, dirty bool) {
+	return w.texture != "" && w.cancel == nil && !w.shell.stale, w.unsaved()
+}
+
 func (w *UIWorkspace) unsaved() bool {
 	if w.sc.pending {
 		return true

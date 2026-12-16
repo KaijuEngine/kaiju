@@ -51,6 +51,7 @@ type Entity struct {
 	isActive              bool
 	deactivatedFromParent bool
 	orderedChildren       bool
+	hasShaderData         bool
 }
 
 // NewEntity creates a new [Entity] struct and returns it
@@ -121,6 +122,7 @@ func (e *Entity) Activate() {
 	}
 	e.Transform.SetDirty()
 	e.isActive = true
+	e.syncDrawActivity()
 	for i := range e.Children {
 		e.Children[i].activateFromParent()
 	}
@@ -137,6 +139,7 @@ func (e *Entity) Deactivate() {
 	}
 	e.deactivatedFromParent = false
 	e.isActive = false
+	e.syncDrawActivity()
 	for i := range e.Children {
 		e.Children[i].deactivateFromParent()
 	}
@@ -393,8 +396,26 @@ func (e *Entity) IndexOfChild(child *Entity) int {
 	return -1
 }
 
+// StoreShaderData associates a drawing with this entity. All stored draws
+// follow entity activity, including activation inherited from a parent.
+// A draw hidden independently with DrawInstance.Deactivate stays hidden when
+// the entity is reactivated. Its creator still owns destruction.
 func (e *Entity) StoreShaderData(sd rendering.DrawInstance) {
+	if sd == nil {
+		return
+	}
+	sd.Base().SetEntityActive(e.isActive)
 	e.AddNamedData("ShaderData", sd)
+	e.hasShaderData = true
+}
+
+func (e *Entity) syncDrawActivity() {
+	// Avoid a named data lookup for ordinary entities, including UI trees.
+	if e.hasShaderData {
+		for _, data := range e.NamedData("ShaderData") {
+			data.(rendering.DrawInstance).Base().SetEntityActive(e.isActive)
+		}
+	}
 }
 
 func (e *Entity) ShaderData() rendering.DrawInstance {

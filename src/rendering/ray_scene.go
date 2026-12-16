@@ -100,7 +100,7 @@ func (s *rayScene) add(group *DrawInstanceGroup, p *geometryProjection, reach ma
 	for _, item := range group.Instances {
 		b := item.Base()
 		skin := item.SkinningHeader()
-		if b.deactivated || b.destroyed || skinned != (skin != nil) || (skinned && !s.animated) {
+		if !b.isActive() || b.destroyed || skinned != (skin != nil) || (skinned && !s.animated) {
 			continue
 		}
 		if field := group.static; field != nil {

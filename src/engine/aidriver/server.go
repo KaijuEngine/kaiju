@@ -65,6 +65,7 @@ func NewSession(host *engine.Host) session.Session {
 	host.Window.OnActivate.Add(func() { d.focused = true })
 	host.Window.OnDeactivate.Add(func() { d.focused = false })
 	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
+		{Name: "session", Effect: session.Read, Usage: "kaiju.session() returns game session metadata and capabilities."},
 		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='vault',entities={'Hero','Door'},fields={'active'},width=1280,height=720} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. The execute response includes PNGs. Compare with test --checkpoints DIR."},
 		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed."},
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
@@ -72,18 +73,20 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.seek", Effect: session.Command, Bind: true, Usage: "kaiju.game.seek{id='Player',time=0.5} pauses and applies the pose at this clip time in seconds."},
 		{Name: "game.state", Effect: session.Read, Usage: "kaiju.game.state() returns window, framebuffer, scale, frame, simulation {paused,frame,seconds,step} and optional gameplay values from the game's PlaytestState() map[string]any."},
 		{Name: "game.actions", Effect: session.Read, Bind: true, Usage: "kaiju.game.actions() returns {configured,frame,actions} for the last simulation tick. Each named action has value, pressed, released, held, repeated and repeats. Pause before injecting input for deterministic checks."},
-		{Name: "game.pause", Usage: "kaiju.game.pause() pauses gameplay and physics. UI and host callbacks continue."},
-		{Name: "game.resume", Usage: "kaiju.game.resume() resumes real-time updates"},
-		{Name: "game.step", Usage: "kaiju.game.step(n) pauses, runs n fixed simulation steps and returns the simulation status"},
+		{Name: "game.pause", Effect: session.Command, Usage: "kaiju.game.pause() pauses gameplay and physics. UI and host callbacks continue."},
+		{Name: "game.resume", Effect: session.Command, Usage: "kaiju.game.resume() resumes real-time updates"},
+		{Name: "game.step", Effect: session.Command, Usage: "kaiju.game.step(n) pauses, runs n fixed simulation steps and returns the simulation status"},
 		{Name: "game.entity", Effect: session.Read, Usage: "kaiju.game.find(idOrUniqueName) returns transform, name and physics state where available"},
 		{Name: "game.list", Effect: session.Read, Usage: "kaiju.game.list({query='Player',limit=100}) lists registered entities by name or ID substring"},
-		{Name: "game.input", Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
-		{Name: "game.record", Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input, step and checkpoint calls. Use kaiju.game.replay(tape) in a fresh script to repeat them."},
+		{Name: "game.input", Effect: session.Command, Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
+		{Name: "game.record", Effect: session.Command, Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input, step and checkpoint calls. Use kaiju.game.replay(tape) in a fresh script to repeat them."},
 		{Name: "game.gamepad", Usage: "kaiju.game.input({actions={{type='gamepad_press',button='bottom',device=0},{type='gamepad_axis',axis='left_x',value=1}}})"},
-		{Name: "game.resize", Usage: "kaiju.game.resize({width=1280,height=720})"},
-		{Name: "game.quit", Usage: "kaiju.game.quit() closes this game"},
+		{Name: "game.resize", Effect: session.Command, Usage: "kaiju.game.resize({width=1280,height=720})"},
+		{Name: "game.quit", Effect: session.Command, Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
-	s.Capabilities = append(s.Capabilities, "lighting", "game.actions")
+	s.Describe = describeOperation
+	s.Capabilities = append(s.Capabilities, "lighting", "game.actions", "capture.targets")
+	s.Operations = append(s.Operations, session.Operation{Name: "capture.targets", Effect: session.Read, Bind: true, Usage: "kaiju.capture.targets() lists game and window PNG fields. Pass target to inspect one."})
 	s.Operations = append(s.Operations, lightingOperations...)
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.audio")
@@ -135,6 +138,20 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
+	case "capture.targets":
+		targets := session.Args{}
+		for _, target := range []string{"game", "window"} {
+			keys := []string{"target", "settle"}
+			targets[target] = session.Args{"target": target, "ready": true, "fields": keys, "types": mcp.CaptureFieldTypes(keys)}
+		}
+		if raw, ok := a["target"]; ok {
+			key, _ := raw.(string)
+			if targets[key] == nil {
+				return nil, errors.New("choose game or window")
+			}
+			return targets[key], nil
+		}
+		return targets, nil
 	case "game.audio", "game.audio_mix":
 		if build.Ai_driver {
 			return b.inspectAudio(name, data)

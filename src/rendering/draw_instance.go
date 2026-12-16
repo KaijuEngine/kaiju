@@ -108,7 +108,6 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	dupe := newVal.Addr().Interface().(DrawInstance)
 	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
 		dynamic.record = slices.Clone(dynamic.record)
-		dynamic.shadows = nil
 		if dynamic.skin != nil {
 			dynamic.skin = &SkinnedShaderDataHeader{}
 		}
@@ -119,6 +118,9 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 		*dst = SkinnedShaderDataHeader{jointTransforms: slices.Clone(src.jointTransforms)}
 	}
 	base := dupe.Base()
+	// The receiving entity will supply its own activity and linked passes.
+	base.entityInactive = false
+	base.shadows = nil
 	base.viewCullStates = nil
 	// The copy reports to the group it is added to, not the original's.
 	base.journal, base.owner, base.dataChanged = nil, nil, false
@@ -142,6 +144,7 @@ type ShaderDataBase struct {
 	aabb            geometry.AABB
 	destroyed       bool
 	deactivated     bool
+	entityInactive  bool
 	viewCulled      bool
 	uiPaintReplaced bool // The ordered UI pass owns the visible copy.
 	dataChanged     bool // See MarkDataChanged.
@@ -192,11 +195,12 @@ func (s *ShaderDataBase) CancelDestroy() {
 	}
 }
 
-func (s *ShaderDataBase) IsInView() bool { return !s.deactivated && !s.viewCulled }
+func (s *ShaderDataBase) isActive() bool { return !s.deactivated && !s.entityInactive }
+func (s *ShaderDataBase) IsInView() bool { return s.isActive() && !s.viewCulled }
 func (s *ShaderDataBase) IsInViewForView(view *RenderView) bool {
 	if s.viewCullStates != nil {
 		if culled, ok := s.viewCullStates[view]; ok {
-			return !s.deactivated && !culled
+			return s.isActive() && !culled
 		}
 	}
 	return s.IsInView()
@@ -255,6 +259,20 @@ func (s *ShaderDataBase) Deactivate() {
 	}
 }
 
+// SetEntityActive gates this draw and linked passes independently of the
+// draw's own Activate and Deactivate calls.
+func (s *ShaderDataBase) SetEntityActive(active bool) {
+	inactive := !active
+	if s.entityInactive == inactive {
+		return
+	}
+	s.entityInactive = inactive
+	s.noteMembershipChange()
+	for _, shadow := range s.shadows {
+		shadow.Base().SetEntityActive(active)
+	}
+}
+
 // noteMembershipChange tells a group retaining this instance that the
 // instances it draws may have changed.
 func (s *ShaderDataBase) noteMembershipChange() {
@@ -273,6 +291,7 @@ func (s *ShaderDataBase) setTransform(transform *matrix.Transform) {
 
 func (s *ShaderDataBase) addShadow(shadow DrawInstance) {
 	s.shadows = append(s.shadows, shadow)
+	shadow.Base().SetEntityActive(!s.entityInactive)
 	if s.deactivated {
 		shadow.Deactivate()
 	}
@@ -337,7 +356,7 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 	if view == nil {
 		s.viewCulled = culled
 	}
-	return !s.deactivated && !culled
+	return s.isActive() && !culled
 }
 
 func (s *ShaderDataBase) renderBounds() geometry.AABB { return s.aabb }

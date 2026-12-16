@@ -316,6 +316,11 @@ func (w *Workspace) Saved(s ms.State, id, revision string) error {
 	return w.reloadMaterial(id)
 }
 
+// AutomationPreviewStatus reports readiness without cloning the graph.
+func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool) {
+	return w.active && !w.expanded && w.preview.pending == nil && w.preview.live != nil && w.preview.status == "Live" && w.state.Doc.Version != 0, w.dirty
+}
+
 // CaptureState rejects the stale fallback image shown while editing a broken
 // graph. The caller checks again after GPU readback to detect intervening edits.
 func (w *Workspace) CaptureState() (map[string]any, error) {

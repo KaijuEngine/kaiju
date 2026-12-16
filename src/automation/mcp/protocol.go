@@ -108,18 +108,23 @@ var tools = []tool{
 		"params":  {"object", "Optional JSON inputs. Access them in Lua with kaiju.params()."},
 		"capture": {"object", "Optional capture arguments for one PNG after the script commits."},
 	}, []string{"script"}}},
-	{"inspect", `Start with {"query":"session"} for the mode and capabilities. Use help to discover read queries for this project or game.`, schema{"object", map[string]property{
+	{"inspect", `Start with {"query":"session"} for mode, capabilities and project identity. Use capture.targets for supported fields and readiness, editor.state for the live workspace and operations.describe for an operation schema.`, schema{"object", map[string]property{
 		"query":  {"string", "Read operation name. Use help to see operations with effect read."},
 		"params": {"object", "Named arguments for the selected operation, e.g. id and time for animation.sample."},
 		"id":     {"string", "Object identifier."},
 		"limit":  {"integer", "Maximum number of results."},
 		"filter": {"string", "Text or glob filter for stage, asset and component lists."},
 	}, nil}},
-	{"help", "Discover supported Kaiju operations and Lua examples.", schema{"object", map[string]property{
+	{"help", "Discover supported Kaiju operations and Lua examples. Exact matches include schemas. Use inspect with query operations.describe and params.name for one descriptor.", schema{"object", map[string]property{
 		"query": {"string", "Namespace or search term. In authoring sessions try stage.create for all kinds, stage.create.sound for one field schema, or audio and gameplay for examples. In a live editor, search an action ID for its parameters and required permissions."},
 	}, nil}},
 	{"capture", "Capture a rendered frame as a PNG image.", schema{"object", map[string]property{
-		"target":         {"string", "Editor, viewport, ui, studio (Material Studio), vfx, game window, headless production (Vulkan with shadows) or offline geometry pass."},
+		"target":         {"string", "Inspect capture.targets for available targets including camera_preview, studio, playtest, game and offscreen passes."},
+		"jobId":          {"string", "Completed editor playtest job ID. Omit checkpoint for final.png."},
+		"checkpoint":     {"string", "Named frame from playtest.results for the playtest target."},
+		"pose":           {"object", "Headless studio pose, including clip and time."},
+		"ground":         {"boolean", "Show the ground in headless studio."},
+		"shadows":        {"boolean", "Enable shadows in headless studio."},
 		"mesh":           {"string", "Headless studio preview mesh: sphere, cube, capsule, plane or project mesh ID."},
 		"time":           {"number", "Sample UI, VFX or offscreen transform clips at this time in seconds."},
 		"dpr":            {"number", "UI pixels per logical pixel (0.5..4). Width and height are logical UI dimensions."},
@@ -165,6 +170,20 @@ var tools = []tool{
 		"variation":      {"string", "Name of a private offscreen preview."},
 		"settle":         {"integer", "Frames to wait before capture."},
 	}, nil}},
+}
+
+// CaptureFieldTypes projects the MCP tool schema onto one target's supported fields.
+func CaptureFieldTypes(fields []string) map[string]string {
+	types := make(map[string]string, len(fields))
+	for _, t := range tools {
+		if t.Name == "capture" {
+			for _, key := range fields {
+				types[key] = t.InputSchema.Properties[key].Type
+			}
+			break
+		}
+	}
+	return types
 }
 
 func validate(name string, args json.RawMessage) error {

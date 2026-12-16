@@ -31,6 +31,8 @@ func (s Session) RunExtensionEvent(ctx context.Context, p *PreparedExtension, ev
 		case "help":
 			q, _ := a["query"].(string)
 			return s.Help(q), nil
+		case "operations.describe":
+			return s.describeOperation(a)
 		case "extensions.list", "extensions.describe":
 			return s.Tools.inspectExtension(name, a)
 		}

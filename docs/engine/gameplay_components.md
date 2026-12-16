@@ -89,6 +89,12 @@ obstacle, rebuilding the box when it moves or changes size. Use
 perimeter points for 64 triangles sharing the origin. Contact is a separate
 distance test and is outside the cone preview.
 
+## Hide and restore a pickup
+
+Call `entity.Deactivate()` when the player collects a pickup and `entity.Activate()` to restore it on a retry. Stage mesh draws follow their entity and its parents, including linked shadow passes. A pickup hidden before its parent was deactivated stays hidden when the parent returns.
+
+For drawings created in Go, register each instance with `entity.StoreShaderData(drawing.ShaderData)` to get the same behavior. Assigning the transform alone only connects movement. If you hide an individual draw with `drawing.ShaderData.Deactivate()`, call its own `Activate()` to show it again. The entity must also be active.
+
 ## Migrate saved data
 
 For an existing component, pin its **existing** registration key before

@@ -51,6 +51,9 @@ func integrationAutomationMaterial(host *engine.Host) {
 				check(err)
 				img, err := png.Decode(bytes.NewReader(r.PNG))
 				check(err)
+				check(run(`local state=kaiju.editor.state()
+   assert(state.workspace=="material" and state.previewReady)
+   assert(state.captures.studio.ready and not state.captures.viewport.ready)`))
 				var reds, blues int
 				b := img.Bounds()
 				for y := b.Min.Y; y < b.Max.Y; y++ {

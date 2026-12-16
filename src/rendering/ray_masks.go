@@ -149,7 +149,7 @@ func (m *rayMasks) add(group *DrawInstanceGroup, shadeHits bool) {
 	}
 	for _, item := range group.Instances {
 		b := item.Base()
-		if !b.deactivated && !b.destroyed && item.SkinningHeader() == nil {
+		if b.isActive() && !b.destroyed && item.SkinningHeader() == nil {
 			g := rayMaskGroup{group: group, key: rayMaskKey{mesh.sky, mat.Textures[0].rayMask}, field: field, uv: &mesh.sky.rayUV[0]}
 			if shadeHits && field != nil {
 				g.material = raySource(mat, item)
@@ -226,7 +226,7 @@ func (r *rayRenderer) captureFoliage(d *Drawings, view *RenderViewFrame, p *geom
 		}
 		for _, item := range g.group.Instances {
 			b := item.Base()
-			if b.deactivated || b.destroyed || item.SkinningHeader() != nil {
+			if !b.isActive() || b.destroyed || item.SkinningHeader() != nil {
 				continue
 			}
 			delta := b.aabb.Center.Subtract(p.eye)

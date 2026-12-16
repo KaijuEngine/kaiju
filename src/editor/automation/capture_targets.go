@@ -1,0 +1,75 @@
+package automation
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"kaijuengine.com/automation/mcp"
+)
+
+// Ready means the session can accept this target, given its required inputs.
+// It does not promise that a particular asset, job or graphics device exists.
+func (b *batch) discoverCapture(name string, args Args) (any, error) {
+	state := Args{}
+	if b.live {
+		raw, err := b.a.Invoke(b.ctx, "editor.state", nil)
+		if err != nil {
+			return nil, err
+		}
+		var ok bool
+		if state, ok = raw.(Args); !ok {
+			return nil, errors.New("editor state unavailable")
+		}
+	}
+	targets := b.captureTargets(state)
+	if name == "editor.state" {
+		state["captures"] = targets
+		return state, nil
+	}
+	if key, exists := args["target"]; exists {
+		target, _ := key.(string)
+		if t, ok := targets[target]; ok {
+			return t, nil
+		}
+		return nil, fmt.Errorf("unknown capture target %q for this session", target)
+	}
+	return targets, nil
+}
+
+func (b *batch) captureTargets(state Args) Args {
+	targets := Args{}
+	add := func(name, fields string, ready bool, setup string) Args {
+		keys := strings.Fields("target " + fields)
+		entry := Args{"target": name, "fields": keys, "types": mcp.CaptureFieldTypes(keys), "ready": ready}
+		if setup != "" {
+			entry["setup"] = setup
+		}
+		targets[name] = entry
+		return entry
+	}
+	const scene = "width height camera eye lookAt variation time"
+	const production = scene + " frames settle"
+	const vfx = "time times columns width height span lookAt autoFrame layer solo moving trigger parameters yaw pitch studio exposure variation shots flipbook temporal"
+	add("production", production, true, "")
+	add("ui", "path variation scenario suiteRevision image against revision data width height dpr time backdrop settle", true, "Use ui.preview, a variation or pass a .kui path.")["hasPreview"] = b.uiPreview.doc != nil
+	if !b.live {
+		for _, target := range []string{"geometry", "material", "depth", "normals", "wireframe", "object_ids", "lighting"} {
+			add(target, scene, true, "")
+		}
+		add("viewport", production, true, "")
+		add("studio", "variation mesh width height eye lookAt frames settle rig exposure revision time overdraw pose shadows ground shots columns", b.studio.preview.State.Doc.Version != 0 || len(b.studio.variants) > 0, "Use material.preview or a named material variation.")
+		add("vfx", vfx+" path id transparent", true, "Use vfx.preview, a variation, path or asset ID.")
+		return targets
+	}
+	add("editor", "settle", true, "")
+	add("window", "settle", true, "")
+	add("viewport", "settle", state["viewportReady"] == true, "Open Stage or Lighting with a visible viewport.")["workspaces"] = []string{"stage", "lighting"}
+	add("camera_preview", "settle", state["cameraReady"] == true, "Select a Stage camera or call kaiju.viewport.camera{width=1280,height=720}.")["workspaces"] = []string{"stage"}
+	add("studio", "settle revision overdraw", state["workspace"] == "material" && state["previewReady"] == true, "Use material.preview and wait for a live preview. Dimensions come from the view.")["workspaces"] = []string{"material"}
+	add("vfx", vfx+" overdraw qualityPercent resolution profileFrames gpuBudgetMs maxError settle", state["workspace"] == "vfx" && state["previewReady"] == true, "Preview an effect in VFX.")["workspaces"] = []string{"vfx"}
+	job := add("playtest", "jobId checkpoint", b.p.Save && b.p.Build && b.p.Launch && state["playtestAllowed"] != false, "Use a completed editor.runPlaytest job ID. Omit checkpoint for the final frame.")
+	job["required"] = []string{"jobId"}
+	job["requires"] = []string{"save", "build", "launch"}
+	return targets
+}

@@ -129,7 +129,7 @@ func TestPlaytestFailureKeepsFrame(t *testing.T) {
 		}
 		return mcp.Result{Data: session.Args{}}, nil
 	}
-	if _, err := plan.execute(call, root); err == nil || !strings.Contains(err.Error(), "caught") {
+	if _, err := plan.execute(call, root, &playtestArtifacts{}); err == nil || !strings.Contains(err.Error(), "caught") {
 		t.Fatal(err)
 	}
 	if raw, err := root.ReadFile("final.png"); err != nil || string(raw) != "frame" {

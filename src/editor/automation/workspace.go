@@ -33,11 +33,13 @@ type Adapter interface {
 type Permissions struct{ Save, Build, Launch bool }
 
 var editorOperations = []session.Operation{
+	{Name: "editor.state", Effect: session.Read, Bind: true, Usage: "kaiju.editor.state() reports active workspace, Stage, pending changes, preview status and capture readiness without switching workspaces."},
 	{Name: "actions.list", Effect: session.Read, Usage: "actions.list(query) searches the editor action registry."},
 	{Name: "actions.definitions", Effect: session.Read, Usage: "actions.definitions() returns registered editor actions. Search help for an action ID, label or tag to see automation topics with parameters, required workspace and permissions. Check actions.can_run before dispatch."},
 	{Name: "actions.can_run", Effect: session.Read, Usage: "actions.can_run(id,params) checks current permissions and availability."},
 	{Name: "actions.run", Effect: session.Command, Usage: "actions.run(id,params) queues one editor action. Builds save pending stage changes first. Check actions.can_run(id,params).data.willSave before dispatch. Use actions.run('editor.build',{mode='release'}), actions.run('editor.buildAndRun',{mode='debug',aiDriver=true}), actions.run('editor.runCurrentStage',{aiDriver=true,startPaused=true}) or actions.run('editor.runPlaytest',{profile='default'}) for Playtest/default.lua. Poll action.data.jobId with actions.status."},
 	{Name: "actions.status", Effect: session.Read, Usage: "actions.status(jobId) or inspect actions.status with params.id returns the build state (saving, building, launching, testing, succeeded or failed), revision, paths, playtest report and error. For an interactive instrumented launch use --attach --job ID --port PORT with the editor's KAIJU_MCP_TOKEN."},
+	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} or inspect playtest.results with params.jobId returns jobId, state, report, final (boolean) and checkpoint names in checkpoints for a completed editor.runPlaytest. Capture target playtest with jobId for the final PNG or add checkpoint for a named frame."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
 	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
@@ -51,7 +53,7 @@ var workspaceOperations = []session.Operation{
 	{Name: "viewport.configure", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.configure{grid={visible=true,contrast='auto',color={1,1,1},opacity=.65,scale='adaptive',spacing=1,majorDivisions=10,thickness=1,axes=true,axisOpacity=.9},markers={enabled=true,size=24,occlusion='ghost',lights=true,cameras=true,effects=true,audio=true},environment={background='sky',color={.1,.1,.1},brightness=1,fog=true,shafts=true,cameraEffects=true},helpers=true} patches session display only. Contrast auto/light/dark/custom, scale adaptive/fixed/snap, marker size 12–96 logical px, occlusion ghost/visible/occluded, background sky/neutral/custom/hidden. Helpers must be on to see markers. Capture target viewport to see changes."},
 	{Name: "viewport.preset", Effect: session.Draft, Usage: "kaiju.viewport.preset('modeling') selects editing, modeling or production for this session. Production hides helpers and grid."},
 	{Name: "viewport.reset", Effect: session.Draft, Bind: true, Usage: "kaiju.viewport.reset() restores saved artist display preferences or headless editing defaults."},
-	{Name: "session", Usage: "kaiju.session(), kaiju.supports('viewport'), kaiju.help.search('stage')"},
+	{Name: "session", Usage: "kaiju.session() reports versions, project, stage and grants. Inspect session directly for the absolute project root. Use kaiju.capture.targets() for capture options."},
 	{Name: "stage.save", Effect: session.Save, Usage: "s:save('Main') requests persistence on success, requires save permission"},
 	{Name: "history", Usage: "kaiju.history.transaction('label',function() ... end). Stage edits commit once per script. Use undo() or redo() separately."},
 	{Name: "history.list", Effect: session.Read, Usage: "kaiju.history.preview('A') before edits stores a private variation. list(), accept('A', optionalIDs) or discard('A') in a separate script."},
@@ -109,11 +111,12 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	register(previewLayout)
 	if mode == "editor" {
+		caps = append(caps, "editor.state")
 		for _, m := range liveUIMethods {
 			register(m)
 		}
 		caps = append(caps, "material.live", "ui.live")
-		caps = append(caps, "viewport", "capture", "actions", "vfx.live")
+		caps = append(caps, "viewport", "capture", "actions", "vfx.live", "playtest.results")
 		register(table("vfx.context", session.Command, "kaiju.vfx.context{entity='stage-entity-id',joint='12',volume=true,environment='empty'} follows an entity or animated joint in the active VFX workspace. Omit entity to use world origin. Volume defaults to false. Set environment to empty, floor, auto or stage, or omit it to keep the current preview environment.", effectCall))
 		register(table("vfx.share", session.Command, "kaiju.vfx.share{name='Windy'} copies a private named variation into the artist's live VFX gallery for review. Optional revision. No preview change or save. Use a separate script after vfx.variation.", effectCall))
 		register(table("vfx.seek", session.Command, "kaiju.vfx.seek{time=1.2,playing=false} moves the live playhead without editing. Optional solo layer name, parameters table, trigger to fire at tick zero, resolution='full'|'half'|'quarter'|'adaptive', qualityPercent=25|50|75|100 or overdraw=true|false.", effectCall))
@@ -124,6 +127,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
+	s.Describe = describeOperation
 	s.HelpTopics = func(op, q string) []Args {
 		if op == "stage.create" {
 			return stageHelp(q)
@@ -163,6 +167,8 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Operations = append(s.Operations, session.Operation{Name: "capture", Usage: "Use target viewport for a Vulkan scene with the session grid and environment, production for the clean scene, or a windowless Vulkan geometry preview. Choose target geometry, material (first texture and tint), depth, object_ids, normals, lighting or wireframe. Optional width, height, camera, eye, lookAt, variation and time in clip seconds. Target vfx gives a CPU sprite diagnostic of the current preview, path or variation. Use time or times and columns, optional layer, parameters table or trigger at tick zero."})
 	}
 	if capture := s.Capture; capture != nil {
+		s.Capabilities = append(s.Capabilities, "capture.targets")
+		s.Operations = append(s.Operations, session.Operation{Name: "capture.targets", Bind: true, Effect: session.Read, Usage: "kaiju.capture.targets() lists PNG target names, options, readiness and next steps for this session. Pass target to inspect one."})
 		s.Capabilities = append(s.Capabilities, "material.capture", "ui.capture")
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
@@ -248,6 +254,8 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	switch name {
+	case "editor.state", "capture.targets":
+		return b.discoverCapture(name, a)
 	case "viewport.display", "viewport.configure", "viewport.preset", "viewport.reset":
 		return b.viewportCall(name, a)
 	case "history.label":
@@ -263,7 +271,7 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "viewport.pick", "viewport.camera_status":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.camera_status":
 		return b.a.Invoke(b.ctx, name, a)
 	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode":
 		if b.base != nil || b.frame {

@@ -106,6 +106,9 @@ func TestRayRigidCapture(t *testing.T) {
 	b.Deactivate()
 	s.add(&g, &p, 5)
 	b.Activate()
+	b.SetEntityActive(false)
+	s.add(&g, &p, 5)
+	b.SetEntityActive(true)
 	g.Mesh.dynamic = true
 	s.add(&g, &p, 5)
 	g.Mesh.dynamic = false

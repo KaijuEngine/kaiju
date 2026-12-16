@@ -12,14 +12,10 @@ import (
 )
 
 // Lua types refer to the names in Classes or LuaLS built-in types.
-type luaField struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Optional bool   `json:"optional,omitempty"`
-}
+type luaField = session.Field
 
-func field(name, typ string) luaField { return luaField{name, typ, false} }
-func opt(name, typ string) luaField   { return luaField{name, typ, true} }
+func field(name, typ string) luaField { return luaField{Name: name, Type: typ} }
+func opt(name, typ string) luaField   { return luaField{Name: name, Type: typ, Optional: true} }
 
 type luaFunction struct {
 	Name       string         `json:"name"`
@@ -58,6 +54,7 @@ func ExtensionAPI() (map[string][]byte, error) {
 		luaFunction{Name: "kaiju.supports", Parameters: []luaField{field("capability", "string")}, Returns: "boolean", Usage: "Check a session capability before using editor-only calls."},
 		luaFunction{Name: "kaiju.help.search", Parameters: []luaField{opt("query", "string")}, Returns: "table[]", Usage: "Search session operations, including ones unavailable to registered tools."},
 		luaFunction{Name: "kaiju.help.describe", Parameters: []luaField{opt("query", "string")}, Returns: "table[]", Usage: "Look up operation usage."},
+		luaFunction{Name: "kaiju.describe", Parameters: []luaField{field("name", "string")}, Returns: "table", Usage: "Get the exact operation schema, including options and return types."},
 		luaFunction{Name: "kaiju.history.transaction", Parameters: []luaField{field("label", "string"), field("callback", "function")}, Returns: "any", Usage: "Abort the script's stage edits if the callback fails."},
 		luaFunction{Name: "vec3", Parameters: []luaField{opt("x", "number"), opt("y", "number"), opt("z", "number")}, Returns: "KaijuVec3", Usage: "Create a vector with x, y and z fields. Missing values default to zero."},
 	)
@@ -103,13 +100,15 @@ func extensionClasses() map[string][]luaField {
 		"KaijuQuery":          {opt("query", "string"), opt("kind", "string"), opt("center", "KaijuVec3"), opt("radius", "number"), opt("limit", "integer")},
 		"KaijuList":           {opt("query", "string"), opt("limit", "integer")},
 		"KaijuID":             {field("id", "string")},
+		"KaijuPlaytestJob":    {field("jobId", "string")},
 		"KaijuTime":           {field("id", "string"), field("time", "number")},
 		"KaijuTimeline":       {field("id", "string"), opt("name", "string"), opt("mode", "'once'|'loop'|'pingpong'"), opt("speed", "number"), opt("autoplay", "boolean"), opt("duration", "number"), opt("keyframes", "KaijuKey[]")},
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
 		"KaijuImport":         {field("source", "string"), field("path", "string"), opt("revision", "string")},
 		"KaijuModelReview":    {field("id", "string"), opt("source", "string"), opt("remap", "table"), opt("material", "string")},
-		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("material", "string"), opt("linked", "boolean")},
+		"KaijuModelPlacement": {field("id", "string"), opt("name", "string"), opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3"), opt("parent", "string"), opt("material", "string"), opt("linked", "boolean")},
+		"KaijuOperation":      {field("name", "string")},
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
 		"KaijuRenderProbe":    {opt("probe", "boolean")},
@@ -182,8 +181,12 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	if op.Bind {
 		options, result, optional := "table", "any", true
 		switch op.Name {
+		case "operations.describe":
+			options, result, optional = "KaijuOperation", "table", false
 		case "stage.references":
 			return []luaFunction{fn("kaiju.stage.references", "table")}
+		case "playtest.results":
+			options, result, optional = "KaijuPlaytestJob", "table", false
 		case "input.validate":
 			options, result, optional = "KaijuActionMap", "table", false
 		case "input.controls", "input.current":
@@ -294,7 +297,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		case "vfx.variations":
 			return []luaFunction{fn("kaiju.vfx.variations", "table[]")}
 		}
-		return []luaFunction{fn("kaiju."+op.Name, result, luaField{"options", options, optional})}
+		return []luaFunction{fn("kaiju."+op.Name, result, luaField{Name: "options", Type: options, Optional: optional})}
 	}
 	switch op.Name {
 	case "stage.create":
@@ -351,8 +354,8 @@ func (api extensionSchema) references() ([]byte, []byte) {
 		fmt.Fprintf(&lua, "---@class %s\n", class)
 		fmt.Fprintf(&fields, "### %s\n\n", class)
 		for _, f := range api.Classes[class] {
-			fmt.Fprintf(&lua, "---@field %s %s\n", f.label(), f.Type)
-			fmt.Fprintf(&fields, "- `%s` (%s)\n", f.label(), "`"+f.Type+"`")
+			fmt.Fprintf(&lua, "---@field %s %s\n", f.Label(), f.Type)
+			fmt.Fprintf(&fields, "- `%s` (%s)\n", f.Label(), "`"+f.Type+"`")
 		}
 		if class == "KaijuStage" || class == "KaijuEntity" {
 			fmt.Fprintf(&lua, "local %s = {}\n", class)
@@ -383,9 +386,9 @@ func (api extensionSchema) references() ([]byte, []byte) {
 		}
 		fmt.Fprintf(&lua, "\n---%s%s\n", label, strings.ReplaceAll(f.Usage, "\n", "\n---"))
 		for _, p := range f.Parameters {
-			fmt.Fprintf(&lua, "---@param %s %s\n", p.label(), p.Type)
+			fmt.Fprintf(&lua, "---@param %s %s\n", p.Label(), p.Type)
 			args = append(args, p.Name)
-			typed = append(typed, p.label()+" "+p.Type)
+			typed = append(typed, p.Label()+" "+p.Type)
 		}
 		fmt.Fprintf(&lua, "---@return %s\nfunction %s(%s) end\n", f.Returns, f.Name, strings.Join(args, ", "))
 		fmt.Fprintf(&md, "### `%s(%s) → %s`\n\n%s%s\n\n", f.Name, strings.Join(typed, ", "), f.Returns, label, f.Usage)
@@ -396,11 +399,4 @@ func (api extensionSchema) references() ([]byte, []byte) {
 	lua.WriteString("\n---For test scripts only. Unavailable inside a registered tool.\n---@param name string\n---@param args? table\n---@return any\nfunction kaiju.editor.run_tool(name, args) end\n")
 	md.WriteString("## Testing\n\nCall `kaiju.editor.run_tool(name, args)` once per test script with the qualified command name and optional arguments. This helper is unavailable inside a registered tool.\n")
 	return []byte(lua.String()), []byte(md.String())
-}
-
-func (f luaField) label() string {
-	if f.Optional {
-		return f.Name + "?"
-	}
-	return f.Name
 }

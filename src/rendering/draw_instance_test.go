@@ -48,12 +48,23 @@ func TestReflectDuplicateDrawInstance(t *testing.T) {
 	}
 	original := newTestDrawInstance()
 	original.SetModel(matrix.Mat4Identity())
+	shadow := newTestDrawInstance()
+	original.addShadow(shadow)
+	original.SetEntityActive(false)
 	dupe := ReflectDuplicateDrawInstance(original)
 	if dupe == nil || dupe == original {
 		t.Fatalf("duplicate = %v, original = %v", dupe, original)
 	}
 	if dupe.Base().Model() != original.Model() {
 		t.Fatalf("duplicate did not copy model")
+	}
+	if !dupe.IsInView() || shadow.IsInView() {
+		t.Fatal("duplicate inherited the original entity's inactivity")
+	}
+	original.SetEntityActive(true)
+	dupe.Deactivate()
+	if !shadow.IsInView() {
+		t.Fatal("duplicate deactivated the original's shadow")
 	}
 }
 

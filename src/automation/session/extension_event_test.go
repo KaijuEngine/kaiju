@@ -14,6 +14,7 @@ const eventTool = `return kaiju.editor.tool{
 	    events={"selectionChanged", "contentSaved", "actionExecuted"}},
 	execute=function(p) return p.event end,
 	onEvent=function(e)
+		assert(kaiju.describe("stage.create").schema.undoable)
 		if e.kind == "contentSaved" then return {message=e.id} end
 		if e.kind == "actionExecuted" then return {preferences={name="auto"}} end
 		if e.kind == "draw" then return {overlay={{from=vec3(),to=vec3(1,1,1)}}} end

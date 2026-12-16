@@ -80,8 +80,30 @@ func integrationAutomationEditor(host *engine.Host) {
 				_, e := h(ctx, "execute", raw)
 				return e
 			}
-			_, err := h(ctx, "inspect", json.RawMessage(`{"query":"session"}`))
+			identity, err := h(ctx, "inspect", json.RawMessage(`{"query":"session"}`))
 			check(err)
+			data, err := json.Marshal(identity.Data)
+			check(err)
+			var info struct {
+				Project       struct{ Root, Name string }
+				Workspace     string
+				EditorVersion float64
+			}
+			check(json.Unmarshal(data, &info))
+			if filepath.Clean(info.Project.Root) != filepath.Clean(root) || info.Project.Name != "Fixture" || info.Workspace != "stage" || info.EditorVersion != editor.EditorVersion {
+				panic(fmt.Sprintf("incorrect session identity: %s", data))
+			}
+			check(run(`local s=kaiju.session()
+   assert(s.project.root==nil and s.sdk.mode=="embedded" and s.permissions.save)
+   local state=kaiju.editor.state()
+   assert(state.workspace=="stage" and state.captures.viewport.ready)
+   assert(not state.captures.camera_preview.ready and not state.captures.studio.ready)
+   assert(not state.captures.playtest.ready)`))
+			check(run(`kaiju.viewport.camera{width=320,height=180}`))
+			check(run(`local state=kaiju.editor.state()
+   assert(state.camera.pinned and state.camera.width==320)
+   assert(kaiju.capture.targets{target="camera_preview"}.ready)`))
+			check(run(`kaiju.viewport.camera{}`))
 			_, err = h(ctx, "help", json.RawMessage(`{"query":"render"}`))
 			check(err)
 			check(run(`local matches=kaiju.components.list{query="Spinner"}

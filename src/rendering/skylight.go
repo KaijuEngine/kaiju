@@ -131,7 +131,7 @@ func (s *skyScene) add(g *DrawInstanceGroup) {
 	thin := name == "pbr_masked" || name == "pbr_transparent"
 	for _, i := range g.Instances {
 		b := i.Base()
-		if b.deactivated || b.destroyed {
+		if !b.isActive() || b.destroyed {
 			continue
 		}
 		if g.static != nil && g.static.index != nil {

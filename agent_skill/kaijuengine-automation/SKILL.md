@@ -43,7 +43,13 @@ protections in Studio.
 
 ## Identify the target
 
-If connected through MCP, call `inspect` with `{"query":"session"}`. Check
+If connected through MCP, call `inspect` with `{"query":"session"}`. Confirm
+`project.root` and the managed `sdk.version` pin when present. Inspect
+`editor.state` for the live workspace and `capture.targets` for preview
+readiness and accepted options. Use `kaiju.describe("stage.create.patrol")`
+for an exact schema. After a saved playtest, inspect `playtest.results` with
+`params.jobId` and capture target `playtest` with `jobId` and optional
+`checkpoint` for the saved PNG. Check
 `mode`, `apiVersion` and `capabilities`. Search `help` with a query like
 `{"query":"stage.create"}` for Lua examples. An operation appearing in help
 does not grant permission to use it.

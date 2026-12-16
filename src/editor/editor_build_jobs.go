@@ -34,6 +34,7 @@ type buildJob struct {
 	Report      string `json:"report,omitempty"`
 	DurationMS  int64  `json:"durationMS,omitempty"`
 	playtest    *playtestPlan
+	artifacts   *playtestArtifacts
 
 	action       editor_action.ActionID
 	currentStage bool

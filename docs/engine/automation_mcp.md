@@ -6,6 +6,23 @@ The examples use PowerShell and an editor build named `kaijuengine.com.exe`. A `
 
 For [lighting diagnostics](lighting.md#lighting-diagnostics), check for `lighting` in the session capabilities. Use `execute` with `return kaiju.render.capabilities{}` to inspect the device. Use `render.configure` and `render.profile` to measure a preview. In the game, call `render.reset{}` to restore the original view. Use `render.compare` in the editor or headless session for isolated before and after renders.
 
+## Identify the project and preview
+
+Start with MCP `inspect` using `{"query":"session"}`. In a local editor or headless project, check `project.root` before writing Go files or exporting from Blender. Compare `editorVersion`, optional `editorRevision` and `editorModified` from Go build metadata, the project's saved `project.editorVersion`, `sdk.mode` and the managed `sdk.version` pin. Embedded and custom engines have no managed pin. A missing project means there is no open project to target. The game driver reports its own capabilities. A local CLI and an attached editor can run different builds, so query the one you will use.
+
+Direct inspection includes the absolute project root. Lua `kaiju.session()` omits that path. Project settings, encryption keys, tokens and external SDK paths are excluded. `stage` identifies the selected stage. In the editor, `workspace`, `stage.dirty` and `permissions` describe the current session. Check `actions.can_run` again for an individual action.
+
+| MCP inspect arguments | What to check |
+| --- | --- |
+| `{"query":"operations.describe","params":{"name":"stage.create.patrol"}}` | Operation schema and topic fields, including patrol defaults |
+| `{"query":"editor.state"}` | Live workspace, Stage status, camera and capture readiness |
+| `{"query":"capture.targets"}` | PNG targets supported in this session |
+| `{"query":"capture.targets","params":{"target":"studio"}}` | Fields accepted by this renderer, required workspace and setup hints |
+
+These queries do not open a workspace or start a preview. When the capture schema has `openOptions`, use the target's `fields` and `types` to construct the request. Check `required` for mandatory inputs and `requires` for permissions. A ready target may still require a valid asset, job or GPU.
+
+Live Studio uses the dimensions of the visible preview. Set camera inset dimensions through `kaiju.viewport.camera` before capturing `camera_preview`. Use the `production` target for a separate render of the Stage without changing tabs.
+
 ## Run a gameplay test
 
 This example creates a disposable project, saves a stage with a cube named Player and checks that recording and replay advance the simulation by exactly 12 ticks. It requires a desktop and a Vulkan device. Close any editor using this project before building it.
@@ -151,6 +168,16 @@ actions.run("editor.runPlaytest",{profile="default"})
 ```
 
 Poll `actions.status(id)` with the returned `action.data.jobId` until `succeeded` or `failed`. A running route reports `testing`. Instrumented builds publish `build/game-instrumented` (with .exe on Windows). Choose **File → Open playtest results** and open the job folder under `build/playtests/<jobId>/`. The report includes the stage, revision, effective settings, build and total times in milliseconds, Lua output or error. Review `report.json`, `game.log` (up to 1 MiB) and `final.png`. A failing assertion still requests a final frame when the game responds. Successful checkpoint calls in a completed script also produce `frames/checkpoints.json` and PNGs. These files are separate from approved baselines. Use the CLI checkpoint comparison workflow to compare references.
+
+Retrieve the saved report and frames through the same attached editor, including failures that produced artifacts. Replace `JOB` with the job ID from the run action. These requests require the playtest grants and a retained job in the same open project. Edited files are rejected. The editor retains the last 32 jobs.
+
+| Tool | Arguments |
+| --- | --- |
+| inspect | `{"query":"playtest.results","params":{"jobId":"JOB"}}` |
+| capture | `{"target":"playtest","jobId":"JOB"}` |
+| capture | `{"target":"playtest","jobId":"JOB","checkpoint":"start"}` |
+
+Read `result.report`, `result.final` and `result.checkpoints` before requesting a frame. Use a returned checkpoint name without the PNG extension. The Lua equivalent is `kaiju.playtest.results{jobId=id}`. These operations read the saved run without launching a game.
 
 To expose game-defined values for assertions, implement this optional method on the object registered with `host.SetGame` and rebuild against the updated SDK.
 

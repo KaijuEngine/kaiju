@@ -10,6 +10,7 @@ import (
 
 func (s Session) catalogOperations() []Operation {
 	ops := slices.Clone(s.Operations)
+	ops = append(ops, Operation{Name: "operations.describe", Effect: Read, Bind: true, Usage: "kaiju.describe('stage.create') or kaiju.operations.describe{name='stage.create'} returns the exact operation schema. Supply a specific topic to include its defaults and grants."})
 	if s.Mode == "editor" || s.Mode == "headless" {
 		ops = append(ops,
 			Operation{Name: "extensions.list", Effect: Read, Bind: true, Usage: "kaiju.extensions.list{query='steps',limit=10} lists installed commands by ID, name or label."},

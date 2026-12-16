@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_action"
 )
 
 func TestLiveHelpUsesActionRegistry(t *testing.T) {
@@ -27,6 +28,9 @@ func TestLiveHelpUsesActionRegistry(t *testing.T) {
 				found = true
 				if topic["requiredWorkspace"] != def.RequiredWorkspace || !reflect.DeepEqual(topic["parameters"], def.Parameters) {
 					t.Errorf("%s metadata differs from editor registry", def.ID)
+				}
+				if topic["async"] != p.Build || topic["undoable"] != (def.UndoPolicy != editor_action.UndoPolicyNone) {
+					t.Errorf("%s incorrect execution policy", def.ID)
 				}
 				grants := topic["requires"].([]string)
 				if slices.Contains(grants, "launch") != p.Launch || slices.Contains(grants, "build") != p.Build || slices.Contains(grants, "save") != p.Save {
@@ -63,5 +67,9 @@ func TestLiveHelpUsesActionRegistry(t *testing.T) {
 	}
 	if err := live.authorize(ActionEditorRunPlaytest); err != nil {
 		t.Fatal(err)
+	}
+	cfg.AllowLaunch = false
+	if p := live.effectivePermissions(); p.Launch || !p.Build || !p.Save {
+		t.Fatalf("stale permissions after revocation: %+v", p)
 	}
 }

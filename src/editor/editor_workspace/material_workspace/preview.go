@@ -181,8 +181,11 @@ func previewMesh(ed editor_workspace.WorkspaceEditorInterface, id string) (*rend
 		if m.key == "" {
 			m.key = mesh.Key()
 		}
-		if km, err := kaiju_mesh.ReadMesh(m.key, ed.Host()); err == nil {
-			src = &km
+		// Procedural Stage meshes have a render key but no asset or animation rig.
+		if ed.Host().AssetDatabase().Exists(kaiju_mesh.ParseMeshRef(m.key).Asset) {
+			if km, err := kaiju_mesh.ReadMesh(m.key, ed.Host()); err == nil {
+				src = &km
+			}
 		}
 	} else {
 		var err error

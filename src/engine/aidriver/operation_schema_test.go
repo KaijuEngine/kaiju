@@ -1,0 +1,44 @@
+package aidriver
+
+import (
+	"encoding/json"
+	"testing"
+
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/platform/windowing"
+)
+
+func TestGameOperationDiscovery(t *testing.T) {
+	h := NewSession(&engine.Host{Window: &windowing.Window{}}).Handler()
+	raw, err := json.Marshal(session.Args{"script": `
+		local s=kaiju.describe('game.step').schema
+		assert(s.defaults.frames==1 and s.parameters[1].optional and not s.undoable)
+		assert(kaiju.describe('game.checkpoint').schema.defaults.fields[1]=='active')
+		assert(kaiju.describe('game.input').schema.classes.KaijuInputEvent[1].name=='type')
+		assert(kaiju.describe('render.profile').schema.defaults.settle==4)
+		assert(kaiju.describe('capture.targets').schema.parameters[1].name=='target')
+		assert(kaiju.capture.targets{target="game"}.fields[2]=="settle")
+		assert(kaiju.capture.targets().game.types.settle=="integer")
+		assert(kaiju.capture.targets().window.ready and kaiju.capture.targets().studio==nil)
+		assert(kaiju.describe('session').mode=='game')
+	`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = h(t.Context(), "execute", raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"operations.describe","params":{"name":"game.actions"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := r.Data.(session.Args)["result"].(session.Operation)
+	if d.Effect != session.Read || d.Mode != "game" || d.Schema.ResultFields[2].Name != "actions" {
+		t.Fatalf("%+v", d)
+	}
+	if _, err = h(t.Context(), "inspect", json.RawMessage(`{"query":"operations.describe","params":{"name":"stage.save"}}`)); err == nil {
+		t.Fatal("advertised unavailable operation")
+	}
+}

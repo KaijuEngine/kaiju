@@ -22,6 +22,7 @@ type checkpointOptions struct {
 	dir       string
 	update    bool
 	tolerance float64
+	onSaved   func(name string, png []byte)
 }
 
 func checkpointFlags(fs *flag.FlagSet) *checkpointOptions {
@@ -128,7 +129,15 @@ func (c *checkpointOptions) processRoot(parent *os.Root, dir string, data any) e
 				return err
 			}
 		}
-		return writeCheckpoint(root, "checkpoints.json", manifest)
+		if err := writeCheckpoint(root, "checkpoints.json", manifest); err != nil {
+			return err
+		}
+		if c.onSaved != nil {
+			for name, img := range images {
+				c.onSaved(name, img)
+			}
+		}
+		return nil
 	}
 	baseline, err := readCheckpoint(root, "checkpoints.json", 1<<20)
 	if err != nil {

@@ -3,6 +3,7 @@
 package integration_testing
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -89,6 +90,29 @@ func integrationPlaytest(host *engine.Host) {
 							if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
 								panic(err)
 							}
+						}
+						result := invoke("inspect", session.Args{"query": "playtest.results", "params": session.Args{"jobId": id}})["result"].(session.Args)
+						report := result["report"].(session.Args)
+						if result["final"] != true || result["state"] != want || report["profile"] != profile || report["revision"] != status["revision"] {
+							panic(fmt.Sprint(result))
+						}
+						checkFrame := func(args session.Args, name string) {
+							raw, err := json.Marshal(args)
+							if err != nil {
+								panic(err)
+							}
+							frame, err := call(ctx, "capture", raw)
+							if err != nil {
+								panic(err)
+							}
+							saved, err := os.ReadFile(filepath.Join(dir, name))
+							if err != nil || len(frame.PNG) == 0 || !bytes.Equal(frame.PNG, saved) {
+								panic(fmt.Sprintf("playtest capture mismatch: %s (%v)", name, err))
+							}
+						}
+						checkFrame(session.Args{"target": "playtest", "jobId": id}, "final.png")
+						for _, checkpoint := range result["checkpoints"].([]any) {
+							checkFrame(session.Args{"target": "playtest", "jobId": id, "checkpoint": checkpoint}, "frames/"+checkpoint.(string)+".png")
 						}
 						return
 					}

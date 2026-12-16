@@ -115,6 +115,7 @@ func (ed *Editor) automationSession() session.Session {
 	permissions := automation.Permissions{Save: cfg.AllowSave, Build: cfg.AllowBuild, Launch: cfg.AllowLaunch}
 	live := &liveAdapter{ed, permissions}
 	s := automation.Session("editor", live, permissions)
+	s.Metadata = live.sessionMetadata
 	if ed.mcpServer != nil {
 		s.Tools = &ed.mcpServer.tools
 	}
@@ -151,6 +152,16 @@ type liveAdapter struct {
 }
 
 func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, error) {
+	return l.onEditorThread(ctx, func() (any, error) {
+		if _, ok := l.ed.Workspace("stage"); !ok || l.ed.stageView.WorkspaceHost() == nil {
+			return nil, errors.New("open a project with the stage workspace enabled first")
+		}
+		return fn()
+	})
+}
+
+// Session discovery must also work before a project has been opened.
+func (l *liveAdapter) onEditorThread(ctx context.Context, fn func() (any, error)) (any, error) {
 	type response struct {
 		value any
 		err   error
@@ -158,10 +169,6 @@ func (l *liveAdapter) main(ctx context.Context, fn func() (any, error)) (any, er
 	result := make(chan response, 1)
 	l.ed.host.RunOnMainThread(func() {
 		if ctx.Err() != nil {
-			return
-		}
-		if _, ok := l.ed.Workspace("stage"); !ok || l.ed.stageView.WorkspaceHost() == nil {
-			result <- response{nil, errors.New("open a project with the stage workspace enabled first")}
 			return
 		}
 		v, err := fn()
@@ -305,6 +312,10 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 }
 
 func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args) (any, error) {
+	if name == "playtest.results" {
+		r, err := l.readPlaytest(ctx, args, false)
+		return r.Data, err
+	}
 	if name == "vfx.gpu_profile" || name == "render.profile" {
 		return l.profileGPU(ctx, args, name == "vfx.gpu_profile")
 	}
@@ -312,6 +323,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		ed := l.ed
 		m := ed.stageView.Manager()
 		switch name {
+		case "editor.state":
+			return l.workspaceState(), nil
 		case "viewport.display", "viewport.configure":
 			view := &ed.stageView
 			state := automation.ViewportState{Configured: view.ViewportDisplay(), Saved: view.SavedViewportDisplay(), Lighting: view.IsLighting()}
@@ -485,12 +498,17 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 		return nil, fmt.Errorf("unknown editor operation %q", name)
 	})
 }
-func (l *liveAdapter) authorize(id editor_action.ActionID) error {
+func (l *liveAdapter) effectivePermissions() automation.Permissions {
 	p := l.permissions
 	cfg := l.ed.settings.MCP
 	p.Save = p.Save && cfg.AllowSave
 	p.Build = p.Build && cfg.AllowBuild
 	p.Launch = p.Launch && cfg.AllowLaunch
+	return p
+}
+
+func (l *liveAdapter) authorize(id editor_action.ActionID) error {
+	p := l.effectivePermissions()
 	required, ok := actionAccess(id)
 	if !ok {
 		return fmt.Errorf("action %q unavailable through automation", id)
@@ -571,6 +589,7 @@ func (l *liveAdapter) ActionHelp(query string) []session.Args {
 		}
 		topics = append(topics, session.Args{
 			"name": id, "description": def.Description, "parameters": def.Parameters,
+			"undoable": def.UndoPolicy != editor_action.UndoPolicyNone, "async": p.Build,
 			"defaultParams": def.DefaultParams, "requiredWorkspace": def.RequiredWorkspace,
 			"requires": requires, "example": fmt.Sprintf("return actions.can_run(%q,kaiju.params())", id),
 		})
@@ -584,6 +603,9 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return mcp.Result{}, errors.New("render a private variation in a headless session or accept it before capturing the editor")
 	}
 	target, _ := a["target"].(string)
+	if target == "playtest" {
+		return l.readPlaytest(ctx, a, true)
+	}
 	if target == "camera_preview" {
 		return l.captureCameraPreview(ctx, a)
 	}
@@ -597,7 +619,7 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return aidriver.Capture(ctx, ed.host, a)
 	}
 	if target != "viewport" {
-		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, ui, studio or vfx")
+		return mcp.Result{}, errors.New("choose editor, viewport, camera_preview, ui, studio, vfx or playtest")
 	}
 	if a["settle"] == nil {
 		a["settle"] = 3

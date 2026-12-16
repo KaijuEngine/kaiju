@@ -26,6 +26,9 @@ type Batch interface {
 	Commit() error
 }
 type Session struct {
+	// Metadata snapshots project identity on demand, inside the request gate.
+	// Only direct session inspection can request host filesystem paths.
+	Metadata     func(ctx context.Context, includePaths bool) (Args, error)
 	Tools        *Toolbox
 	Mode         string
 	Capabilities []string
@@ -33,21 +36,21 @@ type Session struct {
 	// HelpTopics may only read immutable or synchronized registry metadata.
 	// Help can run concurrently with execution and never opens a transaction.
 	HelpTopics func(operation, query string) []Args
-	Begin      func(context.Context) Batch
-	Capture    func(context.Context, Args) (mcp.Result, error)
+	// Describe follows the same concurrency contract as HelpTopics.
+	Describe func(Operation) Schema
+	Begin    func(context.Context) Batch
+	Capture  func(context.Context, Args) (mcp.Result, error)
 }
 
 func (s Session) Help(q string) []Operation {
 	out := []Operation{}
 	query := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(q)), "kaiju.")
-	params := Operation{Name: "params", Usage: "kaiju.params() returns the JSON inputs supplied to execute or CLI --params."}
-	if strings.Contains(strings.ToLower(params.Name+" "+params.Usage), query) {
-		out = append(out, params)
+	ops := []Operation{{Name: "params", Usage: "kaiju.params() returns the JSON inputs supplied to execute or CLI --params."}}
+	if s.Capture != nil {
+		ops = append(ops, Operation{Name: "render.capture", Usage: "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."})
 	}
-	if s.Capture != nil && strings.Contains("render.capture", query) {
-		out = append(out, Operation{Name: "render.capture", Usage: "kaiju.render.capture(options) or kaiju.test.capture(options) requests one PNG after commit."})
-	}
-	for _, op := range append(s.catalogOperations(), s.Tools.operations()...) {
+	ops = append(ops, s.catalogOperations()...)
+	for _, op := range append(ops, s.Tools.operations()...) {
 		if s.HelpTopics != nil && query != "" {
 			op.Topics = s.HelpTopics(op.Name, query)
 		}
@@ -59,6 +62,10 @@ func (s Session) Help(q string) []Operation {
 			if op.Effect == Save {
 				op.Requires = []string{"save"}
 			}
+			// Keep the full text search compact. Only expand the matched operation.
+			if strings.EqualFold(op.Name, query) || len(op.Topics) > 0 {
+				s.describe(&op)
+			}
 			out = append(out, op)
 		}
 	}
@@ -68,11 +75,12 @@ func (s Session) Help(q string) []Operation {
 // Handler serializes whole scripts, including their commit, while allowing
 // discovery during execution. No session state is retained in a Lua VM.
 func (s Session) Handler() mcp.Handler {
+	s.Capabilities = append(slices.Clone(s.Capabilities), "operations.describe")
 	if s.Mode == "editor" || s.Mode == "headless" {
 		if s.Tools == nil {
 			s.Tools = &Toolbox{}
 		}
-		s.Capabilities = append(slices.Clone(s.Capabilities), "tools", "extensions")
+		s.Capabilities = append(s.Capabilities, "tools", "extensions")
 	}
 	bindings := compileCatalog(s.catalogOperations())
 	gate := make(chan struct{}, 1)
@@ -91,9 +99,6 @@ func (s Session) Handler() mcp.Handler {
 			return mcp.Result{Data: s.Help(q)}, nil
 		}
 		info := Args{"mode": s.Mode, "apiVersion": 1, "capabilities": s.Capabilities}
-		if tool == "inspect" && q == "session" {
-			return mcp.Result{Data: info}, nil
-		}
 		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
 		select {
@@ -101,6 +106,21 @@ func (s Session) Handler() mcp.Handler {
 			defer func() { <-gate }()
 		case <-ctx.Done():
 			return res, ctx.Err()
+		}
+		discover := func(includePaths bool) (Args, error) {
+			out := maps.Clone(info)
+			if s.Metadata != nil {
+				fields, err := s.Metadata(ctx, includePaths)
+				if err != nil {
+					return nil, err
+				}
+				maps.Copy(out, fields)
+			}
+			return out, nil
+		}
+		if tool == "inspect" && q == "session" {
+			data, err := discover(true)
+			return mcp.Result{Data: data}, err
 		}
 		if tool == "capture" {
 			if s.Capture == nil {
@@ -142,8 +162,10 @@ func (s Session) Handler() mcp.Handler {
 			case "help":
 				q, _ := args["query"].(string)
 				return s.Help(q), nil
+			case "operations.describe":
+				return s.describeOperation(args)
 			case "session":
-				return info, nil
+				return discover(false)
 			}
 			if bindings.effects[name] == Save && !slices.Contains(caps, "save") {
 				return nil, errors.New("save permission required")

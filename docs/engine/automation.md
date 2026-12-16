@@ -23,6 +23,8 @@ Check `source` (default, main, selection or none) and `mainCount` in `kaiju.view
 
 ## Find supported components and actions
 
+Use `kaiju.describe("stage.create.patrol")` in Lua or inspect `operations.describe` with `params.name` for a single operation. Exact help matches also include a schema. Look at `schema.parameters` for dispatch fields, `schema.signatures` for Lua wrappers and `topics` for kind or action details. Use `kaiju.capture.targets{target="studio"}` before requesting a screenshot. See [project and preview discovery](automation_mcp.md#identify-the-project-and-preview).
+
 Use `kaiju help stage.create` to discover kinds. Narrow the result with `kaiju help stage.create.sound`, `kaiju help audio` or `kaiju help gameplay`. Inspect `kaiju.stage.components{query="sound"}` for fields and defaults. In a live editor, `kaiju help editor.runPlaytest --attach` looks up the registered action and its required grants. Always check `actions.can_run` against the current workspace, selection and project before committing a command.
 
 Stage shows sound and music as selectable speaker and note markers. Hover to check the clip and trigger. Click a stack of sources at the same position to choose one by name. Select a spatial sound and drag its wire sphere to edit the radius. Release to commit one undo step or press Escape to cancel. A radius of zero means global playback. Use **Viewport Display → Markers → Audio** or `kaiju.viewport.configure{markers={audio=false}}` to hide them. The markers are editor helpers. For audition, select the entity and run `actions.run("stage.previewAudio")`, then `actions.run("stage.stopAudio")` separately.

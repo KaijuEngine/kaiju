@@ -20,8 +20,12 @@ type PreviewCapture struct {
 	restore func()
 }
 
+func (w *Workspace) AutomationPreviewStatus() (ready, dirty bool) {
+	return w.model != nil && !w.editing() && w.capture == nil && w.original.preview == nil, w.model != nil && w.model.Dirty()
+}
+
 func (w *Workspace) BeginCapture(times []float64, solo []string, variation []byte, options PreviewOptions) (*PreviewCapture, error) {
-	if w.model == nil || w.editing() || w.capture != nil || w.original.preview != nil {
+	if ready, _ := w.AutomationPreviewStatus(); !ready {
 		return nil, errors.New("finish editing or comparing and return to the VFX preview before capturing")
 	}
 	effect, plan := w.model.Effect(), w.model.Plan()

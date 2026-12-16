@@ -258,6 +258,9 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 			adapter = &automation.Offline{Current: d}
 		}
 		s := automation.Session("headless", adapter, automation.Permissions{Save: *save})
+		if offline, ok := adapter.(*automation.Offline); ok {
+			s.Metadata = offlineMetadata(offline, *save)
+		}
 		s.Tools = projectToolbox(ctx, *root, os.Stderr)
 		h = s.Handler()
 	}

@@ -27,6 +27,7 @@ type Operation struct {
 	Capabilities []string `json:"capabilities,omitempty"`
 	Requires     []string `json:"requires,omitempty"`
 	Topics       []Args   `json:"topics,omitempty"`
+	Schema       *Schema  `json:"schema,omitempty"`
 	// Extension describes the command behind a tools.<qualified name>
 	// help entry. This metadata never participates in operation dispatch.
 	Extension *ExtensionCommand `json:"extension,omitempty"`
