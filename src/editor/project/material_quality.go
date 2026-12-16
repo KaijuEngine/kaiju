@@ -12,6 +12,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -20,6 +21,7 @@ import (
 type archiveMaterials struct {
 	reader     content_archive.FileReader
 	programs   map[string][]byte
+	camera     map[string]bool
 	embedded   map[string][]byte
 	references map[string][]string
 }
@@ -41,6 +43,25 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	}
 	if err := json.Unmarshal(raw, &src); err != nil {
 		return nil, err
+	}
+	if src.Camera != nil {
+		if err := rendering.ValidateCameraProgram(src.Camera); err != nil {
+			return nil, err
+		}
+		cooked, err := json.Marshal(struct{ Camera *lighting.CameraProgram }{src.Camera})
+		if err != nil {
+			return nil, err
+		}
+		if a.camera == nil {
+			a.camera = map[string]bool{}
+		}
+		if a.references == nil {
+			a.references = map[string][]string{}
+		}
+		a.camera[cc.Id()] = true
+		a.references[cc.Id()] = nil
+		a.programs[cc.Id()] = cooked
+		return cooked, nil
 	}
 	if src.Studio == nil || src.Program == nil {
 		return raw, nil

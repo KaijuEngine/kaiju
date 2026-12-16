@@ -16,6 +16,9 @@ func TestCameraPassCatalogAndSnapshots(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if e.Key == CameraGraph {
+			p.Asset = "00000000-0000-0000-0000-000000000001"
+		}
 		for i, c := range e.Controls {
 			p.Values[i] = c.Max
 		}
@@ -36,10 +39,27 @@ func TestCameraPassCatalogAndSnapshots(t *testing.T) {
 	}
 }
 
+func TestCameraPreviewIsolation(t *testing.T) {
+	source, _ := Preset("off")
+	program := &CameraProgram{Version: 1}
+	preview := program.PreviewProfile(source)
+	if !preview.Post.Enabled || source.Post.Enabled || preview.Post.Passes[0].Preview != program || preview.Validate() != nil {
+		t.Fatal("invalid preview")
+	}
+	if _, err := json.Marshal(preview); err == nil {
+		t.Fatal("persisted unsaved program")
+	}
+	if (*CameraProgram)(nil).PreviewProfile(source) != source {
+		t.Fatal("ordinary preview changed")
+	}
+}
+
 func TestCameraStackRejectsInvalidReplacement(t *testing.T) {
 	p, _ := NewCameraPass("original", "filmGrain")
 	s := CameraStack{p}
 	for _, raw := range []string{
+		`[{"id":"bad","effect":"cameraEffect","asset":"../outside.material"}]`,
+		`[{"id":"bad","effect":"blur","asset":"00000000-0000-0000-0000-000000000001"}]`,
 		`[{"effect":"blur"}]`, `[{"id":"x","effect":"blur","params":{"radius":null}}]`,
 		`[{"id":"x","effect":"lensDistortion","params":{"zoom":0}}]`,
 		`[{}, {}, {}, {}, {}, {}, {}, {}, {}]`, `null`,

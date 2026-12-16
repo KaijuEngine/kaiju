@@ -19,8 +19,8 @@ var materialMethods = []method{
 	table("material.clips", session.Read, "kaiju.material.clips{mesh='meshID'} lists skeletal clip names and durations in seconds. Use pose={clip='Walk',time=0.5,loop=true,rootMotion=false} in preview, studio capture, probe or gpu_profile.", materialClips),
 	table("material.library", session.Read, "kaiju.material.library{query='glass'} searches presets, layer effects and project materials. Use material.style for reusable controls, palettes and functions.", materialLibrary),
 	table("material.style", session.Read, "kaiju.material.style{id='Content/Ice.material'} lists reusable functions, layers, palette and controls. Also accepts preset, variation or draft.", materialCall),
-	table("material.operations", session.Read, "kaiju.material.operations{query='noise'} searches portable graph operations, pins, overloads and stage requirements.", materialLibrary),
-	table("material.create", session.Draft, "Use Material Studio for editable surface shaders. For full-screen camera effects inspect render.camera_passes. kaiju.material.create{preset='vertex-toon',name='Painted'} creates a private draft for a vertex-colored mesh. Inspect material.library and material.operations, then patch, validate, profile and preview on a mesh. Capture studio. Save and apply the returned ID separately. Omit preset for a new solid color, or pass source from inspect.", materialCall),
+	table("material.operations", session.Read, "kaiju.material.operations{query='noise'} searches graph operations, pins, overloads and stage requirements. Use domain='camera' to list compatible Camera Effect nodes.", materialLibrary),
+	table("material.create", session.Draft, "Use Material Studio for editable surface shaders. For full-screen graphs use preset='camera-effect' or 'camera-echo'. Save and bind with render.configure post.passes. Inspect render.camera_passes. kaiju.material.create{preset='vertex-toon',name='Painted'} creates a private draft for a vertex-colored mesh. Inspect material.library and material.operations, then patch, validate, profile and preview on a mesh. Capture studio. Save and apply the returned ID separately. Omit preset for a new solid color, or pass source from inspect.", materialCall),
 	table("material.open", session.Draft, "kaiju.material.open{path='Content/Glass.material',compact=true} loads a draft by path, id, variation or preset. Use compact=true on open, current or inspect to omit the full source and large paint textures from the reply.", materialCall),
 	table("material.current", session.Read, "kaiju.material.current() loads the unsaved Studio state or headless preview into this script, including revision, session locks, artist protections and source.", materialCall),
 	table("material.inspect", session.Read, "kaiju.material.inspect{preset='toon-glass'} or {id='Content/Glass.material'} returns source, layers, locks, protections and revision. Artist protections persist in the material. Also accepts variation, path or open draft.", materialCall),
@@ -30,7 +30,7 @@ var materialMethods = []method{
 	table("material.expose", session.Draft, "kaiju.material.expose{id='base'} turns a constant into a control. Optional function scope and revision.", materialCall),
 	table("material.arrange", session.Draft, "kaiju.material.arrange{nodes={'a','b'}} lays out only those cards. Omit nodes to arrange the entire graph or function scope. Optional revision.", materialCall),
 	table("material.validate", session.Read, "kaiju.material.validate{preset='toon-glass'} checks graph, textures and renderer variants. Check valid and diagnostics. Also accepts path, id, variation, open draft or source (including incomplete proposals).", materialBuild),
-	table("material.compile", session.Read, "kaiju.material.compile{backend='mesh',stage='fragment'} returns generated source with line mappings. Backends mesh (default), glsl or wgsl. Omit stage for all. Mesh pass: surface (default), picking or enabled shadow.", materialBuild),
+	table("material.compile", session.Read, "kaiju.material.compile{backend='mesh',stage='fragment'} returns generated source with line mappings. Camera Effect graphs use backend camera and stage compute. Surface backends mesh (default), glsl or wgsl. Omit stage for all. Mesh pass: surface (default), picking or enabled shadow.", materialBuild),
 	table("material.profile", session.Read, "kaiju.material.profile{} reports optimized operations, texture samples, parameter bytes and renderer variants (static analysis).", materialBuild),
 	table("material.preview", session.Command, "kaiju.material.preview{mesh='sphere'} publishes the draft or named variation. Capture target studio. Options shadows, ground, pose={clip=...,time=...}. Live pose={stage=true} on selected mesh or playing=true and speed=1 for a clip. Live options rig='daylight', exposure, node, scope, compare=true and mesh='selected'.", materialCommand),
 	table("material.lock", session.Command, "kaiju.material.lock{locks={{kind='parameter',id='tint'}}} adds session protections for the opened material. Kinds node, group, layer, function or parameter. Optional scope per node and revision.", materialCommand),
@@ -428,7 +428,14 @@ func materialLibrary(b *batch, name string, a Args) (any, error) {
 	}
 	if name == "material.operations" {
 		ops := []materials.Operation{}
+		domain, _ := a["domain"].(string)
+		if domain != "" && domain != string(materials.DomainCamera) {
+			return nil, errors.New("use domain='camera' or omit domain to list all operations")
+		}
 		for _, op := range materials.Operations() {
+			if domain != "" && !materials.AllowedInDomain(materials.Domain(domain), op.Name) {
+				continue
+			}
 			if match(op.Name, op.Category, op.Description, strings.Join(op.Aliases, " ")) {
 				ops = append(ops, op)
 			}
@@ -436,7 +443,7 @@ func materialLibrary(b *batch, name string, a Args) (any, error) {
 		return ops, nil
 	}
 	presets, effects, project := []Args{}, []Args{}, []Args{}
-	for _, p := range ms.Library() {
+	for _, p := range ms.Presets() {
 		if match(p.ID, p.Name, p.Category, p.Description) {
 			presets = append(presets, Args{"id": p.ID, "name": p.Name, "category": p.Category, "description": p.Description, "blend": p.Blend, "pbr": p.PBR})
 		}

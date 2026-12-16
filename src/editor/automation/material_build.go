@@ -76,6 +76,22 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if name == "material.profile" && p.Domain == m.DomainCamera {
+		if err := validateStudio(b.doc, s, p); err != nil {
+			return nil, err
+		}
+		samples := 0
+		for _, ins := range p.Modules[0].Instructions {
+			switch ins.Op {
+			case "previous_pass", "camera_depth", "history_color":
+				samples++
+			}
+		}
+		out["analysis"] = "optimized camera graph, excludes camera resolve and final mix"
+		out["instructions"], out["textureSamples"] = len(p.Modules[0].Instructions), samples
+		out["history"], out["variants"], out["stages"] = p.CameraHistory(), []string{"camera"}, []string{"compute"}
+		return out, nil
+	}
 	if name == "material.profile" {
 		profile, _ := a["profile"].(string)
 		if profile == "" {
@@ -105,7 +121,13 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 	}
 	backend := "mesh"
 	var target m.Backend
-	switch a["backend"] {
+	requested := a["backend"]
+	if requested == nil && p.Domain == m.DomainCamera {
+		requested = "camera"
+	}
+	switch requested {
+	case "camera":
+		backend, target = "camera", m.CameraGLSL{}
 	case nil, "mesh":
 		pass := "surface"
 		if requested, ok := a["pass"]; ok {
@@ -121,7 +143,7 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 	case "wgsl":
 		backend, target = "wgsl", m.WGSL{}
 	default:
-		return nil, errors.New("choose backend mesh, glsl or wgsl")
+		return nil, errors.New("choose backend mesh, camera, glsl or wgsl")
 	}
 	if backend != "mesh" && a["pass"] != nil {
 		return nil, errors.New("pass requires the mesh backend")
@@ -162,6 +184,10 @@ func studioTarget(s ms.State, pass string) m.RendererGLSL {
 
 func validateStudio(doc *Document, s ms.State, p m.Program) error {
 	if err := ms.ValidateMetadata(s); err != nil {
+		return err
+	}
+	if s.Doc.Domain == m.DomainCamera {
+		_, err := p.Emit(m.CameraGLSL{})
 		return err
 	}
 	if s.Shadows && s.Blend == "transparent" {

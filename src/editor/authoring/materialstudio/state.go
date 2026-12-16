@@ -33,7 +33,7 @@ type State struct {
 }
 
 func FromPreset(id string) (State, error) {
-	for _, p := range Library() {
+	for _, p := range Presets() {
 		if p.ID != id {
 			continue
 		}

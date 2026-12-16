@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/materials"
 )
 
 func (w *Workspace) pick(kind string, fn func(string)) {
@@ -65,6 +66,23 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 	w.selected, w.layer = "", ""
 	w.folded = map[string]bool{}
 	w.graph.Reset()
+	w.soloID = ""
+	if w.preview.pinned != nil {
+		_ = w.preview.compare()
+	}
+	if w.preview.live != nil {
+		w.preview.live.bypass = false
+	}
+	if s.Doc.Domain == materials.DomainCamera {
+		options(w.el("backend"), []string{"Camera GLSL"}, "Camera GLSL")
+		options(w.el("catalog"), cameraCatalogs, "Nodes")
+		w.showTab("graph")
+		w.changed()
+		w.status("Camera Effect · Compare toggles the effect. Save to add it in Lighting.")
+		return
+	}
+	options(w.el("backend"), []string{"Mesh GLSL", "GLSL", "WGSL"}, "Mesh GLSL")
+	options(w.el("catalog"), catalogs, "Materials")
 	w.showTab("appearance")
 	w.category("Materials")
 	w.changed()
@@ -195,6 +213,7 @@ func (w *Workspace) publish(snapshot ms.State, id string, create bool, raw []byt
 }
 
 func (w *Workspace) reloadMaterial(id string) error {
+	w.Host.Window.GpuInstance.PrimaryDevice().InvalidateCameraEffects()
 	runtime := w.Host.MaterialCache()
 	if _, ok := runtime.FindMaterial(id); ok {
 		if err := runtime.ReplaceMaterial(id); err != nil {
@@ -213,6 +232,21 @@ func (w *Workspace) apply() {
 	}
 	if w.dirty || w.assetID == "" || w.cancelSave != nil {
 		w.status("Save the material before applying")
+		return
+	}
+	if w.state.Doc.Domain == materials.DomainCamera {
+		id := w.assetID
+		workspace, _ := w.ed.Workspace("lighting")
+		target, ok := workspace.(interface{ AddCameraEffect(string) error })
+		if !ok {
+			w.status("Lighting is unavailable")
+			return
+		}
+		if err := w.ed.SelectWorkspace("lighting"); err != nil {
+			w.report(err)
+			return
+		}
+		w.report(target.AddCameraEffect(id))
 		return
 	}
 	stage, _ := w.ed.Workspace("stage")

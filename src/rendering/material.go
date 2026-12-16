@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -97,10 +98,11 @@ type MaterialTextureData struct {
 }
 
 type MaterialData struct {
-	Program           *MaterialProgram `visible:"false" json:",omitempty"`
-	Shader            string           `options:""`                  // Blank = fallback
-	RenderPass        string           `options:""`                  // Blank = fallback
-	ShaderPipeline    string           `options:"" label:"Pipeline"` // Blank = fallback
+	Camera            *lighting.CameraProgram `visible:"false" json:",omitempty"`
+	Program           *MaterialProgram        `visible:"false" json:",omitempty"`
+	Shader            string                  `options:""`                  // Blank = fallback
+	RenderPass        string                  `options:""`                  // Blank = fallback
+	ShaderPipeline    string                  `options:"" label:"Pipeline"` // Blank = fallback
 	Textures          []MaterialTextureData
 	PrepassMaterial   string
 	ViewModeOverrides map[string]string
@@ -203,6 +205,9 @@ func (d *MaterialData) Compile(assets assets.Database, device *GPUDevice) (*Mate
 
 func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, copyShader bool) (*Material, error) {
 	defer tracing.NewRegion("MaterialData.CompileExt").End()
+	if d.Camera != nil {
+		return nil, fmt.Errorf("Camera Effects belong in the Lighting camera stack and cannot shade a mesh")
+	}
 	if d.Program != nil {
 		// Stage all variants privately. A missing shadow pass must not leave
 		// half a program queued or reserve the program name on failure.

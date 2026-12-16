@@ -25,7 +25,7 @@ func check(d Document) (*checked, error) {
 		return nil, problem("material", "unsupported version %d", d.Version)
 	}
 	switch d.Domain {
-	case DomainSurface, DomainUnlit, DomainLighting, DomainParticle, DomainUI, DomainPost, DomainDecal, DomainCompute:
+	case DomainSurface, DomainUnlit, DomainLighting, DomainParticle, DomainUI, DomainPost, DomainDecal, DomainCompute, DomainCamera:
 	default:
 		return nil, problem("material", "unknown domain %q", d.Domain)
 	}
@@ -34,6 +34,9 @@ func check(d Document) (*checked, error) {
 		path := "parameters/" + p.ID
 		if _, ok := c.params[p.ID]; ok || !idPattern.MatchString(p.ID) {
 			return nil, problem(path, "invalid or duplicate parameter ID")
+		}
+		if d.Domain == DomainCamera && resourceType(p.Type) {
+			return nil, problem(path, "camera effects use numeric controls and camera inputs")
 		}
 		if resourceType(p.Type) {
 			if len(p.Default) != 0 {
@@ -200,10 +203,16 @@ func (c *checked) infer(g *graph, path string, n Node, args []Type) (Type, error
 		}
 		return sub.fn.Output, nil
 	case "interpolate":
+		if c.doc.Domain == DomainCamera {
+			return "", problem(path, "interpolate requires a vertex stage")
+		}
 		if len(args) != 1 || numericWidth(args[0]) == 0 || numericWidth(args[0]) > 4 {
 			return "", problem(path, "interpolate requires one scalar or vector")
 		}
 		return args[0], nil
+	}
+	if !AllowedInDomain(c.doc.Domain, n.Op) {
+		return "", problem(path, "%s unavailable in %s graphs", n.Op, c.doc.Domain)
 	}
 	op, ok := operationTable[n.Op]
 	if !ok {
@@ -226,7 +235,12 @@ var lightingOutputs = map[string]Type{
 func (c *checked) checkOutputs() error {
 	outputs := c.doc.Outputs
 	allowed := map[string]Type{"position": ObjectPosition, "surface": Surface, "color": Color, "opacity": Float}
-	if c.doc.Domain == DomainCompute {
+	if c.doc.Domain == DomainCamera {
+		allowed = map[string]Type{"color": Color}
+		if outputs["color"] == "" {
+			return problem("outputs", "camera effect requires display color")
+		}
+	} else if c.doc.Domain == DomainCompute {
 		allowed = map[string]Type{"value": Vec4}
 		if outputs["value"] == "" {
 			return problem("outputs", "compute requires value")

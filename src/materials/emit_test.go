@@ -135,7 +135,7 @@ func TestEmitOperationLibrary(t *testing.T) {
 			}
 		}
 		for _, op := range Operations() {
-			if !slices.Contains(op.Stages, stage) {
+			if op.Domain != "" || !slices.Contains(op.Stages, stage) {
 				continue
 			}
 			for _, sig := range op.Signatures {

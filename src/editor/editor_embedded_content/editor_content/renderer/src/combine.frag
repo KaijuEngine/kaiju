@@ -142,9 +142,9 @@ void main() {
 	}
 	if (fragColor.a > 1.5) {
 		if (postLens.w > 0.0) {
-			// The camera chain writes display RGB into the first half of its scratch buffer.
+			// The camera chain selects the completed display image by slot.
 			ivec2 dst = ivec2(gl_FragCoord.xy);
-			int i = 2 * (dst.y * (gBufferMax.x+1) + dst.x);
+			int i = 2 * ((dst.y + (int(postLens.w)-1)*(gBufferMax.y+1)) * (gBufferMax.x+1) + dst.x);
 			sceneColor = vec4(unpackHalf2x16(postData[i]), unpackHalf2x16(postData[i+1]).x, 1.0);
 		} else {
 			if (skyTint.w > 0.0) { outColor=vec4(sceneColor.rgb,1); return; }

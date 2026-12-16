@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -15,7 +16,39 @@ const MaxCameraPasses = 8
 
 type CameraStack [MaxCameraPasses]CameraPass
 
+const CameraGraph = "cameraEffect"
+
+// CameraProgram lives in a cooked Studio asset. Only the project asset ID
+// travels in lighting profiles. Studio previews supply an immutable program.
+type CameraProgram struct {
+	Version int
+	Code    []byte
+	SHA256  string
+	History bool
+}
+
+var cameraAssetID = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
+
+// PreviewProfile isolates one draft on a copy of the preview rig. A nil
+// program leaves the ordinary material preview untouched.
+func (program *CameraProgram) PreviewProfile(p Profile) Profile {
+	if program == nil {
+		return p
+	}
+	if p.Post == (Post{}) {
+		p.Post = PostPreset("balanced")
+	}
+	pass, _ := NewCameraPass("studio", CameraGraph)
+	pass.Preview = program
+	p.Post.Enabled = true
+	p.Post.BypassPasses = false
+	p.Post.Passes = CameraStack{pass}
+	return p
+}
+
 type CameraPass struct {
+	Asset      string
+	Preview    *CameraProgram
 	ID, Effect string
 	Disabled   bool
 	Values     matrix.Vec4
@@ -57,6 +90,7 @@ var cameraEffects = []CameraEffect{
 	{"chromaticAberration", "Chromatic aberration", "Separate red and blue toward the frame edges.", []CameraControl{
 		{"offset", "Offset (px)", -16, 16, 2},
 	}, 6},
+	{CameraGraph, "Camera Effect", "A saved Material Studio graph. Mix blends the graph output with its input.", []CameraControl{{"mix", "Mix", 0, 1, 1}}, 7},
 }
 
 // CameraEffects returns the read-only authoring catalog.
@@ -108,6 +142,13 @@ func (s CameraStack) Validate() error {
 				return fmt.Errorf("duplicate camera pass id %q", p.ID)
 			}
 		}
+		if p.Effect == CameraGraph {
+			if (p.Preview == nil && !cameraAssetID.MatchString(p.Asset)) || (p.Preview != nil && p.Asset != "") {
+				return fmt.Errorf("camera pass %q needs a saved Camera Effect material ID", p.ID)
+			}
+		} else if p.Asset != "" || p.Preview != nil {
+			return fmt.Errorf("camera pass %q does not accept an asset", p.ID)
+		}
 		e, ok := p.Definition()
 		if !ok {
 			return fmt.Errorf("unknown camera effect %q", p.Effect)
@@ -123,6 +164,7 @@ func (s CameraStack) Validate() error {
 
 // Named parameters allow controls to be added without reinterpreting saved data.
 type cameraPassJSON struct {
+	Asset    string                   `json:"asset,omitempty"`
 	ID       string                   `json:"id"`
 	Effect   string                   `json:"effect"`
 	Disabled bool                     `json:"disabled"`
@@ -137,7 +179,10 @@ func (s CameraStack) MarshalJSON() ([]byte, error) {
 	for i := range list {
 		p := &s[i]
 		e, _ := p.Definition()
-		item := cameraPassJSON{p.ID, p.Effect, p.Disabled, make(map[string]*matrix.Float)}
+		if p.Preview != nil {
+			return nil, fmt.Errorf("save the Camera Effect before binding it")
+		}
+		item := cameraPassJSON{p.Asset, p.ID, p.Effect, p.Disabled, make(map[string]*matrix.Float)}
 		for j, c := range e.Controls {
 			item.Params[c.Key] = &p.Values[j]
 		}
@@ -163,6 +208,7 @@ func (s *CameraStack) UnmarshalJSON(raw []byte) error {
 			return err
 		}
 		p.Disabled = item.Disabled
+		p.Asset = item.Asset
 		e, _ := p.Definition()
 		for j, c := range e.Controls {
 			if v := item.Params[c.Key]; v != nil {

@@ -252,6 +252,9 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	if j.Frames > 0 && (len(j.Points) != 0 || j.Origin != "" || j.Coverage || j.Differences) {
 		return result, errors.New("profile separately from probes and coverage")
 	}
+	if s.Doc.Domain == m.DomainCamera && (j.Frames == 0 || j.WithoutLayer != "") {
+		return result, errors.New("Camera Effects support full-frame capture and timing only")
+	}
 	var control ms.State
 	if j.WithoutLayer != "" {
 		if j.Frames == 0 {
@@ -276,6 +279,10 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		if err != nil {
 			return result, err
 		}
+	}
+	s, camera, err := authoring.StudioPreview(ctx, s)
+	if err != nil {
+		return result, err
 	}
 	opt := authoring.StudioOptions(s, "replay")
 	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
@@ -315,6 +322,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	}
 	replay.Timing = j.Frames > 0
 	req := studioRequest(root, raw, &replay, max(1, j.Frames))
+	req.Studio.Camera = camera
 	capture, err := runProduction(ctx, req)
 	if err != nil {
 		return result, err
@@ -458,6 +466,10 @@ func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f Studio
 	if width < 64 || height < 64 || width > 4096 || height > 4096 || width*height > 4200000 || !(seconds >= 0 && seconds <= 86400) {
 		return nil, errors.New("invalid thumbnail size or shader time")
 	}
+	s, camera, err := authoring.StudioPreview(ctx, s)
+	if err != nil {
+		return nil, err
+	}
 	opt := authoring.StudioOptions(s, "thumbnail")
 	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
@@ -469,6 +481,7 @@ func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f Studio
 		return nil, err
 	}
 	req := studioRequest(root, raw, &studioReplay{Frame: f}, 1)
+	req.Studio.Camera = camera
 	result, err := runProduction(ctx, req)
 	if err != nil {
 		return nil, err

@@ -23,6 +23,7 @@ const (
 	DomainPost     Domain = "post"
 	DomainDecal    Domain = "decal"
 	DomainCompute  Domain = "compute"
+	DomainCamera   Domain = "camera"
 )
 
 // Document is the durable source asset. IDs are stable references, independent

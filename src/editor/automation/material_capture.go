@@ -11,15 +11,18 @@ import (
 	"maps"
 
 	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 const studioPreviewAsset = "__kaiju_studio_preview.material"
 
 type studioShot struct {
+	Camera   *lighting.CameraProgram `json:",omitempty"`
 	Material []byte
 	Sky      rendering.SkyEnvironment
 	Time     *matrix.Float
@@ -86,6 +89,7 @@ func (w *workspace) captureStudio(ctx context.Context, a Args) (mcp.Result, erro
 // One program per study. The mesh pose and shadow options stay fixed
 // between states, only the runtime response inputs change.
 type studioFrameSource struct {
+	camera   *lighting.CameraProgram
 	doc      *Document
 	studio   materialSession
 	state    ms.State
@@ -145,6 +149,10 @@ func (s *studioFrameSource) render(ctx context.Context, a Args, inputs map[strin
 		}
 	}
 	if s.cooked == nil {
+		state, s.camera, err = authoring.StudioPreview(ctx, state)
+		if err != nil {
+			return empty, err
+		}
 		state.Skinned = f.Palette != nil
 		state.Shadows = f.Lighting.Enabled && state.Blend != "transparent"
 		s.cooked, err = cookMaterial(ctx, d, state)
@@ -153,6 +161,7 @@ func (s *studioFrameSource) render(ctx context.Context, a Args, inputs map[strin
 		}
 	}
 	req := studioRequest(d.Files.Root.Name(), s.cooked, &studioReplay{Frame: f, Inputs: inputs}, frames)
+	req.Studio.Camera = s.camera
 	req.Settle = settle
 	result, err := runProduction(ctx, req)
 	if err != nil {

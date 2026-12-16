@@ -17,6 +17,7 @@ type postRequest struct {
 
 type postGPU struct {
 	camera             *cameraGPU
+	graphs             *cameraPrograms
 	sets               [maxFramesInFlight]gpu_types.DescriptorSet
 	pool               gpu_types.DescriptorPool
 	history            [2]*geometryBlock
@@ -42,6 +43,7 @@ func (g *GPUDevice) releasePost(state *globalUniformBufferSet, deferFree bool) {
 		return
 	}
 	g.releaseCamera(p, deferFree)
+	g.releaseCameraPrograms(p)
 	for _, b := range p.history {
 		if b == nil {
 			continue
@@ -186,6 +188,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		g.recordCamera(cmd, state, inputs, current)
 	} else {
 		g.releaseCamera(p, true)
+		g.releaseCameraPrograms(p)
 	}
 	p.recorded = true
 	p.lastTime = u.Time

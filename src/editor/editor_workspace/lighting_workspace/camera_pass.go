@@ -2,8 +2,13 @@ package lighting_workspace
 
 import (
 	"fmt"
+	"path/filepath"
 	"strconv"
+	"strings"
 
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -34,7 +39,15 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 		}
 		def, _ := pass.Definition()
 		pick := w.el("cameraPick" + k)
-		pick.InnerLabel().SetText(fmt.Sprintf("%d. %s", i+1, def.Label))
+		label := def.Label
+		if pass.Asset != "" {
+			if path := w.ed.Cache().SourcePath(pass.Asset); path != "" {
+				label = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+			} else {
+				label = "Missing Camera Effect"
+			}
+		}
+		pick.InnerLabel().SetText(fmt.Sprintf("%d. %s", i+1, label))
 		if i == w.passIndex {
 			w.Doc.SetElementClasses(pick, "tab", "active")
 		} else {
@@ -48,6 +61,7 @@ func (w *Workspace) refreshPasses(post lighting.Post) {
 	}
 	pass := stack[w.passIndex]
 	def, _ := pass.Definition()
+	visible("cameraGraphRow", "propertyRow", pass.Effect == lighting.CameraGraph)
 	w.el("cameraHelp").InnerLabel().SetText(def.Help)
 	for i, x := range pass.Values {
 		k := strconv.Itoa(i)
@@ -93,6 +107,39 @@ func addCameraPass(post *lighting.Post, effect string) (int, error) {
 	}
 }
 
+// AddCameraEffect is shared by the Lighting picker and Studio's Add to Camera.
+func (w *Workspace) AddCameraEffect(id string) (err error) {
+	defer func() {
+		if err != nil {
+			w.status(err.Error())
+		}
+	}()
+	if w.invalid {
+		return fmt.Errorf("correct invalid settings before adding a camera pass")
+	}
+	d := authoring.Document{Files: w.ed.ProjectFileSystem(), Cache: w.ed.Cache()}
+	raw, asset, _, err := d.StudioSource(id)
+	if err != nil {
+		return err
+	}
+	if _, err = rendering.ReadCameraProgram(raw); err != nil {
+		return fmt.Errorf("choose a saved Camera Effect from Material Studio: %w", err)
+	}
+	p := w.config.Resolve(w.scope())
+	i, err := addCameraPass(&p.Post, lighting.CameraGraph)
+	if err != nil {
+		return err
+	}
+	p.Post.Passes[i].Asset = asset
+	if err = p.Validate(); err != nil {
+		return err
+	}
+	w.passIndex = i
+	w.panel("post")
+	w.change(p, false)
+	return nil
+}
+
 func (w *Workspace) cameraAction(action, index string) {
 	p := w.config.Resolve(w.scope())
 	stack := &p.Post.Passes
@@ -112,12 +159,34 @@ func (w *Workspace) cameraAction(action, index string) {
 		w.refreshPasses(p.Post)
 		return
 	case "add":
-		next, err := addCameraPass(&p.Post, w.el("cameraCatalog").UI.ToSelect().Value())
+		effect := w.el("cameraCatalog").UI.ToSelect().Value()
+		if effect == lighting.CameraGraph {
+			w.ed.BlurInterface()
+			_, err := content_selector.Show(w.Host, "Material", w.ed.Cache(), func(id string) {
+				w.ed.FocusInterface()
+				if id != "" {
+					_ = w.AddCameraEffect(id)
+				}
+			}, w.ed.FocusInterface)
+			if err != nil {
+				w.ed.FocusInterface()
+				w.status(err.Error())
+			}
+			return
+		}
+		next, err := addCameraPass(&p.Post, effect)
 		if err != nil {
 			w.status(err.Error())
 			return
 		}
 		w.passIndex = next
+	case "openGraph":
+		studio, _ := w.ed.Workspace("material")
+		target, ok := studio.(interface{ OpenMaterial(string) bool })
+		if !ok || stack[i].Asset == "" || !target.OpenMaterial(stack[i].Asset) {
+			w.status("Could not open the saved Camera Effect")
+		}
+		return
 	case "toggle":
 		if k < 0 || k >= n {
 			return

@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -98,6 +99,9 @@ func (w *Workspace) validatePreview(s ms.State, id, revision string, o PreviewOp
 	}
 	if revision != "" && w.assetID != id {
 		return 0, errors.New("Material Studio switched documents, inspect material.current and retry")
+	}
+	if s.Doc.Domain == materials.DomainCamera && (o.Node != "" || o.Compare != nil && *o.Compare || o.Audition != nil) {
+		return 0, errors.New("Camera Effects use the full-frame preview. Omit node, compare and audition")
 	}
 	if o.Compare != nil && *o.Compare && w.preview.pinned == nil && (!w.active || w.previewStatus() != "Live" || w.preview.live == nil) {
 		return 0, errors.New("wait for a live studio preview before using compare")

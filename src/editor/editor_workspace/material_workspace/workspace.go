@@ -79,6 +79,7 @@ func options(e *element, values []string, selected string) {
 }
 
 var catalogs = []string{"Materials", "Effects", "Nodes", "Values", "Functions", "Parameters"}
+var cameraCatalogs = []string{"Materials", "Nodes", "Values", "Functions", "Parameters"}
 var rigs = []string{"Studio", "Daylight", "Night", "Stage"}
 
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
@@ -194,7 +195,7 @@ func (w *Workspace) requestPreview() {
 	if !w.active {
 		return
 	}
-	if w.soloID != "" {
+	if w.soloID != "" && w.state.Doc.Domain != materials.DomainCamera {
 		node, err := previewNode(w.state.Doc, w.soloScope, w.soloID)
 		if err == nil {
 			w.preview.request(node, materialbuild.Options{Blend: "transparent", Skinned: w.preview.motion.palette != nil})
@@ -259,7 +260,11 @@ func (w *Workspace) step(redo bool) {
 }
 func (w *Workspace) category(c string) {
 	w.catalog = c
-	w.el("catalog").UI.ToSelect().PickOptionWithoutEvent(slices.Index(catalogs, c))
+	choices := catalogs
+	if w.state.Doc.Domain == materials.DomainCamera {
+		choices = cameraCatalogs
+	}
+	w.el("catalog").UI.ToSelect().PickOptionWithoutEvent(slices.Index(choices, c))
 	w.el("search").UI.ToInput().SetTextWithoutEvent("")
 	w.page = 0
 	w.repalette = true
@@ -316,6 +321,11 @@ func (w *Workspace) header() {
 	}
 	w.el("undo").UI.SetDisabled(!w.history.CanUndo())
 	w.el("redo").UI.SetDisabled(!w.history.CanRedo())
+	label := "Apply to Stage"
+	if w.state.Doc.Domain == materials.DomainCamera {
+		label = "Add to Camera"
+	}
+	w.el("apply").InnerLabel().SetText(label)
 	w.el("apply").UI.SetDisabled(w.dirty || w.assetID == "" || w.cancelSave != nil || w.stale[w.assetID])
 }
 func (w *Workspace) class(id string, show bool, classes ...string) {
@@ -351,7 +361,10 @@ func (w *Workspace) render() {
 		w.activeButton("explore", w.inspector == "explore", "medium")
 		w.activeButton("orbit", w.preview.orbit)
 		w.activeButton("spin", w.preview.spin)
-		w.activeButton("compare", w.preview.pinned != nil, "medium")
+		camera := w.state.Doc.Domain == materials.DomainCamera
+		w.el("layers").UI.SetDisabled(camera)
+		w.el("explore").UI.SetDisabled(camera)
+		w.activeButton("compare", w.preview.pinned != nil || camera && w.preview.live != nil && w.preview.live.bypass, "medium")
 		w.class("expand", w.tab != "appearance", "medium")
 		w.el("expand").InnerLabel().SetText(map[bool]string{true: "Split", false: "Expand"}[w.expanded])
 		mode := ""
@@ -462,7 +475,11 @@ func (w *Workspace) code() {
 	b := w.el("backend").UI.ToSelect().Value()
 	var backend materials.Backend = materials.GLSL{}
 	s := w.state
-	if b == "Mesh GLSL" {
+	camera := s.Doc.Domain == materials.DomainCamera
+	w.el("backend").UI.SetDisabled(camera)
+	if camera {
+		backend = materials.CameraGLSL{}
+	} else if b == "Mesh GLSL" {
 		backend = materials.RendererGLSL{Blend: s.Blend, PBR: s.PBR, Skinned: s.Skinned, AlphaCutoff: s.Cutoff}
 	} else if b == "WGSL" {
 		backend = materials.WGSL{}

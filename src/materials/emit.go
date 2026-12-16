@@ -45,6 +45,9 @@ type emitter struct {
 }
 
 func emitModules(p Program, wgsl bool) ([]Source, error) {
+	if p.Domain == DomainCamera {
+		return nil, fmt.Errorf("use the camera effect backend for camera graphs")
+	}
 	sources := make([]Source, 0, len(p.Modules))
 	vertexColor := p.UsesVertexColor()
 	for _, m := range p.Modules {

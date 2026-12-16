@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/materialbuild"
 )
 
@@ -18,6 +19,16 @@ import (
 func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) {
 	if err := ms.ValidateMetadata(state); err != nil {
 		return nil, err
+	}
+	if state.Doc.Domain == materials.DomainCamera {
+		camera, err := materialbuild.BuildCameraEffect(ctx, state.Doc)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(struct {
+			Camera *lighting.CameraProgram
+			Studio ms.State
+		}{camera, state})
 	}
 	data, err := BuildStudio(ctx, state.Doc, StudioOptions(state, id))
 	if err != nil {
@@ -31,6 +42,20 @@ func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error) 
 		rendering.MaterialData
 		Studio ms.State
 	}{data, state})
+}
+
+// StudioPreview separates the full-screen program from the reference surface
+// so live previews, replay and thumbnails all shade the same scene.
+func StudioPreview(ctx context.Context, s ms.State) (ms.State, *lighting.CameraProgram, error) {
+	if s.Doc.Domain != materials.DomainCamera {
+		return s, nil, nil
+	}
+	program, err := materialbuild.BuildCameraEffect(ctx, s.Doc)
+	if err != nil {
+		return s, nil, err
+	}
+	ref, err := ms.FromPreset("metal")
+	return ref, program, err
 }
 
 // StudioOptions keeps previews and published programs on the same mesh ABI.

@@ -25,6 +25,7 @@ type GPUDevice struct {
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
 	cameraShader               *Shader
+	cameraRevision             atomic.Uint64
 	skyShader                  *Shader
 	shadowCapacity             int
 	passes                     passScratch

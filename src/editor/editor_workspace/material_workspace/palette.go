@@ -29,7 +29,7 @@ func (w *Workspace) items() []paletteItem {
 	}
 	switch w.catalog {
 	case "Materials":
-		for _, p := range ms.Library() {
+		for _, p := range ms.Presets() {
 			add(p.Name, p.Category, p.Description, func() { w.confirm(func() { w.preset(p.ID) }) })
 		}
 	case "Effects":
@@ -43,6 +43,9 @@ func (w *Workspace) items() []paletteItem {
 			typ = g.Types[w.selected]
 		}
 		for _, op := range m.Operations() {
+			if !m.AllowedInDomain(w.state.Doc.Domain, op.Name) {
+				continue
+			}
 			add(op.Name, op.Category, op.Description, func() { node(m.Node{Op: op.Name}) })
 			item := &items[len(items)-1]
 			item.search = strings.Join(op.Aliases, " ")
@@ -51,7 +54,9 @@ func (w *Workspace) items() []paletteItem {
 				item.search += " " + op.Category
 			}
 		}
-		add("interpolate", "Vertex", "Interpolate a vertex result over the surface.", func() { node(m.Node{Op: "interpolate"}) })
+		if w.state.Doc.Domain != m.DomainCamera {
+			add("interpolate", "Vertex", "Interpolate a vertex result over the surface.", func() { node(m.Node{Op: "interpolate"}) })
+		}
 		slices.SortStableFunc(items, func(a, b paletteItem) int {
 			if strings.HasPrefix(a.category, "Connect ") != strings.HasPrefix(b.category, "Connect ") {
 				if strings.HasPrefix(a.category, "Connect ") {
@@ -77,22 +82,24 @@ func (w *Workspace) items() []paletteItem {
 			}
 		}
 	case "Values":
-		add("Texture from Content", "Project", "Create a color texture parameter from a project asset.", func() {
-			w.pick("Texture", func(asset string) {
-				id := ms.UniqueParameter(&w.state.Doc, "albedo")
-				if w.tab != "graph" {
-					w.showTab("graph")
-				}
-				w.graph.edit(func(g *ms.Graph, s *ms.State) error {
-					s.Doc.Parameters = append(s.Doc.Parameters, m.Parameter{ID: id, Type: m.ColorTexture, Asset: asset})
-					key, err := g.Add(m.Node{Op: "param", Ref: id, ID: id, Position: w.graph.world(w.graph.size.Scale(.5))}, "")
-					if err == nil {
-						w.graph.selectIDs([]string{key})
+		if w.state.Doc.Domain != m.DomainCamera {
+			add("Texture from Content", "Project", "Create a color texture parameter from a project asset.", func() {
+				w.pick("Texture", func(asset string) {
+					id := ms.UniqueParameter(&w.state.Doc, "albedo")
+					if w.tab != "graph" {
+						w.showTab("graph")
 					}
-					return err
+					w.graph.edit(func(g *ms.Graph, s *ms.State) error {
+						s.Doc.Parameters = append(s.Doc.Parameters, m.Parameter{ID: id, Type: m.ColorTexture, Asset: asset})
+						key, err := g.Add(m.Node{Op: "param", Ref: id, ID: id, Position: w.graph.world(w.graph.size.Scale(.5))}, "")
+						if err == nil {
+							w.graph.selectIDs([]string{key})
+						}
+						return err
+					})
 				})
 			})
-		})
+		}
 		for _, color := range []bool{true, false} {
 			name := "Curve"
 			if color {
@@ -112,7 +119,11 @@ func (w *Workspace) items() []paletteItem {
 		for _, p := range w.state.Doc.Parameters {
 			add(p.ID, "Use parameter", string(p.Type)+" "+p.Label, func() { node(m.Node{Op: "param", Ref: p.ID}) })
 		}
-		for _, t := range append(slices.Clone(valueTypes), m.ColorTexture, m.Texture2D, m.Sampler) {
+		types := valueTypes
+		if w.state.Doc.Domain != m.DomainCamera {
+			types = append(slices.Clone(types), m.ColorTexture, m.Texture2D, m.Sampler)
+		}
+		for _, t := range types {
 			add("+ "+string(t), "New parameter", "Create a material control and insert its node.", func() {
 				id := ms.UniqueParameter(&w.state.Doc, string(t))
 				n := m.Node{Op: "param", Ref: id, ID: id}

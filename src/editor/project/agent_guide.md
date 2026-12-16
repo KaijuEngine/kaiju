@@ -109,7 +109,10 @@ reuse them. Check the stage before retrying if a post-edit capture fails.
   `render.settings`. Preview `post.passes` with `render.configure` in Lighting →
   Camera. Preserve existing passes and lighting. Check lens distortion, grain
   and other effects in `production` headlessly or `viewport` in Lighting.
-  Use `render.save` only when authorized.
+  For custom effects use Material Studio preset `camera-effect` or `camera-echo`.
+  Preview with `studio`. Bind the saved material ID as `asset` on a
+  `cameraEffect` pass with `params.mix` for strength. Save the graph and
+  lighting separately when authorized.
 - Use Material Studio first for surface shaders so artists can edit the graph,
   controls and instance responses. Search `shader` and inspect `material.library`,
   `material.operations` and `material.edits`. Start with `kaiju.material.current()`

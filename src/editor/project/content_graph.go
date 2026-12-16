@@ -11,6 +11,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/rendering/lighting"
 )
 
 // Read each owner once, including code literals and nested submesh references.
@@ -57,6 +58,25 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			return nil, fmt.Errorf("missing entry stage %s", id)
 		}
 		graph.roots[id] = true
+	}
+	// Lighting profiles can be the only owner of a graph. Include disabled
+	// passes as well, since runtime overrides may enable them.
+	lights, err := lighting.ReadProject(&p.fileSystem)
+	if err != nil {
+		return nil, err
+	}
+	cameraAssets := map[string]bool{}
+	include := func(profile lighting.Profile) {
+		for _, pass := range profile.Post.Passes {
+			if pass.Effect == lighting.CameraGraph {
+				graph.roots[pass.Asset] = true
+				cameraAssets[pass.Asset] = true
+			}
+		}
+	}
+	include(lights.Default)
+	for _, profile := range lights.Overrides {
+		include(profile)
 	}
 	scan := func(data []byte, refs map[string]bool) {
 		for _, token := range contentTokens.FindAll(data, -1) {
@@ -150,6 +170,14 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			}
 		}
 		scan(data, refs)
+	}
+	for id := range cameraAssets {
+		if err := materialErrors[id]; err != nil {
+			return nil, fmt.Errorf("camera effect %s: %w", id, err)
+		}
+		if !materials.camera[id] {
+			return nil, fmt.Errorf("lighting references a missing or invalid Camera Effect %s", id)
+		}
 	}
 	err = fs.WalkDir(p.fileSystem.FS(), pfs.ProjectCodeFolder, func(path string, d fs.DirEntry, err error) error {
 		if path == pfs.ProjectCodeFolder && errors.Is(err, fs.ErrNotExist) {

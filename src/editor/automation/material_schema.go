@@ -15,6 +15,7 @@ func describeMaterial(d *session.Schema, op session.Operation) {
 	case "material.library", "material.operations":
 		p = []luaField{opt("query", "string")}
 		if op.Name == "material.operations" {
+			p = append(p, opt("domain", "'camera'"))
 			d.Returns = "table[]"
 		}
 	case "material.clips":
@@ -42,7 +43,7 @@ func describeMaterial(d *session.Schema, op session.Operation) {
 	case "material.arrange":
 		p = []luaField{opt("scope", "string"), opt("nodes", "string[]")}
 	case "material.compile":
-		p = append(selector, opt("backend", "'mesh'|'glsl'|'wgsl'"), opt("stage", "string"), opt("pass", "string"))
+		p = append(selector, opt("backend", "'mesh'|'camera'|'glsl'|'wgsl'"), opt("stage", "string"), opt("pass", "string"))
 		d.Defaults = Args{"backend": "mesh", "pass": "surface"}
 	case "material.preview":
 		p = []luaField{opt("variation", "string"), opt("mesh", "string"), opt("shadows", "boolean"), opt("ground", "boolean"), opt("pose", "table")}

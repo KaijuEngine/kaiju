@@ -58,6 +58,8 @@ func OpenGraph(d *m.Document, scope string) (*Graph, error) {
 		}
 		g.list = &g.fn.Nodes
 		g.outputs = []m.Port{{ID: "result", Type: g.fn.Output}}
+	} else if d.Domain == m.DomainCamera {
+		g.outputs = []m.Port{{ID: "color", Type: m.Color}}
 	} else if d.Domain == m.DomainCompute {
 		g.outputs = []m.Port{{ID: "value", Type: m.Vec4}}
 	} else {
@@ -78,6 +80,8 @@ func OpenGraph(d *m.Document, scope string) (*Graph, error) {
 	sink := &m.Node{ID: GraphOutput, Op: "output", Label: "Material output"}
 	if g.fn != nil {
 		sink.Label = "Function result"
+	} else if d.Domain == m.DomainCamera {
+		sink.Label = "Camera Effect · Display RGB"
 	}
 	for _, p := range g.outputs {
 		g.Pins[GraphOutput] = append(g.Pins[GraphOutput], p.ID)

@@ -221,6 +221,11 @@ func (g *GPUDevice) createComputeShader(shader *Shader, assetDB assets.Database)
 	if err != nil {
 		return err
 	}
+	return g.createComputeModule(shader, cMem)
+}
+
+func (g *GPUDevice) createComputeModule(shader *Shader, cMem []byte) error {
+	var err error
 	comp, ok := g.createSpvModule(cMem)
 	if !ok {
 		return fmt.Errorf("failed to load compute module %s", shader.data.Compute)

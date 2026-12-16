@@ -15,10 +15,12 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/materialbuild"
 )
 
 type previewResult struct {
+	camera *lighting.CameraProgram
 	masks  map[maskBinding]string
 	writes []maskWrite
 	key    [32]byte
@@ -109,7 +111,23 @@ func (p *studioPreview) request(doc materials.Document, opt materialbuild.Option
 			reply <- previewResult{err: err}
 			return
 		}
+		var camera *lighting.CameraProgram
+		if doc.Domain == materials.DomainCamera {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(90 * time.Millisecond):
+			}
+			ref, program, err := authoring.StudioPreview(ctx, ms.State{Doc: doc})
+			if err != nil {
+				reply <- previewResult{err: err}
+				return
+			}
+			doc, camera = ref.Doc, program
+			opt.PBR, opt.Blend, opt.AlphaCutoff = ref.PBR, ref.Blend, ref.Cutoff
+		}
 		r, opt := previewPlan(doc, opt, slot)
+		r.camera = camera
 		if r.err == nil && r.key != active {
 			// Debounce structural edits. Numeric overrides never wait for
 			// glslc, including when their values change on consecutive frames.
@@ -155,7 +173,7 @@ func (p *studioPreview) apply(r previewResult) error {
 		if err := upload(); err != nil {
 			return err
 		}
-		p.live.masks = r.masks
+		p.live.masks, p.live.camera = r.masks, r.camera
 		return p.live.parameters(r.attrs)
 	}
 	if r.data.Program == nil {
@@ -173,7 +191,7 @@ func (p *studioPreview) apply(r previewResult) error {
 	if err != nil {
 		return err
 	}
-	next := &previewSample{key: r.key, mat: mat, attrs: r.attrs, slot: r.slot, masks: r.masks}
+	next := &previewSample{camera: r.camera, key: r.key, mat: mat, attrs: r.attrs, slot: r.slot, masks: r.masks}
 	if err := p.draw(next); err != nil {
 		return err
 	}

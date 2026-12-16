@@ -17,7 +17,7 @@ func Compile(d Document) (Program, error) {
 	}
 	b := builder{checked: checked, stages: map[Stage]*stageBuilder{}, varyings: map[int]string{}}
 	stages := []Stage{Vertex, Fragment}
-	if d.Domain == DomainCompute {
+	if d.Domain == DomainCompute || d.Domain == DomainCamera {
 		stages = []Stage{Compute}
 	}
 	for _, stage := range stages {
@@ -26,6 +26,9 @@ func Compile(d Document) (Program, error) {
 	root := instance{graph: checked.root, path: "nodes", memo: make(map[use]int)}
 	for _, name := range slices.Sorted(maps.Keys(d.Outputs)) {
 		stage := Fragment
+		if d.Domain == DomainCamera {
+			stage = Compute
+		}
 		switch name {
 		case "position":
 			stage = Vertex
@@ -38,7 +41,7 @@ func Compile(d Document) (Program, error) {
 		}
 		b.stages[stage].Outputs[name] = id
 	}
-	if d.Domain != DomainCompute {
+	if b.stages[Vertex] != nil {
 		planUV(b.stages[Vertex], b.stages[Fragment])
 	}
 	p := Program{Domain: d.Domain}

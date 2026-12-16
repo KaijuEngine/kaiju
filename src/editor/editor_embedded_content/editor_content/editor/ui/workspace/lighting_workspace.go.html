@@ -111,6 +111,7 @@
  <div id="cameraInspector" class="group hidden">
  <div class="propertyRow"><button onclick="cameraPass" data-action="up">Up</button><button onclick="cameraPass" data-action="down">Down</button><button onclick="cameraPass" data-action="reset">Reset</button><button onclick="cameraPass" data-action="remove">Remove</button></div>
  <div class="help" id="cameraHelp">Pass controls</div>
+ <div class="propertyRow hidden" id="cameraGraphRow"><button onclick="cameraPass" data-action="openGraph">Edit graph in Material Studio</button></div>
  {{range $i, $_ := $.Controls}}
  <div class="propertyRow" id="cameraControl{{$i}}"><label id="cameraLabel{{$i}}" for="cameraValue{{$i}}">Parameter</label><input id="cameraValue{{$i}}" type="number" data-action="edit" data-index="{{$i}}" onchange="cameraPass" /></div>
  {{end}}

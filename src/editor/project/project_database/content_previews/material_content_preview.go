@@ -37,6 +37,11 @@ func (p *ContentPreviewer) renderMaterial(id string) {
 		p.completeProc()
 		return
 	}
+	// A Camera Effect has a full-frame preview in Material Studio only.
+	if mat == nil {
+		p.completeProc()
+		return
+	}
 	host := p.ed.Host()
 	mesh := rendering.NewMeshSphere(host.MeshCache(), sphereRadius, sphereSegments, sphereSegments)
 	sd := shader_data_registry.CreateForShader(mat.Shader)
@@ -96,6 +101,9 @@ func readMaterial(id string, ed EditorInterface) (*rendering.Material, error) {
 	if err := json.Unmarshal([]byte(matStr), &materialData); err != nil {
 		slog.Error("failed to read the material", "material", key, "error", err)
 		return nil, err
+	}
+	if materialData.Camera != nil {
+		return nil, nil
 	}
 	materialData.RenderPass = "ed_thumb_preview_mesh.renderpass"
 	materialData.ShaderPipeline = "ed_thumb_preview_mesh.shaderpipeline"

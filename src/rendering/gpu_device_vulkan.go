@@ -370,6 +370,9 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	for _, state := range g.globalUniforms {
 		if p := state.post; p != nil {
 			p.ready = p.recorded
+			if c := p.camera; c != nil {
+				c.valid = p.recorded && c.recorded
+			}
 			if p.ready {
 				p.dst ^= 1
 			}

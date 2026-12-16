@@ -49,12 +49,14 @@ type studioPreview struct {
 }
 
 type previewSample struct {
-	masks map[maskBinding]string
-	key   [32]byte
-	slot  int
-	mat   *rendering.Material
-	data  *rendering.PropertyDrawInstance
-	attrs []materials.RendererAttribute
+	camera *lighting.CameraProgram
+	bypass bool
+	masks  map[maskBinding]string
+	key    [32]byte
+	slot   int
+	mat    *rendering.Material
+	data   *rendering.PropertyDrawInstance
+	attrs  []materials.RendererAttribute
 }
 
 func (s *previewSample) destroy() {
@@ -145,6 +147,10 @@ func (p *studioPreview) compare() error {
 	} else {
 		if p.live == nil || p.pending != nil {
 			return fmt.Errorf("wait for preview before pinning")
+		}
+		if p.live.camera != nil {
+			p.live.bypass = !p.live.bypass
+			return nil
 		}
 		pin := *p.live
 		pin.data = nil
@@ -340,12 +346,21 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 	}
 	local := rigs[p.rig] != "Stage"
 	view.SetSkyLightOnly(local)
+	applyProfile := func(profile lighting.Profile) {
+		if p.live != nil && p.live.camera != nil {
+			profile = p.live.camera.PreviewProfile(profile)
+			profile.Post.BypassPasses = p.live.bypass
+		}
+		if view.Lighting() != profile {
+			if err := view.SetLighting(profile); err != nil {
+				p.status = err.Error()
+			}
+		}
+	}
 	if local {
 		profile := authoring.StudioRigLighting(p.shadows)
 		profile.Reflections.Map = p.panorama
-		if view.Lighting() != profile {
-			_ = view.SetLighting(profile)
-		}
+		applyProfile(profile)
 		env, _ := authoring.StudioEnvironment(rigs[p.rig], p.exposure, p.azimuth)
 		view.SetIsolatedSky(p.ed.Host().Window.GpuInstance.PrimaryDevice(), env)
 	} else {
@@ -354,9 +369,7 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 		if profile.MemoryMiB == 0 {
 			profile, _ = lighting.Preset("off")
 		}
-		if view.Lighting() != profile {
-			_ = view.SetLighting(profile)
-		}
+		applyProfile(profile)
 		view.SetSkyEnvironment(rendering.SkyEnvironment{})
 	}
 }

@@ -235,6 +235,12 @@ func (w *Workspace) parameterEditor(r controls, id string) {
 func (w *Workspace) settings(r controls) {
 	s := w.state
 	w.protectionSettings(r)
+	if s.Doc.Domain == m.DomainCamera {
+		r.heading("Camera Effect")
+		r.hint("Display RGB after grading. Save, then use Add to Camera to preview this pass in Lighting.")
+		r.hint("Use previous_pass for this frame and history_color for the last complete frame.")
+		return
+	}
 	r.heading("Runtime")
 	r.choose("Domain", []string{"surface", "unlit", "lighting"}, string(s.Doc.Domain), func(v string) {
 		w.edit(func(s *ms.State) error { s.Doc.Domain = m.Domain(v); return nil })
@@ -320,27 +326,29 @@ func (w *Workspace) nodeControls(r controls) {
 		if !strings.Contains(n.Role, ":") {
 			r.field("Role", n.Role, func(v string) { edit(func(n *m.Node) { n.Role = v }) })
 		}
-		paths := previewScopes(w.state.Doc, scope)
-		if w.soloID == id && (w.soloScope == scope || slices.Contains(paths, w.soloScope)) {
-			r.button("Return to full material", func() { w.soloID = ""; w.changed() })
-		} else {
-			if len(paths) == 0 {
-				r.hint("Add a call to preview this function.")
-			}
-			for _, path := range paths {
-				label := "Preview node"
-				if len(paths) > 1 {
-					label = "Preview " + strings.TrimPrefix(path, "nodes/")
+		if w.state.Doc.Domain != m.DomainCamera {
+			paths := previewScopes(w.state.Doc, scope)
+			if w.soloID == id && (w.soloScope == scope || slices.Contains(paths, w.soloScope)) {
+				r.button("Return to full material", func() { w.soloID = ""; w.changed() })
+			} else {
+				if len(paths) == 0 {
+					r.hint("Add a call to preview this function.")
 				}
-				r.button(label, func() {
-					if _, err := previewNode(w.state.Doc, path, id); err != nil {
-						w.report(err)
-						return
+				for _, path := range paths {
+					label := "Preview node"
+					if len(paths) > 1 {
+						label = "Preview " + strings.TrimPrefix(path, "nodes/")
 					}
-					w.soloID, w.soloScope = id, path
-					w.expanded = false
-					w.changed()
-				})
+					r.button(label, func() {
+						if _, err := previewNode(w.state.Doc, path, id); err != nil {
+							w.report(err)
+							return
+						}
+						w.soloID, w.soloScope = id, path
+						w.expanded = false
+						w.changed()
+					})
+				}
 			}
 		}
 		switch n.Op {

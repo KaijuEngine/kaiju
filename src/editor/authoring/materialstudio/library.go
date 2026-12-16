@@ -53,6 +53,15 @@ var recipes = []libraryRecipe{
 	{Preset{"magic", "Magical Emission", "Effects", "Pulsing veins of violet light on a dark core.", "opaque", false}, matrix.Vec3{.055, .009, .11}, 1, 0, 0, "magic rim"},
 }
 
+// Presets includes non-mesh targets. Library remains the list of surface
+// recipes suitable for mesh-specific tools such as layer import and baking.
+func Presets() []Preset {
+	return append([]Preset{
+		{"camera-effect", "Camera Effect", "Camera", "Full-screen pass through. Start with the previous display image.", "opaque", false},
+		{"camera-echo", "Depth Echo", "Camera", "Depth-masked feedback from the previous frame, animated by time.", "opaque", false},
+	}, Library()...)
+}
+
 func Library() []Preset {
 	presets := make([]Preset, len(recipes))
 	for i, r := range recipes {
@@ -62,6 +71,9 @@ func Library() []Preset {
 }
 
 func NewPreset(id string) (materials.Document, error) {
+	if id == "camera-effect" || id == "camera-echo" {
+		return cameraPreset(id), nil
+	}
 	for _, r := range recipes {
 		if id == r.ID {
 			return r.build()

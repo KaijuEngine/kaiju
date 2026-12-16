@@ -12,6 +12,7 @@ import (
 // Operation describes a portable primitive. Name is the stable document key.
 // Aliases are search terms, never alternative spellings in saved graphs.
 type Operation struct {
+	Domain      Domain       `json:"domain,omitempty"`
 	Name        string       `json:"name"`
 	Category    string       `json:"category"`
 	Description string       `json:"description"`
@@ -154,6 +155,22 @@ func buildOperations() map[string]Operation {
 	define("view", "Camera", "World-space direction toward the viewer.", "", sig(WorldDirection)).stages(Vertex, Fragment)
 	define("position", "Geometry", "Object-space mesh position.", "", sig(ObjectPosition)).stages(Vertex, Fragment)
 	define("time", "Time", "Elapsed time in seconds.", "", sig(Float))
+	camera := func(key, description string, result Type, sample bool) {
+		var op *Operation
+		if sample {
+			op = define(key, "Camera Effect", description, "uv", sig(result, UV))
+		} else {
+			op = define(key, "Camera Effect", description, "", sig(result))
+		}
+		op.stages(Compute).Domain = DomainCamera
+	}
+	camera("screen_uv", "Normalized pixel center. Top left is (0,0).", UV, false)
+	camera("pixel_size", "One pixel in normalized screen coordinates.", UV, false)
+	camera("previous_pass", "Bilinear display RGB from the preceding camera pass. Coordinates clamp at edges.", Color, true)
+	camera("camera_depth", "Linear eye depth in world units at the original opaque pixel. Sky returns zero.", Float, true)
+	camera("history_color", "Previous frame's complete camera stack at this UV. Falls back to previous_pass when history is invalid.", Color, true)
+	camera("history_valid", "True when a previous frame is available for this view.", Bool, false)
+	camera("frame_delta", "Elapsed shader seconds since the previous frame. Zero on reset.", Float, false)
 	define("light", "Lighting", "Incident light direction and intensity.", "", sig(Light))
 	define("index", "Compute", "Global invocation X index as a float.", "", sig(Float)).stages(Compute)
 

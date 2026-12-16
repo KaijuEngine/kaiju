@@ -4,6 +4,8 @@ title: Material Studio | Kaiju Engine Editor
 
 # Material Studio
 
+For whole-frame effects see [Camera Effects](#camera-effects).
+
 Use [Explore](material_exploration.md) to paint a bottle, inspect its
 shading, compare branches and audition a gameplay response. The
 [sculpting guide](material_sculpting.md) covers lighting and editable masks.
@@ -22,6 +24,63 @@ editor's PATH. Games load the compiled shaders from the material asset.
 
 Drag either sidebar divider to resize the library or inspector. In split
 view, drag the divider above the tab strip to change the preview height.
+
+## Camera Effects
+
+Choose **Materials → Camera Effect** for a pass-through graph or **Depth Echo**
+for animated feedback on nearby geometry. In **Graph**, connect one display
+RGB value to **Camera Effect · Display RGB**. Try inserting `one_minus`
+between `previous_pass` and the output to invert the image. The preview uses
+a metal reference surface and the selected lighting rig. **Compare** toggles
+the entire pass. Orbit the view to see how the effect responds to motion.
+
+Save the graph as a project `.material` and click **Add to Camera**. In
+[Lighting → Camera](../engine/lighting.md#full-screen-camera-passes), check
+the scope, reorder the pass and adjust **Mix**. Save Lighting separately.
+To reuse a saved graph, choose **Camera Effect** in Lighting and click
+**Add**. The graph's numeric controls are compiled when saved. Editing the
+asset updates all uses. Each use has its own mix and bypass.
+
+| Node | Meaning |
+| --- | --- |
+| `screen_uv`, `pixel_size` | Normalized pixel center and one pixel in UV units. The origin is at the top left. |
+| `previous_pass(uv)` | Current input image, sampled bilinearly with edge clamping. The first pass sees the graded scene. |
+| `camera_depth(uv)` | Original opaque depth in world units along the view axis, sampled at the nearest pixel. Sky reads zero. To align with warped color, apply the same UV transform. |
+| `time`, `frame_delta` | Shader clock and elapsed seconds. A held preview clock gives a zero delta. |
+| `history_color(uv)` | Previous submitted frame's final stack output before overlays, sampled at the given UV without motion compensation. All passes in a view share this image. |
+| `history_valid` | False on the first frame, after a temporal reset, resize or active stack change, or when the clock goes backwards. On reset, history reads the current input and delta is zero. |
+
+### Author through Lua or MCP
+
+Inspect `material.library`, `material.operations{domain="camera"}` and
+`render.camera_passes`.
+Run the [Depth Echo example](../examples/automation/camera_effect.lua) and
+capture `studio`. Inspect `material.compile{backend="camera",stage="compute"}`
+for the generated code and node mappings. With save permission, finish a
+draft command with `kaiju.material.save{path="Content/Echo.material"}` in
+place of the preview. In a separate command, append the saved effect to
+the project default while preserving the other passes.
+
+```lua
+local graph = kaiju.material.open{path="Content/Echo.material"}
+local r = kaiju.render
+local passes = r.settings().config.default.post.passes or {}
+local index = #passes + 1
+for i, pass in ipairs(passes) do
+    if pass.id == "depthEcho" then
+        assert(pass.asset == graph.id, "Choose an unused pass ID")
+        index = i
+    end
+end
+passes[index] = {id="depthEcho", effect="cameraEffect",
+                 asset=graph.id, params={mix=.8}}
+r.configure{post={enabled=true, passes=passes}}
+```
+
+Check the scope and bypass state with `render.settings`. Capture `production`
+headlessly or `viewport` in Lighting. Use `render.save{}` when authorized.
+Use `material.open` to edit the saved effect. Mesh application and surface
+probes require a surface graph.
 
 ## Choose a starting point
 

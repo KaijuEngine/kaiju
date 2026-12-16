@@ -6,7 +6,7 @@ Use [Lighting](lighting.md) for directional shadows, skylight, ambient occlusion
 
 ## Game materials and framing
 
-For [full-screen camera effects](lighting.md#full-screen-camera-passes), inspect `render.camera_passes` and `render.settings`. Preview an ordered stack with `render.configure` and check the `production` capture. Try [lens distortion and film grain](../examples/automation/camera_passes.lua).
+For [full-screen camera effects](lighting.md#full-screen-camera-passes), inspect `render.camera_passes` and `render.settings`. Preview an ordered stack with `render.configure` and check the `production` capture. Try [lens distortion and film grain](../examples/automation/camera_passes.lua). For a custom pass try [the Depth Echo draft](../examples/automation/camera_effect.lua) and follow [Camera Effects](../editor/material_studio.md#camera-effects) to bind the saved graph.
 
 Use **Material Studio** first for surface shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 

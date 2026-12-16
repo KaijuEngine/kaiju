@@ -110,6 +110,9 @@ func ValidateSource(next State) error {
 
 // ValidateMetadata checks editor-only fields after the graph has compiled.
 func ValidateMetadata(next State) error {
+	if next.Doc.Domain == m.DomainCamera && (next.Blend != "opaque" || next.PBR || next.Skinned || next.Shadows || len(next.Responses)+len(next.Masks)+len(next.Lighting) > 0 || next.Quality != nil) {
+		return errors.New("camera effects require an opaque display output without mesh settings, paint, responses or quality variants")
+	}
 	if err := validateExploration(next); err != nil {
 		return err
 	}

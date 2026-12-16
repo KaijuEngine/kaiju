@@ -116,7 +116,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuLighting":       append(slices.Clone(lightingPatch), opt("stage", "boolean"), opt("platform", "string"), opt("remove", "boolean")),
 		"KaijuLightingPatch":  lightingPatch,
 		"KaijuPost":           {opt("enabled", "boolean"), opt("autoExposure", "boolean"), opt("toneMap", "'aces'|'neutral'|'reinhard'"), opt("exposure", "number"), opt("bloom", "number"), opt("threshold", "number"), opt("contrast", "number"), opt("saturation", "number"), opt("vignette", "number"), opt("tint", "number[]"), opt("lutStrength", "number"), opt("volumes", "table[]"), opt("bypassPasses", "boolean"), opt("passes", "KaijuCameraPass[]")},
-		"KaijuCameraPass":     {field("id", "string"), field("effect", "string"), opt("params", "table"), opt("disabled", "boolean")},
+		"KaijuCameraPass":     {field("id", "string"), field("effect", "string"), opt("asset", "string"), opt("params", "table"), opt("disabled", "boolean")},
 		"KaijuRenderProbe":    {opt("probe", "boolean")},
 		"KaijuRenderPose":     {opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("hold", "integer")},
 		"KaijuRenderProfile":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]")),

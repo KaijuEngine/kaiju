@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
 )
 
@@ -37,6 +38,9 @@ func materialApply(b *batch, _ string, a Args) (any, error) {
 	}
 	if a["revision"] != nil && a["revision"] != ms.Revision(state) {
 		return nil, errors.New("saved material revision changed")
+	}
+	if state.Doc.Domain == materials.DomainCamera {
+		return nil, errors.New("use render.configure with effect=cameraEffect and the saved asset ID to bind this graph")
 	}
 	var data rendering.MaterialData
 	if err := json.Unmarshal(raw, &data); err != nil {

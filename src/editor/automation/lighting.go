@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -170,12 +171,26 @@ func (b *batch) lightingCall(name string, a Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, edited := opts.Post["passes"]; edited && !opts.Remove {
+		for _, pass := range p.Post.Passes {
+			if pass.Effect != lighting.CameraGraph {
+				continue
+			}
+			raw, _, _, err := b.doc.StudioSource(pass.Asset)
+			if err != nil {
+				return nil, err
+			}
+			if _, err := rendering.ReadCameraProgram(raw); err != nil {
+				return nil, err
+			}
+		}
+	}
 	draft.config = draft.config.With(stage, opts.Platform, p, opts.Remove)
 	draft.changed = true
 	return renderdiag.Settings(draft.config.Resolve(stage, opts.Platform)), nil
 }
 
-const cameraPassHelp = `Full-screen camera passes run after grading and before overlays and UI. Inspect kaiju.render.camera_passes{} for effects, defaults and ranges. Read render.settings().effective.post.passes first. Replace the ordered list with kaiju.render.configure{post={enabled=true,passes={{id="lens",effect="lensDistortion",params={amount=-.12}},{id="grain",effect="filmGrain",params={amount=.15,rate=0}}}}}. Use post.bypassPasses=true to compare without changing grading, disabled=true on a pass to bypass it, passes={} to clear all. Omit passes to keep the stack. Capture production headlessly or viewport in Lighting. Persist with render.save.`
+const cameraPassHelp = `Full-screen camera passes run after grading and before overlays and UI. Inspect kaiju.render.camera_passes{} for effects, defaults and ranges. For custom passes create material preset camera-effect or camera-echo, save the graph, then include {id="echo",effect="cameraEffect",asset=savedID,params={mix=1}}. Read render.settings().effective.post.passes first. Replace the ordered list with kaiju.render.configure{post={enabled=true,passes={{id="lens",effect="lensDistortion",params={amount=-.12}},{id="grain",effect="filmGrain",params={amount=.15,rate=0}}}}}. Use post.bypassPasses=true to compare without changing grading, disabled=true on a pass to bypass it, passes={} to clear all. Omit passes to keep the stack. Capture production headlessly or viewport in Lighting. Persist with render.save.`
 
 const environmentHelp = cameraPassHelp + "\n" + `New sections accept partial edits. Example:
 kaiju.render.configure{

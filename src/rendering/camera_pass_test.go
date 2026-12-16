@@ -7,6 +7,34 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
+func TestCameraHistoryRouting(t *testing.T) {
+	const n = 197 * 113
+	for count := 1; count <= lighting.MaxCameraPasses; count++ {
+		plan := cameraPlan{count: count}
+		for i := range count {
+			plan.active[i].Effect = lighting.CameraGraph
+		}
+		for slot := range 2 {
+			for _, valid := range []bool{false, true} {
+				final := plan.route(n, true, valid, slot, .125)
+				previous := (2 - final) * n
+				if final != uint32(2*slot) || plan.steps[count].dst != final*n || plan.steps[0].dst == previous {
+					t.Fatal("incorrect final image")
+				}
+				for i := 1; i <= count; i++ {
+					s := plan.steps[i]
+					if s.src != plan.steps[i-1].dst || s.src == s.dst || s.dst == previous {
+						t.Fatal("aliased history", count, slot, i)
+					}
+					if valid && (s.kernel != previous+1 || s.background[0] != .125) || !valid && (s.kernel != 0 || s.background[0] != 0) {
+						t.Fatal("incorrect history or time", s)
+					}
+				}
+			}
+		}
+	}
+}
+
 func TestCameraPlan(t *testing.T) {
 	var u GlobalShaderData
 	u.Post.Grade[3], u.SceneSky[3] = 1, 1

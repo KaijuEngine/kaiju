@@ -245,6 +245,14 @@ func RunProductionWorker() error {
 	if v.Lighting() != r.Profile {
 		return errors.New("renderer did not load the requested lighting profile")
 	}
+	if r.Studio != nil && r.Studio.Camera != nil {
+		if err := rendering.ValidateCameraProgram(r.Studio.Camera); err != nil {
+			return err
+		}
+		if err := v.SetLighting(r.Studio.Camera.PreviewProfile(r.Profile)); err != nil {
+			return err
+		}
+	}
 	if r.Display != nil {
 		if err := v.SetViewportDisplay(*r.Display, rendering.GridXZ, 1); err != nil {
 			return err

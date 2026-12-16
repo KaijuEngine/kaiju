@@ -4,16 +4,20 @@ package integration_testing
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"image"
 	"os"
 	"slices"
 	"time"
 
+	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/materialbuild"
 )
 
 func init() { tests["lighting-cinematic"] = testCinematicLighting }
@@ -116,6 +120,24 @@ func testCinematicLighting(host *engine.Host) {
 	reverse.Post.Passes[0], reverse.Post.Passes[1] = reverse.Post.Passes[1], reverse.Post.Passes[0]
 	bypass := stack
 	bypass.Post.Passes[0].Disabled, bypass.Post.Passes[1].Disabled = true, true
+	graph := func(id string) lighting.Profile {
+		s, err := ms.FromPreset(id)
+		if err != nil {
+			panic(err)
+		}
+		if id == "camera-effect" {
+			s.Doc.Nodes = append(s.Doc.Nodes, materials.Apply("invert", "one_minus", "current"))
+			s.Doc.Outputs["color"] = "invert"
+		}
+		program, err := materialbuild.BuildCameraEffect(context.Background(), s.Doc)
+		if err != nil {
+			panic(err)
+		}
+		return program.PreviewProfile(p)
+	}
+	mixed := stack
+	mixed.Post.Passes[2] = mixed.Post.Passes[1]
+	mixed.Post.Passes[1] = graph("camera-effect").Post.Passes[0]
 	shots := [...]struct {
 		name    string
 		profile lighting.Profile
@@ -127,6 +149,7 @@ func testCinematicLighting(host *engine.Host) {
 		{"bloom", bloom, "manual"}, {"ultra", p, "metering"},
 		{"lens", lens, "ultra"}, {"grain", grain, "ultra"}, {"stack", stack, "lens"},
 		{"reverse", reverse, "stack"}, {"bypass", bypass, "reverse"},
+		{"mixed", mixed, "stack"}, {"echo", graph("camera-echo"), "ultra"},
 		{"restored", base, "ultra"},
 	}
 	stop := host.Window.GpuInstance.PrimaryDevice().ObserveGPUTiming()
