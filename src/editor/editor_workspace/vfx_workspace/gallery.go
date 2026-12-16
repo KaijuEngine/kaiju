@@ -318,7 +318,7 @@ func (w *Workspace) galleryList(variations bool, index int) {
 	cards := w.element("galleryCards")
 	for i, row := range w.rows(cards, len(g.list)) {
 		e := &g.list[i]
-		row.SetAttribute("title", e.name+" · "+e.description)
+		row.SetAttribute("title", "Preview "+e.name+". "+e.description)
 		row.Children[0].UIPanel.SetColor(matrix.ColorBlack())
 		row.Children[1].Children[0].InnerLabel().SetText(e.name)
 		row.Children[1].Children[1].InnerLabel().SetText(fmt.Sprintf("%s   %.2f s", e.category, e.at))

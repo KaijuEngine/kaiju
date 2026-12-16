@@ -31,6 +31,7 @@ type Workspace struct {
 	capture         *PreviewCapture
 	model           *vfxdoc.Document
 	inspector       inspectorState
+	tooltips        common_workspace.RowTooltips
 	selected        int
 	origin          matrix.Vec3
 	floor           previewFloor
@@ -130,6 +131,16 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/effect_preview.go.html", nil, actions); err != nil {
 		return err
 	}
+	w.tooltips.Init(&w.UiMan)
+	w.tooltips.Bind(w.Doc, "propertyRow", "toolRow", "paramValue", "line", "vfxHelp")
+	// Wide toolbars contain independent actions, each with its own title.
+	for _, bar := range w.Doc.GetElementsByClass("toolBar") {
+		for _, control := range bar.Children {
+			if control.Attribute("title") != "" {
+				w.tooltips.BindRow(control)
+			}
+		}
+	}
 	w.initGallery()
 	w.element("newMarker").UI.ToInput().SetSubmitOnBlur(false)
 	for _, preset := range vfx.Library() {
@@ -205,7 +216,13 @@ func (w *Workspace) applyPendingFrame() {
 	}
 }
 
+func (w *Workspace) Blur() {
+	w.tooltips.Hide()
+	w.CommonWorkspace.Blur()
+}
+
 func (w *Workspace) Close() {
+	w.tooltips.Hide()
 	w.setVolume(false)
 	if w.scene.entity != "" {
 		w.detachStage()
@@ -239,8 +256,10 @@ func (w *Workspace) Shutdown() {
 
 func (w *Workspace) Update(dt float64) {
 	if w.UiMan.IsUpdateDisabled() || w.IsBlurred || w.PreviewRenderView() == nil {
+		w.tooltips.Hide()
 		return
 	}
+	w.tooltips.Update(dt)
 	if w.gallery.open || w.capture != nil {
 		w.clearVolume()
 	}

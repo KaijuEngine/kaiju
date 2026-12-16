@@ -90,17 +90,22 @@ func (t *RowTooltips) Bind(doc *document.Document, classes ...string) {
 	t.selects = doc.GetElementsByTagName("select")
 	for _, class := range classes {
 		for _, row := range doc.GetElementsByClass(class) {
-			row.UI.AddEvent(ui.EventTypeEnter, func() {
-				t.Hide()
-				t.row = row
-			})
-			row.UI.AddEvent(ui.EventTypeExit, func() {
-				if t.row == row {
-					t.Hide()
-				}
-			})
+			t.BindRow(row)
 		}
 	}
+}
+
+// BindRow adds a single hover target, including rows created after Bind.
+func (t *RowTooltips) BindRow(row *document.Element) {
+	row.UI.AddEvent(ui.EventTypeEnter, func() {
+		t.Hide()
+		t.row = row
+	})
+	row.UI.AddEvent(ui.EventTypeExit, func() {
+		if t.row == row {
+			t.Hide()
+		}
+	})
 }
 
 func (t *RowTooltips) Hide() {

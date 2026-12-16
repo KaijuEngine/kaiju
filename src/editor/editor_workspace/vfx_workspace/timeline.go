@@ -213,10 +213,14 @@ func (w *Workspace) markerAction(e *document.Element) {
 // controls when a timeline edit changes a single layer.
 func (w *Workspace) rows(list *document.Element, n int) []*document.Element {
 	for len(list.Children) > n+1 {
+		w.tooltips.Hide()
 		w.Doc.RemoveElementWithoutApplyStyles(list.Children[len(list.Children)-1])
 	}
 	for len(list.Children) < n+1 {
-		w.Doc.DuplicateElementWithoutApplyStyles(list.Children[0])
+		row := w.Doc.DuplicateElementWithoutApplyStyles(list.Children[0])
+		if row.Attribute("title") != "" {
+			w.tooltips.BindRow(row)
+		}
 	}
 	return list.Children[1:]
 }

@@ -133,10 +133,13 @@ func (w *Workspace) refreshEvents(l *vfx.Layer) {
 	w.fx("EventVelocityRow").UI.SetVisibility(r.On != "trigger")
 	w.fx("ThresholdRow").UI.SetVisibility(r.On == "threshold" || r.On == "distance")
 	label := "Age (0–1)"
+	help := "Fire once when a source particle crosses this fraction of its lifetime. For example, 0.5 means halfway from birth to death."
 	if r.On == "distance" {
 		label = "Spacing"
+		help = "Fire each time a source particle travels this many world units. Smaller spacing produces a denser trail."
 	}
 	w.fx("ThresholdLabel").InnerLabel().SetText(label)
+	w.fx("ThresholdRow").SetAttribute("title", help)
 	if r.On == "trigger" {
 		return
 	}

@@ -228,6 +228,7 @@ func (w *Workspace) refreshInspector() {
 	}
 	s.channel = cmp.Or(s.channel, "size")
 	w.fx("Channel").UI.ToSelect().PickOptionByLabelWithoutEvent(s.channel)
+	w.fx("Value").Parent.Value().SetAttribute("title", curveValueHelp(s.channel, l.Appearance.Shape))
 	recipe := w.model.Recipe(w.selected)
 	w.fx("Recipe").UI.SetVisibility(recipe != "")
 	w.fx("Recipe").InnerLabel().SetText(recipe)
@@ -300,6 +301,34 @@ func (w *Workspace) refreshInspector() {
 	s.key = w.showPage("Key", s.key, s.keyCount(l))
 	s.peak = s.curveMax(l)
 	w.drawCurve(l)
+}
+
+func curveValueHelp(channel, shape string) string {
+	switch channel {
+	case "color":
+		if shape == "distortion" {
+			return "The brightest RGB channel sets the displacement strength before Intensity is applied. Use black for no distortion."
+		}
+		return "Sets the particle color at this key before intensity and tint are applied. Choose a swatch or enter #RRGGBB."
+	case "opacity":
+		if shape == "distortion" {
+			return "Scales the displacement at this key. Zero removes the distortion and 1 applies the full offset."
+		}
+		if shape == "light" {
+			return "Sets the light intensity at this key. Zero turns the light off and 1 gives full intensity."
+		}
+		return "Sets opacity at this key, from 0 for invisible to 1 for full opacity before texture and material effects."
+	}
+	switch shape {
+	case "light":
+		return "Sets the light radius at this key in world units."
+	case "beam", "ribbon":
+		return "Sets the width of the strip at this key in world units."
+	case "mesh":
+		return "Sets the mesh scale at this key. Aspect further scales the vertical axis."
+	default:
+		return "Sets particle width at this key in world units. Aspect multiplies this width to determine height."
+	}
 }
 
 // Only rebuild native option widgets when the set of valid targets changes.

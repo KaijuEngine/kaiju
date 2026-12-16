@@ -359,9 +359,17 @@ func (w *Workspace) refreshBindings(l *vfx.Layer) {
 		}
 	}
 	label := "Multiply by"
-	if kind == "vector" {
+	help := "Multiply the authored property by this parameter. Choose Unbound to use the authored value alone."
+	switch {
+	case kind == "vector":
 		label = "Replace with"
+		help = "Replace the authored X, Y and Z values with this vector parameter. Choose Unbound to restore the authored vector."
+	case kind == "color":
+		help = "Multiply particle color by the parameter's RGB values and opacity by its alpha. Choose Unbound to remove the tint."
+	case s.target == "speed":
+		help = "Multiply launch velocity, spread and normal speed by this parameter. Choose Unbound to restore the original speeds."
 	}
 	w.fx("BindLabel").InnerLabel().SetText(label)
+	w.fx("BindLabel").Parent.Value().SetAttribute("title", help)
 	selectParameter(w.fx("BindSource").UI.ToSelect(), &s.sources, sources, chosen)
 }
