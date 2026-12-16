@@ -131,7 +131,10 @@ func (np *NewProject) Close() {
 func (np *NewProject) showCreate(*document.Element) {
 	np.doc.SetElementClassesWithoutApply(np.errorBox, "error", "hidden")
 	np.doc.SetElementClasses(np.panel, "modalPanel", "creating")
-	np.nameInput.UI.ToInput().Focus()
+	// Apply display changes before moving focus so the button's remaining
+	// click handlers can't reclaim it from the newly visible field.
+	np.doc.Clean()
+	np.doc.FocusElement(np.nameInput)
 }
 
 func (np *NewProject) showProjects(e *document.Element) {

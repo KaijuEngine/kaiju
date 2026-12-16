@@ -92,6 +92,23 @@ func IntegrationTestNewProjectOverlay(host *engine.Host) {
 	capture(12, "integration_test_new_project_overlay.png", "resume")
 	click(14, "newProject")
 	capture(26, "integration_test_new_project_form.png", "createBtn")
+	host.RunAfterFrames(26, func() {
+		name, _ := doc.GetElementById("nameInput")
+		folder, _ := doc.GetElementById("folder")
+		if doc.FocusedUI() != name.UI || !name.UI.ToInput().IsFocused() {
+			panic("New project did not focus Project name")
+		}
+		if folder.UI.ToInput().Cursor().Base().IsActive() {
+			panic("unfocused Project folder has a visible caret")
+		}
+		win.Keyboard.SetKeyDownUp(hid.KeyboardKeyA)
+	})
+	host.RunAfterFrames(28, func() {
+		name, _ := doc.GetElementById("nameInput")
+		if txt := name.UI.ToInput().Text(); txt != "a" && txt != "A" {
+			panic(fmt.Errorf("expected typing to reach Project name, got %q", txt))
+		}
+	})
 	click(28, "back")
 	click(40, "actionCheckLabel")
 	click(52, "resume")

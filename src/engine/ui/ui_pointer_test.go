@@ -510,6 +510,41 @@ func TestTextCursorFollowsHover(t *testing.T) {
 	sc.host.Window.CursorStandard()
 }
 
+func TestShowingFormKeepsUnfocusedCaretsHidden(t *testing.T) {
+	sc := newPointerScene(t, false)
+	form := sc.elems["card"]
+	input := sc.elems["inputC"].ToInput()
+	area := sc.man.Add().ToTextArea()
+	area.Init("")
+	sc.place(form.ToPanel(), area.Base(), 20, 55, 200, 40)
+	sc.step(nil)
+
+	input.SetText("name")
+	input.Focus()
+	input.SelectAll()
+	highlight := input.InputData().highlight.Base()
+	if !input.Cursor().Base().IsActive() || !highlight.IsActive() {
+		t.Fatal("focused input did not show its caret and selection")
+	}
+	form.SetCSSDisplayVisible(false)
+	form.SetCSSDisplayVisible(true)
+	if input.IsFocused() || input.Cursor().Base().IsActive() || highlight.IsActive() {
+		t.Error("showing the form restored input focus, caret or selection")
+	}
+	if area.Data().cursor.Base().IsActive() {
+		t.Error("showing the form exposed an unfocused text area's caret")
+	}
+	area.Focus()
+	if !area.Data().cursor.Base().IsActive() {
+		t.Fatal("focused text area did not show its caret")
+	}
+	form.Hide()
+	form.Show()
+	if area.IsFocused() || area.Data().cursor.Base().IsActive() {
+		t.Error("showing the form restored text area focus or caret")
+	}
+}
+
 func TestCaretPlacedOnPressFrame(t *testing.T) {
 	sc := newPointerScene(t, false)
 	input := sc.elems["inputA"].ToInput()

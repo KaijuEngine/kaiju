@@ -162,7 +162,7 @@ func (input *Input) Init(placeholderText string) {
 	data.highlight.layout.SetPositioning(PositioningAbsolute)
 	data.highlight.AllowClickThrough()
 	p.AddChild((*UI)(data.highlight))
-	data.highlight.entity.Deactivate()
+	input.hideHighlight()
 
 	base := input.Base()
 	base.AddEvent(EventTypeEnter, base.enterTextCursor)
@@ -242,8 +242,8 @@ func (input *Input) showCursor() {
 
 func (input *Input) showCursorAtOffset(newPos int) {
 	data := input.InputData()
-	if data.isActive && !data.cursor.entity.IsActive() {
-		data.cursor.entity.SetActive(true)
+	if data.isActive {
+		data.cursor.Base().Show()
 	}
 	data.cursorBlink = cursorBlinkRate
 	if data.cursorOffset != newPos {
@@ -255,24 +255,12 @@ func (input *Input) showCursorAtOffset(newPos int) {
 
 func (input *Input) hideCursor() {
 	data := input.InputData()
-	if data.cursor.entity.IsActive() {
-		data.cursor.entity.SetActive(false)
-	}
+	data.cursor.Base().Hide()
 	data.cursorBlink = cursorBlinkRate
 }
 
-func (input *Input) showHighlight() {
-	data := input.InputData()
-	if !data.highlight.entity.IsActive() {
-		data.highlight.entity.Activate()
-	}
-}
-
 func (input *Input) hideHighlight() {
-	data := input.InputData()
-	if data.highlight.entity.IsActive() {
-		data.highlight.entity.Deactivate()
-	}
+	input.InputData().highlight.Base().Hide()
 }
 
 func (input *Input) updatePlaceholderVisibility() {
@@ -320,11 +308,7 @@ func (input *Input) setSelect(start, end int) {
 	if data.selectStart != start || data.selectEnd != end {
 		data.selectStart = start
 		data.selectEnd = end
-		if start == end && data.highlight.entity.IsActive() {
-			input.hideHighlight()
-		} else if start != end && !data.highlight.entity.IsActive() {
-			input.showHighlight()
-		}
+		data.highlight.Base().SetVisibility(start != end)
 		// Selection is painted by the highlight panel. Keep the label's
 		// foreground and background independent of the selected range.
 		input.layoutHighlight()

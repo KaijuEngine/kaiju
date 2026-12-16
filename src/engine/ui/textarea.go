@@ -791,8 +791,8 @@ func (textarea *TextArea) maybeNotifyVisibleRange() {
 
 func (textarea *TextArea) showCursor() {
 	data := textarea.Data()
-	if data.isActive && !data.cursor.entity.IsActive() {
-		data.cursor.entity.SetActive(true)
+	if data.isActive {
+		data.cursor.Base().Show()
 	}
 	data.cursorBlink = cursorBlinkRate
 	textarea.updateCursorPosition()
@@ -800,9 +800,7 @@ func (textarea *TextArea) showCursor() {
 
 func (textarea *TextArea) hideCursor() {
 	data := textarea.Data()
-	if data.cursor.entity.IsActive() {
-		data.cursor.entity.SetActive(false)
-	}
+	data.cursor.Base().Hide()
 	data.cursorBlink = cursorBlinkRate
 }
 
