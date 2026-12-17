@@ -8,6 +8,13 @@ description: >-
 
 # Automate a Kaiju project
 
+For game authoring, follow the mandatory requirements in the project guide.
+Run `kaiju validate --project DIR` on the baseline and final saved project.
+Use `project.validate` through MCP for active Stage changes. Report issue
+paths, editable and total material counts, and representative edit, save,
+reopen and Play checks. Obtain explicit approval before deviating from
+artist-editable authoring, including for imported assets.
+
 For **full-screen camera effects** use Lighting → Camera. Inspect `render.camera_passes` and `render.settings`, then preview ordered `post.passes` with `render.configure`. Preserve existing passes and unrelated lighting. Capture `production` headlessly or `viewport` in Lighting. Check the camera pass catalog before considering custom shaders for lens distortion, grain or other whole-frame effects. For custom passes, use Material Studio preset `camera-effect` or `camera-echo`. Preview with `studio`, then save the graph when authorized. Bind its material ID as `asset` on a `cameraEffect` pass. Use `params.mix` for strength. Save Lighting separately.
 
 Use **Material Studio** first for surface shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../../docs/examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.

@@ -30,6 +30,7 @@ func AutomationUsage() {
   extension --help                  Show Lua extension authoring, testing and install commands
   inspect session --project DIR     Show the session mode and capabilities
   inspect stage.summary --attach    Read the open editor using KAIJU_MCP_TOKEN
+  validate --project DIR            Report authoring issues as JSON and fail if invalid
   eval "return kaiju.session()" --project DIR
   run FILE.lua --project DIR [--out preview.png]
   render --project DIR --stage NAME --out image.png
@@ -64,7 +65,7 @@ func AutomationCLI(args []string) (bool, error) {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer cancel()
 		return true, runExtensionCLI(ctx, args[1:], os.Stdout)
-	case "guide", "run", "eval", "mcp", "inspect", "help", "test", "build", "render":
+	case "guide", "run", "eval", "mcp", "inspect", "help", "test", "build", "render", "validate":
 		return true, runAutomationCLI(args[0], args[1:], os.Stdin, os.Stdout)
 	}
 	return false, nil
@@ -121,6 +122,13 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		arg = fs.Arg(0)
 	} else if fs.NArg() != 0 {
 		return errors.New("unexpected arguments")
+	}
+	validate := cmd == "validate"
+	if validate {
+		if arg != "" || *launch || *save || *job != "" || *paramJSON != "" || *release || *path != "" {
+			return errors.New("validate requires a project or editor connection and is read-only")
+		}
+		cmd, arg = "inspect", "project.validate"
 	}
 	if *port < 1 || *port > 65535 {
 		return errors.New("invalid port")
@@ -342,6 +350,24 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	r, err := h(ctx, cmd, data)
 	if err != nil {
 		return err
+	}
+	if validate {
+		// The attached client decodes JSON while offline handlers return Go structs.
+		raw, err := json.Marshal(r.Data)
+		if err != nil {
+			return err
+		}
+		var envelope struct{ Result *authoring.ValidationReport }
+		if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Result == nil {
+			return errors.New("missing authoring validation report")
+		}
+		if err := json.NewEncoder(out).Encode(envelope.Result); err != nil {
+			return err
+		}
+		if !envelope.Result.Valid {
+			return fmt.Errorf("authoring validation failed with %d issues", len(envelope.Result.Issues))
+		}
+		return nil
 	}
 	if err := checks.process(r.Data); err != nil {
 		return err

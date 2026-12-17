@@ -134,6 +134,8 @@ func TestStudioSaveReopenApplyUndo(t *testing.T) {
 	run(t, h, `assert(kaiju.stage.current():get("Box"):describe().material~="`+id+`")`)
 	run(t, h, `kaiju.history.redo()`)
 	run(t, h, `assert(kaiju.stage.current():get("Box"):describe().material=="`+id+`")`)
+	run(t, h, `local r=kaiju.project.validate()
+ assert(r.valid and r.materials==1 and r.editableMaterials==1 and #r.sourceRoundTrips==2)`)
 }
 
 func TestStudioSaveCanceled(t *testing.T) {

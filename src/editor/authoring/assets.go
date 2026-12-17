@@ -15,6 +15,14 @@ import (
 )
 
 func (d *Document) instantiate(key string) (entity, error) {
+	e, err := d.readTemplate(key)
+	if err == nil {
+		stages.RegenerateEntityIdsAndRewriteReferences(&e)
+	}
+	return e, err
+}
+
+func (d *Document) readTemplate(key string) (entity, error) {
 	var e entity
 	cc, err := d.asset(key, "Template")
 	if err != nil {
@@ -43,7 +51,6 @@ func (d *Document) instantiate(key string) (entity, error) {
 		return e, errors.New("template has missing or duplicate entity IDs")
 	}
 	e.TemplateId = cc.Id()
-	stages.RegenerateEntityIdsAndRewriteReferences(&e)
 	return e, nil
 }
 

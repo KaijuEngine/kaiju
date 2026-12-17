@@ -2,6 +2,43 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
+## Mandatory authoring requirements
+
+For game content and gameplay tasks, a working render or build alone is
+incomplete. These requirements also apply to generated and imported assets.
+
+- Every project material must open in Material Studio with its editable
+  graph. Keep exposed controls and instance responses. Inspect imported
+  materials before using them. Convert native materials and verify their
+  replacements in Stage.
+- Keep persistent scenery individually editable in Stage. Attach object
+  behavior as inspectable components and expose designer tuning values.
+  Use typed entity links and Stage references for shared controllers.
+  Declare required target components on Stage references where applicable.
+- Obtain explicit user approval before making an exception. Explain the
+  missing capability, affected assets and editing consequences first.
+  Preserve unrelated user work and report pre-existing issues separately.
+
+### Required completion evidence
+
+1. Run `kaiju validate --project DIR` before work on an existing game and
+   again after the final save. It returns JSON and exits nonzero on failure.
+   In the editor use **File → Validate authoring** or inspect
+   `project.validate` via MCP for the live Stage. Recheck saved content
+   from disk. Fix new issues and any failures in the requested scope.
+2. Round-trip a representative asset of each changed kind. Open it in its
+   authoring tool, edit a meaningful value, save, reopen and confirm the
+   edit survived. Restore the intended value, save and reopen again. Use
+   an isolated copy if needed. For components, verify the inspector edit
+   affects Play. Compare editor and game captures for scene changes.
+3. Report the validation result, editable/total material counts, affected
+   paths, round-trip evidence, Play checks and any approved exceptions.
+   An automated source serialization check cannot prove that an artist can
+   tune an object or that all runtime behavior has a component. Inspect
+   those explicitly. If a required check fails or cannot run, say what
+   remains unverified. Do not claim full completion with unresolved
+   in-scope failures or unapproved exceptions.
+
 ## Keep gameplay in the game project
 
 Keep the engine, editor, automation APIs and new project templates game-agnostic.
@@ -16,7 +53,7 @@ game-specific behaviors as built-in components, editor actions or MCP shortcuts.
 Derive controls and behavior from the project's design. Treat examples and
 presets as optional starting points.
 
-## Prefer designer-editable gameplay components
+## Designer-editable gameplay components
 
 Treat behavior as part of the editable Stage. An artist should be able to
 select an object, discover what drives it and tune it without editing Go.

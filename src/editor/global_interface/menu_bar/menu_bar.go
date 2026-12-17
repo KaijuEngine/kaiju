@@ -169,6 +169,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickBuildAndRunRelease": b.clickBuildAndRunRelease,
 			"clickRunCurrentStage":    b.clickRunCurrentStage,
 			"clickRunPlaytest":        func(*document.Element) { b.hidePopups(); b.handler.RunPlaytest() },
+			"clickValidateAuthoring":  func(*document.Element) { b.hidePopups(); b.handler.ValidateAuthoring() },
 			"clickPlaytestResults": func(*document.Element) {
 				b.hidePopups()
 				fs := b.handler.ProjectFileSystem()

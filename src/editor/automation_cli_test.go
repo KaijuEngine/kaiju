@@ -28,6 +28,40 @@ func TestOfflineAutomationGuide(t *testing.T) {
 	}
 }
 
+func TestValidateCLI(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	for _, dir := range []string{"database", "Content"} {
+		if err := root.Mkdir(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := root.WriteFile(name, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("database/project.json", "{}")
+	var out bytes.Buffer
+	args := []string{"--project", root.Name()}
+	if err := runAutomationCLI("validate", args, nil, &out); err != nil || !strings.Contains(out.String(), `"valid":true`) {
+		t.Fatal(err, out.String())
+	}
+	write("Content/.kaiju.json", `{"id":"content","files":{"Road.material":{"id":"road"}}}`)
+	write("Content/Road.material", `{"Shader":"pbr.shader"}`)
+	out.Reset()
+	if err := runAutomationCLI("validate", args, nil, &out); err == nil || !json.Valid(out.Bytes()) || !strings.Contains(out.String(), "material.noGraph") {
+		t.Fatal(err, out.String())
+	}
+	if err := runAutomationCLI("validate", append(args, "--launch"), nil, &out); err == nil {
+		t.Fatal("validation launched a game")
+	}
+}
+
 func TestAutomationCLI(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"database", "Content"} {

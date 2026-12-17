@@ -2,10 +2,16 @@ package project
 
 import (
 	"os"
+	"strings"
 	"testing"
 )
 
 func TestProjectAgentGuides(t *testing.T) {
+	for _, rule := range []string{"Mandatory authoring requirements", "Material Studio", "explicit user approval", "kaiju validate --project DIR", "project.validate", "Round-trip", "editable/total material counts"} {
+		if !strings.Contains(AgentGuide(), rule) {
+			t.Errorf("missing project authoring requirement %q", rule)
+		}
+	}
 	for _, existing := range []string{"", "AGENTS.md", "CLAUDE.md"} {
 		t.Run("preserve_"+existing, func(t *testing.T) {
 			var p Project

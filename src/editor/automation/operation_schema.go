@@ -71,6 +71,8 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{id, field("min", "number[]"), field("max", "number[]"), field("center", "number[]"), field("size", "number[]")}
 		d.Defaults = session.Args{"descendants": true}
 		d.Example = "return kaiju.stage.bounds{id=kaiju.params().id}"
+	case "project.validate":
+		d.ResultFields = []luaField{field("valid", "boolean"), field("stages", "integer"), field("templates", "integer"), field("entities", "integer"), field("components", "integer"), field("materials", "integer"), field("editableMaterials", "integer"), field("sourceRoundTrips", "string[]"), field("issues", "table[]")}
 	case "stage.references":
 		d.ResultFields = []luaField{field("valid", "boolean"), field("roles", "table"), field("issues", "table[]")}
 	case "stage.save":

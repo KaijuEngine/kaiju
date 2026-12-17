@@ -1,0 +1,43 @@
+package editor
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+)
+
+// ValidateAuthoring snapshots on the editor thread. Mesh decoding and graph
+// compilation can take seconds, so keep them off the frame loop.
+func (ed *Editor) ValidateAuthoring() {
+	live := liveAdapter{ed: ed}
+	_, err := live.withReadyStage(func() (any, error) {
+		d := live.document()
+		slog.Info("Checking project authoring…")
+		go func() {
+			r, err := d.ValidateProject(context.Background())
+			if err != nil {
+				slog.Error("Authoring validation failed", "error", err)
+				return
+			}
+			for _, issue := range r.Issues {
+				where := issue.Path
+				for _, part := range []string{issue.Name, issue.Component, issue.Field} {
+					if part != "" {
+						where += " / " + part
+					}
+				}
+				slog.Warn(fmt.Sprintf("%s [%s] %s", where, issue.Code, issue.Message), "asset", issue.Asset, "entity", issue.Entity)
+			}
+			summary := fmt.Sprintf("Authoring check · %d issues · %d/%d editable materials · %d components · %d stages", len(r.Issues), r.EditableMaterials, r.Materials, r.Components, r.Stages)
+			if r.Valid {
+				slog.Info(summary)
+			} else {
+				slog.Warn(summary + " · Click for details")
+			}
+		}()
+		return nil, nil
+	})
+	if err != nil {
+		slog.Error("Cannot validate authoring", "error", err)
+	}
+}

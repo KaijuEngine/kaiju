@@ -41,6 +41,7 @@ type MenuBarHandler interface {
 	BuildAndRun(buildMode project.GameBuildMode)
 	BuildAndRunCurrentStage()
 	RunPlaytest()
+	ValidateAuthoring()
 	OpenCodeEditor()
 	OpenCodeEditorAt(path string)
 	CreateNewStage()

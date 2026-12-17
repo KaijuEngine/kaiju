@@ -25,6 +25,9 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("project.validate", session.Read, "kaiju.project.validate() checks all project materials, sources, Stage assignments, component schemas and references. Uses the active Stage snapshot. Inspect valid, issues and sourceRoundTrips.", func(b *batch, _ string, _ Args) (any, error) {
+		return b.doc.ValidateProject(b.ctx)
+	}),
 	table("sdk.search", session.Read, "kaiju.sdk.search{query='dynamic mesh',limit=10} ranks exported Go declarations by symbol, import path, signature and Go documentation in the project's active SDK. Use a returned symbol with sdk.describe.", sdkLookup),
 	table("sdk.describe", session.Read, "kaiju.sdk.describe{symbol='rendering.MeshCache.DynamicMesh'} returns the game SDK signature, Go comment including documented examples, members and module-relative source location. Qualify ambiguous names with the import path.", sdkLookup),
 	table("stage.bounds", session.Read, "kaiju.stage.bounds{id='Arch'} measures world-space min, max, center and size for layout review. Includes child meshes unless descendants=false. Use the center as capture lookAt.", func(b *batch, _ string, a Args) (any, error) {
