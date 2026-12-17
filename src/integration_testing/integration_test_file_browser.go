@@ -133,15 +133,21 @@ func testFileBrowser(host *engine.Host) {
 	click(67, "entryList", 1)
 	host.RunAfterFrames(75, func() { win.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift) })
 	click(78, "byDate", 0)
+	var beforeSort [2]string
 	host.RunAfterFrames(80, func() {
 		img, err := captureScreenshotImage(host)
 		if err != nil {
 			panic(err)
 		}
-		for i := range 2 {
+		if !element("summaryValue").InnerLabel().IsSelectable() {
+			panic("file selection summary should be copyable")
+		}
+		for i := range beforeSort {
 			if !highlighted(img, i) {
 				panic("shift selection should highlight both files")
 			}
+			// The set of editor templates changes as overlays are added.
+			beforeSort[i] = row(i).Attribute("data-path")
 		}
 		if err := writeScreenshotImage(img, "integration_test_file_picker.png"); err != nil {
 			panic(err)
@@ -149,7 +155,7 @@ func testFileBrowser(host *engine.Host) {
 	})
 	click(92, "confirm", 0)
 	host.RunAfterFrames(105, func() {
-		if len(selected) != 2 || !slices.Contains(selected, filepath.Join(start, "action_palette.go.html")) || !slices.Contains(selected, filepath.Join(start, "color_picker_overlay.go.html")) {
+		if len(selected) != 2 || !slices.Contains(selected, beforeSort[0]) || !slices.Contains(selected, beforeSort[1]) {
 			panic(fmt.Errorf("sorting changed the selected files: %v", selected))
 		}
 		selected = nil

@@ -30,6 +30,7 @@
 .entityLink { gap: 1px; }
 .entityLink .dataEntityId { flex: 1; min-width: 0; padding: 0 4px; }
 .colorField { width: 100%; gap: 6px; font-family: 'JetBrainsMono-Regular'; }
+.colorField span { user-select: text; }
 .dataActions { padding: 5px; gap: 4px; }
 .addEntityDataButton { flex: 1; }
 .dataActions .pasteIcon { width: 26px; border: 1px solid var(--edge); background-color: var(--header); }

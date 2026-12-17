@@ -231,7 +231,7 @@ func (label *Label) keyPressed(keyId int, keyState hid.KeyState) {
 		return
 	}
 	man := label.man.Value()
-	if man == nil || label.entity.IsDestroyed() {
+	if man == nil || man.IsUpdateDisabled() || !label.Base().IsActive() || label.entity.IsDestroyed() {
 		return
 	}
 	if man.Group.IsFocusedOnInput() {
@@ -325,8 +325,14 @@ func (label *Label) pointerIndexWithin() int {
 	if man == nil {
 		return 0
 	}
-	pos := label.Base().cursorPos(&man.Host.Window.Cursor)
-	pos = pos.Add(ld.runeOffset).Subtract(label.Base().scrollContentOffset())
+	// Glyph boxes are recorded before ancestor CSS transforms. Undo the
+	// paint transform so a drag follows the text in translated dialogs.
+	base := label.Base()
+	x, y, ok := localPaintPoint(base.applyPaintTransform(matrix.Mat4Identity()), base.cursorPos(&man.Host.Window.Cursor))
+	if !ok {
+		return 0
+	}
+	pos := matrix.Vec2{x, y}.Add(ld.runeOffset).Subtract(base.scrollContentOffset())
 	return labelSelectionIndex(label.selectionText(), ld.runeInstances, pos)
 }
 

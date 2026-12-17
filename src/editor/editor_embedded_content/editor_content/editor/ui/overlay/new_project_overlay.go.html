@@ -27,6 +27,7 @@
 			.title, .location { position: absolute; left: 12px; width: calc(60% - 24px); }
 			.title { top: 46px; font-size: 17px; font-weight: 600; }
 			.location { top: 72px; color: var(--subtle); }
+			.projectLocation, .projectPath, .error { user-select: text; }
 			.empty .title { top: 64px; }
 			.empty .location { top: 90px; }
 			.resume { position: absolute; top: 104px; left: 12px; width: 96px; }
@@ -74,7 +75,7 @@
 				{{if .RecentProjects}}
 				{{with index .RecentProjects 0}}
 				<div class="title">{{.Label}}</div>
-				<div class="location">{{.Path}}</div>
+				<div class="location projectLocation">{{.Path}}</div>
 				<div tabindex="0" class="button action resume primary" data-path="{{.Path}}" onclick="openRecentProject">
 					<span class="caption">Continue</span>
 					<span class="icon">&#xE5C8;</span>
