@@ -105,7 +105,13 @@ func (s *gizmoSnap) loadTargets() {
 
 func (s *gizmoSnap) overSelection(stage StageInterface, f *gizmoFrame) bool {
 	manager := stage.Manager()
-	ray := f.ray(f.cursor)
+	_, e := RaycastStageSurface(manager, f.ray(f.cursor), f.cam.FarPlane())
+	return e != nil && inSnapSelection(e, manager)
+}
+
+// RaycastStageSurface finds the closest active mesh triangle, including the
+// current selection. Stage bounds alone also hit empty space inside a mesh.
+func RaycastStageSurface(manager *editor_stage_manager.StageManager, ray geometry.Ray, length matrix.Float) (matrix.Vec3, *editor_stage_manager.StageEntity) {
 	var candidates gizmoSnap
 	for _, e := range manager.Entities() {
 		if e == nil || e.IsDeleted() || !e.IsActive() || e.StageData.Mesh == nil {
@@ -122,10 +128,8 @@ func (s *gizmoSnap) overSelection(stage StageInterface, f *gizmoFrame) bool {
 			candidates.objects = append(candidates.objects, o)
 		}
 	}
-	// Test actual triangles so an occluder blocks the gesture but a hole
-	// through the occluder still exposes a selected group's child.
-	_, _, e := candidates.cast(ray, f.cam.FarPlane(), true)
-	return e != nil && inSnapSelection(e, manager)
+	point, _, e := candidates.cast(ray, length, true)
+	return point, e
 }
 
 func localSnapRay(ray geometry.Ray, e *editor_stage_manager.StageEntity) geometry.Ray {

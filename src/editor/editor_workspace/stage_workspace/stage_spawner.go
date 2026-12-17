@@ -16,8 +16,10 @@ import (
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
@@ -149,6 +151,10 @@ func primitiveName(primitive rendering.PrimitiveMesh) string {
 }
 
 func (w *StageWorkspace) createDataBoundEntity(name, bindKey string) (*editor_stage_manager.StageEntity, bool) {
+	return w.createDataBoundEntityAt(name, bindKey, w.stageView.LookAtPoint())
+}
+
+func (w *StageWorkspace) createDataBoundEntityAt(name, bindKey string, point matrix.Vec3) (*editor_stage_manager.StageEntity, bool) {
 	defer tracing.NewRegion("StageWorkspace.createDataBoundEntity").End()
 	g, ok := w.ed.Project().EntityDataBinding(bindKey)
 	if !ok {
@@ -158,7 +164,7 @@ func (w *StageWorkspace) createDataBoundEntity(name, bindKey string) (*editor_st
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
 	man := w.stageView.Manager()
-	e := man.AddEntity(name, w.stageView.LookAtPoint())
+	e := man.AddEntity(name, point)
 	w.attachEntityData(e, g)
 	man.ClearSelection()
 	man.SelectEntity(e)
@@ -167,12 +173,7 @@ func (w *StageWorkspace) createDataBoundEntity(name, bindKey string) (*editor_st
 
 func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent, m *hid.Mouse) {
 	defer tracing.NewRegion("StageWorkspace.spawnContent").End()
-	hit := w.contentDropPoint(m)
-	ray := w.stageView.Camera().RayCast(m)
-	e, _, eHitOk := w.stageView.Manager().TryHitEntity(ray)
-	if !eHitOk {
-		e = nil
-	}
+	hit, e := w.contentDropTarget(m)
 	cat, ok := content_database.CategoryFromTypeName(cc.Config.Type)
 	if !ok {
 		slog.Error("failed to find the content category for type",
@@ -187,7 +188,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 	case content_database.Template:
 		w.spawnTemplate(cc, hit)
 	case content_database.Material:
-		if eHitOk {
+		if e != nil {
 			w.attachMaterial(cc, e)
 		}
 	case content_database.Effect:
@@ -200,24 +201,32 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 	}
 }
 
-func (w *StageWorkspace) contentDropPoint(m *hid.Mouse) matrix.Vec3 {
-	ray := w.stageView.Camera().RayCast(m)
-	// TODO:  Find the point on the entity that was hit, otherwise fall back
-	// to doing the ground plane/distance hit point
-	if _, hit, ok := w.stageView.Manager().TryHitEntity(ray); ok {
-		return hit
+func (w *StageWorkspace) contentDropTarget(m *hid.Mouse) (matrix.Vec3, *editor_stage_manager.StageEntity) {
+	camera := w.stageView.Camera()
+	cam := camera.Camera()
+	return contentDropTarget(w.stageView.Manager(), camera.RayCast(m), w.stageView.ViewportGridPlane(), cam.NearPlane(), cam.FarPlane())
+}
+
+func contentDropTarget(man *editor_stage_manager.StageManager, ray geometry.Ray, grid rendering.GridPlane, near, far matrix.Float) (matrix.Vec3, *editor_stage_manager.StageEntity) {
+	// Start beyond the camera so neither enclosing geometry nor a grid
+	// passing through the eye places the asset at the ray origin.
+	clipped := ray
+	near = max(near, 0)
+	clipped.Origin = ray.Point(near)
+	if hit, e := transform_tools.RaycastStageSurface(man, clipped, far-near); e != nil {
+		return hit, e
 	}
-	var hit matrix.Vec3
-	var ok bool
-	if w.stageView.IsView3D() {
-		hit, ok = ray.PlaneHit(matrix.Vec3Zero(), matrix.Vec3Up())
-	} else {
-		hit, ok = ray.PlaneHit(matrix.Vec3Zero(), matrix.Vec3Forward())
+	normal := matrix.Vec3Up()
+	switch grid {
+	case rendering.GridXY:
+		normal = matrix.Vec3Forward()
+	case rendering.GridYZ:
+		normal = matrix.Vec3Right()
 	}
-	if !ok {
-		hit = ray.Point(maxContentDropDistance)
+	if hit, ok := clipped.PlaneHit(matrix.Vec3Zero(), normal); ok && hit.SquareDistance(ray.Origin) <= far*far {
+		return hit, nil
 	}
-	return hit
+	return ray.Point(maxContentDropDistance), nil
 }
 
 func (w *StageWorkspace) spawnTemplate(cc *content_database.CachedContent, hit matrix.Vec3) {
@@ -817,11 +826,10 @@ func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point m
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
 	bindKey := engine_entity_data_effect.BindingKey()
-	e, ok := w.createDataBoundEntity(cc.Config.Name, bindKey)
+	e, ok := w.createDataBoundEntityAt(cc.Config.Name, bindKey, point)
 	if !ok {
 		return
 	}
-	e.Transform.SetPosition(point)
 	for _, de := range e.DataBindingsByKey(bindKey) {
 		de.SetFieldByName("Id", cc.Id())
 		data_binding_renderer.Updated(de, weak.Make(w.Host), e)

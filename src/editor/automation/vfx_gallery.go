@@ -30,6 +30,61 @@ type GalleryPlayback struct {
 	Moving  bool
 }
 
+// Automatic previews must not allocate a multi-million-particle CPU mirror.
+const gallerySlotLimit = 262144
+
+// RenderVFXThumbnail renders one square, auto-framed PNG for a saved effect.
+// A short burst may already be gone at the default one-second sample.
+func RenderVFXThumbnail(ctx context.Context, data []byte) ([]byte, error) {
+	effect, plan, err := vfx.DecodePlan(data)
+	if err != nil {
+		return nil, err
+	}
+	if plan.RenderCapacity() > gallerySlotLimit {
+		return nil, fmt.Errorf("use the viewport for effects above %d render slots", gallerySlotLimit)
+	}
+	at := 1.0
+	for _, preset := range vfx.Library() {
+		if preset.Name == effect.Name {
+			at = preset.PreviewTime
+			break
+		}
+	}
+	opts := Args{"width": 128, "height": 128, "pitch": -18}
+	for i, t := range []float64{at, .1, .025, 2.5} {
+		if i == 1 {
+			// Retry an empty stationary preview with motion and a trigger.
+			playback := thumbnailPlayback(effect)
+			opts["moving"], opts["trigger"] = playback.Moving, playback.Trigger
+		}
+		opts["time"] = t
+		bounds, err := sampleBounds(ctx, data, opts, nil)
+		if err != nil {
+			return nil, err
+		}
+		if bounds.count == 0 {
+			continue
+		}
+		opts["lookAt"], opts["span"] = bounds.framing()
+		frame, err := captureVFX(ctx, data, opts)
+		return frame.PNG, err
+	}
+	return nil, errors.New("no visible particles at thumbnail sample times")
+}
+
+func thumbnailPlayback(effect vfx.Effect) GalleryPlayback {
+	var p GalleryPlayback
+	for _, layer := range effect.Layers {
+		p.Moving = p.Moving || layer.RatePerUnit > 0
+		for _, e := range layer.Events {
+			if e.On == "trigger" && p.Trigger == "" {
+				p.Trigger = e.Name
+			}
+		}
+	}
+	return p
+}
+
 func RenderGallerySheet(ctx context.Context, data, base []byte, times []float64, yaw matrix.Float, studio string) (GallerySheet, error) {
 	return GalleryPlayback{}.RenderSheet(ctx, data, base, times, yaw, studio)
 }
@@ -58,8 +113,8 @@ func (p GalleryPlayback) RenderSheet(ctx context.Context, data, base []byte, tim
 		if p.Trigger != "" && !plan.HasTrigger(p.Trigger) {
 			return result, fmt.Errorf("%s has no %q trigger. Clear the preview trigger to compare", plan.Name(), p.Trigger)
 		}
-		if plan.RenderCapacity() > 262144 {
-			return result, errors.New("use the viewport for effects above 262144 render slots")
+		if plan.RenderCapacity() > gallerySlotLimit {
+			return result, fmt.Errorf("use the viewport for effects above %d render slots", gallerySlotLimit)
 		}
 		part, err := sampleBounds(ctx, source, opts, nil)
 		if err != nil {

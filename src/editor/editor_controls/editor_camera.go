@@ -305,7 +305,7 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 
 func (e *EditorCamera) RayCast(mouse *hid.Mouse) geometry.Ray {
 	defer tracing.NewRegion("EditorCamera.RayCast").End()
-	if e.mode == EditorCameraMode2d {
+	if e.camera.IsOrthographic() {
 		return e.camera.RayCast(e.mouseScreenPositionForRay(mouse))
 	} else {
 		return e.camera.RayCast(e.mousePositionForRay(mouse))

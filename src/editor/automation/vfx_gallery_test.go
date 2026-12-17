@@ -1,14 +1,37 @@
 package automation
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"image/png"
 	"strings"
 	"testing"
 
 	"kaijuengine.com/vfx"
 )
+
+func TestVFXThumbnailFramesShortTriggeredEffect(t *testing.T) {
+	data := []byte(`{"version":1,"name":"Flash","layers":[{"name":"Glow","capacity":4,
+		"lifetime":[0.2,0.2],"offset":[30,12,0],"events":[{"on":"trigger","name":"flash","count":1}],
+		"appearance":{"shape":"glow","color":["#ff3300"],"size":[0.25]}}]}`)
+	raw, err := RenderVFXThumbnail(t.Context(), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img, err := png.Decode(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if img.Bounds().Dx() != 128 || img.Bounds().Dy() != 128 {
+		t.Fatalf("unexpected thumbnail size %v", img.Bounds())
+	}
+	r, _, b, _ := img.At(64, 64).RGBA()
+	if r <= b || r < 0x6000 {
+		t.Fatalf("expected the red flash centered in frame, red=%d blue=%d", r, b)
+	}
+}
 
 func TestVFXGalleryShare(t *testing.T) {
 	_, project := contentProject(t)

@@ -6,12 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"weak"
 
-	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_embedded_content"
-	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -21,6 +19,8 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 	"kaijuengine.com/vfx"
 )
 
@@ -48,33 +48,62 @@ func stageVFXParameters(host *engine.Host) {
 	db.Pfs = fs
 	db.SetProjectContentIndex(ed.Cache().List())
 	must(ed.contentPreview.Initialize(ed))
-	var details *document.Document
+	ed.Project().LoadBuiltInBindings()
+	var details, shelf *document.Document
 	markup.InspectDocument = func(path string, d *document.Document) {
-		if filepath.Base(path) == "stage_workspace_details.go.html" {
+		switch filepath.Base(path) {
+		case "stage_workspace_details.go.html":
 			details = d
+		case "stage_workspace_content.go.html":
+			shelf = d
 		}
 	}
 	w := new(stage_workspace.StageWorkspace)
 	must(w.Initialize(ed))
 	markup.InspectDocument = nil
+	content := new(content_workspace.ContentWorkspace)
+	must(content.Initialize(ed))
+	content.Close()
 	w.Open()
 	host.SetFrameRateLimit(60)
 	host.Updater.AddUpdate(w.Update)
 	m := ed.StageView().Manager()
-	g := codegen.GeneratedTypeFromValue(effect.BindingKey(), effect.EffectEntityData{})
-	de := new(entity_data_binding.EntityDataEntry).ReadEntityDataBindingType(g)
-	de.SetFieldByName("Id", item.Id())
+	var de *entity_data_binding.EntityDataEntry
+	var original *rendering.Texture
+	thumbnail := func() *rendering.Texture {
+		tile, ok := content.Doc.GetElementById(item.Id())
+		entry, found := shelf.GetElementById(item.Id())
+		if !ok || !found || !tile.Children[0].HasClass("ready") {
+			must(fmt.Errorf("missing VFX preview in Content or Stage"))
+		}
+		tex := entry.Children[0].UIPanel.Background()
+		if tex == nil || tex != tile.Children[0].Children[0].UIPanel.Background() {
+			must(fmt.Errorf("Stage and Content must share the effect thumbnail"))
+		}
+		return tex
+	}
 	host.RunAfterFrames(6, func() {
-		e := m.AddEntity("Arcane Charge", matrix.Vec3Zero())
-		e.AddDataBinding(de)
-		data_binding_renderer.Attached(de, weak.Make(host), m, e)
-		m.ClearSelection()
-		m.SelectEntity(e)
+		entry, ok := shelf.GetElementById(item.Id())
+		if !ok {
+			must(fmt.Errorf("missing effect in Stage shelf"))
+		}
+		entry.UI.ExecuteEvent(ui.EventTypeDragStart)
+		x, y, width, height := ed.StageView().ViewportRect()
+		mouse := &host.Window.Mouse
+		mouse.SetPosition(x+width*.65, y+height*.55, float32(host.Window.Width()), float32(host.Window.Height()))
+		ray := ed.StageView().Camera().RayCast(mouse)
+		want, ok := ray.PlaneHit(matrix.Vec3Zero(), matrix.Vec3Up())
+		windowing.SetDragData(nil)
+		if !ok || len(m.Selection()) != 1 || !matrix.Vec3ApproxTo(m.Selection()[0].Transform.WorldPosition(), want, .001) {
+			must(fmt.Errorf("effect did not land under the cursor at %v", want))
+		}
+		de = m.Selection()[0].DataBindingsByKey(effect.BindingKey())[0]
 		cam := ed.StageView().Camera().Camera().(*cameras.TurntableCamera)
 		cam.SetYawPitchZoom(0, -22, 4)
-		cam.SetLookAt(matrix.Vec3{0, 1, 0})
+		cam.SetLookAt(want.Add(matrix.Vec3Up()))
 	})
 	host.RunAfterFrames(25, func() {
+		original = thumbnail()
 		list, ok := details.GetElementById("boundEntityDataList")
 		if !ok || len(list.Children) < 2 {
 			must(fmt.Errorf("missing effect binding in Stage details"))
@@ -129,6 +158,9 @@ func stageVFXParameters(host *engine.Host) {
 		body.UIPanel.SetScrollY(1000)
 	})
 	host.RunAfterFrames(155, func() {
+		if thumbnail() == original {
+			must(fmt.Errorf("stale VFX preview after saving the new tint"))
+		}
 		img, err := captureScreenshotImage(host)
 		must(err)
 		must(writeScreenshotImage(img, "integration_test_vfx_stage.png"))

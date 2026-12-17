@@ -511,7 +511,8 @@ func (cui *WorkspaceContentUI) dropContent() {
 			return
 		}
 		if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
-			w.spawnSubmesh(&cc, cui.dragSubmeshKey, w.contentDropPoint(m))
+			hit, _ := w.contentDropTarget(m)
+			w.spawnSubmesh(&cc, cui.dragSubmeshKey, hit)
 		} else {
 			w.spawnContentAtMouse(&cc, m)
 		}

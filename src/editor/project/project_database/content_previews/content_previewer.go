@@ -58,6 +58,11 @@ func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
 		float32(rp.Width()), float32(rp.Height()), matrix.Vec3Zero())
 	p.cam.SetPositionAndLookAt(pos, matrix.Vec3Zero())
 	p.sphereTransform.Initialize(p.ed.Host().WorkGroup())
+	ed.Events().OnContentChangesSaved.Add(func(id string) {
+		if cc, err := ed.Cache().Read(id); err == nil && cc.Config.Type == (content_database.Effect{}).TypeName() && !cc.Missing {
+			p.GeneratePreviews([]string{id})
+		}
+	})
 	return nil
 }
 
@@ -113,8 +118,7 @@ func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 		if kaiju_mesh.ParseMeshRef(id).Asset == to {
 			old := from + id[len(to):]
 			_ = p.DeletePreviewImage(old)
-			const prefix = "preview_" + contentPreviewCacheVersion + "_"
-			p.ed.Host().TextureCache().RenameTexture(prefix+old, prefix+id)
+			p.ed.Host().TextureCache().RenameTexture(previewTextureKey(old), previewTextureKey(id))
 		}
 		_ = p.DeletePreviewImage(id)
 	}
@@ -135,10 +139,11 @@ func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, erro
 		return nil, err
 	}
 	host := p.ed.Host()
-	texKey := "preview_" + contentPreviewCacheVersion + "_" + id
 	const filter = textures.TextureFilterLinear
-	return cachedPreviewTexture(host.TextureCache(), texKey, data, filter)
+	return cachedPreviewTexture(host.TextureCache(), previewTextureKey(id), data, filter)
 }
+
+func previewTextureKey(id string) string { return "preview_" + contentPreviewCacheVersion + "_" + id }
 
 // useCachedTexture attempts to insert the preview image data into the texture cache and returns the texture if successful.
 // This allows for efficient reuse of textures across multiple previews and avoids redundant GPU uploads if the texture already exists in the cache.
@@ -195,6 +200,11 @@ func (p *ContentPreviewer) proc(id string) {
 	if err != nil {
 		slog.Error("failed to read the cache for content", "id", id, "error", err)
 		p.completeProc()
+		return
+	}
+	if cc.Config.Type == (content_database.Effect{}).TypeName() {
+		// Mesh readback can advance the queue on the render thread.
+		go p.renderEffect(cc)
 		return
 	}
 	if p.previewExists(id) {
