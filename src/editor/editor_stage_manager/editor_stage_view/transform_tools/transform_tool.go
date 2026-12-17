@@ -78,6 +78,7 @@ func (t *TransformTool) Update() (busy bool) {
 	}
 	if !t.stage.Manager().HasSelection() {
 		t.Disable()
+		return false
 	}
 	if t.transformDirty > 0 {
 		t.transformDirty--
@@ -175,6 +176,10 @@ func (t *TransformTool) createWire(nameSuffix string, host *engine.Host, from, t
 func (t *TransformTool) resetChange() {
 	defer tracing.NewRegion("TransformTool.resetChange").End()
 	all := t.stage.Manager().HierarchyRespectiveSelection()
+	if len(all) != len(t.resets) {
+		// The selection may already have been cleared while closing Stage.
+		return
+	}
 	for i := range t.resets {
 		switch t.state {
 		case ToolStateMove:

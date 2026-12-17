@@ -523,7 +523,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	g.recycleGPUTiming(frame)
 	for _, state := range g.globalUniforms {
 		if t := state.temporal; t != nil {
-			t.active, t.recorded = false, false
+			t.active, t.recorded, t.paused = false, false, false
 		}
 	}
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)

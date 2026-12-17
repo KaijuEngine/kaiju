@@ -62,6 +62,7 @@ type RenderViewOptions struct {
 	IndirectLighting    IndirectLighting
 	ClusteredLighting   bool
 	TemporalAA          bool
+	TemporalAAPaused    bool
 	ShaderTime          matrix.Float
 	OverrideShaderTime  bool
 	temporalRevision    uint64
@@ -269,6 +270,17 @@ func (v *RenderView) SetTemporalAA(enabled bool) {
 	defer v.mutex.Unlock()
 	if v.options.TemporalAA != enabled {
 		v.options.TemporalAA = enabled
+		v.options.temporalRevision++
+	}
+}
+
+// SetTemporalAAPaused temporarily renders the current sample without jitter
+// or history. Keep the configured AA mode and its buffers for a clean restart.
+func (v *RenderView) SetTemporalAAPaused(paused bool) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if v.options.TemporalAAPaused != paused {
+		v.options.TemporalAAPaused = paused
 		v.options.temporalRevision++
 	}
 }

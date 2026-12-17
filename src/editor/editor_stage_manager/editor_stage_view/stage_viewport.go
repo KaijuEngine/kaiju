@@ -460,13 +460,15 @@ func (v *StageView) ensureStageRenderTarget(viewport *stageRenderViewport) {
 	if viewport.renderView == nil {
 		if view, ok := v.host.RenderViews.View(name); ok {
 			viewport.renderView = view
+			view.SetTemporalAAPaused(v.previewingTransform())
 		} else if viewport.target != nil {
 			view, err := v.host.RenderViews.Create(rendering.RenderViewOptions{
-				Name:       name,
-				Target:     viewport.target,
-				Camera:     viewport.camera.Camera(),
-				LayerMask:  rendering.RenderLayerWorld | rendering.RenderLayerEditor,
-				TemporalAA: true,
+				Name:             name,
+				Target:           viewport.target,
+				Camera:           viewport.camera.Camera(),
+				LayerMask:        rendering.RenderLayerWorld | rendering.RenderLayerEditor,
+				TemporalAA:       true,
+				TemporalAAPaused: v.previewingTransform(),
 				// UI composition needs coverage behind additive particles, even
 				// in an empty stage. A sky, when present, takes precedence.
 				WorldBackground: matrix.Color{.18, .18, .18, 1},

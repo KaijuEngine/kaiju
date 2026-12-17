@@ -46,6 +46,7 @@ type StageManager struct {
 	OnEntityDeselected    events.EventWithArg[*StageEntity]
 	OnEntityChangedParent events.EventWithArg[*StageEntity]
 	OnEntityLockChanged   events.EventWithArg[*StageEntity]
+	OnTransformsChanged   events.Event // Discrete edits, including undo and redo.
 	stageId               string
 	stageName             string
 	host                  *engine.Host

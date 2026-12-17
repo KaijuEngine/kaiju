@@ -13,6 +13,7 @@ import (
 // the swapchain image index and the number of frames in flight.
 type gpuTemporal struct {
 	tried, active, recorded, ready bool
+	paused                         bool
 	pool                           gpu_types.DescriptorPool
 	sets                           [maxFramesInFlight]gpu_types.DescriptorSet
 	history                        [2]*geometryBlock
@@ -151,6 +152,14 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 }
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
+	// Keep the allocations, but skip both the projection offset and the
+	// temporal dispatch. No sample from before the pause can be reused.
+	t.paused = v.Options.TemporalAAPaused
+	if t.paused {
+		t.active, t.ready, t.recorded = false, false, false
+		t.push.valid, t.phase = 0, 0
+		return
+	}
 	key := temporalKey{
 		view: v.View, target: v.Target(), viewSize: u.ScreenSize, revision: v.Options.temporalRevision,
 		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.ClusteredLighting,

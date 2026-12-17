@@ -334,6 +334,7 @@ func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v fl
 		typ = transformHistoryTypeScale
 	}
 	tformHistory := &detailTransformHistory{
+		manager:       man,
 		transformType: typ,
 		entities:      slices.Clone(sel),
 	}
@@ -370,6 +371,7 @@ func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v fl
 			data_binding_renderer.Updated(db, weak.Make(dui.workspace.Value().Host), s)
 		}
 	}
+	man.OnTransformsChanged.Execute()
 	history := dui.workspace.Value().ed.History()
 	if last, ok := history.Last(); ok {
 		if t, ok := last.(*detailTransformHistory); ok && t.transformType == typ && slices.Equal(t.entities, sel) {
@@ -1649,42 +1651,30 @@ func (dui *WorkspaceDetailsUI) pasteAttribute(e *document.Element) {
 	pasteToField := copyPasteStrToKindMap[e.Attribute(copyPasteDataAttr)]
 	var history memento.Memento
 	switch pasteToField {
-	case entityPosition:
-		if fieldMap[pasteToField] == reflect.TypeOf(sel[0].Transform.Position()).Kind() {
-			history = &detailsDataChangeHistory{
-				ValueChangeProcedure: func(newVal reflect.Value) {
-					sel[0].Transform.SetPosition(newVal.Interface().(matrix.Vec3))
-				},
-				From: sel[0].Transform.Position(),
-				To:   dui.copiedAttribute,
-			}
-			sel[0].Transform.SetPosition(dui.copiedAttribute.(matrix.Vec3))
+	case entityPosition, entityRotation, entityScale:
+		value, ok := dui.copiedAttribute.(matrix.Vec3)
+		if !ok || len(sel) == 0 {
+			return
 		}
-
-	case entityRotation:
-		if fieldMap[pasteToField] == reflect.TypeOf(sel[0].Transform.Rotation()).Kind() {
-			history = &detailsDataChangeHistory{
-				ValueChangeProcedure: func(newVal reflect.Value) {
-					sel[0].Transform.SetRotation(newVal.Interface().(matrix.Vec3))
-				},
-				From: sel[0].Transform.Rotation(),
-				To:   dui.copiedAttribute,
-			}
-			sel[0].Transform.SetRotation(dui.copiedAttribute.(matrix.Vec3))
+		t := &sel[0].Transform
+		get, set := t.Position, t.SetPosition
+		switch pasteToField {
+		case entityRotation:
+			get, set = t.Rotation, t.SetRotation
+		case entityScale:
+			get, set = t.Scale, t.SetScale
 		}
-	case entityScale:
-		if fieldMap[pasteToField] == reflect.TypeOf(sel[0].Transform.Scale()).Kind() {
-
-			history = &detailsDataChangeHistory{
-				ValueChangeProcedure: func(newVal reflect.Value) {
-					sel[0].Transform.SetScale(newVal.Interface().(matrix.Vec3))
-				},
-				From: sel[0].Transform.Scale(),
-				To:   dui.copiedAttribute,
-			}
-
-			sel[0].Transform.SetScale(dui.copiedAttribute.(matrix.Vec3))
+		manager := w.stageView.Manager()
+		change := &detailsDataChangeHistory{
+			ValueChangeProcedure: func(v reflect.Value) {
+				set(v.Interface().(matrix.Vec3))
+				manager.OnTransformsChanged.Execute()
+			},
+			From: get(),
+			To:   value,
 		}
+		change.Redo()
+		history = change
 	case entityName:
 		if fieldMap[pasteToField] == reflect.TypeOf(sel[0].Name()).Kind() {
 			newName := dui.copiedAttribute.(string)

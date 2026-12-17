@@ -46,6 +46,60 @@ func TestTemporalPaneProjectionAndHistory(t *testing.T) {
 	}
 }
 
+func TestTemporalPauseRetainsStorageAndRestartsHistory(t *testing.T) {
+	view := newRenderView(RenderViewOptions{TemporalAA: true}, 0)
+	frame := newRenderViewFrame(view)
+	taa := gpuTemporal{width: 1280, height: 720}
+	src := GlobalShaderData{View: matrix.Mat4Identity(), Projection: matrix.Mat4Identity()}
+	for range 2 {
+		u := src
+		taa.jitter(frame, &u)
+		taa.recorded = true
+		taa.submitted()
+	}
+	if !taa.stationary() {
+		t.Fatal("expected stationary samples before pause")
+	}
+	view.SetTemporalAAPaused(true)
+	paused := newRenderViewFrame(view)
+	if frame.Options.TemporalAAPaused || !paused.Options.TemporalAA || !paused.Options.TemporalAAPaused ||
+		paused.Options.temporalRevision == frame.Options.temporalRevision {
+		t.Fatal("pause changed the previous snapshot or failed to invalidate history")
+	}
+	var plan cameraPlan
+	rays := rayHistory{ready: true, phase: 5}
+	for range 10 {
+		view.SetTemporalAAPaused(true)
+		u := src
+		taa.jitter(paused, &u)
+		if u.Projection != src.Projection || taa.active || taa.stationary() || taa.ready || taa.recorded {
+			t.Fatal("paused frame used jitter or temporal history")
+		}
+		if !plan.canAccumulate(&taa, 1<<30) || view.Options().temporalRevision != paused.Options.temporalRevision {
+			t.Fatal("repeated pause changed scratch requirements or invalidated the view again")
+		}
+		if rays.samplePhase(&u, &taa, true) != 0 || rays.ready {
+			t.Fatal("ray denoising retained the previous pose")
+		}
+		taa.submitted()
+	}
+	view.SetTemporalAAPaused(false)
+	resumed := newRenderViewFrame(view)
+	u := src
+	taa.jitter(resumed, &u)
+	if resumed.Options.temporalRevision == paused.Options.temporalRevision || taa.paused ||
+		!taa.active || taa.phase != 0 || taa.push.valid != 0 || u.Projection == src.Projection {
+		t.Fatal("resume did not start a new jitter sequence with empty history")
+	}
+	taa.recorded = true
+	taa.submitted()
+	u = src
+	taa.jitter(resumed, &u)
+	if !taa.stationary() {
+		t.Fatal("stationary accumulation did not resume")
+	}
+}
+
 func TestTemporalSubmissionAndReset(t *testing.T) {
 	taa := gpuTemporal{width: 1280, height: 720}
 	if unsafe.Offsetof(taa.push.depth) != 64 || unsafe.Offsetof(taa.push.jitter) != 80 || unsafe.Offsetof(taa.push.valid)+4 != temporalPushBytes {

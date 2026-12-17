@@ -20,6 +20,7 @@ const (
 )
 
 type detailTransformHistory struct {
+	manager       *editor_stage_manager.StageManager
 	entities      []*editor_stage_manager.StageEntity
 	transformType transformHistoryType
 	prevValues    []matrix.Vec3
@@ -27,29 +28,25 @@ type detailTransformHistory struct {
 }
 
 func (h *detailTransformHistory) Redo() {
-	for i, e := range h.entities {
-		switch h.transformType {
-		case transformHistoryTypePosition:
-			e.Transform.SetPosition(h.nextValues[i])
-		case transformHistoryTypeRotation:
-			e.Transform.SetRotation(h.nextValues[i])
-		case transformHistoryTypeScale:
-			e.Transform.SetScale(h.nextValues[i])
-		}
-	}
+	h.apply(h.nextValues)
 }
 
 func (h *detailTransformHistory) Undo() {
+	h.apply(h.prevValues)
+}
+
+func (h *detailTransformHistory) apply(values []matrix.Vec3) {
 	for i, e := range h.entities {
 		switch h.transformType {
 		case transformHistoryTypePosition:
-			e.Transform.SetPosition(h.prevValues[i])
+			e.Transform.SetPosition(values[i])
 		case transformHistoryTypeRotation:
-			e.Transform.SetRotation(h.prevValues[i])
+			e.Transform.SetRotation(values[i])
 		case transformHistoryTypeScale:
-			e.Transform.SetScale(h.prevValues[i])
+			e.Transform.SetScale(values[i])
 		}
 	}
+	h.manager.OnTransformsChanged.Execute()
 }
 
 func (h *detailTransformHistory) Delete() {}

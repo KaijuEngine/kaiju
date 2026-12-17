@@ -41,9 +41,10 @@ func (plan *cameraPlan) imageCount(history bool) int {
 // Eight RGB8 samples and eight four-bit outline coverages per editor pixel.
 const cameraSampleBytes = 24 + 4
 
-// Budget for graph history before choosing the order of the two resolves.
+// Retain the sample window while paused. stationary() still rejects those
+// frames, so the display resolve uses only the current color and outline.
 func (plan *cameraPlan) canAccumulate(t *gpuTemporal, limit uint32) bool {
-	return t != nil && t.active && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
+	return t != nil && (t.active || t.paused) && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
 }
 
 func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {

@@ -171,22 +171,46 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	v.setupStageViewports(&ed.Settings().EditorCamera)
 	// Data binding visualizers
 	weakHost := weak.Make(host)
+	v.manager.OnTransformsChanged.Add(v.resetSceneHistory)
 	v.manager.OnEntitySelected.Add(func(e *editor_stage_manager.StageEntity) {
-		v.resetSelectionHistory()
+		v.resetSceneHistory()
 		data_binding_renderer.Show(weakHost, e)
 	})
 	v.manager.OnEntityDeselected.Add(func(e *editor_stage_manager.StageEntity) {
-		v.resetSelectionHistory()
+		v.resetSceneHistory()
 		data_binding_renderer.Hide(weakHost, e)
 	})
 }
 
-// Do not blend the previous selection into a newly selected silhouette.
-func (v *StageView) resetSelectionHistory() {
+// Selections and one-off transform edits change the image without camera motion.
+func (v *StageView) resetSceneHistory() {
 	for i := range v.stageViewports {
 		if view := v.stageViewports[i].renderView; view != nil {
 			view.ResetTemporalHistory()
 		}
+	}
+	if view := v.cameraPreview.renderView; view != nil {
+		view.ResetTemporalHistory()
+	}
+}
+
+// Gizmo and vertex drags share a memento. Selecting a tool or moving its
+// temporary pivot alone leaves scene geometry stationary.
+func (v *StageView) previewingTransform() bool {
+	return v.transformMan.memento != nil || v.transformTool.IsActive()
+}
+
+// A static camera cannot reproject moving objects. Keep all views of the
+// edited scene current, including the inset and panes other than the active one.
+func (v *StageView) syncTransformAA() {
+	paused := v.previewingTransform()
+	for i := range v.stageViewports {
+		if view := v.stageViewports[i].renderView; view != nil {
+			view.SetTemporalAAPaused(paused)
+		}
+	}
+	if view := v.cameraPreview.renderView; view != nil {
+		view.SetTemporalAAPaused(paused)
 	}
 }
 
@@ -199,6 +223,11 @@ func (v *StageView) Open() {
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
 	v.transformMan.suspend()
+	if v.vertexSnap.IsBusy() {
+		v.vertexSnap.cancelDrag()
+	}
+	v.transformTool.Cancel()
+	v.syncTransformAA()
 	v.StopInteractiveTool()
 	v.open = false
 	v.hideMarkerHover()
@@ -220,6 +249,10 @@ func (v *StageView) Close() {
 // of keyboard actions.
 func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	defer tracing.NewRegion("StageView.Update").End()
+	if v.transformTool.IsActive() {
+		// A wireframe transform can finish via click, Escape or camera input.
+		defer v.syncTransformAA()
+	}
 	v.syncStageViewport()
 	if v.manager.StageId() != v.lightingStage && v.host.LightingProfiles.Default.MemoryMiB != 0 {
 		v.SetLightingProfiles(v.host.LightingProfiles, false)
@@ -291,6 +324,7 @@ func (v *StageView) EnableWireframeTransformTool(state transform_tools.ToolState
 		return false
 	}
 	v.transformTool.Enable(state)
+	v.syncTransformAA()
 	return true
 }
 

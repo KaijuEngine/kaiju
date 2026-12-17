@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
 	"testing"
 )
 
@@ -43,6 +44,57 @@ func gizmoInput(v *StageView, x, y matrix.Float, button int, keys ...int) {
 	v.transformMan.Update(v.host, &project.Project{})
 	w.Mouse.EndUpdate()
 	w.Keyboard.EndUpdate()
+}
+
+func TestTransformPausesAllStageViewsDuringDrag(t *testing.T) {
+	v, _ := gizmoTestView(ToolStateMove)
+	v.stageViewports = []stageRenderViewport{
+		{Kind: StageViewportPerspective, camera: &v.camera, bounds: v.viewport},
+		{Kind: StageViewportTop, camera: &v.camera, bounds: v.viewport},
+	}
+	for i := range v.stageViewports {
+		v.ensureStageRenderTarget(&v.stageViewports[i])
+	}
+	main, top := v.stageViewports[0].renderView, v.stageViewports[1].renderView
+	top.SetTemporalAA(false)
+	check := func(paused bool) {
+		t.Helper()
+		for _, view := range []*rendering.RenderView{main, top, v.cameraPreview.renderView} {
+			if view != nil {
+				opts := view.Options()
+				if opts.TemporalAAPaused != paused || opts.TemporalAA != (view != top) {
+					t.Fatalf("%s: enabled=%t paused=%t, expected paused=%t", opts.Name, opts.TemporalAA, opts.TemporalAAPaused, paused)
+				}
+			}
+		}
+	}
+	check(false)
+	gizmoInput(v, 469, 307, hid.MousePress)
+	check(true)
+	v.ensureCameraPreviewRenderView()
+	if v.cameraPreview.renderView == nil {
+		t.Fatal("missing camera preview")
+	}
+	gizmoInput(v, 499, 307, hid.MouseRepeat)
+	check(true)
+	gizmoInput(v, 499, 307, hid.MouseRelease)
+	check(false)
+	changed := 0
+	v.manager.OnTransformsChanged.Add(func() { changed++ })
+	v.transformMan.history.Undo()
+	v.transformMan.history.Redo()
+	if changed != 2 {
+		t.Fatalf("undo/redo emitted %d transform changes", changed)
+	}
+	v.vertexSnap.transformManager = &v.transformMan
+	v.vertexSnap.dragging = true
+	v.transformMan.setupMemento()
+	check(true)
+	v.Close()
+	check(false)
+	if v.vertexSnap.IsBusy() {
+		t.Fatal("vertex drag survived close")
+	}
 }
 
 func TestGizmoCommitOnceCancelAndUndo(t *testing.T) {

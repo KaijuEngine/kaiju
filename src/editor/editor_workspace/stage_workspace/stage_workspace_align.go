@@ -24,11 +24,13 @@ func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageE
 	position := cam.Position()
 	rotation := viewAlignedRotation(cam.Up(), cam.Forward())
 	posHistory := &detailTransformHistory{
+		manager:       w.stageView.Manager(),
 		entities:      []*editor_stage_manager.StageEntity{entity},
 		transformType: transformHistoryTypePosition,
 		prevValues:    []matrix.Vec3{entity.Transform.Position()},
 	}
 	rotHistory := &detailTransformHistory{
+		manager:       w.stageView.Manager(),
 		entities:      []*editor_stage_manager.StageEntity{entity},
 		transformType: transformHistoryTypeRotation,
 		prevValues:    []matrix.Vec3{entity.Transform.Rotation()},
@@ -43,6 +45,7 @@ func (w *StageWorkspace) AlignEntityWithView(entity *editor_stage_manager.StageE
 	history.Add(posHistory)
 	history.Add(rotHistory)
 	w.stageView.Manager().RefitBVH(entity)
+	w.stageView.Manager().OnTransformsChanged.Execute()
 	for _, db := range entity.DataBindings() {
 		data_binding_renderer.Updated(db, weak.Make(w.Host), entity)
 	}

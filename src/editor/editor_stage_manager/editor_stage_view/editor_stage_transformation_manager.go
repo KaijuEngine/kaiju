@@ -117,7 +117,7 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 	t.apply(edit)
 	if edit.Commit {
 		h := t.memento
-		t.memento = nil
+		t.setMemento(nil)
 		if !slices.Equal(h.from, h.to) {
 			t.history.Add(h)
 		}
@@ -132,7 +132,7 @@ func (t *TransformationManager) Update(host *engine.Host, proj *project.Project)
 
 func (t *TransformationManager) cancel() {
 	if h := t.memento; h != nil {
-		t.memento = nil
+		t.setMemento(nil)
 		h.apply(h.from)
 		h.refit()
 	}
@@ -193,10 +193,17 @@ func (t *TransformationManager) apply(edit transform_tools.GizmoEdit) {
 	h.apply(h.to)
 }
 
+func (t *TransformationManager) setMemento(h *transformHistory) {
+	t.memento = h
+	if v := t.view.Value(); v != nil {
+		v.syncTransformAA()
+	}
+}
+
 func (t *TransformationManager) setupMemento() {
 	defer tracing.NewRegion("TransformationManager.setupMemento").End()
 	sel := t.manager.HierarchyRespectiveSelection()
-	t.memento = &transformHistory{tman: t, entities: sel}
+	t.setMemento(&transformHistory{tman: t, entities: sel})
 	t.memento.from = make([]transformHistoryPRS, len(sel))
 	t.memento.to = make([]transformHistoryPRS, len(sel))
 	t.memento.local = make([]transformHistoryPRS, len(sel))

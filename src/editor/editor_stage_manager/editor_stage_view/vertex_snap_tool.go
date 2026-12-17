@@ -155,7 +155,7 @@ func (t *VertexSnapTool) commitDrag(host *engine.Host) {
 		t.transformManager.history.Add(t.transformManager.memento)
 		t.transformManager.memento.refit()
 	}
-	t.transformManager.memento = nil
+	t.transformManager.setMemento(nil)
 	t.targetMarker.Hide()
 }
 
@@ -166,7 +166,7 @@ func (t *VertexSnapTool) cancelDrag() {
 		memento.apply(memento.from)
 		memento.refit()
 	}
-	t.transformManager.memento = nil
+	t.transformManager.setMemento(nil)
 	t.Hide()
 }
 

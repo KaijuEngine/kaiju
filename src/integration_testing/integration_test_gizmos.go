@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/lighting"
 )
 
 func init() {
@@ -80,6 +81,16 @@ func integrationTestStageGizmos(host *engine.Host) {
 		left, top, w, h := view.ViewportRect()
 		win.Mouse.SetPosition(left+w*.5+dx, top+h*.5+dy, float32(win.Width()), float32(win.Height()))
 	}
+	checkAA := func(paused bool) {
+		pane := view.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+		if pane == nil {
+			fail("missing perspective viewport")
+		}
+		opts := pane.Options()
+		if !opts.TemporalAA || opts.TemporalAAPaused != paused {
+			fail(fmt.Sprintf("TAA enabled=%t, paused=%t, expected paused=%t", opts.TemporalAA, opts.TemporalAAPaused, paused))
+		}
+	}
 	modes := []editor_stage_view.ToolState{
 		editor_stage_view.ToolStateMove, editor_stage_view.ToolStateRotate,
 		editor_stage_view.ToolStateScale, editor_stage_view.ToolStateUnified,
@@ -104,6 +115,7 @@ func integrationTestStageGizmos(host *engine.Host) {
 			}
 		})
 		host.RunAfterFrames(start+4, func() {
+			checkAA(false)
 			if mode == editor_stage_view.ToolStateUnified {
 				img, err := captureScreenshotImage(host)
 				if err != nil {
@@ -130,6 +142,7 @@ func integrationTestStageGizmos(host *engine.Host) {
 			}
 		})
 		host.RunAfterFrames(start+12, func() {
+			checkAA(true)
 			img, err := captureScreenshotImage(host)
 			if err != nil {
 				fail(err.Error())
@@ -177,6 +190,7 @@ func integrationTestStageGizmos(host *engine.Host) {
 			if view.IsManipulatingGizmo() {
 				fail("release did not end drag")
 			}
+			checkAA(false)
 			ed.History().Undo()
 			t := &cube.Transform
 			if !t.WorldPosition().Equals(matrix.Vec3Zero()) || !t.WorldRotation().Equals(matrix.Vec3Zero()) || !t.WorldScale().Equals(matrix.Vec3One()) {
@@ -184,7 +198,64 @@ func integrationTestStageGizmos(host *engine.Host) {
 			}
 		})
 	}
-	host.RunAfterFrames(12+20*len(modes), func() {
+	// Move a bright cube over black with the camera fixed. Probe the
+	// vacated part of the front face before the eight-frame window expires.
+	// Escape must restore both the cube and a fresh temporal history.
+	start := 12 + 20*len(modes)
+	host.RunAfterFrames(start, func() {
+		cam.SetYawPitchZoom(0, 0, 4)
+		cam.SetLookAt(matrix.Vec3Zero())
+		stage.Doc.GetElementsByGroup("tools")[editor_stage_view.ToolStateMove].UI.ExecuteEvent(ui.EventTypeClick)
+		view.PreviewLighting(lighting.Default().Default, nil)
+		display := view.ViewportDisplay()
+		display.Grid.Visible = false
+		display.Environment.Background = "custom"
+		display.Environment.Color = matrix.Vec3Zero()
+		if err := view.SetViewportDisplay(display); err != nil {
+			fail(err.Error())
+		}
+		move(56, -7)
+	})
+	sample := func() int {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			fail(err.Error())
+		}
+		left, top, w, h := view.ViewportRect()
+		p, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{-.32, .32, .5}, cam.View(), cam.Projection(), matrix.Vec4{left, top, w, h})
+		if !ok {
+			fail("could not project cube face")
+		}
+		x := int(p.X()) * img.Bounds().Dx() / win.Width()
+		y := int(p.Y()) * img.Bounds().Dy() / win.Height()
+		return int(img.RGBAAt(x, y).R)
+	}
+	var initial, dragged int
+	host.RunAfterFrames(start+16, func() {
+		initial = sample()
+		if initial < 100 {
+			fail(fmt.Sprintf("missing bright cube before drag: %d", initial))
+		}
+		win.Mouse.SetDown(hid.MouseButtonLeft)
+	})
+	host.RunAfterFrames(start+19, func() { move(135, -22) })
+	host.RunAfterFrames(start+23, func() {
+		checkAA(true)
+		dragged = sample()
+		if dragged > 10 {
+			fail(fmt.Sprintf("cube trail during drag: %d -> %d", initial, dragged))
+		}
+		win.Keyboard.SetKeyDown(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(start+26, func() {
+		win.Keyboard.SetKeyUp(hid.KeyboardKeyEscape)
+		win.Mouse.SetUp(hid.MouseButtonLeft)
+		checkAA(false)
+		restored := sample()
+		if view.IsManipulatingGizmo() || !cube.Transform.WorldPosition().IsZero() || matrix.Abs(restored-initial) > 5 {
+			fail(fmt.Sprintf("Escape failed to restore the original pose and image: %d -> %d", initial, restored))
+		}
+		fmt.Printf("Cube red channel before drag %d, during drag %d, after Escape %d\n", initial, dragged, restored)
 		stage.Close()
 		stage.Shutdown()
 		ed.cleanup()

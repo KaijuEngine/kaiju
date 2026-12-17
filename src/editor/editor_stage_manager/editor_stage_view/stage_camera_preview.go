@@ -226,16 +226,18 @@ func (v *StageView) ensureCameraPreviewRenderView() {
 	}
 	if view, ok := v.host.RenderViews.View(stageCameraPreviewRenderName); ok {
 		v.cameraPreview.renderView = view
+		view.SetTemporalAAPaused(v.previewingTransform())
 		return
 	}
 	view, err := v.host.RenderViews.Create(rendering.RenderViewOptions{
-		Name:       stageCameraPreviewRenderName,
-		Target:     v.cameraPreview.target,
-		Camera:     v.cameraPreview.camera,
-		LayerMask:  rendering.RenderLayerWorld,
-		TemporalAA: true,
-		Clear:      true,
-		Sort:       -90,
+		Name:             stageCameraPreviewRenderName,
+		Target:           v.cameraPreview.target,
+		Camera:           v.cameraPreview.camera,
+		LayerMask:        rendering.RenderLayerWorld,
+		TemporalAA:       true,
+		TemporalAAPaused: v.previewingTransform(),
+		Clear:            true,
+		Sort:             -90,
 	})
 	if err != nil {
 		slog.Error("failed to create stage camera preview render view", "error", err)

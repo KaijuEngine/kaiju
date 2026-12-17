@@ -53,7 +53,7 @@ func (h *rayHistory) resetHistory() { *h = rayHistory{} }
 // Only the current view's TAA knows whether a projection change is
 // subpixel jitter or a cut. Unjittered views track their own projection.
 func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, denoise bool) int {
-	if temporal != nil && temporal.active {
+	if temporal != nil && (temporal.active || temporal.paused) {
 		if temporal.push.valid == 0 {
 			h.resetHistory()
 		}

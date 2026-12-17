@@ -31,6 +31,7 @@ func (h *transformHistory) Redo() {
 	h.apply(h.to)
 	h.refit()
 	h.tman.RefreshToolVisibility()
+	h.tman.manager.OnTransformsChanged.Execute()
 }
 
 func (h *transformHistory) Undo() {
@@ -38,6 +39,7 @@ func (h *transformHistory) Undo() {
 	h.apply(h.from)
 	h.refit()
 	h.tman.RefreshToolVisibility()
+	h.tman.manager.OnTransformsChanged.Execute()
 }
 
 func (h *transformHistory) refit() {

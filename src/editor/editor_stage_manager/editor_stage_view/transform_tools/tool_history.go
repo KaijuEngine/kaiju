@@ -40,6 +40,7 @@ func (h *toolHistory) Redo() {
 	//		e.StageData.Bvh.Refit()
 	//	}
 	h.stage.Manager().RefitBVH(h.entities[0])
+	h.stage.Manager().OnTransformsChanged.Execute()
 }
 
 func (h *toolHistory) Undo() {
@@ -62,6 +63,7 @@ func (h *toolHistory) Undo() {
 	//		e.StageData.Bvh.Refit()
 	//	}
 	h.stage.Manager().RefitBVH(h.entities[0])
+	h.stage.Manager().OnTransformsChanged.Execute()
 }
 
 func (h *toolHistory) Delete() {}
