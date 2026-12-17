@@ -8,6 +8,36 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestViewDistancePreferences(t *testing.T) {
+	for _, tc := range []struct {
+		input string
+		want  float32
+	}{
+		{`{"EditorCamera":{"FlySpeed":20}}`, 10000},
+		{`{"EditorCamera":{"ViewDistance":0}}`, 10000},
+		{`{"EditorCamera":{"ViewDistance":-50}}`, 10000},
+		{`{"EditorCamera":{"ViewDistance":1e8}}`, 10000},
+		{`{"EditorCamera":{"ViewDistance":750.5},"ViewportGrid":{"spacing":0}}`, 750.5},
+	} {
+		data := []byte(tc.input)
+		for range 2 {
+			var s Settings
+			s.setDefaults()
+			if err := s.decodeSettings(json.NewDecoder(bytes.NewReader(data))); err != nil {
+				t.Fatal(err)
+			}
+			if s.EditorCamera.ViewDistance != tc.want || s.SavedViewportDisplay().ViewDistance != tc.want {
+				t.Fatalf("%s: camera distance %v, want %v", tc.input, s.EditorCamera.ViewDistance, tc.want)
+			}
+			var err error
+			data, err = json.Marshal(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
 func TestGridPreferences(t *testing.T) {
 	decode := func(data []byte) rendering.ViewportDisplay {
 		var s Settings

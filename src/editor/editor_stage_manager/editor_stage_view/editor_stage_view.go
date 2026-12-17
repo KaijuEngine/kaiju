@@ -365,8 +365,8 @@ func (v *StageView) setupCamera(ed EditorStageViewWorkspaceInterface) {
 			slog.Error("there was an error saving the project settings during setupCamera", "error", err)
 		}
 	})
-	v.camera.SetMode(pjs.EditorSettings.CameraMode, v.host)
 	v.camera.Settings = &ed.Settings().EditorCamera
+	v.camera.SetMode(pjs.EditorSettings.CameraMode, v.host)
 }
 
 func (v *StageView) DuplicateSelected(proj *project.Project) {

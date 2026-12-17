@@ -85,6 +85,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 			{"ShowFirstTimePopups", "Show first-time tips", "Shows introductory prompts in the editor, including the getting-started tips in Stage.", e.ShowFirstTimePopups, ""},
 		}},
 		{"camera", "Camera", []inspectorField{
+			{"EditorCamera.ViewDistance", "View distance", "Sets the editor camera’s far clipping plane in world units. Enter 1 to 10,000. Other values restore 10,000. Game cameras keep their own clipping planes.", e.EditorCamera.ViewDistance, ""},
 			{"EditorCamera.ZoomSpeed", "Zoom speed", "Limits how much mouse wheel input the viewport uses for zoom in one update. Lower values soften large scroll steps.", e.EditorCamera.ZoomSpeed, ""},
 			{"EditorCamera.FlySpeed", "Fly speed", "Sets the base movement speed in world units per second in fly mode. The wheel adjusts it while flying. Values at or below zero use 10.", e.EditorCamera.FlySpeed, ""},
 			{"EditorCamera.FlyBoostMultiplier", "Fly boost multiplier", "Multiplies fly speed while Shift is held. Use 1 for unchanged speed. Values at or below zero use 4.", e.EditorCamera.FlyBoostMultiplier, "×"},

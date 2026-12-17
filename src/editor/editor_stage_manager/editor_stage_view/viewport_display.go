@@ -81,7 +81,18 @@ func (v *StageView) ViewportSnap() float32 {
 func (v *StageView) refreshViewportDisplay() {
 	v.manager.SetMarkerDisplay(v.paneDisplaySettings())
 	for i := range v.stageViewports {
-		v.applyViewportDisplay(&v.stageViewports[i])
+		p := &v.stageViewports[i]
+		if p.camera == nil {
+			continue
+		}
+		// Hidden panes keep their cameras even when their render views close.
+		if cam := p.camera.Camera(); cam != nil && cam.FarPlane() != v.display.ViewDistance {
+			cam.SetFarPlane(v.display.ViewDistance)
+			if p.renderView != nil {
+				p.renderView.ResetTemporalHistory()
+			}
+		}
+		v.applyViewportDisplay(p)
 	}
 }
 

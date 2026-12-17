@@ -13,15 +13,43 @@ Keep game rules and custom components in the project's `src/` folder. Treat
 examples and presets as optional. Choose roles, actions and controls that
 fit this game.
 
+## Prefer designer-editable gameplay components
+
+Treat behavior as part of the editable Stage. An artist should be able to
+select an object, discover what drives it and tune it without editing Go.
+
+- Use existing engine components where they fit. For custom movement,
+  rotation, interaction, animation or audio, attach project-defined Go
+  gameplay components to the entities they control.
+- Expose tuning values as exported fields with sensible defaults and
+  stable field keys. Keep runtime state private. Start from authored
+  transforms and respect inspector values when Play begins.
+- Use editor-authored paths, waypoints, animations and timelines where
+  supported. Use Stage references to connect entities and components.
+- Put shared coordination in controller components on named Stage
+  entities. Reserve `GameHost` for initialization and application-wide
+  services. Avoid update loops there that drive individual objects with
+  hardcoded values.
+
+Verify representative objects in the inspector. Change a tuning value,
+check its effect in Play and restore the intended value. Compare the
+editor viewport and running game for missing or clipped scenery. Report
+rendering or tooling limitations, and explain any missing editor capability
+before falling back to a code-only workaround.
+
+Choose **Create → Gameplay component** to create the Go source in
+`src/gameplay`. Rebuild through Kaiju after source changes. Select the
+entity in Stage and use **Add component** to attach it.
+
 ## Keep layouts editable
 
 Build persistent scenery as named Stage entities with a useful pivot per
 object. Group its material parts below it. For geometry generated in Go,
 export a GLB from the project with `kaiju_mesh.KaijuMeshSet.Serialize` into
 `Imports/`. Review `assets.plan_import`, import with the reviewed revision,
-then use `assets.place_model` or place individual mesh keys. Bind moving
-objects with Stage references. Animate the loaded entities in Go and remove
-any duplicate runtime drawing of those objects.
+then use `assets.place_model` or place individual mesh keys. Animate the
+loaded entities through their components and remove any duplicate runtime
+drawing of those objects.
 
 Use `stage.get`, `stage.set` and `stage.bounds` to inspect and adjust a layout.
 In the editor, check `actions.can_run` for `stage.selectById` and

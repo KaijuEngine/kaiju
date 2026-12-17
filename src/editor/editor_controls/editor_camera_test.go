@@ -18,6 +18,17 @@ import (
 	"kaijuengine.com/platform/windowing"
 )
 
+func TestEditorCameraDistanceAcrossModes(t *testing.T) {
+	e := EditorCamera{Settings: &editor_settings.EditorCameraSettings{ViewDistance: 725}}
+	e.SetViewportBounds(0, 0, 800, 600)
+	for _, mode := range []EditorCameraMode{EditorCameraMode3d, EditorCameraMode2d, EditorCameraModeTop, EditorCameraMode3d} {
+		e.SetModeForRenderView(mode, nil)
+		if got := e.Camera().FarPlane(); got != 725 {
+			t.Fatalf("%s view distance = %v, want 725", e.ModeString(), got)
+		}
+	}
+}
+
 func TestEditorCameraFlyUsesFrameDelta(t *testing.T) {
 	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
 	host := &engine.Host{Window: win}

@@ -266,7 +266,11 @@ func RunProductionWorker() error {
 	}
 	host.Drawings.RequireWorldPass(base)
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
-	cam.SetProperties(r.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
+	far := max(1000, r.Profile.Distance*2)
+	if r.Display != nil {
+		far = r.Display.ViewDistance
+	}
+	cam.SetProperties(r.FOV, .05, far, float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
 	if r.Studio != nil && r.Studio.Replay != nil {
 		if err := setupStudioReplay(host, cam, r.Studio.Replay); err != nil {

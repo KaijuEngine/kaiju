@@ -72,11 +72,19 @@ type WorkspaceConfig struct {
 }
 
 type EditorCameraSettings struct {
+	ViewDistance       float32 `default:"10000" label:"View Distance"`
 	ZoomSpeed          float32 `default:"120" label:"Zoom Speed"`
 	FlySpeed           float32 `default:"10"`
 	FlyBoostMultiplier float32 `default:"4" label:"Fly Boost Multiplier"`
 	FlyXSensitivity    float32 `default:"0.2"`
 	FlyYSensitivity    float32 `default:"0.2"`
+}
+
+func (s *EditorCameraSettings) EffectiveViewDistance() float32 {
+	if s == nil || !rendering.ValidViewportDistance(s.ViewDistance) {
+		return rendering.DefaultViewportDistance
+	}
+	return s.ViewDistance
 }
 
 type SnapSettings struct {
@@ -121,6 +129,7 @@ func (s *Settings) setDefaults() {
 	s.ViewportMarkers = rendering.DefaultViewportDisplay().Markers
 	s.UseSystemFileBrowser = false
 	s.ShowFirstTimePopups = true
+	s.EditorCamera.ViewDistance = rendering.DefaultViewportDistance
 	s.EditorCamera.ZoomSpeed = 120
 	s.EditorCamera.FlySpeed = 10
 	s.EditorCamera.FlyBoostMultiplier = 4
@@ -224,6 +233,7 @@ func (s *Settings) decodeSettings(decoder *json.Decoder) error {
 		s.MCP = MCPSettings{Port: stored.WebAPI.Port, APIKey: stored.WebAPI.APIKey}
 	}
 	display := s.SavedViewportDisplay()
+	s.EditorCamera.ViewDistance = display.ViewDistance
 	s.ViewportGrid, s.ViewportMarkers = display.Grid, display.Markers
 	s.NormalizeMCP()
 	return nil
@@ -238,6 +248,7 @@ func (s *Settings) SavedViewportDisplay() rendering.ViewportDisplay {
 		d = rendering.DefaultViewportDisplay()
 	}
 	d.Grid.Visible = s.ShowGrid
+	d.ViewDistance = s.EditorCamera.EffectiveViewDistance()
 	if s.ViewportMarkers.Validate() == nil {
 		d.Markers = s.ViewportMarkers
 	}

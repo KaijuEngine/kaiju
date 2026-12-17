@@ -9,13 +9,22 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// Keep the far plane finite and distinct from infinity in the editor's
+// float32 perspective projection with a 0.01 near plane.
+const DefaultViewportDistance float32 = 10_000
+
+func ValidViewportDistance(distance float32) bool {
+	return distance >= 1 && distance <= DefaultViewportDistance
+}
+
 // ViewportDisplay describes working aids on one editing view. It is never
 // part of a stage or the game's authored lighting configuration.
 type ViewportDisplay struct {
-	Grid        ViewportGrid        `json:"grid"`
-	Markers     ViewportMarkers     `json:"markers"`
-	Environment ViewportEnvironment `json:"environment"`
-	Helpers     bool                `json:"helpers"`
+	ViewDistance float32             `json:"viewDistance"`
+	Grid         ViewportGrid        `json:"grid"`
+	Markers      ViewportMarkers     `json:"markers"`
+	Environment  ViewportEnvironment `json:"environment"`
+	Helpers      bool                `json:"helpers"`
 }
 
 type ViewportMarkers struct {
@@ -70,7 +79,8 @@ func DefaultViewportDisplay() ViewportDisplay {
 // AuthoredViewportDisplay leaves the lighting profile's camera stack intact.
 func AuthoredViewportDisplay() ViewportDisplay {
 	return ViewportDisplay{
-		Helpers: true,
+		ViewDistance: DefaultViewportDistance,
+		Helpers:      true,
 		Markers: ViewportMarkers{
 			Enabled: true, Size: 24, Occlusion: "ghost",
 			Lights: true, Cameras: true, Effects: true, Audio: true,
@@ -123,6 +133,9 @@ func (m ViewportMarkers) Validate() error {
 }
 
 func (d ViewportDisplay) Validate() error {
+	if !ValidViewportDistance(d.ViewDistance) {
+		return fmt.Errorf("view distance must be in [1,%g]", DefaultViewportDistance)
+	}
 	g, e := d.Grid, d.Environment
 	if err := d.Markers.Validate(); err != nil {
 		return err

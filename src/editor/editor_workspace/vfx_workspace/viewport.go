@@ -51,6 +51,7 @@ func (w *Workspace) openViewport() error {
 	if err != nil {
 		return err
 	}
+	p.camera.Settings = &w.ed.Settings().EditorCamera
 	p.camera.SetModeForRenderView(editor_controls.EditorCameraMode3d, w.Host)
 	p.view, err = w.Host.RenderViews.Create(rendering.RenderViewOptions{
 		Name: previewViewName, Target: target, Camera: p.camera.Camera(),
@@ -179,6 +180,5 @@ func (w *Workspace) updateViewportInput(dt float64) bool {
 	if p.view == nil || !p.view.Enabled() {
 		return false
 	}
-	p.camera.Settings = &w.ed.Settings().EditorCamera
 	return !p.camera.Update(w.Host, dt) && (p.hovered || w.scene.wire.drag != nil)
 }

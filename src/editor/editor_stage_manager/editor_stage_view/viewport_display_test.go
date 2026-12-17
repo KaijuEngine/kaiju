@@ -5,6 +5,8 @@ import (
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
@@ -20,6 +22,35 @@ func TestGridPlaneByCamera(t *testing.T) {
 	} {
 		if got := cameraGridPlane(mode); got != want {
 			t.Errorf("camera mode %v uses plane %v, want %v", mode, got, want)
+		}
+	}
+}
+
+func TestViewportViewDistance(t *testing.T) {
+	v := StageView{display: rendering.DefaultViewportDisplay()}
+	for _, kind := range StageViewportKinds() {
+		c := &editor_controls.EditorCamera{}
+		c.SetViewportBounds(0, 0, 800, 600)
+		c.SetModeForRenderView(kind.cameraMode(), nil)
+		v.stageViewports = append(v.stageViewports, stageRenderViewport{Kind: kind, camera: c})
+	}
+	for i, distance := range []float32{10000, 250, 1500} {
+		if i != 0 {
+			d := v.ViewportDisplay()
+			d.ViewDistance = distance
+			if err := v.SetViewportDisplay(d); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, pane := range v.stageViewports {
+			cam := pane.camera.Camera()
+			if cam.FarPlane() != distance {
+				t.Fatalf("%s: far plane %v, want %v", pane.Kind.Label(), cam.FarPlane(), distance)
+			}
+			box := geometry.AABB{Center: cam.Position().Add(cam.Forward().Scale(550)), Extent: matrix.Vec3One()}
+			if box.IntersectsFrustum(cam.Frustum()) != (distance > 550) {
+				t.Fatalf("%s: incorrect culling at distance %v", pane.Kind.Label(), distance)
+			}
 		}
 	}
 }

@@ -44,6 +44,7 @@ func (p *Panel) Init(ed editor_workspace.WorkspaceEditorInterface, man *ui.Manag
 		"pickColor": p.pickColor,
 		"preset": func(e *document.Element) {
 			if d, err := rendering.ViewportPreset(e.Attribute("data-preset")); err == nil {
+				d.ViewDistance = ed.StageView().ViewportDisplay().ViewDistance
 				p.apply(d)
 			}
 		},

@@ -176,6 +176,12 @@ Each call returns `configured`, `effective` and `lighting`. In Lighting, the gri
 | `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects`, `cameraPasses` |
 | `markers` | `enabled`, `lights`, `cameras`, `effects` (all default to true), `size` (12–96 logical pixels, default 24), `occlusion` (ghost, visible, occluded) |
 | `helpers` | Boolean toggle for editor helpers, including markers |
+| `viewDistance` | Editor camera far clipping distance in world units (1–10,000). Display presets preserve the current distance. |
+
+Use `kaiju.viewport.configure{viewDistance=500}` for a session preview.
+Use **Settings → Editor → Camera → View distance** to save a preference.
+Headless viewport captures default to 10,000. Explicit Stage cameras and
+production captures retain their own clipping planes.
 
 For [world markers](../editor/settings.md#world-markers) behind geometry, `"ghost"` fades the icon, `"visible"` keeps it visible and `"occluded"` hides it. Turning off `helpers` hides all markers and preserves their individual settings.
 

@@ -16,6 +16,33 @@ game-specific behaviors as built-in components, editor actions or MCP shortcuts.
 Derive controls and behavior from the project's design. Treat examples and
 presets as optional starting points.
 
+## Prefer designer-editable gameplay components
+
+Treat behavior as part of the editable Stage. An artist should be able to
+select an object, discover what drives it and tune it without editing Go.
+
+- Use existing engine components where they fit. For custom movement,
+  rotation, interaction, animation or audio, attach project-defined Go
+  gameplay components to the entities they control.
+- Expose tuning values as exported fields with sensible defaults and
+  stable field keys. Keep runtime state private. Start from authored
+  transforms and respect inspector values when Play begins.
+- Use editor-authored paths, waypoints, animations and timelines where
+  supported. Use Stage references to connect entities and components.
+- Put shared coordination in controller components on named Stage
+  entities. Reserve `GameHost` for initialization and application-wide
+  services. Avoid update loops there that drive individual objects with
+  hardcoded values.
+
+Verify representative objects in the inspector. Change a tuning value,
+check its effect in Play and restore the intended value. Compare the
+editor viewport and running game for missing or clipped scenery. Report
+rendering or tooling limitations, and explain any missing editor capability
+before falling back to a code-only workaround.
+
+See [Gameplay components](docs/engine/gameplay_components.md) for field
+tags, lifecycle methods and editor discovery.
+
 ## Start here for editor automation, headless Lua and MCP
 
 Author persistent scenery as individually editable Stage objects. When a

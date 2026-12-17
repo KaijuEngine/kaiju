@@ -64,9 +64,16 @@ func (b *batch) viewportCall(name string, a Args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		p.ViewDistance = next.ViewDistance
 		next = p
 	case "viewport.configure":
 		for key, v := range a {
+			if key == "viewDistance" {
+				if err := readNumber(v, &next.ViewDistance); err != nil {
+					return nil, errors.New("viewDistance must be a number")
+				}
+				continue
+			}
 			if key == "helpers" {
 				on, ok := v.(bool)
 				if !ok {

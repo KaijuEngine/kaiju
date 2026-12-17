@@ -15,10 +15,13 @@ func TestViewportSession(t *testing.T) {
 	run(t, h, `assert(kaiju.supports('viewport.display') and not kaiju.supports('viewport'))
 local v = kaiju.viewport
 local editing = v.display()
+assert(editing.effective.viewDistance==10000)
+assert(v.configure{viewDistance=1350}.effective.viewDistance==1350)
 assert(editing.configured.grid.visible and editing.effective.environment.fog)
 assert(editing.effective.environment.cameraEffects and editing.effective.environment.cameraPasses==false)
 assert(v.configure{environment={cameraPasses=true}}.effective.environment.cameraPasses)
 assert(v.preset("editing").effective.environment.cameraPasses==false)
+assert(v.display().configured.viewDistance==1350)
 assert(v.preset("production").effective.environment.cameraPasses)
 local m = editing.effective.markers
 assert(m.enabled and m.lights and m.cameras and m.effects and m.size==24 and m.occlusion=="ghost")
@@ -42,6 +45,8 @@ assert(x.configured.environment.background=="neutral" and x.effective.environmen
 		t.Fatal("inspect lost session display")
 	}
 	for _, script := range []string{
+		`kaiju.viewport.configure{viewDistance=0}`, `kaiju.viewport.configure{viewDistance=10001}`,
+		`kaiju.viewport.configure{viewDistance="near"}`,
 		`kaiju.viewport.configure{grid={opacity=-.1}}`, `kaiju.viewport.configure{grid={thickness=4}}`,
 		`kaiju.viewport.configure{grid={unknown=true}}`, `kaiju.viewport.configure{environment={color={1,2}}}`,
 		`kaiju.viewport.configure{helpers=1}`, `kaiju.viewport.configure{environment={brightness=3}}`,
@@ -94,11 +99,13 @@ func TestViewportLiveSession(t *testing.T) {
 	d := rendering.DefaultViewportDisplay()
 	l := &liveDisplay{Offline: o, state: ViewportState{Configured: d, Saved: d, Lighting: true}}
 	l.state.Saved.Grid.Spacing = 7
+	l.state.Saved.ViewDistance = 600
 	l.state.Saved.Markers.Size = 40
 	h := Session("editor", l, Permissions{}).Handler()
 	run(t, h, `local v=kaiju.viewport
 v.preset("modeling")
-local x=v.configure{grid={axes=false},markers={occlusion="occluded",cameras=false}}
+local x=v.configure{viewDistance=2500,grid={axes=false},markers={occlusion="occluded",cameras=false}}
+assert(x.effective.viewDistance==2500)
 assert(x.lighting and not x.effective.grid.axes)
 assert(x.effective.markers.occlusion=="occluded" and not x.effective.markers.cameras)
 assert(x.effective.environment.fog and x.effective.environment.background=="sky")
@@ -116,7 +123,7 @@ assert(not x.configured.environment.fog and x.configured.environment.background=
 		}
 	}
 	run(t, h, `local d=kaiju.viewport.reset().effective
-assert(d.grid.spacing==7 and d.markers.size==40 and d.markers.cameras)`)
+assert(d.viewDistance==600 and d.grid.spacing==7 and d.markers.size==40 and d.markers.cameras)`)
 	if l.state.Configured != l.state.Saved {
 		t.Fatal("reset failed to restore saved preferences")
 	}

@@ -249,6 +249,9 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 		vw, vh := e.viewportSize(host)
 		e.camera = newFixedOrthographicStageCamera(e.mode, vw, vh)
 	}
+	if e.camera != nil {
+		e.camera.SetFarPlane(e.Settings.EffectiveViewDistance())
+	}
 	if bindPrimary {
 		e.UseAsPrimary(host)
 	}

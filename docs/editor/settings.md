@@ -76,7 +76,7 @@ Configure paths to external applications for editing different file types:
 - **Audio Editor**: Path to audio editing software.
 
 ### Camera
-Settings for the editor's camera controls:
+Set **View distance** to control how far the editor camera sees in world units. The default is 10,000. Enter a value from 1 to 10,000 to bring the far clipping plane closer. Values outside that range restore the default. The setting persists across projects. Game cameras and their pinned previews use their own clipping planes.
 
 - **Zoom Speed**: Speed of zooming in/out (default: 120).
 - **Fly Speed**: Movement speed when flying (default: 10).

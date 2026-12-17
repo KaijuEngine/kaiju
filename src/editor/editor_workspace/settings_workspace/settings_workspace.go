@@ -263,7 +263,20 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		}
 	} else {
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
-		if path == "ShowGrid" {
+		switch path {
+		case "EditorCamera.ViewDistance":
+			camera := &w.editorSettings.EditorCamera
+			if distance := camera.EffectiveViewDistance(); camera.ViewDistance != distance {
+				camera.ViewDistance = distance
+				w.RequestReload()
+			}
+			view := w.editor.StageView()
+			display := view.ViewportDisplay()
+			display.ViewDistance = camera.ViewDistance
+			if err := view.SetViewportDisplay(display); err != nil {
+				slog.Error("Applying editor view distance", "error", err)
+			}
+		case "ShowGrid":
 			w.editorSettings.ViewportGrid.Visible = w.editorSettings.ShowGrid
 			w.editor.StageView().SetGridVisible(w.editorSettings.ShowGrid)
 		}
