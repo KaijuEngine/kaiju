@@ -15,7 +15,7 @@ import (
 )
 
 func (IntegrationGame) ContentDatabase() (assets.Database, error) {
-	if engine.LaunchParams.IntegrationTest == "ray-profile" {
+	if engine.LaunchParams.IntegrationTest == "ray-profile" || engine.LaunchParams.IntegrationTest == "ray-basic" {
 		return &rayProfileAssets{}, nil
 	}
 	if engine.LaunchParams.IntegrationTest == "uiconform" || engine.LaunchParams.IntegrationTest == "ui-game" {

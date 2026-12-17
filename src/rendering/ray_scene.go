@@ -63,7 +63,8 @@ func (r *rayRenderer) capture(d *Drawings, views []RenderViewFrame) {
 			groups := pass.draws[j].instanceGroups
 			for k := range groups {
 				group := &groups[k]
-				if group.MatchesLayer(view.LayerMask()) && group.MaterialInstance.rayCaster() {
+				// Editor helpers can use the same Basic shader as scene geometry.
+				if group.MatchesLayer(view.LayerMask()) && !group.MatchesLayer(RenderLayerEditor) && group.MaterialInstance.rayCaster() {
 					r.add(group, &p, reach)
 				}
 			}
@@ -83,8 +84,10 @@ func (m *Material) rayCaster() bool {
 		return false
 	}
 	s, p := &m.Shader.data, m.Shader.pipelineInfo
-	return (s.Vertex == "pbr.vert.spv" || s.Vertex == "pbr_skinned.vert.spv") &&
-		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv") &&
+	basic := s.Vertex == "basic.vert.spv" && s.Fragment == "basic.frag.spv"
+	pbr := (s.Vertex == "pbr.vert.spv" || s.Vertex == "pbr_skinned.vert.spv") &&
+		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv")
+	return (basic || pbr) &&
 		s.Geometry == "" && s.TessellationControl == "" && s.TessellationEvaluation == "" &&
 		p.InputAssembly.Topology == gpu_enums.PrimitiveTopologyTriangleList &&
 		p.Rasterization.PolygonMode == gpu_enums.PolygonModeFill && p.DepthStencil.DepthWriteEnable

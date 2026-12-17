@@ -14,7 +14,7 @@ func TestViewportSampleWindow(t *testing.T) {
 	for i := 1; i <= 3; i++ {
 		plan.count = i - 1
 		plan.graphs = i == 3
-		limit := uint32((i + 3) * pixels * 8)
+		limit := uint32((8*i + 28) * pixels)
 		if !plan.canAccumulate(taa, limit) || plan.canAccumulate(taa, limit-1) {
 			t.Fatalf("incorrect sample storage budget for %d camera images", i)
 		}

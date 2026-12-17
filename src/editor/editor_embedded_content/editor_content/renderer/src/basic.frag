@@ -14,6 +14,11 @@
 #define LAYOUT_FRAG_VIEW_DIR 5
 
 #include "kaiju.glsl"
+#ifndef OIT
+#define KAIJU_RAY_SHADOWS
+#include "scene_indirect.glsl"
+#include "ray_receiver.glsl"
+#endif
 
 // Hardcoded sun light (directional light)
 const vec3 sunLightDir = vec3(-0.5, -0.7, -0.5);
@@ -32,6 +37,23 @@ void main() {
     vec3 ambient = ambientStrength * sunLightColor * texColor.rgb;
     // Diffuse
     float diff = max(dot(normal, -sunLightDir), 0.0);
+#ifndef OIT
+	// A negative far plane marks the sun handed to the ray pass. Align
+	// the diffuse lobe with its shadow and retain Basic's fill outside range.
+	float weight = 0.0;
+	int sun = int(sceneSunRadiance.w) - 1;
+	if (sun >= 0 && sun < MAX_LIGHTS && lightInfos[sun].farPlane < 0.0) {
+		float reach = -lightInfos[sun].farPlane;
+		weight = 1.0 - smoothstep(0.9 * reach, reach, distance(cameraPosition.xyz, fragPos));
+		diff = mix(diff, max(dot(normal, -normalize(lightInfos[sun].direction)), 0.0), weight);
+		uint share = uint(round(63.0 * weight * diff / (ambientStrength + diff)));
+		outPosition.w = uintBitsToFloat(0xc0000000u | (fragFlags & 0x007fff03u) | (share << 2u));
+	}
+	if (weight > 0.0 || (shadowOrigins & 0x80000000u) != 0u) {
+		outNormal.w = indirectMaterial(ambient, (ambientStrength + diff) * sunLightColor * texColor.rgb, texColor.rgb, 1.0);
+	}
+	packRayReceiver(0.5, 0.0);
+#endif
     vec3 diffuse = diff * sunLightColor * texColor.rgb;
     // Specular (Blinn-Phong)
 	/*

@@ -28,8 +28,61 @@ const (
 )
 
 func init() {
+	tests["selection-outline-temporal"] = testTemporalSelectionOutline
 	tests["selection-outline-occluder"] = IntegrationTestSelectionOutlineOccluder
 	tests["selection-outline-selected-pair"] = IntegrationTestSelectionOutlineSelectedPair
+}
+
+// A sloping cube edge crosses pixel centers throughout the eight jitter
+// phases. Compare the actual orange mask, not just its total area.
+func testTemporalSelectionOutline(host *engine.Host) {
+	view, _ := host.RenderViews.Default()
+	display, _ := rendering.ViewportPreset("production")
+	display.Helpers = true
+	if err := view.SetViewportDisplay(display, rendering.GridXZ, 1); err != nil {
+		panic(err)
+	}
+	view.SetSkyEnvironment(rendering.SkyEnvironment{
+		Zenith: matrix.Vec3One(), Horizon: matrix.Vec3One(), Ground: matrix.Vec3One(), Exposure: .25,
+	})
+	view.SetTemporalAA(true)
+	host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{1, 1.5, 3}, matrix.Vec3Zero())
+	data := shader_data_registry.Create("basic")
+	shader_data_registry.StandardShaderDataFlagsSet(data, shader_data_registry.ShaderDataStandardFlagOutline)
+	shader_data_registry.StandardShaderDataOutlineGroupSet(data, 1)
+	addBasicDrawing(host, rendering.NewMeshTexturableCube(host.MeshCache()), data, engine.NewEntity(host.WorkGroup()))
+	var first *image.RGBA
+	var check func(int)
+	check = func(n int) {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if n == 0 {
+			first = img
+			if countOutlinePixels(first, first.Bounds()) < 100 {
+				panic("missing selection outline")
+			}
+		} else {
+			changed := 0
+			for y := range img.Rect.Dy() {
+				for x := range img.Rect.Dx() {
+					if isOutlinePixel(first.RGBAAt(x, y)) != isOutlinePixel(img.RGBAAt(x, y)) {
+						changed++
+					}
+				}
+			}
+			if changed != 0 {
+				panic(fmt.Sprintf("stationary selection moved on frame %d: %d pixels", n, changed))
+			}
+		}
+		if n == 8 {
+			fmt.Println("Stationary cube selection stable across eight jitter phases")
+			os.Exit(0)
+		}
+		host.RunAfterFrames(1, func() { check(n + 1) })
+	}
+	host.RunAfterFrames(24, func() { check(0) })
 }
 
 func IntegrationTestSelectionOutlineOccluder(host *engine.Host) {

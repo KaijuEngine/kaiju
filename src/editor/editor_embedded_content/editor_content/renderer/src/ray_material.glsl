@@ -71,7 +71,7 @@ RayVertex hitVertex(RayMeshData mesh, uint vertex, uint record) {
             if (w == 0.0) continue;
             mat4 joint = mat4(1.0);
             if (id < joints) {
-                uint s = record+15u+id*16u;
+                uint s = record+16u+id*16u;
                 joint = mat4(hitJointColumn(s), hitJointColumn(s+4u), hitJointColumn(s+8u), hitJointColumn(s+12u));
             }
             skin += w*joint;
@@ -98,7 +98,9 @@ RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
     vec3 w = vec3(1.0-barycentrics.x-barycentrics.y, barycentrics);
     vec2 uv = w.x*a.uv + w.y*b.uv + w.z*c.uv;
     vec3 tint = unpackUnorm4x8(hitData.words[rec+10u]).rgb * (w.x*a.tint + w.y*b.tint + w.z*c.tint);
-    result.albedo = clamp(hitLinear(hitSample(hitData.words[rec+6u],uv,vec3(1.0))) * tint, 0.0, 1.0);
+    vec3 diffuse = hitSample(hitData.words[rec+6u],uv,vec3(1.0));
+    if (hitData.words[rec+15u] == 0u) diffuse = hitLinear(diffuse);
+    result.albedo = clamp(diffuse * tint, 0.0, 1.0);
     vec3 orm = hitSample(hitData.words[rec+8u], uv, vec3(1.0));
     result.ao = orm.r;
     result.metallic = clamp(orm.b * uintBitsToFloat(hitData.words[rec+11u]),0.0,1.0);

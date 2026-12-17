@@ -172,11 +172,22 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	// Data binding visualizers
 	weakHost := weak.Make(host)
 	v.manager.OnEntitySelected.Add(func(e *editor_stage_manager.StageEntity) {
+		v.resetSelectionHistory()
 		data_binding_renderer.Show(weakHost, e)
 	})
 	v.manager.OnEntityDeselected.Add(func(e *editor_stage_manager.StageEntity) {
+		v.resetSelectionHistory()
 		data_binding_renderer.Hide(weakHost, e)
 	})
+}
+
+// Do not blend the previous selection into a newly selected silhouette.
+func (v *StageView) resetSelectionHistory() {
+	for i := range v.stageViewports {
+		if view := v.stageViewports[i].renderView; view != nil {
+			view.ResetTemporalHistory()
+		}
+	}
 }
 
 func (v *StageView) Open() {

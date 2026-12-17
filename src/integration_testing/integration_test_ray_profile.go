@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -38,7 +39,72 @@ func (a *rayProfileAssets) Read(key string) ([]byte, error) {
 	return json.Marshal(c.With("courtyard", runtime.GOOS, p, false))
 }
 
-func init() { tests["ray-profile"] = testRayProfile }
+func init() {
+	tests["ray-profile"] = testRayProfile
+	tests["ray-basic"] = testRayBasic
+}
+
+// Both meshes use the same Basic material as a newly created Stage primitive.
+// Move the off-center cube away and require its projected shadow to disappear.
+func testRayBasic(host *engine.Host) {
+	device := host.Window.GpuInstance.PrimaryDevice()
+	if !device.LogicalDevice.RayQueriesEnabled() {
+		panic("ray-basic requires a ray query device and KAIJU_RAY_TRACING unset")
+	}
+	host.PrimaryCamera().SetPositionAndLookAt(matrix.Vec3{0, 0, 3}, matrix.Vec3Zero())
+	light := rendering.NewLight(device, host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
+	light.SetDirection(matrix.Vec3{1, 0, -1}.Normal())
+	light.SetCastsShadows(true)
+	light.SetIntensity(3)
+	sun := engine.NewEntity(host.WorkGroup())
+	host.Lighting().Lights.Add(&sun.Transform, light)
+	wall := engine.NewEntity(host.WorkGroup())
+	wall.Transform.SetScale(matrix.Vec3{6, 5, 1})
+	addBasicDrawing(host, rendering.NewMeshQuad(host.MeshCache()), shader_data_registry.Create("basic"), wall)
+	cube := engine.NewEntity(host.WorkGroup())
+	cube.Transform.SetPosition(matrix.Vec3{-.8, 0, .8})
+	cube.Transform.SetScale(matrix.Vec3{.4, .4, .4})
+	addBasicDrawing(host, rendering.NewMeshTexturableCube(host.MeshCache()), shader_data_registry.Create("basic"), cube)
+	view, _ := host.RenderViews.Default()
+	p := host.LightingProfiles.Resolve("courtyard", runtime.GOOS)
+	sample := func(enabled bool) int {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		stats := device.RayTracingStats()
+		if stats.Dispatched != enabled || enabled && (!stats.DirectionalShadows || stats.Instances != 2) {
+			panic(fmt.Sprintf("unexpected Basic ray geometry: %+v", stats))
+		}
+		return int(img.RGBAAt(img.Rect.Dx()/2, img.Rect.Dy()/2).R)
+	}
+	var raster, shadow int
+	var check func(int)
+	check = func(step int) {
+		p.RayTracing.Enabled = step != 0
+		if err := view.SetLighting(p); err != nil {
+			panic(err)
+		}
+		host.RunAfterFrames(24, func() {
+			value := sample(p.RayTracing.Enabled)
+			switch step {
+			case 0:
+				raster = value
+			case 1:
+				shadow = value
+				cube.Transform.SetPosition(matrix.Vec3{.8, 0, .8})
+			case 2:
+				fmt.Printf("Basic wall red channel: raster %d, shadow %d, clear %d\n", raster, shadow, value)
+				if min(raster, value)-shadow < 12 {
+					panic("missing ray-traced shadow from a Basic cube")
+				}
+				os.Exit(0)
+			}
+			check(step + 1)
+		})
+	}
+	check(0)
+}
 
 func testRayProfile(host *engine.Host) {
 	device := host.Window.GpuInstance.PrimaryDevice()

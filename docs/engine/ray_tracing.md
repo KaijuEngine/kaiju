@@ -124,7 +124,8 @@ This is a one-bounce approximation. It adds nearby hit radiance to the raster re
 
 ### Geometry
 
-- Solid stock PBR meshes, rigid transforms and static placements contribute, including nearby off-camera geometry. Static fields use the camera's radial detail bands. Virtual meshes use the pinned root geometry, so finer streamed details can differ. `SkipShadows` controls the raster cascades.
+- Solid stock Basic and PBR meshes, rigid transforms and static placements contribute, including nearby off-camera geometry. Static fields use the camera's radial detail bands. Virtual meshes use the pinned root geometry, so finer streamed details can differ. `SkipShadows` controls the raster cascades.
+- Stage primitives use Basic. To check the effect, place a cube on a plane near the camera and add a directional light with **Casts Shadows** enabled. Basic follows the traced sun within range and uses its usual fill elsewhere. Reflections and GI treat Basic as nonmetallic with roughness 0.5. Use PBR for direct point and spot lighting or adjustable surface factors.
 - Placements share a bottom-level structure per immutable mesh and opacity class. Rigid motion updates the top-level structure. **Animated meshes** also enables dynamic vertex buffers and skinned PBR casters. GPU skinning uses the captured world-space joint palette. Each in-flight slot can refit its own deformed geometry without modifying a previous pose.
 - **Foliage** includes rigid and static `pbr_masked` triangles within a camera-centered box of up to 12 m per axis in each direction. The shader interpolates UV0 at the candidate hit and tests the nearest repeating base-level RGBA8 alpha bit at 0.5. This assumes white vertex and material alpha. Mip filtering, compressed alpha, skinned cutouts, transparency and custom shader displacement are outside this approximation. Only nearby mesh and texture combinations enter the mask buffer.
 - Larger view and shadow distances increase capture, memory and build costs. Camera cuts and new geometry can take considerably longer than a settled frame.
@@ -164,6 +165,7 @@ Set-Location ..
 $env:KAIJU_VULKAN_VALIDATION = "1"
 $env:KAIJU_RAY_TRACING = ""
 .\kaijuengine.com.exe -integrationtest=lighting-workspace
+.\kaijuengine.com.exe -integrationtest=ray-basic
 .\kaijuengine.com.exe -integrationtest=ray-profile
 $env:KAIJU_RAY_TRACING = "0"
 .\kaijuengine.com.exe -integrationtest=ray-profile

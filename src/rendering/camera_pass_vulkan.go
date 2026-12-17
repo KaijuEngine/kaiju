@@ -38,10 +38,12 @@ func (plan *cameraPlan) imageCount(history bool) int {
 	return 1
 }
 
-// Reserve three extra uvec2s per pixel for the eight RGB8 samples.
+// Eight RGB8 samples and eight four-bit outline coverages per editor pixel.
+const cameraSampleBytes = 24 + 4
+
 // Budget for graph history before choosing the order of the two resolves.
 func (plan *cameraPlan) canAccumulate(t *gpuTemporal, limit uint32) bool {
-	return t != nil && t.active && uint64(t.width)*uint64(t.height)*8*uint64(plan.imageCount(plan.graphs)+3) <= uint64(limit)
+	return t != nil && t.active && uint64(t.width)*uint64(t.height)*uint64(8*plan.imageCount(plan.graphs)+cameraSampleBytes) <= uint64(limit)
 }
 
 func (plan *cameraPlan) prepare(u *GlobalShaderData, post *lighting.Post, background matrix.Vec4) {
@@ -155,7 +157,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	limit := uint64(g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
 	size := imageBytes * uint64(images)
 	if state.camera.accumulate {
-		size += 3 * imageBytes
+		size += uint64(width) * uint64(height) * cameraSampleBytes
 	}
 	if len(inputs) < 3 || inputs[1].Width != width || inputs[1].Height != height || size > limit {
 		return
@@ -226,5 +228,6 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	c.barrier.DstAccessMask = vk.AccessFlags(vc.AccessShaderReadBit)
 	vk.CmdPipelineBarrier(cmd, source, vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	c.recorded = true
-	u.Post.Lens[3] = matrix.Float(1 + final)
+	// combine.frag uses the integer slot and a binary-exact sample count.
+	u.Post.Lens[3] = matrix.Float(1 + final) + matrix.Float(c.samples)/16
 }

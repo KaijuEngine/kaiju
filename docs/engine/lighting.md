@@ -19,6 +19,8 @@ Presets replace the complete selected profile, including debug mode and the sun 
 
 Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded perspective HDR panes and the Stage camera preview. Keep the camera still for at least eight frames after a change to capture a full sample cycle. Orthographic panes, wireframes, geometry diagnostics and picking stay unjittered. Gizmos and markers use the original camera projection.
 
+The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras and views without the stationary resolve use the current frame's outline.
+
 Each eligible view keeps its own color and depth history at the shared opaque attachment resolution, before scaling to the pane. The two buffers together use 24 bytes per pixel (about 47 MiB at 1920 × 1080). In game code, opt in with `view.SetTemporalAA(true)` and call `view.ResetTemporalHistory()` on camera cuts.
 
 ## Rays

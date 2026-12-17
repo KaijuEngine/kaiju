@@ -29,6 +29,12 @@ type ShaderDataStandard struct {
 	Flags StandardShaderDataFlags `visible:"false"`
 }
 
+// Basic has a single diffuse texture. Match the nonmetallic surface used
+// for indirect receivers in basic.frag.
+func (s *ShaderDataStandard) RayPBRFactors() (matrix.Color, matrix.Vec4) {
+	return s.Color, matrix.Vec4{0, .5, 0, 1}
+}
+
 func (ShaderDataStandard) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataStandard{}.Color) +

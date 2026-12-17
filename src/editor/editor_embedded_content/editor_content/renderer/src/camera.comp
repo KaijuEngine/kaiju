@@ -7,7 +7,7 @@
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=1) uniform sampler2D textures[4];
 layout(std430,binding=2) readonly buffer PostBuffer { uint postData[]; };
-layout(std430,binding=3) buffer CameraImages { uvec2 pixels[]; };
+layout(std430,binding=3) buffer CameraImages { uint words[]; };
 layout(push_constant) uniform CameraPass {
 	uint kernel, src, dst, distortion;
 	vec4 params;
@@ -16,16 +16,15 @@ layout(push_constant) uniform CameraPass {
 
 // Editor background controls are passed explicitly. Runtime uses gain 1.
 #define KAIJU_VIEWPORT_DISPLAY
-uint gBufferFlags(vec4 pos) { return floatBitsToUint(pos.w); }
-bool isOccupied(uint flags) { return (flags & 0x40000000u) != 0u; }
-#include "camera_scene.glsl"
+#include "selection_outline.glsl"
 
 uint indexOf(ivec2 p) {
 	return uint(p.y) * uint(screenSize.x) + uint(p.x);
 }
 
 vec3 readPixel(ivec2 p) {
-	uvec2 v = pixels[src + indexOf(clamp(p,ivec2(0),ivec2(screenSize)-1))];
+	uint i = 2u * (src + indexOf(clamp(p,ivec2(0),ivec2(screenSize)-1)));
+	uvec2 v = uvec2(words[i], words[i+1u]);
 	return vec3(unpackHalf2x16(v.x), unpackHalf2x16(v.y).x);
 }
 
@@ -100,18 +99,19 @@ vec3 applyPass(ivec2 p) {
 // Shift in the current display sample, including its own fog and sky, before
 // artistic filters. After warmup every phase contributes exactly once.
 vec3 integratePixel(uint i, vec3 color) {
-	uint base = src + i*3u;
+	uint base = 2u*src + i*6u;
 	uvec3 newest = uvec3(0), oldest = uvec3(0);
 	if (params.x > 1.) {
-		newest = uvec3(pixels[base], pixels[base+1u].x);
-		oldest = uvec3(pixels[base+1u].y, pixels[base+2u]);
+		newest = uvec3(words[base], words[base+1u], words[base+2u]);
+		oldest = uvec3(words[base+3u], words[base+4u], words[base+5u]);
 	}
 	uvec3 sampleRGB = uvec3(round(color*255.));
 	oldest = (oldest << 8u) | (newest >> 24u);
 	newest = (newest << 8u) | sampleRGB;
-	pixels[base] = newest.xy;
-	pixels[base+1u] = uvec2(newest.z,oldest.x);
-	pixels[base+2u] = oldest.yz;
+	for (uint k = 0u; k < 3u; k++) {
+		words[base+k] = newest[k];
+		words[base+3u+k] = oldest[k];
+	}
 	// Preserve the original precision in flat interiors.
 	if (all(equal(newest,oldest)) && all(equal(newest,sampleRGB*0x01010101u))) return color;
 	const uint mask = 0x00ff00ffu;
@@ -124,6 +124,16 @@ void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	if (any(greaterThanEqual(p,ivec2(screenSize)))) return;
 	vec3 c = clamp(applyPass(p),0.,1.);
-	if (kernel == 0u && params.x > 0.) c = integratePixel(indexOf(p), c);
-	pixels[dst + indexOf(p)] = uvec2(packHalf2x16(c.rg),packHalf2x16(vec2(c.b,1.)));
+	uint i = indexOf(p);
+	if (kernel == 0u && params.x > 0.) {
+		c = integratePixel(i, c);
+		// Store eight four-bit coverages separately from the graph images.
+		// Replacing the oldest phase avoids exponential shimmer at rest.
+		uint index = 2u*src + 6u*uint(screenSize.x)*uint(screenSize.y) + i;
+		uint history = params.x > 1. ? words[index] : 0u;
+		float coverage = selectionCoverage(p, ivec2(screenSize)-1, texelFetch(textures[1],p,0));
+		words[index] = (history << 4u) | uint(round(coverage * 15.));
+	}
+	words[2u*(dst+i)] = packHalf2x16(c.rg);
+	words[2u*(dst+i)+1u] = packHalf2x16(vec2(c.b,1.));
 }

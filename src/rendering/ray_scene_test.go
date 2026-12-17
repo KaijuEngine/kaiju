@@ -80,6 +80,13 @@ func TestRayStockMaterials(t *testing.T) {
 	p.InputAssembly.Topology = gpu_enums.PrimitiveTopologyTriangleList
 	p.Rasterization.PolygonMode = gpu_enums.PolygonModeFill
 	p.DepthStencil.DepthWriteEnable = true
+	m.Shader.data.Vertex = "basic.vert.spv"
+	for frag, want := range map[string]bool{"basic.frag.spv": true, "basic_transparent_basic.frag.spv": false, "pbr.frag.spv": false} {
+		m.Shader.data.Fragment = frag
+		if m.rayCaster() != want {
+			t.Error(frag)
+		}
+	}
 	m.Shader.data.Vertex = "pbr.vert.spv"
 	for frag, want := range map[string]bool{"pbr.frag.spv": true, "pbr_opaque.frag.spv": true, "pbr_masked.frag.spv": false, "water.frag.spv": false} {
 		m.Shader.data.Fragment = frag

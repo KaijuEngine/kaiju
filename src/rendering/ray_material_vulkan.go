@@ -89,7 +89,7 @@ func (m *rayMaterials) tile(mat *Material, index int) uint32 {
 	return offset
 }
 
-const rayMaterialWords = 15
+const rayMaterialWords = 16
 
 func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 	id, data, s := &item.mesh.MeshId, item.mesh.rayData, item.material
@@ -120,11 +120,16 @@ func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 	if s.emissive != 0 {
 		emissive = m.tile(s.material, 3)
 	}
+	// Basic samples its diffuse texture directly. PBR decodes authored sRGB.
+	var linearDiffuse uint32
+	if s.material != nil && s.material.Shader != nil && s.material.Shader.data.Fragment == "basic.frag.spv" {
+		linearDiffuse = 1
+	}
 	m.records = append(m.records,
 		uint32(data.vertices), uint32(data.vertices>>32), uint32(data.indices), uint32(data.indices>>32),
 		id.vertexCount, id.indexCount/3,
 		m.tile(s.material, 0), m.tile(s.material, 1), m.tile(s.material, 2), emissive,
-		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)/16))
+		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)/16), linearDiffuse)
 	m.records = append(m.records, joints...)
 	m.count++
 	return offset

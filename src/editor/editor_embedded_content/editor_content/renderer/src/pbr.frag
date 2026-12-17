@@ -24,6 +24,9 @@ layout(early_fragment_tests) in;
 #include "pbr_lighting.glsl"
 #include "scene_indirect.glsl"
 #include "sky_visibility.glsl"
+#ifdef KAIJU_RAY_SHADOWS
+#include "ray_receiver.glsl"
+#endif
 
 layout(location = 8) in flat ivec4 fragLightIds;
 
@@ -100,18 +103,7 @@ void main() {
 		outPosition.w = uintBitsToFloat(0xc0000000u | (fragFlags & 0x007fff03u)
 			| (share.x << 2u) | (share.y << 23u));
 	}
-	// The three packed cascade origins occupy bits 0..29. Only the
-	// indirect pass requests receiver metadata. Store five roughness and
-	// four metallic bits in the three least significant bits of each
-	// FP16 normal component, leaving the ambient payload untouched.
-	if ((shadowOrigins & 0x80000000u) != 0u) {
-		uint factors = uint(round(roughness * 31.0)) | (uint(round(metallic * 15.0)) << 5u);
-		uint xy = packHalf2x16(outNormal.xy) & 0xfff8fff8u;
-		uint z = packHalf2x16(outNormal.zz) & 0xfff8u;
-		outNormal.xy = unpackHalf2x16(xy | (factors & 7u) | ((factors & 56u) << 13u));
-		outNormal.z = unpackHalf2x16(z | (factors >> 6u)).x;
-		outPosition.w = uintBitsToFloat(floatBitsToUint(outPosition.w) | 0x80000000u);
-	}
+	packRayReceiver(roughness, metallic);
 #endif
 #ifdef KAIJU_OPAQUE
 	outColor = vec4(color, 1.0);

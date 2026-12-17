@@ -76,6 +76,21 @@ func rayMaterialFixture() (*Mesh, *Material, *testRayMaterialData) {
 	return mesh, mat, data
 }
 
+func TestRayBasicMaterial(t *testing.T) {
+	mesh, mat, data := rayMaterialFixture()
+	mat.Shader = &Shader{}
+	mat.Shader.data.Fragment = "basic.frag.spv"
+	mat.Textures = mat.Textures[:1]
+	data.factors = matrix.Vec4{0, .5, 0, 1}
+	var m rayMaterials
+	m.pack([]rayInstance{{mesh: mesh, material: raySource(mat, data)}})
+	rec := m.records[1:]
+	if rec[6] == 0 || rec[7] != 0 || rec[8] != 0 || rec[9] != 0 ||
+		rec[10] != 0xff0080ff || rec[11] != 0 || rec[12] != math.Float32bits(.5) || rec[15] != 1 {
+		t.Fatalf("incorrect Basic texture, tint, surface or color space: %x", rec)
+	}
+}
+
 func TestRayMaterialInstanceIDAndPalette(t *testing.T) {
 	mesh, mat, data := rayMaterialFixture()
 	a := rayInstance{mesh: mesh, material: raySource(mat, data)}
@@ -90,21 +105,23 @@ func TestRayMaterialInstanceIDAndPalette(t *testing.T) {
 	if n != 3 || m.count != 2 || len(m.records) != len(instances)+2*rayMaterialWords+16 || m.bytes != uint64(len(m.records)+4)*4 {
 		t.Fatalf("instance packing n=%d records=%v bytes=%d", n, m.records, m.bytes)
 	}
-	if !slices.Equal(m.records[:3], []uint32{5, 5, 20}) || !slices.Equal(m.atlas, []uint32{0, 1, 1, 0x44332211}) {
+	const second = 5 + rayMaterialWords
+	const palette = second + rayMaterialWords
+	if !slices.Equal(m.records[:3], []uint32{5, 5, second}) || !slices.Equal(m.atlas, []uint32{0, 1, 1, 0x44332211}) {
 		t.Fatal("packing or dedup", m.records, m.atlas)
 	}
-	rec := m.records[5:20]
-	want := []uint32{0xbb334411, 0x0203ffaa, 0x33445566, 0xccdd1122, 4, 2, 1, 0, 1, 1, 0xff0080ff, math.Float32bits(.25), math.Float32bits(.75), math.Float32bits(9), 0}
+	rec := m.records[5:second]
+	want := []uint32{0xbb334411, 0x0203ffaa, 0x33445566, 0xccdd1122, 4, 2, 1, 0, 1, 1, 0xff0080ff, math.Float32bits(.25), math.Float32bits(.75), math.Float32bits(9), 0, 0}
 	if !slices.Equal(rec, want) {
 		t.Fatalf("material record %x, want %x", rec, want)
 	}
-	if m.records[20+9] != 0 || m.records[20+10] != 0xffff0000 || m.records[20+14] != 1 || math.Float32frombits(m.records[35+12]) != 7 {
+	if m.records[second+9] != 0 || m.records[second+10] != 0xffff0000 || m.records[second+14] != 1 || math.Float32frombits(m.records[palette+12]) != 7 {
 		t.Fatal("animated instance or stale factors", m.records)
 	}
 	pose[12] = -3
 	b.pose.world[0] = pose
 	m.pack(instances)
-	if math.Float32frombits(m.records[35+12]) != -3 {
+	if math.Float32frombits(m.records[palette+12]) != -3 {
 		t.Fatal("stale pose")
 	}
 	if n := testing.AllocsPerRun(100, func() { m.pack(instances) }); n != 0 {
