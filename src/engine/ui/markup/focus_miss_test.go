@@ -15,6 +15,42 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
+func TestTabSelectsInputValue(t *testing.T) {
+	host := newStylePerfHost(t)
+	man := &ui.Manager{}
+	man.Init(host)
+	doc := DocumentFromHTMLString(man, `<!DOCTYPE html><html><body>
+		<input id="name" type="text" value="café">
+		<input id="amount" type="number" value="-12.5">
+		<button>Done</button>
+	</body></html>`, "", nil, nil, nil)
+	kb := &host.Window.Keyboard
+	press := func(key hid.KeyboardKey) {
+		kb.SetKeyDownUp(key)
+		host.Update(stylePerfFrameDelta)
+	}
+	replace := func(id string, key hid.KeyboardKey, want string) {
+		t.Helper()
+		e, ok := doc.GetElementById(id)
+		if !ok || doc.FocusedUI() != e.UI {
+			t.Fatalf("expected focus on #%s", id)
+		}
+		press(key)
+		if got := e.UI.ToInput().Text(); got != want {
+			t.Errorf("#%s after typing = %q, want %q", id, got, want)
+		}
+	}
+	press(hid.KeyboardKeyTab)
+	replace("name", hid.KeyboardKeyA, "a")
+	press(hid.KeyboardKeyTab)
+	replace("amount", hid.KeyboardKey7, "7")
+	doc.SetupInputTabIndexs()
+	kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+	press(hid.KeyboardKeyTab)
+	kb.SetKeyUp(hid.KeyboardKeyLeftShift)
+	replace("name", hid.KeyboardKeyB, "b")
+}
+
 func TestEditableControlCursor(t *testing.T) {
 	host := newStylePerfHost(t)
 	man := &ui.Manager{}

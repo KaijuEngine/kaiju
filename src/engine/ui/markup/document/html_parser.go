@@ -535,7 +535,7 @@ func (e *Element) textContent() string {
 }
 
 func (d *Document) linkFocusableElement(next *ui.UI) {
-	if next == nil {
+	if d.keyboardBound || next == nil {
 		return
 	}
 	if d.firstFocusElement == nil {
@@ -549,7 +549,7 @@ func (d *Document) linkFocusableElement(next *ui.UI) {
 }
 
 func setNextFocusableElement(current, next *ui.UI) {
-	if current == nil || next == nil {
+	if current == nil {
 		return
 	}
 	switch current.Type() {
@@ -1109,6 +1109,11 @@ func (d *Document) DuplicateElementWithoutApplyStyles(elm *Element) *Element {
 }
 
 func (d *Document) SetupInputTabIndexs() {
+	// Document navigation already handles Tab. Linking the inputs as well
+	// would move focus twice for a single keypress.
+	if d.keyboardBound {
+		return
+	}
 	var firstInput *ui.UI
 	var lastInput *ui.UI
 	var setupTabs func(e *Element)

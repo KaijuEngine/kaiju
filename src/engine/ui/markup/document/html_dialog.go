@@ -222,6 +222,9 @@ func (d *Document) HandleKey(key string) error {
 			next = first
 		}
 		d.FocusElement(next)
+		if next != nil && next.UI == d.FocusedUI() && next.UI.IsType(ui.ElementTypeInput) {
+			next.UI.ToInput().SelectAll()
+		}
 	default:
 		return fmt.Errorf("unsupported document key %q", key)
 	}
