@@ -245,6 +245,36 @@ func TestLabelSelectionHighlightAndCopy(t *testing.T) {
 	}
 }
 
+func TestLabelSelectionEllipsis(t *testing.T) {
+	t.Parallel()
+	const full = "Scène/森林.glb"
+	label := newSelectionTestLabel(full)
+	label.LabelData().renderedText = "Scè..."
+	label.SelectAll()
+	if got := label.SelectedText(); got != full {
+		t.Fatalf("SelectAll copied %q, want %q", got, full)
+	}
+	for _, tc := range []struct {
+		start, end int
+		want       string
+	}{
+		{6, 0, full},   // Drag across the whole label in reverse.
+		{0, 3, "Scè"},  // Exclude the ellipsis.
+		{2, 6, "è..."}, // Include the ellipsis but not the start.
+		{3, 3, ""},
+	} {
+		label.setSelection(tc.start, tc.end)
+		if got := label.SelectedText(); got != tc.want {
+			t.Errorf("selection (%d, %d) copied %q, want %q", tc.start, tc.end, got, tc.want)
+		}
+	}
+	label.LabelData().renderedText = "..."
+	label.SelectAll()
+	if got := label.SelectedText(); got != full {
+		t.Fatalf("ellipsis-only label copied %q, want %q", got, full)
+	}
+}
+
 func TestLabelSelectionRects(t *testing.T) {
 	t.Parallel()
 	instances := twoLineInstances() // a,b on the top line; d,e on the bottom

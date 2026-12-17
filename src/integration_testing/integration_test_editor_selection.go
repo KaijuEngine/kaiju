@@ -7,6 +7,7 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"unicode/utf8"
 
 	"kaijuengine.com/editor/editor_logging"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
@@ -130,10 +131,26 @@ func testEditorSelection(host *engine.Host) {
 		doc = content.Doc
 		details, _ := doc.GetElementById("rightBody")
 		details.UI.Show()
-		label("sourcePath").SetText("Content/Scène.glb")
+		path, _ := doc.GetElementById("sourcePath")
+		doc.SetElementStylePropertyWithoutApply(path, "width", "150px")
+		doc.SetElementStylePropertyWithoutApply(path, "white-space", "nowrap")
+		doc.SetElementStylePropertyWithoutApply(path, "overflow", "hidden")
+		doc.SetElementStyleProperty(path, "text-overflow", "ellipsis")
+		path.InnerLabel().SetText("Content/Scène 01/Environment/Architecture/Courtyard/Archway.glb")
 		label("entrySize").SetText("12.5 KB")
 	})
 	selectLabel(35, func() *ui.Label { return label("sourcePath") })
+	at(42, func() {
+		// Confirm the renderer actually truncated the path. A partial selection
+		// through the last visible word should still copy the literal dots.
+		path := label("sourcePath")
+		path.SelectWordAt(utf8.RuneCountInString(path.Text()))
+		word := path.SelectedText()
+		if !strings.HasPrefix(word, "01/") || !strings.HasSuffix(word, "...") {
+			panic(fmt.Sprintf("expected an ellipsized final word, got %q", word))
+		}
+		checkCopy(word)
+	})
 	selectLabel(44, func() *ui.Label { return label("entrySize") })
 	var prompt *confirm_prompt.ConfirmPrompt
 	at(52, func() {

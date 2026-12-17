@@ -72,15 +72,19 @@ func (label *Label) SetSelectionColor(color matrix.Color) {
 	label.applySelectionColors()
 }
 
-// SelectedText returns the currently selected text ("" when nothing is
-// selected). Selection maps to the rendered string, so an ellipsized label
-// copies exactly what is visible.
+// SelectedText returns the full label text when the selection covers every
+// rendered character, including any ellipsis. Partial selections copy only
+// the highlighted characters. An empty selection returns "".
 func (label *Label) SelectedText() string {
 	ld := label.LabelData()
 	if ld.selStart == ld.selEnd {
 		return ""
 	}
-	return editableTextSlice(label.selectionText(), ld.selStart, ld.selEnd)
+	visible := label.selectionText()
+	if ld.selStart == 0 && ld.selEnd >= editableTextRuneCount(visible) {
+		return ld.text
+	}
+	return editableTextSlice(visible, ld.selStart, ld.selEnd)
 }
 
 // SelectAll selects the label's entire (rendered) text.
