@@ -91,6 +91,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		"previewView":      w.previewView,
 		"leaveView":        w.leaveView,
 		"toggleDimension":  w.toggleDimension,
+		"dismissWelcome":   func(*document.Element) { w.removeFtde() },
 		"openContent":      func(*document.Element) { w.removeFtde(); w.ed.SelectWorkspace("content") },
 		"toggleSplit":      func(*document.Element) { w.ToggleViewportSplitFocus() },
 		"toggleGrid":       func(*document.Element) { w.setGridVisible(!w.stageView.IsGridVisible()) },
@@ -332,14 +333,19 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.tooltips.Hide()
 		return
 	}
-	if elementIsActive(w.detailsUI.entityDataSelectorOverlay) {
-		w.tooltips.Hide()
-		for _, press := range w.Host.Window.Keyboard.KeyPresses() {
-			if press.Key == hid.KeyboardKeyEscape {
+	selectorOpen := elementIsActive(w.detailsUI.entityDataSelectorOverlay)
+	for _, press := range w.Host.Window.Keyboard.KeyPresses() {
+		if press.Key == hid.KeyboardKeyEscape {
+			if selectorOpen {
 				w.detailsUI.closeEntityDataSelector(nil)
-				break
+			} else {
+				w.removeFtde()
 			}
+			break
 		}
+	}
+	if selectorOpen {
+		w.tooltips.Hide()
 		return
 	}
 	w.tooltips.Update(deltaTime)
