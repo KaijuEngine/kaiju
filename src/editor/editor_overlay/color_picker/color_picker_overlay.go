@@ -18,12 +18,14 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
 type ColorPicker struct {
 	doc          *document.Document
 	uiMan        ui.Manager
+	keyCallback  hid.KeyCallbackId
 	r            *document.Element
 	g            *document.Element
 	b            *document.Element
@@ -79,14 +81,25 @@ func Show(host *engine.Host, config Config) (*ColorPicker, error) {
 	p.doc.Clean()
 	p.setPreviewsToColor(config.Color)
 	p.updateAllInputs()
+	p.keyCallback = host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
+		if key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) {
+			// Closing removes keyboard callbacks, so wait until dispatch finishes.
+			host.RunNextFrame(func() { p.clickCancel(nil) })
+		}
+	})
 	return p, err
 }
 
 func (p *ColorPicker) Close() {
 	defer tracing.NewRegion("ColorPicker.Close").End()
+	if p.doc == nil {
+		return
+	}
 	host := p.uiMan.Host
+	host.Window.Keyboard.RemoveKeyCallback(p.keyCallback)
 	host.Window.CursorStandard()
 	p.doc.Destroy()
+	p.doc = nil
 }
 
 func (p *ColorPicker) rgbFromInputs() matrix.Color8 {
@@ -191,6 +204,9 @@ func (p *ColorPicker) clickAccept(*document.Element) {
 
 func (p *ColorPicker) clickCancel(*document.Element) {
 	defer tracing.NewRegion("ColorPicker.clickCancel").End()
+	if p.doc == nil {
+		return
+	}
 	if p.config.OnCancel != nil {
 		p.config.OnCancel()
 	}

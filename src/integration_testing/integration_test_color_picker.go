@@ -18,17 +18,22 @@ func init() { tests["color-picker"] = testColorPicker }
 
 func testColorPicker(host *engine.Host) {
 	var accepted matrix.Color
+	canceled := 0
 	var doc *document.Document
-	previous := markup.InspectDocument
-	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
-	_, err := color_picker.Show(host, color_picker.Config{
-		Color:    matrix.ColorRed(),
-		OnAccept: func(c matrix.Color) { accepted = c },
-	})
-	markup.InspectDocument = previous
-	if err != nil {
-		panic(err)
+	show := func() {
+		previous := markup.InspectDocument
+		markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
+		_, err := color_picker.Show(host, color_picker.Config{
+			Color:    matrix.ColorRed(),
+			OnAccept: func(c matrix.Color) { accepted = c },
+			OnCancel: func() { canceled++ },
+		})
+		markup.InspectDocument = previous
+		if err != nil {
+			panic(err)
+		}
 	}
+	show()
 	win := host.Window
 	w, h := float32(win.Width()), float32(win.Height())
 	scale := host.UIScale()
@@ -107,6 +112,26 @@ func testColorPicker(host *engine.Host) {
 		want := matrix.Color8{28, 114, 28, 255}
 		if got := accepted.AsColor8(); got != want {
 			panic(fmt.Errorf("accepted color %v, want %v", got, want))
+		}
+		accepted = matrix.Color{}
+		show()
+	})
+	host.RunAfterFrames(55, func() {
+		hex, _ := doc.GetElementById("hex")
+		hex.UI.ToInput().Focus()
+		win.Keyboard.SetKeyDownUp(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(59, func() {
+		if len(doc.Elements) != 0 || canceled != 1 {
+			panic(fmt.Errorf("Escape left %d elements and fired %d cancellations", len(doc.Elements), canceled))
+		}
+		show()
+	})
+	host.RunAfterFrames(63, func() { win.Keyboard.SetKeyDown(hid.KeyboardKeyEscape) })
+	host.RunAfterFrames(66, func() { win.Keyboard.SetKeyUp(hid.KeyboardKeyEscape) })
+	host.RunAfterFrames(69, func() {
+		if len(doc.Elements) != 0 || canceled != 2 || accepted != (matrix.Color{}) {
+			panic("Holding Escape should cancel the reopened picker exactly once without accepting")
 		}
 		os.Exit(0)
 	})
