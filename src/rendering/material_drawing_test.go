@@ -141,21 +141,31 @@ func TestDrawingsAddDrawing(t *testing.T) {
 	mat := &Material{PrepassMaterial: weak.Make(prepass)}
 	mesh := NewMesh("mesh", testVerts(), []uint32{0, 1})
 	drawings := NewDrawings()
-	drawings.AddDrawing(Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()})
+	valid := Drawing{Material: mat, Mesh: mesh, ShaderData: newTestDrawInstance()}
+	drawings.AddDrawing(valid)
 	if len(drawings.backDraws) != 2 {
 		t.Fatalf("prepass should add two pending drawings, got %d", len(drawings.backDraws))
 	}
 	if drawings.backDraws[0].Material != prepass || drawings.backDraws[1].Material != mat {
 		t.Fatalf("unexpected pending materials")
 	}
-	assertPanics(t, func() {
-		d := NewDrawings()
-		d.AddDrawing(Drawing{Material: mat, ShaderData: newTestDrawInstance()})
-	})
-	assertPanics(t, func() {
-		d := NewDrawings()
-		d.AddDrawing(Drawing{Mesh: mesh, ShaderData: newTestDrawInstance()})
-	})
+	for _, tc := range []struct {
+		invalid Drawing
+		want    string
+	}{
+		{Drawing{Material: mat, ShaderData: newTestDrawInstance()}, "drawing requires a mesh"},
+		{Drawing{Mesh: mesh, ShaderData: newTestDrawInstance()}, "drawing requires a material"},
+	} {
+		if got := assertPanics(t, func() { drawings.AddDrawing(tc.invalid) }); got != tc.want {
+			t.Errorf("AddDrawing panic = %v, want %q", got, tc.want)
+		}
+		if got := assertPanics(t, func() { drawings.AddDrawings([]Drawing{valid, tc.invalid}) }); got != tc.want {
+			t.Errorf("AddDrawings panic = %v, want %q", got, tc.want)
+		}
+		if len(drawings.backDraws) != 2 {
+			t.Fatalf("rejected submission changed the pending queue, got %d drawings", len(drawings.backDraws))
+		}
+	}
 }
 
 func TestDrawingsPreparePendingGroups(t *testing.T) {
@@ -222,12 +232,10 @@ func TestDrawingsClear(t *testing.T) {
 	}
 }
 
-func assertPanics(t *testing.T, fn func()) {
+func assertPanics(t *testing.T, fn func()) (value any) {
 	t.Helper()
-	defer func() {
-		if recover() == nil {
-			t.Fatalf("expected panic")
-		}
-	}()
+	defer func() { value = recover() }()
 	fn()
+	t.Fatal("expected panic")
+	return nil
 }

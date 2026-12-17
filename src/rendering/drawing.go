@@ -484,6 +484,15 @@ func (d *Drawings) setCaptureRounds(begin bool) {
 	}
 }
 
+func (drawing *Drawing) validateRegistration() {
+	if drawing.Material == nil {
+		panic("drawing requires a material")
+	}
+	if drawing.Mesh == nil {
+		panic("drawing requires a mesh")
+	}
+}
+
 // A program replacement cannot migrate a draw that hasn't been submitted yet.
 // Never register such an old record against the replacement GPU layout. Check
 // under pendingMu so a swap cannot intervene between validation and enqueue.
@@ -506,6 +515,7 @@ func (drawing *Drawing) prepareRegistration() bool {
 }
 
 func (d *Drawings) AddDrawing(drawing Drawing) {
+	drawing.validateRegistration()
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
 	if !drawing.prepareRegistration() {
@@ -517,12 +527,13 @@ func (d *Drawings) AddDrawing(drawing Drawing) {
 		d.backDraws = append(d.backDraws, cpy)
 	}
 	d.backDraws = append(d.backDraws, drawing)
-	if drawing.Mesh == nil || drawing.Material == nil {
-		panic("no")
-	}
 }
 
 func (d *Drawings) AddDrawings(drawings []Drawing) {
+	// Check the whole batch before queuing any prepasses.
+	for i := range drawings {
+		drawings[i].validateRegistration()
+	}
 	d.pendingMu.Lock()
 	defer d.pendingMu.Unlock()
 	normalized := make([]Drawing, len(drawings))
@@ -542,11 +553,6 @@ func (d *Drawings) AddDrawings(drawings []Drawing) {
 	}
 	normalized = normalized[:n]
 	d.backDraws = append(d.backDraws, normalized...)
-	for i := range normalized {
-		if normalized[i].Mesh == nil || normalized[i].Material == nil {
-			panic("no")
-		}
-	}
 }
 
 func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []RenderViewFrame) {
