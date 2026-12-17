@@ -91,6 +91,32 @@ func (w *Workspace) install(s ms.State, id string, raw []byte) {
 	w.status("Drag to orbit. Scroll to zoom. Compare pins the current view.")
 }
 
+// Check the selection before asking the artist to discard unsaved edits.
+func (w *Workspace) openPickedMaterial(id string) {
+	raw, err := w.read(id)
+	var s ms.State
+	if err == nil {
+		s, err = ms.ReadSource(raw)
+	}
+	if err == nil {
+		w.confirm(func() { w.install(s, id, raw) })
+		return
+	}
+	message := err.Error()
+	if errors.Is(err, ms.ErrNoGraph) {
+		message = "This native material has no editable Studio graph. To edit its source, select it in Content and choose Open in editor."
+	}
+	w.ed.BlurInterface()
+	_, err = confirm_prompt.Show(w.Host, confirm_prompt.Config{
+		Title:       "Material Studio can't open this material",
+		Description: message, CancelText: "Close", OnCancel: w.ed.FocusInterface,
+	})
+	if err != nil {
+		w.ed.FocusInterface()
+		w.status(message)
+	}
+}
+
 // OpenMaterial returns false for native materials so Content can open their
 // source in the code editor. Studio handles errors in embedded graphs itself.
 func (w *Workspace) OpenMaterial(id string) bool {

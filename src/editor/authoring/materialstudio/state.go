@@ -51,13 +51,15 @@ func FromPreset(id string) (State, error) {
 	return State{}, fmt.Errorf("unknown preset %q", id)
 }
 
+var ErrNoGraph = errors.New("This material has no Studio graph. Choose a Material Studio asset.")
+
 func ReadSource(raw []byte) (State, error) {
 	var asset struct{ Studio *State }
 	if err := json.Unmarshal(raw, &asset); err != nil {
 		return State{}, err
 	}
 	if asset.Studio == nil {
-		return State{}, errors.New("This material has no Studio graph. Choose a Material Studio asset.")
+		return State{}, ErrNoGraph
 	}
 	s := *asset.Studio
 	if s.Doc.Version != materials.Version || s.Doc.Outputs == nil {

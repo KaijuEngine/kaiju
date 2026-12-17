@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"uuid"
 
@@ -15,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
+	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
@@ -179,7 +181,41 @@ func testMaterialThumbnails(host *engine.Host) {
 				pickerEntry(first).UI.ExecuteEvent(ui.EventTypeClick)
 				ed.Events().OnContentPreviewGenerated.Execute(first)
 			})
+			studio := new(material_workspace.Workspace)
 			host.RunAfterFrames(20, func() {
+				library.Close()
+				must(studio.Initialize(ed))
+				studio.Open()
+				host.Updater.AddUpdate(studio.Update)
+				if !studio.OpenMaterial(first) {
+					fail("could not open the existing Studio graph")
+				}
+				el(studio.Doc, "open").UI.ExecuteEvent(ui.EventTypeClick)
+			})
+			host.RunAfterFrames(25, func() {
+				tile := pickerEntry(cc.Id())
+				if b := tile.UIPanel.BorderSize(); b[2] != 0 || b[3] == 0 {
+					fail(fmt.Sprint("expected bottom border on picker tile, got ", b))
+				}
+				tile.UI.ExecuteEvent(ui.EventTypeClick)
+			})
+			host.RunAfterFrames(30, func() {
+				prompt := docs["confirm_prompt.go.html"]
+				if prompt == nil {
+					fail("no explanation for a native material")
+				}
+				message := prompt.GetElementsByClass("modalDescription")[0].InnerLabel().Text()
+				if !strings.Contains(message, "no editable Studio graph") || !strings.Contains(message, "Open in editor") {
+					fail(message)
+				}
+				shot("native")
+				prompt.GetElementsByClass("cancel")[0].UI.ExecuteEvent(ui.EventTypeClick)
+				info, err := studio.AutomationState()
+				must(err)
+				if info["id"] != first || len(ed.Cache().ListByType("Material")) != len(ids) {
+					fail("selecting a native material changed the open document or material count")
+				}
+				studio.Shutdown()
 				markup.InspectDocument = nil
 				ed.cleanup()
 				os.Exit(0)

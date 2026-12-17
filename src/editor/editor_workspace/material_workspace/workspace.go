@@ -444,11 +444,7 @@ func (w *Workspace) action(id string) {
 			w.startExploration()
 		}
 	case "open":
-		w.pick("Material", func(id string) {
-			if !w.OpenMaterial(id) {
-				w.status("Choose a material with a Studio graph. Open native sources from Content.")
-			}
-		})
+		w.pick("Material", w.openPickedMaterial)
 	case "new":
 		w.confirm(func() {
 			d := materials.New("New Material", materials.DomainSurface)
