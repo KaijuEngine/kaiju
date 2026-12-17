@@ -59,7 +59,7 @@ func Show(host *engine.Host, config Config) (*ColorPicker, error) {
 	var err error
 	p.doc, err = markup.DocumentFromHTMLAsset(&p.uiMan, "editor/ui/overlay/color_picker_overlay.go.html",
 		nil, map[string]func(*document.Element){
-			"pickColor":                p.pickColor,
+			"startPick":                p.startPick,
 			"inputChangeUpdatePreview": p.inputChangeUpdatePreview,
 			"clickAccept":              p.clickAccept,
 			"clickCancel":              p.clickCancel,
@@ -175,10 +175,25 @@ func (p *ColorPicker) updateAllInputs() {
 	p.updateHexInput(rgb.R(), rgb.G(), rgb.B())
 }
 
-func (p *ColorPicker) pickColor(e *document.Element) {
-	if !e.UI.IsDown() {
-		return
+func (p *ColorPicker) startPick(e *document.Element) {
+	p.pickColor(e)
+	// Move events stop at the edge. Keep sampling the control that received
+	// the press, even when the cursor crosses the other control.
+	host := p.uiMan.Host
+	var drag func()
+	drag = func() {
+		if p.doc == nil || !e.UI.IsDown() || !host.Window.Cursor.Held() {
+			return
+		}
+		if host.Window.Cursor.Moved() {
+			p.pickColor(e)
+		}
+		host.RunNextFrame(drag)
 	}
+	host.RunNextFrame(drag)
+}
+
+func (p *ColorPicker) pickColor(e *document.Element) {
 	pos, ok := e.UI.CursorPositionInBox()
 	if !ok {
 		return

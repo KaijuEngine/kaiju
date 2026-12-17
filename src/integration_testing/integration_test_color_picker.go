@@ -133,6 +133,54 @@ func testColorPicker(host *engine.Host) {
 		if len(doc.Elements) != 0 || canceled != 2 || accepted != (matrix.Color{}) {
 			panic("Holding Escape should cancel the reopened picker exactly once without accepting")
 		}
+		show()
+	})
+
+	// At an edge the marker's corresponding edge must align with the field.
+	// On the free axis compare their centers.
+	checkMarker := func(frame int, field, marker string, x, y float32) {
+		host.RunAfterFrames(frame, func() {
+			wantX, wantY := point(field, x, y)
+			gotX, gotY := point(marker, x, y)
+			if matrix.Abs(gotX-wantX) > 1 || matrix.Abs(gotY-wantY) > 1 {
+				panic(fmt.Errorf("%s at frame %d: got (%g, %g), want (%g, %g)", marker, frame, gotX, gotY, wantX, wantY))
+			}
+		})
+	}
+	const field, marker = "colorPickerValue", "colorPickerValueCursor"
+	move(73, field, 0.5, 0.5)
+	press(76)
+	// Stay outside from the first exit until release, circling the field.
+	move(79, field, 0.25, -0.2)
+	move(82, field, 0.5, -0.2)
+	checkMarker(85, field, marker, 0.5, 0)
+	move(86, field, -0.1, -0.2)
+	checkMarker(89, field, marker, 0, 0)
+	move(90, field, -0.1, 0.5)
+	checkMarker(93, field, marker, 0, 0.5)
+	move(94, field, 0.5, 1.2)
+	checkMarker(97, field, marker, 0.5, 1)
+	move(98, field, 1.1, 0.5)
+	checkMarker(101, field, marker, 1, 0.5)
+	release(102)
+	move(105, field, 0.25, 0.25)
+	checkMarker(108, field, marker, 1, 0.5)
+	host.RunAfterFrames(109, func() {
+		hex, _ := doc.GetElementById("hex")
+		if got := hex.UI.ToInput().Text(); got != "7f7f7f" {
+			panic(fmt.Errorf("color after outside release = %s, want 7f7f7f", got))
+		}
+	})
+
+	// Drag the hue strip across the value field without switching controls.
+	move(110, "colorPicker", 0.25, 0.5)
+	press(113)
+	move(116, field, 0.75, 0.5)
+	move(119, field, 0.5, 0.25)
+	checkMarker(122, "colorPicker", "cursorHue", 0.5, 0.5)
+	checkMarker(122, field, marker, 1, 0.5)
+	release(123)
+	host.RunAfterFrames(126, func() {
 		os.Exit(0)
 	})
 }
