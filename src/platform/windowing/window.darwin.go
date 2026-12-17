@@ -253,12 +253,13 @@ func (w *Window) setCursorPosition(x, y int) {
 	})
 }
 func (w *Window) lockCursor(x, y int) {
-	w.setCursorPosition(x, y)
 	// AppKit supplies event deltas in both modes. Disassociation is what
 	// keeps the cursor fixed, independent of the raw input preference.
 	if !w.cursorLocked {
-		onMain(func() { dynlib.Call1(associateMouse, 0) })
-		w.cursorLocked = true
+		onMain(func() { w.cursorLocked = int32(dynlib.Call1(associateMouse, 0)) == 0 })
+	}
+	if w.cursorLocked {
+		w.setCursorPosition(x, y)
 	}
 }
 func (w *Window) unlockCursor() {

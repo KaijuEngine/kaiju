@@ -26,6 +26,7 @@ The Stage View is the heart of the Stage Workspace, displaying your scene in eit
 
 ### Navigation
 - **Mouse Controls**:
+  - Hold the right mouse button in the 3D viewport to look around. The cursor hides and stays at the starting point until you release the button or the window loses focus.
   - Alt + Left-click and drag: Rotate camera (3D) or pan (2D)
   - Alt + Right-click and drag: Pan camera
   - Mouse wheel: Zoom in/out

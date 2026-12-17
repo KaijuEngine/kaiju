@@ -46,6 +46,94 @@ func TestEditorCameraFlyUsesFrameDelta(t *testing.T) {
 	}
 }
 
+func TestFlyCameraCaptureWhileMoving(t *testing.T) {
+	win := windowing.NewHeadless(1200, 900)
+	host := &engine.Host{Window: win}
+	e := EditorCamera{Settings: &editor_settings.EditorCameraSettings{FlyXSensitivity: 2, FlyYSensitivity: 3}}
+	e.SetViewportBounds(200, 100, 800, 600)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	camera := e.Camera().(*cameras.TurntableCamera)
+	yaw, pitch := camera.Yaw(), camera.Pitch()
+	// Reproduce #790 by moving while pressing far from the viewport center.
+	win.Mouse.MoveTo(600, 400, 1200, 900)
+	win.Mouse.MoveTo(932, 137, 1200, 900)
+	win.Mouse.SetDown(hid.MouseButtonRight)
+	e.Update(host, 0)
+	if !win.IsCursorLocked() || !e.IsFlyCameraActive() || win.Mouse.Moved() ||
+		win.Mouse.ScreenPosition() != matrix.NewVec2(932, 137) {
+		t.Fatal("expected a stationary lock at the off-center press")
+	}
+	win.EndUpdate()
+	e.Update(host, 0)
+	if camera.Yaw() != yaw || camera.Pitch() != pitch {
+		t.Fatal("camera snapped on capture")
+	}
+	win.EndUpdate()
+	win.Mouse.SetMoveDelta(1, -2)
+	win.Mouse.SetMoveDelta(3, 4)
+	e.Update(host, 0)
+	if matrix.Abs(camera.Yaw()-yaw+matrix.Deg2Rad(8)) > 0.0001 ||
+		matrix.Abs(camera.Pitch()-pitch-matrix.Deg2Rad(6)) > 0.0001 {
+		t.Fatal("fly rotation did not match the first real motion")
+	}
+	win.EndUpdate()
+	win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftAlt)
+	win.Mouse.SetUp(hid.MouseButtonRight)
+	e.Update(host, 0)
+	if win.IsCursorLocked() || e.IsFlyCameraActive() || win.Mouse.ScreenPosition() != matrix.NewVec2(932, 137) {
+		t.Fatal("release with Alt held did not restore the pointer")
+	}
+}
+
+func TestFlyCameraCaptureScope(t *testing.T) {
+	win := windowing.NewHeadless(800, 600)
+	host := &engine.Host{Window: win}
+	e := EditorCamera{}
+	e.SetViewportBounds(120, 40, 500, 400)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	press := func(x float32) {
+		win.Mouse.MoveTo(x, 70, 800, 600)
+		win.Mouse.SetDown(hid.MouseButtonRight)
+		e.Update(host, 0)
+		win.EndUpdate()
+	}
+	release := func() {
+		win.Mouse.SetUp(hid.MouseButtonRight)
+		win.EndUpdate() // A modal blocked the camera's update.
+		if e.IsFlyCameraActive() || win.IsCursorLocked() {
+			t.Fatal("skipped release left the pointer captured")
+		}
+	}
+	press(80)
+	if win.IsCursorLocked() || e.IsFlyCameraActive() {
+		t.Fatal("captured outside the viewport")
+	}
+	release()
+	win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftAlt)
+	press(180)
+	if win.IsCursorLocked() || e.IsFlyCameraActive() {
+		t.Fatal("captured Alt + right drag")
+	}
+	release()
+	win.Keyboard.SetKeyUp(hid.KeyboardKeyLeftAlt)
+	win.EndUpdate()
+	press(180)
+	if !win.IsCursorLocked() {
+		t.Fatal("missing capture")
+	}
+	release()
+	press(180)
+	e.SetModeForRenderView(EditorCameraModeTop, nil)
+	if win.IsCursorLocked() || e.IsFlyCameraActive() {
+		t.Fatal("camera mode change left the pointer captured")
+	}
+	release()
+	press(180)
+	if win.IsCursorLocked() || e.IsFlyCameraActive() {
+		t.Fatal("captured in an orthographic view")
+	}
+}
+
 func TestEditorCameraOrbitAxes(t *testing.T) {
 	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
 	host := &engine.Host{Window: win}

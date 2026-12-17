@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/platform/windowing"
 )
 
 const (
@@ -73,10 +74,21 @@ type EditorCamera struct {
 	resizeId         events.Id
 	flySpeedModifier float32
 	isMovingCamera   bool
+	flyDrag          *windowing.CursorDrag
 }
 
-func (e *EditorCamera) Mode() EditorCameraMode  { return e.mode }
-func (e *EditorCamera) IsFlyCameraActive() bool { return e.isMovingCamera }
+func (e *EditorCamera) Mode() EditorCameraMode { return e.mode }
+func (e *EditorCamera) IsFlyCameraActive() bool {
+	return e.isMovingCamera && (e.flyDrag == nil || e.flyDrag.Active())
+}
+
+// StopFlyCamera releases the pointer when the viewport stops receiving input.
+func (e *EditorCamera) StopFlyCamera() {
+	e.flyDrag.End()
+	e.flyDrag = nil
+	e.isMovingCamera = false
+}
+
 func (e *EditorCamera) ModeString() string {
 	if e.mode < 0 || e.mode >= len(cameraModeStrings) {
 		return cameraModeStrings[EditorCameraModeNone]
@@ -134,14 +146,6 @@ func (e *EditorCamera) viewportSize(host *engine.Host) (float32, float32) {
 		return e.viewport.Width, e.viewport.Height
 	}
 	return float32(host.Window.Width()), float32(host.Window.Height())
-}
-
-func (e *EditorCamera) viewportCenter(host *engine.Host) (int, int) {
-	if e.viewport.Enabled {
-		return int(e.viewport.Left + e.viewport.Width*0.5),
-			int(e.viewport.Top + e.viewport.Height*0.5)
-	}
-	return host.Window.Width() / 2, host.Window.Height() / 2
 }
 
 func (e *EditorCamera) screenInViewport(pos matrix.Vec2) bool {
@@ -211,6 +215,7 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 		}
 		return
 	}
+	e.StopFlyCamera()
 	e.flySpeedModifier = 1
 	e.mode = mode
 	switch e.mode {
@@ -263,18 +268,29 @@ func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
 		win := host.Window
 		m := &win.Mouse
 		kb := &win.Keyboard
-		if !kb.HasAlt() && e.mouseInViewport(host) && m.Pressed(hid.MouseButtonRight) {
-			e.isMovingCamera = true
+		if e.flyDrag != nil && !e.flyDrag.Active() {
+			e.StopFlyCamera()
+		}
+		if m.Pressed(hid.MouseButtonRight) && !kb.HasAlt() && e.mouseInViewport(host) {
+			// Start at the pointer and skip motion accumulated before the click.
+			// If the OS refuses capture, fly with visible, unlocked frame deltas.
+			if !e.isMovingCamera {
+				e.flyDrag = win.BeginCursorDrag(hid.MouseButtonRight)
+				e.isMovingCamera = true
+			}
 			return true
-		} else if e.isMovingCamera && m.Released(hid.MouseButtonRight) {
-			e.isMovingCamera = false
-			return false
-		} else if e.isMovingCamera && !kb.HasAlt() && m.Held(hid.MouseButtonRight) {
-			e.update3dFly(host, delta)
-			return true
-		} else {
+		}
+		if !e.isMovingCamera {
 			return e.update3d(host, delta)
 		}
+		if !m.Held(hid.MouseButtonRight) {
+			e.StopFlyCamera()
+			return false
+		}
+		if !kb.HasAlt() {
+			e.update3dFly(host, delta)
+		}
+		return true
 	case EditorCameraMode2d:
 		return e.update2d(host, delta)
 	case EditorCameraModeTop, EditorCameraModeFront, EditorCameraModeSide,
@@ -372,8 +388,12 @@ func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (change
 	tc := e.camera.(*cameras.TurntableCamera)
 	mouse := &host.Window.Mouse
 	kb := &host.Window.Keyboard
-	if mouse.DX != 0 || mouse.DY != 0 {
-		tc.FlyRotate(-mouse.DX*xSensitivity, mouse.DY*ySensitivity)
+	motion := mouse.Delta()
+	if e.flyDrag.Active() {
+		motion = mouse.RelativeMotion()
+	}
+	if motion != matrix.Vec2Zero() {
+		tc.FlyRotate(-motion.X()*xSensitivity, motion.Y()*ySensitivity)
 	}
 	cp := e.camera.Position()
 	cl := e.camera.LookAt()

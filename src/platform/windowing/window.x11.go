@@ -23,7 +23,7 @@ var loadX11 = sync.OnceValue(func() error {
 		"libX11.so.6": `XInitThreads XGrabServer XUngrabServer XOpenDisplay XCloseDisplay XDefaultScreen XDefaultRootWindow XDisplayWidth
             XDisplayHeight XDisplayWidthMM XDisplayHeightMM XCreateSimpleWindow XDestroyWindow
             XMapRaised XRaiseWindow XSelectInput XInternAtom XSetWMProtocols XStoreName XPending
-            XNextEvent XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
+            XNextEvent XNextRequest XCheckTypedEvent XkbGetIndicatorState XkbKeycodeToKeysym XTranslateCoordinates
             XMoveWindow XMoveResizeWindow XResizeWindow XWarpPointer XGrabPointer XUngrabPointer XFlush XSendEvent XDefineCursor XFreeCursor
             XCreateBitmapFromData XCreatePixmapCursor XFreePixmap XChangeProperty XGetWindowProperty
             XFree XGetSelectionOwner XSetSelectionOwner XConvertSelection XSetInputFocus XDeleteProperty`,
@@ -52,16 +52,19 @@ type xWindow struct {
 	width, height                              int32
 	d, id, root, screen, wmDelete, wmProtocols uintptr
 	// UI workers can change the same window's cursor concurrently.
-	cursorMu  sync.Mutex
-	cursors   map[string]uintptr
-	cursor    string
-	hidden    bool
-	confined  bool
-	monitors  []xMonitor
-	pads      [4]joystick
-	clipboard xClipboard
-	scaling   xScaling
-	drop      xDrop
+	cursorMu     sync.Mutex
+	cursors      map[string]uintptr
+	cursor       string
+	hidden       bool
+	confined     bool
+	lockSerial   uintptr
+	warpSerial   uintptr
+	lastX, lastY int
+	monitors     []xMonitor
+	pads         [4]joystick
+	clipboard    xClipboard
+	scaling      xScaling
+	drop         xDrop
 }
 
 func (w *Window) x11() *xWindow { return (*xWindow)(w.handle) }
@@ -251,6 +254,11 @@ func (w *Window) lockCursor(x, y int) {
 	// A lock takes over the same native grab, with no gap between modes.
 	s.confined = false
 	w.cursorLocked = true
+	// Ignore motion already queued before capture, including a fast move
+	// between the button press and the grab.
+	s.lockSerial = dynlib.Call1(xlib["XNextRequest"], s.d)
+	s.warpSerial = 0
+	s.lastX, s.lastY = x, y
 	w.setCursorPosition(x, y)
 }
 func (w *Window) unlockCursor() {
@@ -451,9 +459,22 @@ func (w *Window) poll() {
 			}
 		case 6:
 			if w.cursorLocked && !w.scriptedInput {
-				if int(x) != w.lockX || int(y) != w.lockY {
-					w.Mouse.SetMoveDelta(float32(int(x)-w.lockX), float32(w.lockY-int(y)))
-					w.setCursorPosition(w.lockX, w.lockY)
+				serial := e[1]
+				if serial < s.lockSerial {
+					continue
+				}
+				// Only a return to the anchor acknowledges a warp. If a
+				// compositor ignores it, keep measuring successive positions.
+				if s.warpSerial != 0 && serial >= s.warpSerial {
+					s.warpSerial = 0
+					if int(x) == w.lockX && int(y) == w.lockY {
+						s.lastX, s.lastY = w.lockX, w.lockY
+						continue
+					}
+				}
+				if int(x) != s.lastX || int(y) != s.lastY {
+					w.Mouse.SetMoveDelta(float32(int(x)-s.lastX), float32(s.lastY-int(y)))
+					s.lastX, s.lastY = int(x), int(y)
 				}
 			} else {
 				w.processMouseMoveEvent(&MouseMoveWindowEvent{x, y})
@@ -478,6 +499,9 @@ func (w *Window) poll() {
 			return
 		case 18: // UnmapNotify releases the server grab even without FocusOut.
 			s.confined = false
+			if w.cursorDrag != nil {
+				w.suspendMouse()
+			}
 		case 22:
 			px, py := w.position()
 			width, height := fields[14], fields[15]
@@ -496,6 +520,13 @@ func (w *Window) poll() {
 				w.isClosed = true
 			}
 		}
+	}
+	// Recenter only once per batch. Subtracting the anchor from every
+	// absolute sample would count the start of a fast drag many times.
+	if w.cursorLocked && !w.isDestroyed && !w.isClosed && s.warpSerial == 0 &&
+		(s.lastX != w.lockX || s.lastY != w.lockY) {
+		s.warpSerial = dynlib.Call1(xlib["XNextRequest"], s.d)
+		w.setCursorPosition(w.lockX, w.lockY)
 	}
 	if s.scaling.dirty && !w.isDestroyed && !w.isClosed {
 		s.refreshScale(w)

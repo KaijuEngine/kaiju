@@ -208,6 +208,9 @@ func (v *StageView) FocusViewportKind(kind StageViewportKind) {
 	if idx < 0 {
 		return
 	}
+	if idx != v.activeViewport {
+		v.activeCamera().StopFlyCamera()
+	}
 	v.activeViewport = idx
 	v.focusedViewport = -1
 	v.bindActiveViewportCamera()
@@ -623,6 +626,9 @@ func (v *StageView) routeStageViewportInput() {
 		stageMouseHeld(mouse),
 		stageMouseReleased(mouse),
 	)
+	if active != v.activeViewport {
+		v.activeCamera().StopFlyCamera()
+	}
 	v.activeViewport = active
 	v.focusedViewport = focused
 	v.hoveredViewport = hovered

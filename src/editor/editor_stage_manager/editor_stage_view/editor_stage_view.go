@@ -222,6 +222,7 @@ func (v *StageView) Open() {
 
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
+	v.activeCamera().StopFlyCamera()
 	v.transformMan.suspend()
 	if v.vertexSnap.IsBusy() {
 		v.vertexSnap.cancelDrag()

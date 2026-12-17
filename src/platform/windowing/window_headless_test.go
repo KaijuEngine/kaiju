@@ -9,7 +9,49 @@ package windowing
 import (
 	"slices"
 	"testing"
+
+	"kaijuengine.com/platform/hid"
 )
+
+func TestCursorDragInterruptions(t *testing.T) {
+	w := NewHeadless(800, 600)
+	begin := func() *CursorDrag {
+		t.Helper()
+		w.processMouseButtonEvent(&MouseButtonWindowEvent{nativeMouseButtonRight, windowEventButtonTypeDown, 43, 78})
+		d := w.BeginCursorDrag(hid.MouseButtonRight)
+		if !d.Active() || !w.IsCursorLocked() || w.lockX != 43 || w.lockY != 78 {
+			t.Fatal("drag did not lock at the press")
+		}
+		return d
+	}
+	d := begin()
+	w.becameInactive()
+	if d.Active() || w.IsCursorLocked() {
+		t.Fatal("focus loss left a pending lock")
+	}
+	w.EndUpdate()
+	second := begin()
+	d.End()
+	if !second.Active() {
+		t.Fatal("a stale drag released another lock")
+	}
+	w.withMouseSuspended(func() error {
+		if second.Active() || w.IsCursorLocked() {
+			t.Fatal("dialog retained the cursor drag")
+		}
+		return nil
+	})
+	third := begin()
+	w.updateClientSize(0, 0)
+	w.updateClientSize(800, 600)
+	if third.Active() || w.IsCursorLocked() {
+		t.Fatal("restoring a minimized window recaptured the cursor")
+	}
+	w.LockCursorCenter()
+	if w.BeginCursorDrag(hid.MouseButtonRight) != nil || !w.IsCursorLocked() || w.lockX != 400 {
+		t.Fatal("drag stole an existing lock")
+	}
+}
 
 func TestHeadlessPollUpdatesCursor(t *testing.T) {
 	w := NewHeadless(640, 360)

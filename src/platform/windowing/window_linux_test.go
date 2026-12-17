@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/dynlib"
+	"kaijuengine.com/platform/hid"
 )
 
 func TestX11InitialWindowHints(t *testing.T) {
@@ -203,6 +204,69 @@ func TestX11CursorConfinement(t *testing.T) {
 	w.Poll()
 	w.setCursorPosition(400, 300)
 	checkPointer(400, 300)
+}
+
+func TestX11CursorDragMotion(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_WINDOW") != "1" {
+		t.Skip("requires isolated X server")
+	}
+	db, err := assets.NewFileDatabase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, err := New("cursor drag", 640, 480, 40, 40, db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	s := w.x11()
+	poll := func() {
+		w.position() // Round trip so all preceding motion is queued.
+		w.Poll()
+	}
+	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.id, 2, 0)
+	w.setCursorPosition(71, 82)
+	poll()
+	w.Mouse.SetDown(hid.MouseButtonRight)
+	w.setCursorPosition(520, 230) // Queued before capture.
+	drag := w.BeginCursorDrag(hid.MouseButtonRight)
+	if !drag.Active() || !w.cursorLocked || !s.hidden {
+		t.Fatal("expected a hidden pointer grab")
+	}
+	poll()
+	if w.Mouse.Moved() || w.Mouse.SX != 71 || w.Mouse.SY != 82 {
+		t.Fatalf("capture generated motion at %v: %v", w.Mouse.ScreenPosition(), w.Mouse.Delta())
+	}
+	for range 2 {
+		w.EndUpdate()
+		w.setCursorPosition(73, 81)
+		w.setCursorPosition(76, 79)
+		poll()
+		if w.Mouse.DX != 5 || w.Mouse.DY != 3 {
+			t.Fatalf("batched motion = %v, want (5,3)", w.Mouse.Delta())
+		}
+	}
+	w.EndUpdate()
+	poll()
+	if w.Mouse.Moved() {
+		t.Fatalf("return warp generated motion: %v", w.Mouse.Delta())
+	}
+	w.Mouse.SetUp(hid.MouseButtonRight)
+	w.EndUpdate()
+	poll()
+	if drag.Active() || w.IsCursorLocked() || s.hidden || w.Mouse.SX != 71 || w.Mouse.SY != 82 {
+		t.Fatal("lost original pointer on release")
+	}
+	w.Mouse.SetDown(hid.MouseButtonRight)
+	drag = w.BeginCursorDrag(hid.MouseButtonRight)
+	if !drag.Active() || !s.hidden {
+		t.Fatal("could not start another drag")
+	}
+	dynlib.Call4(xlib["XSetInputFocus"], s.d, s.root, 2, 0)
+	poll()
+	if drag.Active() || w.IsCursorLocked() || w.cursorLocked || s.hidden {
+		t.Fatal("focus loss retained cursor capture")
+	}
 }
 
 func TestX11Window(t *testing.T) {

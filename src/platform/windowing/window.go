@@ -62,6 +62,7 @@ type Window struct {
 	cursorChangeCount        int
 	cursorLocked             bool // Native fixed-position capture is active.
 	lockRequested            bool // Survives focus loss and modal dialogs.
+	cursorDrag               *CursorDrag
 	lockX, lockY             int
 	rawMouseEnabled          bool
 	isFocused                bool
@@ -265,6 +266,10 @@ func (w *Window) Poll() {
 
 func (w *Window) EndUpdate() {
 	defer tracing.NewRegion("Window.EndUpdate").End()
+	// A modal or a workspace change may have skipped the drag owner's update.
+	if d := w.cursorDrag; d != nil && !w.Mouse.Pressed(d.button) && !w.Mouse.Held(d.button) {
+		d.End()
+	}
 	w.Keyboard.EndUpdate()
 	w.Mouse.EndUpdate()
 	w.Touch.EndUpdate()
@@ -535,6 +540,42 @@ func (w *Window) ReleaseCursor() { w.releaseCursor() }
 // IsCursorLocked reports the requested lock, even while capture is suspended.
 func (w *Window) IsCursorLocked() bool { return w.lockRequested }
 
+// CursorDrag owns a hidden cursor lock for one mouse gesture. Unlike a
+// persistent lock, it ends on button release or interruption and never resumes.
+type CursorDrag struct {
+	window *Window
+	button int
+}
+
+// BeginCursorDrag locks at the current client position. It returns nil if
+// capture is unavailable or another lock already owns the cursor.
+func (w *Window) BeginCursorDrag(button int) *CursorDrag {
+	if button < 0 || button >= hid.MouseButtonLast || (!w.Mouse.Pressed(button) && !w.Mouse.Held(button)) ||
+		w.lockRequested || w.isClosed || w.IsMinimized() || w.dialogOpen || w.scriptedInput ||
+		(w.hasNative() && !w.isFocused) {
+		return nil
+	}
+	w.LockCursorHere()
+	if w.hasNative() {
+		if !w.cursorLocked {
+			// The window system can refuse a grab. Leave the pointer visible.
+			w.UnlockCursor()
+			return nil
+		}
+		w.HideCursor()
+	}
+	w.cursorDrag = &CursorDrag{window: w, button: button}
+	return w.cursorDrag
+}
+
+func (d *CursorDrag) Active() bool { return d != nil && d.window != nil }
+
+func (d *CursorDrag) End() {
+	if d.Active() {
+		d.window.UnlockCursor()
+	}
+}
+
 func (w *Window) UnlockCursor() {
 	if !w.lockRequested {
 		return
@@ -544,6 +585,13 @@ func (w *Window) UnlockCursor() {
 		w.unlockCursor()
 		// The physical cursor can drift inside the clip rect during raw input.
 		w.SetCursorPosition(w.lockX, w.lockY)
+	}
+	if d := w.cursorDrag; d != nil {
+		d.window = nil
+		w.cursorDrag = nil
+		if w.hasNative() {
+			w.ShowCursor()
+		}
 	}
 	w.Mouse.ClearMotion()
 }
@@ -569,6 +617,7 @@ func (w *Window) applyCursorLock() {
 		if w.cursorLocked {
 			w.unlockCursor()
 		}
+		w.cursorDrag.End()
 		w.Mouse.ClearMotion()
 		return
 	}
@@ -645,6 +694,8 @@ func (w *Window) suspendMouse() {
 	if w.cursorLocked {
 		w.unlockCursor()
 	}
+	// End after releasing native capture so we don't warp an unfocused pointer.
+	w.cursorDrag.End()
 	w.disableRawMouse()
 	w.Mouse.ClearMotion()
 }
@@ -804,6 +855,11 @@ func (w *Window) processMouseButtonEvent(evt *MouseButtonWindowEvent) {
 	}
 	switch evt.action {
 	case windowEventButtonTypeDown:
+		// A click can be the first sample after focus, or arrive ahead of
+		// the next move. Use its client coordinates as the drag anchor.
+		if !w.cursorLocked {
+			w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
+		}
 		w.Mouse.SetDown(targetButton)
 	case windowEventButtonTypeUp:
 		w.Mouse.SetUp(targetButton)

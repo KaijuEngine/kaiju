@@ -79,6 +79,7 @@ func (w *Workspace) openViewport() error {
 
 func (w *Workspace) closeViewport() {
 	p := &w.viewport
+	p.camera.StopFlyCamera()
 	if p.view == nil {
 		return
 	}
@@ -111,6 +112,7 @@ func (w *Workspace) syncViewport() bool {
 	w.syncPreviewEnvironment()
 	size := p.image.Layout().PixelSize()
 	if !p.image.IsActive() || size.X() <= 0 || size.Y() <= 0 {
+		p.camera.StopFlyCamera()
 		p.view.SetEnabled(false)
 		return false
 	}

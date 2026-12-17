@@ -252,6 +252,29 @@ func TestLockedInput(t *testing.T) {
 	}
 }
 
+func TestWin32CursorVisibilityDuringDrag(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w, err := NewOffscreen("Cursor drag", 320, 240, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	w.LockCursor(31, 82)
+	w.HideCursor()
+	w.CursorHand() // A hover update must not reveal a hidden pointer.
+	w.Poll()
+	if !w.cursorHidden || !w.lockCursor.active || w.lockCursor.x != 31 || w.lockCursor.y != 82 {
+		t.Fatal("expected hidden cursor at the drag anchor")
+	}
+	w.UnlockCursor()
+	w.ShowCursor()
+	w.Poll()
+	if w.cursorHidden || w.lockCursor.active {
+		t.Fatal("cursor remained hidden or locked after release")
+	}
+}
+
 func TestWin32LockedRawMouseModes(t *testing.T) {
 	var a rawAbsolutePointer
 	p := point{30000, 20000}
