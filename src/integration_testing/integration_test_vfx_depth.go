@@ -50,8 +50,8 @@ func vfxDepth(host *engine.Host) {
 	if !fx.GPULayer(0) || !fx.GPULayer(1) {
 		panic("vfx-depth requires GPU depth collision support")
 	}
-	var run func(bool)
-	run = func(surface bool) {
+	var run func(bool, bool)
+	run = func(surface, scaled bool) {
 		fx.Restart()
 		for range 16 {
 			fx.Step(vfx.Tick, matrix.Vec3{})
@@ -71,14 +71,21 @@ func vfxDepth(host *engine.Host) {
 					panic(fmt.Sprintf("depth contact lost channel %d, %d pixels", channel, n))
 				}
 				y = y/n - img.Rect.Dy()/2
-				fmt.Printf("Depth surface %t channel %d center %+d px\n", surface, channel, y)
+				fmt.Printf("Depth surface %t scaled %t channel %d center %+d px\n", surface, scaled, channel, y)
 				if (surface && y >= -10) || (!surface && y <= 10) {
 					panic("wrong VFX depth contact or stale depth")
 				}
 			}
 			if surface {
 				floor.Deactivate()
-				run(false)
+				run(false, scaled)
+				return
+			}
+			if !scaled {
+				floor.Activate()
+				view.SetTemporalAA(true)
+				must(view.SetTemporalScale(.5))
+				run(true, true)
 				return
 			}
 			fx.Close()
@@ -86,5 +93,5 @@ func vfxDepth(host *engine.Host) {
 			os.Exit(0)
 		})
 	}
-	run(true)
+	run(true, false)
 }

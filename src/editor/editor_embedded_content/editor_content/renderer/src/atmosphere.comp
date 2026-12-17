@@ -1,6 +1,7 @@
 #version 460
 #define KAIJU_GLOBALS_ONLY
 #include "kaiju.glsl"
+#include "scene_raster.glsl"
 
 layout(local_size_x=8,local_size_y=8) in;
 layout(binding=1) uniform sampler2D inputs[4]; // position, three CSM layers
@@ -47,7 +48,7 @@ void main() {
 	ivec2 reduced = (size+3)/4;
 	if (any(greaterThanEqual(q,reduced))) return;
 	ivec2 pixel = min(q*4+ivec2(2),size-1);
-	vec4 pos = texelFetch(inputs[0],pixel,0);
+	vec4 pos = texelFetch(inputs[0],rasterTexel(pixel,textureSize(inputs[0],0)),0);
 	bool hit = (floatBitsToUint(pos.w)&0x40000000u) != 0u;
 	float depth = hit ? max(0.0,-(view*vec4(pos.xyz,1)).z) : 0.0;
 	vec2 ndc = (vec2(pixel)+0.5)*2.0/vec2(size)-1.0;

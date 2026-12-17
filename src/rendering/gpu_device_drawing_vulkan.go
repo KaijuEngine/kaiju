@@ -142,6 +142,14 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		Width:  uint32(w),
 		Height: uint32(h),
 	}
+	// Shared attachments stay at output resolution. Only scene passes use
+	// the reduced rectangle. Shadows, UI and the composite keep their sizes.
+	switch renderPass.construction.Name {
+	case "opaque", "transparent", "vfx_additive", distortionPass, reducedPass:
+		if state := g.globalUniformsForView(view.Key()); state != nil && state.temporal.upscaling() {
+			ext = state.temporal.rasterExtent()
+		}
+	}
 	clears := scratch.clears
 	for i := range renderPass.construction.ImageClears {
 		c := &renderPass.construction.ImageClears[i]
@@ -263,6 +271,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		renderPass.ExecuteSecondaryCommands()
 	}
 	renderPass.endSubpasses(g, view)
+	if renderPass.construction.Name == "transparent" && slices.Contains(doDrawings, true) {
+		if s := g.globalUniformsForView(view.Key()); s != nil && s.temporal != nil && s.temporal.active {
+			s.temporal.captureReveal(renderPass)
+		}
+	}
 	// Preserve the compiled order within each view. Moving all shadows ahead
 	// of all views lets later cameras overwrite earlier cameras' shadow maps.
 	// Resource uploads still run in the earlier transfer stage.
@@ -369,6 +382,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(targetTexture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
 		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+	targetTexture.contentRevision++
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&targetTexture.TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
@@ -442,9 +456,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 	}
 	shouldDraw := false
 	var temporal *gpuTemporal
-	if view.Options.TemporalAA && material.renderPass == g.LogicalDevice.renderPassCache["opaque"] {
+	transparent := material.renderPass.construction.Name == "transparent"
+	if view.Options.TemporalAA && (transparent || material.renderPass == g.LogicalDevice.renderPassCache["opaque"]) {
 		if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil {
-			temporal = uniforms.temporal
+			if !transparent || uniforms.camera.accumulate {
+				temporal = uniforms.temporal
+			}
 		}
 	}
 	for i := range groups {
@@ -576,7 +593,11 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
 		if temporal != nil && temporal.active && !temporal.recorded {
-			temporal.rigid.capture(group, state, temporal.push.valid != 0)
+			if transparent {
+				temporal.glass.capture(group, state)
+			} else {
+				temporal.rigid.capture(group, state, temporal.push.valid != 0)
+			}
 		}
 		if !state.descriptorCache.ShouldWrite(frame, signature) {
 			continue

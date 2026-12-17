@@ -175,8 +175,21 @@ func TestRendererVertexMotion(t *testing.T) {
 	}
 	d.Nodes = append(d.Nodes, Apply("light", "light"), Apply("illumination", "light_intensity", "light"), Apply("shift", "xyz", "illumination"), Apply("byLight", "add", "pos", "shift"))
 	d.Outputs["position"] = "byLight"
-	if ok, _, _ := compileOK(t, d).VertexMotion(); ok {
-		t.Fatal("light-dependent motion cannot use current lights for both evaluations")
+	p = compileOK(t, d)
+	if ok, clock, view, light := p.VertexMotionInputs(); !ok || clock || view || !light {
+		t.Fatal("incorrect light-only displacement dependencies")
+	}
+	for _, skinned := range []bool{false, true} {
+		sources, err := p.Emit(RendererGLSL{Motion: true, Skinned: skinned})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(sources[0].Code, "motionLight(recordBase, uint(i))") {
+			t.Fatal("lighting displacement did not select the lights for each pose")
+		}
+		for _, s := range sources {
+			validateRendererModule(t, s)
+		}
 	}
 }
 

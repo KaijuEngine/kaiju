@@ -40,12 +40,30 @@ type rayLighting struct {
 	previous matrix.Mat4
 	depth    matrix.Vec4
 	lights   [MaxLocalLights]rayLocalLight
+	raster   [4]uint32 // active width, height, temporal mode, motion available
+	jitter   matrix.Vec4
+}
+
+// Always populate the fourth descriptor, even for a camera-only dispatch.
+// A disabled filter also needs the active extent for packed output rows.
+func (data *rayLighting) setRaster(w, h uint32, fallback *Texture, t *gpuTemporal, denoise bool) *Texture {
+	data.raster, data.jitter = [4]uint32{w, h}, matrix.Vec4{}
+	if !denoise || t == nil || !t.active || t.push.valid&3 == 0 {
+		return fallback
+	}
+	data.raster[2], data.jitter = t.push.valid&3, t.push.jitter
+	if m := t.rigidTexture; m != nil && m.Width == t.width && m.Height == t.height {
+		data.raster[3] = 1
+		return m
+	}
+	return fallback
 }
 
 type rayHistory struct {
 	previous, next, projection matrix.Mat4
 	ready, recorded            bool
 	dst, phase                 int
+	raster                     uint32
 }
 
 func (h *rayHistory) resetHistory() { *h = rayHistory{} }
@@ -54,8 +72,9 @@ func (h *rayHistory) resetHistory() { *h = rayHistory{} }
 // subpixel jitter or a cut. Unjittered views track their own projection.
 func (h *rayHistory) samplePhase(u *GlobalShaderData, temporal *gpuTemporal, denoise bool) int {
 	if temporal != nil && (temporal.active || temporal.paused) {
-		if temporal.push.valid == 0 {
+		if temporal.push.valid&3 == 0 || h.raster != temporal.push.raster {
 			h.resetHistory()
+			h.raster = temporal.push.raster
 		}
 		return temporal.phase
 	}
@@ -94,12 +113,13 @@ type rayEffects struct {
 	history  [2]*geometryBlock
 	rayHistory
 	directional, local, filtered, dispatched bool
+	motionReprojection                       bool
 	lightCount                               int
 	historyBytes                             uint64
 
 	// Reuse the storage passed to the native calls on every dispatch.
 	push         rayEffectPush
-	images       [3]vk.DescriptorImageInfo
+	images       [4]vk.DescriptorImageInfo
 	buffers      [8]vk.DescriptorBufferInfo
 	tlas         vk.AccelerationStructureKHR
 	asWrite      vk.WriteDescriptorSetAccelerationStructureKHR
@@ -112,7 +132,7 @@ type rayEffects struct {
 func rayEffectBindings() [8]vk.DescriptorSetLayoutBinding {
 	const compute = vk.ShaderStageFlags(vc.ShaderStageComputeBit)
 	return [8]vk.DescriptorSetLayoutBinding{
-		{Binding: 0, DescriptorType: vc.DescriptorTypeCombinedImageSampler, DescriptorCount: 3, StageFlags: compute},
+		{Binding: 0, DescriptorType: vc.DescriptorTypeCombinedImageSampler, DescriptorCount: 4, StageFlags: compute},
 		{Binding: 1, DescriptorType: vc.DescriptorTypeAccelerationStructureKHR, DescriptorCount: 1, StageFlags: compute},
 		{Binding: 2, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
 		{Binding: 3, DescriptorType: vc.DescriptorTypeStorageBuffer, DescriptorCount: 1, StageFlags: compute},
@@ -353,7 +373,13 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	}
 	color := textures[0]
 	w, h := uint32(color.Width), uint32(color.Height)
+	// The backing buffers survive changes in scale. Only dispatch and
+	// copy the active top-left rectangle, packed with the current stride.
 	size := uint64(w) * uint64(h) * 8
+	if t := state.temporal; t.upscaling() {
+		extent := t.rasterExtent()
+		w, h = extent.Width, extent.Height
+	}
 	limits := &g.PhysicalDevice.Properties.Limits
 	stages := vk.ShaderStageFlags(vc.ShaderStageComputeBit)
 	storageCount := uint32(5)
@@ -408,6 +434,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		e.push.ao[2] = matrix.Float(phase)
 	}
 	e.filtered, e.dispatched = settings.Denoise, true
+	motion := data.setRaster(w, h, textures[1], state.temporal, e.filtered)
 	if e.filtered {
 		data.previous = e.previous
 		data.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
@@ -418,9 +445,10 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		e.next = matrix.Mat4Multiply(u.View, u.Projection)
 		e.ready, e.recorded = false, true
 	}
+	e.motionReprojection = e.filtered && e.push.filter[1] > 0 && data.raster[3] != 0
 	set := e.sets[slot]
-	for i := range e.images {
-		e.images[i] = imageInfoVk(vk.ImageView(textures[i].View.Handle), vk.Sampler(textures[i].Sampler.Handle))
+	for i, tex := range [...]*Texture{textures[0], textures[1], textures[2], motion} {
+		e.images[i] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
 	}
 	e.tlas = tlas
 	e.asWrite = vk.WriteDescriptorSetAccelerationStructureKHR{

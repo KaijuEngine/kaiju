@@ -110,7 +110,9 @@ The primary game view or main editor stage pane resolves into opaque HDR color b
 - Set **Casts Shadows** on the lights. The first eligible directional light uses disk samples out to **Shadow reach**, then blends back to cascaded shadows near the receiver cutoff. A full directional shadow takes priority over a contact ray for the same sun. A caster beyond the ray reach may be absent from the near-field result.
 - Point and spot lights trace toward their source, with softness controlled by **Light radius**. The first eligible shadow-casting lights without a raster shadow map participate, up to **Max lights**. Other lights keep their existing lighting. A zero radius needs only one ray.
 - Stock PBR variants store six-bit shares of directional and local luminance in the existing G-buffer. Overlapping local lights share a visibility term weighted by their incident diffuse contribution. Colored or glossy lights can therefore lose tint accuracy. AO uses four hemisphere rays and the packed ambient share when available, otherwise an estimate of half the radiance.
-- **Denoise** combines nearby samples on compatible surfaces, reprojects history using the previous camera, rejects depth and normal mismatches and clamps old values to the current neighborhood. The history advances only on submission. Camera resets, view changes, profile changes and skipped frames invalidate it. Call `view.ResetTemporalHistory()` on a cut. Fast-moving objects can retain some noise because reprojection has no per-object motion vectors. The filter uses 20 bytes per pixel plus the 8-byte HDR resolve.
+- **Denoise** filters nearby samples on compatible surfaces, then reuses the previous signal. With temporal AA enabled, the visibility and indirect filters share its motion vectors and previous depth for moving opaque and masked receivers. They compensate for camera jitter, reject new placements and test each history tap for depth, normal and newly uncovered background before blending. The result stays within the range of the current neighborhood. Without temporal AA the filters use camera reprojection. Motion describes the visible receiver, so a moving shadow caster or reflected object can still change the signal independently.
+
+Ray history advances on submission. Camera resets, view or scale changes, profile changes and skipped frames invalidate it. Call `view.ResetTemporalHistory()` on a cut. Each filter uses 20 bytes per pixel plus the 8-byte HDR resolve. With temporal upscaling, tracing and denoising run at the active raster size before reconstruction. The buffers retain full capacity across scale changes. In `RayTracingStats`, `TraceWidth` and `TraceHeight` report the active extent. `MotionReprojection` means valid history and receiver motion were available to a filter. Individual pixels can still reject history.
 
 ### Reflections and global illumination
 
@@ -175,6 +177,9 @@ $env:KAIJU_RAY_TRACING = "medium"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 foreach ($pipeline in "0", "1") {
     $env:KAIJU_RAY_PIPELINE = $pipeline
+    $env:KAIJU_RAY_TRACING = "advanced"
+    .\kaijuengine.com.exe -integrationtest=ray-denoise-motion
+    if ($LASTEXITCODE) { throw "Ray denoising motion check failed" }
     foreach ($effect in "reflections", "gi") {
         $env:KAIJU_RAY_TRACING = $effect
         .\kaijuengine.com.exe -integrationtest=ray-indirect

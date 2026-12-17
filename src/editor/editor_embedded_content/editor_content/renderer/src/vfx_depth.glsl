@@ -25,7 +25,8 @@ bool sweepContact(vec3 from, vec3 to, out vec3 hit, out vec3 normal, out float t
                    vec4(layer.curve[13].size.zw,layer.curve[14].size.zw));
     vec4 a = vp*vec4(from,1.), b = vp*vec4(to,1.);
     if (min(a.w,b.w) <= 0.) return false;
-    ivec2 extent = textureSize(opaqueDepth,0);
+    // Temporal upscaling rasterizes into the top-left of the shared image.
+    ivec2 extent = ivec2(layer.curve[15].size.zw);
     vec2 scale = vec2(extent)*.5;
     vec2 pa = (a.xy/a.w+1.)*scale;
     vec2 pb = (b.xy/b.w+1.)*scale;

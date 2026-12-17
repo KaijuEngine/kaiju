@@ -32,6 +32,12 @@ type RayTracingStats struct {
 	DirectionalShadows, LocalShadows, Denoised                  bool
 	LocalLights, AnimatedInstances, BLASRefits, MaskedInstances int
 	HistoryBytes, MaskBytes                                     uint64
+	// MotionReprojection reports that the denoiser had both per-receiver
+	// motion and valid history. Individual taps may still be rejected.
+	MotionReprojection bool
+	// TraceWidth and TraceHeight exclude unused rows and columns when
+	// temporal upscaling is active. OutputBytes reports the full allocation.
+	TraceWidth, TraceHeight uint32
 }
 
 type rayRenderer struct {
@@ -192,15 +198,19 @@ func (r *rayRenderer) publish(dispatched, indirect bool) {
 	r.stats.DirectionalShadows = dispatched && r.effects.directional
 	r.stats.LocalShadows = dispatched && r.effects.local
 	r.stats.Denoised = dispatched && r.effects.filtered
+	r.stats.MotionReprojection = dispatched && r.effects.motionReprojection
 	r.stats.AnimatedInstances, r.stats.BLASRefits = s.AnimatedInstances, s.BLASRefits
 	r.stats.MaskedInstances, r.stats.MaskBytes = r.masks.count, uint64(len(r.masks.words))*4
 	if dispatched {
+		r.stats.TraceWidth, r.stats.TraceHeight = r.effects.region.ImageExtent.Width, r.effects.region.ImageExtent.Height
 		r.stats.LocalLights, r.stats.HistoryBytes = r.effects.lightCount, r.effects.historyBytes
 	}
 	if indirect {
+		r.stats.TraceWidth, r.stats.TraceHeight = r.indirect.region.ImageExtent.Width, r.indirect.region.ImageExtent.Height
 		r.stats.Reflections, r.stats.GlobalIllumination = r.settings.Reflections, r.settings.GlobalIllumination
 		r.stats.DedicatedPipeline = r.indirect.pipelineActive
 		r.stats.Denoised = r.stats.Denoised || r.indirect.filtered
+		r.stats.MotionReprojection = r.stats.MotionReprojection || r.indirect.motionReprojection
 		r.stats.Materials, r.stats.MaterialBytes = r.materials.count, r.materials.bytes
 		r.stats.IndirectHistoryBytes = r.indirect.historyBytes
 		if r.indirect.output != nil {

@@ -76,7 +76,8 @@ func motionPalettes(state *DrawInstanceViewState) []byte {
 	return data[:at]
 }
 
-func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, hasHistory bool, deform deformMotionSample) {
+func (m *skinnedMotionFrame) capture(key rigidMotionKey, state *DrawInstanceViewState, hasHistory bool, deform deformMotionSample) {
+	mesh := key.mesh
 	n := state.visibleCount
 	data := motionPalettes(state)
 	if data == nil {
@@ -91,7 +92,7 @@ func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, h
 	m.pending.joints = append(m.pending.joints, joints...)
 	for i, instance := range state.visible[:n] {
 		count := int(binary.NativeEndian.Uint32(data[i*jointHeaderSize+4:]))
-		key := rigidMotionKey{instance.Base(), mesh, mesh.topologyRevision}
+		key.instance = instance.Base()
 		current := m.pending.joints[start : start+count]
 		start += count
 		m.pending.poses[key] = current

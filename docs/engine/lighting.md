@@ -35,11 +35,28 @@ For wind-bent leaves, cloth or procedural animation, create a mesh once with `ca
 
 Newly visible instances, replacement meshes, the first tracked vertex edit and skeletons whose joint count changes start with fresh samples. The resolve rejects incompatible depths and old moving samples on newly exposed background. Call `view.ResetTemporalHistory()` for discontinuities such as teleports or a stage replacement.
 
-For GPU displacement, Material Studio builds a motion shader for opaque and masked graphs with a vertex `position` output. Each view evaluates the displacement at the current and last submitted shader times with the corresponding camera position, parameter values and bone poses. Rebuild older graphs to add the shader. Handwritten shaders can supply a [motion companion](material_runtime.md#gpu-vertex-displacement).
+For GPU displacement, Material Studio builds a motion shader for opaque and masked graphs with a vertex `position` output. Each view evaluates displacement at the current and last submitted shader times with the corresponding camera position, lights, parameter values and bone poses. Rebuild older graphs to add the shader. Handwritten shaders can supply a [motion companion](material_runtime.md#gpu-vertex-displacement).
 
-Masked surfaces use the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and shaders without motion support still rely on camera reprojection. Changes to textures, UVs or opacity alone do not produce vertex motion. Cinematic particles keep their separate velocity pass.
+Masked surfaces use the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and shaders without motion support still rely on camera reprojection. Replacing or writing a tracked texture starts fresh samples on affected instances. There is no copy of the old texels to reconstruct their movement.
+
+Weighted transparency can mix several moving surfaces at one pixel. The HDR resolve uses the current sample where a transparent layer covers the pixel or has just left it. This prevents trails but can leave some aliasing on translucent edges. Stationary editor panes can still average display samples for unchanged Basic, PBR and unlit glass. Cinematic particles with explicit velocities keep their separate reprojection path.
 
 Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated. Each view uploads 128 bytes per rigid motion draw instance or 80 bytes per skinned instance plus 64 bytes per joint for each supplied pose. Deformation adds 16 bytes per changed mesh vertex per view, shared across instances. An unskinned deforming draw uses two model matrices and the 80-byte header and camera data. The CPU retains local positions after a tracked mesh is edited, with two reusable pose buffers per view.
+
+### Temporal upscaling
+
+On a perspective HDR view with a sky, enable temporal AA and choose a per-axis raster scale. For example, a 1920 × 1080 output at 0.75 renders the scene at 1440 × 810.
+
+```go
+view.SetTemporalAA(true)
+if err := view.SetTemporalScale(.75); err != nil {
+    return err
+}
+```
+
+`RenderViewOptions.TemporalScale` accepts 0.5 through 1. Zero uses the native default. Changing scale resets history. Pausing TAA temporarily restores native rendering. Each output pixel combines a jittered neighborhood with motion-compensated, depth-tested history. The ray passes also trace and denoise at the reduced size. Camera effects, composition and UI retain the output grid.
+
+This saves scene shading work while retaining full-size attachments and history allocations. The full-resolution depth pyramid and extra stationary editor sample window are bypassed during upscaling. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
 
 ## Rays
 
@@ -57,6 +74,8 @@ The **Rays** footer shows the latest instance counts and local lights. When GPU 
 **Advanced** adds reflections and global illumination to Medium. The other presets keep both off. Set each effect's reach and strength independently. Strength must be above zero and at most 4. Clear its checkbox to disable it. **Max roughness** skips reflections on rougher surfaces. The separate indirect sample count sets 1–4 samples per enabled effect per pixel. Start with 1 and denoising on. See [how secondary hits are shaded](ray_tracing.md#reflections-and-global-illumination) for material limits.
 
 **View range** limits which surfaces receive the effects. **Shadow reach** controls directional ray length. Adjust **Sun radius** in radians and **Light radius** in metres to vary softness. Contact shadows and ambient occlusion have separate reach controls. Samples and maximum lights each accept 1 through 8. When denoising, higher **History** weights give previous frames more influence.
+
+With temporal AA enabled, both ray denoisers follow the motion of supported opaque and masked surfaces. A moving shadow or reflection can still change on a stationary surface. Reduce **History** if changes in lighting take too long to settle. Temporal upscaling reduces the number of traced pixels before the view returns to display resolution. See [ray tracing](ray_tracing.md) for rejection rules and memory costs.
 
 In automation, setting `quality` loads a full preset before other fields are applied. Use `"off"` to disable tracing or `"low"`, `"medium"`, `"high"` or `"advanced"` to enable it. Omit `quality` to preserve previous edits. The following draft affects only Windows.
 

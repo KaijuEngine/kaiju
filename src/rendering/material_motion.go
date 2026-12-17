@@ -90,14 +90,14 @@ func (d *MaterialData) compileNativeMotion(db assets.Database, device *GPUDevice
 	if err != nil {
 		return nil, err
 	}
-	// Native modules can depend on either input without graph metadata.
-	if err := root.compileMotion(db, device, motion, true, true); err != nil {
+	// Native modules can depend on any of these inputs without graph metadata.
+	if err := root.compileMotion(db, device, motion, true, true, true); err != nil {
 		return nil, err
 	}
 	return root, nil
 }
 
-func (m *Material) compileMotion(db assets.Database, device *GPUDevice, sd ShaderData, time, view bool) error {
+func (m *Material) compileMotion(db assets.Database, device *GPUDevice, sd ShaderData, time, view, light bool) error {
 	if m.renderPass.construction.Name != "opaque" || !m.pipelineInfo.DepthStencil.DepthWriteEnable {
 		return fmt.Errorf("%s: motion requires an opaque depth-writing surface", sd.Name)
 	}
@@ -106,7 +106,7 @@ func (m *Material) compileMotion(db assets.Database, device *GPUDevice, sd Shade
 	if err != nil {
 		return err
 	}
-	v.Id, v.motionTime, v.motionView = sd.Name, time, view
+	v.Id, v.motionTime, v.motionView, v.motionLight = sd.Name, time, view, light
 	m.motionVariant = v
 	return nil
 }

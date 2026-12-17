@@ -63,6 +63,7 @@ type RenderViewOptions struct {
 	ClusteredLighting   bool
 	TemporalAA          bool
 	TemporalAAPaused    bool
+	TemporalScale       matrix.Float // Per-axis raster scale for TAA. Zero uses native resolution.
 	ShaderTime          matrix.Float
 	OverrideShaderTime  bool
 	temporalRevision    uint64
@@ -272,6 +273,29 @@ func (v *RenderView) SetTemporalAA(enabled bool) {
 		v.options.TemporalAA = enabled
 		v.options.temporalRevision++
 	}
+}
+
+// SetTemporalScale chooses an internal resolution for temporal reconstruction.
+// Scales from 0.5 through 1 are supported. Zero restores the native default.
+// The setting only affects eligible views with temporal AA enabled.
+func (v *RenderView) SetTemporalScale(scale matrix.Float) error {
+	if err := validateTemporalScale(scale); err != nil {
+		return err
+	}
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if v.options.TemporalScale != scale {
+		v.options.TemporalScale = scale
+		v.options.temporalRevision++
+	}
+	return nil
+}
+
+func validateTemporalScale(scale matrix.Float) error {
+	if scale != 0 && !(scale >= .5 && scale <= 1) {
+		return errors.New("temporal scale must be zero or between 0.5 and 1")
+	}
+	return nil
 }
 
 // SetTemporalAAPaused temporarily renders the current sample without jitter
@@ -598,6 +622,9 @@ func (m *RenderViewManager) ensureLocked() {
 }
 
 func validateRenderViewOptions(options RenderViewOptions) error {
+	if err := validateTemporalScale(options.TemporalScale); err != nil {
+		return err
+	}
 	if options.Lighting.MemoryMiB != 0 {
 		if err := options.Lighting.Validate(); err != nil {
 			return err

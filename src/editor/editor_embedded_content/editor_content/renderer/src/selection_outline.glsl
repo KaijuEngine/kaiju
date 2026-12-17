@@ -34,8 +34,8 @@ uint selectionKey(uint flags) {
 #include "camera_scene.glsl"
 
 bool isCoplanar(vec4 aPos, ivec2 aTexel, vec4 bPos, ivec2 bTexel) {
-	vec3 aNml = texelFetch(textures[2], aTexel, 0).xyz;
-	vec3 bNml = texelFetch(textures[2], bTexel, 0).xyz;
+	vec3 aNml = texelFetch(textures[2], sceneTexel(aTexel), 0).xyz;
+	vec3 bNml = texelFetch(textures[2], sceneTexel(bTexel), 0).xyz;
 	float tolerance = max(cameraDepth(aPos), cameraDepth(bPos)) * depthTolerance;
 	vec3 delta = bPos.xyz - aPos.xyz;
 	return abs(dot(aNml, delta)) <= tolerance && abs(dot(bNml, delta)) <= tolerance;
@@ -68,7 +68,7 @@ float selectionCoverage(ivec2 texel, ivec2 gBufferMax, vec4 centerPos) {
 				continue;
 			}
 			ivec2 neighborTexel = clamp(texel + ivec2(x, y), ivec2(0), gBufferMax);
-			vec4 neighborPos = texelFetch(textures[1], neighborTexel, 0);
+			vec4 neighborPos = texelFetch(textures[1], sceneTexel(neighborTexel), 0);
 			uint neighborKey = selectionKey(gBufferFlags(neighborPos));
 			if (neighborKey == centerKey) {
 				continue;

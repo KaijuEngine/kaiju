@@ -1,15 +1,32 @@
 #version 450
 
 layout(local_size_x=8,local_size_y=8) in;
-layout(binding=0) uniform sampler2D scene[4];
+layout(binding=0) uniform sampler2D scene[5];
 layout(std430,binding=1) readonly buffer Previous { uint history[]; };
 layout(std430,binding=2) writeonly buffer Resolved { uint outputWords[]; };
 layout(push_constant) uniform Temporal {
 	mat4 previousVP;
 	vec4 cameraDepth;
 	vec4 jitter; // current.xy and previous.zw raster offsets in pixels
-	uint valid; // 0 reset, 1 camera motion, 2 stationary, 3 objects only, bit 2 particles, bit 3 rigid velocities
+	uint valid; // 0 reset, 1 camera motion, 2 stationary, 3 objects only, bit 2 particles, bit 3 rigid velocities, bit 4 OIT
+	uint raster; // reduced width | height << 16, or zero at native resolution
 };
+
+// Weighted OIT revealage starts at one and accumulates (1 - alpha). The
+// underlying opaque position cannot describe motion of the blended layers.
+bool reactiveCoverage(ivec2 p) {
+	return (valid & 16u) != 0u && texelFetch(scene[4], p, 0).r < 1.0;
+}
+
+// Keep two flags in the low mantissa bits of private depth history. Mark
+// coverage even on a reset so departing layers cannot leave a trail.
+uint taggedDepth(float depth, bool rigid, bool reactive) {
+	return (floatBitsToUint(depth) & ~3u) | uint(rigid) | (uint(reactive) << 1u);
+}
+
+bool reactiveHistory(uint bits) {
+	return (bits & 2u) != 0u;
+}
 
 // On a stationary camera, a texel collects the eight different subpixel
 // samples of its own footprint. A depth test here would discard exactly the
@@ -25,7 +42,6 @@ vec4 clipHistory(ivec2 p, ivec2 size, vec4 current, vec4 prior, float reuse) {
 		for (int x = -1; x <= 1; ++x) {
 			ivec2 tap = clamp(p + ivec2(x,y), ivec2(0), size - 1);
 			vec4 c = texelFetch(scene[0], tap, 0);
-			if (c.a == 0.0) c.rgb = vec3(0);
 			lo = min(lo, c);
 			hi = max(hi, c);
 		}
@@ -65,11 +81,11 @@ vec3 previousRaster(ivec2 p, ivec2 size, vec4 position, out bool rigid) {
 	return vec3((clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5, clip.w);
 }
 
-// The low mantissa bit of private depth history tags moving geometry. Reject
+// The lowest mantissa bit of private depth history tags moving geometry. Reject
 // newly uncovered background even when the old occluder was close enough
 // to pass depth tolerance. A moving object can have been still last frame.
 bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
-	return (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
+	return reactiveHistory(bits) || (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
 }
 
 // Interior radiance on a moving object follows its pixel footprint. Remove
@@ -85,7 +101,7 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 	if (!rigid && (valid & 3u) == 3u) {
 		int i = p.y * size.x + p.x;
 		uint bits = history[2 * size.x * size.y + i];
-		float z = uintBitsToFloat(bits & ~1u);
+		float z = uintBitsToFloat(bits & ~3u);
 		if (z <= 0.0 || rejectsHistory(bits, z, previous.z, false)) return current;
 		float error = abs(z - previous.z);
 		float tolerance = max(0.0001, previous.z * 0.0001);
@@ -116,7 +132,7 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, ve
 			ivec2 tap = clamp(base + ivec2(x,y), ivec2(0), size - 1);
 			int i = tap.y * size.x + tap.x;
 			uint bits = history[2 * size.x * size.y + i];
-			float depth = uintBitsToFloat(bits & ~1u);
+			float depth = uintBitsToFloat(bits & ~3u);
 			if (depth <= 0.0 || rejectsHistory(bits, depth, previous.z, rigid)) continue;
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 prior = historyColor(i);
@@ -145,11 +161,11 @@ vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, bool 
 			ivec2 tap = min(base + ivec2(x,y), size-1);
 			int i = tap.y * size.x + tap.x;
 			uint bits = history[2 * size.x * size.y + i];
-			float depth = abs(uintBitsToFloat(bits & ~1u));
+			float depth = abs(uintBitsToFloat(bits & ~3u));
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 sampleColor = historyColor(i);
 			// A zero depth with nonzero color can also be an OIT layer.
-			if (depth == 0.0 ? sampleColor.a != 0.0 : rejectsHistory(bits, depth, z, rigid)) {
+			if (depth == 0.0 ? (reactiveHistory(bits) || sampleColor.a != 0.0) : rejectsHistory(bits, depth, z, rigid)) {
 				prior += w * current;
 			} else {
 				prior += w * sampleColor;
@@ -172,7 +188,7 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth,
 	rigid = false;
 	bool hit = depth > 0.0;
 	// OIT without an opaque surface has no reliable camera velocity.
-	if (!hit && current.a != 0.0) return current;
+	if (!hit && any(notEqual(current, vec4(0)))) return current;
 	vec3 lo = vec3(65504.0), hi = vec3(-65504.0);
 	ivec2 donor = p;
 	float nearest = 5.0;
@@ -196,7 +212,7 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth,
 				covered += weight;
 				// Match processFinalColor's opaque cutoff. Interpolated
 				// alpha can round just below one on a tilted surface.
-				transparent = transparent || color.a < 0.999;
+				transparent = transparent || color.a < 0.999 || reactiveCoverage(tap);
 				float d = dot(dist,dist);
 				if (d < nearest) {
 					nearest = d;
@@ -232,12 +248,19 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth,
 	return silhouette(p, size, spatial, velocity, previous.z, rigid, lo, hi);
 }
 
+#include "temporal_upscale.glsl"
+
 void main() {
 	ivec2 p = ivec2(gl_GlobalInvocationID.xy);
 	ivec2 size = textureSize(scene[0], 0);
 	if (any(greaterThanEqual(p, size))) return;
+	if (raster != 0u) {
+		upscale(p, size, ivec2(raster & 65535u, raster >> 16u));
+		return;
+	}
 	vec4 color = texelFetch(scene[0], p, 0);
-	if (color.a == 0.0) color.rgb = vec3(0);
+	// HDR sky views clear to transparent black. Preserve additive light
+	// over the sky even when no surface contributed alpha.
 	vec4 position = texelFetch(scene[1], p, 0);
 	float depth = 0.0;
 	vec4 motion = vec4(0);
@@ -248,10 +271,13 @@ void main() {
 	}
 	int i = p.y * size.x + p.x;
 	bool rigid = false;
+	bool reactive = reactiveCoverage(p);
 	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
-	else if ((valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid);
-	else if ((valid & 3u) == 2u) color = clipHistory(p, size, color, historyColor(i), 0.875);
+	else if (!reactive && (valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid);
+	else if (!reactive && (valid & 3u) == 2u && !reactiveHistory(history[2*size.x*size.y+i])) {
+		color = clipHistory(p, size, color, historyColor(i), 0.875);
+	}
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);
-	outputWords[2*size.x*size.y+i] = (floatBitsToUint(depth) & ~1u) | uint(rigid);
+	outputWords[2*size.x*size.y+i] = taggedDepth(depth, rigid, reactive);
 }

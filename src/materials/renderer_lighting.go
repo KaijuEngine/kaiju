@@ -6,9 +6,17 @@ package materials
 // zeroed holes in GlobalShaderData. Incident direction remains defined in
 // unlit scenes even though the incident radiance is zero.
 const meshLight = `struct KaijuLight { vec3 direction; vec3 intensity; };
+#ifdef KAIJU_MOTION_LIGHT
+KaijuLight incidentLight(vec3 p, uint recordBase) {
+#else
 KaijuLight incidentLight(vec3 p) {
+#endif
     for (int i = 0; i < MAX_LIGHTS; ++i) {
+#ifdef KAIJU_MOTION_LIGHT
+        LightInfo l = motionLight(recordBase, uint(i));
+#else
         LightInfo l = lightInfos[i];
+#endif
         if (l.intensity <= 0.0) continue;
         vec3 delta = l.type == 0 ? -l.direction : l.position - p;
         float d = length(delta);

@@ -38,14 +38,14 @@ void main() {
 	// lighting and sky ray aligned. Never displace UI or editor overlays.
 	vec2 uv = fragTexCoords;
 	if (fragColor.a > 1.5) {
-		vec2 offset = texelFetch(textures[3], texel, 0).rg;
+		vec2 offset = texelFetch(textures[3], sceneTexel(texel), 0).rg;
 		vec2 pixel = clamp(gl_FragCoord.xy + clamp(offset, -64., 64.),
 		                   vec2(.5), vec2(gBufferMax) + .5);
 		texel = ivec2(pixel);
 		uv = pixel / vec2(gBufferMax + 1);
 	}
 #endif
-	vec4 centerPos = texelFetch(textures[1], texel, 0);
+	vec4 centerPos = texelFetch(textures[1], sceneTexel(texel), 0);
 	// The integer part selects the display image. A nonzero fraction
 	// gives the number of stationary samples in the trailing outline mask.
 	int samples = int(fract(postLens.w) * 16.0);
@@ -86,7 +86,7 @@ void main() {
 					outColor = vec4(mix(cascadeTint(centerPos),clamp(sceneColor.rgb,0.0,1.0),0.32),1.0);
 					return;
 				}
-				vec4 n = texelFetch(textures[2], texel, 0);
+				vec4 n = texelFetch(textures[2], sceneTexel(texel), 0);
 				float shade = contactShadow(centerPos.xyz,n.xyz,-control-2.0,gBufferMax+1);
 				outColor = vec4(vec3(1.0-shade),1.0);
 				return;

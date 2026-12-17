@@ -218,14 +218,14 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		u.Post.Runtime[2] = matrix.Float(prefix)
 		if r.meter {
 			p.push.meter = 1
-			u.Post.Runtime[0] = 1
+			u.Post.Runtime[0] = max(1, -u.Post.Runtime[0])
 			if valid {
 				p.push.blend = matrix.Clamp(3*(u.Time-p.lastTime), 0, 1)
 			}
 		}
 		gx, gy := 1, 1
 		if r.bloom {
-			u.Post.Runtime[1] = 1
+			u.Post.Runtime[1] = max(1, -u.Post.Runtime[1])
 			gx += (w + 7) / 8
 			gy = (h + 7) / 8
 		}
@@ -247,5 +247,5 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 	p.recorded = true
 	p.lastTime = u.Time
 	p.last = r
-	p.last.meter = u.Post.Runtime[0] != 0
+	p.last.meter = u.Post.Runtime[0] > 0
 }

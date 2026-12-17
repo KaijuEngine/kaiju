@@ -73,7 +73,7 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	}
 	if b.Motion {
 		if ok, _, _ := p.VertexMotion(); !ok {
-			return nil, problem("outputs/position", "motion requires a vertex position independent of lighting")
+			return nil, problem("outputs/position", "motion requires a valid vertex position")
 		}
 	}
 	fragment := p.Modules[1]
@@ -378,6 +378,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		e.noiseHelpers()
 	}
 	if (e.Stage == Fragment && e.DiagnosticOutput != nil) || slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "light" }) {
+		if e.Motion {
+			e.write("#include \"motion_light.glsl\"")
+		}
 		e.block(meshLight)
 	}
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return (i.Op == "sample" || i.Op == "sample_level") && i.Type == Color }) {
@@ -475,6 +478,9 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 		}
 		return "time", nil
 	case "light":
+		if e.Motion {
+			return "incidentLight(" + pos + ", recordBase)", nil
+		}
 		return "incidentLight(" + pos + ")", nil
 	case "scene_color":
 		return callExpr("textureLod", "sceneColor", args[0], "0.0") + ".rgb", nil

@@ -65,6 +65,13 @@ func (c *vfxCompute) bindVFXDepth(g *GPUDevice, view RenderViewFrame, set vk.Des
 	for i := range 8 {
 		h.curve[7+i].Reserved = [2]matrix.Float{vp[2*i], vp[2*i+1]}
 	}
+	// Match the viewport used to rasterize this projection. A pane's
+	// display size can differ from both the attachment and raster sizes.
+	w, height := tex.Width, tex.Height
+	if u.temporal.upscaling() {
+		w, height = u.temporal.rasterSize()
+	}
+	h.curve[15].Reserved = [2]matrix.Float{matrix.Float(w), matrix.Float(height)}
 	batch := &g.Painter.drawScratch.descriptors
 	batch.addImages(set, 3, vc.DescriptorTypeCombinedImageSampler, 1)[0] =
 		imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))

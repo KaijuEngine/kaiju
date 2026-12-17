@@ -6,6 +6,8 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/spirv"
 )
 
 func shaderMotionGroup() DrawInstanceGroup {
@@ -109,4 +111,119 @@ func TestShaderMotionFreshAndViewInputs(t *testing.T) {
 	m.submitted()
 	state.geometry.culled = false
 	capture(2, true)
+}
+
+func TestShaderMotionSubmittedLights(t *testing.T) {
+	// motion_light.glsl reads seven uvec4 words per GPULightInfo.
+	var l GPULightInfo
+	if unsafe.Sizeof(l) != 112 || unsafe.Offsetof(l.Position) != 0 || unsafe.Offsetof(l.Intensity) != 12 ||
+		unsafe.Offsetof(l.Direction) != 16 || unsafe.Offsetof(l.Cutoff) != 28 ||
+		unsafe.Offsetof(l.Ambient) != 32 || unsafe.Offsetof(l.OuterCutoff) != 44 ||
+		unsafe.Offsetof(l.Diffuse) != 48 || unsafe.Offsetof(l.Constant) != 60 ||
+		unsafe.Offsetof(l.Specular) != 64 || unsafe.Offsetof(l.Linear) != 76 ||
+		unsafe.Offsetof(l.Quadratic) != 80 || unsafe.Offsetof(l.NearPlane) != 84 ||
+		unsafe.Offsetof(l.FarPlane) != 88 || unsafe.Offsetof(l.Type) != 92 ||
+		unsafe.Offsetof(l.ShadowIndex) != 96 || unsafe.Offsetof(l.ClusterRange) != 100 {
+		t.Fatal("shader motion light layout changed")
+	}
+	g := shaderMotionGroup()
+	g.AddInstance(newTestDrawInstance())
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{TemporalAA: true}, 0))
+	g.CaptureDataForView(LightsForRender{}, view)
+	state := g.viewStateForView(view.Key())
+	var m rigidMotionFrame
+	c := &m.custom
+	var lights [MaxLocalLights]GPULightInfo
+	capture := func(intensity float32) {
+		m.reset()
+		lights[3] = GPULightInfo{Intensity: intensity, Direction: matrix.Vec3{1, 2, 3}, Type: int32(LightTypeSpot)}
+		c.captureLights(&lights)
+		m.capture(&g, state, true)
+	}
+	capture(5)
+	submitted := lights
+	m.submitted()
+	capture(7)
+	if m.hasChanges() {
+		t.Fatal("light change triggered a draw for a shader independent of lighting")
+	}
+	g.MaterialInstance.motionVariant.motionLight = true
+	capture(8) // discard this recording
+	capture(9)
+	if len(c.draws) != 2 || !c.uploadLights {
+		t.Fatal("light-only displacement did not schedule both draws")
+	}
+	const size = (5 + 2*(2+2*6) + 7*MaxLocalLights) * 16
+	if c.uploadSize(size) != size || c.uploadSize(size-1) != 0 {
+		t.Fatal("expected one shared light array within the storage limit")
+	}
+	dst := make([]byte, size)
+	vp := matrix.Mat4Identity()
+	c.pack(dst, vp)
+	for i := range c.draws {
+		header := dst[shaderMotionPrefix+i*2*jointHeaderSize:]
+		base := binary.NativeEndian.Uint32(header[20:])
+		if base != 9 || *(*[MaxLocalLights]GPULightInfo)(unsafe.Pointer(&dst[base*16])) != submitted {
+			t.Fatal("light offset or previous submitted lighting was lost")
+		}
+	}
+	m.submitted()
+	capture(9)
+	if m.hasChanges() || c.uploadLights {
+		t.Fatal("unchanged lights still scheduled motion")
+	}
+	if n := testing.AllocsPerRun(100, func() {
+		capture(lights[3].Intensity + 1)
+		c.pack(dst, vp)
+		m.submitted()
+	}); n != 0 {
+		t.Fatalf("steady state allocated %g times", n)
+	}
+}
+
+func TestMotionInPlaceTextureUpdates(t *testing.T) {
+	for _, kind := range []string{"rigid", "skinned", "programmable"} {
+		t.Run(kind, func(t *testing.T) {
+			g := rigidGroup()
+			switch kind {
+			case "rigid":
+				g.AddInstance(newTestDrawInstance())
+			case "skinned":
+				g = skinnedMotionGroup(t, "pbr_skinned", 1)
+			case "programmable":
+				g = shaderMotionGroup()
+				g.MaterialInstance.motionVariant.Shader.data.LayoutGroups[0].Layouts = []ShaderLayout{
+					{Binding: 1, Count: 1, Kind: spirv.CombinedImageSampler},
+				}
+			}
+			texture := &Texture{}
+			g.MaterialInstance.Textures = []*Texture{texture}
+			view := newRenderViewFrame(newRenderView(RenderViewOptions{TemporalAA: true}, 0))
+			g.CaptureDataForView(LightsForRender{}, view)
+			state := g.viewStateForView(view.Key())
+			state.imageInfos = make([]gpu_types.DescriptorImageInfo, 1)
+			var m rigidMotionFrame
+			m.capture(&g, state, false)
+			m.submitted()
+			m.capture(&g, state, true)
+			if m.hasChanges() {
+				t.Fatal("unchanged texture lost its history")
+			}
+			texture.contentRevision++
+			for range 2 { // Discard the first recording and retry.
+				m.reset()
+				m.capture(&g, state, true)
+				if !(len(m.draws) == 1 && m.draws[0].fresh ||
+					len(m.skin.draws) == 1 && m.skin.draws[0].fresh ||
+					len(m.custom.draws) == 1 && len(m.custom.draws[0].previous.record) == 0) {
+					t.Fatal("reused history after an in-place texture update")
+				}
+			}
+			m.submitted()
+			m.capture(&g, state, true)
+			if m.hasChanges() {
+				t.Fatal("texture revision did not settle after successful submission")
+			}
+		})
+	}
 }

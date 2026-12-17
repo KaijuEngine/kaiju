@@ -69,10 +69,10 @@ func checkRayEffectsLayout(t *testing.T, code []byte) {
 	}
 	lighting := stage.Descriptors[6].Block
 	var data rayLighting
-	if lighting == nil || lighting.End != uint64(unsafe.Sizeof(data)) || len(lighting.Type.Members) != 3 {
+	if lighting == nil || lighting.End != uint64(unsafe.Sizeof(data)) || len(lighting.Type.Members) != 5 {
 		t.Fatalf("wrong lighting block %+v", lighting)
 	}
-	for i, offset := range []uintptr{unsafe.Offsetof(data.previous), unsafe.Offsetof(data.depth), unsafe.Offsetof(data.lights)} {
+	for i, offset := range []uintptr{unsafe.Offsetof(data.previous), unsafe.Offsetof(data.depth), unsafe.Offsetof(data.lights), unsafe.Offsetof(data.raster), unsafe.Offsetof(data.jitter)} {
 		if field := lighting.Type.Members[i]; field.Offset == nil || uintptr(*field.Offset) != offset {
 			t.Fatalf("lighting member %d must start at %d", i, offset)
 		}
@@ -304,9 +304,46 @@ func TestRayHistorySubmissionAndViewport(t *testing.T) {
 	if h.samplePhase(&u, &taa, true) != taa.phase || !h.ready {
 		t.Fatal("TAA jitter broke reprojection")
 	}
+	taa.push.raster = 640 | 360<<16
+	if h.samplePhase(&u, &taa, true) != taa.phase || h.ready {
+		t.Fatal("scaled dispatch reused a different history stride")
+	}
+	h.recorded = true
+	h.submitted()
+	if h.samplePhase(&u, &taa, true) != taa.phase || !h.ready {
+		t.Fatal("scaled dispatch did not retain compatible history")
+	}
 	taa.active = false
 	if h.samplePhase(&u, &taa, false) != 0 {
 		t.Fatal("unfiltered rays should stay stable")
+	}
+}
+
+func TestRayDenoiserReceiverMotion(t *testing.T) {
+	var data rayLighting
+	var pos, motion Texture
+	motion.Width, motion.Height = 1280, 720
+	taa := gpuTemporal{active: true, width: 1280, height: 720, rigidTexture: &motion}
+	taa.push = temporalPush{valid: 3 | 16, jitter: matrix.Vec4{.25, -.3, .125, -.2}, raster: 640 | 360<<16}
+	size := taa.rasterExtent()
+	if got := data.setRaster(size.Width, size.Height, &pos, &taa, true); got != &motion ||
+		data.raster != [4]uint32{640, 360, 3, 1} || data.jitter != taa.push.jitter {
+		t.Fatalf("wrong receiver or sample grid: %v %v", data.raster, data.jitter)
+	}
+	taa.rigidTexture = nil
+	if data.setRaster(640, 360, &pos, &taa, true) != &pos || data.raster != [4]uint32{640, 360, 3, 0} {
+		t.Fatal("pure departure should still use strict background rejection")
+	}
+	taa.rigidTexture = &motion
+	if data.setRaster(640, 360, &pos, &taa, false) != &pos || data.raster != [4]uint32{640, 360} {
+		t.Fatal("unfiltered pass lost active extent or enabled motion")
+	}
+	taa.push.valid = 0
+	if data.setRaster(640, 360, &pos, &taa, true) != &pos || data.raster != [4]uint32{640, 360} || data.jitter != (matrix.Vec4{}) {
+		t.Fatal("a camera cut retained stale motion")
+	}
+	if data.setRaster(1280, 720, &pos, nil, true) != &pos || data.raster != [4]uint32{1280, 720} {
+		t.Fatal("native camera-only dispatch failed")
 	}
 }
 

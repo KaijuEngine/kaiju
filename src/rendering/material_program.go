@@ -17,13 +17,14 @@ const MaterialProgramVersion = 1
 // material asset contains just the mesh variant it requests. The three CSM
 // pipelines share one shadow program and the surface's instance record.
 type MaterialProgram struct {
-	Version    int
-	Surface    MaterialModule
-	Shadow     *MaterialModule `json:",omitempty"`
-	Picking    *MaterialModule `json:",omitempty"`
-	Motion     *MaterialModule `json:",omitempty"`
-	MotionTime bool            `json:",omitempty"`
-	MotionView bool            `json:",omitempty"`
+	Version     int
+	Surface     MaterialModule
+	Shadow      *MaterialModule `json:",omitempty"`
+	Picking     *MaterialModule `json:",omitempty"`
+	Motion      *MaterialModule `json:",omitempty"`
+	MotionTime  bool            `json:",omitempty"`
+	MotionView  bool            `json:",omitempty"`
+	MotionLight bool            `json:",omitempty"`
 }
 
 type MaterialModule struct {
@@ -82,7 +83,7 @@ func (d *MaterialData) programs() (ShaderData, ShaderData, error) {
 	var empty ShaderData
 	p := d.Program
 	if p == nil || p.Version != MaterialProgramVersion || d.Shader != "" || d.MotionShader != "" ||
-		d.CastsShadows != (p.Shadow != nil) || (p.Motion == nil && (p.MotionTime || p.MotionView)) {
+		d.CastsShadows != (p.Shadow != nil) || (p.Motion == nil && (p.MotionTime || p.MotionView || p.MotionLight)) {
 		return empty, empty, fmt.Errorf("invalid material program version, shader or shadow configuration")
 	}
 	surface, err := p.Surface.bind(false)
@@ -167,7 +168,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		if err != nil {
 			return nil, err
 		}
-		if err := root.compileMotion(db, device, sd, p.MotionTime, p.MotionView); err != nil {
+		if err := root.compileMotion(db, device, sd, p.MotionTime, p.MotionView, p.MotionLight); err != nil {
 			return nil, err
 		}
 	}
@@ -251,7 +252,7 @@ func (m *Material) reloadBatch(d MaterialData) ([]ShaderDataCompiled, error) {
 		return nil, fmt.Errorf("%s: changed motion configuration", surface.Name)
 	}
 	if v := root.motionVariant; v != nil {
-		if v.motionTime != d.Program.MotionTime || v.motionView != d.Program.MotionView {
+		if v.motionTime != d.Program.MotionTime || v.motionView != d.Program.MotionView || v.motionLight != d.Program.MotionLight {
 			return nil, fmt.Errorf("%s: changed motion inputs", surface.Name)
 		}
 		motion, err := d.motionProgram(surface)

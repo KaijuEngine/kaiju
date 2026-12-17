@@ -5,7 +5,7 @@
 // The first dispatch traces a four-channel shadow signal. Without filtering,
 // write the final result immediately and leave the scratch buffers untouched.
 layout(local_size_x=8, local_size_y=8) in;
-layout(binding=0) uniform sampler2D scene[3]; // HDR, world position + flags, world normal
+layout(binding=0) uniform sampler2D scene[4]; // HDR, world position + flags, world normal, motion
 layout(binding=1) uniform accelerationStructureEXT geometry;
 layout(std430, binding=2) writeonly buffer Resolved { uvec2 color[]; };
 layout(std430, binding=3) buffer Signal { uint raw[]; };
@@ -21,6 +21,8 @@ layout(std140, binding=6) uniform Lighting {
     mat4 previousVP;
     vec4 cameraDepth;
     LocalLight lamps[20];
+    uvec4 raster; // active extent, temporal mode, motion available
+    vec4 jitter;
 };
 layout(push_constant) uniform Settings {
     vec4 sunlight; // toward the sun, contact distance
@@ -131,11 +133,12 @@ vec4 traceSignal(ivec2 pixel, vec3 pos, vec3 n, vec2 energy) {
 
 // One word each for the visibility signal and disocclusion test. Store the
 // normal on an octahedron to leave sixteen bits for linear depth.
+vec4 unpackRaySignal(uint bits) { return unpackUnorm4x8(bits); }
 #include "ray_surface.glsl"
 
 // Cross-bilateral spatial resolve on the current surface. Clamp reprojected
 // history to that same neighborhood so moving blockers do not leave trails.
-vec4 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n) {
+vec4 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec4 motion) {
     vec4 sum = unpackUnorm4x8(raw[pixel.y * size.x + pixel.x]);
     vec4 lo = sum, hi = sum;
     float weights = 1.0;
@@ -159,17 +162,7 @@ vec4 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n) {
             hi = max(hi, value);
         }
     }
-    vec4 current = sum / weights;
-    if (filters.y > 0.0) {
-        vec4 clip = previousVP * vec4(pos, 1.0);
-        if (clip.w > 0.0 && all(lessThan(abs(clip.xy), vec2(clip.w)))) {
-            ivec2 p = min(size - 1, ivec2((clip.xy / clip.w * 0.5 + 0.5) * vec2(size)));
-            uvec2 old = history[p.y * size.x + p.x];
-            if (sameSurface(old.y, n, clip.w))
-                return mix(current, clamp(unpackUnorm4x8(old.x), lo, hi), filters.y);
-        }
-    }
-    return current;
+    return filterRayHistory(pixel, size, pos, n, motion, sum / weights, lo, hi, filters.y);
 }
 
 float indirectShadow(float material, vec4 signal) {
@@ -190,7 +183,7 @@ float indirectShadow(float material, vec4 signal) {
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = textureSize(scene[0], 0);
+    ivec2 size = ivec2(raster.xy);
     if (any(greaterThanEqual(pixel, size))) return;
     int index = pixel.y * size.x + pixel.x;
     vec4 pos = texelFetch(scene[1], pixel, 0);
@@ -203,8 +196,9 @@ void main() {
     vec3 n = receiver ? normalize(normal.xyz) : vec3(0,1,0);
     vec4 signal = vec4(0);
     if (filters.z == 2.0) {
-        if (receiver) signal = denoise(pixel, size, pos.xyz, n);
-        nextHistory[index] = receiver ? uvec2(packUnorm4x8(signal), surfaceKey(n, dot(cameraDepth, vec4(pos.xyz,1)))) : uvec2(0);
+        vec4 motion = raster.w != 0u ? texelFetch(scene[3], pixel, 0) : vec4(0);
+        if (receiver) signal = denoise(pixel, size, pos.xyz, n, motion);
+        nextHistory[index] = receiver ? uvec2(packUnorm4x8(signal), surfaceKey(n, dot(cameraDepth, vec4(pos.xyz,1)), motion.w != 0.0)) : uvec2(0);
     } else {
         if (receiver) signal = traceSignal(pixel, pos.xyz, n, energy);
         if (filters.z == 1.0) {

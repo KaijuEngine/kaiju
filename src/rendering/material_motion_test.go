@@ -68,7 +68,7 @@ func TestNativeMotionCompanion(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := mat.CreateInstance(nil).SelectRoot().motionVariant
-	if v == nil || !v.motionTime || !v.motionView || len(shaders.pendingShaders) != 2 || !slices.Contains(mat.programShaders(), v.Shader) {
+	if v == nil || !v.motionTime || !v.motionView || !v.motionLight || len(shaders.pendingShaders) != 2 || !slices.Contains(mat.programShaders(), v.Shader) {
 		t.Fatal("missing native companion or conservative motion inputs")
 	}
 	// A standalone shader edit must not sneak in an instance vertex input

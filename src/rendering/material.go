@@ -42,6 +42,7 @@ type Material struct {
 	pickingVariant            *Material
 	motionVariant             *Material
 	motionTime, motionView    bool
+	motionLight               bool
 	viewModePipelineMaterials map[RenderViewMode]*Material
 	mutex                     sync.Mutex
 	IsLit                     bool

@@ -23,7 +23,10 @@ type gpuTemporal struct {
 	next                           matrix.Mat4
 	push                           temporalPush
 	set                            vk.DescriptorSet
-	images                         [4]vk.DescriptorImageInfo
+	images                         [5]vk.DescriptorImageInfo
+	reveal                         *Texture
+	hadReveal                      bool
+	glass                          transparentMotion
 	rigid                          rigidMotionFrame
 	rigidTexture                   *Texture
 	rigidInstances                 [maxFramesInFlight]*geometryBlock
@@ -55,9 +58,26 @@ type temporalPush struct {
 	depth    matrix.Vec4
 	jitter   matrix.Vec4 // current and last submitted raster offsets, in pixels
 	valid    uint32
+	raster   uint32 // active width and height, each 16 bits. Zero means native.
 }
 
-const temporalPushBytes = 100
+const temporalPushBytes = 104
+
+func (t *gpuTemporal) upscaling() bool {
+	return t != nil && t.active && t.push.raster != 0
+}
+
+func (t *gpuTemporal) rasterSize() (int, int) {
+	if t.upscaling() {
+		return int(t.push.raster & 65535), int(t.push.raster >> 16)
+	}
+	return t.width, t.height
+}
+
+func (t *gpuTemporal) rasterExtent() vk.Extent2D {
+	w, h := t.rasterSize()
+	return vk.Extent2D{Width: uint32(w), Height: uint32(h)}
+}
 
 func (t *gpuTemporal) init(g *GPUDevice, w, h int) {
 	t.tried = true
@@ -167,9 +187,12 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 }
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
+	t.reveal = nil
+	t.glass.reset()
 	// Keep the allocations, but skip both the projection offset and the
 	// temporal dispatch. No sample from before the pause can be reused.
 	t.paused = v.Options.TemporalAAPaused
+	t.push.raster = 0
 	if t.paused {
 		t.active, t.ready, t.recorded = false, false, false
 		t.push.valid, t.phase = 0, 0
@@ -193,17 +216,28 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	offsets := [8]matrix.Vec2{{.5, 3}, {.25, 6}, {.75, 1}, {.125, 4}, {.625, 7}, {.375, 2}, {.875, 5}, {.0625, 8}}
 	offset := offsets[t.phase]
 	t.push.jitter[0], t.push.jitter[1] = offset[0]-.4453125, offset[1]/9-.5
-	u.Projection[8] -= 2 * t.push.jitter[0] / matrix.Float(t.width)
-	u.Projection[9] -= 2 * t.push.jitter[1] / matrix.Float(t.height)
+	w, h := t.width, t.height
+	if s := v.Options.TemporalScale; s >= .5 && s < 1 && w <= 65535 && h <= 65535 {
+		w, h = int(matrix.Float(w)*s+.5), int(matrix.Float(h)*s+.5)
+		if w != t.width || h != t.height {
+			t.push.raster = uint32(w) | uint32(h)<<16
+			u.ScreenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
+		}
+	}
+	u.Projection[8] -= 2 * t.push.jitter[0] / matrix.Float(w)
+	u.Projection[9] -= 2 * t.push.jitter[1] / matrix.Float(h)
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
 	t.overlayPrepared = false
 	t.motion.reset(t.push.previous, u.Time)
 	t.rigid.custom.pending.camera = matrix.Vec4{u.CameraPosition[0], u.CameraPosition[1], u.CameraPosition[2], u.Time}
+	t.rigid.custom.captureLights(&u.LightInfos)
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
 }
 
 func (t *gpuTemporal) submitted() {
+	t.hadReveal = t.recorded && t.reveal != nil
+	t.glass.previous = t.glass.current
 	t.rigid.submitted()
 	t.ready = t.recorded
 	if t.ready {
@@ -215,7 +249,13 @@ func (t *gpuTemporal) submitted() {
 }
 
 func (t *gpuTemporal) stationary() bool {
-	return t.active && t.push.valid == 2 && t.motion.texture == nil
+	if !t.active || t.push.valid != 2 || t.motion.texture != nil || t.upscaling() {
+		return false
+	}
+	if t.reveal == nil {
+		return !t.hadReveal
+	}
+	return t.hadReveal && t.glass.still()
 }
 
 func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Texture, historyOnly bool) {
@@ -231,6 +271,12 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	t.images[1] = imageInfoVk(vk.ImageView(pos.View.Handle), vk.Sampler(pos.Sampler.Handle))
 	t.images[2] = t.images[1]
 	t.images[3] = t.images[1]
+	t.images[4] = t.images[1]
+	if reveal := t.reveal; reveal != nil {
+		t.images[4] = imageInfoVk(vk.ImageView(reveal.View.Handle), vk.Sampler(reveal.Sampler.Handle))
+		t.push.valid |= 16
+		t.transitionReveal(cmd, true)
+	}
 	if m := t.rigidTexture; m != nil {
 		t.images[3] = imageInfoVk(vk.ImageView(m.View.Handle), vk.Sampler(m.Sampler.Handle))
 		t.push.valid |= 8
@@ -259,6 +305,9 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, temporalPushBytes, unsafe.Pointer(&t.push))
 	w, h := uint32(t.width), uint32(t.height)
 	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
+	if t.reveal != nil {
+		t.transitionReveal(cmd, false)
+	}
 	if historyOnly {
 		return
 	}

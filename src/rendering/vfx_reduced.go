@@ -71,7 +71,7 @@ func (r *vfxReduction) prepare(draws []ShaderDraw, view RenderViewFrame, extent 
 	if adaptive {
 		div = min(div, adaptiveVFXDivisor(area, extent))
 	}
-	r.push = [8]matrix.Float{matrix.Float(div), 0, 0, 0, proj[10], proj[11], proj[14], proj[15]}
+	r.push = [8]matrix.Float{matrix.Float(div), matrix.Float(extent.Width), matrix.Float(extent.Height), 0, proj[10], proj[11], proj[14], proj[15]}
 }
 
 func adaptiveVFXDivisor(area matrix.Float, extent vk.Extent2D) int {

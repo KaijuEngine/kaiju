@@ -48,12 +48,12 @@ vec3 applyPass(ivec2 p) {
 	vec2 pixel = vec2(p)+.5;
 	if (kernel == 0u) {
 		if (distortion != 0u) {
-			vec2 offset = texelFetch(textures[3],p,0).rg;
+			vec2 offset = texelFetch(textures[3], sceneTexel(p), 0).rg;
 			pixel = clamp(pixel+clamp(offset,-64.,64.),vec2(.5),screenSize-.5);
 		}
 		vec2 uv = pixel/screenSize;
 		vec4 scene = textureLod(textures[0],uv,0.);
-		vec4 pos = texelFetch(textures[1],ivec2(pixel),0);
+		vec4 pos = texelFetch(textures[1], sceneTexel(ivec2(pixel)), 0);
 		return resolveCamera(scene,pos,ivec2(pixel),ivec2(screenSize)-1,uv);
 	}
 	vec2 center = screenSize*.5;
@@ -131,7 +131,7 @@ void main() {
 		// Replacing the oldest phase avoids exponential shimmer at rest.
 		uint index = 2u*src + 6u*uint(screenSize.x)*uint(screenSize.y) + i;
 		uint history = params.x > 1. ? words[index] : 0u;
-		float coverage = selectionCoverage(p, ivec2(screenSize)-1, texelFetch(textures[1],p,0));
+		float coverage = selectionCoverage(p, ivec2(screenSize)-1, texelFetch(textures[1], sceneTexel(p), 0));
 		words[index] = (history << 4u) | uint(round(coverage * 15.));
 	}
 	words[2u*(dst+i)] = packHalf2x16(c.rg);

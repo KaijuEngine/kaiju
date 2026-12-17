@@ -23,13 +23,13 @@ type shaderMotionKey struct {
 type shaderMotionSample struct {
 	record, joints []byte
 	revision       uint32
-	textures       DescriptorWriteSignature
 }
 
 type shaderMotionPoses struct {
-	camera matrix.Vec4 // xyz and shader time
-	poses  map[shaderMotionKey]shaderMotionSample
-	data   []byte
+	camera    matrix.Vec4 // xyz and shader time
+	lightSlot int
+	poses     map[shaderMotionKey]shaderMotionSample
+	data      []byte
 }
 
 type shaderMotionDraw struct {
@@ -45,6 +45,9 @@ type shaderMotionBatch struct {
 
 type shaderMotionFrame struct {
 	previous, pending shaderMotionPoses
+	lights            [2][MaxLocalLights]GPULightInfo
+	lightsChanged     bool
+	uploadLights      bool
 	draws             []shaderMotionDraw
 	batches           []shaderMotionBatch
 	images            []gpu_types.DescriptorImageInfo
@@ -60,13 +63,23 @@ func (m *shaderMotionFrame) reset() {
 	m.batches = m.batches[:0]
 	m.images = m.images[:0]
 	m.invalid = false
+	m.lightsChanged = false
+	m.uploadLights = false
+}
+
+// Keep the last submitted array until the poses swap. A discarded recording
+// can overwrite the other slot without changing the source for reprojection.
+func (m *shaderMotionFrame) captureLights(lights *[MaxLocalLights]GPULightInfo) {
+	m.lightsChanged = *lights != m.lights[m.previous.lightSlot]
+	m.pending.lightSlot = m.previous.lightSlot ^ 1
+	m.lights[m.pending.lightSlot] = *lights
 }
 
 func (m *shaderMotionFrame) hasChanges() bool {
 	return m.invalid || len(m.draws) != 0 || len(m.previous.poses) != len(m.pending.poses)
 }
 
-func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, history bool) {
+func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, history bool, base rigidMotionKey) {
 	surface := group.MaterialInstance
 	shader := &surface.Shader.data
 	layout := shader.InstanceLayout
@@ -88,19 +101,15 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 		return
 	}
 	images := state.imageInfos[:n]
-	signature := NewDescriptorWriteSignature()
-	for _, image := range images {
-		signature.AddHandle(image.ImageView.GpuHandle)
-		signature.AddHandle(image.Sampler.GpuHandle)
-	}
 	p := &m.pending
 	if p.poses == nil {
 		p.poses = make(map[shaderMotionKey]shaderMotionSample, state.visibleCount)
 	}
 	a, b := p.camera, m.previous.camera
-	animated := companion.motionTime && a[3] != b[3] || companion.motionView && (a[0] != b[0] || a[1] != b[1] || a[2] != b[2])
+	lightChanged := companion.motionLight && m.lightsChanged
+	animated := lightChanged || companion.motionTime && a[3] != b[3] || companion.motionView && (a[0] != b[0] || a[1] != b[1] || a[2] != b[2])
 	mesh := group.Mesh
-	key := shaderMotionKey{rigidMotionKey: rigidMotionKey{mesh: mesh, topology: mesh.topologyRevision}, material: surface, vertex: companion.Shader.data.SelectLayout("Vertex")}
+	key := shaderMotionKey{rigidMotionKey: base, material: surface, vertex: companion.Shader.data.SelectLayout("Vertex")}
 	first := len(m.draws)
 	for i, instance := range state.visible[:state.visibleCount] {
 		key.instance = instance.Base()
@@ -116,7 +125,7 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 		for j, attr := range layout.Attributes[4:] {
 			copy(record[mat4Size+j*jointHeaderSize:], raw[attr.Offset:attr.Offset+defTypes[attr.Type].size])
 		}
-		current := shaderMotionSample{record: record, revision: mesh.geometryRevision, textures: signature}
+		current := shaderMotionSample{record: record, revision: mesh.geometryRevision}
 		if palettes != nil {
 			header := palettes[i*jointHeaderSize:]
 			count := int(binary.NativeEndian.Uint32(header[4:]))
@@ -132,9 +141,8 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 			continue
 		}
 		prev := m.previous.poses[key]
-		// Both evaluations use today's vertex stream and texture descriptors.
-		// Reject history when either source has been replaced.
-		if prev.revision != current.revision || prev.textures != signature ||
+		// Both evaluations use today's vertex stream.
+		if prev.revision != current.revision ||
 			len(prev.record) != len(record) || len(prev.joints) != len(current.joints) {
 			prev = shaderMotionSample{}
 		} else if !animated && bytes.Equal(record, prev.record) && bytes.Equal(current.joints, prev.joints) {
@@ -143,6 +151,7 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 		m.draws = append(m.draws, shaderMotionDraw{current, prev})
 	}
 	if count := len(m.draws) - first; count > 0 {
+		m.uploadLights = m.uploadLights || lightChanged
 		at := len(m.images)
 		m.images = append(m.images, images...)
 		m.batches = append(m.batches, shaderMotionBatch{companion, mesh, first, count, m.images[at:]})
@@ -155,6 +164,9 @@ const shaderMotionPrefix = mat4Size + jointHeaderSize
 
 func (m *shaderMotionFrame) uploadSize(limit uint32) int {
 	size := uint64(shaderMotionPrefix) + uint64(len(m.draws))*2*jointHeaderSize
+	if m.uploadLights {
+		size += uint64(unsafe.Sizeof(m.lights[0]))
+	}
 	for i := range m.draws {
 		d := &m.draws[i]
 		size += uint64(len(d.current.record) + len(d.previous.record) + len(d.current.joints) + len(d.previous.joints))
@@ -177,6 +189,11 @@ func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
 		at += copy(dst[at:], data)
 		return offset
 	}
+	var lightOffset uint32
+	if m.uploadLights {
+		lights := &m.lights[m.previous.lightSlot]
+		lightOffset = write(unsafe.Slice((*byte)(unsafe.Pointer(lights)), int(unsafe.Sizeof(*lights))))
+	}
 	for i := range m.draws {
 		d := &m.draws[i]
 		h := dst[shaderMotionPrefix+i*2*jointHeaderSize:][:2*jointHeaderSize]
@@ -186,5 +203,6 @@ func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
 		binary.NativeEndian.PutUint32(h[8:], write(d.current.joints))
 		binary.NativeEndian.PutUint32(h[12:], uint32(len(d.current.joints)/mat4Size))
 		binary.NativeEndian.PutUint32(h[16:], write(d.previous.joints))
+		binary.NativeEndian.PutUint32(h[20:], lightOffset)
 	}
 }

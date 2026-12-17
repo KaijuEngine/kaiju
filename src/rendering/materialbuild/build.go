@@ -140,7 +140,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		return empty, err
 	}
 	if opt.Diagnostic == nil && opt.Blend != "transparent" {
-		if ok, usesTime, usesView := program.VertexMotion(); ok {
+		if ok, usesTime, usesView, usesLight := program.VertexMotionInputs(); ok {
 			motion, motionData := target, sd
 			motion.Motion = true
 			motionData.Name += "/motion"
@@ -149,7 +149,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 				return empty, err
 			}
 			payload.Motion = &module
-			payload.MotionTime, payload.MotionView = usesTime, usesView
+			payload.MotionTime, payload.MotionView, payload.MotionLight = usesTime, usesView, usesLight
 		}
 	}
 	if opt.CastShadows {

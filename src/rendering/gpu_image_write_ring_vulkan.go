@@ -248,6 +248,7 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 			gpu_types.ImageAspectColorBit, gpu_types.AccessTransferWriteBit, cmd)
 		vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuf.Handle), vk.Image(id.Image.Handle),
 			vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
+		pw.texture.contentRevision++
 		if id.MipLevels > 1 {
 			filter := gpu_types.FilterLinear
 			if pw.texture.Filter == textures.TextureFilterNearest {

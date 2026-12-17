@@ -383,6 +383,7 @@ func (g *GPUDevice) globalUniformBuffer(view *RenderView, frame int, overlay boo
 			dst := (*GlobalShaderData)(t.overlay.mapped[frame])
 			*dst = *(*GlobalShaderData)(state.mapped[frame])
 			dst.Projection = t.key.projection
+			dst.ScreenSize = t.key.viewSize
 			t.overlayPrepared = true
 		}
 		return t.overlay.buffers[frame], nil
@@ -514,7 +515,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		state.temporal.prepare(g, view, &ubo)
 		// Tell both camera resolves when fractional surface coverage can
 		// extend beyond the current G-buffer. Ordinary OIT also has alpha.
-		if state.temporal.active && state.temporal.push.valid == 1 && ubo.SceneSky[3] > 0 {
+		if state.temporal.active && (state.temporal.push.valid == 1 || state.temporal.upscaling()) && ubo.SceneSky[3] > 0 {
 			ubo.SceneSky[3] = 2
 		}
 	} else if state.temporal != nil {
@@ -550,6 +551,11 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		}
 		background = uniforms.Background
 		(*viewportShaderData)(state.mapped[frame]).display = uniforms
+	}
+	// Keep the global shader layout stable. The signs enable metering and
+	// bloom, the magnitudes locate the reduced G-buffer after reconstruction.
+	if state.temporal.upscaling() {
+		ubo.Post.Runtime[0], ubo.Post.Runtime[1] = -ubo.ScreenSize[0], -ubo.ScreenSize[1]
 	}
 	state.camera.prepare(&ubo, &profile.Post, background)
 	if profile.RayTracing.Enabled && profile.RayTracing.Debug != 0 {

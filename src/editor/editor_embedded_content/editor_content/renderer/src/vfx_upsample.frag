@@ -29,7 +29,7 @@ void main() {
     if (pc.quality.x == 1.) {
         sum = resolve(pixel);
     } else {
-        ivec2 full = textureSize(depth, 0);
+        ivec2 full = ivec2(pc.quality.yz);
         ivec2 low = ivec2(ceil(vec2(full) / pc.quality.x));
         vec2 pos = gl_FragCoord.xy * vec2(low) / vec2(full) - .5;
         vec2 f = fract(pos);

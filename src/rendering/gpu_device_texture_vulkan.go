@@ -234,6 +234,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 		gpu_types.AccessTransferWriteBit, cmd)
 	g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
 		uint32(width), uint32(height), int(layerCount))
+	texture.contentRevision++
 	err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
 		uint32(width), uint32(height), uint32(mip), filter)
 	if batch != nil {

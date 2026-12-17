@@ -13,6 +13,7 @@ type rigidMotionKey struct {
 	instance *ShaderDataBase
 	mesh     *Mesh
 	topology uint32
+	textures DescriptorWriteSignature
 }
 
 type rigidMotionDraw struct {
@@ -97,8 +98,18 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	// Queue any later CPU edits after all pending reads of this buffer.
 	// A GPU-only displacement never needs a CPU vertex snapshot.
 	mesh.trackDeformation = true
+	// The motion pass only sees the current sampled images. A changed
+	// binding or an in-place upload invalidates just the affected surfaces.
+	key := rigidMotionKey{mesh: mesh, topology: mesh.topologyRevision, textures: NewDescriptorWriteSignature()}
+	for i, image := range state.imageInfos {
+		key.textures.AddHandle(image.ImageView.GpuHandle)
+		key.textures.AddHandle(image.Sampler.GpuHandle)
+		if i < len(mat.Textures) && mat.Textures[i] != nil {
+			key.textures.AddUint64(mat.Textures[i].contentRevision)
+		}
+	}
 	if companion != nil {
-		m.custom.capture(companion, group, state, hasHistory)
+		m.custom.capture(companion, group, state, hasHistory, key)
 		return
 	}
 	if len(mesh.deformPositions) != 0 && len(mesh.deformPositions) != int(mesh.MeshId.vertexCount) {
@@ -106,14 +117,14 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	}
 	deform := m.deform.capture(mesh, hasHistory)
 	if basicSkin || pbrSkin {
-		m.skin.capture(mesh, state, hasHistory, deform)
+		m.skin.capture(key, state, hasHistory, deform)
 		return
 	}
 	if m.pending == nil {
 		m.pending = make(map[rigidMotionKey]matrix.Mat4, state.visibleCount)
 	}
 	for i, instance := range state.visible[:state.visibleCount] {
-		key := rigidMotionKey{instance.Base(), mesh, mesh.topologyRevision}
+		key.instance = instance.Base()
 		var model matrix.Mat4
 		copy(unsafe.Slice((*byte)(unsafe.Pointer(&model)), ShaderBaseDataSize), raw[i*stride:])
 		m.pending[key] = model

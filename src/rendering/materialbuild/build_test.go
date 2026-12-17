@@ -78,8 +78,10 @@ func TestCookedMotion(t *testing.T) {
 		materials.Apply("heightmap", "sample_level", "albedo", "filter", "uv", "zero"),
 		materials.Apply("direction", "xyz", "heightmap"), materials.Apply("offset", "mul", "direction", "amplitude"),
 		materials.Apply("displace", "add", "base", "offset"),
+		materials.Apply("light", "light"), materials.Apply("illumination", "light_intensity", "light"),
+		materials.Apply("shift", "xyz", "illumination"), materials.Apply("byLight", "add", "displace", "shift"),
 	)
-	doc.Outputs["position"] = "displace"
+	doc.Outputs["position"] = "byLight"
 	for _, blend := range []string{"opaque", "masked", "transparent"} {
 		opt := Options{ID: "fabric", IncludeDir: renderer + "/src", Blend: blend, PBR: true, Skinned: blend == "masked", Picking: true}
 		data, err := Build(t.Context(), doc, opt)
@@ -88,12 +90,12 @@ func TestCookedMotion(t *testing.T) {
 		}
 		p := data.Program
 		if blend == "transparent" {
-			if p.Motion != nil || p.MotionTime || p.MotionView {
+			if p.Motion != nil || p.MotionTime || p.MotionView || p.MotionLight {
 				t.Fatal("transparent surface acquired a motion pass")
 			}
 			continue
 		}
-		if p.Motion == nil || !p.MotionTime || !p.MotionView || p.Motion.Shader.Name != p.Surface.Shader.Name+"/motion" ||
+		if p.Motion == nil || !p.MotionTime || !p.MotionView || !p.MotionLight || p.Motion.Shader.Name != p.Surface.Shader.Name+"/motion" ||
 			!reflect.DeepEqual(p.Motion.Shader.InstanceLayout, p.Surface.Shader.InstanceLayout) {
 			t.Fatalf("wrong %s motion variant", blend)
 		}
@@ -110,7 +112,7 @@ func TestCookedMotion(t *testing.T) {
 			t.Fatal(err)
 		}
 		m := restored.Program.Motion
-		if m == nil || !restored.Program.MotionTime || !restored.Program.MotionView {
+		if m == nil || !restored.Program.MotionTime || !restored.Program.MotionView || !restored.Program.MotionLight {
 			t.Fatal("motion data lost during serialization")
 		}
 		m.Shader.Name += "/other"
@@ -123,6 +125,7 @@ func TestCookedMotion(t *testing.T) {
 			t.Fatal("accepted corrupt motion module")
 		}
 		restored.Program.Motion = nil
+		restored.Program.MotionTime, restored.Program.MotionView = false, false
 		if err := restored.ValidateProgram(); err == nil {
 			t.Fatal("accepted motion inputs without a motion module")
 		}

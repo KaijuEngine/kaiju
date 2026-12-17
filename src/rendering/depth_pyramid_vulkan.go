@@ -247,7 +247,8 @@ func (p *gpuDepthPyramid) prepare(g *GPUDevice, pass *RenderPass, view RenderVie
 		// Use the exact matrices sent to the vertex shader including any
 		// temporal jitter. A view can request TAA even when it is unavailable.
 		u := g.globalUniformsForView(view.Key())
-		if u == nil || u.mapped[idx] == nil {
+		// The depth pyramid currently addresses the full attachment.
+		if u == nil || u.mapped[idx] == nil || u.temporal.upscaling() {
 			return nil, nil
 		}
 		globals := (*GlobalShaderData)(u.mapped[idx])

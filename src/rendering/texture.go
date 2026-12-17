@@ -46,6 +46,7 @@ type Texture struct {
 	pendingData       *textures.TextureData
 	hasTransparency   transparencyReadState
 	grayView          bool
+	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
 }
 
 func TextureKeys(textures []*Texture) []string {

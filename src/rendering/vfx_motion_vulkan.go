@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"kaijuengine.com/matrix"
-	vk "kaijuengine.com/rendering/vulkan"
 )
 
 // The motion pass borrows the live instance buffers, indirect commands, and
@@ -48,7 +47,7 @@ func (t *gpuTemporal) drawParticleMotion(g *GPUDevice, view RenderViewFrame) {
 	}
 	scratch := &g.Painter.drawScratch
 	scratch.begin(0, len(r.construction.ImageClears))
-	r.beginNextSubpass(g, vk.Extent2D{Width: uint32(t.width), Height: uint32(t.height)}, scratch.clears, nil)
+	r.beginNextSubpass(g, t.rasterExtent(), scratch.clears, nil)
 	cmd := r.activeSecondaryCommand().buffer
 	for _, groups := range m.groups {
 		g.renderInstanceRange(cmd, groups, mat.Shader, nil, view, view.LayerMask(), 0, 0)

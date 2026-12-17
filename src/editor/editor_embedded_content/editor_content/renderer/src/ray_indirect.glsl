@@ -1,6 +1,6 @@
 // The same one-bounce integrator runs in a compute shader or a ray
 // generation shader. Secondary visibility uses inline queries in both.
-layout(binding=0) uniform sampler2D scene[3];
+layout(binding=0) uniform sampler2D scene[4];
 layout(binding=1) uniform accelerationStructureEXT geometry;
 layout(std430, binding=2) writeonly buffer Resolved { uvec2 color[]; };
 layout(std430, binding=3) buffer Signal { uint raw[]; };
@@ -16,6 +16,8 @@ layout(std140,binding=6) uniform Lighting {
     mat4 previousVP;
     vec4 cameraDepth;
     Lamp lamps[20];
+    uvec4 raster; // active extent, temporal mode, motion available
+    vec4 jitter;
 };
 layout(push_constant) uniform Settings {
     vec4 ambient;    // incident diffuse and shadow reach
@@ -147,7 +149,6 @@ vec3 integrate(ivec2 pixel, vec3 pos, vec3 N, vec2 factors, vec3 base) {
     return result / reflection.w;
 }
 
-#include "ray_surface.glsl"
 
 // Positive HDR signal with five exponent bits and six or five mantissa
 // bits per channel. This fits the same raw/history slots as visibility.
@@ -162,7 +163,10 @@ vec3 unpackF2x11_1x10(uint bits) {
     return vec3(unpackHalf2x16(rg),unpackHalf2x16((bits>>17u)&0x7fe0u).x);
 }
 
-vec3 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec2 factors) {
+vec4 unpackRaySignal(uint bits) { return vec4(unpackF2x11_1x10(bits), 0); }
+#include "ray_surface.glsl"
+
+vec3 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec2 factors, vec4 motion) {
     vec3 sum = unpackF2x11_1x10(raw[pixel.y*size.x+pixel.x]);
     vec3 lo=sum, hi=sum;
     float w=1.0;
@@ -188,17 +192,7 @@ vec3 denoise(ivec2 pixel, ivec2 size, vec3 pos, vec3 n, vec2 factors) {
             hi=max(hi,value);
         }
     }
-    vec3 current=sum/w;
-    if (tuning.y>0.0) {
-        vec4 clip=previousVP*vec4(pos,1);
-        if (clip.w>0.0 && all(lessThan(abs(clip.xy),vec2(clip.w)))) {
-            ivec2 p=min(size-1,ivec2((clip.xy/clip.w*0.5+0.5)*vec2(size)));
-            uvec2 old=history[p.y*size.x+p.x];
-            if (sameSurface(old.y,n,clip.w))
-                return mix(current,clamp(unpackF2x11_1x10(old.x),lo,hi),tuning.y);
-        }
-    }
-    return current;
+    return filterRayHistory(pixel, size, pos, n, motion, vec4(sum/w,0), vec4(lo,0), vec4(hi,0), tuning.y).rgb;
 }
 
 void main() {
@@ -207,7 +201,7 @@ void main() {
 #else
     ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
 #endif
-    ivec2 size=textureSize(scene[0],0);
+    ivec2 size=ivec2(raster.xy);
     if (any(greaterThanEqual(pixel,size))) return;
     int index=pixel.y*size.x+pixel.x;
     vec4 pos=texelFetch(scene[1],pixel,0);
@@ -219,8 +213,9 @@ void main() {
     vec3 n=receiver ? normalize(packed) : vec3(0,1,0);
     vec3 value=vec3(0);
     if (tuning.z==2.0) {
-        if (receiver) value=denoise(pixel,size,pos.xyz,n,factors);
-        nextHistory[index]=receiver ? uvec2(packF2x11_1x10(value),surfaceKey(n,dot(cameraDepth,vec4(pos.xyz,1)))) : uvec2(0);
+        vec4 motion = raster.w != 0u ? texelFetch(scene[3], pixel, 0) : vec4(0);
+        if (receiver) value=denoise(pixel,size,pos.xyz,n,factors,motion);
+        nextHistory[index]=receiver ? uvec2(packF2x11_1x10(value),surfaceKey(n,dot(cameraDepth,vec4(pos.xyz,1)), motion.w != 0.0)) : uvec2(0);
     } else {
         if (receiver) value=integrate(pixel,pos.xyz,n,factors,max(hdr.rgb,vec3(0)));
         if (tuning.z==1.0) {

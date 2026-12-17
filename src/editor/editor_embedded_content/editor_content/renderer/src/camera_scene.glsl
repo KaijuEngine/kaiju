@@ -1,3 +1,9 @@
+#include "scene_raster.glsl"
+
+ivec2 sceneTexel(ivec2 pixel) {
+	return rasterTexel(pixel, textureSize(textures[1], 0));
+}
+
 float cameraDepth(vec4 pos) {
 	return abs((view * vec4(pos.xyz, 1.0)).z);
 }
@@ -6,7 +12,7 @@ float cameraDepth(vec4 pos) {
 // display transforms. Only opaque surfaces with a lit material participate.
 vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMax) {
 	if (!indirectEnabled() || !isOccupied(gBufferFlags(position))) return radiance;
-	vec4 normal = texelFetch(textures[2], texel, 0);
+	vec4 normal = texelFetch(textures[2], sceneTexel(texel), 0);
 	vec3 response = indirectResponse(normal.w);
 	float bounceGain = response.y * max(sceneIndirect.z, 0.0);
 	if (response.x * sceneIndirect.y <= 0.0 && bounceGain <= 0.0) return radiance;
@@ -29,7 +35,7 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 		for (int j = 0; j < 3; ++j) {
 			ivec2 coord = texel + ivec2(round(axis * steps[j]));
 			if (any(greaterThan(uvec2(coord), uvec2(gBufferMax)))) continue;
-			vec4 neighbor = texelFetch(textures[1], coord, 0);
+			vec4 neighbor = texelFetch(textures[1], sceneTexel(coord), 0);
 			if (!isOccupied(gBufferFlags(neighbor))) continue;
 			vec3 delta = neighbor.xyz - position.xyz;
 			float d2 = dot(delta, delta);
@@ -43,7 +49,7 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 			// Only the newly covered portion of the hemisphere contributes.
 			// Bound donor luminance so specular highlights cannot dominate.
 			if (bounceGain > 0.0) {
-				vec3 donorNormal = texelFetch(textures[2], coord, 0).xyz;
+				vec3 donorNormal = texelFetch(textures[2], sceneTexel(coord), 0).xyz;
 				float facing = max(0.0, -dot(donorNormal, direction));
 				vec3 donor = texelFetch(textures[0], coord, 0).rgb;
 				donor *= 4.0 / max(4.0, dot(donor, indirectLuma));
@@ -128,7 +134,7 @@ float contactShadow(vec3 p, vec3 n, float reach, ivec2 size) {
 		vec4 clip = start + t * stepClip;
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
 		if (clip.w <= 0.0 || any(lessThan(uv,vec2(0))) || any(greaterThanEqual(uv,vec2(1)))) break;
-		vec4 hit = texelFetch(textures[1], ivec2(uv * vec2(size)), 0);
+		vec4 hit = texelFetch(textures[1], sceneTexel(ivec2(uv * vec2(size))), 0);
 		if (!isOccupied(gBufferFlags(hit))) continue;
 		vec3 delta = hit.xyz - p;
 		vec3 error = delta - sun * (reach * t);
@@ -157,7 +163,7 @@ vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
 					float d = float(x*x+y*y);
 					if (d == 0.0 || d >= nearest) continue;
 					ivec2 tap = clamp(center + ivec2(x,y),ivec2(0),last);
-					vec4 neighbor = texelFetch(textures[1],tap,0);
+					vec4 neighbor = texelFetch(textures[1], sceneTexel(tap), 0);
 					if (!isOccupied(gBufferFlags(neighbor)) || texelFetch(textures[0],tap,0).a >= 0.999) continue;
 					nearest = d;
 					pos = neighbor;
@@ -171,7 +177,7 @@ vec3 resolveCamera(vec4 scene, vec4 pos, ivec2 pixel, ivec2 last, vec2 uv) {
 		}
 	}
 	if (sceneIndirect.w > 0.0 && sceneSunRadiance.w > 0.0 && isOccupied(gBufferFlags(pos))) {
-		vec4 n = texelFetch(textures[2], pixel, 0);
+		vec4 n = texelFetch(textures[2], sceneTexel(pixel), 0);
 		float shade = contactShadow(pos.xyz, n.xyz, sceneIndirect.w, last+1);
 		float directShare = indirectEnabled() ? 1.0-indirectResponse(n.w).x : 1.0;
 		scene.rgb *= 1.0 - 0.65 * shade * directShare;
