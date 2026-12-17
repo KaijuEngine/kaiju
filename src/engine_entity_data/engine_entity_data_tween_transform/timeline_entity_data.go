@@ -13,7 +13,7 @@ import (
 // TimelineEntityData uses a JSON string so variable-length tracks round-trip
 // through the editor's scalar entity bindings and the binary stage packer.
 type TimelineEntityData struct {
-	Clip string
+	Clip string `tip:"Define the transform timeline in JSON, including its keyframes, playback mode, speed and autoplay setting."`
 }
 
 func init() {

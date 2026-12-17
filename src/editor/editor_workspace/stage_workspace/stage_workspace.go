@@ -59,6 +59,7 @@ type StageWorkspace struct {
 	stageViewport    stageWorkspaceStageViewport
 	viewMenu         stageViewMenu
 	DisplayPanel     viewport_display.Panel
+	tooltips         common_workspace.RowTooltips
 	cameraPreview    stageWorkspaceCameraPreview
 	live             liveGame
 	isOpen           bool
@@ -118,6 +119,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.CommonShutdown()
 		return err
 	}
+	w.initTooltips()
 	w.initViewMenu()
 	w.stageViewport.init(w)
 	w.cameraPreview.init(&w.UiMan, w.stageView, w)
@@ -216,6 +218,8 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	w.tooltips.Hide()
+	w.tooltips = common_workspace.RowTooltips{}
 	w.StopLiveGame()
 	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Shutdown").End()
@@ -269,7 +273,14 @@ func (w *StageWorkspace) Open() {
 	w.markPanelDocumentsDirty()
 }
 
+func (w *StageWorkspace) Blur() {
+	w.tooltips.Hide()
+	w.contentUI.tooltip.Hide()
+	w.CommonWorkspace.Blur()
+}
+
 func (w *StageWorkspace) Close() {
+	w.tooltips.Hide()
 	w.StopLiveGame()
 	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Close").End()
@@ -317,16 +328,12 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.cameraPreview.updatePlacement(w)
 	}
 	w.UpdateLiveGame()
-	if w.UiMan.IsUpdateDisabled() {
-		return
-	}
-	if windowing.HasDragData() {
-		return
-	}
-	if w.IsBlurred {
+	if w.UiMan.IsUpdateDisabled() || windowing.HasDragData() || w.IsBlurred {
+		w.tooltips.Hide()
 		return
 	}
 	if elementIsActive(w.detailsUI.entityDataSelectorOverlay) {
+		w.tooltips.Hide()
 		for _, press := range w.Host.Window.Keyboard.KeyPresses() {
 			if press.Key == hid.KeyboardKeyEscape {
 				w.detailsUI.closeEntityDataSelector(nil)
@@ -335,6 +342,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		}
 		return
 	}
+	w.tooltips.Update(deltaTime)
 	w.stageView.SyncStageViewport()
 	if w.stageView.IsManipulatingGizmo() {
 		w.stageView.Update(deltaTime, w.ed.Project())

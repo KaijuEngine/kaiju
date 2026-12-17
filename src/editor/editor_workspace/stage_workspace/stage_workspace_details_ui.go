@@ -534,6 +534,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 	if len(header.Children) > 1 {
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
+			dui.workspace.Value().tooltips.BindRow(control)
 			if (g.BoundData == nil && !control.HasClass("deleteButton")) || (control.HasClass("audioButton") && !isAudioBinding(g)) {
 				control.UI.Hide()
 			}
@@ -562,6 +563,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			fields[i].UI.Hide()
 			continue
 		}
+		dui.bindProperty(fields[i], componentHelp(g, field))
 		optionsSelect := field.Options
 		if field.OptionsSource == "animations" {
 			optionsSelect = dui.selectAnimationNames(g)
@@ -1279,6 +1281,7 @@ func enumOptionName(fieldName, enumName string) string {
 
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
+	dui.workspace.Value().tooltips.Hide()
 	dui.workspace.Value().StopAudioPreview()
 	sel := dui.selection()
 	dui.detailsEmpty.UI.SetVisibility(len(sel) == 0)

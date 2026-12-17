@@ -25,7 +25,7 @@ func init() {
 type ShaderDataStandard struct {
 	rendering.ShaderDataBase `visible:"false"`
 
-	Color matrix.Color
+	Color matrix.Color            `tip:"Multiply the surface color by this RGBA tint. White preserves the original color."`
 	Flags StandardShaderDataFlags `visible:"false"`
 }
 

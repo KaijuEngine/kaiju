@@ -32,14 +32,14 @@ func init() {
 type ShaderDataOcean struct {
 	rendering.ShaderDataBase `visible:"false"`
 
-	ShallowColor      matrix.Color
-	DeepColor         matrix.Color
-	WaveParams        matrix.Vec4
+	ShallowColor      matrix.Color            `tip:"Set the water color at the shallow end of the ocean shader's color blend."`
+	DeepColor         matrix.Color            `tip:"Set the water color at the deep end of the ocean shader's color blend."`
+	WaveParams        matrix.Vec4             `tip:"Set wave amplitude, animation speed, spatial frequency and surface roughness in X, Y, Z and W respectively."`
 	Flags             StandardShaderDataFlags `visible:"false"`
 	LightIds          [4]int32                `visible:"false"`
 	BrushCenterRadius matrix.Vec4             `visible:"false"`
 	BrushParams       matrix.Vec4             `visible:"false"`
-	BrushColor        matrix.Color
+	BrushColor        matrix.Color            `tip:"Set the color of the brush indicator when a brush is active on the water."`
 }
 
 func (ShaderDataOcean) Size() int {

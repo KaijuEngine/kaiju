@@ -34,8 +34,8 @@ func BindingKey() string {
 }
 
 type SkinAnimationEntityData struct {
-	MeshId   content_id.Mesh
-	AnimName string `options:"animations"`
+	MeshId   content_id.Mesh `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`
+	AnimName string          `options:"animations" tip:"Choose which clip from the selected mesh drives the skeleton."`
 }
 
 type MeshSkinningAnimation struct {

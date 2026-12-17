@@ -35,14 +35,14 @@ func BindingKey() string {
 }
 
 type CameraEntityData struct {
-	Width        float32 `default:"0" tip:"0 = viewport width"`
-	Height       float32 `default:"0" tip:"0 = viewport height"`
-	FOV          float32 `clamp:"60,45,120"` //default,min,max
-	NearPlane    float32 `default:"0.01"`
-	FarPlane     float32 `default:"500.0"`
-	Type         CameraType
-	IsMainCamera bool
-	FitViewport  bool `tip:"Orthographic: expand the view to keep Width and Height visible at any aspect ratio"`
+	Width        float32    `default:"0" tip:"Set projection width. With Height this sets perspective aspect or orthographic world width. Zero uses the viewport width."`
+	Height       float32    `default:"0" tip:"Set projection height. With Width this sets perspective aspect or orthographic world height. Zero uses the viewport height."`
+	FOV          float32    `clamp:"60,45,120" tip:"Set the perspective field of view in degrees. Higher angles fit more of the scene in view."` //default,min,max
+	NearPlane    float32    `default:"0.01" tip:"Clip geometry closer to the camera than this distance. Raising it improves depth precision."`
+	FarPlane     float32    `default:"500.0" tip:"Clip geometry beyond this distance from the camera."`
+	Type         CameraType `tip:"Choose perspective projection, a turntable camera or orthographic projection with no distance scaling."`
+	IsMainCamera bool       `tip:"Make this the primary game camera when the component initializes."`
+	FitViewport  bool       `tip:"Expand the orthographic view to preserve the authored framing when the viewport aspect ratio changes."`
 }
 
 type CameraModule struct {

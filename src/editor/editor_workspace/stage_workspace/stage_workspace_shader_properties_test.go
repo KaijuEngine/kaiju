@@ -87,6 +87,11 @@ func TestShaderPropertyInspector(t *testing.T) {
 	if len(rows) != 3 || rows[1].Children[0].InnerLabel().Text() != "Intensity" || rows[2].Attribute("data-property") != "loc15" {
 		t.Fatalf("incorrect property rows, got %d", len(rows))
 	}
+	for _, row := range rows {
+		if !strings.Contains(row.Attribute("title"), row.Children[0].InnerLabel().Text()) {
+			t.Errorf("missing shader help for %s", row.Attribute("data-property"))
+		}
+	}
 	color := rows[0].Children[6].Children[0]
 	setColorField(color, matrix.ColorRed())
 	dui.changeShaderData(color)

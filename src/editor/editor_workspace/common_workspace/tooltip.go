@@ -78,7 +78,7 @@ func (t *Tooltip) Hide() {
 type RowTooltips struct {
 	tip     Tooltip
 	row     *document.Element
-	doc     *document.Document
+	docs    []*document.Document
 	elapsed float64
 }
 
@@ -87,7 +87,14 @@ func (t *RowTooltips) Init(man *ui.Manager) { t.tip.Init(man) }
 // Bind once per document, reusing the manager's overlay across UI reloads.
 func (t *RowTooltips) Bind(doc *document.Document, classes ...string) {
 	t.Hide()
-	t.doc = doc
+	t.docs = t.docs[:0]
+	t.BindPanel(doc, classes...)
+}
+
+// BindPanel shares the hover timer and dropdown suppression across documents
+// owned by the same workspace. Call Bind for the first document.
+func (t *RowTooltips) BindPanel(doc *document.Document, classes ...string) {
+	t.docs = append(t.docs, doc)
 	for _, class := range classes {
 		for _, row := range doc.GetElementsByClass(class) {
 			t.BindRow(row)
@@ -128,10 +135,15 @@ func (t *RowTooltips) Update(dt float64) {
 		return
 	}
 	// Inspect the live tag index. A panel can replace its selects after Bind.
-	for _, e := range t.doc.GetElementsByTagName("select") {
-		if e.UI.ToSelect().IsOpen() {
-			t.Hide()
-			return
+	for _, doc := range t.docs {
+		if !doc.IsActive() {
+			continue
+		}
+		for _, e := range doc.GetElementsByTagName("select") {
+			if e.UI.ToSelect().IsOpen() {
+				t.Hide()
+				return
+			}
 		}
 	}
 	if mouse.Scrolled() {

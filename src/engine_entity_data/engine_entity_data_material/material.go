@@ -69,7 +69,7 @@ func Update(raw string, b Binding, remove bool) (string, error) {
 }
 
 type MaterialResponse struct {
-	Bindings string
+	Bindings string `tip:"Map material response names to component fields in JSON so changes to those fields drive this instance."`
 	active   []driver
 	raw      string
 }

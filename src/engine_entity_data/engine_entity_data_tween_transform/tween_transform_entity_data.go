@@ -76,16 +76,16 @@ func BindingKey() string {
 }
 
 type TweenTransformEntityData struct {
-	Position    matrix.Vec3
-	Rotation    matrix.Vec3
-	Scale       matrix.Vec3
-	Repeat      Repeat
-	Easing      Easing
-	Time        float64
-	Delay       float64
-	RepeatDelay float64
-	RepeatCount int
-	IsAbsolute  bool
+	Position    matrix.Vec3 `tip:"Set the target world position or the offset added to the starting world position."`
+	Rotation    matrix.Vec3 `tip:"Set the target world rotation in degrees or the angles added to the starting rotation."`
+	Scale       matrix.Vec3 `tip:"Set the target world scale or the amount added to each starting scale component."`
+	Repeat      Repeat      `tip:"Play once, loop from the start or alternate forward and backward in ping-pong mode."`
+	Easing      Easing      `tip:"Choose how progress changes over time, controlling acceleration and deceleration."`
+	Time        float64     `tip:"Set the duration of one forward or backward pass in seconds."`
+	Delay       float64     `tip:"Wait this many seconds before each pass, including repeats."`
+	RepeatDelay float64     `tip:"Reserved for a separate repeat delay. Playback currently uses Delay before every pass."`
+	RepeatCount int         `tip:"Set the total loops or ping-pong round trips. Zero or a negative value repeats indefinitely in repeat modes."`
+	IsAbsolute  bool        `tip:"Use world targets directly. When off, add Position, Rotation and Scale to their starting world values."`
 }
 
 type tweenData struct {

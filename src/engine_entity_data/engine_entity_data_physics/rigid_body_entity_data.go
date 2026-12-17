@@ -38,17 +38,17 @@ const (
 )
 
 type Box3DBodyEntityData struct {
-	AssetKey    content_id.Mesh
-	Extent      matrix.Vec3 `default:"1,1,1"`
-	BoxOffset   matrix.Vec3 `tip:"Local center of the box relative to the entity pivot"`
-	Radius      float32     `default:"1"`
-	Height      float32     `default:"1"`
-	Shape       Shape
-	BodyType    BodyType
-	Density     float32 `default:"1000"`
-	Friction    float32 `default:"0.6"`
-	Restitution float32
-	IsSensor    bool
+	AssetKey    content_id.Mesh `tip:"Choose the mesh asset whose triangles form the collider when Shape is Mesh."`
+	Extent      matrix.Vec3     `default:"1,1,1" tip:"Set box half-sizes along X, Y and Z. Cylinders use Y as half-height and the larger of X and Z as radius."`
+	BoxOffset   matrix.Vec3     `tip:"Local center of the box relative to the entity pivot"`
+	Radius      float32         `default:"1" tip:"Set the sphere, capsule or cone radius before scaling by the largest absolute world scale component."`
+	Height      float32         `default:"1" tip:"Set the cone height or the distance between capsule cap centers before Y scaling."`
+	Shape       Shape           `tip:"Choose the collision geometry used for physics independently of the visible mesh."`
+	BodyType    BodyType        `tip:"Static bodies stay fixed. Kinematic bodies follow assigned velocities. Dynamic bodies respond to forces and collisions."`
+	Density     float32         `default:"1000" tip:"Set mass per unit volume. Increasing density makes a dynamic body of the same shape heavier."`
+	Friction    float32         `default:"0.6" tip:"Control resistance to sliding against other colliders. Zero gives a frictionless surface."`
+	Restitution float32         `tip:"Set how much normal speed returns after impact. Zero suppresses bounce and 1 gives an elastic collision."`
+	IsSensor    bool            `tip:"Detect overlaps without physically pushing other bodies away."`
 }
 
 func init() {

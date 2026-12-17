@@ -35,6 +35,7 @@ func (dui *WorkspaceDetailsUI) createPropertyEntry(draw *rendering.PropertyDrawI
 	for i, p := range visible {
 		row := rows[i]
 		row.SetAttribute("data-property", p.ID)
+		dui.bindProperty(row, shaderPropertyHelp(p))
 		row.Children[0].InnerLabel().SetText(p.Label)
 		for _, c := range row.Children[1:] {
 			c.UI.Hide()

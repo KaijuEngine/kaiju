@@ -114,6 +114,30 @@ var bindingTargets = map[string]bindingTarget{
 	"offset": bindOffset, "target": bindTarget,
 }
 
+// LayerBindings returns a copy of the authored parameter connections for
+// inspector tools without exposing mutable playback state.
+func (p *Plan) LayerBindings(i int) []Binding {
+	b := p.layers[i].bindings
+	if b == nil {
+		return nil
+	}
+	out := make([]Binding, len(b.inputs))
+	for j, input := range b.inputs {
+		out[j].Parameter = p.parameters[input.index].Name
+		if input.target >= bindMotion {
+			out[j].Target = fmt.Sprintf("motion.%d.strength", input.target-bindMotion)
+			continue
+		}
+		for name, target := range bindingTargets {
+			if target == input.target {
+				out[j].Target = name
+				break
+			}
+		}
+	}
+	return out
+}
+
 type boundInput struct {
 	index    int
 	target   bindingTarget

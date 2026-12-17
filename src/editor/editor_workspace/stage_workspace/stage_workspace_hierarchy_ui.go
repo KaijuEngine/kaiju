@@ -863,6 +863,7 @@ func (hui *WorkspaceHierarchyUI) addRow(e *editor_stage_manager.StageEntity, par
 	cpy := hui.doc.DuplicateElementToParentWithoutApplyStyles(hui.entityTemplate, parent)
 	hui.doc.SetElementIdWithoutApplyStyles(cpy, e.StageData.Description.Id)
 	cpy.SetAttribute("data-collapsed", "false")
+	hui.workspace.Value().tooltips.BindRow(entryHeader(cpy))
 	eye := entryHeader(cpy).Children[0]
 	refreshEye := func(visible bool) {
 		// Undo removes the row immediately, but its UI destruction callback
@@ -916,6 +917,7 @@ func (hui *WorkspaceHierarchyUI) entityDestroyed(e *editor_stage_manager.StageEn
 	delete(hui.waiting, e)
 	if elm, ok := hui.doc.GetElementById(e.StageData.Description.Id); ok {
 		parent := elm.Parent.Value()
+		hui.workspace.Value().tooltips.Hide()
 		hui.doc.RemoveElementWithoutApplyStyles(elm)
 		if parent != nil && parent != hui.entityList {
 			hui.refreshHierarchyToggle(parent)

@@ -14,7 +14,7 @@
 				<span class="icon accent">&#xE2C8;</span><span>Content</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
 			</div>
 			<span class="assetCount" id="assetCount">0 assets</span>
-			<div class="edSearch"><input type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
+			<div class="edSearch" title="Search asset names and paths. Add filters such as type:Mesh or missing:true to narrow the results."><input type="text" placeholder="Search content" onchange="inputFilter" /><span class="icon">&#xE8B6;</span></div>
 			<button class="icon" id="filterToggle" title="Filter by type or tag" onclick="toggleFilters">&#xE152;</button>
 			<div class="views">
 				<button class="icon active" id="gridView" title="Grid view" onclick="setShelfView">&#xE5C3;</button>
@@ -35,13 +35,13 @@
 	<div id="filterArea" onmiss="closeFilters">
 		<div class="filterTitle"><span>Asset type</span><button class="icon" onclick="closeFilters" title="Close filters">&#xE5CD;</button></div>
 		<div class="filterList">{{range $filter , $count := .Filters}}
-			<div class="filterBtn" data-type="{{$filter}}" onclick="clickFilter">{{$filter}}</div>
+			<div class="filterBtn" title="Include assets of this type. Alt-click to exclude them. Click again to clear the filter." data-type="{{$filter}}" onclick="clickFilter">{{$filter}}</div>
 		{{end}}</div>
-		<input type="text" id="tagSearch" placeholder="Search tags" onchange="tagFilter" />
+		<input type="text" id="tagSearch" title="Filter the list of available tags. This leaves the current asset filters in place." placeholder="Search tags" onchange="tagFilter" />
 		<div class="filterList" id="tagFilterList">
-			<div class="filterBtn" id="tagTemplate" group="tag" data-tag="" onclick="clickFilter">Tag</div>
+			<div class="filterBtn" title="Include assets with this tag. Alt-click to exclude them. Click again to clear the filter." id="tagTemplate" group="tag" data-tag="" onclick="clickFilter">Tag</div>
 			{{range $tag , $count := .Tags}}
-			<div class="filterBtn" group="tag" data-tag="{{$tag}}" onclick="clickFilter">{{$tag}}</div>
+			<div class="filterBtn" title="Include assets with this tag. Alt-click to exclude them. Click again to clear the filter." group="tag" data-tag="{{$tag}}" onclick="clickFilter">{{$tag}}</div>
 			{{end}}
 		</div>
 		<div class="hint">Alt + click to exclude</div>

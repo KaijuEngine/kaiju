@@ -35,6 +35,7 @@ func (w *StageWorkspace) RefreshExtensionTools() {
 	if w.detailsDoc == nil || dui.extensionRows == nil {
 		return
 	}
+	w.tooltips.Hide()
 	rows := dui.extensionRows
 	template := rows.Children[0]
 	template.UI.Hide()
@@ -47,7 +48,7 @@ func (w *StageWorkspace) RefreshExtensionTools() {
 		}
 		row := dui.doc.DuplicateElementWithoutApplyStyles(template)
 		row.SetAttribute("data-extension", info.ID)
-		row.SetAttribute("title", info.ID)
+		dui.bindProperty(row, "Open "+info.Label+" for the current selection ("+info.ID+").")
 		row.InnerLabel().SetText(info.Label)
 		row.UI.Show()
 	}

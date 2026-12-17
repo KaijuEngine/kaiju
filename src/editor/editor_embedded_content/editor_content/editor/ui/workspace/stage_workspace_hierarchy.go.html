@@ -13,13 +13,13 @@
 			<button class="icon" onclick="foldHierarchy" title="Collapse or expand all">&#xE5D6;</button>
 			<button class="icon" onclick="addEntity" title="New entity">&#xE145;</button>
 		</div>
-		<div class="edSearch inset">
+		<div class="edSearch inset" title="Filter by entity name. Matching descendants and their parents appear even inside collapsed branches.">
 			<input type="text" placeholder="Search entities" onsubmit="hierarchySearch" onchange="hierarchySearch" />
 			<span class="icon">&#xE8B6;</span>
 		</div>
 		<div id="entityList">
 			<div id="entityTemplate" class="hierarchyEntry">
-				<div class="entryHeader" onclick="selectEntity" onrightclick="entityContextMenu"
+				<div class="entryHeader" title="Select this entity or drag it to change its parent. The eye toggles activation and the lock prevents selection and dragging. Both apply to the selection when this row is selected." onclick="selectEntity" onrightclick="entityContextMenu"
 					ondragstart="entityDragStart" ondrop="entityDrop" ondragenter="entityDragEnter"
 					onmousemove="entityDragEnter" ondragleave="entityDragExit">
 					<span class="icon entryActionIcon eye" onclick="entityToggleVisibility" title="Toggle visibility">&#xE8F4;</span>

@@ -54,7 +54,7 @@
 		<button class="icon" id="stageCompare" onclick="toggleCompare" title="Compare with Shaded (Shift+C)">&#xE3B9;</button>
 		<button id="dimensionToggle" onclick="toggleDimension" title="Switch between 2D and 3D">{{.CameraMode}}</button>
 		<button class="icon" id="stageGrid" onclick="toggleGrid" title="Toggle grid">&#xE3EC;</button>
-		<button class="icon" id="stageDisplay" onclick="toggleDisplay" title="Viewport Display">&#xE5CF;</button>
+		<button class="icon" id="stageDisplay" onclick="toggleDisplay" title="Adjust the grid, markers and environment in the editor viewport without changing scene lighting.">&#xE5CF;</button>
 		<button class="icon" id="stageSplit" onclick="toggleSplit" title="Switch between single and four views">&#xE5C3;</button>
 		<button class="icon" id="stageExpand" onclick="maximizeViewport" title="Maximize or restore viewport">&#xE5D0;</button>
 	</div>
@@ -63,7 +63,7 @@
 		{{$page := .ID}}
 		{{range .Rows}}
 		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">Perspective</span>{{end}}</div>{{end}}
-		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
+		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" title="{{.Help}}" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
 			<span class="icon" {{if .Color}}style="color:{{.Color}}"{{end}}>{{.Icon}}</span>
 			<span class="viewText">{{.Title}}</span>
 			{{if .Toggle}}

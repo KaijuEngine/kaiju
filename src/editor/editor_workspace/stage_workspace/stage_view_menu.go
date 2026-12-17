@@ -11,7 +11,7 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-type viewMenuRow struct{ Action, Title, Icon, Color, Heading string }
+type viewMenuRow struct{ Action, Title, Icon, Color, Heading, Help string }
 
 func (r viewMenuRow) Toggle() bool {
 	switch r.Action {
@@ -28,36 +28,43 @@ type viewMenuPage struct {
 
 func stageViewPages() []viewMenuPage {
 	const tint = "" // Standard glyphs inherit the editor palette.
-	stats := viewMenuRow{"Stats", "Geometry statistics", "\uE24B", tint, ""}
+	stats := viewMenuRow{"Stats", "Geometry statistics", "\uE24B", tint, "", "Show geometry statistics for this viewport, including triangle counts and streaming activity."}
 	main := viewMenuPage{"viewMain", []viewMenuRow{
-		{"Shaded", "Shaded", "\uE40A", tint, "View mode"},
-		{"Wireframe", "Wireframe", "\uE53B", tint, ""},
-		{"Geometry", "Virtualized geometry", "\uE86B", tint, ""},
-		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview"},
-		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, ""},
-		{"LiveGame", "Live game and HUD", "\uE5CC", tint, ""},
-		{"Collision", "Collision", "\uE3E0", tint, "Overlays"},
-		{"Navigation", "Navigation", "\uE55B", tint, ""},
+		{"Shaded", "Shaded", "\uE40A", tint, "View mode", "Draw surfaces with their materials and lighting. Hover to preview and click to keep this view."},
+		{"Wireframe", "Wireframe", "\uE53B", tint, "", "Show mesh triangle edges in place of filled surfaces. Hover to preview and click to keep this view."},
+		{"Geometry", "Virtualized geometry", "\uE86B", tint, "", "Inspect how virtualized meshes are divided, streamed and selected for drawing."},
+		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
+		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
+		{"LiveGame", "Live game and HUD", "\uE5CC", tint, "", "Open controls for previewing the running game and its HUD in Stage."},
+		{"Collision", "Collision", "\uE3E0", tint, "Overlays", "Overlay physics collision shapes to compare them with visible meshes."},
+		{"Navigation", "Navigation", "\uE55B", tint, "", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability."},
 		stats,
-		{"Reset", "Reset view", "\uE042", tint, ""},
+		{"Reset", "Reset view", "\uE042", tint, "", "Restore shaded view and the grid, clear diagnostic overlays and comparison, unfreeze geometry and close game previews."},
 	}}
 	geometry := viewMenuPage{"viewGeometry", []viewMenuRow{
-		{"Back", "Virtualized geometry", "\uE5CB", tint, ""},
+		{"Back", "Virtualized geometry", "\uE5CB", tint, "", "Return to the main view menu without changing the current view."},
 	}}
-	for i, color := range []string{"#EF9A70", "#C39AEA", "#8CA5FF", "#F27C6E", "#57D79A", "#B1D66C"} {
+	for i, mode := range []struct{ color, help string }{
+		{"#EF9A70", "Give each selected triangle cluster a distinct color to show cluster boundaries."},
+		{"#C39AEA", "Color clusters in the same geometry group alike to show group boundaries."},
+		{"#8CA5FF", "Show hierarchy depth. Shallow levels are red and deeper levels shift toward blue."},
+		{"#F27C6E", "Show projected geometric error relative to the pixel error budget. Larger errors shift from green toward red."},
+		{"#57D79A", "Mark groups that exceed the requested pixel error in red and those within budget in green."},
+		{"#B1D66C", "Show the visibility test for geometry groups. Green groups pass and red groups fail."},
+	} {
 		name := (rendering.GeometryClusters + rendering.GeometryViewMode(i)).String()
-		geometry.Rows = append(geometry.Rows, viewMenuRow{name, name, "\uE3EC", color, ""})
+		geometry.Rows = append(geometry.Rows, viewMenuRow{name, name, "\uE3EC", mode.color, "", mode.help})
 	}
 	geometry.Rows = append(geometry.Rows,
-		viewMenuRow{"Original", "Original", "\uE53B", tint, ""},
-		viewMenuRow{"Freeze", "Freeze selection", "\uE034", tint, ""}, stats)
+		viewMenuRow{"Original", "Original", "\uE53B", tint, "", "Show original mesh geometry instead of the virtualized level of detail."},
+		viewMenuRow{"Freeze", "Freeze selection", "\uE034", tint, "", "Hold the current virtual geometry selection while moving the camera to inspect it."}, stats)
 	live := viewMenuPage{"viewLive", []viewMenuRow{
-		{"Back", "Live game and HUD", "\uE5CB", tint, ""},
-		{"stage.runLiveGame", "Run with live preview", "\uE037", tint, "Game"},
-		{"stage.liveGamePreview", "Attach to running game", "\uE895", tint, ""},
-		{"stage.gamePreviewGuides", "Safe area", "\uE3B0", tint, "Preview"},
-		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, ""},
-		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, ""},
+		{"Back", "Live game and HUD", "\uE5CB", tint, "", "Return to the main view menu without changing the current view."},
+		{"stage.runLiveGame", "Run with live preview", "\uE037", tint, "Game", "Launch the game with a live preview of its camera and HUD inside Stage."},
+		{"stage.liveGamePreview", "Attach to running game", "\uE895", tint, "", "Connect the preview to a running game that is sending live frames."},
+		{"stage.gamePreviewGuides", "Safe area", "\uE3B0", tint, "Preview", "Overlay safe area guides on the game preview to check HUD margins."},
+		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, "", "Match the Stage view to the camera pose from the running game."},
+		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, "", "Close the live preview and return to the Stage viewport."},
 	}}
 	return []viewMenuPage{main, geometry, live}
 }

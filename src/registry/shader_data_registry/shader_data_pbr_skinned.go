@@ -28,8 +28,8 @@ type ShaderDataPbrSkinned struct {
 	rendering.SkinnedShaderDataHeader `visible:"false"`
 	rendering.ShaderDataBase          `visible:"false"`
 
-	VertColors matrix.Color
-	MeRoEmAo   matrix.Vec4
+	VertColors matrix.Color            `tip:"Multiply the mesh vertex color by this RGBA tint before shading the material."`
+	MeRoEmAo   matrix.Vec4             `tip:"Set metallic, roughness and emissive factors in X, Y and Z. The standard PBR shader leaves W unused."`
 	Flags      StandardShaderDataFlags `visible:"false"`
 	LightIds   [4]int32                `visible:"false"`
 }

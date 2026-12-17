@@ -23,12 +23,12 @@ func SoundBindingKey() string {
 }
 
 type PlaySoundEntityData struct {
-	SoundId      content_id.Sound
-	DelaySeconds float32
-	Loop         bool
-	Volume       float32 `clamp:"1,0,1" tip:"Gain relative to the category volume"`
-	Trigger      string  `tip:"Leave blank for autoplay or enter a game event name"`
-	Radius       float32 `tip:"Fade to silence at this distance from the camera, zero for global"`
+	SoundId      content_id.Sound `tip:"Choose the sound clip this entity plays automatically or on its named trigger."`
+	DelaySeconds float32          `tip:"Wait this many seconds after a play request before starting the sound."`
+	Loop         bool             `tip:"Repeat the sound when the clip ends until playback stops."`
+	Volume       float32          `clamp:"1,0,1" tip:"Gain relative to the category volume"`
+	Trigger      string           `tip:"Leave blank for autoplay or enter a game event name"`
+	Radius       float32          `tip:"Fade to silence at this distance from the camera, zero for global"`
 }
 
 func (c PlaySoundEntityData) Init(e *engine.Entity, host *engine.Host) {

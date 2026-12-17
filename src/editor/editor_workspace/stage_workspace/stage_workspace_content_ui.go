@@ -635,6 +635,7 @@ func (cui *WorkspaceContentUI) handleNewFilterTag(newTag string) {
 
 	newFilterBtn := cui.doc.DuplicateElement(cui.element("tagTemplate"))
 	cui.doc.SetElementId(newFilterBtn, "")
+	w.tooltips.BindRow(newFilterBtn)
 	newFilterBtn.UI.Show()
 
 	newFilterBtn.SetAttribute("data-tag", newTag)
@@ -654,6 +655,7 @@ func (cui *WorkspaceContentUI) handleTagNoLongerInUse(removedTag string) {
 	tagElms := cui.doc.GetElementsByClass("filterBtn")
 	for _, elm := range tagElms {
 		if elm.Attribute("data-tag") == removedTag {
+			w.tooltips.Hide()
 			cui.doc.RemoveElement(elm)
 			cui.runFilter()
 			break

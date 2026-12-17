@@ -21,6 +21,22 @@ func parameterFixture() Effect {
 	return e
 }
 
+func TestLayerBindings(t *testing.T) {
+	e := parameterFixture()
+	p, err := Compile(e)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindings := p.LayerBindings(0)
+	if !slices.Equal(bindings, e.Layers[0].Bindings) {
+		t.Fatalf("wrong parameter targets %v", bindings)
+	}
+	bindings[0].Target = ""
+	if !slices.Equal(p.LayerBindings(0), e.Layers[0].Bindings) {
+		t.Fatal("inspection changed the compiled bindings")
+	}
+}
+
 func TestParameterSource(t *testing.T) {
 	e := parameterFixture()
 	data, err := e.Encode()

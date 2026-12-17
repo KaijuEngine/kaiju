@@ -23,10 +23,10 @@ func MusicBindingKey() string {
 }
 
 type PlayMusicEntityData struct {
-	MusicId content_id.Music
-	Loop    bool
-	Volume  float32 `clamp:"1,0,1" tip:"Gain relative to the category volume"`
-	Trigger string  `tip:"Leave blank for autoplay or enter a game event name"`
+	MusicId content_id.Music `tip:"Choose the music track this entity plays automatically or on its named trigger."`
+	Loop    bool             `tip:"Restart the music track each time it reaches the end."`
+	Volume  float32          `clamp:"1,0,1" tip:"Gain relative to the category volume"`
+	Trigger string           `tip:"Leave blank for autoplay or enter a game event name"`
 }
 
 func (c PlayMusicEntityData) Init(e *engine.Entity, host *engine.Host) {

@@ -38,7 +38,7 @@
 </head>
 <body>
  <div id="displayPanel" {{if .Lighting}}class="lighting"{{end}}>
- <div class="row"><label class="title">Viewport Display</label><input type="checkbox" id="helpers" onchange="edit" /><label class="helpers">Helpers</label><button id="displayClose" onclick="close">Close</button></div>
+ <div class="row" title="Show editor helpers, including entity markers. The grid has its own visibility switch."><label class="title">Viewport Display</label><input type="checkbox" id="helpers" onchange="edit" /><label class="helpers">Helpers</label><button id="displayClose" onclick="close">Close</button></div>
  <div class="hint" id="displayState">Editor only</div>
  {{if not .Lighting}}
  <div class="row">
@@ -47,42 +47,42 @@
   <button onclick="preset" data-preset="production" id="production" title="Preview the authored camera passes with the grid and helpers hidden.">Production</button>
  </div>
  {{end}}
- <div class="row">
+ <div class="row" title="Switch between grid spacing and color, entity markers and available environment overrides.">
   <button class="tab active" onclick="tab" data-tab="grid" id="gridTab">Grid</button>
   <button class="tab" onclick="tab" data-tab="markers" id="markersTab">Markers</button>
   {{if not .Lighting}}<button class="tab" onclick="tab" data-tab="environment" id="environmentTab">Environment</button>{{end}}
  </div>
  <div class="section" id="gridFields">
- <div class="propertyRow checks"><input type="checkbox" id="gridVisible" onchange="edit" /><label>Grid</label><input type="checkbox" id="axes" onchange="edit" /><label>Axes</label></div>
- <div class="propertyRow"><label>Contrast</label><select id="contrast" onchange="edit"></select></div>
- <div class="propertyRow rgb"><label>Grid RGB</label><div class="edSwatch" onclick="pickColor" id="gridSwatch" title="Pick custom grid color"></div><div class="edVector">{{range $i := count 3}}<input type="number" id="gridColor{{$i}}" onchange="edit" />{{end}}</div></div>
- <div class="propertyRow"><label>Opacity (0–1)</label><input id="opacity" type="number" onchange="edit" /></div>
- <div class="propertyRow"><label>Spacing mode</label><select id="scale" onchange="edit"></select></div>
- <div class="propertyRow"><label>Fixed step (m)</label><input id="spacing" type="number" onchange="edit" /></div>
- <div class="propertyRow"><label>Major divisions</label><input id="majorDivisions" type="number" onchange="edit" /></div>
- <div class="propertyRow"><label>Width (px)</label><input id="thickness" type="number" onchange="edit" /></div>
- <div class="propertyRow"><label>Axis opacity (0–1)</label><input id="axisOpacity" type="number" onchange="edit" /></div>
- <div class="row"><button id="gridSave" onclick="saveGrid">Save grid defaults</button><button id="gridReset" onclick="resetGrid">Restore grid</button></div>
+ <div class="propertyRow checks" title="Show the reference grid and toggle its highlighted world axes. These guides appear only in the editor."><input type="checkbox" id="gridVisible" onchange="edit" /><label>Grid</label><input type="checkbox" id="axes" onchange="edit" /><label>Axes</label></div>
+ <div class="propertyRow" title="Choose light or dark grid lines, let the editor choose automatically, or use the custom RGB color."><label>Contrast</label><select id="contrast" onchange="edit"></select></div>
+ <div class="propertyRow rgb" title="Set the red, green and blue components of the custom grid color from 0 to 1."><label>Grid RGB</label><div class="edSwatch" onclick="pickColor" id="gridSwatch" title="Pick custom grid color"></div><div class="edVector">{{range $i := count 3}}<input type="number" id="gridColor{{$i}}" onchange="edit" />{{end}}</div></div>
+ <div class="propertyRow" title="Set grid line opacity from 0 (transparent) to 1 (opaque). The axes have a separate opacity setting."><label>Opacity (0–1)</label><input id="opacity" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="Adaptive adjusts spacing with the view. Fixed uses the step below. Translate snap follows the move tool's snap interval."><label>Spacing mode</label><select id="scale" onchange="edit"></select></div>
+ <div class="propertyRow" title="Set the distance in meters between adjacent minor grid lines in Fixed mode."><label>Fixed step (m)</label><input id="spacing" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="Set how many minor grid intervals separate the heavier major lines."><label>Major divisions</label><input id="majorDivisions" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="Set grid line width in screen pixels."><label>Width (px)</label><input id="thickness" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="Set the opacity of the highlighted axes from 0 (transparent) to 1 (opaque)."><label>Axis opacity (0–1)</label><input id="axisOpacity" type="number" onchange="edit" /></div>
+ <div class="row" title="Save the current grid as an editor preference or restore the saved grid settings."><button id="gridSave" onclick="saveGrid">Save grid defaults</button><button id="gridReset" onclick="resetGrid">Restore grid</button></div>
  </div>
  <div class="section hidden" id="markersFields">
- <div class="propertyRow"><label>Show markers</label><input type="checkbox" id="markersEnabled" onchange="edit" /></div>
- <div class="propertyRow"><label>Size (12–96 px)</label><input type="number" id="markerSize" onchange="edit" /></div>
- <div class="propertyRow"><label>Behind geometry</label><select id="markerOcclusion" onchange="edit"></select></div>
- <div class="propertyRow checks"><input type="checkbox" id="markerLights" onchange="edit" /><label>Lights</label><input type="checkbox" id="markerCameras" onchange="edit" /><label>Cameras</label></div>
- <div class="propertyRow checks"><input type="checkbox" id="markerEffects" onchange="edit" /><label>Effects</label><input type="checkbox" id="markerAudio" onchange="edit" /><label>Audio</label></div>
- <div class="row"><button id="markersSave" onclick="saveMarkers">Save marker defaults</button><button id="markersReset" onclick="resetMarkers">Restore markers</button></div>
+ <div class="propertyRow" title="Show icons for the enabled entity types when Helpers is on."><label>Show markers</label><input type="checkbox" id="markersEnabled" onchange="edit" /></div>
+ <div class="propertyRow" title="Set the on-screen size of marker icons in pixels, independent of camera distance."><label>Size (12–96 px)</label><input type="number" id="markerSize" onchange="edit" /></div>
+ <div class="propertyRow" title="Ghost fades obscured markers to 25% opacity. Visible shows them through geometry. Hidden blocks them behind geometry."><label>Behind geometry</label><select id="markerOcclusion" onchange="edit"></select></div>
+ <div class="propertyRow checks" title="Toggle icons at light and camera entities independently. This leaves their lighting and camera output unchanged."><input type="checkbox" id="markerLights" onchange="edit" /><label>Lights</label><input type="checkbox" id="markerCameras" onchange="edit" /><label>Cameras</label></div>
+ <div class="propertyRow checks" title="Toggle icons at effect and audio sources independently. This leaves playback unchanged."><input type="checkbox" id="markerEffects" onchange="edit" /><label>Effects</label><input type="checkbox" id="markerAudio" onchange="edit" /><label>Audio</label></div>
+ <div class="row" title="Save the current marker settings as editor preferences or restore the saved settings."><button id="markersSave" onclick="saveMarkers">Save marker defaults</button><button id="markersReset" onclick="resetMarkers">Restore markers</button></div>
  <div class="hint" id="markerHint">Markers fade to 25% behind geometry.</div>
  </div>
  {{if not .Lighting}}
  <div class="section hidden" id="environmentFields">
- <div class="propertyRow"><label>Background</label><select id="background" onchange="edit"></select></div>
- <div class="propertyRow rgb"><label>Color RGB</label><div class="edSwatch" onclick="pickColor" id="skySwatch" title="Pick custom background"></div><div class="edVector">{{range $i := count 3}}<input type="number" id="skyColor{{$i}}" onchange="edit" />{{end}}</div></div>
- <div class="propertyRow"><label>Sky brightness (%)</label><input id="brightness" type="number" onchange="edit" /></div>
- <div class="propertyRow"><label>Fog</label><input type="checkbox" id="fog" onchange="edit" /></div>
- <div class="propertyRow"><label>Sun shafts</label><input type="checkbox" id="shafts" onchange="edit" /></div>
- <div class="propertyRow"><label>Camera effects</label><input type="checkbox" id="cameraEffects" onchange="edit" title="Enable post-processing, including exposure, bloom, grading and any enabled camera passes." /></div>
- <div class="propertyRow"><label>Camera passes</label><input type="checkbox" id="cameraPasses" onchange="edit" title="Preview the pass stack from Lighting when Camera effects is on. Lens distortion can offset picking and outlines." /></div>
- <div class="row"><button id="resetEnvironment" onclick="resetEnvironment">Reset environment</button></div>
+ <div class="propertyRow" title="Use the scene sky, a neutral background, a custom color or a hidden background for the Stage viewport."><label>Background</label><select id="background" onchange="edit"></select></div>
+ <div class="propertyRow rgb" title="Set the custom background's red, green and blue components from 0 to 1."><label>Color RGB</label><div class="edSwatch" onclick="pickColor" id="skySwatch" title="Pick custom background"></div><div class="edVector">{{range $i := count 3}}<input type="number" id="skyColor{{$i}}" onchange="edit" />{{end}}</div></div>
+ <div class="propertyRow" title="Scale the sky brightness in the Stage preview. 100% keeps the authored brightness."><label>Sky brightness (%)</label><input id="brightness" type="number" onchange="edit" /></div>
+ <div class="propertyRow" title="Allow the scene's fog in the Stage preview. Turn off to inspect distant geometry without fog."><label>Fog</label><input type="checkbox" id="fog" onchange="edit" /></div>
+ <div class="propertyRow" title="Allow the scene's sun shafts in the Stage preview. Turn off to hide the light rays."><label>Sun shafts</label><input type="checkbox" id="shafts" onchange="edit" /></div>
+ <div class="propertyRow" title="Enable post-processing in Stage, including exposure, bloom, color grading and any enabled camera passes."><label>Camera effects</label><input type="checkbox" id="cameraEffects" onchange="edit" title="Enable post-processing, including exposure, bloom, grading and any enabled camera passes." /></div>
+ <div class="propertyRow" title="Preview the ordered passes from Lighting when Camera effects is on. Lens distortion can offset picking and outlines."><label>Camera passes</label><input type="checkbox" id="cameraPasses" onchange="edit" title="Preview the pass stack from Lighting when Camera effects is on. Lens distortion can offset picking and outlines." /></div>
+ <div class="row" title="Return the Stage background and effect overrides to their editor defaults."><button id="resetEnvironment" onclick="resetEnvironment">Reset environment</button></div>
  <div class="hint">These overrides only affect Stage. Lighting always shows the authored environment.</div>
  </div>
  {{end}}

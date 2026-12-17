@@ -9,10 +9,10 @@
 </head>
 <body>
 	<div id="detailsArea" class="edFields">
-		<div class="edPanelTitle"><span class="icon">&#xE429;</span><span class="heading">Details</span><button id="pinDetails" class="icon" title="Pin details to this entity" onclick="pinDetails">&#xF10D;</button></div>
+		<div class="edPanelTitle"><span class="icon">&#xE429;</span><span class="heading">Details</span><button id="pinDetails" class="icon" title="Keep inspecting this entity when the selection changes. Click again to follow the selection." onclick="pinDetails">&#xF10D;</button></div>
 		<div id="detailsEmpty">Select an entity to edit its properties.</div>
 		<div id="detailsBody">
-			<div class="identity"><span class="icon">&#xE9FE;</span>
+			<div class="identity" title="Rename the inspected entity in the hierarchy. With multiple entities selected, the same name is applied to all of them."><span class="icon">&#xE9FE;</span>
 				<input id="detailsName" type="text" placeholder="Name..." onsubmit="submitDetailsName" data-copypaste="entityName" onrightclick="onRightClick" />
 			</div>
 			<div id="detailsMultiSelect">Multiple objects selected</div>
@@ -21,7 +21,7 @@
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Transform</span></div>
 				</div>
 				<div class="groupRows">
-					<div class="field propertyRow">
+					<div class="field propertyRow" title="Set X, Y and Z relative to the parent. Root entities use world coordinates. Editing one axis leaves the other two unchanged.">
 						<span class="label" data-copypaste="entityPosition" onrightclick="onRightClick">Position</span>
 						<div class="edVector axes">
 							<input id="detailsPosX" type="text" title="X" onchange="setPosX" />
@@ -29,7 +29,7 @@
 							<input id="detailsPosZ" type="text" title="Z" onchange="setPosZ" />
 						</div>
 					</div>
-					<div class="field propertyRow">
+					<div class="field propertyRow" title="Rotate around the local X, Y and Z axes in degrees relative to the parent. Children inherit the rotation.">
 						<span class="label" data-copypaste="entityRotation" onrightclick="onRightClick">Rotation</span>
 						<div class="edVector axes">
 							<input id="detailsRotX" type="text" title="X" onchange="setRotX" />
@@ -37,7 +37,7 @@
 							<input id="detailsRotZ" type="text" title="Z" onchange="setRotZ" />
 						</div>
 					</div>
-					<div class="field propertyRow">
+					<div class="field propertyRow" title="Multiply the local size along X, Y and Z. A value of 1 preserves size, 0 flattens the axis and a negative value mirrors it.">
 						<span class="label" data-copypaste="entityScale" onrightclick="onRightClick">Scale</span>
 						<div class="edVector axes">
 							<input id="detailsScaleX" type="text" title="X" onchange="setScaleX" />
@@ -52,11 +52,11 @@
 					<div class="groupTitle" onclick="togglePropertyGroup"><span class="icon">&#xE5CF;</span><span class="titleText">Rendering</span></div>
 				</div>
 				<div class="groupRows">
-					<div id="detailsMeshBlock" class="field propertyRow">
+					<div id="detailsMeshBlock" class="field propertyRow" title="Choose or drop a mesh to replace the geometry drawn by this entity. Its transform stays in place.">
 						<span class="label">Mesh</span>
 						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" onclick="clickSelectMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
-					<div id="detailsMaterialBlock" class="field propertyRow">
+					<div id="detailsMaterialBlock" class="field propertyRow" title="Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs.">
 						<span class="label">Material</span>
 						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" onclick="clickSelectMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
@@ -108,9 +108,9 @@
 							<div class="dataControls">
 								<button class="audioButton icon" title="Audition audio" data-bindidx="" onclick="previewAudio">&#xE037;</button>
 								<button class="audioButton icon" title="Stop audio" data-bindidx="" onclick="stopAudio">&#xE047;</button>
-								<button class="pasteIcon icon" data-bindidx="" onclick="pasteEntityData">&#xE14F;</button>
-								<button class="copyIcon icon" data-bindidx="" onclick="copyEntityData">&#xE14D;</button>
-								<button class="deleteButton icon" data-bindidx="" onclick="removeEntityData">&#xE872;</button>
+								<button class="pasteIcon icon" data-bindidx="" title="Replace this component with compatible values from the copied component." onclick="pasteEntityData">&#xE14F;</button>
+								<button class="copyIcon icon" data-bindidx="" title="Copy this component and its current field values." onclick="copyEntityData">&#xE14D;</button>
+								<button class="deleteButton icon" data-bindidx="" title="Detach this component from the entity." onclick="removeEntityData">&#xE872;</button>
 							</div>
 						</div>
 						<div class="groupRows">
@@ -131,7 +131,7 @@
 						</div>
 					</div>
 				</div>
-				<div class="dataActions">
+				<div class="dataActions" title="Attach a component to this entity or paste a copied component as a new binding.">
 					<button class="addEntityDataButton" onclick="showEntityDataSelector">+   Add component</button>
 					<button class="pasteIcon icon" onclick="pasteEntityDataAsNew">&#xE14F;</button>
 				</div>

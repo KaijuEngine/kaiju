@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"reflect"
 	"strconv"
+	"strings"
 	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -15,6 +16,7 @@ import (
 	"kaijuengine.com/engine_entity_data/content_id"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/vfx"
 )
 
 // The stage stores one sparse object. Draw one ordinary inspector row per
@@ -36,6 +38,7 @@ func (dui *WorkspaceDetailsUI) effectParameterRows(g *entity_data_binding.Entity
 	if len(params) == 0 {
 		return
 	}
+	targets := effectParameterTargets(plan)
 	rows := dui.doc.DuplicateElementRepeatWithoutApplyStyles(template, len(params))
 	for i, p := range params {
 		row := rows[i]
@@ -47,17 +50,15 @@ func (dui *WorkspaceDetailsUI) effectParameterRows(g *entity_data_binding.Entity
 		label := row.Children[0]
 		label.InnerLabel().SetText(p.Name)
 		label.UI.Show()
-		title := p.Name
+		dui.bindProperty(row, effectParameterHelp(p, targets[p.Name]))
 		switch p.Type {
 		case "float":
-			title += " (" + parameterText(p.Min) + " to " + parameterText(p.Max) + ")"
 			dui.showParameterInputs(row.Children[1])
 		case "vector":
 			dui.showParameterInputs(row.Children[4])
 		case "color":
 			row.Children[6].UI.Show()
 		}
-		label.SetAttribute("title", title)
 	}
 	refresh := func() {
 		raw, _ := g.FieldValueByName("Parameters").(string)
@@ -82,6 +83,33 @@ func (dui *WorkspaceDetailsUI) effectParameterRows(g *entity_data_binding.Entity
 	field := reflect.ValueOf(g.BoundData).Elem().FieldByName("Parameters")
 	dui.TargetedElementValueReload[field] = refresh
 	refresh()
+}
+
+func effectParameterTargets(plan *vfx.Plan) map[string][]string {
+	targets := make(map[string][]string)
+	for i := range plan.Layers() {
+		for _, b := range plan.LayerBindings(i) {
+			targets[b.Parameter] = append(targets[b.Parameter], plan.LayerName(i)+" "+b.Target)
+		}
+	}
+	return targets
+}
+
+func effectParameterHelp(p vfx.Parameter, targets []string) string {
+	if len(targets) == 0 {
+		return "No effect layer uses " + p.Name + ". An override is stored on this entity but has no visible effect."
+	}
+	what := strings.Join(targets, ", ")
+	var help string
+	switch p.Type {
+	case "float":
+		help = "Multiply " + what + " by a value from " + parameterText(p.Min) + " to " + parameterText(p.Max) + "."
+	case "vector":
+		help = "Replace " + what + " with this X, Y and Z vector."
+	case "color":
+		help = "Multiply " + what + " by this linear RGBA tint. White preserves the original colors."
+	}
+	return help + " Reset removes this entity's override and restores the effect default."
 }
 
 // Commit on Enter or blur. Intermediate text such as "-" and "1." must

@@ -36,17 +36,17 @@ func BindingKey() string {
 }
 
 type LightEntityData struct {
-	Ambient      matrix.Vec3 `default:"0.1,0.1,0.1"`
-	Diffuse      matrix.Vec3 `default:"1,1,1"`
-	Specular     matrix.Vec3 `default:"1,1,1"`
-	Intensity    float32     `default:"5"`
-	Constant     float32     `default:"1"`
-	Linear       float32     `default:"0.0014"`
-	Quadratic    float32     `default:"0.000007"`
-	Cutoff       float32     `default:"0.8433914458128857"` // matrix.Cos(matrix.Deg2Rad(32.5))
-	OuterCutoff  float32     `default:"0.636078220277764"`  // matrix.Cos(matrix.Deg2Rad(50.5))
-	Type         LightType
-	CastsShadows bool
+	Ambient      matrix.Vec3 `default:"0.1,0.1,0.1" tip:"Set the red, green and blue contribution of ambient light on surfaces that use it."`
+	Diffuse      matrix.Vec3 `default:"1,1,1" tip:"Set the RGB color of direct light scattered by the surface."`
+	Specular     matrix.Vec3 `default:"1,1,1" tip:"Set the RGB color of reflected highlights on materials that use specular lighting."`
+	Intensity    float32     `default:"5" tip:"Scale the brightness of this light. Higher values deliver more light to the same surface."`
+	Constant     float32     `default:"1" tip:"Set the constant term in distance attenuation for point and spot lights. Increasing it dims the light at all distances."`
+	Linear       float32     `default:"0.0014" tip:"Add this coefficient times distance to the attenuation denominator. Higher values make light fade faster with distance."`
+	Quadratic    float32     `default:"0.000007" tip:"Add this coefficient times distance squared to the attenuation denominator. Higher values dim distant surfaces more strongly."`
+	Cutoff       float32     `default:"0.8433914458128857" tip:"Set the cosine of the inner spotlight half-angle. Higher values narrow the fully lit cone."`                          // matrix.Cos(matrix.Deg2Rad(32.5))
+	OuterCutoff  float32     `default:"0.636078220277764" tip:"Set the cosine of the outer spotlight half-angle where light reaches zero. Use a value below Cutoff for a soft edge."` // matrix.Cos(matrix.Deg2Rad(50.5))
+	Type         LightType   `tip:"Choose parallel directional light, a point source radiating in all directions or a spotlight with a cone."`
+	CastsShadows bool        `tip:"Allow geometry to cast shadows from this light when shadow rendering is enabled."`
 }
 
 // WithLegacyColorDefaults repairs light bindings written by editor versions

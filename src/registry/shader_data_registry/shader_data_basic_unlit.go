@@ -25,8 +25,8 @@ func init() {
 type ShaderDataUnlit struct {
 	rendering.ShaderDataBase `visible:"false"`
 
-	Color matrix.Color
-	UVs   matrix.Vec4             `default:"0,0,1,1"`
+	Color matrix.Color            `tip:"Multiply the surface color by this RGBA tint. White preserves the original color."`
+	UVs   matrix.Vec4             `default:"0,0,1,1" tip:"Set the texture region as a U and V offset followed by its width and height in normalized texture coordinates."`
 	Flags StandardShaderDataFlags `visible:"false"`
 }
 
