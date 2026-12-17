@@ -120,15 +120,17 @@ func (v *StageView) IsFlyCameraInputActive() bool {
 		(m.Pressed(hid.MouseButtonRight) || m.Held(hid.MouseButtonRight))
 }
 
-// IsCameraPanInputStarting reports the middle-button press that must reach the
-// camera on this frame so it can initialize its drag state.
-func (v *StageView) IsCameraPanInputStarting() bool {
+// IsCameraDragStarting reports a pan or fly press that must reach the camera
+// this frame, even if a text field still has focus.
+func (v *StageView) IsCameraDragStarting() bool {
 	if !v.open || v.host == nil || v.host.Window == nil {
 		return false
 	}
 	m := &v.host.Window.Mouse
-	return m.Pressed(hid.MouseButtonMiddle) &&
-		v.viewportContainsScreenPosition(m.ScreenPosition())
+	if m.Pressed(hid.MouseButtonMiddle) {
+		return v.viewportContainsScreenPosition(m.ScreenPosition())
+	}
+	return m.Pressed(hid.MouseButtonRight) && v.IsFlyCameraInputActive()
 }
 
 func (v *StageView) SetViewportToolOwner(owner ViewportToolOwner) {

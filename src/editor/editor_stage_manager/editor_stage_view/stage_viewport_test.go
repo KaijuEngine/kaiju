@@ -97,11 +97,11 @@ func TestStageViewDetectsCameraPanStartInsideViewport(t *testing.T) {
 		viewport: stageViewportBounds{Left: 25, Top: 25, Width: 100, Height: 50},
 	}
 
-	if !view.IsCameraPanInputStarting() {
+	if !view.IsCameraDragStarting() {
 		t.Fatal("middle press inside the stage viewport did not start camera pan input")
 	}
 	view.viewport = stageViewportBounds{Left: 125, Top: 25, Width: 50, Height: 50}
-	if view.IsCameraPanInputStarting() {
+	if view.IsCameraDragStarting() {
 		t.Fatal("middle press outside the stage viewport started camera pan input")
 	}
 }

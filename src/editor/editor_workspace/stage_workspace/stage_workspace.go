@@ -355,11 +355,9 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 	if w.updateDiagnostics(deltaTime) {
 		return
 	}
-	resumeCameraPan := w.IsFocusedOnInput() && w.stageView.IsCameraPanInputStarting()
-	if resumeCameraPan {
+	if w.IsFocusedOnInput() && w.stageView.IsCameraDragStarting() {
 		w.UiMan.Group.ClearFocus()
-	}
-	if w.UiMan.Group.HasRequests() && !resumeCameraPan {
+	} else if w.UiMan.Group.HasRequests() {
 		return
 	}
 	if !w.IsFocusedOnInput() {
