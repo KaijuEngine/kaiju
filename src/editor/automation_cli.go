@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
 )
 
@@ -84,7 +85,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	paramJSON := fs.String("params", "", "JSON object for inspect, UI render data or kaiju.params() in scripts")
 	selector := fs.String("stage", "", "stage name or ID")
 	attach := fs.Bool("attach", false, "connect to a running Kaiju MCP session")
-	port := fs.Int("port", 1337, "localhost MCP port")
+	port := fs.Int("port", editor_settings.DefaultMCPPort, "localhost MCP port")
 	job := fs.String("job", "", "attach to an editor-launched game by job ID and port using the editor key")
 	transport := fs.String("transport", "stdio", "stdio or http")
 	save := fs.Bool("allow-save", false, "permit stage, UI and VFX saves and asset imports")

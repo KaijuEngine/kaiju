@@ -109,4 +109,4 @@ kaiju run playtest.lua --attach --port 7777
 
 For an authorized standalone test launch, use
 `kaiju test playtest.lua --launch --project ./MyGame`. For editor automation,
-enable MCP in Settings and attach on the editor port (default 1337).
+enable MCP in Settings and attach on the editor port (default 39393).

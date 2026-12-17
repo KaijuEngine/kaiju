@@ -215,7 +215,7 @@ func TestHTTPValidation(t *testing.T) {
 		{"get", "", legacyVersion, "", 405, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest("POST", "http://127.0.0.1:1337/mcp", strings.NewReader(tc.body))
+			req := httptest.NewRequest("POST", "http://127.0.0.1:39393/mcp", strings.NewReader(tc.body))
 			req.RemoteAddr = "127.0.0.1:12345"
 			req.Header.Set("Content-Type", "application/json")
 			req.Header.Set("Authorization", "Bearer secret")

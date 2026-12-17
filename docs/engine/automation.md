@@ -76,11 +76,11 @@ For a direct local run, paste Lua in **Scripting** and choose **Run**. The works
 | `eval 'return ...'` | Execute inline Lua. Use `return` for the JSON value. |
 | `run file.lua` | Execute a file. A one-shot headless session discards in-memory edits at exit. |
 | `render --out image.png` | Capture the selected session. `run`, `eval` and `test` also accept `--out` for a post-script capture. |
-| `mcp` | Keep a session open over stdio. Use `--transport http --port 1337` with a token for an authenticated localhost listener. |
+| `mcp` | Keep a session open over stdio. Use `--transport http --port 39393` with a token for an authenticated localhost listener. |
 | `build --project DIR` | Explicitly build and package the project. Add `--release` or `--ai-driver` for an instrumented development build. |
 | `test file.lua` | Run assertions. `--launch` builds and starts a temporary game. See [gameplay testing](automation_mcp.md). |
 
-Use `--attach --port 1337` to direct calls to an existing server. With `mcp --attach`, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.
+Use `--attach --port 39393` to direct calls to an existing server. With `mcp --attach`, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.
 
 ## Gameplay checkpoints
 

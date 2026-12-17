@@ -28,8 +28,8 @@ func TestLegacyCredentialsNeverActivateMCP(t *testing.T) {
 func TestNormalizeMCPUsesDefaultPortAndGeneratesKey(t *testing.T) {
 	settings := Settings{}
 	settings.NormalizeMCP()
-	if settings.MCP.Port != 1337 {
-		t.Fatalf("port = %d, want 1337", settings.MCP.Port)
+	if settings.MCP.Port != 39393 {
+		t.Fatalf("port = %d, want 39393", settings.MCP.Port)
 	}
 	if settings.MCP.APIKey == "" {
 		t.Fatal("expected generated API key")

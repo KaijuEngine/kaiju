@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	DefaultMCPPort         = 39393
 	settingsFileName       = "settings.json"
 	maxRecentProjectsCount = 5
 )
@@ -103,7 +104,7 @@ type MCPSettings struct {
 	AllowBuild  bool
 	AllowLaunch bool
 	Enabled     bool
-	Port        int32  `default:"1337"`
+	Port        int32  `default:"39393"`
 	APIKey      string `label:"API Key"`
 }
 
@@ -131,7 +132,7 @@ func (s *Settings) setDefaults() {
 
 func (s *Settings) NormalizeMCP() {
 	if s.MCP.Port <= 0 || s.MCP.Port > 65535 {
-		s.MCP.Port = 1337
+		s.MCP.Port = DefaultMCPPort
 	}
 	if strings.TrimSpace(s.MCP.APIKey) == "" {
 		s.MCP.APIKey = GenerateMCPKey()

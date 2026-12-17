@@ -44,7 +44,7 @@ with its actual path, such as `.\kaijuengine.com.exe` on Windows.
   process environment before starting it. The game listens on
   `http://127.0.0.1:7777/mcp` by default. `AI_DRIVER_PORT` changes the port.
 - **Running editor.** Enable MCP in editor settings and use its configured
-  key and port. The default endpoint is `http://127.0.0.1:1337/mcp`.
+  key and port. The default endpoint is `http://127.0.0.1:39393/mcp`.
   Attach to access unsaved editor state.
 - **Authorized test launch.** Use `kaiju test play.lua --project ./MyGame --launch`
   to build and start an instrumented game for one test. The launcher handles

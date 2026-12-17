@@ -55,8 +55,8 @@ The project must have an entry point stage even when `--stage` selects another s
 | Target | Command or address | Lifecycle |
 |---|---|---|
 | Headless stage | `kaijuengine.com.exe mcp --project C:\Games\Demo` | The client starts a stdio process. Use `--allow-save` to grant explicit stage saves. |
-| Open editor | `http://127.0.0.1:1337/mcp` | Enable MCP in editor settings and supply its API key. |
-| Existing session through stdio | `kaijuengine.com.exe mcp --attach --port 1337` | The proxy reads `KAIJU_MCP_TOKEN`. The existing session retains its permissions and lifetime. |
+| Open editor | `http://127.0.0.1:39393/mcp` | Enable MCP in editor settings and supply its API key. |
+| Existing session through stdio | `kaijuengine.com.exe mcp --attach --port 39393` | The proxy reads `KAIJU_MCP_TOKEN`. The existing session retains its permissions and lifetime. |
 | New instrumented game | `kaijuengine.com.exe mcp --launch --project C:\Games\Demo` | The game stays open for the client session. |
 | Existing instrumented game | `http://127.0.0.1:7777/mcp` | Launch separately using the instructions below. |
 
@@ -75,7 +75,7 @@ For clients that use an `mcpServers` configuration, register the executable dire
 }
 ```
 
-To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "1337"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
+To connect to the editor instead, change `args` to `["mcp", "--attach", "--port", "39393"]` and give the client process the editor key as `KAIJU_MCP_TOKEN` through its environment or secret store. For direct HTTP, configure the client with the loopback URL and an `Authorization: Bearer <token>` header. Keep credentials out of shared configuration files. Editor settings control save, build and launch permissions. Migrating old Web API settings preserves the key and port and leaves MCP disabled until enabled explicitly.
 
 ### Build and play from the attached editor
 
@@ -254,7 +254,7 @@ Start a persistent project session for local tools with a fresh secret. Stop it 
 $bytes = New-Object byte[] 32
 [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
 $env:KAIJU_MCP_TOKEN = [Convert]::ToBase64String($bytes)
-& $kaiju mcp --transport http --port 1337 --project $project
+& $kaiju mcp --transport http --port 39393 --project $project
 ```
 
 To keep a game alive across multiple commands, use the same token in the game's environment and the calling shell. Launch the debug game from its project directory.

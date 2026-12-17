@@ -66,7 +66,7 @@ for the installed API. Locate the project by `database/project.json`.
 | Open editor with unsaved edits | `kaiju inspect session --attach` or stdio with `kaiju mcp --attach` |
 | Running development game | `kaiju inspect game.state --attach --port 7777`. Search `game` for simulation controls. |
 
-The editor's MCP setting controls the localhost listener (default port 1337).
+The editor's MCP setting controls the localhost listener (default port 39393).
 Use `KAIJU_MCP_TOKEN` for attachment or bearer authentication for direct HTTP
 at `/mcp`. Keep credentials out of commands and files. The editor owns the
 write lock and grants for an open project.

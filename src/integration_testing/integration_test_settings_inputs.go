@@ -126,7 +126,7 @@ func testSettingsInputs(host *engine.Host) {
 	ed.settings.ShowFirstTimePopups = true
 	ed.settings.ShowGrid = true
 	ed.settings.UseBatteryRefreshRate = true
-	ed.settings.MCP.Port = 1337
+	ed.settings.MCP.Port = editor_settings.DefaultMCPPort
 	ed.settings.MCP.APIKey = "sample-test-key"
 	for _, id := range []string{"stage", "content", "vfx", "settings"} {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})

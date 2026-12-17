@@ -53,7 +53,7 @@ relevant namespace. Use the running version's help for exact arguments.
 | `game` | Running simulation and input | Attach to an instrumented game with `--attach --port 7777`. Inspect `game.state` and search `game`. |
 
 For attachment, supply the server's key through `KAIJU_MCP_TOKEN` in the client
-environment. Direct HTTP clients use a bearer token at `http://127.0.0.1:1337/mcp`
+environment. Direct HTTP clients use a bearer token at `http://127.0.0.1:39393/mcp`
 for the editor by default. Keep keys out of scripts, reports and version control.
 
 ## Configure gameplay input

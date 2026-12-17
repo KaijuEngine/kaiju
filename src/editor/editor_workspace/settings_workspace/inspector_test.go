@@ -68,7 +68,7 @@ func TestSettingsRowTooltips(t *testing.T) {
 // editable field is represented exactly once and still has its original type.
 func TestInspectorBindings(t *testing.T) {
 	p := project.Settings{Name: "Test"}
-	e := editor_settings.Settings{ShowGrid: false, RefreshRate: 0, MCP: editor_settings.MCPSettings{Port: 1337}}
+	e := editor_settings.Settings{ShowGrid: false, RefreshRate: 0, MCP: editor_settings.MCPSettings{Port: editor_settings.DefaultMCPPort}}
 	for _, page := range []struct {
 		source any
 		groups []inspectorGroup
