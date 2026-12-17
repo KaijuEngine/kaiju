@@ -278,19 +278,7 @@ func testTemporalAA(host *engine.Host) {
 		panic(err)
 	}
 	capturePane := func() *image.RGBA {
-		img := image.NewRGBA(image.Rect(0, 0, width, height))
-		host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-			color, e := target.Texture(rendering.RenderTargetOutputColor)
-			if e != nil {
-				err = e
-				return
-			}
-			img.Pix, err = device.TextureRead(color)
-		})
-		if err != nil {
-			panic(err)
-		}
-		return img
+		return captureTemporalPane(host, target)
 	}
 	capture := func() *image.RGBA {
 		img, err := captureScreenshotImage(host)

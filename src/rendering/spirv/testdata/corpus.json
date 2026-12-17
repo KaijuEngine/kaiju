@@ -907,6 +907,21 @@
     "comp main 64x1x1",
     "push [0,32) {0:uvec2 8:uvec2 16:uint 20:uint 24:uint 28:uint}"
   ],
+  "rigid_motion.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 vec4",
+    "in 1+1 vec4",
+    "out 0+1 vec4"
+  ],
+  "rigid_motion.vert.spv": [
+    "in 0+1 vec3",
+    "in 12+4 mat4",
+    "in 8+4 mat4",
+    "out 0+1 vec4",
+    "out 1+1 vec4",
+    "push [0,128) {0:mat4/m16 64:mat4/m16}",
+    "vert main 0x0x0"
+  ],
   "scene_casters.comp.spv": [
     "comp main 32x1x1",
     "set 0 binding 0 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
@@ -1035,7 +1050,7 @@
   "temporal.comp.spv": [
     "comp main 8x8x1",
     "push [0,100) {0:mat4/m16 64:vec4 80:vec4 96:uint}",
-    "set 0 binding 0 combined image sampler x3[3] 2D",
+    "set 0 binding 0 combined image sampler x4[4] 2D",
     "set 0 binding 1 storage buffer x1 read=true write=false [0,0) {0:[]uint/a4} runtime=0/4",
     "set 0 binding 2 storage buffer x1 read=false write=true [0,0) {0:[]uint/a4} runtime=0/4"
   ],

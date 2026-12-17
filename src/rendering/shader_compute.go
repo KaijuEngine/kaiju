@@ -35,7 +35,7 @@ func newBuiltinComputeShader(path string) *Shader {
 		images, buffers = 1, []int{1}
 	case "temporal.comp.spv":
 		name, local, push = "Temporal AA", [3]uint32{8, 8, 1}, temporalPushBytes
-		images, buffers = 3, []int{1, 2}
+		images, buffers = 4, []int{1, 2}
 	case "virtual_geometry.comp.spv":
 		name, local, push = "Virtualized Geometry", [3]uint32{64, 1, 1}, 4
 		buffers = []int{0, 1, 2}

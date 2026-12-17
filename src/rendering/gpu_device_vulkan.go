@@ -524,6 +524,8 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	for _, state := range g.globalUniforms {
 		if t := state.temporal; t != nil {
 			t.active, t.recorded, t.paused = false, false, false
+			t.rigid.reset()
+			t.rigidTexture = nil
 		}
 	}
 	err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime)

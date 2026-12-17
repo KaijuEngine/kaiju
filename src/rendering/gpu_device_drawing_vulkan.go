@@ -441,6 +441,12 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 	}
 	shouldDraw := false
+	var temporal *gpuTemporal
+	if view.Options.TemporalAA && material.renderPass == g.LogicalDevice.renderPassCache["opaque"] {
+		if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil {
+			temporal = uniforms.temporal
+		}
+	}
 	for i := range groups {
 		group := &groups[i]
 		if !group.MatchesLayer(layerMask) {
@@ -569,6 +575,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
+		if temporal != nil && temporal.active && !temporal.recorded {
+			temporal.rigid.capture(group, state, temporal.push.valid != 0)
+		}
 		if !state.descriptorCache.ShouldWrite(frame, signature) {
 			continue
 		}
@@ -1100,6 +1109,7 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 	state := g.globalUniformsForView(view.Key())
 	temporal := state.temporal
 	if temporal != nil && temporal.active && !temporal.recorded {
+		temporal.drawRigidMotion(g, view, (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]))
 		temporal.drawParticleMotion(g, view)
 	}
 	cmd := &g.Painter.combineCmds[g.Painter.currentFrame]

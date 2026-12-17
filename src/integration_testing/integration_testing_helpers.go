@@ -64,6 +64,23 @@ func takeScreenshotToFile(host *engine.Host, path string) {
 	slog.Info("Screenshot captured", "path", path)
 }
 
+func captureTemporalPane(host *engine.Host, target *rendering.RenderTarget) *image.RGBA {
+	img := image.NewRGBA(image.Rect(0, 0, target.Width(), target.Height()))
+	var err error
+	host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+		color, e := target.Texture(rendering.RenderTargetOutputColor)
+		if e != nil {
+			err = e
+			return
+		}
+		img.Pix, err = device.TextureRead(color)
+	})
+	if err != nil {
+		panic(err)
+	}
+	return img
+}
+
 func captureScreenshotImage(host *engine.Host) (*image.RGBA, error) {
 	var pixels []byte
 	var width, height int

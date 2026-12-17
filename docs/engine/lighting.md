@@ -19,11 +19,15 @@ Presets replace the complete selected profile, including debug mode and the sun 
 
 Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded perspective HDR panes and the Stage camera preview. Keep the camera still for at least eight frames after a change to capture a full sample cycle. Orthographic panes, wireframes, geometry diagnostics and picking stay unjittered. Gizmos and markers use the original camera projection.
 
-The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras and views without the stationary resolve use the current frame's outline.
+The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving rigid meshes and views without the stationary resolve use the current frame's outline.
 
 During a Stage transform or vertex snap, the panes and camera preview temporarily use the current frame without projection jitter. This keeps the object and selection outline aligned with the gizmo. Releasing or cancelling the tool starts a fresh sample cycle. Inspector edits, alignment, undo and redo also discard the old pose.
 
 Each eligible view keeps its own color and depth history at the shared opaque attachment resolution, before scaling to the pane. The two buffers together use 24 bytes per pixel (about 47 MiB at 1920 × 1080). In game code, opt in with `view.SetTemporalAA(true)` and call `view.ResetTemporalHistory()` on camera cuts.
+
+With TAA enabled, ordinary opaque Basic and PBR meshes automatically track each instance's last submitted world transform. Translation, rotation, scaling and parent motion move the history lookup with the surface. The resolve rejects incompatible depth and previous moving samples on newly exposed background. Call `view.ResetTemporalHistory()` for scene discontinuities such as teleports or a stage replacement.
+
+Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated, plus 128 bytes of upload data per drawn instance per view. Static placement fields, virtual geometry, skinned and dynamic meshes, cutouts and custom shaders still rely on camera reprojection. Cinematic particles keep their separate velocity pass.
 
 ## Rays
 

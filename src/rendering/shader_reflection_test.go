@@ -278,7 +278,7 @@ func TestReflectionChecksPassAndPushRange(t *testing.T) {
 	if c.validatePush(temporalPushBytes, compute) != nil || c.validatePush(temporalPushBytes-4, compute) == nil || c.validatePush(temporalPushBytes, uint32(vc.ShaderStageVertexBit)) == nil {
 		t.Fatal("incorrect push coverage")
 	}
-	if len(c.DrawBuffers()) != 0 || c.DescriptorCount(0, vc.DescriptorTypeCombinedImageSampler) != 3 || c.WorkGroups() != [3]uint32{8, 8, 1} {
+	if len(c.DrawBuffers()) != 0 || c.DescriptorCount(0, vc.DescriptorTypeCombinedImageSampler) != 4 || c.WorkGroups() != [3]uint32{8, 8, 1} {
 		t.Fatal("compute layout misclassified")
 	}
 }

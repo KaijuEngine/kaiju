@@ -1,14 +1,14 @@
 #version 450
 
 layout(local_size_x=8,local_size_y=8) in;
-layout(binding=0) uniform sampler2D scene[3];
+layout(binding=0) uniform sampler2D scene[4];
 layout(std430,binding=1) readonly buffer Previous { uint history[]; };
 layout(std430,binding=2) writeonly buffer Resolved { uint outputWords[]; };
 layout(push_constant) uniform Temporal {
 	mat4 previousVP;
 	vec4 cameraDepth;
 	vec4 jitter; // current.xy and previous.zw raster offsets in pixels
-	uint valid; // 0 reset, 1 camera motion, 2 fixed camera, bit 2 particle velocities
+	uint valid; // 0 reset, 1 camera motion, 2 stationary, 3 objects only, bit 2 particles, bit 3 rigid velocities
 };
 
 // On a stationary camera, a texel collects the eight different subpixel
@@ -46,11 +46,66 @@ vec4 particleHistory(ivec2 p, ivec2 size, vec4 current, vec4 motion) {
 	return clipHistory(p, size, current, prior, mix(0.45, 0.75, min(motion.a, 1.0)));
 }
 
-// Interior radiance still follows the jittered raster. A previously partial
-// texel contains premultiplied light, so normalize it by covered weight.
-vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip, vec3 lo, vec3 hi) {
-	if (clip.w <= 0.0) return current;
-	vec2 q = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
+// Both sources yield a previous jittered texel center and its expected depth.
+// A moving object's current world point cannot be projected with the previous
+// camera alone. Its velocity already includes the camera and both jitters.
+vec3 previousRaster(ivec2 p, ivec2 size, vec4 position, out bool rigid) {
+	rigid = false;
+	if ((valid & 8u) != 0u) {
+		vec4 motion = texelFetch(scene[3], p, 0);
+		if (motion.w != 0.0) {
+			rigid = true;
+			if (motion.w < 0.0 || motion.z <= 0.0 || any(isnan(motion)) || any(isinf(motion))) return vec3(0);
+			return vec3(vec2(p) + motion.xy * vec2(size), motion.z);
+		}
+	}
+	if ((valid & 3u) == 3u) return vec3(vec2(p) + jitter.zw - jitter.xy, dot(cameraDepth, position));
+	vec4 clip = previousVP * position;
+	if (clip.w <= 0.0) return vec3(0);
+	return vec3((clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5, clip.w);
+}
+
+// The low mantissa bit of private depth history tags moving geometry. Reject
+// newly uncovered background even when the old occluder was close enough
+// to pass depth tolerance. A moving object can have been still last frame.
+bool rejectsHistory(uint bits, float depth, float z, bool rigid) {
+	return (!rigid && (bits & 1u) != 0u) || abs(depth-z) > 0.02 + 0.01*z;
+}
+
+// Interior radiance on a moving object follows its pixel footprint. Remove
+// both camera offsets so integer motion can collect all subpixel phases
+// without extra bilinear blur. Keep the camera-only path unchanged.
+vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec3 previous, bool rigid, vec3 lo, vec3 hi) {
+	if (previous.z <= 0.0) return current;
+	// When only objects moved, the background still collects its own pixel
+	// phases. Check for a depth step even on the first frame of movement,
+	// before the old occluder carries a motion tag. Allow for the depth
+	// gradient of a tilted surface by inspecting the shallower slope on
+	// each axis, so one neighbor across an edge cannot inflate tolerance.
+	if (!rigid && (valid & 3u) == 3u) {
+		int i = p.y * size.x + p.x;
+		uint bits = history[2 * size.x * size.y + i];
+		float z = uintBitsToFloat(bits & ~1u);
+		if (z <= 0.0 || rejectsHistory(bits, z, previous.z, false)) return current;
+		float error = abs(z - previous.z);
+		float tolerance = max(0.0001, previous.z * 0.0001);
+		if (error > tolerance) {
+			vec2 shift = abs(jitter.xy - jitter.zw);
+			for (int axis = 0; axis < 2; ++axis) {
+				ivec2 d = axis == 0 ? ivec2(1,0) : ivec2(0,1);
+				vec3 a = texelFetch(scene[1], max(p-d, ivec2(0)), 0).xyz;
+				vec3 b = texelFetch(scene[1], min(p+d, size-1), 0).xyz;
+				float za = dot(cameraDepth, vec4(a, 1));
+				float zb = dot(cameraDepth, vec4(b, 1));
+				tolerance += shift[axis] * min(abs(za-previous.z), abs(zb-previous.z)) * 1.1;
+			}
+			if (error > tolerance) return current;
+		}
+		vec4 prior = historyColor(i);
+		return mix(current, clamp(prior.rgb / max(prior.a, 1e-6), lo, hi), prior.a * 0.875);
+	}
+	vec2 q = previous.xy;
+	if (rigid) q += jitter.xy - jitter.zw;
 	if (any(lessThan(q, vec2(-0.5))) || any(greaterThan(q, vec2(size) - 0.5))) return current;
 	ivec2 base = ivec2(floor(q));
 	vec2 f = fract(q);
@@ -60,8 +115,9 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip, vec3 lo, vec3 hi) 
 		for (int x = 0; x < 2; ++x) {
 			ivec2 tap = clamp(base + ivec2(x,y), ivec2(0), size - 1);
 			int i = tap.y * size.x + tap.x;
-			float depth = uintBitsToFloat(history[2 * size.x * size.y + i]);
-			if (depth <= 0.0 || abs(depth - clip.w) > 0.02 + 0.01 * clip.w) continue;
+			uint bits = history[2 * size.x * size.y + i];
+			float depth = uintBitsToFloat(bits & ~1u);
+			if (depth <= 0.0 || rejectsHistory(bits, depth, previous.z, rigid)) continue;
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 prior = historyColor(i);
 			sum += w * prior.rgb;
@@ -78,7 +134,7 @@ vec3 accumulate(ivec2 p, ivec2 size, vec3 current, vec4 clip, vec3 lo, vec3 hi) 
 // Coverage lives on the unjittered pixel grid. Empty taps contribute zero
 // without renormalizing the foreground to opaque. Reject unrelated surfaces
 // and fall back to the current footprint where reprojection is unreliable.
-vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, vec3 lo, vec3 hi) {
+vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, bool rigid, vec3 lo, vec3 hi) {
 	vec2 q = vec2(p) + velocity;
 	if (any(lessThan(q, vec2(0))) || any(greaterThan(q, vec2(size-1)))) return current;
 	ivec2 base = ivec2(floor(q));
@@ -88,11 +144,12 @@ vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, vec3 
 		for (int x = 0; x < 2; ++x) {
 			ivec2 tap = min(base + ivec2(x,y), size-1);
 			int i = tap.y * size.x + tap.x;
-			float depth = abs(uintBitsToFloat(history[2 * size.x * size.y + i]));
+			uint bits = history[2 * size.x * size.y + i];
+			float depth = abs(uintBitsToFloat(bits & ~1u));
 			float w = (x == 0 ? 1.0-f.x : f.x) * (y == 0 ? 1.0-f.y : f.y);
 			vec4 sampleColor = historyColor(i);
 			// A zero depth with nonzero color can also be an OIT layer.
-			if (depth == 0.0 ? sampleColor.a != 0.0 : abs(depth-z) > 0.02 + 0.01*z) {
+			if (depth == 0.0 ? sampleColor.a != 0.0 : rejectsHistory(bits, depth, z, rigid)) {
 				prior += w * current;
 			} else {
 				prior += w * sampleColor;
@@ -111,7 +168,8 @@ vec4 silhouette(ivec2 p, ivec2 size, vec4 current, vec2 velocity, float z, vec3 
 	return mix(current, prior, reuse);
 }
 
-vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth) {
+vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth, out bool rigid) {
+	rigid = false;
 	bool hit = depth > 0.0;
 	// OIT without an opaque surface has no reliable camera velocity.
 	if (!hit && current.a != 0.0) return current;
@@ -150,7 +208,10 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth)
 		}
 	}
 	if (!empty || transparent || nearest == 5.0) {
-		if (hit) current.rgb = accumulate(p, size, current.rgb, previousVP * position, lo, hi);
+		if (hit) {
+			vec3 previous = previousRaster(p, size, position, rigid);
+			current.rgb = accumulate(p, size, current.rgb, previous, rigid, lo, hi);
+		}
 		return current;
 	}
 	// Borrow motion, never geometry. Negative depth in the private history
@@ -165,11 +226,10 @@ vec4 moving(ivec2 p, ivec2 size, vec4 current, vec4 position, inout float depth)
 		donor = p;
 	}
 	vec4 spatial = vec4(current.rgb, 1.0) * (covered / total);
-	vec4 clip = previousVP * position;
-	if (clip.w <= 0.0) return spatial;
-	vec2 previous = (clip.xy / clip.w * 0.5 + 0.5) * vec2(size) - 0.5;
-	vec2 velocity = previous - vec2(donor) + jitter.xy - jitter.zw;
-	return silhouette(p, size, spatial, velocity, clip.w, lo, hi);
+	vec3 previous = previousRaster(donor, size, position, rigid);
+	if (previous.z <= 0.0) return spatial;
+	vec2 velocity = previous.xy - vec2(donor) + jitter.xy - jitter.zw;
+	return silhouette(p, size, spatial, velocity, previous.z, rigid, lo, hi);
 }
 
 void main() {
@@ -187,10 +247,11 @@ void main() {
 		depth = dot(cameraDepth, position);
 	}
 	int i = p.y * size.x + p.x;
+	bool rigid = false;
 	if (motion.a >= 0.01) color = particleHistory(p, size, color, motion);
-	else if ((valid & 3u) == 1u) color = moving(p, size, color, position, depth);
+	else if ((valid & 1u) != 0u) color = moving(p, size, color, position, depth, rigid);
 	else if ((valid & 3u) == 2u) color = clipHistory(p, size, color, historyColor(i), 0.875);
 	outputWords[2*i] = packHalf2x16(color.rg);
 	outputWords[2*i+1] = packHalf2x16(color.ba);
-	outputWords[2*size.x*size.y+i] = floatBitsToUint(depth);
+	outputWords[2*size.x*size.y+i] = (floatBitsToUint(depth) & ~1u) | uint(rigid);
 }

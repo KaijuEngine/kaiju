@@ -23,7 +23,10 @@ type gpuTemporal struct {
 	next                           matrix.Mat4
 	push                           temporalPush
 	set                            vk.DescriptorSet
-	images                         [3]vk.DescriptorImageInfo
+	images                         [4]vk.DescriptorImageInfo
+	rigid                          rigidMotionFrame
+	rigidTexture                   *Texture
+	rigidInstances                 [maxFramesInFlight]*geometryBlock
 	motion                         vfxMotionFrame
 	overlay                        *viewUniforms
 	overlayPrepared                bool
@@ -109,7 +112,7 @@ func (t *gpuTemporal) release(g *GPUDevice, deferFree bool) {
 			gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(t.pool, validDescriptorSets(t.sets))
 		}
 	}
-	for _, b := range t.history {
+	for _, b := range append(t.history[:], t.rigidInstances[:]...) {
 		if b == nil {
 			continue
 		}
@@ -188,6 +191,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 }
 
 func (t *gpuTemporal) submitted() {
+	t.rigid.submitted()
 	t.ready = t.recorded
 	if t.ready {
 		t.push.previous = t.next
@@ -213,6 +217,11 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	t.images[0] = imageInfoVk(vk.ImageView(color.View.Handle), vk.Sampler(color.Sampler.Handle))
 	t.images[1] = imageInfoVk(vk.ImageView(pos.View.Handle), vk.Sampler(pos.Sampler.Handle))
 	t.images[2] = t.images[1]
+	t.images[3] = t.images[1]
+	if m := t.rigidTexture; m != nil {
+		t.images[3] = imageInfoVk(vk.ImageView(m.View.Handle), vk.Sampler(m.Sampler.Handle))
+		t.push.valid |= 8
+	}
 	if m := t.motion.texture; m != nil {
 		t.images[2] = imageInfoVk(vk.ImageView(m.View.Handle), vk.Sampler(m.Sampler.Handle))
 		t.push.valid |= 4

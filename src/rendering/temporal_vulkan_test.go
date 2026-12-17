@@ -8,6 +8,39 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestTemporalRigidResetAndDeparture(t *testing.T) {
+	group := rigidGroup()
+	group.AddInstance(newTestDrawInstance())
+	view := newRenderViewFrame(newRenderView(RenderViewOptions{TemporalAA: true}, 0))
+	group.CaptureDataForView(LightsForRender{}, view)
+	state := group.viewStateForView(view.Key())
+	taa := gpuTemporal{active: true, recorded: true}
+	taa.rigid.capture(&group, state, false)
+	if len(taa.rigid.draws) != 0 || len(taa.rigid.pending) != 1 {
+		t.Fatal("reset must seed the next pose without issuing motion draws")
+	}
+	taa.submitted()
+	taa.rigid.capture(&group, state, true)
+	if taa.rigid.hasChanges() {
+		t.Fatal("unchanged instance lost its pose after reset")
+	}
+	taa.submitted()
+	// The object has left the view. No geometry is left to draw, but the
+	// newly revealed background must bypass the stationary sample window.
+	u := GlobalShaderData{SceneSky: matrix.Vec4{0, 0, 0, 1}}
+	taa.push.valid = 2
+	taa.drawRigidMotion(nil, view, &u)
+	if taa.stationary() || taa.push.valid != 3 || u.SceneSky[3] != 2 {
+		t.Fatal("departure retained stationary camera accumulation")
+	}
+	taa.submitted()
+	taa.push.valid = 2
+	taa.drawRigidMotion(nil, view, &u)
+	if !taa.stationary() {
+		t.Fatal("empty view did not settle after departure")
+	}
+}
+
 func TestTemporalPaneProjectionAndHistory(t *testing.T) {
 	target := newRenderTarget(RenderTargetOptions{Name: "pane", Width: 640, Height: 360}, nil)
 	frame := newRenderViewFrame(newRenderView(RenderViewOptions{Name: "pane", Target: target, TemporalAA: true}, 1))

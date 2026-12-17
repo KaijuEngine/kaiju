@@ -1,0 +1,135 @@
+{
+  "Name": "rigid_motion",
+  "Sort": 2,
+  "SkipCombine": true,
+  "AttachmentDescriptions": [
+    {
+      "FinalLayout": "ShaderReadOnlyOptimal",
+      "Format": "R16g16b16a16Sfloat",
+      "Image": {
+        "Name": "rigid_motion.velocity",
+        "MipLevels": 1,
+        "LayerCount": 1,
+        "Tiling": "Optimal",
+        "Filter": "Nearest",
+        "Usage": [
+          "ColorAttachmentBit",
+          "SampledBit"
+        ],
+        "MemoryProperty": [
+          "DeviceLocalBit"
+        ],
+        "Aspect": [
+          "ColorBit"
+        ],
+        "Access": [
+          "ColorAttachmentWriteBit"
+        ],
+        "Clear": {
+          "R": 0,
+          "G": 0,
+          "B": 0,
+          "A": 0
+        }
+      },
+      "InitialLayout": "Undefined",
+      "LoadOp": "Clear",
+      "Samples": "1Bit",
+      "StencilLoadOp": "DontCare",
+      "StencilStoreOp": "DontCare",
+      "StoreOp": "Store"
+    },
+    {
+      "FinalLayout": "DepthStencilAttachmentOptimal",
+      "Format": "<DetectDepthFormat>",
+      "Image": {
+        "ExistingImage": "opaque.depth"
+      },
+      "InitialLayout": "DepthStencilAttachmentOptimal",
+      "LoadOp": "Load",
+      "Samples": "1Bit",
+      "StencilLoadOp": "DontCare",
+      "StencilStoreOp": "DontCare",
+      "StoreOp": "Store"
+    }
+  ],
+  "SubpassDescriptions": [
+    {
+      "PipelineBindPoint": "Graphics",
+      "ColorAttachmentReferences": [
+        {
+          "Attachment": 0,
+          "Layout": "ColorAttachmentOptimal"
+        }
+      ],
+      "DepthStencilAttachment": [
+        {
+          "Attachment": 1,
+          "Layout": "DepthStencilReadOnlyOptimal"
+        }
+      ],
+      "InputAttachmentReferences": []
+    }
+  ],
+  "SubpassDependencies": [
+    {
+      "DependencyFlags": null,
+      "DstAccessMask": [
+        "ColorAttachmentWriteBit",
+        "DepthStencilAttachmentReadBit",
+        "DepthStencilAttachmentWriteBit",
+        "InputAttachmentReadBit",
+        "ColorAttachmentReadBit"
+      ],
+      "DstStageMask": [
+        "ColorAttachmentOutputBit",
+        "EarlyFragmentTestsBit",
+        "LateFragmentTestsBit",
+        "FragmentShaderBit"
+      ],
+      "DstSubpass": 0,
+      "SrcAccessMask": [
+        "ColorAttachmentWriteBit",
+        "DepthStencilAttachmentWriteBit",
+        "ShaderReadBit"
+      ],
+      "SrcStageMask": [
+        "ColorAttachmentOutputBit",
+        "EarlyFragmentTestsBit",
+        "LateFragmentTestsBit",
+        "ComputeShaderBit"
+      ],
+      "SrcSubpass": -1
+    },
+    {
+      "DependencyFlags": null,
+      "DstAccessMask": [
+        "DepthStencilAttachmentReadBit",
+        "DepthStencilAttachmentWriteBit",
+        "ColorAttachmentReadBit",
+        "ShaderReadBit"
+      ],
+      "DstStageMask": [
+        "EarlyFragmentTestsBit",
+        "LateFragmentTestsBit",
+        "ColorAttachmentOutputBit",
+        "FragmentShaderBit",
+        "ComputeShaderBit"
+      ],
+      "DstSubpass": -1,
+      "SrcAccessMask": [
+        "DepthStencilAttachmentReadBit",
+        "DepthStencilAttachmentWriteBit",
+        "InputAttachmentReadBit",
+        "ColorAttachmentWriteBit"
+      ],
+      "SrcStageMask": [
+        "EarlyFragmentTestsBit",
+        "LateFragmentTestsBit",
+        "FragmentShaderBit",
+        "ColorAttachmentOutputBit"
+      ],
+      "SrcSubpass": 0
+    }
+  ]
+}
