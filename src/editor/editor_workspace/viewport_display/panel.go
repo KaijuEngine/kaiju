@@ -291,14 +291,17 @@ func (p *Panel) refresh() {
 		check("fog", e.Fog)
 		check("shafts", e.Shafts)
 		check("cameraEffects", e.CameraEffects)
+		check("cameraPasses", e.CameraPasses)
 	}
 	switch {
 	case p.lighting:
 		p.status("Authored environment · Stage overrides paused.")
+	case e.CameraPasses && !e.CameraEffects:
+		p.status("Camera passes require Camera effects.")
 	case e != rendering.DefaultViewportDisplay().Environment:
 		p.status("Stage override active · Editor only")
 	default:
-		p.status("Authored environment · Editor only")
+		p.status("Editing · Camera passes off")
 	}
 }
 
@@ -347,6 +350,7 @@ func (p *Panel) edit() {
 			e.Brightness = percent / 100
 		}
 		e.Fog, e.Shafts, e.CameraEffects = checked("fog"), checked("shafts"), checked("cameraEffects")
+		e.CameraPasses = checked("cameraPasses")
 	}
 	if g.Color != p.shown.Grid.Color {
 		g.Contrast = "custom"

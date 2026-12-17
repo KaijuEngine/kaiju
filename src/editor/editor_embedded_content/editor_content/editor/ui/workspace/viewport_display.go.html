@@ -41,7 +41,11 @@
  <div class="row"><label class="title">Viewport Display</label><input type="checkbox" id="helpers" onchange="edit" /><label class="helpers">Helpers</label><button id="displayClose" onclick="close">Close</button></div>
  <div class="hint" id="displayState">Editor only</div>
  {{if not .Lighting}}
- <div class="row"><button onclick="preset" data-preset="editing" id="editing">Editing</button><button onclick="preset" data-preset="modeling" id="modeling">Modeling</button><button onclick="preset" data-preset="production" id="production">Production</button></div>
+ <div class="row">
+  <button onclick="preset" data-preset="editing" id="editing" title="Keep scene lighting and grading. Skip camera passes for accurate picking.">Editing</button>
+  <button onclick="preset" data-preset="modeling" id="modeling" title="Inspect shapes against neutral gray without fog, sun shafts or camera effects.">Modeling</button>
+  <button onclick="preset" data-preset="production" id="production" title="Preview the authored camera passes with the grid and helpers hidden.">Production</button>
+ </div>
  {{end}}
  <div class="row">
   <button class="tab active" onclick="tab" data-tab="grid" id="gridTab">Grid</button>
@@ -76,7 +80,8 @@
  <div class="propertyRow"><label>Sky brightness (%)</label><input id="brightness" type="number" onchange="edit" /></div>
  <div class="propertyRow"><label>Fog</label><input type="checkbox" id="fog" onchange="edit" /></div>
  <div class="propertyRow"><label>Sun shafts</label><input type="checkbox" id="shafts" onchange="edit" /></div>
- <div class="propertyRow"><label>Camera effects</label><input type="checkbox" id="cameraEffects" onchange="edit" /></div>
+ <div class="propertyRow"><label>Camera effects</label><input type="checkbox" id="cameraEffects" onchange="edit" title="Enable post-processing, including exposure, bloom, grading and any enabled camera passes." /></div>
+ <div class="propertyRow"><label>Camera passes</label><input type="checkbox" id="cameraPasses" onchange="edit" title="Preview the pass stack from Lighting when Camera effects is on. Lens distortion can offset picking and outlines." /></div>
  <div class="row"><button id="resetEnvironment" onclick="resetEnvironment">Reset environment</button></div>
  <div class="hint">These overrides only affect Stage. Lighting always shows the authored environment.</div>
  </div>

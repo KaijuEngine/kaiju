@@ -41,7 +41,7 @@ func TestViewportDisplaySession(t *testing.T) {
 		t.Fatal("invalid edit must be atomic")
 	}
 	v.displayContext = lightingDisplay
-	if v.ViewportDisplay() != d || v.EffectiveViewportDisplay().Environment != saved.Environment || v.EffectiveViewportDisplay().Grid != d.Grid {
+	if v.ViewportDisplay() != d || v.EffectiveViewportDisplay().Environment != rendering.AuthoredViewportDisplay().Environment || v.EffectiveViewportDisplay().Grid != d.Grid {
 		t.Fatal("Lighting should suspend only Stage environment overrides")
 	}
 	v.displayContext = stageDisplay

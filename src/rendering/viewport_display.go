@@ -48,6 +48,7 @@ type ViewportEnvironment struct {
 	Fog           bool        `json:"fog"`
 	Shafts        bool        `json:"shafts"`
 	CameraEffects bool        `json:"cameraEffects"`
+	CameraPasses  bool        `json:"cameraPasses"`
 }
 
 type GridPlane uint8
@@ -58,7 +59,16 @@ const (
 	GridYZ
 )
 
+// DefaultViewportDisplay keeps Stage picking and overlays aligned with the
+// scene. Full-screen camera passes can move pixels after projection.
 func DefaultViewportDisplay() ViewportDisplay {
+	d := AuthoredViewportDisplay()
+	d.Environment.CameraPasses = false
+	return d
+}
+
+// AuthoredViewportDisplay leaves the lighting profile's camera stack intact.
+func AuthoredViewportDisplay() ViewportDisplay {
 	return ViewportDisplay{
 		Helpers: true,
 		Markers: ViewportMarkers{
@@ -71,7 +81,7 @@ func DefaultViewportDisplay() ViewportDisplay {
 		},
 		Environment: ViewportEnvironment{
 			Background: "sky", Color: matrix.Vec3{.32, .32, .32}, Brightness: 1,
-			Fog: true, Shafts: true, CameraEffects: true,
+			Fog: true, Shafts: true, CameraEffects: true, CameraPasses: true,
 		},
 	}
 }
@@ -81,6 +91,7 @@ func ViewportPreset(name string) (ViewportDisplay, error) {
 	switch name {
 	case "editing":
 	case "production":
+		d = AuthoredViewportDisplay()
 		d.Helpers, d.Grid.Visible = false, false
 	case "modeling":
 		e := &d.Environment
@@ -94,7 +105,7 @@ func ViewportPreset(name string) (ViewportDisplay, error) {
 // Effective keeps Stage overrides available when the artist returns from Lighting.
 func (d ViewportDisplay) Effective(lighting bool) ViewportDisplay {
 	if lighting {
-		d.Environment = DefaultViewportDisplay().Environment
+		d.Environment = AuthoredViewportDisplay().Environment
 	}
 	return d
 }

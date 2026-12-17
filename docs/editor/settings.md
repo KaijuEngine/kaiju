@@ -38,9 +38,11 @@ Adjust **UI scroll speed**, show or hide the viewport grid, and choose whether t
 
 In Stage, click the grid icon to toggle the grid. Click the arrow beside it to open **Viewport Display**. The same controls are available from the View menu. Use **Save grid defaults** to keep the current grid between sessions. **Restore grid** retrieves those preferences.
 
-- **Editing** shows the authored environment with an adaptive, automatic-contrast grid. Lines get lighter over dark areas and darker against the bright sky. The red, green and blue axes represent X, Y and Z.
-- **Modeling** replaces the sky with neutral gray and disables fog, sun shafts and camera effects. Use **Environment** to adjust the background, sky brightness and effects independently. **Reset environment** restores the authored look.
+- **Editing** is the Stage default. It keeps the sky, fog, sun shafts, exposure, bloom and color grading. It skips the full-screen camera pass stack so lens distortion cannot move objects away from their selection outlines and click targets. The adaptive grid gets lighter over dark areas and darker against the bright sky. The red, green and blue axes represent X, Y and Z.
+- **Modeling** helps you judge shapes and silhouettes against neutral gray. It keeps the grid and helpers and disables fog, sun shafts and all camera effects.
 - **Production** hides the grid and editor helpers and restores the authored environment. To export an image without the editor, use a [production capture](../engine/automation.md#viewport-display).
+
+In **Environment**, **Camera effects** controls all post-processing. With it on, check **Camera passes** to preview the stack from Lighting, including effects such as lens distortion and film grain. Distortion moves the displayed image while picking still uses the original projection. **Reset environment** restores the Editing defaults.
 
 Adaptive spacing uses one scale across each pane and blends between steps of 1, 2 and 5 as you zoom. Lines fade together toward the horizon. Choose **Fixed** for a constant distance, or **Snap** to follow the translation increment. Changing the display leaves transform snapping untouched. Each pane projects its grid onto the corresponding world plane. Raised objects hide the grid while a floor on the plane still shows it.
 

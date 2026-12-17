@@ -545,6 +545,10 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	background := matrix.Vec4{0, 0, 0, 1}
 	if display := view.Options.viewportDisplay(); display != nil {
 		display.apply(&ubo, &state.request)
+		if !display.environment.CameraPasses {
+			// Only override this frame's copy. Keep grading and temporal resolve.
+			profile.Post.BypassPasses = true
+		}
 		uniforms := display.uniforms
 		if bg := view.Options.WorldBackground; bg[3] > 0 && uniforms.Background[3] >= 0 {
 			copy(uniforms.Background[:3], bg[:3])

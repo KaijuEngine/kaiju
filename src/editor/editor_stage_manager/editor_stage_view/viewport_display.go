@@ -94,7 +94,7 @@ type paneDisplay struct {
 func (v *StageView) paneDisplaySettings() rendering.ViewportDisplay {
 	d := v.EffectiveViewportDisplay()
 	if v.displayContext == otherDisplay {
-		d = rendering.DefaultViewportDisplay()
+		d = rendering.AuthoredViewportDisplay()
 		d.Grid = v.display.Grid
 	}
 	return d

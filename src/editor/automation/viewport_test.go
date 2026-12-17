@@ -16,6 +16,10 @@ func TestViewportSession(t *testing.T) {
 local v = kaiju.viewport
 local editing = v.display()
 assert(editing.configured.grid.visible and editing.effective.environment.fog)
+assert(editing.effective.environment.cameraEffects and editing.effective.environment.cameraPasses==false)
+assert(v.configure{environment={cameraPasses=true}}.effective.environment.cameraPasses)
+assert(v.preset("editing").effective.environment.cameraPasses==false)
+assert(v.preset("production").effective.environment.cameraPasses)
 local m = editing.effective.markers
 assert(m.enabled and m.lights and m.cameras and m.effects and m.size==24 and m.occlusion=="ghost")
 v.preset("modeling")
@@ -41,6 +45,7 @@ assert(x.configured.environment.background=="neutral" and x.effective.environmen
 		`kaiju.viewport.configure{grid={opacity=-.1}}`, `kaiju.viewport.configure{grid={thickness=4}}`,
 		`kaiju.viewport.configure{grid={unknown=true}}`, `kaiju.viewport.configure{environment={color={1,2}}}`,
 		`kaiju.viewport.configure{helpers=1}`, `kaiju.viewport.configure{environment={brightness=3}}`,
+		`kaiju.viewport.configure{environment={cameraPasses=1}}`,
 		`kaiju.viewport.configure{markers={enabled=1}}`, `kaiju.viewport.configure{markers={camera=true}}`,
 		`kaiju.viewport.configure{markers={size=11}}`, `kaiju.viewport.configure{markers={size=97}}`,
 		`kaiju.viewport.configure{markers={occlusion="bad"}}`, `kaiju.viewport.configure{markers=false}`,
@@ -97,6 +102,7 @@ local x=v.configure{grid={axes=false},markers={occlusion="occluded",cameras=fals
 assert(x.lighting and not x.effective.grid.axes)
 assert(x.effective.markers.occlusion=="occluded" and not x.effective.markers.cameras)
 assert(x.effective.environment.fog and x.effective.environment.background=="sky")
+assert(x.effective.environment.cameraPasses and x.configured.environment.cameraPasses==false)
 assert(not x.configured.environment.fog and x.configured.environment.background=="neutral")`)
 	if l.commits != 1 || l.state.Saved.Grid.Spacing != 7 {
 		t.Fatal("expected one session edit and unchanged artist preferences")

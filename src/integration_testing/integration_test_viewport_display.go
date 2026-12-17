@@ -120,6 +120,14 @@ func testViewportDisplay(host *engine.Host) {
 		shot{"grid", func() { set(editing, rendering.GridXZ) }},
 		shot{"clean", func() { set(clean, rendering.GridXZ) }},
 		shot{"restored", view.ClearViewportDisplay},
+		shot{"lens-editing", func() {
+			lens := p
+			lens.Post.Passes[0], _ = lighting.NewCameraPass("lens", "lensDistortion")
+			must(view.SetLighting(lens))
+			set(editing, rendering.GridXZ)
+		}},
+		shot{"lens-production", func() { set(clean, rendering.GridXZ) }},
+		shot{"lens-authored", view.ClearViewportDisplay},
 	)
 	var next func(int)
 	next = func(index int) {
@@ -160,6 +168,9 @@ func checkViewportImages(frames map[string]*image.RGBA) {
 	compare("production", "clean", true)
 	compare("production", "restored", true)
 	compare("production", "grid", false)
+	compare("grid", "lens-editing", true)
+	compare("clean", "lens-production", false)
+	compare("lens-production", "lens-authored", true)
 	for _, name := range []string{"top", "front", "side"} {
 		img := frames[name]
 		x, y := img.Rect.Dx()/2, img.Rect.Dy()/2

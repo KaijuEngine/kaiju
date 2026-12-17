@@ -118,7 +118,7 @@ Use **Lighting → Camera** to work on the finished image. Build reusable [Camer
 1. Choose the project, current stage or platform scope. Select an effect and click **Add**. Adding a pass enables camera processing.
 2. Select its numbered row to edit the settings. Use **Up** and **Down** to change the order. Each pass receives the previous image. For example, grain after pixelation keeps a fine texture. Grain before pixelation produces coarse blocks.
 3. Uncheck one row to bypass that pass or use **Bypass all passes** to compare while keeping exposure and grading active. **Reset** on a selected pass restores its parameter defaults. Use **Undo** and **Redo** to review edits.
-4. Check **Grid & helpers → Camera effects** if a stack looks inactive. Review GPU time in the Camera footer. **Save** writes the lighting profile.
+4. Review GPU time in the Camera footer. **Save** writes the lighting profile. Stage skips camera passes by default to keep picking aligned. To preview the stack in Stage, choose **Viewport Display → Production** or turn on both **Camera effects** and **Camera passes** in **Environment**.
 
 | Effect | Controls |
 | --- | --- |

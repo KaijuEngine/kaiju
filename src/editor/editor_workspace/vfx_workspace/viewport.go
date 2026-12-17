@@ -142,7 +142,7 @@ func (w *Workspace) syncViewport() bool {
 func (w *Workspace) syncPreviewEnvironment() {
 	p := &w.viewport
 	if p.grid != p.appliedGrid {
-		display := rendering.DefaultViewportDisplay()
+		display := rendering.AuthoredViewportDisplay()
 		display.Grid.Visible = p.grid
 		if err := p.view.SetViewportDisplay(display, rendering.GridXZ, 0); err != nil {
 			slog.Error("setting VFX grid", "error", err)

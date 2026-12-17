@@ -12,10 +12,17 @@ import (
 
 func TestViewportDisplayControls(t *testing.T) {
 	defaults := DefaultViewportDisplay()
+	authored := AuthoredViewportDisplay()
+	if !authored.Environment.CameraPasses || defaults.Environment.CameraPasses || !defaults.Environment.CameraEffects {
+		t.Fatal("Editing should bypass only the camera stack")
+	}
 	for _, name := range []string{"editing", "production", "modeling"} {
 		d, err := ViewportPreset(name)
-		if err != nil || d.Validate() != nil || d.Effective(true).Environment != defaults.Environment || d.Effective(false) != d {
+		if err != nil || d.Validate() != nil || d.Effective(true).Environment != authored.Environment || d.Effective(false) != d {
 			t.Fatalf("invalid %s preset or workspace isolation", name)
+		}
+		if d.Environment.CameraPasses != (name == "production") || name == "editing" && d != defaults {
+			t.Fatalf("unexpected camera defaults for %s", name)
 		}
 	}
 	if _, err := ViewportPreset("unknown"); err == nil {
@@ -93,6 +100,8 @@ func TestViewportDisplaySnapshot(t *testing.T) {
 	state := g.globalUniforms[nil]
 	state.mapped[0] = unsafe.Pointer(&u)
 	profile, _ := lighting.Preset("ultra")
+	profile.Post.Passes[0], _ = lighting.NewCameraPass("lens", "lensDistortion")
+	profile.Post.Passes[1], _ = lighting.NewCameraPass("grain", "filmGrain")
 	v := newRenderView(RenderViewOptions{Name: DefaultRenderViewName, LayerMask: RenderLayerWorld | RenderLayerEditor, Lighting: profile}, 0)
 	production := newRenderViewFrame(v)
 	edit, _ := ViewportPreset("modeling")
@@ -118,8 +127,16 @@ func TestViewportDisplaySnapshot(t *testing.T) {
 	}
 	update(production)
 	authored := u.GlobalShaderData
-	if !state.request.meter || !state.request.bloom || authored.Atmosphere.Fog[0] == 0 {
+	if !state.request.meter || !state.request.bloom || authored.Atmosphere.Fog[0] == 0 || state.camera.count != 2 {
 		t.Fatal("expected authored lighting")
+	}
+	if err := v.SetViewportDisplay(DefaultViewportDisplay(), GridXZ, 1); err != nil {
+		t.Fatal(err)
+	}
+	update(newRenderViewFrame(v))
+	if state.camera.count != 0 || !state.request.meter || !state.request.bloom ||
+		u.GlobalShaderData != authored || v.Lighting() != profile {
+		t.Fatal("Editing must skip the stack without changing grading or authored lighting")
 	}
 	if n := testing.AllocsPerRun(100, func() { update(stage) }); n != 0 {
 		t.Fatalf("display update allocated %v times", n)
@@ -131,7 +148,7 @@ func TestViewportDisplaySnapshot(t *testing.T) {
 	}
 	update(preview)
 	if u.display.Grid[0] != 2 || u.display.Scale[0] != 1 || u.GlobalShaderData != authored ||
-		!state.request.meter || !state.request.bloom {
+		!state.request.meter || !state.request.bloom || state.camera.count != 2 {
 		t.Fatal("Lighting failed to restore authored environment")
 	}
 	clean, _ := ViewportPreset("production")
@@ -140,6 +157,16 @@ func TestViewportDisplaySnapshot(t *testing.T) {
 	}
 	if newRenderViewFrame(v).LayerMask() != RenderLayerWorld || stage.LayerMask() != RenderLayerWorld|RenderLayerEditor {
 		t.Fatal("helpers modified the original layer mask")
+	}
+	update(newRenderViewFrame(v))
+	if state.camera.count != 2 {
+		t.Fatal("Production did not restore camera passes")
+	}
+	bypassed := newRenderViewFrame(v)
+	bypassed.Options.Lighting.Post.BypassPasses = true
+	update(bypassed)
+	if state.camera.count != 0 {
+		t.Fatal("Production overrode the lighting profile's bypass")
 	}
 	v.ClearViewportDisplay()
 	if restored := newRenderViewFrame(v); restored.Options.viewport != nil || restored.LayerMask() != production.LayerMask() {

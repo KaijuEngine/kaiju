@@ -86,7 +86,7 @@ func testViewportDisplayEditor(host *engine.Host) {
 			panic("Stage display did not open")
 		}
 		click(s, "production")
-		if view.IsGridVisible() || view.ViewportDisplay().Helpers {
+		if view.IsGridVisible() || view.ViewportDisplay().Helpers || !view.ViewportDisplay().Environment.CameraPasses {
 			panic("production preset")
 		}
 		click(s, "modeling")
@@ -115,12 +115,22 @@ func testViewportDisplayEditor(host *engine.Host) {
 			panic("color picker did not enable custom grid color")
 		}
 		click(s, "environmentTab")
+		click(s, "editing")
+		passes, ok := s.GetElementById("cameraPasses")
+		if !ok || passes.UI.ToCheckbox().IsChecked() || !view.ViewportDisplay().Environment.CameraEffects {
+			panic("Editing should bypass only the camera passes")
+		}
+		passes.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+		passes.UI.ExecuteEvent(ui.EventTypeChange)
+		if !view.ViewportDisplay().Environment.CameraPasses {
+			panic("camera pass checkbox did not update the viewport")
+		}
 		edit(s, "skyColor0", "0.4")
 		if view.ViewportDisplay().Environment.Background != "custom" {
 			panic("RGB input did not enable custom background")
 		}
 		click(s, "resetEnvironment")
-		if view.ViewportDisplay().Environment != rendering.DefaultViewportDisplay().Environment {
+		if view.ViewportDisplay().Environment != rendering.DefaultViewportDisplay().Environment || passes.UI.ToCheckbox().IsChecked() {
 			panic("environment did not reset")
 		}
 		click(s, "modeling")

@@ -173,13 +173,13 @@ Each call returns `configured`, `effective` and `lighting`. In Lighting, the gri
 | --- | --- |
 | `grid` | `visible`, `axes`, `contrast` (auto, light, dark, custom), `color` (RGB 0–1), `opacity` and `axisOpacity` (0–1) |
 | Grid spacing and weight | `scale` (adaptive, fixed, snap), positive `spacing`, `majorDivisions` (2–100), `thickness` (0.5–3) |
-| `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects` |
+| `environment` | `background` (sky, neutral, custom, hidden), `color` (RGB 0–1), `brightness` (0–2), `fog`, `shafts`, `cameraEffects`, `cameraPasses` |
 | `markers` | `enabled`, `lights`, `cameras`, `effects` (all default to true), `size` (12–96 logical pixels, default 24), `occlusion` (ghost, visible, occluded) |
 | `helpers` | Boolean toggle for editor helpers, including markers |
 
 For [world markers](../editor/settings.md#world-markers) behind geometry, `"ghost"` fades the icon, `"visible"` keeps it visible and `"occluded"` hides it. Turning off `helpers` hides all markers and preserves their individual settings.
 
-`viewport.preset("editing")` returns to the adaptive grid with authored lighting. `"modeling"` uses a neutral background and disables fog, shafts and camera effects. `"production"` hides the grid and helpers. `viewport.reset()` restores the artist's saved display in an attached editor and editing defaults headlessly.
+`viewport.preset("editing")` keeps exposure, bloom and grading but skips the full-screen camera stack to keep picking aligned. `"modeling"` uses a neutral background and disables fog, shafts and camera effects. `"production"` restores the authored stack and hides the grid and helpers. To preview the stack while editing, use `kaiju.viewport.configure{environment={cameraEffects=true,cameraPasses=true}}`. The lighting profile's own bypass still applies. `viewport.reset()` restores the artist's saved display in an attached editor and editing defaults headlessly.
 
 Run the [viewport example](../examples/automation/viewport.lua) with a fresh PNG path. Omit `--out` to check the settings without rendering.
 
