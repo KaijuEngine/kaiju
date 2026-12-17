@@ -151,15 +151,16 @@ func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex)
 		return err
 	}
 	var data unsafe.Pointer
-	g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data)
-	g.Memcopy(data, vertBuff)
-	g.UnmapMemory(stagingBufferMemory)
-	g.CopyBuffer(stagingBuffer, dst, bufferSize)
+	if err = g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data); err == nil {
+		g.Memcopy(data, vertBuff)
+		g.UnmapMemory(stagingBufferMemory)
+		g.CopyBuffer(stagingBuffer, dst, bufferSize)
+	}
 	g.DestroyBuffer(stagingBuffer)
 	g.LogicalDevice.dbg.remove(stagingBuffer.Handle)
 	g.FreeMemory(stagingBufferMemory)
 	g.LogicalDevice.dbg.remove(stagingBufferMemory.Handle)
-	return nil
+	return err
 }
 
 func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
@@ -169,7 +170,7 @@ func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buf
 	}
 	bufferSize := uintptr(len(vertBuff))
 	buffer, memory, err := g.CreateBuffer(
-		bufferSize, gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageVertexBufferBit,
+		bufferSize, gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageVertexBufferBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 	if err != nil {
 		slog.Error("Failed to create dynamic vertex buffer")
@@ -182,13 +183,16 @@ func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buf
 	return buffer, memory, nil
 }
 
-func (g *GPUDevice) updateDynamicVertexBufferImpl(memory gpu_types.DeviceMemory, verts []Vertex) {
+func (g *GPUDevice) updateDynamicVertexBufferImpl(memory gpu_types.DeviceMemory, verts []Vertex) error {
 	vertBuff := klib.StructSliceToByteArray(verts)
 	bufferSize := uintptr(len(vertBuff))
 	var data unsafe.Pointer
-	g.MapMemory(memory, 0, bufferSize, 0, &data)
+	if err := g.MapMemory(memory, 0, bufferSize, 0, &data); err != nil {
+		return err
+	}
 	g.Memcopy(data, vertBuff)
 	g.UnmapMemory(memory)
+	return nil
 }
 
 func (g *GPUDevice) meshReadImpl(id MeshId) ([]Vertex, []uint32, error) {

@@ -213,6 +213,8 @@ func (m *MeshCache) ProcessPending() {
 	for mesh, next := range m.refresh {
 		m.release(mesh)
 		m.removePendingMeshLocked(mesh)
+		// Buffer creation advances this generation on the retained pointer.
+		next.topologyRevision = mesh.topologyRevision
 		if m.device != nil && m.device.rays != nil {
 			// Hot reload retains the mesh pointer and Vulkan can recycle both
 			// buffer handles. Keep old acceleration keys distinct.
@@ -228,9 +230,21 @@ func (m *MeshCache) ProcessPending() {
 	m.pendingFree = klib.WipeSlice(m.pendingFree)
 	uploads := meshUploadBatch{device: m.device, target: meshStagingSize(m.pendingMeshes)}
 	for _, mesh := range m.pendingMeshes {
+		if mesh.trackDeformation && mesh.IsReady() && len(mesh.pendingVerts) > 0 && len(mesh.pendingVerts) == int(mesh.MeshId.vertexCount) {
+			q := &m.device.deformUploads
+			q.pending = append(q.pending, deformUpload{mesh, mesh.pendingVerts})
+			mesh.clearPendingVertices()
+			continue
+		}
 		mesh.delayedCreate(m.device, &uploads)
 	}
 	uploads.close()
+	if m.device != nil && len(m.device.deformUploads.pending) != 0 {
+		q := &m.device.deformUploads
+		q.submit(m.device, q.pending)
+		clear(q.pending)
+		q.pending = q.pending[:0]
+	}
 	m.pendingMeshes = klib.WipeSlice(m.pendingMeshes)
 }
 

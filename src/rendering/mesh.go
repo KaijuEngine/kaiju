@@ -68,8 +68,35 @@ type Mesh struct {
 	virtual          *virtualMesh
 	dynamic          bool
 	packShadow       bool
+	trackDeformation bool
 	geometryRevision uint32
+	topologyRevision uint32
+	deformPositions  []matrix.Vec3
 	cleanup          runtime.Cleanup
+}
+
+// Creation can replace both buffers in place, even with the same vertex
+// count. No previously submitted pose describes this topology.
+func (m *Mesh) resetVertexHistory() {
+	m.topologyRevision++
+	m.trackDeformation = false
+	m.deformPositions = nil
+}
+
+// The render thread calls this only after a successful vertex update. Keep
+// one mesh-local copy for all views until the next upload. The simulation
+// can already be reusing pendingVerts when motion draws are recorded.
+func (m *Mesh) captureVertexUpdate(verts []Vertex) {
+	m.geometryRevision++
+	if !m.trackDeformation {
+		return
+	}
+	if len(m.deformPositions) != len(verts) {
+		m.deformPositions = make([]matrix.Vec3, len(verts))
+	}
+	for i := range verts {
+		m.deformPositions[i] = verts[i].Position
+	}
 }
 
 func NewMesh(key string, verts []Vertex, indexes []uint32) *Mesh {
@@ -131,6 +158,10 @@ func (m *Mesh) delayedCreate(device *GPUDevice, uploads *meshUploadBatch) {
 			device.createMesh(m, m.pendingVerts, m.pendingIndexes, uploads)
 		}
 	}
+	m.clearPendingVertices()
+}
+
+func (m *Mesh) clearPendingVertices() {
 	if m.dynamic {
 		m.pendingVerts = m.pendingVerts[:0]
 	} else {
@@ -139,9 +170,9 @@ func (m *Mesh) delayedCreate(device *GPUDevice, uploads *meshUploadBatch) {
 	m.pendingIndexes = make([]uint32, 0)
 }
 
-func (m Mesh) Key() string           { return m.key }
-func (m Mesh) IsReady() bool         { return m.MeshId.IsValid() }
-func (m Mesh) Bounds() geometry.AABB { return m.bounds }
+func (m *Mesh) Key() string           { return m.key }
+func (m *Mesh) IsReady() bool         { return m.MeshId.IsValid() }
+func (m *Mesh) Bounds() geometry.AABB { return m.bounds }
 
 func (m *Mesh) SetPendingVertices(verts []Vertex) {
 	if m.dynamic {

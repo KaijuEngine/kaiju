@@ -12,6 +12,8 @@ type skinnedMotionDraw struct {
 	mesh              *Mesh
 	current, previous []matrix.Mat4
 	fresh             bool
+	unskinned         bool
+	positionOffset    int
 }
 
 // Reuse one contiguous palette store per submission instead of allocating
@@ -37,9 +39,17 @@ func (m *skinnedMotionFrame) hasChanges() bool {
 	return len(m.draws) != 0 || len(m.previous.poses) != len(m.pending.poses)
 }
 
+// A deforming mesh without bones uses one model matrix in each palette.
+func (m *skinnedMotionFrame) addDeformedModel(mesh *Mesh, current, previous matrix.Mat4, offset int) {
+	start := len(m.pending.joints)
+	m.pending.joints = append(m.pending.joints, current, previous)
+	pair := m.pending.joints[start:]
+	m.draws = append(m.draws, skinnedMotionDraw{mesh: mesh, current: pair[:1], previous: pair[1:], unskinned: true, positionOffset: offset})
+}
+
 // Read the same compact table as skinMatrix in kaiju.glsl. The matrices
 // already include the world transform. Never sample live bones here.
-func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, hasHistory bool) {
+func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, hasHistory bool, deform deformMotionSample) {
 	n := state.visibleCount
 	if len(state.frameData.bound) <= jointBinding {
 		return
@@ -72,7 +82,7 @@ func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, h
 	m.pending.joints = append(m.pending.joints, joints...)
 	for i, instance := range state.visible[:n] {
 		count := int(binary.NativeEndian.Uint32(data[i*jointHeaderSize+4:]))
-		key := rigidMotionKey{instance.Base(), mesh}
+		key := rigidMotionKey{instance.Base(), mesh, mesh.topologyRevision}
 		current := m.pending.joints[start : start+count]
 		start += count
 		m.pending.poses[key] = current
@@ -80,11 +90,11 @@ func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, h
 			continue
 		}
 		prev, ok := m.previous.poses[key]
-		if !ok || len(prev) != count {
+		if !ok || len(prev) != count || deform.fresh {
 			// A newly bound or resized skeleton has no matching prior pose.
 			m.draws = append(m.draws, skinnedMotionDraw{mesh: mesh, current: current, fresh: true})
-		} else if !slices.Equal(prev, current) {
-			m.draws = append(m.draws, skinnedMotionDraw{mesh: mesh, current: current, previous: prev})
+		} else if deform.offset != 0 || !slices.Equal(prev, current) {
+			m.draws = append(m.draws, skinnedMotionDraw{mesh: mesh, current: current, previous: prev, positionOffset: deform.offset})
 		}
 	}
 }

@@ -45,6 +45,7 @@ type GPUDevice struct {
 	globalUniforms             map[*RenderView]*globalUniformBufferSet
 	descriptorGeneration       uint64
 	singleTimeCommandPool      pooling.PoolGroup[CommandRecorder]
+	deformUploads              deformUploadQueue
 	pendingImageWrites         []pendingImageWrite
 	imageWriteRing             [maxFramesInFlight]imageWriteFrameRing
 	// Render-thread drawing state; see gpu_device_drawing*.go.

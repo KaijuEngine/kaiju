@@ -109,7 +109,9 @@ func TestRigidMotionEligibility(t *testing.T) {
 	check(false)
 	group.static = nil
 	group.Mesh.dynamic = true
-	check(false)
+	check(true) // Still tracks model motion before the first vertex edit.
+	s.Fragment = "pbr_masked.frag.spv"
+	check(true)
 	group.Mesh.dynamic = false
 	group.Layer = RenderLayerEditor
 	check(false)

@@ -44,17 +44,17 @@ func TestSkinnedMotionUpload(t *testing.T) {
 		{fresh: true},
 	}
 	const want = 3*jointHeaderSize + 8*mat4Size
-	if skinnedMotionSize(draws, uint32(want)) != want || skinnedMotionSize(draws, uint32(want-1)) != 0 {
+	if skinnedMotionSize(draws, 0, uint32(want)) != want || skinnedMotionSize(draws, 0, uint32(want-1)) != 0 {
 		t.Fatal("motion storage range limit ignored")
 	}
 	dst := make([]byte, want)
 	vp := matrix.Mat4Identity()
-	if n := testing.AllocsPerRun(100, func() { packSkinnedMotion(dst, draws, vp) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { packSkinnedMotion(dst, draws, vp, &deformMotionFrame{}) }); n != 0 {
 		t.Fatalf("motion packing allocated %g times", n)
 	}
 	// Three headers, three previous camera matrices, then the two poses
 	// for the first character and one pose for the new character.
-	for i, v := range []uint32{15, 2, 23, 2, 31, 1, 35, 0, 35, 0, 35, 0} {
+	for i, v := range []uint32{15, 2, 23, 0, 31, 1, 0, 0, 35, 0, 0, 0} {
 		if got := binary.NativeEndian.Uint32(dst[4*i:]); got != v {
 			t.Fatalf("header word %d = %d, want %d", i, got, v)
 		}

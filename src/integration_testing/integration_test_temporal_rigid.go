@@ -17,8 +17,9 @@ import (
 )
 
 func init() {
-	tests["temporal-rigid"] = func(host *engine.Host) { testTemporalCards(host, false) }
-	tests["temporal-skeletal"] = func(host *engine.Host) { testTemporalCards(host, true) }
+	tests["temporal-rigid"] = func(host *engine.Host) { testTemporalCards(host, "Rigid") }
+	tests["temporal-skeletal"] = func(host *engine.Host) { testTemporalCards(host, "Skeletal and rigid") }
+	tests["temporal-deforming"] = func(host *engine.Host) { testTemporalCards(host, "Deforming") }
 }
 
 // Both halves of the mesh start at the same bind position. They move in
@@ -80,11 +81,115 @@ func newTemporalSkeletons(host *engine.Host, split *rendering.Texture) ([4]*matr
 	}
 }
 
+// The same dynamic vertex buffer is drawn as Basic above and masked PBR
+// below. Two leaves of that mesh move in opposite directions under fixed
+// model matrices. A third, stretching panel combines a moving model with
+// ordinary device-local vertex uploads. No bone matrices are involved.
+func newTemporalDeformingCards(host *engine.Host, split *rendering.Texture) ([]*matrix.Transform, func()) {
+	quad, indices := rendering.MeshQuadData()
+	leaves := append(slices.Clone(quad), quad...)
+	pair := slices.Clone(indices)
+	for _, index := range indices {
+		pair = append(pair, index+uint32(len(quad)))
+	}
+	cache := host.MeshCache()
+	mesh := cache.DynamicMesh("temporal-leaves", leaves, pair)
+	basic, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	if err != nil {
+		panic(err)
+	}
+	upper := engine.NewEntity(host.WorkGroup())
+	host.Drawings.AddDrawing(rendering.Drawing{
+		Material: basic.CreateInstance([]*rendering.Texture{split}), Mesh: mesh,
+		ShaderData: shader_data_registry.Create("basic"), Transform: &upper.Transform, ViewCuller: &host.Cameras.Primary,
+	})
+	masked, err := host.MaterialCache().Material("pbr_masked.material")
+	if err != nil {
+		panic(err)
+	}
+	// A slit on the right exposes the wall behind the leaf. The emissive
+	// texture has solid green here, so any filled-in hole is measurable.
+	pixels := make([]byte, 16*4)
+	for x := range 16 {
+		if x < 11 || x >= 14 {
+			pixels[4*x+3] = 255
+		}
+	}
+	mask, err := host.TextureCache().InsertRawLinearTextureWithPriority("temporal-slit.raw",
+		pixels, 16, 1, textures.TextureFilterNearest, rendering.TextureUploadPriorityHigh)
+	if err != nil {
+		panic(err)
+	}
+	lower, leafData := newPBRTestSphereDrawing(host)
+	slots := slices.Clone(lower.Material.Textures)
+	slots[0], slots[3] = mask, split
+	lower.Material, lower.Mesh = masked.CreateInstance(slots), mesh
+	leafData.MeRoEmAo = matrix.Vec4{0, 1, 1, 1}
+	host.Drawings.AddDrawing(lower)
+
+	panel, panelData := newPBRTestSphereDrawing(host)
+	slots = slices.Clone(panel.Material.Textures)
+	slots[3] = split
+	panel.Material = panel.Material.CreateInstance(slots)
+	// A subdivided panel ripples locally and crosses the 64 KiB Vulkan
+	// update boundary. Its center probes sample the second upload chunk.
+	const side = 40
+	rest := make([]rendering.Vertex, (side+1)*(side+1))
+	triangles := make([]uint32, 0, side*side*6)
+	for y := range side + 1 {
+		for x := range side + 1 {
+			u, v := matrix.Float(x)/side, matrix.Float(y)/side
+			at := uint32(y*(side+1) + x)
+			rest[at] = quad[0]
+			rest[at].Position = matrix.Vec3{u - .5, v - .5, 0}
+			rest[at].UV0 = matrix.Vec2{u, 1 - v}
+			if x < side && y < side {
+				top := at + side + 1
+				triangles = append(triangles, at, top+1, top, at, at+1, top+1)
+			}
+		}
+	}
+	panel.Mesh = cache.Mesh("temporal-panel", rest, triangles)
+	panelData.MeRoEmAo = matrix.Vec4{0, 1, 1, 1}
+	host.Drawings.AddDrawing(panel)
+
+	// These transforms describe the desired screen probes. Bake their
+	// motion into local vertices before each render, exactly once per mesh.
+	cards := make([]*matrix.Transform, 5)
+	for i := range cards {
+		cards[i] = new(matrix.Transform)
+		cards[i].SetupRawTransform()
+	}
+	cloth := slices.Clone(rest)
+	return cards, func() {
+		offset := matrix.Vec3{0, cards[0].Position().Y(), 0}
+		upper.Transform.SetPosition(offset)
+		lower.Transform.SetPosition(offset.Negative())
+		for i := range 2 {
+			m := cards[i].WorldMatrix()
+			for j, v := range quad {
+				leaves[i*len(quad)+j].Position = m.TransformPoint(v.Position).Subtract(offset)
+			}
+		}
+		cache.UpdateMeshVertices(mesh.Key(), leaves)
+		center := cards[4].Position()
+		panel.Transform.SetPosition(center.Scale(.5))
+		m := cards[4].WorldMatrix()
+		for i, v := range rest {
+			p := v.Position
+			p[1] += p[0] * p[0] * matrix.Sin(10*p[0]+center.X()*6)
+			p[0] *= 1 + .2*matrix.Sin(center.X()*5)
+			cloth[i].Position = m.TransformPoint(p).Subtract(panel.Transform.Position())
+		}
+		cache.UpdateMeshVertices(panel.Mesh.Key(), cloth)
+	}
+}
+
 // Each row shares one mesh and material. Opposite velocities require distinct
 // instance histories. Green marks the whole surface, red only half of it.
 // A nearest-filtered interior edge tests whether AA follows the object even
 // when there is no depth boundary or camera motion to explain the change.
-func testTemporalCards(host *engine.Host, skeletal bool) {
+func testTemporalCards(host *engine.Host, kind string) {
 	view, _ := host.RenderViews.Default()
 	cam := host.PrimaryCamera()
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
@@ -142,12 +247,13 @@ func testTemporalCards(host *engine.Host, skeletal bool) {
 		panic(err)
 	}
 	cards := make([]*matrix.Transform, 4)
-	var updatePalette func()
-	kind := "Rigid"
-	if skeletal {
-		kind = "Skeletal and rigid"
+	var updateGeometry func()
+	skeletal := kind == "Skeletal and rigid"
+	if kind == "Deforming" {
+		cards, updateGeometry = newTemporalDeformingCards(host, split)
+	} else if skeletal {
 		joints, update := newTemporalSkeletons(host, split)
-		updatePalette = update
+		updateGeometry = update
 		// A rigid card in the middle row must keep its own motion when
 		// both pipelines render into the same velocity attachment.
 		entity := engine.NewEntity(host.WorkGroup())
@@ -208,8 +314,8 @@ func testTemporalCards(host *engine.Host, skeletal bool) {
 			}
 			t.SetRotation(matrix.Vec3{0, 0, angle})
 		}
-		if updatePalette != nil {
-			updatePalette()
+		if updateGeometry != nil {
+			updateGeometry()
 		}
 	}
 	var previous, previousPane *image.RGBA
@@ -260,6 +366,18 @@ func testTemporalCards(host *engine.Host, skeletal bool) {
 				panic("failed to project moving card")
 			}
 			x, y := int(center.X()), int(center.Y())
+			if kind == "Deforming" && (i == 2 || i == 3) && n != rotate {
+				// The center of the slit is at U=12.5/16. The nearby
+				// solid sample ensures the entire leaf didn't disappear.
+				for _, u := range []matrix.Float{.25, 12.5 / 16} {
+					pt := cards[i].WorldMatrix().TransformPoint(matrix.Vec3{u - .5, 0, 0})
+					s, ok := projectWorldToImage(host, img, pt)
+					g := img.RGBAAt(int(s.X()), int(s.Y())).G
+					if !ok || (u < .5 && g < 90) || (u > .5 && g > 10) {
+						panic(fmt.Sprintf("masked leaf %d editor=%t frame=%d at U=%v green=%d", i, editor, n, u, g))
+					}
+				}
+			}
 			if n == rotate {
 				// The horizontal ends of the old pose reveal the dark wall.
 				// Sample before the editor's eight-frame window expires.

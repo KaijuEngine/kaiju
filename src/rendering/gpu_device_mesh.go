@@ -48,27 +48,42 @@ func (g *GPUDevice) MeshRead(id MeshId) ([]Vertex, []uint32, error) {
 }
 
 // UpdateMeshVertices re-uploads vertex data to an existing mesh's GPU
-// buffer via a staging buffer copy. The vertex count must match the
-// original; use CreateMesh for topology changes.
+// buffer. The vertex count must match the original. Use CreateMesh for
+// topology changes.
 func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	defer tracing.NewRegion("GPUDevice.UpdateMeshVertices").End()
-	if uint32(len(verts)) != mesh.MeshId.vertexCount {
+	if len(verts) == 0 || uint32(len(verts)) != mesh.MeshId.vertexCount {
+		return
+	}
+	if mesh.trackDeformation {
+		g.deformUploads.submit(g, []deformUpload{{mesh, verts}})
+		return
+	}
+	if err := g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts); err != nil {
+		slog.Error("failed to update mesh vertices", "error", err)
+		return
+	}
+	g.vertexUploadComplete(mesh, verts)
+}
+
+func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
+	mesh.captureVertexUpdate(verts)
+	if mesh.dynamic {
+		if g.rays != nil {
+			mesh.rayData.captureDynamic(verts)
+		}
 		return
 	}
 	// A formerly shared shadow vertex may split. Keep the allocation
 	// until retirement, but use the updated interleaved mesh for depth.
 	mesh.MeshId.shadow.offset = 0
-	if err := g.updateVertexBufferImpl(mesh.MeshId.vertexBuffer, verts); err == nil {
-		mesh.geometryRevision++
-		if g.rays != nil && g.rays.foliage && mesh.sky != nil {
-			mesh.sky.captureUV(verts)
-		}
+	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+		mesh.sky.captureUV(verts)
 	}
 }
 
-// CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer that
-// can be updated directly via MapMemory without staging buffers or GPU
-// synchronization. The index buffer is still DEVICE_LOCAL.
+// CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer and
+// a DEVICE_LOCAL index buffer. Tracked deformation uses ordered GPU writes.
 func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	defer tracing.NewRegion("GPUDevice.CreateDynamicMesh").End()
 	id := &mesh.MeshId
@@ -76,6 +91,7 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	id.indexCount = uint32(len(indices))
 	id.vertexBuffer, id.vertexBufferMemory, _ = g.createDynamicVertexBufferImpl(verts)
 	id.indexBuffer, id.indexBufferMemory, _ = g.CreateIndexBuffer(indices)
+	mesh.resetVertexHistory()
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.rayMeshAddresses(id)
 		mesh.rayData.captureDynamic(verts)
@@ -91,18 +107,22 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})
 }
 
-// UpdateDynamicMeshVertices writes vertex data directly to a HOST_VISIBLE
-// vertex buffer. No staging buffer, no command buffer, no fence wait.
+// UpdateDynamicMeshVertices writes directly to host-visible memory unless
+// prior temporal draws may still be reading these vertices.
 func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
 	defer tracing.NewRegion("GPUDevice.UpdateDynamicMeshVertices").End()
-	if uint32(len(verts)) != mesh.MeshId.vertexCount {
+	if len(verts) == 0 || uint32(len(verts)) != mesh.MeshId.vertexCount {
 		return
 	}
-	g.updateDynamicVertexBufferImpl(mesh.MeshId.vertexBufferMemory, verts)
-	if g.rays != nil {
-		mesh.geometryRevision++
-		mesh.rayData.captureDynamic(verts)
+	if mesh.trackDeformation {
+		g.deformUploads.submit(g, []deformUpload{{mesh, verts}})
+		return
 	}
+	if err := g.updateDynamicVertexBufferImpl(mesh.MeshId.vertexBufferMemory, verts); err != nil {
+		slog.Error("failed to update dynamic vertices", "error", err)
+		return
+	}
+	g.vertexUploadComplete(mesh, verts)
 }
 
 func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
@@ -151,6 +171,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		slog.Error("failed to create mesh indices", "error", err)
 		return
 	}
+	mesh.resetVertexHistory()
 	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.rayMeshAddresses(id)

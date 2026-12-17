@@ -19,7 +19,7 @@ Presets replace the complete selected profile, including debug mode and the sun 
 
 Stage and Lighting automatically use temporal anti-aliasing (TAA) in shaded perspective HDR panes and the Stage camera preview. Keep the camera still for at least eight frames after a change to capture a full sample cycle. Orthographic panes, wireframes, geometry diagnostics and picking stay unjittered. Gizmos and markers use the original camera projection.
 
-The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving rigid or skinned meshes and views without the stationary resolve use the current frame's outline.
+The stationary editor resolve uses another 28 bytes per pixel for eight RGB samples and eight four-bit selection outline samples. The outline is composited after camera filters. Changing selection resets the pane history. Moving cameras, moving or deforming meshes and views without the stationary resolve use the current frame's outline.
 
 During a Stage transform or vertex snap, the panes and camera preview temporarily use the current frame without projection jitter. This keeps the object and selection outline aligned with the gizmo. Releasing or cancelling the tool starts a fresh sample cycle. Inspector edits, alignment, undo and redo also discard the old pose.
 
@@ -27,9 +27,13 @@ Each eligible view keeps its own color and depth history at the shared opaque at
 
 With TAA enabled, opaque Basic and PBR meshes automatically track each instance's last submitted world transform. Their skinned variants track the world-space joint matrices submitted to each view. The renderer applies each vertex's joint weights to both poses, so history follows a swinging arm even when the character stands still. This works with live bones and palettes supplied through `SetSkinPalette`.
 
-Newly visible instances and skeletons whose joint count changes start with fresh samples. The resolve rejects incompatible depths and old moving samples on newly exposed background. Call `view.ResetTemporalHistory()` for scene discontinuities such as teleports or a stage replacement.
+For wind-bent leaves, cloth or procedural animation, create a mesh once with `cache.DynamicMesh(key, vertices, indices)` and send updated local positions through `cache.UpdateMeshVertices(key, vertices)`. The same motion tracking works with `cache.Mesh`. Keep the vertex count, vertex order, indices, joint IDs and weights stable. Each view matches vertices to its own last submitted image, combining deformation with the instance transform or bone pose. Instances of a mesh share the deformation. Use separate meshes for independent shapes.
 
-Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated. Each view uploads 128 bytes per rigid motion draw instance or 80 bytes per skinned instance plus 64 bytes per joint for each supplied pose. Static placement fields, virtual geometry, dynamic vertex buffers, cutouts and custom shaders still rely on camera reprojection. Cinematic particles keep their separate velocity pass.
+Newly visible instances, replacement meshes, the first tracked vertex edit and skeletons whose joint count changes start with fresh samples. The resolve rejects incompatible depths and old moving samples on newly exposed background. Call `view.ResetTemporalHistory()` for discontinuities such as teleports or a stage replacement.
+
+Stock masked PBR foliage uses the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and custom vertex displacement still rely on camera reprojection. Changes to textures, UVs or opacity alone do not produce vertex motion. Cinematic particles keep their separate velocity pass.
+
+Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated. Each view uploads 128 bytes per rigid motion draw instance or 80 bytes per skinned instance plus 64 bytes per joint for each supplied pose. Deformation adds 16 bytes per changed mesh vertex per view, shared across instances. An unskinned deforming draw uses two model matrices and the 80-byte header and camera data. The CPU retains local positions after a tracked mesh is edited, with two reusable pose buffers per view.
 
 ## Rays
 

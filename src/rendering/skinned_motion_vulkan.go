@@ -20,8 +20,8 @@ type skinnedMotionGPU struct {
 	write vk.WriteDescriptorSet
 }
 
-func skinnedMotionSize(draws []skinnedMotionDraw, limit uint32) int {
-	size := uint64(len(draws)) * uint64(jointHeaderSize+mat4Size)
+func skinnedMotionSize(draws []skinnedMotionDraw, positions int, limit uint32) int {
+	size := uint64(len(draws))*uint64(jointHeaderSize+mat4Size) + uint64(positions)*jointHeaderSize
 	for i := range draws {
 		d := &draws[i]
 		size += (uint64(len(d.current)) + uint64(len(d.previous))) * uint64(mat4Size)
@@ -33,11 +33,12 @@ func skinnedMotionSize(draws []skinnedMotionDraw, limit uint32) int {
 }
 
 // One buffer backs both binding 4 and the previousVP instance attributes.
-// Each uvec4 holds two (vec4 offset, joint count) pairs. The matrices
-// following the headers start with the instance attributes, then poses.
-func packSkinnedMotion(dst []byte, draws []skinnedMotionDraw, previousVP matrix.Mat4) {
+// Headers address the two world-space palettes and optional mesh-local
+// positions in vec4 units. Matching palettes always have the same size.
+func packSkinnedMotion(dst []byte, draws []skinnedMotionDraw, previousVP matrix.Mat4, deform *deformMotionFrame) {
 	headers := len(draws) * jointHeaderSize
-	matrices := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(&dst[headers])), (len(dst)-headers)/mat4Size)
+	points := len(dst) - deform.count*jointHeaderSize
+	matrices := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(&dst[headers])), (points-headers)/mat4Size)
 	at := len(draws)
 	for i := range draws {
 		d := &draws[i]
@@ -45,19 +46,38 @@ func packSkinnedMotion(dst []byte, draws []skinnedMotionDraw, previousVP matrix.
 		if d.fresh {
 			matrices[i] = matrix.Mat4{}
 		}
-		header := dst[i*jointHeaderSize:]
-		for _, pose := range [2][]matrix.Mat4{d.current, d.previous} {
-			binary.NativeEndian.PutUint32(header, uint32((headers+at*mat4Size)/jointHeaderSize))
-			binary.NativeEndian.PutUint32(header[4:], uint32(len(pose)))
-			at += copy(matrices[at:], pose)
-			header = header[8:]
+		count := uint32(len(d.current))
+		if d.unskinned {
+			count = math.MaxUint32
 		}
+		current := uint32((headers + at*mat4Size) / jointHeaderSize)
+		at += copy(matrices[at:], d.current)
+		var previous, position uint32
+		if !d.fresh {
+			previous = uint32((headers + at*mat4Size) / jointHeaderSize)
+			at += copy(matrices[at:], d.previous)
+			if d.positionOffset != 0 {
+				position = uint32(points/jointHeaderSize + d.positionOffset - 1)
+			}
+		}
+		header := dst[i*jointHeaderSize:]
+		binary.NativeEndian.PutUint32(header, current)
+		binary.NativeEndian.PutUint32(header[4:], count)
+		binary.NativeEndian.PutUint32(header[8:], previous)
+		binary.NativeEndian.PutUint32(header[12:], position)
+	}
+	for _, mesh := range deform.upload {
+		vertices := unsafe.Slice((*matrix.Vec4)(unsafe.Pointer(&dst[points])), len(mesh))
+		for i, p := range mesh {
+			vertices[i] = matrix.Vec4{p[0], p[1], p[2], 1}
+		}
+		points += len(mesh) * jointHeaderSize
 	}
 }
 
 func (t *gpuTemporal) uploadSkinnedMotion(g *GPUDevice, mat *Material) *geometryBlock {
 	draws := t.rigid.skin.draws
-	size := skinnedMotionSize(draws, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
+	size := skinnedMotionSize(draws, t.rigid.deform.count, g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange)
 	if size == 0 {
 		return nil
 	}
@@ -73,7 +93,7 @@ func (t *gpuTemporal) uploadSkinnedMotion(g *GPUDevice, mat *Material) *geometry
 	if slot == nil {
 		return nil
 	}
-	packSkinnedMotion(slot.mapped[:size], draws, t.push.previous)
+	packSkinnedMotion(slot.mapped[:size], draws, t.push.previous, &t.rigid.deform)
 	s.set = vk.DescriptorSet(s.sets[g.Painter.currentFrame].Handle)
 	s.info[0] = bufferInfo(vk.Buffer(slot.buffer.Handle), vk.DeviceSize(size))
 	s.write = prepareSetWriteBuffer(s.set, s.info[:], jointBinding, vc.DescriptorTypeStorageBuffer)

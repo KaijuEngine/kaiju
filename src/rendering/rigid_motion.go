@@ -12,6 +12,7 @@ import (
 type rigidMotionKey struct {
 	instance *ShaderDataBase
 	mesh     *Mesh
+	topology uint32
 }
 
 type rigidMotionDraw struct {
@@ -26,10 +27,12 @@ type rigidMotionFrame struct {
 	previous, pending map[rigidMotionKey]matrix.Mat4
 	draws             []rigidMotionDraw
 	skin              skinnedMotionFrame
+	deform            deformMotionFrame
 }
 
 func (m *rigidMotionFrame) reset() {
 	m.skin.reset()
+	m.deform.reset()
 	clear(m.pending)
 	clear(m.draws)
 	m.draws = m.draws[:0]
@@ -38,6 +41,7 @@ func (m *rigidMotionFrame) reset() {
 func (m *rigidMotionFrame) submitted() {
 	m.previous, m.pending = m.pending, m.previous
 	m.skin.previous, m.skin.pending = m.skin.pending, m.skin.previous
+	m.deform.previous, m.deform.pending = m.deform.pending, m.deform.previous
 	m.reset()
 }
 
@@ -48,11 +52,11 @@ func (m *rigidMotionFrame) hasChanges() bool {
 
 func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstanceViewState, hasHistory bool) {
 	// Immutable placement fields use camera reprojection. The template's
-	// model does not describe the individual placements. Dynamic vertices,
-	// streamed topology and cutouts need their own motion shaders.
+	// model does not describe the individual placements. Streamed topology
+	// does not guarantee the same vertex indices between frames.
 	mesh, mat := group.Mesh, group.MaterialInstance
 	if group.static != nil || group.shadowCaster || group.spriteBatch ||
-		!group.MatchesLayer(RenderLayerWorld) || mesh == nil || mesh.dynamic || mesh.virtual != nil ||
+		!group.MatchesLayer(RenderLayerWorld) || mesh == nil || mesh.virtual != nil ||
 		mat == nil || mat.Shader == nil || state.geometry.culled || state.visibleCount <= 0 {
 		return
 	}
@@ -60,7 +64,7 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	basicSkin, pbrSkin := s.Vertex == "basic_skinned.vert.spv", s.Vertex == "pbr_skinned.vert.spv"
 	basic := (s.Vertex == "basic.vert.spv" || basicSkin) && s.Fragment == "basic.frag.spv"
 	pbr := (s.Vertex == "pbr.vert.spv" || pbrSkin) &&
-		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv")
+		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv" || s.Fragment == "pbr_masked.frag.spv")
 	if (!basic && !pbr) || s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" {
 		return
 	}
@@ -80,15 +84,20 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 		state.visibleCount > len(state.visible) || state.visibleCount > len(raw)/stride {
 		return
 	}
+	mesh.trackDeformation = true
+	if len(mesh.deformPositions) != 0 && len(mesh.deformPositions) != int(mesh.MeshId.vertexCount) {
+		return
+	}
+	deform := m.deform.capture(mesh, hasHistory)
 	if basicSkin || pbrSkin {
-		m.skin.capture(mesh, state, hasHistory)
+		m.skin.capture(mesh, state, hasHistory, deform)
 		return
 	}
 	if m.pending == nil {
 		m.pending = make(map[rigidMotionKey]matrix.Mat4, state.visibleCount)
 	}
 	for i, instance := range state.visible[:state.visibleCount] {
-		key := rigidMotionKey{instance.Base(), mesh}
+		key := rigidMotionKey{instance.Base(), mesh, mesh.topologyRevision}
 		var model matrix.Mat4
 		copy(unsafe.Slice((*byte)(unsafe.Pointer(&model)), ShaderBaseDataSize), raw[i*stride:])
 		m.pending[key] = model
@@ -97,11 +106,14 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 			continue
 		}
 		prev, ok := m.previous[key]
-		if !ok {
+		if !ok || deform.fresh {
 			prev = model
+		} else if deform.offset != 0 {
+			m.skin.addDeformedModel(mesh, model, prev, deform.offset)
+			continue
 		} else if prev == model {
 			continue
 		}
-		m.draws = append(m.draws, rigidMotionDraw{mesh: mesh, current: model, previous: prev, fresh: !ok})
+		m.draws = append(m.draws, rigidMotionDraw{mesh: mesh, current: model, previous: prev, fresh: !ok || deform.fresh})
 	}
 }
