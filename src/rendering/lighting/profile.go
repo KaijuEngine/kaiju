@@ -53,7 +53,7 @@ func Preset(name string) (Profile, error) {
 	p := Profile{Enabled: true, Near: 64, Distance: 320, MemoryMiB: 96, Cache: true, MinRadius: 10, Pages: 0, Blend: .1, Detail: 1, Azimuth: 45, Elevation: 40, Debug: "off"}
 	switch name {
 	case "balanced":
-		p.Near, p.MemoryMiB, p.MinRadius, p.Detail = 44, 64, 18, .65
+		p.Near, p.MinRadius, p.Detail = 44, 18, .65
 	case "performance":
 		p.Near, p.Distance, p.MemoryMiB, p.Detail, p.Pages = 32, 128, 64, .5, 0
 	case "ultra":

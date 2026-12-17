@@ -101,7 +101,14 @@ func (c *shadowCamera) configure(cam cameras.Camera, p lighting.Profile, capacit
 			c.splits[0] = mid
 		}
 		if n == 3 {
-			c.splits[0], c.splits[1] = near+(mid-near)/3, mid
+			// A perspective slice grows wider with distance. Limit the
+			// closest map to 10 m of visible depth for fine local detail,
+			// keeping the other maps' coverage and short ranges intact.
+			first := (mid - near) / 3
+			if !cam.IsOrthographic() {
+				first = min(first, 10)
+			}
+			c.splits[0], c.splits[1] = near+first, mid
 		}
 	}
 	c.count = n

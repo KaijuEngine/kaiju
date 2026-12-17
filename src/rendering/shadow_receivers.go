@@ -57,7 +57,7 @@ func (s *shadowReceiverSlice) coverage() shadowUpdate {
 		if !(lo < hi && lo < 1 && hi > -1 && lo >= -matrix.FloatMax && hi <= matrix.FloatMax) {
 			return full
 		}
-		// Two extra texels cover gather's bilinear footprint and rounding.
+		// Two extra texels cover the close cascade's 4x4 PCF footprint.
 		scale := matrix.Float(size) / 2
 		left := (max(-1, lo)+1)*scale - 2
 		right := (min(1, hi)+1)*scale + 2

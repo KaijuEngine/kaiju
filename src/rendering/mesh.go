@@ -450,155 +450,56 @@ func MeshPlaneData() ([]Vertex, []uint32) {
 
 func NewMeshCube(cache *MeshCache) *Mesh {
 	defer tracing.NewRegion("rendering.NewMeshCube").End()
-	const key = "cube"
-	if mesh, ok := cache.FindMesh(key); ok {
-		return mesh
-	} else {
-		verts := make([]Vertex, 8)
-		verts[0].Position = matrix.Vec3{-0.5, -0.5, 0.5} // 0 - lbf
-		verts[0].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[0].UV0 = matrix.Vec2{0.0, 1.0}
-		verts[0].Color = matrix.ColorWhite()
-		verts[1].Position = matrix.Vec3{-0.5, 0.5, 0.5} // 1 - ltf
-		verts[1].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[1].UV0 = matrix.Vec2{0.0, 0.0}
-		verts[1].Color = matrix.ColorWhite()
-		verts[2].Position = matrix.Vec3{0.5, 0.5, 0.5} // 2 - rtf
-		verts[2].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[2].UV0 = matrix.Vec2{1.0, 0.0}
-		verts[2].Color = matrix.ColorWhite()
-		verts[3].Position = matrix.Vec3{0.5, -0.5, 0.5} // 3 - rbf
-		verts[3].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[3].UV0 = matrix.Vec2{1.0, 1.0}
-		verts[3].Color = matrix.ColorWhite()
-		verts[4].Position = matrix.Vec3{-0.5, -0.5, -0.5} // 4 - lbb
-		verts[4].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[4].UV0 = matrix.Vec2{1.0, 1.0}
-		verts[4].Color = matrix.ColorWhite()
-		verts[5].Position = matrix.Vec3{-0.5, 0.5, -0.5} // 5 - ltb
-		verts[5].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[5].UV0 = matrix.Vec2{1.0, 0.0}
-		verts[5].Color = matrix.ColorWhite()
-		verts[6].Position = matrix.Vec3{0.5, 0.5, -0.5} // 6 - rtb
-		verts[6].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[6].UV0 = matrix.Vec2{0.0, 0.0}
-		verts[6].Color = matrix.ColorWhite()
-		verts[7].Position = matrix.Vec3{0.5, -0.5, -0.5} // 7 - rbb
-		verts[7].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[7].UV0 = matrix.Vec2{0.0, 1.0}
-		verts[7].Color = matrix.ColorWhite()
-		indexes := []uint32{
-			5, 2, 6, 2, 0, 3,
-			1, 4, 0, 7, 0, 4,
-			6, 3, 7, 5, 7, 4,
-			5, 1, 2, 2, 1, 0,
-			1, 5, 4, 7, 3, 0,
-			6, 2, 3, 5, 6, 7,
-		}
-		return cache.Mesh(key, verts, indexes)
-	}
+	return newSolidCube(cache, "cube", false)
 }
 
 func NewMeshTexturableCube(cache *MeshCache) *Mesh {
 	defer tracing.NewRegion("rendering.NewMeshTexturableCube").End()
-	const key = "texturable_cube"
+	return newSolidCube(cache, string(PrimitiveMeshTexturableCube), true)
+}
+
+func newSolidCube(cache *MeshCache, key string, perFaceUV bool) *Mesh {
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh
-	} else {
-		verts := make([]Vertex, 36)
-		for i := 0; i < 36; i++ {
-			verts[i].Color = matrix.ColorWhite()
-			if i%4 == 0 {
-				verts[i+0].UV0 = matrix.Vec2{0.0, 1.0}
-				verts[i+1].UV0 = matrix.Vec2{0.0, 0.0}
-				verts[i+2].UV0 = matrix.Vec2{1.0, 0.0}
-				verts[i+3].UV0 = matrix.Vec2{1.0, 1.0}
-			}
-		}
-		for i := 0; i < 4; i++ {
-			verts[i].Normal = matrix.Vec3Forward()
-		}
-		for i := 4; i < 8; i++ {
-			verts[i].Normal = matrix.Vec3Left()
-		}
-		for i := 8; i < 12; i++ {
-			verts[i].Normal = matrix.Vec3Backward()
-		}
-		for i := 12; i < 16; i++ {
-			verts[i].Normal = matrix.Vec3Right()
-		}
-		for i := 16; i < 20; i++ {
-			verts[i].Normal = matrix.Vec3Up()
-		}
-		for i := 20; i < 24; i++ {
-			verts[i].Normal = matrix.Vec3Down()
-		}
-
-		offset := 0
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, 0.5}
-		offset++
-
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, 0.5}
-		offset++
-
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, -0.5}
-		offset++
-
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, -0.5}
-		offset++
-
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, 0.5, 0.5}
-		offset++
-
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, -0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{-0.5, -0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, 0.5}
-		offset++
-		verts[offset].Position = matrix.Vec3{0.5, -0.5, -0.5}
-		offset++
-
-		indexes := []uint32{
-			0, 2, 1, 0, 3, 2,
-			4, 6, 5, 4, 7, 6,
-			8, 10, 9, 8, 11, 10,
-			12, 14, 13, 12, 15, 14,
-			16, 18, 17, 16, 19, 18,
-			20, 22, 21, 20, 23, 22,
-		}
-		return cache.Mesh(key, verts, indexes)
 	}
+	// Split each corner across its three faces so the normals stay flat.
+	corners := meshCube(matrix.ColorWhite())
+	faces := [...]struct {
+		corners [4]int
+		normal  matrix.Vec3
+	}{
+		{[4]int{0, 1, 2, 3}, matrix.Vec3Backward()},
+		{[4]int{4, 5, 1, 0}, matrix.Vec3Left()},
+		{[4]int{7, 6, 5, 4}, matrix.Vec3Forward()},
+		{[4]int{3, 2, 6, 7}, matrix.Vec3Right()},
+		{[4]int{1, 5, 6, 2}, matrix.Vec3Up()},
+		{[4]int{4, 0, 3, 7}, matrix.Vec3Down()},
+	}
+	uv := [...]matrix.Vec2{{0, 1}, {0, 0}, {1, 0}, {1, 1}}
+	verts := make([]Vertex, 0, len(faces)*4)
+	indexes := make([]uint32, 0, len(faces)*6)
+	for _, face := range faces {
+		base := uint32(len(verts))
+		for i, c := range face.corners {
+			v := corners[c]
+			v.Normal = face.normal
+			if perFaceUV {
+				v.UV0 = uv[i]
+			} else if v.Position.Z() < 0 {
+				// Preserve the original cube's mirrored rear UVs.
+				v.UV0[0] = 1 - v.UV0[0]
+			}
+			verts = append(verts, v)
+		}
+		if !perFaceUV && face.normal.Y() != 0 {
+			// The mirrored UVs on the top and bottom interpolate across
+			// the opposite diagonal in the original cube.
+			indexes = append(indexes, base+1, base+3, base+2, base+1, base, base+3)
+		} else {
+			indexes = append(indexes, base, base+2, base+1, base, base+3, base+2)
+		}
+	}
+	return cache.Mesh(key, verts, indexes)
 }
 
 func NewMeshSkyboxCube(cache *MeshCache) *Mesh {

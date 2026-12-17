@@ -59,7 +59,7 @@ func TestGameLightingPatchAndReset(t *testing.T) {
 	if do("settings", nil).(session.Args)["legacy"] != true {
 		t.Fatal("unconfigured view should retain camera settings")
 	}
-	do("configure", session.Args{"shadows": session.Args{"distance": 200}})
+	do("configure", session.Args{"shadows": session.Args{"distance": 200, "memoryMiB": 64}})
 	do("configure", session.Args{"rayTracing": session.Args{"quality": "off"}})
 	expected := v.Lighting()
 	if expected.Distance != 200 || expected.RayTracing.Quality != "off" || !d.lighting.Active(v) {
@@ -79,6 +79,7 @@ func TestGameLightingPatchAndReset(t *testing.T) {
 	}
 	do("configure", session.Args{"preset": "performance"})
 	stage := lighting.Default().Default
+	stage.MemoryMiB = 64
 	if err := v.SetLighting(stage); err != nil {
 		t.Fatal(err)
 	}

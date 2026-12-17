@@ -510,6 +510,38 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 		#ifdef KAIJU_OPAQUE
 		vec3 receiverPlane;
 		vec2 receiverGradient;
+
+		// The four depths in a gather are ordered (01, 11, 10, 00).
+		// Shift the receiver plane to the first texel of each 2x2 block.
+		float closeShadowBlock(vec2 uv, vec2 texel, vec2 offset, vec4 reference,
+				vec2 dz, vec2 wx, vec2 wy) {
+			vec4 taps = textureGather(shadowMap[0], uv + offset * texel);
+			vec4 hits = vec4(lessThan(taps, reference + dot(offset, dz)));
+			return dot(hits, wx.xyyx * wy.yyxx);
+		}
+
+		float closeCascadePCF(vec3 coords, float depthSlope, vec2 origin) {
+			vec2 size = vec2(textureSize(shadowMap[0], 0));
+			vec2 texel = 1.0 / size;
+			// Keep all 16 taps inside the logical map before ring wrapping.
+			vec2 pixel = clamp(coords.xy * size, vec2(2), size - 2.0) - 0.5;
+			vec2 uv = (floor(pixel) + 1.0) * texel + origin;
+			vec2 f = fract(pixel);
+			vec2 dz = receiverGradient * texel;
+			float bias = 1.5 / 65535.0 + depthSlope * texel.x;
+			vec4 ref = coords.z - bias - dot(f, dz) + vec4(dz.y, dz.x + dz.y, dz.x, 0.0);
+
+			// Bilinearly translate a [1 2 1] tent along each axis. Both
+			// sets of weights sum to four regardless of sub-texel position.
+			vec4 x = vec4(1.0 - f.x, 2.0 - f.x, 1.0 + f.x, f.x);
+			vec4 y = vec4(1.0 - f.y, 2.0 - f.y, 1.0 + f.y, f.y);
+			return (
+				closeShadowBlock(uv, texel, vec2(-1,-1), ref, dz, x.xy, y.xy) +
+				closeShadowBlock(uv, texel, vec2( 1,-1), ref, dz, x.zw, y.xy) +
+				closeShadowBlock(uv, texel, vec2(-1, 1), ref, dz, x.xy, y.zw) +
+				closeShadowBlock(uv, texel, vec2( 1, 1), ref, dz, x.zw, y.zw)
+			) / 16.0;
+		}
 		#endif
 		float cascadePCF(sampler2D depthMap, vec3 coords, float depthSlope, vec2 origin) {
 			vec2 size = vec2(textureSize(depthMap, 0));
@@ -555,7 +587,11 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			uint base = shadowOrigins >> (10 * layer);
 			vec2 origin = vec2(base & 31u, (base >> 5u) & 31u) / 32.0;
 			switch (shadowIndex + layer) {
-				case 0: return cascadePCF(shadowMap[0], coords, slope, origin);
+				case 0:
+					#ifdef KAIJU_OPAQUE
+					if (cascadeCount == 3) return closeCascadePCF(coords, slope, origin);
+					#endif
+					return cascadePCF(shadowMap[0], coords, slope, origin);
 				case 1: return cascadePCF(shadowMap[1], coords, slope, origin);
 				case 2: return cascadePCF(shadowMap[2], coords, slope, origin);
 				default: return 0.0;

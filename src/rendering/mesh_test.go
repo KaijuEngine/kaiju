@@ -122,6 +122,28 @@ func TestMeshPlaneData(t *testing.T) {
 	}
 }
 
+func TestSolidCubeFaces(t *testing.T) {
+	cache := NewMeshCache(nil, nil)
+	cube := NewMeshCube(&cache)
+	stage := NewMeshPrimitive(&cache, PrimitiveMeshTexturableCube)
+	for _, mesh := range []*Mesh{cube, stage} {
+		assertMeshFacesFollowVertexNormals(t, mesh)
+		for i, v := range mesh.pendingVerts {
+			// Each face of the unit cube is half a unit from the origin.
+			if v.Normal.LengthSquared() != 1 || v.Normal.Dot(v.Position) != 0.5 {
+				t.Fatalf("%s vertex %d at %v has invalid outward normal %v", mesh.Key(), i, v.Position, v.Normal)
+			}
+			want := matrix.Vec2{0.5 + 2*v.Position.X()*v.Position.Z(), 0.5 - v.Position.Y()}
+			if mesh == stage {
+				want = [4]matrix.Vec2{{0, 1}, {0, 0}, {1, 0}, {1, 1}}[i%4]
+			}
+			if v.UV0 != want {
+				t.Fatalf("%s vertex %d UV = %v, want %v", mesh.Key(), i, v.UV0, want)
+			}
+		}
+	}
+}
+
 func TestMeshPrimitiveGeneratorsReuseCache(t *testing.T) {
 	cache := NewMeshCache(nil, nil)
 	cases := []struct {
@@ -135,7 +157,8 @@ func TestMeshPrimitiveGeneratorsReuseCache(t *testing.T) {
 		{"unit_quad", func() *Mesh { return NewMeshUnitQuad(&cache) }, 4, 6},
 		{"screen_quad", func() *Mesh { return NewMeshScreenQuad(&cache) }, 4, 6},
 		{"plane", func() *Mesh { return NewMeshPlane(&cache) }, 4, 6},
-		{"cube", func() *Mesh { return NewMeshCube(&cache) }, 8, 36},
+		{"cube", func() *Mesh { return NewMeshCube(&cache) }, 24, 36},
+		{"texturable_cube", func() *Mesh { return NewMeshTexturableCube(&cache) }, 24, 36},
 		{"skybox", func() *Mesh { return NewMeshSkyboxCube(&cache) }, 8, 36},
 		{"cube_inverse", func() *Mesh { return NewMeshCubeInverse(&cache) }, 8, 36},
 	}

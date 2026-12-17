@@ -51,7 +51,8 @@ func TestShadowReceivers(t *testing.T) {
 						v := maps[i].TransformPoint(world)
 						tx := int(matrix.Floor((v[0]+1)*lightDepthMapWidth/2 - .5))
 						ty := int(matrix.Floor((v[1]+1)*lightDepthMapHeight/2 - .5))
-						if tx < r.x || ty < r.y || tx+1 >= r.x+r.w || ty+1 >= r.y+r.h {
+						// The close opaque filter reads four texels per axis.
+						if tx-1 < r.x || ty-1 < r.y || tx+2 >= r.x+r.w || ty+2 >= r.y+r.h {
 							t.Fatalf("cascade %d misses PCF taps at %d,%d in %+v", i, tx, ty, r)
 						}
 					}

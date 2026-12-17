@@ -9,9 +9,13 @@ Choose the game default, one platform, the current saved stage, or a stage on on
 | Preset | Near coverage | Total range | Active D16 depth | Contact reach | Shadow detail | Far cutoff |
 |---|---:|---:|---:|---:|---:|---:|
 | Fast (`performance`) | 32 m | 128 m | 64 MiB | 0 | 0.50 | 10 texels |
-| Balanced (`balanced`, default) | 44 m | 320 m | 64 MiB | 0 | 0.65 | 18 texels |
+| Balanced (`balanced`, default) | 44 m | 320 m | 96 MiB | 0 | 0.65 | 18 texels |
 | Ultra (`ultra`) | 128 m | 1,024 m | 96 MiB | 0.35 m | 1.00 | 0 |
 | Disabled (`off` or clear Enabled) | — | — | 0 | — | — | — |
+
+Balanced uses three shadow maps. In a typical perspective view the first covers roughly 10 m, the second extends to 44 m and the last reaches 320 m. On the closest map, opaque surfaces use a weighted 4 × 4 filter to smooth shadow edges. The other maps retain the cheaper 2 × 2 filter.
+
+The third map costs an extra 32 MiB of depth memory and adds rendering work. Existing profiles saved with a 64 MiB budget keep their two maps and original split. To add close coverage to one of those profiles, choose **Shadows → Depth budget → 96 MiB**.
 
 Presets replace the complete selected profile, including debug mode and the sun override. Each override is a snapshot. Precedence runs from stage and platform together, to stage, to platform, to game default. Keys use `stageID@platform`, `stageID@` and `@platform`. Supported platforms are `windows`, `linux`, `darwin` and `android`. The debug build and release archive both package the resolved configuration as the asset `lighting.json`. The last stage loaded on the host determines default-view lighting.
 
@@ -211,7 +215,7 @@ Use `kaiju.render.bake{platform="android", remove=true}` to clear a draft bake. 
 ## Shadow tuning
 
 - **Depth budget** selects one, two or three 4,096 × 4,096 D16 maps at 32 MiB each. A game reserves the largest set reachable on its platform at startup. The editor keeps all three available for previews. The footer shows the configured game reservation, excluding other renderer resources, and GPU frame time across the editor. The physical maps are dense. Caching pages saves work within these allocations.
-- **Near range** sets the end of high-detail coverage. Two maps use a single near split. Three split the near interval again at one third. One uses the full range. The camera far plane clips total range. Shorten near range for sharper close shadows. **Transition** blends the last fraction of each interval into the next and fades the last into unshadowed lighting. Zero disables blending.
+- **Near range** sets the end of high-detail coverage. Two maps use a single near split. With three maps, the first covers one third of the interval from the camera near plane to the near split, capped at 10 m of depth for perspective views. Orthographic views keep the full third. One map uses the full range. The camera far plane clips total range. **Transition** blends the last fraction of each interval into the next and fades the last into unshadowed lighting. Zero disables blending.
 - **Cache static depth** enables page-aligned movement, ring reuse and receiver culling where supported. Each map contains 32 × 32 pages of 128 × 128 texels. Movement and bounded caster changes repair affected regions. Cuts, major changes and uncertain damage can force a full redraw. After in-place texture or procedural geometry changes that preserve the resource identity, call `view.InvalidateStaticShadows()`.
 - **Stable far map** anchors the distant map around the camera on a fixed light-space grid. This helps turns in place and can cost more on long translations. It requires caching, perspective projection and at least two maps. **Pages per frame** is a soft credit rate for optional mesh residency refinements on that map. A full refresh costs 1,024 credits. Zero disables throttling. Camera cuts, missing data, changed casters and light movement take priority. Individual frames can exceed this rate.
 - **Shadow detail** scales virtual geometry selection independently of the camera. Games streaming paged instance bands can use `p.DetailScale()` to select and register the same shadow tiers with `StaticInstances.SetShadowDetailScale`. Stage enough off-camera casters for the sun angle. `p.CasterDistance()` provides a starting radius of 1.5 times the range. **Far cutoff** skips a paged affine instance field on the last of multiple maps when even its largest radius is below the threshold. Zero keeps tiny casters.
@@ -226,7 +230,7 @@ Use [Kaiju automation](automation.md) with a saved project or attach to the edit
 kaiju.render.configure{preset="balanced"}
 kaiju.render.configure{platform="android", preset="performance"}
 kaiju.render.configure{stage=true, shadows={
-    near=44, distance=320, memoryMiB=64, enabled=true, cache=true,
+    near=44, distance=320, memoryMiB=96, enabled=true, cache=true,
     stable=false, pages=0, detail=0.65, minRadius=18, blend=0.1,
     contact=0.25, overrideSun=true, azimuth=45, elevation=40, debug="off"
 }}
@@ -314,6 +318,8 @@ Run the editor integration executable with `-integrationtest=viewport-benchmark`
 
 ## Milestone 3 measurements
 
+The following milestone measurements used the earlier two-map Balanced preset. To reproduce its shadow budget, set `shadows={memoryMiB=64}` on Balanced.
+
 Balanced includes atmospheric scattering, height fog, filtered sky reflections and ACES. Ultra adds volumetric shafts, automatic exposure and bloom. The atmosphere caches 32 elevation samples for each of the Rayleigh and Mie terms. Shafts and bloom run at a quarter of the width and height. Balanced skips both compute effects. The compact prefiltered reflection maps favor rough surfaces over sharp mirror detail.
 
 The table compares a pair of 144-pose traversals on Windows with an RTX 4080 SUPER at native 1920 × 1080, 24 Go workers, adaptive Hi-Z, temporal AA, the render thread and 180 warmup frames. Both runs used the same binary, shadows and skylight. Times are milliseconds.
@@ -379,7 +385,7 @@ For visual comparison, use the same six settled images and a three-map reference
 | 116, aerial | 56.60 | 7.61 |
 | 143, return | 12.78 | 14.70 |
 
-The aerial and canopy regain large-scale shadows. Near the steps, the two-map split softens fine detail. Balanced A's return to the opening had RGB error below 0.04. Choose three maps for close-up scenes that warrant the extra cost.
+The aerial and canopy regain large-scale shadows. Near the steps, the two-map split softens fine detail. Balanced A's return to the opening had RGB error below 0.04.
 
 To reproduce, follow [the GPU benchmark setup](jungle_ruins_gpu_profile.md) and use a separate output directory per run. Leave `KAIJU_LIGHTING` unset for the control. Set it to a preset or a path to a complete lighting JSON file for its default profile.
 
