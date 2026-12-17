@@ -16,13 +16,75 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-func init() { tests["temporal-rigid"] = testTemporalRigid }
+func init() {
+	tests["temporal-rigid"] = func(host *engine.Host) { testTemporalCards(host, false) }
+	tests["temporal-skeletal"] = func(host *engine.Host) { testTemporalCards(host, true) }
+}
+
+// Both halves of the mesh start at the same bind position. They move in
+// opposite directions under the same two joints, so neither the instance
+// model nor any one joint gives the correct motion for either half.
+func newTemporalSkeletons(host *engine.Host, split *rendering.Texture) ([4]*matrix.Transform, func()) {
+	verts, indices := rendering.MeshQuadData()
+	n := len(verts)
+	verts = append(verts, verts...)
+	indices = slices.Clone(indices)
+	for _, index := range indices {
+		indices = append(indices, index+uint32(n))
+	}
+	for i := range verts {
+		verts[i].JointIds = matrix.Vec4i{0, 1}
+		verts[i].JointWeights = matrix.Vec4{.75, .25}
+		if i >= n {
+			verts[i].JointWeights = matrix.Vec4{.25, .75}
+		}
+	}
+	mesh := host.MeshCache().Mesh("temporal-weighted-cards", verts, indices)
+	// Keep both model transforms fixed. Basic exercises live bones and
+	// PBR supplies the equivalent world-space palette directly.
+	draw := func(name string, slot int) rendering.DrawInstance {
+		mat, err := host.MaterialCache().Material(name + ".material")
+		if err != nil {
+			panic(err)
+		}
+		slots := slices.Clone(mat.Textures)
+		slots[slot] = split
+		data := shader_data_registry.Create(name)
+		entity := engine.NewEntity(host.WorkGroup())
+		// World-space joint matrices must not be transformed by the model twice.
+		entity.Transform.SetPosition(matrix.Vec3{.25, 0, .125})
+		host.Drawings.AddDrawing(rendering.Drawing{
+			Material: mat.CreateInstance(slots), Mesh: mesh, ShaderData: data,
+			Transform: &entity.Transform, ViewCuller: &host.Cameras.Primary,
+		})
+		return data
+	}
+	basic := draw("basic_skinned", 0).SkinningHeader()
+	basic.CreateBones([]int32{0, 1})
+	pbr := draw("pbr_skinned", 3).(*shader_data_registry.ShaderDataPbrSkinned)
+	pbr.VertColors = matrix.ColorRed()
+	pbr.MeRoEmAo = matrix.Vec4{0, 1, 1, 1}
+	var joints [4]*matrix.Transform
+	for i := range 2 {
+		bone := basic.BoneByIndex(i)
+		bone.Skin = matrix.Mat4Identity()
+		bone.Transform.SetupRawTransform()
+		joints[i] = &bone.Transform
+		joints[i+2] = new(matrix.Transform)
+		joints[i+2].SetupRawTransform()
+	}
+	return joints, func() {
+		if !pbr.SetSkinPalette([]matrix.Mat4{joints[2].WorldMatrix(), joints[3].WorldMatrix()}) {
+			panic("failed to update PBR temporal test palette")
+		}
+	}
+}
 
 // Each row shares one mesh and material. Opposite velocities require distinct
 // instance histories. Green marks the whole surface, red only half of it.
 // A nearest-filtered interior edge tests whether AA follows the object even
 // when there is no depth boundary or camera motion to explain the change.
-func testTemporalRigid(host *engine.Host) {
+func testTemporalCards(host *engine.Host, skeletal bool) {
 	view, _ := host.RenderViews.Default()
 	cam := host.PrimaryCamera()
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 4}, matrix.Vec3Zero())
@@ -79,23 +141,42 @@ func testTemporalRigid(host *engine.Host) {
 	if err != nil {
 		panic(err)
 	}
-	var cards [4]*matrix.Transform
-	for i := range cards {
-		d, data := newPBRTestSphereDrawing(host)
-		d.Mesh = quad
-		if i < 2 {
-			d.Material = basic.CreateInstance([]*rendering.Texture{split})
-			d.ShaderData = shader_data_registry.Create("basic")
-		} else {
-			// Emission on a black sky gives the same binary input as Basic.
-			slots := slices.Clone(d.Material.Textures)
-			slots[3] = split
-			d.Material = d.Material.CreateInstance(slots)
-			data.MeRoEmAo = matrix.Vec4{0, 1, 1, 1}
+	cards := make([]*matrix.Transform, 4)
+	var updatePalette func()
+	kind := "Rigid"
+	if skeletal {
+		kind = "Skeletal and rigid"
+		joints, update := newTemporalSkeletons(host, split)
+		updatePalette = update
+		// A rigid card in the middle row must keep its own motion when
+		// both pipelines render into the same velocity attachment.
+		entity := engine.NewEntity(host.WorkGroup())
+		host.Drawings.AddDrawing(rendering.Drawing{
+			Material: basic.CreateInstance([]*rendering.Texture{split}),
+			Mesh:     quad, ShaderData: shader_data_registry.Create("basic"),
+			Transform: &entity.Transform, ViewCuller: &host.Cameras.Primary,
+		})
+		cards = append(joints[:], &entity.Transform)
+	} else {
+		for i := range cards {
+			d, data := newPBRTestSphereDrawing(host)
+			d.Mesh = quad
+			if i < 2 {
+				d.Material = basic.CreateInstance([]*rendering.Texture{split})
+				d.ShaderData = shader_data_registry.Create("basic")
+			} else {
+				// Emission on a black sky gives the same binary input as Basic.
+				slots := slices.Clone(d.Material.Textures)
+				slots[3] = split
+				d.Material = d.Material.CreateInstance(slots)
+				data.MeRoEmAo = matrix.Vec4{0, 1, 1, 1}
+			}
+			cards[i] = d.Transform
+			host.Drawings.AddDrawing(d)
 		}
-		d.Transform.SetScale(matrix.Vec3{matrix.Float(h) * unit * .28, matrix.Float(h) * unit * .1, 1})
-		cards[i] = d.Transform
-		host.Drawings.AddDrawing(d)
+	}
+	for _, t := range cards {
+		t.SetScale(matrix.Vec3{matrix.Float(h) * unit * .28, matrix.Float(h) * unit * .1, 1})
 	}
 
 	const (
@@ -103,6 +184,7 @@ func testTemporalRigid(host *engine.Host) {
 		rotate    = translate + 1
 		settled   = rotate + 1
 	)
+	centers := make([]matrix.Vec3, len(cards))
 	pose := func(n int) {
 		frame := min(n, translate)
 		pan := matrix.Float(2*max(0, frame-8)) * unit
@@ -110,12 +192,24 @@ func testTemporalRigid(host *engine.Host) {
 		for i, t := range cards {
 			x := (1 - 2*(i%2)) * (6*frame - w/4)
 			y := (1 - 2*(i/2)) * (h / 4)
-			t.SetPosition(matrix.Vec3{matrix.Float(x) * unit, matrix.Float(y) * unit, 0})
+			if i == 4 {
+				x, y = 6*(frame-8), 0
+			}
+			centers[i] = matrix.Vec3{matrix.Float(x) * unit, matrix.Float(y) * unit, 0}
+			pos := centers[i]
+			if skeletal && i < 4 {
+				// The 75/25 blend of opposite joint offsets halves their travel.
+				pos[0] *= 2
+			}
+			t.SetPosition(pos)
 			angle := matrix.Float(23)
 			if n >= rotate {
 				angle += 90
 			}
 			t.SetRotation(matrix.Vec3{0, 0, angle})
+		}
+		if updatePalette != nil {
+			updatePalette()
 		}
 	}
 	var previous, previousPane *image.RGBA
@@ -160,8 +254,8 @@ func testTemporalRigid(host *engine.Host) {
 				panic("moving card did not reveal stripe")
 			}
 		}
-		for i, t := range cards {
-			center, ok := projectWorldToImage(host, img, t.WorldPosition())
+		for i, pos := range centers {
+			center, ok := projectWorldToImage(host, img, pos)
 			if !ok {
 				panic("failed to project moving card")
 			}
@@ -203,7 +297,7 @@ func testTemporalRigid(host *engine.Host) {
 		}
 		previous = img
 		if n == settled {
-			fmt.Printf("Rigid temporal AA editor=%t: Basic and PBR translation, camera pan, rotation and recovery passed\n", editor)
+			fmt.Printf("%s temporal AA editor=%t: Basic and PBR translation, camera pan, rotation and recovery passed\n", kind, editor)
 			if editor {
 				os.Exit(0)
 			}

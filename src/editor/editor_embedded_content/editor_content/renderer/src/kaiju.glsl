@@ -277,23 +277,12 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 	}
 
 	#ifdef SKINNING
-	mat4 skinJoint(uvec2 palette, int id) {
-		// Unbound rigs and invalid (including negative) indices must never
-		// address an adjacent instance, even in a zero-weight channel.
-		if (uint(id) >= palette.y) return mat4(1.0);
-		uint at = palette.x + 4u * uint(id);
-		return mat4(uintBitsToFloat(skinData[at]), uintBitsToFloat(skinData[at + 1u]),
-			uintBitsToFloat(skinData[at + 2u]), uintBitsToFloat(skinData[at + 3u]));
-	}
+	#include "skin_matrix.glsl"
 	#endif
 
 	mat4 skinMatrix() {
 	#ifdef SKINNING
-		uvec2 palette = skinData[gl_InstanceIndex].xy;
-		return JointWeights.x * skinJoint(palette, JointIds.x)
-			+ JointWeights.y * skinJoint(palette, JointIds.y)
-			+ JointWeights.z * skinJoint(palette, JointIds.z)
-			+ JointWeights.w * skinJoint(palette, JointIds.w);
+		return skinMatrix(skinData[gl_InstanceIndex].xy);
 	#else
 		return mat4(1.0);
 	#endif

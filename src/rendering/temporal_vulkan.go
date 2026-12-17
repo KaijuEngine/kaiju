@@ -27,6 +27,7 @@ type gpuTemporal struct {
 	rigid                          rigidMotionFrame
 	rigidTexture                   *Texture
 	rigidInstances                 [maxFramesInFlight]*geometryBlock
+	skin                           skinnedMotionGPU
 	motion                         vfxMotionFrame
 	overlay                        *viewUniforms
 	overlayPrepared                bool
@@ -105,21 +106,28 @@ func (t *gpuTemporal) release(g *GPUDevice, deferFree bool) {
 			g.destroyViewUniforms(t.overlay)
 		}
 	}
-	if t.pool.IsValid() {
+	releaseSets := func(pool gpu_types.DescriptorPool, sets [maxFramesInFlight]gpu_types.DescriptorSet) {
+		if !pool.IsValid() {
+			return
+		}
 		if deferFree {
-			g.LogicalDevice.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight + 1, pool: t.pool, sets: t.sets})
+			g.LogicalDevice.bufferTrash.Add(bufferTrash{delay: maxFramesInFlight + 1, pool: pool, sets: sets})
 		} else {
-			gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(t.pool, validDescriptorSets(t.sets))
+			gpuBufferTrashReleaser{device: g}.FreeDescriptorSets(pool, validDescriptorSets(sets))
 		}
 	}
-	for _, b := range append(t.history[:], t.rigidInstances[:]...) {
-		if b == nil {
-			continue
-		}
-		if deferFree {
-			g.LogicalDevice.retireGeometryBlock(b)
-		} else {
-			b.destroy(g)
+	releaseSets(t.pool, t.sets)
+	releaseSets(t.skin.pool, t.skin.sets)
+	for _, blocks := range [][]*geometryBlock{t.history[:], t.rigidInstances[:], t.skin.slots[:]} {
+		for _, b := range blocks {
+			if b == nil {
+				continue
+			}
+			if deferFree {
+				g.LogicalDevice.retireGeometryBlock(b)
+			} else {
+				b.destroy(g)
+			}
 		}
 	}
 	*t = gpuTemporal{tried: true}

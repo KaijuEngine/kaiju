@@ -81,12 +81,12 @@ func (g *GPUDevice) FlushForReadback() bool {
 	return g.flushQueuedCommandsImpl()
 }
 
-// Keep pipeline binding 1 and the upload stride identical. VFX records are
-// vertex attributes only, so they don't need uniform-buffer offset padding.
-// A packed stride lets copyInstances upload the visible prefix in one copy.
+// VFX and motion records use tightly packed instance attributes. Binding 1
+// must match the upload even on devices with larger uniform alignment.
 func (g *GPUPhysicalDevice) instanceVertexStride(shader *Shader) uintptr {
 	stride := uintptr(shader.DriverData.Stride)
-	if isVFXVertex(shader.data.Vertex) {
+	vertex := shader.data.Vertex
+	if isVFXVertex(vertex) || vertex == "rigid_motion.vert.spv" || vertex == "skinned_motion.vert.spv" {
 		return stride
 	}
 	return g.PadBufferSize(stride)

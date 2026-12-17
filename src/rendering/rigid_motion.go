@@ -25,9 +25,11 @@ type rigidMotionDraw struct {
 type rigidMotionFrame struct {
 	previous, pending map[rigidMotionKey]matrix.Mat4
 	draws             []rigidMotionDraw
+	skin              skinnedMotionFrame
 }
 
 func (m *rigidMotionFrame) reset() {
+	m.skin.reset()
 	clear(m.pending)
 	clear(m.draws)
 	m.draws = m.draws[:0]
@@ -35,27 +37,30 @@ func (m *rigidMotionFrame) reset() {
 
 func (m *rigidMotionFrame) submitted() {
 	m.previous, m.pending = m.pending, m.previous
+	m.skin.previous, m.skin.pending = m.skin.pending, m.skin.previous
 	m.reset()
 }
 
 // A departure can expose background even if no surviving object moved.
 func (m *rigidMotionFrame) hasChanges() bool {
-	return len(m.draws) != 0 || len(m.previous) != len(m.pending)
+	return len(m.draws) != 0 || len(m.previous) != len(m.pending) || m.skin.hasChanges()
 }
 
 func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstanceViewState, hasHistory bool) {
 	// Immutable placement fields use camera reprojection. The template's
-	// model does not describe the individual placements. Deformation,
+	// model does not describe the individual placements. Dynamic vertices,
 	// streamed topology and cutouts need their own motion shaders.
 	mesh, mat := group.Mesh, group.MaterialInstance
 	if group.static != nil || group.shadowCaster || group.spriteBatch ||
 		!group.MatchesLayer(RenderLayerWorld) || mesh == nil || mesh.dynamic || mesh.virtual != nil ||
-		mat == nil || mat.Shader == nil || state.geometry.culled || state.visibleCount == 0 {
+		mat == nil || mat.Shader == nil || state.geometry.culled || state.visibleCount <= 0 {
 		return
 	}
 	s := &mat.Shader.data
-	basic := s.Vertex == "basic.vert.spv" && s.Fragment == "basic.frag.spv"
-	pbr := s.Vertex == "pbr.vert.spv" && (s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv")
+	basicSkin, pbrSkin := s.Vertex == "basic_skinned.vert.spv", s.Vertex == "pbr_skinned.vert.spv"
+	basic := (s.Vertex == "basic.vert.spv" || basicSkin) && s.Fragment == "basic.frag.spv"
+	pbr := (s.Vertex == "pbr.vert.spv" || pbrSkin) &&
+		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv")
 	if (!basic && !pbr) || s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" {
 		return
 	}
@@ -73,6 +78,10 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	raw, stride := state.frameData.raw, group.instanceSize
 	if !state.frameData.ready || stride < int(ShaderBaseDataSize) ||
 		state.visibleCount > len(state.visible) || state.visibleCount > len(raw)/stride {
+		return
+	}
+	if basicSkin || pbrSkin {
+		m.skin.capture(mesh, state, hasHistory)
 		return
 	}
 	if m.pending == nil {
