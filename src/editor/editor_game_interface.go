@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"reflect"
 
-	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -74,7 +73,7 @@ func (EditorGame) Launch(host *engine.Host) {
 	// Wait 2 frames to blur so the UI is updated properly before being disabled
 	host.RunAfterFrames(2, func() {
 		ed.BlurInterface()
-		if build.Debug && engine.LaunchParams.AutoTest {
+		if autoTestEnabled() {
 			// Auto-test mode: create a temporary test project automatically
 			ed.createProject("AutoTest", "autotestproject", "", nil)
 			return

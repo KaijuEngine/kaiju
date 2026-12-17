@@ -32,6 +32,9 @@ func (ed *Editor) newProjectOverlay() {
 }
 
 func (ed *Editor) retryNewProjectOverlay(err error) {
+	if autoTestEnabled() {
+		failAutoTestStartup(err)
+	}
 	ed.projectSelected = false
 	cfg := ed.projectSelectConfig()
 	cfg.Error = err.Error()

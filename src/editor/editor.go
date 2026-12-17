@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"kaijuengine.com/build"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_events"
@@ -300,8 +299,10 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 	if id := ed.firstSelectableWorkspaceID(); id != WorkspaceStateNone {
 		ed.setWorkspaceState(id)
 	}
-	if build.Debug && ed.initAutoTest() {
-		ed.updateId = ed.host.Updater.AddUpdate(ed.runAutoTest)
+	var autoTestBuild chan error
+	if autoTestEnabled() {
+		autoTestBuild = make(chan error, 1)
+		ed.updateId = ed.host.Updater.AddUpdate(ed.autoTestUpdate(autoTestBuild))
 	} else {
 		ed.updateId = ed.host.Updater.AddUpdate(ed.update)
 	}
@@ -324,6 +325,10 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 	go func() {
 		if blank {
 			ed.project.ReadSourceCode()
+		}
+		if autoTestBuild != nil {
+			autoTestBuild <- ed.project.CompileChecked("debug")
+			return
 		}
 		ed.project.CompileDebug()
 	}()
