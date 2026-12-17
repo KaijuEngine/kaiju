@@ -720,7 +720,7 @@ func (dui *WorkspaceDetailsUI) clickSelectContentId(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.selectContentId").End()
 	w := dui.workspace.Value()
 	w.ed.BlurInterface()
-	content_selector.Show(w.Host, e.Attribute("data-type"), w.ed.Cache(),
+	content_selector.Show(w.ed, e.Attribute("data-type"),
 		func(id string) {
 			w.ed.FocusInterface()
 			e.InnerLabel().SetText(id)
@@ -732,22 +732,20 @@ func (dui *WorkspaceDetailsUI) clickSelectMesh(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.clickSelectMesh").End()
 	w := dui.workspace.Value()
 	w.ed.BlurInterface()
-	content_selector.Show(w.Host, (content_database.Mesh{}).TypeName(),
-		w.ed.Cache(), func(id string) {
-			w.ed.FocusInterface()
-			dui.changeMesh(id)
-		}, w.ed.FocusInterface)
+	content_selector.Show(w.ed, (content_database.Mesh{}).TypeName(), func(id string) {
+		w.ed.FocusInterface()
+		dui.changeMesh(id)
+	}, w.ed.FocusInterface)
 }
 
 func (dui *WorkspaceDetailsUI) clickSelectMaterial(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.clickSelectMaterial").End()
 	w := dui.workspace.Value()
 	w.ed.BlurInterface()
-	content_selector.Show(w.Host, (content_database.Material{}).TypeName(),
-		w.ed.Cache(), func(id string) {
-			w.ed.FocusInterface()
-			dui.changeMaterial(id)
-		}, w.ed.FocusInterface)
+	content_selector.Show(w.ed, (content_database.Material{}).TypeName(), func(id string) {
+		w.ed.FocusInterface()
+		dui.changeMaterial(id)
+	}, w.ed.FocusInterface)
 }
 
 func (dui *WorkspaceDetailsUI) clickSelectEntityId(e *document.Element) {

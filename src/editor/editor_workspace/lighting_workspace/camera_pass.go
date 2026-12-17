@@ -183,7 +183,7 @@ func (w *Workspace) cameraAction(action, index string) {
 		effect := w.el("cameraCatalog").UI.ToSelect().Value()
 		if effect == lighting.CameraGraph {
 			w.ed.BlurInterface()
-			_, err := content_selector.Show(w.Host, "Material", w.ed.Cache(), func(id string) {
+			_, err := content_selector.Show(w.ed, "Material", func(id string) {
 				w.ed.FocusInterface()
 				if id != "" {
 					_ = w.AddCameraEffect(id)

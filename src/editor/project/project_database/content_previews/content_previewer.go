@@ -27,20 +27,15 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-const (
-	contentPreviewCacheVersion = "v2"
-	sphereRadius               = 1
-	sphereSegments             = 32
-)
+const contentPreviewCacheVersion = "v2"
 
 type ContentPreviewer struct {
-	ed              EditorInterface
-	pending         []string
-	mat             *rendering.Material
-	cam             cameras.Camera
-	sphereTransform matrix.Transform
-	mutex           sync.Mutex
-	inProc          bool
+	ed      EditorInterface
+	pending []string
+	mat     *rendering.Material
+	cam     cameras.Camera
+	mutex   sync.Mutex
+	inProc  bool
 }
 
 func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
@@ -57,9 +52,8 @@ func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
 	p.cam = cameras.NewStandardCamera(float32(rp.Width()), float32(rp.Height()),
 		float32(rp.Width()), float32(rp.Height()), matrix.Vec3Zero())
 	p.cam.SetPositionAndLookAt(pos, matrix.Vec3Zero())
-	p.sphereTransform.Initialize(p.ed.Host().WorkGroup())
 	ed.Events().OnContentChangesSaved.Add(func(id string) {
-		if cc, err := ed.Cache().Read(id); err == nil && cc.Config.Type == (content_database.Effect{}).TypeName() && !cc.Missing {
+		if cc, err := ed.Cache().Read(id); err == nil && HasSourcePreview(cc) {
 			p.GeneratePreviews([]string{id})
 		}
 	})
@@ -133,13 +127,15 @@ func (p *ContentPreviewer) DeletePreviewImage(id string) error {
 
 func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, error) {
 	defer tracing.NewRegion("ContentPreviewer.LoadPreviewImage").End()
-	path := p.previewPath(id)
-	data, err := p.ed.ProjectFileSystem().ReadFile(path)
+	host := p.ed.Host()
+	const filter = textures.TextureFilterLinear
+	if tex, ok := host.TextureCache().Find(previewTextureKey(id), filter); ok {
+		return tex, nil
+	}
+	data, err := p.ed.ProjectFileSystem().ReadFile(p.previewPath(id))
 	if err != nil {
 		return nil, err
 	}
-	host := p.ed.Host()
-	const filter = textures.TextureFilterLinear
 	return cachedPreviewTexture(host.TextureCache(), previewTextureKey(id), data, filter)
 }
 
@@ -157,8 +153,15 @@ func cachedPreviewTexture(textureCache *rendering.TextureCache, texKey string, d
 	if tex, ok := textureCache.Find(texKey, filter); ok {
 		return tex, nil
 	}
-	return textureCache.InsertImageTextureWithPriority(
-		texKey, data, filter, rendering.TextureUploadPriorityHigh)
+	// UI panels sample one mip. Set that before upload even when the
+	// picker opens between a cache write and its notification.
+	tex, err := rendering.NewTextureFromImage(texKey, data, filter)
+	if err != nil {
+		return nil, err
+	}
+	tex.MipLevels = 1
+	textureCache.InsertTextureWithPriority(tex, rendering.TextureUploadPriorityHigh)
+	return tex, nil
 }
 
 func (p *ContentPreviewer) previewExists(id string) bool {
@@ -202,21 +205,19 @@ func (p *ContentPreviewer) proc(id string) {
 		p.completeProc()
 		return
 	}
-	if cc.Config.Type == (content_database.Effect{}).TypeName() {
+	if HasSourcePreview(cc) {
 		// Mesh readback can advance the queue on the render thread.
-		go p.renderEffect(cc)
+		go p.renderSourcePreview(cc)
 		return
 	}
 	if p.previewExists(id) {
-		p.ed.Events().OnContentPreviewGenerated.Execute(id)
+		p.publishPreview(id, nil)
 		p.completeProc()
 		return
 	}
 	switch cc.Config.Type {
 	case content_database.Mesh{}.TypeName():
 		p.renderMesh(id)
-	// case content_database.Material{}.TypeName():
-	// 	p.renderMaterial(id)
 	default:
 		p.completeProc()
 	}
@@ -279,5 +280,5 @@ func (p *ContentPreviewer) readRenderPass(host *engine.Host, id string, shaderDa
 		slog.Error("failed to write the mesh preview image cache file", "id", id, "error", err)
 		return
 	}
-	p.ed.Events().OnContentPreviewGenerated.Execute(id)
+	p.publishPreview(id, nil)
 }

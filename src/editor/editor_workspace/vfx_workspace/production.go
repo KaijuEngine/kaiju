@@ -61,7 +61,7 @@ func (w *Workspace) productionFuncs() map[string]func(*document.Element) {
 		"pasteTrack": func(*document.Element) { w.compose(w.production.copied, w.production.layer) },
 		"nestEffect": func(*document.Element) {
 			w.ed.BlurInterface()
-			_, err := content_selector.Show(w.Host, "Effect", w.ed.Cache(), func(id string) {
+			_, err := content_selector.Show(w.ed, "Effect", func(id string) {
 				w.ed.FocusInterface()
 				if id == "" {
 					return

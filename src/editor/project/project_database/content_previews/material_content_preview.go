@@ -7,119 +7,183 @@
 package content_previews
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
-	"fmt"
-	"log/slog"
+	"errors"
+	"image/png"
+	"time"
 
-	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
-func (p *ContentPreviewer) updateSphereTransform() *matrix.Transform {
+const (
+	thumbnailView  = "content-material"
+	thumbnailLayer = rendering.RenderLayerContentPreview
+)
+
+// The preview queue serializes draws. Keep one small target and one private
+// program slot, independent of Stage materials and the live Studio comparison.
+func (p *ContentPreviewer) renderMaterial(raw []byte) ([]byte, error) {
+	var data rendering.MaterialData
+	if err := json.Unmarshal(raw, &data); err != nil {
+		return nil, err
+	}
 	host := p.ed.Host()
-	cam := host.PrimaryCamera()
-	ratio := cam.Width() / cam.Height()
-	scaleOut := max(sphereRadius, ratio, 1/ratio) + 1.5
-	spherePos := cam.Position().Add(cam.Forward().Scale(scaleOut))
-	p.sphereTransform.SetPosition(spherePos)
-	p.sphereTransform.SetScale(matrix.NewVec3(ratio, 1, ratio))
-	p.sphereTransform.SetRotation(p.rotForMaterialTransform())
-	return &p.sphereTransform
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	var view *rendering.RenderView
+	var cleanup func()
+	ready := make(chan error, 1)
+	host.RunOnMainThread(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		var err error
+		view, cleanup, err = startMaterialPreview(host, data)
+		ready <- err
+	})
+	// Frame callbacks are unordered. Retire this sample before the next
+	// queued job can enable the same view or replace its shader.
+	defer func() {
+		retired := make(chan struct{})
+		host.RunOnMainThread(func() {
+			if cleanup != nil {
+				cleanup()
+			}
+			close(retired)
+		})
+		select {
+		case <-retired:
+		case <-ctx.Done():
+		}
+	}()
+	select {
+	case err := <-ready:
+		if err != nil {
+			return nil, err
+		}
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	img, err := authoring.CapturePreviewView(ctx, host, 3, func() *rendering.RenderView { return view })
+	if err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	err = png.Encode(&buf, img)
+	return buf.Bytes(), err
 }
 
-func (p *ContentPreviewer) renderMaterial(id string) {
-	mat, err := readMaterial(id, p.ed)
+func materialView(host *engine.Host) (*rendering.RenderView, error) {
+	if view, ok := host.RenderViews.View(thumbnailView); ok {
+		return view, nil
+	}
+	const size = 192
+	target, err := host.RenderTargets.Create(rendering.RenderTargetOptions{
+		Name: thumbnailView, Depth: true, Width: size, Height: size,
+	})
 	if err != nil {
-		slog.Error("failed to generate a preview for material", "id", id, "error", err)
-		p.completeProc()
-		return
+		return nil, err
 	}
-	// A Camera Effect has a full-frame preview in Material Studio only.
-	if mat == nil {
-		p.completeProc()
-		return
+	cam := cameras.NewStandardCamera(size, size, size, size, matrix.Vec3Zero())
+	cam.SetProperties(40, .05, 1000, size, size)
+	cam.SetPositionAndLookAt(matrix.Vec3{0, .6, 3.35}, matrix.Vec3Zero())
+	view, err := host.RenderViews.Create(rendering.RenderViewOptions{
+		Name: thumbnailView, Target: target, Camera: cam, LayerMask: thumbnailLayer,
+		Clear: true, Sort: -101, Lighting: authoring.StudioLighting(),
+	})
+	if err != nil {
+		host.RenderTargets.Destroy(thumbnailView)
+		return nil, err
 	}
-	host := p.ed.Host()
-	mesh := rendering.NewMeshSphere(host.MeshCache(), sphereRadius, sphereSegments, sphereSegments)
+	view.SetEnabled(false)
+	sky, _ := authoring.StudioEnvironment("studio", 1, 0)
+	view.SetIsolatedSky(host.Window.GpuInstance.PrimaryDevice(), sky)
+	view.SetShaderTime(1)
+	return view, nil
+}
+
+func startMaterialPreview(host *engine.Host, data rendering.MaterialData) (*rendering.RenderView, func(), error) {
+	view, err := materialView(host)
+	if err != nil {
+		return nil, nil, err
+	}
+	profile := authoring.StudioLighting()
+	if data.Camera != nil {
+		if err := rendering.ValidateCameraProgram(data.Camera); err != nil {
+			return nil, nil, err
+		}
+		profile = data.Camera.PreviewProfile(profile)
+	}
+	if err := view.SetLighting(profile); err != nil {
+		return nil, nil, err
+	}
+	mat, err := thumbnailMaterial(host, data)
+	if err != nil {
+		return nil, nil, err
+	}
 	sd := shader_data_registry.CreateForShader(mat.Shader)
 	if sd == nil {
-		p.completeProc()
-		return
+		return nil, nil, errors.New("invalid preview shader data")
 	}
-	draw := rendering.Drawing{
-		Material:   mat,
-		Mesh:       mesh,
-		ShaderData: sd,
-		Transform:  p.updateSphereTransform(),
-		ViewCuller: &host.Cameras.Primary,
+	sd.SetModel(matrix.Mat4Identity())
+	if skin := sd.SkinningHeader(); skin != nil {
+		skin.SetSkinPalette([]matrix.Mat4{matrix.Mat4Identity()})
 	}
-	host.Drawings.AddDrawing(draw)
-	host.RunBeforeRender(func() {
-		mat.Shader.DelayedCreate(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase())
-		p.readRenderPassAfterNextRender(host, id, sd)
+	// The opaque checker also gives glass and camera effects a backdrop.
+	ground, err := authoring.StudioGround(host, thumbnailLayer, false)
+	if err != nil {
+		sd.Destroy()
+		return nil, nil, err
+	}
+	host.Drawings.AddDrawing(rendering.Drawing{
+		Material: mat, Mesh: rendering.NewMeshSphere(host.MeshCache(), 1, 64, 96),
+		ShaderData: sd, Layer: thumbnailLayer, SkipShadows: true,
 	})
+	view.SetEnabled(true)
+	return view, func() {
+		view.SetEnabled(false)
+		sd.Destroy()
+		ground.Destroy()
+	}, nil
 }
 
-func (p *ContentPreviewer) rotForMaterialTransform() matrix.Vec3 {
-	view := matrix.Mat4LookAt(p.sphereTransform.Position(),
-		p.cam.Position(), matrix.Vec3Up())
-	rot := matrix.Mat4Identity()
-	rot[matrix.Mat4x0y0] = view[matrix.Mat4x0y0]
-	rot[matrix.Mat4x0y1] = view[matrix.Mat4x1y0]
-	rot[matrix.Mat4x0y2] = view[matrix.Mat4x2y0]
-	rot[matrix.Mat4x1y0] = view[matrix.Mat4x0y1]
-	rot[matrix.Mat4x1y1] = view[matrix.Mat4x1y1]
-	rot[matrix.Mat4x1y2] = view[matrix.Mat4x2y1]
-	rot[matrix.Mat4x2y0] = view[matrix.Mat4x0y2]
-	rot[matrix.Mat4x2y1] = view[matrix.Mat4x2y1]
-	rot[matrix.Mat4x2y2] = view[matrix.Mat4x2y2]
-	rot[matrix.Mat4x0y2] *= -1
-	rot[matrix.Mat4x1y2] *= -1
-	rot[matrix.Mat4x2y2] *= -1
-	q := matrix.QuaternionFromMat4(rot)
-	return q.ToEuler()
-}
-
-func readMaterial(id string, ed EditorInterface) (*rendering.Material, error) {
-	defer tracing.NewRegion("content_previews.readMaterial").End()
-	cc, err := ed.Cache().Read(id)
-	if err != nil {
-		return nil, err
+func thumbnailMaterial(host *engine.Host, data rendering.MaterialData) (*rendering.Material, error) {
+	cache := host.MaterialCache()
+	if data.Camera != nil {
+		return cache.Material(assets.MaterialDefinitionPBROpaque)
 	}
-	if cc.Config.Type != (content_database.Material{}).TypeName() {
-		return nil, fmt.Errorf("can't generate a material preview image for content, the provided id '%s' is not a material", id)
+	if data.RenderPass != "opaque.renderpass" && data.RenderPass != "transparent.renderpass" {
+		return nil, errors.New("expected a surface material")
 	}
-	matStr, err := ed.ProjectFileSystem().ReadFile(cc.ContentPath())
-	if err != nil {
-		return nil, err
+	data.MotionShader = ""
+	if program := data.Program; program != nil {
+		const slot = "material/content-thumbnail"
+		program.Surface.Shader.Name = slot
+		program.Shadow, program.Picking, program.Motion = nil, nil, nil
+		program.MotionTime, program.MotionView, program.MotionLight = false, false, false
+		data.CastsShadows = false
+		if mat, ok := cache.FindMaterial(slot); ok {
+			return mat, cache.ReplaceProgram(slot, data)
+		}
+		return cache.InstallProgram(data)
 	}
-	key := "preview_" + id
-	var materialData rendering.MaterialData
-	if err := json.Unmarshal([]byte(matStr), &materialData); err != nil {
-		slog.Error("failed to read the material", "material", key, "error", err)
-		return nil, err
-	}
-	if materialData.Camera != nil {
-		return nil, nil
-	}
-	materialData.RenderPass = "ed_thumb_preview_mesh.renderpass"
-	materialData.ShaderPipeline = "ed_thumb_preview_mesh.shaderpipeline"
-	// The thumbnail target has no opaque scene depth or temporal history.
-	materialData.MotionShader = ""
-	if p := materialData.Program; p != nil {
-		p.Motion, p.MotionTime, p.MotionView, p.MotionLight = nil, false, false, false
-	}
-	host := ed.Host()
+	// Native materials share the device's pipeline and texture caches. Read
+	// the saved definition even if Stage still has a previous version loaded.
 	var mat *rendering.Material
+	var err error
 	host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		mat, err = materialData.CompileExt(host.AssetDatabase(), device, true)
+		mat, err = data.Compile(host.AssetDatabase(), device)
 	})
-	if err != nil {
-		return nil, err
+	if err == nil && mat == nil {
+		return nil, errors.New("preview device unavailable")
 	}
-	mat.Id = key
-	return mat, nil
+	return mat, err
 }

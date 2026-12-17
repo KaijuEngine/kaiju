@@ -585,7 +585,7 @@ func (w *Workspace) pickAsset(kind string) {
 	if kind == "Surface" {
 		category = "Mesh"
 	}
-	_, err := content_selector.Show(w.Host, category, w.ed.Cache(), func(id string) {
+	_, err := content_selector.Show(w.ed, category, func(id string) {
 		w.ed.FocusInterface()
 		if kind == "Surface" {
 			w.bakeSurface(id)

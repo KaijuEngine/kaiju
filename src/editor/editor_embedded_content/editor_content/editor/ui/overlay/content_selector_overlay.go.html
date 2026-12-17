@@ -25,6 +25,8 @@
 			top: 0; left: 0; width: 100%; height: 72px; padding: 4px;
 		}
 		.preview { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+		.thumbnail, .ready .fallback { display: none; }
+		.ready .thumbnail { display: block; }
 		.fallback {
 			display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
 			font-size: 32px; color: var(--subtle); pointer-events: none;
@@ -50,8 +52,13 @@
 		<div id="list" class="pickerList">
 			{{range .Options}}
 			<div data-id="{{.Id}}" class="entry" title="{{.Name}}" onclick="selectContent">
-				<div class="art">
-					{{if .Texture}}<img class="preview" src="{{.Texture}}" />{{else}}<span class="icon fallback">{{.Icon}}</span>{{end}}
+				<div class="art"{{if .Preview}} id="preview-{{.Id}}"{{end}}>
+					{{if .Texture}}
+					<img class="preview" src="{{.Texture}}" />
+					{{else}}
+					{{if .Preview}}<img class="preview thumbnail" src="editor/textures/icons/file.png" />{{end}}
+					<span class="icon fallback">{{.Icon}}</span>
+					{{end}}
 				</div>
 				<div class="entryLabel">{{.Name}}</div>
 			</div>

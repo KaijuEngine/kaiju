@@ -88,7 +88,7 @@ func (w *Workspace) chooseMap(prompt string, selected func(string)) {
 		w.refreshInspector()
 		w.message("Texture selection canceled")
 	}
-	_, err := content_selector.Show(w.Host, "Texture", w.ed.Cache(), func(id string) {
+	_, err := content_selector.Show(w.ed, "Texture", func(id string) {
 		w.ed.FocusInterface()
 		selected(id)
 	}, cancel)

@@ -19,7 +19,7 @@ import (
 
 func (w *Workspace) pick(kind string, fn func(string)) {
 	w.ed.BlurInterface()
-	_, err := content_selector.Show(w.Host, kind, w.ed.Cache(), func(id string) {
+	_, err := content_selector.Show(w.ed, kind, func(id string) {
 		w.ed.FocusInterface()
 		if id != "" {
 			fn(id)

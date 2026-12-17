@@ -32,6 +32,9 @@ func TestCachedPreviewTextureDoesNotQueryAssetDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if tex.MipLevels != 1 {
+		t.Fatalf("preview mip levels = %d, want 1 for in-place updates", tex.MipLevels)
+	}
 	if again != tex {
 		t.Fatalf("cached preview texture = %p, want %p", again, tex)
 	}

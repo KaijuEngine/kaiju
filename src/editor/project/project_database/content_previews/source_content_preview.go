@@ -1,0 +1,102 @@
+package content_previews
+
+import (
+	"context"
+	"log/slog"
+	"time"
+
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
+)
+
+// HasSourcePreview reports whether a saved asset has a thumbnail that
+// should be regenerated when the source changes.
+func HasSourcePreview(cc content_database.CachedContent) bool {
+	if cc.Missing {
+		return false
+	}
+	kind := cc.Config.Type
+	return kind == (content_database.Effect{}).TypeName() || kind == (content_database.Material{}).TypeName()
+}
+
+func (p *ContentPreviewer) renderSourcePreview(cc content_database.CachedContent) {
+	defer p.completeProc()
+	id := cc.Id()
+	updated, err := p.cacheSourcePreview(cc)
+	if err != nil {
+		slog.Debug("skipping content thumbnail", "id", id, "error", err)
+		return
+	}
+	p.publishPreview(id, updated)
+}
+
+// All subscribers, including transient picker dialogs, belong to the UI thread.
+func (p *ContentPreviewer) publishPreview(id string, updated []byte) {
+	host := p.ed.Host()
+	host.RunOnMainThread(func() {
+		if updated != nil {
+			p.refreshPreviewTexture(id, updated)
+		}
+		p.ed.Events().OnContentPreviewGenerated.Execute(id)
+	})
+}
+
+// Keep the sampler alive for UI frames already submitted. Each asset type
+// has a fixed thumbnail size within a cache version.
+func (p *ContentPreviewer) refreshPreviewTexture(id string, data []byte) {
+	host := p.ed.Host()
+	tex, ok := host.TextureCache().Find(previewTextureKey(id), textures.TextureFilterLinear)
+	if !ok {
+		return
+	}
+	pixels := textures.ImagePng{}.Read(data)
+	if pixels.Width != tex.Width || pixels.Height != tex.Height {
+		return
+	}
+	host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+		tex.DelayedCreate(device)
+		tex.WritePixels(device, []rendering.GPUImageWriteRequest{{
+			Region: matrix.Vec4i{0, 0, int32(pixels.Width), int32(pixels.Height)}, Pixels: pixels.Mem,
+		}})
+	})
+}
+
+func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent) ([]byte, error) {
+	fs := p.ed.ProjectFileSystem()
+	path := cc.ContentPath()
+	source, err := fs.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if cached, err := fs.Stat(p.previewPath(cc.Id())); err == nil && !cached.ModTime().Before(source.ModTime()) {
+		return nil, nil
+	}
+	data, err := fs.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var png []byte
+	if cc.Config.Type == (content_database.Material{}).TypeName() {
+		png, err = p.renderMaterial(data)
+	} else {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		png, err = automation.RenderVFXThumbnail(ctx, data)
+	}
+	if err != nil {
+		return nil, err
+	}
+	// A save during playback queues another pass. Never mark old pixels
+	// newer than the source that replaced them.
+	current, err := fs.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !current.ModTime().Equal(source.ModTime()) {
+		return nil, context.Canceled
+	}
+	return png, p.writePreviewFile(cc.Id(), png)
+}

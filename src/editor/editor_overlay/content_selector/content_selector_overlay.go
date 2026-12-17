@@ -10,9 +10,10 @@ import (
 	"log/slog"
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine"
+	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -24,12 +25,13 @@ import (
 )
 
 type ContentSelector struct {
-	doc      *document.Document
-	uiMan    ui.Manager
-	keyKb    hid.KeyCallbackId
-	onSelect func(id string)
-	onClose  func()
-	list     *document.Element
+	doc          *document.Document
+	uiMan        ui.Manager
+	keyKb        hid.KeyCallbackId
+	onSelect     func(id string)
+	onClose      func()
+	list         *document.Element
+	stopPreviews func()
 }
 
 type contentSelectorData struct {
@@ -41,14 +43,17 @@ type contentSelectorEntry struct {
 	Name    string
 	Texture string
 	Icon    string
+	Preview bool
 }
 
-func Show(host *engine.Host, typeName string, cache *content_database.Cache, onSelect func(id string), onClose func()) (*ContentSelector, error) {
+func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelect func(id string), onClose func()) (*ContentSelector, error) {
 	defer tracing.NewRegion("content_selector.Show").End()
 	o := &ContentSelector{onSelect: onSelect, onClose: onClose}
+	host := ed.Host()
 	o.uiMan.Init(host)
 	var err error
-	all := cache.ListByType(typeName)
+	all := ed.Cache().ListByType(typeName)
+	var previews []string
 	icon := common_workspace.TypeIcon(typeName)
 	data := contentSelectorData{
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
@@ -71,6 +76,10 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 				entry.Texture = entry.Id
 			} else {
 				entry.Icon = icon
+				if content_previews.HasSourcePreview(all[i]) {
+					entry.Preview = true
+					previews = append(previews, entry.Id)
+				}
 			}
 			data.Options = append(data.Options, entry)
 		}
@@ -122,7 +131,39 @@ func Show(host *engine.Host, typeName string, cache *content_database.Cache, onS
 		}
 	})
 	o.list, _ = o.doc.GetElementById("list")
+	if len(previews) > 0 {
+		o.watchPreviews(ed, previews)
+	}
 	return o, err
+}
+
+func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string) {
+	previews := ed.ContentPreviewer()
+	show := func(id string) bool {
+		art, ok := o.doc.GetElementById("preview-" + id)
+		if !ok {
+			return false
+		}
+		tex, err := previews.LoadPreviewImage(id)
+		if err != nil {
+			return false
+		}
+		art.Children[0].UIPanel.SetBackground(tex)
+		o.doc.SetElementClasses(art, "art", "ready")
+		return true
+	}
+	generated := &ed.Events().OnContentPreviewGenerated
+	token := generated.Add(func(id string) { show(id) })
+	o.stopPreviews = func() { generated.Remove(token) }
+	var pending []string
+	for _, id := range ids {
+		if !show(id) {
+			pending = append(pending, id)
+		}
+	}
+	if len(pending) > 0 {
+		previews.GeneratePreviews(pending)
+	}
 }
 
 func contentSelectorMeshSubmeshes(cfg *content_database.MeshConfig) []content_database.MeshSubmeshConfig {
@@ -163,6 +204,10 @@ func (o *ContentSelector) Close() {
 }
 
 func (o *ContentSelector) closeInternal() {
+	if o.stopPreviews != nil {
+		o.stopPreviews()
+		o.stopPreviews = nil
+	}
 	o.uiMan.Host.Window.CursorStandard()
 	o.doc.Destroy()
 	o.uiMan.Host.Window.Keyboard.RemoveKeyCallback(o.keyKb)

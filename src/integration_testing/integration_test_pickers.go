@@ -63,7 +63,8 @@ func testEditorPickers(host *engine.Host) {
 
 	// The mesh selector includes built-in primitives even with an empty project cache.
 	var selected string
-	_, err := content_selector.Show(host, content_database.Mesh{}.TypeName(), &content_database.Cache{},
+	ed := &workspaceTestEditor{host: host, cache: &content_database.Cache{}}
+	_, err := content_selector.Show(ed, content_database.Mesh{}.TypeName(),
 		func(id string) { selected = id }, func() { panic("unexpected selector cancellation") })
 	must(err)
 	host.RunAfterFrames(8, func() {

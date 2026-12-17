@@ -10,6 +10,7 @@ import (
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
+ "kaijuengine.com/editor/authoring"
 	"kaijuengine.com/rendering"
 )
 
@@ -52,7 +53,7 @@ func (l *liveAdapter) captureCameraPreview(ctx context.Context, a session.Args) 
 	if err != nil {
 		return mcp.Result{}, err
 	}
-	img, err := l.capturePreviewView(ctx, settle, func() *rendering.RenderView {
+	img, err := authoring.CapturePreviewView(ctx, l.ed.host, settle, func() *rendering.RenderView {
 		return l.ed.stageView.CameraPreviewRenderView()
 	})
 	if err != nil {

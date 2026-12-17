@@ -28,6 +28,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/editor/project/project_database/content_previews"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
@@ -379,22 +380,20 @@ func (w *ContentWorkspace) focusContent(id string) {
 
 func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 	defer tracing.NewRegion("ContentWorkspace.contentPreviewGenerated").End()
-	w.Host.RunOnMainThread(func() {
-		ref := kaiju_mesh.ParseMeshRef(id)
-		elementId := ref.Asset
-		if ref.Key != "" {
-			elementId = contentWorkspaceSubmeshElementId(ref.Asset, ref.Key)
-		}
-		elm, ok := w.Doc.GetElementById(elementId)
-		if !ok {
-			return
-		}
-		tex, err := w.editor.ContentPreviewer().LoadPreviewImage(id)
-		if err != nil {
-			return
-		}
-		w.setPreview(elm, tex)
-	})
+	ref := kaiju_mesh.ParseMeshRef(id)
+	elementId := ref.Asset
+	if ref.Key != "" {
+		elementId = contentWorkspaceSubmeshElementId(ref.Asset, ref.Key)
+	}
+	elm, ok := w.Doc.GetElementById(elementId)
+	if !ok {
+		return
+	}
+	tex, err := w.editor.ContentPreviewer().LoadPreviewImage(id)
+	if err != nil {
+		return
+	}
+	w.setPreview(elm, tex)
 }
 
 func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_database.CachedContent) {
@@ -662,6 +661,8 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 			w.Host.TextureCache().ReloadTexture(cc.Id(), textures.TextureFilterLinear)
 		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			editor_workspace.RefreshParticleMeshes(w.Host, cc)
+			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
+		} else if content_previews.HasSourcePreview(cc) {
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		}
 		w.loadEntryImage(w.selectedContent[i], &cc)
