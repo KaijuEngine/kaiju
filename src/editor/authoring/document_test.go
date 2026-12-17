@@ -230,7 +230,7 @@ func TestComponentsAndAppearance(t *testing.T) {
 		}
 	}
 	obj := call(t, d, "stage.create", args{
-		"name": "Dynamic", "kind": "cube",
+		"name": "Dynamic", "kind": "cube", "material": "basic.material",
 		"shader":     args{"Color": []any{1, 0.5, 0, 1}},
 		"components": args{"rigidbody": args{"BodyType": 2, "Extent": []any{1, 2, 3}}, "light": args{"Intensity": 3}},
 	}).(args)

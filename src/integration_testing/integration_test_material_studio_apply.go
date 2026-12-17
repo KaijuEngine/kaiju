@@ -85,7 +85,7 @@ func materialStudioApply(host *engine.Host) {
 	var first *rendering.PropertyDrawInstance
 	var opacity rendering.Parameter[matrix.Float]
 	var stride int
-	var old, restored *shader_data_registry.ShaderDataStandard
+	var old, restored *shader_data_registry.ShaderDataPBR
 	var id, name, oldID string
 	originalColor := matrix.NewColor(.7, .33, .1, 1)
 	label := func() string { return get(details, "detailsMaterial").InnerLabel().Text() }
@@ -115,8 +115,11 @@ func materialStudioApply(host *engine.Host) {
 				fail("sphere was not selected")
 			}
 			oldID = entity.StageData.Description.Material
-			old = entity.StageData.ShaderData.(*shader_data_registry.ShaderDataStandard)
-			old.Color = originalColor
+			old, ok = entity.StageData.ShaderData.(*shader_data_registry.ShaderDataPBR)
+			if !ok || oldID != "pbr_opaque.material" {
+				fail("expected a new sphere to use opaque PBR")
+			}
+			old.VertColors = originalColor
 		case 10:
 			stage.Close()
 			ed.History().SetSavePosition()
@@ -159,8 +162,8 @@ func materialStudioApply(host *engine.Host) {
 			}
 			ed.History().Undo()
 			var ok bool
-			restored, ok = entity.StageData.ShaderData.(*shader_data_registry.ShaderDataStandard)
-			if !ok || restored.Color != originalColor || !first.IsDestroyed() || entity.StageData.Description.Material != oldID || ed.History().HasPendingChanges() {
+			restored, ok = entity.StageData.ShaderData.(*shader_data_registry.ShaderDataPBR)
+			if !ok || restored.VertColors != originalColor || !first.IsDestroyed() || entity.StageData.Description.Material != oldID || ed.History().HasPendingChanges() {
 				fail("undo lost original instance, override or history position")
 			}
 		case 23:

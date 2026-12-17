@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
@@ -82,18 +83,12 @@ func (w *StageWorkspace) CreatePrimitive(primitive rendering.PrimitiveMesh) (*ed
 		slog.Error("failed to create the primitive mesh", "primitive", primitive)
 		return nil, false
 	}
-	mat, err := w.Host.MaterialCache().Material(assets.MaterialDefinitionBasic)
+	mat, err := w.Host.MaterialCache().Material(assets.MaterialDefinitionPBROpaque)
 	if err != nil {
-		slog.Error("failed to find the basic material", "error", err)
+		slog.Error("failed to load the primitive material", "error", err)
 		return nil, false
 	}
-	tex, err := w.Host.TextureCache().Texture(assets.TextureSquare,
-		textures.TextureFilterLinear)
-	if err != nil {
-		slog.Error("failed to create the default texture", "error", err)
-		return nil, false
-	}
-	mat = mat.CreateInstance([]*rendering.Texture{tex})
+	mat = mat.CreateInstance(mat.Textures)
 	verts, indexes, ok := rendering.BuiltInMeshData(mesh.Key())
 	if !ok {
 		slog.Error("failed to find the primitive mesh data", "mesh", mesh.Key())
@@ -113,7 +108,9 @@ func (w *StageWorkspace) CreatePrimitive(primitive rendering.PrimitiveMesh) (*ed
 	man.RefitBVH(e)
 	w.Host.RunOnMainThread(func() {
 		w.Host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-			tex.DelayedCreate(device)
+			for _, tex := range mat.Textures {
+				tex.DelayedCreate(device)
+			}
 		})
 		draw := rendering.Drawing{
 			Material:   mat,
@@ -730,9 +727,7 @@ func (w *StageWorkspace) materialForEntity(e *editor_stage_manager.StageEntity) 
 		}
 		texs = append(texs, tex)
 	}
-	if len(e.StageData.Description.Textures) == 0 {
-		texs = append(texs, mat.Textures...)
-	}
+	texs = stages.ResolveTextures(mat, texs)
 	if len(texs) == 0 {
 		tex, err := w.Host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
 		if err != nil {
@@ -771,6 +766,7 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 			texs = append(texs, tex)
 		}
 		storeTextureIds = cloneTextureIDs(textureIds)
+		texs = stages.ResolveTextures(mat, texs)
 	}
 	if len(texs) == 0 {
 		tex, err := w.Host.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)

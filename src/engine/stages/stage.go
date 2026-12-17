@@ -384,6 +384,18 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 	return res
 }
 
+// ResolveTextures fills trailing material slots after positional Stage overrides.
+// A diffuse-only override, for example, inherits the other PBR maps.
+func ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []*rendering.Texture {
+	if len(overrides) == 0 {
+		return mat.Textures
+	}
+	if len(overrides) < len(mat.Textures) {
+		return append(overrides, mat.Textures[len(overrides):]...)
+	}
+	return overrides
+}
+
 func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error) {
 	return setupEntityFromDescription(e, host, se, new(kaiju_mesh.MeshReader))
 }
@@ -448,9 +460,7 @@ func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		}
 		texs = append(texs, tex)
 	}
-	if len(textureIds) == 0 {
-		texs = append(texs, mat.Textures...)
-	}
+	texs = ResolveTextures(mat, texs)
 	if len(texs) == 0 {
 		tex, err := host.TextureCache().Texture(assets.TextureSquare,
 			textures.TextureFilterLinear)

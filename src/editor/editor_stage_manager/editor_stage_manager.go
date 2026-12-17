@@ -843,9 +843,7 @@ func (m *StageManager) spawnLoadedEntity(e *StageEntity, host *engine.Host, mode
 		}
 		texs = append(texs, tex)
 	}
-	if len(textureIds) == 0 {
-		texs = append(texs, mat.Textures...)
-	}
+	texs = stages.ResolveTextures(mat, texs)
 	if len(texs) == 0 {
 		tex, err := host.TextureCache().Texture(assets.TextureSquare,
 			textures.TextureFilterLinear)

@@ -7,6 +7,28 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestStagePrimitiveMaterial(t *testing.T) {
+	d := open(t, fixture(t), "")
+	for kind := range primitives {
+		obj := call(t, d, "stage.create", args{"kind": kind, "name": kind}).(args)
+		if obj["material"] != "pbr_opaque.material" {
+			t.Fatalf("%s material = %v", kind, obj["material"])
+		}
+	}
+	call(t, d, "stage.set", args{"id": "cube", "shader": args{"Color": []any{1, .5, 0, 1}}})
+	call(t, d, "stage.set", args{"id": "cube", "shader": args{"MeRoEmAo": []any{0, .4, 0, 1}}})
+	if err := d.Save(); err != nil {
+		t.Fatal(err)
+	}
+	r := open(t, d.Files.Name(), d.Name)
+	cube := call(t, r, "stage.get", args{"id": "cube"}).(args)
+	shader := cube["shader"].(args)
+	if cube["material"] != "pbr_opaque.material" || shader["VertColors"] != (matrix.Color{1, .5, 0, 1}) ||
+		shader["MeRoEmAo"] != (matrix.Vec4{0, .4, 0, 1}) {
+		t.Fatal(cube)
+	}
+}
+
 func TestStockMaterialStageFields(t *testing.T) {
 	root := fixture(t)
 	write(t, root, "Content/Paint.material", `{"ContentID":"paint","Shader":"pbr_opaque.shader"}`)

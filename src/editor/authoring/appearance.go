@@ -29,6 +29,9 @@ func (d *Document) editAppearance(e *entity, a args) error {
 		if e.Material == assets.MaterialDefinitionBasic && len(list) > 1 {
 			return errors.New("basic material accepts only one texture")
 		}
+		if e.Material == assets.MaterialDefinitionPBROpaque && len(list) > 4 {
+			return errors.New("opaque PBR material accepts at most four textures")
+		}
 		e.Textures = make([]string, len(list))
 		for i, raw := range list {
 			id, _ := raw.(string)
@@ -79,7 +82,9 @@ func (d *Document) propertyInstance(e *entity) (rendering.DrawInstance, error) {
 		return d.readAssetDocument(cc, target)
 	}
 	var m rendering.MaterialData
-	if err := lookup(e.Material, "Material", &m); err != nil {
+	if e.Material == assets.MaterialDefinitionPBROpaque {
+		m.Shader = "pbr_opaque.shader"
+	} else if err := lookup(e.Material, "Material", &m); err != nil {
 		return nil, err
 	}
 	var sh rendering.ShaderData
@@ -155,7 +160,13 @@ func (d *Document) editProperties(e *entity, raw any) error {
 		props := stockProperties(instance)
 		var changes []stages.EntityDescriptionShaderDataField
 		for _, p := range props {
-			if raw, ok := values[p.ID]; ok {
+			raw, ok := values[p.ID]
+			// Scripts written for Basic primitives set Color. Store only the
+			// native PBR field so the editor and runtime can load the snapshot.
+			if !ok && e.Material == assets.MaterialDefinitionPBROpaque && p.ID == "VertColors" {
+				raw, ok = values["Color"]
+			}
+			if ok {
 				v, err := p.Value(raw)
 				if err != nil {
 					return err

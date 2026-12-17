@@ -29,7 +29,9 @@ type previewMaterial struct {
 func (s *previewScene) material(d *Document, e *stages.EntityDescription) (previewMaterial, error) {
 	mat, ok := s.materials[e.Material]
 	if !ok {
-		if e.Material != "" && e.Material != assets.MaterialDefinitionBasic {
+		if e.Material == assets.MaterialDefinitionPBROpaque {
+			mat.lit = true
+		} else if e.Material != "" && e.Material != assets.MaterialDefinitionBasic {
 			file, err := sourceFile(d, e.Material, "Material")
 			if err != nil {
 				return mat, err

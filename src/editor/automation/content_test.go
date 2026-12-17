@@ -205,8 +205,8 @@ func TestMaterialAndTimelinePreview(t *testing.T) {
  local e=kaiju.stage.current():create("cube",{name="Mover",textures={asset.id}})
  kaiju.animation.create{id=e.id,keyframes={{time=0,position=vec3()},{time=1,position=vec3(3,0,0)}}}
  e.locked=true`)
-	capture := func(time int) (image.Image, []int) {
-		raw, _ := json.Marshal(Args{"target": "material", "width": 400, "height": 200, "eye": []int{0, 0, 5}, "lookAt": []int{0, 0, 0}, "time": time})
+	capture := func(target string, time int) (image.Image, []int) {
+		raw, _ := json.Marshal(Args{"target": target, "width": 400, "height": 200, "eye": []int{0, 0, 5}, "lookAt": []int{0, 0, 0}, "time": time})
 		r, err := h(t.Context(), "capture", raw)
 		if err != nil {
 			t.Fatal(err)
@@ -221,12 +221,14 @@ func TestMaterialAndTimelinePreview(t *testing.T) {
 		}
 		return im, objects[0]["bounds"].([]int)
 	}
-	im, before := capture(0)
+	im, before := capture("material", 0)
+	lighting, _ := capture("lighting", 0)
+	light, _, _, _ := lighting.At(200, 100).RGBA()
 	r, g, b, _ := im.At(200, 100).RGBA()
-	if r != 0 || g != 65535 || b != 0 {
-		t.Fatal("expected albedo", r, g, b)
+	if r != 0 || g != light || light == 0 || light == 65535 || b != 0 {
+		t.Fatal("expected the green texture modulated by preview lighting", r, g, b, light)
 	}
-	_, after := capture(1)
+	_, after := capture("material", 1)
 	if after[0] <= before[2] {
 		t.Fatal(before, after)
 	}

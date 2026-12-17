@@ -131,7 +131,7 @@ local group = s:create("entity", {name="Row"})
 for i=1,5 do
     local e = s:create("cube", {name="Block_"..i, parent=group})
     e:set{position=vec3(i*2,0,0), scale=vec3(1,i,1)}
-    e.shader = {Color={0.1,0.5,0.8,1}}
+    e.shader = {VertColors={0.1,0.5,0.8,1}}
 end
 if kaiju.supports("viewport") then kaiju.viewport.frame_all() end
 return s:find("Block_*")
@@ -140,7 +140,8 @@ return s:find("Block_*")
 - Use `s:get(id)` or a unique name. Entity IDs survive saves. `s:query{kind="cube",limit=50}` and `s:find_in_radius(vec3(),10)` return handles. `e:duplicate()` copies a subtree with new IDs. `e:delete()` removes the subtree.
 - Assign complete local or world vectors, such as `e.worldPosition=vec3(0,1,0)`. Read components as `e.position.x`. Mutating a nested Lua table alone changes a copy. Use `s:get(e.id)` to fetch a fresh handle after changing another object. Rotations use degrees.
 - Set `e.parent` to another handle or `nil`. Use `e.locked` to protect an object. Create a primitive, an empty `entity`, a built-in component or a `template` with `{template=id}`.
-- Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets. The basic shader supports RGBA `Color`.
+- Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets.
+- New primitives use `pbr_opaque.material` and cast and receive shadows. Set their tint with `VertColors`. Older scripts can still set `Color` on this material. Use `material="basic.material"` to create a primitive with the previous shader.
 - Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, effects (`s:create("effect",{fields={Id=effectId}})`), music, sound, skin animation and transform tweens. Custom game bindings are preserved.
 - [Sound and music](../editor/stage.md#sound-and-music) covers asset references, audition actions, event triggers, looping and spatial sound.
 - In the editor, use `kaiju.viewport.selection()`, `kaiju.viewport.pick(x,y)` and `kaiju.viewport.frame_all()`. Run `kaiju.viewport.mode("wireframe")` separately. Other modes are `normal`, `unlit` and `profile`.

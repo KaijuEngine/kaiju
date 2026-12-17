@@ -57,7 +57,7 @@ func newEntity(kind string) (entity, error) {
 			return e, fmt.Errorf("unknown entity kind %q", kind)
 		}
 		e.Mesh = string(primitive)
-		e.Material = assets.MaterialDefinitionBasic
+		e.Material = assets.MaterialDefinitionPBROpaque
 	}
 	e.Name = strings.ToUpper(kind[:1]) + kind[1:]
 	return e, nil

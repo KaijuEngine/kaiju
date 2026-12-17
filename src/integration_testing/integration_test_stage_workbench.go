@@ -29,7 +29,7 @@ func composeStagePreview(view *editor_stage_view.StageView, w *stage_workspace.S
 		m.SetEntityParent(e, gate)
 		e.Transform.SetPosition(pos)
 		e.Transform.SetScale(scale)
-		e.StageData.ShaderData.(*shader_data_registry.ShaderDataStandard).Color = tint
+		e.StageData.ShaderData.(*shader_data_registry.ShaderDataPBR).VertColors = tint
 		m.RefitBVH(e)
 	}
 	part := func(label string, pos, scale matrix.Vec3, tint matrix.Color) {

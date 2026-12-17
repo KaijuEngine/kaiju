@@ -113,7 +113,7 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				obj.color = matrix.Vec3One()
 			}
 			for _, f := range e.ShaderData {
-				if f.Name == "Color" {
+				if f.Name == "Color" || f.Name == "VertColors" {
 					var rgba matrix.Color
 					raw, _ := json.Marshal(f.Value)
 					if json.Unmarshal(raw, &rgba) == nil {

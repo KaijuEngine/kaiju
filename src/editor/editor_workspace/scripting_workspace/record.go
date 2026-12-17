@@ -66,7 +66,7 @@ func (r *recording) script(manager *editor_stage_manager.StageManager) string {
 		// depending on parents or the current viewport in the original stage.
 		fmt.Fprintf(&b, "stage:create(%q, {\n    name = %q,\n    position = %s,\n    rotation = %s,\n    scale = %s,\n", s.kind, e.Name(),
 			vector(e.Transform.WorldPosition()), vector(e.Transform.WorldRotation()), vector(e.Transform.WorldScale()))
-		if mat := e.StageData.Description.Material; mat != "" && mat != assets.MaterialDefinitionBasic {
+		if mat := e.StageData.Description.Material; mat != "" && mat != assets.MaterialDefinitionPBROpaque {
 			fmt.Fprintf(&b, "    material = %q,\n", mat)
 		}
 		b.WriteString("})\n")

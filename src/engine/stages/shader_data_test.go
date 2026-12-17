@@ -13,6 +13,15 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestResolveTexturesInheritsTrailingMaps(t *testing.T) {
+	mat := &rendering.Material{Textures: []*rendering.Texture{{}, {}, {}, {}}}
+	diffuse := &rendering.Texture{}
+	got := ResolveTextures(mat, []*rendering.Texture{diffuse})
+	if len(got) != 4 || got[0] != diffuse || !slices.Equal(got[1:], mat.Textures[1:]) || mat.Textures[0] == diffuse {
+		t.Fatal("diffuse override must retain the remaining maps and leave the material unchanged")
+	}
+}
+
 func stagePropertyDraw(t *testing.T, optimized bool) *rendering.PropertyDrawInstance {
 	t.Helper()
 	s := rendering.ShaderData{
