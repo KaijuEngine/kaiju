@@ -19,6 +19,7 @@ import (
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/audio"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -276,6 +277,7 @@ func (w *StageWorkspace) Close() {
 	w.isOpen = false
 	w.contentUI.tooltip.Hide()
 	w.DisplayPanel.Close()
+	w.detailsUI.closeEntityDataSelector(nil)
 	w.stageView.Close()
 	w.hideManualRenderTargetUI()
 	w.deactivatePanelDocuments()
@@ -284,6 +286,11 @@ func (w *StageWorkspace) Close() {
 
 func (w *StageWorkspace) Hotkeys() []common_workspace.HotKey {
 	return nil
+}
+
+func (w *StageWorkspace) IsFocusedOnInput() bool {
+	// The selector owns shortcuts even when its search field loses focus.
+	return elementIsActive(w.detailsUI.entityDataSelectorOverlay) || w.CommonWorkspace.IsFocusedOnInput()
 }
 
 func (w *StageWorkspace) FocusRename() bool {
@@ -317,6 +324,15 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	if w.IsBlurred {
+		return
+	}
+	if elementIsActive(w.detailsUI.entityDataSelectorOverlay) {
+		for _, press := range w.Host.Window.Keyboard.KeyPresses() {
+			if press.Key == hid.KeyboardKeyEscape {
+				w.detailsUI.closeEntityDataSelector(nil)
+				break
+			}
+		}
 		return
 	}
 	w.stageView.SyncStageViewport()

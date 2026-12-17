@@ -443,16 +443,30 @@ func (dui *WorkspaceDetailsUI) showEntityDataSelector(e *document.Element) {
 		return
 	}
 	dui.entityDataSelectorOverlay.UI.Show()
+	// CSS z-index only orders the Details document. The viewport gizmo
+	// paints independently, beneath the UI manager's modal layer.
+	w := dui.workspace.Value()
+	w.UiMan.SetModalLayer(dui.entityDataSelectorOverlay.UI, nil)
 	dui.entityDataList.UI.Show()
 	dui.entityDataListTemplate.UI.Hide()
 	dui.entityDataSearch.UI.ToInput().SetTextWithoutEvent("")
 	dui.filterEntityDataList("")
-	dui.entityDataSearch.UI.ToInput().Focus()
+	// The button takes focus after its click handler returns.
+	w.Host.RunNextFrame(func() {
+		if elementIsActive(dui.entityDataSelectorOverlay) {
+			dui.entityDataSearch.UI.ToInput().Focus()
+		}
+	})
 }
 
 func (dui *WorkspaceDetailsUI) closeEntityDataSelector(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.closeEntityDataSelector").End()
+	if !elementIsActive(dui.entityDataSelectorOverlay) {
+		return
+	}
+	dui.entityDataSearch.UI.ToInput().RemoveFocus()
 	dui.entityDataSelectorOverlay.UI.Hide()
+	dui.workspace.Value().UiMan.SetModalLayer(nil, nil)
 }
 
 func (dui *WorkspaceDetailsUI) searchEntityData(e *document.Element) {
@@ -494,7 +508,7 @@ func (dui *WorkspaceDetailsUI) addEntityDataBykey(key string) (*entity_data_bind
 	de := w.attachEntityData(target, g)
 	dui.createDataBindingEntry(de, dui.boundEntityDataTemplate)
 	data_binding_renderer.ShowSpecific(de, weak.Make(w.Host), target)
-	dui.entityDataSelectorOverlay.UI.Hide()
+	dui.closeEntityDataSelector(nil)
 	w.ed.History().Add(&EntityDataAttachHistory{
 		DetailsWorkspace: dui,
 		Entity:           target,
@@ -1274,7 +1288,7 @@ func (dui *WorkspaceDetailsUI) reload() {
 	dui.renderingGroup.UI.SetVisibility(len(sel) == 1)
 	dui.propertyDraw, dui.propertyEdit, dui.propertyInput = nil, nil, nil
 	if len(sel) == 0 {
-		dui.entityDataSelectorOverlay.UI.Hide()
+		dui.closeEntityDataSelector(nil)
 		return
 	}
 	if len(sel) > 1 {

@@ -13,6 +13,8 @@ import (
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/global_interface/menu_bar"
@@ -47,6 +49,7 @@ func runStageLayout(host *engine.Host, design string) {
 		}
 	}
 	ed.settings.ShowGrid = true
+	ed.settings.Gizmo = editor_settings.DefaultGizmoSettings()
 	fs := ed.ProjectFileSystem()
 	must(fs.MkdirAll("Content/Environment", 0755))
 	must(ed.Cache().SetFolder("Content/Environment"))
@@ -159,6 +162,43 @@ func runStageLayout(host *engine.Host, design string) {
 		cube.AddDataBinding(&properties)
 		m.ClearSelection()
 		m.SelectEntity(cube)
+		ed.StageView().EnableTransformTool(editor_stage_view.ToolStateMove)
+	})
+	// The move gizmo's white center sits over the middle of the component list.
+	centerBright := func(img *image.RGBA) bool {
+		left, top, width, height := ed.StageView().ViewportRect()
+		p := img.RGBAAt(int(left+width/2)*img.Bounds().Dx()/host.Window.Width(),
+			int(top+height/2)*img.Bounds().Dy()/host.Window.Height())
+		return min(p.R, p.G, p.B) > 160
+	}
+	host.RunAfterFrames(11, func() {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		if !centerBright(img) {
+			fail("missing move gizmo before opening Add Component")
+		}
+		details := docs["stage_workspace_details.go.html"]
+		details.GetElementsByClass("addEntityDataButton")[0].UI.ExecuteEvent(ui.EventTypeClick)
+	})
+	host.RunAfterFrames(15, func() {
+		img := shot("add_component")
+		if !el("entityDataSelectorOverlay").UI.IsActive() || centerBright(img) {
+			fail("Add Component did not cover the move gizmo")
+		}
+		search := el("entityDataSearch").UI.ToInput()
+		if !search.IsFocused() {
+			fail("Add Component did not focus search")
+		}
+		search.SetText("camera")
+		host.Window.Keyboard.SetKeyDownUp(hid.KeyboardKeyEscape)
+	})
+	host.RunAfterFrames(19, func() {
+		img, err := captureScreenshotImage(host)
+		must(err)
+		if el("entityDataSelectorOverlay").UI.IsActive() || w.IsFocusedOnInput() || !centerBright(img) {
+			fail("Escape did not dismiss Add Component and reveal the gizmo")
+		}
+		ed.StageView().EnableTransformTool(editor_stage_view.ToolStateNone)
 	})
 	host.RunAfterFrames(20, func() {
 		rows := el("boundEntityDataList").Children[1].Children[1]
