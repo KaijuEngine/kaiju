@@ -164,6 +164,60 @@ uses one vertex input location, and each matrix column uses one. The
 model matrix occupies locations 8 through 11. Selection uses one extra
 location after the parameters.
 
+## GPU vertex displacement
+
+When an opaque or masked graph writes `position`, the builder embeds a
+motion program alongside the surface program. Rebuild or re-save existing
+materials to opt in. Each [TAA view](lighting.md#viewport-anti-aliasing)
+keeps its own last submitted pose. For example, two panes can preview the
+same wind animation at different shader times. Vertex positions stay on the
+GPU. The CPU tracks instance attributes, joint palettes and view inputs.
+
+For a handwritten material, set `MotionShader` to the asset ID of a separate
+reflected shader. Pair its vertex stage with `rigid_motion.frag`. Use an
+opaque, depth-writing triangle surface and the same world position calculation
+in both vertex stages. The shared motion include projects each pose and
+rejects history when the instance is new.
+
+This example assumes the surface's first parameter after the model is
+a float at location 12. Share the bend function with the surface stage
+so both compute exactly the same depth.
+
+```glsl
+#version 460
+#define VERTEX_SHADER
+#define SKINNING
+#include "kaiju.glsl"
+
+vec4 motionPoint(uint recordBase, uvec2 joints, vec4 eyeTime) {
+    mat4 world = skinJoint(uvec2(recordBase, 1u), 0);
+    float amplitude = uintBitsToFloat(skinData[recordBase + 4u].x);
+    vec3 p = Position;
+    p.x += amplitude * p.y * sin(eyeTime.w + p.y);
+    return world * vec4(p, 1.0);
+}
+#include "motion_vertex.glsl"
+```
+
+Compile with optimization so unused instance inputs are removed. The
+`SKINNING` define exposes the read-only word stream at set 0, binding 4
+even on rigid meshes. For skinned surfaces use `skinMatrix(joints)` as
+the world transform. The function receives the corresponding camera
+position in `eyeTime.xyz` and shader time in `eyeTime.w`. Read parameters
+from `skinData` at `recordBase + 4` onward, one padded `uvec4` per
+consecutive attribute location, including each matrix column. Use
+`uintBitsToFloat` for float data. Bindings 0 and 1 provide the current
+global uniforms and optional surface samplers. The motion pipeline accepts
+mesh vertex inputs only and has no push constants.
+
+Both evaluations read the same mesh and texture contents. Replacing the
+vertex stream or a sampled texture binding starts fresh history on that
+surface. In-place changes to a height map cannot recover the old height.
+Use a stable texture with animated sample coordinates when possible.
+Graphs that depend on lighting for displacement, transparent passes and
+geometry or tessellation stages do not receive an automatic motion program.
+Keep mesh bounds large enough for the full displacement.
+
 ## Verification
 
 Run the following from `src` on a Windows Vulkan development machine.

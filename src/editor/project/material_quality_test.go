@@ -17,6 +17,7 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/materialbuild"
@@ -47,6 +48,12 @@ func TestMaterialQualityArchive(t *testing.T) {
 	bakedPath := guidAsset(t, p, "Texture", "lowtex", buf.String(), "")
 	state, err := ms.FromPreset("unlit")
 	must(err)
+	state.Doc.Nodes = append(state.Doc.Nodes, materials.Apply("rest", "position"),
+		materials.Apply("clock", "time"), materials.Apply("pulse", "sin", "clock"),
+		materials.Constant("direction", materials.Vec3, 0, 1, 0),
+		materials.Apply("offset", "mul", "direction", "pulse"),
+		materials.Apply("animated", "add", "rest", "offset"))
+	state.Doc.Outputs["position"] = "animated"
 	ms.Parameter(&state.Doc, "baseMap").Asset = "fulltex"
 	must(ms.AddLayer(&state.Doc, "rim"))
 	optional := ms.BakeRecipe{Kind: "optional", Layers: []string{"layer.rim"}}
@@ -99,6 +106,9 @@ func TestMaterialQualityArchive(t *testing.T) {
 			}
 			if !strings.HasPrefix(mat.Program.Surface.Shader.Name, "material/primary/") {
 				t.Fatal("wrong program identity")
+			}
+			if mat.Program.Motion == nil || !mat.Program.MotionTime || mat.Program.Motion.Shader.Name != mat.Program.Surface.Shader.Name+"/motion" {
+				t.Fatal("lost the motion companion or shipped it under the candidate's name")
 			}
 			expected, excluded := "fulltex", "lowtex"
 			if profile == "Mobile" {

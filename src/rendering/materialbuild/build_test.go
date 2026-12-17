@@ -65,6 +65,70 @@ func testSurface() materials.Document {
 	return d
 }
 
+func TestCookedMotion(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	doc := testSurface()
+	doc.Nodes = append(doc.Nodes,
+		materials.Apply("base", "position"), materials.Apply("time", "time"), materials.Apply("view", "view"),
+		materials.Apply("facing", "z", "view"), materials.Apply("phase", "add", "time", "facing"),
+		materials.Apply("wave", "sin", "phase"), materials.Apply("amplitude", "mul", "wave", "fabric.roughness"),
+		materials.Constant("zero", materials.Float, 0),
+		materials.Apply("heightmap", "sample_level", "albedo", "filter", "uv", "zero"),
+		materials.Apply("direction", "xyz", "heightmap"), materials.Apply("offset", "mul", "direction", "amplitude"),
+		materials.Apply("displace", "add", "base", "offset"),
+	)
+	doc.Outputs["position"] = "displace"
+	for _, blend := range []string{"opaque", "masked", "transparent"} {
+		opt := Options{ID: "fabric", IncludeDir: renderer + "/src", Blend: blend, PBR: true, Skinned: blend == "masked", Picking: true}
+		data, err := Build(t.Context(), doc, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := data.Program
+		if blend == "transparent" {
+			if p.Motion != nil || p.MotionTime || p.MotionView {
+				t.Fatal("transparent surface acquired a motion pass")
+			}
+			continue
+		}
+		if p.Motion == nil || !p.MotionTime || !p.MotionView || p.Motion.Shader.Name != p.Surface.Shader.Name+"/motion" ||
+			!reflect.DeepEqual(p.Motion.Shader.InstanceLayout, p.Surface.Shader.InstanceLayout) {
+			t.Fatalf("wrong %s motion variant", blend)
+		}
+		verifyModule(t, *p.Motion, "rigid_motion.renderpass", "rigid_motion.shaderpipeline")
+		raw, err := json.Marshal(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restored rendering.MaterialData
+		if err := json.Unmarshal(raw, &restored); err != nil {
+			t.Fatal(err)
+		}
+		if err := restored.ValidateProgram(); err != nil {
+			t.Fatal(err)
+		}
+		m := restored.Program.Motion
+		if m == nil || !restored.Program.MotionTime || !restored.Program.MotionView {
+			t.Fatal("motion data lost during serialization")
+		}
+		m.Shader.Name += "/other"
+		if err := restored.ValidateProgram(); err == nil {
+			t.Fatal("accepted mismatched motion module")
+		}
+		m.Shader.Name = p.Motion.Shader.Name
+		m.Vertex[0] ^= 1
+		if err := restored.ValidateProgram(); err == nil {
+			t.Fatal("accepted corrupt motion module")
+		}
+		restored.Program.Motion = nil
+		if err := restored.ValidateProgram(); err == nil {
+			t.Fatal("accepted motion inputs without a motion module")
+		}
+	}
+}
+
 func TestCookedMeshVariants(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")
@@ -97,6 +161,9 @@ func TestCookedMeshVariants(t *testing.T) {
 					t.Fatalf("texture slots %+v", got)
 				}
 				m := saved.Program.Surface
+				if saved.Program.Motion != nil {
+					t.Fatal("surface with no vertex position override acquired motion program")
+				}
 				verifyModule(t, *saved.Program.Picking, "editor_picking.renderpass", "editor_picking.shaderpipeline")
 				verifyModule(t, m, saved.RenderPass, saved.ShaderPipeline)
 				s := rendering.NewShader(m.Shader.Compile())

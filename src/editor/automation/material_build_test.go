@@ -37,6 +37,16 @@ func TestStudioBuildInspection(t *testing.T) {
   assert(c.pass==pass and c.stages.fragment.code~=fragment and c.stages.vertex)
  end
  assert(not pcall(m.validate,{preset="pbr",bogus=true}))
+ assert(not pcall(m.compile,{preset="toon",pass="motion"}))
+ m.create{preset="water"}
+ assert(not pcall(m.compile,{pass="motion"}))
+ m.patch{edits={{op="settings",settings={blend="opaque"}}}}
+ assert(m.validate().valid)
+ local variants=m.profile().variants
+ assert(variants[#variants]=="motion")
+ local motion=m.compile{pass="motion"}
+ assert(motion.pass=="motion" and string.find(motion.stages.vertex.code,"motionPoint"))
+ assert(string.find(motion.stages.fragment.code,"motion.glsl",1,true))
  m.create{preset="toon-glass"}
  m.patch{edits={{op="settings",settings={shadows=true}}}}
  local v=m.validate()
@@ -57,6 +67,19 @@ func TestStudioBuildInspection(t *testing.T) {
 			t.Fatalf("missing %s in WGSL response: %s", key, data)
 		}
 	}
+}
+
+func TestStudioBuildSavedMotion(t *testing.T) {
+	studioSDK(t)
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `local m=kaiju.material
+ m.create{preset="water"}
+ m.patch{edits={{op="settings",settings={blend="masked"}}}}
+ m.save{path="Content/Waves.material"}`)
+	run(t, h, `local m=kaiju.material
+ m.open{path="Content/Waves.material"}
+ assert(m.profile{}.cost.cookedBytes.motion>0)`)
 }
 
 func TestStudioBuildDiagnosticOrigins(t *testing.T) {

@@ -47,16 +47,16 @@ func (m *skinnedMotionFrame) addDeformedModel(mesh *Mesh, current, previous matr
 	m.draws = append(m.draws, skinnedMotionDraw{mesh: mesh, current: pair[:1], previous: pair[1:], unskinned: true, positionOffset: offset})
 }
 
-// Read the same compact table as skinMatrix in kaiju.glsl. The matrices
-// already include the world transform. Never sample live bones here.
-func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, hasHistory bool, deform deformMotionSample) {
+// Both stock and programmable motion read the compact table used by
+// skinMatrix in kaiju.glsl. Never sample live bones on the render thread.
+func motionPalettes(state *DrawInstanceViewState) []byte {
 	n := state.visibleCount
 	if len(state.frameData.bound) <= jointBinding {
-		return
+		return nil
 	}
 	data := state.frameData.bound[jointBinding]
 	if n > len(data)/jointHeaderSize {
-		return
+		return nil
 	}
 	// packJointBuffer writes consecutive palettes with offsets in vec4s.
 	// Validate before publishing any part of a truncated or invalid group.
@@ -69,14 +69,23 @@ func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, h
 		}
 		if binary.NativeEndian.Uint32(header) != uint32(at/jointHeaderSize) ||
 			uint64(count) > uint64((len(data)-at)/mat4Size) {
-			return
+			return nil
 		}
 		at += int(count) * mat4Size
+	}
+	return data[:at]
+}
+
+func (m *skinnedMotionFrame) capture(mesh *Mesh, state *DrawInstanceViewState, hasHistory bool, deform deformMotionSample) {
+	n := state.visibleCount
+	data := motionPalettes(state)
+	if data == nil {
+		return
 	}
 	if m.pending.poses == nil {
 		m.pending.poses = make(map[rigidMotionKey][]matrix.Mat4, n)
 	}
-	payload := data[n*jointHeaderSize : at]
+	payload := data[n*jointHeaderSize:]
 	joints := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(unsafe.SliceData(payload))), len(payload)/mat4Size)
 	start := len(m.pending.joints)
 	m.pending.joints = append(m.pending.joints, joints...)

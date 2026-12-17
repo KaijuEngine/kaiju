@@ -223,7 +223,7 @@ func validateImport(name string, data []byte) error {
 				return err
 			}
 		}
-		refs := []string{m.Shader, m.RenderPass, m.ShaderPipeline, m.PrepassMaterial}
+		refs := []string{m.Shader, m.MotionShader, m.RenderPass, m.ShaderPipeline, m.PrepassMaterial}
 		for _, v := range m.Textures {
 			refs = append(refs, v.Texture)
 		}

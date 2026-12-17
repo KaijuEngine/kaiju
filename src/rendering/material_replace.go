@@ -92,6 +92,9 @@ func (m *Material) programShaders() []*Shader {
 	if m.pickingVariant != nil {
 		out = append(out, m.pickingVariant.Shader)
 	}
+	if m.motionVariant != nil {
+		out = append(out, m.motionVariant.Shader)
+	}
 	for _, v := range m.shadowVariants {
 		if v != nil {
 			out = append(out, v.Shader)

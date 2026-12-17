@@ -95,6 +95,11 @@ func TestRendererLayout(t *testing.T) {
 }
 
 func TestRendererDiagnostics(t *testing.T) {
+	for _, target := range []RendererGLSL{{Motion: true, Shadow: true}, {Motion: true, Picking: true}, {Motion: true, DepthOnly: true}, {Motion: true, Blend: "transparent"}, {Motion: true, DiagnosticOutput: &DiagnosticOutput{}}} {
+		if _, err := compileOK(t, meshFixture()).Emit(target); err == nil {
+			t.Fatalf("accepted incompatible motion pass: %+v", target)
+		}
+	}
 	for _, target := range []RendererGLSL{{ReceiverPlane: true}, {ReceiverPlane: true, PBR: true, Blend: "masked"}, {ReceiverPlane: true, PBR: true, Blend: "transparent"}} {
 		if _, err := compileOK(t, StockPBR()).Emit(target); err == nil {
 			t.Fatalf("accepted receiver plane outside opaque PBR: %+v", target)
@@ -129,6 +134,49 @@ func TestRendererDiagnostics(t *testing.T) {
 	d.Domain = DomainDecal
 	if _, err := compileOK(t, d).Emit(RendererGLSL{}); err == nil {
 		t.Fatal("decal material accepted as a mesh")
+	}
+}
+
+func TestRendererVertexMotion(t *testing.T) {
+	d := meshFixture()
+	// Time is reachable from the fragment and UV paths only.
+	if ok, clock, view := compileOK(t, d).VertexMotion(); !ok || clock || view {
+		t.Fatal("fragment inputs reached position dependencies")
+	}
+	d.Nodes = append(d.Nodes,
+		Apply("eye", "view"), Apply("normal", "normal"), Apply("facing", "dot", "eye", "normal"),
+		Apply("wave", "sin", "time"), Apply("amount", "mul", "wave", "facing"),
+		Apply("texel", "xyz", "v"), Apply("dir", "mul", "transform", "texel"),
+		Apply("offset", "mul", "dir", "amount"), Apply("bend", "select", "lit", "offset", "move"),
+		Apply("newPos", "add", "pos", "bend"),
+	)
+	d.Outputs["position"] = "newPos"
+	p := compileOK(t, d)
+	if ok, clock, view := p.VertexMotion(); !ok || !clock || !view {
+		t.Fatal("lost clock or camera dependency")
+	}
+	for _, skinned := range []bool{false, true} {
+		sources, err := p.Emit(RendererGLSL{Blend: "masked", Motion: true, Skinned: skinned})
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := sources[0].Code
+		for _, active := range []string{"eyeTime.xyz", "eyeTime.w", "recordBase + 5u].x != 0u", "textureLod(textures[0]", "mat3(uintBitsToFloat(", "vec4 motionPoint(", "#include \"motion_vertex.glsl\""} {
+			if !strings.Contains(src, active) {
+				t.Fatalf("missing %q in motion stage:\n%s", active, src)
+			}
+		}
+		if strings.Contains(src, "skinMatrix(joints)") != skinned || strings.Contains(src, "kaijuNoise(") || strings.Contains(src, "in vec3 attr") {
+			t.Fatalf("incorrect motion inputs:\n%s", src)
+		}
+		for _, s := range sources {
+			validateRendererModule(t, s)
+		}
+	}
+	d.Nodes = append(d.Nodes, Apply("light", "light"), Apply("illumination", "light_intensity", "light"), Apply("shift", "xyz", "illumination"), Apply("byLight", "add", "pos", "shift"))
+	d.Outputs["position"] = "byLight"
+	if ok, _, _ := compileOK(t, d).VertexMotion(); ok {
+		t.Fatal("light-dependent motion cannot use current lights for both evaluations")
 	}
 }
 

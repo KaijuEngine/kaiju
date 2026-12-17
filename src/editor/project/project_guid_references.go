@@ -133,7 +133,7 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 		studio, _ := root["Studio"].(map[string]any)
 		doc, _ := studio["document"].(map[string]any)
 		objects(doc["parameters"], func(p map[string]any) { w.fields(p, "asset") })
-		w.fields(root, "Shader", "ShaderPipeline", "RenderPass", "PrepassMaterial")
+		w.fields(root, "Shader", "MotionShader", "ShaderPipeline", "RenderPass", "PrepassMaterial")
 		overrides, _ := root["ViewModeOverrides"].(map[string]any)
 		for k, v := range overrides {
 			overrides[k] = w.value(v)

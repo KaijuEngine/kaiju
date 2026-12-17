@@ -1,0 +1,61 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package materials
+
+import "strconv"
+
+// VertexMotion reports which per-view inputs can change the mesh position.
+// Time used for color, UV animation or other varyings does not trigger motion.
+// Lighting and texture contents have no previous-frame snapshot.
+func (p Program) VertexMotion() (supported, usesTime, usesView bool) {
+	if len(p.Modules) != 2 || p.Modules[0].Stage != Vertex {
+		return false, false, false
+	}
+	vertex := p.Modules[0]
+	id, ok := vertex.Outputs["position"]
+	if !ok || id < 0 || id >= len(vertex.Instructions) {
+		return false, false, false
+	}
+	live := make([]bool, id+1)
+	live[id] = true
+	for i := id; i >= 0; i-- {
+		if !live[i] {
+			continue
+		}
+		ins := vertex.Instructions[i]
+		for _, input := range ins.Args {
+			if input < 0 || input >= i {
+				return false, false, false
+			}
+			live[input] = true
+		}
+		switch ins.Op {
+		case "time":
+			usesTime = true
+		case "view":
+			usesView = true
+		case "light":
+			return false, false, false
+		}
+	}
+	return true, usesTime, usesView
+}
+
+// Each instance record starts with four model columns. The remaining
+// attributes, including individual matrix columns, occupy one uvec4 each.
+func motionAttribute(index int, typ string) string {
+	word := "skinData[recordBase + " + strconv.Itoa(4+index) + "u]"
+	switch typ {
+	case "int":
+		return "int(" + word + ".x)"
+	case "uint":
+		return word + ".x"
+	case "float":
+		word += ".x"
+	case "vec2":
+		word += ".xy"
+	case "vec3":
+		word += ".xyz"
+	}
+	return "uintBitsToFloat(" + word + ")"
+}

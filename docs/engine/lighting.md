@@ -35,7 +35,9 @@ For wind-bent leaves, cloth or procedural animation, create a mesh once with `ca
 
 Newly visible instances, replacement meshes, the first tracked vertex edit and skeletons whose joint count changes start with fresh samples. The resolve rejects incompatible depths and old moving samples on newly exposed background. Call `view.ResetTemporalHistory()` for discontinuities such as teleports or a stage replacement.
 
-Stock masked PBR foliage uses the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and custom vertex displacement still rely on camera reprojection. Changes to textures, UVs or opacity alone do not produce vertex motion. Cinematic particles keep their separate velocity pass.
+For GPU displacement, Material Studio builds a motion shader for opaque and masked graphs with a vertex `position` output. Each view evaluates the displacement at the current and last submitted shader times with the corresponding camera position, parameter values and bone poses. Rebuild older graphs to add the shader. Handwritten shaders can supply a [motion companion](material_runtime.md#gpu-vertex-displacement).
+
+Masked surfaces use the opaque depth buffer to exclude cutout holes. Exactly coplanar surfaces can be ambiguous. Static placement fields, virtual geometry and shaders without motion support still rely on camera reprojection. Changes to textures, UVs or opacity alone do not produce vertex motion. Cinematic particles keep their separate velocity pass.
 
 Only changed or newly visible instances need a second, depth-tested draw. The shared motion image costs 8 bytes per pixel (about 16 MiB at 1920 × 1080) once allocated. Each view uploads 128 bytes per rigid motion draw instance or 80 bytes per skinned instance plus 64 bytes per joint for each supplied pose. Deformation adds 16 bytes per changed mesh vertex per view, shared across instances. An unskinned deforming draw uses two model matrices and the 80-byte header and camera data. The CPU retains local positions after a tracked mesh is edited, with two reusable pose buffers per view.
 

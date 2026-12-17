@@ -23,10 +23,11 @@ type RendererGLSL struct {
 	DepthOnly        bool         // camera depth prepass
 	Shadow           bool         // depth only, directional cascade selected by push constant
 	Picking          bool         // camera coverage with uint editor object ID appended to the host record
+	Motion           bool         // camera coverage with current and previous displaced positions
 	DiagnosticOutput *DiagnosticOutput
 }
 
-func (b RendererGLSL) coverageOnly() bool { return b.DepthOnly || b.Shadow || b.Picking }
+func (b RendererGLSL) coverageOnly() bool { return b.DepthOnly || b.Shadow || b.Picking || b.Motion }
 
 func (RendererGLSL) Name() string { return "kaiju-mesh-glsl" }
 func (b RendererGLSL) Supports(c Capability) bool {
@@ -49,6 +50,9 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	if b.Picking && (b.Shadow || b.DepthOnly) {
 		return nil, problem("material", "editor picking and depth-only variants are mutually exclusive")
 	}
+	if b.Motion && (b.Picking || b.Shadow || b.DepthOnly || b.Blend == "transparent") {
+		return nil, problem("material", "motion requires an opaque or masked surface")
+	}
 	switch b.Blend {
 	case "", "opaque", "masked":
 	case "transparent":
@@ -66,6 +70,11 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	}
 	if len(p.Modules) != 2 || p.Modules[0].Stage != Vertex || p.Modules[1].Stage != Fragment {
 		return nil, problem("material", "mesh shaders require vertex and fragment modules")
+	}
+	if b.Motion {
+		if ok, _, _ := p.VertexMotion(); !ok {
+			return nil, problem("outputs/position", "motion requires a vertex position independent of lighting")
+		}
 	}
 	fragment := p.Modules[1]
 	if b.DiagnosticOutput != nil && b.coverageOnly() {
@@ -90,7 +99,8 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	// A standalone vertex optimizer cannot see which varyings a depth
 	// shader discards. Trim the linked interface before splitting stages.
 	if b.coverageOnly() {
-		p = p.depthVariant(b.Blend == "masked")
+		// The motion pass tests the surface depth, including masked holes.
+		p = p.depthVariant(b.Blend == "masked" && !b.Motion)
 		fragment = p.Modules[1]
 	}
 	// Transport only parameters actually consumed by the pixel shader.
@@ -210,7 +220,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	switch {
 	case vertex:
 		e.write("#define VERTEX_SHADER")
-		if e.Skinned {
+		if e.Skinned || e.Motion {
 			e.write("#define SKINNING")
 		}
 	case e.coverageOnly():
@@ -325,7 +335,9 @@ func (e *rendererEmitter) attributes(active meshInterface, location int) []strin
 		for i := range columns {
 			attr := e.Attributes[index]
 			name := "attr" + strconv.Itoa(index)
-			if vertex {
+			if e.Motion {
+				name = motionAttribute(index, attr.Type)
+			} else if vertex {
 				e.write("layout(location = %d) in %s %s;", attr.Location, attr.Type, name)
 			}
 			if active.fields[f.Name] {
@@ -355,6 +367,11 @@ func (e *rendererEmitter) attributes(active meshInterface, location int) []strin
 
 func (e *rendererEmitter) stage(active meshInterface) error {
 	vertex := e.Stage == Vertex
+	if e.Motion && !vertex {
+		e.write("#version 460")
+		e.write("#include \"motion.glsl\"")
+		return nil
+	}
 	location := e.meshDeclarations(active)
 	copies := e.attributes(active, location)
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "noise" }) {
@@ -367,11 +384,20 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		// Kaiju uploads source color textures as UNORM, matching pbr.frag.
 		e.write("vec3 decodeColor(vec3 c) { return %s; }", e.decodeColor("c"))
 	}
-	e.write("void main() {")
+	if e.Motion {
+		e.write("vec4 motionPoint(uint recordBase, uvec2 joints, vec4 eyeTime) {")
+	} else {
+		e.write("void main() {")
+	}
 	if vertex {
-		if e.Skinned {
+		switch {
+		case e.Motion && e.Skinned:
+			e.write("    mat4 world = skinMatrix(joints);")
+		case e.Motion:
+			e.write("    mat4 world = skinJoint(uvec2(recordBase, 1u), 0);")
+		case e.Skinned:
 			e.write("    mat4 world = skinMatrix();")
-		} else {
+		default:
 			e.write("    mat4 world = model;")
 		}
 		e.write("    vec3 meshPosition = Position;")
@@ -393,6 +419,12 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 	}
 	if vertex {
 		pos := e.output("position", "meshPosition")
+		if e.Motion {
+			e.write("    return world * vec4(%s, 1.0);", pos)
+			e.write("}")
+			e.write("#include \"motion_vertex.glsl\"")
+			return nil
+		}
 		if active.object {
 			e.write("    objPos = %s;", pos)
 		}
@@ -433,8 +465,14 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 	case "normal":
 		return "normalize(worldNormal)", nil
 	case "view":
+		if e.Motion {
+			return "normalize(eyeTime.xyz - " + pos + ")", nil
+		}
 		return "normalize(cameraPosition.xyz - " + pos + ")", nil
 	case "time":
+		if e.Motion {
+			return "eyeTime.w", nil
+		}
 		return "time", nil
 	case "light":
 		return "incidentLight(" + pos + ")", nil

@@ -252,4 +252,5 @@ func (m *Material) useDefinition(next *Material) {
 	m.ViewModeOverrides = next.ViewModeOverrides
 	m.IsLit, m.ReceivesShadows, m.CastsShadows = next.IsLit, next.ReceivesShadows, next.CastsShadows
 	m.shadowVariants = next.shadowVariants
+	m.motionVariant = next.motionVariant
 }

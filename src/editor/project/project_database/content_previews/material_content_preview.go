@@ -107,6 +107,11 @@ func readMaterial(id string, ed EditorInterface) (*rendering.Material, error) {
 	}
 	materialData.RenderPass = "ed_thumb_preview_mesh.renderpass"
 	materialData.ShaderPipeline = "ed_thumb_preview_mesh.shaderpipeline"
+	// The thumbnail target has no opaque scene depth or temporal history.
+	materialData.MotionShader = ""
+	if p := materialData.Program; p != nil {
+		p.Motion, p.MotionTime, p.MotionView = nil, false, false
+	}
 	host := ed.Host()
 	var mat *rendering.Material
 	host.RunOnRenderThread(func(device *rendering.GPUDevice) {

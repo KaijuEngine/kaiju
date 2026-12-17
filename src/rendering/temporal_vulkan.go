@@ -28,6 +28,7 @@ type gpuTemporal struct {
 	rigidTexture                   *Texture
 	rigidInstances                 [maxFramesInFlight]*geometryBlock
 	skin                           skinnedMotionGPU
+	custom                         shaderMotionGPU
 	motion                         vfxMotionFrame
 	overlay                        *viewUniforms
 	overlayPrepared                bool
@@ -118,7 +119,10 @@ func (t *gpuTemporal) release(g *GPUDevice, deferFree bool) {
 	}
 	releaseSets(t.pool, t.sets)
 	releaseSets(t.skin.pool, t.skin.sets)
-	for _, blocks := range [][]*geometryBlock{t.history[:], t.rigidInstances[:], t.skin.slots[:]} {
+	for _, d := range t.custom.descriptors {
+		releaseSets(d.pool, d.sets)
+	}
+	for _, blocks := range [][]*geometryBlock{t.history[:], t.rigidInstances[:], t.skin.slots[:], t.custom.slots[:]} {
 		for _, b := range blocks {
 			if b == nil {
 				continue
@@ -194,6 +198,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
 	t.overlayPrepared = false
 	t.motion.reset(t.push.previous, u.Time)
+	t.rigid.custom.pending.camera = matrix.Vec4{u.CameraPosition[0], u.CameraPosition[1], u.CameraPosition[2], u.Time}
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
 }

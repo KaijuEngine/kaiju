@@ -112,7 +112,7 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		variants := studioPasses(s)
+		variants := studioPasses(s, p)
 		out["analysis"] = "optimized graph IR, excludes renderer lighting and driver optimizations"
 		out["stages"], out["instructions"], out["textureSamples"] = cost.Stages, cost.Instructions, cost.Samples
 		out["cost"], out["instanceBytes"], out["textureBytes"] = cost, cost.Instance, cost.Bytes
@@ -133,8 +133,8 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 		if requested, ok := a["pass"]; ok {
 			pass, _ = requested.(string)
 		}
-		if !slices.Contains(studioPasses(s), pass) {
-			return nil, errors.New("choose surface, picking or an enabled shadow pass")
+		if !slices.Contains(studioPasses(s, p), pass) {
+			return nil, errors.New("choose surface, picking or an enabled shadow or motion pass")
 		}
 		target = studioTarget(s, pass)
 		out["pass"] = pass
@@ -170,16 +170,19 @@ func materialBuild(b *batch, name string, a Args) (any, error) {
 	return out, nil
 }
 
-func studioPasses(s ms.State) []string {
+func studioPasses(s ms.State, p m.Program) []string {
 	passes := []string{"surface", "picking"}
 	if s.Shadows {
 		passes = append(passes, "shadow")
+	}
+	if ok, _, _ := p.VertexMotion(); ok && s.Blend != "transparent" {
+		passes = append(passes, "motion")
 	}
 	return passes
 }
 
 func studioTarget(s ms.State, pass string) m.RendererGLSL {
-	return m.RendererGLSL{Skinned: s.Skinned, Blend: s.Blend, PBR: s.PBR, AlphaCutoff: s.Cutoff, Picking: pass == "picking", Shadow: pass == "shadow"}
+	return m.RendererGLSL{Skinned: s.Skinned, Blend: s.Blend, PBR: s.PBR, AlphaCutoff: s.Cutoff, Picking: pass == "picking", Shadow: pass == "shadow", Motion: pass == "motion"}
 }
 
 func validateStudio(doc *Document, s ms.State, p m.Program) error {
@@ -205,7 +208,7 @@ func validateStudio(doc *Document, s ms.State, p m.Program) error {
 			return &m.Diagnostic{Path: "parameters/" + slot.Texture.Name, Message: err.Error()}
 		}
 	}
-	for _, pass := range studioPasses(s) {
+	for _, pass := range studioPasses(s, p) {
 		if _, err := p.Emit(studioTarget(s, pass)); err != nil {
 			return err
 		}

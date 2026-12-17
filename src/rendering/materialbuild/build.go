@@ -139,6 +139,19 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
+	if opt.Diagnostic == nil && opt.Blend != "transparent" {
+		if ok, usesTime, usesView := program.VertexMotion(); ok {
+			motion, motionData := target, sd
+			motion.Motion = true
+			motionData.Name += "/motion"
+			module, err := compile(ctx, program, motion, motionData, opt.IncludeDir)
+			if err != nil {
+				return empty, err
+			}
+			payload.Motion = &module
+			payload.MotionTime, payload.MotionView = usesTime, usesView
+		}
+	}
 	if opt.CastShadows {
 		depth, depthData := target, sd
 		depth.Shadow = true

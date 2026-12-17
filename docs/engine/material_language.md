@@ -191,6 +191,11 @@ writes the flat ID to uint output 0. Transparent surfaces remain selectable
 across their full geometry and require no scene textures for selection.
 Use a separate pass for `Shadow` or `DepthOnly`.
 
+For temporal anti-aliasing, `Motion` emits a separate pair of mesh stages.
+`Program.VertexMotion()` reports eligibility and whether position depends
+on shader time or camera position. The [runtime builder](material_runtime.md#gpu-vertex-displacement)
+adds the motion stages automatically for eligible graphs.
+
 By default the graph supplies final color. `light` uses the first active
 light's incident direction and intensity. Enable `PBR` to interpret a
 `surface` document's `color` as linear albedo and use the engine's

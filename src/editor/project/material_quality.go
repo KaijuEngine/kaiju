@@ -112,7 +112,7 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 			}
 			// The archived material and internal shader cache identity belong
 			// to the master even when the candidate is separately exported.
-			for _, module := range []*rendering.MaterialModule{&target.Program.Surface, target.Program.Shadow} {
+			for _, module := range []*rendering.MaterialModule{&target.Program.Surface, target.Program.Shadow, target.Program.Motion} {
 				if module == nil {
 					continue
 				}

@@ -188,7 +188,9 @@ func TestGuidStageAndReferences(t *testing.T) {
 	guidAsset(t, p, "Mesh", "old.glb", "mesh", "")
 	guidAsset(t, p, "Spv", "a.spv", "spv", "")
 	shader := guidAsset(t, p, "Shader", "a.shader", `{"FragmentSpv":"a.spv","Name":"a.spv"}`, "")
-	for _, pair := range [][2]string{{"main", "new_stage"}, {"old.glb", "next"}, {"a.spv", "b"}} {
+	guidAsset(t, p, "Shader", "wind.shader", `{}`, "")
+	material := guidAsset(t, p, "Material", "wind.material", `{"Shader":"a.shader","MotionShader":"wind.shader"}`, "")
+	for _, pair := range [][2]string{{"main", "new_stage"}, {"old.glb", "next"}, {"a.spv", "b"}, {"wind.shader", "motion"}} {
 		if err := p.ChangeContentGuid(pair[0], pair[1]); err != nil {
 			t.Fatal(err)
 		}
@@ -206,6 +208,9 @@ func TestGuidStageAndReferences(t *testing.T) {
 	}
 	if !strings.Contains(guidRead(t, p, shader), `"FragmentSpv":"b.spv"`) {
 		t.Fatal("shader missing reference")
+	}
+	if !strings.Contains(guidRead(t, p, material), `"MotionShader":"motion.shader"`) {
+		t.Fatal("material missing motion shader reference")
 	}
 }
 

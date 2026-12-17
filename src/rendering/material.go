@@ -40,6 +40,8 @@ type Material struct {
 	PrepassMaterial           weak.Pointer[Material]
 	shadowVariants            [MaxCascades]*Material
 	pickingVariant            *Material
+	motionVariant             *Material
+	motionTime, motionView    bool
 	viewModePipelineMaterials map[RenderViewMode]*Material
 	mutex                     sync.Mutex
 	IsLit                     bool
@@ -100,7 +102,8 @@ type MaterialTextureData struct {
 type MaterialData struct {
 	Camera            *lighting.CameraProgram `visible:"false" json:",omitempty"`
 	Program           *MaterialProgram        `visible:"false" json:",omitempty"`
-	Shader            string                  `options:""`                  // Blank = fallback
+	Shader            string                  `options:""` // Blank = fallback
+	MotionShader      string                  `options:"" json:",omitempty" label:"Motion Shader"`
 	RenderPass        string                  `options:""`                  // Blank = fallback
 	ShaderPipeline    string                  `options:"" label:"Pipeline"` // Blank = fallback
 	Textures          []MaterialTextureData
@@ -208,10 +211,16 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 	if d.Camera != nil {
 		return nil, fmt.Errorf("Camera Effects belong in the Lighting camera stack and cannot shade a mesh")
 	}
-	if d.Program != nil {
+	if d.Program != nil || d.MotionShader != "" {
 		// Stage all variants privately. A missing shadow pass must not leave
 		// half a program queued or reserve the program name on failure.
-		m, err := d.compileProgram(assets, device, true)
+		var m *Material
+		var err error
+		if d.Program != nil {
+			m, err = d.compileProgram(assets, device, true)
+		} else {
+			m, err = d.compileNativeMotion(assets, device)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -220,9 +229,11 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 				return nil, err
 			}
 		}
-		m.programConfig = &materialProgramConfig{
-			pass: d.RenderPass, pipeline: d.ShaderPipeline, prepass: d.PrepassMaterial,
-			textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
+		if d.Program != nil {
+			m.programConfig = &materialProgramConfig{
+				pass: d.RenderPass, pipeline: d.ShaderPipeline, prepass: d.PrepassMaterial,
+				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
+			}
 		}
 		return m, nil
 	}
@@ -344,6 +355,7 @@ func (m *Material) Destroy(_ *GPUDevice) {
 	m.PrepassMaterial = weak.Pointer[Material]{}
 	clear(m.shadowVariants[:])
 	m.pickingVariant = nil
+	m.motionVariant = nil
 	clear(m.Instances)
 	clear(m.aliases)
 	m.ViewModeOverrides = nil

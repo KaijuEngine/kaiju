@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
+	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
 type ShaderCache struct {
@@ -53,13 +54,13 @@ func (s *ShaderCache) pipelineShader(data ShaderDataCompiled, pass *RenderPass, 
 	return s.bindPipeline(data, pass, pipeline, nil), nil
 }
 
-// Register surface and shadow targets as one operation. They may share shader
+// Register all program targets as one operation. They may share shader
 // modules, but each distinct render target must have its own pipeline.
 func (s *ShaderCache) registerProgram(root *Material) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	targets := [2 + MaxCascades]*Material{root, root.pickingVariant}
-	copy(targets[2:], root.shadowVariants[:])
+	targets := [3 + MaxCascades]*Material{root, root.pickingVariant, root.motionVariant}
+	copy(targets[3:], root.shadowVariants[:])
 	for _, target := range targets {
 		if target != nil {
 			if err := s.validateProgramIdentity(&target.Shader.data); err != nil {
@@ -171,7 +172,19 @@ func (s *ShaderCache) validateReload(next ShaderDataCompiled) error {
 		if (old.data.modules == nil) != (next.modules == nil) || !old.data.compatibleDrawRecord(&next) {
 			return fmt.Errorf("%s: live shader has an incompatible draw record", next.Name)
 		}
-		if err := next.validateTarget(old.pipelineInfo, old.renderPass.Value()); err != nil {
+		pass := old.renderPass.Value()
+		// Native shader assets can be rebuilt independently of the material.
+		// Only programmable motion variants use the global uniform binding.
+		if pass != nil && pass.construction.Name == "rigid_motion" && old.data.DescriptorCount(0, vc.DescriptorTypeUniformBuffer) != 0 {
+			textures := old.data.DescriptorCount(1, vc.DescriptorTypeCombinedImageSampler)
+			if old.data.modules != nil {
+				textures = len(old.data.SamplerLabels)
+			}
+			if err := next.validateMotionShader(textures); err != nil {
+				return err
+			}
+		}
+		if err := next.validateTarget(old.pipelineInfo, pass); err != nil {
 			return err
 		}
 	}

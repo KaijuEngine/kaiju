@@ -62,7 +62,11 @@ func (t *gpuTemporal) drawRigidMotion(g *GPUDevice, view RenderViewFrame, u *Glo
 	}
 	// Even a pure departure needs depth rejection on newly exposed pixels.
 	// If the optional pass is unavailable, restart history for this frame.
-	if len(t.rigid.draws) > 0 || len(t.rigid.skin.draws) > 0 {
+	if t.rigid.custom.invalid {
+		t.push.valid = 0
+		return
+	}
+	if len(t.rigid.draws) > 0 || len(t.rigid.skin.draws) > 0 || len(t.rigid.custom.draws) > 0 {
 		t.rigidTexture = t.recordRigidMotion(g, view, u)
 		if t.rigidTexture == nil {
 			t.push.valid = 0
@@ -104,7 +108,7 @@ func (t *gpuTemporal) recordRigidMotion(g *GPUDevice, view RenderViewFrame, u *G
 	if !depth {
 		return nil
 	}
-	// Prepare both batches before clearing the shared motion attachment.
+	// Prepare all batches before clearing the shared motion attachment.
 	var r *RenderPass
 	var rigid, skin *Material
 	var rigidData, skinData *geometryBlock
@@ -130,6 +134,12 @@ func (t *gpuTemporal) recordRigidMotion(g *GPUDevice, view RenderViewFrame, u *G
 			return nil
 		}
 		r = skin.renderPass
+	}
+	if len(t.rigid.custom.batches) != 0 {
+		r = t.prepareShaderMotion(g, view, r)
+		if r == nil {
+			return nil
+		}
 	}
 	if view.Target() != nil {
 		if err := r.useViewCommandSet(g, g.Painter.currentFrame); err != nil {
@@ -172,6 +182,7 @@ func (t *gpuTemporal) recordRigidMotion(g *GPUDevice, view RenderViewFrame, u *G
 	if skin != nil {
 		drawBatch(skin, skinData, vk.DeviceSize(len(skins)*jointHeaderSize), len(skins), func(i int) *Mesh { return skins[i].mesh })
 	}
+	t.drawShaderMotion(cmd, g.Painter.currentFrame)
 	r.ExecuteSecondaryCommands()
 	r.endSubpasses(g, view)
 	g.Painter.forceQueueCommand(*r.activePrimaryCommand(), false)

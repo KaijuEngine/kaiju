@@ -94,7 +94,7 @@ func (w *Workspace) costPanel(r controls) {
 	if len(c.Programs) == 0 {
 		r.hint("Save to measure compiled programs.")
 	}
-	for _, pass := range []string{"surface", "shadow", "picking"} {
+	for _, pass := range []string{"surface", "shadow", "picking", "motion"} {
 		if n := c.Programs[pass]; n > 0 {
 			r.readout(fmt.Sprintf("%s · %.1f KiB", pass, float64(n)/1024), "Compiled shader program size for this rendering pass, in kibibytes.")
 		}

@@ -28,11 +28,13 @@ type rigidMotionFrame struct {
 	draws             []rigidMotionDraw
 	skin              skinnedMotionFrame
 	deform            deformMotionFrame
+	custom            shaderMotionFrame
 }
 
 func (m *rigidMotionFrame) reset() {
 	m.skin.reset()
 	m.deform.reset()
+	m.custom.reset()
 	clear(m.pending)
 	clear(m.draws)
 	m.draws = m.draws[:0]
@@ -42,12 +44,13 @@ func (m *rigidMotionFrame) submitted() {
 	m.previous, m.pending = m.pending, m.previous
 	m.skin.previous, m.skin.pending = m.skin.pending, m.skin.previous
 	m.deform.previous, m.deform.pending = m.deform.pending, m.deform.previous
+	m.custom.previous, m.custom.pending = m.custom.pending, m.custom.previous
 	m.reset()
 }
 
 // A departure can expose background even if no surviving object moved.
 func (m *rigidMotionFrame) hasChanges() bool {
-	return len(m.draws) != 0 || len(m.previous) != len(m.pending) || m.skin.hasChanges()
+	return len(m.draws) != 0 || len(m.previous) != len(m.pending) || m.skin.hasChanges() || m.custom.hasChanges()
 }
 
 func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstanceViewState, hasHistory bool) {
@@ -65,7 +68,14 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	basic := (s.Vertex == "basic.vert.spv" || basicSkin) && s.Fragment == "basic.frag.spv"
 	pbr := (s.Vertex == "pbr.vert.spv" || pbrSkin) &&
 		(s.Fragment == "pbr.frag.spv" || s.Fragment == "pbr_opaque.frag.spv" || s.Fragment == "pbr_masked.frag.spv")
-	if (!basic && !pbr) || s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" {
+	var companion *Material
+	if !basic && !pbr {
+		companion = mat.SelectRoot().motionVariant
+		if companion == nil {
+			return
+		}
+	}
+	if s.Geometry != "" || s.TessellationControl != "" || s.TessellationEvaluation != "" {
 		return
 	}
 	// A custom pipeline using the stock shaders must still produce the
@@ -84,7 +94,13 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 		state.visibleCount > len(state.visible) || state.visibleCount > len(raw)/stride {
 		return
 	}
+	// Queue any later CPU edits after all pending reads of this buffer.
+	// A GPU-only displacement never needs a CPU vertex snapshot.
 	mesh.trackDeformation = true
+	if companion != nil {
+		m.custom.capture(companion, group, state, hasHistory)
+		return
+	}
 	if len(mesh.deformPositions) != 0 && len(mesh.deformPositions) != int(mesh.MeshId.vertexCount) {
 		return
 	}

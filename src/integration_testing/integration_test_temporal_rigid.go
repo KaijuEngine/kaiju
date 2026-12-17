@@ -20,6 +20,8 @@ func init() {
 	tests["temporal-rigid"] = func(host *engine.Host) { testTemporalCards(host, "Rigid") }
 	tests["temporal-skeletal"] = func(host *engine.Host) { testTemporalCards(host, "Skeletal and rigid") }
 	tests["temporal-deforming"] = func(host *engine.Host) { testTemporalCards(host, "Deforming") }
+	tests["temporal-gpu-displacement"] = func(host *engine.Host) { testTemporalCards(host, "GPU displacement") }
+	tests["temporal-native-displacement"] = func(host *engine.Host) { testTemporalCards(host, "Native displacement") }
 }
 
 // Both halves of the mesh start at the same bind position. They move in
@@ -207,10 +209,11 @@ func testTemporalCards(host *engine.Host, kind string) {
 	if err != nil {
 		panic(err)
 	}
-	if _, err := host.RenderViews.Create(rendering.RenderViewOptions{
+	paneView, err := host.RenderViews.Create(rendering.RenderViewOptions{
 		Name: target.Name(), Target: target, Camera: fixed, LayerMask: rendering.RenderLayerWorld,
 		Clear: true, Sky: view.Options().Sky, TemporalAA: true,
-	}); err != nil {
+	})
+	if err != nil {
 		panic(err)
 	}
 	quad := rendering.NewMeshQuad(host.MeshCache())
@@ -248,8 +251,16 @@ func testTemporalCards(host *engine.Host, kind string) {
 	}
 	cards := make([]*matrix.Transform, 4)
 	var updateGeometry func()
+	var updateShader func(frame int)
+	paneStep := 6
 	skeletal := kind == "Skeletal and rigid"
-	if kind == "Deforming" {
+	if kind == "Native displacement" {
+		paneStep = 9
+		cards, updateShader = newTemporalNativeCards(host, split, unit, view, paneView)
+	} else if kind == "GPU displacement" {
+		paneStep = 9 // The second view advances its own shader clock 50% faster.
+		cards, updateShader = newTemporalDisplacedCards(host, unit, view, paneView)
+	} else if kind == "Deforming" {
 		cards, updateGeometry = newTemporalDeformingCards(host, split)
 	} else if skeletal {
 		joints, update := newTemporalSkeletons(host, split)
@@ -316,6 +327,9 @@ func testTemporalCards(host *engine.Host, kind string) {
 		}
 		if updateGeometry != nil {
 			updateGeometry()
+		}
+		if updateShader != nil {
+			updateShader(frame)
 		}
 	}
 	var previous, previousPane *image.RGBA
@@ -405,8 +419,8 @@ func testTemporalCards(host *engine.Host, kind string) {
 		if n >= 9 && n <= translate {
 			pane := captureTemporalPane(host, target)
 			if n > 9 {
-				x, y, r := w/4+6*n, h/4, h/40
-				contrast, _, delta := measure(pane, previousPane, x, y, 6, r)
+				x, y, r := w/4+paneStep*n, h/4, h/40
+				contrast, _, delta := measure(pane, previousPane, x, y, paneStep, r)
 				if contrast < 90 || delta > 2*r*contrast {
 					panic(fmt.Sprintf("fixed pane followed main camera: frame=%d contrast=%d delta=%d", n, contrast, delta))
 				}
@@ -415,7 +429,7 @@ func testTemporalCards(host *engine.Host, kind string) {
 		}
 		previous = img
 		if n == settled {
-			fmt.Printf("%s temporal AA editor=%t: Basic and PBR translation, camera pan, rotation and recovery passed\n", kind, editor)
+			fmt.Printf("%s temporal AA editor=%t: translation, camera pan, rotation and recovery passed\n", kind, editor)
 			if editor {
 				os.Exit(0)
 			}

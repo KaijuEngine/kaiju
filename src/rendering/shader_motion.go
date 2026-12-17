@@ -1,0 +1,190 @@
+package rendering
+
+import (
+	"bytes"
+	"encoding/binary"
+	"slices"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gpu_types"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// A programmable vertex stage must be evaluated with the parameters, pose
+// and view clock that produced the image being reprojected. A simulation
+// tick or the preceding swapchain slot need not correspond to that image.
+type shaderMotionKey struct {
+	rigidMotionKey
+	material *Material
+	vertex   *ShaderLayoutGroup
+}
+
+type shaderMotionSample struct {
+	record, joints []byte
+	revision       uint32
+	textures       DescriptorWriteSignature
+}
+
+type shaderMotionPoses struct {
+	camera matrix.Vec4 // xyz and shader time
+	poses  map[shaderMotionKey]shaderMotionSample
+	data   []byte
+}
+
+type shaderMotionDraw struct {
+	current, previous shaderMotionSample
+}
+
+type shaderMotionBatch struct {
+	material     *Material
+	mesh         *Mesh
+	first, count int
+	images       []gpu_types.DescriptorImageInfo
+}
+
+type shaderMotionFrame struct {
+	previous, pending shaderMotionPoses
+	draws             []shaderMotionDraw
+	batches           []shaderMotionBatch
+	images            []gpu_types.DescriptorImageInfo
+	invalid           bool
+}
+
+func (m *shaderMotionFrame) reset() {
+	clear(m.pending.poses)
+	m.pending.data = m.pending.data[:0]
+	clear(m.draws)
+	m.draws = m.draws[:0]
+	clear(m.batches)
+	m.batches = m.batches[:0]
+	m.images = m.images[:0]
+	m.invalid = false
+}
+
+func (m *shaderMotionFrame) hasChanges() bool {
+	return m.invalid || len(m.draws) != 0 || len(m.previous.poses) != len(m.pending.poses)
+}
+
+func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGroup, state *DrawInstanceViewState, history bool) {
+	surface := group.MaterialInstance
+	shader := &surface.Shader.data
+	layout := shader.InstanceLayout
+	if companion.Shader == nil || layout == nil || len(layout.Attributes) < 4 || int(layout.Stride) > group.instanceSize {
+		m.invalid = true
+		return
+	}
+	var palettes []byte
+	if shader.DescriptorCount(jointBinding, vc.DescriptorTypeStorageBuffer) != 0 {
+		palettes = motionPalettes(state)
+		if palettes == nil {
+			m.invalid = true
+			return
+		}
+	}
+	n := companion.Shader.data.DescriptorCount(1, vc.DescriptorTypeCombinedImageSampler)
+	if n > len(state.imageInfos) {
+		m.invalid = true
+		return
+	}
+	images := state.imageInfos[:n]
+	signature := NewDescriptorWriteSignature()
+	for _, image := range images {
+		signature.AddHandle(image.ImageView.GpuHandle)
+		signature.AddHandle(image.Sampler.GpuHandle)
+	}
+	p := &m.pending
+	if p.poses == nil {
+		p.poses = make(map[shaderMotionKey]shaderMotionSample, state.visibleCount)
+	}
+	a, b := p.camera, m.previous.camera
+	animated := companion.motionTime && a[3] != b[3] || companion.motionView && (a[0] != b[0] || a[1] != b[1] || a[2] != b[2])
+	mesh := group.Mesh
+	key := shaderMotionKey{rigidMotionKey: rigidMotionKey{mesh: mesh, topology: mesh.topologyRevision}, material: surface, vertex: companion.Shader.data.SelectLayout("Vertex")}
+	first := len(m.draws)
+	for i, instance := range state.visible[:state.visibleCount] {
+		key.instance = instance.Base()
+		raw := state.frameData.raw[i*group.instanceSize:][:layout.Stride]
+		start := len(p.data)
+		size := len(layout.Attributes) * jointHeaderSize
+		p.data = slices.Grow(p.data, size)[:start+size]
+		record := p.data[start:]
+		// Expand packed scalar/vector attributes to one uvec4 per location.
+		// Never compare padding from the original instance buffer.
+		copy(record[:mat4Size], raw[:mat4Size])
+		clear(record[mat4Size:])
+		for j, attr := range layout.Attributes[4:] {
+			copy(record[mat4Size+j*jointHeaderSize:], raw[attr.Offset:attr.Offset+defTypes[attr.Type].size])
+		}
+		current := shaderMotionSample{record: record, revision: mesh.geometryRevision, textures: signature}
+		if palettes != nil {
+			header := palettes[i*jointHeaderSize:]
+			count := int(binary.NativeEndian.Uint32(header[4:]))
+			if count > 0 {
+				at := int(binary.NativeEndian.Uint32(header)) * jointHeaderSize
+				start = len(p.data)
+				p.data = append(p.data, palettes[at:at+count*mat4Size]...)
+				current.joints = p.data[start:]
+			}
+		}
+		p.poses[key] = current
+		if !history {
+			continue
+		}
+		prev := m.previous.poses[key]
+		// Both evaluations use today's vertex stream and texture descriptors.
+		// Reject history when either source has been replaced.
+		if prev.revision != current.revision || prev.textures != signature ||
+			len(prev.record) != len(record) || len(prev.joints) != len(current.joints) {
+			prev = shaderMotionSample{}
+		} else if !animated && bytes.Equal(record, prev.record) && bytes.Equal(current.joints, prev.joints) {
+			continue
+		}
+		m.draws = append(m.draws, shaderMotionDraw{current, prev})
+	}
+	if count := len(m.draws) - first; count > 0 {
+		at := len(m.images)
+		m.images = append(m.images, images...)
+		m.batches = append(m.batches, shaderMotionBatch{companion, mesh, first, count, m.images[at:]})
+	}
+}
+
+// Set 0 binding 4 starts with previous VP and camera/time. Each draw
+// indexes two uvec4 headers by gl_InstanceIndex before the packed records.
+const shaderMotionPrefix = mat4Size + jointHeaderSize
+
+func (m *shaderMotionFrame) uploadSize(limit uint32) int {
+	size := uint64(shaderMotionPrefix) + uint64(len(m.draws))*2*jointHeaderSize
+	for i := range m.draws {
+		d := &m.draws[i]
+		size += uint64(len(d.current.record) + len(d.previous.record) + len(d.current.joints) + len(d.previous.joints))
+	}
+	if size > uint64(limit) || size > uint64(^uint(0)>>1) {
+		return 0
+	}
+	return int(size)
+}
+
+func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
+	*(*matrix.Mat4)(unsafe.Pointer(&dst[0])) = previousVP
+	*(*matrix.Vec4)(unsafe.Pointer(&dst[mat4Size])) = m.previous.camera
+	at := shaderMotionPrefix + len(m.draws)*2*jointHeaderSize
+	write := func(data []byte) uint32 {
+		if len(data) == 0 {
+			return 0
+		}
+		offset := uint32(at / jointHeaderSize)
+		at += copy(dst[at:], data)
+		return offset
+	}
+	for i := range m.draws {
+		d := &m.draws[i]
+		h := dst[shaderMotionPrefix+i*2*jointHeaderSize:][:2*jointHeaderSize]
+		clear(h)
+		binary.NativeEndian.PutUint32(h, write(d.current.record))
+		binary.NativeEndian.PutUint32(h[4:], write(d.previous.record))
+		binary.NativeEndian.PutUint32(h[8:], write(d.current.joints))
+		binary.NativeEndian.PutUint32(h[12:], uint32(len(d.current.joints)/mat4Size))
+		binary.NativeEndian.PutUint32(h[16:], write(d.previous.joints))
+	}
+}
