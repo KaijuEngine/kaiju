@@ -131,7 +131,7 @@ func TestShellLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := testProject(t, "My Project")
-	l := launcher{exe, filepath.Dir(exe), exe}
+	l := launcher{exe, filepath.Dir(exe), exe, ""}
 	err = withCOM(func() error {
 		collection, err := create(&enumerableCollection, &objectCollection)
 		if err != nil {
@@ -184,18 +184,15 @@ func TestPublishJumpList(t *testing.T) {
 	}
 	state := filepath.Join(t.TempDir(), "hidden.json")
 	items := projectEntries([]string{testProject(t, "Folder with spaces")})
-	l := launcher{exe, filepath.Dir(exe), exe}
+	l := launcher{exe, filepath.Dir(exe), exe, "Kaiju.Editor.JumpListTest." + rand.Text()}
 	err = withCOM(func() error {
-		list, err := create(&destinationList, &customDestinations)
+		list, err := l.destinationList()
 		if err != nil {
 			return err
 		}
 		defer list.call(release)
-		const setAppID, deleteList = 3, 10
-		id := windows.StringToUTF16Ptr("Kaiju.Editor.JumpListTest." + rand.Text())
-		if err := list.call(setAppID, uintptr(unsafe.Pointer(id))); err != nil {
-			return err
-		}
+		const deleteList = 10
+		id := windows.StringToUTF16Ptr(l.appID)
 		defer func() {
 			if err := list.call(deleteList, uintptr(unsafe.Pointer(id))); err != nil {
 				t.Error(err)

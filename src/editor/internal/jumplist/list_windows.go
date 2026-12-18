@@ -167,9 +167,14 @@ func Update(dir, exe, cwd, opened string, history func(string) ([]string, error)
 		slog.Warn("failed to cache Kaiju Jump List icon", "error", err)
 		icon = exe
 	}
-	l := launcher{exe, cwd, icon}
+	id := debugID(exe, cwd)
+	target, err := debugTarget(dir, exe, id)
+	if err != nil {
+		return err
+	}
+	l := launcher{target, cwd, icon, id}
 	return withCOM(func() error {
-		list, err := create(&destinationList, &customDestinations)
+		list, err := l.destinationList()
 		if err != nil {
 			return err
 		}

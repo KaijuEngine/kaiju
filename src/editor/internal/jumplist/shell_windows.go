@@ -22,10 +22,8 @@ var (
 	shellLink            = guid("{00021401-0000-0000-C000-000000000046}")
 	shellLinkW           = guid("{000214F9-0000-0000-C000-000000000046}")
 	propertyStore        = guid("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")
-	titleKey             = struct {
-		format windows.GUID
-		id     uint32
-	}{guid("{F29F85E0-4FF9-1068-AB91-08002B27B3D9}"), 2} // PKEY_Title
+	titleKey             = propertyKey{guid("{F29F85E0-4FF9-1068-AB91-08002B27B3D9}"), 2} // PKEY_Title
+	appIDKey             = propertyKey{guid("{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"), 5} // PKEY_AppUserModel_ID
 )
 
 func guid(s string) windows.GUID {
@@ -39,6 +37,7 @@ func guid(s string) windows.GUID {
 const (
 	queryInterface      = 0
 	release             = 2
+	setAppID            = 3
 	beginList           = 4
 	appendCategory      = 5
 	addUserTasks        = 7
@@ -80,6 +79,11 @@ func (o *object) call(slot int, args ...uintptr) error {
 	return nil
 }
 
+type propertyKey struct {
+	format windows.GUID
+	id     uint32
+}
+
 type stringVariant struct {
 	kind     uint16
 	reserved [3]uint16
@@ -87,25 +91,17 @@ type stringVariant struct {
 	padding  uintptr
 }
 
-func (o *object) setTitle(title string) error {
-	var store *object
-	if err := o.call(queryInterface, uintptr(unsafe.Pointer(&propertyStore)), uintptr(unsafe.Pointer(&store))); err != nil {
-		return err
-	}
-	defer store.call(release)
-	str, err := windows.UTF16PtrFromString(title)
+func (store *object) setString(key *propertyKey, text string) error {
+	str, err := windows.UTF16PtrFromString(text)
 	if err != nil {
 		return err
 	}
 	// PROPVARIANT with a borrowed VT_LPWSTR. SetValue copies the string.
 	value := stringVariant{kind: 31, text: str}
-	if err := store.call(setValue, uintptr(unsafe.Pointer(&titleKey)), uintptr(unsafe.Pointer(&value))); err != nil {
-		return err
-	}
-	return store.call(commitProperties)
+	return store.call(setValue, uintptr(unsafe.Pointer(key)), uintptr(unsafe.Pointer(&value)))
 }
 
-type launcher struct{ exe, cwd, icon string }
+type launcher struct{ exe, cwd, icon, appID string }
 
 func (l launcher) addLink(collection *object, item entry) error {
 	link, err := create(&shellLink, &shellLinkW)
@@ -133,7 +129,20 @@ func (l launcher) addLink(collection *object, item entry) error {
 	if err := link.call(setIconLocation, uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(l.icon))), 0); err != nil {
 		return err
 	}
-	if err := link.setTitle(item.title); err != nil {
+	var store *object
+	if err := link.call(queryInterface, uintptr(unsafe.Pointer(&propertyStore)), uintptr(unsafe.Pointer(&store))); err != nil {
+		return err
+	}
+	defer store.call(release)
+	if err := store.setString(&titleKey, item.title); err != nil {
+		return err
+	}
+	if l.appID != "" {
+		if err := store.setString(&appIDKey, l.appID); err != nil {
+			return err
+		}
+	}
+	if err := store.call(commitProperties); err != nil {
 		return err
 	}
 	return collection.call(addObject, uintptr(unsafe.Pointer(link)))
@@ -191,6 +200,21 @@ func withCOM(run func() error) error {
 	}
 	defer windows.CoUninitialize()
 	return run()
+}
+
+func (l launcher) destinationList() (*object, error) {
+	list, err := create(&destinationList, &customDestinations)
+	if err != nil {
+		return nil, err
+	}
+	if l.appID != "" {
+		id := windows.StringToUTF16Ptr(l.appID)
+		if err := list.call(setAppID, uintptr(unsafe.Pointer(id))); err != nil {
+			list.call(release)
+			return nil, err
+		}
+	}
+	return list, nil
 }
 
 func (l launcher) publish(list *object, projects []entry, hidden exclusions, opened, statePath string) (bool, error) {

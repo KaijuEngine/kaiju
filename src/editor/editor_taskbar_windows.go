@@ -8,13 +8,23 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/internal/jumplist"
+	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/filesystem"
 )
 
 var fromJumpList = flag.Bool("jumplist", false, "Launch from the Windows taskbar, activating a project if already open")
 
-func activateTaskbarProject(path string) bool {
-	return *fromJumpList && path != "" && jumplist.Activate(path)
+// Windows needs the process identity before bootstrap creates the window.
+func prepareTaskbar(path string) bool {
+	if *fromJumpList && path != "" && jumplist.Activate(path) {
+		return true
+	}
+	if !autoTestEnabled() && engine.LaunchParams.Generate == "" {
+		if err := jumplist.ConfigureProcess(); err != nil {
+			slog.Warn("failed to set Windows editor identity", "error", err)
+		}
+	}
+	return false
 }
 
 // A nonempty path means this editor just acquired the project lock.
