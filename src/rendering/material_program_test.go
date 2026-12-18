@@ -63,7 +63,7 @@ func TestProgramPickingFollowsParameters(t *testing.T) {
 		t.Skip("editor picking")
 	}
 	sd := parameterShader(t).Compile()
-	m := &Material{Shader: NewShader(sd), pickingVariant: &Material{}, Textures: []*Texture{{Key: "opacity"}}}
+	m := &Material{Shader: NewShader(sd), pickingVariant: &Material{}, selectionVariant: &Material{}, Textures: []*Texture{{Key: "opacity"}}}
 	d, err := m.NewInstance()
 	if err != nil {
 		t.Fatal(err)
@@ -82,8 +82,25 @@ func TestProgramPickingFollowsParameters(t *testing.T) {
 	if words[len(words)-1] != 88 || math.Float32frombits(words[16]) != .7 {
 		t.Fatal("pick ID or inherited parameter changed")
 	}
+	selection, outline := d.SetSelectionOutline(0x40000101)
+	if selection == nil || selection.SelectRoot() != m.selectionVariant || selection.Textures[0] != m.Textures[0] {
+		t.Fatal("outline did not use the surface's coverage textures")
+	}
+	d.SetSelectionOutline(0)
+	d.Deactivate()
+	d.Activate()
+	if outline.Base().isActive() || !pick.Base().isActive() {
+		t.Fatal("reactivation changed selection or disabled picking")
+	}
+	if _, extra := d.SetSelectionOutline(0x40000201); extra != nil || !outline.Base().isActive() {
+		t.Fatal("reselection did not reuse the outline")
+	}
+	mask := unsafe.Slice((*uint32)(outline.DataPointer()), outline.Size()/4)
+	if mask[len(mask)-1] != 0x40000201 || words[len(words)-1] != 88 || mask[16] != words[16] {
+		t.Fatal("outline group, picking ID and surface parameters must remain independent")
+	}
 	d.Destroy()
-	if !pick.IsDestroyed() {
+	if !pick.IsDestroyed() || !outline.IsDestroyed() {
 		t.Fatal("selection outlived object")
 	}
 }

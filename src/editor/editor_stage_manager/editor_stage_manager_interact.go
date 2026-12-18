@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/registry/shader_data_registry"
+	"kaijuengine.com/rendering"
 )
 
 type SelectionMode int
@@ -313,11 +314,30 @@ func (m *StageManager) outlineGroupRoot(e *StageEntity) *StageEntity {
 func (m *StageManager) RefreshSelectionOutline(e *StageEntity) {
 	root := m.outlineGroupRoot(e)
 	if m.IsSelected(root) {
-		e.setOutlineGroup(m.AssignPickID(root))
+		m.setOutlineGroup(e, m.AssignPickID(root))
 	}
 }
 
-func (e *StageEntity) setOutlineGroup(group uint32) {
+func (m *StageManager) setOutlineGroup(e *StageEntity, group uint32) {
+	if surface, ok := e.StageData.ShaderData.(*rendering.PropertyDrawInstance); ok {
+		flags := uint32(0)
+		if group != 0 {
+			flags = shader_data_registry.ShaderDataStandardFlagEnable | shader_data_registry.ShaderDataStandardFlagOutline |
+				(group << shader_data_registry.ShaderDataStandardOutlineGroupShift & shader_data_registry.ShaderDataStandardOutlineGroupMask)
+		}
+		if mat, data := surface.SetSelectionOutline(flags); mat != nil {
+			m.host.Drawings.AddDrawing(rendering.Drawing{
+				Material: mat, Mesh: e.StageData.Mesh, ShaderData: data, Transform: &e.Transform,
+				ViewCuller: &m.host.Cameras.Primary, Layer: rendering.RenderLayerEditor,
+			})
+		}
+		return
+	}
+	if group == 0 {
+		shader_data_registry.StandardShaderDataFlagsClear(e.StageData.ShaderData,
+			shader_data_registry.ShaderDataStandardFlagOutline|shader_data_registry.ShaderDataStandardOutlineGroupMask)
+		return
+	}
 	shader_data_registry.StandardShaderDataFlagsSet(
 		e.StageData.ShaderData, shader_data_registry.ShaderDataStandardFlagOutline)
 	shader_data_registry.StandardShaderDataOutlineGroupSet(e.StageData.ShaderData, group)
@@ -330,7 +350,7 @@ func (m *StageManager) setShaderDataFlag(root *StageEntity) {
 	group := m.AssignPickID(m.outlineGroupRoot(root))
 	var procChildren func(e *StageEntity)
 	procChildren = func(e *StageEntity) {
-		e.setOutlineGroup(group)
+		m.setOutlineGroup(e, group)
 		for i := range e.Children {
 			procChildren(EntityToStageEntity(e.Children[i]))
 		}
@@ -345,9 +365,7 @@ func (m *StageManager) clearShaderDataFlag(root *StageEntity) {
 	var procChildren func(e *StageEntity)
 	procChildren = func(e *StageEntity) {
 		if !m.IsSelected(e) {
-			shader_data_registry.StandardShaderDataFlagsClear(e.StageData.ShaderData,
-				shader_data_registry.ShaderDataStandardFlagOutline|
-					shader_data_registry.ShaderDataStandardOutlineGroupMask)
+			m.setOutlineGroup(e, 0)
 		}
 		for i := range e.Children {
 			procChildren(EntityToStageEntity(e.Children[i]))

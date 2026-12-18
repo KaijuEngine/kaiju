@@ -40,6 +40,7 @@ type Material struct {
 	PrepassMaterial           weak.Pointer[Material]
 	shadowVariants            [MaxCascades]*Material
 	pickingVariant            *Material
+	selectionVariant          *Material
 	motionVariant             *Material
 	motionTime, motionView    bool
 	motionLight               bool
@@ -356,6 +357,7 @@ func (m *Material) Destroy(_ *GPUDevice) {
 	m.PrepassMaterial = weak.Pointer[Material]{}
 	clear(m.shadowVariants[:])
 	m.pickingVariant = nil
+	m.selectionVariant = nil
 	m.motionVariant = nil
 	clear(m.Instances)
 	clear(m.aliases)

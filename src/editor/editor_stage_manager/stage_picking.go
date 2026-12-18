@@ -186,6 +186,8 @@ func (m *StageManager) addPickingDrawing(e *StageEntity) {
 	}
 	if draw, ok := m.newPickingDrawing(e, material); ok {
 		m.host.Drawings.AddDrawing(draw)
+		// The surface may have been selected before its drawing was bound.
+		m.RefreshSelectionOutline(e)
 	}
 }
 

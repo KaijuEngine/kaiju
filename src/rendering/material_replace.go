@@ -92,6 +92,9 @@ func (m *Material) programShaders() []*Shader {
 	if m.pickingVariant != nil {
 		out = append(out, m.pickingVariant.Shader)
 	}
+	if m.selectionVariant != nil {
+		out = append(out, m.selectionVariant.Shader)
+	}
 	if m.motionVariant != nil {
 		out = append(out, m.motionVariant.Shader)
 	}
@@ -203,5 +206,6 @@ func (m *Material) adoptProgram(next *Material) {
 	m.aliases = aliases
 	m.Instances, m.Textures = instances, next.Textures
 	m.pickingVariant, m.programConfig = next.pickingVariant, next.programConfig
+	m.selectionVariant = next.selectionVariant
 	clear(m.viewModePipelineMaterials)
 }

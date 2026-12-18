@@ -108,6 +108,7 @@ func ReflectDuplicateDrawInstance(target DrawInstance) DrawInstance {
 	dupe := newVal.Addr().Interface().(DrawInstance)
 	if dynamic, ok := dupe.(*PropertyDrawInstance); ok {
 		dynamic.record = slices.Clone(dynamic.record)
+		dynamic.selection = nil
 		if dynamic.skin != nil {
 			dynamic.skin = &SkinnedShaderDataHeader{}
 		}

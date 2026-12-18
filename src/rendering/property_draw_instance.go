@@ -94,6 +94,7 @@ type PropertyDrawInstance struct {
 	record                 []uint32
 	skin                   *SkinnedShaderDataHeader
 	picking                *Material
+	selection              *materialPickingInstance
 	boundMaterial          *Material
 	parent                 *PropertyDrawInstance
 	version, parentVersion uint64

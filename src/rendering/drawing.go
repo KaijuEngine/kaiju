@@ -504,7 +504,7 @@ func (drawing *Drawing) prepareRegistration() bool {
 			return false
 		}
 	case *materialPickingInstance:
-		if v.surface.picking != drawing.Material {
+		if v.material() != drawing.Material {
 			slog.Error("Skipping stale picking instance, recreate it from the current surface", "material", drawing.Material.Id)
 			return false
 		}
@@ -643,7 +643,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			if !rpGroup.activeForView(&view) {
 				continue
 			}
-			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass || rp.construction.Name == "gizmo_overlay") && !rpGroup.hasVisibleSprites(view, device) {
+			if (rp.construction.Name == distortionPass || rp.construction.Name == reducedPass || rp.construction.Name == "gizmo_overlay" || rp.construction.Name == "editor_selection") && !rpGroup.hasVisibleSprites(view, device) {
 				continue
 			}
 			if step.shadow && step.cascade >= 0 && step.cascade < MaxCascades {

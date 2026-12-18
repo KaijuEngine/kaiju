@@ -184,6 +184,14 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 			return nil, err
 		}
 		root.pickingVariant.Id = sd.Name
+		// Reuse the cooked coverage shader (including deformation and cutouts)
+		// with the selection group in place of the object ID.
+		selection := MaterialData{RenderPass: "editor_selection.renderpass", ShaderPipeline: "editor_selection.shaderpipeline"}
+		root.selectionVariant, err = selection.CompileShader(db, device, sd, copyShader)
+		if err != nil {
+			return nil, err
+		}
+		root.selectionVariant.Id = sd.Name + "/selection"
 	}
 	if !d.CastsShadows {
 		return root, nil

@@ -60,6 +60,9 @@ func testMaterialRuntime(host *engine.Host) {
 	_, err = host.RenderViews.Create(rendering.RenderViewOptions{Name: "material-pick", Target: target, Camera: host.PrimaryCamera(), LayerMask: rendering.RenderLayerEditorPicking, Clear: true, Sort: -90})
 	must(err)
 	host.Drawings.AddDrawing(rendering.Drawing{Material: pick, Mesh: mesh, ShaderData: pickData, Layer: rendering.RenderLayerEditorPicking})
+	const selected = 0x40000101 // occupied, outline group 1, selected
+	outline, mask := instance.SetSelectionOutline(selected)
+	host.Drawings.AddDrawing(rendering.Drawing{Material: outline, Mesh: mesh, ShaderData: mask, Layer: rendering.RenderLayerEditor})
 
 	opt.Skinned = true
 	skinned, err := host.MaterialCache().InstallProgram(build())
@@ -83,6 +86,13 @@ func testMaterialRuntime(host *engine.Host) {
 			must(err)
 			c := img.RGBAAt(img.Bounds().Dx()/2, img.Bounds().Dy()/2)
 			samples = append(samples, c)
+			if step <= 5 {
+				pixels := countOutlinePixels(img, img.Bounds())
+				want := step != 1 && step != 5 // deselected, then masked out
+				if want && pixels < 100 || !want && pixels != 0 {
+					panic(fmt.Sprintf("step %d: got %d material outline pixels, want outline=%t", step, pixels, want))
+				}
+			}
 			if step == 0 || step == 2 || step == 3 || step == 5 {
 				var data []byte
 				host.RunOnRenderThread(func(g *rendering.GPUDevice) {
@@ -99,8 +109,10 @@ func testMaterialRuntime(host *engine.Host) {
 			}
 			switch step {
 			case 0:
+				instance.SetSelectionOutline(0)
 				must(instance.SetColor("tint", matrix.ColorGreen()))
 			case 1:
+				instance.SetSelectionOutline(selected)
 				// Swap both visible code and defaults. The explicit green
 				// override must survive. Quarter brightness proves new code ran.
 				doc.Parameters[0].Default = []matrix.Float{0, 0, 1}

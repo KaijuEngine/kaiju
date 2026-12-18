@@ -46,6 +46,9 @@ func (d *Drawings) planReplacement(old, next *Material) (*drawingReplacement, er
 	if old.pickingVariant != nil {
 		p.remove[old.pickingVariant] = true
 	}
+	if old.selectionVariant != nil {
+		p.remove[old.selectionVariant] = true
+	}
 	for _, m := range old.shadowVariants {
 		if m != nil {
 			p.remove[m] = true
@@ -151,7 +154,7 @@ func (p *drawingReplacement) collect(d Drawing, old, next *Material) error {
 			}
 			p.migrate[draw] = commit
 		}
-	case old.pickingVariant:
+	case old.pickingVariant, old.selectionVariant:
 		if _, ok := d.ShaderData.(*materialPickingInstance); !ok || next.pickingVariant == nil {
 			return fmt.Errorf("material %q: replacement needs an editor picking variant", old.Id)
 		}
@@ -202,7 +205,7 @@ func (p *drawingReplacement) publish(d *Drawings, device *GPUDevice, old, next *
 			id := pick.record[len(pick.record)-1]
 			pick.record = make([]uint32, len(pick.surface.record)+1)
 			pick.record[len(pick.surface.record)] = id
-			p.draws[i].Material = pick.surface.picking
+			p.draws[i].Material = pick.material()
 		}
 	}
 	d.backDraws = append(d.backDraws, p.draws...)

@@ -30,6 +30,10 @@ func (d *PropertyDrawInstance) PickingInstance(id uint32) (*Material, DrawInstan
 	if d.picking == nil {
 		return nil, nil
 	}
+	return d.picking, d.newPickingInstance(id)
+}
+
+func (d *PropertyDrawInstance) newPickingInstance(id uint32) *materialPickingInstance {
 	p := &materialPickingInstance{ShaderDataBase: NewShaderDataBase(), surface: d, record: make([]uint32, len(d.record)+1)}
 	p.record[len(d.record)] = id
 	p.SetModel(d.InitModel)
@@ -37,7 +41,42 @@ func (d *PropertyDrawInstance) PickingInstance(id uint32) (*Material, DrawInstan
 		p.Deactivate()
 	}
 	LinkDrawInstanceLifecycle(d, p)
-	return d.picking, p
+	return p
+}
+
+// SetSelectionOutline returns a drawing to register only on first selection.
+// The linked record survives deselection and follows pose and material edits.
+func (d *PropertyDrawInstance) SetSelectionOutline(flags uint32) (*Material, DrawInstance) {
+	if p := d.selection; p != nil {
+		p.record[len(p.record)-1] = flags
+		if flags == 0 {
+			p.Deactivate()
+		} else if !d.deactivated {
+			p.Activate()
+			p.MarkDataChanged()
+		}
+		return nil, nil
+	}
+	if flags == 0 || d.picking == nil || d.boundMaterial.SelectRoot().selectionVariant == nil {
+		return nil, nil
+	}
+	d.selection = d.newPickingInstance(flags)
+	return d.selection.material(), d.selection
+}
+
+func (p *materialPickingInstance) material() *Material {
+	if p.surface.selection == p {
+		m := p.surface.boundMaterial
+		return m.SelectRoot().selectionVariant.CreateInstance(m.Textures)
+	}
+	return p.surface.picking
+}
+
+func (p *materialPickingInstance) Activate() {
+	// Reactivating a hidden surface must not select it.
+	if p.surface.selection != p || p.record[len(p.record)-1] != 0 {
+		p.ShaderDataBase.Activate()
+	}
 }
 
 type materialPickingInstance struct {

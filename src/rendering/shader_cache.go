@@ -59,8 +59,8 @@ func (s *ShaderCache) pipelineShader(data ShaderDataCompiled, pass *RenderPass, 
 func (s *ShaderCache) registerProgram(root *Material) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	targets := [3 + MaxCascades]*Material{root, root.pickingVariant, root.motionVariant}
-	copy(targets[3:], root.shadowVariants[:])
+	targets := [4 + MaxCascades]*Material{root, root.pickingVariant, root.selectionVariant, root.motionVariant}
+	copy(targets[4:], root.shadowVariants[:])
 	for _, target := range targets {
 		if target != nil {
 			if err := s.validateProgramIdentity(&target.Shader.data); err != nil {
