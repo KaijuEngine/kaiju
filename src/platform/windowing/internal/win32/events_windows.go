@@ -14,6 +14,7 @@ const (
 	MouseButton
 	Key
 	Gamepad
+	DPIChanged
 )
 
 const (
@@ -41,6 +42,7 @@ type Event struct {
 	Kind           Kind
 	X, Y           int32
 	Bounds         Bounds
+	DPI            int32
 	DeltaX, DeltaY float32
 	Button         int32
 	Down           bool

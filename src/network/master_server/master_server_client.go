@@ -8,7 +8,8 @@ package master_server
 
 import (
 	"log/slog"
-	"unsafe"
+	"os"
+	"sync"
 
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
@@ -21,10 +22,14 @@ const (
 )
 
 type MasterServerClient struct {
+	heartbeat    sync.Mutex
 	client       network.NetworkClient
 	pingTime     float64
+	updater      *engine.Updater
 	updateId     engine.UpdateId
 	isServer     bool
+	playerCount  uint16
+	gamePort     uint16
 	OnServerList func([]ResponseServerList, uint32)
 	OnServerJoin func(string)
 	OnClientJoin func(string)
@@ -32,10 +37,19 @@ type MasterServerClient struct {
 }
 
 func (c *MasterServerClient) Connect(updater *engine.Updater) error {
-	if c.updateId != 0 {
+	if err := c.ConnectManual(updater); err != nil {
+		return err
+	}
+	c.updateId = updater.AddUpdate(c.update)
+	return nil
+}
+
+// ConnectManual leaves heartbeat and callback dispatch to Poll. The updater
+// still drives UDP retries.
+func (c *MasterServerClient) ConnectManual(updater *engine.Updater) error {
+	if c.client.IsLive() {
 		c.Disconnect(updater)
 	}
-	c.client = network.NewClientUDP()
 	if c.OnServerList == nil {
 		c.OnServerList = func([]ResponseServerList, uint32) {}
 	}
@@ -48,33 +62,76 @@ func (c *MasterServerClient) Connect(updater *engine.Updater) error {
 	if c.OnError == nil {
 		c.OnError = func(u uint8) {}
 	}
-	err := c.client.Connect(updater, masterAddress, masterPort)
+	addr, port := resolveMasterTarget(os.Getenv("KAIJU_MASTER_ADDR"))
+	err := c.client.Connect(updater, addr, port)
 	if err != nil {
-		slog.Error("failed to setup connection for master server", "address", masterAddress, "port", masterPort)
+		slog.Error("failed to setup connection for master server", "address", addr, "port", port)
 	} else {
+		c.updater = updater
 		debug.Log("Successfully bound master server client")
 	}
-	c.updateId = updater.AddUpdate(c.update)
 	return err
 }
 
 func (c *MasterServerClient) Disconnect(updater *engine.Updater) {
 	debug.Log("Disconnecting the master server client")
-	updater.RemoveUpdate(&c.updateId)
+	if c.updater != nil {
+		c.updater.RemoveUpdate(&c.updateId)
+		c.updater = nil
+	}
 	c.client.Close(updater)
+	c.heartbeat.Lock()
+	c.isServer, c.pingTime = false, 0
+	c.heartbeat.Unlock()
 }
 
-func (c *MasterServerClient) RegisterServer(game, name string, maxPlayers, currentPlayers uint16) error {
+// RegisterServer lists a session using the port on which it accepts players.
+func (c *MasterServerClient) RegisterServer(game, name string, gamePort, maxPlayers, currentPlayers uint16) error {
 	debug.Log("Registering server with master server")
 	req := Request{
 		Type:           RequestTypeRegisterServer,
+		Port:           gamePort,
 		MaxPlayers:     maxPlayers,
 		CurrentPlayers: currentPlayers,
 	}
 	copy(req.Game[:], game)
 	copy(req.Name[:], name)
+	c.heartbeat.Lock()
 	c.isServer = true
+	c.pingTime = pingIntervalSeconds
+	c.gamePort = gamePort
+	c.playerCount = currentPlayers
+	c.heartbeat.Unlock()
 	return c.sendRequest(req)
+}
+
+// SetPlayerCount updates the count included in subsequent heartbeats.
+func (c *MasterServerClient) SetPlayerCount(n uint16) {
+	c.heartbeat.Lock()
+	c.playerCount = n
+	c.heartbeat.Unlock()
+}
+
+// UnregisterServer stops heartbeats and requests removal of the listing.
+func (c *MasterServerClient) UnregisterServer() {
+	c.heartbeat.Lock()
+	c.isServer = false
+	c.heartbeat.Unlock()
+	c.sendRequest(Request{Type: RequestTypeUnregisterServer})
+}
+
+func (c *MasterServerClient) nextPing(dt float64) (Request, bool) {
+	c.heartbeat.Lock()
+	defer c.heartbeat.Unlock()
+	if !c.isServer {
+		return Request{}, false
+	}
+	c.pingTime -= dt
+	if c.pingTime >= 0 {
+		return Request{}, false
+	}
+	c.pingTime = pingIntervalSeconds
+	return Request{Type: RequestTypePing, CurrentPlayers: c.playerCount, Port: c.gamePort}, true
 }
 
 func (c *MasterServerClient) ListServers(game string) error {
@@ -87,26 +144,26 @@ func (c *MasterServerClient) JoinServer(id uint64) error {
 	return c.sendRequest(Request{Type: RequestTypeJoinServer, ServerId: id})
 }
 
+// Poll advances the heartbeat timer in seconds and dispatches queued
+// responses for a client started with ConnectManual.
+func (c *MasterServerClient) Poll(dt float64) { c.update(dt) }
+
 func (c *MasterServerClient) update(deltaTime float64) {
-	if c.isServer {
-		c.pingTime -= deltaTime
-		if c.pingTime < 0 {
-			c.pingTime = pingIntervalSeconds
-			c.sendRequest(Request{Type: RequestTypePing})
-		}
+	if ping, ok := c.nextPing(deltaTime); ok {
+		c.sendRequest(ping)
 	}
 	messages := c.client.ServerMessageQueue.Flush()
 	for i := range messages {
-		buff := messages[i].Message()
-		if len(buff) != int(unsafe.Sizeof(Response{})) {
-			continue
-		}
 		c.processMessage(messages[i])
 	}
 }
 
 func (c *MasterServerClient) processMessage(msg network.ClientMessage) {
-	res := DeserializeResponse(msg.Message())
+	buff := msg.Message()
+	if len(buff) != responseSize {
+		return
+	}
+	res := DeserializeResponse(buff)
 	switch res.Type {
 	case ResponseTypeConfirmRegister:
 		debug.Log("<- Confirm register")
@@ -138,11 +195,11 @@ func (c *MasterServerClient) sendRequest(req Request) error {
 	case RequestTypeJoinServer:
 		debug.Log("-> Connect to server")
 	}
-	buff := [unsafe.Sizeof(Request{})]byte{}
+	buff := [requestSize]byte{}
 	req.Serialize(buff[:])
 	err := c.client.SendMessageReliable(buff[:])
 	if err != nil {
-		slog.Error("failed to send the message to the master server")
+		slog.Error("failed to send the message to the master server", "error", err)
 	}
 	return err
 }

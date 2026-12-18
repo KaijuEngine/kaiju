@@ -37,6 +37,7 @@ type ResponseServerList struct {
 	Id             uint64
 	MaxPlayers     uint16
 	CurrentPlayers uint16
+	Port           uint16 // See Request.Port.
 }
 
 func (r Response) Serialize(buffer []byte) []byte {
@@ -51,6 +52,8 @@ func (r Response) Serialize(buffer []byte) []byte {
 		offset += int(unsafe.Sizeof(r.List[i].MaxPlayers))
 		binary.LittleEndian.PutUint16(buffer[offset:], r.List[i].CurrentPlayers)
 		offset += int(unsafe.Sizeof(r.List[i].CurrentPlayers))
+		binary.LittleEndian.PutUint16(buffer[offset:], r.List[i].Port)
+		offset += int(unsafe.Sizeof(r.List[i].Port))
 	}
 	offset += copy(buffer[offset:], r.Address[:])
 	binary.LittleEndian.PutUint32(buffer[offset:], r.TotalList)
@@ -72,6 +75,8 @@ func DeserializeResponse(buffer []byte) Response {
 		offset += int(unsafe.Sizeof(r.List[i].MaxPlayers))
 		r.List[i].CurrentPlayers = binary.LittleEndian.Uint16(buffer[offset:])
 		offset += int(unsafe.Sizeof(r.List[i].CurrentPlayers))
+		r.List[i].Port = binary.LittleEndian.Uint16(buffer[offset:])
+		offset += int(unsafe.Sizeof(r.List[i].Port))
 	}
 	offset += copy(r.Address[:], buffer[offset:])
 	r.TotalList = binary.LittleEndian.Uint32(buffer[offset:])

@@ -543,16 +543,22 @@ func (label *Label) labelRender() {
 }
 
 // pixelGridOrigin returns the window position (y down) of the label's center.
-// CSS-painted line-box text snaps its glyphs to the pixel grid relative to it
-// (see rendering.FontCache.AppendWrappedMeshesOnPixelGrid). For other text,
-// snapped is false.
+// Only axis-aligned text can map a hinted mask directly to device pixels.
 func (label *Label) pixelGridOrigin() (origin matrix.Vec2, snapped bool) {
-	if label.LabelData().baseline != rendering.FontBaselineLineBox || label.Base().cssPaintOwner() == nil {
+	host := label.Base().Host()
+	if host == nil || host.Window == nil {
 		return matrix.Vec2{}, false
 	}
-	win := label.Base().Host().Window
-	pos := label.entity.Transform.WorldPosition()
-	return matrix.Vec2{float32(win.Width())/2 + pos.X(), float32(win.Height())/2 - pos.Y()}, true
+	m := label.entity.Transform.WorldMatrix()
+	if livePaintStates.Load() != 0 {
+		m = label.Base().applyPaintTransform(m)
+	}
+	size := label.layout.PixelSize()
+	if m[1] != 0 || m[2] != 0 || m[4] != 0 || m[6] != 0 ||
+		!matrix.ApproxTo(m[0], size.X(), fractionOfPixel) || !matrix.ApproxTo(m[5], size.Y(), fractionOfPixel) {
+		return matrix.Vec2{}, false
+	}
+	return matrix.Vec2{float32(host.Window.Width())/2 + m[12], float32(host.Window.Height())/2 - m[13]}, true
 }
 
 // pixelGridChanged reports whether the label's glyphs would now snap to the

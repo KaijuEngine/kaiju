@@ -7,11 +7,49 @@
 package rendering
 
 import (
+	"archive/zip"
 	"testing"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 )
+
+func TestPixelGridUsesStrikesAndAlignsFallback(t *testing.T) {
+	cache := newGlyphTestCache()
+	face := cache.fontFaces[glyphTestFace.string()]
+	var masks [4]strikeGlyph
+	for i := range masks {
+		left := -float32(i) / 4
+		masks[i].plane = [4]float32{left / 14, 10.0 / 14, (left + 8) / 14, 0}
+	}
+	strike := &fontStrike{texture: &Texture{Key: "mask"}, glyphs: map[rune][4]strikeGlyph{'A': masks}}
+	face.strikes = &fontStrikeSet{archive: &zip.Reader{}, loaded: map[int]*fontStrike{14: strike}}
+	cache.fontFaces[glyphTestFace.string()] = face
+	center := matrix.Vec2{100.25, 40.375}
+	layout := func(size float32, grid *matrix.Vec2, world bool) []TextGlyph {
+		var glyphs []TextGlyph
+		cache.EachWrappedGlyph(stubRenderCaches{}, "AB", 0, 0, 0, size, 100,
+			matrix.ColorWhite(), matrix.ColorBlack(), FontJustifyLeft, FontBaselineCenter,
+			matrix.Vec3{100, 20, 1}, true, world, glyphTestFace, 0, 0, grid, false,
+			func(g TextGlyph) { glyphs = append(glyphs, g) })
+		return glyphs
+	}
+	g := layout(14, &center, false)
+	if len(g) != 2 || g[0].PxRange != (matrix.Vec2{}) || g[0].Material.Textures[0] != strike.texture || g[1].PxRange != msdfAtlasPxRange() {
+		t.Fatalf("expected a mask and a fallback glyph, got %+v", g)
+	}
+	pixel := func(v float32) bool { return matrix.Abs(v-matrix.Round(v)) < 0.0001 }
+	a, b := g[0].Model.ExtractPosition(), g[1].Model.ExtractPosition()
+	baseline := center.Y() - a.Y()*20
+	if !pixel(center.X()+a.X()*100) || !pixel(baseline) || matrix.Abs((b.Y()-a.Y())*20-14*0.75) > 0.0001 {
+		t.Errorf("misaligned mask or fallback: %v, %v", a, b)
+	}
+	for _, glyphs := range [][]TextGlyph{layout(14.25, &center, false), layout(14, nil, false), layout(14, &center, true)} {
+		if glyphs[0].PxRange != msdfAtlasPxRange() || glyphs[0].Material.Textures[0] != face.texture {
+			t.Error("expected MSDF for fractional, unsnapped or world text")
+		}
+	}
+}
 
 // stubRenderCaches lets a font cache lay out glyphs without a GPU, as long
 // as every glyph it is asked for already has a mesh.

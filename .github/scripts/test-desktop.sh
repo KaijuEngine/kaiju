@@ -34,6 +34,8 @@ go test -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./plat
 # Headless UI tests: layout, input, and the guards that keep idle and
 # layout-only frames free of heap allocations.
 go test ./engine/ui/... ./platform/concurrent
+# Exercise UDP retries, packet loss and server discovery over loopback.
+go test -count=1 ./network/...
 go test -tags=steam ./platform/steam
 go build -tags=steam -o "$RUNNER_TEMP/kaiju-steam" .
 go list -deps -tags=debug,editor,filedrop,steam -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"

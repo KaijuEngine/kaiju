@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"unsafe"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing/internal/win32"
@@ -35,6 +36,12 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	}
 	w.handle = native.Handle()
 	w.instance = native.Instance()
+	w.displayScale = float32(native.DPI()) / 96
+	if w.automaticScaling && !w.hidden {
+		width := max(1, int(matrix.Round(w.ScalePixels(float32(w.width)))))
+		height := max(1, int(matrix.Round(w.ScalePixels(float32(w.height)))))
+		native.PlaceScaledClient(width, height, x, y)
+	}
 }
 
 func (w *Window) showWindow()             { w.native().Show(w.processWin32Event) }
@@ -55,6 +62,16 @@ func (w *Window) processWin32Event(e win32.Event) {
 		w.becameInactive()
 	case win32.Move:
 		w.processWindowMoveEvent(&WindowMoveEvent{x: e.X, y: e.Y})
+	case win32.DPIChanged:
+		old := w.UIScale()
+		w.displayScale = float32(e.DPI) / 96
+		w.dpmmCache.Store(0)
+		if w.UIScale() != old {
+			if w.hasNative() && !w.isFullScreen && !w.IsMinimized() {
+				w.native().SetFrame(e.Bounds)
+			}
+			w.OnDisplayScaleChanged.Execute()
+		}
 	case win32.Resize:
 		b := e.Bounds
 		w.processWindowResizeEvent(&WindowResizeEvent{

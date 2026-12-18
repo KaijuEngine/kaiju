@@ -25,7 +25,7 @@ type IntegrationGame struct {
 
 func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
-		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale"}
+		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale" || testName == "font-scaled"}
 		g.rayPreview = testName == "lighting-workspace"
 		if testName == "viewport-benchmark" {
 			switch size := os.Getenv("KAIJU_VIEWPORT_RESOLUTION"); size {

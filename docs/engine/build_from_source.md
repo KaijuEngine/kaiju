@@ -36,6 +36,20 @@ unavailable, set `KAIJU_VULKAN_LOADER` to the absolute path of a trusted loader
 such as `C:\msys64\mingw64\bin\vulkan-1.dll`. When this variable is unset,
 Kaiju tries `%VULKAN_SDK%\Bin\vulkan-1.dll` if the SDK is configured.
 
+### Windows editor display scaling
+
+Kaiju requests per-monitor DPI awareness before creating its first window.
+The editor uses the monitor scale for layout and renders in physical pixels.
+Moving the window between monitors updates the scale. Set
+`$env:KAIJU_UI_SCALE='1'` in PowerShell before launching to force 100%.
+Remove the override with `Remove-Item Env:KAIJU_UI_SCALE` before the next launch.
+
+Games use the requested client pixel dimensions by default. Implement
+`AutomaticWindowScaling() bool` returning `true` to use logical startup
+dimensions and scale UI with the monitor. Use `Window.ScalePixels(n)` for
+manual layout and update it on `Window.OnDisplayScaleChanged`. CSS lengths
+already scale. Mouse positions and `Window.SetSize` use client pixels.
+
 ## Linux development
 
 Linux and SteamOS require glibc, pthreads, an X11 display (or XWayland),
@@ -62,7 +76,7 @@ logical startup dimensions on Linux. Use `Window.UIScale()` for the effective
 scale and `Window.ScalePixels(n)` for logical UI lengths in Go. Recalculate
 manual layouts on `Window.OnDisplayScaleChanged`. CSS lengths already scale.
 Mouse positions, actual window dimensions, render targets and `SetSize` use
-client pixels. Other platforms retain the existing manual UI override.
+client pixels.
 
 To exercise live 100% → 175% → 100% transitions with software or hardware
 Vulkan, run these commands from `src` on Linux. The test controls X settings,

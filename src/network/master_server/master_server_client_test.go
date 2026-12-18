@@ -8,9 +8,10 @@ package master_server
 
 import (
 	"testing"
-	"unsafe"
 
+	"kaijuengine.com/engine"
 	"kaijuengine.com/network"
+	"kaijuengine.com/platform/concurrent"
 )
 
 func TestMasterServerClientSendRequestTypes(t *testing.T) {
@@ -28,7 +29,7 @@ func TestMasterServerClientSendRequestTypes(t *testing.T) {
 	for _, tt := range types {
 		t.Run(tt.name, func(t *testing.T) {
 			req := Request{Type: tt.typ}
-			buf := make([]byte, unsafe.Sizeof(Request{}))
+			buf := make([]byte, requestSize)
 			req.Serialize(buf)
 			got := DeserializeRequest(buf)
 			if got.Type != tt.typ {
@@ -61,7 +62,7 @@ func TestMasterServerClientProcessMessage_ResponseTypes(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			buf := make([]byte, unsafe.Sizeof(Response{}))
+			buf := make([]byte, responseSize)
 			tc.resp.Serialize(buf)
 			msg := network.NewClientMessageFromBytes(buf)
 			client.processMessage(msg)
@@ -71,19 +72,13 @@ func TestMasterServerClientProcessMessage_ResponseTypes(t *testing.T) {
 
 func TestMasterServerClientProcessMessage_InvalidSize(t *testing.T) {
 	client := &MasterServerClient{
-		OnError: func(uint8) {},
+		OnError: func(uint8) { t.Error("invalid response reached callback") },
 	}
-
-	// The update() function guards against invalid sizes by checking
-	// len(buff) != unsafe.Sizeof(Response{}) before calling processMessage.
-	// processMessage itself does not guard and will panic on short buffers.
-	// This test verifies that short messages are skipped via the update path.
-
-	// Verify the size guard in update(): enqueue a message that's too short,
-	// then call update() — it should skip it without panicking.
-	shortMsg := network.NewClientMessageFromBytes([]byte{0xFF})
-	client.client.ServerMessageQueue.Enqueue(shortMsg)
-	// This should NOT panic — update() checks the size and skips short messages
+	for _, size := range []int{1, responseSize - 1, responseSize + 1} {
+		data := make([]byte, size)
+		data[0] = ResponseTypeError
+		client.client.ServerMessageQueue.Enqueue(network.NewClientMessageFromBytes(data))
+	}
 	client.update(0)
 }
 
@@ -104,7 +99,7 @@ func TestMasterServerClientCallbacksInvoked(t *testing.T) {
 	// Test ServerList callback
 	{
 		resp := Response{Type: ResponseTypeServerList, TotalList: 1}
-		buf := make([]byte, unsafe.Sizeof(Response{}))
+		buf := make([]byte, responseSize)
 		resp.Serialize(buf)
 		msg := network.NewClientMessageFromBytes(buf)
 		client.processMessage(msg)
@@ -118,7 +113,7 @@ func TestMasterServerClientCallbacksInvoked(t *testing.T) {
 		serverListCalled = false
 		resp := Response{Type: ResponseTypeJoinServerInfo}
 		copy(resp.Address[:], "10.0.0.1")
-		buf := make([]byte, unsafe.Sizeof(Response{}))
+		buf := make([]byte, responseSize)
 		resp.Serialize(buf)
 		msg := network.NewClientMessageFromBytes(buf)
 		client.processMessage(msg)
@@ -132,7 +127,7 @@ func TestMasterServerClientCallbacksInvoked(t *testing.T) {
 		clientJoinAddress = ""
 		resp := Response{Type: ResponseTypeClientJoinInfo}
 		copy(resp.Address[:], "10.0.0.2")
-		buf := make([]byte, unsafe.Sizeof(Response{}))
+		buf := make([]byte, responseSize)
 		resp.Serialize(buf)
 		msg := network.NewClientMessageFromBytes(buf)
 		client.processMessage(msg)
@@ -145,7 +140,7 @@ func TestMasterServerClientCallbacksInvoked(t *testing.T) {
 	{
 		errorCalled = false
 		resp := Response{Type: ResponseTypeError, Error: ErrorIncorrectPassword}
-		buf := make([]byte, unsafe.Sizeof(Response{}))
+		buf := make([]byte, responseSize)
 		resp.Serialize(buf)
 		msg := network.NewClientMessageFromBytes(buf)
 		client.processMessage(msg)
@@ -185,13 +180,45 @@ func TestMasterServerClientMessageFlush(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		resp := Response{Type: ResponseTypeConfirmRegister}
-		buf := make([]byte, unsafe.Sizeof(Response{}))
+		buf := make([]byte, responseSize)
 		resp.Serialize(buf)
 		msg := network.NewClientMessageFromBytes(buf)
 		client.client.ServerMessageQueue.Enqueue(msg)
 	}
 
 	client.update(0)
+}
+
+func TestPingRequestCarriesCountAndPort(t *testing.T) {
+	c := &MasterServerClient{isServer: true, playerCount: 3, gamePort: 27015}
+	req, due := c.nextPing(1)
+	if !due || req.Type != RequestTypePing || req.CurrentPlayers != 3 || req.Port != 27015 {
+		t.Fatalf("ping request: %+v", req)
+	}
+}
+
+func TestRegisterServerRecordsPort(t *testing.T) {
+	c := &MasterServerClient{}
+	// Registration records the heartbeat fields before sending.
+	_ = c.RegisterServer("example", "test", 27015, 4, 1)
+	if !c.isServer || c.gamePort != 27015 {
+		t.Fatalf("register must record the port and mark the client a server: %+v", c)
+	}
+	if c.playerCount != 1 {
+		t.Fatalf("register must record the player count: %+v", c)
+	}
+}
+
+func TestUnregisterServerStopsPings(t *testing.T) {
+	c := &MasterServerClient{isServer: true, pingTime: pingIntervalSeconds}
+	c.UnregisterServer()
+	if c.isServer {
+		t.Fatal("unregister must stop the pings")
+	}
+	c.update(pingIntervalSeconds + 1)
+	if c.pingTime != pingIntervalSeconds {
+		t.Errorf("pingTime should not change after unregister: got %f", c.pingTime)
+	}
 }
 
 func TestMasterServerClientNilCallbacksDefault(t *testing.T) {
@@ -214,4 +241,21 @@ func TestMasterServerClientNilCallbacksDefault(t *testing.T) {
 	client.OnServerJoin("")
 	client.OnClientJoin("")
 	client.OnError(ErrorNone)
+}
+
+func TestHeartbeatWithConcurrentUpdater(t *testing.T) {
+	var threads concurrent.Threads
+	threads.Initialize()
+	threads.Start()
+	defer threads.Stop()
+	upd := engine.NewConcurrentUpdater(&threads)
+	c := &MasterServerClient{isServer: true, gamePort: 27015}
+	upd.AddUpdate(c.Poll)
+	upd.AddUpdate(func(float64) { c.SetPlayerCount(3) })
+	for range 30 {
+		upd.Update(1.0 / 60)
+	}
+	if ping, due := c.nextPing(pingIntervalSeconds + 1); !due || ping.CurrentPlayers != 3 || ping.Port != 27015 {
+		t.Fatalf("heartbeat lost registration: %+v", ping)
+	}
 }

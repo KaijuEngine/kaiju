@@ -98,16 +98,11 @@ func TestPortlessAddress(t *testing.T) {
 	}
 }
 
-func TestPortlessAddressIPv6Broken(t *testing.T) {
-	// PortlessAddress uses strings.Index(full, ":") which finds the first colon.
-	// For IPv6 addresses like "[::1]:8080", this returns "[" instead of "[::1]".
-	// This test documents the current behavior.
+func TestPortlessAddressIPv6(t *testing.T) {
 	addr, _ := net.ResolveUDPAddr("udp", "[::1]:8080")
 	client := &ServerClient{addr: addr}
-	result := client.PortlessAddress()
-	// Implementation returns "[" because strings.Index finds the first ":" at index 1
-	if result != "[" {
-		t.Errorf("PortlessAddress() = %q, want %q (IPv6 not handled by current implementation)", result, "[")
+	if got := client.PortlessAddress(); got != "::1" {
+		t.Fatalf("IPv6 host = %q, want ::1", got)
 	}
 }
 
@@ -148,13 +143,13 @@ func TestHolePunchClient(t *testing.T) {
 		}
 	})
 
-	t.Run("invalid_port_zero", func(t *testing.T) {
-		client, err := s.HolePunchClient("127.0.0.1", 0)
+	t.Run("ipv6", func(t *testing.T) {
+		client, err := s.HolePunchClient("::1", 5000)
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		if client == nil {
-			t.Fatal("expected non-nil client")
+		if client.Address() != "[::1]:5000" || s.addClient(client.addr) != client {
+			t.Fatal("inbound packets must use the original hole punch peer")
 		}
 	})
 
@@ -186,7 +181,6 @@ func TestServerClientPortlessAddressEdgeCases(t *testing.T) {
 		addr, _ := net.ResolveUDPAddr("udp", "[::ffff:192.168.1.1]:8080")
 		client := &ServerClient{addr: addr}
 		result := client.PortlessAddress()
-		// PortlessAddress uses strings.Index which finds first ":" - IPv6 is broken
 		if result != "192.168.1.1" {
 			t.Errorf("PortlessAddress() = %q, want %q", result, "192.168.1.1")
 		}
@@ -217,8 +211,8 @@ func TestNewServerUDP(t *testing.T) {
 
 func TestNewClientUDP(t *testing.T) {
 	c := NewClientUDP()
-	if len(c.readBuffer) != maxPacketSize {
-		t.Errorf("readBuffer length = %d, want %d", len(c.readBuffer), maxPacketSize)
+	if len(c.readBuffer) != maxPacketSize+1 {
+		t.Error("read buffer needs an extra byte to detect truncated datagrams")
 	}
 	if len(c.writeBuffer) != maxPacketSize {
 		t.Errorf("writeBuffer length = %d, want %d", len(c.writeBuffer), maxPacketSize)

@@ -3,7 +3,12 @@ title: Building new fonts | Kaiju Engine
 ---
 
 # Building new fonts
-Kaiju uses MSDF (multi-channel signed distance field) fonts for rendering text. This allows for high quality text rendering at any size. Other forms of fonts (such as bitmap) is not supported by default, you'll need to add support for fonts like that yourself if you need to [[1](#notes)].
+Kaiju uses MSDF (multi-channel signed distance field) fonts for scalable text.
+UI labels align each line to the pixel grid while keeping fractional letter
+advances. At whole pixel sizes, labels can also use hinted glyph masks
+called strikes. All bundled Open Sans weights and styles, JetBrains Mono
+Regular and Press Start 2P include masks from 8 through 32 device pixels.
+Kaiju uses MSDF for missing glyph masks, fractional sizes, and 3D text.
 
 ## Building MSDF fonts
 
@@ -33,5 +38,34 @@ You'll need to replace `OpenSans` with whatever your folder name is. Once this p
 
 Copy these files over to the `content/fonts` folder or the `content/editor/fonts` folder to begin using them. At this point you can create a `const` wherever you need it that is `rendering.FontFace` (a `string` alias). This is what you will pass into the font/label code to bind your font face for use.
 
-## Notes
-[1] The font system uses a mapping of character->glyph so it has everything you need to support bitmap fonts. You'll need to change the shader that is used by the font system to support bitmap fonts. You'll also need to make a custom build of the `.bin` file to go along with your font, see how the `src/generators/msdf/main.go` builds this binary for more information.
+## Optional UI strikes
+
+The MSDF generator produces the base atlas and metrics. A separate
+`<face>.strikes.zip` can provide masks at selected device pixel sizes.
+The base face can reuse `<face>.css.strikes.zip` when it has no archive of
+its own. Both faces keep their own layout metrics.
+
+Each size uses a grayscale PNG and binary placement records, for example
+`14.png` and `14.bin`. The records in `src/rendering/font_strike.go` describe
+four horizontal positions per glyph at quarter-pixel intervals. Only the
+sizes used by the UI are uploaded to the GPU.
+
+### Generating strikes
+
+Use the TrueType file that produced the MSDF metrics. The generator checks
+every character's advance against the `.bin` before writing the archive
+beside it. Run from the repository root with Python and FreeType. These
+dependencies are only needed to regenerate the masks.
+
+```sh
+python -m pip install freetype-py==2.5.1 Pillow==13.0.0
+python src/generators/msdf/strikes.py OpenSans-Bold.ttf src/editor/editor_embedded_content/editor_content/fonts/OpenSans-Bold.bin
+```
+
+The generator uses FreeType light hinting at each whole size from 8 to
+32 px. Add `--light` for Open Sans Light and Light Italic to boost thin
+strokes below 19 px. The bundled masks use FreeType 2.13.2, Open Sans 1.10
+(3.000 for ExtraBold Italic), JetBrains Mono 2.304 and Press Start 2P 3.000.
+Regular Open Sans reuses the existing CSS archive, which has additional
+sizes and its own character set. Leave that archive in place when rebuilding
+the other weights.

@@ -89,8 +89,8 @@ func TestRequestEmptyStrings(t *testing.T) {
 	}
 }
 
-func TestRequestServerIdNotSerialized(t *testing.T) {
-	// ServerId is a struct field but is NOT included in Serialize/Deserialize.
+func TestRequestServerIdSerialized(t *testing.T) {
+	// Losing the ID would route all join requests to listing zero.
 	req := Request{
 		ServerId: 0xFFFFFFFFFFFFFFFF,
 		Type:     RequestTypeJoinServer,
@@ -98,10 +98,8 @@ func TestRequestServerIdNotSerialized(t *testing.T) {
 	buf := make([]byte, unsafe.Sizeof(Request{}))
 	req.Serialize(buf)
 	got := DeserializeRequest(buf)
-
-	// ServerId round-trips as 0 since it's not part of the wire format
-	if got.ServerId != 0 {
-		t.Errorf("ServerId = %d, want 0 (not serialized)", got.ServerId)
+	if got.ServerId != req.ServerId {
+		t.Errorf("ServerId = %d, want %d (serialized)", got.ServerId, req.ServerId)
 	}
 }
 

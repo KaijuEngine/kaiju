@@ -24,6 +24,30 @@ func TestSmallRenderSurface(t *testing.T) {
 	}
 }
 
+func TestNativeWindowDPI(t *testing.T) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	w, err := New("DPI", 320, 240, -1, -1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Destroy()
+	getContext := user32.NewProc("GetWindowDpiAwarenessContext")
+	if getContext.Find() != nil {
+		t.Skip("no per-window DPI awareness")
+	}
+	ctx, _, _ := getContext.Call(w.hwnd)
+	aware, _, _ := user32.NewProc("GetAwarenessFromDpiAwarenessContext").Call(ctx)
+	if aware != 2 || w.DPI() <= 0 {
+		t.Errorf("expected a per-monitor aware window, got awareness %d, DPI %d", aware, w.DPI())
+	}
+	w.PlaceScaledClient(480, 360, -1, -1)
+	var r rect
+	if !getClientRect(w.hwnd, &r) || r.right != 480 || r.bottom != 360 {
+		t.Errorf("scaled client size: %+v", r)
+	}
+}
+
 func TestInitialWindowPosition(t *testing.T) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()

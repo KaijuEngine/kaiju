@@ -72,12 +72,7 @@ func (f FontFace) AsSemiBold() FontFace {
 }
 
 func (f FontFace) AsItalic() FontFace {
-	if f.IsBold() {
-		return f.withStyle("-BoldItalic")
-	} else if f.IsExtraBold() {
-		return f.withStyle("-ExtraBoldItalic")
-	}
-	return f.withStyle("-Italic")
+	return f.withItalic(true)
 }
 
 func (f FontFace) RemoveBold() FontFace {
@@ -88,10 +83,28 @@ func (f FontFace) RemoveBold() FontFace {
 }
 
 func (f FontFace) RemoveItalic() FontFace {
-	if f.IsBold() {
-		return f.withStyle("-Bold")
-	} else if f.IsExtraBold() {
-		return f.withStyle("-ExtraBold")
+	return f.withItalic(false)
+}
+
+// Keep the weight when style is applied after weight. IsBold also matches
+// SemiBold and ExtraBold, which each have their own hinted italic face.
+func (f FontFace) withItalic(italic bool) FontFace {
+	_, style, _ := strings.Cut(string(f), "-")
+	for _, pair := range [...]struct{ upright, italic string }{
+		{"-Light", "-LightItalic"}, {"-Medium", "-MediumItalic"},
+		{"-SemiBold", "-SemiBoldItalic"}, {"-Bold", "-BoldItalic"},
+		{"-ExtraBold", "-ExtraBoldItalic"},
+	} {
+		if style != pair.upright[1:] && style != pair.italic[1:] {
+			continue
+		}
+		if italic {
+			return f.withStyle(pair.italic)
+		}
+		return f.withStyle(pair.upright)
+	}
+	if italic {
+		return f.withStyle("-Italic")
 	}
 	return f.AsRegular()
 }

@@ -114,6 +114,7 @@ func (s *paintScene) addRow() (*Panel, *Label) {
 func (s *paintScene) setGlyphs(l *Label, count int, offset float32) {
 	l.clearDrawings()
 	ld := l.LabelData()
+	ld.gridOrigin, ld.gridSnapped = l.pixelGridOrigin()
 	mat := s.mat.CreateInstance([]*rendering.Texture{s.tex})
 	for i := range count {
 		sd := &rendering.TextShaderData{ShaderDataBase: rendering.NewShaderDataBase()}
@@ -129,6 +130,7 @@ func (s *paintScene) setGlyphs(l *Label, count int, offset float32) {
 // keeps the material and mesh of each glyph does.
 func (s *paintScene) rewriteGlyphs(l *Label, before []rendering.Drawing, offset float32) {
 	ld := l.LabelData()
+	ld.gridOrigin, ld.gridSnapped = l.pixelGridOrigin()
 	for i, d := range before {
 		sd := d.ShaderData.(*rendering.TextShaderData)
 		sd.CancelDestroy()
