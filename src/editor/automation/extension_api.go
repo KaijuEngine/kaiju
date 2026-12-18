@@ -81,6 +81,10 @@ func extensionClasses() map[string][]luaField {
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
 	return map[string][]luaField{
+		"KaijuDrawOrder":           {opt("camera", "string"), opt("width", "integer"), opt("height", "integer")},
+		"KaijuArrange":             {field("ids", "string[]"), field("operation", "'left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY'")},
+		"KaijuSnap":                {field("id", "string"), opt("targets", "string[]"), opt("edges", "boolean"), opt("centers", "boolean"), opt("guidesX", "number[]"), opt("guidesY", "number[]"), opt("grid", "number[]"), opt("degrees", "number"), opt("tolerance", "number"), opt("camera", "string"), opt("width", "integer"), opt("height", "integer")},
+		"KaijuFraming":             {field("camera", "string"), field("width", "integer"), field("height", "integer")},
 		"KaijuDisplayOptions":      {opt("viewDistance", "number"), opt("grid", "KaijuViewportGrid"), opt("markers", "KaijuViewportMarkers"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
 		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean"), opt("audio", "boolean")},
 		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
@@ -212,6 +216,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":
 			options, result, optional = "KaijuStageBounds", "table", false
+		case "stage.draw_order":
+			options, result = "KaijuDrawOrder", "table[]"
+		case "stage.arrange":
+			options, result, optional = "KaijuArrange", "table", false
+		case "stage.snap":
+			options, result, optional = "KaijuSnap", "table", false
+		case "stage.framing":
+			options, result, optional = "KaijuFraming", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
 		case "sprite.open":

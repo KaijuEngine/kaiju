@@ -15,7 +15,7 @@ type viewMenuRow struct{ Action, Title, Icon, Color, Heading, Help string }
 
 func (r viewMenuRow) Toggle() bool {
 	switch r.Action {
-	case "GameWide", "GameClassic", "Stats", "Freeze", "Collision", "Navigation", "stage.gamePreviewGuides":
+	case "GameWide", "GameClassic", "GamePortrait", "Stats", "Freeze", "Collision", "Navigation", "stage.gamePreviewGuides":
 		return true
 	}
 	return false
@@ -35,6 +35,7 @@ func stageViewPages() []viewMenuPage {
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, "", "Inspect how virtualized meshes are divided, streamed and selected for drawing."},
 		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
 		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
+		{"GamePortrait", "Pin preview  9:16", "\uE3B0", tint, "", "Pin the game camera preview at 720 by 1280. Choose again to unpin it."},
 		{"LiveGame", "Live game and HUD", "\uE5CC", tint, "", "Open controls for previewing the running game and its HUD in Stage."},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays", "Overlay physics collision shapes to compare them with visible meshes."},
 		{"Navigation", "Navigation", "\uE55B", tint, "", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability."},
@@ -122,7 +123,7 @@ func (w *StageWorkspace) showViewPage(id string) {
 	m.rows = w.Doc.GetElementsByGroup(id)
 	m.focus = nil
 	m.page.UI.Show()
-	w.viewElement("modeCamera").InnerLabel().SetText(m.kind.Label())
+	w.viewElement("modeCamera").InnerLabel().SetText(w.stageView.ViewportLabel(m.kind))
 	w.styleViewMenu()
 }
 
@@ -207,6 +208,7 @@ func (w *StageWorkspace) styleViewMenu() {
 	pw, ph := w.stageView.CameraPreviewSize()
 	toggles := map[string]bool{"GameWide": pw == 1280 && ph == 720, "GameClassic": pw == 1024 && ph == 768, "Stats": o.showStats, "Freeze": view.GeometryFrozen(), "Collision": o.collision, "Navigation": o.navigation}
 	toggles["stage.gamePreviewGuides"] = w.live.guides
+	toggles["GamePortrait"] = pw == 720 && ph == 1280
 	for _, row := range m.rows {
 		key := row.Attribute("data-action")
 		classes := []string{"viewRow"}
@@ -323,10 +325,12 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		o.collision = !o.collision
 	case "Navigation":
 		o.navigation = !o.navigation
-	case "GameWide", "GameClassic":
+	case "GameWide", "GameClassic", "GamePortrait":
 		width, height := 1280, 720
 		if row.Attribute("data-action") == "GameClassic" {
 			width, height = 1024, 768
+		} else if row.Attribute("data-action") == "GamePortrait" {
+			width, height = 720, 1280
 		}
 		if pw, ph := w.stageView.CameraPreviewSize(); pw == width && ph == height {
 			width, height = 0, 0

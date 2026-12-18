@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/matrix"
 )
 
 // Set KAIJU_SCENE2D_EDITOR to the absolute path of the freshly built rawsrc
@@ -41,7 +42,7 @@ func TestScene2D(t *testing.T) {
 	}
 	t.Log("Evidence:", base)
 	scripts := filepath.Join(repo, "src", "integration_testing", "testdata", "scene2d")
-	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites"} {
+	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites", "Illustration", "Pan"} {
 		t.Run(scene, func(t *testing.T) {
 			root := filepath.Join(base, scene)
 			run := func(edit string, args ...string) {
@@ -61,14 +62,23 @@ func TestScene2D(t *testing.T) {
 			}
 			run("", "-newproject="+root, "-enginemode=custom", "-enginepath="+filepath.Join(repo, "src"), "-projectname="+scene)
 			run("", "validate", "--project", root)
-			if scene == "Sprites" {
+			composed := scene == "Illustration" || scene == "Pan"
+			create, playback := "create.lua", "play.lua"
+			if composed {
+				create, playback = "compose.lua", "composition_play.lua"
+			}
+			if scene == "Sprites" || composed {
 				spriteSources(t, root)
 				for _, file := range []string{"Harbor", "Traveler", "Lights"} {
-					run("", "run", filepath.Join(scripts, "import.lua"), "--params", fmt.Sprintf(`{"file":"%s.png"}`, file), "--project", root, "--allow-save")
+					params := fmt.Sprintf(`{"file":"%s.png"}`, file)
+					run("", "run", filepath.Join(scripts, "import.lua"), "--params", params, "--project", root, "--allow-save")
+					if scene == "Pan" {
+						run("", "run", filepath.Join(scripts, "nearest.lua"), "--params", params, "--project", root, "--allow-save")
+					}
 				}
 				run("", "run", filepath.Join(scripts, "sheet.lua"), "--project", root, "--allow-save")
 			}
-			run("", "run", filepath.Join(scripts, "create.lua"), "--params", fmt.Sprintf(`{"scene":%q}`, scene), "--project", root, "--allow-save")
+			run("", "run", filepath.Join(scripts, create), "--params", fmt.Sprintf(`{"scene":%q}`, scene), "--project", root, "--allow-save")
 			read := func(parts ...string) []byte {
 				t.Helper()
 				data, err := os.ReadFile(filepath.Join(root, filepath.Join(parts...)))
@@ -81,7 +91,8 @@ func TestScene2D(t *testing.T) {
 				t.Helper()
 				run(edit, "-integrationtest=scene2d")
 				run("", "validate", "--project", root)
-				run("", "test", filepath.Join(scripts, "play.lua"), "--launch", "--project", root, "--checkpoints", filepath.Join(root, label), "--update-checkpoints")
+				params := fmt.Sprintf(`{"pan":%t,"baseline":%t}`, scene == "Pan", label == "baseline")
+				run("", "test", filepath.Join(scripts, playback), "--params", params, "--launch", "--project", root, "--checkpoints", filepath.Join(root, label), "--update-checkpoints")
 				var state struct {
 					Framing struct {
 						Camera struct{ Projection [16]float32 }
@@ -90,7 +101,7 @@ func TestScene2D(t *testing.T) {
 				if err := json.Unmarshal(read(label, "checkpoints.json"), &state); err != nil {
 					t.Fatal(err)
 				}
-				if got := state.Framing.Camera.Projection[0]; got != 2/width {
+				if got := state.Framing.Camera.Projection[0]; matrix.Abs(got-2/width) > .00001 {
 					t.Fatalf("Play projection %v after setting camera width %v", got, width)
 				}
 				var profile struct {
@@ -106,6 +117,11 @@ func TestScene2D(t *testing.T) {
 					t.Fatal("missing render measurements")
 				}
 				preview, play := read("preview.png"), read(label, "framing.png")
+				if composed {
+					checkCompositionFrames(t, scene, label, read)
+					t.Logf("%s: recordMaxMS %.3f", label, profile.Result.Metrics.RecordMaxMS)
+					return
+				}
 				// Two equally empty captures would pass a relative comparison.
 				// Check the warm Beacon against the cooler sky in both renders.
 				beaconY := map[string]int{"Story": 71, "Pixel": 140, "Mixed": 84, "Sprites": 86}[scene]
@@ -142,6 +158,14 @@ func TestScene2D(t *testing.T) {
 					}
 					t.Error("Stage and Play disagree, inspect diff.png")
 				}
+			}
+			if composed {
+				width := float32(12 * 16.0 / 9)
+				if scene == "Pan" {
+					width = 20
+				}
+				check("reframe", "reframed", width)
+				run("restore", "-integrationtest=scene2d")
 			}
 			if scene == "Sprites" {
 				check("fade", "faded", 16)

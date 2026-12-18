@@ -262,6 +262,15 @@ func (d *Document) editComponents(e *entity, a args) error {
 			}
 			binding.Fields[key] = converted
 		}
+		if schema.ID == camera.BindingKey() {
+			settings, err := componentSettings[camera.CameraEntityData](d, binding, "camera")
+			if err != nil {
+				return err
+			}
+			if err = settings.ValidateFraming(); err != nil {
+				return fmt.Errorf("camera: %w", err)
+			}
+		}
 		if schema.ID == spritedata.BindingKey() {
 			if _, _, err := d.SpriteGeometry(binding); err != nil {
 				return fmt.Errorf("sprite: %w", err)

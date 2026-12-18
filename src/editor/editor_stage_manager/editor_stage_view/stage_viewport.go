@@ -188,6 +188,17 @@ func (v *StageView) activeStageViewport() *stageRenderViewport {
 	return &v.stageViewports[v.activeViewport]
 }
 
+// ViewportLabel follows the pane's actual camera even when another pane
+// has focus. A perspective pane can also host the 2D camera.
+func (v *StageView) ViewportLabel(kind StageViewportKind) string {
+	if i := v.stageViewportIndexByKind(kind); i >= 0 {
+		if c := v.stageViewports[i].camera; c != nil && c.Mode() == editor_controls.EditorCameraMode2d {
+			return "2D"
+		}
+	}
+	return kind.Label()
+}
+
 func (v *StageView) ActiveViewportKind() (StageViewportKind, bool) {
 	if viewport := v.activeStageViewport(); viewport != nil {
 		return viewport.Kind, true

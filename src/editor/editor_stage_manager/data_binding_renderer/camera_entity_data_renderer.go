@@ -24,8 +24,6 @@ import (
 )
 
 const (
-	minimumCameraWidth          = 0.1
-	minimumCameraHeight         = 0.1
 	translationGizmoShaftHeight = 1.5
 	translationGizmoShaftRadius = 0.025
 	translationGizmoArrowHeight = 0.35
@@ -55,26 +53,6 @@ func (c *CameraEntityDataRenderer) Attached(host *engine.Host, manager *editor_s
 		c.Detatched(host, manager, target, data)
 	}
 
-	var w, h float32 = minimumCameraWidth, minimumCameraHeight
-	if val := data.FieldValueByName("Width"); val != nil {
-		if f, ok := val.(float32); ok && f >= minimumCameraWidth {
-			w = f
-		}
-	}
-
-	if val := data.FieldValueByName("Height"); val != nil {
-		if f, ok := val.(float32); ok && f > minimumCameraHeight {
-			h = f
-		}
-	}
-
-	var camType int = 0
-	if val := data.FieldValueByName("Type"); val != nil {
-		if f, ok := val.(int); ok && f >= 0 {
-			camType = f
-		}
-	}
-
 	identity := matrix.Mat4Identity()
 	identity.Rotate(matrix.NewVec3(-90, 0, 0))
 
@@ -97,24 +75,7 @@ func (c *CameraEntityDataRenderer) Attached(host *engine.Host, manager *editor_s
 	})
 	arrowSd.Deactivate()
 
-	var cam cameras.Camera
-	switch engine_entity_data_camera.CameraType(camType) {
-	case engine_entity_data_camera.CameraTypeOrthographic:
-		cam = cameras.NewStandardCameraOrthographic(w, h, w, h, target.Transform.Position())
-	case engine_entity_data_camera.CameraTypeTurntable:
-		cam = cameras.ToTurntable(cameras.NewStandardCamera(w, h, w, h, target.Transform.Position()))
-	case engine_entity_data_camera.CameraTypePerspective:
-		fallthrough
-	default:
-		cam = cameras.NewStandardCamera(w, h, w, h, target.Transform.Position())
-	}
-
-	cam.SetProperties(
-		data.FieldValueByName("FOV").(float32),
-		data.FieldValueByName("NearPlane").(float32),
-		data.FieldValueByName("FarPlane").(float32),
-		w, h,
-	)
+	cam := frustumCamera(host, target, data)
 	frustum := rendering.NewMeshFrustumBox(host.MeshCache(), cam.InverseProjection())
 	material, err := host.MaterialCache().Material(assets.MaterialDefinitionEdFrustumWire)
 	if err != nil {
@@ -181,37 +142,16 @@ func (c *CameraEntityDataRenderer) Hide(host *engine.Host, target *editor_stage_
 
 func (c *CameraEntityDataRenderer) Update(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	if t, ok := c.Frustums[target]; ok {
-		// Assumption: width and height field will be present on the cameraEntityData
-		w := data.FieldValueByName("Width").(float32)
-		h := data.FieldValueByName("Height").(float32)
-
-		if w < minimumCameraWidth {
-			w = minimumCameraWidth
-		}
-		if h < minimumCameraHeight {
-			h = minimumCameraHeight
-		}
-		if w <= 0 || h <= 0 {
-			slog.Warn("camera width or height is zero , might cause problem", "width", w, "height", h)
-		}
-		var cam cameras.Camera
-		camType := engine_entity_data_camera.CameraType(data.FieldValueByName("Type").(int))
-		switch camType {
-		case engine_entity_data_camera.CameraTypeOrthographic:
-			cam = cameras.NewStandardCameraOrthographic(w, h, w, h, target.Transform.Position())
-		case engine_entity_data_camera.CameraTypeTurntable:
-			cam = cameras.ToTurntable(cameras.NewStandardCamera(w, h, w, h, target.Transform.Position()))
-		case engine_entity_data_camera.CameraTypePerspective:
-			fallthrough
-		default:
-			cam = cameras.NewStandardCamera(w, h, w, h, target.Transform.Position())
-		}
-		cam.SetProperties(
-			data.FieldValueByName("FOV").(float32),
-			data.FieldValueByName("NearPlane").(float32),
-			data.FieldValueByName("FarPlane").(float32),
-			w, h,
-		)
+		cam := frustumCamera(host, target, data)
 		t.sd.(*shader_data_registry.ShaderDataEdFrustumWire).FrustumProjection = cam.InverseProjection()
 	}
+}
+
+func frustumCamera(host *engine.Host, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) cameras.Camera {
+	c := editor_stage_manager.CameraSettings(data)
+	w, h := float32(host.Window.Width()), float32(host.Window.Height())
+	if c.Type == engine_entity_data_camera.CameraTypeOrthographic && c.ReferenceWidth > 0 && c.ReferenceHeight > 0 {
+		w, h = float32(c.ReferenceWidth), float32(c.ReferenceHeight)
+	}
+	return c.NewCamera(&target.Transform, w, h)
 }

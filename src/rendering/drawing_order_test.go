@@ -14,7 +14,7 @@ func TestSpriteDrawingOrder(t *testing.T) {
 		}
 	}
 	back.FrontFirst, front.FrontFirst = true, true
-	if compareOrder(back, front) <= 0 {
+	if CompareDrawOrder(back, front) <= 0 {
 		t.Fatal("picking should test topmost sprite first")
 	}
 }

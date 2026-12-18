@@ -27,6 +27,25 @@ func spriteSources(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 	}
+	if filepath.Base(root) == "Illustration" {
+		illustratedSources(save)
+	} else {
+		pixelSources(save)
+	}
+	sheet := image.NewNRGBA(image.Rect(0, 0, 32, 16))
+	for y := range 16 {
+		for x := range 16 {
+			sheet.SetNRGBA(x, y, color.NRGBA{220, 0, 255, 255})
+			dx, dy := 2*x-15, 2*y-15
+			if dx*dx+dy*dy <= 120 {
+				sheet.SetNRGBA(x+16, y, color.NRGBA{255, 207, 30, 255})
+			}
+		}
+	}
+	save("Lights", sheet)
+}
+
+func pixelSources(save func(string, image.Image)) {
 	sky := image.NewNRGBA(image.Rect(0, 0, 160, 90))
 	for y := range 90 {
 		for x := range 160 {
@@ -70,15 +89,4 @@ func spriteSources(t *testing.T, root string) {
 		}
 	}
 	save("Traveler", person)
-	sheet := image.NewNRGBA(image.Rect(0, 0, 32, 16))
-	for y := range 16 {
-		for x := range 16 {
-			sheet.SetNRGBA(x, y, color.NRGBA{220, 0, 255, 255})
-			dx, dy := 2*x-15, 2*y-15
-			if dx*dx+dy*dy <= 120 {
-				sheet.SetNRGBA(x+16, y, color.NRGBA{255, 207, 30, 255})
-			}
-		}
-	}
-	save("Lights", sheet)
 }

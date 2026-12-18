@@ -611,6 +611,35 @@ e:set{worldPosition=vec3(4,0,-8),rotation=vec3(0,30,0)}
 return kaiju.stage.bounds{id=e.id}
 ```
 
+For [2D composition](../editor/stage_composition.md), use the same world-space
+alignment and snapping rules in an attached Stage or a headless script.
+These edits use the authored bounds including descendants. They reject locked
+objects and leave depth alone. A successful script groups its edits for undo.
+
+```lua
+local ids = {"Left", "Middle", "Right"}
+kaiju.stage.arrange{ids=ids, operation="distributeX"}
+kaiju.stage.arrange{ids=ids, operation="bottom"}
+local output = {camera="Frame", width=1280, height=720}
+local frame = kaiju.stage.framing(output)
+local move = kaiju.stage.snap{id="Title", guidesX={0}, tolerance=.1,
+    targets=ids, centers=true, camera="Frame", width=1280, height=720}
+return {frame=frame, move=move, layers=kaiju.stage.draw_order(output)}
+```
+
+Choose `left`, `right`, `bottom`, `top`, `centerX` or `centerY` to align a
+selection. Use `distributeX` or `distributeY` to equalize gaps between three
+or more objects. Snap options are independent. Set `tolerance` in world units
+for custom guides, camera bounds and target edges or centers. For example,
+`grid={.5,.25}` rounds the lower left corner on unmatched axes and
+`degrees=15` rounds the Z rotation before measuring the object.
+
+For an XY-facing [orthographic camera](camera2d.md), `framing` returns world
+`min` and `max` plus `viewport` and `safeArea` rectangles in output pixels
+(left, top, width, height). `draw_order{}` lists sprites from back to front.
+Pass the same camera and output size to compare `worldPosition` with
+`displayPosition` after parallax and pixel snapping.
+
 For a project material that uses a stock engine shader, inspect
 `e:describe().shaderProperties` before editing. PBR exposes `VertColors`
 and `MeRoEmAo` (metallic, roughness, emissive, ambient occlusion).

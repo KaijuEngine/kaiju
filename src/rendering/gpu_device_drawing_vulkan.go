@@ -9,10 +9,12 @@ package rendering
 import (
 	"encoding/binary"
 	"log/slog"
+	"math"
 	"slices"
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
@@ -327,9 +329,10 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutTransferSrcOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
 	g.Painter.drawScratch.blit = region
+	filter := presentationFilter(view)
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(swapChain.Images[idxSF].Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
-		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+		1, &g.Painter.drawScratch.blit, filter)
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&swapChain.Images[idxSF], gpu_types.ImageLayoutPresentSrc,
@@ -381,7 +384,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	g.Painter.drawScratch.blit = region
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(targetTexture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
-		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+		1, &g.Painter.drawScratch.blit, presentationFilter(view))
 	targetTexture.contentRevision++
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
@@ -985,6 +988,8 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 }
 
 type combinedTargetSpec struct {
+	area          matrix.Vec4
+	pixelPerfect  bool
 	premultiplied bool
 	scene         bool
 	sort          int
@@ -992,6 +997,25 @@ type combinedTargetSpec struct {
 	position      *Texture
 	normal        *Texture
 	distortion    *Texture
+}
+
+func presentationFilter(view RenderViewFrame) vulkan_const.Filter {
+	if cameras.PresentationFor(view.Camera()).PixelPerfect {
+		return vulkan_const.FilterNearest
+	}
+	return vulkan_const.FilterLinear
+}
+
+// Only the scene is framed. HUD layers and their input coordinates remain
+// relative to the entire target, including any letterbox bars.
+func (s *combinedTargetSpec) frame(p cameras.Presentation) {
+	if !s.scene || p.Target[0] <= 0 || p.Target[1] <= 0 {
+		return
+	}
+	s.pixelPerfect = p.PixelPerfect
+	for i, x := range p.Area {
+		s.area[i] = x / p.Target[i%2]
+	}
 }
 
 const distortionPass = "vfx_distortion"
@@ -1060,6 +1084,14 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 			dst = append(dst, 1)
 		} else if spec.scene {
 			dst = append(dst, 2)
+			for _, x := range spec.area {
+				dst = binary.LittleEndian.AppendUint32(dst, math.Float32bits(x))
+			}
+			if spec.pixelPerfect {
+				dst = append(dst, 1)
+			} else {
+				dst = append(dst, 0)
+			}
 		} else {
 			dst = append(dst, 0)
 		}
@@ -1091,6 +1123,10 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass, view RenderViewFra
 	}
 	scratch.specs = specs
 	defer clear(specs)
+	presentation := cameras.PresentationFor(view.Camera())
+	for i := range specs {
+		specs[i].frame(presentation)
+	}
 	scratch.signature = scratch.signature[:0]
 	id := assets.MaterialDefinitionCombine
 	if specs[0].distortion != nil {

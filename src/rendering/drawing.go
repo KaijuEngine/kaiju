@@ -39,6 +39,9 @@ type Drawing struct {
 	// Order isolates a composited draw from ordinary material batching.
 	// Ordered surfaces draw after the ordinary groups in their render pass.
 	Order *DrawOrder
+	// ViewModel projects an ordered instance for each camera at capture time.
+	// It must leave the simulation transform unchanged.
+	ViewModel ViewModel
 	// Layer controls which render views include this drawing. Zero maps to world.
 	Layer RenderLayerMask
 	// ViewCuller optionally culls the drawing based on the view frustum.
@@ -66,17 +69,40 @@ type RenderPassGroup struct {
 	layers         RenderLayerMask
 	requiredLayers RenderLayerMask // Attachment clears needed even without geometry.
 	orderDirty     bool
+	dynamicOrder   bool
 }
+
+type ViewModel func(matrix.Mat4, any, DrawInstance) matrix.Mat4
 
 // DrawOrder uses a persistent tie breaker. A strict less-depth picking pass
 // needs the opposite order since the first fragment wins coincident depths.
 type DrawOrder struct {
-	Layer, Order int32
-	Entity       string
-	FrontFirst   bool
+	Layer, Order     int32
+	LayerName, Group string
+	GroupOrder       int32
+	SortY            bool
+	SortOrigin       matrix.Vec2
+	Y                matrix.Float
+	Entity           string
+	FrontFirst       bool
 }
 
-func compareOrder(a, b *DrawOrder) int {
+func (o DrawOrder) rank() int32 {
+	if o.Group != "" {
+		return o.GroupOrder
+	}
+	return o.Order
+}
+
+func (o *DrawOrder) UpdateY(world matrix.Mat4) {
+	if o.SortY {
+		o.Y = world.TransformPoint(o.SortOrigin.AsVec3())[1]
+	}
+}
+
+// CompareDrawOrder puts whole groups beside individual draws at the same
+// rank. Inside each group Order and descending world Y break ties.
+func CompareDrawOrder(a, b *DrawOrder) int {
 	if a == nil || b == nil {
 		if a == b {
 			return 0
@@ -92,7 +118,9 @@ func compareOrder(a, b *DrawOrder) int {
 		}
 		return 1
 	}
-	order := cmp.Or(cmp.Compare(a.Layer, b.Layer), cmp.Compare(a.Order, b.Order), cmp.Compare(a.Entity, b.Entity))
+	order := cmp.Or(cmp.Compare(a.Layer, b.Layer), cmp.Compare(a.LayerName, b.LayerName),
+		cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.Group, b.Group), cmp.Compare(a.Order, b.Order),
+		cmp.Compare(b.Y, a.Y), cmp.Compare(a.Entity, b.Entity))
 	if a.FrontFirst {
 		return -order
 	}
@@ -100,6 +128,21 @@ func compareOrder(a, b *DrawOrder) int {
 }
 
 func (g *RenderPassGroup) orderDraws() {
+	if g.dynamicOrder {
+		for i := range g.draws {
+			draw := &g.draws[i]
+			if draw.order == nil || !draw.order.SortY || len(draw.instanceGroups) == 0 || len(draw.instanceGroups[0].Instances) == 0 {
+				continue
+			}
+			t := draw.instanceGroups[0].Instances[0].Base().Transform()
+			if t == nil {
+				continue
+			}
+			before := draw.order.Y
+			draw.order.UpdateY(t.WorldMatrix())
+			g.orderDirty = g.orderDirty || before != draw.order.Y
+		}
+	}
 	if !g.orderDirty {
 		return
 	}
@@ -108,7 +151,8 @@ func (g *RenderPassGroup) orderDraws() {
 	g.draws = slices.DeleteFunc(g.draws, func(d ShaderDraw) bool {
 		return d.order != nil && len(d.instanceGroups) == 1 && d.instanceGroups[0].destroyed
 	})
-	slices.SortStableFunc(g.draws, func(a, b ShaderDraw) int { return compareOrder(a.order, b.order) })
+	g.dynamicOrder = slices.ContainsFunc(g.draws, func(d ShaderDraw) bool { return d.order != nil && d.order.SortY })
+	slices.SortStableFunc(g.draws, func(a, b ShaderDraw) int { return CompareDrawOrder(a.order, b.order) })
 }
 
 func (d *RenderPassGroup) MatchesLayer(mask RenderLayerMask) bool {
@@ -353,6 +397,7 @@ func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGro
 	} else {
 		group := NewDrawInstanceGroup(drawing.Mesh, drawing.ShaderData.Size(), drawing.ViewCuller)
 		group.static = drawing.Static
+		group.viewModel = drawing.ViewModel
 		group.skipShadows = drawing.SkipShadows
 		group.Layer = drawing.EffectiveLayer()
 		group.MaterialInstance = drawing.Material
@@ -750,11 +795,8 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if target != nil {
 			device.BlitTargetsToRenderTarget(drawnPasses, target, view)
 		} else {
-			if view.Options.viewportDisplay() != nil {
-				device.blitViewTargets(drawnPasses, view)
-			} else {
-				device.BlitTargets(drawnPasses)
-			}
+			// Presentation also depends on the active camera in game windows.
+			device.blitViewTargets(drawnPasses, view)
 		}
 		clear(drawnPasses)
 		scratch.drawn = drawnPasses[:0]

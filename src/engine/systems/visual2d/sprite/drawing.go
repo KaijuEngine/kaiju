@@ -50,9 +50,8 @@ func NewDrawing(host *engine.Host, transform *matrix.Transform, texture *renderi
 	case *shader_data_registry.ShaderDataUnlit:
 		d.Color = matrix.ColorWhite()
 		d.UVs = matrix.Vec4{0, 0, 1, 1}
-		if material == assets.MaterialDefinitionSpriteOrdered {
-			d.UVs = quad.UVs
-		}
+	case *shader_data_registry.ShaderDataOrderedSprite:
+		d.UVs = quad.UVs
 	case *rendering.PropertyDrawInstance:
 		// Material Studio controls keep their declared defaults. Custom graphs
 		// sample the region through UV0 and opt into tint via vertex color.

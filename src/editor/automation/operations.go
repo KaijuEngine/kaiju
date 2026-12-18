@@ -25,6 +25,10 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.draw_order", session.Read, "kaiju.stage.draw_order{} lists sprites back to front including layer, group, order, Y and worldPosition. Add camera, width and height to inspect displayPosition after parallax and snapping.", compositionOperation),
+	table("stage.arrange", session.Edit, "kaiju.stage.arrange{ids={'A','B','C'},operation='distributeX'} aligns left, right, top, bottom, centerX, centerY or distributes equal gaps with distributeX or distributeY. Returns XY moves by entity ID. Measures authored bounds including children.", compositionOperation),
+	table("stage.snap", session.Edit, "kaiju.stage.snap{id='A',targets={'B'},edges=true,tolerance=0.1} snaps once. Enable centers, guidesX/Y, grid={1,1}, rotation step degrees or camera with width and height independently. Returns position, rotation and matched guides.", compositionOperation),
+	table("stage.framing", session.Read, "kaiju.stage.framing{camera='Frame',width=640,height=360} measures an orthographic camera in the XY plane, including its projected bounds and rendered position.", compositionOperation),
 	table("sprite.open", session.Read, "kaiju.sprite.open{id='Content/Hero.sprite'} returns the saved document, texture size and revision.", spriteOperation),
 	table("sprite.preview", session.Read, "kaiju.sprite.preview{id=asset,slice={mode='grid',cell={32,32}}} previews single, rect, grid or alpha slices, removed IDs and conflicts. Use texture and path instead of id to start a new document.", spriteOperation),
 	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice or regions. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),

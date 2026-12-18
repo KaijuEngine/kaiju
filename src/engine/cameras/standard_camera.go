@@ -32,6 +32,8 @@ type StandardCamera struct {
 	width            float32
 	height           float32
 	viewWidth        float32
+	presentation     Presentation
+	viewportLayout   func(float32, float32) (float32, float32, Presentation)
 	viewHeight       float32
 	isOrthographic   bool
 	sizeIsViewSize   bool
@@ -138,7 +140,9 @@ func (c *StandardCamera) Resize(width, height float32) {
 // internally in the system and should not be called by the end-developer.
 func (c *StandardCamera) ViewportChanged(width, height float32) {
 	defer tracing.NewRegion("StandardCamera.ViewportChanged").End()
-	if c.sizeIsViewSize {
+	if c.viewportLayout != nil {
+		c.width, c.height, c.presentation = c.viewportLayout(width, height)
+	} else if c.sizeIsViewSize {
 		c.width = width
 		c.height = height
 	}
@@ -292,6 +296,9 @@ func (c *StandardCamera) FarPlane() float32 { return c.farPlane }
 func (c *StandardCamera) IsOrthographic() bool { return c.isOrthographic }
 
 func (c *StandardCamera) Viewport() matrix.Vec4 {
+	if area := c.presentation.Area; area[2] > 0 && area[3] > 0 {
+		return area
+	}
 	return matrix.NewVec4(0, 0, c.viewWidth, c.viewHeight)
 }
 
@@ -399,8 +406,9 @@ func (c *StandardCamera) updateFrustum() {
 
 func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.Vec3) geometry.Ray {
 	defer tracing.NewRegion("StandardCamera.internalRayCast").End()
-	x := (2.0*cursorPosition.X())/c.viewWidth - 1.0
-	y := 1.0 - (2.0*cursorPosition.Y())/c.viewHeight
+	vp := c.Viewport()
+	x := 2*(cursorPosition.X()-vp[0])/vp[2] - 1
+	y := 1 - 2*(cursorPosition.Y()-vp[1])/vp[3]
 	var origin, direction matrix.Vec3
 	if !c.isOrthographic {
 		origin = pos

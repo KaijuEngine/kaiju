@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -88,6 +89,7 @@ func integrationScene2D(host *engine.Host) {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 			defer cancel()
+			capturePath := "preview.png"
 			call := func(tool string, args session.Args) any {
 				raw, err := json.Marshal(args)
 				if err != nil {
@@ -98,7 +100,7 @@ func integrationScene2D(host *engine.Host) {
 					panic(fmt.Errorf("%s: %w", raw, err))
 				}
 				if tool == "capture" {
-					if err := os.WriteFile(filepath.Join(root, "preview.png"), res.PNG, 0600); err != nil {
+					if err := os.WriteFile(filepath.Join(root, capturePath), res.PNG, 0600); err != nil {
 						panic(err)
 					}
 				} else if tool == "inspect" && args["query"] == "render.profile" {
@@ -113,13 +115,44 @@ func integrationScene2D(host *engine.Host) {
 				return res.Data
 			}
 			run := func(s string) { call("execute", session.Args{"script": s}) }
+			enter2D := func() {
+				ready := make(chan struct{})
+				host.RunOnMainThread(func() {
+					button, ok := stage.GetElementById("dimensionToggle")
+					if !ok {
+						panic("missing Stage dimension toggle")
+					}
+					if button.UI.ToButton().Label().Text() == "3D" {
+						button.UI.ExecuteEvent(ui.EventTypeClick)
+					}
+					host.RunAfterFrames(4, func() {
+						for _, id := range []string{"compose", "spriteOrderPanel"} {
+							if el, ok := stage.GetElementById(id); !ok || !el.UI.IsActive() {
+								panic("missing 2D control: " + id)
+							}
+						}
+						close(ready)
+					})
+				})
+				select {
+				case <-ctx.Done():
+					panic(ctx.Err())
+				case <-ready:
+				}
+			}
 			call("inspect", session.Args{"query": "session"})
 			run(`assert(kaiju.project.validate().valid)
     local s=kaiju.stage.current()
     assert(s:get("Beacon") and s:get("Frame").fields.IsMainCamera)`)
 			target, field := "Frame", "Width"
 			before, after := 16, 16
-			if filepath.Base(root) == "Sprites" {
+			scene := filepath.Base(root)
+			switch scene {
+			case "Illustration":
+				field, before, after = "Height", 9, 9
+			case "Pan":
+				field, before, after = "PixelsPerUnit", 20, 20
+			case "Sprites":
 				target, field = "Traveler", "Opacity"
 				before, after = 1, 1
 			}
@@ -135,12 +168,14 @@ func integrationScene2D(host *engine.Host) {
 				after = 20
 			case "fade":
 				after = 0
-			case "restore":
-				if field == "Opacity" {
-					before = 0
+			case "reframe":
+				if scene == "Pan" {
+					after = 16
 				} else {
-					before = 20
+					after = 12
 				}
+			case "restore":
+				before = map[string]int{"Opacity": 0, "Width": 20, "Height": 12, "PixelsPerUnit": 16}[field]
 			case "":
 			default:
 				panic("unknown inspector edit")
@@ -148,11 +183,11 @@ func integrationScene2D(host *engine.Host) {
 			done := make(chan struct{})
 			host.RunOnMainThread(func() {
 				list, ok := details.GetElementById("boundEntityDataList")
-				if !ok || len(list.Children) != 2 {
+				if !ok || len(list.Children) < 2 {
 					panic("expected inspector for " + target)
 				}
 				for _, row := range list.Children[1].Children[1].Children {
-					if row.Children[0].InnerLabel().Text() != field {
+					if strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", "") != field {
 						continue
 					}
 					input := row.Children[1].Children[0].UI.ToInput()
@@ -179,17 +214,39 @@ func integrationScene2D(host *engine.Host) {
 			run("kaiju.viewport.camera{width=640,height=360}")
 			call("capture", session.Args{"target": "camera_preview", "settle": 5})
 			call("inspect", session.Args{"query": "render.profile", "params": session.Args{"frames": 8}})
-			if filepath.Base(root) == "Sprites" && os.Getenv("KAIJU_SCENE2D_EDIT") == "" {
+			if scene == "Pan" || scene == "Illustration" {
+				// Measure the camera using the current in-memory Stage, then render
+				// the same saved pose at a different aspect ratio without changing it.
+				w, h := 480, 360
+				if scene == "Pan" {
+					w, h = 800, 480
+				}
+				run(fmt.Sprintf(`local options={camera="Frame",width=%d,height=%d}
+ local f=kaiju.stage.framing(options)
+ assert(f.max[1]>f.min[1] and f.viewport[3]>0)
+ local order=kaiju.stage.draw_order(options)
+ assert(order[1].name=="Sky" and order[4].name=="Guide")
+ assert(math.abs(order[2].worldPosition[1]+3.337)<.0001)`, w, h))
+				run(fmt.Sprintf("kaiju.viewport.camera{width=%d,height=%d}", w, h))
+				capturePath = "aspect.png"
+				call("capture", session.Args{"target": "camera_preview", "settle": 5})
+				if os.Getenv("KAIJU_SCENE2D_EDIT") == "" {
+					enter2D()
+					capturePath = "editor.png"
+					call("capture", session.Args{"target": "editor", "settle": 5})
+					run(`local moved=kaiju.stage.snap{id="Traveler",guidesX={-3.33},tolerance=.01}
+ assert(moved.active[1] and math.abs(moved.position[1]+3.33)<.0001)`)
+					run("kaiju.history.undo()")
+					run(`local order=kaiju.stage.draw_order{}
+ assert(math.abs(order[2].worldPosition[1]+3.337)<.0001)
+ assert(kaiju.project.validate().valid)`)
+				}
+			}
+			if scene == "Sprites" && os.Getenv("KAIJU_SCENE2D_EDIT") == "" {
+				enter2D()
 				dropped := make(chan string, 1)
 				host.RunOnMainThread(func() {
-					button, ok := stage.GetElementById("dimensionToggle")
-					if !ok {
-						panic("missing Stage dimension toggle")
-					}
-					if button.UI.ToButton().Label().Text() == "3D" {
-						button.UI.ExecuteEvent(ui.EventTypeClick)
-					}
-					host.RunAfterFrames(4, func() { dropped <- dropSceneSprites(host, shelf) })
+					dropped <- dropSceneSprites(host, shelf)
 				})
 				select {
 				case <-ctx.Done():

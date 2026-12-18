@@ -1,7 +1,7 @@
 # 2D reference scenes
 
-`TestScene2D` creates fresh Story, Pixel, Mixed and Sprites projects. Its
-input is [create.lua](create.lua), shared by editor and game checks. Projects
+`TestScene2D` creates six fresh projects from [create.lua](create.lua) and
+[compose.lua](compose.lua), shared by editor and game checks. Projects
 use the checkout as a custom SDK. Run from the repository root on a desktop
 with Vulkan. The test opens editor and game windows and keeps the generated
 projects under a unique `.cache/scene2d-*/` directory. It never overwrites an
@@ -18,6 +18,9 @@ Set-Location ..
 .\kaiju-phase0.exe -integrationtest=automation-editor
 .\kaiju-phase0.exe -integrationtest=sprite-workspace
 .\kaiju-phase0.exe -integrationtest=sprite-renderer
+.\kaiju-phase0.exe -integrationtest=stage-composition
+.\kaiju-phase0.exe -integrationtest=sprite-layers
+.\kaiju-phase0.exe -integrationtest=sprite-sorting
 ```
 
 Use `-run '^TestScene2D$/^Pixel$'` to isolate one fixture. With the editor
@@ -33,6 +36,8 @@ the current directory.
 | Pixel | `Content/Pixel.stage` | A grid with negative coordinates, a gap, a raised ledge and a small walker preserves sharp pixel edges. |
 | Mixed | `Content/Mixed.stage` | The foreground rail crosses a rotated block and a sphere in front of the flat backdrop. |
 | Sprites | `Content/Sprites.stage` | A raw harbor background, flipped character and second region of `Content/Lights.sprite` share the camera frame. |
+| Illustration | `Content/Illustration.stage` | Continuous placement at 16:9 and 4:3 with a fixed camera height. |
+| Pan | `Content/Pan.stage` | A moving camera, repeating sky, fixed light and camera-relative light share a 320 × 180 pixel frame. |
 
 The first three scenes use editable stock primitives. Sprites uses three
 independent Sprite Renderers and a camera. All use stock materials. Keep the
@@ -47,6 +52,25 @@ coat must disappear against the water in the faded state and return in
 the baseline. After capture the test expands the shelf and drags both a
 raw texture and the first region onto Stage. It checks both bindings and
 live validation, then discards those two extra entities.
+
+Use `-run '^TestScene2D$/^(Illustration|Pan)$'` for Gate 2. Both scenes
+use the same camera path. Illustration uses higher resolution artwork
+with linear filtering. Pan uses the small sprites with nearest filtering.
+The editor changes camera Height from 9 to 12 in Illustration and Pixels
+Per Unit from 20 to 16 in Pan. It saves, reopens and restores each value,
+then saves and reopens again. [composition_play.lua](composition_play.lua)
+checks the edited and restored camera in Play. Compare `preview.png` against
+`baseline/framing.png` and `aspect.png` against `baseline/aspect.png`.
+The second size is 480 × 360 for Illustration and 800 × 480 for Pan.
+The temporary edit's game frames are in `reframed/`. The final editor
+capture is `editor.png`. An in-memory snap and undo check follows capture.
+
+Both timelines seek to 0.01, 0.06 and 1 second. Illustration preserves each
+fractional displacement in the view matrix. For Pan, check `subpixel.png`,
+`pixel.png` and `moving.png` against `framing.png`. At 2× scale the world
+light must move left by 0, 2 and 40 output pixels. The camera-relative
+light stays put. The sun moves 20 pixels in one second. At 800 × 480 the
+640 × 360 image stays centered with black bars on all four edges.
 
 Each run validates the blank project, creates the Stage, reads it in a live
 editor, checks `project.validate`, inspects a component field, captures

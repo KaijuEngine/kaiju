@@ -2,40 +2,16 @@ package authoring
 
 import (
 	"errors"
-	"fmt"
 
-	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/visual2d/sprite"
 	renderer "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
 func (d *Document) SpriteSettings(b stages.EntityDataBinding) (renderer.SpriteRendererEntityData, error) {
-	var zero renderer.SpriteRendererEntityData
-	if b.RegistraionKey != renderer.BindingKey() {
-		return zero, errors.New("expected sprite renderer binding")
-	}
-	schema, t, err := d.componentLayout("sprite")
-	if err != nil {
-		return zero, err
-	}
-	fields, err := schema.Migrate(b.Version, b.Fields)
-	if err != nil {
-		return zero, err
-	}
-	instance, err := go_binding.DefaultsFor(schema, t)
-	if err != nil {
-		return zero, err
-	}
-	for name, value := range fields {
-		field := go_binding.FieldValue(instance, name)
-		if err := engine.TrySetEntityDataValue(field, value); err != nil {
-			return zero, fmt.Errorf("sprite.%s: %w", name, err)
-		}
-	}
-	return instance.Interface().(renderer.SpriteRendererEntityData), nil
+	return componentSettings[renderer.SpriteRendererEntityData](d, b, "sprite")
 }
 
 // SpriteGeometry builds the same local quad as the live renderer, reading
@@ -49,6 +25,16 @@ type SpriteSurface struct {
 	Vertices          []rendering.Vertex
 	Indices           []uint32
 	Texture, Material string
+	Settings          renderer.SpriteRendererEntityData
+	SourcePPU         matrix.Float
+}
+
+func (d *Document) spriteBytes(id string) ([]byte, error) {
+	cc, err := d.asset(id, "Sprite")
+	if err != nil {
+		return nil, err
+	}
+	return readSprite(d.Files, cc.Path, cc.Id())
 }
 
 func (d *Document) SpriteSurface(b stages.EntityDataBinding) (SpriteSurface, error) {
@@ -59,13 +45,7 @@ func (d *Document) SpriteSurface(b stages.EntityDataBinding) (SpriteSurface, err
 	if d.Cache == nil || d.Files == nil {
 		return SpriteSurface{}, errors.New("sprite requires a project filesystem")
 	}
-	doc, err := s.Source(func(id string) ([]byte, error) {
-		cc, err := d.asset(id, "Sprite")
-		if err != nil {
-			return nil, err
-		}
-		return readSprite(d.Files, cc.Path, cc.Id())
-	})
+	doc, err := s.Source(d.spriteBytes)
 	if err != nil {
 		return SpriteSurface{}, err
 	}
@@ -80,5 +60,5 @@ func (d *Document) SpriteSurface(b stages.EntityDataBinding) (SpriteSurface, err
 	color := s.Tint
 	color[3] *= s.Opacity
 	vertices, indices := sprite.QuadData(q, color)
-	return SpriteSurface{vertices, indices, doc.Texture, string(s.Material)}, nil
+	return SpriteSurface{vertices, indices, doc.Texture, string(s.Material), s, doc.PixelsPerUnit}, nil
 }

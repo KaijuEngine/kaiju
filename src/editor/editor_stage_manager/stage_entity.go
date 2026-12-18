@@ -29,6 +29,8 @@ type StageEntity struct {
 	pendingBindings []stages.EntityDataBinding
 	isDeleted       bool
 	isLocked        bool
+	spritePreview   *rendering.Drawing
+	isolatedOut     bool
 }
 
 func EntityToStageEntity(e *engine.Entity) *StageEntity {

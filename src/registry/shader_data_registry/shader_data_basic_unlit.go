@@ -15,12 +15,26 @@ import (
 
 func init() {
 	register(func() rendering.DrawInstance {
+		return &ShaderDataOrderedSprite{ShaderDataBase: rendering.NewShaderDataBase(), Repeat: matrix.Vec4{1, 1, 0, 0}}
+	}, "sprite_ordered")
+	register(func() rendering.DrawInstance {
 		return &ShaderDataUnlit{
 			ShaderDataBase: rendering.NewShaderDataBase(),
 			Color:          matrix.ColorWhite(),
 		}
 	}, "unlit", "unlit_transparent")
 }
+
+// The ordered variant uses vertex color for tint. The unlit instance color
+// slot instead carries per-view tile counts for the repeating background.
+type ShaderDataOrderedSprite struct {
+	rendering.ShaderDataBase
+	Repeat matrix.Vec4
+	UVs    matrix.Vec4
+	Flags  StandardShaderDataFlags
+}
+
+func (ShaderDataOrderedSprite) Size() int { return ShaderDataUnlit{}.Size() }
 
 type ShaderDataUnlit struct {
 	rendering.ShaderDataBase `visible:"false"`

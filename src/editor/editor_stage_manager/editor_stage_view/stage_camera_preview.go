@@ -8,7 +8,6 @@ package editor_stage_view
 
 import (
 	"log/slog"
-	"math"
 	"runtime"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -45,13 +44,16 @@ type stageCameraPreview struct {
 // CameraPreviewStatus describes a resolved editor view, never a runtime override
 // from game code. Width and height are render target pixels.
 type CameraPreviewStatus struct {
-	Pinned    bool   `json:"pinned"`
-	Source    string `json:"source"`
-	Entity    string `json:"entity,omitempty"`
-	Name      string `json:"name,omitempty"`
-	MainCount int    `json:"mainCount"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
+	Pinned      bool        `json:"pinned"`
+	Source      string      `json:"source"`
+	Entity      string      `json:"entity,omitempty"`
+	Name        string      `json:"name,omitempty"`
+	MainCount   int         `json:"mainCount"`
+	Width       int         `json:"width"`
+	Height      int         `json:"height"`
+	Viewport    matrix.Vec4 `json:"viewport"` // normalized image rectangle
+	SafeArea    float32     `json:"safeArea,omitempty"`
+	FrameGuides bool        `json:"frameGuides,omitempty"`
 }
 
 // CameraPreviewRenderView is available only while Stage renders the inset.
@@ -142,6 +144,14 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 	status := CameraPreviewStatus{Pinned: p.pinnedWidth > 0, Source: "default", MainCount: count, Width: targetWidth, Height: targetHeight}
 	if entity != nil {
 		status.Entity, status.Name = entity.StageData.Description.Id, entity.Name()
+		c := editor_stage_manager.CameraSettings(data)
+		if c.Type == engine_entity_data_camera.CameraTypeOrthographic {
+			status.SafeArea, status.FrameGuides = c.SafeArea, c.FrameGuides
+			status.Viewport = c.Framing(projectionWidth, projectionHeight).Viewport
+			for i := range status.Viewport {
+				status.Viewport[i] /= [2]float32{projectionWidth, projectionHeight}[i%2]
+			}
+		}
 		status.Source = "selection"
 		if status.Pinned {
 			status.Source = "main"
@@ -181,7 +191,16 @@ func (v *StageView) cameraPreviewProjectionSize(data *entity_data_binding.Entity
 	if v.host != nil && v.host.Window != nil {
 		w, h = float32(v.host.Window.Width()), float32(v.host.Window.Height())
 	}
-	return previewSettings(data).ProjectionSize(w, h)
+	c := editor_stage_manager.CameraSettings(data)
+	if c.Type == engine_entity_data_camera.CameraTypeOrthographic {
+		if c.ReferenceWidth > 0 && c.ReferenceHeight > 0 {
+			return float32(c.ReferenceWidth), float32(c.ReferenceHeight)
+		}
+		if c.FitMode != 0 || c.PixelPerfect {
+			return w, h
+		}
+	}
+	return c.ProjectionSize(w, h)
 }
 
 func cameraPreviewDisplaySize(width, height float32) (float32, float32) {
@@ -250,23 +269,8 @@ func cameraPreviewCameraFromBinding(entity *editor_stage_manager.StageEntity, da
 	if entity == nil {
 		return cameras.NewDefaultCamera(width, height)
 	}
-	c := previewSettings(data)
+	c := editor_stage_manager.CameraSettings(data)
 	return c.NewCamera(&entity.Transform, width, height)
-}
-
-func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_data_camera.CameraEntityData {
-	c := engine_entity_data_camera.NewCameraDataBinding()
-	if data == nil {
-		return c
-	}
-	c.Width = cameraPreviewFieldFloat(data, "Width", 0)
-	c.Height = cameraPreviewFieldFloat(data, "Height", 0)
-	c.FOV = cameraPreviewFieldFloat(data, "FOV", 60)
-	c.NearPlane = cameraPreviewFieldFloat(data, "NearPlane", .01)
-	c.FarPlane = cameraPreviewFieldFloat(data, "FarPlane", 500)
-	c.Type = engine_entity_data_camera.CameraType(cameraPreviewFieldInt(data, "Type", 0))
-	c.FitViewport, _ = data.FieldValueByName("FitViewport").(bool)
-	return c
 }
 
 // PinCameraPreview follows the main camera, falling back to the engine camera.
@@ -287,6 +291,9 @@ func (v *StageView) CameraPreviewSize() (int, int) {
 func (v *StageView) CameraPreviewAspect() float32 {
 	if w, h := v.CameraPreviewSize(); w > 0 {
 		return float32(w) / float32(h)
+	}
+	if s := v.cameraPreview.status; s.Viewport[2] > 0 && s.Height > 0 {
+		return float32(s.Width) / float32(s.Height)
 	}
 	if c := v.cameraPreview.camera; c != nil {
 		return c.Width() / c.Height()
@@ -330,46 +337,4 @@ func (v *StageView) hideCameraPreview() {
 	v.cameraPreview.texture = nil
 	v.cameraPreview.camera = nil
 	v.cameraPreview.status = CameraPreviewStatus{Source: "none"}
-}
-
-func cameraPreviewFieldFloat(data *entity_data_binding.EntityDataEntry, name string, fallback matrix.Float) matrix.Float {
-	if data == nil {
-		return fallback
-	}
-	switch v := data.FieldValueByName(name).(type) {
-	case float32:
-		if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
-			return fallback
-		}
-		return matrix.Float(v)
-	case float64:
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			return fallback
-		}
-		return matrix.Float(v)
-	default:
-		return fallback
-	}
-}
-
-func cameraPreviewFieldInt(data *entity_data_binding.EntityDataEntry, name string, fallback int) int {
-	if data == nil {
-		return fallback
-	}
-	switch v := data.FieldValueByName(name).(type) {
-	case engine_entity_data_camera.CameraType:
-		return int(v)
-	case int:
-		return v
-	case int8:
-		return int(v)
-	case int16:
-		return int(v)
-	case int32:
-		return int(v)
-	case int64:
-		return int(v)
-	default:
-		return fallback
-	}
 }

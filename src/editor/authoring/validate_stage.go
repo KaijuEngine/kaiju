@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
+	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/rendering"
 )
 
@@ -108,6 +109,12 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		}
 		if err := engine.TrySetEntityDataValue(dst, value); err != nil {
 			v.issue(loc, "component.field", "%v", err)
+		}
+	}
+	if cam, ok := instance.Interface().(camera.CameraEntityData); ok {
+		if err := cam.ValidateFraming(); err != nil {
+			loc.Field = ""
+			v.issue(loc, "camera.framing", "%v", err)
 		}
 	}
 	for _, f := range schema.Fields {

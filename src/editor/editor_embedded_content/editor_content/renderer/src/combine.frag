@@ -6,6 +6,7 @@
 
 layout(location = 0) in vec4 fragColor;
 layout(location = 1) in vec2 fragTexCoords;
+layout(location = 2) flat in vec4 cameraArea;
 
 // Color, position, normal, optional signed pixel offsets
 #ifdef VFX_DISTORTION
@@ -33,13 +34,23 @@ vec3 cascadeTint(vec4 p) {
 void main() {
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
+	vec2 uv = fragTexCoords;
+	vec2 sourcePixel = gl_FragCoord.xy;
+	if (fragColor.a > 1.5) {
+		uv = (uv - cameraArea.xy) / cameraArea.zw;
+		if (any(lessThan(uv, vec2(0))) || any(greaterThanEqual(uv, vec2(1)))) {
+			outColor = vec4(0,0,0,1);
+			return;
+		}
+		sourcePixel = uv * vec2(gBufferMax + 1);
+		texel = clamp(ivec2(sourcePixel), ivec2(0), gBufferMax);
+	}
 #ifdef VFX_DISTORTION
 	// Sample the scene after temporal resolve. Keep the G-buffer, indirect
 	// lighting and sky ray aligned. Never displace UI or editor overlays.
-	vec2 uv = fragTexCoords;
 	if (fragColor.a > 1.5) {
 		vec2 offset = texelFetch(textures[3], sceneTexel(texel), 0).rg;
-		vec2 pixel = clamp(gl_FragCoord.xy + clamp(offset, -64., 64.),
+		vec2 pixel = clamp(sourcePixel + clamp(offset, -64., 64.),
 		                   vec2(.5), vec2(gBufferMax) + .5);
 		texel = ivec2(pixel);
 		uv = pixel / vec2(gBufferMax + 1);
@@ -63,11 +74,7 @@ void main() {
 #ifdef KAIJU_VIEWPORT_DISPLAY
 	if (viewportScale.w > 0.0) outlineAlpha = 0.0;
 #endif
-#ifdef VFX_DISTORTION
-	vec4 sceneColor = texture(textures[0], uv);
-#else
-	vec4 sceneColor = texture(textures[0], fragTexCoords);
-#endif
+	vec4 sceneColor = fragColor.a > 2.5 ? texelFetch(textures[0], sceneTexel(texel), 0) : texture(textures[0], uv);
 	if (fragColor.a < 0.0) {
 		outColor = sceneColor.a > 0.0 ? vec4(sceneColor.rgb/sceneColor.a,sceneColor.a) : vec4(0.0);
 		return;
@@ -75,7 +82,7 @@ void main() {
 	if (fragColor.a > 1.5) {
 		if (postLens.w > 0.0) {
 			// The camera chain selects the completed display image by slot.
-			ivec2 dst = ivec2(gl_FragCoord.xy);
+			ivec2 dst = ivec2(sourcePixel);
 			int i = 2 * ((dst.y + (int(postLens.w)-1)*(gBufferMax.y+1)) * (gBufferMax.x+1) + dst.x);
 			sceneColor = vec4(unpackHalf2x16(postData[i]), unpackHalf2x16(postData[i+1]).x, 1.0);
 		} else {
@@ -91,9 +98,6 @@ void main() {
 				outColor = vec4(vec3(1.0-shade),1.0);
 				return;
 			}
-#ifndef VFX_DISTORTION
-			vec2 uv = gl_FragCoord.xy / vec2(gBufferMax + 1);
-#endif
 			sceneColor.rgb = resolveCamera(sceneColor, centerPos, texel, gBufferMax, uv);
 			if (sceneSky.w > 0.0) sceneColor.a = 1.0;
 		}

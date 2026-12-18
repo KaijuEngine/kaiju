@@ -48,6 +48,7 @@ type StageView struct {
 	transformMan     TransformationManager
 	toolOwner        ViewportToolOwner
 	interactive      interactiveSession
+	composition      compositionTool
 	stageViewports   []stageRenderViewport
 	cameraPreview    stageCameraPreview
 	activeViewport   int
@@ -59,6 +60,8 @@ type StageView struct {
 		options rendering.RenderViewOptions
 		active  bool
 	}
+
+	OnCompositionPivotEdited func()
 }
 
 type ViewportToolOwner interface {

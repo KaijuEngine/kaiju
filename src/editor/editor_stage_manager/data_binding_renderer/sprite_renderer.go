@@ -12,6 +12,8 @@ import (
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/systems/visual2d/sprite"
 	renderer "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
@@ -56,7 +58,7 @@ func (r spriteRenderer) Attached(host *engine.Host, m *editor_stage_manager.Stag
 	r[e] = p
 	p.activate = e.OnActivate.Add(func() {
 		if p.draw.IsValid() {
-			p.draw.ShaderData.Activate()
+			m.SetSpritePreview(e, &p.draw)
 		}
 	})
 	p.deactivate = e.OnDeactivate.Add(func() {
@@ -69,6 +71,7 @@ func (r spriteRenderer) Attached(host *engine.Host, m *editor_stage_manager.Stag
 }
 
 func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEntity) {
+	p.manager.SetSpritePreview(e, nil)
 	if p.pick != nil && p.pick == e.StageData.PickingShaderData {
 		p.manager.ClearPickingDrawing(e)
 	}
@@ -111,9 +114,7 @@ func (r spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.StageE
 		return
 	}
 	p.draw = draw
-	if !e.IsActive() {
-		draw.ShaderData.Deactivate()
-	}
+	p.manager.SetSpritePreview(e, &p.draw)
 	host.Drawings.AddDrawing(draw)
 	// Keep generated geometry out of the entity's authored mesh and shader
 	// fields. The ordinary mesh owns picking when both surfaces are present.
@@ -135,11 +136,54 @@ func (r spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.StageE
 	order := *draw.Order
 	order.FrontFirst = true
 	pick.Order = &order
+	pick.ViewModel = draw.ViewModel
 	p.pick, e.StageData.PickingShaderData = sd, sd
-	if !e.IsActive() {
+	if !e.IsActive() || e.IsIsolatedOut() || e.IsLocked() {
 		sd.Deactivate()
 	}
 	host.Drawings.AddDrawing(pick)
+}
+
+func SpriteOrder(e *editor_stage_manager.StageEntity) (rendering.DrawOrder, bool) {
+	p := stageSprites[e]
+	if p == nil || p.draw.Order == nil {
+		return rendering.DrawOrder{}, false
+	}
+	order := *p.draw.Order
+	order.UpdateY(e.Transform.WorldMatrix())
+	return order, true
+}
+
+func SpriteDisplayMatrix(e *editor_stage_manager.StageEntity, camera any) matrix.Mat4 {
+	model := e.Transform.WorldMatrix()
+	if p := stageSprites[e]; p != nil && p.draw.ViewModel != nil {
+		return p.draw.ViewModel(model, camera, &shader_data_registry.ShaderDataOrderedSprite{})
+	}
+	return model
+}
+
+func SpritePivotMatrix(e *editor_stage_manager.StageEntity, camera any) matrix.Mat4 {
+	model := e.Transform.WorldMatrix()
+	if p := stageSprites[e]; p != nil && p.draw.ViewModel != nil {
+		return p.draw.ViewModel(model, camera, nil)
+	}
+	return model
+}
+
+// SpriteHitUV maps a normalized position in the displayed quad back to the
+// individual tile. Apply the region's flip and texture offset afterwards.
+func SpriteHitUV(e *editor_stage_manager.StageEntity, camera any, uv matrix.Vec2) matrix.Vec2 {
+	if p := stageSprites[e]; p != nil && p.draw.ViewModel != nil {
+		var data shader_data_registry.ShaderDataOrderedSprite
+		p.draw.ViewModel(e.Transform.WorldMatrix(), camera, &data)
+		for i := range 2 {
+			if n := data.Repeat[i]; n > 1 {
+				t := uv[i] * n
+				uv[i] = t - matrix.Floor(t)
+			}
+		}
+	}
+	return uv
 }
 
 func ReloadSprites(host *engine.Host, m *editor_stage_manager.StageManager, id string) {

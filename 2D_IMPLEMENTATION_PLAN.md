@@ -143,19 +143,36 @@ Traveler's Opacity changed in Details from 1 to 0 and back to 1 across saves and
 
 ### 2A · Stage composition · Needs 0B, 1A
 
-- [ ] **2A.1** Add rectangle selection, resize and pivot handles, edge and center alignment, equal distribution, overlap cycling and optional alpha-aware picking.
-- [ ] **2A.2** Add guides and independent snapping to edges, centers, camera bounds, rotations and grids. Preserve unrestricted positioning.
-- [ ] **2A.3** Implement named sorting layers, groups, optional Y sorting and sort origins. Support locking, isolation and draw order inspection.
+- [x] **2A.1** Add rectangle selection, resize and pivot handles, edge and center alignment, equal distribution, overlap cycling and optional alpha-aware picking.
+- [x] **2A.2** Add guides and independent snapping to edges, centers, camera bounds, rotations and grids. Preserve unrestricted positioning.
+- [x] **2A.3** Implement named sorting layers, groups, optional Y sorting and sort origins. Support locking, isolation and draw order inspection.
 
 ### 2B · Cameras and backgrounds · Needs 0A, 0D
 
-- [ ] **2B.1** Extend the [orthographic camera](src/engine_entity_data/engine_entity_data_camera/camera_entity_data.go) with reference size, fit policies, aspect previews, safe areas and framing guides.
-- [ ] **2B.2** Add optional pixel-perfect projection, integer scaling, overscan, letterboxing and independent camera and sprite snapping. Keep simulation transforms continuous.
-- [ ] **2B.3** Add editable parallax, repeating backgrounds and camera-relative placement. Test camera motion and resizing across aspect ratios.
+- [x] **2B.1** Extend the [orthographic camera](src/engine_entity_data/engine_entity_data_camera/camera_entity_data.go) with reference size, fit policies, aspect previews, safe areas and framing guides.
+- [x] **2B.2** Add optional pixel-perfect projection, integer scaling, overscan, letterboxing and independent camera and sprite snapping. Keep simulation transforms continuous.
+- [x] **2B.3** Add editable parallax, repeating backgrounds and camera-relative placement. Test camera motion and resizing across aspect ratios.
 
 ### Phase acceptance
 
-- [ ] **Gate 2** — Compare an illustrated composition at multiple aspect ratios with a moving pixel-art scene. Verify smooth freeform placement and stable pixel alignment.
+- [x] **Gate 2** — Compare an illustrated composition at multiple aspect ratios with a moving pixel-art scene. Verify smooth freeform placement and stable pixel alignment.
+
+#### Phase 2 evidence
+
+- **2A.1–2** — [Compose in Stage](docs/editor/stage_composition.md) appears in 2D view. [Vulkan input checks](src/integration_testing/integration_test_stage_composition.go) exercised the toolbar, rectangle selection, overlap cycling, alpha picking, resize, pivot, alignment, undo, guides and rotation and camera snapping. The test invokes menu choices through shared callbacks. [Layout tests](src/editor/composition/) cover equal gaps and independent snapping. Alpha picking reads source pixels and falls back to the rectangle if decoding fails.
+- **2A.3** — [Layer controls](docs/editor/stage.md#sprite-layers-and-draw-order) and [live menu tests](src/integration_testing/integration_test_sprite_layers.go) cover order inspection, lock, undo, redo and isolation. Locks persist on existing members. Isolation is temporary. [GPU picking and sorting](src/integration_testing/integration_test_sprite_sorting.go) tracked moving sprites and excluded locked or hidden ones.
+- **2B.1–2** — [Camera controls](docs/engine/camera2d.md) and [framing tests](src/engine_entity_data/engine_entity_data_camera/framing_test.go) cover reference sizes, aspect policies, paused resizes, snapping and overscan. [Vulkan checks](src/editor/automation/camera_framing_test.go) sampled both sides of all four letterbox edges in production and geometry captures. Safe area and thirds guides remain in Stage. [Automation tests](src/editor/automation/composition_test.go) check headless and attached layout operations, locks and rollback.
+- **2B.3** — With one world unit of camera travel, the world light moved 40 output pixels, the repeating sky moved 20 and the camera-relative light stayed fixed. Repetition uses the default sprite material. Stage bounds describe one tile.
+- **Gate 2** — [All six reference projects](src/integration_testing/testdata/scene2d/README.md) passed on Windows Vulkan. The new `Content/Illustration.stage` and `Content/Pan.stage` each have five entities, six components and **0/0** editable/total project materials. All surfaces use stock materials. Blank projects, live Stage and reopened files passed validation. No authoring exceptions.
+
+In Details, changed Illustration Height from 9 to 12 and Pan Pixels Per Unit from 20 to 16. Saved, reopened, restored each value, saved and reopened again. Play confirmed both projections. [The same camera path](src/integration_testing/testdata/scene2d/composition_play.lua) preserved the simulation positions 0.01, 0.06 and 1. Illustration showed those fractional displacements. Pan displayed 0, 0.05 and 1 with integer scaling. The 800 × 480 production capture kept the 640 × 360 picture centered.
+
+| Scene | Output sizes | Editor vs Play RMS, edited | RMS, restored |
+| --- | --- | --- | --- |
+| Illustration | 640 × 360 and 480 × 360 | 0.00507 and 0.00501 | 0.00614 and 0.00634 |
+| Pan | 640 × 360 and 800 × 480 | 0.01250 and 0.01232 | 0.00265 and 0.00174 |
+
+Local evidence is in `.cache/scene2d-1655607828/` under each scene, including `editor.png`, `preview.png`, `aspect.png`, the Play checkpoints and `Pan/production.png`. The Compose test writes `.cache/integration_test_stage_composition.png`.
 
 ## Phase 3 — Scalable and layered artwork
 

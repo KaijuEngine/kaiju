@@ -24,7 +24,8 @@ void main() {
     vec2 center = spriteUVs.xy + 0.5 * spriteUVs.zw;
     center.y = 1.0 - center.y;
     vec2 extent = max(vec2(0.0), 0.5 * (abs(spriteUVs.zw) - 1.0 / vec2(textureSize(textures[0], 0))));
-    vec2 uv = clamp(fragTexCoords, center - extent, center + extent);
+    vec2 uv = center + (fract((fragTexCoords - center) / abs(spriteUVs.zw) + 0.5) - 0.5) * abs(spriteUVs.zw);
+    uv = clamp(uv, center - extent, center + extent);
     vec4 unWeightedColor = textureLod(textures[0], uv, 0.0) * fragColor;
     if (unWeightedColor.a < 0.001) discard;
     processGBuffer(normalize(fragNormal));

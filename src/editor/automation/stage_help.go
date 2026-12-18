@@ -38,9 +38,12 @@ func stageHelp(query string) []Args {
 			spec["notes"] = "Use an imported Music asset. An empty Trigger starts playback on load. Search help for assets.plan_import and assets.import for new clips."
 		case "effect":
 			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect."
+		case "camera":
+			example = "return s:create('camera',{name='Frame',fields={Type=1,IsMainCamera=true,ReferenceWidth=320,ReferenceHeight=180,PixelsPerUnit=20,FitMode=5,PixelPerfect=true,IntegerScale=true}})"
+			spec["notes"] = "Orthographic FitMode values are 0 legacy, 1 expand, 2 preserve height, 3 preserve width, 4 crop and 5 letterbox. Inspect stage.framing at the intended output size."
 		case "sprite":
 			example = "return s:create('sprite',{name='Portrait',fields={Sprite=kaiju.params().asset,Region=kaiju.params().region}})"
-			spec["notes"] = "Use a sprite document and stable region ID, or Texture for a whole image."
+			spec["notes"] = "Use a sprite document and stable region ID, or Texture for a whole image. Set LayerName, SortingGroup and SortY to control overlap. Parallax defaults to {1,1} for world placement."
 		}
 		if strings.EqualFold(query, kind) {
 			options := entityOptions()

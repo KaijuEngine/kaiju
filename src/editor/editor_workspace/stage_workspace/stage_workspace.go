@@ -92,6 +92,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		"previewView":      w.previewView,
 		"leaveView":        w.leaveView,
 		"toggleDimension":  w.toggleDimension,
+		"compose":          func(*document.Element) { w.stageView.BeginComposition(w.compositionMenu) },
 		"dismissWelcome":   func(*document.Element) { w.removeFtde() },
 		"openContent":      func(*document.Element) { w.removeFtde(); w.ed.SelectWorkspace("content") },
 		"toggleSplit":      func(*document.Element) { w.ToggleViewportSplitFocus() },
@@ -117,6 +118,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	}
 	w.toolbar, _ = w.Doc.GetElementById("stageToolbar")
 	w.toolUI.init(w)
+	w.initSpriteOrderPanel()
 	if err := w.DisplayPanel.Init(ed, &w.UiMan, w.viewElement("stageDisplay"), false); err != nil {
 		w.destroyPanelDocuments()
 		w.CommonShutdown()
@@ -130,6 +132,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.contentUI.setup(w, w.ed.Events())
 	w.hierarchyUI.setup(w)
 	w.detailsUI.setup(w)
+	w.stageView.OnCompositionPivotEdited = w.detailsUI.reloadTargetedValues
 	// Subscribe to cross-workspace requests. The content workspace publishes
 	// OnRequestOpenStage when the user picks a stage asset; we open it and
 	// switch ourselves active.
@@ -224,6 +227,7 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 func (w *StageWorkspace) Shutdown() {
 	if w.stageView != nil {
 		w.stageView.StopInteractiveTool()
+		w.stageView.OnCompositionPivotEdited = nil
 		w.toolUI.sync(w)
 	}
 	w.tooltips.Hide()
@@ -513,6 +517,18 @@ func (w *StageWorkspace) updateToolbar() {
 	}
 	active := w.stageView.TransformToolState()
 	tool := w.stageView.InteractiveToolLabel()
+	flat := w.stageView.Camera().Mode() == editor_controls.EditorCameraMode2d
+	if kind, ok := w.stageView.ActiveViewportKind(); ok && kind == editor_stage_view.StageViewportPerspective {
+		label := w.viewElement("dimensionToggle").UI.ToButton().Label()
+		if mode := w.stageView.Camera().ModeString(); label.Text() != mode {
+			label.SetText(mode)
+		}
+	}
+	w.viewElement("compose").UI.SetVisibility(flat && tool == "")
+	w.viewElement("spriteOrderPanel").UI.SetVisibility(flat)
+	if _, isolated := w.stageView.Manager().IsolatedSpriteLayer(); isolated && !flat {
+		w.stageView.Manager().IsolateSpriteLayer(nil)
+	}
 	if stop, found := w.Doc.GetElementById("viewportToolStop"); found {
 		if stop.HasClass("active") != (tool != "") {
 			if tool != "" {

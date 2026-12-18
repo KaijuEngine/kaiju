@@ -71,6 +71,16 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{id, field("min", "number[]"), field("max", "number[]"), field("center", "number[]"), field("size", "number[]")}
 		d.Defaults = session.Args{"descendants": true}
 		d.Example = "return kaiju.stage.bounds{id=kaiju.params().id}"
+	case "stage.framing":
+		d.ResultFields = []luaField{id, field("position", "number[]"), field("min", "number[]"), field("max", "number[]"), field("viewport", "number[]"), field("safeArea", "number[]"), field("scale", "number"), field("spritePPU", "number")}
+		d.Example = "return kaiju.stage.framing{camera='Frame',width=640,height=360}"
+	case "stage.snap":
+		d.ResultFields = []luaField{id, field("position", "number[]"), field("rotation", "number[]"), field("delta", "number[]"), field("guide", "number[]"), field("active", "boolean[]")}
+		d.Example = "return kaiju.stage.snap{id=kaiju.params().id,grid={0.5,0.5}}"
+	case "stage.arrange":
+		d.Example = "return kaiju.stage.arrange{ids=kaiju.params().ids,operation='left'}"
+	case "stage.draw_order":
+		d.Example = "return kaiju.stage.draw_order{}"
 	case "project.validate":
 		d.ResultFields = []luaField{field("valid", "boolean"), field("stages", "integer"), field("templates", "integer"), field("entities", "integer"), field("components", "integer"), field("materials", "integer"), field("editableMaterials", "integer"), field("sourceRoundTrips", "string[]"), field("issues", "table[]")}
 	case "stage.references":

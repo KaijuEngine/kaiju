@@ -77,12 +77,9 @@ you can move, rotate and scale artwork freely without a grid.
   **Fit** scales uniformly inside the requested size.
 - **Override Pivot** enables a custom pixel position from the untrimmed
   image's top left. **Flip X** and **Flip Y** reflect around the pivot.
-  Stage bounds and picking use the visible region's rectangle, including
-  transparent pixels inside it.
+  Stage bounds and default picking use the visible region's rectangle,
+  including transparent pixels inside it.
 - **Tint** multiplies the texture color. **Opacity** multiplies its alpha.
-  For the default material, higher **Sorting Layer** values draw later,
-  then higher **Order** values. Equal values use the persistent entity ID.
-  Assign distinct orders when characters overlap a background or each other.
 - **Material** can override the default with a compatible unlit or Material
   Studio surface. Its first sampler receives the sprite texture. Use UV0
   for the region and vertex color for tint and opacity in a custom graph.
@@ -92,6 +89,46 @@ you can move, rotate and scale artwork freely without a grid.
 For automation, use the `sprite` component kind. `stage.bounds` measures the
 transformed quad, including trimmed and flipped artwork. A production capture
 uses the same renderer as Play. Use project validation to find missing regions.
+
+### Sprite layers and draw order
+
+In 2D, click **Inspect sprite draw order and layers** in the Stage toolbar.
+The menu lists layers from front to back. Open a layer to see its sprites
+in draw order and select an unlocked sprite. **Lock layer** locks the current
+members together as one undoable edit. Save Stage to keep their locks.
+**Isolate this layer** temporarily hides sprites in other layers in the editor.
+Use **Show all sprite layers** to restore them.
+
+- **Sorting Layer** gives the layer a numeric priority. Higher numbers draw
+  later. **Layer Name** distinguishes layers at the same priority, in
+  alphabetical order. An empty name appears as Default.
+- **Order** places a sprite within a layer. For a multi-part character,
+  give the parts the same **Sorting Group** and **Group Order**. The group
+  draws together at that priority, with **Order** arranging the parts.
+  Different groups tied at one priority sort by name.
+- **Sort Y** breaks an order tie by drawing the lower point in front.
+  Set **Sort Origin** to the offset from the pivot to the character's feet
+  in local units. Moving or rotating the parent moves that point too.
+  A sprite with Sort Y off uses a comparison height of zero. The persistent
+  entity ID breaks remaining ties.
+
+### Backgrounds and sprite snapping
+
+**Parallax** controls the fraction of camera movement visible on each axis.
+Leave both values at 1 for ordinary world art. Set X to 0.5 and Y to 0 for a
+distant skyline that scrolls at half speed horizontally and follows vertical
+camera movement. **Camera Relative** follows both axes, treating the world
+position as an offset from the camera center.
+
+Enable **Repeat X** or **Repeat Y** on the default material to fill the
+camera view along that axis. The sprite size defines one tile. The renderer
+draws the copies on one quad per view and preserves the pattern as the camera
+moves or changes aspect. Stage bounds still describe the authored tile.
+
+**Pixel Snap** rounds the displayed pivot to the sprite's source pixel grid
+even when camera sprite snapping is disabled. When the camera snaps all
+sprites, its pixels per unit take precedence. Each camera computes these
+effects independently. Gameplay and saved transforms stay continuous.
 
 ## Sound and music
 

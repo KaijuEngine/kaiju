@@ -18,14 +18,17 @@ layout(location = 5) flat out vec4 spriteUVs;
 #endif
 
 void main() {
-	fragColor = Color * color;
 	fragFlags = flags;
 	fragNormal = mat3(model) * Normal;
 #ifdef ORDERED_ALPHA
-	// UV0 already contains the flipped slice. Pass its bounds separately.
-	fragTexCoords = UV0;
+	// Ordered sprite instances use the unlit color slot for tile counts.
+	fragColor = Color;
+	vec2 center = uvs.xy + 0.5 * uvs.zw;
+	center.y = 1.0 - center.y;
+	fragTexCoords = center + (UV0 - center) * color.xy;
 	spriteUVs = uvs;
 #else
+	fragColor = Color * color;
 	writeTexCoords();
 #endif
 	writeStandardPosition();

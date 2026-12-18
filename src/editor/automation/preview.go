@@ -41,6 +41,9 @@ type surface struct {
 	indices   []uint32
 	id, name  string
 	color     matrix.Vec3
+	sprite    *spriteData.SpriteRendererEntityData
+	world     matrix.Mat4
+	sourcePPU matrix.Float
 }
 type meshData struct {
 	vertices []rendering.Vertex
@@ -55,6 +58,7 @@ type previewScene struct {
 	lo, hi            matrix.Vec3
 	eye, at, up       matrix.Vec3
 	cameraFound       bool
+	settings          cam.CameraEntityData
 	fov               matrix.Float
 }
 
@@ -81,10 +85,18 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 					continue
 				}
 				s.cameraFound = true
-				if v, ok := b.Fields["FOV"]; ok {
-					raw, _ := json.Marshal(v)
-					_ = json.Unmarshal(raw, &s.fov)
+				s.settings = cam.NewCameraDataBinding()
+				raw, err := json.Marshal(b.Fields)
+				if err != nil {
+					return err
 				}
+				if err = json.Unmarshal(raw, &s.settings); err != nil {
+					return err
+				}
+				if err = s.settings.ValidateFraming(); err != nil {
+					return err
+				}
+				s.fov = s.settings.FOV
 			}
 		}
 		if e.Mesh != "" && s.meshes != nil {
@@ -115,7 +127,9 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 					return err
 				}
 				color := surface.Vertices[0].Color
-				copy(s.surfaces[len(s.surfaces)-1].color[:], color[:3])
+				obj := &s.surfaces[len(s.surfaces)-1]
+				copy(obj.color[:], color[:3])
+				obj.sprite, obj.world, obj.sourcePPU = &surface.Settings, model, surface.SourcePPU
 			}
 		}
 		if err := s.collect(ctx, d, e.Children, model, camera); err != nil {
@@ -183,7 +197,16 @@ func (s *previewScene) frameCamera(o previewOptions) error {
 	if o.LookAt != nil {
 		s.at = *o.LookAt
 	}
-	if s.fov < 1 || s.fov >= 179 || s.eye.Subtract(s.at).Cross(s.up).Length() < .00001 {
+	ortho := s.settings.Type == cam.CameraTypeOrthographic
+	if ortho {
+		pos := s.settings.CameraPosition(s.eye)
+		s.at, s.eye = s.at.Add(pos.Subtract(s.eye)), pos
+		s.up = matrix.Vec3Up()
+		if matrix.Abs(s.eye.Subtract(s.at).Normal()[1]) > .99999 {
+			s.up = matrix.Vec3{0, 0, -1}
+		}
+	}
+	if (!ortho && (s.fov < 1 || s.fov >= 179)) || s.eye.Subtract(s.at).Cross(s.up).Length() < .00001 {
 		return errors.New("invalid camera orientation or field of view")
 	}
 	return nil
@@ -195,6 +218,9 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 		return mcp.Result{}, err
 	}
 	view := matrix.Mat4LookAt(s.eye, s.at, s.up)
+	ortho := s.settings.Type == cam.CameraTypeOrthographic
+	frame := s.settings.Framing(float32(width), float32(height))
+	vp := frame.Viewport
 	focal := matrix.Float(height) * .5 / matrix.Tan(matrix.Deg2Rad(s.fov)*.5)
 	words := make([]uint32, 5+nx*ny)
 	atlasOffset := uint32(len(words))
@@ -204,8 +230,23 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 	var entries int
 	for i, obj := range s.surfaces {
 		projected := make([]matrix.Vec3, len(obj.vertices))
+		var offset matrix.Vec3
+		if obj.sprite != nil {
+			ppu := s.settings.SpritePPU()
+			if ppu == 0 && obj.sprite.PixelSnap {
+				ppu = obj.sourcePPU
+			}
+			offset = obj.sprite.DisplayPosition(obj.world, s.eye, ppu).Subtract(obj.world.ExtractPosition())
+		}
 		for idx, v := range obj.vertices {
-			p := view.TransformPoint(v)
+			p := view.TransformPoint(v.Add(offset))
+			if ortho {
+				if -p[2] < s.settings.NearPlane || -p[2] > s.settings.FarPlane {
+					continue
+				}
+				projected[idx] = matrix.Vec3{vp[0] + vp[2]*(.5+p[0]/frame.Width), vp[1] + vp[3]*(.5-p[1]/frame.Height), 1 / max(.001, -p[2])}
+				continue
+			}
 			if p[2] >= -.001 {
 				continue
 			}
@@ -278,7 +319,12 @@ func (s *previewScene) render(ctx context.Context, o previewOptions, mode uint32
 	}
 	img := image.NewRGBA(image.Rect(0, 0, width, height))
 	bounds := make([]image.Rectangle, len(s.surfaces)+1)
+	clip := image.Rect(int(vp[0]), int(vp[1]), int(vp[0]+vp[2]), int(vp[1]+vp[3]))
 	for i := 0; i < width*height; i++ {
+		if ortho && !image.Pt(i%width, i/width).In(clip) {
+			img.Pix[i*4+3] = 255
+			continue
+		}
 		binary.LittleEndian.PutUint32(img.Pix[i*4:], words[dst+i*2])
 		if id := words[dst+i*2+1]; id > 0 && int(id) < len(bounds) {
 			x, y := i%width, i/width

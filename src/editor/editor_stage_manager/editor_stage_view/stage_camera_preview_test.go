@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -219,6 +220,36 @@ func TestMainCameraPreviewMatchesRuntimeAfterResize(t *testing.T) {
 		want := matrix.Vec3{0, .84 - 21, -21}.Normal()
 		if !matrix.Vec3ApproxTo(game.LookAt().Subtract(game.Position()).Normal(), want, .001) {
 			t.Fatalf("target direction %v want %v", game.LookAt().Subtract(game.Position()), want)
+		}
+	}
+}
+
+func TestPixelCameraPreviewMatchesRuntimeAfterResize(t *testing.T) {
+	entity := &editor_stage_manager.StageEntity{}
+	entity.Transform.SetupRawTransform()
+	entity.Transform.SetPosition(matrix.Vec3{.027, -.01, 5})
+	c := engine_entity_data_camera.NewCameraDataBinding()
+	c.Type = engine_entity_data_camera.CameraTypeOrthographic
+	c.PixelPerfect, c.IntegerScale, c.SnapCamera, c.SnapSprites = true, true, true, true
+	c.FitMode = engine_entity_data_camera.FitLetterbox
+	c.ReferenceWidth, c.ReferenceHeight, c.PixelsPerUnit = 320, 180, 20
+	c.FrameGuides, c.SafeArea = true, .05
+	b := entity_data_binding.ToDataBinding("", &c)
+	b.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
+	view := StageView{}
+	if w, h := view.cameraPreviewProjectionSize(&b); w != 320 || h != 180 {
+		t.Fatalf("reference preview %v x %v", w, h)
+	}
+	if got := editor_stage_manager.CameraSettings(&b); got != c {
+		t.Fatalf("lost settings, got %+v", got)
+	}
+	for _, size := range [][2]int{{1280, 720}, {1024, 768}, {720, 1280}} {
+		view.PinCameraPreview(size[0], size[1])
+		w, h := view.cameraPreviewProjectionSize(&b)
+		preview := cameraPreviewCameraFromBinding(entity, &b, w, h)
+		game := c.NewCamera(&entity.Transform, w, h)
+		if preview.Projection() != game.Projection() || preview.View() != game.View() || preview.Viewport() != game.Viewport() || cameras.SpritePixelsPerUnit(preview) != 20 {
+			t.Fatalf("camera mismatch at %v", size)
 		}
 	}
 }

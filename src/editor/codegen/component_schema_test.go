@@ -104,6 +104,10 @@ func TestComponentSchemaFromDiscoveredBindings(t *testing.T) {
 			if mode.Kind != component_schema.Int || string(mode.Enum["CameraTypeOrthographic"]) != "1" {
 				t.Errorf("camera enum = %+v", mode)
 			}
+			fit, _ := c.Field("FitMode")
+			if fit.Kind != component_schema.Int || string(fit.Enum["FitLetterbox"]) != "5" {
+				t.Errorf("camera fit enum = %+v", fit)
+			}
 		}
 	}
 	if !found {

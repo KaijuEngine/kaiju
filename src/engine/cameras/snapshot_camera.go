@@ -24,6 +24,7 @@ type SnapshotCamera struct {
 	width            float32
 	height           float32
 	viewport         matrix.Vec4
+	presentation     Presentation
 	orthographic     bool
 	csmProjections   []matrix.Mat4
 	cascadeCount     uint8
@@ -71,6 +72,7 @@ func (c *SnapshotCamera) Capture(camera Camera) {
 		width:            camera.Width(),
 		height:           camera.Height(),
 		viewport:         camera.Viewport(),
+		presentation:     PresentationFor(camera),
 		orthographic:     camera.IsOrthographic(),
 		csmProjections:   csm,
 		cascadeCount:     camera.NumCSMCascades(),
@@ -107,8 +109,8 @@ func (c *SnapshotCamera) Up() matrix.Vec3 {
 }
 
 func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
-	x := (2.0*cursorPosition.X())/c.viewport.Z() - 1.0
-	y := 1.0 - (2.0*cursorPosition.Y())/c.viewport.W()
+	x := 2*(cursorPosition.X()-c.viewport[0])/c.viewport[2] - 1
+	y := 1 - 2*(cursorPosition.Y()-c.viewport[1])/c.viewport[3]
 	if c.orthographic {
 		origin := c.position.Add(c.Right().Scale(x * c.width / 2.0)).Add(c.Up().Scale(y * c.height / 2.0))
 		return geometry.Ray{Origin: origin, Direction: c.Forward()}

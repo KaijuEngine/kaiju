@@ -341,6 +341,10 @@ func (s *ShaderDataBase) UpdateModelForView(view *RenderView, viewCuller ViewCul
 		}
 		recalcCulling = true
 	}
+	return s.cullModel(view, viewCuller, recalcCulling)
+}
+
+func (s *ShaderDataBase) cullModel(view *RenderView, viewCuller ViewCuller, recalcCulling bool) bool {
 	if s.viewCullStates == nil {
 		s.viewCullStates = make(map[*RenderView]bool)
 	}
@@ -444,6 +448,7 @@ type DrawInstanceGroup struct {
 	MaterialInstance  *Material
 	Layer             RenderLayerMask
 	viewCuller        ViewCuller
+	viewModel         ViewModel
 	Instances         []DrawInstance
 	rawData           InstanceCopyData
 	boundInstanceData []InstanceCopyData
@@ -615,7 +620,7 @@ func (d *DrawInstanceGroup) updateBoundData(state *DrawInstanceViewState, index,
 // keeps close to paint order (see sortPaintOrder). It reports whether every
 // remaining instance can be retained (see instanceRetainable).
 func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceViewState,
-	view *RenderView, isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
+	view *RenderView, camera any, isolated bool, viewCuller ViewCuller, lights LightsForRender) bool {
 	clear(state.visible)
 	state.visible = state.visible[:0]
 	state.visibleAt = state.visibleAt[:0]
@@ -630,7 +635,15 @@ func (d *DrawInstanceGroup) collectVisibleInstancesForView(state *DrawInstanceVi
 		d.Instances[count] = instance
 		count++
 		retainable = retainable && d.instanceRetainable(instance)
-		if !d.visibleInView(instance, view, isolated, viewCuller) {
+		if d.viewModel != nil && instanceBase.transform != nil {
+			retainable = false
+			instanceBase.forceUpdateTransformModel()
+			instanceBase.model = d.viewModel(instanceBase.model, camera, instance)
+			instanceBase.aabb = d.Mesh.Bounds().Transform(instanceBase.model)
+			if !instanceBase.cullModel(view, viewCuller, true) {
+				continue
+			}
+		} else if !d.visibleInView(instance, view, isolated, viewCuller) {
 			continue
 		}
 		instance.SelectLights(lights)
@@ -723,7 +736,11 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 	// The mapped buffers no longer match a captured copy.
 	state.upload.invalidate()
 	isolated := d.hasOrderedUI && view != nil && view.Options().UIIsolation
-	d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
+	var camera any
+	if d.viewModel != nil && view != nil {
+		camera = view.Camera()
+	}
+	d.collectVisibleInstancesForView(state, view, camera, isolated, viewCuller, lights)
 	if state.generatedSets && len(state.boundBuffers) > jointBinding {
 		b := &state.boundBuffers[jointBinding]
 		if b.stride == jointHeaderSize {
@@ -812,7 +829,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 	}
 	isolated := d.hasOrderedUI && view.Key() != nil && view.Options.UIIsolation
 	if !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
-		d.captureAll(state, view.Key(), isolated, viewCuller, lights)
+		d.captureAll(state, view.Key(), view.Camera(), isolated, viewCuller, lights)
 	}
 	d.visibleCount = state.visibleCount
 }
@@ -822,7 +839,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 // write them directly even when neither the transform nor the camera
 // changed. A capture that changed nothing leaves the frame slots as they
 // are; any change has every slot rewritten whole (see uploadTracker).
-func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView,
+func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView, camera any,
 	isolated bool, viewCuller ViewCuller, lights LightsForRender) {
 	size := d.instanceSize
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
@@ -830,7 +847,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	state.frameData.uiMovedAll = true
 	state.frameData.models = state.frameData.models[:0]
 	state.visibleCount = 0
-	retainable := d.collectVisibleInstancesForView(state, view, isolated, viewCuller, lights)
+	retainable := d.collectVisibleInstancesForView(state, view, camera, isolated, viewCuller, lights)
 	if len(state.frameData.bound) < len(state.boundInstanceData) {
 		state.frameData.bound = make([][]byte, len(state.boundInstanceData))
 	}

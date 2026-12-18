@@ -56,7 +56,7 @@ func (m *StageManager) EntityByPickID(id uint32) (*StageEntity, bool) {
 		return nil, false
 	}
 	e := m.pickIDToEntity[id]
-	if e == nil || e.IsDeleted() || e.IsLocked() {
+	if e == nil || e.IsDeleted() || e.IsLocked() || e.IsIsolatedOut() {
 		return nil, false
 	}
 	return e, true

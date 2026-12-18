@@ -150,7 +150,16 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 			sd.Color[3] = 2
 		}
 		m := matrix.Mat4Identity()
-		m.Scale(matrix.Vec3{1, 1, 1})
+		if specs[i].scene {
+			// The composite quad remains full-screen. Send the normalized
+			// camera rectangle in its otherwise unused model transform.
+			if a := specs[i].area; a[2] > 0 && a[3] > 0 {
+				m[12], m[13], m[0], m[5] = a[0], a[1], a[2], a[3]
+			}
+			if specs[i].pixelPerfect {
+				sd.Color[3] = 3
+			}
+		}
 		sd.SetModel(m)
 		// All quads in this view share a pipeline layout. Only the scene
 		// quad reads the optional fourth sampler.

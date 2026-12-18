@@ -3,6 +3,7 @@ package rendering
 import (
 	"unsafe"
 
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -191,7 +192,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.glass.reset()
 	// Keep the allocations, but skip both the projection offset and the
 	// temporal dispatch. No sample from before the pause can be reused.
-	t.paused = v.Options.TemporalAAPaused
+	t.paused = v.Options.TemporalAAPaused || cameras.PresentationFor(v.Camera()).PixelPerfect
 	t.push.raster = 0
 	if t.paused {
 		t.active, t.ready, t.recorded = false, false, false

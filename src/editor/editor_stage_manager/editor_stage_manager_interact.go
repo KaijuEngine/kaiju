@@ -68,7 +68,7 @@ func (m *StageManager) ClearSelection() {
 
 func (m *StageManager) SelectEntity(e *StageEntity) {
 	defer tracing.NewRegion("StageManager.SelectEntity").End()
-	if e == nil || e.IsDeleted() || e.IsLocked() {
+	if e == nil || e.IsDeleted() || e.IsLocked() || e.IsIsolatedOut() {
 		return
 	}
 	for i := range m.selected {
@@ -146,6 +146,9 @@ func (m *StageManager) DeselectEntity(e *StageEntity) {
 
 func (m *StageManager) TryHitEntity(ray geometry.Ray) (*StageEntity, matrix.Vec3, bool) {
 	if target, pt, ok := m.worldBVH.RayIntersect(ray, 1000); ok {
+		if target.(*StageEntity).IsIsolatedOut() {
+			return nil, matrix.Vec3{}, false
+		}
 		return target.(*StageEntity), pt, ok
 	}
 	return nil, matrix.Vec3{}, false
@@ -169,7 +172,7 @@ func (m *StageManager) TryBoxSelectWithMode(screenBox matrix.Vec4, mode Selectio
 	viewport := cam.Viewport()
 	entities := make([]*StageEntity, 0)
 	for _, e := range m.entities {
-		if e.StageData.Bvh == nil || e.isDeleted || e.IsLocked() {
+		if e.StageData.Bvh == nil || e.isDeleted || e.IsLocked() || e.IsIsolatedOut() {
 			continue
 		}
 		b := e.StageData.Bvh.Bounds()
@@ -192,7 +195,7 @@ func (m *StageManager) SelectEntities(entities []*StageEntity, mode SelectionMod
 	filtered := make([]*StageEntity, 0, len(entities))
 	for i := range entities {
 		e := entities[i]
-		if e == nil || e.IsDeleted() || e.IsLocked() || slices.Contains(filtered, e) {
+		if e == nil || e.IsDeleted() || e.IsLocked() || e.IsIsolatedOut() || slices.Contains(filtered, e) {
 			continue
 		}
 		filtered = append(filtered, e)

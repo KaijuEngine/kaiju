@@ -24,20 +24,30 @@ const (
 )
 
 type SpriteRendererEntityData struct {
-	Sprite        content_id.Sprite   `tip:"Choose a sprite definition and a stable region ID, or clear this field to use Texture."`
-	Texture       content_id.Texture  `tip:"Display a whole image at 100 pixels per unit when Sprite is empty."`
-	Region        string              `tip:"Stable region ID in Sprite. A single-region definition may omit it."`
-	Size          matrix.Vec2         `tip:"Logical width and height in world units. Zero keeps that axis at the source size."`
-	OverridePivot bool                `tip:"Use the pivot below instead of the source pivot."`
-	Pivot         matrix.Vec2         `tip:"Pivot in pixels from the original untrimmed top left."`
-	Tint          matrix.Color        `default:"1,1,1,1" tip:"RGBA multiplier. White preserves the source colors."`
-	Opacity       float32             `default:"1" clamp:"1,0,1" tip:"Additional opacity from 0 to 1."`
-	FlipX         bool                `tip:"Mirror horizontally about the pivot."`
-	FlipY         bool                `tip:"Mirror vertically about the pivot."`
-	DrawMode      DrawMode            `tip:"Simple stretches each axis independently. Fit preserves the original aspect ratio inside Size."`
-	SortingLayer  int32               `tip:"Higher layers draw later within the same pass."`
-	Order         int32               `tip:"Order within this layer, from back to front."`
-	Material      content_id.Material `tip:"Optional textured surface material. Empty uses ordered alpha blending."`
+	Sprite         content_id.Sprite   `tip:"Choose a sprite definition and a stable region ID, or clear this field to use Texture."`
+	Texture        content_id.Texture  `tip:"Display a whole image at 100 pixels per unit when Sprite is empty."`
+	Region         string              `tip:"Stable region ID in Sprite. A single-region definition may omit it."`
+	Size           matrix.Vec2         `tip:"Logical width and height in world units. Zero keeps that axis at the source size."`
+	OverridePivot  bool                `tip:"Use the pivot below instead of the source pivot."`
+	Pivot          matrix.Vec2         `tip:"Pivot in pixels from the original untrimmed top left."`
+	Tint           matrix.Color        `default:"1,1,1,1" tip:"RGBA multiplier. White preserves the source colors."`
+	Opacity        float32             `default:"1" clamp:"1,0,1" tip:"Additional opacity from 0 to 1."`
+	FlipX          bool                `tip:"Mirror horizontally about the pivot."`
+	FlipY          bool                `tip:"Mirror vertically about the pivot."`
+	DrawMode       DrawMode            `tip:"Simple stretches each axis independently. Fit preserves the original aspect ratio inside Size."`
+	SortingLayer   int32               `tip:"Higher layers draw later within the same pass."`
+	LayerName      string              `tip:"Name for this sorting layer. Names sort alphabetically at equal layer numbers."`
+	Order          int32               `tip:"Order within this layer, from back to front."`
+	SortingGroup   string              `tip:"Keep the sprites in this named group together within a layer."`
+	GroupOrder     int32               `tip:"Draw the group here among other sprites. Use the same value for all group members."`
+	SortY          bool                `tip:"For equal order, lower world Y draws in front."`
+	SortOrigin     matrix.Vec2         `tip:"Local offset from the pivot to the Y sorting point, in world units."`
+	Parallax       matrix.Vec2         `default:"1,1" tip:"Camera motion per axis. One keeps the sprite in the world, zero follows the camera."`
+	CameraRelative bool                `tip:"Use the world position as an offset from the camera center in X and Y."`
+	RepeatX        bool                `tip:"Repeat across the width of the camera view with the default material."`
+	RepeatY        bool                `tip:"Repeat across the height of the camera view with the default material."`
+	PixelSnap      bool                `tip:"Round the displayed pivot to source pixels even when camera sprite snapping is off."`
+	Material       content_id.Material `tip:"Optional textured surface material. Empty uses ordered alpha blending."`
 }
 
 func init() {
@@ -65,6 +75,16 @@ func (d SpriteRendererEntityData) Source(read func(string) ([]byte, error)) (vis
 }
 
 func (d SpriteRendererEntityData) Quad(doc visual2d.SpriteDocument, size matrix.Vec2i) (visual2d.Quad, error) {
+	for _, v := range []matrix.Vec2{d.Parallax, d.SortOrigin} {
+		for _, n := range v {
+			if matrix.IsInf(n, 0) || matrix.IsNaN(n) {
+				return visual2d.Quad{}, errors.New("non-finite parallax or sort origin")
+			}
+		}
+	}
+	if (d.RepeatX || d.RepeatY) && d.Material != "" {
+		return visual2d.Quad{}, errors.New("repeating sprites require the default material")
+	}
 	var frame visual2d.Frame
 	if d.Sprite == "" {
 		frame = visual2d.Frame{Source: matrix.Vec4i{0, 0, size[0], size[1]}, Size: size, Pivot: matrix.Vec2{matrix.Float(size[0]) / 2, matrix.Float(size[1]) / 2}}
@@ -141,7 +161,14 @@ func (d SpriteRendererEntityData) Drawing(e *engine.Entity, host *engine.Host, i
 	}
 	color := d.Tint
 	color[3] *= d.Opacity
-	return sprite.NewDrawing(host, &e.Transform, tex, q, color, string(d.Material), d.SortingLayer, d.Order, id)
+	draw, err := sprite.NewDrawing(host, &e.Transform, tex, q, color, string(d.Material), d.SortingLayer, d.Order, id)
+	if err != nil {
+		return rendering.Drawing{}, err
+	}
+	order := d.DrawOrder(e.Transform.WorldMatrix(), id)
+	draw.Order = &order
+	draw.ViewModel = d.placement(q, doc.PixelsPerUnit)
+	return draw, nil
 }
 
 func (d SpriteRendererEntityData) Init(e *engine.Entity, host *engine.Host) {

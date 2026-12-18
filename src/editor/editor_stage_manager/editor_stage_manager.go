@@ -59,6 +59,7 @@ type StageManager struct {
 	pickIDToEntity        map[uint32]*StageEntity
 	worldBVH              *geometry.BVH
 	markers               stageMarkers
+	isolatedSpriteLayer   *SpriteLayer
 	bindingLoad           *BindingLoad
 	stageLoadErr          error
 }
@@ -176,6 +177,7 @@ func (m *StageManager) SetEntityLocked(e *StageEntity, locked bool) {
 		m.DeselectEntity(e)
 	}
 	e.SetLocked(locked)
+	m.syncSpriteVisibility(e)
 	for _, icon := range m.markers.byEntity[e] {
 		icon.SetPickID(markerPickID(e))
 	}
@@ -481,6 +483,7 @@ func (m *StageManager) Clear() {
 	clear(m.pickIDToEntity)
 	m.nextPickID = 0
 	m.worldBVH = nil
+	m.isolatedSpriteLayer = nil
 }
 
 func (m *StageManager) RefitWorldBVH() {

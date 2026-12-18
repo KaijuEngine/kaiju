@@ -24,6 +24,7 @@ const (
 )
 
 func init() {
+	pod.Register(CameraFit(0))
 	engine.RegisterEntityData(CameraEntityData{})
 }
 
@@ -35,14 +36,25 @@ func BindingKey() string {
 }
 
 type CameraEntityData struct {
-	Width        float32    `default:"0" tip:"Set projection width. With Height this sets perspective aspect or orthographic world width. Zero uses the viewport width."`
-	Height       float32    `default:"0" tip:"Set projection height. With Width this sets perspective aspect or orthographic world height. Zero uses the viewport height."`
-	FOV          float32    `clamp:"60,45,120" tip:"Set the perspective field of view in degrees. Higher angles fit more of the scene in view."` //default,min,max
-	NearPlane    float32    `default:"0.01" tip:"Clip geometry closer to the camera than this distance. Raising it improves depth precision."`
-	FarPlane     float32    `default:"500.0" tip:"Clip geometry beyond this distance from the camera."`
-	Type         CameraType `tip:"Choose perspective projection, a turntable camera or orthographic projection with no distance scaling."`
-	IsMainCamera bool       `tip:"Make this the primary game camera when the component initializes."`
-	FitViewport  bool       `tip:"Expand the orthographic view to preserve the authored framing when the viewport aspect ratio changes."`
+	Width           float32    `default:"0" tip:"Set projection width. With Height this sets perspective aspect or orthographic world width. Zero uses the viewport width."`
+	Height          float32    `default:"0" tip:"Set projection height. With Width this sets perspective aspect or orthographic world height. Zero uses the viewport height."`
+	FOV             float32    `clamp:"60,45,120" tip:"Set the perspective field of view in degrees. Higher angles fit more of the scene in view."` //default,min,max
+	NearPlane       float32    `default:"0.01" tip:"Clip geometry closer to the camera than this distance. Raising it improves depth precision."`
+	FarPlane        float32    `default:"500.0" tip:"Clip geometry beyond this distance from the camera."`
+	Type            CameraType `tip:"Choose perspective projection, a turntable camera or orthographic projection with no distance scaling."`
+	IsMainCamera    bool       `tip:"Make this the primary game camera when the component initializes."`
+	FitViewport     bool       `tip:"Expand the orthographic view to preserve the authored framing when the viewport aspect ratio changes."`
+	ReferenceWidth  int32      `default:"0" tip:"Design resolution in pixels. Set both reference dimensions or leave both zero for automatic sizing."`
+	ReferenceHeight int32      `default:"0" tip:"Design height in pixels. The reference aspect also sets the initial Stage preview shape."`
+	FitMode         CameraFit  `default:"0" tip:"Orthographic fit. 0 uses Fit Viewport, 1 expands, 2 keeps height, 3 keeps width, 4 crops and 5 letterboxes."`
+	PixelPerfect    bool       `tip:"Use reference pixels and Pixels Per Unit for orthographic projection and nearest presentation."`
+	PixelsPerUnit   float32    `default:"100" tip:"Design pixels per world unit for orthographic reference dimensions and snapping. Zero uses 100."`
+	IntegerScale    bool       `tip:"Use whole pixel multiples in pixel-perfect mode. Windows smaller than the reference crop at 1x."`
+	Overscan        bool       `tip:"Fill the output at the next whole scale, cropping excess pixels instead of fitting the reference image."`
+	SnapCamera      bool       `tip:"Round the pixel-perfect camera position to design pixels without changing its transform."`
+	SnapSprites     bool       `tip:"Round sprite drawing positions to design pixels for this pixel-perfect camera only."`
+	SafeArea        float32    `default:"0" tip:"Inset fraction for the Stage safe area on each edge. Set 0.05 for five percent or zero to hide."`
+	FrameGuides     bool       `tip:"Show rule-of-thirds lines over the Stage camera preview."`
 }
 
 type CameraModule struct {
@@ -55,10 +67,11 @@ type CameraModule struct {
 
 func NewCameraDataBinding() CameraEntityData {
 	return CameraEntityData{
-		FOV:          60,
-		NearPlane:    0.01,
-		FarPlane:     500,
-		IsMainCamera: false,
+		FOV:           60,
+		NearPlane:     0.01,
+		FarPlane:      500,
+		IsMainCamera:  false,
+		PixelsPerUnit: 100,
 	}
 }
 
@@ -85,6 +98,9 @@ func (c *CameraModule) viewport() (float32, float32) {
 }
 
 func (c *CameraModule) SetAsActive() {
+	if c.settings.Type == CameraTypeOrthographic {
+		c.camera.ViewportChanged(c.viewport())
+	}
 	c.host.Cameras.Primary.ChangeCamera(c.camera)
 }
 
@@ -93,52 +109,40 @@ func (c *CameraModule) update(deltaTime float64) {
 	if !c.entity.IsActive() || !p.Equal(c.camera) {
 		return
 	}
-	if c.settings.Type == CameraTypeOrthographic && c.settings.FitViewport {
-		w, h := c.settings.ProjectionSize(c.viewport())
-		if w != c.camera.Width() || h != c.camera.Height() {
-			c.camera.SetProperties(c.settings.FOV, c.settings.NearPlane, c.settings.FarPlane, w, h)
-		}
-	}
-	applyPose(c.camera, &c.entity.Transform)
+	c.settings.applyPose(c.camera, &c.entity.Transform)
 }
 
 // ProjectionSize resolves authored world extents against a game window or preview.
 func (c CameraEntityData) ProjectionSize(vw, vh float32) (float32, float32) {
-	vw, vh = max(vw, 1), max(vh, 1)
-	w, h := c.Width, c.Height
-	if c.Type == CameraTypeOrthographic && c.FitViewport && (w > 0 || h > 0) {
-		h = max(h, w*vh/vw)
-		return h * vw / vh, h
-	}
-	if w <= 0 {
-		w = vw
-	}
-	if h <= 0 {
-		h = vh
-	}
-	return w, h
+	f := c.Framing(vw, vh)
+	return f.Width, f.Height
 }
 
 // NewCamera is also used by Stage to preview the same framing and parent transform.
 func (c CameraEntityData) NewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera {
+	vw, vh = max(vw, 1), max(vh, 1)
 	w, h := c.ProjectionSize(vw, vh)
 	pos := t.WorldPosition()
 	var cam cameras.Camera
 	switch c.Type {
 	case CameraTypeOrthographic:
-		cam = cameras.NewStandardCameraOrthographic(w, h, vw, vh, pos)
+		ortho := cameras.NewStandardCameraOrthographic(w, h, vw, vh, pos)
+		if c.PixelPerfect || c.FitMode != FitLegacy || c.FitViewport || c.ReferenceWidth > 0 {
+			ortho.SetViewportLayout(c.layout)
+		}
+		cam = ortho
 	case CameraTypeTurntable:
 		cam = cameras.ToTurntable(cameras.NewStandardCamera(w, h, vw, vh, pos))
 	default:
 		cam = cameras.NewStandardCamera(w, h, vw, vh, pos)
 	}
 	cam.SetProperties(c.FOV, c.NearPlane, c.FarPlane, w, h)
-	applyPose(cam, t)
+	c.applyPose(cam, t)
 	return cam
 }
 
-func applyPose(cam cameras.Camera, t *matrix.Transform) {
-	pos := t.WorldPosition()
+func (c CameraEntityData) applyPose(cam cameras.Camera, t *matrix.Transform) {
+	pos := c.CameraPosition(t.WorldPosition())
 	f := t.WorldMatrix().Forward()
 	if f.Length() <= matrix.FloatSmallestNonzero {
 		f = matrix.Vec3{0, 0, 1}
