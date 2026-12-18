@@ -104,4 +104,4 @@ mkdocs serve -w ./docs
 
 ## Join the community
 
-[Brent Farris on X](https://twitter.com/ShieldCrush) · [Discord](https://discord.gg/8rFPEu8U52) · [Sponsor Kaiju on GitHub](https://github.com/sponsors/BrentFarris)
+[Brent Farris on X](https://twitter.com/ShieldCrush) · [Discord](https://discord.gg/8rFPEu8U52)
