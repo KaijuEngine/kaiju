@@ -626,6 +626,12 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 	cui.tooltip.Hide()
 	id, key := stageContentEntryRef(e)
 	w := cui.workspace.Value()
+	options := cui.contentContextOptions(w, id, key)
+	w.ed.BlurInterface()
+	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
+}
+
+func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key string) []context_menu.ContextMenuOption {
 	ref := id
 	if key != "" {
 		ref = kaiju_mesh.MeshRefString(id, key)
@@ -648,13 +654,20 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 		},
 	}
 	if key == "" {
-		if cc, err := w.ed.Cache().Read(id); err == nil && supportsModelLayout(cc) {
-			options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
-			options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy with metadata", Call: func() { w.placeMetadataModel(cc) }})
+		if cc, err := w.ed.Cache().Read(id); err == nil {
+			if cc.Config.Type == (content_database.Kui{}).TypeName() {
+				options = append(options, context_menu.ContextMenuOption{
+					Label: "Open in UI Studio",
+					Call:  func() { w.ed.Events().OnRequestOpenUI.Execute(id) },
+				})
+			}
+			if supportsModelLayout(cc) {
+				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy", Call: func() { w.placeModel(cc) }})
+				options = append(options, context_menu.ContextMenuOption{Label: "Place Blender hierarchy with metadata", Call: func() { w.placeMetadataModel(cc) }})
+			}
 		}
 	}
-	w.ed.BlurInterface()
-	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
+	return options
 }
 
 func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {

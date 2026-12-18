@@ -270,6 +270,8 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 		w.spawnTemplate(cc, point)
 	case content_database.Stage:
 		w.OpenStage(cc.Id())
+	case content_database.Kui:
+		w.ed.Events().OnRequestOpenUI.Execute(cc.Id())
 	case content_database.Effect:
 		w.spawnEffect(cc, point)
 	case content_database.Sound, content_database.Music:
