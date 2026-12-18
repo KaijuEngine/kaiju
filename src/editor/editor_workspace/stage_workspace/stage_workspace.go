@@ -140,6 +140,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(func(id string) {
 		w.refreshModel(id)
 		w.refreshEffect(id)
+		w.refreshSprites(id)
 	})
 	w.loadLastOpenStage()
 	return nil

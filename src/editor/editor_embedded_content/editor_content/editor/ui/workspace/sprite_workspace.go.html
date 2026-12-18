@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
+<style>
+.bar, .row { display:flex; align-items:center; gap:5px; width:100%; height:30px; }
+.bar { background-color:var(--header); border-bottom:1px solid var(--line); padding:0 8px; height:var(--bar); }
+button { padding:0 7px; }
+#top { position:absolute; left:0; top:var(--ed-menu-bar-height); }
+#path,#status,.spacer { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--subtle); }
+#path { padding-left:8px; }
+#regions,#center,#properties {
+ position:absolute; top:calc(var(--ed-menu-bar-height) + var(--bar));
+ height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--bar) - 30px);
+ background-color:var(--panel);
+}
+#regions { left:0; width:198px; }
+#entries { height:calc(100% - var(--bar) - 180px); width:100%; overflow-y:auto; padding:4px; }
+#preview { width:100%; height:142px; background-color:var(--base); }
+#regions .row { padding:0 8px; }
+.entry { width:100%; height:26px; background-color:var(--panel); border:none; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#center { left:198px; width:calc(100% - 460px); background-color:var(--base); }
+#canvas { width:100%; height:calc(100% - var(--bar)); background-color:var(--base); }
+#properties { left:calc(100% - 262px); width:262px; padding:0 10px; overflow-y:auto; }
+#properties .row span { width:82px; color:var(--subtle); }
+.row input[type="text"] { flex:1; min-width:0; }
+.row button { flex:1; min-width:0; padding:0 3px; }
+#coordinates { color:var(--subtle); }
+#edit,#slice { width:100%; }
+#footer { position:absolute; left:0; bottom:var(--ed-status-bar-height); height:30px; border-top:1px solid var(--line); }
+#zoom { width:48px; text-align:center; }
+#empty { position:absolute; left:0; top:42%; width:100%; text-align:center; color:var(--subtle); }
+</style>
+</head>
+<body>
+<div id="top" class="bar">
+ <button id="new" onclick="command" title="Create a definition next to a source image">From texture</button>
+ <button id="open" onclick="command">Open</button>
+ <span id="path">Sprite Studio</span>
+ <button id="reload" onclick="command">Revert</button>
+ <button id="undo" onclick="command">Undo</button>
+ <button id="redo" onclick="command">Redo</button>
+ <button id="save" class="primary" onclick="command">Save</button>
+</div>
+<div id="regions">
+ <div class="edPanelTitle"><span id="count">Regions</span></div>
+ <div id="entries"><button id="regionRow" class="entry" onclick="selectRegion">Region</button></div>
+ <div id="paging" class="row"><button id="prev" onclick="command">Previous</button><button id="next" onclick="command">Next</button></div>
+ <div id="preview"></div>
+</div>
+<div id="center">
+ <div class="bar">
+  <button id="fit" onclick="command">Fit</button>
+  <button id="one" onclick="command">1:1</button>
+  <button id="out" onclick="command">−</button><span id="zoom">100%</span><button id="in" onclick="command">+</button>
+  <div class="spacer"></div>
+  <button id="grid" onclick="command" title="Show source pixels at 8× or closer">Pixels</button>
+  <button id="rect" onclick="command" title="Drag to add a region. Escape cancels.">Draw</button>
+ </div>
+ <div id="canvas"></div>
+ <span id="empty">Choose From texture or open a sprite.</span>
+</div>
+<div id="properties">
+ <div id="edit">
+  <div class="propertyHeading">Region</div>
+  <div class="row"><input id="name" type="text" onsubmit="editField" /></div>
+  <div class="row"><span>X / Y</span><input id="x" type="text" onsubmit="editField" /><input id="y" type="text" onsubmit="editField" /></div>
+  <div class="row"><span>Width / H</span><input id="width" type="text" onsubmit="editField" /><input id="height" type="text" onsubmit="editField" /></div>
+  <div class="row"><span>Pivot X / Y</span><input id="pivotX" type="text" onsubmit="editField" /><input id="pivotY" type="text" onsubmit="editField" /></div>
+  <div class="row"><button id="centerPivot" onclick="command">Center pivot</button><button id="bottomPivot" onclick="command">Bottom center</button></div>
+  <div class="row"><button id="duplicate" onclick="command">Duplicate</button><button id="remove" onclick="command">Remove</button></div>
+  <div class="propertyHeading">Sheet</div>
+  <div class="row"><span>Pixels / unit</span><input id="ppu" type="text" onsubmit="editField"/></div>
+  <div class="row"><input id="prefix" type="text" placeholder="Prefix" /><button id="rename" onclick="command">Rename all</button></div>
+ </div>
+ <div id="slice">
+  <div class="propertyHeading">Slice sheet</div>
+  <div class="row"><span>Cell W / H</span><input id="cellX" type="text" value="32"/><input id="cellY" type="text" value="32"/></div>
+  <div class="row"><span>Margin</span><input id="marginX" type="text" value="0"/><input id="marginY" type="text" value="0"/></div>
+  <div class="row"><span>Offset</span><input id="offsetX" type="text" value="0"/><input id="offsetY" type="text" value="0"/></div>
+  <div class="row"><span>Spacing</span><input id="spacingX" type="text" value="0"/><input id="spacingY" type="text" value="0"/></div>
+  <div class="row"><span>Alpha limit</span><input id="threshold" type="text" value="0"/><input type="checkbox" id="trim"/><span>Trim</span></div>
+  <div class="row"><button id="single" onclick="command">Single</button><button id="sheet" onclick="command">Grid</button><button id="alpha" onclick="command">Auto</button></div>
+  <div id="review" class="row"><button id="cancel" onclick="command">Cancel</button><button id="apply" class="primary" onclick="command">Apply slice</button></div>
+ </div>
+</div>
+<div id="footer" class="bar"><span id="status">Wheel to zoom, middle drag to pan. Drag the cross to move a pivot.</span><span id="coordinates"> </span></div>
+</body>
+</html>

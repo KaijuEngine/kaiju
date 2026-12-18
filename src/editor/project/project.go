@@ -39,6 +39,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -459,6 +460,11 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case "Sprite":
+			sc.RawData, err = p.cacheDatabase.SpriteRuntimeBytes(&p.fileSystem, allReferencedContent[i])
+			if err != nil {
+				return fmt.Errorf("package sprite %s: %w", relPath, err)
+			}
 		case "Material":
 			sc.RawData = materials.programs[sc.Key]
 			if len(sc.RawData) > 0 {
@@ -691,6 +697,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteRendererEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 	}

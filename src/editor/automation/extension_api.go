@@ -163,6 +163,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
+		"KaijuSpriteOpen":     {field("id", "string")},
+		"KaijuSpriteSlice":    {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
+		"KaijuSpriteRegion":   {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]")},
+		"KaijuSpritePreview":  {opt("id", "string"), opt("texture", "string"), opt("path", "string"), field("slice", "KaijuSpriteSlice")},
+		"KaijuSpriteSave":     {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
 		"KaijuInputBinding":   {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
 		"KaijuInputAction":    {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
 		"KaijuActionMap":      {field("actions", "KaijuInputAction[]")},
@@ -209,6 +214,12 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuStageBounds", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
+		case "sprite.open":
+			options, result, optional = "KaijuSpriteOpen", "table", false
+		case "sprite.preview":
+			options, result, optional = "KaijuSpritePreview", "table", false
+		case "sprite.save":
+			options, result, optional = "KaijuSpriteSave", "boolean", false
 		case "input.validate":
 			options, result, optional = "KaijuActionMap", "table", false
 		case "input.controls", "input.current":

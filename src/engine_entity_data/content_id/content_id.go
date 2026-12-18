@@ -22,6 +22,7 @@ type RenderPass string
 type ShaderPipeline string
 type Shader string
 type Sound string
+type Sprite string
 type TableOfContents string
 type Template string
 type Texture string
@@ -40,6 +41,7 @@ func init() {
 	pod.Register(ShaderPipeline(""))
 	pod.Register(Shader(""))
 	pod.Register(Sound(""))
+	pod.Register(Sprite(""))
 	pod.Register(TableOfContents(""))
 	pod.Register(Template(""))
 	pod.Register(Texture(""))

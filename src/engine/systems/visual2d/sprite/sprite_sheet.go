@@ -8,7 +8,11 @@ package sprite
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/klib"
@@ -33,15 +37,15 @@ type SpriteSheet struct {
 
 func (s *SpriteSheet) IsValid() bool { return len(s.Clips) > 0 }
 func (s *SpriteSheet) FirstClip() SpriteSheetClip {
-	for k := range s.Clips {
-		return s.Clips[k]
+	if s.IsValid() {
+		return s.Clips[slices.Sorted(maps.Keys(s.Clips))[0]]
 	}
 	return SpriteSheetClip{}
 }
 
 func NewSheetFromClips(clips []SpriteSheetClip) SpriteSheet {
 	defer tracing.NewRegion("sprite.NewSheetFromClips").End()
-	sheet := SpriteSheet{}
+	sheet := SpriteSheet{Clips: make(map[string]SpriteSheetClip, len(clips))}
 	for i := range clips {
 		sheet.AddClip(clips[i])
 	}
@@ -58,40 +62,44 @@ func NewSheetFromJson(jsonStr string) (SpriteSheet, error) {
 	if err != nil {
 		return sheet, err
 	}
-	for i := range clipList {
-		sheet.Clips[clipList[i].Name] = clipList[i]
-	}
-	return sheet, err
+	return NewSheetFromClips(clipList), nil
 }
 
 func NewSheetFromBin(bin []byte) (SpriteSheet, error) {
 	defer tracing.NewRegion("sprite.NewSheetFromBin").End()
-	sheet := SpriteSheet{}
 	stream := bytes.NewReader(bin)
-	clipCount := int32(0)
-	err := streaming.StreamRead(stream, &clipCount)
-	sheet.Clips = make(map[string]SpriteSheetClip)
-	for i := 0; i < int(clipCount) && err == nil; i++ {
+	var clipCount int32
+	if err := streaming.StreamRead(stream, &clipCount); err != nil || clipCount < 0 || int(clipCount) > stream.Len()/8 {
+		return SpriteSheet{}, errors.New("invalid sprite clip count")
+	}
+	sheet := SpriteSheet{Clips: make(map[string]SpriteSheetClip)}
+	for range clipCount {
 		clip := SpriteSheetClip{}
-		frameCount := int32(0)
-		err = streaming.StreamRead(stream, &clip.Name, &frameCount)
+		var nameSize, frameCount int32
+		if err := streaming.StreamRead(stream, &nameSize); err != nil || nameSize < 0 || int(nameSize) > stream.Len() {
+			return SpriteSheet{}, errors.New("invalid sprite clip name size")
+		}
+		name := make([]byte, nameSize)
+		if _, err := stream.Read(name); err != nil {
+			return SpriteSheet{}, err
+		}
+		clip.Name = string(name)
+		if err := streaming.StreamRead(stream, &frameCount); err != nil || frameCount < 0 || int(frameCount) > stream.Len()/binary.Size(SpriteSheetFrame{}) {
+			return SpriteSheet{}, errors.New("invalid sprite frame count")
+		}
 		clip.Frames = make([]SpriteSheetFrame, frameCount)
-		for j := 0; j < int(frameCount) && err == nil; j++ {
-			frame := SpriteSheetFrame{}
-			err = streaming.StreamRead(stream,
-				frame.Hold,
-				frame.Rectangle[matrix.Vx],
-				frame.Rectangle[matrix.Vy],
-				frame.Rectangle[matrix.Vz],
-				frame.Rectangle[matrix.Vw],
-			)
+		if err := binary.Read(stream, binary.LittleEndian, clip.Frames); err != nil {
+			return SpriteSheet{}, err
 		}
 		sheet.Clips[clip.Name] = clip
 	}
-	return sheet, err
+	return sheet, nil
 }
 
 func (s *SpriteSheet) AddClip(clip SpriteSheetClip) {
+	if s.Clips == nil {
+		s.Clips = make(map[string]SpriteSheetClip)
+	}
 	s.Clips[clip.Name] = clip
 }
 
@@ -138,8 +146,8 @@ func (f SpriteSheetFrame) UVs(texSize matrix.Vec2) matrix.Vec4 {
 func (s *SpriteSheet) clipsSlice() []SpriteSheetClip {
 	defer tracing.NewRegion("SpriteSheet.clipsSlice").End()
 	clips := make([]SpriteSheetClip, 0, len(s.Clips))
-	for _, v := range s.Clips {
-		clips = append(clips, v)
+	for _, key := range slices.Sorted(maps.Keys(s.Clips)) {
+		clips = append(clips, s.Clips[key])
 	}
 	return clips
 }

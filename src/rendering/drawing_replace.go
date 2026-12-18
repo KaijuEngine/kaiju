@@ -67,7 +67,7 @@ func (d *Drawings) planReplacement(old, next *Material) (*drawingReplacement, er
 				for _, instance := range g.Instances {
 					drawing := Drawing{Static: g.static, SkipShadows: g.skipShadows, Material: g.MaterialInstance,
 						Mesh: g.Mesh, ShaderData: instance, Transform: instance.Base().Transform(), Sort: g.sort,
-						Layer: g.Layer, ViewCuller: g.viewCuller}
+						Layer: g.Layer, ViewCuller: g.viewCuller, Order: shader.order}
 					if err := p.collect(drawing, old, next); err != nil {
 						return nil, err
 					}

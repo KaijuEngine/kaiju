@@ -7,6 +7,7 @@
 package sprite
 
 import (
+	"fmt"
 	"log/slog"
 	"weak"
 
@@ -41,7 +42,6 @@ type Sprite struct {
 	currentFrame    int
 	spriteSheet     SpriteSheet
 	drawings        []rendering.Drawing
-	clipIdx         int
 	updateId        engine.UpdateId
 	baseScale       matrix.Vec3
 	paused          bool
@@ -59,11 +59,6 @@ func (s *Sprite) Init(x, y, width, height float32, host *engine.Host, texture st
 		tex, _ = host.TextureCache().Texture(assets.TextureSquare, sFilter)
 	}
 	s.InitFromTexture(x, y, width, height, host, tex, color)
-	s.Entity.OnDestroy.Add(func() {
-		for i := range s.drawings {
-			s.drawings[i].ShaderData.Destroy()
-		}
-	})
 }
 
 func (s *Sprite) InitFromTexture(x, y, width, height float32, host *engine.Host, texture *rendering.Texture, color matrix.Color) {
@@ -77,24 +72,17 @@ func (s *Sprite) InitUVAnimation(x, y, width, height float32, host *engine.Host,
 	s.InitFromTexture(x, y, width, height, host, texture, color)
 	s.uvAnimation = inUVAnimation
 	s.updateId = host.Updater.AddUpdate(s.update)
+	s.Entity.OnDestroy.Add(func() { host.Updater.RemoveUpdate(&s.updateId) })
 	s.frameCount = len(s.uvAnimation)
+	if s.frameCount > 0 {
+		s.SetFrame(0)
+		s.resetDelay()
+	}
 }
 
 func (s *Sprite) InitFlipBook(x, y, width, height float32, host *engine.Host, textures []*rendering.Texture, inFPS float32) {
 	s.baseInit(x, y, width, height, host)
-	s.drawings = klib.SliceSetLen(s.drawings, len(textures))
-	for i := range len(textures) {
-		s.drawings[i], _ = s.buildDrawing(host, matrix.ColorWhite(), textures[i])
-		if i > 0 {
-			s.drawings[i].ShaderData.Deactivate()
-		} else {
-			s.drawings[i].ShaderData.Activate()
-		}
-		host.Drawings.AddDrawing(s.drawings[i])
-	}
-	s.fps = inFPS
-	s.frameCount = len(textures)
-	s.updateId = host.UILateUpdater.AddUpdate(s.update)
+	s.SetFlipBookAnimation(inFPS, textures)
 }
 
 func (s *Sprite) InitSheet(x, y, width, height float32, host *engine.Host, textureKey, sheetDataKey string, inFPS float32, initialClip string) error {
@@ -106,17 +94,19 @@ func (s *Sprite) InitSheet(x, y, width, height float32, host *engine.Host, textu
 	if err != nil {
 		return err
 	}
-	// TODO:  Return an error if the sprite is not new
-	s.InitFromTexture(x, y, width, height, host, texture, matrix.ColorWhite())
-	s.spriteSheet, err = NewSheetFromBin(data)
+	sheet, err := NewSheetFromBin(data)
 	if err != nil {
 		return err
 	}
-	s.fps = inFPS
-	if !s.SetSheetClip(initialClip) {
-		slog.Error("initial clip was not found", "clip", initialClip)
+	if len(sheet.Clips[initialClip].Frames) == 0 {
+		return fmt.Errorf("missing or empty initial clip %q", initialClip)
 	}
+	s.InitFromTexture(x, y, width, height, host, texture, matrix.ColorWhite())
+	s.spriteSheet = sheet
+	s.fps = inFPS
+	s.SetSheetClip(initialClip)
 	s.updateId = host.Updater.AddUpdate(s.update)
+	s.Entity.OnDestroy.Add(func() { host.Updater.RemoveUpdate(&s.updateId) })
 	return nil
 }
 
@@ -195,7 +185,12 @@ func (s *Sprite) SetPositionZ(z float32) {
 }
 
 func (s *Sprite) SetFrame(frame int) {
-	if s.isUVAnimated() {
+	if frame < 0 || frame >= max(s.frameCount, 1) || len(s.drawings) == 0 {
+		return
+	}
+	if s.isSpriteSheet() {
+		s.setSheetFrame(frame)
+	} else if s.isUVAnimated() {
 		s.ShaderData(0).UVs = s.uvAnimation[frame].uv
 	} else {
 		s.drawings[s.currentFrame].ShaderData.Deactivate()
@@ -216,20 +211,37 @@ func (s *Sprite) SetTexture(texture *rendering.Texture) {
 
 func (s *Sprite) SetFlipBookAnimation(inFPS float32, textures []*rendering.Texture) {
 	count := len(textures)
+	if count == 0 {
+		return
+	}
+	host := s.host.Value()
+	debug.EnsureNotNil(host)
+	frames := make([]rendering.Drawing, count)
+	for i, texture := range textures {
+		draw, err := s.buildDrawing(host, matrix.ColorWhite(), texture)
+		if err != nil {
+			return
+		}
+		if i > 0 || !s.Entity.IsActive() {
+			draw.ShaderData.Deactivate()
+		}
+		frames[i] = draw
+	}
 	for i := range s.drawings {
 		s.drawings[i].ShaderData.Destroy()
 	}
-	s.drawings = klib.SliceSetLen(s.drawings, count)
-	host := s.host.Value()
-	debug.EnsureNotNil(host)
-	for i := range count {
-		s.drawings[i], _ = s.buildDrawing(host, matrix.ColorWhite(), textures[i])
+	s.uvAnimation = nil
+	s.spriteSheet = SpriteSheet{}
+	s.drawings = frames
+	host.Drawings.AddDrawings(frames)
+	if !s.updateId.IsValid() {
+		s.updateId = host.UILateUpdater.AddUpdate(s.update)
+		s.Entity.OnDestroy.Add(func() { host.UILateUpdater.RemoveUpdate(&s.updateId) })
 	}
 	s.frameCount = count
 	s.fps = inFPS
 	s.currentFrame = 0
 	s.resetDelay()
-	s.SetFrame(0)
 }
 
 func (s *Sprite) SetColor(color matrix.Color) {
@@ -240,22 +252,26 @@ func (s *Sprite) SetColor(color matrix.Color) {
 }
 
 func (s *Sprite) SetSheetClip(name string) bool {
-	if s.currentClipName != name {
-		if clip, ok := s.spriteSheet.Clips[name]; !ok {
+	if s.currentClipName != name || len(s.currentClip.Frames) == 0 {
+		if clip, ok := s.spriteSheet.Clips[name]; !ok || len(clip.Frames) == 0 {
 			return false
 		} else {
 			s.currentClip = clip
 		}
 		s.currentClipName = name
+		s.currentFrame = 0
 		s.setSheetFrame(0)
 		s.frameCount = len(s.currentClip.Frames)
+		s.resetDelay()
 	}
 	return true
 }
 
 func (s *Sprite) Activate() {
 	s.Entity.Activate()
-	s.currentFrame = 0
+	if len(s.drawings) == 1 {
+		s.drawings[0].ShaderData.Activate()
+	}
 	s.SetFrame(s.currentFrame)
 }
 
@@ -315,7 +331,11 @@ func (s *Sprite) recreateDrawing(drawingIndex int, blended bool) {
 	if d.Material.IsTransparent() != blended {
 		host := s.host.Value()
 		debug.EnsureNotNil(host)
-		mat, err := host.MaterialCache().Material(assets.MaterialDefinitionUnlitTransparent)
+		material := assets.MaterialDefinitionUnlit
+		if blended {
+			material = assets.MaterialDefinitionUnlitTransparent
+		}
+		mat, err := host.MaterialCache().Material(material)
 		if err == nil {
 			d.Material = mat.CreateInstance(d.Material.Textures)
 		} else {
@@ -327,13 +347,14 @@ func (s *Sprite) recreateDrawing(drawingIndex int, blended bool) {
 func (s *Sprite) resetDelay() {
 	if s.isUVAnimated() {
 		s.frameDelay = float64(s.uvAnimation[s.currentFrame].seconds)
+	} else if s.isSpriteSheet() {
+		s.frameDelay = float64(max(1, s.currentClip.Frames[s.currentFrame].Hold)) / float64(s.fps)
 	} else {
 		s.frameDelay = 1.0 / float64(s.fps)
 	}
 }
 
 func (s *Sprite) setSheetFrame(frame int) {
-	s.clipIdx = frame
 	f := s.currentClip.Frames[frame]
 	texture := s.drawings[0].Material.Textures[0]
 	h := float32(f.Rectangle.Height()) / float32(texture.Height)
@@ -350,7 +371,7 @@ func (s *Sprite) setSheetFrame(frame int) {
 }
 
 func (s *Sprite) update(deltaTime float64) {
-	if !s.Entity.IsActive() || s.frameCount <= 1 {
+	if !s.Entity.IsActive() || s.paused || s.frameCount <= 1 {
 		return
 	}
 	s.frameDelay -= deltaTime
@@ -359,17 +380,7 @@ func (s *Sprite) update(deltaTime float64) {
 		if nextFrame == s.frameCount {
 			nextFrame = 0
 		}
-		if s.isUVAnimated() || s.isFlipBook() {
-			s.SetFrame(nextFrame)
-		} else if s.isSpriteSheet() {
-			s.currentFrame = nextFrame
-			frame := s.clipIdx + 1
-			if frame < s.frameCount {
-				s.setSheetFrame(frame)
-			} else {
-				s.setSheetFrame(0)
-			}
-		}
+		s.SetFrame(nextFrame)
 		s.resetDelay()
 	}
 }
@@ -385,6 +396,13 @@ func (s *Sprite) baseInit(x, y, width, height float32, host *engine.Host) {
 		baseScale: matrix.NewVec3(width, height, 1.0),
 	}
 	s.Entity.Init(host.WorkGroup())
+	s.Entity.OnDestroy.Add(func() {
+		for i := range s.drawings {
+			if data := s.drawings[i].ShaderData; data != nil {
+				data.Destroy()
+			}
+		}
+	})
 	s.Entity.Transform.SetPosition(matrix.NewVec3(x, y, 0))
 	s.Entity.Transform.SetScale(matrix.NewVec3(width, height, 1))
 }

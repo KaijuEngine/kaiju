@@ -1,6 +1,6 @@
 # 2D reference scenes
 
-`TestScene2D` creates a fresh Story, Pixel and Mixed project for each run. Its
+`TestScene2D` creates fresh Story, Pixel, Mixed and Sprites projects. Its
 input is [create.lua](create.lua), shared by editor and game checks. Projects
 use the checkout as a custom SDK. Run from the repository root on a desktop
 with Vulkan. The test opens editor and game windows and keeps the generated
@@ -16,6 +16,8 @@ Set-Location ..
 .\kaiju-phase0.exe -integrationtest=stage-interactive-tool
 .\kaiju-phase0.exe -integrationtest=stage-fly-focus
 .\kaiju-phase0.exe -integrationtest=automation-editor
+.\kaiju-phase0.exe -integrationtest=sprite-workspace
+.\kaiju-phase0.exe -integrationtest=sprite-renderer
 ```
 
 Use `-run '^TestScene2D$/^Pixel$'` to isolate one fixture. With the editor
@@ -30,14 +32,24 @@ the current directory.
 | Story | `Content/Story.stage` | The traveller overlaps the shore. The sun and reflection sit behind the moving mark. |
 | Pixel | `Content/Pixel.stage` | A grid with negative coordinates, a gap, a raised ledge and a small walker preserves sharp pixel edges. |
 | Mixed | `Content/Mixed.stage` | The foreground rail crosses a rotated block and a sphere in front of the flat backdrop. |
+| Sprites | `Content/Sprites.stage` | A raw harbor background, flipped character and second region of `Content/Lights.sprite` share the camera frame. |
 
-These Phase 0 scenes use editable stock primitives and the built-in basic
-material. There are no project materials. Introduce sprite regions and tile
-layers as their authoring tools land, keeping a legacy primitive regression
-case. Keep the entity names `Sky`, `Frame` and `Beacon` stable across fixtures.
+The first three scenes use editable stock primitives. Sprites uses three
+independent Sprite Renderers and a camera. All use stock materials. Keep the
+entity names `Sky`, `Frame` and `Beacon` stable across fixtures.
+
+Use `-run '^TestScene2D$/^Sprites$'` for Gate 1. The test generates
+[three small PNG sources](../../scene2d_sprites_test.go), imports them and
+[slices the lights](sheet.lua) into two cells. In Details, it changes
+Traveler's Opacity from 1 to 0, saves and reopens, restores 1, saves and
+reopens again. Both editor and Play must show the gold second cell. The
+coat must disappear against the water in the faded state and return in
+the baseline. After capture the test expands the shelf and drags both a
+raw texture and the first region onto Stage. It checks both bindings and
+live validation, then discards those two extra entities.
 
 Each run validates the blank project, creates the Stage, reads it in a live
-editor, checks `project.validate`, inspects the camera Width field, captures
+editor, checks `project.validate`, inspects a component field, captures
 the main camera and validates the saved project on disk. Story additionally
 changes Width from 16 to 20 in Details, saves, reopens, restores 16 and
 reopens again. Both widths are tested in Play. [play.lua](play.lua) seeks,
@@ -45,7 +57,7 @@ advances and pauses the Sweep timeline, then returns to time zero for capture.
 
 - `preview.png` is the last 640 × 360 editor camera preview. `baseline/framing.png`
   and `baseline/checkpoints.json` are the corresponding game frame and state.
-  Story retains the temporary game frame and projection in `wide/`.
+  Story retains the temporary game frame and projection in `wide/`. Sprites keeps the hidden character comparison in `faded/`.
 - The test checks the horizontal projection coefficient against 2 / Width
   and compares editor and game images using normalized RGBA RMS. It writes
   `diff.png` on a mismatch over 0.025. This permits small antialiasing

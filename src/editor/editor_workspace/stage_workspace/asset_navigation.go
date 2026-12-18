@@ -3,15 +3,22 @@ package stage_workspace
 import (
 	"slices"
 
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui/markup/document"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
 func (dui *WorkspaceDetailsUI) openRelatedAsset(e *document.Element) {
 	target := editor_workspace.AssetTarget{Asset: e.Attribute("data-asset"), Region: e.Attribute("data-region")}
+	if e.Attribute("data-type") == "Sprite" {
+		if _, binding, ok := dui.entityDataForElement(e); ok {
+			target.Region, _ = binding.FieldValueByName("Region").(string)
+		}
+	}
 	editor_workspace.VisitAsset(dui.workspace.Value().ed, target)
 }
 
@@ -23,6 +30,14 @@ func (w *StageWorkspace) SelectedAsset() editor_workspace.AssetTarget {
 		return editor_workspace.AssetTarget{}
 	}
 	entity := selected[0]
+	for _, binding := range entity.DataBindingsByKey(sprite.BindingKey()) {
+		if binding.BoundData == nil {
+			continue
+		}
+		if d, ok := data_binding_renderer.SpriteSettings(binding); ok && d.Sprite != "" {
+			return editor_workspace.AssetTarget{Asset: string(d.Sprite), Region: d.Region}
+		}
+	}
 	d := entity.StageData.Description
 	if _, err := w.ed.Cache().Read(d.Material); err == nil {
 		return editor_workspace.AssetTarget{Asset: d.Material}

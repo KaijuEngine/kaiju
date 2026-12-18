@@ -4,6 +4,7 @@ package editor
 
 import (
 	"context"
+	"fmt"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/editor_embedded_content"
@@ -66,12 +67,20 @@ func IntegrationPlaytest(host *engine.Host, root string) (mcp.Handler, func(), e
 	}
 	ed.settings.MCP.AllowBuild = true
 	ed.settings.MCP.AllowLaunch = true
+	// The minimal test editor omits Content, which normally populates the Stage shelf.
+	var ids []string
+	for _, cc := range ed.Cache().List() {
+		ids = append(ids, cc.Id())
+	}
+	ed.events.OnContentAdded.Execute(ids)
 	if id := ed.project.Settings.EntryPointStage; ed.stageView.Manager().StageId() != id {
-		if err := ed.stageView.Manager().LoadStage(id, host, ed.Cache(), &ed.project); err != nil {
+		// Use the workspace path so components attach their preview drawings
+		// even on the first open, before LatestOpenStage has been set.
+		ed.currentWorkspace.(*stage_workspace.StageWorkspace).OpenStage(id)
+		if ed.stageView.Manager().StageId() != id {
 			cleanup()
-			return nil, nil, err
+			return nil, nil, fmt.Errorf("could not open entry Stage %q", id)
 		}
-		ed.history.Clear()
 	}
 	return ed.automationSession().Handler(), cleanup, nil
 }

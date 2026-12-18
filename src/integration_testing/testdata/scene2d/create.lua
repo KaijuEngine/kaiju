@@ -1,4 +1,4 @@
--- These scenes use stock primitives until the sprite and tile renderers land.
+-- The first three scenes use stock primitives for comparison.
 -- Every shape is a named, editable Stage entity. The camera faces -Z.
 local s = kaiju.stage.current()
 assert(s:summary().count == 0, "expected a fresh project")
@@ -19,7 +19,7 @@ local function shape(name, x,y,z, w,h, color, kind, depth, rotation)
     })
 end
 
-shape("Sky", 0,0,-3, 16,9,blue)
+if scene~="Sprites" then shape("Sky", 0,0,-3, 16,9,blue) end
 local marker
 if scene == "Story" then
     -- A traveller on the shore. Deliberately off-grid and overlapping.
@@ -63,7 +63,16 @@ elseif scene == "Mixed" then
     shape("Foreground rail", 0,-1.3,3, 12,0.22,gold)
     marker = shape("Beacon", 0,2.4,3, 0.34,0.34,gold)
 else
-    error("unknown scene")
+    if scene~="Sprites" then error("unknown scene") end
+    local sheet=kaiju.sprite.open{id="Content/Lights.sprite"}
+    local lamp=sheet.document.regions[2]
+    assert(lamp.name=="Lamp2")
+    s:create("sprite",{name="Sky",position=vec3(0,0,-2),
+        fields={Texture=kaiju.assets.get("Content/Harbor.png").id,Size={16,9},SortingLayer=-1}})
+    s:create("sprite",{name="Traveler",position=vec3(-3.35,-0.72,0),
+        fields={Texture=kaiju.assets.get("Content/Traveler.png").id,Size={3.2,4.8},FlipX=true}})
+    marker=s:create("sprite",{name="Beacon",position=vec3(0,2.35,0),
+        fields={Sprite=sheet.id,Region=lamp.id,Order=2}})
 end
 local y,z = marker.position.y,marker.position.z
 kaiju.animation.create{id=marker.id, name="Sweep", autoplay=false, keyframes={

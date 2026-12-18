@@ -36,6 +36,9 @@ type Drawing struct {
 	Transform *matrix.Transform
 	// Sort determines the draw order within a render pass.
 	Sort int
+	// Order isolates a composited draw from ordinary material batching.
+	// Ordered surfaces draw after the ordinary groups in their render pass.
+	Order *DrawOrder
 	// Layer controls which render views include this drawing. Zero maps to world.
 	Layer RenderLayerMask
 	// ViewCuller optionally culls the drawing based on the view frustum.
@@ -62,6 +65,50 @@ type RenderPassGroup struct {
 	draws          []ShaderDraw
 	layers         RenderLayerMask
 	requiredLayers RenderLayerMask // Attachment clears needed even without geometry.
+	orderDirty     bool
+}
+
+// DrawOrder uses a persistent tie breaker. A strict less-depth picking pass
+// needs the opposite order since the first fragment wins coincident depths.
+type DrawOrder struct {
+	Layer, Order int32
+	Entity       string
+	FrontFirst   bool
+}
+
+func compareOrder(a, b *DrawOrder) int {
+	if a == nil || b == nil {
+		if a == b {
+			return 0
+		}
+		if a == nil {
+			return -1
+		}
+		return 1
+	}
+	if a.FrontFirst != b.FrontFirst {
+		if a.FrontFirst {
+			return -1
+		}
+		return 1
+	}
+	order := cmp.Or(cmp.Compare(a.Layer, b.Layer), cmp.Compare(a.Order, b.Order), cmp.Compare(a.Entity, b.Entity))
+	if a.FrontFirst {
+		return -order
+	}
+	return order
+}
+
+func (g *RenderPassGroup) orderDraws() {
+	if !g.orderDirty {
+		return
+	}
+	g.orderDirty = false
+	// Retire slots once the render thread has destroyed their GPU resources.
+	g.draws = slices.DeleteFunc(g.draws, func(d ShaderDraw) bool {
+		return d.order != nil && len(d.instanceGroups) == 1 && d.instanceGroups[0].destroyed
+	})
+	slices.SortStableFunc(g.draws, func(a, b ShaderDraw) int { return compareOrder(a.order, b.order) })
 }
 
 func (d *RenderPassGroup) MatchesLayer(mask RenderLayerMask) bool {
@@ -256,6 +303,9 @@ func (d *RenderPassGroup) findShaderDraw(material *Material) (*ShaderDraw, bool)
 		rootMat = rootMat.Root.Value()
 	}
 	for i := range d.draws {
+		if d.draws[i].order != nil {
+			continue
+		}
 		mat := d.draws[i].material
 		if mat.Root.Value() != nil {
 			mat = mat.Root.Value()
@@ -279,9 +329,17 @@ func (d *Drawings) findRenderPassGroup(renderPass *RenderPass) (*RenderPassGroup
 
 func (d *Drawings) addToRenderPassGroup(drawing *Drawing, rpGroup *RenderPassGroup) bool {
 	defer tracing.NewRegion("Drawings.addToRenderPassGroup").End()
-	draw, ok := rpGroup.findShaderDraw(drawing.Material)
+	var draw *ShaderDraw
+	var ok bool
+	if drawing.Order == nil {
+		draw, ok = rpGroup.findShaderDraw(drawing.Material)
+	}
 	if !ok {
 		newDraw := NewShaderDraw(drawing.Material)
+		newDraw.order = drawing.Order
+		if drawing.Order != nil || len(rpGroup.draws) > 0 && rpGroup.draws[len(rpGroup.draws)-1].order != nil {
+			rpGroup.orderDirty = true
+		}
 		rpGroup.draws = append(rpGroup.draws, newDraw)
 		draw = &rpGroup.draws[len(rpGroup.draws)-1]
 	}
@@ -351,6 +409,9 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		}
 	}
 	d.spareDraws = klib.WipeSlice(pending)
+	for i := range d.renderPassGroups {
+		d.renderPassGroups[i].orderDraws()
+	}
 	if recompile || len(d.plan) != len(d.renderPassGroups) {
 		d.compilePasses()
 	}

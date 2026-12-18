@@ -15,6 +15,7 @@ import (
 )
 
 type ShaderDraw struct {
+	order            *DrawOrder
 	material         *Material
 	instanceGroups   []DrawInstanceGroup
 	pushConstantData unsafe.Pointer

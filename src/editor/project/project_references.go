@@ -13,12 +13,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/stages"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -198,6 +200,8 @@ func (p *Project) findReferencesSettings(id string, onFound func(ref ContentRefe
 
 func (p *Project) findReferencesByType(id, kind string, do func(name string, src []byte) (ContentReference, error), onFound func(ref ContentReference)) error {
 	defer tracing.NewRegion("Project.findReferencesByType").End()
+	// Region references store the asset and region in separate binding fields.
+	asset, _, _ := strings.Cut(id, "#region=")
 	for _, entry := range p.cacheDatabase.List() {
 		if entry.Config.Type != kind || entry.Id() == id || entry.Missing {
 			continue
@@ -206,7 +210,7 @@ func (p *Project) findReferencesByType(id, kind string, do func(name string, src
 		if err != nil {
 			return err
 		}
-		if !bytes.Contains(data, []byte(id)) {
+		if !bytes.Contains(data, []byte(asset)) {
 			continue
 		}
 		r, err := do(entry.Id(), data)
@@ -259,6 +263,12 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 		})
 	}
 	for i := range e.DataBinding {
+		if b := &e.DataBinding[i]; b.RegistraionKey == sprite.BindingKey() {
+			asset, key, part := strings.Cut(id, "#region=")
+			if part && asset != "" && key != "" && b.Fields["Sprite"] == asset && b.Fields["Region"] == key {
+				sub.SubReference = append(sub.SubReference, ContentReference{Id: id, Name: "Region", Source: "databind"})
+			}
+		}
 		for k, v := range e.DataBinding[i].Fields {
 			if s, ok := dataBindingReferenceString(v); !ok || s != id {
 				continue

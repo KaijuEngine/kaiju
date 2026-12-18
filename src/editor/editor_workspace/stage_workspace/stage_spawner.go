@@ -183,6 +183,8 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 	switch cat.(type) {
 	case content_database.Texture:
 		w.spawnTexture(cc, hit)
+	case content_database.Sprite:
+		w.spawnSprite(cc, "", hit)
 	case content_database.Mesh:
 		w.spawnMesh(cc, hit)
 	case content_database.Template:
@@ -263,6 +265,8 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 	switch cat.(type) {
 	case content_database.Texture:
 		w.spawnTexture(cc, point)
+	case content_database.Sprite:
+		w.spawnSprite(cc, "", point)
 	case content_database.Mesh:
 		w.spawnMesh(cc, point)
 	case content_database.Template:
@@ -331,15 +335,13 @@ func (w *StageWorkspace) loadStage(id string) {
 
 func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point matrix.Vec3) {
 	defer tracing.NewRegion("StageWorkspace.spawnTexture").End()
+	if !w.stageView.IsView3D() {
+		w.spawnSprite(cc, "", point)
+		return
+	}
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
-	var mat *rendering.Material
-	var err error
-	if w.stageView.IsView3D() {
-		mat, err = w.Host.MaterialCache().Material(assets.MaterialDefinitionBasic)
-	} else {
-		mat, err = w.Host.MaterialCache().Material(assets.MaterialDefinitionUnlit)
-	}
+	mat, err := w.Host.MaterialCache().Material(assets.MaterialDefinitionBasic)
 	if err != nil {
 		slog.Error("failed to find the basic material", "error", err)
 		return
@@ -360,13 +362,8 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 	man := w.stageView.Manager()
 	e := man.AddEntity(cc.Config.Name, matrix.Vec3Zero())
 	var km kaiju_mesh.KaijuMesh
-	if w.stageView.IsView3D() {
-		e.StageData.Mesh = rendering.NewMeshPlane(w.Host.MeshCache())
-		km.Verts, km.Indexes = rendering.MeshPlaneData()
-	} else {
-		e.StageData.Mesh = rendering.NewMeshQuad(w.Host.MeshCache())
-		km.Verts, km.Indexes = rendering.MeshQuadData()
-	}
+	e.StageData.Mesh = rendering.NewMeshPlane(w.Host.MeshCache())
+	km.Verts, km.Indexes = rendering.MeshPlaneData()
 	e.StageData.Description.Mesh = e.StageData.Mesh.Key()
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
 	// Not using mat.Id here due to the material being assets.MaterialDefinitionBasic
@@ -376,33 +373,14 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 	e.Transform.SetPosition(point)
 	man.AddBVH(e)
 	e.StageData.Description.Textures = []string{cc.Id()}
-	if w.stageView.IsView3D() {
-		e.StageData.ShaderData = &shader_data_registry.ShaderDataStandard{
-			ShaderDataBase: rendering.NewShaderDataBase(),
-			Color:          matrix.ColorWhite(),
-		}
-	} else {
-		e.StageData.ShaderData = &shader_data_registry.ShaderDataUnlit{
-			ShaderDataBase: rendering.NewShaderDataBase(),
-			Color:          matrix.ColorWhite(),
-			UVs:            matrix.Vec4{0, 0, 1, 1},
-		}
+	e.StageData.ShaderData = &shader_data_registry.ShaderDataStandard{
+		ShaderDataBase: rendering.NewShaderDataBase(),
+		Color:          matrix.ColorWhite(),
 	}
 	w.Host.RunOnMainThread(func() {
 		w.Host.RunOnRenderThread(func(device *rendering.GPUDevice) {
 			tex.DelayedCreate(device)
 		})
-		if !w.stageView.IsView3D() && tex.Width > 0 && tex.Height > 0 {
-			var w, h matrix.Float = 1, 1
-			tw := matrix.Float(tex.Width)
-			th := matrix.Float(tex.Height)
-			if tex.Width < tex.Height {
-				h = th / tw
-			} else {
-				w = tw / th
-			}
-			e.Transform.SetScale(matrix.NewVec3(w, h, 1))
-		}
 		draw := rendering.Drawing{
 			Material:   mat,
 			Mesh:       e.StageData.Mesh,

@@ -1,0 +1,52 @@
+package automation
+
+import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestSpriteAuthoringSession(t *testing.T) {
+	root, o := contentProject(t)
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 8, 4))); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "Lights.png"), buf.Bytes(), 0600); err != nil {
+		t.Fatal(err)
+	}
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.assets.import{source="Lights.png"}`)
+	const create = `kaiju.sprite.save{texture="Content/Lights.png",path="Content/Lights.sprite",slice={mode="grid",cell={4,4}}}`
+	reject := func(script, want string) {
+		t.Helper()
+		raw, _ := json.Marshal(Args{"script": script})
+		if _, err := h(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("expected %s, got %v", want, err)
+		}
+	}
+	raw, _ := json.Marshal(Args{"script": create})
+	if _, err := Session("headless", o, Permissions{}).Handler()(t.Context(), "execute", raw); err == nil {
+		t.Fatal("saved without permission")
+	}
+	run(t, h, create)
+	const open = `local sp=kaiju.sprite
+ local asset=sp.open{id="Content/Lights.sprite"}
+ local d=asset.document
+ `
+	reject(open+`sp.save{id=asset.id,revision="stale",pixelsPerUnit=16}`, "revision")
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,slice={mode="single"}}`, "confirmRemoved")
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,pixelsPerUnit=16}
+ error("abort")`, "abort")
+	run(t, h, open+`assert(d.pixelsPerUnit==100 and #d.regions==2)
+ local p=sp.preview{id=asset.id,slice={mode="single"}}
+ assert(#p.preview.removed==2)
+ d.regions[2].pivot={1,2}
+ sp.save{id=asset.id,revision=asset.revision,regions=d.regions,pixelsPerUnit=16,prefix="Lantern",start=1}`)
+	run(t, h, open+`assert(d.pixelsPerUnit==16 and d.regions[2].pivot[1]==1 and d.regions[2].name=="Lantern2")`)
+}

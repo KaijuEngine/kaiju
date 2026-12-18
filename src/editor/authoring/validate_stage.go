@@ -89,6 +89,11 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		v.issue(loc, "component.version", "%v", err)
 		return
 	}
+	if key == "sprite" {
+		if _, _, err := v.doc.SpriteGeometry(b); err != nil {
+			v.issue(loc, "sprite.invalid", "%v", err)
+		}
+	}
 	instance, err := go_binding.DefaultsFor(schema, typ)
 	if err != nil {
 		v.issue(loc, "component.defaults", "%v", err)

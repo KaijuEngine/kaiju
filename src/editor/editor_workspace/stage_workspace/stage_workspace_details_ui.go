@@ -624,9 +624,14 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			contentIdInput.UI.Show()
 			child := contentIdInput.Children[0]
 			child.SetAttribute("data-type", field.ContentType)
+			child.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 			valReload = func() {
 				str := g.FieldString(slot)
 				child.SetAttribute("data-asset", str)
+				if field.ContentType == "Sprite" {
+					region, _ := g.FieldValueByName("Region").(string)
+					child.SetAttribute("data-region", region)
+				}
 				if str == "" {
 					str = fmt.Sprintf("empty (%s)", field.ContentType)
 				} else {
@@ -979,6 +984,9 @@ func (dui *WorkspaceDetailsUI) contentIdDrop(e *document.Element) {
 		return
 	}
 	if cc.Config.Type != e.Attribute("data-type") {
+		return
+	}
+	if dui.dropSpriteSource(e, &cc, dd.key) {
 		return
 	}
 	value := cc.Id()

@@ -31,6 +31,7 @@ import (
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -331,6 +332,24 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == spriteData.BindingKey() {
+					settings, err := d.SpriteSettings(b)
+					if err != nil {
+						return fmt.Errorf("sprite %s: %w", s.Name, err)
+					}
+					draw, err := settings.Drawing(e, host, s.Id)
+					if err != nil {
+						return fmt.Errorf("sprite %s: %w", s.Name, err)
+					}
+					host.Drawings.AddDrawing(draw)
+					if r.StageThumbnail != "" && r.Camera == "" {
+						box := draw.Mesh.Bounds().Transform(e.Transform.WorldMatrix())
+						if haveBounds {
+							box = geometry.AABBUnion(overview, box)
+						}
+						overview, haveBounds = box, true
+					}
+				}
 				if b.RegistraionKey == cameraData.BindingKey() {
 					if r.StageThumbnail != "" && (s.Id != r.Camera || b.Fields["IsMainCamera"] != true) {
 						continue

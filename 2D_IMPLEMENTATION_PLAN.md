@@ -105,29 +105,39 @@ Windows Vulkan baseline with the checkout as the custom SDK. Each run retains ca
 
 ### 1A · Sprite runtime and Stage components · Needs 0A
 
-- [ ] **1A.1** Audit [existing sprite APIs](src/engine/systems/visual2d/sprite), including clip serialization and playback. Separate drawing from entity ownership so a renderer uses the authored Stage entity and transform.
-- [ ] **1A.2** Implement a Sprite Renderer component with texture or region, size, pivot, tint, opacity, flips, draw mode, sorting layer, order and material overrides.
-- [ ] **1A.3** Verify parenting, activation, teardown, picking, bounds, transparency, camera culling and legacy Go-created sprites.
+- [x] **1A.1** Audit [existing sprite APIs](src/engine/systems/visual2d/sprite), including clip serialization and playback. Separate drawing from entity ownership so a renderer uses the authored Stage entity and transform.
+- [x] **1A.2** Implement a Sprite Renderer component with texture or region, size, pivot, tint, opacity, flips, draw mode, sorting layer, order and material overrides.
+- [x] **1A.3** Verify parenting, activation, teardown, picking, bounds, transparency, camera culling and legacy Go-created sprites.
 
 ### 1B · Sprite documents · Needs 0A
 
-- [ ] **1B.1** Implement document loading, validation, saving, reference resolution and repeatable runtime conversion.
-- [ ] **1B.2** Implement single-image, rectangle, grid and transparency-based slicing. Support margins, offsets, spacing, whitespace trimming and preserved pivots.
-- [ ] **1B.3** Add batch naming, duplication, pixel density and region edits with undo and safe reslice previews.
+- [x] **1B.1** Implement document loading, validation, saving, reference resolution and repeatable runtime conversion.
+- [x] **1B.2** Implement single-image, rectangle, grid and transparency-based slicing. Support margins, offsets, spacing, whitespace trimming and preserved pivots.
+- [x] **1B.3** Add batch naming, duplication, pixel density and region edits with undo and safe reslice previews.
 
 ### 1C · Sprite Studio · Needs 0C, 1B
 
-- [ ] **1C.1** Register the workspace with a region list, zoomable source canvas and Details. Add transparency, pixel grid, selection guides, numeric editing and region previews.
-- [ ] **1C.2** Connect slicing and pivot tools to the shared document operations. Keep unfinished edits intact during navigation.
+- [x] **1C.1** Register the workspace with a region list, zoomable source canvas and Details. Add transparency, pixel grid, selection guides, numeric editing and region previews.
+- [x] **1C.2** Connect slicing and pivot tools to the shared document operations. Keep unfinished edits intact during navigation.
 
 ### 1D · Content and Stage handoff · Needs 1A, 1B
 
-- [ ] **1D.1** Create sprite definitions from textures, expand regions in Content, generate thumbnails and report references or missing regions.
-- [ ] **1D.2** Support dragging a single image or region onto Stage and reopening its definition from Details. Verify references in packaged builds.
+- [x] **1D.1** Create sprite definitions from textures, expand regions in Content, generate thumbnails and report references or missing regions.
+- [x] **1D.2** Support dragging a single image or region onto Stage and reopening its definition from Details. Verify references in packaged builds.
 
 ### Phase acceptance
 
-- [ ] **Gate 1** — Import a background, character and sprite sheet. Place them freely, change properties, save, reopen and run the scene.
+- [x] **Gate 1** — Import a background, character and sprite sheet. Place them freely, change properties, save, reopen and run the scene.
+
+#### Phase 1 evidence
+
+- **1A** — [Sprite Renderer](docs/editor/stage.md#sprite-renderer) and [Vulkan integration test](src/integration_testing/integration_test_sprite_renderer.go). Verified draw order, GPU picks, hierarchy visibility, movement out of view and back, detach and teardown. Legacy clip, binding, bounds and renderer tests passed. Picking uses the trimmed rectangle, including any transparent pixels inside it. Custom materials control blending and must use vertex color for tint and opacity.
+- **1B** — [Document format](docs/engine/2d_assets.md) and [authoring tests](src/editor/authoring/sprite_test.go). Checked four slice modes, stable IDs, trim, pivot retention, undo, conflicts, stale writes and deterministic conversion. [Automation tests](src/editor/automation/sprite_test.go) verify read access, save permissions, removal confirmation and rollback after script failure.
+- **1C** — [Sprite Studio](docs/editor/sprite_studio.md) and [live workspace test](src/integration_testing/integration_test_sprite_workspace.go). Created `Content/Pair.sprite` from `Content/Pair.png`, sliced two regions, opened the second from Details, changed Pivot X from 16 to 7, checked undo and redo, saved, reopened, restored 16, saved and reopened. A competing visit preserved the draft and returning restored Stage selection.
+- **1D** — [Scene test and reproduction steps](src/integration_testing/testdata/scene2d/README.md). Expanded the shelf and dragged a full image and an individual region in 2D view. Verified thumbnail crops, reference searches, GUID changes and missing-region diagnostics. The [archive test](src/editor/project/sprite_archive_test.go) follows the Stage binding through the region to its texture in a release package and rejects a missing region.
+- **Gate 1** — Imported `Content/Harbor.png`, `Content/Traveler.png` and `Content/Lights.png`. Saved the second region of `Content/Lights.sprite` and two free-positioned whole images in `Content/Sprites.stage`. The blank project, live Stage and reopened files passed validation with four final entities, five components and **0/0** editable/total project materials. All surfaces use stock materials. No authoring exceptions.
+
+Traveler's Opacity changed in Details from 1 to 0 and back to 1 across saves and reopens. Play showed the same change and played the Beacon timeline. A Windows Vulkan run measured editor vs Play RMS **0.00097** hidden and **0.00101** restored at 640 × 360. Maximum command recording times over eight editor frames ranged from 1.360 to 3.555 ms hidden and 1.561 to 1.917 ms restored across two runs. The final local run in `.cache/scene2d-334738929/` includes `sprite-workspace.png`, `Sprites/preview.png`, `Sprites/production.png`, both Play checkpoints and the final render profile.
 
 ## Phase 2 — Freeform composition and cameras
 

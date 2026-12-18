@@ -61,6 +61,7 @@ func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
 		defer p.mutex.Unlock()
 		for _, id := range ids {
 			delete(p.sourceInputs, id)
+			delete(p.sourceInputs, id+spriteRegionSuffix)
 		}
 	})
 	return nil
@@ -146,8 +147,10 @@ func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 	ids := append([]string{to}, affected...)
 	p.mutex.Lock()
 	delete(p.sourceInputs, from)
+	_, expanded := p.sourceInputs[from+spriteRegionSuffix]
+	delete(p.sourceInputs, from+spriteRegionSuffix)
 	for i, id := range p.pending {
-		if kaiju_mesh.ParseMeshRef(id).Asset == from {
+		if kaiju_mesh.ParseMeshRef(id).Asset == from || id == from+spriteRegionSuffix {
 			p.pending[i] = to + id[len(from):]
 			delete(p.queued, id)
 			p.queued[p.pending[i]] = true
@@ -161,6 +164,9 @@ func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 			p.ed.Host().TextureCache().RenameTexture(previewTextureKey(old), previewTextureKey(id))
 		}
 		_ = p.DeletePreviewImage(id)
+	}
+	if expanded {
+		ids = append(ids, to+spriteRegionSuffix)
 	}
 	p.GeneratePreviews(ids)
 }
@@ -177,8 +183,10 @@ func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, erro
 	host := p.ed.Host()
 	const filter = textures.TextureFilterLinear
 	// An old GPU texture can still be owned by submitted UI frames after a
-	// Stage is cleared. Keep it for later in-place updates, but hide it now.
-	if cc, err := p.ed.Cache().Read(id); err == nil && cc.Config.Type == (content_database.Stage{}).TypeName() && !p.previewExists(id) {
+	// Stage is cleared or a sprite loses its texture. Keep it for later
+	// in-place updates, but hide it now.
+	asset, _, _ := strings.Cut(id, spriteRegionSuffix)
+	if cc, err := p.ed.Cache().Read(asset); err == nil && (cc.Config.Type == (content_database.Stage{}).TypeName() || cc.Config.Type == "Sprite") && !p.previewExists(id) {
 		return nil, os.ErrNotExist
 	}
 	if tex, ok := host.TextureCache().Find(previewTextureKey(id), filter); ok {
@@ -251,11 +259,19 @@ func (p *ContentPreviewer) completeProc() {
 
 func (p *ContentPreviewer) proc(id string) {
 	defer tracing.NewRegion("ContentPreviewer.proc").End()
+	asset, _, region := strings.Cut(id, spriteRegionSuffix)
+	if region {
+		id = asset
+	}
 	ref := kaiju_mesh.ParseMeshRef(id)
 	cc, err := p.ed.Cache().Read(ref.Asset)
 	if err != nil {
 		slog.Error("failed to read the cache for content", "id", id, "error", err)
 		p.completeProc()
+		return
+	}
+	if cc.Config.Type == "Sprite" {
+		go p.renderSpritePreview(cc, region)
 		return
 	}
 	if HasSourcePreview(cc) {

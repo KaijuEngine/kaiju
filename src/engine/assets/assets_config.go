@@ -19,6 +19,7 @@ const (
 const (
 	MaterialDefinitionGrid                   = "grid.material"
 	MaterialDefinitionUnlit                  = "unlit.material"
+	MaterialDefinitionSpriteOrdered          = "sprite_ordered.material"
 	MaterialDefinitionUnlitTransparent       = "unlit_transparent.material"
 	MaterialDefinitionBasic                  = "basic.material"
 	MaterialDefinitionBasicTransparent       = "basic_transparent.material"

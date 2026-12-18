@@ -13,6 +13,9 @@ import (
 
 	"kaijuengine.com/editor/automation"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/visual2d"
+	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -105,14 +108,33 @@ func (p *ContentPreviewer) stageInputs(cc db.CachedContent, profile lighting.Pro
 	if err != nil {
 		return inputs, err
 	}
-	var refs struct{ Meshes, Materials, Textures []string }
+	var refs stages.StageJson
 	if err := json.Unmarshal(raw, &refs); err != nil {
 		return inputs, err
 	}
-	if !slices.ContainsFunc(refs.Meshes, func(mesh string) bool { return mesh != "" }) {
+	pending := append(refs.Materials, refs.Textures...)
+	hasGeometry := slices.ContainsFunc(refs.Meshes, func(mesh string) bool { return mesh != "" })
+	var visit func([]stages.EntityDescriptionJson)
+	visit = func(entities []stages.EntityDescriptionJson) {
+		for i := range entities {
+			for _, b := range entities[i].DataBinding {
+				if b.RegistraionKey != spriteData.BindingKey() {
+					continue
+				}
+				hasGeometry = true
+				for _, field := range []string{"Sprite", "Texture", "Material"} {
+					if id, ok := b.Fields[field].(string); ok && id != "" {
+						pending = append(pending, id)
+					}
+				}
+			}
+			visit(entities[i].Children)
+		}
+	}
+	visit(refs.Entities)
+	if !hasGeometry {
 		return inputs, fmt.Errorf("stage %q has no mesh geometry", cc.Id())
 	}
-	pending := append(refs.Materials, refs.Textures...)
 	for _, mesh := range refs.Meshes {
 		pending = append(pending, kaiju_mesh.ParseMeshRef(mesh).Asset)
 	}
@@ -136,6 +158,17 @@ func (p *ContentPreviewer) stageInputs(cc db.CachedContent, profile lighting.Pro
 			return inputs, err
 		}
 		inputs.Files[id] = stamp
+		if asset.Config.Type == (db.Sprite{}).TypeName() {
+			raw, err := fs.ReadFile(asset.ContentPath())
+			if err != nil {
+				return inputs, err
+			}
+			doc, err := visual2d.DecodeSprite(raw, id)
+			if err != nil {
+				return inputs, err
+			}
+			pending = append(pending, doc.Texture)
+		}
 		if asset.Config.Type == (db.Material{}).TypeName() {
 			raw, err := fs.ReadFile(asset.ContentPath())
 			if err != nil {

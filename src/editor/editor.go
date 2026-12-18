@@ -46,6 +46,7 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/settings_workspace"
+	"kaijuengine.com/editor/editor_workspace/sprite_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/vfx_workspace"
@@ -419,6 +420,9 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{
 			ID:      id,
 			Enabled: true,
+			// Keep specialist tools available from assets and the palette
+			// without adding a tab to existing layouts.
+			Hidden: id == sprite_workspace.ID,
 		})
 		delete(missing, id)
 	}

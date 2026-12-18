@@ -1,5 +1,8 @@
 #version 460
 #define FRAGMENT_SHADER
+#ifdef ORDERED_ALPHA
+#define HAS_GBUFFER
+#endif
 
 #define SAMPLER_COUNT 1
 
@@ -11,7 +14,22 @@
 
 #include "kaiju.glsl"
 
+#ifdef ORDERED_ALPHA
+layout(location = 5) flat in vec4 spriteUVs;
+#endif
+
 void main() {
-    vec4 unWeightedColor = texture(textures[0], fragTexCoords) * fragColor;
-    processFinalColor(unWeightedColor);
+#ifdef ORDERED_ALPHA
+    // Clamp filtering to this region, including reversed and one-pixel spans.
+    vec2 center = spriteUVs.xy + 0.5 * spriteUVs.zw;
+    center.y = 1.0 - center.y;
+    vec2 extent = max(vec2(0.0), 0.5 * (abs(spriteUVs.zw) - 1.0 / vec2(textureSize(textures[0], 0))));
+    vec2 uv = clamp(fragTexCoords, center - extent, center + extent);
+    vec4 unWeightedColor = textureLod(textures[0], uv, 0.0) * fragColor;
+    if (unWeightedColor.a < 0.001) discard;
+    processGBuffer(normalize(fragNormal));
+    outColor = unWeightedColor;
+#else
+    processFinalColor(texture(textures[0], fragTexCoords) * fragColor);
+#endif
 }

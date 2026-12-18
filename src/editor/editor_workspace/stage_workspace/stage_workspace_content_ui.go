@@ -15,6 +15,7 @@ import (
 
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_overlay/context_menu"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -220,9 +221,9 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		cpys[i].Children[4].InnerLabel().SetText(cc.Config.Type)
 		cui.loadEntryImage(cpys[i], cc)
 		cpys[i].Children[2].InnerLabel().SetText(content_workspace.TypeIcon(cc.Config.Type))
-		submeshes := meshSubmeshes(cc.Config.Mesh)
-		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
-		cui.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
+		expandable := cc.Config.Type == "Sprite" || len(meshSubmeshes(cc.Config.Mesh)) > 1
+		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", expandable))
+		cui.setMeshExpandVisible(cpys[i], expandable)
 	}
 	cui.doc.ApplyStyles()
 	cui.runFilter()
@@ -230,7 +231,7 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 	w.ed.ContentPreviewer().GeneratePreviews(previews)
 }
 
-func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
+func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_workspace.ShelfPart) {
 	cui.doc.SetElementIdWithoutApplyStyles(e, stageSubmeshElementId(cc.Id(), submesh.Key))
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-mesh-key", submesh.Key)
@@ -241,7 +242,12 @@ func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *conten
 	cui.doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].Children[0].UI.ToLabel().SetText(meshStageName(submesh.Name, submesh.Key))
 	cui.setMeshExpandVisible(e, false)
-	cui.setSubmeshEntryIcon(e)
+	if cc.Config.Type == "Sprite" {
+		e.Children[2].InnerLabel().SetText(content_workspace.TypeIcon("Sprite"))
+		e.Children[4].InnerLabel().SetText("Region")
+	} else {
+		cui.setSubmeshEntryIcon(e)
+	}
 }
 
 func (cui *WorkspaceContentUI) setSubmeshEntryIcon(e *document.Element) {
@@ -297,11 +303,7 @@ func (cui *WorkspaceContentUI) renameContent(id string) {
 func (cui *WorkspaceContentUI) contentPreviewGenerated(id string) {
 	defer tracing.NewRegion("WorkspaceContentUI.contentPreviewGenerated").End()
 	w := cui.workspace.Value()
-	ref := kaiju_mesh.ParseMeshRef(id)
-	elementId := ref.Asset
-	if ref.Key != "" {
-		elementId = stageSubmeshElementId(ref.Asset, ref.Key)
-	}
+	elementId := content_workspace.PreviewEntryID(id)
 	elm, ok := cui.doc.GetElementById(elementId)
 	if !ok {
 		return
@@ -310,7 +312,7 @@ func (cui *WorkspaceContentUI) contentPreviewGenerated(id string) {
 	if err != nil && elm.Attribute("data-type") == "stage" {
 		tex, err = w.Host.TextureCache().Texture("editor/textures/icons/Stage.png", textures.TextureFilterLinear)
 	}
-	if err != nil {
+	if err != nil && elm.Attribute("data-type") != "sprite" {
 		return
 	}
 	img := elm.Children[0].UI.ToPanel()
@@ -512,7 +514,9 @@ func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 		slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 		return
 	}
-	if key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
+	if cc.Config.Type == "Sprite" {
+		w.spawnSprite(&cc, key, w.Host.PrimaryCamera().LookAt())
+	} else if key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
 		w.spawnSubmesh(&cc, key, w.Host.PrimaryCamera().LookAt())
 	} else {
 		w.spawnContentAtPosition(&cc, w.Host.PrimaryCamera().LookAt())
@@ -540,7 +544,10 @@ func (cui *WorkspaceContentUI) dropContent() {
 			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 			return
 		}
-		if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
+		if cc.Config.Type == "Sprite" {
+			hit, _ := w.contentDropTarget(m)
+			w.spawnSprite(&cc, cui.dragSubmeshKey, hit)
+		} else if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			hit, _ := w.contentDropTarget(m)
 			w.spawnSubmesh(&cc, cui.dragSubmeshKey, hit)
 		} else {
@@ -558,10 +565,7 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 	cui.tooltip.Hide()
 	id, key := stageContentEntryRef(e)
 	w := cui.workspace.Value()
-	ref := id
-	if key != "" {
-		ref = kaiju_mesh.MeshRefString(id, key)
-	}
+	ref := content_workspace.EntryReference(e, id, key)
 	options := []context_menu.ContextMenuOption{
 		{
 			Label: "Copy ID to clipboard",
@@ -578,6 +582,11 @@ func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
 				w.ed.Events().OnFocusContent.Execute(id)
 			},
 		},
+	}
+	if e.Attribute("data-type") == "sprite" || e.Attribute("data-type") == "texture" {
+		options = append(options, context_menu.ContextMenuOption{Label: "Open in Sprite Studio", Call: func() {
+			editor_workspace.VisitAsset(w.ed, editor_workspace.AssetTarget{Asset: id, Region: key, Workspace: "sprite"})
+		}})
 	}
 	if key == "" {
 		if cc, err := w.ed.Cache().Read(id); err == nil && supportsModelLayout(cc) {
@@ -605,7 +614,7 @@ func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {
 		e.InnerLabel().SetText("+")
 	} else {
 		w := cui.workspace.Value()
-		content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
+		content_workspace.ExpandParts(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

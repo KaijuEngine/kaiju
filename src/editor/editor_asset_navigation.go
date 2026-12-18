@@ -73,6 +73,8 @@ func (ed *Editor) assetTarget(req editor_action.Request) (editor_workspace.Asset
 	}
 	if target.Workspace == "" {
 		switch cc.Config.Type {
+		case db.Sprite{}.TypeName():
+			target.Workspace = "sprite"
 		case db.Kui{}.TypeName():
 			target.Workspace = "ui"
 		case db.Material{}.TypeName():

@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -42,6 +43,9 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	}
 	s := stages.Stage{}
 	s.FromMinimized(ss)
+	// A reachable sprite asset can still have a deleted region. Resolve each
+	// sheet once, including when hundreds of entities use the same artwork.
+	regions := make(map[string]map[string]bool)
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription) error {
 		for _, binding := range desc.DataBinding {
@@ -54,6 +58,25 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 			if err := de.LoadSaved(*g, binding.Version, binding.Fields, false); err != nil {
 				return fmt.Errorf("stage %q entity %q (%s) binding %q: %w",
 					s.Id, desc.Name, desc.Id, binding.RegistraionKey, err)
+			}
+			if data, ok := de.BoundData.(*sprite.SpriteRendererEntityData); ok && data.Sprite != "" {
+				id := string(data.Sprite)
+				if regions[id] == nil {
+					if reader == nil {
+						return fmt.Errorf("missing asset reader for sprite %q", id)
+					}
+					doc, err := data.Source(reader.Read)
+					if err != nil {
+						return fmt.Errorf("stage %q entity %q sprite %q: %w", s.Id, desc.Id, id, err)
+					}
+					regions[id] = make(map[string]bool, len(doc.Regions))
+					for _, region := range doc.Regions {
+						regions[id][region.ID] = true
+					}
+				}
+				if !regions[id][data.Region] && !(data.Region == "" && len(regions[id]) == 1) {
+					return fmt.Errorf("stage %q entity %q sprite %q: missing region %q", s.Id, desc.Id, id, data.Region)
+				}
 			}
 			desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
 		}

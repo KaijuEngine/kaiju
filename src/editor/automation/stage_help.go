@@ -38,6 +38,9 @@ func stageHelp(query string) []Args {
 			spec["notes"] = "Use an imported Music asset. An empty Trigger starts playback on load. Search help for assets.plan_import and assets.import for new clips."
 		case "effect":
 			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect."
+		case "sprite":
+			example = "return s:create('sprite',{name='Portrait',fields={Sprite=kaiju.params().asset,Region=kaiju.params().region}})"
+			spec["notes"] = "Use a sprite document and stable region ID, or Texture for a whole image."
 		}
 		if strings.EqualFold(query, kind) {
 			options := entityOptions()

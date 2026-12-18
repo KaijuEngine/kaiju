@@ -196,8 +196,16 @@ func (w *SettingsWorkspace) toggleWorkspaceEnabled(e *document.Element) {
 		return
 	}
 	cfg := &w.editorSettings.Workspaces[idx]
-	if ws, ok := w.registeredWorkspace(cfg.ID); ok && ws.IsRequired() {
-		return // required: ignore and let reconcile force it back next pass
+	if ws, ok := w.registeredWorkspace(cfg.ID); ok {
+		if ws.IsRequired() {
+			return
+		}
+		// Unlike hiding a tab, disabling a workspace tears down its document.
+		if draft, ok := ws.(interface{ HasUnsavedChanges() bool }); ok && cfg.Enabled && draft.HasUnsavedChanges() {
+			e.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+			w.setHelp("Unsaved changes", "Save or revert changes in "+ws.DisplayName()+" before disabling it.")
+			return
+		}
 	}
 	cfg.Enabled = !cfg.Enabled
 	w.applyWorkspaceChanges(false)

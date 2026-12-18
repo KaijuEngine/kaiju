@@ -35,7 +35,6 @@ import (
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
-	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -349,9 +348,9 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 			w.loadEntryImage(cpys[i], cc)
 		}
 		w.setEntryType(cpys[i], cc.Config.Type)
-		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
-		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
-		w.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
+		expandable := !cc.Missing && (cc.Config.Type == "Sprite" || len(contentWorkspaceMeshSubmeshes(cc.Config.Mesh)) > 1)
+		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", expandable))
+		w.setMeshExpandVisible(cpys[i], expandable)
 	}
 	w.orderEntries()
 	w.refreshFilters()
@@ -380,17 +379,13 @@ func (w *ContentWorkspace) focusContent(id string) {
 
 func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 	defer tracing.NewRegion("ContentWorkspace.contentPreviewGenerated").End()
-	ref := kaiju_mesh.ParseMeshRef(id)
-	elementId := ref.Asset
-	if ref.Key != "" {
-		elementId = contentWorkspaceSubmeshElementId(ref.Asset, ref.Key)
-	}
+	elementId := PreviewEntryID(id)
 	elm, ok := w.Doc.GetElementById(elementId)
 	if !ok {
 		return
 	}
 	tex, err := w.editor.ContentPreviewer().LoadPreviewImage(id)
-	if err != nil && elm.Attribute("data-type") != "stage" {
+	if err != nil && elm.Attribute("data-type") != "stage" && elm.Attribute("data-type") != "sprite" {
 		return
 	}
 	w.setPreview(elm, tex)
@@ -425,7 +420,7 @@ func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_datab
 	}
 }
 
-func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh content_database.MeshSubmeshConfig) {
+func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_database.CachedContent, submesh ShelfPart) {
 	w.Doc.SetElementIdWithoutApplyStyles(e, contentWorkspaceSubmeshElementId(cc.Id(), submesh.Key))
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-mesh-key", submesh.Key)
@@ -436,8 +431,12 @@ func (w *ContentWorkspace) setupSubmeshEntry(e *document.Element, cc *content_da
 	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].InnerLabel().SetText(contentWorkspaceMeshName(submesh.Name, submesh.Key))
 	w.setMeshExpandVisible(e, false)
-	w.setEntryType(e, "Mesh")
-	e.Children[4].InnerLabel().SetText("Submesh")
+	w.setEntryType(e, cc.Config.Type)
+	if cc.Config.Type == "Sprite" {
+		e.Children[4].InnerLabel().SetText("Region")
+	} else {
+		e.Children[4].InnerLabel().SetText("Submesh")
+	}
 }
 
 func (w *ContentWorkspace) setMeshExpandVisible(e *document.Element, visible bool) {
@@ -672,6 +671,12 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 
 func (w *ContentWorkspace) clickDelete(*document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickDelete").End()
+	for _, entry := range w.selectedContent {
+		if entry.Attribute("data-type") == "sprite" && entry.Attribute("data-parent-id") != "" {
+			slog.Warn("Select the parent sprite to delete its source file. Edit individual regions in Sprite Studio.")
+			return
+		}
+	}
 	description := "Delete the selected source files from disk? This also removes their Content identities."
 	for _, id := range w.selectedIds() {
 		cc, err := w.cache.Read(id)
@@ -752,10 +757,7 @@ func (w *ContentWorkspace) completeDeleteOfSelectedContent() {
 }
 
 func (w *ContentWorkspace) referenceActions(e *document.Element) []context_menu.ContextMenuOption {
-	ref := w.contentEntryId(e)
-	if key := e.Attribute("data-mesh-key"); key != "" {
-		ref = kaiju_mesh.MeshRefString(ref, key)
-	}
+	ref := EntryReference(e, w.contentEntryId(e), e.Attribute("data-mesh-key"))
 	return []context_menu.ContextMenuOption{
 		{Label: "Copy ID to clipboard", Call: func() { w.Host.Window.CopyToClipboard(ref) }},
 		{Label: "Find references", Call: func() { w.editor.ShowReferences(ref) }},
@@ -806,6 +808,11 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			target := w.assetTarget(e)
 			var label string
 			switch cc.Config.Type {
+			case "Texture":
+				label = "Create sprite in Sprite Studio"
+				target.Workspace = "sprite"
+			case "Sprite":
+				label = "Open in Sprite Studio"
 			case content_database.Kui{}.TypeName():
 				label = "Open in UI Studio"
 			case content_database.Material{}.TypeName():
@@ -844,10 +851,9 @@ func (w *ContentWorkspace) clickClearSelection(e *document.Element) {
 	w.clearSelection()
 }
 
-// ExpandSubmeshes builds a model's children on first use. Both shelves keep
-// collapsed models cheap, even when an asset contains thousands of parts.
-func ExpandSubmeshes(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
-	setup func(*document.Element, *content_database.CachedContent, content_database.MeshSubmeshConfig)) {
+// ExpandParts builds child entries only on first use in either shelf.
+func ExpandParts(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
+	setup func(*document.Element, *content_database.CachedContent, ShelfPart)) {
 	if parent.Attribute("data-loaded") == "true" {
 		return
 	}
@@ -855,7 +861,7 @@ func ExpandSubmeshes(ed editor_workspace.WorkspaceEditorInterface, doc *document
 	if err != nil || cc.Missing {
 		return
 	}
-	parts := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
+	parts := shelfParts(ed, cc)
 	if len(parts) == 0 {
 		return
 	}
@@ -868,12 +874,16 @@ func ExpandSubmeshes(ed editor_workspace.WorkspaceEditorInterface, doc *document
 	for i, child := range doc.DuplicateElementRepeatWithoutApplyStyles(template, len(parts)) {
 		setup(child, &cc, parts[i])
 		order[child] = order[parent]
-		refs[i] = kaiju_mesh.MeshRefString(cc.Id(), parts[i].Key)
+		refs[i] = EntryReference(child, cc.Id(), parts[i].Key)
 	}
 	// A stable sort inserts the appended children just after their parent.
 	doc.SortChildrenWithoutApply(container, func(a, b *document.Element) int { return order[a] - order[b] })
 	parent.SetAttribute("data-loaded", "true")
 	doc.ApplyStyles()
+	// A single request decodes the source once for all regions.
+	if cc.Config.Type == "Sprite" {
+		refs = []string{cc.Id() + "#region="}
+	}
 	ed.ContentPreviewer().GeneratePreviews(refs)
 }
 
@@ -888,7 +898,7 @@ func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 		parent.SetAttribute("data-expanded", "false")
 		e.InnerLabel().SetText("+")
 	} else {
-		ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
+		ExpandParts(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

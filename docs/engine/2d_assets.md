@@ -1,9 +1,40 @@
 # 2D asset contracts
 
-Phase 0 defines coordinate conversions, document boundaries and identity rules.
-The six proposed Content importers, runtime loaders and authoring surfaces
-arrive in subsequent phases. Keep using existing sprite sheets and transform
-timelines until the respective importers ship.
+Use a `.sprite` document to describe independently editable regions of a
+project texture. The source image stays unchanged. Existing Go sprite sheets
+and Stage transform timelines continue to use their original formats.
+
+## Sprite authoring
+
+Create a sprite from a texture or open an existing definition. New definitions
+start with one full-image region, a centered pivot and 100 pixels per unit.
+Set the density to 16 to make a 16-pixel region one world unit wide. Region
+names are labels. References use stable IDs, so renaming does not break them.
+
+| Slice mode | Result |
+| --- | --- |
+| Single | Replace the sheet with one region covering the image. |
+| Rectangle | Append a region drawn inside the source. Existing regions stay intact. |
+| Grid | Slice full cells left to right, top to bottom. Margin excludes both edges on each axis. Offset shifts the first cell inside that border. Spacing is the gap between cells. Incomplete trailing cells are omitted. |
+| Alpha | Find connected runs of visible pixels, ordered by first visible pixel. Horizontal and vertical neighbors connect. Diagonal contact leaves two regions. |
+
+An 8-bit alpha value must exceed the chosen threshold to count as visible.
+Trim shrinks the sampled rectangle to the visible pixels in each cell and
+skips empty cells. It preserves the logical size, pivot and whitespace offsets.
+Alpha mode already uses tight rectangles. Documents require 1–65,536 regions.
+
+Preview before applying a replacement. Unique matches on the original untrimmed
+rectangle retain their ID, name and pivot. Duplicates have distinct IDs even
+when they overlap. If a reslice cannot choose between two identical rectangles,
+cancel and edit or remove one before trying again. A changed rectangle can
+remove an existing ID. Review its consumers in Content before accepting.
+
+The shared editor model is `authoring.SpriteEditor`. Use `NewSprite` or
+`OpenSprite` to obtain a draft, then `Document` to get a copy. Submit a
+changed copy with `Edit`, or use `Preview` and `Apply` for slicing. Each
+change, including a whole batch rename, is one undo step. `Save` checks
+both the source image and the document for external edits. Reopen after
+conflicts. Saving retains undo history.
 
 ## Coordinate fixtures
 
@@ -46,17 +77,17 @@ before reading the payload. Reject unsupported versions without rewriting
 them. A future migration must preserve IDs and make an old fixture pass the
 same reference and packaging checks.
 
-| Suffix | Planned Content category | Required payload shape |
+| Suffix | Content category | Required payload shape |
 | --- | --- | --- |
-| `.sprite` | Sprite | Positive `pixelsPerUnit`, `regions[]` with texture Content ID and Frame fields, optional `layers[]` referencing regions |
+| `.sprite` | Sprite | One `texture` Content ID, positive `pixelsPerUnit`, `regions[]` with ID, name and Frame fields |
 | `.tileset` | Tileset | `tiles[]` with region references, optional named rules referencing tile IDs |
 | `.anim` | Animation | `tracks[]` with typed channels, ordered keys in seconds and typed values, including discrete region references |
 | `.sequence` | Sequence | `tracks[]` keyed by binding ID, with timed clips referencing animation Content IDs. Stage owns entity bindings. |
 | `.atlas` | Atlas | `inputs[]` of region references, positive integer page size, nonnegative pixel padding and extrusion |
 | `.rig` | Rig | `bones[]` with optional local parent IDs and bind transforms, optional attachments referencing bones and regions |
 
-Each addressable element has a unique document-local `id`, with optional
-display `name`. Use the same UUID v7 generator as Content when creating IDs.
+Each addressable element has a unique document-local `id`. Sprite regions
+require a nonempty display `name`. Use the same UUID v7 generator as Content when creating IDs.
 IDs remain opaque. Persist a cross-document element reference as
 `{"ContentID":"sprite-id","id":"region-id"}` (`visual2d.Ref`). Resolve the
 document first and require the expected element type. For related-asset
@@ -71,10 +102,10 @@ A minimal example with shortened IDs follows.
   "kind": "sprite",
   "version": 1,
   "pixelsPerUnit": 16,
+  "texture": "texture-id",
   "regions": [{
     "id": "region-id",
     "name": "Idle",
-    "texture": "texture-id",
     "source": [16, 8, 32, 16],
     "size": [64, 48],
     "trim": [8, 4],
@@ -84,8 +115,8 @@ A minimal example with shortened IDs follows.
 ```
 
 The [Content registry](../../src/editor/project/project_database/content_database/content_database_category.go)
-currently claims none of these suffixes. Its comparison lowercases the last
-extension. Reserve each suffix for its category and reject foreign formats
+recognizes `.sprite`. The other five suffixes are planned. Its comparison
+lowercases the last extension. Reserve each suffix for its category and reject foreign formats
 with the same suffix through header validation. Register `ContentID` in
 `documentKey` with each importer. Leave existing Stage `Id`, template entity
 IDs, sprite-sheet bytes and transform timeline serialization unchanged.
@@ -113,6 +144,12 @@ IDs, sprite-sheet bytes and transform timeline serialization unchanged.
 
 ## Runtime products and compatibility
 
+- Sprite documents are native JSON. Debug builds use the editable source.
+  A release contains the validated, compact v1 JSON plus its texture. The
+  texture is reached by the document's `texture` field even when only the
+  sprite is exposed to Go. Labels that happen to name unrelated files never
+  add a dependency. `visual2d.DecodeSprite` checks the document and
+  `Validate` checks region bounds against the actual texture size.
 - Keep the editable files and original artwork in Content. Use
   `.kaiju/products/` for derived blobs, `.kaiju/index.json` for conversion
   records and `.kaiju/debug/paths.json` for the debug lookup. Removing the
@@ -133,7 +170,7 @@ Run these focused tests from `src/` with the normal editor tags.
 
 ```sh
 go test -count=1 ./engine/systems/visual2d
-go test -tags=debug,editor,filedrop,rawsrc -count=1 -run 'Test(PlanSliceReimport|Visual2D|ContentInDebugAndPackage|IdenticalCopiesNeverStealIdentity|DocumentIdentitySurvivesEditAndMoveWithoutLocalCache|ManagedSDKRuntimeExport)' ./editor/authoring ./editor/project ./editor/project/project_database/content_database ./editor/project/project_file_system
+go test -tags=debug,editor,filedrop,rawsrc -count=1 -run 'Test(Sprite|PlanSliceReimport|Visual2D|ContentInDebugAndPackage|IdenticalCopiesNeverStealIdentity|DocumentIdentitySurvivesEditAndMoveWithoutLocalCache|ManagedSDKRuntimeExport)' ./editor/authoring ./editor/project ./editor/project/project_database/content_database ./editor/project/project_file_system
 ```
 
 These check the contracts and today's real texture identity through rename,

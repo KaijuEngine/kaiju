@@ -2,6 +2,7 @@ package content_workspace
 
 import (
 	"errors"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
@@ -21,7 +22,11 @@ func (w *ContentWorkspace) SelectedAsset() editor_workspace.AssetTarget {
 }
 
 func (w *ContentWorkspace) PrepareRelatedAsset(cc db.CachedContent, region string) (func() error, error) {
-	if region != "" {
+	if region != "" && cc.Config.Type == "Sprite" {
+		if !slices.ContainsFunc(shelfParts(w.editor, cc), func(p ShelfPart) bool { return p.Key == region }) {
+			return nil, errors.New("sprite region no longer exists")
+		}
+	} else if region != "" {
 		if sub, ok := contentWorkspaceMeshConfigSubmesh(cc.Config.Mesh, region); !ok || sub.Missing {
 			return nil, errors.New("asset region no longer exists")
 		}
@@ -43,13 +48,13 @@ func (w *ContentWorkspace) PrepareRelatedAsset(cc db.CachedContent, region strin
 		if !entry.UI.IsActive() {
 			w.resetFilters(nil)
 		}
-		if region != "" && len(contentWorkspaceMeshSubmeshes(cc.Config.Mesh)) > 1 {
+		if region != "" && (cc.Config.Type == "Sprite" || len(contentWorkspaceMeshSubmeshes(cc.Config.Mesh)) > 1) {
 			if entry.Attribute("data-expanded") != "true" {
 				w.toggleMeshEntry(entry.Children[3])
 			}
 			entry, ok = w.Doc.GetElementById(contentWorkspaceSubmeshElementId(id, region))
 			if !ok || entry.Attribute("data-mesh-key") != region {
-				return errors.New("submesh was removed")
+				return errors.New("asset region was removed")
 			}
 		}
 		w.clearSelection()

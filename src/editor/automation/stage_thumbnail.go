@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/stages"
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -37,6 +38,7 @@ func stageThumbnailCamera(entities []stages.EntityDescription) (string, error) {
 			e := &list[i]
 			hasMesh = hasMesh || e.Mesh != ""
 			for _, b := range e.DataBinding {
+				hasMesh = hasMesh || b.RegistraionKey == spriteData.BindingKey()
 				if b.RegistraionKey == cameraData.BindingKey() && b.Fields["IsMainCamera"] == true {
 					camera = e.Id
 				}

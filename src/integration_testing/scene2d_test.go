@@ -41,7 +41,7 @@ func TestScene2D(t *testing.T) {
 	}
 	t.Log("Evidence:", base)
 	scripts := filepath.Join(repo, "src", "integration_testing", "testdata", "scene2d")
-	for _, scene := range []string{"Story", "Pixel", "Mixed"} {
+	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites"} {
 		t.Run(scene, func(t *testing.T) {
 			root := filepath.Join(base, scene)
 			run := func(edit string, args ...string) {
@@ -61,6 +61,13 @@ func TestScene2D(t *testing.T) {
 			}
 			run("", "-newproject="+root, "-enginemode=custom", "-enginepath="+filepath.Join(repo, "src"), "-projectname="+scene)
 			run("", "validate", "--project", root)
+			if scene == "Sprites" {
+				spriteSources(t, root)
+				for _, file := range []string{"Harbor", "Traveler", "Lights"} {
+					run("", "run", filepath.Join(scripts, "import.lua"), "--params", fmt.Sprintf(`{"file":"%s.png"}`, file), "--project", root, "--allow-save")
+				}
+				run("", "run", filepath.Join(scripts, "sheet.lua"), "--project", root, "--allow-save")
+			}
 			run("", "run", filepath.Join(scripts, "create.lua"), "--params", fmt.Sprintf(`{"scene":%q}`, scene), "--project", root, "--allow-save")
 			read := func(parts ...string) []byte {
 				t.Helper()
@@ -101,14 +108,24 @@ func TestScene2D(t *testing.T) {
 				preview, play := read("preview.png"), read(label, "framing.png")
 				// Two equally empty captures would pass a relative comparison.
 				// Check the warm Beacon against the cooler sky in both renders.
-				beaconY := map[string]int{"Story": 71, "Pixel": 140, "Mixed": 84}[scene]
+				beaconY := map[string]int{"Story": 71, "Pixel": 140, "Mixed": 84, "Sprites": 86}[scene]
 				for _, frame := range [][]byte{preview, play} {
 					img, err := png.Decode(bytes.NewReader(frame))
 					if err != nil {
 						t.Fatal(err)
 					}
 					sky, _, _, _ := img.At(320, 20).RGBA()
-					mark, _, _, _ := img.At(320, beaconY).RGBA()
+					mark, gold, blue, _ := img.At(320, beaconY).RGBA()
+					if scene == "Sprites" {
+						if gold <= blue {
+							t.Fatal("expected the gold second region, got the wrong sheet cell")
+						}
+						_, green, _, _ := img.At(186, 230).RGBA()
+						_, water, _, _ := img.At(55, 230).RGBA()
+						if (green > water+0x1000) != (label == "baseline") {
+							t.Fatalf("unexpected Traveler green %04x in %s", green, label)
+						}
+					}
 					if mark <= sky+0x3000 {
 						t.Fatalf("expected Beacon at (320, %d)", beaconY)
 					}
@@ -125,6 +142,10 @@ func TestScene2D(t *testing.T) {
 					}
 					t.Error("Stage and Play disagree, inspect diff.png")
 				}
+			}
+			if scene == "Sprites" {
+				check("fade", "faded", 16)
+				run("restore", "-integrationtest=scene2d")
 			}
 			if scene == "Story" {
 				check("widen", "wide", 20)

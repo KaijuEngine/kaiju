@@ -25,6 +25,9 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("sprite.open", session.Read, "kaiju.sprite.open{id='Content/Hero.sprite'} returns the saved document, texture size and revision.", spriteOperation),
+	table("sprite.preview", session.Read, "kaiju.sprite.preview{id=asset,slice={mode='grid',cell={32,32}}} previews single, rect, grid or alpha slices, removed IDs and conflicts. Use texture and path instead of id to start a new document.", spriteOperation),
+	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice or regions. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),
 	table("project.validate", session.Read, "kaiju.project.validate() checks all project materials, sources, Stage assignments, component schemas and references. Uses the active Stage snapshot. Inspect valid, issues and sourceRoundTrips.", func(b *batch, _ string, _ Args) (any, error) {
 		return b.doc.ValidateProject(b.ctx)
 	}),

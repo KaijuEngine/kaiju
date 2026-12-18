@@ -10,6 +10,7 @@ import (
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -36,6 +37,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 	}
 	materialErrors := map[string]error{}
 	uiErrors := map[string]error{}
+	spriteErrors := map[string]error{}
 	list, err := p.cacheDatabase.Snapshot()
 	if err != nil {
 		return nil, err
@@ -130,6 +132,19 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		if err != nil {
 			return nil, err
 		}
+		if cc.Config.Type == "Sprite" {
+			// A user-defined region label can look like an unrelated content ID.
+			// Only the actual source texture contributes a package dependency.
+			sprite, err := visual2d.DecodeSprite(data, cc.Id())
+			if err != nil {
+				spriteErrors[cc.Id()] = err
+			} else if dep, err := p.cacheDatabase.Read(sprite.Texture); err != nil || dep.Missing || dep.Virtual || dep.Config.Type != "Texture" {
+				spriteErrors[cc.Id()] = fmt.Errorf("missing sprite texture %q", sprite.Texture)
+			} else {
+				refs[sprite.Texture] = true
+			}
+			continue
+		}
 		if cc.Config.Type == "Kui" {
 			// Resolve authored component and stylesheet IDs, including inactive
 			// branches. Only reachable documents can fail a game build.
@@ -223,6 +238,9 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		}
 		if err := uiErrors[cc.Id()]; err != nil {
 			return nil, fmt.Errorf("package UI %s: %w", cc.Path, err)
+		}
+		if err := spriteErrors[cc.Id()]; err != nil {
+			return nil, fmt.Errorf("package sprite %s: %w", cc.Path, err)
 		}
 		if cc.Missing {
 			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())

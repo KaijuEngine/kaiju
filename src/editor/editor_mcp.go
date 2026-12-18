@@ -292,8 +292,16 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 	return nil
 }
 
-// CheckUIWrite runs on the editor main thread inside WriteContent, immediately
+// These checks run on the editor main thread inside WriteContent, immediately
 // before persistence. Never invalidate the artist's open document from MCP.
+func (l *liveAdapter) CheckSpriteWrite(path string) error {
+	w, _ := l.ed.Workspace("sprite")
+	if studio, ok := w.(interface{ EditingSprite(string) bool }); ok && studio.EditingSprite(path) {
+		return errors.New("finish unsaved edits in Sprite Studio before updating this asset")
+	}
+	return nil
+}
+
 func (l *liveAdapter) CheckUIWrite(path string) error {
 	w, _ := l.ed.Workspace("ui")
 	if studio, ok := w.(interface{ EditingUI(string) bool }); ok && studio.EditingUI(path) {
@@ -331,6 +339,9 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		}
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
+			if result["kind"] == "Sprite" {
+				ed.events.OnContentRefreshed.Execute([]string{id})
+			}
 			if result["kind"] == "Mesh" {
 				ed.events.OnContentRefreshed.Execute([]string{id})
 				if cc, err := ed.Cache().Read(id); err == nil {
@@ -576,7 +587,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible,
+	case ActionEditorSaveStage, ActionVFXSave, ActionSpriteSave, ActionStageCreateTemplate, ActionStageSetGridVisible,
 		ActionEditorOpenWorkspace, ActionEditorOpenRelatedAsset, ActionEditorReturnFromAsset:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor:

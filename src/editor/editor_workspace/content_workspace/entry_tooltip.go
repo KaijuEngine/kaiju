@@ -42,7 +42,9 @@ func (t *EntryTooltip) Enter(e *document.Element) {
 	}
 	text := fmt.Sprintf("Name: %s\nType: %s", cc.Config.Name, cc.Config.Type)
 	if key := e.Attribute("data-mesh-key"); key != "" {
-		if submesh, ok := contentWorkspaceMeshConfigSubmesh(cc.Config.Mesh, key); ok {
+		if cc.Config.Type == "Sprite" {
+			text += "\nRegion: " + e.Children[1].InnerLabel().Text()
+		} else if submesh, ok := contentWorkspaceMeshConfigSubmesh(cc.Config.Mesh, key); ok {
 			text += "\nSubmesh: " + submesh.Name
 		}
 	} else if len(cc.Config.Tags) > 0 {

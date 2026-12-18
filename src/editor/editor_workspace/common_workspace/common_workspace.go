@@ -90,7 +90,7 @@ func TypeIcon(name string) string {
 		return "\ue3a5"
 	case "Music", "Sound":
 		return "\ue405"
-	case "Texture":
+	case "Texture", "Sprite":
 		return "\ue3f4"
 	case "Html", "Kui", "Css", "Shader", "Spv":
 		return "\ue86f"

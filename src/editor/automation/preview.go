@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	cam "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -96,46 +97,70 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				data = meshData{verts, ids}
 				s.meshes[e.Mesh] = data
 			}
-			verts, ids := data.vertices, data.indices
-			s.vertices += len(verts)
-			s.indices += len(ids)
-			if s.vertices > 2000000 || s.indices > 3000000 {
-				return errors.New("preview mesh budget exceeded")
+			if err := s.addSurface(d, e, model, data); err != nil {
+				return err
 			}
-			obj := surface{vertices: make([]matrix.Vec3, len(verts)), indices: ids, id: e.Id, name: e.Name, color: matrix.Vec3{.86, .87, .89}}
-			if s.materials != nil {
-				material, err := s.material(d, &e)
+		}
+		if s.meshes != nil {
+			for _, b := range e.DataBinding {
+				if b.RegistraionKey != spriteData.BindingKey() {
+					continue
+				}
+				surface, err := d.SpriteSurface(b)
 				if err != nil {
-					return fmt.Errorf("material for %s: %w", e.Name, err)
+					return fmt.Errorf("sprite %s: %w", e.Name, err)
 				}
-				obj.material = material
-				obj.source = verts
-				obj.color = matrix.Vec3One()
-			}
-			for _, f := range e.ShaderData {
-				if f.Name == "Color" || f.Name == "VertColors" {
-					var rgba matrix.Color
-					raw, _ := json.Marshal(f.Value)
-					if json.Unmarshal(raw, &rgba) == nil {
-						copy(obj.color[:], rgba[:3])
-					}
+				sprite := stages.EntityDescription{Id: e.Id, Name: e.Name, Material: surface.Material, Textures: []string{surface.Texture}}
+				if err := s.addSurface(d, sprite, model, meshData{surface.Vertices, surface.Indices}); err != nil {
+					return err
 				}
+				color := surface.Vertices[0].Color
+				copy(s.surfaces[len(s.surfaces)-1].color[:], color[:3])
 			}
-			for j, v := range verts {
-				p := model.TransformPoint(v.Position)
-				if j == 0 && len(s.surfaces) == 0 {
-					s.lo, s.hi = p, p
-				}
-				s.lo = matrix.Vec3Min(s.lo, p)
-				s.hi = matrix.Vec3Max(s.hi, p)
-				obj.vertices[j] = p
-			}
-			s.surfaces = append(s.surfaces, obj)
 		}
 		if err := s.collect(ctx, d, e.Children, model, camera); err != nil {
 			return err
 		}
 	}
+	return nil
+}
+
+func (s *previewScene) addSurface(d *Document, e stages.EntityDescription, model matrix.Mat4, data meshData) error {
+	verts, ids := data.vertices, data.indices
+	s.vertices += len(verts)
+	s.indices += len(ids)
+	if s.vertices > 2000000 || s.indices > 3000000 {
+		return errors.New("preview mesh budget exceeded")
+	}
+	obj := surface{vertices: make([]matrix.Vec3, len(verts)), indices: ids, id: e.Id, name: e.Name, color: matrix.Vec3{.86, .87, .89}}
+	if s.materials != nil {
+		material, err := s.material(d, &e)
+		if err != nil {
+			return fmt.Errorf("material for %s: %w", e.Name, err)
+		}
+		obj.material = material
+		obj.source = verts
+		obj.color = matrix.Vec3One()
+	}
+	for _, f := range e.ShaderData {
+		if f.Name == "Color" || f.Name == "VertColors" {
+			var rgba matrix.Color
+			raw, _ := json.Marshal(f.Value)
+			if json.Unmarshal(raw, &rgba) == nil {
+				copy(obj.color[:], rgba[:3])
+			}
+		}
+	}
+	for j, v := range verts {
+		p := model.TransformPoint(v.Position)
+		if j == 0 && len(s.surfaces) == 0 {
+			s.lo, s.hi = p, p
+		}
+		s.lo = matrix.Vec3Min(s.lo, p)
+		s.hi = matrix.Vec3Max(s.hi, p)
+		obj.vertices[j] = p
+	}
+	s.surfaces = append(s.surfaces, obj)
 	return nil
 }
 

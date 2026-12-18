@@ -35,6 +35,24 @@ func (f boundsFitter) meshBounds(e *entity, descendants bool, world *matrix.Tran
 	found := false
 	var include func(*entity, matrix.Mat4) error
 	include = func(node *entity, local matrix.Mat4) error {
+		for _, b := range node.DataBinding {
+			if componentNames[b.RegistraionKey] != "sprite" {
+				continue
+			}
+			verts, _, err := f.doc.SpriteGeometry(b)
+			if err != nil {
+				return fmt.Errorf("bounds for %q: %w", node.Name, err)
+			}
+			for _, vertex := range verts {
+				p := local.TransformPoint(vertex.Position)
+				if p.IsNaN() || p.IsInf(0) {
+					return fmt.Errorf("non-finite sprite vertex on %q", node.Name)
+				}
+				bounds.Min = matrix.Vec3Min(bounds.Min, p)
+				bounds.Max = matrix.Vec3Max(bounds.Max, p)
+				found = true
+			}
+		}
 		if node.Mesh != "" {
 			verts, indices, ok := rendering.BuiltInMeshData(node.Mesh)
 			if !ok {

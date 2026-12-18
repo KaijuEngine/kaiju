@@ -62,6 +62,37 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 - Drag assets directly into the scene
 - Preview assets before placement
 
+## Sprite Renderer
+
+In 2D view, drag a texture or an individual [Sprite Studio](sprite_studio.md)
+region from Content onto the Stage. Select the new entity to edit its Sprite
+Renderer in Details. It uses the entity's ordinary transform and parent, so
+you can move, rotate and scale artwork freely without a grid.
+
+- **Texture** displays one whole image at 100 pixels per world unit, with
+  a centered pivot. Clear **Texture** to use **Sprite** and **Region**.
+  Region stores a stable ID. A single-region sprite can omit the ID.
+- **Size** is the untrimmed width and height in world units. Zero preserves
+  the native size on that axis. **Simple** stretches the axes independently.
+  **Fit** scales uniformly inside the requested size.
+- **Override Pivot** enables a custom pixel position from the untrimmed
+  image's top left. **Flip X** and **Flip Y** reflect around the pivot.
+  Stage bounds and picking use the visible region's rectangle, including
+  transparent pixels inside it.
+- **Tint** multiplies the texture color. **Opacity** multiplies its alpha.
+  For the default material, higher **Sorting Layer** values draw later,
+  then higher **Order** values. Equal values use the persistent entity ID.
+  Assign distinct orders when characters overlap a background or each other.
+- **Material** can override the default with a compatible unlit or Material
+  Studio surface. Its first sampler receives the sprite texture. Use UV0
+  for the region and vertex color for tint and opacity in a custom graph.
+  The graph controls blending, depth and render pass. Ordering applies
+  within a pass.
+
+For automation, use the `sprite` component kind. `stage.bounds` measures the
+transformed quad, including trimmed and flipped artwork. A production capture
+uses the same renderer as Play. Use project validation to find missing regions.
+
 ## Sound and music
 
 Drag a WAV sound or an Ogg or MP3 music track from **Content** into Stage.

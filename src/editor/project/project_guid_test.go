@@ -13,6 +13,8 @@ import (
 	"kaijuengine.com/editor/codegen"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/systems/visual2d"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
@@ -211,6 +213,38 @@ func TestGuidStageAndReferences(t *testing.T) {
 	}
 	if !strings.Contains(guidRead(t, p, material), `"MotionShader":"motion.shader"`) {
 		t.Fatal("material missing motion shader reference")
+	}
+}
+
+func TestGuidSpriteAndTexture(t *testing.T) {
+	p := guidProject(t)
+	p.ensureBuiltInEntityDataBindings()
+	p.entityDataMap = bindingsByID(p.entityData)
+	guidAsset(t, p, "Texture", "art", "pixels", "")
+	sheet := guidAsset(t, p, "Sprite", "face", `{
+		"ContentID":"face","kind":"sprite","version":1,"texture":"art","pixelsPerUnit":16,
+		"regions":[
+			{"id":"face","name":"art","source":[0,0,4,4],"size":[4,4]},
+			{"id":"art","name":"face","source":[4,0,4,4],"size":[4,4]}
+		]}`, "")
+	stage := guidAsset(t, p, "Stage", "main", `{"Id":"main","Entities":[{"Data":[{"RegistraionKey":"`+sprite.BindingKey()+`","Fields":{"Sprite":"face","Region":"face"}}]}]}`, "")
+	for _, tc := range []struct{ from, to, owner string }{{"art", "portrait", "face"}, {"face", "sheet", "main"}} {
+		change, err := p.ChangeContentGuidChecked(tc.from, tc.to, nil)
+		if err != nil || !slices.Equal(change.Affected, []string{tc.owner}) {
+			t.Fatalf("changing %q: %+v %v", tc.from, change, err)
+		}
+	}
+	raw := guidRead(t, p, sheet)
+	doc, err := visual2d.DecodeSprite([]byte(raw), "sheet")
+	if err != nil || doc.Texture != "portrait" || len(doc.Regions) != 2 || doc.Regions[0].ID != "face" || doc.Regions[0].Name != "art" || doc.Regions[1].ID != "art" || doc.Regions[1].Name != "face" {
+		t.Fatalf("unexpected sprite edit: %s %v", raw, err)
+	}
+	if got := guidRead(t, p, stage); !strings.Contains(got, `"Sprite":"sheet"`) || !strings.Contains(got, `"Region":"face"`) {
+		t.Fatalf("failed to preserve local region reference in %s", got)
+	}
+	reopened, err := db.ReadSources(p.FileSystem())
+	if err != nil || reopened.SourcePath("sheet") != sheet || reopened.SourcePath("portrait") == "" {
+		t.Fatal("manifest lost on reopen", err)
 	}
 }
 

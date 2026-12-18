@@ -19,7 +19,7 @@ func HasSourcePreview(cc content_database.CachedContent) bool {
 		return false
 	}
 	switch cc.Config.Type {
-	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(),
+	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(), "Sprite",
 		content_database.Kui{}.TypeName(), content_database.Stage{}.TypeName():
 		return true
 	}

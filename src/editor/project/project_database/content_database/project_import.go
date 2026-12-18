@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/fbx"
@@ -208,6 +209,9 @@ func validateImport(name string, data []byte) error {
 		return validateStaticSVG(data)
 	case ".kui":
 		_, err := kui.Parse(string(data))
+		return err
+	case ".sprite":
+		_, err := visual2d.DecodeSprite(data,"")
 		return err
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
