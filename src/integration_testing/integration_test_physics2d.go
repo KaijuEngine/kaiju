@@ -21,29 +21,35 @@ func init() {
 	tests["physics2d"] = func(h *engine.Host) { integrationInspector2D(h, false) }
 	tests["light2d-inspector"] = func(h *engine.Host) { integrationInspector2D(h, true) }
 	tests["rig-inspector"] = func(h *engine.Host) { integrationInspector2D(h, false) }
+	tests["example-inspector"] = func(h *engine.Host) { integrationInspector2D(h, false) }
 }
 
 func integrationInspector2D(host *engine.Host, lighting bool) {
 	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
 	scene := filepath.Base(root)
-	if !filepath.IsAbs(root) || lighting && scene != "LitHarbor" || !lighting && scene != "Platformer" && scene != "Hotspots" && scene != "Puppet" {
+	change, ok := map[string]struct {
+		target, field string
+		before, after int
+	}{
+		"Hotspots":   {"Hero", "Shift", 4, 5},
+		"Platformer": {"Hero", "Jump", 6, 9},
+		"LitHarbor":  {"Lantern", "Intensity", 2, 0},
+		"Puppet":     {"Hero", "RigTime", 0, 1},
+		"RPG":        {"Hero", "Lift", 1, 2},
+		"Cards":      {"Table", "Memory", 1, 2},
+		"Dialogue":   {"Director", "Letters", 1, 0},
+	}[scene]
+	if !filepath.IsAbs(root) || !ok || lighting != (scene == "LitHarbor") {
 		panic("use TestScene2D for the inspector fixtures")
 	}
 	ed, _, handler, cleanup, err := editor.IntegrationTileEditor(host, root)
 	if err != nil {
 		panic(err)
 	}
-	field, before, after := "Shift", 4, 5
-	target, prefix := "Hero", ""
+	field, before, after := change.field, change.before, change.after
+	target, prefix := change.target, ""
 	if lighting {
-		target, prefix = "Lantern", "light-"
-		field, before, after = "Intensity", 2, 0
-	}
-	if scene == "Platformer" {
-		field, before, after = "Jump", 6, 9
-	}
-	if scene == "Puppet" {
-		field, before, after = "RigTime", 0, 1
+		prefix = "light-"
 	}
 	switch op {
 	case "restore":
@@ -75,6 +81,9 @@ func integrationInspector2D(host *engine.Host, lighting bool) {
 			}
 			check := `assert(kaiju.project.validate().valid)
  assert(kaiju.stage.query2d{min={-8,-4},max={8,4}}.count>=1)`
+			if scene == "Dialogue" {
+				check = `assert(kaiju.project.validate().valid and kaiju.dialogue.preview{locale='fr',flags={letter=true}}.id=='intro')`
+			}
 			if lighting {
 				check += `
  local q=kaiju.stage.lighting2d{point={1.6,1.45},layer=0}

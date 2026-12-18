@@ -407,23 +407,30 @@ The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogona
 
 ### 10A · Graph editing · Needs 0C
 
-- [ ] **10A.1** Audit reusable graph tooling. Provide typed ports, connections, groups, comments, navigation, search, copy/paste, undo, validation and serialization where needed.
-- [ ] **10A.2** Verify existing graph editors remain independent of narrative-specific types.
+- [x] **10A.1** Audit reusable graph tooling. Provide typed ports, connections, groups, comments, navigation, search, copy/paste, undo, validation and serialization where needed.
+- [x] **10A.2** Verify existing graph editors remain independent of narrative-specific types.
 
 ### 10B · Dialogue plugin · Needs 10A, 4C, 4D
 
-- [ ] **10B.1** Implement an optional Dialogue workspace with lines, choices, conditions, character and portrait references, voice assets and sequence triggers.
-- [ ] **10B.2** Add localization tables, script import/export, previews, branch visualization, missing-reference checks and unreachable-node detection.
-- [ ] **10B.3** Keep relationships, routes, inventory, progression, controls and save rules in project components. Test enabling and disabling the plugin.
+- [x] **10B.1** Implement an optional Dialogue workspace with lines, choices, conditions, character and portrait references, voice assets and sequence triggers.
+- [x] **10B.2** Add localization tables, script import/export, previews, branch visualization, missing-reference checks and unreachable-node detection.
+- [x] **10B.3** Keep relationships, routes, inventory, progression, controls and save rules in project components. Test enabling and disabling the plugin.
 
 ### 10C · Example projects · Needs 0D
 
-- [ ] **10C.1** Publish the illustrated story and point-and-click examples as their dependencies land. Include editable UI, sequence and hotspot examples.
-- [ ] **10C.2** Add pixel platformer, top-down RPG, card game, isometric and mixed-dimension examples. Document project-owned behaviors and expected Play results.
+- [x] **10C.1** Publish the illustrated story and point-and-click examples as their dependencies land. Include editable UI, sequence and hotspot examples.
+- [x] **10C.2** Add pixel platformer, top-down RPG, card game, isometric and mixed-dimension examples. Document project-owned behaviors and expected Play results.
 
 ### Phase acceptance
 
-- [ ] **Gate 10** — Follow a branching scene with animation, voice and localized UI. Open an unrelated project without the plugin and verify its workspace layout.
+- [x] **Gate 10** — Follow a branching scene with animation, voice and localized UI. Open an unrelated project without the plugin and verify its workspace layout.
+
+#### Phase 10 evidence
+
+- [Shared graph tools](src/engine/systems/graph) and [dialogue playback](docs/engine/dialogue.md) passed default, F64 and editor tests. Import checks and Material Studio, VFX and Animation regressions verified graph independence. Playback prepares a snapshot once and indexes nodes and characters by ID. No project rules run inside the workspace.
+- The [Dialogue editor](docs/editor/dialogue.md) is opt-in under Settings → Plugins. [Two project sessions](src/editor/editor_dialogue_test.go) verified tab order and palette registration across enable, disable and opening an unrelated project with the previous layout. [Automation](src/editor/automation/dialogue_test.go) covered permissions, disabled plugins, stale revisions, cancellation, paths, missing references, translations and script exchange. The live `-integrationtest=dialogue-studio` checked portrait pixels, language fallback, conditional branches, diagnostics and unsaved edits. It changed the opening line, saved, reopened, restored and reopened again. See local captures `.cache/dialogue-flow.png` and `.cache/dialogue-player.png`.
+- [Generate and play the seven examples](docs/examples/2d.md). All passed blank, live and saved validation with **0/0** editable/total project materials. They use built-in materials and editable Stage objects. No authoring exceptions. Local results under `.cache/` include `scene2d-1458909741/{Mixed,Isometric,Platformer,Hotspots}`, `scene2d-1079376983/RPG` and `scene2d-457996650/Cards`. Inspector edits changed jump height, hotspot movement, delivery height and card timing in Play. Camera and tile edits survived cold reopen. Stage and game comparisons for these six examples stayed below 0.015 RMS. RPG and Cards reset to their opening captures.
+- [Gate 10](src/integration_testing/scene2d_story_test.go) saved `Content/Dialogue.stage`, `Content/Letter.kui`, the harbor, traveler and voice sources, `src/gameplay/dialogue/Main.dialogue` and `src/gameplay/story.go`. The UI speaker survived edit and restore across fresh sessions. The inspector changed Director → Letters from 1 to 0 and back to 1. Play hid the unavailable choice, then showed French responses, started the English voice clip and animated the traveler from x = −3 to −1. Compare `check-preview.png`, `check/start.png`, `check/wait.png` and `check/reply.png` in `.cache/scene2d-2484289394/Dialogue/`. Stage and Play differed by 0.00381 RMS above the UI. Click and keyboard choices produced identical results and returning restored the opening UI exactly. The separate Animation round trip passed in `.cache/scene2d-1542582799/Sequence/`.
 
 ## Phase 11 — Optimization and production readiness
 

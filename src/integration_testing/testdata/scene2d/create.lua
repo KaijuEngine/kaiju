@@ -56,7 +56,8 @@ elseif scene == "Pixel" then
     end
     marker = shape("Beacon", 0,1,1, 0.5,0.5,gold)
 elseif scene == "Mixed" then
-    shape("Backdrop stripe", 0,0,-2, 16,2.25,teal)
+    s:create("sprite",{name="Harbor",position=vec3(0,0,-2),
+        fields={Texture=kaiju.assets.get("Content/Harbor.png").id,Size={16,9},SortingLayer=-1}})
     shape("Plinth", 0,-2,0, 9,0.6,ink,"cube",3,vec3(20,0,0))
     shape("Rotated block", -2.4,-0.27,0, 2,2,rose,"cube",2,vec3(23,35,0))
     shape("Orb", 2.15,-0.2,0, 1.35,1.35,cream,"sphere",1.35)

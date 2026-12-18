@@ -84,6 +84,8 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 				if componentNames[b.RegistraionKey] == "sequence" {
 					if _, err := scene.checkedSequence(e); err != nil {
 						v.issue(at, "sequence.invalid", "%v", err)
+					} else if isStage && v.dialogueSequences != nil {
+						v.dialogueSequences[e.Id] = true
 					}
 				}
 			}

@@ -184,6 +184,11 @@ func extensionClasses() map[string][]luaField {
 		"KaijuTerrainPreview":  {field("id", "string"), field("terrain", "string"), opt("neighbors", "table"), opt("x", "integer"), opt("y", "integer"), opt("seed", "integer")},
 		"KaijuTerrainMatch":    {field("matched", "boolean"), opt("tile", "string"), opt("candidates", "string[]"), opt("message", "string")},
 		"KaijuSpriteSample":    {field("id", "string"), field("clip", "string"), field("time", "number")},
+		"KaijuDialogueOpen":    {opt("path", "string")},
+		"KaijuDialogueRead":    {opt("path", "string"), opt("document", "table")},
+		"KaijuDialoguePreview": {opt("path", "string"), opt("document", "table"), opt("node", "string"), opt("choice", "string"), opt("locale", "string"), opt("flags", "table<string, boolean>")},
+		"KaijuDialogueSave":    {opt("path", "string"), opt("revision", "string"), field("document", "table")},
+		"KaijuDialogueImport":  {field("script", "string")},
 		"KaijuSpriteRig":       {field("id", "string"), opt("rig", "table"), opt("options", "KaijuRigOptions"), opt("mesh", "KaijuRigMeshEdit")},
 		"KaijuRigMeshEdit":     {field("id", "string"), opt("layer", "string"), opt("region", "string"), opt("columns", "integer"), opt("rows", "integer"), opt("autoWeight", "boolean"), opt("normalize", "boolean"), opt("paint", "KaijuRigStroke[]")},
 		"KaijuRigStroke":       {field("vertex", "integer"), field("bone", "string"), field("weight", "number")},
@@ -283,6 +288,18 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSpriteRig", "table", false
 		case "sprite.open":
 			options, result, optional = "KaijuSpriteOpen", "table", false
+		case "dialogue.open":
+			options, result, optional = "KaijuDialogueOpen", "table", false
+		case "dialogue.validate":
+			options, result, optional = "KaijuDialogueRead", "table", false
+		case "dialogue.preview":
+			options, result, optional = "KaijuDialoguePreview", "table", false
+		case "dialogue.save":
+			options, result, optional = "KaijuDialogueSave", "boolean", false
+		case "dialogue.import_script":
+			options, result, optional = "KaijuDialogueImport", "table", false
+		case "dialogue.export_script":
+			options, result, optional = "KaijuDialogueRead", "string", false
 		case "sprite.preview":
 			options, result, optional = "KaijuSpritePreview", "table", false
 		case "sprite.save":

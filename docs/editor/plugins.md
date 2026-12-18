@@ -2,6 +2,10 @@
 
 **Lua extensions** add parameterized tools that load while the editor is running. **Native Go plugins** can access editor internals and register custom workspaces. Installing a native plugin rebuilds and restarts the editor.
 
+## Enable Dialogue for one project
+
+Use **Settings → Plugins → Dialogue** to turn on the bundled [Dialogue workspace](dialogue.md). The switch is stored in `database/dialogue.json`. Enabling it registers the workspace and its palette action immediately. Hide its tab under **Workspaces** to keep it on demand. Disabling the plugin removes it from the layout and leaves saved dialogue and game code intact.
+
 ## Try a Lua extension
 
 1. Open **Settings → Plugins → Global folder**. Copy the entire [stairs example](../examples/extensions/stairs/main.lua) directory, including [plugin.json](../examples/extensions/stairs/plugin.json), into that folder. Each extension lives in its own subdirectory.

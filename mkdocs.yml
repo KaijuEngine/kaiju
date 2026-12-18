@@ -11,6 +11,7 @@ nav:
   - Blog: blog/index.md
   - Getting started:
     - With editor: getting_started/start_with_editor.md
+    - Seven editable 2D projects: examples/2d.md
     - Without editor: getting_started/start_without_editor.md
   - Kaiju Editor:
     - Stage: editor/stage.md
@@ -22,6 +23,7 @@ nav:
     - Painting tiles: editor/tile_painting.md
     - Streaming and navigation: editor/tile_streaming.md
     - Animation: editor/animation.md
+    - Dialogue: editor/dialogue.md
     - UI presentation: editor/ui_presentation.md
     - Sprite borders: editor/sprite_borders.md
     - Artwork import: engine/artwork_import.md
@@ -45,6 +47,7 @@ nav:
     - Build from source: engine/build_from_source.md
     - Gameplay components: engine/gameplay_components.md
     - Procedural animation: engine/procedural_animation.md
+    - Branching dialogue: engine/dialogue.md
     - Sprite animation: engine/sprite_animation.md
     - Playing rigged sprites: engine/sprite_rig.md
     - Sprite materials: engine/sprite_materials.md

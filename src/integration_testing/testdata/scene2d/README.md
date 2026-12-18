@@ -1,6 +1,9 @@
 # 2D reference scenes
 
-`TestScene2D` creates seven fresh projects from [create.lua](create.lua),
+`TestScene2D` generates fresh projects from the scripts here. See
+[Seven editable 2D examples](../../../../docs/examples/2d.md) for the
+playable examples, controls and the command to generate that subset.
+The first seven fixtures use [create.lua](create.lua),
 [compose.lua](compose.lua) and [artwork.lua](artwork.lua). Projects
 use the checkout as a custom SDK. Run from the repository root on a desktop
 with Vulkan. The test opens editor and game windows and keeps the generated
@@ -37,13 +40,14 @@ the current directory.
 | --- | --- | --- |
 | Story | `Content/Story.stage` | The traveller overlaps the shore. The sun and reflection sit behind the moving mark. |
 | Pixel | `Content/Pixel.stage` | A grid with negative coordinates, a gap, a raised ledge and a small walker preserves sharp pixel edges. |
-| Mixed | `Content/Mixed.stage` | The foreground rail crosses a rotated block and a sphere in front of the flat backdrop. |
+| Mixed | `Content/Mixed.stage` | The foreground rail crosses a rotated block and a sphere in front of a harbor sprite. |
 | Sprites | `Content/Sprites.stage` | A raw harbor background, flipped character and second region of `Content/Lights.sprite` share the camera frame. |
 | Illustration | `Content/Illustration.stage` | Continuous placement at 16:9 and 4:3 with a fixed camera height. |
 | Pan | `Content/Pan.stage` | A moving camera, repeating sky, fixed light and camera-relative light share a 320 × 180 pixel frame. |
 | Artwork | `Content/Artwork.stage` | The dialogue and sign share a frame. Changing a character variation and reimporting the source changes its scarf. |
 
-The first three scenes use editable stock primitives. Sprites uses three
+The first three scenes use editable stock primitives. Mixed also imports
+`Harbor.png` and assigns it to a Sprite Renderer. Sprites uses three
 independent Sprite Renderers and a camera. All use stock materials. Keep the
 entity names `Sky`, `Frame` and `Beacon` stable across fixtures.
 
@@ -101,7 +105,7 @@ advances and pauses the Sweep timeline, then returns to time zero for capture.
 
 - `preview.png` is the last 640 × 360 editor camera preview. For the first six projects, `baseline/framing.png`
   and `baseline/checkpoints.json` are the corresponding game frame and state.
-  Story retains the temporary game frame and projection in `wide/`. Sprites keeps the hidden character comparison in `faded/`.
+  Story and Mixed retain the temporary game frame and projection in `wide/`. Sprites keeps the hidden character comparison in `faded/`.
 - The test checks the horizontal projection coefficient against 2 / Width
   and compares editor and game images using normalized RGBA RMS. It writes
   `diff.png` on a mismatch over 0.025. This permits small antialiasing

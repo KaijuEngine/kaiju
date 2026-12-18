@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
 	"image/png"
 	"os"
 	"os/exec"
@@ -42,7 +43,7 @@ func TestScene2D(t *testing.T) {
 	}
 	t.Log("Evidence:", base)
 	scripts := filepath.Join(repo, "src", "integration_testing", "testdata", "scene2d")
-	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites", "Illustration", "Pan", "Artwork", "Sequence", "Tiles", "Orthogonal", "Isometric", "Hexagonal", "Platformer", "Hotspots", "LitHarbor", "PixelHarbor", "Puppet"} {
+	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites", "Illustration", "Pan", "Artwork", "Sequence", "Tiles", "Orthogonal", "Isometric", "Hexagonal", "Platformer", "Hotspots", "LitHarbor", "PixelHarbor", "Puppet", "RPG", "Cards", "Dialogue"} {
 		t.Run(scene, func(t *testing.T) {
 			root := filepath.Join(base, scene)
 			run := func(edit string, args ...string) {
@@ -62,6 +63,14 @@ func TestScene2D(t *testing.T) {
 			}
 			run("", "-newproject="+root, "-enginemode=custom", "-enginepath="+filepath.Join(repo, "src"), "-projectname="+scene)
 			run("", "validate", "--project", root)
+			if scene == "RPG" || scene == "Cards" {
+				checkPlayable2D(t, root, scripts, run)
+				return
+			}
+			if scene == "Dialogue" {
+				checkStoryDialogue(t, root, scripts, run)
+				return
+			}
 			if scene == "Puppet" {
 				checkRig2D(t, root, scripts, run)
 				return
@@ -94,6 +103,14 @@ func TestScene2D(t *testing.T) {
 			create, playback := "create.lua", "play.lua"
 			if composed {
 				create, playback = "compose.lua", "composition_play.lua"
+			}
+			if scene == "Mixed" {
+				pixelSources(func(name string, img image.Image) {
+					if name == "Harbor" {
+						saveExamplePNG(t, root, name, img)
+					}
+				})
+				run("", "run", filepath.Join(scripts, "import.lua"), "--params", `{"file":"Harbor.png"}`, "--project", root, "--allow-save")
 			}
 			if scene == "Sprites" || composed {
 				spriteSources(t, root)
@@ -199,7 +216,7 @@ func TestScene2D(t *testing.T) {
 				check("fade", "faded", 16)
 				run("restore", "-integrationtest=scene2d")
 			}
-			if scene == "Story" {
+			if scene == "Story" || scene == "Mixed" {
 				check("widen", "wide", 20)
 				run("restore", "-integrationtest=scene2d")
 			}

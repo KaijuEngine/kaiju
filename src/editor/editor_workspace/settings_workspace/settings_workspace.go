@@ -84,6 +84,7 @@ type workspaceRowData struct {
 }
 
 type settingsWorkspaceData struct {
+	DialogueEnabled bool
 	Editor, Project inspectorPage
 	Plugins         []editor_plugin.PluginInfo
 	Extensions      []editor_plugin.LuaExtension
@@ -508,20 +509,25 @@ func (w *SettingsWorkspace) addPluginFromGit(e *document.Element) {
 func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 	defer tracing.NewRegion("SettingsWorkspace.uiData").End()
 	w.plugins = editor_plugin.AvailablePlugins()
+	var dialogueEnabled bool
+	if controller, ok := w.editor.(dialogueController); ok {
+		dialogueEnabled = controller.DialogueEnabled()
+	}
 	var problem string
 	if controller, ok := w.editor.(extensionController); ok {
 		w.extensions, problem = controller.LuaExtensions()
 	}
 	return settingsWorkspaceData{
-		Editor:         inspectorPage{"editor", editorGroups(w.editorSettings)},
-		Project:        inspectorPage{"project", projectGroups(w.projectSettings)},
-		Plugins:        w.plugins,
-		Extensions:     w.extensions,
-		ExtensionError: problem,
-		InstallStatus:  w.luaInstallStatus,
-		Workspaces:     w.buildWorkspaceRows(),
-		Presets:        editor_workspace_registry.PresetNames(),
-		Shortcuts:      w.buildShortcutSections(),
+		DialogueEnabled: dialogueEnabled,
+		Editor:          inspectorPage{"editor", editorGroups(w.editorSettings)},
+		Project:         inspectorPage{"project", projectGroups(w.projectSettings)},
+		Plugins:         w.plugins,
+		Extensions:      w.extensions,
+		ExtensionError:  problem,
+		InstallStatus:   w.luaInstallStatus,
+		Workspaces:      w.buildWorkspaceRows(),
+		Presets:         editor_workspace_registry.PresetNames(),
+		Shortcuts:       w.buildShortcutSections(),
 	}
 }
 
@@ -582,6 +588,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"toggleExtension":        w.toggleExtension,
 		"installLua":             w.installLua,
 		"clickOpenPlugins":       w.clickOpenPlugins,
+		"toggleDialogue":         w.toggleDialogue,
 		"recompileEditor":        w.recompileEditor,
 		"addPluginFromGit":       w.addPluginFromGit,
 		"toggleWorkspaceEnabled": w.toggleWorkspaceEnabled,

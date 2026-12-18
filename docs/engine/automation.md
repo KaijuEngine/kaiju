@@ -559,6 +559,12 @@ Pass structured inputs to `inspect`, `run`, `eval` or `test` with `--params`. Sc
 & $kaiju render --project $project --stage Lift --target material --time 0.5 --out lift.png
 ```
 
+## Author branching dialogue
+
+Enable [Dialogue](../editor/dialogue.md) in the project's plugin settings. Both attached and headless sessions support `dialogue.open`, `dialogue.validate`, `dialogue.preview`, `dialogue.import_script`, `dialogue.export_script` and `dialogue.save`. Import and export exchange text in memory. Only save writes a project file and requires save permission. Pass the revision from open when updating an existing file. Finish unsaved workspace edits before an attached save.
+
+See [script exchange and a branch preview](dialogue.md#automation) and the [playable example](../examples/2d.md). Preview reports the selected portrait, voice and sequence. Use Play to check how the project handles those cues.
+
 ## Compare variations
 
 Use a persistent session. Each call below is a separate script.

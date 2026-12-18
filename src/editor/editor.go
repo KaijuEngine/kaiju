@@ -74,6 +74,7 @@ type Editor struct {
 	assetVisit            *assetVisit
 	activeWorkspaces      map[string]editor_workspace.Workspace
 	extensionPanels       map[string]*extensionPanel
+	dialoguePlugin        editor_workspace.Workspace
 	workspaceOrder        []string
 	initializedWorkspaces map[string]struct{}
 	globalInterfaces      globalUI
@@ -280,6 +281,7 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		})
 		ed.activeWorkspaces = map[string]editor_workspace.Workspace{}
 		ed.initializedWorkspaces = map[string]struct{}{}
+		ed.loadDialoguePlugin()
 		ed.reconcileWorkspaces()
 		ed.initializeWorkspaces()
 		ed.rebuildMenuBarTabs()

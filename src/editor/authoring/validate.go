@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/authoring/dialoguestudio"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
@@ -45,10 +46,11 @@ type ValidationReport struct {
 }
 
 type projectCheck struct {
-	doc     *Document
-	report  ValidationReport
-	cameras map[string]bool
-	meshes  map[string]kaiju_mesh.KaijuMeshSet
+	dialogueSequences map[string]bool
+	doc               *Document
+	report            ValidationReport
+	cameras           map[string]bool
+	meshes            map[string]kaiju_mesh.KaijuMeshSet
 }
 
 func (v *projectCheck) issue(loc ValidationIssue, code, format string, args ...any) {
@@ -68,6 +70,9 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 	copyDoc := *d
 	v := projectCheck{doc: &copyDoc, cameras: map[string]bool{}, meshes: map[string]kaiju_mesh.KaijuMeshSet{}}
 	r := &v.report
+	if dialoguestudio.Enabled(d.Files) {
+		v.dialogueSequences = make(map[string]bool)
+	}
 	r.Issues = []ValidationIssue{}
 	r.RoundTrips = []string{}
 	missing := map[string]bool{}
@@ -147,6 +152,9 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 			continue
 		}
 		v.hierarchy(loc, stage, true)
+	}
+	if v.dialogueSequences != nil {
+		v.validateDialogues()
 	}
 	slices.Sort(r.RoundTrips)
 	slices.SortFunc(r.Issues, func(a, b ValidationIssue) int {

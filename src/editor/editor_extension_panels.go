@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	"kaijuengine.com/editor/editor_workspace/dialogue_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -27,10 +28,13 @@ func (ed *Editor) registeredWorkspaces() []editor_workspace.Workspace {
 		all = nil
 		for _, id := range slices.Sorted(maps.Keys(ed.activeWorkspaces)) {
 			w := ed.activeWorkspaces[id]
-			if _, panel := w.(*extensionPanel); !panel {
+			if _, panel := w.(*extensionPanel); !panel && id != dialogue_workspace.ID {
 				all = append(all, w)
 			}
 		}
+	}
+	if ed.dialoguePlugin != nil {
+		all = append(all, ed.dialoguePlugin)
 	}
 	for _, id := range slices.Sorted(maps.Keys(ed.extensionPanels)) {
 		all = append(all, ed.extensionPanels[id])
@@ -40,6 +44,9 @@ func (ed *Editor) registeredWorkspaces() []editor_workspace.Workspace {
 
 // RegisteredWorkspace includes disabled tabs so Settings can re-enable them.
 func (ed *Editor) RegisteredWorkspace(id string) (editor_workspace.Workspace, bool) {
+	if ed.dialoguePlugin != nil && id == ed.dialoguePlugin.ID() {
+		return ed.dialoguePlugin, true
+	}
 	if w := ed.extensionPanels[id]; w != nil {
 		return w, true
 	}

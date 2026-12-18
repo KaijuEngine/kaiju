@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
+<style>
+.bar,.row { display:flex; align-items:center; gap:5px; height:32px; width:100%; }
+.bar { padding:0 8px; background-color:var(--header); border-bottom:1px solid var(--line); }
+.row { height:30px; }
+.row button,.row input[type="text"],.bar input[type="text"],.stretch { flex:1; min-width:0; }
+.stretch,.list button,.row button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.row button { padding:0 4px; }
+.row span { color:var(--subtle); width:76px; }
+.row .pick { min-width:46px; flex:0; }
+#toolbar { position:absolute; top:var(--ed-menu-bar-height); left:0; }
+#outline,#stage,#inspector {
+ position:absolute; top:calc(var(--ed-menu-bar-height) + var(--bar));
+ height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - 64px);
+ background-color:var(--panel);
+}
+#outline { left:0; width:214px; padding:0 8px; }
+#stage { left:214px; width:calc(100% - 520px); background-color:var(--base); }
+#inspector { left:calc(100% - 306px); width:306px; padding:0 10px 12px 10px; overflow-y:auto; }
+#footer { position:absolute; bottom:var(--ed-status-bar-height); left:0; color:var(--subtle); }
+#nodeList { width:100%; height:calc(100% - 130px); overflow-y:auto; }
+.list { width:100%; }
+.list button { height:30px; width:100%; text-align:left; background-color:var(--panel); }
+.list button:hover { background-color:var(--hover); }
+.list button.active { background-color:var(--selected); color:var(--hot); }
+#flow,#player,#audit { width:100%;height:calc(100% - 32px); padding:12px; overflow-y:auto; }
+#current { width:100%; background-color:var(--header); border:1px solid var(--edge);padding:8px; }
+#incoming,#outgoing,#replies { width:100%; border-left:2px solid var(--edge); padding-left:12px; }
+#outgoing button,#replies button { height:36px; }
+#summary { color:var(--subtle); }
+#portrait { width:120px; height:120px; }
+#spoken,#lineText,#translation { width:100%;height:94px; }
+#spoken { height:112px; font-size:16px; }
+#speaker { font-size:16px; font-weight:bold; }
+#exchange,#nodePanel,#choiceEdit,#castPanel,#actorEdit,#localePanel,#localeEdit,#localKeys,#settings,#tabs { width:100%; }
+</style>
+</head>
+<body>
+<div id="toolbar" class="bar">
+ <input type="text" id="path" title="Project dialogue path" />
+ <button id="new" onclick="action">New</button>
+ <button id="open" onclick="action">Open</button>
+ <button id="revert" onclick="action">Revert</button>
+ <button id="script" onclick="action">Script</button>
+ <button id="undo" onclick="action">Undo</button><button id="redo" onclick="action">Redo</button>
+ <button id="check" onclick="action">Validate</button><button id="play" onclick="action">Preview</button>
+ <button id="save" class="primary" onclick="action">Save</button>
+</div>
+<div id="outline">
+ <div class="row"><input id="search" type="text" placeholder="Search nodes" onchange="search"/></div>
+ <div class="row"><input id="newID" type="text" placeholder="Optional new node ID"/></div>
+ <div class="row"><button id="addLine" onclick="action">+ Line</button><button id="addIf" onclick="action">+ Condition</button></div>
+ <div class="propertyHeading" id="total">Nodes</div>
+ <div id="nodeList" class="list"><button id="nodeListRow" onclick="follow">Node</button></div>
+</div>
+<div id="stage">
+ <div class="bar">
+  <button id="start" onclick="action">Start</button><button id="back" onclick="action">Back</button>
+  <span class="stretch" id="heading">Dialogue</span>
+  <button id="edit" onclick="action">Edit</button>
+ </div>
+ <div id="flow">
+  <div id="incomingTitle" class="propertyHeading">Incoming</div>
+  <div id="incoming" class="list"><button id="incomingRow" onclick="follow">From</button></div>
+  <div id="current">
+   <div class="row"><div id="nodeTitle" class="stretch">Node</div><button id="makeStart" style="flex:0;min-width:86px;" onclick="action">Set start</button></div>
+   <textarea id="lineText" placeholder="Dialogue text" onchange="changed"></textarea>
+   <div class="row" id="ifRow"><span>Condition</span><input id="ifFlag" type="text" placeholder="Optional flag or !flag" onchange="changed"/></div>
+   <div class="row"><div id="summary" class="stretch">Line</div><button id="apply" style="flex:0;min-width:60px;" onclick="action">Apply</button></div>
+  </div>
+  <div id="routesTitle" class="propertyHeading">Branches</div>
+  <div id="outgoing" class="list"><button id="outgoingRow" onclick="follow">Branch</button></div>
+  <div class="row"><button id="extend" onclick="action">+ Next line</button><button id="addChoice" onclick="action">+ Choice</button><button id="extendElse" onclick="action">+ Else line</button></div>
+ </div>
+ <div id="player">
+  <div class="row"><span>Language</span><input id="previewLocale" type="text" placeholder="Default"/></div>
+  <div class="row"><span>Flags</span><input id="flags" type="text" placeholder="Comma-separated flags"/><button id="restart" onclick="action">Restart</button></div>
+  <div id="portrait"></div>
+  <div class="bar"><span class="stretch" id="speaker">Speaker</span><button id="locate" onclick="action">Edit node</button></div>
+  <textarea id="spoken"></textarea>
+  <div class="row"><div class="stretch" id="cues">Cues</div><button id="audition" onclick="action">Play voice</button></div>
+  <div class="propertyHeading" id="prompt">Choose</div>
+  <div id="replies" class="list"><button id="repliesRow" onclick="follow">Continue</button></div>
+ </div>
+ <div id="audit">
+  <div id="report" class="propertyHeading">Validation</div>
+  <div id="issues" class="list"><button id="issuesRow" onclick="follow">Issue</button></div>
+ </div>
+</div>
+<div id="inspector">
+ <div id="journey" style="width:100%;">
+  <div class="propertyHeading">Preview path</div>
+  <div id="played" class="list"><button id="playedRow" onclick="follow">Visited node</button></div>
+ </div>
+ <div id="exchange">
+  <div class="propertyHeading">Script exchange</div>
+  <div class="row"><input id="scriptPath" type="text" placeholder="Dialogue/Main.txt"/></div>
+  <div class="row"><button id="export" onclick="action">Export</button><button id="import" onclick="action">Import as edit</button></div>
+ </div>
+ <div id="tabs" class="row">
+  <button id="node" onclick="action">Node</button><button id="cast" onclick="action">Cast</button><button id="locale" onclick="action">Language</button>
+ </div>
+ <div id="nodePanel">
+  <div class="propertyHeading">Properties</div>
+  <div id="settings">
+   <div class="row"><span>Speaker</span><input id="character" type="text" placeholder="Character ID" onchange="changed"/><button id="useCast" class="pick" onclick="action">Cast</button></div>
+   <div class="row"><span>Portrait</span><input id="linePortrait" type="text" placeholder="Inherit" onchange="changed"/><button class="pick" id="pickLine" onclick="action">Image</button><button class="pick" id="pickLineSprite" onclick="action">Sprite</button></div>
+   <div class="row"><span>Voice</span><input id="voice" type="text" placeholder="Audio ID" onchange="changed"/><button class="pick" id="pickVoice" onclick="action">Sound</button><button class="pick" id="pickMusic" onclick="action">Music</button></div>
+   <div class="row"><span>Sequence</span><input id="sequence" type="text" placeholder="Stage entity ID" onchange="changed"/><button class="pick" id="pickSequence" onclick="action">Next</button></div>
+   <div class="row"><span>Text key</span><input id="key" type="text" placeholder="Use node ID" onchange="changed"/></div>
+  </div>
+  <div class="row" id="thenRow"><span id="thenLabel">Next</span><input id="next" type="text" placeholder="End" onchange="changed"/></div>
+  <div class="row" id="elseRow"><span>Else</span><input id="else" type="text" placeholder="If false" onchange="changed"/></div>
+  <div id="choiceEdit">
+   <div class="propertyHeading" id="choiceTitle">Choice</div>
+   <div class="row"><button id="prevChoice" onclick="action">Previous</button><button id="nextChoice" onclick="action">Next</button><button id="dropChoice" onclick="action">Remove</button></div>
+   <div class="row"><span>Response</span><input id="response" type="text" onchange="changed"/></div>
+   <div class="row"><span>Show if</span><input id="choiceFlag" type="text" placeholder="flag or !flag" onchange="changed"/></div>
+   <div class="row"><span>Go to</span><input id="choiceNext" type="text" placeholder="Node ID" onchange="changed"/></div>
+   <div class="row"><span>Text key</span><input id="choiceKey" type="text" placeholder="Use node/choice ID" onchange="changed"/></div>
+  </div>
+  <div class="propertyHeading">Organization</div>
+  <div class="row"><span>Comment</span><input id="comment" type="text" onchange="changed"/></div>
+  <div class="row"><span>Group</span><input id="group" type="text" placeholder="Group label" onchange="changed"/></div>
+  <div class="row"><button id="copy" onclick="action">Copy</button><button id="paste" onclick="action">Paste</button><button id="delete" onclick="action">Delete</button></div>
+ </div>
+ <div id="castPanel">
+  <div id="actorTitle" class="propertyHeading">Characters</div>
+  <div class="row"><input id="actorID" type="text" placeholder="New character ID"/><button id="addActor" onclick="action">+ Character</button></div>
+  <div id="castList" class="list"><button id="castListRow" onclick="follow">Character</button></div>
+  <div id="actorEdit">
+   <div class="row"><span>Name</span><input type="text" id="actorName" onchange="changed"/></div>
+   <div class="row"><span>Portrait</span><input type="text" id="actorPortrait" placeholder="ID or ID#region" onchange="changed"/><button class="pick" id="pickActor" onclick="action">Image</button><button class="pick" id="pickActorSprite" onclick="action">Sprite</button></div>
+   <div class="row"><button id="assignActor" onclick="action">Set speaker</button><button id="dropActor" onclick="action">Remove</button></div>
+  </div>
+ </div>
+ <div id="localePanel">
+  <div class="propertyHeading">Localization</div>
+  <div class="row"><span>Default</span><input id="defaultLocale" type="text" onchange="changed"/></div>
+  <div class="row"><input id="language" type="text" placeholder="Language, e.g. es"/><button id="openLanguage" onclick="action">Edit table</button></div>
+  <div id="languages" class="list"><button id="languagesRow" onclick="follow">Language</button></div>
+  <div id="localeEdit">
+   <div class="propertyHeading" id="translationTitle">Translation</div>
+   <textarea id="translation" onchange="changed"></textarea>
+   <div class="row"><button id="setTranslation" onclick="action">Set text</button><button id="clearTranslation" onclick="action">Clear</button></div>
+   <div id="localKeys" class="list"><button id="localKeysRow" onclick="follow">Key</button></div>
+  </div>
+ </div>
+</div>
+<div id="footer" class="bar"><span class="stretch" id="status">Enter a project path to create or open a dialogue.</span><span id="dirty">Saved</span></div>
+</body>
+</html>

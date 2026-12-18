@@ -308,6 +308,14 @@
 						{{end}}
 					</div>
 					<div class="page" id="pluginSettingsBox">
+						<div class="listRow pluginEntry" title="Enable the bundled Dialogue workspace for this project. Disabling it keeps all scripts and gameplay code." data-search="Plugins Dialogue project conversation localization narrative choices">
+							<div class="listName">
+								<div class="pluginName">Dialogue</div>
+								<div class="muted">This project · Branches, translations and previews</div>
+							</div>
+							<input id="dialoguePlugin" type="checkbox" {{if .DialogueEnabled}}checked{{end}} onchange="toggleDialogue" />
+							<label for="dialoguePlugin" class="state">Enabled</label>
+						</div>
 						<div class="toolbar actionRow" title="Opens the editor’s global plugins folder, shared across projects.">
 							<div class="toolbarText">Lua extensions</div>
 							<button onclick="clickOpenPlugins">Global folder</button>
