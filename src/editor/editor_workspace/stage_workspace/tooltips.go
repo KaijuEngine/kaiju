@@ -65,7 +65,7 @@ func componentHelp(g *entity_data_binding.EntityDataEntry, field component_schem
 		target := g.Name + "." + field.Name
 		switch field.Kind {
 		case component_schema.Entity:
-			help = "Choose or drag a Stage entity to store its ID in " + target + ". Clear the link to remove the reference."
+			help = "Choose or drag a Stage entity to link it to " + target + ". Click × to clear the link."
 		case component_schema.Content:
 			help = "Choose or drop a " + field.ContentType + " asset to store its ID in " + target + " on this entity."
 		case component_schema.Bool:
@@ -73,6 +73,9 @@ func componentHelp(g *entity_data_binding.EntityDataEntry, field component_schem
 		default:
 			help = fmt.Sprintf("Set the %s value passed to %s on this entity.", field.Kind, target)
 		}
+	}
+	if field.Kind == component_schema.Entity {
+		help += " Right-click the field to select the linked entity."
 	}
 	if len(field.Min) > 0 && len(field.Max) > 0 {
 		help = strings.TrimSuffix(help, ".") + fmt.Sprintf(". Range %s to %s.", field.Min, field.Max)

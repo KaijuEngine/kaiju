@@ -189,6 +189,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"contentIdDragEnter":      dui.contentIdDragEnter,
 		"contentIdDragExit":       dui.contentIdDragExit,
 		"clickSelectEntityId":     dui.clickSelectEntityId,
+		"selectLinkedEntity":      dui.selectLinkedEntity,
 		"clearEntityId":           dui.clearEntityId,
 		"entityIdDrop":            dui.entityIdDrop,
 		"entityIdDragEnter":       dui.entityIdDragEnter,
@@ -774,6 +775,16 @@ func (dui *WorkspaceDetailsUI) clickSelectEntityId(e *document.Element) {
 		})
 	}
 	context_menu.Show(w.Host, options, w.Host.Window.Cursor.ScreenPosition(), w.ed.FocusInterface)
+}
+
+func (dui *WorkspaceDetailsUI) selectLinkedEntity(e *document.Element) {
+	defer tracing.NewRegion("WorkspaceDetailsUI.selectLinkedEntity").End()
+	man := dui.workspace.Value().stageView.Manager()
+	target, ok := man.EntityById(e.Attribute("data-entityid"))
+	if !ok || target.IsDeleted() || target.IsLocked() {
+		return
+	}
+	man.SelectEntities([]*editor_stage_manager.StageEntity{target}, editor_stage_manager.SelectionModeReplace)
 }
 
 func (dui *WorkspaceDetailsUI) clearEntityId(e *document.Element) {
