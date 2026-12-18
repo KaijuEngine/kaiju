@@ -121,6 +121,34 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
 		}
 	}
+	if key == "sprite" {
+		texField := go_binding.FieldValue(instance, "TextureId")
+		spField := go_binding.FieldValue(instance, "SpriteKey")
+		clipField := go_binding.FieldValue(instance, "ClipName")
+		if texField.IsValid() {
+			texID := fmt.Sprint(texField.Interface())
+			if texID != "" {
+				if cc, err := v.doc.Cache.Read(texID); err == nil && !cc.Missing {
+					if spField.IsValid() {
+						if spKey := fmt.Sprint(spField.Interface()); spKey != "" {
+							if _, ok := cc.Config.Texture.SpriteByKey(spKey); !ok {
+								loc.Field = "SpriteKey"
+								v.issue(loc, "sprite.missing", "Sprite %q does not exist on texture %q.", spKey, cc.Path)
+							}
+						}
+					}
+					if clipField.IsValid() {
+						if clipName := fmt.Sprint(clipField.Interface()); clipName != "" {
+							if _, ok := cc.Config.Texture.AnimationByName(clipName); !ok {
+								loc.Field = "ClipName"
+								v.issue(loc, "sprite.clip_missing", "Sprite animation clip %q does not exist on texture %q.", clipName, cc.Path)
+							}
+						}
+					}
+				}
+			}
+		}
+	}
 }
 
 func probeStage(s stages.StageJson) error {

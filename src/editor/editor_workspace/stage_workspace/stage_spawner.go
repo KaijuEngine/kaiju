@@ -899,6 +899,23 @@ func (w *StageWorkspace) refreshEffect(id string) {
 	}
 }
 
+func (w *StageWorkspace) refreshSprite(id string) {
+	data_binding_renderer.ReloadSprites(w.Host, w.stageView.Manager(), content_id.Texture(id))
+	if !w.isOpen {
+		return
+	}
+	selected := w.detailsUI.selection()
+	if len(selected) != 1 {
+		return
+	}
+	for _, de := range selected[0].DataBindingsByKey(engine_entity_data_sprite.BindingKey()) {
+		if de.FieldValueByName("TextureId") == content_id.Texture(id) {
+			w.detailsUI.reload()
+			return
+		}
+	}
+}
+
 func (w *StageWorkspace) attachMaterial(cc *content_database.CachedContent, e *editor_stage_manager.StageEntity) {
 	defer tracing.NewRegion("StageWorkspace.attachMaterial").End()
 	if e.StageData.ShaderData == nil {

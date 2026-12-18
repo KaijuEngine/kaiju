@@ -90,6 +90,65 @@ func describeOperation(op session.Operation) session.Schema {
 	case "assets.set_texture_filter":
 		d.Parameters = []luaField{id, field("mode", "'Nearest'|'Linear'|'Inherit'")}
 		d.Returns = "boolean"
+	case "texture.meta":
+		d.Parameters = []luaField{opt("id", "string"), opt("path", "string")}
+		d.Returns = "table"
+	case "texture.plan_detect", "texture.detect_sprites":
+		d.Parameters = []luaField{
+			opt("id", "string"), opt("path", "string"),
+			opt("mode", "'alpha'|'color'"), opt("alphaThreshold", "integer"),
+			opt("autoCorner", "boolean"), opt("bgColor", "string|integer[]"),
+			opt("tolerance", "integer"), opt("mergeDistance", "integer"),
+			opt("minSize", "integer"), opt("padding", "integer"),
+			opt("eightConnected", "boolean"), opt("prefix", "string"),
+			opt("replace", "boolean"),
+		}
+		if op.Name == "texture.plan_detect" {
+			d.Returns = "table"
+		} else {
+			d.Returns = "boolean"
+		}
+	case "texture.slice_grid":
+		d.Parameters = []luaField{
+			opt("id", "string"), opt("path", "string"),
+			opt("cols", "integer"), opt("rows", "integer"),
+			opt("cellWidth", "integer"), opt("cellHeight", "integer"),
+			opt("offsetX", "integer"), opt("offsetY", "integer"),
+			opt("paddingX", "integer"), opt("paddingY", "integer"),
+			opt("skipEmpty", "boolean"), opt("prefix", "string"),
+			opt("replace", "boolean"),
+		}
+		d.Returns = "boolean"
+	case "texture.set_meta":
+		d.Parameters = []luaField{
+			opt("id", "string"), opt("path", "string"),
+			opt("isSprite", "boolean"), opt("pixelsPerUnit", "number"),
+			opt("spriteKey", "string"), opt("nineSlice", "table|boolean"),
+			opt("sprites", "table[]"), opt("animations", "table[]"),
+		}
+		d.Returns = "boolean"
+	case "texture.upsert_sprite":
+		d.Parameters = []luaField{
+			opt("id", "string"), opt("path", "string"),
+			opt("key", "string"), opt("name", "string"),
+			opt("x", "integer"), opt("y", "integer"),
+			opt("width", "integer"), opt("height", "integer"),
+			opt("pivot", "number[]"), opt("nineSlice", "table"),
+		}
+		d.Returns = "boolean"
+	case "texture.delete_sprites", "texture.combine_sprites":
+		d.Parameters = []luaField{opt("id", "string"), opt("path", "string"), field("keys", "string[]")}
+		d.Returns = "boolean"
+	case "texture.set_animation":
+		d.Parameters = []luaField{
+			opt("id", "string"), opt("path", "string"),
+			field("name", "string"), opt("fps", "number"),
+			opt("loop", "'loop'|'once'|'pingpong'"), opt("frames", "table"),
+		}
+		d.Returns = "boolean"
+	case "texture.delete_animation":
+		d.Parameters = []luaField{opt("id", "string"), opt("path", "string"), field("name", "string")}
+		d.Returns = "boolean"
 	case "input.save":
 		d.Parameters = append(classes["KaijuActionMap"], revision)
 		d.Returns = "boolean"
