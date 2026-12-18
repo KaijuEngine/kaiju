@@ -92,19 +92,24 @@ jobs:
       - name: Install Mesa (lavapipe) + Fix ICD paths
         shell: pwsh
         run: |
-          # Update MSYS2 and install Mesa + Vulkan loader
+          $ErrorActionPreference = "Stop"
+
+          # Update MSYS2 and install Mesa + Vulkan loader (UCRT64; mingw64 mesa was dropped upstream)
           C:\msys64\usr\bin\pacman.exe -Syu --noconfirm
-          C:\msys64\usr\bin\pacman.exe -S --noconfirm mingw-w64-x86_64-mesa mingw-w64-x86_64-vulkan-loader
+          C:\msys64\usr\bin\pacman.exe -S --needed --noconfirm mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-vulkan-loader
+          if ($LASTEXITCODE -ne 0) {
+            throw "pacman failed to install Mesa/Vulkan loader (exit code $LASTEXITCODE)"
+          }
 
           # Make the loader available to both the driver test and the editor.
-          $loader = "C:\msys64\mingw64\bin\vulkan-1.dll"
+          $loader = "C:\msys64\ucrt64\bin\vulkan-1.dll"
           if (-not (Test-Path -LiteralPath $loader -PathType Leaf)) {
             throw "MSYS2 Vulkan loader missing at $loader"
           }
           "KAIJU_VULKAN_LOADER=$loader" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
           # Locate the lavapipe ICD JSON
-          $icdPath = Get-ChildItem -Recurse "C:\msys64\mingw64\share\vulkan\icd.d" -Filter "lvp_icd.x86_64.json" |
+          $icdPath = Get-ChildItem -Recurse "C:\msys64\ucrt64\share\vulkan\icd.d" -Filter "lvp_icd.x86_64.json" |
                      Select-Object -First 1 -ExpandProperty FullName
 
           if (-not $icdPath) {
@@ -115,7 +120,7 @@ jobs:
 
           # Patch the broken relative library_path (this is the MSYS2 bug causing error 127)
           $jsonContent = Get-Content $icdPath -Raw
-          $jsonContent = $jsonContent -replace '"library_path":\s*"[^"]*vulkan_lvp\.dll"', '"library_path": "C:/msys64/mingw64/bin/vulkan_lvp.dll"'
+          $jsonContent = $jsonContent -replace '"library_path":\s*"[^"]*vulkan_lvp\.dll"', '"library_path": "C:/msys64/ucrt64/bin/vulkan_lvp.dll"'
           $jsonContent | Set-Content $icdPath -Encoding utf8NoBOM
 
           Write-Host "✅ Successfully patched ICD JSON with absolute DLL path"
@@ -129,8 +134,8 @@ jobs:
           Write-Host "✅ Registered fixed ICD in registry"
 
           # Add Mesa bin directory to PATH for the rest of the job
-          "C:\msys64\mingw64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          Write-Host "✅ Added C:\msys64\mingw64\bin to PATH"
+          "C:\msys64\ucrt64\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "✅ Added C:\msys64\ucrt64\bin to PATH"
 
 
       - uses: actions/setup-node@v4
