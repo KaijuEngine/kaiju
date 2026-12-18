@@ -239,7 +239,7 @@ func stageHierarchyNoopFuncs() map[string]func(*document.Element) {
 		"clickSelectEntityId", "entityIdDrop", "entityIdDragEnter",
 		"entityIdDragExit", "clearEntityId", "showEntityDataSelector",
 		"pasteEntityDataAsNew", "closeEntityDataSelector", "searchEntityData",
-		"addEntityData", "inputFilter", "tagFilter", "clickFilter",
+		"addEntityData", "inputFilter", "searchFilters", "clickFilter",
 		"dblClickEntry", "entryDragStart", "entryMouseEnter", "entryMouseLeave",
 		"entryMouseMove", "rightClickContent",
 	}

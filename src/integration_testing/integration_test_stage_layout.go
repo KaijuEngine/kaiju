@@ -111,9 +111,10 @@ func runStageLayout(host *engine.Host, design string) {
 		must(writeScreenshotImage(img, "integration_test_stage_"+name+".png"))
 		return img
 	}
-	rect := func(id string) image.Rectangle {
-		return elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), el(id).UI)
+	bounds := func(e *document.Element) image.Rectangle {
+		return elementBoundsRectangle(host, image.Rect(0, 0, host.Window.Width(), host.Window.Height()), e.UI)
 	}
+	rect := func(id string) image.Rectangle { return bounds(el(id)) }
 	near := func(a, b int) bool { return a >= b-2 && a <= b+2 }
 	check := func(quad bool) {
 		tree, toolbar, details, shelf := rect("hierarchyArea"), rect("stageToolbar"), rect("detailsArea"), rect("contentArea")
@@ -304,17 +305,53 @@ func runStageLayout(host *engine.Host, design string) {
 		if !el("filterArea").UI.IsActive() {
 			fail("missing filter popover")
 		}
+		search := el("filterSearch").UI.ToInput()
+		if !search.IsFocused() || !rect("filterSearch").In(rect("filterArea")) || rect("filterSearch").Min.Y < rect("tagFilterList").Max.Y {
+			fail("filter search missing focus or misplaced at %v", rect("filterSearch"))
+		}
+		search.SetText("RiMi")
+	})
+	host.RunAfterFrames(56, func() {
+		if el("typeFilterList").UI.IsActive() || !el("tagFilterList").Children[1].UI.IsActive() || el("tagTemplate").UI.IsActive() {
+			fail("filter search did not isolate the Primitives tag")
+		}
+		el("filterSearch").UI.ToInput().SetText("zz-no-match")
+	})
+	host.RunAfterFrames(58, func() {
+		if el("filterHeading").InnerLabel().Text() != "No matching filters" {
+			fail("missing empty filter search message")
+		}
+		el("filterSearch").UI.ToInput().SetText("eXtU")
+	})
+	host.RunAfterFrames(61, func() {
 		filters := docs["stage_workspace_content.go.html"].GetElementsByClass("filterBtn")
+		var texture *document.Element
 		for _, filter := range filters {
-			if filter.Attribute("data-type") == "Texture" {
-				filter.UI.ExecuteEvent(ui.EventTypeClick)
-				if !el("shelfEmpty").UI.IsActive() || !el("filterToggle").HasClass("active") {
-					fail("texture filter did not exclude mesh entries")
-				}
-				filter.UI.ExecuteEvent(ui.EventTypeClick)
-				break
+			isTexture := filter.Attribute("data-type") == "Texture"
+			if filter.UI.IsActive() != isTexture {
+				fail("unexpected filter match for %q", filter.InnerLabel().Text())
+			}
+			if isTexture {
+				texture = filter
 			}
 		}
+		if texture == nil || el("filterToggle").HasClass("active") || el("shelfEmpty").UI.IsActive() {
+			fail("searching filters changed the shelf or lost the Texture filter")
+		}
+		row := bounds(texture)
+		if row.Empty() || !row.In(rect("typeFilterList").Inset(-1)) {
+			fail("matching Texture row %v outside filter list %v", row, rect("typeFilterList"))
+		}
+		texture.UI.ExecuteEvent(ui.EventTypeClick)
+		if !el("shelfEmpty").UI.IsActive() || !el("filterToggle").HasClass("active") {
+			fail("texture filter did not exclude mesh entries")
+		}
+		click("filterToggle")
+		click("filterToggle")
+		if el("filterSearch").UI.ToInput().Text() != "" || !el("tagFilterList").UI.IsActive() || !texture.HasClass("selected") {
+			fail("reopening filters should reset only the search")
+		}
+		texture.UI.ExecuteEvent(ui.EventTypeClick)
 		if el("shelfEmpty").UI.IsActive() || el("filterToggle").HasClass("active") {
 			fail("clearing type filter did not restore the shelf")
 		}

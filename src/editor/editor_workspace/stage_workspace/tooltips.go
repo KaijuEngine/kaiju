@@ -36,8 +36,6 @@ func (w *StageWorkspace) initTooltips() {
 			t.BindRow(row)
 		}
 	}
-	search, _ := w.contentDoc.GetElementById("tagSearch")
-	t.BindRow(search)
 	pin, _ := w.detailsDoc.GetElementById("pinDetails")
 	t.BindRow(pin)
 	for _, row := range w.DisplayPanel.Document.GetElementsByClass("row") {

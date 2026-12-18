@@ -49,7 +49,7 @@
 	border-radius: var(--radius); background-color: var(--header); border: 1px solid var(--edge);
 }
 #filterArea.full { right: 60px; }
-#tagSearch { width: 100%; }
+#filterArea .edSearch { width: 100%; }
 .filterTitle { width: 100%; justify-content: space-between; font-weight: 600; }
 .filterList { flex: 2; min-height: 0; width: 100%; overflow-y: auto; }
 #tagFilterList { flex: 1; }

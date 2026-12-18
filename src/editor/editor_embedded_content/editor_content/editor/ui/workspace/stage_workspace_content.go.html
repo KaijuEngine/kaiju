@@ -33,11 +33,11 @@
 		<div id="shelfEmpty">No matching assets</div>
 	</div>
 	<div id="filterArea" onmiss="closeFilters">
-		<div class="filterTitle"><span>Asset type</span><button class="icon" onclick="closeFilters" title="Close filters">&#xE5CD;</button></div>
-		<div class="filterList">{{range $filter , $count := .Filters}}
+		<div class="filterTitle"><span id="filterHeading">Asset type</span><button class="icon" onclick="closeFilters" title="Close filters">&#xE5CD;</button></div>
+		<div class="filterList" id="typeFilterList">{{range $filter , $count := .Filters}}
 			<div class="filterBtn" title="Include assets of this type. Alt-click to exclude them. Click again to clear the filter." data-type="{{$filter}}" onclick="clickFilter">{{$filter}}</div>
 		{{end}}</div>
-		<input type="text" id="tagSearch" title="Filter the list of available tags. This leaves the current asset filters in place." placeholder="Search tags" onchange="tagFilter" />
+		<div id="tagHeading" class="filterTitle">Tags</div>
 		<div class="filterList" id="tagFilterList">
 			<div class="filterBtn" title="Include assets with this tag. Alt-click to exclude them. Click again to clear the filter." id="tagTemplate" group="tag" data-tag="" onclick="clickFilter">Tag</div>
 			{{range $tag , $count := .Tags}}
@@ -45,6 +45,9 @@
 			{{end}}
 		</div>
 		<div class="hint">Alt + click to exclude</div>
+		<div class="edSearch" title="Search asset types and tags without changing the selected filters.">
+			<input type="text" id="filterSearch" placeholder="Search filters" onchange="searchFilters" /><span class="icon">&#xE8B6;</span>
+		</div>
 	</div>
 </body>
 </html>

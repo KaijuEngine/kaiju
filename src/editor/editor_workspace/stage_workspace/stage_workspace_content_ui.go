@@ -71,20 +71,12 @@ func (d StageDragContent) DragUpdate() {
 
 func (cui *WorkspaceContentUI) setupFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
-		"toggleShelf": func(*document.Element) { cui.workspace.Value().ToggleContentPanel() },
-		"toggleFilters": func(*document.Element) {
-			if cui.collapsed {
-				cui.workspace.Value().ToggleContentPanel()
-			}
-			hasTags := len(cui.workspace.Value().pageData.Tags) > 0
-			cui.element("tagSearch").UI.SetVisibility(hasTags)
-			cui.element("tagFilterList").UI.SetVisibility(hasTags)
-			cui.filterArea.UI.SetVisibility(!cui.filterArea.UI.IsActive())
-		},
+		"toggleShelf":       func(*document.Element) { cui.workspace.Value().ToggleContentPanel() },
+		"toggleFilters":     cui.toggleFilters,
 		"closeFilters":      func(*document.Element) { cui.filterArea.UI.Hide() },
 		"setShelfView":      cui.setShelfView,
 		"inputFilter":       cui.inputFilter,
-		"tagFilter":         cui.tagFilter,
+		"searchFilters":     cui.searchFilters,
 		"clickFilter":       cui.clickFilter,
 		"dblClickEntry":     cui.dblClickEntry,
 		"entryDragStart":    cui.entryDragStart,
@@ -355,19 +347,54 @@ func (cui *WorkspaceContentUI) inputFilter(e *document.Element) {
 	cui.runFilter()
 }
 
-func (cui *WorkspaceContentUI) tagFilter(e *document.Element) {
-	defer tracing.NewRegion("WorkspaceContentUI.tagFilter").End()
-	q := strings.ToLower(e.UI.ToInput().Text())
-	tagElms := cui.doc.GetElementsByGroup("tag")[1:]
-	for i := range tagElms {
-		tag := tagElms[i].Attribute("data-tag")
-		show := strings.Contains(strings.ToLower(tag), q)
-		if show {
-			tagElms[i].UI.Show()
-		} else {
-			tagElms[i].UI.Hide()
-		}
+func (cui *WorkspaceContentUI) toggleFilters(*document.Element) {
+	if cui.filterArea.UI.IsActive() {
+		cui.filterArea.UI.Hide()
+		return
 	}
+	w := cui.workspace.Value()
+	if cui.collapsed {
+		w.ToggleContentPanel()
+	}
+	cui.filterArea.UI.Show()
+	search := cui.element("filterSearch")
+	search.UI.ToInput().SetTextWithoutEvent("")
+	cui.searchFilters(search)
+	// The filter button takes focus after its click handler returns.
+	w.Host.RunNextFrame(func() {
+		if elementIsActive(search) {
+			search.UI.ToInput().Focus()
+		}
+	})
+}
+
+func (cui *WorkspaceContentUI) searchFilters(e *document.Element) {
+	defer tracing.NewRegion("WorkspaceContentUI.searchFilters").End()
+	q := strings.ToLower(strings.TrimSpace(e.UI.ToInput().Text()))
+	matchList := func(list *document.Element, attr string) bool {
+		found := false
+		for _, row := range list.Children {
+			name := row.Attribute(attr)
+			match := name != "" && strings.Contains(strings.ToLower(name), q)
+			row.UI.SetVisibility(match)
+			found = found || match
+		}
+		list.UIPanel.ResetScroll()
+		return found
+	}
+	types, tags := cui.element("typeFilterList"), cui.element("tagFilterList")
+	hasTypes := matchList(types, "data-type")
+	hasTags := matchList(tags, "data-tag")
+	types.UI.SetVisibility(hasTypes || !hasTags)
+	tags.UI.SetVisibility(hasTags)
+	cui.element("tagHeading").UI.SetVisibility(hasTypes && hasTags)
+	heading := "Asset type"
+	if !hasTypes && hasTags {
+		heading = "Tags"
+	} else if !hasTypes {
+		heading = "No matching filters"
+	}
+	cui.element("filterHeading").InnerLabel().SetText(heading)
 }
 
 func (cui *WorkspaceContentUI) runFilter() {
@@ -641,6 +668,9 @@ func (cui *WorkspaceContentUI) handleNewFilterTag(newTag string) {
 	newFilterBtn.SetAttribute("data-tag", newTag)
 	newFilterBtn.SetAttribute("group", "tag")
 	newFilterBtn.InnerLabel().SetText(newTag)
+	if cui.filterArea.UI.IsActive() {
+		cui.searchFilters(cui.element("filterSearch"))
+	}
 	cui.deactivateDocumentWhenWorkspaceClosed()
 }
 
@@ -657,6 +687,9 @@ func (cui *WorkspaceContentUI) handleTagNoLongerInUse(removedTag string) {
 		if elm.Attribute("data-tag") == removedTag {
 			w.tooltips.Hide()
 			cui.doc.RemoveElement(elm)
+			if cui.filterArea.UI.IsActive() {
+				cui.searchFilters(cui.element("filterSearch"))
+			}
 			cui.runFilter()
 			break
 		}
