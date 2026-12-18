@@ -98,6 +98,9 @@ func (c LightEntityData) Init(e *engine.Entity, host *engine.Host) {
 	lm.lightEntry = host.Lighting().Lights.Add(&e.Transform, light)
 }
 
+// SyncPose also applies a seek while simulation is paused.
+func (c *LightModule) SyncPose() { c.update(0) }
+
 func (c *LightModule) update(deltaTime float64) {
 	if !c.entity.IsActive() {
 		return

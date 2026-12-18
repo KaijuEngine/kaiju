@@ -86,14 +86,14 @@ func changeField(d *visual2d.SpriteDocument, index int, field, text string) erro
 func (w *Workspace) command(e *document.Element) {
 	id := e.Attribute("id")
 	switch id {
-	case "importArt", "layers":
+	case "importArt", "layers", "animate":
 		if w.preview != nil {
 			w.status("Apply or cancel the slice preview first.")
 			return
 		}
 		mode := "artwork"
-		if id == "layers" {
-			mode = "layers"
+		if id != "importArt" {
+			mode = id
 		}
 		if w.mode == mode {
 			mode = ""

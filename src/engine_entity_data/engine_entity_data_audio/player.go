@@ -26,6 +26,17 @@ type Player struct {
 
 type MusicPlayer = Player
 
+func (p *Player) Volume() float32 { return p.volume }
+
+// SetVolume changes the per-source gain without restarting its voice.
+func (p *Player) SetVolume(gain float32) {
+	p.volume = min(max(gain, 0), 1)
+	if h := p.host.Value(); h != nil && h.Audio() != nil && p.Handle != 0 {
+		h.Audio().SetSoundVoiceGain(p.Handle, p.volume)
+		h.Audio().SetMusicVoiceGain(p.Handle, p.volume)
+	}
+}
+
 // Trigger requests playback on matching sources. Calls from gameplay updaters
 // are coalesced and applied on the host thread after the simulation tick.
 func Trigger(e *engine.Entity, name string) bool {

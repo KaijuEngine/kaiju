@@ -10,6 +10,8 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
+	sequence "kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
 )
@@ -84,7 +86,22 @@ func lookupEntity(h *engine.Host, key string) (*engine.Entity, error) {
 	return e, nil
 }
 
+type playback interface {
+	Name() string
+	Mode() string
+	Time() float64
+	Duration() float64
+	Speed() float64
+	Playing() bool
+	Pause()
+	Seek(float64) error
+}
+
 func entityOperation(h *engine.Host, key, name string, seek *float64) (session.Args, error) {
+	return playbackOperation(h, key, name, seek, "")
+}
+
+func playbackOperation(h *engine.Host, key, name string, seek *float64, kind string) (session.Args, error) {
 	e, err := lookupEntity(h, key)
 	if err != nil {
 		return nil, err
@@ -92,13 +109,26 @@ func entityOperation(h *engine.Host, key, name string, seek *float64) (session.A
 	if name == "game.entity" {
 		return describeEntity(h, e), nil
 	}
-	p := tween.TimelineFor(e)
-	if p == nil {
-		return nil, fmt.Errorf("entity %q has no transform timeline", key)
+	var p playback
+	var play func()
+	var seq *sequence.Player
+	var frames *sprite.Playback
+	if q := sequence.SequenceFor(e); q != nil && (kind == "" || kind == "sequence") {
+		p, seq, kind = q, q, "sequence"
+		play = func() { err = q.Play() }
+	} else if q := tween.TimelineFor(e); q != nil && (kind == "" || kind == "timeline") {
+		p, play, kind = q, q.Play, "timeline"
+	} else if q := sprite.PlaybackFor(e); q != nil && q.Name() != "" && (kind == "" || kind == "sprite") {
+		p, frames, play, kind = q, q, q.Play, "sprite"
+	} else {
+		return nil, fmt.Errorf("entity %q has no matching animation (sequence, timeline or sprite)", key)
 	}
 	switch name {
 	case "game.play":
-		p.Play()
+		play()
+		if err != nil {
+			return nil, err
+		}
 	case "game.pause_timeline":
 		p.Pause()
 	case "game.seek":
@@ -109,7 +139,20 @@ func entityOperation(h *engine.Host, key, name string, seek *float64) (session.A
 			return nil, err
 		}
 	}
-	return session.Args{"id": string(e.Id()), "name": p.Name(), "mode": p.Mode(), "speed": p.Speed(), "duration": p.Duration(), "time": p.Time(), "playing": p.Playing()}, nil
+	result := session.Args{"id": string(e.Id()), "name": p.Name(), "kind": kind, "mode": p.Mode(), "speed": p.Speed(), "duration": p.Duration(), "time": p.Time(), "playing": p.Playing()}
+	if seq != nil {
+		result["samples"], result["eventCount"] = seq.Samples(), seq.EventCount()
+		if seq.EventCount() > 0 {
+			result["lastEvent"] = seq.LastEvent()
+		}
+		if seq.Err() != nil {
+			result["error"] = seq.Err().Error()
+		}
+	}
+	if frames != nil {
+		result["frame"] = frames.Current()
+	}
+	return result, nil
 }
 
 func (b *batch) entities(data []byte) (any, error) {

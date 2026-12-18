@@ -31,6 +31,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/sequence"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
@@ -170,32 +171,48 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"resetEffectParameter":    dui.resetEffectParameter,
 		"pasteEntityDataAsNew":    dui.pasteEntityDataAsNew,
 		"pasteEntityData":         dui.pasteEntityData,
-		"previewAudio":            dui.previewAudio,
-		"stopAudio":               func(*document.Element) { dui.workspace.Value().StopAudioPreview() },
-		"copyEntityData":          dui.copyEntityData,
-		"removeEntityData":        dui.removeEntityData,
-		"showColorPicker":         dui.showColorPicker,
-		"changeShaderData":        dui.changeShaderData,
-		"clickSelectMesh":         dui.clickSelectMesh,
-		"meshIdDrop":              dui.meshIdDrop,
-		"meshIdDragEnter":         dui.meshIdDragEnter,
-		"meshIdDragExit":          dui.meshIdDragExit,
-		"clickSelectMaterial":     dui.clickSelectMaterial,
-		"materialIdDrop":          dui.materialIdDrop,
-		"materialIdDragEnter":     dui.materialIdDragEnter,
-		"materialIdDragExit":      dui.materialIdDragExit,
-		"clickSelectContentId":    dui.clickSelectContentId,
-		"openRelatedAsset":        dui.openRelatedAsset,
-		"contentIdDrop":           dui.contentIdDrop,
-		"contentIdDragEnter":      dui.contentIdDragEnter,
-		"contentIdDragExit":       dui.contentIdDragExit,
-		"clickSelectEntityId":     dui.clickSelectEntityId,
-		"selectLinkedEntity":      dui.selectLinkedEntity,
-		"clearEntityId":           dui.clearEntityId,
-		"entityIdDrop":            dui.entityIdDrop,
-		"entityIdDragEnter":       dui.entityIdDragEnter,
-		"entityIdDragExit":        dui.entityIdDragExit,
-		"onRightClick":            dui.onRightClick,
+		"openSequence": func(el *document.Element) {
+			e, _, ok := dui.entityDataForElement(el)
+			if !ok {
+				return
+			}
+			ed := dui.workspace.Value().ed
+			if err := ed.SelectWorkspace("animation"); err != nil {
+				slog.Warn("opening Animation", "error", err)
+				return
+			}
+			if w, ok := ed.Workspace("animation"); ok {
+				if a, ok := w.(interface{ SelectController(string) }); ok {
+					a.SelectController(e.StageData.Description.Id)
+				}
+			}
+		},
+		"previewAudio":         dui.previewAudio,
+		"stopAudio":            func(*document.Element) { dui.workspace.Value().StopAudioPreview() },
+		"copyEntityData":       dui.copyEntityData,
+		"removeEntityData":     dui.removeEntityData,
+		"showColorPicker":      dui.showColorPicker,
+		"changeShaderData":     dui.changeShaderData,
+		"clickSelectMesh":      dui.clickSelectMesh,
+		"meshIdDrop":           dui.meshIdDrop,
+		"meshIdDragEnter":      dui.meshIdDragEnter,
+		"meshIdDragExit":       dui.meshIdDragExit,
+		"clickSelectMaterial":  dui.clickSelectMaterial,
+		"materialIdDrop":       dui.materialIdDrop,
+		"materialIdDragEnter":  dui.materialIdDragEnter,
+		"materialIdDragExit":   dui.materialIdDragExit,
+		"clickSelectContentId": dui.clickSelectContentId,
+		"openRelatedAsset":     dui.openRelatedAsset,
+		"contentIdDrop":        dui.contentIdDrop,
+		"contentIdDragEnter":   dui.contentIdDragEnter,
+		"contentIdDragExit":    dui.contentIdDragExit,
+		"clickSelectEntityId":  dui.clickSelectEntityId,
+		"selectLinkedEntity":   dui.selectLinkedEntity,
+		"clearEntityId":        dui.clearEntityId,
+		"entityIdDrop":         dui.entityIdDrop,
+		"entityIdDragEnter":    dui.entityIdDragEnter,
+		"entityIdDragExit":     dui.entityIdDragExit,
+		"onRightClick":         dui.onRightClick,
 	}
 }
 
@@ -537,7 +554,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 			dui.workspace.Value().tooltips.BindRow(control)
-			if (g.BoundData == nil && !control.HasClass("deleteButton")) || (control.HasClass("audioButton") && !isAudioBinding(g)) {
+			if (g.BoundData == nil && !control.HasClass("deleteButton")) || (control.HasClass("audioButton") && !isAudioBinding(g)) || (control.HasClass("sequenceButton") && g.Gen.RegisterKey != sequence.BindingKey) {
 				control.UI.Hide()
 			}
 		}
@@ -562,7 +579,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(i))
 		fields[i].SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 		field := g.Fields[i].Schema
-		if field.Hidden {
+		if field.Hidden || (g.Gen.RegisterKey == sequence.BindingKey && field.Name == "Sequence") {
 			fields[i].UI.Hide()
 			continue
 		}
@@ -1227,6 +1244,9 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 				return false
 			}
 			if target.Fields[idx].Name == "Region" && e.UI.Type() == ui.ElementTypeSelect && dui.changeSpriteRegion(entity, target, e.UI.ToSelect().Value()) {
+				return true
+			}
+			if target.Fields[idx].Name == "Clip" && e.UI.Type() == ui.ElementTypeSelect && dui.changeSpriteClip(entity, target, e.UI.ToSelect().Value()) {
 				return true
 			}
 			v := reflect.ValueOf(target.BoundData).Elem().Field(target.Fields[idx].Idx)

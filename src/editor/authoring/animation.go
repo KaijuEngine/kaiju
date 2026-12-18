@@ -23,6 +23,8 @@ func (d *Document) Animation(name string, a map[string]any) (any, error) {
 		id, _ = ref["id"].(string)
 	}
 	switch name {
+	case "animation.sequence", "animation.save_sequence", "animation.remove_sequence", "animation.sample_sequence":
+		return d.sequenceOperation(name, id, a)
 	case "animation.list":
 		return d.animations(a)
 	case "animation.clips":

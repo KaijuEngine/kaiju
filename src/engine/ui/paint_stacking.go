@@ -47,7 +47,7 @@ func (u *UI) collectCSSPaint(list []cssPaintEntry, inheritedPhase int) []cssPain
 				positioned := pos != PositioningStatic
 				stacked := s.hasZIndex && (positioned || u.ToPanel().IsFlex() || u.ToPanel().IsGrid())
 				entry.context = stacked || pos == PositioningFixed || pos == PositioningSticky ||
-					filtered || s.opacity < 1 || s.hasTransform()
+					filtered || opacity < 1 || s.hasTransform()
 				if positioned || entry.context {
 					entry.phase = 1
 					if stacked && s.zIndex != 0 {

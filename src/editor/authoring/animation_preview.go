@@ -15,6 +15,14 @@ func (d *Document) AtTime(ctx context.Context, seconds float64) (*Document, erro
 			return false
 		}
 		e := l.get()
+		if idx, seqErr := sequenceIndex(e); seqErr != nil {
+			err = seqErr
+			return false
+		} else if idx >= 0 {
+			if err = out.SampleSequence(e.Id, seconds); err != nil {
+				return false
+			}
+		}
 		var idx int
 		idx, err = timelineIndex(e)
 		if err != nil || idx < 0 {

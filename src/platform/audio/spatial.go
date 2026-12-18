@@ -63,6 +63,13 @@ func (a *Audio) PlayMusicVoice(clip *AudioClip, gain float32) VoiceHandle {
 	return h
 }
 
+func (a *Audio) SetSoundVoiceGain(h VoiceHandle, gain float32) {
+	if _, ok := a.soundGains[h]; ok && gain >= 0 && gain <= 1 {
+		a.soundGains[h] = gain
+		a.platform.setVolume(h, gain*a.BusGain(true))
+	}
+}
+
 func (a *Audio) SetMusicVoiceGain(h VoiceHandle, gain float32) {
 	if _, ok := a.musicGains[h]; ok && gain >= 0 && gain <= 1 {
 		a.musicGains[h] = gain

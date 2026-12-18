@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
+	"kaijuengine.com/engine/systems/sequence"
 )
 
 var entityIdType = reflect.TypeFor[engine.EntityId]()
@@ -67,6 +68,11 @@ func RewriteEntityIdReferences(desc *EntityDescription, idMap map[engine.EntityI
 }
 
 func rewriteEntityDataBindingReferences(binding *EntityDataBinding, idMap map[engine.EntityId]engine.EntityId) {
+	if binding.RegistraionKey == sequence.BindingKey {
+		if raw, ok := binding.Fields["Sequence"].(string); ok {
+			binding.Fields["Sequence"] = rewriteSequence(raw, idMap)
+		}
+	}
 	for name, value := range binding.Fields {
 		if id, ok := value.(engine.EntityId); ok {
 			if newId, exists := idMap[id]; exists {
@@ -94,6 +100,15 @@ func isRegisteredEntityIdField(registrationKey string, version int, fieldName st
 	schema, _ := go_binding.RegisteredSchema(registrationKey, t)
 	field, ok := schema.SavedField(version, fieldName)
 	return ok && field.Kind == component_schema.Entity
+}
+
+func rewriteSequence(raw string, idMap map[engine.EntityId]engine.EntityId) string {
+	return sequence.VisitReferences(raw, func(id string) string {
+		if next, ok := idMap[engine.EntityId(id)]; ok {
+			return string(next)
+		}
+		return id
+	}, nil)
 }
 
 func rewriteEntityIdsInData(data any, idMap map[engine.EntityId]engine.EntityId) any {
@@ -150,6 +165,12 @@ func rewriteEntityIdsInValue(v reflect.Value, idMap map[engine.EntityId]engine.E
 			rewriteEntityIdsInValue(v.Elem(), idMap)
 		}
 	case reflect.Struct:
+		if v.Type().String() == sequence.BindingKey {
+			if f := v.FieldByName("Sequence"); f.CanSet() {
+				f.SetString(rewriteSequence(f.String(), idMap))
+			}
+			return
+		}
 		for i := range v.NumField() {
 			rewriteEntityIdsInValue(v.Field(i), idMap)
 		}

@@ -22,6 +22,10 @@ button { padding:0 7px; }
 .entry { width:100%; height:26px; background-color:var(--panel); border:none; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #center { left:198px; width:calc(100% - 460px); background-color:var(--base); }
 #canvas { width:100%; height:calc(100% - var(--bar)); background-color:var(--base); }
+#canvas.animating { height:calc(100% - var(--bar) - 72px); }
+#clipStrip { width:100%; height:72px; padding:4px 8px; background-color:var(--header); }
+#clipFrames button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#clipTime { flex:1; min-width:0; color:var(--subtle); }
 #properties { left:calc(100% - 262px); width:262px; padding:0 10px; overflow-y:auto; }
 #properties .row span { width:82px; color:var(--subtle); }
 .row input[type="text"] { flex:1; min-width:0; }
@@ -46,7 +50,7 @@ button { padding:0 7px; }
 </div>
 <div id="regions">
  <div class="edPanelTitle"><span id="count">Regions</span></div>
- <div id="entries"><button id="regionRow" class="entry" onclick="selectRegion">Region</button></div>
+ <div id="entries"><button id="regionRow" class="entry" onclick="selectRegion" ondragstart="clipDrag">Region</button></div>
  <div id="paging" class="row"><button id="prev" onclick="command">Previous</button><button id="next" onclick="command">Next</button></div>
  <div id="preview"></div>
 </div>
@@ -60,11 +64,37 @@ button { padding:0 7px; }
   <button id="rect" onclick="command" title="Drag to add a region. Escape cancels.">Draw</button>
   <button id="borders" onclick="borderAction">Borders</button>
   <button id="layers" onclick="command">Layers</button>
+  <button id="animate" onclick="command">Animate</button>
  </div>
- <div id="canvas"></div>
+ <div id="canvas" ondrop="clipDrop"></div>
+ <div id="clipStrip">
+  <div class="bar"><button id="framePrev" onclick="clipAction">Previous</button><button id="clipPlay" onclick="clipAction">Play</button><button id="frameNext" onclick="clipAction">Next</button>
+   <span id="clipTime">Drag a region here</span><button id="clipOnion" onclick="clipAction">Onion skin</button>
+  </div>
+  <div class="row" id="clipFrames">{{range count 6}}<button onclick="clipAction" ondrop="clipDrop">Frame</button>{{end}}<button id="frameAppend" onclick="clipAction" ondrop="clipDrop" title="Add the selected region or drop one here">+ Frame</button></div>
+ </div>
  <span id="empty">Choose From texture or open a sprite.</span>
 </div>
 <div id="properties">
+ <div id="clipFields" style="width:100%;">
+  <div class="propertyHeading" id="clipHeading">Clips</div>
+  <div class="row"><button id="clipPrev" onclick="clipAction">Previous</button><button id="clipNext" onclick="clipAction">Next</button><button id="clipNew" onclick="clipAction">New</button></div>
+  <div class="row"><span>Name</span><input id="clipName" type="text" onsubmit="clipAction"/></div>
+  <div class="row"><span>FPS</span><input id="clipFPS" type="text" onsubmit="clipAction"/></div>
+  <div class="row"><button id="clipLoop" onclick="clipAction">Loop</button><button id="clipPing" onclick="clipAction">Ping-pong</button></div>
+  <div class="row"><span>Cycles</span><input id="clipRepeat" type="text" title="Zero repeats indefinitely when Loop is enabled." onsubmit="clipAction"/></div>
+  <div class="row"><button id="clipRemove" onclick="clipAction">Delete clip</button></div>
+  <div id="frameLabel" class="propertyHeading">Frame</div>
+  <div class="row"><span>Hold ticks</span><input id="frameHold" type="text" title="Set the number of ticks at the clip FPS. Editing clears the millisecond override." onsubmit="clipAction"/></div>
+  <div class="row"><span>Exact ms</span><input id="frameMS" type="text" title="Milliseconds override the hold. Zero uses FPS." onsubmit="clipAction"/></div>
+  <div class="row"><span>Event</span><input id="frameEvent" type="text" onsubmit="clipAction"/></div>
+  <div class="row"><button id="frameLeft" onclick="clipAction">Earlier</button><button id="frameRight" onclick="clipAction">Later</button><button id="frameDelete" onclick="clipAction">Remove</button></div>
+  <div id="pointHeading" class="propertyHeading">Attachment points</div>
+  <div class="row"><button id="pointPrev" onclick="clipAction">Previous</button><button id="pointNext" onclick="clipAction">Next</button><button id="pointAdd" onclick="clipAction">Add</button></div>
+  <div class="row"><span>Name</span><input id="pointName" type="text" onsubmit="clipAction"/></div>
+  <div class="row"><span>Pixels X / Y</span><input id="pointX" type="text" onsubmit="clipAction"/><input id="pointY" type="text" onsubmit="clipAction"/></div>
+  <div class="row"><button id="pointRemove" onclick="clipAction">Remove point</button></div>
+ </div>
  <div id="borderFields" style="width:100%;">
   <div class="propertyHeading">Region borders</div>
   <div class="row"><span>Left / Right</span><input id="borderLeft" type="text" onsubmit="borderAction"/><input id="borderRight" type="text" onsubmit="borderAction"/></div>

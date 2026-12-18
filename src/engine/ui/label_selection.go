@@ -531,7 +531,7 @@ func (l *Label) paintTextEffects(man *Manager) {
 	// The native glyph mesh spans (0,0)..(1,1). Convert each world-space
 	// ink box to the center-based geometry used by selection and decoration.
 	used := 0
-	for _, sd := range d.runeShaderData {
+	for _, sd := range d.runeShaderData[:d.visibleGlyphs()] {
 		m := matrix.Mat4Multiply(sd.InitModel, l.entity.Transform.WorldMatrix())
 		m[12] += (m[0] + m[4]) / 2
 		m[13] += (m[1] + m[5]) / 2

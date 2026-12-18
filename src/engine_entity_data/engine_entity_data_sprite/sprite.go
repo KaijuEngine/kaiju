@@ -28,6 +28,8 @@ type SpriteRendererEntityData struct {
 	Sprite          content_id.Sprite   `tip:"Choose a sprite definition and a stable region ID, or clear this field to use Texture."`
 	Texture         content_id.Texture  `tip:"Display a whole image at 100 pixels per unit when Sprite is empty."`
 	Region          string              `tip:"Use a region, or leave empty for the layered composition."`
+	Clip            string              `tip:"Play a Sprite Studio clip by stable ID. Select a region or composition to return to a still image."`
+	ClipSpeed       float32             `default:"1" tip:"Playback speed multiplier. One follows the clip timing. Zero pauses on the current frame."`
 	Variation       string              `tip:"Choose the visible layer set by stable ID. Empty uses default visibility."`
 	Layer           string              `tip:"Solo one layer by stable ID. Empty displays the whole variation."`
 	Size            matrix.Vec2         `tip:"Logical width and height in world units. Zero keeps that axis at the source size."`
@@ -67,8 +69,8 @@ func (d SpriteRendererEntityData) Source(read func(string) ([]byte, error)) (vis
 		return visual2d.SpriteDocument{}, errors.New("choose exactly one of Sprite and Texture")
 	}
 	if d.Sprite == "" {
-		if d.Region != "" || d.Layer != "" || d.Variation != "" {
-			return visual2d.SpriteDocument{}, errors.New("region, layer and variation choices require a Sprite definition")
+		if d.Region != "" || d.Layer != "" || d.Variation != "" || d.Clip != "" {
+			return visual2d.SpriteDocument{}, errors.New("region, clip, layer and variation choices require a Sprite definition")
 		}
 		return visual2d.SpriteDocument{Texture: string(d.Texture), PixelsPerUnit: 100}, nil
 	}
@@ -92,8 +94,43 @@ type spriteLayout struct {
 	layered bool
 }
 
+func (d SpriteRendererEntityData) validateColor() error {
+	if !(d.Opacity >= 0 && d.Opacity <= 1) {
+		return errors.New("invalid sprite opacity")
+	}
+	for _, v := range d.Tint {
+		if matrix.IsNaN(v) || matrix.IsInf(v, 0) {
+			return errors.New("invalid sprite tint")
+		}
+	}
+	return nil
+}
+
+func (d SpriteRendererEntityData) validateClip() error {
+	if d.Region != "" || d.Layer != "" || d.Variation != "" || d.Sprite == "" || d.Texture != "" {
+		return errors.New("select a sprite clip without a static texture, region, layer or variation")
+	}
+	if d.DrawMode == DrawModeNineSlice {
+		return errors.New("frame clips require Simple or Fit drawing")
+	}
+	if d.ClipSpeed < 0 || matrix.IsInf(d.ClipSpeed, 0) || matrix.IsNaN(d.ClipSpeed) {
+		return errors.New("expected non-negative finite clip speed")
+	}
+	return nil
+}
+
 func (d SpriteRendererEntityData) layout(doc visual2d.SpriteDocument, size matrix.Vec2i) (spriteLayout, error) {
 	var l spriteLayout
+	if d.Clip != "" {
+		if err := d.validateClip(); err != nil {
+			return l, err
+		}
+		clip, ok := doc.Clip(d.Clip)
+		if !ok || len(clip.Frames) == 0 {
+			return l, fmt.Errorf("unknown sprite clip %q", d.Clip)
+		}
+		d.Region = clip.Frames[0].Region
+	}
 	for _, v := range []matrix.Vec2{d.Parallax, d.SortOrigin} {
 		for _, n := range v {
 			if matrix.IsInf(n, 0) || matrix.IsNaN(n) {
@@ -131,13 +168,11 @@ func (d SpriteRendererEntityData) layout(doc visual2d.SpriteDocument, size matri
 	if d.OverridePivot {
 		frame.Pivot = d.Pivot
 	}
-	if !(d.Opacity >= 0 && d.Opacity <= 1) || d.DrawMode < DrawModeSimple || d.DrawMode > DrawModeNineSlice {
-		return l, errors.New("invalid sprite opacity or draw mode")
+	if d.DrawMode < DrawModeSimple || d.DrawMode > DrawModeNineSlice {
+		return l, errors.New("invalid sprite draw mode")
 	}
-	for _, v := range d.Tint {
-		if matrix.IsNaN(v) || matrix.IsInf(v, 0) {
-			return l, errors.New("invalid sprite tint")
-		}
+	if err := d.validateColor(); err != nil {
+		return l, err
 	}
 	q, err := frame.Quad(size, doc.PixelsPerUnit, d.FlipX, d.FlipY)
 	if err != nil {
@@ -184,6 +219,10 @@ func (d SpriteRendererEntityData) Drawings(e *engine.Entity, host *engine.Host, 
 	if err != nil {
 		return nil, nil, err
 	}
+	return d.drawDocument(e, host, id, doc)
+}
+
+func (d SpriteRendererEntityData) drawDocument(e *engine.Entity, host *engine.Host, id string, doc visual2d.SpriteDocument) ([]rendering.Drawing, []sprite.Part, error) {
 	images := map[string]*rendering.Texture{}
 	parts, err := d.Parts(doc, func(key string) (matrix.Vec2i, error) {
 		tex, err := host.TextureCache().Texture(key, textures.TextureFilterLinear)
@@ -229,14 +268,7 @@ func (d SpriteRendererEntityData) Drawing(e *engine.Entity, host *engine.Host, i
 }
 
 func (d SpriteRendererEntityData) Init(e *engine.Entity, host *engine.Host) {
-	draws, _, err := d.Drawings(e, host, string(e.Id()))
-	if err != nil {
+	if err := d.Refresh(e, host); err != nil {
 		slog.Error("loading sprite", "entity", e.Name(), "error", err)
-		return
 	}
-	for _, draw := range draws {
-		e.StoreShaderData(draw.ShaderData)
-		e.OnDestroy.Add(func() { sprite.ReleaseDrawing(host, draw) })
-	}
-	host.Drawings.AddDrawings(draws)
 }

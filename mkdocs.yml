@@ -16,6 +16,8 @@ nav:
     - Stage: editor/stage.md
     - 2D composition: editor/stage_composition.md
     - Sprite Studio: editor/sprite_studio.md
+    - Animation: editor/animation.md
+    - UI presentation: editor/ui_presentation.md
     - Sprite borders: editor/sprite_borders.md
     - Artwork import: engine/artwork_import.md
     - Content:
@@ -38,6 +40,8 @@ nav:
     - Build from source: engine/build_from_source.md
     - Gameplay components: engine/gameplay_components.md
     - Procedural animation: engine/procedural_animation.md
+    - Sprite animation: engine/sprite_animation.md
+    - Typed sequences: engine/sequence.md
     - Runtime drawing: engine/runtime_drawing.md
     - 2D cameras: engine/camera2d.md
     - Stage references: engine/stage_references.md

@@ -40,6 +40,7 @@ type Workspace struct {
 	borders     borderEditor
 	artwork     *authoring.ArtworkPreview
 	stack       layerEditor
+	animation   clipEditor
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -52,6 +53,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/sprite_workspace.go.html", nil, map[string]func(*document.Element){
 		"command": w.command, "editField": w.editField, "selectRegion": w.selectRegion,
 		"borderAction": w.borderAction, "layerAction": w.layerAction,
+		"clipAction": w.clipAction, "clipDrag": w.clipDrag, "clipDrop": w.clipDrop,
 	})
 	if err != nil {
 		return err
@@ -260,6 +262,7 @@ func (w *Workspace) Save() error {
 	return nil
 }
 func (w *Workspace) Undo() {
+	w.animation.playing = false
 	if w.model != nil && w.model.Undo() {
 		w.preview = nil
 		w.refresh()
@@ -267,6 +270,7 @@ func (w *Workspace) Undo() {
 	}
 }
 func (w *Workspace) Redo() {
+	w.animation.playing = false
 	if w.model != nil && w.model.Redo() {
 		w.preview = nil
 		w.refresh()

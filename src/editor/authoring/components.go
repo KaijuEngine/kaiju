@@ -25,9 +25,11 @@ import (
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	seqdata "kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	spritedata "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
+	uiDocument "kaijuengine.com/engine_entity_data/engine_entity_data_ui"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
 )
@@ -41,11 +43,13 @@ var componentTypes = map[string]engine.EntityData{
 	"materialResponse": response.MaterialResponse{},
 	"effect":           effect.EffectEntityData{},
 	"sprite":           spritedata.SpriteRendererEntityData{},
+	"sequence":         seqdata.SequenceEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
 	"sound":            audio.PlaySoundEntityData{},
 	"music":            audio.PlayMusicEntityData{},
 	"animation":        animation.SkinAnimationEntityData{},
 	"tween":            tween.TweenTransformEntityData{},
+	"ui":               uiDocument.UIDocumentEntityData{},
 }
 var componentNames = map[string]string{}
 

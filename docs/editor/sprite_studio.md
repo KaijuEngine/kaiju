@@ -56,6 +56,10 @@ region supplies the canvas size and anchor. Add it as a layer to draw it.
 To share a resizable frame between Stage and UI Studio, select one region
 and choose [Borders](sprite_borders.md).
 
+## Animate a sheet
+
+Choose **Animate**, select a region and create a clip with **New**. Drag regions onto the canvas to append frames or onto a frame to insert before it. Adjust **FPS** and **Hold ticks**, then use **Play** and **Onion skin** to check the motion. Save and select the clip in Stage Details. See [Sprite frame animation](../engine/sprite_animation.md) for events, attachment points and Aseprite timing.
+
 ## Place a region on Stage
 
 Expand a sprite with **+** on the Stage shelf and drag a region onto the viewport. Dragging a whole multi-region definition without layers opens Sprite Studio so you can review its regions. Single-region and layered definitions place directly. In 2D view you can also drag an ordinary texture into the scene. The [Sprite Renderer](stage.md#sprite-renderer) keeps sizing and ordering on the individual Stage entity.

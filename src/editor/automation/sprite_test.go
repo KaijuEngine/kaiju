@@ -49,4 +49,13 @@ func TestSpriteAuthoringSession(t *testing.T) {
  d.regions[2].pivot={1,2}
  sp.save{id=asset.id,revision=asset.revision,regions=d.regions,pixelsPerUnit=16,prefix="Lantern",start=1}`)
 	run(t, h, open+`assert(d.pixelsPerUnit==16 and d.regions[2].pivot[1]==1 and d.regions[2].name=="Lantern2")`)
+	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,clips={{id="glow",name="Glow",fps=8,loop=true,
+ frames={{region=d.regions[1].id,hold=2},{region=d.regions[2].id,duration=80,event="bright",attachments={{name="center",position={2,2}}}}}}}}`)
+	run(t, h, open+`local pose=sp.sample{id=asset.id,clip=d.clips[1].id,time=.25}
+ assert(pose.frame==2 and pose.region==d.regions[2].id and pose.event=="bright" and pose.attachments[1].name=="center")
+ assert(sp.sample{id=asset.id,clip="glow",time=.33}.frame==1)`)
+	reject(open+`sp.sample{id=asset.id,clip="unknown"}`, "unknown sprite clip")
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,clips={}}`, "confirmRemoved")
+	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,clips={},confirmRemoved=true}`)
+	run(t, h, open+`assert(d.clips==nil or #d.clips==0)`)
 }

@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -83,6 +84,21 @@ func IntegrationPlaytest(host *engine.Host, root string) (mcp.Handler, func(), e
 		}
 	}
 	return ed.automationSession().Handler(), cleanup, nil
+}
+
+func IntegrationAnimationEditor(host *engine.Host, root string) (*Editor, *animation_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	w := new(animation_workspace.Workspace)
+	if err = w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	ed.StageWorkspace().OpenStage(ed.project.Settings.EntryPointStage)
+	return ed, w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
 }
 
 // IntegrationVFXClip exercises the CLI encoder over an authenticated MCP

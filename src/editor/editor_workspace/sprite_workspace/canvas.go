@@ -64,7 +64,7 @@ func (c *canvas) rectangle(size matrix.Vec2i) matrix.Vec4i {
 	}
 	return r
 }
-func (w *Workspace) Update(float64) {
+func (w *Workspace) Update(dt float64) {
 	if w.model == nil || w.IsBlurred {
 		return
 	}
@@ -84,6 +84,9 @@ func (w *Workspace) Update(float64) {
 	inside = inside && area.PaintContainsPoint(m.CenteredPosition())
 	if w.updateBorders(p, inside) {
 		return
+	}
+	if w.mode == "animate" {
+		w.updateClip(dt)
 	}
 	r := w.doc.Regions[w.index]
 	if k.KeyDown(hid.KeyboardKeyEscape) && !w.IsFocusedOnInput() {
@@ -189,6 +192,10 @@ func checkerboard(dst *image.RGBA, area image.Rectangle) {
 func (w *Workspace) paint() {
 	c := &w.view
 	dst := raster(&c.sheet, c.area)
+	if w.mode == "animate" {
+		w.paintClip(dst)
+		return
+	}
 	if w.mode == "layers" {
 		w.paintLayers(dst)
 		return

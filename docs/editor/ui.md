@@ -21,6 +21,7 @@ Open **UI Studio** to edit a native [`.kui` screen or component](../engine/ui/ku
 | Draw, select, snap, resize, reorder, sample a color or edit a nine-slice frame | [Canvas tools and gestures](ui_canvas.md) |
 | Build a hierarchy, reuse components, bind a list or wire an action | [Layers, components and bindings](ui_layers.md) |
 | Adjust layout, paint a surface, copy styles, manage themes or animate a layer | [Inspector, Style Brush and motion](ui_design.md) |
+| Reveal localized text, animate a portrait or fade a screen from a Stage sequence | [UI presentation](ui_presentation.md) |
 | Record a moment, check responsiveness, approve a reference or review agent changes | [Scenarios and review](ui_scenarios.md) |
 | Inspect, edit and exercise a draft with Lua or MCP | [UI automation](../engine/automation_ui.md) |
 

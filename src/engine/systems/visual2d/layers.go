@@ -34,6 +34,10 @@ type Variation struct {
 }
 
 func (d SpriteDocument) Clone() SpriteDocument {
+	d.Clips = slices.Clone(d.Clips)
+	for i := range d.Clips {
+		d.Clips[i] = d.Clips[i].Clone()
+	}
 	d.Regions = slices.Clone(d.Regions)
 	for i, r := range d.Regions {
 		if r.Borders != nil {

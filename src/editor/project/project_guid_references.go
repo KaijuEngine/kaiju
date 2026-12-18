@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"kaijuengine.com/engine/systems/sequence"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -182,6 +183,11 @@ func (w *guidFields) entity(obj map[string]any) {
 				}
 			}
 			fields, _ := binding["Fields"].(map[string]any)
+			if name == sequence.BindingKey {
+				if raw, ok := fields["Sequence"].(string); ok {
+					fields["Sequence"] = sequence.VisitReferences(raw, nil, func(id string) string { return w.value(id).(string) })
+				}
+			}
 			for field, v := range fields {
 				s, ok := v.(string)
 				if !ok || kaiju_mesh.ParseMeshRef(s).Asset != w.change.From {

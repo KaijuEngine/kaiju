@@ -42,6 +42,7 @@ import (
 	// editor_workspace_registry from their init(). Blank-imported here for
 	// the side effect; files in this package that need the concrete types
 	// (e.g. editor_menu_bar_handler.go) re-import them by name.
+	"kaijuengine.com/editor/editor_workspace/animation_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
@@ -422,7 +423,7 @@ func (ed *Editor) reconcileWorkspaces() bool {
 			Enabled: true,
 			// Keep specialist tools available from assets and the palette
 			// without adding a tab to existing layouts.
-			Hidden: id == sprite_workspace.ID,
+			Hidden: id == sprite_workspace.ID || id == animation_workspace.ID,
 		})
 		delete(missing, id)
 	}

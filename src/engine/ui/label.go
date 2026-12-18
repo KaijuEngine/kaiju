@@ -45,6 +45,7 @@ type labelData struct {
 	clickCount      int
 	lastClickTime   time.Time
 	renderedText    string
+	revealLimit     int // zero paints all glyphs, otherwise limit + 1
 	keyCallbackId   hid.KeyCallbackId
 	selEvtIds       labelSelectionEventIds
 	selHooksSet     bool

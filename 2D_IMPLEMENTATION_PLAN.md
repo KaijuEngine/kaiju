@@ -210,29 +210,40 @@ The blank project, live Stage and final files passed validation with three entit
 
 ### 4A · Frame animation · Needs 1A, 1C
 
-- [ ] **4A.1** Add an Animate mode with region drag-and-drop, per-frame holds, FPS, looping, ping-pong, onion skinning and playback preview.
-- [ ] **4A.2** Add frame events and attachment points. Verify existing sprite sheets and imported Aseprite timing against runtime playback.
+- [x] **4A.1** Add an Animate mode with region drag-and-drop, per-frame holds, FPS, looping, ping-pong, onion skinning and playback preview.
+- [x] **4A.2** Add frame events and attachment points. Verify existing sprite sheets and imported Aseprite timing against runtime playback.
 
 ### 4B · Typed tracks · Needs 0A, 0C
 
-- [ ] **4B.1** Extend [transform timelines](docs/engine/automation_animation.md) while retaining existing per-entity clips, sampling, playback and automation.
-- [ ] **4B.2** Define animatable field bindings, interpolation for continuous values and stepped keys for discrete values. Handle missing bindings and conflicts with physics or gameplay.
-- [ ] **4B.3** Implement the Animation workspace with target list, Stage preview, timeline, keyframe inspector, scrubbing and non-destructive preview restoration.
-- [ ] **4B.4** Connect sprite region, tint, opacity, variation, material, camera, light, audio and explicitly animatable component properties as their owning features land.
+- [x] **4B.1** Extend [transform timelines](docs/engine/automation_animation.md) while retaining existing per-entity clips, sampling, playback and automation.
+- [x] **4B.2** Define animatable field bindings, interpolation for continuous values and stepped keys for discrete values. Handle missing bindings and conflicts with physics or gameplay.
+- [x] **4B.3** Implement the Animation workspace with target list, Stage preview, timeline, keyframe inspector, scrubbing and non-destructive preview restoration.
+- [x] **4B.4** Connect sprite region, tint, opacity, variation, material, camera, light, audio and explicitly animatable component properties as their owning features land.
 
 ### 4C · Scene sequences · Needs 4B
 
-- [ ] **4C.1** Add reusable clips, typed multi-entity bindings, nested sequences with cycle detection, playback speed, Bézier paths, audio and event tracks.
-- [ ] **4C.2** Define event behavior for seeking, replay and looping. Test duplication, rebinding and restoration after interrupted previews.
+- [x] **4C.1** Add reusable clips, typed multi-entity bindings, nested sequences with cycle detection, playback speed, Bézier paths, audio and event tracks.
+- [x] **4C.2** Define event behavior for seeking, replay and looping. Test duplication, rebinding and restoration after interrupted previews.
 
 ### 4D · UI presentation · Needs 0D
 
-- [ ] **4D.1** Add Unicode-aware text reveal that preserves full layout, with rich text, localization and instant completion checks.
-- [ ] **4D.2** Support animated portraits, fades and transitions in UI. Check responsive layouts, keyboard and controller navigation.
+- [x] **4D.1** Add Unicode-aware text reveal that preserves full layout, with rich text, localization and instant completion checks.
+- [x] **4D.2** Support animated portraits, fades and transitions in UI. Check responsive layouts, keyboard and controller navigation.
 
 ### Phase acceptance
 
-- [ ] **Gate 4** — Play a walk and jump clip. Then show an illustrated entrance, expression change, camera move, sound and dialogue reveal driven by authored tracks.
+- [x] **Gate 4** — Play a walk and jump clip. Then show an illustrated entrance, expression change, camera move, sound and dialogue reveal driven by authored tracks.
+
+#### Phase 4 evidence
+
+The tagged regression run passed in 47 packages, including editor automation, Stage, renderer, runtime, archive and SDK tests. The [Animation workspace](docs/editor/animation.md) stays hidden on existing layouts. [Sprite Studio](docs/engine/sprite_animation.md) owns frame clips. [Typed sequences](docs/engine/sequence.md) and [UI presentation](docs/editor/ui_presentation.md) coordinate the scene.
+
+- Live Vulkan test `sprite-clips` authored Walk and Jump in `Content/Runner.sprite`, changed FPS from 4 to 8 and back, and reopened each save. Stage Details changed ClipSpeed from 1 to 2 and back in `Content/Motion.stage`. Playback verified frame color, the Step event, a world-space Hat attachment and an independent tint update. The saved fixture passed validation with one component and 0/0 editable/total project materials.
+- `sequence-runtime` exercised light, material, variation, tint, opacity and audio changes while preserving a running voice. Unit tests covered Aseprite timing, existing transform clips, nested cycles, duplication, rebinding, decimal boundaries, silent seeking, replay, looping and conflicts with gameplay and physics.
+- `ui-presentation` checked grapheme reveal, rich text, localization, portrait animation, transitions, keyboard and simulated gamepad navigation at 1280 × 720 and 460 × 680. UI Studio operations changed the speaker in `Content/Line.kui` from Traveler to Guide and back, reopening the saved document each time.
+- [TestScene2D/Sequence](src/integration_testing/scene2d_sequence_test.go) created a disposable project with `Content/Sequence.stage`, `Traveler.sprite`, `Traveler.png`, `Harbor.png`, `Chime.wav` and `Line.kui`. Animation changed the camera endpoint from X = 1 to 2 and back. Undo, redo, save, reopen, scrubbing, interrupted preview restoration and both Play runs passed. The blank project, live Stage and reopened files validated with no issues. The final Stage had eight entities, eight components and **0/0** editable/total project materials. No authoring exceptions.
+
+The generated game played both sprite clips, then moved the camera and character along authored tracks, switched expression, started the greeting sound and revealed the line. The 640 × 360 Stage and Play captures differed by **0.00516 RMS** in both runs. Bright dialogue pixels increased from **0** to **335** to **612**. Local evidence is in `.cache/scene2d-4206399778/Sequence/`, including `workspace-check.png`, `preview.png` and the `edit/` and `check/` Play checkpoints. Additional captures are in `.cache/sprite-clips*.png` and `.cache/integration_test_presentation_*.png`.
 
 ## Phase 5 — Tilemaps and painting
 

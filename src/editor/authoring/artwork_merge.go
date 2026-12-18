@@ -219,6 +219,11 @@ func (p *artworkImport) merge() error {
 		}
 	}
 	doc.Regions = next
+	if p.next.Kind == "aseprite" {
+		if err := p.mergeAsepriteClips(); err != nil {
+			return err
+		}
+	}
 	if !slices.Equal(p.next.Tags, p.baseline.Tags) {
 		p.change("Update", "Aseprite tags", "", nil)
 	}

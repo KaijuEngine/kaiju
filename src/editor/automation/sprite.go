@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"maps"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/engine/systems/visual2d"
@@ -22,8 +24,16 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Regions                                        []visual2d.Region
 		Layers                                         []visual2d.SpriteLayer
 		Variations                                     []visual2d.Variation
+		Clips                                          []visual2d.FrameClip
+		Clip                                           string
+		Time                                           float64
 		PixelsPerUnit                                  *matrix.Float
 		ConfirmRemoved                                 bool
+	}
+	// An explicit empty Lua table clears clips. Omission retains them.
+	if clips, ok := a["clips"].(map[string]any); ok && len(clips) == 0 {
+		a = maps.Clone(a)
+		a["clips"] = []any{}
 	}
 	raw, err := json.Marshal(a)
 	if err != nil {
@@ -37,7 +47,7 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	creating := opts.ID == ""
 	var e *authoring.SpriteEditor
 	if creating {
-		if name == "sprite.open" || opts.Texture == "" || opts.Path == "" {
+		if name == "sprite.open" || name == "sprite.sample" || opts.Texture == "" || opts.Path == "" {
 			return nil, errors.New("provide a sprite id or create with texture and path")
 		}
 		e, err = authoring.NewSprite(b.doc.Files, b.doc.Cache, opts.Texture, opts.Path)
@@ -54,6 +64,18 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	result := Args{"id": doc.ContentID, "path": e.Path(), "document": doc, "revision": e.Revision(), "size": e.Size()}
 	if name == "sprite.open" {
 		return result, nil
+	}
+	if name == "sprite.sample" {
+		if opts.Time < 0 {
+			return nil, errors.New("expected non-negative time in seconds")
+		}
+		seq, err := doc.Sequence(opts.Clip)
+		if err != nil {
+			return nil, err
+		}
+		i, done := seq.Sample(opts.Time)
+		f := seq.Frame(i)
+		return Args{"frame": i + 1, "region": f.Region, "event": f.Event, "attachments": f.Attachments, "duration": seq.Duration(), "finished": done}, nil
 	}
 	if opts.Slice != nil && opts.Regions != nil {
 		return nil, errors.New("supply slice or regions separately")
@@ -94,10 +116,18 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if opts.Variations != nil {
 		next.Variations = opts.Variations
 	}
+	if opts.Clips != nil {
+		next.Clips = opts.Clips
+	}
 	if opts.PixelsPerUnit != nil {
 		next.PixelsPerUnit = *opts.PixelsPerUnit
 	}
 	if !creating && !opts.ConfirmRemoved {
+		for _, clip := range doc.Clips {
+			if _, ok := next.Clip(clip.ID); !ok {
+				return nil, fmt.Errorf("review removed clip %q and set confirmRemoved=true to continue", clip.Name)
+			}
+		}
 		if removedSpriteChoice(doc, next) {
 			return nil, errors.New("review removed layers and variations and set confirmRemoved=true to continue")
 		}

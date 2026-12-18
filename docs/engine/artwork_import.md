@@ -12,6 +12,8 @@ Open **Sprite Studio → Import**. Enter a source and a destination such as `Con
 
 Keep working files in the project, for example under `Incoming/`. For Aseprite, import the exported sheet as a texture first. Set `meta.image` to its Content-relative path or specify the sheet explicitly through automation. Both JSON hash and array exports preserve frame order, including names that would sort differently. Use unique frame filenames and disable rotation. Tag ranges are inclusive and zero-based. Tags, direction, repeat count and timing are stored as source metadata for animation tools.
 
+Choose [Animate](sprite_animation.md) to preview clips created from tags. Untagged exports get a single clip called **All frames**. Exact millisecond durations take precedence over FPS.
+
 Use JSON and a PNG sheet for Aseprite handoff. A native `.ase` or `.aseprite` reader would also need to handle linked cels, palette changes, compositing and version-specific chunks. The export already resolves those appearance decisions in Aseprite. Direct native import is deferred.
 
 ### PSD support

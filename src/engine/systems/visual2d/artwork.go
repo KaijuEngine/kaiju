@@ -18,6 +18,9 @@ type Artwork struct {
 	Layers []ArtworkLayer `json:"layers,omitempty"`
 	Frames []ArtworkFrame `json:"frames,omitempty"`
 	Tags   []ArtworkTag   `json:"tags,omitempty"`
+	// An older import may have timing metadata but no generated clips.
+	// Once generated, a missing clip is an intentional manual removal.
+	ClipsImported bool `json:"clipsImported,omitempty"`
 }
 
 type ArtworkLayer struct {

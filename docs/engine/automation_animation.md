@@ -1,4 +1,46 @@
-# Author and test transform animation
+# Author and test animation
+
+## Coordinate a scene
+
+Use [Animation](../editor/animation.md) or `kaiju.animation.save_sequence`
+to author a [typed sequence](sequence.md). The sequence is a component on
+its controller. It can coexist with a transform timeline if each animated
+property has one owner.
+
+```lua
+local s = kaiju.stage.current()
+local actor = s:create("entity", {name="Actor"})
+local shot = s:create("entity", {name="Arrival"})
+local a = kaiju.animation
+a.save_sequence{id=shot.id, document={
+    root="intro", autoplay=true,
+    clips={{id="intro",name="Entrance",duration=1,speed=1,mode="once",
+        tracks={
+            {target=actor.id,property="transform.position",keys={
+                {time=0,value={-6,0,0},interpolation="smooth"},
+                {time=1,value={-2,0,0}}}},
+            {property="event",keys={{time=1,value="arrived"}}}
+        }}}
+}}
+local pose = a.sample_sequence{id=shot.id,time=.5}
+assert(pose[1].value[1] == -4)
+s:save("Arrival")
+```
+
+Use `a.sequence{id=shot.id}` to inspect the whole document. Pass the edited
+document back to `save_sequence` to replace it in one undoable edit.
+`a.remove_sequence{id=shot.id}` removes only the controller's sequence.
+Saving the Stage to disk requires save permission. Targets inside a sequence
+use stable Stage IDs. Use `["in"]` for the incoming Bézier control point in Lua.
+The full example lives in `src/integration_testing/testdata/scene2d/sequence.lua`.
+
+In Play, `game.timeline`, `game.seek`, `game.play` and `game.pause_timeline`
+accept `kind="sequence"`, `"timeline"` or `"sprite"` in that default priority.
+For sequences, inspect `samples`, `eventCount`, `lastEvent` and any `error`.
+Frame clips expose `frame`. Seeking pauses and never dispatches cues.
+Use `game.step` with the global simulation paused to check playback in fixed ticks.
+
+## Transform timelines
 
 A transform timeline belongs to one stage entity. You can animate position, Euler rotation in degrees and scale independently. Times are seconds. Timelines travel with saved stages, duplicated entities and templates. They play in the game without an MCP connection. If an existing project predates timeline support, upgrade its exported engine sources before building.
 

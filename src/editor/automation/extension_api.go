@@ -110,6 +110,12 @@ func extensionClasses() map[string][]luaField {
 		"KaijuSDKSymbol":      {field("symbol", "string")},
 		"KaijuCollisionFit":   {field("id", "string"), opt("type", "'box'"), opt("descendants", "boolean"), opt("padding", "number"), opt("replace", "boolean")},
 		"KaijuTime":           {field("id", "string"), field("time", "number")},
+		"KaijuSequenceKey":    {field("time", "number"), field("value", "any"), opt("interpolation", "string"), opt("in", "number[]"), opt("out", "number[]")},
+		"KaijuSequenceTrack":  {opt("target", "string"), field("property", "string"), field("keys", "KaijuSequenceKey[]")},
+		"KaijuChildClip":      {field("clip", "string"), opt("target", "string"), field("start", "number"), field("speed", "number")},
+		"KaijuSequenceClip":   {field("id", "string"), field("name", "string"), field("mode", "string"), field("speed", "number"), field("duration", "number"), opt("tracks", "KaijuSequenceTrack[]"), opt("children", "KaijuChildClip[]")},
+		"KaijuSequence":       {field("root", "string"), field("autoplay", "boolean"), field("clips", "KaijuSequenceClip[]")},
+		"KaijuSequenceEdit":   {field("id", "string"), field("document", "KaijuSequence")},
 		"KaijuTimeline":       {field("id", "string"), opt("name", "string"), opt("mode", "'once'|'loop'|'pingpong'"), opt("speed", "number"), opt("autoplay", "boolean"), opt("duration", "number"), opt("keyframes", "KaijuKey[]")},
 		"KaijuKey":            append(transform, field("time", "number"), opt("interpolation", "string")),
 		"KaijuFrame":          append(transform, field("id", "string"), field("time", "number"), opt("interpolation", "string")),
@@ -145,52 +151,56 @@ func extensionClasses() map[string][]luaField {
 		"KaijuResponseState":    {field("name", "string"), opt("inputs", "table<string, number>")},
 		"KaijuResponseStates":   {field("states", "KaijuResponseState[]"), opt("revision", "string"), opt("path", "string"), opt("id", "string"), opt("variation", "string")},
 
-		"KaijuEnvironment":    {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
-		"KaijuLUT":            {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
-		"KaijuUIEdit":         {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
-		"KaijuUIInputStep":    {field("op", "'move'|'click'|'scroll'|'wait'|'Tab'|'Shift+Tab'|'Enter'|'Escape'|'Space'"), opt("x", "number"), opt("y", "number"), opt("delta", "number"), opt("seconds", "number")},
-		"KaijuUIPlay":         {field("revision", "string"), opt("width", "integer"), opt("height", "integer"), opt("dpr", "number"), opt("time", "number"), opt("backdrop", "string"), opt("data", "table"), opt("measure", "string[]"), opt("steps", "KaijuUIInputStep[]")},
-		"KaijuUIPatch":        {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
-		"KaijuUIView":         {field("width", "integer"), field("height", "integer"), field("dpr", "number"), opt("seconds", "number"), opt("backdrop", "string")},
-		"KaijuUIRequirement":  {field("kind", "'visible'|'absent'|'safe'|'inside'|'separate'|'focus'|'reachable'|'hit'|'action'|'metric'|'style'|'accessible'|'performance'|'hud'"), opt("path", "string"), opt("other", "string"), opt("property", "string"), opt("value", "string"), opt("min", "number"), opt("max", "number")},
-		"KaijuUIResolution":   {field("width", "integer"), field("height", "integer"), opt("dpr", "number")},
-		"KaijuUIScenario":     {field("name", "string"), field("view", "KaijuUIView"), opt("data", "table"), opt("steps", "KaijuUIInputStep[]"), opt("inputs", "table[]"), opt("safe", "table"), opt("requirements", "KaijuUIRequirement[]"), opt("tolerance", "number")},
-		"KaijuUICheck":        {field("revision", "string"), opt("suiteRevision", "string"), opt("name", "string"), opt("variation", "string"), opt("scenario", "KaijuUIScenario"), opt("widths", "integer[]"), opt("resolutions", "KaijuUIResolution[]"), opt("measure", "string[]"), opt("requireBaseline", "boolean")},
-		"KaijuUIPin":          {field("revision", "string"), field("suiteRevision", "string"), field("scenario", "KaijuUIScenario")},
-		"KaijuUIVariation":    {field("name", "string"), field("revision", "string"), opt("data", "table")},
-		"KaijuUICompare":      {field("name", "string"), opt("against", "string"), opt("source", "boolean"), opt("version", "string")},
-		"KaijuUIVersion":      {field("name", "string"), field("version", "string")},
-		"KaijuUIAccept":       {field("name", "string"), field("version", "string"), opt("changes", "integer[]")},
-		"KaijuLayout":         {field("path", "string"), opt("source", "string"), opt("html", "string"), opt("css", "string")},
-		"KaijuLayoutSource":   {opt("html", "string"), opt("css", "string")},
-		"KaijuLayoutTarget":   {opt("key", "string"), opt("path", "string"), opt("id", "string")},
-		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
-		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
-		"KaijuTemplateData":   {opt("data", "table")},
-		"KaijuArtworkImport":  {field("path", "string"), opt("source", "string"), opt("texture", "string"), opt("images", "string[]"), opt("revision", "string")},
-		"KaijuSpriteLayer":    {field("id", "string"), field("name", "string"), opt("texture", "string"), opt("region", "string"), field("pivot", "number[]"), field("offset", "number[]"), field("visible", "boolean"), field("tint", "number[]"), field("opacity", "number"), field("order", "integer")},
-		"KaijuVariation":      {field("id", "string"), field("name", "string"), field("layers", "string[]")},
-		"KaijuBorders":        {field("insets", "number[]"), opt("x", "string"), opt("y", "string"), field("fill", "boolean")},
-		"KaijuSpriteOpen":     {field("id", "string")},
-		"KaijuSpriteSlice":    {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
-		"KaijuSpriteRegion":   {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]"), opt("borders", "KaijuBorders"), opt("packed", "boolean")},
-		"KaijuSpritePreview":  {opt("id", "string"), opt("texture", "string"), opt("path", "string"), field("slice", "KaijuSpriteSlice")},
-		"KaijuSpriteSave":     {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("layers", "KaijuSpriteLayer[]"), opt("variations", "KaijuVariation[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
-		"KaijuInputBinding":   {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
-		"KaijuInputAction":    {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
-		"KaijuActionMap":      {field("actions", "KaijuInputAction[]")},
-		"KaijuVFXSource":      {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
-		"KaijuVFXCreate":      {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
-		"KaijuVFXPatch":       {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
-		"KaijuVFXBakeSurface": {field("layer", "string"), field("mesh", "string"), opt("revision", "string")},
-		"KaijuVFXInspect":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
-		"KaijuVFXProfile":     {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
-		"KaijuVFXBounds":      {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
-		"KaijuVFXOptimize":    {field("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>"), opt("yaw", "number"), opt("pitch", "number"), opt("maxInstances", "integer"), opt("maxError", "number"), opt("maxMotionError", "number"), opt("revision", "string")},
-		"KaijuVFXPlatform":    {field("platform", "'desktop'|'handheld'|'mobile'"), opt("revision", "string")},
-		"KaijuVFXCompose":     {field("group", "string"), opt("path", "string"), opt("source", "string|table"), opt("preset", "string"), opt("layer", "string"), opt("revision", "string")},
-		"KaijuVFXRecipe":      {field("layer", "string"), field("action", "'create'|'update'|'detach'"), opt("name", "string"), opt("revision", "string")},
-		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
+		"KaijuEnvironment":     {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean"), opt("probe", "integer")},
+		"KaijuLUT":             {opt("stage", "boolean"), opt("platform", "string"), opt("path", "string"), opt("remove", "boolean")},
+		"KaijuUIEdit":          {field("op", "string"), opt("key", "string"), opt("keys", "string[]"), opt("value", "string"), opt("name", "string"), opt("selector", "string"), opt("parent", "string"), opt("before", "string"), opt("state", "string"), opt("maxWidth", "integer"), opt("timeline", "string")},
+		"KaijuUIInputStep":     {field("op", "'move'|'click'|'scroll'|'wait'|'Tab'|'Shift+Tab'|'Enter'|'Escape'|'Space'"), opt("x", "number"), opt("y", "number"), opt("delta", "number"), opt("seconds", "number")},
+		"KaijuUIPlay":          {field("revision", "string"), opt("width", "integer"), opt("height", "integer"), opt("dpr", "number"), opt("time", "number"), opt("backdrop", "string"), opt("data", "table"), opt("measure", "string[]"), opt("steps", "KaijuUIInputStep[]")},
+		"KaijuUIPatch":         {field("revision", "string"), field("edits", "KaijuUIEdit[]")},
+		"KaijuUIView":          {field("width", "integer"), field("height", "integer"), field("dpr", "number"), opt("seconds", "number"), opt("backdrop", "string")},
+		"KaijuUIRequirement":   {field("kind", "'visible'|'absent'|'safe'|'inside'|'separate'|'focus'|'reachable'|'hit'|'action'|'metric'|'style'|'accessible'|'performance'|'hud'"), opt("path", "string"), opt("other", "string"), opt("property", "string"), opt("value", "string"), opt("min", "number"), opt("max", "number")},
+		"KaijuUIResolution":    {field("width", "integer"), field("height", "integer"), opt("dpr", "number")},
+		"KaijuUIScenario":      {field("name", "string"), field("view", "KaijuUIView"), opt("data", "table"), opt("steps", "KaijuUIInputStep[]"), opt("inputs", "table[]"), opt("safe", "table"), opt("requirements", "KaijuUIRequirement[]"), opt("tolerance", "number")},
+		"KaijuUICheck":         {field("revision", "string"), opt("suiteRevision", "string"), opt("name", "string"), opt("variation", "string"), opt("scenario", "KaijuUIScenario"), opt("widths", "integer[]"), opt("resolutions", "KaijuUIResolution[]"), opt("measure", "string[]"), opt("requireBaseline", "boolean")},
+		"KaijuUIPin":           {field("revision", "string"), field("suiteRevision", "string"), field("scenario", "KaijuUIScenario")},
+		"KaijuUIVariation":     {field("name", "string"), field("revision", "string"), opt("data", "table")},
+		"KaijuUICompare":       {field("name", "string"), opt("against", "string"), opt("source", "boolean"), opt("version", "string")},
+		"KaijuUIVersion":       {field("name", "string"), field("version", "string")},
+		"KaijuUIAccept":        {field("name", "string"), field("version", "string"), opt("changes", "integer[]")},
+		"KaijuLayout":          {field("path", "string"), opt("source", "string"), opt("html", "string"), opt("css", "string")},
+		"KaijuLayoutSource":    {opt("html", "string"), opt("css", "string")},
+		"KaijuLayoutTarget":    {opt("key", "string"), opt("path", "string"), opt("id", "string")},
+		"KaijuChild":           {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
+		"KaijuElement":         {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
+		"KaijuTemplateData":    {opt("data", "table")},
+		"KaijuArtworkImport":   {field("path", "string"), opt("source", "string"), opt("texture", "string"), opt("images", "string[]"), opt("revision", "string")},
+		"KaijuSpriteLayer":     {field("id", "string"), field("name", "string"), opt("texture", "string"), opt("region", "string"), field("pivot", "number[]"), field("offset", "number[]"), field("visible", "boolean"), field("tint", "number[]"), field("opacity", "number"), field("order", "integer")},
+		"KaijuVariation":       {field("id", "string"), field("name", "string"), field("layers", "string[]")},
+		"KaijuBorders":         {field("insets", "number[]"), opt("x", "string"), opt("y", "string"), field("fill", "boolean")},
+		"KaijuFrameAttachment": {field("name", "string"), field("position", "number[]")},
+		"KaijuSpriteFrame":     {field("region", "string"), opt("hold", "integer"), opt("duration", "integer"), opt("event", "string"), opt("attachments", "KaijuFrameAttachment[]")},
+		"KaijuFrameClip":       {field("id", "string"), field("name", "string"), field("fps", "number"), opt("loop", "boolean"), opt("pingPong", "boolean"), field("frames", "KaijuSpriteFrame[]")},
+		"KaijuSpriteSample":    {field("id", "string"), field("clip", "string"), field("time", "number")},
+		"KaijuSpriteOpen":      {field("id", "string")},
+		"KaijuSpriteSlice":     {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
+		"KaijuSpriteRegion":    {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]"), opt("borders", "KaijuBorders"), opt("packed", "boolean")},
+		"KaijuSpritePreview":   {opt("id", "string"), opt("texture", "string"), opt("path", "string"), field("slice", "KaijuSpriteSlice")},
+		"KaijuSpriteSave":      {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("layers", "KaijuSpriteLayer[]"), opt("variations", "KaijuVariation[]"), opt("clips", "KaijuFrameClip[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
+		"KaijuInputBinding":    {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
+		"KaijuInputAction":     {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
+		"KaijuActionMap":       {field("actions", "KaijuInputAction[]")},
+		"KaijuVFXSource":       {opt("path", "string"), opt("id", "string"), opt("variation", "string")},
+		"KaijuVFXCreate":       {opt("path", "string"), opt("name", "string"), opt("preset", "string"), opt("recipe", "string"), opt("layer", "string"), opt("source", "string|table")},
+		"KaijuVFXPatch":        {opt("layer", "string"), field("set", "table"), opt("revision", "string")},
+		"KaijuVFXBakeSurface":  {field("layer", "string"), field("mesh", "string"), opt("revision", "string")},
+		"KaijuVFXInspect":      {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("source", "string|table")},
+		"KaijuVFXProfile":      {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
+		"KaijuVFXBounds":       {opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("solo", "string|string[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>")},
+		"KaijuVFXOptimize":     {field("layer", "string"), opt("time", "number"), opt("times", "number[]"), opt("moving", "boolean"), opt("trigger", "string"), opt("parameters", "table<string, number|number[]>"), opt("yaw", "number"), opt("pitch", "number"), opt("maxInstances", "integer"), opt("maxError", "number"), opt("maxMotionError", "number"), opt("revision", "string")},
+		"KaijuVFXPlatform":     {field("platform", "'desktop'|'handheld'|'mobile'"), opt("revision", "string")},
+		"KaijuVFXCompose":      {field("group", "string"), opt("path", "string"), opt("source", "string|table"), opt("preset", "string"), opt("layer", "string"), opt("revision", "string")},
+		"KaijuVFXRecipe":       {field("layer", "string"), field("action", "'create'|'update'|'detach'"), opt("name", "string"), opt("revision", "string")},
+		"KaijuVFXContext":      {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
 	}
 }
 
@@ -234,6 +244,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuArtworkImport", "table", false
 		case "sprite.apply_import":
 			options, result, optional = "KaijuArtworkImport", "boolean", false
+		case "sprite.sample":
+			options, result, optional = "KaijuSpriteSample", "table", false
 		case "sprite.open":
 			options, result, optional = "KaijuSpriteOpen", "table", false
 		case "sprite.preview":
@@ -250,7 +262,13 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuID", "table", false
 		case "animation.clips":
 			options, result, optional = "KaijuID", "table[]", false
-		case "animation.delete":
+		case "animation.sequence":
+			options, result, optional = "KaijuID", "KaijuSequence", false
+		case "animation.save_sequence":
+			options, result, optional = "KaijuSequenceEdit", "KaijuSequence", false
+		case "animation.sample_sequence":
+			options, result, optional = "KaijuTime", "table[]", false
+		case "animation.delete", "animation.remove_sequence":
 			options, result, optional = "KaijuID", "boolean", false
 		case "animation.create", "animation.set":
 			options, result, optional = "KaijuTimeline", "table", false

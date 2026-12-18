@@ -1,0 +1,45 @@
+<kui version="1">
+  <prop name="message" type="string" default="Welcome back."/>
+  <action name="next"/>
+  <action name="review"/>
+  <style>
+    body { margin:0; background-color:#101929; color:#ffffff; }
+    .card { position:absolute; left:5%; top:10%; width:90%; height:80%; background-color:#21334c; border-radius:16px; }
+    .face { position:absolute; top:30px; left:30px; width:128px; height:128px; }
+    .frame { position:absolute; inset:0; width:128px; height:128px; background-color:#f99753; border-radius:40px; }
+    .second { background-color:#6acbd8; }
+    .visor { position:absolute; top:26px; left:12px; width:104px; height:54px; border-radius:22px; background-color:#101929; }
+    .eye { position:absolute; top:13px; width:12px; height:24px; left:19px; border-radius:6px; background-color:#ffedaa; }
+    .right { left:74px; }
+    .second .eye { top:20px; height:6px; }
+    .mouth { position:absolute; top:97px; left:48px; width:32px; height:5px; background-color:#101929; }
+    .second .mouth { height:14px; border-radius:0 0 16px 16px; }
+    .line { position:absolute; top:36px; left:180px; right:24px; font-size:24px; line-height:32px; }
+    .name { color:#ffdc73; font-weight:bold; }
+    button { position:absolute; left:180px; bottom:24px; width:98px; height:40px; background-color:#45607d; color:white; }
+    #next { left:290px; }
+    button:focus { background-color:#8ee2ce; color:#101929; }
+    @media (max-width:600px) {
+        .line { top:178px; left:24px; right:24px; font-size:20px; }
+        button { left:24px; }
+        #next { left:134px; }
+    }
+  </style>
+  <body key="root">
+    <div key="card" id="card" class="card">
+      <div key="face" id="face" class="face">
+        <div key="awake" class="frame">
+          <div key="eyes" class="visor"><div key="open" class="eye"></div><div key="openRight" class="eye right"></div></div>
+          <div key="mouth" class="mouth"></div>
+        </div>
+        <div key="smile" class="frame second">
+          <div key="visor" class="visor"><div key="closed" class="eye"></div><div key="wink" class="eye right"></div></div>
+          <div key="laugh" class="mouth"></div>
+        </div>
+      </div>
+      <div key="line" class="line" id="line"><span key="name" class="name">Echo</span> <span key="msg" id="msg">{message}</span></div>
+      <button key="back" id="back" onclick="review">Review</button>
+      <button key="next" id="next" onclick="next">Next</button>
+    </div>
+  </body>
+</kui>

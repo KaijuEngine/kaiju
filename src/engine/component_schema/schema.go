@@ -54,6 +54,7 @@ type Field struct {
 	Min           json.RawMessage            `json:"min,omitempty"`
 	Max           json.RawMessage            `json:"max,omitempty"`
 	Hidden        bool                       `json:"hidden,omitempty"`
+	Animatable    bool                       `json:"animatable,omitempty"`
 	Tip           string                     `json:"tip,omitempty"`
 	Options       []string                   `json:"options,omitempty"`
 	OptionsSource string                     `json:"optionsSource,omitempty"`

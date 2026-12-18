@@ -38,9 +38,11 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_ui"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -670,6 +672,7 @@ func (p *Project) LoadBuiltInBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_audio.SoundBindingKey(), engine_entity_data_audio.PlaySoundEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_skin_animation.BindingKey(), engine_entity_data_skin_animation.SkinAnimationEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.BindingKey(), engine_entity_data_tween_transform.TweenTransformEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_ui.BindingKey(), engine_entity_data_ui.UIDocumentEntityData{}),
 	})
 }
 
@@ -700,6 +703,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteRendererEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_sequence.BindingKey(), engine_entity_data_sequence.SequenceEntityData{}),
 	}
 	for _, joint := range engine_entity_data_physics.JointBindings() {
 		builtIns = append(builtIns, codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(joint), joint))

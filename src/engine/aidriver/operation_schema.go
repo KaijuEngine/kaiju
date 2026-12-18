@@ -7,6 +7,7 @@ func describeOperation(op session.Operation) session.Schema {
 	opt := func(name, typ string) session.Field { return session.Field{Name: name, Type: typ, Optional: true} }
 	d := session.Schema{Parameters: []session.Field{}, Returns: "table", Example: "return kaiju." + op.Name + "()"}
 	id := req("id", "string")
+	animationKind := opt("kind", "'sequence'|'timeline'|'sprite'")
 	width, height := req("width", "integer"), req("height", "integer")
 	frame := req("frame", "integer")
 	switch op.Name {
@@ -86,12 +87,15 @@ func describeOperation(op session.Operation) session.Schema {
 		}
 	case "game.timeline", "game.play", "game.pause_timeline", "components.describe", "game.entity":
 		d.Parameters = []session.Field{id}
+		if op.Name != "components.describe" && op.Name != "game.entity" {
+			d.Parameters = append(d.Parameters, animationKind)
+		}
 		d.Example = "return kaiju." + op.Name + "(kaiju.params())"
 		if op.Name == "game.entity" {
 			d.Example = `return kaiju.game.find("Player")`
 		}
 	case "game.seek":
-		d.Parameters = []session.Field{id, req("time", "number")}
+		d.Parameters = []session.Field{id, req("time", "number"), animationKind}
 		d.Example = `return kaiju.game.seek{id="Player",time=0.5}`
 	case "render.configure":
 		d.Parameters = []session.Field{opt("rayTracing", "table"), opt("preset", "string"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")}

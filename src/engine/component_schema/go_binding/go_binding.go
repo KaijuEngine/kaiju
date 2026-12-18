@@ -113,6 +113,14 @@ func DescribeField(f reflect.StructField, enumValues map[string]any) (component_
 		field.ContentType = f.Type.Name()
 	}
 	var errs []error
+	if raw, ok := f.Tag.Lookup("animatable"); ok {
+		canAnimate, err := strconv.ParseBool(raw)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("animatable: %w", err))
+		} else {
+			field.Animatable = canAnimate
+		}
+	}
 	if formerly, ok := f.Tag.Lookup("formerly"); ok {
 		for name := range strings.SplitSeq(formerly, ",") {
 			field.Formerly = append(field.Formerly, strings.TrimSpace(name))

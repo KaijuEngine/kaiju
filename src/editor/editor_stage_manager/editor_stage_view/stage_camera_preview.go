@@ -63,6 +63,18 @@ func (v *StageView) CameraPreviewRenderView() *rendering.RenderView {
 
 func (v *StageView) CameraPreviewStatus() CameraPreviewStatus { return v.cameraPreview.status }
 
+// UseCameraPreview temporarily gives another workspace the main-camera
+// output. Release it after closing the view to preserve Stage's inset settings.
+func (v *StageView) UseCameraPreview(image *ui.UI) func() {
+	old := v.cameraPreview.ui
+	width, height := v.CameraPreviewSize()
+	v.SetCameraPreviewUI(image)
+	return func() {
+		v.SetCameraPreviewUI(old)
+		v.PinCameraPreview(width, height)
+	}
+}
+
 func (v *StageView) SetCameraPreviewUI(preview *ui.UI) {
 	defer tracing.NewRegion("StageView.SetCameraPreviewUI").End()
 	v.cameraPreview.ui = preview

@@ -104,6 +104,7 @@ type tweenData struct {
 }
 
 func (d TweenTransformEntityData) Init(e *engine.Entity, host *engine.Host) {
+	e.AddNamedData(BindingKey(), true)
 	wp, wr, ws := e.Transform.WorldTransform()
 	tween := tweenData{
 		originalPosition: wp,

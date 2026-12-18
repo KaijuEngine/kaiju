@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"kaijuengine.com/engine/systems/sequence"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,6 +264,15 @@ func (p *Project) findEntityRefs(e *stages.EntityDescription, id string) []Conte
 		})
 	}
 	for i := range e.DataBinding {
+		if b := &e.DataBinding[i]; b.RegistraionKey == sequence.BindingKey {
+			raw, _ := b.Fields["Sequence"].(string)
+			sequence.VisitReferences(raw, nil, func(key string) string {
+				if key == id {
+					sub.SubReference = append(sub.SubReference, ContentReference{Id: id, Name: "Sequence material", Source: "databind"})
+				}
+				return key
+			})
+		}
 		if b := &e.DataBinding[i]; b.RegistraionKey == sprite.BindingKey() {
 			asset, key, part := strings.Cut(id, "#region=")
 			if part && asset != "" && key != "" && b.Fields["Sprite"] == asset && b.Fields["Region"] == key {

@@ -14,6 +14,16 @@ import (
 // Load reads a .kui asset using the game's normal asset database. All action
 // names and texture dependencies are checked before any controls are allocated.
 func Load(manager *ui.Manager, id string, data map[string]any, actions map[string]func(*document.Element)) (*document.Document, error) {
+	return load(manager, id, data, actions, nil)
+}
+
+// LoadWithHandler routes declared KUI action names to one owner. The owner
+// supplies behavior and can route events to the game's component or controller.
+func LoadWithHandler(manager *ui.Manager, id string, data map[string]any, handle func(string, *document.Element)) (*document.Document, error) {
+	return load(manager, id, data, nil, handle)
+}
+
+func load(manager *ui.Manager, id string, data map[string]any, actions map[string]func(*document.Element), handle func(string, *document.Element)) (*document.Document, error) {
 	db := manager.Host.AssetDatabase()
 	source, err := db.ReadText(id)
 	if err != nil {
@@ -22,6 +32,12 @@ func Load(manager *ui.Manager, id string, data map[string]any, actions map[strin
 	r, err := Compile(source, data, db.ReadText)
 	if err != nil {
 		return nil, fmt.Errorf("load %q: %w", id, err)
+	}
+	if handle != nil {
+		actions = make(map[string]func(*document.Element), len(r.Actions))
+		for _, name := range r.Actions {
+			actions[name] = func(e *document.Element) { handle(name, e) }
+		}
 	}
 	if err = r.ValidateActions(actions); err != nil {
 		return nil, err

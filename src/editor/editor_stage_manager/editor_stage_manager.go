@@ -9,6 +9,7 @@ package editor_stage_manager
 import (
 	"encoding/json"
 	"errors"
+	"kaijuengine.com/engine/systems/sequence"
 	"log/slog"
 	"maps"
 	"slices"
@@ -47,21 +48,23 @@ type StageManager struct {
 	OnEntityDeselected    events.EventWithArg[*StageEntity]
 	OnEntityChangedParent events.EventWithArg[*StageEntity]
 	OnEntityLockChanged   events.EventWithArg[*StageEntity]
-	OnTransformsChanged   events.Event // Discrete edits, including undo and redo.
-	stageId               string
-	stageName             string
-	host                  *engine.Host
-	editorUI              EditorUserInterface
-	history               *memento.History
-	entities              []*StageEntity
-	selected              []*StageEntity
-	nextPickID            uint32
-	pickIDToEntity        map[uint32]*StageEntity
-	worldBVH              *geometry.BVH
-	markers               stageMarkers
-	isolatedSpriteLayer   *SpriteLayer
-	bindingLoad           *BindingLoad
-	stageLoadErr          error
+	// RestorePreview is set only while an Animation pose is on screen.
+	RestorePreview      func()
+	OnTransformsChanged events.Event // Discrete edits, including undo and redo.
+	stageId             string
+	stageName           string
+	host                *engine.Host
+	editorUI            EditorUserInterface
+	history             *memento.History
+	entities            []*StageEntity
+	selected            []*StageEntity
+	nextPickID          uint32
+	pickIDToEntity      map[uint32]*StageEntity
+	worldBVH            *geometry.BVH
+	markers             stageMarkers
+	isolatedSpriteLayer *SpriteLayer
+	bindingLoad         *BindingLoad
+	stageLoadErr        error
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
@@ -124,6 +127,13 @@ func (m *StageManager) VisitContentIDs(visit func(string) string) {
 			apply(&desc.Textures[i])
 		}
 		for _, binding := range entity.dataBindings {
+			if binding.Gen.RegisterKey == sequence.BindingKey {
+				if raw, ok := binding.FieldValueByName("Sequence").(string); ok {
+					if next := sequence.VisitReferences(raw, nil, visit); next != raw {
+						binding.SetFieldByName("Sequence", next)
+					}
+				}
+			}
 			for _, field := range binding.Fields {
 				if field.IsContentId() {
 					id := binding.FieldString(field.Idx)
@@ -462,6 +472,7 @@ func moveBefore[T any](items []*T, child, before *T) {
 
 // Clear will destroy all entities that are managed by this stage manager.
 func (m *StageManager) Clear() {
+	m.EndPreview()
 	defer tracing.NewRegion("StageManager.Clear").End()
 	if m.stageImportLocked() {
 		return
@@ -595,7 +606,16 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 	return *desc
 }
 
+// EndPreview restores transient poses before any authoring snapshot or save.
+func (m *StageManager) EndPreview() {
+	if restore := m.RestorePreview; restore != nil {
+		m.RestorePreview = nil
+		restore()
+	}
+}
+
 func (m *StageManager) toStage() stages.Stage {
+	m.EndPreview()
 	defer tracing.NewRegion("StageManager.toStage").End()
 	h := m.hierarchy()
 	s := stages.Stage{Id: m.stageId, Entities: make([]stages.EntityDescription, 0, len(h[nil]))}

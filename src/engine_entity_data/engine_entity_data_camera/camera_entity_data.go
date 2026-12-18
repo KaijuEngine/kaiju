@@ -104,6 +104,25 @@ func (c *CameraModule) SetAsActive() {
 	c.host.Cameras.Primary.ChangeCamera(c.camera)
 }
 
+// Projection returns the authored settings with any current animation values.
+func (c *CameraModule) Projection() CameraEntityData { return c.settings }
+
+// SyncPose also applies a seek while simulation is paused.
+func (c *CameraModule) SyncPose() { c.update(0) }
+
+// SetProjection changes projection in place. Keeping the camera identity
+// lets existing render views and primary-camera references follow the edit.
+func (c *CameraModule) SetProjection(fov, width, height float32) {
+	c.settings.FOV, c.settings.Width, c.settings.Height = fov, width, height
+	w, h := c.settings.ProjectionSize(c.viewport())
+	c.camera.SetProperties(fov, c.settings.NearPlane, c.settings.FarPlane, w, h)
+	if ortho, ok := c.camera.(*cameras.StandardCamera); ok && c.settings.Type == CameraTypeOrthographic {
+		if c.settings.PixelPerfect || c.settings.FitMode != FitLegacy || c.settings.FitViewport || c.settings.ReferenceWidth > 0 {
+			ortho.SetViewportLayout(c.settings.layout)
+		}
+	}
+}
+
 func (c *CameraModule) update(deltaTime float64) {
 	p := &c.host.Cameras.Primary
 	if !c.entity.IsActive() || !p.Equal(c.camera) {

@@ -53,7 +53,7 @@ func (w *StageWorkspace) refreshSprites(id string) {
 	}
 }
 
-type spriteSource struct{ sprite, region, texture, variation, layer string }
+type spriteSource struct{ sprite, region, texture, variation, layer, clip string }
 
 func (s spriteSource) apply(binding *entity_data_binding.EntityDataEntry) {
 	binding.SetFieldByName("Sprite", s.sprite)
@@ -61,6 +61,7 @@ func (s spriteSource) apply(binding *entity_data_binding.EntityDataEntry) {
 	binding.SetFieldByName("Texture", s.texture)
 	binding.SetFieldByName("Variation", s.variation)
 	binding.SetFieldByName("Layer", s.layer)
+	binding.SetFieldByName("Clip", s.clip)
 }
 
 func (w *StageWorkspace) spriteSource(cc *db.CachedContent, key string) (string, spriteSource, bool) {
@@ -123,13 +124,35 @@ func (dui *WorkspaceDetailsUI) changeSpriteRegion(entity *editor_stage_manager.S
 	return true
 }
 
+func (dui *WorkspaceDetailsUI) changeSpriteClip(entity *editor_stage_manager.StageEntity, binding *entity_data_binding.EntityDataEntry, id string) bool {
+	if binding.Gen.RegisterKey != sprite.BindingKey() {
+		return false
+	}
+	current, ok := data_binding_renderer.SpriteSettings(binding)
+	if !ok || current.Clip == id {
+		return true
+	}
+	source := spriteSource{sprite: string(current.Sprite), clip: id}
+	if id == "" {
+		doc, err := current.Source(dui.workspace.Value().Host.AssetDatabase().Read)
+		if err == nil && len(doc.Layers) == 0 {
+			source.region = doc.Regions[0].ID
+			if clip, ok := doc.Clip(current.Clip); ok {
+				source.region = clip.Frames[0].Region
+			}
+		}
+	}
+	dui.changeSpriteSource(entity, binding, source)
+	return true
+}
+
 func (dui *WorkspaceDetailsUI) changeSpriteSource(entity *editor_stage_manager.StageEntity, binding *entity_data_binding.EntityDataEntry, source spriteSource) {
 	w := dui.workspace.Value()
 	current, ok := data_binding_renderer.SpriteSettings(binding)
 	if !ok {
 		return
 	}
-	old := spriteSource{string(current.Sprite), current.Region, string(current.Texture), current.Variation, current.Layer}
+	old := spriteSource{string(current.Sprite), current.Region, string(current.Texture), current.Variation, current.Layer, current.Clip}
 	if old == source {
 		return
 	}
@@ -153,18 +176,30 @@ func (dui *WorkspaceDetailsUI) spriteOptions(g *entity_data_binding.EntityDataEn
 		return nil
 	}
 	opts := map[string][]ui.SelectOption{
-		"Variation": nil, "Layer": nil,
+		"Variation": nil, "Layer": nil, "Clip": nil,
 		"DrawMode": {{Name: "Simple", Value: "0"}, {Name: "Fit", Value: "1"}, {Name: "Nine Slice", Value: "2"}},
+	}
+	if d.Clip == "" {
+		opts["ClipSpeed"] = nil
 	}
 	if d.Sprite != "" {
 		doc, err := d.Source(dui.workspace.Value().Host.AssetDatabase().Read)
+		if err == nil && len(doc.Clips) > 0 {
+			opts["Clip"] = []ui.SelectOption{{Name: "Still image"}}
+			for _, c := range doc.Clips {
+				opts["Clip"] = append(opts["Clip"], ui.SelectOption{Name: c.Name, Value: c.ID})
+			}
+		}
 		if err == nil && len(doc.Layers) > 0 {
 			opts["Region"] = []ui.SelectOption{{Name: "Composition"}}
 			for _, r := range doc.Regions {
 				opts["Region"] = append(opts["Region"], ui.SelectOption{Name: r.Name, Value: r.ID})
 			}
 		}
-		if err == nil && len(doc.Layers) > 0 && d.Region == "" {
+		if d.Clip != "" {
+			opts["Region"] = nil
+		}
+		if err == nil && len(doc.Layers) > 0 && d.Region == "" && d.Clip == "" {
 			opts["Variation"] = []ui.SelectOption{{Name: "Default visibility"}}
 			for _, v := range doc.Variations {
 				opts["Variation"] = append(opts["Variation"], ui.SelectOption{Name: v.Name, Value: v.ID})
@@ -175,7 +210,7 @@ func (dui *WorkspaceDetailsUI) spriteOptions(g *entity_data_binding.EntityDataEn
 			}
 		}
 	}
-	for key, id := range map[string]string{"Variation": d.Variation, "Layer": d.Layer} {
+	for key, id := range map[string]string{"Variation": d.Variation, "Layer": d.Layer, "Clip": d.Clip} {
 		if id != "" && len(opts[key]) == 0 {
 			opts[key] = []ui.SelectOption{{Name: "Clear selection"}}
 		}

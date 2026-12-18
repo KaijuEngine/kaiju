@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
+ <style>
+ :root { --rail:222px; --inspector:236px; --transport:106px; }
+ #sources, #inspector, #view {
+    position:absolute; top:var(--ed-menu-bar-height);
+    height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--transport));
+ }
+ #sources, #inspector {
+    background-color:var(--panel); padding:8px; overflow-y:auto;
+ }
+ #sources { left:0; width:var(--rail); border-right:1px solid var(--line); }
+ #inspector { right:0; width:var(--inspector); border-left:1px solid var(--line); }
+ #view { left:var(--rail); width:calc(100% - var(--rail) - var(--inspector)); }
+ #timeline { position:absolute; left:0; width:100%; bottom:var(--ed-status-bar-height); height:var(--transport);
+    background-color:var(--base); border-top:1px solid var(--line); padding:5px 10px; }
+ .propertyHeading { margin-top:5px; }
+ .propertyRow { height:28px; border:none; }
+ .propertyRow label { width:72px; }
+ #world { position:absolute; top:0; left:0; width:100%; height:100%; }
+ #autoplay { flex:none; width:18px; height:18px; }
+ .propertyRow button { flex:1; min-width:0; }
+ .propertyRow select, .propertyRow input { flex:1; min-width:0; }
+ .hint { color:var(--subtle); padding:4px 0; font-size:12px; width:100%; }
+ #status { color:var(--text); width:100%; height:30px; overflow-y:auto; }
+ #readout { width:165px; }
+ #timeline button { width:80px; flex:none; }
+ #scrub { flex:1; }
+ #ruler { height:27px; width:100%; overflow-x:auto; display:flex; gap:4px; }
+ #ruler button { width:92px; height:24px; }
+ #ruler .active { background-color:#881E1E; }
+ </style>
+</head>
+<body>
+ <div id="view"><img id="world" src="square.png" /></div>
+ <div id="sources">
+  <div class="propertyHeading">Stage controller</div>
+  <div class="propertyRow"><select id="owner" onchange="owner"></select></div>
+  <div class="propertyRow"><button onclick="refresh">Refresh</button><button id="save" onclick="save">Save Stage</button></div>
+  <div class="propertyHeading">Clip</div>
+  <div class="propertyRow"><select id="clip" onchange="clip"></select></div>
+  <div class="propertyRow"><label>Name</label><input type="text" id="name"/></div>
+  <div class="propertyRow"><label>Seconds</label><input type="number" id="duration"/></div>
+  <div class="propertyRow"><label>Speed</label><input type="number" id="speed"/></div>
+  <div class="propertyRow"><label>Mode</label><select id="mode"></select></div>
+  <div class="propertyRow"><label>Autoplay</label><input type="checkbox" id="autoplay"/></div>
+  <div class="propertyRow"><button onclick="settings">Apply clip</button><button onclick="root">Set root</button></div>
+  <div class="propertyHeading">Tracks</div>
+  <div class="propertyRow"><select id="track" onchange="track"></select></div>
+  <div class="propertyRow"><button onclick="newTrack">New track</button><button onclick="removeTrack">Remove</button></div>
+  <div id="hint" class="hint">Choose a target and a property, then add the first key to create a clip.</div>
+  <div class="propertyRow" id="reuse"><button onclick="extract" title="Move this track to a reusable clip. Its target stays on this instance.">Extract clip</button><button onclick="nest" title="Insert the selected clip into the root at the keyframe time, using the current target.">Insert in root</button></div>
+  <div id="instances">
+   <div class="propertyHeading">Nested clips</div>
+   <div class="propertyRow"><select id="child" onchange="child"></select></div>
+   <div class="propertyRow"><button onclick="moveChild" title="Apply the Target and Seconds fields to this instance.">Apply instance</button><button onclick="dropChild">Remove</button></div>
+  </div>
+ </div>
+ <div id="inspector">
+  <div class="propertyHeading">Track binding</div>
+  <div class="propertyRow"><label>Target</label><select id="target" onchange="target"></select></div>
+  <div class="propertyRow"><select id="property" onchange="property"></select></div>
+  <div class="propertyRow" id="customRow"><input type="text" id="custom" placeholder="ui.line.reveal"/></div>
+  <div class="propertyRow"><button onclick="rebind">Rebind track</button></div>
+  <div class="propertyHeading">Keyframe</div>
+  <div class="propertyRow"><label>Seconds</label><input type="number" id="time"/></div>
+  <div class="propertyRow"><label>Value</label><input type="text" id="value"/></div>
+  <div class="propertyRow"><label>Curve</label><select id="curve"></select></div>
+  <div class="propertyRow" id="outRow"><label>Out</label><input type="text" id="out"/></div>
+  <div class="propertyRow" id="inRow"><label>Next in</label><input type="text" id="in"/></div>
+  <div class="propertyRow"><button id="key" onclick="key">Set key</button><button onclick="removeKey">Remove</button></div>
+  <div class="hint">Set key updates the chosen time. Enter vectors as [x,y,z] and names as plain text.</div>
+  <div class="propertyRow"><button id="undo" onclick="undo">Undo</button><button id="redo" onclick="redo">Redo</button></div>
+ </div>
+ <div id="timeline">
+  <div class="propertyRow">
+   <button id="play" onclick="play">Play</button><button onclick="stop">Restore</button>
+   <input type="range" id="scrub" onchange="scrub"/><span id="readout">0.00 s</span>
+  </div>
+  <div id="ruler"><button id="marker" data-key="" onclick="selectKey">0 s</button></div>
+  <div id="status">Select a controller to begin.</div>
+ </div>
+</body></html>

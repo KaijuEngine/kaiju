@@ -29,6 +29,7 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 		}
 	}
 	index(s.Entities)
+	scene := Document{Stage: s, Bindings: v.doc.Bindings, Cache: v.doc.Cache, Files: v.doc.Files}
 	minimized := s.ToMinimized()
 	for _, issue := range project.CheckStageReferences(minimized).Issues {
 		at := loc
@@ -68,6 +69,11 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 				r.Components++
 				at.Component = b.RegistraionKey
 				v.binding(at, b, ids)
+				if componentNames[b.RegistraionKey] == "sequence" {
+					if _, err := scene.checkedSequence(e); err != nil {
+						v.issue(at, "sequence.invalid", "%v", err)
+					}
+				}
 			}
 			visit(e.Children)
 		}
@@ -89,6 +95,11 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 	if err != nil {
 		v.issue(loc, "component.version", "%v", err)
 		return
+	}
+	if key == "ui" {
+		if _, err := v.doc.Presentation(b); err != nil {
+			v.issue(loc, "ui.invalid", "%v", err)
+		}
 	}
 	if key == "sprite" {
 		if _, _, _, err := v.doc.spriteParts(b); err != nil {

@@ -42,6 +42,8 @@ type paintState struct {
 	cssTransform                  bool
 	pointerEvents                 int8
 	opacity                       float32
+	fadeOut                       float32
+	frameHidden                   bool
 	filter                        opacityFilter
 
 	zIndex                            int
@@ -257,10 +259,14 @@ func (s *paintState) compositingOpacity() (float32, bool) {
 	for f.inherited != nil {
 		f = f.inherited
 	}
-	if f.active {
-		return s.opacity * f.factor, true
+	opacity := s.opacity * (1 - s.fadeOut)
+	if s.frameHidden {
+		opacity = 0
 	}
-	return s.opacity, false
+	if f.active {
+		return opacity * f.factor, true
+	}
+	return opacity, false
 }
 
 func (p *Panel) SetCSSFilterOpacity(factor float32, active bool) {

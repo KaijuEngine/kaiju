@@ -120,6 +120,50 @@ func TestArtworkAsepriteMetadataAndOverrides(t *testing.T) {
 	if frames[0].Key != "Z" || frames[1].Key != "A" || frames[0].Duration != 80 || frames[1].Duration != 120 || doc.Artwork.Tags[0].Repeat != "3" || doc.Artwork.Tags[0].Direction != "pingpong" || doc.Regions[0].Trim != (matrix.Vec2i{4, 3}) || !doc.Regions[0].Packed {
 		t.Fatal(doc.Artwork)
 	}
+	if len(doc.Clips) != 1 || doc.Clips[0].Name != "blink" || !doc.Clips[0].PingPong || doc.Clips[0].Repeat != 3 {
+		t.Fatal(doc.Clips)
+	}
+	// Upgrade an existing pre-animation export once, while preserving a
+	// subsequent manual deletion if that same tag is reimported again.
+	legacy := doc.Clone()
+	legacy.Clips = nil
+	legacy.Artwork.ClipsImported = false
+	if err := editor.Edit(legacy); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.Save(); err != nil {
+		t.Fatal(err)
+	}
+	editor = artApply(t, d, artPreview(t, d, req))
+	if !reflect.DeepEqual(editor.Document().Clips, doc.Clips) {
+		t.Fatal("old export did not acquire clips")
+	}
+	removed := editor.Document()
+	removed.Clips = nil
+	if err := editor.Edit(removed); err != nil {
+		t.Fatal(err)
+	}
+	if err := editor.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if len(artPreview(t, d, req).Document.Clips) != 0 {
+		t.Fatal("reimport restored a manually deleted clip")
+	}
+	seq, err := doc.Sequence(doc.Clips[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []struct {
+		time     float64
+		index    int
+		finished bool
+	}{{.079, 0, false}, {.08, 1, false}, {.2, 0, false}, {.6, 0, true}} {
+		if idx, done := seq.Sample(sample.time); idx != sample.index || done != sample.finished {
+			t.Fatal(sample, idx, done)
+		}
+	}
+	doc.Clips[0].Frames[0].Event = "close"
+	doc.Clips[0].Frames[1].Duration = 70
 	doc.Regions[0].Name = "Closed"
 	doc.Regions[0].Pivot = matrix.Vec2{3, 6}
 	if err := editor.Edit(doc); err != nil {
@@ -133,6 +177,9 @@ func TestArtworkAsepriteMetadataAndOverrides(t *testing.T) {
 	req.Source = ""
 	p := artPreview(t, d, req)
 	after := artApply(t, d, p).Document()
+	if clip, ok := after.Clip(doc.Clips[0].ID); !ok || clip.Frames[0].Duration != 90 || clip.Frames[1].Duration != 70 || clip.Frames[0].Event != "close" || clip.Frames[0].Region != after.Regions[1].ID {
+		t.Fatal(clip)
+	}
 	if after.Regions[1].ID != doc.Regions[0].ID || after.Regions[1].Name != "Closed" || after.Regions[1].Pivot != doc.Regions[0].Pivot || after.Artwork.Frames[1].Duration != 90 {
 		t.Fatal(after)
 	}

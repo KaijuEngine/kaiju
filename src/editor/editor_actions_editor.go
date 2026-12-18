@@ -8,6 +8,7 @@ package editor
 
 import (
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/sprite_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -19,6 +20,7 @@ const (
 	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
 	ActionVFXSave           editor_action.ActionID = "vfx.save"
 	ActionSpriteSave        editor_action.ActionID = "sprite.save"
+	ActionAnimationSave     editor_action.ActionID = "animation.saveStage"
 	ActionMaterialSave      editor_action.ActionID = "material.save"
 	ActionEditorUndo        editor_action.ActionID = "editor.undo"
 	ActionEditorRedo        editor_action.ActionID = "editor.redo"
@@ -30,6 +32,19 @@ func init() {
 }
 
 func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionAnimationSave, Label: "Save Stage", Category: "Animation",
+		Description:       "Save the current stage and its sequences.",
+		RequiredWorkspace: animation_workspace.ID, Visible: true, UndoPolicy: editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{Action: ActionAnimationSave, Enabled: true, Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true}}},
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		w, ok := ed.currentWorkspace.(*animation_workspace.Workspace)
+		if !ok {
+			return editor_action.Failure("Open Animation first")
+		}
+		w.Save()
+		return editor_action.Success("Stage save requested")
+	}, nil)
 	mustRegister(editor_action.Definition{
 		ID: ActionSpriteSave, Label: "Save Sprite", Category: "Sprite",
 		Description:       "Save the current sprite definition in Content.",
@@ -155,6 +170,10 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 }
 
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*animation_workspace.Workspace); ok {
+		w.Undo()
+		return editor_action.Success("Undo Stage edit")
+	}
 	if w, ok := ed.currentWorkspace.(*sprite_workspace.Workspace); ok {
 		w.Undo()
 		return editor_action.Success("undo sprite edit")
@@ -172,6 +191,10 @@ func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) edito
 }
 
 func (ed *Editor) actionRedo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*animation_workspace.Workspace); ok {
+		w.Redo()
+		return editor_action.Success("Redo Stage edit")
+	}
 	if w, ok := ed.currentWorkspace.(*sprite_workspace.Workspace); ok {
 		w.Redo()
 		return editor_action.Success("redo sprite edit")

@@ -41,6 +41,9 @@ func stageHelp(query string) []Args {
 		case "camera":
 			example = "return s:create('camera',{name='Frame',fields={Type=1,IsMainCamera=true,ReferenceWidth=320,ReferenceHeight=180,PixelsPerUnit=20,FitMode=5,PixelPerfect=true,IntegerScale=true}})"
 			spec["notes"] = "Orthographic FitMode values are 0 legacy, 1 expand, 2 preserve height, 3 preserve width, 4 crop and 5 letterbox. Inspect stage.framing at the intended output size."
+		case "ui":
+			example = "return s:create('ui',{name='Screen',fields={Document='Content/Line.kui'}})"
+			spec["notes"] = "Set Document to a saved KUI asset. Data accepts a JSON object of properties. Target an element id with ui.ID.reveal, ui.ID.opacity or ui.ID.portrait in a sequence."
 		case "sprite":
 			example = "return s:create('sprite',{name='Portrait',fields={Sprite=kaiju.params().asset,Region=kaiju.params().region}})"
 			spec["notes"] = "Use a sprite document and stable region ID, or Texture for a whole image. Set LayerName, SortingGroup and SortY to control overlap. Parallax defaults to {1,1} for world placement."

@@ -81,6 +81,7 @@ func (p *Player) monitor(h *engine.Host, e *engine.Entity, kind, clip string) {
 func (t *sourceTrace) snapshot(a *audio.Audio) SourceStatus {
 	p := t.player
 	s := t.status
+	s.Volume = p.volume
 	s.ID, s.Name, s.EntityActive = string(t.entity.Id()), t.entity.Name(), t.entity.IsActive()
 	s.Remaining = p.remaining
 	s.Pending = p.requested.Load() || p.remaining > 0

@@ -237,7 +237,7 @@ func (man *Manager) visitPaintRoot(u *UI) {
 		for _, sd := range u.ToLabel().LabelData().runeShaderData {
 			sd.SetUIPaintReplaced(false)
 		}
-		if d := u.ToLabel().LabelData(); d.selectable || d.decoration != nil || d.sortKey != 0 {
+		if d := u.ToLabel().LabelData(); d.selectable || d.decoration != nil || d.sortKey != 0 || d.revealLimit != 0 {
 			rootZ := man.native.rootZ
 			man.native.rootZ += d.sortKey
 			u.queuePaintBox(man)
@@ -403,13 +403,14 @@ func (l *Label) paintGlyphs(man *Manager) {
 	transparentBG := d.bgColor.A() == 0 && !d.isForcedBGColor
 	n := &man.native
 	n.transforms = u.paintTransformSteps(n.transforms[:0])
+	visible := d.visibleGlyphs()
 	for i, draw := range d.runeDrawings {
 		if len(draw.Material.Textures) == 0 {
 			continue
 		}
 		sd := d.runeShaderData[i]
 		m := applyPaintTransformSteps(matrix.Mat4Multiply(sd.InitModel, world), n.transforms)
-		if glyphOutsideClip(m, clip) {
+		if i >= visible || glyphOutsideClip(m, clip) {
 			sd.SetUIPaintReplaced(true)
 			n.skipSlot() // Keep later glyphs in their original paint slots.
 			continue

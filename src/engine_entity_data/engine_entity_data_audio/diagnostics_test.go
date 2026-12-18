@@ -37,7 +37,14 @@ func TestAudioTracePlayback(t *testing.T) {
 	if status := p.trace.snapshot(a); !status.Playing || status.Voice == 0 || !status.Decoded || status.Gain != .25 {
 		t.Fatal(status)
 	}
+	p.SetVolume(.25)
+	if status := p.trace.snapshot(a); status.Volume != .25 || status.Gain != .125 {
+		t.Fatal("stale animated gain", status)
+	}
 	s, events, cursor := GameInspection(h)
+	if len(s) != 1 || s[0].Volume != .25 || len(events) != 2 || events[1].Volume != .5 {
+		t.Fatal("gain history", s, events)
+	}
 	if len(s) != 1 || cursor != 2 || events[0].Event != "requested" || events[1].Event != "started" || events[1].Trigger != "loot" || events[1].Name != "Token" {
 		t.Fatal(events)
 	}
