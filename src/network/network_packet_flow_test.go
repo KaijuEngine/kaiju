@@ -252,3 +252,73 @@ func TestFlushPending_CloningBehavior(t *testing.T) {
 			string(c.reliableBuffer[0].message[:1]), "F")
 	}
 }
+
+func TestReliableReceiveWindow(t *testing.T) {
+	peer := ServerClient{reliableOrder: 7}
+	// Retries below the window need another ACK if the first one was lost.
+	for _, order := range []uint64{6, 7, 7 + reliableWindow - 1} {
+		if !peer.acceptsOrder(order) {
+			t.Errorf("would withhold ACK for order %d", order)
+		}
+	}
+	if peer.acceptsOrder(7+reliableWindow) || peer.acceptsOrder(^uint64(0)) {
+		t.Fatal("would acknowledge a packet too far ahead to buffer")
+	}
+	peer.reliableOrder++
+	if !peer.acceptsOrder(7 + reliableWindow) {
+		t.Fatal("retry should be accepted once the window advances")
+	}
+}
+
+func TestDatagramValidationAndPeerReceipts(t *testing.T) {
+	data := make([]byte, maxPacketSize+1)
+	for _, n := range []int{0, 4, 21, maxPacketSize + 1} {
+		if _, ok := decodeDatagram(data[:n]); ok {
+			t.Fatalf("accepted %d bytes", n)
+		}
+	}
+	p := NetworkPacketUDP{messageLen: 2, typeFlags: udpPacketTypeAck}
+	n, _ := packetToMessage(p, data)
+	if _, ok := decodeDatagram(data[:n]); ok {
+		t.Fatal("invalid acknowledgment body")
+	}
+	p.typeFlags = udpPacketTypeReliable
+	n, _ = packetToMessage(p, data)
+	if _, ok := decodeDatagram(data[:n]); !ok {
+		t.Fatal("valid packet rejected")
+	}
+	if _, ok := decodeDatagram(data[:n-1]); ok {
+		t.Fatal("truncated packet accepted")
+	}
+	for _, invalid := range []NetworkPacketUDP{
+		{typeFlags: udpPacketTypeAck | udpPacketTypeReliable, messageLen: 8},
+		{typeFlags: udpPacketTypeAck, order: 1, messageLen: 8},
+		{typeFlags: 1 << 31},
+		{order: 1},
+	} {
+		n, err := packetToMessage(invalid, data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := decodeDatagram(data[:n]); ok {
+			t.Errorf("accepted flags %#x with order %d", invalid.typeFlags, invalid.order)
+		}
+	}
+}
+
+func TestReliablePeerReceipts(t *testing.T) {
+	var transport NetworkUDP
+	a, b := &ServerClient{}, &ServerClient{}
+	if _, err := transport.queueReliable(make([]byte, MaxMessageSize+1), a); err == nil || a.sendOrder != 0 || len(transport.pendingPackets) != 0 {
+		t.Fatal("invalid send consumed reliable order")
+	}
+	pending := transport.createReliable([]byte("hi"), a)
+	transport.removePendingPacket(b, pending.timestamp)
+	if len(transport.pendingPackets) != 1 {
+		t.Fatal("another peer cleared pending delivery")
+	}
+	transport.forget(a)
+	if len(transport.pendingPackets) != 0 {
+		t.Fatal("departed peer retained a retry")
+	}
+}

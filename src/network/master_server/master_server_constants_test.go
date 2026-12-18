@@ -75,21 +75,14 @@ func TestResponseTypeConstants(t *testing.T) {
 }
 
 func TestResponseSize(t *testing.T) {
-	// Verify Response struct size is consistent
-	expectedSize := 1 + // Type
-		serversPerResponse*(gameNameSize+8+2+2) + // List
-		addressMaxLen + // Address
-		4 + // TotalList
-		1 // Error
-	if int(responseStructSize()) != expectedSize {
-		t.Errorf("Response struct size = %d, calculated = %d", responseStructSize(), expectedSize)
+	// The packed error code follows all entries, the address and total.
+	const packedSize = 1 + serversPerResponse*(gameNameSize+8+2+2+2) + addressMaxLen + 4 + 1
+	var packet [responseSize]byte
+	Response{Error: ErrorIncorrectPassword}.Serialize(packet[:])
+	if packet[packedSize-1] != ErrorIncorrectPassword {
+		t.Errorf("missing error code at byte %d", packedSize-1)
 	}
-}
-
-func responseStructSize() int {
-	return 1 + // Type byte
-		serversPerResponse*(gameNameSize+8+2+2) + // each ResponseServerList: name(64) + id(8) + max(2) + cur(2)
-		addressMaxLen + // Address byte array
-		4 + // TotalList uint32
-		1 // Error byte
+	if len(packet) != 880 || len(packet[packedSize:]) != 30 {
+		t.Errorf("unexpected padded response size %d", len(packet))
+	}
 }

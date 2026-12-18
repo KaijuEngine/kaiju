@@ -15,6 +15,32 @@ import (
 )
 
 const maxPacketSize = 1024
+const packetOverhead = 8 + 8 + 2 + 4 // ID, order, message length and flags
+
+// MaxMessageSize is the largest UDP message payload in bytes.
+const MaxMessageSize = maxPacketSize - packetOverhead
+
+var errMessageSize = errors.New("UDP message exceeds the datagram payload limit")
+
+// decodeDatagram validates the complete datagram before exposing it to the
+// reliable channel. The low-level codec also serves binary layout tests.
+func decodeDatagram(data []byte) (NetworkPacketUDP, bool) {
+	if len(data) < packetOverhead || len(data) > maxPacketSize ||
+		int(binary.LittleEndian.Uint16(data[16:])) != len(data)-packetOverhead {
+		return NetworkPacketUDP{}, false
+	}
+	p := packetFromMessage(data)
+	switch p.typeFlags {
+	case 0:
+		return p, p.order == 0
+	case udpPacketTypeReliable:
+		return p, true
+	case udpPacketTypeAck:
+		return p, p.order == 0 && p.messageLen == 8
+	default:
+		return NetworkPacketUDP{}, false
+	}
+}
 
 type udpPacketTypeFlags = uint32
 

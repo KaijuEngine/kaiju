@@ -8,11 +8,11 @@ package network
 
 import (
 	"encoding/binary"
+	"errors"
 	"log/slog"
 	"net"
 	"strconv"
 	"time"
-	"unsafe"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/concurrent"
@@ -22,42 +22,61 @@ type NetworkClient struct {
 	NetworkUDP
 	ServerClient
 	ServerMessageQueue concurrent.MessageQueue[ClientMessage]
+	readBuffer         []byte
 }
 
 func NewClientUDP() NetworkClient {
 	return NetworkClient{
 		ServerClient: ServerClient{
-			readBuffer:  make([]byte, maxPacketSize),
 			writeBuffer: make([]byte, maxPacketSize),
 		},
+		readBuffer: make([]byte, maxPacketSize+1),
 	}
 }
 
 func (c *NetworkClient) Connect(updater *engine.Updater, address string, port uint16) error {
+	c.lifecycle.Lock()
+	defer c.lifecycle.Unlock()
+	if c.IsLive() {
+		return errors.New("UDP client is already connected")
+	}
+	if updater == nil {
+		return errors.New("UDP client requires an updater")
+	}
 	portStr := strconv.Itoa(int(port))
 	serverAddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(address, portStr))
 	if err != nil {
 		slog.Error("failed to resolve the UDP host address", "error", err, "address", address, "port", port)
 		return err
 	}
-	c.conn, err = net.DialUDP("udp", nil, serverAddr)
+	conn, err := net.DialUDP("udp", nil, serverAddr)
 	if err != nil {
 		slog.Error("failed to dial the UDP server", "error", err, "address", address, "port", port)
 		return err
 	}
-	c.updateId = updater.AddUpdate(c.update)
-	go c.ReadMessages()
+	if c.writeBuffer == nil {
+		c.writeBuffer = make([]byte, maxPacketSize)
+		c.readBuffer = make([]byte, maxPacketSize+1)
+	}
+	c.sendOrder, c.reliableOrder = 0, 0
+	c.reliableBuffer = nil
+	c.ServerMessageQueue.Flush()
+	c.start(conn, updater, c.update, c.readMessages)
 	return nil
 }
 
 func (c *NetworkClient) sendPacket(packet NetworkPacketUDP) error {
+	conn := c.conn.Load()
+	if conn == nil {
+		return errors.New("the network client is not connected")
+	}
 	c.writeMutex.Lock()
 	defer c.writeMutex.Unlock()
 	n, err := packetToMessage(packet, c.writeBuffer)
 	if err != nil {
 		return err
 	}
-	_, err = c.conn.Write(c.writeBuffer[:n])
+	_, err = conn.Write(c.writeBuffer[:n])
 	if err != nil {
 		slog.Error("error writing message from client to server", "error", err, "packet", packet)
 		return err
@@ -66,56 +85,74 @@ func (c *NetworkClient) sendPacket(packet NetworkPacketUDP) error {
 }
 
 func (c *NetworkClient) SendMessageUnreliable(message []byte) error {
+	c.lifecycle.RLock()
+	defer c.lifecycle.RUnlock()
+	if len(message) > MaxMessageSize {
+		return errMessageSize
+	}
 	return c.sendPacket(c.createUnreliable(message))
 }
 
 func (c *NetworkClient) SendMessageReliable(message []byte) error {
-	return c.sendPacket(c.createReliable(message, &c.ServerClient))
+	c.lifecycle.RLock()
+	defer c.lifecycle.RUnlock()
+	p, err := c.queueReliable(message, &c.ServerClient)
+	if err != nil {
+		return err
+	}
+	return c.sendPacket(p)
 }
 
+// ReadMessages waits for the reader started by Connect to finish.
 func (c *NetworkClient) ReadMessages() {
-	slog.Info("UDP network client starting message read pipeline")
-	c.isReading = true
-	buffer := make([]byte, maxPacketSize)
-	for c.isReading {
-		//c.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-		n, err := c.conn.Read(buffer)
-		if !c.isReading {
+	c.lifecycle.RLock()
+	done := c.readDone
+	c.lifecycle.RUnlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (c *NetworkClient) readMessages(conn *net.UDPConn) {
+	buffer := c.readBuffer
+	for {
+		n, err := conn.Read(buffer)
+		if c.conn.Load() != conn {
 			break
+		}
+		if err != nil && n >= len(buffer) {
+			continue
 		}
 		if err != nil {
-			slog.Error("the UDP network client failed to read", "error", err)
-			c.isReading = false
+			slog.Debug("UDP client read failed", "error", err)
 			break
 		}
-		packet := packetFromMessage(buffer[:n])
-		if packet.isAck() {
-			if uintptr(packet.messageLen) == unsafe.Sizeof(packet.timestamp) {
-				id := int64(binary.LittleEndian.Uint64(packet.message[:]))
-				c.removePendingPacket(id)
+		p, valid := decodeDatagram(buffer[:n])
+		if !valid || c.loss.drop() {
+			continue
+		}
+		if p.isAck() {
+			c.removePendingPacket(&c.ServerClient, int64(binary.LittleEndian.Uint64(p.message[:])))
+		} else if p.isReliable() {
+			if !c.acceptsOrder(p.order) {
+				continue
 			}
+			c.sendPacket(c.createAck(buffer[:8]))
+			c.flushPending(p, &c.ServerMessageQueue)
 		} else {
-			if packet.isReliable() {
-				// The ack is just the timestamp of the message it read
-				c.sendPacket(c.createAck(buffer[:unsafe.Sizeof(packet.timestamp)]))
-				if packet.order >= c.reliableOrder {
-					c.flushPending(packet, &c.ServerMessageQueue)
-				}
-			} else {
-				c.ServerMessageQueue.Enqueue(clientMessageFromPacket(packet, nil))
-			}
+			c.ServerMessageQueue.Enqueue(clientMessageFromPacket(p, nil))
 		}
 	}
 	slog.Info("UDP network client stopped reading messages")
 }
 
 func (s *NetworkClient) update(deltaTime float64) {
+	s.pendingMutex.Lock()
+	defer s.pendingMutex.Unlock()
 	if len(s.pendingPackets) == 0 {
 		return
 	}
 	now := time.Now()
-	s.pendingMutex.RLock()
-	defer s.pendingMutex.RUnlock()
 	for i := 0; i < len(s.pendingPackets); i++ {
 		pp := &s.pendingPackets[i]
 		if pp.packet.nextRetry.Before(now) {

@@ -203,6 +203,18 @@ func TestResponseAddressMaxLength(t *testing.T) {
 	}
 }
 
+func TestResponseListPortRoundTrip(t *testing.T) {
+	resp := Response{Type: ResponseTypeServerList, TotalList: 1}
+	resp.List[0] = ResponseServerList{Id: 7, MaxPlayers: 4, CurrentPlayers: 2, Port: 27015}
+	copy(resp.List[0].Name[:], "alpha")
+	buf := make([]byte, unsafe.Sizeof(Response{}))
+	resp.Serialize(buf)
+	got := DeserializeResponse(buf)
+	if got.List[0].Port != 27015 || got.List[0].Id != 7 || got.List[0].CurrentPlayers != 2 {
+		t.Fatalf("list entry round trip: %+v", got.List[0])
+	}
+}
+
 func addressTrim(r Response) []byte {
 	addr := r.Address[:]
 	for i, b := range addr {

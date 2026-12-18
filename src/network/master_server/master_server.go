@@ -8,9 +8,11 @@ package master_server
 
 import (
 	"log/slog"
-	"maps"
+	"net"
+	"slices"
+	"sort"
+	"strconv"
 	"time"
-	"unsafe"
 
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine"
@@ -20,17 +22,43 @@ import (
 
 const (
 	MaxPasswordSize = 16
+	// MaxGameNameSize is the maximum session name length in bytes.
+	MaxGameNameSize = gameNameSize
 
-	masterAddress = "localhost"
-	masterPort    = 15973
+	defaultMasterAddress = "localhost"
+	defaultMasterPort    = 15973
+
 	serverTimeout = time.Second * 30
 	gameKeySize   = 32
 	gameNameSize  = 64
+
+	// The protocol includes trailing padding after the packed fields.
+	// Keep packet lengths independent of local struct alignment.
+	requestSize  = 128 // 127 bytes of data
+	responseSize = 880 // 850 bytes of data
 )
+
+// resolveMasterTarget accepts a host or host:port from KAIJU_MASTER_ADDR.
+func resolveMasterTarget(env string) (string, uint16) {
+	if env == "" {
+		return defaultMasterAddress, defaultMasterPort
+	}
+	host, portStr, err := net.SplitHostPort(env)
+	if err != nil {
+		return env, defaultMasterPort
+	}
+	p, err := strconv.ParseUint(portStr, 10, 16)
+	if err != nil || p == 0 {
+		return defaultMasterAddress, defaultMasterPort
+	}
+	return host, uint16(p)
+}
 
 type MasterServer struct {
 	server     network.NetworkServer
 	serverList map[int]ServerListing
+	updater    *engine.Updater
+	updateId   engine.UpdateId
 }
 
 type ServerListing struct {
@@ -40,17 +68,31 @@ type ServerListing struct {
 	client         *network.ServerClient
 	maxPlayers     uint16
 	currentPlayers uint16
+	port           uint16
 	timeoutAt      time.Time
 }
 
 func New(updater *engine.Updater) (*MasterServer, error) {
+	return newMasterServer(updater, defaultMasterPort)
+}
+
+func newMasterServer(updater *engine.Updater, port uint16) (*MasterServer, error) {
 	ms := &MasterServer{
 		server:     network.NewServerUDP(),
 		serverList: make(map[int]ServerListing),
+		updater:    updater,
 	}
-	err := ms.server.Serve(updater, masterPort)
-	updater.AddUpdate(ms.update)
-	return ms, err
+	if err := ms.server.Serve(updater, port); err != nil {
+		return nil, err
+	}
+	ms.updateId = updater.AddUpdate(ms.update)
+	return ms, nil
+}
+
+// Close stops processing discovery requests and releases the UDP socket.
+func (m *MasterServer) Close() {
+	m.updater.RemoveUpdate(&m.updateId)
+	m.server.Close(m.updater)
 }
 
 func (m *MasterServer) update(float64) {
@@ -63,9 +105,7 @@ func (m *MasterServer) update(float64) {
 
 func (m *MasterServer) evictUnresponsiveServers() {
 	now := time.Now()
-	keys := maps.Keys(m.serverList)
-	for k := range keys {
-		serv := m.serverList[k]
+	for k, serv := range m.serverList {
 		if serv.timeoutAt.Before(now) {
 			slog.Info("Game server has timed out", "address", serv.client.Address())
 			m.server.RemoveClient(serv.client)
@@ -76,7 +116,7 @@ func (m *MasterServer) evictUnresponsiveServers() {
 
 func (m *MasterServer) processMessage(msg network.ClientMessage) {
 	buffer := msg.Message()
-	if len(buffer) != int(unsafe.Sizeof(Request{})) {
+	if len(buffer) != requestSize {
 		return
 	}
 	req := DeserializeRequest(buffer)
@@ -96,14 +136,9 @@ func (m *MasterServer) processClientMessage(req Request, msg network.ClientMessa
 	case RequestTypeUnregisterServer:
 		debug.Log("<- Unregister")
 		delete(m.serverList, id)
-	case RequestTypeRegisterServer:
-		fallthrough
-	case RequestTypePing:
+	case RequestTypeRegisterServer, RequestTypePing:
 		debug.Log("<- Ping")
-		serv := m.serverList[id]
-		serv.currentPlayers = req.CurrentPlayers
-		serv.timeoutAt = time.Now().Add(serverTimeout)
-		m.serverList[id] = serv
+		m.applyListingRefresh(id, req)
 	}
 }
 
@@ -114,12 +149,14 @@ func (m *MasterServer) processNewServer(req Request, msg network.ClientMessage) 
 	err := m.sendResponse(Response{Type: ResponseTypeConfirmRegister}, msg.Client)
 	if err == nil {
 		listing := ServerListing{
-			game:       klib.ByteArrayToString(req.Game[:]),
-			name:       klib.ByteArrayToString(req.Name[:]),
-			password:   klib.ByteArrayToString(req.Password[:]),
-			client:     msg.Client,
-			maxPlayers: req.MaxPlayers,
-			timeoutAt:  time.Now().Add(serverTimeout),
+			game:           klib.ByteArrayToString(req.Game[:]),
+			name:           klib.ByteArrayToString(req.Name[:]),
+			password:       klib.ByteArrayToString(req.Password[:]),
+			client:         msg.Client,
+			maxPlayers:     req.MaxPlayers,
+			currentPlayers: req.CurrentPlayers,
+			port:           req.Port,
+			timeoutAt:      time.Now().Add(serverTimeout),
 		}
 		m.serverList[msg.Client.Id()] = listing
 	}
@@ -135,10 +172,10 @@ func (m *MasterServer) processClientRequestMessage(req Request, msg network.Clie
 		if serv, ok := m.serverList[int(req.ServerId)]; ok {
 			if serv.password == klib.ByteArrayToString(req.Password[:]) {
 				res := Response{Type: ResponseTypeJoinServerInfo}
-				copy(res.Address[:], serv.client.PortlessAddress())
+				copy(res.Address[:], joinAddress(serv.client.Address(), serv.port))
 				m.sendResponse(res, msg.Client)
 				servRes := Response{Type: ResponseTypeClientJoinInfo}
-				copy(servRes.Address[:], msg.Client.PortlessAddress())
+				copy(servRes.Address[:], msg.Client.Address())
 				m.sendResponse(servRes, serv.client)
 			} else {
 				m.sendResponse(Response{Type: ResponseTypeError, Error: ErrorIncorrectPassword}, msg.Client)
@@ -149,42 +186,61 @@ func (m *MasterServer) processClientRequestMessage(req Request, msg network.Clie
 	}
 }
 
-func (m *MasterServer) sendServerList(req Request, msg network.ClientMessage) {
-	count := 0
-	var res Response
-	game := klib.ByteArrayToString(req.Game[:])
-	totalCount := uint32(0)
-	for k := range m.serverList {
-		if m.serverList[k].game == game {
-			totalCount++
-		}
+// listResponses sends one empty page when no sessions match so the
+// client can distinguish an empty list from a timeout.
+func listResponses(listings []ServerListing) []Response {
+	if len(listings) == 0 {
+		return []Response{{Type: ResponseTypeServerList}}
 	}
-	for k := range m.serverList {
-		if count == 0 {
-			res = Response{
-				Type:      ResponseTypeServerList,
-				TotalList: totalCount,
+	responses := make([]Response, 0, (len(listings)+serversPerResponse-1)/serversPerResponse)
+	for page := range slices.Chunk(listings, serversPerResponse) {
+		res := Response{Type: ResponseTypeServerList, TotalList: uint32(len(listings))}
+		for i, serv := range page {
+			res.List[i] = ResponseServerList{
+				Id:             uint64(serv.client.Id()),
+				MaxPlayers:     serv.maxPlayers,
+				CurrentPlayers: serv.currentPlayers,
+				Port:           serv.port,
 			}
+			copy(res.List[i].Name[:], serv.name)
 		}
-		serv := m.serverList[k]
-		if serv.game != game {
-			continue
-		}
-		res.List[count] = ResponseServerList{
-			Id:             uint64(serv.client.Id()),
-			MaxPlayers:     serv.maxPlayers,
-			CurrentPlayers: serv.currentPlayers,
-		}
-		copy(res.List[count].Name[:], serv.name)
-		count++
-		if count == len(res.List) {
-			m.sendResponse(res, msg.Client)
-			count = 0
+		responses = append(responses, res)
+	}
+	return responses
+}
+
+func (m *MasterServer) sendServerList(req Request, msg network.ClientMessage) {
+	game := klib.ByteArrayToString(req.Game[:])
+	listings := make([]ServerListing, 0, len(m.serverList))
+	for _, serv := range m.serverList {
+		if serv.game == game {
+			listings = append(listings, serv)
 		}
 	}
-	if count != 0 {
+	sort.Slice(listings, func(i, j int) bool {
+		return listings[i].client.Id() < listings[j].client.Id()
+	})
+	for _, res := range listResponses(listings) {
 		m.sendResponse(res, msg.Client)
 	}
+}
+
+// joinAddress replaces the discovery socket's ephemeral port with the
+// registered game port, retaining the IP observed by the master.
+func joinAddress(observedAddress string, gamePort uint16) string {
+	host, _, err := net.SplitHostPort(observedAddress)
+	if err != nil {
+		host = observedAddress
+	}
+	return net.JoinHostPort(host, strconv.FormatUint(uint64(gamePort), 10))
+}
+
+func (m *MasterServer) applyListingRefresh(id int, req Request) {
+	serv := m.serverList[id]
+	serv.currentPlayers = req.CurrentPlayers
+	serv.port = req.Port
+	serv.timeoutAt = time.Now().Add(serverTimeout)
+	m.serverList[id] = serv
 }
 
 func (m *MasterServer) sendResponse(res Response, client *network.ServerClient) error {
@@ -200,7 +256,7 @@ func (m *MasterServer) sendResponse(res Response, client *network.ServerClient) 
 	case ResponseTypeError:
 		debug.Log("-> Error", "error", res.Error)
 	}
-	buff := [unsafe.Sizeof(Response{})]byte{}
+	buff := [responseSize]byte{}
 	res.Serialize(buff[:])
 	return m.server.SendMessageReliable(buff[:], client)
 }
