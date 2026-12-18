@@ -66,6 +66,9 @@ func (EditorGame) Launch(host *engine.Host) {
 		})
 	}()
 	ed.UpdateSettings()
+	if !autoTestEnabled() {
+		ed.refreshTaskbar("")
+	}
 	ed.logging.Initialize(host, host.LogStream)
 	ed.history.Initialize(512)
 	ed.contentPreviewer.Initialize(ed)

@@ -111,10 +111,11 @@ func (ed *Editor) openProject(path string, closeFunc func()) {
 			if err != nil {
 				slog.Error("failed to open the project", "error", err)
 				if klib.ErrorIs[project.ProjectOpenError](err) {
-					lastCount := len(ed.settings.RecentProjects)
-					ed.settings.RecentProjects = klib.SlicesRemoveElement(ed.settings.RecentProjects, path)
-					if len(ed.settings.RecentProjects) != lastCount {
-						ed.settings.Save()
+					if err := ed.settings.RemoveRecentProject(path); err != nil {
+						slog.Warn("failed to remove recent project", "error", err)
+					}
+					if !autoTestEnabled() {
+						ed.refreshTaskbar("")
 					}
 				}
 				if closeFunc != nil {

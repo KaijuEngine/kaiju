@@ -15,7 +15,10 @@ func CLI(args []string) (bool, error) {
 	if handled, err := AutomationCLI(args); handled {
 		return true, err
 	}
-	return projectCLI(engine.LaunchParams)
+	if handled, err := projectCLI(engine.LaunchParams); handled {
+		return true, err
+	}
+	return activateTaskbarProject(engine.LaunchParams.OpenProject), nil
 }
 
 func projectCLI(params engine.LaunchParameters) (bool, error) {

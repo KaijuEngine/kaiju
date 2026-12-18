@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/internal/userfiles"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -154,26 +155,81 @@ func GenerateMCPKey() string {
 	return base64.RawURLEncoding.EncodeToString(key)
 }
 
-func (s *Settings) AddRecentProject(path string) {
-	for i := len(s.RecentProjects) - 1; i >= 0; i-- {
-		if strings.EqualFold(s.RecentProjects[i], path) {
-			s.RecentProjects = slices.Delete(s.RecentProjects, i, i+1)
+func (s *Settings) AddRecentProject(path string) error {
+	if runtime.GOOS == "windows" {
+		// The next launch may have a different working directory.
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
 		}
 	}
-	s.RecentProjects = slices.Insert(s.RecentProjects, 0, path)
-	if len(s.RecentProjects) > maxRecentProjectsCount {
-		s.RecentProjects = s.RecentProjects[:maxRecentProjectsCount]
+	return s.save(func(paths []string) []string {
+		paths = slices.DeleteFunc(paths, func(p string) bool { return strings.EqualFold(p, path) })
+		paths = slices.Insert(paths, 0, path)
+		return paths[:min(len(paths), maxRecentProjectsCount)]
+	})
+}
+
+func (s *Settings) RemoveRecentProject(path string) error {
+	return s.save(func(paths []string) []string {
+		return slices.DeleteFunc(paths, func(p string) bool { return strings.EqualFold(p, path) })
+	})
+}
+
+// ReadRecentProjects takes a snapshot without initializing editor settings or
+// scanning for build tools. A Jump List refresh may run in another process.
+func ReadRecentProjects(dir string) ([]string, error) {
+	unlock, err := userfiles.Lock(filepath.Join(dir, "settings.lock"))
+	if err != nil {
+		return nil, err
 	}
-	// goroutine
-	go s.Save()
+	defer unlock()
+	return readRecentProjects(dir)
+}
+
+func readRecentProjects(dir string) ([]string, error) {
+	var history struct{ RecentProjects []string }
+	data, err := os.ReadFile(filepath.Join(dir, settingsFileName))
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(data, &history); err != nil {
+		return nil, err
+	}
+	return history.RecentProjects[:min(len(history.RecentProjects), maxRecentProjectsCount)], nil
 }
 
 func (s *Settings) Save() error {
+	return s.save(nil)
+}
+
+func (s *Settings) save(editHistory func([]string) []string) error {
 	defer tracing.NewRegion("Settings.Save").End()
 	s.NormalizeMCP()
 	appData, err := filesystem.GameDirectory()
 	if err != nil {
 		return AppDataMissingError{err}
+	}
+	unlock, err := userfiles.Lock(filepath.Join(appData, "settings.lock"))
+	if err != nil {
+		return WriteError{err, false}
+	}
+	defer unlock()
+	// A settings change in an older window must not roll back the picker
+	// history. Apply only the requested history edit to the latest snapshot.
+	if runtime.GOOS == "windows" {
+		paths, err := readRecentProjects(appData)
+		if err == nil {
+			s.RecentProjects = paths
+		} else if !os.IsNotExist(err) {
+			return ReadError{err, false}
+		}
+	}
+	if editHistory != nil {
+		paths := editHistory(slices.Clone(s.RecentProjects))
+		if slices.Equal(paths, s.RecentProjects) {
+			return nil
+		}
+		s.RecentProjects = paths
 	}
 	f, err := os.Create(filepath.Join(appData, settingsFileName))
 	if err != nil {
@@ -203,6 +259,11 @@ func (s *Settings) Load() error {
 		// here as there is no need to continue with the load if we're saving
 		return s.Save()
 	}
+	unlock, err := userfiles.Lock(filepath.Join(appData, "settings.lock"))
+	if err != nil {
+		return ReadError{err, false}
+	}
+	defer unlock()
 	f, err := os.Open(path)
 	if err != nil {
 		return ReadError{err, false}

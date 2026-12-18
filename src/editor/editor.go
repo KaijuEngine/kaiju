@@ -240,7 +240,13 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		ed.retryNewProjectOverlay(err)
 		return
 	}
-	ed.settings.AddRecentProject(ed.project.FileSystem().FullPath(""))
+	path := ed.project.FileSystem().FullPath("")
+	if err := ed.settings.AddRecentProject(path); err != nil {
+		slog.Warn("failed to save recent project", "error", err)
+	}
+	if !autoTestEnabled() {
+		ed.refreshTaskbar(path)
+	}
 	ed.host.RunOnMainThread(func() {
 		var load *openingStage
 		if blank {

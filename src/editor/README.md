@@ -70,6 +70,12 @@ Select **Continue** to reopen the last project, choose another recent project,
 or use **Open folder** to browse for an existing project. On first launch,
 the picker shows **Open folder** and **New project**.
 
+On Windows, right-click the Kaiju taskbar icon and choose **New window** to
+open another project picker. **Recent projects** lists up to five projects.
+Choosing an open project brings its window forward. **Remove from this list**
+hides a project from the taskbar until you reopen it and keeps it in the
+picker. Windows privacy settings can hide recent projects.
+
 Choose **New project** to enter a name and folder and optionally select a ZIP
 template. The back arrow returns to the picker without clearing the form.
 **Show first-time tips** controls the introductory prompts in the stage and
