@@ -545,6 +545,7 @@ func sliceEqual(a, b []string) bool {
 
 func (ed *Editor) update(deltaTime float64) {
 	ed.updatePowerState(deltaTime)
+	ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
 	if ed.blurred == 0 {
 		ed.pollContent(deltaTime)
 	}

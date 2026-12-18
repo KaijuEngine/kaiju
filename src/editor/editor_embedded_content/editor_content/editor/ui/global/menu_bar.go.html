@@ -23,11 +23,15 @@
 			.tabSelected { color: white; background-color: var(--header); border-bottom: 2px solid var(--hot); font-weight: 600; }
 			#runStage { display: none; }
 			.stageMenu #runStage {
-				display: flex; align-items: center; gap: 5px; height: 23px; margin-left: auto;
+				display: flex; align-items: center; justify-content: center; gap: 5px;
+				width: 112px; height: 23px; margin-left: auto;
 				background-color: var(--red); border: none; border-radius: var(--radius); color: white; cursor: pointer;
 				padding: 0 8px;
 			}
 			.stageMenu #runStage:hover { background-color: var(--red-hover); }
+			.stageMenu #runStage.busy, .stageMenu #runStage.busy:hover {
+				background-color: var(--selected); cursor: default;
+			}
 			@media (max-width: 1100px) {
 				.workspaceTab { padding: 0 6px; }
 				.stageMenu #runStage { display: none; }
@@ -56,7 +60,7 @@
 			{{if .ToolGroups}}<span class="menuEntry" data-target="toolsPopup" onclick="clickTools" onmouseenter="hoverMenuTarget">Tools</span>{{end}}
 			<span class="menuEntry" data-target="helpPopup" onclick="clickHelp" onmouseenter="hoverMenuTarget">Help</span>
 			{{range .WorkspaceTabs}}<span id="tab_{{.ID}}" data-workspace-id="{{.ID}}" group="tabs" class="workspaceTab{{if eq .ID $.ActiveTabID}} tabSelected{{end}}" onclick="clickWorkspace">{{.DisplayName}}</span>{{end}}
-			<div id="runStage" onclick="clickRunCurrentStage"><span class="icon">&#xE037;</span><span>Run stage</span></div>
+			<div id="runStage" onclick="clickRunCurrentStage"><span id="runStageIcon" class="icon">&#xE037;</span><span id="runStageLabel">Run stage</span></div>
 		</div>
 		<div id="logoPopup" class="popup" onmiss="popupMiss">
 			<div class="popupEntry" onclick="clickAbout">About Kaiju Engine</div>

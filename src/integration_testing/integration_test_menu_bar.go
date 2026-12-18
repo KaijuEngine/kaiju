@@ -29,6 +29,7 @@ type menuTestHandler struct {
 	workspace ui.Manager
 	blurDepth int
 	newStages int
+	launches  int
 }
 
 func (h *menuTestHandler) Project() *project.Project               { return &h.project }
@@ -36,6 +37,10 @@ func (h *menuTestHandler) StageView() *editor_stage_view.StageView { return &h.s
 func (h *menuTestHandler) Settings() *editor_settings.Settings     { return &editor_settings.Settings{} }
 func (h *menuTestHandler) WorkspaceSelected(id string)             { h.bar.SetActiveTab(id) }
 func (h *menuTestHandler) CreateNewStage()                         { h.newStages++ }
+func (h *menuTestHandler) BuildAndRunCurrentStage() {
+	h.launches++
+	h.bar.SetRunStageProgress("Saving...")
+}
 func (h *menuTestHandler) BlurInterface() {
 	h.blurDepth++
 	if h.blurDepth == 1 {
@@ -209,6 +214,70 @@ func testMenuBar(host *engine.Host) {
 		os.Remove(dir)
 		if idle >= 235 || int(hovered) <= int(idle)+20 || exited != idle || !coversHierarchy || !coversTray || h.newStages != 1 || h.blurDepth != 0 {
 			panic(fmt.Errorf("menu caption brightness idle/hover/exit %d/%d/%d, covered hierarchy/tray %t/%t, New stage calls %d, remaining blur depth %d", idle, hovered, exited, coversHierarchy, coversTray, h.newStages, h.blurDepth))
+		}
+		h.bar.SetActiveTab("stage")
+		if win.Width() <= scale(1100) {
+			win.SetSize(scale(1280), win.Height())
+		}
+	})
+
+	run, _ := menu.GetElementById("runStage")
+	icon, _ := menu.GetElementById("runStageIcon")
+	label, _ := menu.GetElementById("runStageLabel")
+	var idleBounds image.Rectangle
+	checkRun := func(want string) {
+		img := shot()
+		bounds := elementBoundsRectangle(host, img.Bounds(), run.UI)
+		if idleBounds.Empty() {
+			idleBounds = bounds
+		}
+		busy := want != "Run stage"
+		glyph, fill := "\ue037", editor_theme.Red
+		if busy {
+			glyph, fill = "\ue88b", editor_theme.Selected
+		}
+		pixel := img.RGBAAt(bounds.Min.X+scale(4), bounds.Min.Y+bounds.Dy()/2)
+		if bounds != idleBounds || run.HasClass("busy") != busy || icon.InnerLabel().Text() != glyph ||
+			label.InnerLabel().Text() != want || pixel != fillColor(fill) {
+			panic(fmt.Sprintf("expected %q at %v, got %q %q at %v with fill %v", want, idleBounds,
+				icon.InnerLabel().Text(), label.InnerLabel().Text(), bounds, pixel))
+		}
+		if want == "Building..." {
+			if err := writeScreenshotImage(img, "integration_test_run_stage.png"); err != nil {
+				panic(err)
+			}
+		}
+	}
+	host.RunAfterFrames(47, func() {
+		checkRun("Run stage")
+		moveToPaintedCenter(host, run.UI)
+	})
+	host.RunAfterFrames(50, func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(52, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(55, func() {
+		checkRun("Saving...")
+		run.UI.ExecuteEvent(ui.EventTypeClick)
+		if h.launches != 1 {
+			panic("Run stage accepted a repeated click")
+		}
+		h.bar.SetRunStageProgress("Building...")
+	})
+	host.RunAfterFrames(59, func() {
+		checkRun("Building...")
+		h.bar.SetActiveTab("content")
+		h.bar.SetRunStageProgress("Launching...")
+	})
+	host.RunAfterFrames(62, func() { h.bar.SetActiveTab("stage") })
+	host.RunAfterFrames(66, func() {
+		checkRun("Launching...")
+		move(2, 2)
+		h.bar.SetRunStageProgress("")
+	})
+	host.RunAfterFrames(70, func() {
+		checkRun("Run stage")
+		run.UI.ExecuteEvent(ui.EventTypeClick)
+		if h.launches != 2 {
+			panic("Run stage remained disabled")
 		}
 		os.Exit(0)
 	})

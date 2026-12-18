@@ -66,6 +66,31 @@ func (jobs *buildJobs) active() bool {
 	return state != "succeeded" && state != "failed"
 }
 
+func (jobs *buildJobs) runStageProgress() string {
+	jobs.mu.Lock()
+	defer jobs.mu.Unlock()
+	if len(jobs.recent) == 0 {
+		return ""
+	}
+	job := &jobs.recent[len(jobs.recent)-1]
+	if !job.currentStage || job.action == ActionEditorRunPlaytest {
+		return ""
+	}
+	switch job.State {
+	case "saving":
+		if job.WillSave {
+			return "Saving..."
+		}
+		fallthrough
+	case "building":
+		return "Building..."
+	case "launching":
+		return "Launching..."
+	default:
+		return ""
+	}
+}
+
 // Only one build can run at a time. Otherwise an earlier job could silently
 // compile a later action's stage or launch a different binary.
 func (jobs *buildJobs) publish(job buildJob) {
@@ -195,6 +220,25 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 	job.ID = rand.Text()
 	job.State = "saving"
 	ed.buildJobs.publish(job)
+	interactive := req.Source == editor_action.SourceMenu || req.Source == editor_action.SourceKeybind || req.Source == editor_action.SourcePalette
+	if interactive && job.currentStage && job.playtest == nil {
+		ed.globalInterfaces.menuBar.SetRunStageProgress(ed.buildJobs.runStageProgress())
+		// Frame callbacks run before UI layout. Let one full UI frame paint
+		// the accepted launch before saving and refreshing content on this thread.
+		ed.host.RunAfterFrames(2, func() {
+			if ed.stageView.Manager().StageId() != job.Stage || ed.history.IsInTransaction() {
+				ed.buildJobs.finish(job, errors.New("stage changed before launch"))
+				return
+			}
+			ed.prepareBuild(job)
+		})
+	} else {
+		ed.prepareBuild(job)
+	}
+	return editor_action.Result{OK: true, Message: "build requested", Data: map[string]any{"jobId": job.ID, "willSave": job.WillSave}}
+}
+
+func (ed *Editor) prepareBuild(job buildJob) {
 	ed.saveForAction(func(err error) {
 		if err == nil && ed.project.Settings.EntryPointStage == "" {
 			err = ed.project.StageSaved(ed.stageView.Manager().StageId())
@@ -222,7 +266,6 @@ func (ed *Editor) actionBuild(_ editor_action.Context, req editor_action.Request
 		}
 		go ed.runBuild(job, token)
 	})
-	return editor_action.Result{OK: true, Message: "build requested", Data: map[string]any{"jobId": job.ID, "willSave": job.WillSave}}
 }
 
 func (ed *Editor) runBuild(job buildJob, token string) {

@@ -73,6 +73,44 @@ func TestBuildJobPreflight(t *testing.T) {
 	check("in progress")
 }
 
+func TestRunStageProgress(t *testing.T) {
+	var jobs buildJobs
+	check := func(want string) {
+		t.Helper()
+		if got := jobs.runStageProgress(); got != want {
+			t.Fatalf("Run stage progress = %q, want %q", got, want)
+		}
+	}
+	check("")
+	job := buildJob{ID: "menu", action: ActionEditorBuildAndRun, currentStage: true, State: "saving", WillSave: true}
+	jobs.publish(job)
+	check("Saving...")
+	jobs.finish(job, errSaveCancelled)
+	check("")
+
+	job.ID, job.action, job.WillSave = "shortcut", ActionEditorRunCurrentStage, false
+	jobs.publish(job)
+	check("Building...")
+	job.State = "building"
+	jobs.publish(job)
+	check("Building...")
+	job.State = "launching"
+	jobs.publish(job)
+	check("Launching...")
+	jobs.finish(job, nil)
+	check("")
+
+	job.ID, job.State = "retry", "building"
+	jobs.publish(job)
+	check("Building...")
+	jobs.finish(job, errors.New("compile failed"))
+	check("")
+	jobs.publish(buildJob{ID: "other", action: ActionEditorBuildAndRun, State: "building"})
+	check("")
+	jobs.publish(buildJob{ID: "test", action: ActionEditorRunPlaytest, currentStage: true, State: "building"})
+	check("")
+}
+
 func TestBuildJobProgressAndRetention(t *testing.T) {
 	var jobs buildJobs
 	job := buildJob{ID: "first", State: "building"}

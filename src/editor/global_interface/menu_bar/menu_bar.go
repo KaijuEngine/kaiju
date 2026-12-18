@@ -43,6 +43,7 @@ type MenuBar struct {
 	handler       MenuBarHandler
 	tabs          []WorkspaceTab
 	activeTabID   string
+	runStageLabel string
 }
 
 type menuBarTemplateData struct {
@@ -219,6 +220,9 @@ func (b *MenuBar) renderDocument() error {
 		return err
 	}
 	b.doc = doc
+	if b.runStageLabel != "" {
+		b.applyRunStageProgress()
+	}
 	b.doc.Clean()
 	for _, m := range b.doc.GetElementsByClass("menuEntry") {
 		target := m.Attribute("data-target")
@@ -466,10 +470,38 @@ func (b *MenuBar) clickBuildAndRunRelease(*document.Element) {
 	b.handler.BuildAndRun(project.GameBuildModeRelease)
 }
 
+// SetRunStageProgress shows the current launch step. An empty label restores Play.
+func (b *MenuBar) SetRunStageProgress(label string) {
+	if b.runStageLabel == label {
+		return
+	}
+	b.runStageLabel = label
+	if b.doc != nil {
+		b.applyRunStageProgress()
+	}
+}
+
+func (b *MenuBar) applyRunStageProgress() {
+	button, _ := b.doc.GetElementById("runStage")
+	icon, _ := b.doc.GetElementById("runStageIcon")
+	label, _ := b.doc.GetElementById("runStageLabel")
+	if b.runStageLabel == "" {
+		b.doc.SetElementClasses(button)
+		icon.InnerLabel().SetText("\ue037")
+		label.InnerLabel().SetText("Run stage")
+	} else {
+		b.doc.SetElementClasses(button, "busy")
+		icon.InnerLabel().SetText("\ue88b")
+		label.InnerLabel().SetText(b.runStageLabel)
+	}
+}
+
 func (b *MenuBar) clickRunCurrentStage(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickRunCurrentStage").End()
 	b.hidePopups()
-	b.handler.BuildAndRunCurrentStage()
+	if b.runStageLabel == "" {
+		b.handler.BuildAndRunCurrentStage()
+	}
 }
 
 func (b *MenuBar) clickBuildAndroid(*document.Element) {
