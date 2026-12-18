@@ -6,7 +6,8 @@ title: Building new fonts | Kaiju Engine
 Kaiju uses MSDF (multi-channel signed distance field) fonts for scalable text.
 UI labels align each line to the pixel grid while keeping fractional letter
 advances. At whole pixel sizes, labels can also use hinted glyph masks
-called strikes. The bundled regular Open Sans face includes these masks.
+called strikes. All bundled Open Sans weights and styles, JetBrains Mono
+Regular and Press Start 2P include masks from 8 through 32 device pixels.
 Kaiju uses MSDF for missing glyph masks, fractional sizes, and 3D text.
 
 ## Building MSDF fonts
@@ -48,3 +49,23 @@ Each size uses a grayscale PNG and binary placement records, for example
 `14.png` and `14.bin`. The records in `src/rendering/font_strike.go` describe
 four horizontal positions per glyph at quarter-pixel intervals. Only the
 sizes used by the UI are uploaded to the GPU.
+
+### Generating strikes
+
+Use the TrueType file that produced the MSDF metrics. The generator checks
+every character's advance against the `.bin` before writing the archive
+beside it. Run from the repository root with Python and FreeType. These
+dependencies are only needed to regenerate the masks.
+
+```sh
+python -m pip install freetype-py==2.5.1 Pillow==13.0.0
+python src/generators/msdf/strikes.py OpenSans-Bold.ttf src/editor/editor_embedded_content/editor_content/fonts/OpenSans-Bold.bin
+```
+
+The generator uses FreeType light hinting at each whole size from 8 to
+32 px. Add `--light` for Open Sans Light and Light Italic to boost thin
+strokes below 19 px. The bundled masks use FreeType 2.13.2, Open Sans 1.10
+(3.000 for ExtraBold Italic), JetBrains Mono 2.304 and Press Start 2P 3.000.
+Regular Open Sans reuses the existing CSS archive, which has additional
+sizes and its own character set. Leave that archive in place when rebuilding
+the other weights.

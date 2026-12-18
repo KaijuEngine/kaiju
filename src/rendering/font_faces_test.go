@@ -74,9 +74,6 @@ func TestFontFaceStyleConversions(t *testing.T) {
 	if got := FontBold.AsItalic(); got != FontBoldItalic {
 		t.Fatalf("bold AsItalic = %s, want %s", got, FontBoldItalic)
 	}
-	if got := FontExtraBold.AsItalic(); got != FontBoldItalic {
-		t.Fatalf("extra-bold AsItalic currently follows IsBold first, got %s", got)
-	}
 	if got := FontBold.AsRegular(); got != FontRegular {
 		t.Fatalf("AsRegular = %s, want %s", got, FontRegular)
 	}
@@ -95,8 +92,18 @@ func TestFontFaceStyleRemoval(t *testing.T) {
 	if got := FontBoldItalic.RemoveItalic(); got != FontBold {
 		t.Fatalf("bold italic RemoveItalic = %s, want %s", got, FontBold)
 	}
-	if got := FontExtraBoldItalic.RemoveItalic(); got != FontBold {
-		t.Fatalf("extra-bold italic RemoveItalic currently follows IsBold first, got %s", got)
+}
+
+func TestItalicPreservesWeight(t *testing.T) {
+	for upright, italic := range map[FontFace]FontFace{
+		FontLight: FontLightItalic, FontRegular: FontItalic, FontSemiBold: FontSemiBoldItalic,
+		FontBold: FontBoldItalic, FontExtraBold: FontExtraBoldItalic,
+	} {
+		for _, face := range []FontFace{upright, italic} {
+			if face.AsItalic() != italic || face.RemoveItalic() != upright {
+				t.Errorf("changing italic on %s selected %s / %s", face, face.AsItalic(), face.RemoveItalic())
+			}
+		}
 	}
 }
 

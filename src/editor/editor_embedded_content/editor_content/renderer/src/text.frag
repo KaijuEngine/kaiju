@@ -70,6 +70,14 @@ void main() {
 		return;
 	}
 
+#ifndef WORLD_TEXT
+	// UI blending works on display-encoded colors. Light strokes lose
+	// apparent weight on dark panels, particularly at small sizes. Lift
+	// partial coverage for bright ink, keeping both endpoints and the
+	// cutout threshold above intact.
+	float brightness = dot(fragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+	opacity += 0.9 * smoothstep(0.25, 1.0, brightness) * opacity * (1.0 - opacity);
+#endif
 	vec4 unWeightedColor = mix(fragBGColor, fragColor, opacity);
 #ifdef CSS_PAINT
 	if (fragBGColor.a <= 0.0) unWeightedColor = vec4(fragColor.rgb, fragColor.a * opacity);

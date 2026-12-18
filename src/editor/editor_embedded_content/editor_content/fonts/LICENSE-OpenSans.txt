@@ -1,5 +1,6 @@
-Open Sans Regular, Version 1.10
+Open Sans, Version 1.10 (all bundled styles except ExtraBold Italic)
 Digitized data copyright © 2010-2011, Google Corporation.
+Digitized data copyright © 2011, Google Corporation.
 
                                  Apache License
                            Version 2.0, January 2004
