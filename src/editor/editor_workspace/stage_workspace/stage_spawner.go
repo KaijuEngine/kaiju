@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -329,8 +330,49 @@ func (w *StageWorkspace) loadStage(id string) {
 	w.ed.Project().Settings.Save(w.ed.ProjectFileSystem())
 }
 
+func (w *StageWorkspace) spawnSprite(cc *content_database.CachedContent, spriteKey, clipName string, point matrix.Vec3) {
+	defer tracing.NewRegion("StageWorkspace.spawnSprite").End()
+	name := cc.Config.Name
+	if clipName != "" {
+		name = clipName
+	} else if spriteKey != "" {
+		name = spriteKey
+		if cc.Config.Texture != nil {
+			if sp, ok := cc.Config.Texture.SpriteByKey(spriteKey); ok && sp.Name != "" {
+				name = sp.Name
+			}
+		}
+	}
+	e, ok := w.createDataBoundEntityAt(name, engine_entity_data_sprite.BindingKey(), point)
+	if !ok {
+		return
+	}
+	binds := e.DataBindingsByKey(engine_entity_data_sprite.BindingKey())
+	if len(binds) == 0 {
+		return
+	}
+	b := binds[0]
+	b.SetFieldByName("TextureId", content_id.Texture(cc.Id()))
+	if spriteKey != "" {
+		b.SetFieldByName("SpriteKey", spriteKey)
+	}
+	if clipName != "" {
+		b.SetFieldByName("ClipName", clipName)
+	}
+	if cc.Config.Texture != nil && cc.Config.Texture.EffectiveNineSlice(spriteKey).HasBorders() {
+		b.SetFieldByName("NineSlice", true)
+	}
+	b.SetFieldByName("AutoPlay", true)
+	b.SetFieldByName("Color", matrix.ColorWhite())
+	data_binding_renderer.Updated(b, weak.Make(w.Host), e)
+}
+
 func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point matrix.Vec3) {
 	defer tracing.NewRegion("StageWorkspace.spawnTexture").End()
+	if cc.Config.Texture != nil && (cc.Config.Texture.IsSprite || cc.Config.Texture.NineSlice.HasBorders()) {
+		w.spawnSprite(cc, "", "", point)
+		return
+	}
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
 	var mat *rendering.Material

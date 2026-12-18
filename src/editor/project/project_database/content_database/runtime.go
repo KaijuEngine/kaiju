@@ -68,11 +68,17 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 		if filter := cc.Filter(); filter != "" {
 			paths["#filter/"+cc.Id()] = filter
 		}
+		if meta := cc.TextureMetaJSON(); meta != "" {
+			paths["#texturemeta/"+cc.Id()] = meta
+		}
 		if !cc.Virtual {
 			for _, path := range []string{cc.Path, strings.TrimPrefix(cc.Path, "Content/")} {
 				paths[path] = cc.ContentPath()
 				if cc.Filter() != "" {
 					paths["#filter/"+path] = cc.Filter()
+				}
+				if meta := cc.TextureMetaJSON(); meta != "" {
+					paths["#texturemeta/"+path] = meta
 				}
 			}
 		}

@@ -100,6 +100,14 @@
 						</select>
 						<div id="textureFilterStatus" class="label">Use the engine default</div>
 					</div>
+					<div id="textureSpriteSettings" style="width: 100%;">
+						<div class="propertyRow" style="margin-top: 6px;">
+							<label style="flex: 1;">Sprite Texture</label>
+							<input id="textureIsSprite" type="checkbox" onchange="toggleTextureIsSprite" />
+						</div>
+						<div id="textureSpriteSummary" class="label">No nine-slice or sprites configured</div>
+						<button id="editSpriteBtn" style="width: 100%; margin-top: 4px;" onclick="openSpriteEditor">Edit Sprite &amp; Nine-Slice...</button>
+					</div>
 					<div id="meshGeometrySettings" style="width: 100%;">
 						<div class="label">Virtualized Geometry</div>
 						<select id="meshGeometryMode" onchange="changeGeometry" title="Applies to the entire source mesh, including all submeshes">

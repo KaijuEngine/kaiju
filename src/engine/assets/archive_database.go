@@ -121,3 +121,10 @@ func (a *ArchiveDatabase) ContentFilter(key string) string {
 	}
 	return a.paths["#filter/"+key]
 }
+
+func (a *ArchiveDatabase) TextureMeta(key string) string {
+	if id := a.paths[filepath.ToSlash(key)]; id != "" {
+		key = id
+	}
+	return a.paths["#texturemeta/"+key]
+}

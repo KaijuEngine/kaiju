@@ -10,9 +10,8 @@ import (
 	"bytes"
 	"errors"
 	"image"
-	"image/jpeg"
+	_ "image/jpeg"
 	"image/png"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -21,8 +20,8 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/textures"
 
-	"golang.org/x/image/bmp"
-	"golang.org/x/image/webp"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 func init() { addCategory(Texture{}) }
@@ -49,7 +48,6 @@ func (Texture) Import(src string, _ *project_file_system.FileSystem) (ProcessedI
 	return ProcessedImport{Variants: []ImportVariant{{Name: fileNameNoExt(src), Data: data}}}, nil
 }
 func textureData(ext string, data []byte) ([]byte, error) {
-	var decoder func(io.Reader) (image.Image, error)
 	switch ext {
 	case ".ktx":
 		if !textures.IsKTX(data) {
@@ -57,25 +55,22 @@ func textureData(ext string, data []byte) ([]byte, error) {
 		}
 		_, err := textures.ReadBaked(data)
 		return data, err
-	case ".png":
-		_, err := png.DecodeConfig(bytes.NewReader(data))
-		return data, err
-	case ".jpeg", ".jpg":
-		decoder = jpeg.Decode
-	case ".bmp":
-		decoder = bmp.Decode
-	case ".webp":
-		decoder = webp.Decode
+	case ".png", ".jpeg", ".jpg", ".bmp", ".webp":
+		// Sniff actual image bytes so PNG/WebP/BMP/JPEG files saved with a
+		// mismatched raster extension (e.g. a PNG named .jpg) still import cleanly.
+		if _, err := png.DecodeConfig(bytes.NewReader(data)); err == nil {
+			return data, nil
+		}
+		img, _, err := image.Decode(bytes.NewReader(data))
+		if err != nil {
+			return nil, err
+		}
+		var out bytes.Buffer
+		if err := png.Encode(&out, img); err != nil {
+			return nil, err
+		}
+		return out.Bytes(), nil
 	default:
 		return nil, errors.New("unsupported texture format")
 	}
-	img, err := decoder(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
 }

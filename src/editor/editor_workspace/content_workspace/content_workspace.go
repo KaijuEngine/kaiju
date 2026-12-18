@@ -128,8 +128,10 @@ func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterfa
 			"clickTagHint":        w.clickTagHint,
 			"submitName":          w.submitName,
 			"clickReimport":       w.clickReimport,
-			"changeGeometry":      w.changeVirtualizedGeometry,
-			"changeTextureFilter": w.changeTextureFilter,
+			"changeGeometry":        w.changeVirtualizedGeometry,
+			"changeTextureFilter":   w.changeTextureFilter,
+			"toggleTextureIsSprite": w.toggleTextureIsSprite,
+			"openSpriteEditor":      w.openSpriteEditor,
 			"entryMouseEnter":     w.tooltip.Enter,
 			"entryMouseMove":      w.tooltip.Move,
 			"entryMouseLeave":     w.tooltip.Leave,
@@ -350,8 +352,9 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		}
 		w.setEntryType(cpys[i], cc.Config.Type)
 		submeshes := contentWorkspaceMeshSubmeshes(cc.Config.Mesh)
-		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
-		w.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
+		hasExpandable := len(submeshes) > 1 || HasExpandableSprites(cc)
+		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", hasExpandable))
+		w.setMeshExpandVisible(cpys[i], hasExpandable)
 	}
 	w.orderEntries()
 	w.refreshFilters()
@@ -782,6 +785,9 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			if !cc.Missing && cc.Config.Mesh != nil && (strings.EqualFold(filepath.Ext(cc.Path), ".glb") || strings.EqualFold(filepath.Ext(cc.Path), ".gltf")) {
 				options = append(options, context_menu.ContextMenuOption{Label: "Review Blender reimport...", Call: func() { w.chooseModelExport(cc) }})
 			}
+			if cc.CanSetTextureFilter() {
+				options = append(options, context_menu.ContextMenuOption{Label: "Edit Sprite & Nine-Slice...", Call: func() { w.openSpriteEditorFor(cc, "") }})
+			}
 			if cc.Missing {
 				options = append(options, context_menu.ContextMenuOption{Label: "Relink missing file...", Call: func() { w.relink(cc) }})
 			}
@@ -878,7 +884,11 @@ func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 		parent.SetAttribute("data-expanded", "false")
 		e.InnerLabel().SetText("+")
 	} else {
-		ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
+		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
+			ExpandSprites(w.editor, w.Doc, w.entryTemplate, parent, w.setupSpriteChildEntry, w.setupAnimChildEntry)
+		} else {
+			ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
+		}
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

@@ -69,3 +69,7 @@ func (DebugContentDatabase) PostWindowCreate(PostWindowCreateHandle) error { ret
 func (d DebugContentDatabase) ContentFilter(key string) string {
 	return d.paths["#filter/"+filepath.ToSlash(key)]
 }
+
+func (d DebugContentDatabase) TextureMeta(key string) string {
+	return d.paths["#texturemeta/"+filepath.ToSlash(key)]
+}

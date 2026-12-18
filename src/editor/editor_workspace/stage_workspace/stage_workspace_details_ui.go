@@ -566,8 +566,13 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		}
 		dui.bindProperty(fields[i], componentHelp(g, field))
 		optionsSelect := field.Options
-		if field.OptionsSource == "animations" {
+		switch field.OptionsSource {
+		case "animations":
 			optionsSelect = dui.selectAnimationNames(g)
+		case "sprites":
+			optionsSelect = dui.selectSpriteKeys(g)
+		case "spriteClips":
+			optionsSelect = dui.selectSpriteClipNames(g)
 		}
 		nameSpan := fields[i].Children[0]
 		nameSpan.UI.Show()
@@ -1592,6 +1597,42 @@ func (dui *WorkspaceDetailsUI) selectAnimationNames(g *entity_data_binding.Entit
 	out := make([]string, 0, len(km.Animations))
 	for i := range km.Animations {
 		out = append(out, km.Animations[i].Name)
+	}
+	return out
+}
+
+func (dui *WorkspaceDetailsUI) selectSpriteKeys(g *entity_data_binding.EntityDataEntry) []string {
+	defer tracing.NewRegion("WorkspaceDetailsUI.selectSpriteKeys").End()
+	id, ok := g.FieldValueByName("TextureId").(content_id.Texture)
+	if !ok || id == "" {
+		return nil
+	}
+	cc, err := dui.workspace.Value().ed.Cache().Read(string(id))
+	if err != nil || cc.Config.Texture == nil || len(cc.Config.Texture.Sprites) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(cc.Config.Texture.Sprites)+1)
+	out = append(out, "")
+	for _, sp := range cc.Config.Texture.Sprites {
+		out = append(out, sp.Key)
+	}
+	return out
+}
+
+func (dui *WorkspaceDetailsUI) selectSpriteClipNames(g *entity_data_binding.EntityDataEntry) []string {
+	defer tracing.NewRegion("WorkspaceDetailsUI.selectSpriteClipNames").End()
+	id, ok := g.FieldValueByName("TextureId").(content_id.Texture)
+	if !ok || id == "" {
+		return nil
+	}
+	cc, err := dui.workspace.Value().ed.Cache().Read(string(id))
+	if err != nil || cc.Config.Texture == nil || len(cc.Config.Texture.Animations) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(cc.Config.Texture.Animations)+1)
+	out = append(out, "")
+	for _, anim := range cc.Config.Texture.Animations {
+		out = append(out, anim.Name)
 	}
 	return out
 }

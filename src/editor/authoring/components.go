@@ -26,6 +26,7 @@ import (
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
@@ -43,6 +44,7 @@ var componentTypes = map[string]engine.EntityData{
 	"sound":            audio.PlaySoundEntityData{},
 	"music":            audio.PlayMusicEntityData{},
 	"animation":        animation.SkinAnimationEntityData{},
+	"sprite":           sprite.SpriteEntityData{},
 	"tween":            tween.TweenTransformEntityData{},
 }
 var componentNames = map[string]string{}

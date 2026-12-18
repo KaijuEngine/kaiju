@@ -19,6 +19,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
@@ -45,12 +46,16 @@ type WorkspaceContentUI struct {
 	tooltip            content_workspace.EntryTooltip
 	dragContentId      string
 	dragSubmeshKey     string
+	dragSpriteKey      string
+	dragSpriteClip     string
 }
 
 type StageDragContent struct {
-	cui *WorkspaceContentUI
-	id  string
-	key string
+	cui        *WorkspaceContentUI
+	id         string
+	key        string
+	spriteKey  string
+	spriteClip string
 }
 
 func (d StageDragContent) MeshRef() string {
@@ -221,8 +226,9 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 		cui.loadEntryImage(cpys[i], cc)
 		cpys[i].Children[2].InnerLabel().SetText(content_workspace.TypeIcon(cc.Config.Type))
 		submeshes := meshSubmeshes(cc.Config.Mesh)
-		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", len(submeshes) > 1))
-		cui.setMeshExpandVisible(cpys[i], len(submeshes) > 1)
+		hasExpandable := len(submeshes) > 1 || content_workspace.HasExpandableSprites(cc)
+		cpys[i].SetAttribute("data-has-submeshes", fmt.Sprintf("%t", hasExpandable))
+		cui.setMeshExpandVisible(cpys[i], hasExpandable)
 	}
 	cui.doc.ApplyStyles()
 	cui.runFilter()
@@ -242,6 +248,57 @@ func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *conten
 	e.Children[1].Children[0].UI.ToLabel().SetText(meshStageName(submesh.Name, submesh.Key))
 	cui.setMeshExpandVisible(e, false)
 	cui.setSubmeshEntryIcon(e)
+}
+
+func (cui *WorkspaceContentUI) setupSpriteChildEntry(e *document.Element, cc *content_database.CachedContent, sp textures.SpriteRect) {
+	cui.doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#sprite:"+sp.Key)
+	e.SetAttribute("data-content-id", cc.Id())
+	e.SetAttribute("data-sprite-key", sp.Key)
+	e.SetAttribute("data-parent-id", cc.Id())
+	e.SetAttribute("data-type", strings.ToLower(cc.Config.Type))
+	e.SetAttribute("data-expanded", "")
+	e.SetAttribute("data-has-submeshes", "false")
+	cui.doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
+	e.Children[1].Children[0].UI.ToLabel().SetText(sp.Name)
+	e.Children[4].InnerLabel().SetText("Sprite")
+	cui.setMeshExpandVisible(e, false)
+	cui.applySpriteThumbnail(e, cc, sp)
+}
+
+func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *content_database.CachedContent, anim textures.SpriteAnimation) {
+	cui.doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#clip:"+anim.Name)
+	e.SetAttribute("data-content-id", cc.Id())
+	e.SetAttribute("data-sprite-clip", anim.Name)
+	e.SetAttribute("data-parent-id", cc.Id())
+	e.SetAttribute("data-type", strings.ToLower(cc.Config.Type))
+	e.SetAttribute("data-expanded", "")
+	e.SetAttribute("data-has-submeshes", "false")
+	cui.doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
+	e.Children[1].Children[0].UI.ToLabel().SetText(fmt.Sprintf("%s (%df)", anim.Name, len(anim.Frames)))
+	e.Children[4].InnerLabel().SetText("Clip")
+	cui.setMeshExpandVisible(e, false)
+	if len(anim.Frames) > 0 && cc.Config.Texture != nil {
+		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {
+			cui.applySpriteThumbnail(e, cc, sp)
+		}
+	}
+}
+
+func (cui *WorkspaceContentUI) applySpriteThumbnail(e *document.Element, cc *content_database.CachedContent, sp textures.SpriteRect) {
+	filter := textures.TextureFilterLinear
+	if strings.EqualFold(cc.Filter(), "Nearest") {
+		filter = textures.TextureFilterNearest
+	}
+	tex, err := cui.workspace.Value().Host.TextureCache().TextureWithPriority(cc.Id(), filter, rendering.TextureUploadPriorityHigh)
+	if err != nil || tex == nil || len(e.Children) == 0 || len(e.Children[0].Children) == 0 {
+		return
+	}
+	imgEl := e.Children[0].Children[0]
+	imgEl.UI.ToImage().SetTexture(tex)
+	if tex.Width > 0 && tex.Height > 0 {
+		uvs := sp.ShaderUVs(tex.Width, tex.Height)
+		imgEl.UI.ShaderData().UVs = matrix.NewVec4(uvs[0], uvs[1], uvs[2], uvs[3])
+	}
 }
 
 func (cui *WorkspaceContentUI) setSubmeshEntryIcon(e *document.Element) {
@@ -506,13 +563,17 @@ func (cui *WorkspaceContentUI) clickFilter(e *document.Element) {
 func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceContentUI.dblClickEntry").End()
 	id, key := stageContentEntryRef(e)
+	spriteKey := e.Attribute("data-sprite-key")
+	spriteClip := e.Attribute("data-sprite-clip")
 	w := cui.workspace.Value()
 	cc, err := w.ed.Cache().Read(id)
 	if err != nil {
 		slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 		return
 	}
-	if key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
+	if (spriteKey != "" || spriteClip != "") && cc.Config.Type == (content_database.Texture{}).TypeName() {
+		w.spawnSprite(&cc, spriteKey, spriteClip, w.Host.PrimaryCamera().LookAt())
+	} else if key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
 		w.spawnSubmesh(&cc, key, w.Host.PrimaryCamera().LookAt())
 	} else {
 		w.spawnContentAtPosition(&cc, w.Host.PrimaryCamera().LookAt())
@@ -526,7 +587,9 @@ func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 	cui.dragPreview.UI.Show()
 	cui.dragPreview.UIPanel.SetBackground(e.Children[0].UIPanel.Background())
 	cui.dragContentId, cui.dragSubmeshKey = stageContentEntryRef(e)
-	windowing.SetDragData(StageDragContent{cui: cui, id: cui.dragContentId, key: cui.dragSubmeshKey})
+	cui.dragSpriteKey = e.Attribute("data-sprite-key")
+	cui.dragSpriteClip = e.Attribute("data-sprite-clip")
+	windowing.SetDragData(StageDragContent{cui: cui, id: cui.dragContentId, key: cui.dragSubmeshKey, spriteKey: cui.dragSpriteKey, spriteClip: cui.dragSpriteClip})
 	windowing.OnDragStop.Add(cui.dropContent)
 }
 
@@ -540,7 +603,10 @@ func (cui *WorkspaceContentUI) dropContent() {
 			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 			return
 		}
-		if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
+		if (cui.dragSpriteKey != "" || cui.dragSpriteClip != "") && cc.Config.Type == (content_database.Texture{}).TypeName() {
+			hit, _ := w.contentDropTarget(m)
+			w.spawnSprite(&cc, cui.dragSpriteKey, cui.dragSpriteClip, hit)
+		} else if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			hit, _ := w.contentDropTarget(m)
 			w.spawnSubmesh(&cc, cui.dragSubmeshKey, hit)
 		} else {
@@ -551,6 +617,8 @@ func (cui *WorkspaceContentUI) dropContent() {
 	cui.dragging = nil
 	cui.dragContentId = ""
 	cui.dragSubmeshKey = ""
+	cui.dragSpriteKey = ""
+	cui.dragSpriteClip = ""
 }
 
 func (cui *WorkspaceContentUI) rightClickContent(e *document.Element) {
@@ -605,7 +673,11 @@ func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {
 		e.InnerLabel().SetText("+")
 	} else {
 		w := cui.workspace.Value()
-		content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
+		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
+			content_workspace.ExpandSprites(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSpriteChildEntry, cui.setupAnimChildEntry)
+		} else {
+			content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
+		}
 		parent.SetAttribute("data-expanded", "true")
 		e.InnerLabel().SetText("-")
 	}

@@ -166,10 +166,16 @@ func (w *UIWorkspace) useLayerAsset(a layerAsset, dest string) {
 			return
 		}
 		if w.Host.Window.Keyboard.HasShift() && w.node(dest) != nil {
+			sliceCSS := "25% fill"
+			if cc, err := w.ed.Cache().Read(a.id); err == nil && cc.Config.Texture != nil {
+				if ns := cc.Config.Texture.EffectiveNineSlice(""); ns.HasBorders() {
+					sliceCSS = ns.BorderImageSliceCSS()
+				}
+			}
 			w.edit([]authoring.StudioEdit{
 				{Op: "rule", Key: dest, Name: "border-image-source", Value: `url("` + a.id + `")`},
 				{Op: "rule", Key: dest, Name: "border-image-width", Value: "auto"},
-				{Op: "rule", Key: dest, Name: "border-image-slice", Value: "25% fill"},
+				{Op: "rule", Key: dest, Name: "border-image-slice", Value: sliceCSS},
 			}, dest)
 		} else if n := w.node(dest); n != nil && n.Tag == "img" {
 			w.setLayerAttr(dest, "src", a.id)

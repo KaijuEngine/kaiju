@@ -39,6 +39,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -507,6 +508,9 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		if cc.Filter() != "" {
 			aliases["#filter/"+cc.Id()] = cc.Filter()
 		}
+		if meta := cc.TextureMetaJSON(); meta != "" {
+			aliases["#texturemeta/"+cc.Id()] = meta
+		}
 		if !cc.Virtual {
 			aliases[cc.Path] = cc.Id()
 			aliases[strings.TrimPrefix(cc.Path, "Content/")] = cc.Id()
@@ -663,6 +667,7 @@ func (p *Project) LoadBuiltInBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_audio.MusicBindingKey(), engine_entity_data_audio.PlayMusicEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_audio.SoundBindingKey(), engine_entity_data_audio.PlaySoundEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_skin_animation.BindingKey(), engine_entity_data_skin_animation.SkinAnimationEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.BindingKey(), engine_entity_data_tween_transform.TweenTransformEntityData{}),
 	})
 }
@@ -691,6 +696,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 	}

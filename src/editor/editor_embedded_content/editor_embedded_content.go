@@ -40,6 +40,11 @@ func (e *EditorContent) SetProjectContentIndex(contents []content_database.Cache
 					index["#filter/"+key] = filter
 				}
 			}
+			if meta := contents[i].TextureMetaJSON(); meta != "" {
+				for _, key := range []string{contents[i].Id(), contents[i].Path, strings.TrimPrefix(contents[i].Path, "Content/")} {
+					index["#texturemeta/"+key] = meta
+				}
+			}
 			if !contents[i].Virtual {
 				index[contents[i].Path] = contents[i].ContentPath()
 				index[strings.TrimPrefix(contents[i].Path, "Content/")] = contents[i].ContentPath()
@@ -54,6 +59,11 @@ func (e *EditorContent) SetProjectContentIndex(contents []content_database.Cache
 func (e *EditorContent) ContentFilter(key string) string {
 	filter, _ := e.indexedProjectContentPath("#filter/" + filepath.ToSlash(key))
 	return filter
+}
+
+func (e *EditorContent) TextureMeta(key string) string {
+	meta, _ := e.indexedProjectContentPath("#texturemeta/" + filepath.ToSlash(key))
+	return meta
 }
 
 func toEmbedPath(key string) string {
@@ -118,7 +128,7 @@ func (e *EditorContent) Read(key string) ([]byte, error) {
 		return filesystem.ReadFile(key)
 	}
 	if e.Pfs != nil {
-		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") {
+		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") && !strings.HasPrefix(key, "#texturemeta/") {
 			return e.Pfs.ReadFile(path)
 		}
 	}
@@ -140,7 +150,7 @@ func (e *EditorContent) Exists(key string) bool {
 		return filesystem.FileExists(key)
 	}
 	if e.Pfs != nil {
-		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") {
+		if path, ok := e.indexedProjectContentPath(filepath.ToSlash(key)); ok && !strings.HasPrefix(key, "#filter/") && !strings.HasPrefix(key, "#texturemeta/") {
 			return e.Pfs.FileExists(path)
 		}
 	}

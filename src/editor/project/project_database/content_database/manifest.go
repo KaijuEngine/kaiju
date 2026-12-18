@@ -15,6 +15,7 @@ import (
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/klib"
+	"kaijuengine.com/rendering/textures"
 )
 
 const ManifestName = ".kaiju.json"
@@ -83,6 +84,9 @@ func ReadManifest(root *pfs.FileSystem, dir string) (Manifest, error) {
 	for name, cfg := range m.Files {
 		if cfg.Mesh != nil && !validGeometryMode(cfg.Mesh.VirtualizedGeometry) {
 			return m, fmt.Errorf("invalid Virtualized Geometry setting for %s in %s", name, path)
+		}
+		if err := cfg.Texture.Validate(); err != nil {
+			return m, fmt.Errorf("invalid texture metadata for %s in %s: %w", name, path, err)
 		}
 		if !validFilter(cfg.Filter) {
 			return m, fmt.Errorf("invalid texture filter for %s", name)
@@ -190,6 +194,60 @@ func (c *Cache) SetTextureFilter(root *pfs.FileSystem, id, mode string) error {
 		}
 	}
 	cc.Config.Filter = mode
+	c.IndexCachedContent(cc)
+	return nil
+}
+
+func (cc CachedContent) TextureMetaJSON() string {
+	if cc.Config.Texture.IsEmpty() {
+		return ""
+	}
+	raw, err := cc.Config.Texture.MarshalCompact()
+	if err != nil {
+		return ""
+	}
+	return raw
+}
+
+func (c *Cache) SetTextureMeta(root *pfs.FileSystem, id string, meta *textures.TextureMeta) error {
+	cc, err := c.Read(id)
+	if err != nil {
+		return err
+	}
+	if !cc.CanSetTextureFilter() {
+		return fmt.Errorf("expected a texture source file for %s", id)
+	}
+	if meta != nil {
+		if err := meta.Validate(); err != nil {
+			return err
+		}
+		if meta.IsEmpty() {
+			meta = nil
+		} else {
+			meta = meta.Clone()
+		}
+	}
+	dir, name := filepath.Dir(cc.Path), filepath.Base(cc.Path)
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	if err := regularProjectFile(root, key); err != nil {
+		return err
+	}
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return err
+	}
+	cfg := m.Files[name]
+	if cfg.ID != id {
+		return fmt.Errorf("content identity changed for %s", cc.Path)
+	}
+	cfg.Texture = meta
+	m.Files[name] = cfg
+	if err := WriteManifest(root, dir, m); err != nil {
+		return err
+	}
+	cc.Config.Texture = meta
 	c.IndexCachedContent(cc)
 	return nil
 }

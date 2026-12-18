@@ -603,17 +603,31 @@ func selectPopupBounds(x, y, width, height, menuHeight, winWidth, winHeight floa
 	return x, max(0, min(y, winHeight-menuHeight)), max(1, width), max(1, menuHeight)
 }
 
+// ScreenBounds returns the element's top-left screen position and size in window
+// pixels, accounting for any CSS paint transforms on this element or its ancestors.
+func (ui *UI) ScreenBounds() (x, y, width, height float32) {
+	win := ui.Host().Window
+	w, h := float32(win.Width()), float32(win.Height())
+	size := ui.layout.PixelSize()
+	pos := ui.entity.Transform.WorldPosition()
+	cx, cy := pos.X(), pos.Y()
+	if ui.cssPaintOwner() != nil {
+		m := ui.paintBoxModel()
+		cx, cy = m[12], m[13]
+		size = matrix.Vec2{matrix.Abs(m[0]) + matrix.Abs(m[4]), matrix.Abs(m[1]) + matrix.Abs(m[5])}
+	}
+	return cx + (w-size.X())*0.5, (h-size.Y())*0.5 - cy, size.X(), size.Y()
+}
+
 func (s *Select) updateExpandedTransform() {
 	data := s.SelectData()
 	layout := &data.list.layout
-	size := s.layout.PixelSize()
 	win := s.Base().Host().Window
 	w, h := float32(win.Width()), float32(win.Height())
-	pos := s.entity.Transform.WorldPosition()
+	sx, sy, sw, sh := s.Base().ScreenBounds()
 	menuHeight := s.rowHeight()*float32(min(len(data.options), selectMaxVisibleRows)) +
 		layout.Padding().Vertical() + layout.Border().Vertical()
-	x, y, width, height := selectPopupBounds(pos.X()+(w-size.X())*0.5, (h-size.Y())*0.5-pos.Y(),
-		size.X(), size.Y(), menuHeight, w, h)
+	x, y, width, height := selectPopupBounds(sx, sy, sw, sh, menuHeight, w, h)
 	layout.SetOffset(x, y)
 	layout.Scale(width, height)
 }

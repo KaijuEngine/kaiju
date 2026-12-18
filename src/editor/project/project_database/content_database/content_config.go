@@ -14,6 +14,7 @@ import (
 
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/textures"
 )
 
 // ContentConfig contains persistent metadata and the display fields derived
@@ -30,8 +31,9 @@ type ContentConfig struct {
 	Filter   string `json:"filter,omitempty"`
 
 	// Embedded textures and font variants share this source's manifest entry.
-	VariantTags map[string][]string `json:"variantTags,omitempty"`
-	Mesh        *MeshConfig         `json:"mesh,omitempty"`
+	VariantTags map[string][]string   `json:"variantTags,omitempty"`
+	Mesh        *MeshConfig           `json:"mesh,omitempty"`
+	Texture     *textures.TextureMeta `json:"texture,omitempty"`
 }
 
 func (c ContentConfig) variantTags(key string) klib.Set[string] {

@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/sprite_editor.css" />
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div id="spriteEditorModal" class="modal">
+		<div class="edPanelTitle modalHeader">
+			<span class="icon">&#xE3F4;</span>
+			<div class="modalTitle">{{.Title}}</div>
+			<div id="texDims" class="dimBadge">{{.Dimensions}}</div>
+			<div class="modeTabs">
+				<button id="tabNineSlice" class="tabBtn active" onclick="selectTabNineSlice">Nine-Slice</button>
+				<button id="tabSprites" class="tabBtn" onclick="selectTabSprites">Sprites</button>
+				<button id="tabAnimations" class="tabBtn" onclick="selectTabAnimations">Animations</button>
+			</div>
+			<button class="icon" onclick="clickCancel" title="Close">&#xE5CD;</button>
+		</div>
+
+		<div class="editorBody">
+			<div class="canvasPane">
+				<div class="canvasToolbar">
+					<button class="icon" onclick="zoomOut" title="Zoom out">&#xE900;</button>
+					<span id="zoomLabel" class="zoomLabel">100%</span>
+					<button class="icon" onclick="zoomIn" title="Zoom in">&#xE8FF;</button>
+					<button onclick="zoomFit" title="Fit texture to canvas">Fit</button>
+					<button id="bgToggleBtn" onclick="toggleCanvasBg" title="Toggle checkerboard or dark background">Checker</button>
+					<span class="toolbarSep"></span>
+					<button class="icon" onclick="clickUndo" title="Undo (Ctrl+Z)">&#xE166;</button>
+					<button class="icon" onclick="clickRedo" title="Redo (Ctrl+Y)">&#xE15A;</button>
+					<span class="toolbarSep"></span>
+					<label class="inlineCheck" title="Treat this texture as a 2D/3D Sprite or Sprite Atlas">
+						<input id="isSpriteCheck" type="checkbox" onchange="toggleIsSprite" />
+						<span>Sprite</span>
+					</label>
+					<span class="ppuLabel">PPU</span>
+					<input id="ppuInput" class="ppuInput" type="number" value="100" onchange="changePPU" onsubmit="changePPU" />
+				</div>
+				<div id="canvasViewport" class="canvasViewport">
+					<div id="canvasBg" class="canvasBg"></div>
+					<div id="canvasTex" class="canvasTex"></div>
+					<div id="spriteOverlay" class="spriteOverlay"></div>
+					<div id="marqueeWidthTag" class="dimTag">0</div>
+					<div id="marqueeHeightTag" class="dimTag">0</div>
+					<div id="sliceLineTop" class="sliceGuide horiz"></div>
+					<div id="sliceLineBottom" class="sliceGuide horiz"></div>
+					<div id="sliceLineLeft" class="sliceGuide vert"></div>
+					<div id="sliceLineRight" class="sliceGuide vert"></div>
+				</div>
+				<div id="canvasHint" class="canvasHint">Drag the 4 red slice lines to set nine-slice borders.</div>
+			</div>
+
+			<div class="inspectorPane">
+				<!-- Nine-Slice Tab -->
+				<div id="panelNineSlice" class="inspectorSection">
+					<div class="propertyHeading">Nine-Slice Setup</div>
+					<div id="sliceScopeRow" class="propertyRow">
+						<label>Target</label>
+						<select id="sliceScope" onchange="changeSliceScope">
+							<option value="texture" selected>Whole Texture</option>
+							<option value="sprite">Selected Sprite</option>
+						</select>
+					</div>
+					<div class="propertyRow">
+						<label>Enabled</label>
+						<input id="nsEnabled" type="checkbox" onchange="toggleNineSlice" />
+					</div>
+					<div class="propertyRow">
+						<label>Left / Right</label>
+						<div class="edVector">
+							<input id="nsLeft" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
+							<input id="nsRight" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
+						</div>
+					</div>
+					<div class="propertyRow">
+						<label>Top / Bottom</label>
+						<div class="edVector">
+							<input id="nsTop" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
+							<input id="nsBottom" type="number" value="0" onchange="changeNineSliceInput" onsubmit="changeNineSliceInput" />
+						</div>
+					</div>
+					<div class="propertyRow">
+						<label>Fill Center</label>
+						<input id="nsFill" type="checkbox" checked onchange="changeNineSliceInput" />
+					</div>
+					<div class="propertyRow">
+						<label>Edge Repeat</label>
+						<select id="nsRepeat" onchange="changeNineSliceInput">
+							<option value="stretch" selected>Stretch</option>
+							<option value="repeat">Repeat</option>
+							<option value="round">Round</option>
+							<option value="space">Space</option>
+						</select>
+					</div>
+					<div class="propertyHeading">Live Stretched Preview</div>
+					<div class="previewPresetRow">
+						<button id="nsPrevWide" class="active" onclick="previewWide">Wide</button>
+						<button id="nsPrevTall" onclick="previewTall">Tall</button>
+						<button id="nsPrevBox" onclick="previewBox">Box</button>
+					</div>
+					<div class="previewStage">
+						<div id="nineSlicePreview" class="nineSlicePreview"></div>
+					</div>
+					<div id="nsPreviewNote" class="helpText">Set any border > 0 px to preview nine-slicing.</div>
+				</div>
+
+				<!-- Sprites Tab -->
+				<div id="panelSprites" class="inspectorSection">
+					<div class="propertyHeading">Auto-Detect Sprites</div>
+					<div class="propertyRow">
+						<label>Detect By</label>
+						<select id="detectMode" onchange="changeDetectMode">
+							<option value="alpha" selected>Transparency (Alpha)</option>
+							<option value="color">Background Color</option>
+						</select>
+					</div>
+					<div id="detectAlphaRow" class="propertyRow">
+						<label>Alpha Min</label>
+						<input id="detectAlphaMin" type="number" value="1" />
+					</div>
+					<div id="detectColorRows" class="subGroup">
+						<div class="propertyRow">
+							<label>BG Color</label>
+							<button id="bgColorSwatch" class="edSwatch" onclick="toggleEyedropper" title="Click to pick background color from texture"></button>
+							<button id="eyedropperBtn" onclick="toggleEyedropper">Pick</button>
+						</div>
+						<div class="propertyRow">
+							<label>Auto Corner</label>
+							<input id="detectAutoCorner" type="checkbox" checked />
+						</div>
+						<div class="propertyRow">
+							<label>Tolerance</label>
+							<input id="detectTolerance" type="number" value="12" />
+						</div>
+					</div>
+					<div class="propertyRow">
+						<label>Merge / Min</label>
+						<div class="edVector">
+							<input id="detectMerge" type="number" value="0" title="Merge gap in pixels" />
+							<input id="detectMinSize" type="number" value="2" title="Minimum sprite size in pixels" />
+						</div>
+					</div>
+					<div class="actionRow">
+						<button class="primary fullBtn" onclick="runAutoDetect">Auto-Detect Sprites</button>
+					</div>
+
+					<div class="propertyHeading">Grid Slice</div>
+					<div class="propertyRow">
+						<label>Cols / Rows</label>
+						<div class="edVector">
+							<input id="gridCols" type="number" value="4" />
+							<input id="gridRows" type="number" value="1" />
+						</div>
+					</div>
+					<div class="propertyRow">
+						<label>Skip Empty</label>
+						<input id="gridSkipEmpty" type="checkbox" checked />
+						<button onclick="runGridSlice">Slice Grid</button>
+					</div>
+
+					<div class="propertyHeading">
+						<span id="spriteCountTitle">Sprites (0)</span>
+						<div style="display: flex; gap: 4px;">
+							<button id="joinSpritesBtn" class="miniBtn" onclick="joinSelectedSprites" title="Combine 2 or more selected sprites into one bounding box (J)">Join</button>
+							<button class="miniBtn" onclick="createClipFromSelected" title="Turn selected or all sprites into an animation clip">+ Clip</button>
+						</div>
+					</div>
+					<div id="spriteList" class="itemList">
+						<div id="spriteListRowTemplate" class="listRow" onclick="selectSpriteRow" ondblclick="dblClickSpriteRow">
+							<span class="rowName">sprite_0</span>
+							<span class="rowMeta">32x32</span>
+						</div>
+					</div>
+					<div id="spriteListPager" class="pagerRow">
+						<button class="miniBtn" onclick="spritePagePrev">&lt;</button>
+						<span id="spritePageLabel" class="rowMeta">1-30 / 30</span>
+						<button class="miniBtn" onclick="spritePageNext">&gt;</button>
+					</div>
+
+					<div id="selectedSpriteProps" class="subGroup">
+						<div class="propertyHeading">Selected Sprite</div>
+						<div class="propertyRow">
+							<label>Name</label>
+							<input id="spName" type="text" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+						</div>
+						<div class="propertyRow">
+							<label>X / Y</label>
+							<div class="edVector">
+								<input id="spX" type="number" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+								<input id="spY" type="number" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+							</div>
+						</div>
+						<div class="propertyRow">
+							<label>W / H</label>
+							<div class="edVector">
+								<input id="spW" type="number" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+								<input id="spH" type="number" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+							</div>
+						</div>
+						<div class="propertyRow">
+							<label>Pivot</label>
+							<div class="edVector">
+								<input id="spPivotX" type="number" value="0.5" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+								<input id="spPivotY" type="number" value="0.5" onchange="editSelectedSprite" onsubmit="editSelectedSprite" />
+							</div>
+						</div>
+						<div class="actionRow">
+							<button onclick="pivotCenter">Center</button>
+							<button onclick="pivotBottom">Bottom</button>
+							<button class="dangerBtn" onclick="deleteSelectedSprite" title="Delete selected sprite(s) (Delete)">Delete</button>
+						</div>
+					</div>
+				</div>
+
+				<!-- Animations Tab -->
+				<div id="panelAnimations" class="inspectorSection">
+					<div class="propertyHeading">
+						<span id="animCountTitle">Animation Clips (0)</span>
+						<button class="miniBtn" onclick="newAnimClip">+ New</button>
+					</div>
+					<div id="animList" class="itemList shortList">
+						<div id="animListRowTemplate" class="listRow" onclick="selectAnimRow">
+							<span class="rowName">idle</span>
+							<span class="rowMeta">4f</span>
+						</div>
+					</div>
+					<div id="selectedAnimProps" class="subGroup">
+						<div class="propertyHeading">Clip Settings</div>
+						<div class="propertyRow">
+							<label>Name</label>
+							<input id="animName" type="text" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
+						</div>
+						<div class="propertyRow">
+							<label>FPS</label>
+							<input id="animFPS" type="number" value="12" onchange="editSelectedAnim" onsubmit="editSelectedAnim" />
+						</div>
+						<div class="propertyRow">
+							<label>Loop</label>
+							<select id="animLoop" onchange="editSelectedAnim">
+								<option value="loop" selected>Loop</option>
+								<option value="once">Once</option>
+								<option value="pingpong">Ping-Pong</option>
+							</select>
+						</div>
+						<div class="propertyHeading">
+							<span>Preview</span>
+							<span id="animFrameLabel" class="rowMeta">0 / 0</span>
+							<button id="animPlayBtn" class="miniBtn" onclick="toggleAnimPlay">Pause</button>
+						</div>
+						<div class="previewStage smallStage">
+							<div id="animPreview" class="animPreview"></div>
+						</div>
+						<div class="propertyHeading">
+							<span>Frames</span>
+							<button class="miniBtn" onclick="addSelectedToAnim">+ Selected</button>
+							<button class="miniBtn" onclick="addAllToAnim">+ All</button>
+						</div>
+						<div id="animFrameList" class="itemList shortList">
+							<div id="animFrameRowTemplate" class="listRow">
+								<span class="rowName">sprite_0</span>
+								<button class="icon miniIcon" onclick="moveFrameUp" title="Move up">&#xE5CE;</button>
+								<button class="icon miniIcon" onclick="moveFrameDown" title="Move down">&#xE5CF;</button>
+								<button class="icon miniIcon" onclick="removeAnimFrame" title="Remove frame">&#xE5CD;</button>
+							</div>
+						</div>
+						<div class="actionRow">
+							<button class="dangerBtn fullBtn" onclick="deleteSelectedAnim">Delete Clip</button>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+
+		<div class="modalFooter">
+			<span id="statusText" class="statusText">Ready</span>
+			<button onclick="clickCancel">Cancel</button>
+			<button class="primary" onclick="clickSave">Save</button>
+		</div>
+	</div>
+</body>
+</html>

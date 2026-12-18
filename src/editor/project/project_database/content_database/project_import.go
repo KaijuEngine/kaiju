@@ -198,11 +198,13 @@ func validateImport(name string, data []byte) error {
 		if err != nil {
 			return err
 		}
-		if ext == ".jpg" {
-			ext = ".jpeg"
+		switch format {
+		case "png", "jpeg", "webp", "bmp":
+		default:
+			return errors.New("unsupported texture format")
 		}
-		if "."+format != ext || cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 64<<20 {
-			return errors.New("texture format mismatch or dimensions exceed 64 megapixels")
+		if cfg.Width <= 0 || cfg.Height <= 0 || int64(cfg.Width)*int64(cfg.Height) > 64<<20 {
+			return errors.New("texture dimensions exceed 64 megapixels")
 		}
 	case ".svg":
 		return validateStaticSVG(data)
