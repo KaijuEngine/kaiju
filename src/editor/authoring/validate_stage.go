@@ -108,6 +108,11 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		v.issue(loc, "component.version", "%v", err)
 		return
 	}
+	if key == "effect" {
+		if err := v.doc.validateEffect2D(b); err != nil {
+			v.issue(loc, "effect.invalid", "%v", err)
+		}
+	}
 	if key == "ui" {
 		if _, err := v.doc.Presentation(b); err != nil {
 			v.issue(loc, "ui.invalid", "%v", err)

@@ -21,14 +21,15 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
 )
 
 func init() { tests["tile-paint"] = integrationTilePaint }
 
 func integrationTilePaint(host *engine.Host) {
 	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
-	collision := op == "collision" && filepath.Base(root) == "Platformer"
-	if !filepath.IsAbs(root) || !collision && filepath.Base(root) != "Tiles" {
+	platformer := (op == "collision" || op == "diagnostics") && filepath.Base(root) == "Platformer"
+	if !filepath.IsAbs(root) || !platformer && filepath.Base(root) != "Tiles" {
 		panic("use TestScene2D/Tiles")
 	}
 	var stage, shelf *document.Document
@@ -127,8 +128,49 @@ func integrationTilePaint(host *engine.Host) {
 				}
 			}
 			switch op {
+			case "diagnostics":
+				check(platformer, "expected platformer fixture")
+				step(mode2D)
+				press := func(id string) {
+					e, ok := stage.GetElementById(id)
+					check(ok && e.UI.IsActive(), "missing "+id)
+					e.UI.ExecuteEvent(ui.EventTypeClick)
+				}
+				step(func() { press("dimensionToggle") })
+				step(func() { press("stageViewMode") })
+				step(func() {
+					row, ok := stage.GetElementById("viewMain-Diagnostic2D")
+					check(ok && !row.UI.IsActive(), "2D diagnostics in the 3D menu")
+					press("stageViewMode")
+				})
+				step(mode2D)
+				step(func() { press("stageViewMode") })
+				step(func() { press("viewMain-Diagnostic2D") })
+				step(func() { press("view2D-collision") })
+				run(`local r=kaiju.viewport.diagnostics_status()
+				assert(r.mode=="collision" and r.outlines>=2 and r.edges>=8,"missing collision outlines")`)
+				var detach func()
+				step(func() {
+					detach = host.Lights2D().Attach("test", false, func() (rendering.Light2D, bool) {
+						return rendering.Light2D{Kind: "point", Position: matrix.Vec2{}, Height: 2, Radius: 5, Color: matrix.Vec3{.2, .8, 1}}, true
+					})
+					move(0, 0)
+				})
+				for _, mode := range []string{"order", "overdraw", "geometry", "atlas", "batches", "lights", "off"} {
+					run(fmt.Sprintf(`kaiju.viewport.diagnostics{mode=%q}`, mode))
+					step(func() {})
+					run(fmt.Sprintf(`local r=kaiju.viewport.diagnostics_status()
+					assert(r.mode==%q and r.batches>=3 and #r.rows==r.batches, "batches "..r.batches)
+					assert(r.triangles>=86 and r.textures>=3 and r.coveredSamples>0 and r.peakCoverage>=2, "coverage "..r.peakCoverage.." triangles "..r.triangles.." textures "..r.textures)
+					assert(r.lights[1].id=="test" and r.lights[1].color[3]>0,"missing light")
+					assert(r.transparent>=3 and r.cursorBatches[1]>0,"missing alpha groups")
+					`, mode))
+					step(func() { takeScreenshotToFile(host, filepath.Join(root, "diagnostic-"+mode+".png")) })
+				}
+				step(detach)
+				run(`assert(kaiju.project.validate().valid)`)
 			case "collision":
-				check(collision, "expected platformer fixture")
+				check(platformer, "expected platformer fixture")
 				step(mode2D)
 				step(func() { selectEntity("Ground") })
 				setCollision := func(on bool) {

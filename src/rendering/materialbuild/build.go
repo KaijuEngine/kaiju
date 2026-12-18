@@ -60,8 +60,12 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 			data.ShaderPipeline = "pbr_opaque.shaderpipeline"
 		}
 	case "transparent":
-		data.RenderPass = "transparent.renderpass"
-		data.ShaderPipeline = "basic_transparent.shaderpipeline"
+		if program.UsesSprite() {
+			data.ShaderPipeline = "sprite_ordered.shaderpipeline"
+		} else {
+			data.RenderPass = "transparent.renderpass"
+			data.ShaderPipeline = "basic_transparent.shaderpipeline"
+		}
 	case "masked":
 		data.ShaderPipeline = "pbr_masked.shaderpipeline"
 	}

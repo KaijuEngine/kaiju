@@ -59,6 +59,7 @@ type StageWorkspace struct {
 	detailsUI        WorkspaceDetailsUI
 	stageViewport    stageWorkspaceStageViewport
 	viewMenu         stageViewMenu
+	diagnostic       diagnostics2D
 	DisplayPanel     viewport_display.Panel
 	tooltips         common_workspace.RowTooltips
 	cameraPreview    stageWorkspaceCameraPreview
@@ -304,6 +305,7 @@ func (w *StageWorkspace) Close() {
 	w.StopAudioPreview()
 	defer tracing.NewRegion("StageWorkspace.Close").End()
 	w.closeDiagnostics()
+	w.diagnostic.stop()
 	w.isOpen = false
 	w.contentUI.tooltip.Hide()
 	w.DisplayPanel.Close()
@@ -347,6 +349,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.stageViewport.applyLayout(w, area)
 		w.cameraPreview.updatePlacement(w)
 	}
+	w.drawDiagnostics2D(deltaTime)
 	w.UpdateLiveGame()
 	if w.UiMan.IsUpdateDisabled() || windowing.HasDragData() || w.IsBlurred {
 		w.stageView.CancelToolStroke()

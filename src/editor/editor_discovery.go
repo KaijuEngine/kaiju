@@ -113,8 +113,6 @@ func (l *liveAdapter) workspaceState() session.Args {
 	if id == "stage" || id == "lighting" {
 		_, _, w, h := ed.stageView.ViewportRect()
 		state["viewportReady"] = w > 0 && h > 0
-	}
-	if id == "stage" {
 		state["camera"], _ = l.cameraPreviewStatus()
 		state["cameraReady"] = ed.stageView.CameraPreviewRenderView() != nil
 	}

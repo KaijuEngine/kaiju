@@ -93,6 +93,7 @@ type ShaderDataCompiled struct {
 	drawInputs             []shaderDrawInput
 	samplesScene           bool
 	skyField               bool
+	spriteLights           bool
 	postField              bool
 }
 
@@ -197,6 +198,9 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 			l := &fragment.Layouts[i]
 			if l.isSkyField() {
 				compiled.skyField = true
+			}
+			if l.isSpriteLights() {
+				compiled.spriteLights = true
 			}
 			if l.isPostField() {
 				compiled.postField = true

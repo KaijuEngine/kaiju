@@ -149,6 +149,8 @@ func buildOperations() map[string]Operation {
 		return op
 	}
 	define("uv", "UV", "Primary mesh texture coordinates.", "", sig(UV)).stages(Vertex, Fragment).aliases("texcoord")
+	define("sprite_uv", "Sprite", "Convert atlas UV to sprite-local UV. Transparent graphs with this node use ordered blending and clamp texture samples to each frame.", "uv", sig(UV, UV)).stages(Fragment)
+	define("sprite_light", "Sprite", "2D illumination from a tangent-space normal texture sample and sorting layer.", "normal layer", sig(Color, Vec4, Float)).stages(Fragment).Requires = []Capability{Derivatives}
 	define("vertex_color", "Geometry", "Mesh vertex tint and opacity.", "", sig(Vec4)).stages(Vertex, Fragment)
 	define("srgb_to_linear", "Color", "Convert sRGB channels from a raw texture to linear RGB.", "rgb", sig(Color, Color))
 	define("normal", "Geometry", "World-space surface normal.", "", sig(WorldNormal)).stages(Vertex, Fragment)

@@ -86,6 +86,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuSnap":                {field("id", "string"), opt("targets", "string[]"), opt("edges", "boolean"), opt("centers", "boolean"), opt("guidesX", "number[]"), opt("guidesY", "number[]"), opt("grid", "number[]"), opt("degrees", "number"), opt("tolerance", "number"), opt("camera", "string"), opt("width", "integer"), opt("height", "integer")},
 		"KaijuFraming":             {field("camera", "string"), field("width", "integer"), field("height", "integer")},
 		"KaijuDisplayOptions":      {opt("viewDistance", "number"), opt("grid", "KaijuViewportGrid"), opt("markers", "KaijuViewportMarkers"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
+		"KaijuDiagnostics2D":       {field("mode", "'order'|'overdraw'|'batches'|'atlas'|'geometry'|'collision'|'lights'|'off'")},
 		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean"), opt("audio", "boolean")},
 		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
 		"KaijuViewportEnvironment": {opt("background", "'sky'|'neutral'|'custom'|'hidden'"), opt("color", "number[]"), opt("brightness", "number"), opt("fog", "boolean"), opt("shafts", "boolean"), opt("cameraEffects", "boolean"), opt("cameraPasses", "boolean")},
@@ -186,6 +187,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuTile":            {field("id", "string"), field("name", "string"), field("region", "string"), field("pivot", "number[]"), opt("offset", "number[]"), opt("allowRotate", "boolean"), opt("allowFlipX", "boolean"), opt("allowFlipY", "boolean"), opt("metadata", "table"), opt("collision", "string"), opt("terrain", "string"), opt("neighbors", "table"), opt("weight", "integer"), opt("clip", "string")},
 		"KaijuShape2D":         {field("kind", "'rectangle'|'circle'|'capsule'|'polygon'|'edge'|'chain'"), opt("center", "number[]"), opt("size", "number[]"), opt("radius", "number"), opt("height", "number"), opt("points", "number[][]")},
 		"KaijuQuery2D":         {opt("point", "number[]"), opt("from", "number[]"), opt("to", "number[]"), opt("min", "number[]"), opt("max", "number[]"), opt("tolerance", "number")},
+		"KaijuLighting2D":      {field("point", "number[]"), opt("layer", "integer"), opt("normal", "number[]")},
 		"KaijuTraceShape":      {field("id", "string"), opt("threshold", "integer"), opt("tolerance", "number")},
 		"KaijuTilePoint":       {field("x", "integer"), field("y", "integer")},
 		"KaijuTileCell":        {field("x", "integer"), field("y", "integer"), field("tile", "string"), opt("rotation", "integer"), opt("flipX", "boolean"), opt("flipY", "boolean")},
@@ -243,6 +245,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuStageBounds", "table", false
 		case "stage.query2d":
 			options, result, optional = "KaijuQuery2D", "table", false
+		case "stage.lighting2d":
+			options, result, optional = "KaijuLighting2D", "table", false
 		case "stage.trace_shape":
 			options, result, optional = "KaijuTraceShape", "table", false
 		case "stage.tile", "stage.connected_tiles":
@@ -323,7 +327,9 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result = "KaijuLighting", "table"
 		case "viewport.configure":
 			options, result, optional = "KaijuDisplayOptions", "table", false
-		case "viewport.display", "viewport.reset", "viewport.camera_status":
+		case "viewport.diagnostics":
+			options, result, optional = "KaijuDiagnostics2D", "boolean", false
+		case "viewport.display", "viewport.reset", "viewport.camera_status", "viewport.diagnostics_status":
 			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "render.environment":
 			options, result, optional = "KaijuEnvironment", "table", false

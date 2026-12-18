@@ -7,6 +7,10 @@
 
 flat layout(location = 2) out vec4 effect;
 flat layout(location = 3) out vec4 sheet;
+#ifdef VFX_ORDERED
+flat layout(location = 4) out vec4 spriteRect;
+layout(location = 5) out vec3 spritePosition;
+#endif
 #ifdef VFX_CINEMATIC
 #include "vfx_cinematic.glsl"
 #ifndef VFX_MOTION
@@ -182,6 +186,10 @@ void main() {
     }
 #ifdef VFX_CINEMATIC
     fragPos += transpose(mat3(view)) * (center.xyz - (view * vec4(model[0].xyz,1.)).xyz);
+#endif
+#ifdef VFX_ORDERED
+    spriteRect = Color;
+    spritePosition = model[0].xyz + transpose(mat3(view)) * (center.xyz - (view * vec4(model[0].xyz,1.)).xyz);
 #endif
     gl_Position = projection * center;
 }

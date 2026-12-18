@@ -139,6 +139,10 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 // Vertex shader layouts
 ////////////////////////////////////////////////////////////////////////////////
 
+#ifdef KAIJU_LIGHTING2D
+	#include "sprite_lighting.glsl"
+#endif
+
 #ifdef VERTEX_SHADER
 	#ifdef SKINNING
 		layout(set = 0, binding = 4) readonly buffer SkinnedSSBO {

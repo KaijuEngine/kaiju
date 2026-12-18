@@ -23,16 +23,17 @@ func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
 	common_workspace.CommonWorkspace
-	ed           editor_workspace.WorkspaceEditorInterface
-	base, config lighting.Config
-	undo, redo   []lighting.Config
-	stop         func()
-	delay        float64
-	invalid      bool
-	slots        [3]int
-	passIndex    int
-	tooltips     common_workspace.RowTooltips
-	DisplayPanel viewport_display.Panel
+	ed            editor_workspace.WorkspaceEditorInterface
+	base, config  lighting.Config
+	undo, redo    []lighting.Config
+	stop          func()
+	releaseCamera func()
+	delay         float64
+	invalid       bool
+	slots         [3]int
+	passIndex     int
+	tooltips      common_workspace.RowTooltips
+	DisplayPanel  viewport_display.Panel
 }
 
 func (*Workspace) ID() string                         { return "lighting" }
@@ -78,6 +79,13 @@ var numbers = []numberField{
 func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error {
 	w.ed = ed
 	callbacks := map[string]func(*document.Element){
+		"gameCamera": func(*document.Element) {
+			if width, _ := w.ed.StageView().CameraPreviewSize(); width == 0 {
+				w.PinGameCamera(640, 360)
+			} else {
+				w.PinGameCamera(0, 0)
+			}
+		},
 		"cameraPass":    func(e *document.Element) { w.cameraAction(e.Attribute("data-action"), e.Attribute("data-index")) },
 		"toggleDisplay": func(*document.Element) { w.DisplayPanel.Toggle(false) },
 		"preset":        func(e *document.Element) { p, _ := lighting.Preset(e.Attribute("data-preset")); w.change(p, false) },
@@ -110,6 +118,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	}
 	w.tooltips.Init(&w.UiMan)
 	w.tooltips.Bind(w.Doc, "propertyRow")
+	w.el("gameCameraImage").UI.Hide()
 	options := func(id string, labels, values []string) {
 		s := w.el(id).UI.ToSelect()
 		for i, label := range labels {
@@ -237,7 +246,11 @@ func (w *Workspace) Open() {
 	w.panel("sky")
 	v := w.ed.StageView()
 	v.SetViewportUI(w.el("view").UI)
+	w.releaseCamera = v.UseCameraPreview(nil)
+	v.PinCameraPreview(0, 0)
 	v.OpenLighting()
+	w.el("gameCameraImage").UI.Hide()
+	w.el("gameCamera").InnerLabel().SetText("Show game camera")
 	v.OnOpenDisplay = func() { w.DisplayPanel.Toggle(false) }
 	w.stop = w.Host.Window.GpuInstance.PrimaryDevice().ObserveGPUTiming()
 	w.undo = nil
@@ -291,6 +304,10 @@ func (w *Workspace) Close() {
 	v.PreviewLighting(w.config.Resolve(v.Manager().StageId(), runtime.GOOS), w.config.BakeFor(v.Manager().StageId(), runtime.GOOS))
 	v.SetViewportUI(nil)
 	v.Close()
+	if w.releaseCamera != nil {
+		w.releaseCamera()
+		w.releaseCamera = nil
+	}
 	w.CommonClose()
 }
 func (w *Workspace) Shutdown() {

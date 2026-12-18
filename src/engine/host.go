@@ -136,6 +136,7 @@ type Host struct {
 	assetDatabase               assets.Database
 	physics                     StagePhysics
 	physics2D                   physics2d.World
+	lights2D                    rendering.Lights2D
 	OnClose                     events.Event
 	CloseSignal                 chan struct{}
 	frameRateLimit              *time.Ticker
@@ -760,6 +761,7 @@ func (host *Host) Teardown() {
 	host.processDestroyedEntities()
 	host.physics.Destroy()
 	host.physics2D.Clear()
+	host.lights2D = rendering.Lights2D{}
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()

@@ -18,9 +18,12 @@ import (
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
+	"kaijuengine.com/engine/systems/visual2d/sprite"
+	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	body2d "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
 	shape "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
-	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	renderer "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
@@ -50,13 +53,36 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	s.FromMinimized(ss)
 	// A reachable sprite asset can still have a deleted region. Resolve each
 	// sheet once, including when hundreds of entities use the same artwork.
-	regions := make(map[string]map[string]bool)
+	sheets := make(map[string]visual2d.SpriteDocument)
+	materials := make(map[string]*rendering.MaterialData)
+	validateMaterial := func(id string, inputs sprite.Overrides) error {
+		if id == "" {
+			return nil
+		}
+		if reader == nil {
+			return fmt.Errorf("missing asset reader for sprite material %q", id)
+		}
+		if materials[id] == nil {
+			raw, err := reader.Read(id)
+			if err != nil {
+				return err
+			}
+			var m rendering.MaterialData
+			if err = json.Unmarshal(raw, &m); err != nil {
+				return err
+			}
+			materials[id] = &m
+		}
+		return inputs.ValidateMaterial(materials[id])
+	}
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription, parentGrid bool) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription, parentGrid bool) error {
 		hasGrid, hasLayer := false, false
 		var tileCollider *grid.TileColliderEntityData
 		var region *shape.ShapeEntityData
 		var body *body2d.BodyEntityData
+		var light *light2d.Light2DEntityData
+		var caster *light2d.Occluder2DEntityData
 		var tileDoc visual2d.SpriteDocument
 		var tileCells tilemap.Cells
 		for _, binding := range desc.DataBinding {
@@ -81,6 +107,25 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 					return fmt.Errorf("stage %q entity %q has multiple bodies", s.Id, desc.Id)
 				}
 				body = data
+			case *light2d.Light2DEntityData:
+				if light != nil {
+					return fmt.Errorf("stage %q entity %q has multiple 2D lights", s.Id, desc.Id)
+				}
+				light = data
+			case *light2d.Occluder2DEntityData:
+				if caster != nil {
+					return fmt.Errorf("stage %q entity %q has multiple 2D occluders", s.Id, desc.Id)
+				}
+				caster = data
+			case *effect.EffectEntityData:
+				if data.Ordered2D {
+					if reader == nil {
+						return fmt.Errorf("missing asset reader for effect %q", data.Id)
+					}
+					if err := data.Validate2D(reader.Read); err != nil {
+						return fmt.Errorf("stage %q entity %q effect: %w", s.Id, desc.Id, err)
+					}
+				}
 			case *grid.GridEntityData:
 				if hasGrid {
 					return fmt.Errorf("stage %q entity %q has multiple grids", s.Id, desc.Id)
@@ -109,30 +154,58 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 				if err != nil {
 					return fmt.Errorf("stage %q entity %q tile layer: %w", s.Id, desc.Id, err)
 				}
+				inputs, err := data.Overrides(tileDoc)
+				if err == nil {
+					err = validateMaterial(string(data.Material), inputs)
+				}
+				if err != nil {
+					return fmt.Errorf("stage %q entity %q tile material: %w", s.Id, desc.Id, err)
+				}
 				hasLayer = true
-			}
-			if data, ok := de.BoundData.(*sprite.SpriteRendererEntityData); ok && data.Sprite != "" {
+			case *renderer.SpriteRendererEntityData:
 				id := string(data.Sprite)
-				if regions[id] == nil {
+				doc, ok := sheets[id]
+				if !ok && id != "" {
 					if reader == nil {
 						return fmt.Errorf("missing asset reader for sprite %q", id)
 					}
-					doc, err := data.Source(reader.Read)
+					var err error
+					doc, err = data.Source(reader.Read)
 					if err != nil {
 						return fmt.Errorf("stage %q entity %q sprite %q: %w", s.Id, desc.Id, id, err)
 					}
-					regions[id] = make(map[string]bool, len(doc.Regions))
-					for _, region := range doc.Regions {
-						regions[id][region.ID] = true
+					sheets[id] = doc
+				}
+				if id != "" {
+					switch {
+					case data.Clip != "":
+						if _, ok := doc.Clip(data.Clip); !ok {
+							return fmt.Errorf("stage %q entity %q sprite %q: missing clip %q", s.Id, desc.Id, id, data.Clip)
+						}
+					case data.Region == "" && len(doc.Layers) > 0:
+						if _, err := doc.ResolveLayers(data.Variation, data.Layer); err != nil {
+							return fmt.Errorf("stage %q entity %q sprite %q: %w", s.Id, desc.Id, id, err)
+						}
+					case data.Region != "" || len(doc.Regions) != 1:
+						if _, ok := doc.Region(data.Region); !ok {
+							return fmt.Errorf("stage %q entity %q sprite %q: missing region %q", s.Id, desc.Id, id, data.Region)
+						}
 					}
 				}
-				if !regions[id][data.Region] && !(data.Region == "" && len(regions[id]) == 1) {
-					return fmt.Errorf("stage %q entity %q sprite %q: missing region %q", s.Id, desc.Id, id, data.Region)
+				inputs, err := data.Overrides(doc)
+				if err == nil {
+					err = validateMaterial(string(data.Material), inputs)
+				}
+				if err != nil {
+					return fmt.Errorf("stage %q entity %q sprite material: %w", s.Id, desc.Id, err)
 				}
 			}
 			desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
 		}
 		if err := ValidateShapes(region, body, tileCollider != nil); err != nil {
+			return fmt.Errorf("stage %q entity %q: %w", s.Id, desc.Id, err)
+		}
+		if err := light2d.Validate(light, caster, region); err != nil {
 			return fmt.Errorf("stage %q entity %q: %w", s.Id, desc.Id, err)
 		}
 		if tileCollider != nil {

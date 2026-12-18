@@ -41,6 +41,7 @@ type Schema struct {
 	Classes           map[string][]Field `json:"classes,omitempty"`
 	Example           string             `json:"example,omitempty"`
 	RequiredWorkspace string             `json:"requiredWorkspace,omitempty"`
+	Workspaces        []string           `json:"workspaces,omitempty"`
 	Undoable          bool               `json:"undoable"`
 	Async             bool               `json:"async"`
 }

@@ -23,6 +23,7 @@ import (
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	body2d "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
@@ -51,6 +52,8 @@ var componentTypes = map[string]engine.EntityData{
 	"tileCollider":     grid.TileColliderEntityData{},
 	"shape2d":          shape.ShapeEntityData{},
 	"body2d":           body2d.BodyEntityData{},
+	"light2d":          light2d.Light2DEntityData{},
+	"occluder2d":       light2d.Occluder2DEntityData{},
 	"sequence":         seqdata.SequenceEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
 	"sound":            audio.PlaySoundEntityData{},
@@ -154,7 +157,7 @@ func StageKindSpec(name string) (args, error) {
 		spec["schema"] = schema
 		spec["fields"] = componentFields(name, binding.Fields)
 		switch name {
-		case "body2d":
+		case "body2d", "occluder2d":
 			spec["required"] = []string{"components.shape2d"}
 		case "tileCollider":
 			spec["required"] = []string{"parent", "components.tileLayer.Tileset"}
@@ -279,11 +282,12 @@ func (d *Document) editComponents(e *entity, a args) error {
 			if !ok || value == nil {
 				return fmt.Errorf("invalid field %s.%s", name, key)
 			}
-			if schema.ID == effect.BindingKey() && key == "Parameters" {
+			if schema.ID == effect.BindingKey() && key == "Parameters" ||
+				(schema.ID == spritedata.BindingKey() || schema.ID == grid.LayerBindingKey()) && (key == "MaterialParameters" || key == "MaterialResponses") {
 				if table, ok := value.(args); ok {
 					data, err := json.Marshal(table)
 					if err != nil {
-						return fmt.Errorf("effect.Parameters: %w", err)
+						return fmt.Errorf("%s.%s: %w", name, key, err)
 					}
 					value = string(data)
 				}
@@ -309,6 +313,9 @@ func (d *Document) editComponents(e *entity, a args) error {
 			}
 		}
 		if schema.ID == effect.BindingKey() {
+			if err := d.validateEffect2D(binding); err != nil {
+				return fmt.Errorf("effect: %w", err)
+			}
 			if raw, _ := binding.Fields["Parameters"].(string); raw != "" && raw != "{}" {
 				id, _ := binding.Fields["Id"].(content_id.Effect)
 				draft, err := openVFX(d, "", string(id))

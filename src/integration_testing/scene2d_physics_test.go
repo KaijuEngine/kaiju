@@ -88,5 +88,7 @@ func checkPhysics2D(t *testing.T, root, scripts string, run func(string, ...stri
 	if scene == "Platformer" {
 		run("collision", "-integrationtest=tile-paint")
 		run("", "validate", "--project", root)
+		run("diagnostics", "-integrationtest=tile-paint")
+		run("", "validate", "--project", root)
 	}
 }

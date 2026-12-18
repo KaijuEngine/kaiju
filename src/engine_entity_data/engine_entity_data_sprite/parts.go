@@ -59,6 +59,7 @@ func (d SpriteRendererEntityData) Parts(doc visual2d.SpriteDocument, dimensions 
 	parts := make([]sprite.Part, 0, len(layers))
 	for _, layer := range layers {
 		part := base
+		part.Layer = layer.ID
 		if layer.Texture != "" {
 			part.Texture = layer.Texture
 		}

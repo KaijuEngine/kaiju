@@ -67,7 +67,7 @@ func (b *batch) captureTargets(state Args) Args {
 	add("editor", "settle", true, "")
 	add("window", "settle", true, "")
 	add("viewport", "settle", state["viewportReady"] == true, "Open Stage or Lighting with a visible viewport.")["workspaces"] = []string{"stage", "lighting"}
-	add("camera_preview", "settle", state["cameraReady"] == true, "Select a Stage camera or call kaiju.viewport.camera{width=1280,height=720}.")["workspaces"] = []string{"stage"}
+	add("camera_preview", "settle", state["cameraReady"] == true, "Select a Stage camera or call kaiju.viewport.camera{width=1280,height=720}.")["workspaces"] = []string{"stage", "lighting"}
 	studio := add("studio", "settle revision overdraw states", state["workspace"] == "material" && state["previewReady"] == true, "Use material.preview and wait for a live preview. Dimensions come from the view. See responseSheet for offscreen captures with states.")
 	studio["workspaces"] = []string{"material"}
 	studio["responseSheet"] = responseSheet

@@ -12,6 +12,27 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
+// PinGameCamera uses the same main-camera projection and render target as
+// Stage. Keep the larger Lighting viewport available for spatial edits.
+func (w *Workspace) PinGameCamera(width, height int) bool {
+	v := w.ed.StageView()
+	img := w.el("gameCameraImage").UI
+	if width == 0 && height == 0 {
+		v.SetCameraPreviewUI(nil)
+		img.Hide()
+		w.el("gameCamera").InnerLabel().SetText("Show game camera")
+		return v.PinCameraPreview(0, 0)
+	}
+	if width < 64 || height < 64 || width > 4096 || height > 4096 {
+		return false
+	}
+	v.SetCameraPreviewUI(img)
+	scale := min(320/float32(width), 220/float32(height)) * w.Host.UIScale()
+	img.Layout().Scale(float32(width)*scale, float32(height)*scale)
+	w.el("gameCamera").InnerLabel().SetText("Hide game camera")
+	return v.PinCameraPreview(width, height)
+}
+
 func (w *Workspace) refreshPasses(post lighting.Post) {
 	stack := &post.Passes
 	n := stack.Len()

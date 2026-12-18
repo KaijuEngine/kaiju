@@ -31,6 +31,7 @@ import (
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/matrix"
@@ -303,6 +304,7 @@ func RunProductionWorker() error {
 	var markerKinds map[string]markers.Kind
 	if r.Display != nil && r.Display.Helpers && r.Display.Markers.Enabled {
 		markerKinds = map[string]markers.Kind{lights.BindingKey(): markers.Light,
+			light2d.BindingKey():    markers.Light,
 			cameraData.BindingKey(): markers.Camera, effectData.BindingKey(): markers.Effect,
 			audioData.SoundBindingKey(): markers.Sound, audioData.MusicBindingKey(): markers.Music}
 	}
@@ -316,6 +318,9 @@ func RunProductionWorker() error {
 			e.Transform.SetPosition(s.Position)
 			e.Transform.SetRotation(s.Rotation)
 			e.Transform.SetScale(s.Scale)
+			if err := d.AttachLights2D(host.Lights2D(), s, &e.Transform); err != nil {
+				return fmt.Errorf("2D lighting %s: %w", s.Name, err)
+			}
 			if s.Mesh != "" {
 				if _, err := stages.SetupEntityFromDescription(e, host, s); err != nil {
 					return fmt.Errorf("%s: %w", s.Name, err)
@@ -333,6 +338,17 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == effectData.BindingKey() {
+					settings, err := d.EffectSettings(b)
+					if err != nil {
+						return err
+					}
+					if settings.Ordered2D {
+						if err := settings.Attach(e, host, string(s.Id)); err != nil {
+							return fmt.Errorf("effect %s: %w", s.Name, err)
+						}
+					}
+				}
 				if b.RegistraionKey == grid.GridBindingKey() {
 					g, err := d.GridSettings(b)
 					if err != nil {

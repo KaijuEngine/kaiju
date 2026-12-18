@@ -82,6 +82,10 @@ func ReserveGPU(host *engine.Host, p *vfx.Plan, count int) (*Pool, error) {
 }
 
 func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget Budget) (*Pool, error) {
+	return reserveDraws(host, p, count, gpuMinCapacity, budget, nil)
+}
+
+func reserveDraws(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget Budget, ordered *orderedSource) (*Pool, error) {
 	if p == nil || p.RenderCapacity() == 0 || count <= 0 || count > vfx.MaxParticles/p.RenderCapacity() {
 		return nil, fmt.Errorf("invalid effect or pool capacity exceeds %d sprites", vfx.MaxParticles)
 	}
@@ -101,7 +105,9 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		}
 		c := p.Cinematic(i)
 		id := effectMaterial(c, p.Additive(i), p.Distortion(i), budget.Overdraw)
-		if !p.Additive(i) && !p.Distortion(i) && !budget.Overdraw {
+		if ordered != nil {
+			id = assets.MaterialDefinitionVFXOrdered
+		} else if !p.Additive(i) && !p.Distortion(i) && !budget.Overdraw {
 			id = weightedVFXMaterial(base, p, i, budget, id)
 		}
 		mat, err := host.MaterialCache().Material(id)
@@ -121,7 +127,12 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 		} else {
 			mesh = roundMesh(host.MeshCache())
 		}
-		tex, err := effectTexture(host.TextureCache(), p.Texture(i), p.RGBATexture(i))
+		var tex *rendering.Texture
+		if ordered != nil && ordered.texture != nil && p.RGBATexture(i) {
+			tex, mesh = ordered.texture, ordered.mesh
+		} else {
+			tex, err = effectTexture(host.TextureCache(), p.Texture(i), p.RGBATexture(i))
+		}
 		if err != nil {
 			return nil, fmt.Errorf("layer %q: %w", p.LayerName(i), err)
 		}
@@ -156,6 +167,11 @@ func reserve(host *engine.Host, p *vfx.Plan, count, gpuMinCapacity int, budget B
 			}
 		}
 		draws[i] = rendering.Drawing{Mesh: mesh, Material: mat.CreateInstance(maps), Layer: budget.RenderLayer, SkipShadows: true}
+		if ordered != nil {
+			order := ordered.order
+			order.Part = i
+			draws[i].Order = &order
+		}
 	}
 	supported := false
 	if gpuMinCapacity > 0 && p.HasGPULayers(count, gpuMinCapacity) {

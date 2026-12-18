@@ -13,6 +13,7 @@ import (
 
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
@@ -25,6 +26,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -73,6 +75,9 @@ func (w *StageWorkspace) CreateNewEntity() (*editor_stage_manager.StageEntity, b
 
 func (w *StageWorkspace) CreateNewLight() (*editor_stage_manager.StageEntity, bool) {
 	defer tracing.NewRegion("StageWorkspace.CreateNewLight").End()
+	if w.stageView.Camera().Mode() == editor_controls.EditorCameraMode2d {
+		return w.createDataBoundEntity("Light 2D", light2d.BindingKey())
+	}
 	return w.createDataBoundEntity("Light", engine_entity_data_light.BindingKey())
 }
 

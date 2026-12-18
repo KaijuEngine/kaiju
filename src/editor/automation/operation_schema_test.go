@@ -63,7 +63,10 @@ func TestOperationDiscovery(t *testing.T) {
 			if mode == "editor" {
 				run(t, h, `
      assert(kaiju.describe("actions.run").schema.async)
-     assert(kaiju.describe("viewport.camera").schema.requiredWorkspace=="stage")
+     local workspaces=kaiju.describe("viewport.camera").schema.workspaces
+     assert(workspaces[1]=="stage" and workspaces[2]=="lighting")
+     assert(kaiju.describe("viewport.diagnostics").schema.requiredWorkspace=="stage")
+     assert(kaiju.describe("viewport.diagnostics_status").schema.resultFields[2].name=="batches")
      assert(kaiju.describe("playtest.results").schema.parameters[1].name=="jobId")
     `)
 			}

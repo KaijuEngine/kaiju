@@ -8,6 +8,39 @@ import (
 	"kaijuengine.com/editor/authoring"
 )
 
+func Test2DCameraPassEdits(t *testing.T) {
+	// The editor adapter is exercised in the live rendering2d test.
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `local r=kaiju.render
+ r.configure{post={exposure=.75,bloom=.15,passes={{id="a",effect="blur",disabled=true}}}}
+ local p=r.settings().effective.post.passes
+ for _,effect in ipairs({"grade","bloom","vignette","filmGrain","pixelate","transition"}) do
+     table.insert(p,{id=effect,effect=effect})
+ end
+ r.configure{post={passes=p}}
+ local saved=r.settings().effective.post
+ local stack=saved.passes
+ assert(#stack==7 and stack[1].disabled and stack[1].id=="a")
+ assert(stack[2].params.contrast==1 and stack[3].params.radius==5)
+ stack[7].params.progress=.6
+ stack[7].params.wipe=1
+ stack[7].params.angle=90
+ stack[6],stack[5]=stack[5],stack[6]
+ r.configure{post={passes=stack}}
+ local after=r.settings().effective.post
+ assert(after.exposure==.75 and math.abs(after.bloom-.15)<.001)
+ assert(after.passes[6].effect=="filmGrain" and after.passes[5].effect=="pixelate")
+ assert(after.passes[7].params.angle==90 and after.passes[1].disabled)`)
+	for _, invalid := range []string{"transition", "grade", "vignette", "bloom"} {
+		raw, _ := json.Marshal(Args{"script": "kaiju.render.configure{post={passes={{id='x',effect='" + invalid + "',params={progress=2}}}}}"})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Fatal("accepted invalid " + invalid)
+		}
+	}
+	run(t, h, `assert(#kaiju.render.settings().effective.post.passes==7)`)
+}
+
 func TestCameraPassExample(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()

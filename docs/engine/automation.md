@@ -12,7 +12,7 @@ Use **Material Studio** first for surface shaders, including toon shading. Keep 
 
 [Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose **Pin preview 16:9** or **Pin preview 4:3**. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.
 
-With Stage open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.
+With Stage or Lighting open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.
 
 ```sh
 kaiju eval "kaiju.viewport.camera{width=1280,height=720}" --attach

@@ -16,6 +16,7 @@ import (
 type effectPreview struct {
 	manager    *editor_stage_manager.StageManager
 	id         content_id.Effect
+	settings   engine_entity_data_effect.EffectEntityData
 	parameters string
 	plan       *vfx.Plan
 	playback   *effects.Playback
@@ -60,7 +61,15 @@ func (r *effectRenderer) Update(host *engine.Host, e *editor_stage_manager.Stage
 	}
 	id, _ := d.FieldValueByName("Id").(content_id.Effect)
 	parameters, _ := d.FieldValueByName("Parameters").(string)
-	if id == preview.id {
+	var settings engine_entity_data_effect.EffectEntityData
+	settings.Ordered2D, _ = d.FieldValueByName("Ordered2D").(bool)
+	if settings.Ordered2D {
+		settings.SortingLayer, _ = d.FieldValueByName("SortingLayer").(int32)
+		settings.Order, _ = d.FieldValueByName("Order").(int32)
+		settings.Sprite, _ = d.FieldValueByName("Sprite").(content_id.Sprite)
+		settings.Region, _ = d.FieldValueByName("Region").(string)
+	}
+	if id == preview.id && settings == preview.settings {
 		// Attachment already tracks the transform. Keep live particles when
 		// editing controls, including when undoing the last override.
 		if preview.playback != nil && parameters != preview.parameters {
@@ -81,7 +90,7 @@ func (r *effectRenderer) Update(host *engine.Host, e *editor_stage_manager.Stage
 			return
 		}
 	}
-	preview.replace(host, e, id, parameters, plan)
+	preview.replace(host, e, id, parameters, plan, settings)
 }
 
 // ReloadEffects updates both newly placed and restored entities. Compile the
@@ -103,15 +112,15 @@ func ReloadEffects(host *engine.Host, m *editor_stage_manager.StageManager, id c
 				return
 			}
 		}
-		preview.replace(host, e, id, preview.parameters, plan)
+		preview.replace(host, e, id, preview.parameters, plan, preview.settings)
 	}
 }
 
-func (preview *effectPreview) replace(host *engine.Host, e *editor_stage_manager.StageEntity, id content_id.Effect, parameters string, plan *vfx.Plan) {
+func (preview *effectPreview) replace(host *engine.Host, e *editor_stage_manager.StageEntity, id content_id.Effect, parameters string, plan *vfx.Plan, settings engine_entity_data_effect.EffectEntityData) {
 	var next *effects.Playback
 	if plan != nil {
 		var err error
-		next, err = effects.New(host, plan)
+		next, err = settings.NewPlayback(host, plan, string(e.Id()))
 		if err != nil {
 			slog.Error("previewing effect", "id", id, "error", err)
 			return
@@ -123,6 +132,7 @@ func (preview *effectPreview) replace(host *engine.Host, e *editor_stage_manager
 		preview.playback.Close()
 	}
 	preview.id = id
+	preview.settings = settings
 	preview.plan = plan
 	preview.parameters = parameters
 	preview.playback = next

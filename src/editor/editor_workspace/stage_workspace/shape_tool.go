@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine/systems/shape2d"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	body "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
 	shape "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
@@ -161,6 +162,10 @@ func (t *shapeTool) edit() *shapeEdit {
 func (t *shapeTool) commit(s shape2d.Shape, h *shapeEdit) bool {
 	// Keep incompatible edits out of history, including a traced concave
 	// silhouette on a dynamic body.
+	if lights := t.e.DataBindingsByKey(light2d.BindingKey()); len(lights) == 1 && lights[0].FieldValueByName("Kind") == "polygon" && s.Kind != "polygon" {
+		t.status("A polygon light needs a polygon shape. Change the light kind first.")
+		return false
+	}
 	var err error
 	if bindings := t.e.DataBindingsByKey(body.BindingKey()); len(bindings) == 1 {
 		err = shapeSettings[body.BodyEntityData](bindings[0]).ValidateShape(s)

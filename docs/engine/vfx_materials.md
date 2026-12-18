@@ -10,6 +10,36 @@ frame as each particle ages, while its color, brightness and size follow
 the layer's curves. Pick **Glass orb** under **Texture** to replace the
 flames with bubbles. The editor updates the frame layout in the same edit.
 
+## Sort an effect with sprites
+
+Select the effect entity in Stage and enable **Ordered 2D** in Details.
+**Sorting Layer** and **Order** work like the corresponding fields on
+sprites and tile layers. The effect's layers draw in document order.
+Keep the underlying asset editable in VFX. The effect still controls
+particle motion, color and size curves, flipbook timing and ribbon history.
+
+To sample a particular patch of artwork, set **Sprite** to a Sprite Studio
+document and **Region** to its stable region ID. The rectangle supplies the
+texture for each sprite layer. With a flipbook, the columns and rows must
+divide the region evenly. Both fields can stay empty to use each layer's
+original texture. Changing the Stage override leaves the effect file intact.
+
+```lua
+local lamp=kaiju.sprite.open{id="Content/Lights.sprite"}
+local s=kaiju.stage.current()
+s:create("effect",{name="Beacon",fields={
+    Id=kaiju.assets.get("Content/Beacon.vfx").id,
+    Ordered2D=true,SortingLayer=3,Order=4,
+    Sprite=lamp.id,Region=lamp.document.regions[2].id}})
+```
+
+Ordered layers use source-over alpha and the world depth test. Pick the
+ordinary 3D path for additive or weighted blending, soft depth fades,
+distortion, projected decals, mesh particles or cinematic surfaces. For
+direct playback in Go use `effects.New2D` with an `effects.SpriteOptions`
+value. Set `Order.Entity` to a stable tie breaker. The ordered path uses
+a fixed drawing order for the playback.
+
 ## Choose a material
 
 | Appearance setting | Result | Starting point |

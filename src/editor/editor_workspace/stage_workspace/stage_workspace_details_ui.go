@@ -35,6 +35,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -580,12 +581,15 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(i))
 		fields[i].SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 		field := g.Fields[i].Schema
-		if field.Hidden || (g.Gen.RegisterKey == sequence.BindingKey && field.Name == "Sequence") {
+		if field.Hidden || (g.Gen.RegisterKey == sequence.BindingKey && field.Name == "Sequence") || hideLight2DField(g, field.Name) {
 			fields[i].UI.Hide()
 			continue
 		}
 		dui.bindProperty(fields[i], componentHelp(g, field))
 		optionsSelect := field.Options
+		if g.Gen.RegisterKey == light2d.BindingKey() && field.Name == "Kind" {
+			optionsSelect = []string{"global", "point", "cone", "polygon"}
+		}
 		if field.OptionsSource == "animations" {
 			optionsSelect = dui.selectAnimationNames(g)
 		}
@@ -1251,9 +1255,14 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 				return true
 			}
 			v := reflect.ValueOf(target.BoundData).Elem().Field(target.Fields[idx].Idx)
+			rebuildLight := target.Gen.RegisterKey == light2d.BindingKey() && (target.Fields[idx].Name == "Kind" || target.Fields[idx].Name == "Shadows")
 			h.ValueChangeProcedure = func(newVal reflect.Value) {
 				v.Set(newVal)
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
+				if rebuildLight {
+					dui.reload()
+					return
+				}
 				if reload, ok := dui.TargetedElementValueReload[v]; ok {
 					reload()
 				} else {
@@ -1265,6 +1274,9 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
 				success = true
 				h.To = v.Interface()
+				if rebuildLight {
+					dui.reload()
+				}
 			}
 		}
 	}
@@ -1274,6 +1286,24 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 		}
 	}
 	return success
+}
+
+func hideLight2DField(g *entity_data_binding.EntityDataEntry, name string) bool {
+	if g.Gen.RegisterKey != light2d.BindingKey() {
+		return false
+	}
+	kind := g.FieldValueByName("Kind")
+	switch name {
+	case "Radius":
+		return kind != "point" && kind != "cone"
+	case "Height", "Shadows":
+		return kind == "global"
+	case "Angle":
+		return kind != "cone"
+	case "Softness":
+		return kind == "global" || g.FieldValueByName("Shadows") != true
+	}
+	return false
 }
 
 func reflectAssignChanges(e *document.Element, v reflect.Value) bool {

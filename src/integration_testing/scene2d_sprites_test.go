@@ -27,7 +27,7 @@ func spriteSources(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 	}
-	if filepath.Base(root) == "Illustration" {
+	if filepath.Base(root) == "Illustration" || filepath.Base(root) == "LitHarbor" {
 		illustratedSources(save)
 	} else {
 		pixelSources(save)

@@ -109,7 +109,18 @@ func (p Program) RendererLayout() (RendererLayout, error) {
 		}
 	}
 	// Reordering expressions never changes which asset a slot samples.
+	sprite := p.UsesSprite()
 	slices.SortFunc(layout.Samplers, func(a, b RendererSampler) int {
+		// The Sprite Renderer replaces slot zero with the current frame.
+		// Adding a companion map such as "ao" must not redirect that binding.
+		if sprite && a.Texture.Name != b.Texture.Name {
+			if a.Texture.Name == "baseMap" {
+				return -1
+			}
+			if b.Texture.Name == "baseMap" {
+				return 1
+			}
+		}
 		return cmp.Or(cmp.Compare(a.Texture.Name, b.Texture.Name), cmp.Compare(a.Sampler.Name, b.Sampler.Name))
 	})
 	return layout, nil

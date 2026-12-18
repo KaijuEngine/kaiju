@@ -32,6 +32,7 @@ func stageViewPages() []viewMenuPage {
 	main := viewMenuPage{"viewMain", []viewMenuRow{
 		{"Shaded", "Shaded", "\uE40A", tint, "View mode", "Draw surfaces with their materials and lighting. Hover to preview and click to keep this view."},
 		{"Wireframe", "Wireframe", "\uE53B", tint, "", "Show mesh triangle edges in place of filled surfaces. Hover to preview and click to keep this view."},
+		{"Diagnostic2D", "2D diagnostics", "\uE24B", tint, "", "Inspect this pane's order, overlap, geometry, collision, textures and lighting."},
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, "", "Inspect how virtualized meshes are divided, streamed and selected for drawing."},
 		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
 		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
@@ -67,7 +68,12 @@ func stageViewPages() []viewMenuPage {
 		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, "", "Match the Stage view to the camera pose from the running game."},
 		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, "", "Close the live preview and return to the Stage viewport."},
 	}}
-	return []viewMenuPage{main, geometry, live}
+	flat := viewMenuPage{"view2D", []viewMenuRow{
+		{"Back", "2D diagnostics", "\uE5CB", tint, "", "Return to the main view menu."},
+		{"off", "Off", "\uE042", tint, "Overlay", "Hide 2D diagnostics without changing the camera."},
+	}}
+	flat.Rows = append(flat.Rows, diagnosticModes...)
+	return []viewMenuPage{main, geometry, live, flat}
 }
 
 type stageViewMenu struct {
@@ -121,6 +127,14 @@ func (w *StageWorkspace) showViewPage(id string) {
 	}
 	m.page = w.viewElement(id)
 	m.rows = w.Doc.GetElementsByGroup(id)
+	if id == "viewMain" {
+		is2D := w.stageView.ViewportLabel(m.kind) == "2D"
+		row := w.viewElement("viewMain-Diagnostic2D")
+		row.UI.SetVisibility(is2D)
+		if !is2D {
+			m.rows = slices.DeleteFunc(slices.Clone(m.rows), func(e *document.Element) bool { return e == row })
+		}
+	}
 	m.focus = nil
 	m.page.UI.Show()
 	w.viewElement("modeCamera").InnerLabel().SetText(w.stageView.ViewportLabel(m.kind))
@@ -156,6 +170,10 @@ func (w *StageWorkspace) updateViewToolbar(active func(*document.Element, bool))
 		mode, vm = w.viewMenu.saved, w.viewMenu.savedView
 	}
 	name := viewModeName(mode, vm)
+	shaded := name == "Shaded"
+	if kind == w.diagnostic.pane && w.diagnostic.mode != "" {
+		name = diagnosticTitle(w.diagnostic.mode)
+	}
 	glyph := "\uE86B"
 	switch name {
 	case "Shaded":
@@ -179,8 +197,8 @@ func (w *StageWorkspace) updateViewToolbar(active func(*document.Element, bool))
 	}
 	compare := w.viewElement("stageCompare")
 	active(compare, o.compare)
-	if compare.HasClass("muted") != (name == "Shaded") {
-		if name == "Shaded" {
+	if compare.HasClass("muted") != shaded {
+		if shaded {
 			w.Doc.SetElementClasses(compare, "icon", "muted")
 		} else {
 			w.Doc.SetElementClasses(compare, "icon")
@@ -200,6 +218,12 @@ func (w *StageWorkspace) styleViewMenu() {
 	}
 	o := w.stageViewport.geometry[m.kind]
 	selected := viewModeName(m.saved, m.savedView)
+	if m.page == w.viewElement("view2D") {
+		selected = "off"
+		if m.kind == w.diagnostic.pane && w.diagnostic.mode != "" {
+			selected = w.diagnostic.mode
+		}
+	}
 	classes := []string{"viewMenu"}
 	if w.hideDetails || w.maximized {
 		classes = append(classes, "noDetails")
@@ -214,6 +238,11 @@ func (w *StageWorkspace) styleViewMenu() {
 		classes := []string{"viewRow"}
 		mark := " "
 		switch key {
+		case "Diagnostic2D":
+			mark = "\uE5CC"
+			if m.kind == w.diagnostic.pane && w.diagnostic.mode != "" {
+				classes = append(classes, "chosen")
+			}
 		case "Geometry":
 			mark = "\uE5CC"
 			if m.saved != rendering.GeometryShaded && m.savedView == rendering.RenderViewModeNormal {
@@ -302,7 +331,17 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 	}
 	o := w.stageViewport.geometry[m.kind]
 	w.restorePreview()
-	switch row.Attribute("data-action") {
+	action := row.Attribute("data-action")
+	if m.page == w.viewElement("view2D") && action != "Back" {
+		if w.setDiagnostic(m.kind, action) == nil {
+			w.closeViewMenu()
+		}
+		return
+	}
+	switch action {
+	case "Diagnostic2D":
+		w.showViewPage("view2D")
+		return
 	case "LiveGame":
 		w.showViewPage("viewLive")
 		return
@@ -338,6 +377,7 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		w.stageView.PinCameraPreview(width, height)
 		w.closeViewMenu()
 	case "Reset":
+		w.diagnostic.stop()
 		w.StopLiveGame()
 		w.stageView.PinCameraPreview(0, 0)
 		o.showStats, o.collision, o.navigation, o.compare = false, false, false, false
@@ -350,6 +390,7 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		}
 		w.closeViewMenu()
 	default:
+		w.diagnostic.stop()
 		w.previewView(row)
 		m.preview = nil // commit the preview
 		if view.GeometryView() == rendering.GeometryShaded && view.ViewMode() == rendering.RenderViewModeNormal {
@@ -414,7 +455,7 @@ func (w *StageWorkspace) handleViewInput() bool {
 		w.stageViewport.statsDelay = 0
 		w.styleViewMenu()
 	case kb.KeyDown(hid.KeyboardKeyEscape) || m.page != nil && kb.KeyDown(hid.KeyboardKeyLeft):
-		if m.page == w.viewElement("viewGeometry") || m.page == w.viewElement("viewLive") {
+		if m.page == w.viewElement("viewGeometry") || m.page == w.viewElement("viewLive") || m.page == w.viewElement("view2D") {
 			w.showViewPage("viewMain")
 		} else if m.page != nil {
 			w.closeViewMenu()
@@ -430,7 +471,9 @@ func (w *StageWorkspace) handleViewInput() bool {
 			w.viewAction(m.focus)
 		}
 	case kb.KeyDown(hid.KeyboardKeyRight) && m.page == w.viewElement("viewMain"):
-		if m.focus != nil && m.focus.Attribute("data-action") == "LiveGame" {
+		if m.focus != nil && m.focus.Attribute("data-action") == "Diagnostic2D" {
+			w.showViewPage("view2D")
+		} else if m.focus != nil && m.focus.Attribute("data-action") == "LiveGame" {
 			w.showViewPage("viewLive")
 		} else {
 			w.showViewPage("viewGeometry")

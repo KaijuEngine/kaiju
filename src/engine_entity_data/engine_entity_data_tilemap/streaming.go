@@ -228,6 +228,10 @@ func (l *Layer) beforeRender() {
 // reconcile first stages every incoming mesh. An error discards all staged
 // resources and leaves the old layer, including cold edits, intact.
 func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d LayerEntityData, doc visual2d.SpriteDocument, reuse bool, v streamView) error {
+	inputs, err := d.Overrides(doc)
+	if err != nil {
+		return err
+	}
 	rows := g.needsRows(doc)
 	changed := make(map[tilemap.Coord]chunk)
 	replacing := make(map[tilemap.Coord]*chunkPage)
@@ -298,18 +302,26 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 				groups[k][p] = c
 			}
 		}
-		for k, group := range groups {
-			updated.keys = append(updated.keys, k)
-			delete(drops, k)
-			if reuse && maps.Equal(l.chunks[k].cells, group) {
-				continue
+		for batch, cells := range groups {
+			for run, group := range g.materialRuns(cells, inputs) {
+				k, order := batch, g.DrawOrder(d, l.id, batch)
+				if inputs.HasParts() {
+					const stride = tilemap.ChunkSize * tilemap.ChunkSize
+					k.X = k.X*stride + run.index
+					order.Part = order.Part*stride + run.index
+				}
+				updated.keys = append(updated.keys, k)
+				delete(drops, k)
+				if reuse && maps.Equal(l.chunks[k].cells, group) {
+					continue
+				}
+				draw, err := g.draw(l.host, l.entity, order, doc, group, matrix.ColorWhite(), string(d.Material), inputs, run.key)
+				if err != nil {
+					rollback()
+					return err
+				}
+				changed[k] = chunk{cells: group, draw: draw}
 			}
-			draw, err := g.draw(l.host, l.entity, g.DrawOrder(d, l.id, k), doc, group, matrix.ColorWhite())
-			if err != nil {
-				rollback()
-				return err
-			}
-			changed[k] = chunk{cells: group, draw: draw}
 		}
 	}
 	if l.collider != nil {
@@ -345,4 +357,36 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 		}
 	}
 	return nil
+}
+
+type materialRun struct {
+	index int
+	key   string
+}
+
+// Split only at changes in override key along the existing projected draw
+// order. Coalescing non-adjacent runs would reorder overlapping tiles.
+func (g GridEntityData) materialRuns(cells tilemap.Cells, inputs sprite.Overrides) iter.Seq2[materialRun, tilemap.Cells] {
+	return func(yield func(materialRun, tilemap.Cells) bool) {
+		if !inputs.HasParts() {
+			yield(materialRun{}, cells)
+			return
+		}
+		var run materialRun
+		var group tilemap.Cells
+		for i, p := range g.Sorted(cells) {
+			key := inputs.Key(cells[p].Tile)
+			if i == 0 || key != run.key {
+				if i > 0 && !yield(run, group) {
+					return
+				}
+				run = materialRun{i, key}
+				group = make(tilemap.Cells)
+			}
+			group[p] = cells[p]
+		}
+		if len(group) > 0 {
+			yield(run, group)
+		}
+	}
 }

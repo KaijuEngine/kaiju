@@ -46,7 +46,11 @@ func FromPreset(id string) (State, error) {
 		if blend == "" {
 			blend = "opaque"
 		}
-		return State{Doc: d, Blend: blend, PBR: p.PBR, Cutoff: 0.5}, nil
+		s := State{Doc: d, Blend: blend, PBR: p.PBR, Cutoff: 0.5}
+		if p.Category == "Sprites" {
+			s.Responses = []Response{spriteFade()}
+		}
+		return s, nil
 	}
 	return State{}, fmt.Errorf("unknown preset %q", id)
 }

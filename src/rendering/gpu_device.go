@@ -56,13 +56,15 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
-	temporal *gpuTemporal
-	request  postRequest
-	camera   cameraPlan
-	post     *postGPU
-	grade    gradeCache
-	sky      *skyGPU
-	lights   viewLights
+	temporal           *gpuTemporal
+	request            postRequest
+	camera             cameraPlan
+	post               *postGPU
+	grade              gradeCache
+	sky                *skyGPU
+	spriteLights       [maxFramesInFlight]*geometryBlock
+	activeSpriteLights bool
+	lights             viewLights
 	viewUniforms
 }
 
@@ -283,6 +285,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releaseSpriteLights(state, false)
 	g.releaseTemporal(state, false)
 	g.releasePost(state, false)
 	g.destroyViewUniforms(&state.viewUniforms)
@@ -321,6 +324,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releaseSpriteLights(state, true)
 	g.releaseTemporal(state, true)
 	g.releasePost(state, true)
 	g.retireViewUniforms(&state.viewUniforms)
@@ -476,6 +480,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		state.lights.sunOverride = profile.Sun()
 	}
 	lights = view.Options.localLights(lights)
+	if err := g.prepareSpriteLights(state, lights.SpriteLights); err != nil {
+		return err
+	}
 	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)

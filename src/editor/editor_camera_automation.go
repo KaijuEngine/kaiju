@@ -10,15 +10,15 @@ import (
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
- "kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/rendering"
 )
 
 // Called on the editor thread.
 func (l *liveAdapter) cameraPreviewStatus() (session.Args, error) {
 	ed := l.ed
-	if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
-		return nil, errors.New("open the Stage workspace to inspect the camera preview")
+	if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting") {
+		return nil, errors.New("open Stage or Lighting to inspect the camera preview")
 	}
 	s := ed.stageView.CameraPreviewStatus()
 	meta := session.Args{"stage": ed.stageView.Manager().StageId(), "source": s.Source, "pinned": s.Pinned, "mainCount": s.MainCount, "width": s.Width, "height": s.Height}
@@ -39,7 +39,7 @@ func (l *liveAdapter) captureCameraPreview(ctx context.Context, a session.Args) 
 				return mcp.Result{}, errors.New("settle must be an integer from 0 to 300")
 			}
 		default:
-			return mcp.Result{}, errors.New("camera_preview reads the Stage inset. Set dimensions with viewport.camera first")
+			return mcp.Result{}, errors.New("camera_preview reads the Stage or Lighting inset. Set dimensions with viewport.camera first")
 		}
 	}
 	check := func() (any, error) {

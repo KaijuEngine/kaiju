@@ -350,22 +350,32 @@ The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogona
 
 ### 8A · Material Studio and VFX · Needs 1A, 1B
 
-- [ ] **8A.1** Add editable sprite graph presets for unlit, lit, normal mapping, palette swaps, outlines, silhouettes, masks, dissolves, wipes, distortion and pixel effects.
-- [ ] **8A.2** Verify exposed parameters and per-instance responses on sprites, layers and tiles. Support sprite regions, animated effects, trails and 2D sorting in VFX.
+- [x] **8A.1** Add editable sprite graph presets for unlit, lit, normal mapping, palette swaps, outlines, silhouettes, masks, dissolves, wipes, distortion and pixel effects.
+- [x] **8A.2** Verify exposed parameters and per-instance responses on sprites, layers and tiles. Support sprite regions, animated effects, trails and 2D sorting in VFX.
 
 ### 8B · Lighting and camera passes · Needs 1A, 2B
 
-- [ ] **8B.1** Add contextual global, point, cone and polygon lighting, layer filtering, normal maps, shadow casters, occlusion shapes and soft shadows.
-- [ ] **8B.2** Integrate pixelation, grain, grading, bloom, vignettes and transitions through the existing Lighting camera passes. Preserve pass order and unrelated settings.
+- [x] **8B.1** Add contextual global, point, cone and polygon lighting, layer filtering, normal maps, shadow casters, occlusion shapes and soft shadows.
+- [x] **8B.2** Integrate pixelation, grain, grading, bloom, vignettes and transitions through the existing Lighting camera passes. Preserve pass order and unrelated settings.
 
 ### 8C · Diagnostics · Needs 1A, 5A
 
-- [ ] **8C.1** Add Stage views for draw order, overdraw, batches, atlas usage, geometry, collision and light contributions as each data source becomes available.
-- [ ] **8C.2** Profile transparent ordering, seams and material changes in mixed sprite, tile, VFX and mesh scenes.
+- [x] **8C.1** Add Stage views for draw order, overdraw, batches, atlas usage, geometry, collision and light contributions as each data source becomes available.
+- [x] **8C.2** Profile transparent ordering, seams and material changes in mixed sprite, tile, VFX and mesh scenes.
 
 ### Phase acceptance
 
-- [ ] **Gate 8** — Reopen and tune sprite material graphs. Compare Stage, Lighting previews and Play for a lit mixed scene and a pixel-art scene.
+- [x] **Gate 8** — Reopen and tune sprite material graphs. Compare Stage, Lighting previews and Play for a lit mixed scene and a pixel-art scene.
+
+#### Phase 8 evidence
+
+- [Sprite materials](docs/engine/sprite_materials.md) include eleven editable graphs. The Vulkan `sprite-material` test changed wipe progress from 0.5 to 0.75 and back in Material Studio, saved and reopened the graph, and checked independent sprite and tile responses and atlas edges. Layer and tile overrides use stable IDs. Mixed brushes preview the shared defaults.
+- [Ordered VFX](docs/engine/vfx_materials.md#sort-an-effect-with-sprites) reuse the particle and ribbon simulation. This opt-in mode uses source-over blending and world depth testing. The `sprite-lighting` test checked [2D lighting](docs/engine/lighting2d.md) with point, cone and polygon lights, layer filtering, normal maps and moving occluders. The green channel measured 174 in direct light, 0 in hard shadow and 77 in partial shadow.
+- [Stage diagnostics and profile](docs/editor/diagnostics_2d.md) cover seven contextual views. Overdraw estimates projected coverage before depth and alpha rejection. The Vulkan `mixed-2d-profile` fixture passed 1,280 seam samples, reversed the dominant color at the overlap and reproduced the original frame on restore. Material binding changes rose from 2 to 98 and returned to 2. Median GPU times ranged from 95.4 to 98.8 µs on one RTX 4080 SUPER.
+- [Gate 8](src/integration_testing/scene2d_rendering_test.go) created disposable projects under `.cache/scene2d-2713827264/`. Both passed blank project, live Stage and saved project validation with **1/1** editable/total project materials per finished scene. No authoring exceptions. Each project used `Content/Harbor.material`, `Content/Beacon.vfx`, `Content/Lights.sprite`, `Content/Quay.sprite`, four PNGs, its own Stage and `database/lighting.json`.
+- `LitHarbor/Content/LitHarbor.stage` had nine entities and ten components. Editing the reopened graph's `lightMix` from 1 to 0 changed Play by 0.10549 RMS. Changing point light intensity from 2 to 0 in Details changed it by 0.11518. `PixelHarbor/Content/PixelHarbor.stage` had six entities and six components. Changing `blocks` from 24 to 8 changed Play by 0.04636 RMS. Moving the beacon's X offset from 0 to 1 in VFX changed it by 0.02497. Each edit survived save and reopen. Restoring each value reproduced its original Play frame with zero RMS difference.
+- Stage and Lighting game camera previews differed from Play by at most 0.01031 RMS for LitHarbor and 0.02405 for PixelHarbor at 640 × 360. The six [camera passes](docs/engine/lighting.md#full-screen-camera-passes) retained their order and grain seed. Lighting saved, reopened and restored transition progress from 0 to 0.65 and back. A separate half-wipe check verified both sides of the image.
+- The Windows regression run passed 44 packages with CGO disabled. To repeat the two Play fixtures, build the editor with `debug,editor,filedrop,rawsrc`, set `KAIJU_SCENE2D_EDITOR` to its absolute path and run `go test -tags="debug,editor,filedrop,rawsrc" -count=1 -timeout=15m -run "^TestScene2D$/^(LitHarbor|PixelHarbor)$" ./integration_testing` from `src`.
 
 ## Phase 9 — Advanced character animation
 

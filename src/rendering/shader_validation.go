@@ -95,7 +95,7 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 	}
 	switch l.Kind {
 	case spirv.StorageBuffer:
-		if stage == "Fragment" && (l.isSkyField() || l.isPostField()) {
+		if stage == "Fragment" && (l.isSkyField() || l.isPostField() || l.isSpriteLights()) {
 			return nil
 		}
 		if l.Count == 1 && l.IsBuffer() && l.NonWritable {

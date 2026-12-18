@@ -52,11 +52,33 @@ func (d *Document) spriteParts(b stages.EntityDataBinding) (renderer.SpriteRende
 	if err != nil {
 		return s, 0, nil, err
 	}
+	inputs, err := s.Overrides(doc)
+	if err != nil {
+		return s, 0, nil, err
+	}
+	if err := d.validateSpriteMaterial(string(s.Material), inputs); err != nil {
+		return s, 0, nil, err
+	}
 	parts, err := s.Parts(doc, func(key string) (matrix.Vec2i, error) {
 		_, size, err := d.Cache.SpriteTexture(d.Files, key)
 		return size, err
 	})
 	return s, doc.PixelsPerUnit, parts, err
+}
+
+func (d *Document) validateSpriteMaterial(id string, inputs sprite.Overrides) error {
+	if id == "" {
+		return nil
+	}
+	cc, err := d.asset(id, "Material")
+	if err != nil {
+		return err
+	}
+	var m rendering.MaterialData
+	if err := d.readAssetDocument(cc, &m); err != nil {
+		return err
+	}
+	return inputs.ValidateMaterial(&m)
 }
 
 func (d *Document) SpriteSurfaces(b stages.EntityDataBinding) ([]SpriteSurface, error) {

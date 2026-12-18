@@ -10,7 +10,14 @@
 #include "kaiju.glsl"
 
 layout(early_fragment_tests) in;
-#ifndef VFX_REDUCED
+#ifdef VFX_ORDERED
+flat layout(location = 4) in vec4 spriteRect;
+layout(location = 5) in vec3 spritePosition;
+layout(location = 1) out vec4 spriteWorld;
+layout(location = 2) out vec4 spriteNormal;
+// Ordered alpha uses the world depth test. It has no depth input attachment.
+#define vfxReadDepth() 1.
+#elif !defined(VFX_REDUCED)
 layout(input_attachment_index = 0, binding = 2) uniform subpassInput opaqueDepth;
 #define vfxReadDepth() subpassLoad(opaqueDepth).r
 #endif
@@ -281,8 +288,17 @@ void main() {
 #else
         // Keep linear filtering inside this frame's texel centers.
         vec2 inset = 0.5 / vec2(textureSize(textures[0],0));
+#ifdef VFX_ORDERED
+        if (shape == 6 && spriteRect.x < 1.) {
+            atlas.zw = spriteRect.xy + spriteRect.zw * atlas.zw;
+            atlas.xy *= spriteRect.zw;
+        }
+        vec2 uv = atlas.zw + mix(inset, atlas.xy-inset, coords);
+        vec4 texel = textureLod(textures[0], uv, 0.);
+#else
         vec2 uv = atlas.zw + mix(inset, atlas.xy-inset, coords);
         vec4 texel = texture(textures[0],uv);
+#endif
 #endif
         if (shape == 6 || shape == 12 || shape == 13) {
             rgb *= texel.rgb;
@@ -400,6 +416,11 @@ void main() {
     // Accumulate coverage and weighted UV offsets together. Reprojection
     // divides the resolved sum by total coverage at this pixel.
     outColor = vec4(vfxMotion*alpha, 0., alpha);
+#elif defined(VFX_ORDERED)
+    if (alpha < .001) discard;
+    outColor = vec4(rgb,alpha);
+    spriteWorld = vec4(spritePosition, uintBitsToFloat(0x40000000u));
+    spriteNormal = vec4(transpose(mat3(view))[2],0.);
 #elif defined(OIT)
     processFinalColor(vec4(rgb,alpha));
     if (sceneSky.w <= 0.0) outColor *= 1.0/32.0;

@@ -37,7 +37,7 @@ func stageHelp(query string) []Args {
 			example = "return s:create('music',{fields={MusicId='Content/score.ogg',Loop=true,Volume=0.3}})"
 			spec["notes"] = "Use an imported Music asset. An empty Trigger starts playback on load. Search help for assets.plan_import and assets.import for new clips."
 		case "effect":
-			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect."
+			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect. Set Ordered2D=true, SortingLayer and Order for sprite-sorted particles and trails. Sprite and Region optionally replace the sheet for sprite layers."
 		case "camera":
 			example = "return s:create('camera',{name='Frame',fields={Type=1,IsMainCamera=true,ReferenceWidth=320,ReferenceHeight=180,PixelsPerUnit=20,FitMode=5,PixelPerfect=true,IntegerScale=true}})"
 			spec["notes"] = "Orthographic FitMode values are 0 legacy, 1 expand, 2 preserve height, 3 preserve width, 4 crop and 5 letterbox. Inspect stage.framing at the intended output size."
@@ -47,6 +47,12 @@ func stageHelp(query string) []Args {
 		case "shape2d":
 			example = "return s:create('shape2d',{name='Hotspot',fields={Kind='circle',Radius=1,Priority=2}})"
 			spec["notes"] = "Shape2D supports rectangle, circle, capsule, polygon, edge and chain. Points are local {x,y} pairs. Query shapes with stage.query2d even without a physics body."
+		case "light2d":
+			example = "return s:create('light2d',{name='Lamp',fields={Kind='point',Intensity=2,Radius=4,Layers='0,1',Shadows=true,Softness=.2}})"
+			spec["notes"] = "Use global, point, cone or polygon with sprite-lit and sprite-normal materials. A polygon requires a polygon shape2d on this entity. Layers accepts comma-separated sorting layer numbers."
+		case "occluder2d":
+			example = "return s:create('occluder2d',{name='Screen',fields={Opacity=.8},components={shape2d={Kind='rectangle',Size={1,2}}}})"
+			spec["notes"] = "Attach shape2d to block light from local emitters with Shadows enabled. Layers selects the receiving sorting layers."
 		case "body2d":
 			example = "return s:create('body2d',{name='Crate',fields={Kind='dynamic'},components={shape2d={Kind='rectangle',Size={1,1}}}})"
 			spec["notes"] = "Attach shape2d on the same entity. Choose static, kinematic or dynamic. Use Layer and Mask bitfields, Trigger for sensors and OneWay for pass-through surfaces."

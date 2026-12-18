@@ -135,6 +135,13 @@ func (d LayerEntityData) DrawOrder(id string, chunk tilemap.Coord) rendering.Dra
 	return rendering.DrawOrder{Layer: d.SortingLayer, LayerName: d.LayerName, Order: d.Order, Entity: id, Part: chunk.Y*65536 + chunk.X + 32768}
 }
 
+func (d LayerEntityData) Overrides(doc visual2d.SpriteDocument) (sprite.Overrides, error) {
+	return sprite.ParseOverrides(string(d.Material), d.MaterialParameters, d.MaterialResponses, func(id string) bool {
+		_, ok := doc.Tile(id)
+		return ok
+	})
+}
+
 // Preview creates a single disposable drawing for a brush preview. The caller
 // owns submission and sprite.ReleaseDrawing.
 func (g GridEntityData) Preview(h *engine.Host, e *engine.Entity, d LayerEntityData, doc visual2d.SpriteDocument, cells tilemap.Cells, tint matrix.Color) (rendering.Drawing, error) {
@@ -144,10 +151,24 @@ func (g GridEntityData) Preview(h *engine.Host, e *engine.Entity, d LayerEntityD
 	if err := cells.Validate(doc); err != nil {
 		return rendering.Drawing{}, err
 	}
-	return g.draw(h, e, d.DrawOrder(string(e.Id()), tilemap.Coord{}), doc, cells, tint)
+	inputs, err := d.Overrides(doc)
+	if err != nil {
+		return rendering.Drawing{}, err
+	}
+	// A multi-tile brush with different keys shares the base appearance.
+	key := ""
+	for i, p := range g.Sorted(cells) {
+		k := inputs.Key(cells[p].Tile)
+		if i > 0 && k != key {
+			key = ""
+			break
+		}
+		key = k
+	}
+	return g.draw(h, e, d.DrawOrder(string(e.Id()), tilemap.Coord{}), doc, cells, tint, string(d.Material), inputs, key)
 }
 
-func (g GridEntityData) draw(h *engine.Host, e *engine.Entity, order rendering.DrawOrder, doc visual2d.SpriteDocument, cells tilemap.Cells, tint matrix.Color) (rendering.Drawing, error) {
+func (g GridEntityData) draw(h *engine.Host, e *engine.Entity, order rendering.DrawOrder, doc visual2d.SpriteDocument, cells tilemap.Cells, tint matrix.Color, material string, inputs sprite.Overrides, key string) (rendering.Drawing, error) {
 	if len(cells) == 0 {
 		return rendering.Drawing{}, errors.New("no tile geometry")
 	}
@@ -159,5 +180,13 @@ func (g GridEntityData) draw(h *engine.Host, e *engine.Entity, order rendering.D
 	if err != nil {
 		return rendering.Drawing{}, err
 	}
-	return sprite.GeometryDrawing(h, &e.Transform, tex, "", order, matrix.Vec4{0, 0, 1, 1}, verts, ids)
+	draw, err := sprite.GeometryDrawing(h, &e.Transform, tex, material, order, matrix.Vec4{0, 0, 1, 1}, verts, ids)
+	if err != nil {
+		return rendering.Drawing{}, err
+	}
+	if err := inputs.Apply(draw.ShaderData, key); err != nil {
+		sprite.ReleaseDrawing(h, draw)
+		return rendering.Drawing{}, err
+	}
+	return draw, nil
 }

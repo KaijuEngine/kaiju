@@ -101,6 +101,12 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 			return "meshUV", nil
 		}
 		return prefix + "uv0", nil
+	case "sprite_uv":
+		// Portable exports preview a single frame without an atlas.
+		return a[0], nil
+	case "sprite_light":
+		// Scene lights are supplied by the Kaiju renderer.
+		return callExpr(e.typ(Color), "1.0"), nil
 	case "vertex_color":
 		if e.Stage == Vertex {
 			return "meshColor", nil

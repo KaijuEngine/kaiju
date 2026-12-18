@@ -24,14 +24,17 @@ type GridEntityData struct {
 }
 
 type LayerEntityData struct {
-	Tileset      content_id.Sprite `tip:"Choose a Sprite Studio definition with a tile palette."`
-	Cells        string            `visible:"false"`
-	SortingLayer int32             `tip:"Higher layers draw later, including relative to sprites."`
-	LayerName    string            `tip:"Names sort alphabetically for equal layer numbers."`
-	Order        int32             `tip:"Order within the sorting layer, from back to front."`
-	Visible      bool              `default:"true" tip:"Display tiles in Stage and the game."`
-	Locked       bool              `tip:"Prevent painting this layer in Stage."`
-	Stream       bool              `tip:"Load visible chunks on demand. Keep distant chunks encoded until needed."`
+	Material           content_id.Material `tip:"Optional Material Studio sprite material for this tile layer."`
+	MaterialParameters string              `tip:"Optional Material Studio controls as JSON, e.g. {\"tint\":[1,0.5,0.25]}."`
+	MaterialResponses  string              `tip:"Optional Material Studio response values as JSON, e.g. {\"fade\":0.25}."`
+	Tileset            content_id.Sprite   `tip:"Choose a Sprite Studio definition with a tile palette."`
+	Cells              string              `visible:"false"`
+	SortingLayer       int32               `tip:"Higher layers draw later, including relative to sprites."`
+	LayerName          string              `tip:"Names sort alphabetically for equal layer numbers."`
+	Order              int32               `tip:"Order within the sorting layer, from back to front."`
+	Visible            bool                `default:"true" tip:"Display tiles in Stage and the game."`
+	Locked             bool                `tip:"Prevent painting this layer in Stage."`
+	Stream             bool                `tip:"Load visible chunks on demand. Keep distant chunks encoded until needed."`
 }
 
 func init() {

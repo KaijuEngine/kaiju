@@ -77,6 +77,9 @@ func (v *StageView) UseCameraPreview(image *ui.UI) func() {
 
 func (v *StageView) SetCameraPreviewUI(preview *ui.UI) {
 	defer tracing.NewRegion("StageView.SetCameraPreviewUI").End()
+	if preview == nil {
+		v.hideCameraPreview()
+	}
 	v.cameraPreview.ui = preview
 	if preview != nil && preview.IsType(ui.ElementTypeImage) {
 		preview.ToImage().Base().ToPanel().AllowClickThrough()

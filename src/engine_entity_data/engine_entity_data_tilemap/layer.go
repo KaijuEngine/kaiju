@@ -195,6 +195,7 @@ func (l *Layer) Refresh(g GridEntityData, d LayerEntityData) error {
 		return err
 	}
 	reuse := g == l.grid && d.Tileset == l.settings.Tileset && reflect.DeepEqual(l.doc, doc) && g.DrawOrder(d, "", tilemap.Coord{}) == g.DrawOrder(l.settings, "", tilemap.Coord{})
+	reuse = reuse && d.Material == l.settings.Material && d.MaterialParameters == l.settings.MaterialParameters && d.MaterialResponses == l.settings.MaterialResponses
 	if d.Stream {
 		d.Cells = ""
 	}

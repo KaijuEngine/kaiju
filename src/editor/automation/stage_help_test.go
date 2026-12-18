@@ -54,9 +54,9 @@ func TestStageHelpMatchesBindings(t *testing.T) {
 					continue
 				}
 				create := Args{"kind": name}
-				if name == "body2d" {
+				if name == "body2d" || name == "occluder2d" {
 					if !reflect.DeepEqual(spec["required"], []string{"components.shape2d"}) {
-						t.Error("body needs an attached shape")
+						t.Error("body or occluder needs an attached shape")
 					}
 					create["components"] = Args{"shape2d": Args{}}
 				}

@@ -513,7 +513,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		var globalBuffer gpu_types.Buffer
-		if hasGlobal || sd.skyField || sd.postField {
+		if hasGlobal || sd.skyField || sd.postField || sd.spriteLights {
 			var err error
 			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame, material.renderPass.construction.Name == "gizmo_overlay")
 			if err != nil {
@@ -592,6 +592,15 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
+		// A single vec4 fallback lets unlit views skip allocating a buffer.
+		spriteBuffer, spriteSize := globalBuffer, 16
+		if sd.spriteLights {
+			if uniforms := g.globalUniformsForView(view.Key()); uniforms != nil && uniforms.activeSpriteLights {
+				b := uniforms.spriteLights[frame]
+				spriteBuffer, spriteSize = b.buffer, b.capacity
+			}
+			seed.AddHandle(spriteBuffer.GpuHandle)
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -606,6 +615,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if sd.spriteLights {
+			batch.addBuffer(ds, spriteLightsBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(spriteBuffer.Handle), vk.DeviceSize(spriteSize)))
+		}
 		if sd.postField {
 			batch.addBuffer(ds, postDataBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(postBuffer.Handle), vk.DeviceSize(postSize)))
 		}

@@ -29,6 +29,10 @@ type RenderFrame struct {
 	Height        int32
 }
 
+// Lights2D owns the host's XY emitters and shadow casters. The render
+// thread receives a snapshot, never callbacks into mutable Stage data.
+func (host *Host) Lights2D() *rendering.Lights2D { return &host.lights2D }
+
 type renderWindowSnapshot struct {
 	window *windowing.Window
 	width  int32
@@ -79,6 +83,7 @@ func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 	slot.ui.Capture(host.Cameras.UI.Camera)
 	host.lighting.Update(slot.primary.Position())
 	lights := host.captureRenderLights(slot.frame.Lights.Lights)
+	lights.SpriteLights = host.lights2D.Capture(slot.frame.Lights.SpriteLights)
 	views := host.captureRenderViews(slot)
 	slot.frame = RenderFrame{
 		ID:            host.Frame(),

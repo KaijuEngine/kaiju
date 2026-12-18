@@ -76,8 +76,9 @@ type GPULightInfo struct {
 }
 
 type LightsForRender struct {
-	Lights     []Light
-	HasChanges bool
+	Lights       []Light
+	SpriteLights []uint32
+	HasChanges   bool
 }
 
 type Light struct {

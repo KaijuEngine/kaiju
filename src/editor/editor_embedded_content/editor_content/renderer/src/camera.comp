@@ -91,6 +91,39 @@ vec3 applyPass(ivec2 p) {
 			vec2 offset = r*params.x;
 			return vec3(sampleImage(vec2(p)+offset).r,readPixel(p).g,sampleImage(vec2(p)-offset).b);
 		}
+		// Kernel 7 is supplied by a Material Studio camera graph.
+		case 8u: {
+			vec3 c = readPixel(p) * exp2(params.x);
+			c = (c - .5) * params.y + .5;
+			c = mix(vec3(dot(c,indirectLuma)), c, params.z);
+			return c * (1. + vec3(.25,0.,-.25)*params.w);
+		}
+		case 9u: {
+			vec3 glow = vec3(0.);
+			// A separable HDR bloom runs before the stack when enabled.
+			// This small display-space kernel can also follow a custom pass.
+			for (int y=-2; y<=2; ++y) {
+				for (int x=-2; x<=2; ++x) {
+					vec2 d = vec2(x,y);
+					vec3 sampleRGB = sampleImage(vec2(p) + d * (.5*params.z));
+					float peak = max(sampleRGB.r,max(sampleRGB.g,sampleRGB.b));
+					float weight = float((3-abs(x))*(3-abs(y))) / 81.;
+					glow += sampleRGB * weight * max(peak-params.y,0.) / max(peak,.0001);
+				}
+			}
+			return readPixel(p) + glow * params.x;
+		}
+		case 10u: {
+			float edge = smoothstep(params.y,1.,length(delta/center)*.70710678);
+			return readPixel(p) * (1. - params.x*edge);
+		}
+		case 11u: {
+			float a = radians(params.w);
+			vec2 dir = vec2(cos(a),sin(a));
+			float span = dot(screenSize,abs(dir));
+			float reveal = clamp((params.x-.5)*span-dot(delta,dir)+.5,0.,1.);
+			return mix(readPixel(p),vec3(params.y),mix(params.x,reveal,params.z));
+		}
 	}
 	return readPixel(p);
 }

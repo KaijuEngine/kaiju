@@ -36,6 +36,7 @@
 </head>
 <body>
  <img id="view" src="square.png" />
+ <img id="gameCameraImage" src="square.png" style="position:absolute; right:12px; bottom:68px; width:320px; height:180px;" />
  <div id="timing">Waiting for GPU timings</div>
  <div id="inspector">
  <div id="lightingTitle" class="edPanelTitle"><h2>Lighting</h2><button id="lightingDisplay" onclick="toggleDisplay" title="Viewport Display">Grid &amp; helpers</button></div>
@@ -100,6 +101,7 @@
  <div class="help">{{.Label}}</div>
  {{else if eq .Kind "cameraPasses"}}
  <div class="propertyHeading">Full-screen camera passes</div>
+ <div class="propertyRow" title="Compare the main camera with the Lighting viewport, including the current camera passes."><button id="gameCamera" onclick="gameCamera">Show game camera</button></div>
  <div class="help" id="cameraSummary">After grading, before UI. Add a pass to begin.</div>
  <div class="propertyRow" title="Choose a full-screen effect and add it after the last pass. Adding a pass enables camera processing and clears the stack bypass."><select id="cameraCatalog"></select><button id="cameraAdd" onclick="cameraPass" data-action="add">Add</button></div>
  {{range $i, $_ := $.Passes}}

@@ -483,18 +483,38 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			}
 			return l.cameraPreviewStatus()
 		case "viewport.camera":
-			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
-				return nil, errors.New("open the Stage workspace before pinning a preview")
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting" {
+				return nil, errors.New("open Stage or Lighting before pinning a preview")
 			}
 			var size struct{ Width, Height int }
 			data, err := json.Marshal(args)
 			if err != nil || json.Unmarshal(data, &size) != nil || len(args) > 0 && (len(args) != 2 || size.Width == 0 || size.Height == 0) {
 				return nil, errors.New("provide width and height, or {} to unpin")
 			}
-			if !ed.stageView.PinCameraPreview(size.Width, size.Height) {
+			pin := ed.stageView.PinCameraPreview
+			if w, ok := ed.currentWorkspace.(interface{ PinGameCamera(int, int) bool }); ok {
+				pin = w.PinGameCamera
+			}
+			if !pin(size.Width, size.Height) {
 				return nil, errors.New("width and height must be in 64..4096")
 			}
 			return true, nil
+		case "viewport.diagnostics", "viewport.diagnostics_status":
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
+				return nil, errors.New("open Stage for 2D diagnostics")
+			}
+			if name == "viewport.diagnostics_status" {
+				if len(args) != 0 {
+					return nil, errors.New("viewport.diagnostics_status takes no options")
+				}
+				return ed.StageWorkspace().DiagnosticStatus()
+			}
+			mode, _ := args["mode"].(string)
+			if len(args) != 1 || mode == "" {
+				return nil, errors.New("provide a 2D diagnostic mode")
+			}
+			err := ed.StageWorkspace().SetDiagnostic(mode)
+			return err == nil, err
 		case "viewport.mode":
 			mode, _ := args["mode"].(string)
 			kind, _ := ed.stageView.ActiveViewportKind()

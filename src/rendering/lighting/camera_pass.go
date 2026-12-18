@@ -99,6 +99,27 @@ var cameraEffects = []CameraEffect{
 	{CameraGraph, "Camera Effect", "A saved Material Studio graph. Mix blends the graph output with its input.", []CameraControl{
 		{"mix", "Mix", 0, 1, 1, "Blends the saved graph output with the incoming image. Zero keeps the input and 1 uses only the graph output."},
 	}, 7},
+	{"grade", "Color grade", "Adjust exposure, contrast, saturation and warmth at this point in the stack.", []CameraControl{
+		{"exposure", "Exposure", -4, 4, 0, "Brightness in stops. Zero preserves incoming brightness."},
+		{"contrast", "Contrast", 0, 3, 1, "Contrast around middle gray. One preserves contrast."},
+		{"saturation", "Saturation", 0, 2, 1.1, "Zero produces grayscale. One preserves saturation."},
+		{"warmth", "Warmth", -1, 1, 0, "Shift toward amber or blue."},
+	}, 8},
+	{"bloom", "Soft bloom", "Spread bright display colors onto neighboring pixels.", []CameraControl{
+		{"amount", "Strength", 0, 2, .4, "Gain for the soft glow. Zero leaves the input unchanged."},
+		{"threshold", "Threshold", 0, 1, .7, "Only values above this brightness contribute."},
+		{"radius", "Radius (px)", 1, 32, 5, "Sample distance in screen pixels."},
+	}, 9},
+	{"vignette", "Vignette", "Darken the edges of the frame.", []CameraControl{
+		{"amount", "Strength", 0, 1, .5, "Darkening at the frame corners."},
+		{"radius", "Clear radius", 0, .99, .35, "Distance from the center to the start of the fade, relative to a corner."},
+	}, 10},
+	{"transition", "Transition", "Fade or wipe to black or white. Animate Progress from 0 to 1.", []CameraControl{
+		{"progress", "Progress", 0, 1, 0, "Zero shows the scene and one shows the target shade."},
+		{"shade", "Shade", 0, 1, 0, "Target gray level from black to white."},
+		{"wipe", "Wipe", 0, 1, 0, "Zero fades uniformly. One wipes across the frame."},
+		{"angle", "Angle (°)", -180, 180, 0, "Wipe direction in degrees. Zero moves to the right."},
+	}, 11},
 }
 
 // CameraEffects returns the read-only authoring catalog.

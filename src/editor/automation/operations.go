@@ -25,6 +25,7 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.lighting2d", session.Read, "kaiju.stage.lighting2d{point={0,0},layer=0,normal={0,0,1}} reports linear RGB contributions, shadow fraction and sorting layer filtering for each light2d.", light2DOperation),
 	table("stage.query2d", session.Read, "kaiju.stage.query2d{point={0,0}} tests Shape 2D regions without simulation. Use point with optional tolerance, min and max for a box, or from and to for a ray segment. Returns count and hits.", shapeOperation),
 	table("stage.trace_shape", session.Read, "kaiju.stage.trace_shape{id='Hero',threshold=128,tolerance=1} traces the largest opaque sprite outline. Returns islands, holes, shape and editable fields for shape2d.", shapeOperation),
 	table("stage.tile", session.Read, "kaiju.stage.tile{id='Ground',x=-1,y=2} returns occupied, cell, tile definition, chunk, world origin and center.", tileOperation),

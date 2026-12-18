@@ -45,7 +45,6 @@ func GeometryDrawing(host *engine.Host, transform *matrix.Transform, texture *re
 	if len(textures) == 0 {
 		return rendering.Drawing{}, fmt.Errorf("sprite material %q requires a texture slot", material)
 	}
-	textures[0] = texture
 	data := shader_data_registry.CreateForShader(mat.Shader)
 	switch d := data.(type) {
 	case *shader_data_registry.ShaderDataUnlit:
@@ -54,11 +53,23 @@ func GeometryDrawing(host *engine.Host, transform *matrix.Transform, texture *re
 	case *shader_data_registry.ShaderDataOrderedSprite:
 		d.UVs = uv
 	case *rendering.PropertyDrawInstance:
-		// Material Studio controls keep their declared defaults. Custom graphs
-		// sample the region through UV0 and opt into tint via vertex color.
+		if source := textures[0]; source != nil && source.Filter != texture.Filter && texture.Key != "" {
+			texture, err = host.TextureCache().Texture(texture.Key, source.Filter)
+			if err != nil {
+				data.Destroy()
+				return rendering.Drawing{}, err
+			}
+		}
+		if _, ok := d.Property("spriteLayer"); ok {
+			if err := d.SetFloat("spriteLayer", matrix.Float(order.Layer)); err != nil {
+				data.Destroy()
+				return rendering.Drawing{}, err
+			}
+		}
 	default:
 		return rendering.Drawing{}, fmt.Errorf("sprite material %q requires an unlit or Material Studio surface", material)
 	}
+	textures[0] = texture
 	mesh := host.MeshCache().Mesh(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
 	return rendering.Drawing{Material: mat.CreateInstance(textures), Mesh: mesh, ShaderData: data,
 		Transform: transform, ViewCuller: &host.Cameras.Primary, SkipShadows: true,

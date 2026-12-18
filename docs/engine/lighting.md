@@ -113,6 +113,13 @@ Both HDR and LUT imports live in the preview until **Save**. The game reads the 
 
 ### Full-screen camera passes
 
+Choose **Show game camera** on the Camera tab to check the current stack
+in a 640 × 360 inset. It follows the Stage main camera or the default camera
+if none is assigned. **Hide game camera** releases the inset. Returning to
+Stage restores its previous preview size. For a custom size use
+[`viewport.camera`](automation.md) while Lighting is open. For light
+sources that affect particular sprites, see [2D lighting](lighting2d.md).
+
 Use **Lighting → Camera** to work on the finished image. Build reusable [Camera Effect graphs](../editor/material_studio.md#camera-effects) in Material Studio. Camera passes see the entire graded frame, including the sky and transparent surfaces. They leave the HUD, grid, selection outlines and editor controls outside the effect.
 
 1. Choose the project, current stage or platform scope. Select an effect and click **Add**. Adding a pass enables camera processing.
@@ -128,6 +135,10 @@ Use **Lighting → Camera** to work on the finished image. Build reusable [Camer
 | `blur` | Sampling `radius` in pixels and blend `amount`. |
 | `sharpen` | Edge enhancement `amount`. |
 | `chromaticAberration` | Signed red and blue `offset` in pixels at the corners. |
+| `grade` | Adjust `exposure` in stops, `contrast`, `saturation` and `warmth` at a chosen point in the stack. |
+| `bloom` | Spread bright display colors using `amount`, `threshold` and a screen-space `radius`. The separate HDR bloom still runs before grading when enabled. |
+| `vignette` | Darken the frame edges with `amount` and set the clear `radius` as a fraction of the center-to-corner distance. |
+| `transition` | Set `progress` from 0 to 1 to fade to a gray `shade` from black to white. Set `wipe` to 1 for a directional wipe and `angle` in degrees. Drive progress from a project component during Play. |
 | `cameraEffect` | Set `asset` to a saved Camera Effect material ID. `params.mix` blends between the incoming image (0) and the graph output (1). |
 
 Inspect `render.camera_passes` through MCP or run `kaiju.render.camera_passes{}` in Lua for the limit, keys, ranges and defaults. Read `render.settings` first. `effective` is the current view, while `config.default` and `config.overrides` describe the saved or previewed scopes. [Try the Lua example](../examples/automation/camera_passes.lua) to append lens distortion and static grain without replacing existing passes or changing ray tracing. The example previews the project default.

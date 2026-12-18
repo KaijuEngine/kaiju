@@ -137,12 +137,17 @@ func isJointBlock(b *spirv.Block) bool {
 }
 
 const (
-	skyProbeBinding = 8
-	postDataBinding = 9
+	skyProbeBinding     = 8
+	postDataBinding     = 9
+	spriteLightsBinding = 12
 )
 
 func (l *ShaderLayout) isSkyField() bool {
 	return l.isViewBuffer(skyProbeBinding, "skyProbes")
+}
+
+func (l *ShaderLayout) isSpriteLights() bool {
+	return l.isViewBuffer(spriteLightsBinding, "spriteLights")
 }
 
 func (l *ShaderLayout) isPostField() bool {
@@ -174,7 +179,7 @@ func (l *ShaderLayout) IsBuffer() bool {
 		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
 	}
 	// Preserve legacy serialized field lists.
-	if l.isSkyField() || l.isPostField() {
+	if l.isSkyField() || l.isPostField() || l.isSpriteLights() {
 		return false
 	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {

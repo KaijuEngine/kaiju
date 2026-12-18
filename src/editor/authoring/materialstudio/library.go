@@ -56,10 +56,12 @@ var recipes = []libraryRecipe{
 // Presets includes non-mesh targets. Library remains the list of surface
 // recipes suitable for mesh-specific tools such as layer import and baking.
 func Presets() []Preset {
-	return append([]Preset{
+	presets := []Preset{
 		{"camera-effect", "Camera Effect", "Camera", "Full-screen pass through. Start with the previous display image.", "opaque", false},
 		{"camera-echo", "Depth Echo", "Camera", "Depth-masked feedback from the previous frame, animated by time.", "opaque", false},
-	}, Library()...)
+	}
+	presets = append(presets, Library()...)
+	return append(presets, spritePresets...)
 }
 
 func Library() []Preset {
@@ -71,6 +73,11 @@ func Library() []Preset {
 }
 
 func NewPreset(id string) (materials.Document, error) {
+	for _, p := range spritePresets {
+		if p.ID == id {
+			return spritePreset(p), nil
+		}
+	}
 	if id == "camera-effect" || id == "camera-echo" {
 		return cameraPreset(id), nil
 	}

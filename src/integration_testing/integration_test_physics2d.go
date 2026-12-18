@@ -17,19 +17,27 @@ import (
 	"kaijuengine.com/engine"
 )
 
-func init() { tests["physics2d"] = integrationPhysics2D }
+func init() {
+	tests["physics2d"] = func(h *engine.Host) { integrationInspector2D(h, false) }
+	tests["light2d-inspector"] = func(h *engine.Host) { integrationInspector2D(h, true) }
+}
 
-func integrationPhysics2D(host *engine.Host) {
+func integrationInspector2D(host *engine.Host, lighting bool) {
 	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
 	scene := filepath.Base(root)
-	if !filepath.IsAbs(root) || (scene != "Platformer" && scene != "Hotspots") {
-		panic("use TestScene2D for the physics fixtures")
+	if !filepath.IsAbs(root) || lighting && scene != "LitHarbor" || !lighting && scene != "Platformer" && scene != "Hotspots" {
+		panic("use TestScene2D for the inspector fixtures")
 	}
 	ed, _, handler, cleanup, err := editor.IntegrationTileEditor(host, root)
 	if err != nil {
 		panic(err)
 	}
 	field, before, after := "Shift", 4, 5
+	target, prefix := "Hero", ""
+	if lighting {
+		target, prefix = "Lantern", "light-"
+		field, before, after = "Intensity", 2, 0
+	}
 	if scene == "Platformer" {
 		field, before, after = "Jump", 6, 9
 	}
@@ -61,18 +69,23 @@ func integrationPhysics2D(host *engine.Host) {
 					panic(ctx.Err())
 				}
 			}
-			const check = `assert(kaiju.project.validate().valid)
+			check := `assert(kaiju.project.validate().valid)
  assert(kaiju.stage.query2d{min={-8,-4},max={8,4}}.count>=1)`
+			if lighting {
+				check += `
+ local q=kaiju.stage.lighting2d{point={1.6,1.45},layer=0}
+ assert(q.count==2)`
+			}
 			run(check)
 			step(func() {
 				m := ed.StageView().Manager()
 				for _, e := range m.List() {
-					if e.Name() == "Hero" {
+					if e.Name() == target {
 						m.SelectEntity(e)
 						return
 					}
 				}
-				panic("missing Hero")
+				panic("missing " + target)
 			})
 			step(func() {
 				list := ed.StageWorkspace().TilePaintElement("boundEntityDataList")
@@ -105,7 +118,7 @@ func integrationPhysics2D(host *engine.Host) {
 			if err != nil {
 				panic(err)
 			}
-			if err = os.WriteFile(filepath.Join(root, op+"-preview.png"), result.PNG, 0600); err != nil {
+			if err = os.WriteFile(filepath.Join(root, prefix+op+"-preview.png"), result.PNG, 0600); err != nil {
 				panic(err)
 			}
 			host.RunOnMainThread(func() { cleanup(); os.Exit(0) })

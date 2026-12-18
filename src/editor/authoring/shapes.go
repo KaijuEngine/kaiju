@@ -6,6 +6,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/shape2d"
+	light2d "kaijuengine.com/engine_entity_data/engine_entity_data_light2d"
 	body2d "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
 	shape "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	"kaijuengine.com/matrix"
@@ -31,6 +32,17 @@ func (d *Document) checkShapes(e *entity) error {
 	}
 	collider, err := entityComponent(e, "tileCollider")
 	if err != nil {
+		return err
+	}
+	light, err := optionalComponent[light2d.Light2DEntityData](d, e, "light2d")
+	if err != nil {
+		return err
+	}
+	caster, err := optionalComponent[light2d.Occluder2DEntityData](d, e, "occluder2d")
+	if err != nil {
+		return err
+	}
+	if err := light2d.Validate(light, caster, region); err != nil {
 		return err
 	}
 	return project.ValidateShapes(region, body, collider != nil)

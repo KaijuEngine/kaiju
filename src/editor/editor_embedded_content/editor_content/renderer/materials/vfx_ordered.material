@@ -1,0 +1,1 @@
+{"Name":"vfx_ordered","Shader":"vfx_ordered.shader","RenderPass":"opaque.renderpass","ShaderPipeline":"sprite_ordered.shaderpipeline","Textures":[{"Texture":"square.png"}]}

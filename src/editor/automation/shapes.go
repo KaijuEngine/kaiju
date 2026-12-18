@@ -9,6 +9,45 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func light2DOperation(b *batch, _ string, a Args) (any, error) {
+	var q struct {
+		Point, Normal []matrix.Float
+		Layer         int32
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		return nil, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&q); err != nil {
+		return nil, err
+	}
+	if len(q.Point) != 2 || q.Normal != nil && len(q.Normal) != 3 {
+		return nil, errors.New("expected a world XY point and optional XYZ normal")
+	}
+	normal := matrix.Vec3{0, 0, 1}
+	if q.Normal != nil {
+		normal = matrix.Vec3(q.Normal)
+	}
+	rows, err := b.doc.LightContributions(matrix.Vec2(q.Point), q.Layer, normal)
+	if err != nil {
+		return nil, err
+	}
+	color := matrix.Vec3{}
+	matched := false
+	for _, r := range rows {
+		if !r.Filtered {
+			matched = true
+			color.AddAssign(r.Color)
+		}
+	}
+	if !matched {
+		color = matrix.Vec3One()
+	}
+	return Args{"color": color, "count": len(rows), "lights": rows}, nil
+}
+
 func shapeOperation(b *batch, name string, a Args) (any, error) {
 	raw, err := json.Marshal(a)
 	if err != nil {

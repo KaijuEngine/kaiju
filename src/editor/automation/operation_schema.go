@@ -130,11 +130,21 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Example = `return kaiju.history.transaction("Edit",function() return kaiju.stage.current():summary() end)`
 	case "viewport.camera":
 		d.Parameters = []luaField{opt("width", "integer"), opt("height", "integer")}
-		d.RequiredWorkspace = "stage"
+		d.Workspaces = []string{"stage", "lighting"}
 		d.Example = "return kaiju.viewport.camera{width=1280,height=720}"
 		d.Returns = "boolean"
 	case "viewport.camera_status":
+		d.Workspaces = []string{"stage", "lighting"}
+	case "viewport.diagnostics":
 		d.RequiredWorkspace = "stage"
+		d.Parameters = []luaField{field("mode", "'order'|'overdraw'|'batches'|'atlas'|'geometry'|'collision'|'lights'|'off'")}
+		d.Example = "return kaiju.viewport.diagnostics{mode='atlas'}"
+		d.Returns = "boolean"
+	case "viewport.diagnostics_status":
+		d.RequiredWorkspace = "stage"
+		d.Returns = "table"
+		d.ResultFields = []luaField{field("mode", "string"), field("batches", "integer"), field("transparent", "integer"), field("bindingChanges", "integer"), field("instances", "integer"), field("vertices", "integer"), field("triangles", "integer"), field("textures", "integer"), field("textureChanges", "integer"), field("coveredSamples", "integer"), field("meanCoverage", "number"), field("peakCoverage", "integer"), field("incomplete", "boolean"), field("outlines", "integer"), field("edges", "integer"), field("layer", "integer"), field("probe", "number[]"), opt("lights", "table[]"), opt("rows", "table[]")}
+		d.ResultFields = append(d.ResultFields, opt("cursorBatches", "integer[]"))
 	case "viewport.mode":
 		d.Parameters = []luaField{field("mode", "'normal'|'unlit'|'profile'|'wireframe'")}
 		d.Returns = "boolean"

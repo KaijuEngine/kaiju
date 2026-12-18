@@ -225,7 +225,7 @@ func TestComponentsAndAppearance(t *testing.T) {
 	for _, spec := range specs {
 		kind := spec["name"].(string)
 		create := args{"kind": kind}
-		if kind == "body2d" {
+		if kind == "body2d" || kind == "occluder2d" {
 			create["components"] = args{"shape2d": args{}}
 		}
 		if kind == "tileCollider" {

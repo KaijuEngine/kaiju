@@ -43,8 +43,10 @@ var editorOperations = []session.Operation{
 	{Name: "playtest.results", Effect: session.Read, Bind: true, Requires: []string{"actions", "save", "build", "launch"}, Usage: "kaiju.playtest.results{jobId=id} returns the completed editor.runPlaytest report and ready capture options in captures.final, captures.frames[name] and captures.sheet when available. Pass captures.sheet to kaiju.render.capture for labeled checkpoints. Set against to a baseline jobId for state, RMS and pixel differences."},
 	{Name: "selection", Effect: session.Read, Usage: "kaiju.viewport.selection() returns selected IDs."},
 	{Name: "viewport.pick", Effect: session.Read, Usage: "kaiju.viewport.pick(x,y) resolves a pick ID at a viewport pixel."},
-	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins Stage preview at 64..4096 px per axis. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
-	{Name: "viewport.camera_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.camera_status() returns pinned, source (default, main, selection or none), width, height, mainCount and optional entity and name. Stage only. Game code may override the runtime camera."},
+	{Name: "viewport.camera", Effect: session.Command, Usage: "kaiju.viewport.camera{width=1280,height=720} pins the Stage or Lighting camera preview at 64..4096 px per axis. Follows the main camera, or the engine default if none. Pass {} to restore selection preview. Capture camera_preview for the world image, editor to include the inset."},
+	{Name: "viewport.camera_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.camera_status() returns pinned, source (default, main, selection or none), width, height, mainCount and optional entity and name. Available in Stage and Lighting. Game code may override the runtime camera."},
+	{Name: "viewport.diagnostics", Effect: session.Command, Bind: true, Usage: "kaiju.viewport.diagnostics{mode='overdraw'} selects order, overdraw, batches, atlas, geometry, collision, lights or off in a 2D Stage pane. Run separately, then capture editor for overlays."},
+	{Name: "viewport.diagnostics_status", Effect: session.Read, Bind: true, Usage: "kaiju.viewport.diagnostics_status() reports the current 2D Stage view, visible world groups in pass order, sampled primitive coverage before depth or discard, collision contours and light contributions at the cursor."},
 	{Name: "viewport.mode", Effect: session.Command, Usage: "kaiju.viewport.mode('wireframe') in its own script. Also normal, unlit or profile."},
 	{Name: "viewport.frame_all", Effect: session.Command, Usage: "kaiju.viewport.frame_all() fits the stage. Capture target viewport or editor."},
 }
@@ -279,9 +281,9 @@ func (b *batch) Call(name string, a Args) (any, error) {
 			out = append(out, Args{"name": k, "version": v.version, "stage": info, "changes": authoring.Changes(v.base, v.doc), "script": v.source})
 		}
 		return out, nil
-	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.camera_status":
+	case "selection", "actions.list", "actions.definitions", "actions.can_run", "actions.status", "playtest.results", "viewport.pick", "viewport.camera_status", "viewport.diagnostics_status":
 		return b.a.Invoke(b.ctx, name, a)
-	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode":
+	case "actions.run", "history.undo", "history.redo", "viewport.camera", "viewport.mode", "viewport.diagnostics":
 		if b.base != nil || b.frame {
 			return nil, errors.New("cannot mix UI actions with stage operations")
 		}

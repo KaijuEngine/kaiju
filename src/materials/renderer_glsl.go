@@ -100,7 +100,7 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	// shader discards. Trim the linked interface before splitting stages.
 	if b.coverageOnly() {
 		// The motion pass tests the surface depth, including masked holes.
-		p = p.depthVariant(b.Blend == "masked" && !b.Motion)
+		p = p.depthVariant((b.Blend == "masked" || b.Picking && p.UsesSprite()) && !b.Motion)
 		fragment = p.Modules[1]
 	}
 	// Transport only parameters actually consumed by the pixel shader.
@@ -123,6 +123,11 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 			active.object = true
 		case "view", "light":
 			active.world = true
+		case "sprite_uv":
+			active.sprite = true
+			active.world = active.world || !b.coverageOnly()
+		case "sprite_light":
+			active.light2D, active.world, active.uv = true, true, true
 		}
 	}
 	var sources []Source
@@ -132,7 +137,7 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 		slots[[2]string{s.Texture.Name, s.Sampler.Name}] = i
 	}
 	for _, m := range p.Modules {
-		e := rendererEmitter{RendererGLSL: b, RendererLayout: layout, slots: slots, emitter: emitter{
+		e := rendererEmitter{RendererGLSL: b, RendererLayout: layout, slots: slots, sprite: active.sprite, emitter: emitter{
 			Module: m, Reflection: p.Reflection, vertexColor: vertexColor, params: make(map[string]string), lines: make(map[int][]string),
 		}}
 		if err := e.stage(active); err != nil {
@@ -197,12 +202,14 @@ type rendererEmitter struct {
 	RendererGLSL
 	RendererLayout
 	emitter
-	slots map[[2]string]int
+	slots  map[[2]string]int
+	sprite bool
 }
 
 type meshInterface struct {
 	fields                    map[string]bool
 	normal, uv, object, world bool
+	sprite, light2D           bool
 }
 
 // Multiline helpers also count towards the source map.
@@ -230,7 +237,10 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define FRAGMENT_SHADER")
 		e.write("#define HAS_GBUFFER")
 		e.write("#define fragFlags 0u")
-		if e.Blend == "transparent" && e.DiagnosticOutput == nil {
+		if active.light2D {
+			e.write("#define KAIJU_LIGHTING2D")
+		}
+		if e.Blend == "transparent" && !active.sprite && e.DiagnosticOutput == nil {
 			e.write("#define OIT")
 		}
 		if lit {
@@ -260,6 +270,16 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		location++
 	}
 	e.write("#include \"kaiju.glsl\"")
+	if active.sprite {
+		e.write("layout(location = %d) flat FRAG_INOUT vec4 spriteRegion;", location)
+		location++
+		if !vertex {
+			e.block(spriteUVShader)
+		}
+	}
+	if active.light2D && !vertex {
+		e.block(spriteLightShader)
+	}
 	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
 		e.write("layout(location = 3) out vec4 probeMaterial;")
 		e.write("layout(location = 4) out vec4 probeTangent;")
@@ -405,6 +425,11 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		}
 		e.write("    vec3 meshPosition = Position;")
 		e.write("    vec2 meshUV = UV0;")
+		if active.sprite {
+			// Sprite geometry reserves a negative JointIds.w to distinguish
+			// atlas rectangles from ordinary tangents on Studio preview meshes.
+			e.write("    spriteRegion = JointIds.w < 0 ? vec4(Tangent.x, 1.0-Tangent.y-Tangent.w, Tangent.zw) : vec4(0.0,0.0,1.0,1.0);")
+		}
 		if e.vertexColor {
 			e.write("    vec4 meshColor = Color;")
 		}
@@ -465,6 +490,10 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 		pos = "(world * vec4(Position, 1.0)).xyz"
 	}
 	switch ins.Op {
+	case "sprite_uv":
+		return "((" + args[0] + " - spriteRegion.xy) / spriteRegion.zw)", nil
+	case "sprite_light":
+		return callExpr("spriteLight", args[0], "fragPos", "uv0", args[1]), nil
 	case "normal":
 		return "normalize(worldNormal)", nil
 	case "view":
@@ -492,9 +521,16 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 			return "", fmt.Errorf("missing combined sampler")
 		}
 		sampler := "textures[" + strconv.Itoa(slot) + "]"
+		if e.sprite && e.Stage == Fragment {
+			args[2] = callExpr("spriteAtlas", args[2], "textureSize("+sampler+", 0)")
+		}
 		expr := callExpr("texture", sampler, args[2])
 		if ins.Op == "sample_level" {
 			expr = callExpr("textureLod", sampler, args[2], args[3])
+		} else if e.sprite && e.Stage == Fragment {
+			// Generated mips combine different frames. Match the standard
+			// sprite renderer even when zoomed out or next to a UV seam.
+			expr = callExpr("textureLod", sampler, args[2], "0.0")
 		}
 		if ins.Type == Color {
 			expr = callExpr("decodeColor", expr+".rgb")
@@ -555,7 +591,10 @@ func (e *rendererEmitter) fragment() error {
 	if e.DiagnosticOutput != nil {
 		return e.emitDiagnostic()
 	}
-	if e.Blend == "transparent" {
+	if e.sprite && e.Blend == "transparent" {
+		e.write("    if (materialValue.a <= 0.0) discard;")
+		e.write("    outColor = vec4(materialValue.rgb, clamp(materialValue.a,0.0,1.0));")
+	} else if e.Blend == "transparent" {
 		e.write("    processFinalColor(vec4(materialValue.rgb, clamp(materialValue.a, 0.0, 1.0)));")
 	} else {
 		e.write("    outColor = vec4(materialValue.rgb, 1.0);")

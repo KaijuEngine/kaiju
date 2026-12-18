@@ -50,6 +50,7 @@ const (
 	MaterialDefinitionSkinnedDepthCSM1       = "light_depth_skinned_csm1.material"
 	MaterialDefinitionSkinnedDepthCSM2       = "light_depth_skinned_csm2.material"
 	MaterialDefinitionLightCubeDepth         = "light_cube_depth.material"
+	MaterialDefinitionVFXOrdered             = "vfx_ordered.material"
 	MaterialDefinitionVFX                    = "vfx_transparent.material"
 	MaterialDefinitionVFXMotion              = "vfx_motion.material"
 	MaterialDefinitionVFXReduced             = "vfx_reduced_transparent.material"

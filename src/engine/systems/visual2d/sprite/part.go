@@ -10,6 +10,7 @@ import (
 // replace the rectangle with border geometry in the same local coordinate
 // system. Each patch has its own filtering bounds within the atlas.
 type Part struct {
+	Layer                string
 	Texture              string
 	Quad                 visual2d.Quad
 	Patches              []visual2d.Quad
@@ -44,11 +45,11 @@ func Geometry(parts []Part) ([]rendering.Vertex, []uint32) {
 				v.UV0[0] = q.UVs[0] + v.UV0[0]*q.UVs[2]
 				v.UV0[1] = 1 - q.UVs[1] - (1-v.UV0[1])*q.UVs[3]
 				v.Color = p.Tint
-				if p.Patches != nil {
-					// Ordered sprites are unlit. Use the otherwise empty tangent
-					// slot to clamp filtering to each patch within one draw.
-					v.Tangent = q.UVs
-				}
+				// This rigid quad carries a signed atlas rectangle in the
+				// tangent channel. The sprite graph ignores ordinary tangents
+				// when previewed on a mesh in Material Studio.
+				v.JointIds[3] = -1
+				v.Tangent = q.UVs
 				vertices = append(vertices, v)
 			}
 			for _, j := range ids {

@@ -139,7 +139,11 @@ func (d *Document) checkGrid(e *entity, parent *location) error {
 	if err = s.doc.Validate(size); err != nil {
 		return fmt.Errorf("tile layer %q tileset: %w", e.Name, err)
 	}
-	return nil
+	inputs, err := s.settings.Overrides(s.doc)
+	if err != nil {
+		return err
+	}
+	return d.validateSpriteMaterial(string(s.settings.Material), inputs)
 }
 
 func (d *Document) tileLayerAt(id string) (*location, tileLayer, error) {
