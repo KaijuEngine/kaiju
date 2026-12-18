@@ -26,7 +26,9 @@ void main() {
 	vec2 center = uvs.xy + 0.5 * uvs.zw;
 	center.y = 1.0 - center.y;
 	fragTexCoords = center + (UV0 - center) * color.xy;
-	spriteUVs = uvs;
+	// Sliced panels carry one filtering rectangle per patch. Ordinary
+	// sprites use the instance rectangle for the whole mesh.
+	spriteUVs = Tangent.z != 0.0 && Tangent.w != 0.0 ? Tangent : uvs;
 #else
 	fragColor = Color * color;
 	writeTexCoords();

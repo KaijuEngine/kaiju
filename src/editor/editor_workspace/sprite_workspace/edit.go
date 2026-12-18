@@ -86,6 +86,23 @@ func changeField(d *visual2d.SpriteDocument, index int, field, text string) erro
 func (w *Workspace) command(e *document.Element) {
 	id := e.Attribute("id")
 	switch id {
+	case "importArt", "layers":
+		if w.preview != nil {
+			w.status("Apply or cancel the slice preview first.")
+			return
+		}
+		mode := "artwork"
+		if id == "layers" {
+			mode = "layers"
+		}
+		if w.mode == mode {
+			mode = ""
+		}
+		w.changeMode(mode)
+		return
+	case "artworkPreview", "artworkApply", "artworkCancel":
+		w.artworkCommand(id)
+		return
 	case "open":
 		w.pick("Sprite")
 		return
@@ -98,7 +115,7 @@ func (w *Workspace) command(e *document.Element) {
 	}
 	switch id {
 	case "fit":
-		w.view.fit(w.model.Size())
+		w.view.fit(w.canvasSize())
 		return
 	case "one":
 		w.view.zoomAt(w.view.area.Scale(.5), 1)

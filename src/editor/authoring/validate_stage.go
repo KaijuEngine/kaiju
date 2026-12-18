@@ -91,7 +91,7 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		return
 	}
 	if key == "sprite" {
-		if _, _, err := v.doc.SpriteGeometry(b); err != nil {
+		if _, _, _, err := v.doc.spriteParts(b); err != nil {
 			v.issue(loc, "sprite.invalid", "%v", err)
 		}
 	}

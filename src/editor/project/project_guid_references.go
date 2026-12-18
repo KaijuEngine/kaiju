@@ -132,6 +132,15 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 	case "Sprite":
 		// Region IDs and display names are local to the sheet.
 		w.fields(root, "texture")
+		objects(root["layers"], func(l map[string]any) { w.fields(l, "texture") })
+		art, _ := root["artwork"].(map[string]any)
+		objects(art["layers"], func(source map[string]any) {
+			l, _ := source["layer"].(map[string]any)
+			w.fields(l, "texture")
+			if art["kind"] == "images" {
+				w.fields(source, "key")
+			}
+		})
 	case "Material":
 		studio, _ := root["Studio"].(map[string]any)
 		doc, _ := studio["document"].(map[string]any)

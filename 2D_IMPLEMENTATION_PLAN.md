@@ -178,24 +178,33 @@ Local evidence is in `.cache/scene2d-1655607828/` under each scene, including `e
 
 ### 3A · Nine-slicing · Needs 1A, 1B, 1C
 
-- [ ] **3A.1** Extract reusable source-pixel guide math and interactions from [UI canvas slicing](src/editor/editor_workspace/ui_workspace/canvas_paint.go). Preserve existing CSS and per-element overrides.
-- [ ] **3A.2** Implement Borders mode with draggable and numeric guides, independent axes, stretch, repeat, mirrored repeat, center fill, resize preview and minimum-size feedback.
-- [ ] **3A.3** Use the same region-relative borders in world sprites and UI. Verify trimmed and packed regions, small destinations, inherited values and overrides.
+- [x] **3A.1** Extract reusable source-pixel guide math and interactions from [UI canvas slicing](src/editor/editor_workspace/ui_workspace/canvas_paint.go). Preserve existing CSS and per-element overrides.
+- [x] **3A.2** Implement Borders mode with draggable and numeric guides, independent axes, stretch, repeat, mirrored repeat, center fill, resize preview and minimum-size feedback.
+- [x] **3A.3** Use the same region-relative borders in world sprites and UI. Verify trimmed and packed regions, small destinations, inherited values and overrides.
 
 ### 3B · Layers and variations · Needs 1A, 1C
 
-- [ ] **3B.1** Compose layers from independent images or regions with offsets, pivots, visibility, tint, opacity and order.
-- [ ] **3B.2** Author named variations in Sprite Studio. Expose variation and layer choices in Stage Details, preserving stable references on reimport.
+- [x] **3B.1** Compose layers from independent images or regions with offsets, pivots, visibility, tint, opacity and order.
+- [x] **3B.2** Author named variations in Sprite Studio. Expose variation and layer choices in Stage Details, preserving stable references on reimport.
 
 ### 3C · Artwork import · Needs 1B, 1D
 
-- [ ] **3C.1** Import independent images and Aseprite export metadata, including tags and timing. Evaluate direct source import separately.
-- [ ] **3C.2** Import layered PSD artwork into the 3B model, retaining names, offsets and document coordinates. Report unsupported effects and blending modes.
-- [ ] **3C.3** Preview reimport differences and verify manually authored overrides survive changed source art.
+- [x] **3C.1** Import independent images and Aseprite export metadata, including tags and timing. Evaluate direct source import separately.
+- [x] **3C.2** Import layered PSD artwork into the 3B model, retaining names, offsets and document coordinates. Report unsupported effects and blending modes.
+- [x] **3C.3** Preview reimport differences and verify manually authored overrides survive changed source art.
 
 ### Phase acceptance
 
-- [ ] **Gate 3** — Reuse a border definition on a dialogue box and world object. Change a character variation, update the source and verify both consumers after reopening.
+- [x] **Gate 3** — Reuse a border definition on a dialogue box and world object. Change a character variation, update the source and verify both consumers after reopening.
+
+#### Phase 3 evidence
+
+- **3A** — [Sprite borders](docs/editor/sprite_borders.md) and [live studio test](src/integration_testing/integration_test_sprite_borders.go). Dragged a Sprite Studio guide from 8 to 5 pixels, checked undo and redo, then saved, reopened, edited to 9, restored 5 and reopened. UI Studio changed one element's local slice from 5 to 9 and back through Paint while a second panel inherited the sprite. Sampling tests covered packed and trimmed sources, small destinations, independent repeat modes and hollow centers. [World rendering tests](src/engine_entity_data/engine_entity_data_sprite/parts_test.go) also covered flips and local overrides.
+- **3B** — [Sprite Studio layers](docs/editor/sprite_studio.md#compose-a-character) and [live layer test](src/integration_testing/integration_test_artwork_studio.go). Changed Offset X from 48 to 42 and back, renamed Dusk to Moonrise and back, checked visibility, undo, redo and persistence. [Stage tests](src/integration_testing/integration_test_sprite_parts.go) exercised Variation, Layer, source reload, stable selections, picking and seam-free filtering.
+- **3C** — [Artwork imports](docs/engine/artwork_import.md) and [import tests](src/editor/authoring/artwork_test.go). Verified independent textures, Aseprite JSON timing and tags, layered 8-bit RGB PSD files, warnings, stale previews, override retention and reimport. Direct Aseprite source decoding was evaluated and deferred. Use exported JSON and a sheet. Unsupported PSD effects and blend modes are reported. [Automation tests](src/editor/automation/artwork_test.go) checked permissions and rollback. [Archive checks](src/editor/project/sprite_archive_test.go) covered hidden textures, UI references and missing regions.
+- **Gate 3** — [All seven projects](src/integration_testing/testdata/scene2d/README.md) passed on Windows Vulkan. In the new project, `Content/Dialogue.kui` and Sign in `Content/Artwork.stage` both used the box region from `Content/Frame.sprite`. Dialogue width changed from 320 to 400 and back across saves and reopens. Both horizontal borders stayed four pixels wide. Details switched Traveler from Dressed to Plain and back. After updating `Content/Scarf.png`, reimport preserved the Ribbon layer ID, offset and variation links in `Content/Hero.sprite`.
+
+The blank project, live Stage and final files passed validation with three entities, three components and **0/0** editable/total project materials. All surfaces use stock materials. No authoring exceptions. The 640 × 360 editor vs Play RMS values were **0.00070** dressed, **0.00068** plain and **0.00070** after reimport. The final production and Play PNGs matched byte-for-byte. Maximum command recording time over eight final editor frames was 2.617 ms. Local evidence is in `.cache/scene2d-954010196/Artwork/` and `.cache/` contains `artwork-studio.png`, `artwork-preview.png`, `integration_test_sprite_borders.png` and `integration_test_ui_borders.png`.
 
 ## Phase 4 — Animation and sequencing
 

@@ -282,14 +282,8 @@ func (w *UIWorkspace) canvasDown(p matrix.Vec2, k *hid.Keyboard) {
 		return
 	}
 	if c.tool == "drawSlices" {
-		for i := range 4 {
-			r := c.slices.line(i, c.sliceArea(), c.dpi)
-			r.at = r.at.Subtract(matrix.Vec2{6, 6}.Scale(c.dpi))
-			r.size = r.size.Add(matrix.Vec2{12, 12}.Scale(c.dpi))
-			if r.contains(p) {
-				start("drawSlices", primary, i)
-				break
-			}
+		if i := c.slices.guides(c.sliceArea()).Hit(p, c.dpi); i >= 0 {
+			start("drawSlices", primary, i)
 		}
 		return
 	}

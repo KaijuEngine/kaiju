@@ -84,6 +84,7 @@ type DrawOrder struct {
 	SortOrigin       matrix.Vec2
 	Y                matrix.Float
 	Entity           string
+	Part             int
 	FrontFirst       bool
 }
 
@@ -120,7 +121,7 @@ func CompareDrawOrder(a, b *DrawOrder) int {
 	}
 	order := cmp.Or(cmp.Compare(a.Layer, b.Layer), cmp.Compare(a.LayerName, b.LayerName),
 		cmp.Compare(a.rank(), b.rank()), cmp.Compare(a.Group, b.Group), cmp.Compare(a.Order, b.Order),
-		cmp.Compare(b.Y, a.Y), cmp.Compare(a.Entity, b.Entity))
+		cmp.Compare(b.Y, a.Y), cmp.Compare(a.Entity, b.Entity), cmp.Compare(a.Part, b.Part))
 	if a.FrontFirst {
 		return -order
 	}

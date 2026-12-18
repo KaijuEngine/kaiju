@@ -8,7 +8,9 @@ import (
 	"slices"
 	"testing"
 
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui/kui"
+	"kaijuengine.com/engine/ui/paint"
 	"kaijuengine.com/matrix"
 )
 
@@ -38,6 +40,24 @@ func TestCanvasPixelSampleAndSliceManipulation(t *testing.T) {
 	}
 	if got := s.move(0, matrix.Vec2{300, 220}, view).css(); got != "12 4 8 3 fill" {
 		t.Fatalf("opposite guides crossed: %s", got)
+	}
+}
+
+func TestCanvasPackedBorderOverrides(t *testing.T) {
+	source := paint.SpriteBorder{Texture: "atlas", Frame: visual2d.Frame{Source: matrix.Vec4i{32, 64, 18, 10}, Size: matrix.Vec2i{20, 16}, Trim: matrix.Vec2i{2, 3}}, Default: visual2d.Borders{Insets: [4]matrix.Float{4, 2, 4, 5}, Fill: true}}
+	size := matrix.Vec2FromArray(source.Frame.Size)
+	base := frameSlices("a", "", size, source)
+	local := frameSlices("b", "25% 5", size, source)
+	view := canvasRect{at: matrix.Vec2{15, 20}, size: matrix.Vec2{100, 80}}
+	if got := base.visibleSource(view); got != (canvasRect{at: matrix.Vec2{25, 35}, size: matrix.Vec2{90, 50}}) {
+		t.Fatal("visible atlas crop", got)
+	}
+	if local.css() != "4 5 4 5" || base.css() != "4 2 4 5 fill" {
+		t.Fatal(base, local)
+	}
+	local = local.move(3, matrix.Vec2{30, 45}, view)
+	if local.css() != "4 5 4 3" || base.css() != "4 2 4 5 fill" || source.Default.Insets[3] != 5 {
+		t.Fatal("local override escaped its element")
 	}
 }
 

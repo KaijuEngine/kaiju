@@ -2,8 +2,10 @@ package kui
 
 import (
 	"fmt"
+	"strings"
 
 	"kaijuengine.com/build"
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
@@ -25,8 +27,22 @@ func Load(manager *ui.Manager, id string, data map[string]any, actions map[strin
 		return nil, err
 	}
 	for _, asset := range r.Assets {
-		if !db.Exists(asset) {
-			return nil, fmt.Errorf("missing KUI texture %q", asset)
+		imageID, region, tagged := strings.Cut(asset, "#")
+		if !db.Exists(imageID) {
+			return nil, fmt.Errorf("missing KUI image %q", asset)
+		}
+		if tagged {
+			raw, err := db.Read(imageID)
+			if err != nil {
+				return nil, err
+			}
+			doc, err := visual2d.DecodeSprite(raw, imageID)
+			if err != nil {
+				return nil, fmt.Errorf("KUI sprite %q: %w", asset, err)
+			}
+			if _, ok := doc.Region(region); !ok || !db.Exists(doc.Texture) {
+				return nil, fmt.Errorf("missing KUI sprite region or texture for %q", asset)
+			}
 		}
 	}
 	if build.Ai_driver {

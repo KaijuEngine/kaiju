@@ -38,7 +38,7 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	inputs = append(screen.Dependencies(), compiled.Assets...)
+	inputs = append(screen.Dependencies(), screen.ImageDependencies()...)
 	inputs = append(inputs, id)
 	p.trackInputs(id, inputs)
 	if cacheErr == nil && !known && uiPreviewCurrent(project, inputs, cached.ModTime()) {

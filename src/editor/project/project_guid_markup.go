@@ -42,6 +42,8 @@ func (c ContentGuidChange) rewriteURLs(data []byte, attributes bool) []byte {
 				}
 				if string(value) == c.From {
 					next = []byte(c.To)
+				} else if !attributes && bytes.HasPrefix(value, []byte(c.From+"#")) {
+					next = []byte(c.To + string(value[len(c.From):]))
 				}
 			}
 			if !bytes.Equal(next, value) {

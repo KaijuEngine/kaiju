@@ -188,7 +188,7 @@ func (v Values) BorderImage(property string) (BorderImage, error) {
 		}
 		for i, t := range v {
 			switch t.Str {
-			case "stretch", "space", "repeat", "round":
+			case "stretch", "space", "repeat", "round", "mirror":
 			default:
 				return b, fmt.Errorf("invalid repeat keyword %q", t.Str)
 			}

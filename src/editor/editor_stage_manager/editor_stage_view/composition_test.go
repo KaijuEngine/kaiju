@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/composition"
 	"kaijuengine.com/engine/systems/visual2d"
+	"kaijuengine.com/engine/systems/visual2d/sprite"
 	"kaijuengine.com/matrix"
 )
 
@@ -31,23 +32,26 @@ func TestCompositionAffineHandles(t *testing.T) {
 	}
 }
 func TestCompositionAlphaAndPivot(t *testing.T) {
-	f := spritePixels{frame: visual2d.Frame{Source: matrix.Vec4i{4, 5, 4, 2}, Trim: matrix.Vec2i{2, 4}}, opacity: 1}
+	f := visual2d.Frame{Source: matrix.Vec4i{4, 5, 4, 2}, Trim: matrix.Vec2i{2, 4}, Size: matrix.Vec2i{8, 8}}
 	mask := image.NewAlpha(image.Rect(0, 0, 16, 16))
 	mask.SetAlpha(4, 5, color.Alpha{A: 255})
-	p := matrix.Vec2{.125, .75}
-	if !f.opaque(mask, p) || f.logical(p) != (matrix.Vec2{2.5, 4.5}) {
-		t.Fatal("lost atlas offset or trim")
-	}
-	f.flipX = true
-	if f.opaque(mask, p) {
-		t.Fatal("ignored X flip")
-	}
-	f.flipY = true
-	if !f.opaque(mask, matrix.Vec2{.875, .25}) {
-		t.Fatal("ignored Y flip")
-	}
-	f.opacity = 0
-	if f.opaque(mask, matrix.Vec2{.875, .25}) {
-		t.Fatal("ignored opacity")
+	for _, tc := range []struct {
+		x, y   bool
+		point  matrix.Vec2
+		opaque bool
+	}{
+		{false, false, matrix.Vec2{2.5, -4.5}, true},
+		{true, false, matrix.Vec2{-5.5, -4.5}, false},
+		{true, true, matrix.Vec2{-2.5, 4.5}, true},
+	} {
+		q, err := f.Quad(matrix.Vec2i{16, 16}, 1, tc.x, tc.y)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := sprite.Part{Quad: q}
+		uv, ok := p.Sample(tc.point)
+		if !ok || spriteOpaque(mask, uv) != tc.opaque {
+			t.Fatal("lost trim, atlas offset or flip", tc, uv)
+		}
 	}
 }

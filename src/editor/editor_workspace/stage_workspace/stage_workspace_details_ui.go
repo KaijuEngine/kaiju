@@ -554,6 +554,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		return
 	}
 	dui.effectParameterRows(g, fieldDiv, bindIdx)
+	spriteOptions := dui.spriteOptions(g)
 	for i := range g.Fields {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
@@ -590,7 +591,16 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		slot := g.Fields[i].Idx
 		v := reflect.ValueOf(g.BoundData).Elem().Field(slot)
 		var valReload func()
-		if len(optionsSelect) > 0 || len(field.Enum) > 0 {
+		if opts, ok := spriteOptions[field.Name]; ok {
+			if len(opts) == 0 {
+				fields[i].UI.Hide()
+				continue
+			}
+			selectInput.UI.Show()
+			sel := selectInput.Children[0].UI.ToSelect()
+			editor_theme.StyleSelect(sel)
+			valReload = func() { reloadSpriteOptions(sel, opts, fmt.Sprint(v.Interface())) }
+		} else if len(optionsSelect) > 0 || len(field.Enum) > 0 {
 			selectInput.UI.Show()
 			sel := selectInput.Children[0].UI.ToSelect()
 			editor_theme.StyleSelect(sel)
@@ -1215,6 +1225,9 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 			target := entity.DataBindings()[pIdx]
 			if idx < 0 || idx >= len(target.Fields) {
 				return false
+			}
+			if target.Fields[idx].Name == "Region" && e.UI.Type() == ui.ElementTypeSelect && dui.changeSpriteRegion(entity, target, e.UI.ToSelect().Value()) {
+				return true
 			}
 			v := reflect.ValueOf(target.BoundData).Elem().Field(target.Fields[idx].Idx)
 			h.ValueChangeProcedure = func(newVal reflect.Value) {

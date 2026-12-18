@@ -9,7 +9,6 @@ import (
 	"kaijuengine.com/editor/composition"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
-	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -20,7 +19,6 @@ import (
 type composeSprite struct {
 	e                   *editor_stage_manager.StageEntity
 	binding             *entity_data_binding.EntityDataEntry
-	texture             *rendering.Texture
 	origin, u, v, pivot matrix.Vec2
 	bounds              composition.Box
 }
@@ -29,7 +27,7 @@ func (view *StageView) composed(e *editor_stage_manager.StageEntity, expanded bo
 	if e == nil || e.IsDeleted() || !e.IsActive() || e.IsIsolatedOut() {
 		return composeSprite{}, false
 	}
-	b, texture, binding, ok := data_binding_renderer.SpriteSurface(e)
+	b, _, binding, ok := data_binding_renderer.SpriteSurface(e)
 	if !ok {
 		return composeSprite{}, false
 	}
@@ -42,7 +40,7 @@ func (view *StageView) composed(e *editor_stage_manager.StageEntity, expanded bo
 	}
 	lo, hi := b.Center.Subtract(b.Extent), b.Center.Add(b.Extent)
 	p := tr.TransformPoint(lo).AsVec2()
-	s := composeSprite{e: e, texture: texture, binding: binding, origin: p, pivot: tr.ExtractPosition().AsVec2(),
+	s := composeSprite{e: e, binding: binding, origin: p, pivot: tr.ExtractPosition().AsVec2(),
 		u: tr.TransformPoint(matrix.Vec3{hi[0], lo[1], 0}).AsVec2().Subtract(p),
 		v: tr.TransformPoint(matrix.Vec3{lo[0], hi[1], 0}).AsVec2().Subtract(p)}
 	s.bounds = composition.Box{Min: p, Max: p}
@@ -79,67 +77,16 @@ func (s composeSprite) intersects(box composition.Box) bool {
 	return lo[0] <= 1 && lo[1] <= 1 && hi[0] >= 0 && hi[1] >= 0
 }
 
-type spritePixels struct {
-	frame        visual2d.Frame
-	flipX, flipY bool
-	opacity      matrix.Float
-}
-
-func (s composeSprite) pixels(v *StageView) (spritePixels, bool) {
-	d, ok := data_binding_renderer.SpriteSettings(s.binding)
-	if !ok {
-		return spritePixels{}, false
-	}
-	f := visual2d.Frame{Source: matrix.Vec4i{0, 0, int32(s.texture.Width), int32(s.texture.Height)}}
-	if d.Sprite != "" {
-		doc, err := d.Source(v.host.AssetDatabase().Read)
-		if err != nil {
-			return spritePixels{}, false
-		}
-		r, ok := doc.Region(d.Region)
-		if d.Region == "" && len(doc.Regions) == 1 {
-			r, ok = doc.Regions[0], true
-		}
-		if !ok {
-			return spritePixels{}, false
-		}
-		f = r.Frame
-	}
-	return spritePixels{f, d.FlipX, d.FlipY, d.Tint[3] * d.Opacity}, true
-}
-
-func (p spritePixels) logical(local matrix.Vec2) matrix.Vec2 {
-	if p.flipX {
-		local[0] = 1 - local[0]
-	}
-	if !p.flipY {
-		local[1] = 1 - local[1]
-	}
-	for i := range 2 {
-		local[i] = matrix.Float(p.frame.Trim[i]) + local[i]*matrix.Float(p.frame.Source[i+2])
-	}
-	return local
-}
-
-func (p spritePixels) opaque(img image.Image, local matrix.Vec2) bool {
-	if p.opacity <= 0 {
-		return false
-	}
+// The same UV lookup handles source flips, mirrored border patches and layers.
+func spriteOpaque(img image.Image, uv matrix.Vec2) bool {
 	if img == nil {
 		return true
-	} // Unknown source format retains geometric picking.
-	size := img.Bounds().Size()
-	point := p.logical(local)
-	var xy [2]int
-	for i, n := range []int{size.X, size.Y} {
-		start, span := p.frame.Source[i], p.frame.Source[i+2]
-		xy[i] = int(start + min(span-1, max(0, int32(matrix.Floor(point[i]))-p.frame.Trim[i])))
-		if xy[i] >= n {
-			return true
-		}
 	}
-	_, _, _, a := img.At(img.Bounds().Min.X+xy[0], img.Bounds().Min.Y+xy[1]).RGBA()
-	return a > 0
+	b := img.Bounds()
+	x := min(b.Dx()-1, max(0, int(matrix.Floor(uv[0]*matrix.Float(b.Dx())))))
+	y := min(b.Dy()-1, max(0, int(matrix.Floor(uv[1]*matrix.Float(b.Dy())))))
+	_, _, _, alpha := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+	return alpha > 0
 }
 
 func (t *compositionTool) pick(point matrix.Vec2) []*editor_stage_manager.StageEntity {
@@ -161,26 +108,29 @@ func (t *compositionTool) pick(point matrix.Vec2) []*editor_stage_manager.StageE
 		if l[0] < 0 || l[1] < 0 || l[0] > 1 || l[1] > 1 {
 			continue
 		}
+		var opaque func(string, matrix.Vec2) bool
 		if t.alpha {
-			key := s.texture.Key
-			img, cached := decoded[key]
-			if !cached {
-				raw, err := t.view.host.AssetDatabase().Read(key)
-				if err == nil {
-					if textures.IsKTX(raw) {
-						if thumbnail, err := textures.BakedThumbnail(raw); err == nil {
-							img = thumbnail
+			opaque = func(key string, uv matrix.Vec2) bool {
+				img, cached := decoded[key]
+				if !cached {
+					raw, err := t.view.host.AssetDatabase().Read(key)
+					if err == nil {
+						if textures.IsKTX(raw) {
+							if thumbnail, err := textures.BakedThumbnail(raw); err == nil {
+								img = thumbnail
+							}
+						} else {
+							img, _, _ = image.Decode(bytes.NewReader(raw))
 						}
-					} else {
-						img, _, _ = image.Decode(bytes.NewReader(raw))
 					}
+					decoded[key] = img
 				}
-				decoded[key] = img
+				return spriteOpaque(img, uv)
 			}
-			l = data_binding_renderer.SpriteHitUV(e, t.view.activeCamera().Camera(), l)
-			if f, ok := s.pixels(t.view); ok && !f.opaque(img, l) {
-				continue
-			}
+		}
+		l = data_binding_renderer.SpriteHitUV(e, t.view.activeCamera().Camera(), l)
+		if !data_binding_renderer.SpriteHit(e, l, opaque) {
+			continue
 		}
 		if order, ok := data_binding_renderer.SpriteOrder(e); ok {
 			hits = append(hits, hit{e, order})

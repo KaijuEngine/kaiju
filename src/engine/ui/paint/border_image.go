@@ -5,6 +5,7 @@ import (
 	"image"
 	"math"
 
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/matrix"
 )
 
@@ -15,10 +16,12 @@ type Metric struct {
 	Unit  string
 }
 type BorderImage struct {
-	Source               *image.NRGBA
-	Slice, Width, Outset [4]Metric
-	Fill                 bool
-	Repeat               [2]string
+	Source                        *image.NRGBA
+	Slice, Width, Outset          [4]Metric
+	Fill                          bool
+	Repeat                        [2]string
+	Sprite                        SpriteBorder
+	HasSlice, HasWidth, HasRepeat bool
 }
 
 func DefaultBorderImage() BorderImage {
@@ -45,6 +48,8 @@ func borderTile(p, span, sourceSpan, tile float64, mode string) (position, cover
 		tile = span / math.Max(1, math.Round(span/tile))
 	case "repeat":
 		p += (tile - span) / 2
+	case "mirror":
+		return (tile - math.Abs(math.Mod(p, 2*tile)-tile)) / tile * sourceSpan, 1
 	case "space":
 		count := math.Floor(span / tile)
 		if count == 0 {
@@ -73,7 +78,9 @@ func RasterBorderImage(b BorderImage, width, height float32, border matrix.Vec4)
 	if b.Source == nil {
 		return nil, fmt.Errorf("border image has no source")
 	}
-	sw, sh := float64(b.Source.Rect.Dx()), float64(b.Source.Rect.Dy())
+	b = b.resolved()
+	w, h := b.SourceSize()
+	sw, sh := float64(w), float64(h)
 	bw := [4]float64{float64(border.Top()), float64(border.Right()), float64(border.Bottom()), float64(border.Left())}
 	resolve := func(m Metric, basis, factor float64) float64 {
 		switch m.Unit {
@@ -105,6 +112,26 @@ func RasterBorderImage(b BorderImage, width, height float32, border matrix.Vec4)
 			used[i] = slice[i]
 		}
 	}
+	bounds := image.Rect(int(math.Floor(-outset[3])), int(math.Floor(-outset[0])), int(math.Ceil(float64(width)+outset[1])), int(math.Ceil(float64(height)+outset[2])))
+	if bounds.Dx() > 4096 || bounds.Dy() > 4096 || int64(bounds.Dx())*int64(bounds.Dy()) > 4<<20 || bounds.Empty() {
+		return nil, fmt.Errorf("border raster dimensions exceed limit: %v", bounds)
+	}
+	// CSS-only distribution keywords and overlapping CSS cuts keep their
+	// original raster path. Regular sprite borders share the world layout.
+	legacy := func(mode string) bool { return mode == "round" || mode == "space" }
+	if b.Sprite.Texture != "" && !legacy(b.Repeat[0]) && !legacy(b.Repeat[1]) && slice[0]+slice[2] <= sh && slice[3]+slice[1] <= sw {
+		d := visual2d.Borders{X: b.Repeat[0], Y: b.Repeat[1], Fill: b.Fill}
+		var widths [4]matrix.Float
+		for i := range widths {
+			widths[i] = matrix.Float(used[i])
+			d.Insets[i] = matrix.Float(slice[i])
+		}
+		layout, err := d.LayoutWithWidths(b.Sprite.Frame, matrix.Vec2{matrix.Float(areaW), matrix.Float(areaH)}, widths)
+		if err != nil {
+			return nil, err
+		}
+		return RasterSprite(b.Source, layout, bounds, matrix.Vec2{matrix.Float(outset[3]), matrix.Float(outset[0])}, matrix.Vec2{1, 1}), nil
+	}
 	factor := 1.0
 	if sum := used[1] + used[3]; sum > 0 {
 		factor = math.Min(factor, areaW/sum)
@@ -114,10 +141,6 @@ func RasterBorderImage(b BorderImage, width, height float32, border matrix.Vec4)
 	}
 	for i := range used {
 		used[i] *= factor
-	}
-	bounds := image.Rect(int(math.Floor(-outset[3])), int(math.Floor(-outset[0])), int(math.Ceil(float64(width)+outset[1])), int(math.Ceil(float64(height)+outset[2])))
-	if bounds.Dx() > 4096 || bounds.Dy() > 4096 || int64(bounds.Dx())*int64(bounds.Dy()) > 4<<20 || bounds.Empty() {
-		return nil, fmt.Errorf("border raster dimensions exceed limit: %v", bounds)
 	}
 	out := image.NewNRGBA(bounds)
 	dx := [4]float64{-outset[3], -outset[3] + used[3], float64(width) + outset[1] - used[1], float64(width) + outset[1]}
@@ -159,6 +182,16 @@ func RasterBorderImage(b BorderImage, width, height float32, border matrix.Vec4)
 			}
 			ix := int(math.Min(sx[col+1]-1, math.Floor(sx[col]+mx)))
 			iy := int(math.Min(sy[row+1]-1, math.Floor(sy[row]+my)))
+			if b.Sprite.Texture != "" {
+				f := b.Sprite.Frame
+				ix -= int(f.Trim[0])
+				iy -= int(f.Trim[1])
+				if ix < 0 || iy < 0 || ix >= int(f.Source[2]) || iy >= int(f.Source[3]) {
+					continue
+				}
+				ix += int(f.Source[0])
+				iy += int(f.Source[1])
+			}
 			c := b.Source.NRGBAAt(ix+b.Source.Rect.Min.X, iy+b.Source.Rect.Min.Y)
 			c.A = uint8(math.Round(float64(c.A) * coverageX * coverageY))
 			out.SetNRGBA(x, y, c)

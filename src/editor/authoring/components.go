@@ -272,7 +272,7 @@ func (d *Document) editComponents(e *entity, a args) error {
 			}
 		}
 		if schema.ID == spritedata.BindingKey() {
-			if _, _, err := d.SpriteGeometry(binding); err != nil {
+			if _, _, _, err := d.spriteParts(binding); err != nil {
 				return fmt.Errorf("sprite: %w", err)
 			}
 		}

@@ -117,7 +117,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	adb.Pfs = files
 	var resources []db.CachedContent
 	for _, asset := range cache.List() {
-		if asset.Config.Type == "Texture" || asset.Config.Type == "Font" {
+		if asset.Config.Type == "Texture" || asset.Config.Type == "Font" || asset.Config.Type == "Sprite" {
 			resources = append(resources, asset)
 		}
 	}

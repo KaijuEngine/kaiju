@@ -29,27 +29,29 @@ func (m *StageManager) IsolateSpriteLayer(layer *SpriteLayer) {
 	}
 }
 
-func (m *StageManager) SetSpritePreview(e *StageEntity, draw *rendering.Drawing) {
-	e.spritePreview = draw
+func (m *StageManager) SetSpritePreview(e *StageEntity, draws []rendering.Drawing) {
+	e.spritePreview = draws
 	m.syncSpriteVisibility(e)
 }
 
 func (m *StageManager) syncSpriteVisibility(e *StageEntity) {
-	draw := e.spritePreview
-	if draw == nil || draw.Order == nil {
+	if len(e.spritePreview) == 0 || e.spritePreview[0].Order == nil {
 		e.isolatedOut = false
 		return
 	}
 	layer := m.isolatedSpriteLayer
-	e.isolatedOut = layer != nil && (draw.Order.LayerName != layer.Name || draw.Order.Layer != layer.Number)
+	order := e.spritePreview[0].Order
+	e.isolatedOut = layer != nil && (order.LayerName != layer.Name || order.Layer != layer.Number)
 	if e.isolatedOut && m.IsSelected(e) {
 		m.DeselectEntity(e)
 	}
 	visible := e.IsActive() && !e.isolatedOut && !e.IsDeleted()
-	if visible {
-		draw.ShaderData.Activate()
-	} else {
-		draw.ShaderData.Deactivate()
+	for _, draw := range e.spritePreview {
+		if visible {
+			draw.ShaderData.Activate()
+		} else {
+			draw.ShaderData.Deactivate()
+		}
 	}
 	if pick := e.StageData.PickingShaderData; pick != nil && e.StageData.Mesh == nil {
 		if visible && !e.IsLocked() {

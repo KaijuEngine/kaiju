@@ -118,18 +118,20 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				if b.RegistraionKey != spriteData.BindingKey() {
 					continue
 				}
-				surface, err := d.SpriteSurface(b)
+				surfaces, err := d.SpriteSurfaces(b)
 				if err != nil {
 					return fmt.Errorf("sprite %s: %w", e.Name, err)
 				}
-				sprite := stages.EntityDescription{Id: e.Id, Name: e.Name, Material: surface.Material, Textures: []string{surface.Texture}}
-				if err := s.addSurface(d, sprite, model, meshData{surface.Vertices, surface.Indices}); err != nil {
-					return err
+				for _, surface := range surfaces {
+					sprite := stages.EntityDescription{Id: e.Id, Name: e.Name, Material: surface.Material, Textures: []string{surface.Texture}}
+					if err := s.addSurface(d, sprite, model, meshData{surface.Vertices, surface.Indices}); err != nil {
+						return err
+					}
+					color := surface.Vertices[0].Color
+					obj := &s.surfaces[len(s.surfaces)-1]
+					copy(obj.color[:], color[:3])
+					obj.sprite, obj.world, obj.sourcePPU = &surface.Settings, model, surface.SourcePPU
 				}
-				color := surface.Vertices[0].Color
-				obj := &s.surfaces[len(s.surfaces)-1]
-				copy(obj.color[:], color[:3])
-				obj.sprite, obj.world, obj.sourcePPU = &surface.Settings, model, surface.SourcePPU
 			}
 		}
 		if err := s.collect(ctx, d, e.Children, model, camera); err != nil {

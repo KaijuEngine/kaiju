@@ -11,19 +11,24 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// SpriteDocument is a single texture with independently addressable slices.
-// Region order is for presentation only. Use the ID when persisting a choice.
+// SpriteDocument has a primary texture with independently addressable slices.
+// For a composite, the first region supplies the logical canvas and anchor.
 type SpriteDocument struct {
 	Header
-	Texture       string       `json:"texture"`
-	PixelsPerUnit matrix.Float `json:"pixelsPerUnit"`
-	Regions       []Region     `json:"regions"`
+	Texture       string        `json:"texture"`
+	PixelsPerUnit matrix.Float  `json:"pixelsPerUnit"`
+	Regions       []Region      `json:"regions"`
+	Layers        []SpriteLayer `json:"layers,omitempty"`
+	Variations    []Variation   `json:"variations,omitempty"`
+	Artwork       *Artwork      `json:"artwork,omitempty"`
 }
 
 type Region struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Frame
+	Borders *Borders `json:"borders,omitempty"`
+	Packed  bool     `json:"packed,omitempty"`
 }
 
 const MaxSpriteRegions = 65536
@@ -38,7 +43,7 @@ func (d SpriteDocument) Region(id string) (Region, bool) {
 }
 
 // Validate checks dimensions against the supplied texture without allocating
-// GPU resources. The entire logical frame must fit, including trimmed margins.
+// GPU resources. Packed atlas entries store only their visible pixels.
 func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 	if err := d.Header.Validate(d.ContentID, "sprite"); err != nil {
 		return err
@@ -61,12 +66,26 @@ func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 		if _, err := r.Quad(size, d.PixelsPerUnit, false, false); err != nil {
 			return fmt.Errorf("region %q: %w", r.ID, err)
 		}
+		if r.Borders != nil {
+			if err := r.Borders.Validate(r.Size); err != nil {
+				return fmt.Errorf("region %q borders: %w", r.ID, err)
+			}
+		}
+		if r.Packed {
+			continue
+		}
 		for i := range 2 {
 			start := r.Source[i] - r.Trim[i]
 			if start < 0 || r.Size[i] > size[i]-start {
 				return fmt.Errorf("region %q extends outside texture", r.ID)
 			}
 		}
+	}
+	if err := d.validateLayers(seen); err != nil {
+		return err
+	}
+	if d.Artwork != nil {
+		return d.Artwork.Validate(d)
 	}
 	return nil
 }

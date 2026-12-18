@@ -21,6 +21,9 @@ type spritePreview struct {
 	manager                       *editor_stage_manager.StageManager
 	binding                       *entity_data_binding.EntityDataEntry
 	draw                          rendering.Drawing
+	draws                         []rendering.Drawing
+	parts                         []sprite.Part
+	mesh                          *rendering.Mesh
 	pick                          rendering.DrawInstance
 	bvh                           *geometry.BVH
 	activate, deactivate, destroy events.Id
@@ -58,12 +61,12 @@ func (r spriteRenderer) Attached(host *engine.Host, m *editor_stage_manager.Stag
 	r[e] = p
 	p.activate = e.OnActivate.Add(func() {
 		if p.draw.IsValid() {
-			m.SetSpritePreview(e, &p.draw)
+			m.SetSpritePreview(e, p.draws)
 		}
 	})
 	p.deactivate = e.OnDeactivate.Add(func() {
-		if p.draw.IsValid() {
-			p.draw.ShaderData.Deactivate()
+		for _, draw := range p.draws {
+			draw.ShaderData.Deactivate()
 		}
 	})
 	p.destroy = e.OnDestroy.Add(func() { p.clear(host, e); delete(r, e) })
@@ -79,7 +82,13 @@ func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEn
 		p.manager.RemoveEntityBVH(e)
 		e.StageData.Bvh = nil
 	}
-	sprite.ReleaseDrawing(host, p.draw)
+	if p.mesh != nil && p.mesh != p.draw.Mesh {
+		sprite.ReleaseDrawing(host, rendering.Drawing{Mesh: p.mesh})
+	}
+	for _, draw := range p.draws {
+		sprite.ReleaseDrawing(host, draw)
+	}
+	p.draws, p.parts, p.mesh = nil, nil, nil
 	p.draw, p.pick, p.bvh = rendering.Drawing{}, nil, nil
 }
 
@@ -108,20 +117,27 @@ func (r spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.StageE
 	if !ok || settings.Sprite == "" && settings.Texture == "" {
 		return
 	}
-	draw, err := settings.Drawing(&e.Entity, host, e.StageData.Description.Id)
+	draws, parts, err := settings.Drawings(&e.Entity, host, e.StageData.Description.Id)
 	if err != nil {
 		slog.Error("previewing sprite", "entity", e.Name(), "error", err)
 		return
 	}
-	p.draw = draw
-	p.manager.SetSpritePreview(e, &p.draw)
-	host.Drawings.AddDrawing(draw)
+	if len(draws) == 0 {
+		return
+	}
+	draw := draws[0]
+	p.draw, p.draws, p.parts, p.mesh = draw, draws, parts, draw.Mesh
+	p.manager.SetSpritePreview(e, draws)
+	host.Drawings.AddDrawings(draws)
 	// Keep generated geometry out of the entity's authored mesh and shader
 	// fields. The ordinary mesh owns picking when both surfaces are present.
 	if e.StageData.Mesh != nil {
 		return
 	}
-	p.bvh = geometry.NewBVH([]geometry.HitObject{draw.Mesh.Bounds()}, &e.Transform, e)
+	if len(draws) > 1 {
+		p.mesh = sprite.Mesh(host, parts)
+	}
+	p.bvh = geometry.NewBVH([]geometry.HitObject{p.mesh.Bounds()}, &e.Transform, e)
 	e.StageData.Bvh = p.bvh
 	p.manager.AddBVH(e)
 	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)
@@ -129,7 +145,7 @@ func (r spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.StageE
 		slog.Warn("sprite picking", "error", err)
 		return
 	}
-	pick, sd, ok := p.manager.NewPickingDrawing(e, mat, draw.Mesh, &e.Transform)
+	pick, sd, ok := p.manager.NewPickingDrawing(e, mat, p.mesh, &e.Transform)
 	if !ok {
 		return
 	}
@@ -198,7 +214,11 @@ func ReloadSprites(host *engine.Host, m *editor_stage_manager.StageManager, id s
 		if !ok {
 			continue
 		}
-		if string(d.Sprite) == id || string(d.Texture) == id || string(d.Material) == id || p.draw.IsValid() && p.draw.Material.Textures[0].Key == id {
+		matches := string(d.Sprite) == id || string(d.Texture) == id || string(d.Material) == id
+		for _, part := range p.parts {
+			matches = matches || part.Texture == id
+		}
+		if matches {
 			stageSprites.Update(host, e, p.binding)
 		}
 	}

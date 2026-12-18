@@ -18,21 +18,16 @@ var meshID atomic.Uint64
 // QuadData bakes the local frame, rather than writing size and pivot into
 // the entity transform. Editor picking and bounds use these same vertices.
 func QuadData(quad visual2d.Quad, tint matrix.Color) ([]rendering.Vertex, []uint32) {
-	verts, indices := rendering.MeshQuadData()
-	for i := range verts {
-		v := &verts[i]
-		v.Position[0] = quad.Center[0] + quad.Size[0]*v.Position[0]
-		v.Position[1] = quad.Center[1] + quad.Size[1]*v.Position[1]
-		v.UV0[0] = quad.UVs[0] + v.UV0[0]*quad.UVs[2]
-		v.UV0[1] = 1 - quad.UVs[1] - (1-v.UV0[1])*quad.UVs[3]
-		v.Color = tint
-	}
-	return verts, indices
+	return Geometry([]Part{{Quad: quad, Tint: tint}})
 }
 
 // NewDrawing binds an existing transform and gives the caller ownership of
 // the draw and mesh. The first material slot samples the selected image.
 func NewDrawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, quad visual2d.Quad, tint matrix.Color, material string, layer, order int32, id string) (rendering.Drawing, error) {
+	return Part{Quad: quad, Tint: tint}.Drawing(host, transform, texture, material, rendering.DrawOrder{Layer: layer, Order: order, Entity: id})
+}
+
+func (part Part) Drawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder) (rendering.Drawing, error) {
 	if material == "" {
 		material = assets.MaterialDefinitionSpriteOrdered
 	}
@@ -51,18 +46,22 @@ func NewDrawing(host *engine.Host, transform *matrix.Transform, texture *renderi
 		d.Color = matrix.ColorWhite()
 		d.UVs = matrix.Vec4{0, 0, 1, 1}
 	case *shader_data_registry.ShaderDataOrderedSprite:
-		d.UVs = quad.UVs
+		d.UVs = part.Quad.UVs
 	case *rendering.PropertyDrawInstance:
 		// Material Studio controls keep their declared defaults. Custom graphs
 		// sample the region through UV0 and opt into tint via vertex color.
 	default:
 		return rendering.Drawing{}, fmt.Errorf("sprite material %q requires an unlit or Material Studio surface", material)
 	}
-	verts, indices := QuadData(quad, tint)
-	mesh := host.MeshCache().Mesh(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
+	mesh := Mesh(host, []Part{part})
 	return rendering.Drawing{Material: mat.CreateInstance(textures), Mesh: mesh, ShaderData: data,
 		Transform: transform, ViewCuller: &host.Cameras.Primary, SkipShadows: true,
-		Order: &rendering.DrawOrder{Layer: layer, Order: order, Entity: id}}, nil
+		Order: &order}, nil
+}
+
+func Mesh(host *engine.Host, parts []Part) *rendering.Mesh {
+	verts, indices := Geometry(parts)
+	return host.MeshCache().Mesh(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
 }
 
 // ReleaseDrawing must follow removal of any picking draw sharing the mesh.

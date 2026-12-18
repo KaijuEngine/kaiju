@@ -337,17 +337,19 @@ func RunProductionWorker() error {
 					if err != nil {
 						return fmt.Errorf("sprite %s: %w", s.Name, err)
 					}
-					draw, err := settings.Drawing(e, host, s.Id)
+					draws, _, err := settings.Drawings(e, host, s.Id)
 					if err != nil {
 						return fmt.Errorf("sprite %s: %w", s.Name, err)
 					}
-					host.Drawings.AddDrawing(draw)
+					host.Drawings.AddDrawings(draws)
 					if r.StageThumbnail != "" && r.Camera == "" {
-						box := draw.Mesh.Bounds().Transform(e.Transform.WorldMatrix())
-						if haveBounds {
-							box = geometry.AABBUnion(overview, box)
+						for _, draw := range draws {
+							box := draw.Mesh.Bounds().Transform(e.Transform.WorldMatrix())
+							if haveBounds {
+								box = geometry.AABBUnion(overview, box)
+							}
+							overview, haveBounds = box, true
 						}
-						overview, haveBounds = box, true
 					}
 				}
 				if b.RegistraionKey == cameraData.BindingKey() {

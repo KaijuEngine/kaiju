@@ -167,7 +167,7 @@ func (p *ContentPreviewer) stageInputs(cc db.CachedContent, profile lighting.Pro
 			if err != nil {
 				return inputs, err
 			}
-			pending = append(pending, doc.Texture)
+			pending = append(pending, doc.TextureIDs()...)
 		}
 		if asset.Config.Type == (db.Material{}).TypeName() {
 			raw, err := fs.ReadFile(asset.ContentPath())

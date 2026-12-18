@@ -54,8 +54,9 @@ func cssResources(parts []syntax.Component, assets map[string]bool, depth int) e
 				}
 				id = args[0].Text
 			}
-			if !assetID.MatchString(id) {
-				return fmt.Errorf("CSS url() requires a project texture ID")
+			asset, region, hasRegion := strings.Cut(id, "#")
+			if !assetID.MatchString(asset) || hasRegion && !assetID.MatchString(region) {
+				return fmt.Errorf("CSS url() requires a project texture ID or sprite ID and region")
 			}
 			assets[id] = true
 		case len(part.Children) > 0:

@@ -16,6 +16,8 @@ nav:
     - Stage: editor/stage.md
     - 2D composition: editor/stage_composition.md
     - Sprite Studio: editor/sprite_studio.md
+    - Sprite borders: editor/sprite_borders.md
+    - Artwork import: engine/artwork_import.md
     - Content:
       - Content workspace: editor/content/workspace.md
       - Reference viewer: editor/content/reference_viewer.md

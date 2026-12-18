@@ -36,8 +36,9 @@ func (i StyleInspector) Measure(e *Element, w, h int) map[string]any {
 		m["flexGrow"] = l.FlexGrow()
 	}
 	m["contentSize"] = []float32{content[0] / e.UIScale(), content[1] / e.UIScale()}
-	if img := e.UIPanel.BorderImage().Source; img != nil {
-		m["borderImageSize"] = []int{img.Bounds().Dx(), img.Bounds().Dy()}
+	if b := e.UIPanel.BorderImage(); b.Source != nil {
+		width, height := b.SourceSize()
+		m["borderImageSize"] = []int{width, height}
 	}
 	styles := m["styles"].(map[string]string)
 	records := map[string]any{}

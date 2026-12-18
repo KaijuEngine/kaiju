@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"path"
+	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/visual2d"
@@ -42,7 +43,42 @@ func (c *Cache) SpriteRuntimeBytes(root *pfs.FileSystem, cc CachedContent) ([]by
 	if err != nil {
 		return nil, err
 	}
+	for _, id := range doc.TextureIDs()[1:] {
+		if _, _, err := c.SpriteTexture(root, id); err != nil {
+			return nil, err
+		}
+	}
 	return doc.RuntimeBytes(size)
+}
+
+// UIAssets resolves a CSS image reference to the files Studio must watch.
+// Keep the region fragment local to the sprite when building the asset graph.
+func (c *Cache) UIAssets(root *pfs.FileSystem, ref string) ([]string, error) {
+	id, region, part := strings.Cut(ref, "#")
+	cc, err := c.Read(id)
+	if err == nil && !cc.Missing && !cc.Virtual && cc.Id() == id {
+		if cc.Config.Type == "Texture" && !part {
+			return []string{id}, nil
+		}
+		if cc.Config.Type == "Sprite" {
+			if err := ValidateSourcePath(root, cc.Path); err != nil {
+				return nil, err
+			}
+			data, err := root.ReadFile(cc.Path)
+			if err != nil {
+				return nil, err
+			}
+			doc, err := visual2d.DecodeSprite(data, id)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := doc.Region(region); !ok && (part || len(doc.Regions) != 1) {
+				return nil, fmt.Errorf("choose a valid region in UI sprite %q", ref)
+			}
+			return []string{id, doc.Texture}, nil
+		}
+	}
+	return nil, fmt.Errorf("expected a project texture ID or sprite region, got %q", ref)
 }
 
 // SpriteTexture reads the original editable image, including in a source-only

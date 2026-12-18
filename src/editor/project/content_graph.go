@@ -134,14 +134,18 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		}
 		if cc.Config.Type == "Sprite" {
 			// A user-defined region label can look like an unrelated content ID.
-			// Only the actual source texture contributes a package dependency.
+			// Keep all selectable layers, including those hidden by default.
 			sprite, err := visual2d.DecodeSprite(data, cc.Id())
 			if err != nil {
 				spriteErrors[cc.Id()] = err
-			} else if dep, err := p.cacheDatabase.Read(sprite.Texture); err != nil || dep.Missing || dep.Virtual || dep.Config.Type != "Texture" {
-				spriteErrors[cc.Id()] = fmt.Errorf("missing sprite texture %q", sprite.Texture)
 			} else {
-				refs[sprite.Texture] = true
+				for _, id := range sprite.TextureIDs() {
+					if dep, err := p.cacheDatabase.Read(id); err != nil || dep.Missing || dep.Virtual || dep.Config.Type != "Texture" {
+						spriteErrors[cc.Id()] = fmt.Errorf("missing sprite texture %q", id)
+						break
+					}
+					refs[id] = true
+				}
 			}
 			continue
 		}
@@ -157,13 +161,15 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 				raw, err := p.fileSystem.ReadFile(dep.ContentPath())
 				return string(raw), err
 			})
-			for _, id := range textures {
-				dep, e := p.cacheDatabase.Read(id)
-				if e != nil || dep.Missing || dep.Config.Type != "Texture" {
-					validationErr = fmt.Errorf("missing UI texture %q", id)
+			for _, ref := range textures {
+				deps, e := p.cacheDatabase.UIAssets(&p.fileSystem, ref)
+				if e != nil {
+					validationErr = fmt.Errorf("missing UI texture %q: %w", ref, e)
 					break
 				}
-				refs[id] = true
+				for _, id := range deps {
+					refs[id] = true
+				}
 			}
 			uiErrors[cc.Id()] = validationErr
 		}

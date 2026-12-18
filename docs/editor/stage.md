@@ -64,21 +64,21 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 
 ## Sprite Renderer
 
-In 2D view, drag a texture or an individual [Sprite Studio](sprite_studio.md)
-region from Content onto the Stage. Select the new entity to edit its Sprite
+In 2D view, drag a texture, a layered [Sprite Studio](sprite_studio.md)
+asset or an individual region from Content onto the Stage. Select the new entity to edit its Sprite
 Renderer in Details. It uses the entity's ordinary transform and parent, so
 you can move, rotate and scale artwork freely without a grid.
 
 - **Texture** displays one whole image at 100 pixels per world unit, with
   a centered pivot. Clear **Texture** to use **Sprite** and **Region**.
-  Region stores a stable ID. A single-region sprite can omit the ID.
+  Region stores a stable ID. A single-region sprite without layers can omit the ID.
 - **Size** is the untrimmed width and height in world units. Zero preserves
   the native size on that axis. **Simple** stretches the axes independently.
   **Fit** scales uniformly inside the requested size.
 - **Override Pivot** enables a custom pixel position from the untrimmed
   image's top left. **Flip X** and **Flip Y** reflect around the pivot.
-  Stage bounds and default picking use the visible region's rectangle,
-  including transparent pixels inside it.
+  Stage bounds enclose all visible parts. Default picking includes transparent
+  pixels inside each part. Spaces between parts and hollow centers pass through.
 - **Tint** multiplies the texture color. **Opacity** multiplies its alpha.
 - **Material** can override the default with a compatible unlit or Material
   Studio surface. Its first sampler receives the sprite texture. Use UV0
@@ -87,8 +87,39 @@ you can move, rotate and scale artwork freely without a grid.
   within a pass.
 
 For automation, use the `sprite` component kind. `stage.bounds` measures the
-transformed quad, including trimmed and flipped artwork. A production capture
-uses the same renderer as Play. Use project validation to find missing regions.
+transformed artwork, including trims and flips. A production capture uses the
+same renderer as Play. Project validation reports missing region, layer and
+variation IDs.
+
+### Layered artwork
+
+Drop the parent sprite to display a composition. In Details, leave **Region**
+at **Composition** and choose a **Variation** to change the visible layers.
+**Default visibility** uses the individual visibility settings from Sprite Studio.
+Choose a single **Layer** to view it alone, even if hidden. Select **All visible
+layers** to return to the variation. Selecting a specific region clears the
+composition choices. Undo restores them together.
+
+The first region sets the canvas size and pivot. Each layer places its own
+pivot at its offset from the canvas's top left, in source pixels. Changing
+**Size**, flipping the artwork or overriding the canvas pivot moves all parts
+together. Entity tint and opacity multiply each layer's own values. One
+composition appears as a single object in Stage draw order. Renaming a layer
+or variation preserves the selection when its ID stays the same.
+
+### Resizable frames
+
+Select a single region with [borders](sprite_borders.md) and choose **Nine Slice**
+in **Draw Mode**. Change **Size** to resize the frame in world units. It keeps
+the source borders at their native width until the opposing sides no longer fit,
+then compresses them proportionally on that axis. Trimmed margins stay transparent.
+
+**Override Borders** changes the insets on this entity in top, right, bottom,
+left order in source pixels. Repeat, mirror and center fill still come from the
+region. For a raw texture or a region without borders, enable the override and
+set all four insets. This uses stretch and a filled center. The separate
+**Repeat X** and **Repeat Y** background controls apply only to single,
+unsliced images with the default material.
 
 ### Sprite layers and draw order
 

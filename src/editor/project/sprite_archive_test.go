@@ -20,11 +20,13 @@ import (
 )
 
 func TestSpriteImportAndArchive(t *testing.T) {
-	t.Run("explicit-export", func(t *testing.T) { testSpriteArchive(t, false) })
-	t.Run("entry-stage", func(t *testing.T) { testSpriteArchive(t, true) })
+	for _, source := range []string{"explicit-export", "entry-stage", "dialogue"} {
+		t.Run(source, func(t *testing.T) { testSpriteArchive(t, source) })
+	}
 }
 
-func testSpriteArchive(t *testing.T, fromStage bool) {
+func testSpriteArchive(t *testing.T, source string) {
+	fromStage := source == "entry-stage"
 	p := guidProject(t)
 	root := p.FileSystem()
 	t.Chdir(root.Name())
@@ -38,6 +40,7 @@ func testSpriteArchive(t *testing.T, fromStage bool) {
 		t.Fatal(err)
 	}
 	guidWrite(t, p, "Content/Art.png", b.String())
+	guidWrite(t, p, "Content/Hidden.png", b.String())
 	guidWrite(t, p, "Content/Unrelated.png", b.String())
 	guidWrite(t, p, "Content/Unused.sprite", "{}")
 	if err := p.cacheDatabase.Build(root); err != nil {
@@ -56,6 +59,13 @@ func testSpriteArchive(t *testing.T, fromStage bool) {
 			Frame: visual2d.Frame{Source: matrix.Vec4i{8, 0, 8, 8}, Size: matrix.Vec2i{8, 8}, Pivot: matrix.Vec2{4, 4}},
 		}},
 	}
+	hidden, err := p.cacheDatabase.Resolve("Hidden.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Layers = []visual2d.SpriteLayer{{ID: "face", Name: "Face", Texture: hidden.Id(), Opacity: 1, Tint: matrix.ColorWhite()}}
+	doc.Variations = []visual2d.Variation{{ID: "happy", Name: "Happy", Layers: []string{"face"}}}
+	doc.Regions[1].Borders = &visual2d.Borders{Insets: [4]matrix.Float{1, 2, 3, 2}, Fill: true}
 	data, err := doc.RuntimeBytes(matrix.Vec2i{16, 8})
 	if err != nil {
 		t.Fatal(err)
@@ -79,6 +89,11 @@ func testSpriteArchive(t *testing.T, fromStage bool) {
 		p.ensureBuiltInEntityDataBindings()
 		binding := stages.EntityDataBinding{RegistraionKey: renderer.BindingKey(), Fields: map[string]any{"Sprite": doc.ContentID, "Region": "right"}}
 		stage.Entities = []stages.EntityDescription{{Id: "actor", Name: "Actor", Scale: matrix.Vec3One(), DataBinding: []stages.EntityDataBinding{binding}}}
+	} else if source == "dialogue" {
+		guidAsset(t, p, "Kui", "dialogue", `<kui version="1"><body key="root"><div key="frame" style="border-image-source:url('characters#right')">Hello</div></body></kui>`, "")
+		if err := p.cacheDatabase.Expose(root, "dialogue", "Dialogue"); err != nil {
+			t.Fatal(err)
+		}
 	} else if err := p.cacheDatabase.Expose(root, doc.ContentID, "Face"); err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +128,24 @@ func testSpriteArchive(t *testing.T, fromStage bool) {
 		if err != nil || saved.Regions[0] != doc.Regions[0] {
 			t.Fatal(saved, err)
 		}
+		if saved.Regions[1].Borders == nil || *saved.Regions[1].Borders != *doc.Regions[1].Borders {
+			t.Fatal("missing region borders")
+		}
+		if layers, err := saved.ResolveLayers("happy", ""); err != nil || len(layers) != 1 || !reader.Exists(layers[0].Texture) {
+			t.Fatalf("missing selectable layer in %T: %v %v", reader, layers, err)
+		}
 		if pixels, err := reader.Read(saved.Texture); err != nil || !bytes.Equal(pixels, b.Bytes()) {
 			t.Fatalf("%T missing image dependency: %v", reader, err)
 		}
 	}
 	if archive.Exists("Unrelated.png") || archive.Exists("Unused.sprite") {
 		t.Fatal("non-dependencies leaked into archive")
+	}
+	if source == "dialogue" {
+		guidWrite(t, p, entries[0].Path, strings.Replace(string(data), `"right"`, `"other"`, 1))
+		if err := p.Package(debug); err == nil || !strings.Contains(err.Error(), "region") {
+			t.Fatal("packaged stale UI border", err)
+		}
 	}
 	if fromStage {
 		raw, err := archive.Read(stage.Id)

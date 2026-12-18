@@ -14,11 +14,14 @@ func (d *Document) SpriteSettings(b stages.EntityDataBinding) (renderer.SpriteRe
 	return componentSettings[renderer.SpriteRendererEntityData](d, b, "sprite")
 }
 
-// SpriteGeometry builds the same local quad as the live renderer, reading
-// source assets without initializing Vulkan or populating import caches.
+// SpriteGeometry combines all visible parts for Stage bounds.
 func (d *Document) SpriteGeometry(b stages.EntityDataBinding) ([]rendering.Vertex, []uint32, error) {
-	surface, err := d.SpriteSurface(b)
-	return surface.Vertices, surface.Indices, err
+	_, _, parts, err := d.spriteParts(b)
+	if err != nil {
+		return nil, nil, err
+	}
+	verts, ids := sprite.Geometry(parts)
+	return verts, ids, nil
 }
 
 type SpriteSurface struct {
@@ -37,28 +40,34 @@ func (d *Document) spriteBytes(id string) ([]byte, error) {
 	return readSprite(d.Files, cc.Path, cc.Id())
 }
 
-func (d *Document) SpriteSurface(b stages.EntityDataBinding) (SpriteSurface, error) {
+func (d *Document) spriteParts(b stages.EntityDataBinding) (renderer.SpriteRendererEntityData, matrix.Float, []sprite.Part, error) {
 	s, err := d.SpriteSettings(b)
 	if err != nil {
-		return SpriteSurface{}, err
+		return s, 0, nil, err
 	}
 	if d.Cache == nil || d.Files == nil {
-		return SpriteSurface{}, errors.New("sprite requires a project filesystem")
+		return s, 0, nil, errors.New("sprite requires a project filesystem")
 	}
 	doc, err := s.Source(d.spriteBytes)
 	if err != nil {
-		return SpriteSurface{}, err
+		return s, 0, nil, err
 	}
-	_, size, err := d.Cache.SpriteTexture(d.Files, doc.Texture)
+	parts, err := s.Parts(doc, func(key string) (matrix.Vec2i, error) {
+		_, size, err := d.Cache.SpriteTexture(d.Files, key)
+		return size, err
+	})
+	return s, doc.PixelsPerUnit, parts, err
+}
+
+func (d *Document) SpriteSurfaces(b stages.EntityDataBinding) ([]SpriteSurface, error) {
+	s, ppu, parts, err := d.spriteParts(b)
 	if err != nil {
-		return SpriteSurface{}, err
+		return nil, err
 	}
-	q, err := s.Quad(doc, size)
-	if err != nil {
-		return SpriteSurface{}, err
+	surfaces := make([]SpriteSurface, 0, len(parts))
+	for _, part := range parts {
+		verts, ids := sprite.Geometry([]sprite.Part{part})
+		surfaces = append(surfaces, SpriteSurface{verts, ids, part.Texture, string(s.Material), s, ppu})
 	}
-	color := s.Tint
-	color[3] *= s.Opacity
-	vertices, indices := sprite.QuadData(q, color)
-	return SpriteSurface{vertices, indices, doc.Texture, string(s.Material), s, doc.PixelsPerUnit}, nil
+	return surfaces, nil
 }

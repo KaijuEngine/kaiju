@@ -9,7 +9,10 @@ import (
 	"strconv"
 	"strings"
 
+	"kaijuengine.com/editor/editor_workspace/slice_guides"
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui/markup/css/style"
+	"kaijuengine.com/engine/ui/paint"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/textures"
 )
@@ -36,6 +39,7 @@ type canvasSlices struct {
 	size  matrix.Vec2
 	value [4]matrix.Float // source texels, CSS top/right/bottom/left
 	fill  bool
+	frame visual2d.Frame
 }
 
 func newCanvasSlices(key, css string, size matrix.Vec2) canvasSlices {
@@ -67,25 +71,17 @@ func (s canvasSlices) css() string {
 	return strings.Join(parts, " ")
 }
 
+func (s canvasSlices) guides(source canvasRect) slice_guides.Guides {
+	return slice_guides.Guides{Size: s.size, Insets: s.value, At: source.at, Extent: source.size}
+}
+
 func (s canvasSlices) line(i int, source canvasRect, dpi matrix.Float) canvasRect {
-	r := source
-	axis := 1 - i%2
-	t := s.value[i] / s.size[axis]
-	if i == 1 || i == 2 {
-		t = 1 - t
-	}
-	r.at[axis] += source.size[axis]*t - dpi
-	r.size[axis] = 2 * dpi
-	return r
+	at, span := s.guides(source).Line(i, 2*dpi)
+	return canvasRect{at: at, size: span}
 }
 
 func (s canvasSlices) move(i int, p matrix.Vec2, source canvasRect) canvasSlices {
-	axis := 1 - i%2
-	t := (p[axis] - source.at[axis]) / source.size[axis]
-	if i == 1 || i == 2 {
-		t = 1 - t
-	}
-	s.value[i] = matrix.Clamp(matrix.Round(t*s.size[axis]), 0, max(0, s.size[axis]-s.value[(i+2)%4]))
+	s.value = s.guides(source).Move(i, p)
 	return s
 }
 
@@ -97,13 +93,27 @@ func (w *UIWorkspace) startSlices() bool {
 		w.status("Select a layer with a rendered frame texture first.")
 		return false
 	}
-	tex, err := w.Host.TextureCache().Texture(source.URL, textures.TextureFilterLinear)
+	texture := source.URL
+	var sprite paint.SpriteBorder
+	asset, _, hasRegion := strings.Cut(source.URL, "#")
+	if cc, lookup := w.ed.Cache().Read(asset); hasRegion || lookup == nil && cc.Config.Type == "Sprite" {
+		img := paint.DefaultBorderImage()
+		if err := img.LoadSource(source.URL, w.Host.AssetDatabase().Read); err != nil {
+			w.status(err.Error())
+			return false
+		}
+		sprite = img.Sprite
+		texture = sprite.Texture
+	}
+	tex, err := w.Host.TextureCache().Texture(texture, textures.TextureFilterLinear)
 	if err != nil {
 		w.status(err.Error())
 		return false
 	}
 	w.element("sliceSource").UIPanel.SetBackground(tex)
-	w.element("sliceSource").UI.ShaderData().BorderLen = matrix.Vec2Zero()
+	data := w.element("sliceSource").UI.ShaderData()
+	data.BorderLen = matrix.Vec2Zero()
+	data.UVs = matrix.Vec4{0, 0, 1, 1}
 	size := tex.Size()
 	if metric, _ := w.metrics[b.path].(map[string]any); metric != nil {
 		if dims, _ := metric["borderImageSize"].([]any); len(dims) == 2 {
@@ -114,12 +124,41 @@ func (w *UIWorkspace) startSlices() bool {
 			}
 		}
 	}
+	if sprite.Texture != "" {
+		q, err := sprite.Frame.Quad(matrix.Vec2i{int32(tex.Width), int32(tex.Height)}, 1, false, false)
+		if err != nil {
+			w.status(err.Error())
+			return false
+		}
+		data.UVs = q.UVs
+		size = matrix.Vec2FromArray(sprite.Frame.Size)
+	}
+	data.MarkDataChanged()
 	if size[0] <= 0 || size[1] <= 0 {
 		w.status("Frame texture unavailable.")
 		return false
 	}
-	c.slices = newCanvasSlices(b.key, b.css("border-image-slice"), size)
+	c.slices = frameSlices(b.key, b.css("border-image-slice"), size, sprite)
 	return true
+}
+
+func frameSlices(key, css string, size matrix.Vec2, sprite paint.SpriteBorder) canvasSlices {
+	s := newCanvasSlices(key, css, size)
+	s.frame = sprite.Frame
+	if sprite.Texture != "" && css == "" {
+		s.value, s.fill = sprite.Default.Insets, sprite.Default.Fill
+	}
+	return s
+}
+
+func (s canvasSlices) visibleSource(source canvasRect) canvasRect {
+	visible := source
+	if f := s.frame; f.Size[0] > 0 {
+		scale := source.size.Divide(s.size)
+		visible.at = source.at.Add(matrix.Vec2FromArray(f.Trim).Multiply(scale))
+		visible.size = matrix.Vec2{matrix.Float(f.Source[2]), matrix.Float(f.Source[3])}.Multiply(scale)
+	}
+	return visible
 }
 
 func (c *canvasState) sliceArea() canvasRect {
@@ -144,7 +183,7 @@ func (w *UIWorkspace) drawSliceGuides() string {
 		s = s.move(c.drag.handle, c.drag.point, source)
 	}
 	w.canvasPlace("sliceMatte", canvasRect{size: c.area}, true)
-	w.canvasPlace("sliceSource", source, true)
+	w.canvasPlace("sliceSource", s.visibleSource(source), true)
 	for i := range 4 {
 		w.canvasPlace("sliceLine"+strconv.Itoa(i), s.line(i, source, c.dpi), true)
 	}

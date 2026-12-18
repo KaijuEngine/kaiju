@@ -8,7 +8,7 @@ import (
 	"image"
 	"io/fs"
 	"path"
-	"slices"
+	"reflect"
 	"strings"
 	"uuid"
 
@@ -125,12 +125,27 @@ func (e *SpriteEditor) loadImage() error {
 	}
 	e.imageDigest = sha256.Sum256(raw)
 	e.size = size
-	if textures.IsKTX(raw) {
-		e.img, err = textures.BakedThumbnail(raw)
-	} else {
-		e.img, _, err = image.Decode(bytes.NewReader(raw))
-	}
+	e.img, err = decodeSpriteImage(raw)
 	return err
+}
+
+func (e *SpriteEditor) LayerImage(id string) (image.Image, error) {
+	if id == "" || id == e.doc.Texture {
+		return e.img, nil
+	}
+	raw, _, err := e.cache.SpriteTexture(e.files, id)
+	if err != nil {
+		return nil, err
+	}
+	return decodeSpriteImage(raw)
+}
+
+func decodeSpriteImage(raw []byte) (image.Image, error) {
+	if textures.IsKTX(raw) {
+		return textures.BakedThumbnail(raw)
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	return img, err
 }
 
 func (e *SpriteEditor) Path() string       { return e.path }
@@ -140,9 +155,7 @@ func (e *SpriteEditor) Size() matrix.Vec2i { return e.size }
 func (e *SpriteEditor) Image() image.Image { return e.img }
 
 func (e *SpriteEditor) Document() visual2d.SpriteDocument {
-	d := e.doc
-	d.Regions = slices.Clone(d.Regions)
-	return d
+	return e.doc.Clone()
 }
 
 func (e *SpriteEditor) Revision() string {
@@ -154,7 +167,7 @@ func (e *SpriteEditor) Revision() string {
 }
 
 func equalSprite(a, b visual2d.SpriteDocument) bool {
-	return a.Header == b.Header && a.Texture == b.Texture && a.PixelsPerUnit == b.PixelsPerUnit && slices.Equal(a.Regions, b.Regions)
+	return reflect.DeepEqual(a, b)
 }
 
 func (e *SpriteEditor) Dirty() bool { return !equalSprite(e.doc, e.saved) }
@@ -170,7 +183,7 @@ func (e *SpriteEditor) Edit(d visual2d.SpriteDocument) error {
 	if equalSprite(e.doc, d) {
 		return nil
 	}
-	d.Regions = slices.Clone(d.Regions)
+	d = d.Clone()
 	e.undo = append(e.undo, e.doc)
 	e.doc = d
 	e.redo = nil
@@ -242,6 +255,11 @@ func (e *SpriteEditor) SaveTo(files *pfs.FileSystem, cache *db.Cache) error {
 	}
 	if sha256.Sum256(raw) != e.imageDigest {
 		return errors.New("sprite texture changed on disk, reopen the document")
+	}
+	for _, id := range e.doc.TextureIDs()[1:] {
+		if _, _, err := cache.SpriteTexture(files, id); err != nil {
+			return err
+		}
 	}
 	data, err := e.doc.RuntimeBytes(e.size)
 	if err != nil {

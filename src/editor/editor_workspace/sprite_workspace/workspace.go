@@ -36,6 +36,10 @@ type Workspace struct {
 	preview     *authoring.SlicePreview
 	source      *image.NRGBA
 	view        canvas
+	mode        string
+	borders     borderEditor
+	artwork     *authoring.ArtworkPreview
+	stack       layerEditor
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -47,6 +51,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	w.ed = ed
 	err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/sprite_workspace.go.html", nil, map[string]func(*document.Element){
 		"command": w.command, "editField": w.editField, "selectRegion": w.selectRegion,
+		"borderAction": w.borderAction, "layerAction": w.layerAction,
 	})
 	if err != nil {
 		return err
@@ -95,13 +100,13 @@ func (w *Workspace) EditingSprite(id string) bool {
 }
 
 func (w *Workspace) CheckContentGuidChange(c project.ContentGuidChange) error {
-	if w.HasUnsavedChanges() && (c.From == w.doc.Texture || c.From == w.doc.ContentID) {
+	if w.HasUnsavedChanges() && (slices.Contains(w.doc.TextureIDs(), c.From) || c.From == w.doc.ContentID) {
 		return errors.New("finish edits in Sprite Studio before changing this ID")
 	}
 	return nil
 }
 func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange) {
-	if w.model == nil || (c.From != w.doc.Texture && c.From != w.doc.ContentID) {
+	if w.model == nil || (!slices.Contains(w.doc.TextureIDs(), c.From) && c.From != w.doc.ContentID) {
 		return
 	}
 	id := w.doc.ContentID
@@ -153,6 +158,7 @@ func (w *Workspace) prepare(model *authoring.SpriteEditor, region string) (func(
 	}
 	return func() error {
 		if model != w.model {
+			w.resetModes()
 			w.model = model
 			w.preview = nil
 			w.view = canvas{grid: true}
@@ -208,6 +214,7 @@ func (w *Workspace) revert() {
 	reload := func() {
 		if _, err := w.ed.Cache().Read(w.doc.ContentID); err != nil {
 			w.model = nil
+			w.resetModes()
 			w.source = nil
 			w.preview = nil
 			w.doc = visual2d.SpriteDocument{}
@@ -268,6 +275,7 @@ func (w *Workspace) Redo() {
 }
 
 func (w *Workspace) refresh() {
+	defer w.refreshModes()
 	has := w.model != nil
 	w.el("empty").UI.SetVisibility(!has)
 	for _, id := range []string{"edit", "slice", "preview", "canvas"} {

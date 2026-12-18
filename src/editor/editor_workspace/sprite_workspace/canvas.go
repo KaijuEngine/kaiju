@@ -76,12 +76,15 @@ func (w *Workspace) Update(float64) {
 	c := &w.view
 	if c.area != size {
 		c.area = size
-		c.fit(w.model.Size())
+		c.fit(w.canvasSize())
 	}
 	p, inside := area.CursorPositionInBox()
 	p = p.Multiply(size)
 	m, k := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
 	inside = inside && area.PaintContainsPoint(m.CenteredPosition())
+	if w.updateBorders(p, inside) {
+		return
+	}
 	r := w.doc.Regions[w.index]
 	if k.KeyDown(hid.KeyboardKeyEscape) && !w.IsFocusedOnInput() {
 		w.cancelPreview()
@@ -116,7 +119,7 @@ func (w *Workspace) Update(float64) {
 			c.zoomAt(p, c.scale*matrix.Pow(1.25, matrix.Clamp(m.ScrollY, -4, 4)))
 		case m.Pressed(hid.MouseButtonMiddle):
 			c.drag = "pan"
-		case m.Pressed(hid.MouseButtonLeft) && w.preview == nil:
+		case m.Pressed(hid.MouseButtonLeft) && w.preview == nil && w.mode == "":
 			if c.draw {
 				c.drag = "rect"
 			} else if p.Distance(c.screen(topLeft(r).Add(r.Pivot))) < 9*w.Host.Window.UIScale() {
@@ -165,6 +168,10 @@ func outline(dst *image.RGBA, r image.Rectangle, tint color.RGBA) {
 	fill(dst, image.Rect(b-1, y, b, h), tint)
 }
 func composite(dst *image.RGBA, area image.Rectangle, src *image.NRGBA, part image.Rectangle) {
+	checkerboard(dst, area)
+	xdraw.NearestNeighbor.Scale(dst, area, src, part, draw.Over, nil)
+}
+func checkerboard(dst *image.RGBA, area image.Rectangle) {
 	clip := area.Intersect(dst.Bounds())
 	if clip.Empty() {
 		return
@@ -177,12 +184,15 @@ func composite(dst *image.RGBA, area image.Rectangle, src *image.NRGBA, part ima
 			row[i], row[i+1], row[i+2] = value, value+4, value+10
 		}
 	}
-	xdraw.NearestNeighbor.Scale(dst, area, src, part, draw.Over, nil)
 }
 
 func (w *Workspace) paint() {
 	c := &w.view
 	dst := raster(&c.sheet, c.area)
+	if w.mode == "layers" {
+		w.paintLayers(dst)
+		return
+	}
 	size := w.model.Size()
 	rect := c.box(matrix.Vec4i{0, 0, size[0], size[1]})
 	composite(dst, rect, w.source, w.source.Bounds())

@@ -1,15 +1,18 @@
 package stage_workspace
 
 import (
+	"fmt"
 	"log/slog"
 	"reflect"
 	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/systems/visual2d"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
@@ -40,14 +43,24 @@ func (w *StageWorkspace) spawnSprite(cc *db.CachedContent, key string, point mat
 
 func (w *StageWorkspace) refreshSprites(id string) {
 	data_binding_renderer.ReloadSprites(w.Host, w.stageView.Manager(), id)
+	if sel := w.detailsUI.selection(); len(sel) == 1 {
+		for _, b := range sel[0].DataBindingsByKey(sprite.BindingKey()) {
+			if d, ok := data_binding_renderer.SpriteSettings(b); ok && string(d.Sprite) == id {
+				w.detailsUI.reload()
+				return
+			}
+		}
+	}
 }
 
-type spriteSource struct{ sprite, region, texture string }
+type spriteSource struct{ sprite, region, texture, variation, layer string }
 
 func (s spriteSource) apply(binding *entity_data_binding.EntityDataEntry) {
 	binding.SetFieldByName("Sprite", s.sprite)
 	binding.SetFieldByName("Region", s.region)
 	binding.SetFieldByName("Texture", s.texture)
+	binding.SetFieldByName("Variation", s.variation)
+	binding.SetFieldByName("Layer", s.layer)
 }
 
 func (w *StageWorkspace) spriteSource(cc *db.CachedContent, key string) (string, spriteSource, bool) {
@@ -64,6 +77,9 @@ func (w *StageWorkspace) spriteSource(cc *db.CachedContent, key string) (string,
 		slog.Error("Opening sprite", "error", err)
 		return "", spriteSource{}, false
 	}
+	if key == "" && len(doc.Layers) > 0 {
+		return cc.Config.Name, spriteSource{sprite: cc.Id()}, true
+	}
 	if key == "" && len(doc.Regions) == 1 {
 		key = doc.Regions[0].ID
 	}
@@ -79,7 +95,7 @@ func (w *StageWorkspace) spriteSource(cc *db.CachedContent, key string) (string,
 	return region.Name, spriteSource{sprite: cc.Id(), region: key}, true
 }
 
-// A dropped region replaces all three source fields as one undo step.
+// A dropped sprite replaces its source and stable choices as one undo step.
 func (dui *WorkspaceDetailsUI) dropSpriteSource(e *document.Element, cc *db.CachedContent, key string) bool {
 	if cc.Config.Type != "Sprite" && cc.Config.Type != "Texture" {
 		return false
@@ -93,13 +109,29 @@ func (dui *WorkspaceDetailsUI) dropSpriteSource(e *document.Element, cc *db.Cach
 	if !ok {
 		return true
 	}
+	dui.changeSpriteSource(entity, binding, source)
+	return true
+}
+
+func (dui *WorkspaceDetailsUI) changeSpriteRegion(entity *editor_stage_manager.StageEntity, binding *entity_data_binding.EntityDataEntry, id string) bool {
+	if binding.Gen.RegisterKey != sprite.BindingKey() {
+		return false
+	}
+	if binding.FieldValueByName("Region") != id {
+		dui.changeSpriteSource(entity, binding, spriteSource{sprite: fmt.Sprint(binding.FieldValueByName("Sprite")), region: id})
+	}
+	return true
+}
+
+func (dui *WorkspaceDetailsUI) changeSpriteSource(entity *editor_stage_manager.StageEntity, binding *entity_data_binding.EntityDataEntry, source spriteSource) {
+	w := dui.workspace.Value()
 	current, ok := data_binding_renderer.SpriteSettings(binding)
 	if !ok {
-		return true
+		return
 	}
-	old := spriteSource{string(current.Sprite), current.Region, string(current.Texture)}
+	old := spriteSource{string(current.Sprite), current.Region, string(current.Texture), current.Variation, current.Layer}
 	if old == source {
-		return true
+		return
 	}
 	h := &detailsDataChangeHistory{From: old, To: source, ValueChangeProcedure: func(v reflect.Value) {
 		v.Interface().(spriteSource).apply(binding)
@@ -108,5 +140,68 @@ func (dui *WorkspaceDetailsUI) dropSpriteSource(e *document.Element, cc *db.Cach
 	}}
 	h.Redo()
 	w.ed.History().Add(h)
-	return true
+}
+
+// Only show composition choices for a layered source. Labels are editable
+// artwork names. Values stored in the binding remain stable on reimport.
+func (dui *WorkspaceDetailsUI) spriteOptions(g *entity_data_binding.EntityDataEntry) map[string][]ui.SelectOption {
+	if g.Gen.RegisterKey != sprite.BindingKey() {
+		return nil
+	}
+	d, ok := data_binding_renderer.SpriteSettings(g)
+	if !ok {
+		return nil
+	}
+	opts := map[string][]ui.SelectOption{
+		"Variation": nil, "Layer": nil,
+		"DrawMode": {{Name: "Simple", Value: "0"}, {Name: "Fit", Value: "1"}, {Name: "Nine Slice", Value: "2"}},
+	}
+	if d.Sprite != "" {
+		doc, err := d.Source(dui.workspace.Value().Host.AssetDatabase().Read)
+		if err == nil && len(doc.Layers) > 0 {
+			opts["Region"] = []ui.SelectOption{{Name: "Composition"}}
+			for _, r := range doc.Regions {
+				opts["Region"] = append(opts["Region"], ui.SelectOption{Name: r.Name, Value: r.ID})
+			}
+		}
+		if err == nil && len(doc.Layers) > 0 && d.Region == "" {
+			opts["Variation"] = []ui.SelectOption{{Name: "Default visibility"}}
+			for _, v := range doc.Variations {
+				opts["Variation"] = append(opts["Variation"], ui.SelectOption{Name: v.Name, Value: v.ID})
+			}
+			opts["Layer"] = []ui.SelectOption{{Name: "All visible layers"}}
+			for _, l := range doc.Layers {
+				opts["Layer"] = append(opts["Layer"], ui.SelectOption{Name: l.Name, Value: l.ID})
+			}
+		}
+	}
+	for key, id := range map[string]string{"Variation": d.Variation, "Layer": d.Layer} {
+		if id != "" && len(opts[key]) == 0 {
+			opts[key] = []ui.SelectOption{{Name: "Clear selection"}}
+		}
+	}
+	return opts
+}
+
+func reloadSpriteOptions(sel *ui.Select, options []ui.SelectOption, value string) {
+	sel.ClearOptions()
+	index := -1
+	count := make(map[string]int, len(options))
+	for _, opt := range options {
+		count[opt.Name]++
+	}
+	for i, opt := range options {
+		if count[opt.Name] > 1 && opt.Value != "" {
+			opt.Name += " (" + opt.Value + ")"
+		}
+		sel.AddOption(opt.Name, opt.Value)
+		if opt.Value == value {
+			index = i
+		}
+	}
+	if index < 0 {
+		index = len(options)
+		sel.AddOption("Missing ("+value+")", value)
+	}
+	sel.PickOptionWithoutEvent(index)
 }

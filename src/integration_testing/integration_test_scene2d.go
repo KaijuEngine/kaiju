@@ -143,11 +143,14 @@ func integrationScene2D(host *engine.Host) {
 			call("inspect", session.Args{"query": "session"})
 			run(`assert(kaiju.project.validate().valid)
     local s=kaiju.stage.current()
-    assert(s:get("Beacon") and s:get("Frame").fields.IsMainCamera)`)
+    assert(s:get("Frame").fields.IsMainCamera)`)
 			target, field := "Frame", "Width"
 			before, after := 16, 16
 			scene := filepath.Base(root)
 			switch scene {
+			case "Artwork":
+				target, field = "Traveler", "Variation"
+				before, after = 1, 1
 			case "Illustration":
 				field, before, after = "Height", 9, 9
 			case "Pan":
@@ -164,6 +167,8 @@ func integrationScene2D(host *engine.Host) {
 			}
 			run(fmt.Sprintf(`actions.run("stage.selectById",{id=%q})`, selected.Result.ID))
 			switch os.Getenv("KAIJU_SCENE2D_EDIT") {
+			case "plain":
+				after = 0
 			case "widen":
 				after = 20
 			case "fade":
@@ -180,6 +185,7 @@ func integrationScene2D(host *engine.Host) {
 			default:
 				panic("unknown inspector edit")
 			}
+			variation := []string{"plain", "dressed"}
 			done := make(chan struct{})
 			host.RunOnMainThread(func() {
 				list, ok := details.GetElementById("boundEntityDataList")
@@ -189,6 +195,17 @@ func integrationScene2D(host *engine.Host) {
 				for _, row := range list.Children[1].Children[1].Children {
 					if strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", "") != field {
 						continue
+					}
+					if field == "Variation" {
+						menu := row.Children[7].Children[0].UI.ToSelect()
+						if menu.Value() != variation[before] {
+							panic("unexpected variation: " + menu.Value())
+						}
+						if before != after {
+							menu.PickOptionByLabel(variation[after])
+						}
+						host.RunAfterFrames(4, func() { close(done) })
+						return
 					}
 					input := row.Children[1].Children[0].UI.ToInput()
 					if width, err := strconv.ParseFloat(input.Text(), 32); err != nil || width != float64(before) {
@@ -207,10 +224,14 @@ func integrationScene2D(host *engine.Host) {
 				panic(ctx.Err())
 			case <-done:
 			}
+			expected := strconv.Itoa(after)
+			if field == "Variation" {
+				expected = strconv.Quote(variation[after])
+			}
 			run(fmt.Sprintf(`local s=kaiju.stage.current()
-    assert(s:get(%q).fields.%s==%d)
+    assert(s:get(%q).fields.%s==%s)
     assert(kaiju.project.validate().valid)
-    if %t then s:save() end`, target, field, after, before != after))
+    if %t then s:save() end`, target, field, expected, before != after))
 			run("kaiju.viewport.camera{width=640,height=360}")
 			call("capture", session.Args{"target": "camera_preview", "settle": 5})
 			call("inspect", session.Args{"query": "render.profile", "params": session.Args{"frames": 8}})

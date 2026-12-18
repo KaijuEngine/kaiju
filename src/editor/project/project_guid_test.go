@@ -223,6 +223,8 @@ func TestGuidSpriteAndTexture(t *testing.T) {
 	guidAsset(t, p, "Texture", "art", "pixels", "")
 	sheet := guidAsset(t, p, "Sprite", "face", `{
 		"ContentID":"face","kind":"sprite","version":1,"texture":"art","pixelsPerUnit":16,
+		"layers":[{"id":"art","name":"art","texture":"art"}],
+		"variations":[{"id":"art","name":"Face","layers":["art"]}],
 		"regions":[
 			{"id":"face","name":"art","source":[0,0,4,4],"size":[4,4]},
 			{"id":"art","name":"face","source":[4,0,4,4],"size":[4,4]}
@@ -236,6 +238,13 @@ func TestGuidSpriteAndTexture(t *testing.T) {
 	}
 	raw := guidRead(t, p, sheet)
 	doc, err := visual2d.DecodeSprite([]byte(raw), "sheet")
+	if err != nil || doc.Layers[0].Texture != "portrait" || doc.Layers[0].ID != "art" || doc.Variations[0].Layers[0] != "art" {
+		t.Fatalf("layer identity changed: %v %s", err, raw)
+	}
+	change := ContentGuidChange{From: "face", To: "sheet"}
+	if got := string(change.rewriteMarkup([]byte(`border-image-source:url("face#face")`), false)); got != `border-image-source:url("sheet#face")` {
+		t.Fatal(got)
+	}
 	if err != nil || doc.Texture != "portrait" || len(doc.Regions) != 2 || doc.Regions[0].ID != "face" || doc.Regions[0].Name != "art" || doc.Regions[1].ID != "art" || doc.Regions[1].Name != "face" {
 		t.Fatalf("unexpected sprite edit: %s %v", raw, err)
 	}

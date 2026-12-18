@@ -202,13 +202,13 @@ func (t *compositionTool) drag(to matrix.Vec2, release bool) {
 		// Commit the component and transform together only on release. During
 		// preview the artwork stays put and only the pivot cross follows the cursor.
 		if release && !p.Equals(s.pivot) {
-			f, ok := s.pixels(t.view)
+			pivot, ok := data_binding_renderer.SpriteLogicalPoint(s.e, s.local(p))
 			if !ok {
 				t.view.CancelToolStroke()
 				return
 			}
 			c.to.override = true
-			c.to.pivot = f.logical(s.local(p))
+			c.to.pivot = pivot
 			edit.translate(func(*composeChange) matrix.Vec2 { return p.Subtract(s.pivot) })
 		}
 	case "rotate":

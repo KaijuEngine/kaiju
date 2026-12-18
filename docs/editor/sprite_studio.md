@@ -29,9 +29,36 @@ Pixels above **Alpha limit** count as opaque. **Trim** removes transparent paddi
 
 **Undo** and **Redo** operate on sprite edits. **Save** or Ctrl+S writes the definition and updates Content. Switching workspaces preserves the draft. Use **Revert** to discard local edits. If another tool changed the image or definition on disk, reopen the current source before saving.
 
+## Compose a character
+
+Open **Layers** to swap the region inspector for a composite preview. Click
+**Layers** again to return to the sheet. Start with a texture covering the
+desired canvas or [import artwork](../engine/artwork_import.md). The first
+region supplies the canvas size and anchor. Add it as a layer to draw it.
+
+1. Select a region on the left and choose **Add region**, or use **Add image**
+   to pick another project texture. **Previous** and **Next** in the Layer
+   section switch between parts.
+2. Set **Offset X / Y** to position the part's pivot on the canvas. Set
+   **Pivot X / Y** relative to that part's untrimmed top left. Both use
+   pixels, with positive Y pointing down. A higher **Order** draws later.
+   **Tint** accepts hex colors such as `#ffbe82ff`. **Opacity** ranges from
+   0 to 1. Press Enter to apply a field edit.
+3. Choose which parts start visible. Type a name such as **Evening** in
+   the Variation section and click **New** to copy the current visibility
+   set. Use **Visible** or **Hidden** on individual parts to customize it.
+   Other edits, including position and tint, apply across variations.
+   Cycle back to **Default visibility** to edit the base appearance.
+4. Save. Drag the whole definition onto Stage and choose **Variation** in
+   Details. Choose **Layer** to display just one part, including a hidden
+   one. Return to **All visible layers** to see the variation again.
+
+To share a resizable frame between Stage and UI Studio, select one region
+and choose [Borders](sprite_borders.md).
+
 ## Place a region on Stage
 
-Expand a sprite with **+** on the Stage shelf and drag a region onto the viewport. Dragging an entire multi-region definition opens Sprite Studio so you can review its regions. A single-region definition places directly. In 2D view you can also drag an ordinary texture into the scene. The [Sprite Renderer](stage.md#sprite-renderer) keeps sizing and ordering on the individual Stage entity.
+Expand a sprite with **+** on the Stage shelf and drag a region onto the viewport. Dragging a whole multi-region definition without layers opens Sprite Studio so you can review its regions. Single-region and layered definitions place directly. In 2D view you can also drag an ordinary texture into the scene. The [Sprite Renderer](stage.md#sprite-renderer) keeps sizing and ordering on the individual Stage entity.
 
 To replace the source on a selected renderer, drop a region on **Sprite** or an image on **Texture** in Details. Undo restores the previous source and region together. Right-click a region and choose **Find references** to check for uses before reslicing. Run **File → Validate authoring** to identify any broken selections.
 
@@ -48,3 +75,7 @@ stage:create("sprite", {name="Lamp", position=vec3(2.35,1.8,0),
 ```
 
 Use `kaiju.sprite.preview{id=sheet.id,slice={mode="grid",cell={16,16}}}` to inspect proposed regions, removals and conflicts without changing the source. To save an edit, supply the current `revision` and either `slice` or the complete `regions` list. Removing existing IDs requires `confirmRemoved=true`. Resolve conflicts and finish any open Studio edits first.
+
+The same save operation accepts complete `layers` and `variations` lists.
+Omitting a list preserves its contents. See [the artwork fixture](../../src/integration_testing/testdata/scene2d/artwork.lua)
+for an import, variation, border and reimport sequence.

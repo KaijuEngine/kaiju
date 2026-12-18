@@ -20,6 +20,8 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Start                                          int
 		Slice                                          *authoring.SliceOptions
 		Regions                                        []visual2d.Region
+		Layers                                         []visual2d.SpriteLayer
+		Variations                                     []visual2d.Variation
 		PixelsPerUnit                                  *matrix.Float
 		ConfirmRemoved                                 bool
 	}
@@ -86,10 +88,19 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if opts.Regions != nil {
 		next.Regions = opts.Regions
 	}
+	if opts.Layers != nil {
+		next.Layers = opts.Layers
+	}
+	if opts.Variations != nil {
+		next.Variations = opts.Variations
+	}
 	if opts.PixelsPerUnit != nil {
 		next.PixelsPerUnit = *opts.PixelsPerUnit
 	}
 	if !creating && !opts.ConfirmRemoved {
+		if removedSpriteChoice(doc, next) {
+			return nil, errors.New("review removed layers and variations and set confirmRemoved=true to continue")
+		}
 		ids := make(map[string]bool, len(next.Regions))
 		for _, r := range next.Regions {
 			ids[r.ID] = true

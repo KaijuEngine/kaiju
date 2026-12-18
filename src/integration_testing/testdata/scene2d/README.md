@@ -1,7 +1,7 @@
 # 2D reference scenes
 
-`TestScene2D` creates six fresh projects from [create.lua](create.lua) and
-[compose.lua](compose.lua), shared by editor and game checks. Projects
+`TestScene2D` creates seven fresh projects from [create.lua](create.lua),
+[compose.lua](compose.lua) and [artwork.lua](artwork.lua). Projects
 use the checkout as a custom SDK. Run from the repository root on a desktop
 with Vulkan. The test opens editor and game windows and keeps the generated
 projects under a unique `.cache/scene2d-*/` directory. It never overwrites an
@@ -21,6 +21,9 @@ Set-Location ..
 .\kaiju-phase0.exe -integrationtest=stage-composition
 .\kaiju-phase0.exe -integrationtest=sprite-layers
 .\kaiju-phase0.exe -integrationtest=sprite-sorting
+.\kaiju-phase0.exe -integrationtest=sprite-borders
+.\kaiju-phase0.exe -integrationtest=sprite-parts
+.\kaiju-phase0.exe -integrationtest=artwork-studio
 ```
 
 Use `-run '^TestScene2D$/^Pixel$'` to isolate one fixture. With the editor
@@ -38,6 +41,7 @@ the current directory.
 | Sprites | `Content/Sprites.stage` | A raw harbor background, flipped character and second region of `Content/Lights.sprite` share the camera frame. |
 | Illustration | `Content/Illustration.stage` | Continuous placement at 16:9 and 4:3 with a fixed camera height. |
 | Pan | `Content/Pan.stage` | A moving camera, repeating sky, fixed light and camera-relative light share a 320 × 180 pixel frame. |
+| Artwork | `Content/Artwork.stage` | The dialogue and sign share a frame. Changing a character variation and reimporting the source changes its scarf. |
 
 The first three scenes use editable stock primitives. Sprites uses three
 independent Sprite Renderers and a camera. All use stock materials. Keep the
@@ -72,6 +76,22 @@ light must move left by 0, 2 and 40 output pixels. The camera-relative
 light stays put. The sun moves 20 pixels in one second. At 800 × 480 the
 640 × 360 image stays centered with black bars on all four edges.
 
+Use `-run '^TestScene2D$/^Artwork$'` for Gate 3. [The test](../../scene2d_artwork_test.go)
+imports two independent images into Hero.sprite and gives its second layer
+a new name and offset. It creates a frame with four-pixel insets on every
+side. Dialogue.kui uses the frame's region in CSS and Sign uses the same
+region with Nine Slice in Stage. The dialogue width changes from 320 to
+400 and back. Check the four `dialogue-*.png` files for unchanged edge widths.
+
+In Stage Details the test changes Traveler's variation from Dressed to Plain
+and back across saves and reopens. It then updates the scarf source and
+applies a reviewed reimport. The layer ID, name, offset and variation links
+must survive. Compare `editor.png` with `artwork.png` inside `dressed/`,
+`plain/` and `updated/` for a red, absent and blue scarf respectively. The
+sign keeps its filled center and gold borders throughout. Run the three
+standalone studio and parts tests above to exercise interactive editing,
+inspector choices, picking and overrides.
+
 Each run validates the blank project, creates the Stage, reads it in a live
 editor, checks `project.validate`, inspects a component field, captures
 the main camera and validates the saved project on disk. Story additionally
@@ -79,7 +99,7 @@ changes Width from 16 to 20 in Details, saves, reopens, restores 16 and
 reopens again. Both widths are tested in Play. [play.lua](play.lua) seeks,
 advances and pauses the Sweep timeline, then returns to time zero for capture.
 
-- `preview.png` is the last 640 × 360 editor camera preview. `baseline/framing.png`
+- `preview.png` is the last 640 × 360 editor camera preview. For the first six projects, `baseline/framing.png`
   and `baseline/checkpoints.json` are the corresponding game frame and state.
   Story retains the temporary game frame and projection in `wide/`. Sprites keeps the hidden character comparison in `faded/`.
 - The test checks the horizontal projection coefficient against 2 / Width

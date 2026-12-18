@@ -37,6 +37,7 @@ button { padding:0 7px; }
 <div id="top" class="bar">
  <button id="new" onclick="command" title="Create a definition next to a source image">From texture</button>
  <button id="open" onclick="command">Open</button>
+ <button id="importArt" onclick="command" title="Import or update artwork">Import</button>
  <span id="path">Sprite Studio</span>
  <button id="reload" onclick="command">Revert</button>
  <button id="undo" onclick="command">Undo</button>
@@ -57,11 +58,49 @@ button { padding:0 7px; }
   <div class="spacer"></div>
   <button id="grid" onclick="command" title="Show source pixels at 8× or closer">Pixels</button>
   <button id="rect" onclick="command" title="Drag to add a region. Escape cancels.">Draw</button>
+  <button id="borders" onclick="borderAction">Borders</button>
+  <button id="layers" onclick="command">Layers</button>
  </div>
  <div id="canvas"></div>
  <span id="empty">Choose From texture or open a sprite.</span>
 </div>
 <div id="properties">
+ <div id="borderFields" style="width:100%;">
+  <div class="propertyHeading">Region borders</div>
+  <div class="row"><span>Left / Right</span><input id="borderLeft" type="text" onsubmit="borderAction"/><input id="borderRight" type="text" onsubmit="borderAction"/></div>
+  <div class="row"><span>Top / Bottom</span><input id="borderTop" type="text" onsubmit="borderAction"/><input id="borderBottom" type="text" onsubmit="borderAction"/></div>
+  <div class="row"><button id="borderX" onclick="borderAction">X · Stretch</button><button id="borderY" onclick="borderAction">Y · Stretch</button></div>
+  <div class="row"><button id="borderFill" onclick="borderAction">Fill center</button><button id="borderRemove" onclick="borderAction">Remove borders</button></div>
+  <div class="propertyHeading">Resize preview</div>
+  <div class="row"><span>Width / H</span><input id="borderWidth" type="text" onsubmit="borderAction"/><input id="borderHeight" type="text" onsubmit="borderAction"/></div>
+  <div id="borderMin" class="hint">Minimum</div>
+  <div class="row"><button id="borderReset" onclick="borderAction">Source size</button><button id="borderDone" onclick="borderAction">Done</button></div>
+ </div>
+ <div id="artworkFields" style="width:100%;">
+  <div class="propertyHeading">Import artwork</div>
+  <div class="row"><input type="text" id="artworkSource" placeholder="PSD, JSON or images (a.png,b.png)"/></div>
+  <div class="row"><input type="text" id="artworkPath" placeholder="Content/name.sprite"/></div>
+  <div>Leave both blank to check the open sprite for source changes.</div>
+  <div class="row"><button id="artworkPreview" onclick="command">Preview</button><button id="artworkApply" onclick="command">Apply</button><button id="artworkCancel" onclick="command">Cancel</button></div>
+  <div id="artworkChanges" style="width:100%;">Preview changes here.</div>
+ </div>
+ <div id="layerFields" style="width:100%;">
+  <div class="propertyHeading" id="layerInfo">Layers</div>
+  <div class="row"><button id="addRegion" onclick="layerAction">Add region</button><button id="addImage" onclick="layerAction">Add image</button></div>
+  <div class="row"><button id="prevLayer" onclick="layerAction">Previous</button><button id="nextLayer" onclick="layerAction">Next</button></div>
+  <div class="row"><span>Name</span><input id="layerName" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><span>Offset X / Y</span><input id="layerX" type="text" onsubmit="layerAction"/><input id="layerY" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><span>Pivot X / Y</span><input id="layerPX" type="text" onsubmit="layerAction"/><input id="layerPY" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><span>Tint</span><input id="layerTint" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><span>Opacity</span><input id="layerOpacity" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><span>Order</span><input id="layerOrder" type="text" onsubmit="layerAction"/></div>
+  <div class="row"><button id="layerVisible" onclick="layerAction">Visible</button><button id="deleteLayer" onclick="layerAction">Remove</button></div>
+  <div class="propertyHeading">Variation</div>
+  <div class="row"><button id="prevVar" onclick="layerAction">Previous</button><button id="nextVar" onclick="layerAction">Next</button></div>
+  <div class="row"><input id="varName" type="text" placeholder="Variation name" onsubmit="layerAction"/></div>
+  <div class="row"><button id="saveVar" onclick="layerAction">New</button><button id="renameVar" onclick="layerAction">Rename</button><button id="removeVar" onclick="layerAction">Delete</button></div>
+  <div id="variationInfo" class="hint">Default visibility</div>
+ </div>
  <div id="edit">
   <div class="propertyHeading">Region</div>
   <div class="row"><input id="name" type="text" onsubmit="editField" /></div>

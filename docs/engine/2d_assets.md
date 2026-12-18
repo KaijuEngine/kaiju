@@ -36,6 +36,25 @@ change, including a whole batch rename, is one undo step. `Save` checks
 both the source image and the document for external edits. Reopen after
 conflicts. Saving retains undo history.
 
+## Layers and borders
+
+The v1 document accepts optional `layers`, `variations` and `artwork`.
+In a composite, the first region sets the logical canvas and pivot.
+Each layer uses a texture Content ID or a local region ID. Draw in ascending
+order, breaking ties by document order. The untrimmed layer's top left is
+its offset minus its pivot. The visible top left adds its trim.
+A variation stores the IDs of its visible layers. Hidden textures remain
+package dependencies so a different variation can reveal them. The
+[import snapshot](artwork_import.md) tracks original source values
+independently from these editable values.
+
+Region `borders.insets` use top, right, bottom, left order on the logical
+frame. Each axis accepts `stretch`, `repeat` or `mirror`. Set `fill` to draw
+the center. Assign the region as `border-image-source:url('spriteID#regionID')`
+in UI or select **Nine Slice** on a world sprite. See [sprite borders](../editor/sprite_borders.md)
+for overrides. A packed region with `packed=true` may have transparent logical
+margins outside its texture. Its sampled rectangle must still fit.
+
 ## Coordinate fixtures
 
 Use `kaijuengine.com/engine/systems/visual2d` in the runtime and editor.

@@ -191,12 +191,26 @@ func (s *StudioDocument) project(d *Document) error {
 	return nil
 }
 
+func (s *StudioDocument) ImageDependencies() []string { return slices.Sorted(maps.Keys(s.textures)) }
+
 // CheckAssets pins the set of textures selected by compilation for this data
 // sample. A different sample may reference different IDs at the same revision.
 func (s *StudioDocument) CheckAssets(d *Document, ids []string) error {
 	if err := s.project(d); err != nil {
 		return err
 	}
+	var files []string
+	for _, ref := range ids {
+		deps, err := s.cache.UIAssets(s.files, ref)
+		if err != nil {
+			return err
+		}
+		files = append(files, deps...)
+	}
+	return s.checkImages(files)
+}
+
+func (s *StudioDocument) checkImages(ids []string) error {
 	next := make(map[string]studioTexture)
 	var total int64
 	for _, id := range ids {
@@ -204,7 +218,7 @@ func (s *StudioDocument) CheckAssets(d *Document, ids []string) error {
 			continue
 		}
 		cc, err := s.cache.Read(id)
-		if err != nil || cc.Missing || cc.Config.Type != "Texture" || cc.Virtual || cc.Id() != id {
+		if err != nil || cc.Missing || (cc.Config.Type != "Texture" && cc.Config.Type != "Sprite") || cc.Virtual || cc.Id() != id {
 			return fmt.Errorf("expected a project texture ID, got %q", id)
 		}
 		if err := db.ValidateSourcePath(s.files, cc.Path); err != nil {
@@ -271,7 +285,7 @@ func (s *StudioDocument) Check(d *Document) error {
 			return fmt.Errorf("UI dependency %s changed, reopen the document", file.path)
 		}
 	}
-	return s.CheckAssets(d, slices.Sorted(maps.Keys(s.textures)))
+	return s.checkImages(s.ImageDependencies())
 }
 
 // Save publishes a previously compiled draft. The caller owns permission and

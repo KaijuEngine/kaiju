@@ -167,11 +167,15 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":          {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":        {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":   {opt("data", "table")},
+		"KaijuArtworkImport":  {field("path", "string"), opt("source", "string"), opt("texture", "string"), opt("images", "string[]"), opt("revision", "string")},
+		"KaijuSpriteLayer":    {field("id", "string"), field("name", "string"), opt("texture", "string"), opt("region", "string"), field("pivot", "number[]"), field("offset", "number[]"), field("visible", "boolean"), field("tint", "number[]"), field("opacity", "number"), field("order", "integer")},
+		"KaijuVariation":      {field("id", "string"), field("name", "string"), field("layers", "string[]")},
+		"KaijuBorders":        {field("insets", "number[]"), opt("x", "string"), opt("y", "string"), field("fill", "boolean")},
 		"KaijuSpriteOpen":     {field("id", "string")},
 		"KaijuSpriteSlice":    {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
-		"KaijuSpriteRegion":   {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]")},
+		"KaijuSpriteRegion":   {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]"), opt("borders", "KaijuBorders"), opt("packed", "boolean")},
 		"KaijuSpritePreview":  {opt("id", "string"), opt("texture", "string"), opt("path", "string"), field("slice", "KaijuSpriteSlice")},
-		"KaijuSpriteSave":     {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
+		"KaijuSpriteSave":     {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("layers", "KaijuSpriteLayer[]"), opt("variations", "KaijuVariation[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
 		"KaijuInputBinding":   {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
 		"KaijuInputAction":    {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
 		"KaijuActionMap":      {field("actions", "KaijuInputAction[]")},
@@ -226,6 +230,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFraming", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
+		case "sprite.preview_import":
+			options, result, optional = "KaijuArtworkImport", "table", false
+		case "sprite.apply_import":
+			options, result, optional = "KaijuArtworkImport", "boolean", false
 		case "sprite.open":
 			options, result, optional = "KaijuSpriteOpen", "table", false
 		case "sprite.preview":

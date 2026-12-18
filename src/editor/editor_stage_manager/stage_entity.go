@@ -29,7 +29,7 @@ type StageEntity struct {
 	pendingBindings []stages.EntityDataBinding
 	isDeleted       bool
 	isLocked        bool
-	spritePreview   *rendering.Drawing
+	spritePreview   []rendering.Drawing
 	isolatedOut     bool
 }
 

@@ -12,6 +12,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
+	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/css/syntax"
@@ -77,6 +78,8 @@ type layerAsset struct{ kind, name, id string }
 
 func (a layerAsset) help() string {
 	switch a.kind {
+	case "Sprite":
+		return a.name + " - Use the region’s borders on this layer. Slices edits only this element."
 	case "Css":
 		return a.name + " - Link this stylesheet to the whole screen."
 	case "Kui":
@@ -97,7 +100,7 @@ func (r layerPanel) assets() {
 	field.Base().AddEvent(ui.EventTypeSubmit, search)
 	r.button("Find assets", "Show components, stylesheets and images whose paths contain the search text.", search)
 	r.hint("Click or drag to use a component, image or stylesheet.")
-	r.hint("Shift + drop an image for a frame. Adjust guides with Slices.")
+	r.hint("Use a sprite region or Shift + drop an image for a frame. Adjust guides with Slices.")
 	r.hint("Alt + click a gameplay image to preview it behind the UI.")
 	if w.shell.backdrop != "" {
 		r.button("Clear preview backdrop", "Remove the image behind the preview without changing the screen markup.", func() { w.setBackdrop("") })
@@ -108,6 +111,18 @@ func (r layerPanel) assets() {
 			continue
 		}
 		switch cc.Config.Type {
+		case "Sprite":
+			raw, err := w.ed.ProjectFileSystem().ReadFile(cc.Path)
+			if err != nil {
+				continue
+			}
+			doc, err := visual2d.DecodeSprite(raw, cc.Id())
+			if err != nil {
+				continue
+			}
+			for _, region := range doc.Regions {
+				library = append(library, layerAsset{"Sprite", cc.Path + " · " + region.Name, cc.Id() + "#" + region.ID})
+			}
 		case "Kui", "Css", "Texture":
 			if w.draft == nil || cc.Id() != w.draft.ID() {
 				library = append(library, layerAsset{cc.Config.Type, cc.Path, cc.Id()})
@@ -139,7 +154,7 @@ func (r layerPanel) assets() {
 	for _, a := range library[offset:min(offset+page, len(library))] {
 		if group != a.kind {
 			group = a.kind
-			r.title(map[string]string{"Kui": "Components", "Css": "Shared styles", "Texture": "Images"}[a.kind])
+			r.title(map[string]string{"Kui": "Components", "Css": "Shared styles", "Texture": "Images", "Sprite": "Sprite frames"}[a.kind])
 		}
 		b := r.button(path.Base(a.name), a.help(), func() { w.useLayerAsset(a, w.primary()) })
 		r.drag(b, func(dest string) { w.useLayerAsset(a, dest) })
@@ -160,6 +175,13 @@ func (w *UIWorkspace) useLayerAsset(a layerAsset, dest string) {
 			return
 		}
 		w.addDeclaration(`<style src="` + html.EscapeString(a.id) + `"></style>`)
+	case "Sprite":
+		if w.node(dest) == nil {
+			w.status("Select the panel to frame first.")
+			return
+		}
+		// Preserve the user's CSS longhands. Unset properties inherit the region.
+		w.edit([]authoring.StudioEdit{{Op: "rule", Key: dest, Name: "border-image-source", Value: `url("` + a.id + `")`}}, dest)
 	case "Texture":
 		if w.Host.Window.Keyboard.HasAlt() {
 			w.setBackdrop(a.id)

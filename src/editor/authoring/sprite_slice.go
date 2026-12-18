@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"slices"
 	"uuid"
 
 	"kaijuengine.com/engine/systems/visual2d"
@@ -47,14 +46,14 @@ func (e *SpriteEditor) Preview(o SliceOptions) (*SlicePreview, error) {
 	}
 	p := &SlicePreview{revision: e.Revision()}
 	if o.Mode == "rect" {
-		p.Regions = slices.Clone(e.doc.Regions)
+		p.Regions = e.Document().Regions
 		if len(p.Regions) >= visual2d.MaxSpriteRegions {
 			return nil, errors.New("region limit reached")
 		}
 	} else {
 		before := make([]SliceMatch, len(e.doc.Regions))
 		byID := make(map[string]visual2d.Region, len(before))
-		for i, r := range e.doc.Regions {
+		for i, r := range e.Document().Regions {
 			before[i] = SliceMatch{r.ID, sliceKey(e.doc.Texture, r.Frame)}
 			byID[r.ID] = r
 		}
