@@ -52,6 +52,19 @@ func TestLiveHelpUsesActionRegistry(t *testing.T) {
 		}
 	}
 	cfg := &ed.settings.MCP
+	for _, id := range []editor_action.ActionID{ActionEditorOpenRelatedAsset, ActionEditorReturnFromAsset} {
+		if topics := live.ActionHelp(string(id)); len(topics) != 1 || !slices.Contains(topics[0]["requires"].([]string), "save") {
+			t.Errorf("missing workspace navigation grant in help for %s", id)
+		}
+		if err := live.authorize(id); err == nil || !strings.Contains(err.Error(), "save") {
+			t.Errorf("navigation without save permission for %s: %v", id, err)
+		}
+		cfg.AllowSave = true
+		if err := live.authorize(id); err != nil {
+			t.Error(err)
+		}
+		cfg.AllowSave = false
+	}
 	for _, grant := range []string{"launch", "build", "save"} {
 		if err := live.authorize(ActionEditorRunPlaytest); err == nil || !strings.Contains(err.Error(), grant) {
 			t.Fatalf("expected %s permission, got %v", grant, err)

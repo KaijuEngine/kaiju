@@ -79,6 +79,38 @@ func (w *Workspace) pickPreset(picker *ui.Select) {
 	}
 }
 
+func (w *Workspace) PrepareRelatedAsset(cc content_database.CachedContent, region string) (func() error, error) {
+	if cc.Config.Type != (content_database.Effect{}).TypeName() || region != "" {
+		return nil, errors.New("select an effect")
+	}
+	if w.assetID == cc.Id() {
+		return func() error { return nil }, nil
+	}
+	if w.model != nil && w.model.Dirty() {
+		return nil, errors.New("finish the current VFX edits first")
+	}
+	path := w.ed.Cache().SourcePath(cc.Id())
+	if path == "" {
+		return nil, errors.New("effect source missing")
+	}
+	data, err := w.ed.ProjectFileSystem().ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	model, err := vfxdoc.New(data)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if err := w.player.replace(w.Host, model.Plan(), true); err != nil {
+			return err
+		}
+		w.closeGallery()
+		w.installSource(cc.Id(), model, model.Data(), true)
+		return nil
+	}, nil
+}
+
 func (w *Workspace) load(id string) {
 	if id == "" {
 		return

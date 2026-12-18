@@ -576,7 +576,8 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
+	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible,
+		ActionEditorOpenWorkspace, ActionEditorOpenRelatedAsset, ActionEditorReturnFromAsset:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor:
 		return automation.Permissions{}, true

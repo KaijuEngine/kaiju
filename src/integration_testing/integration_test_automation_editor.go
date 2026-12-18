@@ -243,4 +243,23 @@ func exerciseContent(ctx context.Context, h mcp.Handler, root string) {
       ui.append{parent='root',tag='div',id='score',text='100'}
       ui.save{}`)
 	run(`assert(kaiju.ui.inspect{path='Content/UI/Saved.html',id='score'}.text=='100')`)
+	// A related asset visit goes through the same grant and action resolution
+	// as an attached client. Keep the source operation separate from navigation.
+	run(`local ui=kaiju.ui
+      local d=ui.create{path="Content/UI/Visit.kui",source=[[<kui version="1"><body key="root"><div key="label">Visit</div></body></kui>]]}
+      ui.save{revision=d.revision}`)
+	info, err := h(ctx, "inspect", json.RawMessage(`{"query":"assets.get","params":{"id":"Content/UI/Visit.kui"}}`))
+	check(err)
+	var asset struct{ Result struct{ ID string } }
+	data, err := json.Marshal(info.Data)
+	check(err)
+	check(json.Unmarshal(data, &asset))
+	run(fmt.Sprintf(`local args={asset=%q}
+      assert(actions.can_run("editor.openRelatedAsset",args).ok)
+      actions.run("editor.openRelatedAsset",args)`, asset.Result.ID))
+	run(`assert(kaiju.editor.state().workspace=="ui")
+      assert(kaiju.ui.current().path=="Content/UI/Visit.kui")`)
+	run(`actions.run("editor.returnFromAsset")`)
+	run(`assert(kaiju.editor.state().workspace=="stage")
+      assert(kaiju.stage.current():get("Flag").kind=="mesh")`)
 }

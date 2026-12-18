@@ -255,13 +255,19 @@
 						</div>
 					</div>
 					<div class="page" id="workspaceSettingsBox">
-						<div class="hint">Choose which workspace tabs appear and in what order. Changes apply immediately.</div>
+						<div class="hint">Presets set tab order and visibility. Customize below. Hidden tabs remain available in the command palette.</div>
+						<div class="toolbar actionRow" title="Apply a starting layout without enabling or disabling workspaces." data-search="Workspace presets General 2D Visual Novel Pixel Art">
+							{{range .Presets}}<button data-preset="{{.}}" onclick="applyPreset">{{.}}</button>{{end}}
+						</div>
 						{{range $i, $w := .Workspaces}}
 						<div class="listRow" title="{{if $w.IsRequired}}The {{$w.DisplayName}} workspace must stay enabled.{{else}}Enables or disables the {{$w.DisplayName}} workspace and its tab across projects.{{end}} The arrows move the tab earlier or later immediately." data-search="Workspaces {{$w.DisplayName}} {{$w.ID}}">
 							<div class="listName">{{$w.DisplayName}}</div>
+							<span class="muted">Show tab</span>
+							<input type="checkbox" data-idx="{{$i}}" {{if not $w.Hidden}}checked{{end}} onchange="toggleWorkspaceTab" />
 							{{if $w.IsRequired}}
 							<span class="muted">Required</span>
 							{{else}}
+							<span class="muted">Enabled</span>
 							<input type="checkbox" data-idx="{{$i}}" {{if $w.Enabled}}checked{{end}} onchange="toggleWorkspaceEnabled" />
 							{{end}}
 							<button class="icon" title="Move up" data-idx="{{$i}}" onclick="moveWorkspaceUp">&#xE5CE;</button>

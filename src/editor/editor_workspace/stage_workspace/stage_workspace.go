@@ -64,6 +64,7 @@ type StageWorkspace struct {
 	live             liveGame
 	isOpen           bool
 	toolbar          *document.Element
+	toolUI           interactiveToolUI
 	hideTree         bool
 	hideDetails      bool
 	maximized        bool
@@ -115,6 +116,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		return err
 	}
 	w.toolbar, _ = w.Doc.GetElementById("stageToolbar")
+	w.toolUI.init(w)
 	if err := w.DisplayPanel.Init(ed, &w.UiMan, w.viewElement("stageDisplay"), false); err != nil {
 		w.destroyPanelDocuments()
 		w.CommonShutdown()
@@ -219,6 +221,10 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	if w.stageView != nil {
+		w.stageView.StopInteractiveTool()
+		w.toolUI.sync(w)
+	}
 	w.tooltips.Hide()
 	w.tooltips = common_workspace.RowTooltips{}
 	w.StopLiveGame()
@@ -275,6 +281,7 @@ func (w *StageWorkspace) Open() {
 }
 
 func (w *StageWorkspace) Blur() {
+	w.stageView.CancelToolStroke()
 	w.tooltips.Hide()
 	w.contentUI.tooltip.Hide()
 	w.CommonWorkspace.Blur()
@@ -291,6 +298,7 @@ func (w *StageWorkspace) Close() {
 	w.DisplayPanel.Close()
 	w.detailsUI.closeEntityDataSelector(nil)
 	w.stageView.Close()
+	w.toolUI.sync(w)
 	w.hideManualRenderTargetUI()
 	w.deactivatePanelDocuments()
 	w.CommonClose()
@@ -330,6 +338,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 	}
 	w.UpdateLiveGame()
 	if w.UiMan.IsUpdateDisabled() || windowing.HasDragData() || w.IsBlurred {
+		w.stageView.CancelToolStroke()
 		w.tooltips.Hide()
 		return
 	}
@@ -350,7 +359,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 	}
 	w.tooltips.Update(deltaTime)
 	w.stageView.SyncStageViewport()
-	if w.stageView.IsManipulatingGizmo() {
+	if w.stageView.IsManipulatingGizmo() || w.stageView.ToolStrokeActive() {
 		w.stageView.Update(deltaTime, w.ed.Project())
 		w.detailsUI.update()
 		return
@@ -488,6 +497,7 @@ func (w *StageWorkspace) layoutPanels() {
 }
 
 func (w *StageWorkspace) updateToolbar() {
+	w.toolUI.sync(w)
 	changed := false
 	setActive := func(el *document.Element, on bool) {
 		if el.HasClass("active") == on {

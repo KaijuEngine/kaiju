@@ -185,6 +185,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"materialIdDragEnter":     dui.materialIdDragEnter,
 		"materialIdDragExit":      dui.materialIdDragExit,
 		"clickSelectContentId":    dui.clickSelectContentId,
+		"openRelatedAsset":        dui.openRelatedAsset,
 		"contentIdDrop":           dui.contentIdDrop,
 		"contentIdDragEnter":      dui.contentIdDragEnter,
 		"contentIdDragExit":       dui.contentIdDragExit,
@@ -625,6 +626,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			child.SetAttribute("data-type", field.ContentType)
 			valReload = func() {
 				str := g.FieldString(slot)
+				child.SetAttribute("data-asset", str)
 				if str == "" {
 					str = fmt.Sprintf("empty (%s)", field.ContentType)
 				} else {
@@ -864,12 +866,14 @@ func (dui *WorkspaceDetailsUI) setEntityIdInputValue(e *document.Element, id eng
 }
 
 func (dui *WorkspaceDetailsUI) setMeshInputValue(meshId string) {
+	ref := kaiju_mesh.ParseMeshRef(meshId)
+	dui.detailsMesh.SetAttribute("data-asset", ref.Asset)
+	dui.detailsMesh.SetAttribute("data-region", ref.Key)
 	if meshId == "" {
 		dui.detailsMesh.InnerLabel().SetText("empty (Mesh)")
 		return
 	}
 	str := meshId
-	ref := kaiju_mesh.ParseMeshRef(meshId)
 	cc, err := dui.workspace.Value().ed.Cache().Read(ref.Asset)
 	if err == nil {
 		str = cc.Config.Name
@@ -915,6 +919,7 @@ func meshDragAccepted(cc content_database.CachedContent, key string) bool {
 }
 
 func (dui *WorkspaceDetailsUI) setMaterialInputValue(materialId string) {
+	dui.detailsMaterial.SetAttribute("data-asset", materialId)
 	if materialId == "" {
 		dui.detailsMaterial.InnerLabel().SetText("empty (Material)")
 		return
@@ -1247,6 +1252,7 @@ func reflectAssignChanges(e *document.Element, v reflect.Value) bool {
 	case ui.ElementTypePanel:
 		if e.HasClass("dataContentId") {
 			inputText = e.InnerLabel().Text()
+			e.SetAttribute("data-asset", inputText)
 		} else if e.HasClass("dataEntityId") {
 			inputText = e.Attribute("data-entityid")
 		}

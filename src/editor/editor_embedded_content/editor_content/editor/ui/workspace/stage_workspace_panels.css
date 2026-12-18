@@ -14,3 +14,5 @@
 #hierarchyArea.sideBarStandard { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--stage-shelf)); }
 #hierarchyArea.sideBarClosed { height: calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height) - var(--bar)); }
 .edPanelTitle .heading { flex: 1; }
+.toolActions { display: flex; align-items: center; gap: 2px; min-width: 0; overflow-x: auto; }
+.toolActions button { white-space: nowrap; }

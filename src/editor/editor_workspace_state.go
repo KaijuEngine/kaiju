@@ -46,4 +46,5 @@ func (ed *Editor) setWorkspaceState(state WorkspaceState) {
 	ed.currentWorkspace = next
 	ed.globalInterfaces.menuBar.SetActiveTab(state)
 	ed.currentWorkspace.Open()
+	ed.finishAssetVisit(state)
 }

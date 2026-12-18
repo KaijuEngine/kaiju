@@ -79,6 +79,7 @@ type workspaceRowData struct {
 	ID          string
 	DisplayName string
 	Enabled     bool
+	Hidden      bool
 	IsRequired  bool
 }
 
@@ -89,6 +90,7 @@ type settingsWorkspaceData struct {
 	ExtensionError  string
 	InstallStatus   string
 	Workspaces      []workspaceRowData
+	Presets         []string
 	Shortcuts       []shortcutSectionData
 }
 
@@ -199,6 +201,22 @@ func (w *SettingsWorkspace) toggleWorkspaceEnabled(e *document.Element) {
 	}
 	cfg.Enabled = !cfg.Enabled
 	w.applyWorkspaceChanges(false)
+}
+
+func (w *SettingsWorkspace) toggleWorkspaceTab(e *document.Element) {
+	i, err := strconv.Atoi(e.Attribute("data-idx"))
+	if err != nil || i < 0 || i >= len(w.editorSettings.Workspaces) {
+		return
+	}
+	row := &w.editorSettings.Workspaces[i]
+	row.Hidden = !row.Hidden
+	w.applyWorkspaceChanges(false)
+}
+
+func (w *SettingsWorkspace) applyPreset(e *document.Element) {
+	if editor_workspace_registry.ApplyPreset(e.Attribute("data-preset"), w.editorSettings.Workspaces) {
+		w.applyWorkspaceChanges(true)
+	}
 }
 
 func (w *SettingsWorkspace) moveWorkspaceUp(e *document.Element) {
@@ -494,6 +512,7 @@ func (w *SettingsWorkspace) uiData() settingsWorkspaceData {
 		ExtensionError: problem,
 		InstallStatus:  w.luaInstallStatus,
 		Workspaces:     w.buildWorkspaceRows(),
+		Presets:        editor_workspace_registry.PresetNames(),
 		Shortcuts:      w.buildShortcutSections(),
 	}
 }
@@ -515,6 +534,7 @@ func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 				ID:          cfg.ID,
 				DisplayName: cfg.ID + " (missing)",
 				Enabled:     cfg.Enabled,
+				Hidden:      cfg.Hidden,
 				IsRequired:  false,
 			})
 			continue
@@ -523,6 +543,7 @@ func (w *SettingsWorkspace) buildWorkspaceRows() []workspaceRowData {
 			ID:          cfg.ID,
 			DisplayName: ws.DisplayName(),
 			Enabled:     cfg.Enabled,
+			Hidden:      cfg.Hidden,
 			IsRequired:  ws.IsRequired(),
 		})
 	}
@@ -556,6 +577,8 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"recompileEditor":        w.recompileEditor,
 		"addPluginFromGit":       w.addPluginFromGit,
 		"toggleWorkspaceEnabled": w.toggleWorkspaceEnabled,
+		"toggleWorkspaceTab":     w.toggleWorkspaceTab,
+		"applyPreset":            w.applyPreset,
 		"moveWorkspaceUp":        w.moveWorkspaceUp,
 		"moveWorkspaceDown":      w.moveWorkspaceDown,
 		"rotateMCPKey":           w.rotateMCPKey,

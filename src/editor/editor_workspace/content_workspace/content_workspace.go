@@ -801,11 +801,21 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 				Label: "View",
 				Call:  func() { w.showTableOfContents(id) },
 			})
-		} else if cc.Config.Type == (content_database.Kui{}).TypeName() {
-			options = append(options, context_menu.ContextMenuOption{
-				Label: "Open in UI Studio",
-				Call:  func() { w.editor.Events().OnRequestOpenUI.Execute(id) },
-			})
+		}
+		if !cc.Missing {
+			target := w.assetTarget(e)
+			var label string
+			switch cc.Config.Type {
+			case content_database.Kui{}.TypeName():
+				label = "Open in UI Studio"
+			case content_database.Material{}.TypeName():
+				label = "Open in Material Studio"
+			case content_database.Effect{}.TypeName():
+				label = "Open in VFX"
+			}
+			if label != "" {
+				options = append(options, context_menu.ContextMenuOption{Label: label, Call: func() { editor_workspace.VisitAsset(w.editor, target) }})
+			}
 		}
 		if isEditableText {
 			options = append(options, context_menu.ContextMenuOption{

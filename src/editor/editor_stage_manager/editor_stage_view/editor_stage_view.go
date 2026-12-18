@@ -47,6 +47,7 @@ type StageView struct {
 	markerTip        markerTooltip
 	transformMan     TransformationManager
 	toolOwner        ViewportToolOwner
+	interactive      interactiveSession
 	stageViewports   []stageRenderViewport
 	cameraPreview    stageCameraPreview
 	activeViewport   int
@@ -73,10 +74,16 @@ type InteractiveViewportTool interface {
 }
 
 func (v *StageView) BeginInteractiveTool(tool InteractiveViewportTool) bool {
-	if !v.open || tool == nil || v.toolOwner != nil || v.transformMan.IsBusy() ||
+	if !v.open || tool == nil || v.toolOwner != nil || v.transformMan.IsBusy() || v.AudioRadius.data != nil ||
 		v.vertexSnap.IsBusy() || v.transformTool.IsActive() || v.selectTool.IsActive() {
 		return false
 	}
+	var controls *ToolControls
+	if provider, ok := tool.(ViewportToolControls); ok {
+		c := provider.ViewportToolControls()
+		controls = &c
+	}
+	v.interactive = interactiveSession{previous: v.TransformToolState(), controls: controls}
 	v.transformMan.EnableToolState(ToolStateNone)
 	v.toolOwner = tool
 	return true
@@ -91,7 +98,11 @@ func (v *StageView) InteractiveToolLabel() string {
 
 func (v *StageView) StopInteractiveTool() {
 	if tool, ok := v.toolOwner.(InteractiveViewportTool); ok {
+		state := v.interactive
+		v.interactive = interactiveSession{}
 		v.toolOwner = nil
+		state.cancelStroke()
+		v.transformMan.EnableToolState(state.previous)
 		tool.StopViewportTool()
 	}
 }
@@ -140,6 +151,7 @@ func (v *StageView) SetViewportToolOwner(owner ViewportToolOwner) {
 
 func (v *StageView) ClearViewportToolOwner(owner ViewportToolOwner) {
 	if v.toolOwner == owner {
+		v.StopInteractiveTool()
 		v.toolOwner = nil
 	}
 }
@@ -153,6 +165,7 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	v.manager.Initialize(host, ed.History(), ed)
 	v.host = host
 	host.OnClose.Add(v.StopInteractiveTool)
+	host.Window.OnDeactivate.Add(v.CancelToolStroke)
 	v.settings = ed.Settings()
 	v.display = v.SavedViewportDisplay()
 	v.manager.SetMarkerDisplay(v.display)
@@ -175,10 +188,12 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	weakHost := weak.Make(host)
 	v.manager.OnTransformsChanged.Add(v.resetSceneHistory)
 	v.manager.OnEntitySelected.Add(func(e *editor_stage_manager.StageEntity) {
+		v.toolSelectionChanged()
 		v.resetSceneHistory()
 		data_binding_renderer.Show(weakHost, e)
 	})
 	v.manager.OnEntityDeselected.Add(func(e *editor_stage_manager.StageEntity) {
+		v.toolSelectionChanged()
 		v.resetSceneHistory()
 		data_binding_renderer.Hide(weakHost, e)
 	})
@@ -225,13 +240,13 @@ func (v *StageView) Open() {
 func (v *StageView) Close() {
 	defer tracing.NewRegion("StageView.Close").End()
 	v.activeCamera().StopFlyCamera()
+	v.StopInteractiveTool()
 	v.transformMan.suspend()
 	if v.vertexSnap.IsBusy() {
 		v.vertexSnap.cancelDrag()
 	}
 	v.transformTool.Cancel()
 	v.syncTransformAA()
-	v.StopInteractiveTool()
 	v.open = false
 	v.hideMarkerHover()
 	v.hideCameraPreview()
@@ -268,8 +283,20 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	if !v.AudioRadius.hover {
 		v.updateMarkerHover()
 	}
-	if v.toolOwner != nil && v.host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
-		v.StopInteractiveTool()
+	if _, active := v.toolOwner.(InteractiveViewportTool); active {
+		for _, press := range v.host.Window.Keyboard.KeyPresses() {
+			if press.Key == hid.KeyboardKeyEscape {
+				v.StopInteractiveTool()
+				return true
+			}
+		}
+		if c := v.interactive.controls; c != nil && c.Overlay != nil {
+			c.Overlay(v)
+		}
+		if v.ToolStrokeActive() {
+			v.updateToolStroke()
+			return true
+		}
 	}
 	// If we are currently using any of the transformation tools, we shouldn't
 	// do any of the other updates like camera
@@ -316,6 +343,9 @@ func (v *StageView) TransformToolState() ToolState {
 
 func (v *StageView) EnableTransformTool(state ToolState) bool {
 	defer tracing.NewRegion("StageView.EnableTransformTool").End()
+	// Explicit switches should select the requested tool even if it was
+	// active before entering the mode. EnableToolState toggles duplicates.
+	v.interactive.previous = ToolStateNone
 	v.StopInteractiveTool()
 	return v.transformMan.EnableToolState(state)
 }

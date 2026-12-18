@@ -1,0 +1,144 @@
+# 2D asset contracts
+
+Phase 0 defines coordinate conversions, document boundaries and identity rules.
+The six proposed Content importers, runtime loaders and authoring surfaces
+arrive in subsequent phases. Keep using existing sprite sheets and transform
+timelines until the respective importers ship.
+
+## Coordinate fixtures
+
+Use `kaijuengine.com/engine/systems/visual2d` in the runtime and editor.
+`Frame.Quad` converts source artwork to geometry on an XY plane before applying
+the owning entity's transform. It does not alter the entity.
+
+| Value | Convention |
+| --- | --- |
+| Source image | Top left is (0, 0). X increases rightward and Y downward. Coordinates are pixel **edges**. |
+| `source` | Visible rectangle [x, y, width, height] in the sampled texture. Integer edges, right and bottom excluded. For atlas sampling substitute the packed rectangle and atlas size. |
+| `size`, `trim` | Original logical frame size and visible top-left offset inside that frame, in integer pixels. An untrimmed frame uses [width, height] and [0, 0]. |
+| `pivot` | Pixel coordinates relative to the original logical top left, including fractional or external anchors. Trimming never moves this point. |
+| World | Right is +X, up is +Y. Divide pixel distances by finite positive pixels per unit. Flips mirror the visible center around the pivot and reverse sampling on the corresponding axis. |
+| UV transform | `[x/W, 1-(y+h)/H, w/W, h/H]` with bottom-origin Y offset, as in legacy sheet frames. The quad's top-left vertex UV is (0, 0). The standard shader translates the offset to top-origin sampling. For a flip, advance the offset by its span and negate that span. |
+| Rectangular grid | Transform the world point into grid space, then use `CellAt` with the grid-local origin and positive cell size. Floor each axis. Cell (0, 0) extends right and up from the origin. X = −0.01 lies in column −1 on a unit grid at zero. Ignore the grid during freeform placement. |
+
+For a 128 × 64 texture and a 64 × 48 logical frame, use source [16, 8, 32, 16],
+trim [8, 4], pivot [32, 28] and 16 pixels per unit. The 2 × 1 quad has center
+(−0.5, 1) and UVs [0.125, 0.625, 0.25, 0.25]. Flipping both axes yields
+(0.5, −1) and [0.375, 0.875, −0.25, −0.25].
+
+For transparent sprites in the same pass, draw back to front by ascending
+sorting-layer rank, then ascending signed order, then descending world Y of
+the sort origin on Y-sorted layers. Use zero for that key elsewhere. Reject
+nonfinite positions. Break ties by persistent entity ID in byte order, then
+authored component and part order. Within a tile layer use row, then column,
+both ascending, for tied cells. Sort groups as a unit using the group's key
+and repeat inside each group. Batching must preserve this order regardless of
+cache hits, map iteration, chunk boundaries or atlas layout.
+
+## Version 1 documents
+
+Store UTF-8 JSON under `Content/` and commit the enclosing `.kaiju.json`
+manifests. Every object at the file root embeds `visual2d.Header`. The
+manifest controls the file's Content ID. Mirror it in `ContentID` to support
+the same move recovery as native JSON documents. Use the lowercase extension
+without the dot for `kind`. Check the expected ID, kind and integer version
+before reading the payload. Reject unsupported versions without rewriting
+them. A future migration must preserve IDs and make an old fixture pass the
+same reference and packaging checks.
+
+| Suffix | Planned Content category | Required payload shape |
+| --- | --- | --- |
+| `.sprite` | Sprite | Positive `pixelsPerUnit`, `regions[]` with texture Content ID and Frame fields, optional `layers[]` referencing regions |
+| `.tileset` | Tileset | `tiles[]` with region references, optional named rules referencing tile IDs |
+| `.anim` | Animation | `tracks[]` with typed channels, ordered keys in seconds and typed values, including discrete region references |
+| `.sequence` | Sequence | `tracks[]` keyed by binding ID, with timed clips referencing animation Content IDs. Stage owns entity bindings. |
+| `.atlas` | Atlas | `inputs[]` of region references, positive integer page size, nonnegative pixel padding and extrusion |
+| `.rig` | Rig | `bones[]` with optional local parent IDs and bind transforms, optional attachments referencing bones and regions |
+
+Each addressable element has a unique document-local `id`, with optional
+display `name`. Use the same UUID v7 generator as Content when creating IDs.
+IDs remain opaque. Persist a cross-document element reference as
+`{"ContentID":"sprite-id","id":"region-id"}` (`visual2d.Ref`). Resolve the
+document first and require the expected element type. For related-asset
+navigation, map the two values to `asset` and `region`. An array index, display
+name or atlas coordinate is unsuitable for a durable reference.
+
+A minimal example with shortened IDs follows.
+
+```json
+{
+  "ContentID": "sprite-id",
+  "kind": "sprite",
+  "version": 1,
+  "pixelsPerUnit": 16,
+  "regions": [{
+    "id": "region-id",
+    "name": "Idle",
+    "texture": "texture-id",
+    "source": [16, 8, 32, 16],
+    "size": [64, 48],
+    "trim": [8, 4],
+    "pivot": [32, 28]
+  }]
+}
+```
+
+The [Content registry](../../src/editor/project/project_database/content_database/content_database_category.go)
+currently claims none of these suffixes. Its comparison lowercases the last
+extension. Reserve each suffix for its category and reject foreign formats
+with the same suffix through header validation. Register `ContentID` in
+`documentKey` with each importer. Leave existing Stage `Id`, template entity
+IDs, sprite-sheet bytes and transform timeline serialization unchanged.
+
+## Reimport and missing references
+
+1. Keep [Content identity](../editor/content/workspace.md) on rename or move.
+   Move a folder with its manifest. A copied file receives a new Content ID.
+   Its local IDs may be retained because references include the document ID.
+   Duplicating one element inside a document requires a fresh local ID.
+2. Rename, reorder or explicitly edit an existing element in place. For
+   automatic reslicing or reimport, preview `authoring.PlanSliceReimport` per
+   document and element kind. Supply the source Content ID and persistent
+   importer key, or the original **untrimmed** rectangle for keyless slices.
+   A source change, key change or changed keyless rectangle needs review.
+3. Carry over one-to-one IDs and designer overrides. Display competing old
+   IDs and incoming indices before any write. Report removals and their
+   consumers. Require explicit resolution for conflicts. Allocate fresh IDs
+   for accepted additions. Check the source revision again before applying
+   one undoable change. Cancellation leaves the original and history intact.
+4. Retain broken references for repair, display the owning document, field,
+   target ID and expected kind, and block packaging of reachable unresolved
+   references. Never substitute the first region or silently choose by name.
+   Repacking an atlas updates only the lookup from stable references to UVs.
+
+## Runtime products and compatibility
+
+- Keep the editable files and original artwork in Content. Use
+  `.kaiju/products/` for derived blobs, `.kaiju/index.json` for conversion
+  records and `.kaiju/debug/paths.json` for the debug lookup. Removing the
+  cache must leave all IDs and authored decisions recoverable.
+- Extend the [conversion inputs](../../src/editor/project/project_database/content_database/products.go)
+  when a product depends on texture bytes. Include document hash and schema,
+  importer version, target, relevant settings and a canonical list of consumed
+  IDs and input digests including effective texture filters. A dependency
+  path and ID alone cannot detect an image edited in place. Rebuild stale,
+  absent or corrupt products. Avoid invalidation from unrelated artwork.
+- Follow entry stage, Go exports, source references and transitive dependencies
+  in the [package graph](../../src/editor/project/content_graph.go). Link to
+  the owning Content ID, include generated atlas pages used by those owners,
+  and expose dynamically chosen roots to Go. Use the same ID in debug and
+  archive readers. Keep all runtime types outside editor packages.
+
+Run these focused tests from `src/` with the normal editor tags.
+
+```sh
+go test -count=1 ./engine/systems/visual2d
+go test -tags=debug,editor,filedrop,rawsrc -count=1 -run 'Test(PlanSliceReimport|Visual2D|ContentInDebugAndPackage|IdenticalCopiesNeverStealIdentity|DocumentIdentitySurvivesEditAndMoveWithoutLocalCache|ManagedSDKRuntimeExport)' ./editor/authoring ./editor/project ./editor/project/project_database/content_database ./editor/project/project_file_system
+```
+
+These check the contracts and today's real texture identity through rename,
+move, source edit, cache loss, Go export and archive reads. For each future
+importer add a golden v1 payload, unknown-version refusal, malformed geometry
+and duplicate-ID checks, changed-dependency and unrelated-edit tests, a clean
+rebuild and a release round trip following references from an authored Stage.
+Verify the old project still plays and compare editor and game captures.

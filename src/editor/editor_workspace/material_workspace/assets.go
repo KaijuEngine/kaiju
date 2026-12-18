@@ -161,6 +161,27 @@ func (w *Workspace) openMaterial(id string, back func()) bool {
 	})
 	return true
 }
+func (w *Workspace) PrepareRelatedAsset(cc db.CachedContent, region string) (func() error, error) {
+	if cc.Config.Type != (db.Material{}).TypeName() || region != "" {
+		return nil, errors.New("select a material")
+	}
+	if w.assetID == cc.Id() {
+		return func() error { return nil }, nil
+	}
+	if w.dirty || w.cancelSave != nil {
+		return nil, errors.New("finish the current material edits first")
+	}
+	raw, err := w.read(cc.Id())
+	if err != nil {
+		return nil, err
+	}
+	s, err := ms.ReadSource(raw)
+	if err != nil {
+		return nil, err
+	}
+	return func() error { w.install(s, cc.Id(), raw); return nil }, nil
+}
+
 func (w *Workspace) read(id string) ([]byte, error) {
 	path := w.ed.Cache().SourcePath(id)
 	fs := w.ed.ProjectFileSystem()

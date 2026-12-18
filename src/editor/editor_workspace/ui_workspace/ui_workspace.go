@@ -27,6 +27,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
@@ -269,6 +270,23 @@ func (w *UIWorkspace) newDocument(source string) {
 	}
 	w.replace(s)
 }
+func (w *UIWorkspace) PrepareRelatedAsset(cc db.CachedContent, region string) (func() error, error) {
+	if cc.Config.Type != (db.Kui{}).TypeName() || region != "" {
+		return nil, errors.New("select a UI document")
+	}
+	if w.draft != nil && w.draft.ID() == cc.Id() {
+		return func() error { return nil }, nil
+	}
+	if len(w.shell.parents) != 0 || w.unsaved() {
+		return nil, errors.New("finish the current UI edits first")
+	}
+	draft, err := authoring.OpenStudio(w.project(), cc.Id())
+	if err != nil {
+		return nil, err
+	}
+	return func() error { w.activate(draft, "{}", nil); return nil }, nil
+}
+
 func (w *UIWorkspace) load(key string) {
 	s, err := authoring.OpenStudio(w.project(), key)
 	if err != nil {

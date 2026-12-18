@@ -69,6 +69,7 @@ type Editor struct {
 	settings              editor_settings.Settings
 	project               project.Project
 	workspaceState        WorkspaceState
+	assetVisit            *assetVisit
 	activeWorkspaces      map[string]editor_workspace.Workspace
 	extensionPanels       map[string]*extensionPanel
 	workspaceOrder        []string
@@ -488,10 +489,12 @@ func (ed *Editor) initializeWorkspaces() {
 // in load order. Returns WorkspaceStateNone if nothing is enabled (which
 // should be impossible because Stage, Content, and Settings are required).
 func (ed *Editor) firstSelectableWorkspaceID() WorkspaceState {
-	for _, cfg := range ed.settings.Workspaces {
-		if cfg.Enabled && ed.activeWorkspaces[cfg.ID] != nil {
-			return cfg.ID
-		}
+	if tabs := ed.visibleWorkspaceTabs(); len(tabs) > 0 {
+		return tabs[0].ID
+	}
+	// Even an all-hidden layout must provide a live workspace at startup.
+	if len(ed.workspaceOrder) > 0 {
+		return ed.workspaceOrder[0]
 	}
 	return WorkspaceStateNone
 }
@@ -520,15 +523,28 @@ func (ed *Editor) ApplyWorkspaceConfigChanges() {
 // late, and when the user toggles enable/order in settings.
 func (ed *Editor) rebuildMenuBarTabs() {
 	defer tracing.NewRegion("Editor.rebuildMenuBarTabs").End()
+	ed.globalInterfaces.menuBar.RebuildWorkspaceTabs(ed.visibleWorkspaceTabs(), ed.workspaceState)
+}
+
+// Use the live order so newly registered extension tabs appear even before
+// settings reconciliation. Disabled workspaces are absent from this list.
+func (ed *Editor) visibleWorkspaceTabs() []menu_bar.WorkspaceTab {
+	hidden := make(map[string]bool)
+	for _, cfg := range ed.settings.Workspaces {
+		hidden[cfg.ID] = cfg.Hidden
+	}
 	tabs := make([]menu_bar.WorkspaceTab, 0, len(ed.workspaceOrder))
 	for _, id := range ed.workspaceOrder {
+		if hidden[id] {
+			continue
+		}
 		w := ed.activeWorkspaces[id]
 		tabs = append(tabs, menu_bar.WorkspaceTab{
 			ID:          id,
 			DisplayName: w.DisplayName(),
 		})
 	}
-	ed.globalInterfaces.menuBar.RebuildWorkspaceTabs(tabs, ed.workspaceState)
+	return tabs
 }
 
 func sliceEqual(a, b []string) bool {
@@ -565,11 +581,15 @@ func (ed *Editor) update(deltaTime float64) {
 	}
 	// A transform drag owns keyboard entry, including numeric workspace
 	// shortcuts, until it is committed or cancelled.
-	if ed.stageView.IsManipulatingGizmo() && ed.currentWorkspace != nil {
+	if (ed.stageView.IsManipulatingGizmo() || ed.stageView.ToolStrokeActive()) && ed.currentWorkspace != nil {
 		ed.currentWorkspace.Update(deltaTime)
 		return
 	}
 	kb := &ed.host.Window.Keyboard
+	if stage, ok := ed.currentWorkspace.(*stage_workspace.StageWorkspace); ok && !ed.IsInputFocused() &&
+		stage.ProcessToolShortcut(kb) {
+		return
+	}
 	if ed.processActionPaletteShortcut(kb) {
 		return
 	}

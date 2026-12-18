@@ -66,10 +66,12 @@ type Settings struct {
 //
 // Enabled=false skips initialization entirely: the workspace is not added
 // to the active set, its tab is not rendered, and event subscriptions are
-// not wired up. Enabled=true means initialized and tabbed.
+// not wired up. Hidden only suppresses the tab. Its zero value preserves
+// the visibility of all workspaces in settings saved by older editors.
 type WorkspaceConfig struct {
 	ID      string `visible:"false"`
 	Enabled bool
+	Hidden  bool
 }
 
 type EditorCameraSettings struct {

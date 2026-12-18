@@ -101,7 +101,17 @@ Enable [MCP](../engine/automation_mcp.md) to expose the open project at `http://
 [Lua automation](../engine/automation.md) can edit the stage with undo support by default. Grant saving, building and launching separately. The save grant covers stages, [UI sources](../engine/automation_ui.md) and [project imports](../engine/automation_assets.md). The same permissions apply to the local Scripting workspace when the listener is off. Building through an editor action also needs permission to save. Launching a build needs all three grants.
 
 ## Workspaces
-Enable optional workspaces and use the arrows to reorder the workspace tabs. Required workspaces stay enabled. Changes take effect immediately.
+Choose **General**, **2D**, **Visual Novel** or **Pixel Art** as a starting layout. **General** shows all enabled tabs. The other presets focus on the relevant installed workspaces. They leave plugin activation, game content and project settings alone.
+
+Use **Show tab** and the arrows to customize the layout. Changes take effect immediately and persist across projects. Choosing a preset again replaces the current layout. A hidden tab stays available through the command palette. Clearing **Enabled** shuts down an optional workspace and removes its commands from the palette. Required workspaces stay enabled.
+
+### Visit an asset and return
+
+In Content, right-click a UI document, material graph or effect to open it in its workspace. In Stage Details, right-click the mesh, material or a component's asset field. Mesh references select the corresponding submesh in Content. For keyboard access, select a single asset or entity and choose **Open Related Asset** in the command palette. For an entity, the palette prefers the material, then the mesh, then a component reference.
+
+Choose **Return from Asset** in the palette or switch directly back to the previous workspace. Stage restores its camera, selection and any tool that supports resuming. If the visited asset disappeared, the tool stays inactive. A deleted, replaced or locked selection cannot reactivate a brush. Switching to an unrelated workspace ends the visit. If the destination already has another unsaved document, finish those edits before opening the asset.
+
+Attached editor actions use `editor.openRelatedAsset` with an optional `asset` Content ID, `region` local key and `workspace` ID, followed by `editor.returnFromAsset`. Omit all arguments to use the palette selection. Workspace implementations can provide the asset selection, destination and return hooks defined in `src/editor/editor_workspace/asset_navigation.go`. Resolve local keys against the current source, and check pending edits before the origin closes.
 
 ## Shortcuts
 Search for an action or key combination. Click a binding to replace it, **+** to add another, or **×** to clear the action’s shortcuts. Use **Reset**, **Export**, and **Import** to manage your shortcut profile.

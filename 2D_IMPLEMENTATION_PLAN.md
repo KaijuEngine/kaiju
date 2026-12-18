@@ -1,0 +1,348 @@
+# Kaiju 2D implementation plan
+
+Track freeform, grid-based and mixed 2D/3D development in one roadmap. The first major target is **Phases 0–5**. It covers placing a single illustration, animating a scene and painting a multi-layer level. The remaining phases extend those workflows for production.
+
+## Release milestones
+
+| Milestone | Required phases | Demonstration |
+| --- | --- | --- |
+| 2D Foundations | 0–2 | Compose an illustrated scene and pan across pixel art |
+| 2D Authoring | 3–4 | Animate a layered character, dialogue panel and camera |
+| 2D Worlds | 5–6 | Paint an orthogonal, isometric or hexagonal world |
+| 2D Gameplay | 7 | Play a platformer and interact with illustrated hotspots |
+| 2D Rendering | 8 | Combine sprites, lights, shadows and editable effects |
+| 2D Characters | 9 | Animate a deformable character with a reusable rig |
+| 2D Ecosystem | 10–11 | Ship a narrative plugin and verify packaged examples |
+
+## Working in parallel
+
+Phase numbers describe delivery order. Effort is likely medium for phases 0 and 2, medium to large for 10, very large for 9 and large for the rest. Revisit estimates after the first demonstrations. **Work packages are the units of delegation.** Each package lists its direct prerequisites. Start independent packages together. A prerequisite is satisfied when its relevant interface and tests are integrated, even if the full phase demonstration is still pending. Prototype against an agreed fixture earlier if useful. Keep dependent tasks open until verified together.
+
+1. The coordinating agent selects ready packages, checks local changes and assigns each subagent a package ID, owned files, required interfaces and acceptance tests. Record active assignments in the table below or in the coordinating task.
+2. Give one agent ownership of each shared file per batch. In particular, coordinate Stage input, content registration, workspace registration, asset serialization and automation dispatch. Other agents can implement separate packages and supply registration changes to the owner.
+3. Each subagent returns task IDs, changed paths, interface changes, test results, evidence and blockers. Keep unrelated changes intact. Flag conflicting assumptions before changing another package's contract.
+4. The coordinator integrates shared changes, runs cross-package tests and updates this checklist. Keep one writer for this file. Check individual tasks only after verification. Check each phase gate after its demonstration and the common checks below pass.
+5. Use package IDs for assignments and task IDs such as `1A.1` for progress reports. Keep task IDs stable. Append new IDs when splitting tasks. Record blockers, approved exceptions and remaining verification beside the affected item.
+
+| Package | Agent | Owned paths | Status or blocker | Evidence / PR |
+| --- | --- | --- | --- | --- |
+| | | | | |
+
+### Suggested first assignments
+
+| Batch | Independent assignments | Coordinator focus |
+| --- | --- | --- |
+| First | 0A asset conventions, 0B Stage modes, 0C workspace navigation | Own 0D fixtures and integration, agree on shared interfaces |
+| Once 0A is ready | 1A sprite runtime, 1B sprite documents, 7A physics evaluation | Lock reference and coordinate fixtures, reconcile shared types |
+| As 1A and 1B land | 1C Sprite Studio, 1D Content integration, 2B camera tools as their dependencies land | Connect workspace actions, review editor and Play parity |
+| After 1C | 2A freeform tools, 3A borders, 4A clips, 5A tile storage | Schedule by available slots and keep Stage changes serialized |
+
+### Keep the UI simple
+
+- **Stage** owns placement and spatial editing. Keep Hierarchy, viewport, Details and the shelf in predictable locations. A temporary tool can replace controls and must restore them on exit.
+- **Sprite Studio** owns source artwork, regions, borders, layers, frame clips, tilesets, geometry and rigs. Show applicable modes and offer others through Add.
+- **Animation** owns property tracks and multi-entity sequences. A single frame clip stays easy to edit inside Sprite Studio.
+- **Content** owns importing and packing. **Material Studio**, **Lighting**, **UI**, **VFX** and **Settings** retain their existing responsibilities. Dialogue is an optional plugin.
+- Freeform placement works with snapping off. Grid tools appear when invoked. Workspace presets only affect editor presentation. A project can mix sprites, tilemaps and meshes.
+
+### Common checks for every phase gate
+
+Apply the relevant checks to every package. Follow [AGENTS.md](AGENTS.md) and record the results with the gate. Report pre-existing issues separately. Leave a gate open if an in-scope check cannot run or needs an unapproved exception.
+
+- Put portable edits in [authoring](src/editor/authoring). Expose shared operations through [automation](docs/engine/automation.md#extend-automation), with help, permission checks, error cases and tests in applicable headless, attached editor and game sessions.
+- Test serialization, invalid inputs, undo/redo, cancellation, locked objects, duplication and reopening as applicable. Cover essential editor interactions in [integration testing](src/integration_testing). Preserve existing sprite APIs, timelines, UI documents and stages.
+- For existing game fixtures, run `kaiju validate --project DIR` before edits and after the final save. Inspect live `project.validate` or File → Validate authoring, then recheck from disk. Record affected paths and editable/total material counts.
+- Round-trip each changed asset kind in its actual authoring tool. Edit a meaningful value, save, reopen, confirm, restore, save and reopen. Check representative inspector edits in Play and compare editor and game captures for scene changes.
+- Keep generated or imported art editable. Verify material graphs, exposed controls and instance responses in Material Studio. Keep scenery selectable in Stage, attach inspectable components and use typed Stage references with required components where applicable.
+- Keep game rules, input schemes and example behaviors in the relevant project. Update documentation, record performance changes and link test commands, captures and approved exceptions.
+
+## Phase 0 — Shared architecture and contextual editing
+
+### 0A · Asset and coordinate contracts · Verified
+
+- [x] **0A.1** Specify source pixels, UV origins, pivots, world units, pixels per unit, grid coordinates and deterministic sorting. Add conversion fixtures covering flipped and trimmed sprites.
+- [x] **0A.2** Define versioned asset schemas and stable region, tile and layer IDs. Evaluate proposed `.sprite`, `.tileset`, `.anim`, `.sequence`, `.atlas` and `.rig` extensions against Content and export conventions.
+- [x] **0A.3** Define rename, move, reslice, reimport and missing-reference behavior. Preserve matched IDs and report ambiguous replacements before applying changes.
+- [x] **0A.4** Keep authored definitions under Content and rebuildable products in `.kaiju/`. Specify packaging, cache invalidation and compatibility tests.
+
+### 0B · Stage interaction · Verified
+
+- [x] **0B.1** Extend [InteractiveViewportTool](src/editor/editor_stage_manager/editor_stage_view/editor_stage_view.go) with optional toolbar, Details, shelf, overlay and shortcut contributions.
+- [x] **0B.2** Define input ownership, focus loss, brush transactions, cancellation, undo, selection changes, workspace switches and cleanup.
+- [x] **0B.3** Exercise the lifecycle with a small test tool, including pinned Details, collapsed panels and maximized view. Restore prior tools, focus and shelf state.
+
+### 0C · Workspace navigation · Verified
+
+- [x] **0C.1** Extend the [workspace registry](src/editor/editor_workspace_registry/registry.go) and Settings with customizable General, 2D, Visual Novel and Pixel Art visibility presets.
+- [x] **0C.2** Support opening a specific asset or subregion through Content, Details and the command palette. Distinguish hidden tabs from disabled workspaces.
+- [x] **0C.3** Restore selection, camera, active layer, brush and unsaved drafts when returning from related assets. Define safe behavior if the target was deleted.
+
+### 0D · Integration fixtures · Verified
+
+- [x] **0D.1** Establish illustrated story, pixel adventure and mixed 2D/3D test projects, with baseline validation, captures, repeatable play checks and representative performance measurements.
+- [x] **0D.2** Define shared test data and ownership for registration, schema changes, editor actions, automation and packaged SDK checks.
+
+### Phase acceptance
+
+- [x] **Gate 0** — Demonstrate tool activation and restoration, asset identity across changes and unchanged ordinary Stage interaction.
+
+#### Phase 0 evidence
+
+- **0A** — [Asset contracts and test commands](docs/engine/2d_assets.md). Coordinate tests passed with standard and F64 builds. Reimport preserved unique matches and flagged ambiguity. A PNG retained its Content ID across a rename, move, edit, cache rebuild, Go export and debug/archive reads. The six document types have contracts here. Their individual importers land in later phases.
+- **0B** — [Stage tool integration](src/integration_testing/integration_test_stage_interactive_tool.go) and `stage-fly-focus` passed on Vulkan. Verified Escape, focus, shelf filters, pinned and collapsed panels, maximized view and ordinary navigation. Unit tests covered one undo per stroke, cancellation and resuming a test brush on its saved layer.
+- **0C** — [Workspace presets and asset visits](docs/editor/settings.md#workspaces). Tested hidden and disabled workspaces, draft protection, subregion targeting, deleted targets, camera and selection recovery. The attached `automation-editor` test opened a saved UI document from Stage and returned. The future Sprite Studio destination was exercised with a test workspace.
+- **0D** — [Reference projects, ownership and reproduction steps](src/integration_testing/testdata/scene2d/README.md). All three fresh projects passed initial, live and final disk validation. Each uses stock primitives with **0/0** editable/total project materials. Story's camera Width changed in Details from 16 to 20, survived saving and reopening, then returned to 16 on another save and reopen. Play verified both projections and timeline playback. No authoring exceptions.
+
+Windows Vulkan baseline with the checkout as the custom SDK. Each run retains camera previews, game screenshots, checkpoints and profiles under its own ignored `.cache/scene2d-*/` directory. The editor and Play comparison uses normalized RGBA RMS at 640 × 360, with a limit of 0.025. Recording times cover eight editor frames and are observations for this machine.
+
+| Saved source | Entities | Editor vs Play RMS | Maximum recording time (ms) |
+| --- | ---: | ---: | ---: |
+| Story/Content/Story.stage | 18 | 0.01159 | 1.237 |
+| Pixel/Content/Pixel.stage | 69 | 0.00000 | 1.199 |
+| Mixed/Content/Mixed.stage | 8 | 0.01226 | 1.223 |
+
+## Phase 1 — First-class sprites and Sprite Studio
+
+### 1A · Sprite runtime and Stage components · Needs 0A
+
+- [ ] **1A.1** Audit [existing sprite APIs](src/engine/systems/visual2d/sprite), including clip serialization and playback. Separate drawing from entity ownership so a renderer uses the authored Stage entity and transform.
+- [ ] **1A.2** Implement a Sprite Renderer component with texture or region, size, pivot, tint, opacity, flips, draw mode, sorting layer, order and material overrides.
+- [ ] **1A.3** Verify parenting, activation, teardown, picking, bounds, transparency, camera culling and legacy Go-created sprites.
+
+### 1B · Sprite documents · Needs 0A
+
+- [ ] **1B.1** Implement document loading, validation, saving, reference resolution and repeatable runtime conversion.
+- [ ] **1B.2** Implement single-image, rectangle, grid and transparency-based slicing. Support margins, offsets, spacing, whitespace trimming and preserved pivots.
+- [ ] **1B.3** Add batch naming, duplication, pixel density and region edits with undo and safe reslice previews.
+
+### 1C · Sprite Studio · Needs 0C, 1B
+
+- [ ] **1C.1** Register the workspace with a region list, zoomable source canvas and Details. Add transparency, pixel grid, selection guides, numeric editing and region previews.
+- [ ] **1C.2** Connect slicing and pivot tools to the shared document operations. Keep unfinished edits intact during navigation.
+
+### 1D · Content and Stage handoff · Needs 1A, 1B
+
+- [ ] **1D.1** Create sprite definitions from textures, expand regions in Content, generate thumbnails and report references or missing regions.
+- [ ] **1D.2** Support dragging a single image or region onto Stage and reopening its definition from Details. Verify references in packaged builds.
+
+### Phase acceptance
+
+- [ ] **Gate 1** — Import a background, character and sprite sheet. Place them freely, change properties, save, reopen and run the scene.
+
+## Phase 2 — Freeform composition and cameras
+
+### 2A · Stage composition · Needs 0B, 1A
+
+- [ ] **2A.1** Add rectangle selection, resize and pivot handles, edge and center alignment, equal distribution, overlap cycling and optional alpha-aware picking.
+- [ ] **2A.2** Add guides and independent snapping to edges, centers, camera bounds, rotations and grids. Preserve unrestricted positioning.
+- [ ] **2A.3** Implement named sorting layers, groups, optional Y sorting and sort origins. Support locking, isolation and draw order inspection.
+
+### 2B · Cameras and backgrounds · Needs 0A, 0D
+
+- [ ] **2B.1** Extend the [orthographic camera](src/engine_entity_data/engine_entity_data_camera/camera_entity_data.go) with reference size, fit policies, aspect previews, safe areas and framing guides.
+- [ ] **2B.2** Add optional pixel-perfect projection, integer scaling, overscan, letterboxing and independent camera and sprite snapping. Keep simulation transforms continuous.
+- [ ] **2B.3** Add editable parallax, repeating backgrounds and camera-relative placement. Test camera motion and resizing across aspect ratios.
+
+### Phase acceptance
+
+- [ ] **Gate 2** — Compare an illustrated composition at multiple aspect ratios with a moving pixel-art scene. Verify smooth freeform placement and stable pixel alignment.
+
+## Phase 3 — Scalable and layered artwork
+
+### 3A · Nine-slicing · Needs 1A, 1B, 1C
+
+- [ ] **3A.1** Extract reusable source-pixel guide math and interactions from [UI canvas slicing](src/editor/editor_workspace/ui_workspace/canvas_paint.go). Preserve existing CSS and per-element overrides.
+- [ ] **3A.2** Implement Borders mode with draggable and numeric guides, independent axes, stretch, repeat, mirrored repeat, center fill, resize preview and minimum-size feedback.
+- [ ] **3A.3** Use the same region-relative borders in world sprites and UI. Verify trimmed and packed regions, small destinations, inherited values and overrides.
+
+### 3B · Layers and variations · Needs 1A, 1C
+
+- [ ] **3B.1** Compose layers from independent images or regions with offsets, pivots, visibility, tint, opacity and order.
+- [ ] **3B.2** Author named variations in Sprite Studio. Expose variation and layer choices in Stage Details, preserving stable references on reimport.
+
+### 3C · Artwork import · Needs 1B, 1D
+
+- [ ] **3C.1** Import independent images and Aseprite export metadata, including tags and timing. Evaluate direct source import separately.
+- [ ] **3C.2** Import layered PSD artwork into the 3B model, retaining names, offsets and document coordinates. Report unsupported effects and blending modes.
+- [ ] **3C.3** Preview reimport differences and verify manually authored overrides survive changed source art.
+
+### Phase acceptance
+
+- [ ] **Gate 3** — Reuse a border definition on a dialogue box and world object. Change a character variation, update the source and verify both consumers after reopening.
+
+## Phase 4 — Animation and sequencing
+
+### 4A · Frame animation · Needs 1A, 1C
+
+- [ ] **4A.1** Add an Animate mode with region drag-and-drop, per-frame holds, FPS, looping, ping-pong, onion skinning and playback preview.
+- [ ] **4A.2** Add frame events and attachment points. Verify existing sprite sheets and imported Aseprite timing against runtime playback.
+
+### 4B · Typed tracks · Needs 0A, 0C
+
+- [ ] **4B.1** Extend [transform timelines](docs/engine/automation_animation.md) while retaining existing per-entity clips, sampling, playback and automation.
+- [ ] **4B.2** Define animatable field bindings, interpolation for continuous values and stepped keys for discrete values. Handle missing bindings and conflicts with physics or gameplay.
+- [ ] **4B.3** Implement the Animation workspace with target list, Stage preview, timeline, keyframe inspector, scrubbing and non-destructive preview restoration.
+- [ ] **4B.4** Connect sprite region, tint, opacity, variation, material, camera, light, audio and explicitly animatable component properties as their owning features land.
+
+### 4C · Scene sequences · Needs 4B
+
+- [ ] **4C.1** Add reusable clips, typed multi-entity bindings, nested sequences with cycle detection, playback speed, Bézier paths, audio and event tracks.
+- [ ] **4C.2** Define event behavior for seeking, replay and looping. Test duplication, rebinding and restoration after interrupted previews.
+
+### 4D · UI presentation · Needs 0D
+
+- [ ] **4D.1** Add Unicode-aware text reveal that preserves full layout, with rich text, localization and instant completion checks.
+- [ ] **4D.2** Support animated portraits, fades and transitions in UI. Check responsive layouts, keyboard and controller navigation.
+
+### Phase acceptance
+
+- [ ] **Gate 4** — Play a walk and jump clip. Then show an illustrated entrance, expression change, camera move, sound and dialogue reveal driven by authored tracks.
+
+## Phase 5 — Tilemaps and painting
+
+### 5A · Grid model and runtime · Needs 0A, 1A
+
+- [ ] **5A.1** Define a grid parent and editable layer components with rectangular cells, configurable size, origin, local transforms, layer sorting and visibility.
+- [ ] **5A.2** Implement sparse cell storage, negative coordinates, per-cell inspection, serialization and chunk bounds. Keep cells individually editable and generated meshes disposable.
+- [ ] **5A.3** Cull and batch compatible visible chunks, rebuild only changed regions and preserve transparent draw order alongside freeform sprites.
+
+### 5B · Tileset documents · Needs 1B, 1C
+
+- [ ] **5B.1** Add Tileset mode to Sprite Studio. Define tiles by stable sprite region, name, offset, pivot, allowed transforms, metadata and optional collision reference.
+- [ ] **5B.2** Add palette previews and validation for missing regions, duplicate IDs and reimport changes.
+
+### 5C · Painting · Needs 0B, 0C, 5A, 5B
+
+- [ ] **5C.1** Add Paint Tiles to layer Details. Temporarily show brush tools, settings and a Tile Palette in the existing shelf. Preserve navigation and the previous Content state.
+- [ ] **5C.2** Implement hover preview, brush, eraser, picker, flood fill with finite bounds, rectangle, multi-cell stamps, rotation and flips.
+- [ ] **5C.3** Add region selection, move, duplicate, copy and paste. Record one changed-cell transaction per stroke. Test fast drags, cancellation, locked layers and chunk boundaries.
+- [ ] **5C.4** Open the selected tile in Sprite Studio and return to the same layer, camera and brush. Escape restores ordinary Stage controls.
+
+### Phase acceptance
+
+- [ ] **Gate 5** — Paint, undo and reopen a multi-layer level with freeform props. Move its parent and inspect individual cells. Confirm tile controls disappear outside painting.
+
+## Phase 6 — Advanced tilesets and world building
+
+### 6A · Terrain and brushes · Needs 5B, 5C
+
+- [ ] **6A.1** Author neighbor rules for corners, edges and transitions, with deterministic weighted variants, previews and missing-rule diagnostics.
+- [ ] **6A.2** Add line, ellipse, replace, connected selection, pattern, scatter and reusable brush presets. Add animated tiles using 4A clips.
+- [ ] **6A.3** Place ordinary Stage entities with brushes and convert individual cells to editable entities while preserving appearance and transforms.
+
+### 6B · Grid projections · Needs 5A
+
+- [ ] **6B.1** Implement shared forward and inverse conversions for isometric, staggered, diamond and hexagonal layouts, including configurable spacing and orientation.
+- [ ] **6B.2** Verify picking, painting, neighbors, sorting, culling, runtime queries and automation against identical coordinate fixtures.
+
+### 6C · Large worlds · Needs 5A
+
+- [ ] **6C.1** Add on-demand chunk loading, streaming, boundary visualization, large-region edits, layer isolation and navigation metadata.
+- [ ] **6C.2** Measure incremental rebuilds, dirty neighbor updates and memory use across chunk boundaries.
+
+### Phase acceptance
+
+- [ ] **Gate 6** — Paint and reopen orthogonal, isometric and hexagonal scenes. Verify terrain transitions, seeded variations and streamed edits.
+
+## Phase 7 — Physics, collision and interaction
+
+### 7A · Physics decision · Needs 0A
+
+- [ ] **7A.1** Compare constrained Box3D bodies and a dedicated 2D approach using equivalent contact, query, determinism, tilemap performance and portability tests.
+- [ ] **7A.2** Document the choice and query interfaces. Preserve desktop CGO-free builds and existing native binding conventions.
+
+### 7B · Shapes and hotspots · Needs 0B, 1A
+
+- [ ] **7B.1** Define editable rectangles, circles, capsules, polygons, edges and chains with shared geometry checks, handles, alpha tracing and simplification.
+- [ ] **7B.2** Support pointer hit tests and lightweight spatial queries without simulation. Test overlapping sprites, illustrated hotspots and transformed shapes.
+
+### 7C · Simulation and composite collision · Needs 7A, 7B, 5A, 5B
+
+- [ ] **7C.1** Integrate bodies, triggers, masks, collision layers, one-way surfaces and diagnostics using the selected physics approach.
+- [ ] **7C.2** Author reusable tile shapes and paint independent collision layers. Merge compatible outlines, remove internal edges and rebuild affected boundaries while preserving source shapes.
+- [ ] **7C.3** Test seams, holes, transformed layers, moving bodies and cell edits across chunk boundaries.
+
+### Phase acceptance
+
+- [ ] **Gate 7** — Play a platformer over merged terrain. Verify clickable illustrated regions without requiring a physics simulation.
+
+## Phase 8 — Rendering, lighting and materials
+
+### 8A · Material Studio and VFX · Needs 1A, 1B
+
+- [ ] **8A.1** Add editable sprite graph presets for unlit, lit, normal mapping, palette swaps, outlines, silhouettes, masks, dissolves, wipes, distortion and pixel effects.
+- [ ] **8A.2** Verify exposed parameters and per-instance responses on sprites, layers and tiles. Support sprite regions, animated effects, trails and 2D sorting in VFX.
+
+### 8B · Lighting and camera passes · Needs 1A, 2B
+
+- [ ] **8B.1** Add contextual global, point, cone and polygon lighting, layer filtering, normal maps, shadow casters, occlusion shapes and soft shadows.
+- [ ] **8B.2** Integrate pixelation, grain, grading, bloom, vignettes and transitions through the existing Lighting camera passes. Preserve pass order and unrelated settings.
+
+### 8C · Diagnostics · Needs 1A, 5A
+
+- [ ] **8C.1** Add Stage views for draw order, overdraw, batches, atlas usage, geometry, collision and light contributions as each data source becomes available.
+- [ ] **8C.2** Profile transparent ordering, seams and material changes in mixed sprite, tile, VFX and mesh scenes.
+
+### Phase acceptance
+
+- [ ] **Gate 8** — Reopen and tune sprite material graphs. Compare Stage, Lighting previews and Play for a lit mixed scene and a pixel-art scene.
+
+## Phase 9 — Advanced character animation
+
+### 9A · Sprite geometry and rigs · Needs 3B, 7B
+
+- [ ] **9A.1** Add optional Geometry and Rig modes with mesh generation, manual triangulation, vertex editing, bone hierarchies and attachment points.
+- [ ] **9A.2** Implement automatic weighting, weight painting, normalization and deformation previews. Preserve layer and region bindings on reimport.
+
+### 9B · Rig animation · Needs 4B, 9A
+
+- [ ] **9B.1** Add bone and mesh deformation tracks, IK, constraints, blending, additive animation, reusable poses and parameter-driven deformation.
+- [ ] **9B.2** Test runtime bounds, sorting, attachment motion, interpolation and recovery from invalid bindings.
+
+### Phase acceptance
+
+- [ ] **Gate 9** — Animate articulated motion and facial deformation. Confirm simple variation editing remains available without rig controls.
+
+## Phase 10 — Optional narrative tools and examples
+
+### 10A · Graph editing · Needs 0C
+
+- [ ] **10A.1** Audit reusable graph tooling. Provide typed ports, connections, groups, comments, navigation, search, copy/paste, undo, validation and serialization where needed.
+- [ ] **10A.2** Verify existing graph editors remain independent of narrative-specific types.
+
+### 10B · Dialogue plugin · Needs 10A, 4C, 4D
+
+- [ ] **10B.1** Implement an optional Dialogue workspace with lines, choices, conditions, character and portrait references, voice assets and sequence triggers.
+- [ ] **10B.2** Add localization tables, script import/export, previews, branch visualization, missing-reference checks and unreachable-node detection.
+- [ ] **10B.3** Keep relationships, routes, inventory, progression, controls and save rules in project components. Test enabling and disabling the plugin.
+
+### 10C · Example projects · Needs 0D
+
+- [ ] **10C.1** Publish the illustrated story and point-and-click examples as their dependencies land. Include editable UI, sequence and hotspot examples.
+- [ ] **10C.2** Add pixel platformer, top-down RPG, card game, isometric and mixed-dimension examples. Document project-owned behaviors and expected Play results.
+
+### Phase acceptance
+
+- [ ] **Gate 10** — Follow a branching scene with animation, voice and localized UI. Open an unrelated project without the plugin and verify its workspace layout.
+
+## Phase 11 — Optimization and production readiness
+
+### 11A · Atlas pipeline and rendering · Needs 1A, 1B
+
+- [ ] **11A.1** Add Content atlas definitions, padding, extrusion, incremental repacking and stable source mapping. Test filtering, borders and region references across repacks.
+- [ ] **11A.2** Profile batching, instancing, material reuse, visibility, transparency, GPU memory and camera motion using the baseline scenes.
+
+### 11B · Editor scale · Needs 0D, 5C
+
+- [ ] **11B.1** Virtualize large palettes and region lists. Profile background imports, incremental previews, history size, save/load times and repeated workspace switches.
+- [ ] **11B.2** Verify responsive editing during large fills, reimports and streaming. Record measurements against the baseline and resolve regressions.
+
+### 11C · Runtime and release · Needs 0D
+
+- [ ] **11C.1** Define measured performance budgets by target platform. Track streaming, collision, animation, layered sprites, quality settings and resource lifetime as features land.
+- [ ] **11C.2** Exercise source moves, renames, missing references, reimport, clean cache rebuilds, archive loading, SDK export and packaged games.
+- [ ] **11C.3** Run all three reference projects through final validation, authoring round trips, Play checks and capture comparisons. Record limitations and compatibility notes.
+
+### Phase acceptance
+
+- [ ] **Gate 11** — Verify all earlier gates, package and run the examples on supported targets, compare performance with baseline measurements and link the release evidence.

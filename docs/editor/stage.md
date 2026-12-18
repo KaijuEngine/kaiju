@@ -139,6 +139,36 @@ The gizmo appears at the last selected entity in the active pane. Red, green, an
 
 Nonuniform world scaling of a rotated object uses the lengths of its stretched local axes. The transform stores rotation and scale without shear. Surface placement uses resident mesh geometry, which can be coarser than the visible detail on streamed assets.
 
+## Contextual viewport tools
+
+An active tool takes the place of the transform controls until you choose
+**Stop** or press **Escape**. Its buttons can also appear in the Details
+and Content headers. A pinned inspector keeps showing the pinned entity.
+Collapsed and maximized layouts stay as you left them. Tool shortcuts
+yield to text entry and fly navigation. Leaving Stage closes the tool.
+
+For a native tool, implement `editor_stage_view.InteractiveViewportTool`
+and pass it to `StageView.BeginInteractiveTool`. Check the result before
+allocating preview resources. Return true from `UpdateViewportTool` to
+consume pointer input. The optional `ViewportToolControls()` method returns
+`ToolControls` with short, labeled actions for `Toolbar`, `Details` and
+`Shelf`, plus an optional overlay update. Supply a `hid.KeyPress` on
+an action to claim that exact shortcut while active. Reserve Escape and
+Space for the editor. Release drawings and callbacks in `StopViewportTool`.
+
+For a brush, pass one mutable before/after memento to `BeginToolStroke`
+on left press. Only preview edits if the call succeeds. Update the final
+values through release, when Stage adds the memento as one undo step.
+Call `CancelToolStroke` for a no-op. Leaving the viewport, losing focus,
+changing selection or stopping the tool rolls the preview back. Set
+`SelectionBound` to also close the tool on a selection change.
+
+To resume after visiting a related asset, implement
+`ViewportToolResume() func() editor_stage_view.InteractiveViewportTool`.
+Capture settings such as the layer ID and brush by value. Recheck the
+target when the factory runs and return nil if it is unavailable. An
+in-progress stroke cannot be resumed.
+
 ## Hotkeys
 
 | Key | Action |
