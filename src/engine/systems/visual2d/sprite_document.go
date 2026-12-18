@@ -22,6 +22,7 @@ type SpriteDocument struct {
 	Layers        []SpriteLayer            `json:"layers,omitempty"`
 	Variations    []Variation              `json:"variations,omitempty"`
 	Artwork       *Artwork                 `json:"artwork,omitempty"`
+	Rig           *Rig                     `json:"rig,omitempty"`
 	Clips         []FrameClip              `json:"clips,omitempty"`
 	Tiles         []Tile                   `json:"tiles,omitempty"`
 	TileShapes    map[string]shape2d.Shape `json:"tileShapes,omitempty"`
@@ -106,6 +107,9 @@ func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 				return fmt.Errorf("tile shape %q must fit within -0.5 to 0.5 on each axis", id)
 			}
 		}
+	}
+	if err := d.Rig.Validate(d); err != nil {
+		return fmt.Errorf("sprite rig: %w", err)
 	}
 	if d.Artwork != nil {
 		return d.Artwork.Validate(d)

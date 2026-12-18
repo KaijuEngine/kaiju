@@ -89,6 +89,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []session.Field{id}
 		if op.Name != "components.describe" && op.Name != "game.entity" {
 			d.Parameters = append(d.Parameters, animationKind)
+			d.ResultFields = append(d.ResultFields, opt("rigAttachments", "table"), opt("bounds", "table"))
 		}
 		d.Example = "return kaiju." + op.Name + "(kaiju.params())"
 		if op.Name == "game.entity" {
@@ -123,6 +124,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = append(d.ResultFields, req("projection", "string"), req("orientation", "string"), req("spacing", "number[]"), req("stream", "boolean"), req("stats", "table"))
 	case "game.seek":
 		d.Parameters = []session.Field{id, req("time", "number"), animationKind}
+		d.ResultFields = append(d.ResultFields, opt("rigAttachments", "table"), opt("bounds", "table"))
 		d.Example = `return kaiju.game.seek{id="Player",time=0.5}`
 	case "render.configure":
 		d.Parameters = []session.Field{opt("rayTracing", "table"), opt("preset", "string"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")}

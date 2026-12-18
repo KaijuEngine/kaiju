@@ -16,6 +16,7 @@ nav:
     - Stage: editor/stage.md
     - 2D composition: editor/stage_composition.md
     - Sprite Studio: editor/sprite_studio.md
+    - Geometry and rigs: editor/sprite_rig.md
     - 2D viewport diagnostics: editor/diagnostics_2d.md
     - Tilesets: editor/sprite_tilesets.md
     - Painting tiles: editor/tile_painting.md
@@ -45,6 +46,7 @@ nav:
     - Gameplay components: engine/gameplay_components.md
     - Procedural animation: engine/procedural_animation.md
     - Sprite animation: engine/sprite_animation.md
+    - Playing rigged sprites: engine/sprite_rig.md
     - Sprite materials: engine/sprite_materials.md
     - 2D lighting: engine/lighting2d.md
     - Tilemaps: engine/tilemap.md

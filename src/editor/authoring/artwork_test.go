@@ -71,6 +71,11 @@ func TestArtworkImagesPreviewReimport(t *testing.T) {
 	doc.Layers[1].Tint = matrix.ColorRed()
 	doc.Layers[1].Opacity = .3
 	doc.Variations = []v.Variation{{ID: "wink", Name: "Wink", Layers: []string{eye.ID}}}
+	mesh, err := v.NewRigGrid("face", eye.ID, "", matrix.Vec2{4, 2}, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Rig = &v.Rig{Meshes: []v.RigMesh{mesh}}
 	if err := editor.Edit(doc); err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +98,9 @@ func TestArtworkImagesPreviewReimport(t *testing.T) {
 	}
 	restored := artApply(t, d, changed).Document()
 	doc.Layers[1].Pivot = matrix.Vec2{3, 2}
+	if restored.Rig == nil || restored.Rig.Meshes[0].Layer != eye.ID || restored.Rig.Meshes[0].Origin != (matrix.Vec2{2, 3}) {
+		t.Fatalf("lost layer binding or failed to update canvas origin: %+v", restored.Rig)
+	}
 	if !reflect.DeepEqual(restored.Variations, doc.Variations) || !reflect.DeepEqual(restored.Layers, doc.Layers) {
 		t.Fatalf("lost override or failed to adopt new pivot: %+v", restored)
 	}
@@ -103,6 +111,15 @@ func TestArtworkImagesPreviewReimport(t *testing.T) {
 	}
 	if _, err := PreviewArtwork(d.Files, d.Cache, ArtworkRequest{Path: e.Path(), Images: []string{"Test.png", "Test.png"}}); err == nil {
 		t.Fatal("accepted duplicate texture")
+	}
+	buf.Reset()
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, 3, 2))); err != nil {
+		t.Fatal(err)
+	}
+	write(t, d.Files.Name(), "Content/Eyes.png", buf.String())
+	req.Images = nil
+	if _, err := PreviewArtwork(d.Files, d.Cache, req); err == nil || !strings.Contains(err.Error(), "outside visible image") {
+		t.Fatal("accepted a hidden rig mesh extending beyond a smaller replacement", err)
 	}
 }
 
@@ -166,6 +183,11 @@ func TestArtworkAsepriteMetadataAndOverrides(t *testing.T) {
 	doc.Clips[0].Frames[1].Duration = 70
 	doc.Regions[0].Name = "Closed"
 	doc.Regions[0].Pivot = matrix.Vec2{3, 6}
+	mesh, err := v.NewRigGrid("face", "", doc.Regions[0].ID, matrix.Vec2{2, 2}, 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Rig = &v.Rig{Meshes: []v.RigMesh{mesh}}
 	if err := editor.Edit(doc); err != nil {
 		t.Fatal(err)
 	}
@@ -177,6 +199,9 @@ func TestArtworkAsepriteMetadataAndOverrides(t *testing.T) {
 	req.Source = ""
 	p := artPreview(t, d, req)
 	after := artApply(t, d, p).Document()
+	if after.Rig == nil || after.Rig.Meshes[0].Region != after.Regions[1].ID || !reflect.DeepEqual(after.Rig.Meshes[0].Vertices, mesh.Vertices) {
+		t.Fatal("changed rig mesh after Aseprite reordering")
+	}
 	if clip, ok := after.Clip(doc.Clips[0].ID); !ok || clip.Frames[0].Duration != 90 || clip.Frames[1].Duration != 70 || clip.Frames[0].Event != "close" || clip.Frames[0].Region != after.Regions[1].ID {
 		t.Fatal(clip)
 	}

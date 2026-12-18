@@ -82,6 +82,10 @@ func (w *Workspace) Update(dt float64) {
 	p = p.Multiply(size)
 	m, k := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
 	inside = inside && area.PaintContainsPoint(m.CenteredPosition())
+	if w.rigMode() {
+		w.updateRig(dt, p, inside)
+		return
+	}
 	if w.updateBorders(p, inside) {
 		return
 	}
@@ -194,6 +198,10 @@ func checkerboard(dst *image.RGBA, area image.Rectangle) {
 func (w *Workspace) paint() {
 	c := &w.view
 	dst := raster(&c.sheet, c.area)
+	if w.rigMode() {
+		w.paintRig(dst)
+		return
+	}
 	if w.mode == "tileset" {
 		w.paintTile(dst)
 		return

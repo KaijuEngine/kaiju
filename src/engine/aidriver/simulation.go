@@ -118,7 +118,7 @@ func playbackOperation(h *engine.Host, key, name string, seek *float64, kind str
 		play = func() { err = q.Play() }
 	} else if q := tween.TimelineFor(e); q != nil && (kind == "" || kind == "timeline") {
 		p, play, kind = q, q.Play, "timeline"
-	} else if q := sprite.PlaybackFor(e); q != nil && q.Name() != "" && (kind == "" || kind == "sprite") {
+	} else if q := sprite.PlaybackFor(e); q != nil && (q.Name() != "" || name == "game.timeline" && q.Rigged()) && (kind == "" || kind == "sprite") {
 		p, frames, play, kind = q, q, q.Play, "sprite"
 	} else {
 		return nil, fmt.Errorf("entity %q has no matching animation (sequence, timeline or sprite)", key)
@@ -151,6 +151,12 @@ func playbackOperation(h *engine.Host, key, name string, seek *float64, kind str
 	}
 	if frames != nil {
 		result["frame"] = frames.Current()
+		if points := frames.RigAttachments(); points != nil {
+			result["rigAttachments"] = points
+			if box, ok := frames.Bounds(); ok {
+				result["bounds"] = session.Args{"min": box.Min(), "max": box.Max()}
+			}
+		}
 	}
 	return result, nil
 }

@@ -20,12 +20,13 @@ import (
 func init() {
 	tests["physics2d"] = func(h *engine.Host) { integrationInspector2D(h, false) }
 	tests["light2d-inspector"] = func(h *engine.Host) { integrationInspector2D(h, true) }
+	tests["rig-inspector"] = func(h *engine.Host) { integrationInspector2D(h, false) }
 }
 
 func integrationInspector2D(host *engine.Host, lighting bool) {
 	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
 	scene := filepath.Base(root)
-	if !filepath.IsAbs(root) || lighting && scene != "LitHarbor" || !lighting && scene != "Platformer" && scene != "Hotspots" {
+	if !filepath.IsAbs(root) || lighting && scene != "LitHarbor" || !lighting && scene != "Platformer" && scene != "Hotspots" && scene != "Puppet" {
 		panic("use TestScene2D for the inspector fixtures")
 	}
 	ed, _, handler, cleanup, err := editor.IntegrationTileEditor(host, root)
@@ -40,6 +41,9 @@ func integrationInspector2D(host *engine.Host, lighting bool) {
 	}
 	if scene == "Platformer" {
 		field, before, after = "Jump", 6, 9
+	}
+	if scene == "Puppet" {
+		field, before, after = "RigTime", 0, 1
 	}
 	switch op {
 	case "restore":
@@ -76,9 +80,16 @@ func integrationInspector2D(host *engine.Host, lighting bool) {
  local q=kaiju.stage.lighting2d{point={1.6,1.45},layer=0}
  assert(q.count==2)`
 			}
+			if scene == "Puppet" {
+				check = `assert(kaiju.project.validate().valid)
+ assert(kaiju.stage.bounds{id="Hero"}.size[1]>=8)
+ local p=kaiju.sprite.rig{id="Content/Puppet.sprite",options={clip="wave",time=1}}
+ assert(p.attachments.hand[2]<150 and p.meshes.face[111][2]==129)`
+			}
 			run(check)
-			step(func() {
+			selectEntity := func(target string) {
 				m := ed.StageView().Manager()
+				m.ClearSelection()
 				for _, e := range m.List() {
 					if e.Name() == target {
 						m.SelectEntity(e)
@@ -86,7 +97,32 @@ func integrationInspector2D(host *engine.Host, lighting bool) {
 					}
 				}
 				panic("missing " + target)
-			})
+			}
+			if scene == "Puppet" {
+				step(func() { selectEntity("Harbor") })
+				step(func() {
+					list := ed.StageWorkspace().TilePaintElement("boundEntityDataList")
+					var variation bool
+					for _, group := range list.Children[1:] {
+						for _, row := range group.Children[1].Children {
+							label := strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", "")
+							if !row.UI.IsActive() {
+								continue
+							}
+							if strings.HasPrefix(label, "Rig") {
+								panic("rig field on ordinary sprite: " + label)
+							}
+							if label == "Variation" {
+								variation = true
+							}
+						}
+					}
+					if !variation {
+						panic("missing ordinary variation control")
+					}
+				})
+			}
+			step(func() { selectEntity(target) })
 			step(func() {
 				list := ed.StageWorkspace().TilePaintElement("boundEntityDataList")
 				var labels []string
@@ -94,7 +130,7 @@ func integrationInspector2D(host *engine.Host, lighting bool) {
 					for _, row := range group.Children[1].Children {
 						label := strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", "")
 						labels = append(labels, label)
-						if !strings.EqualFold(label, field) {
+						if !strings.EqualFold(label, field) || !row.UI.IsActive() {
 							continue
 						}
 						input := row.Children[1].Children[0].UI.ToInput()

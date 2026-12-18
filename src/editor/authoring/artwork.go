@@ -190,6 +190,20 @@ func PreviewArtwork(files *pfs.FileSystem, cache *db.Cache, req ArtworkRequest) 
 		return nil, err
 	}
 	p.Document.Artwork = p.next
+	p.Document.Rig.SyncOrigins(p.Document)
+	// PSD layers may still be in the preview and have no disk file yet.
+	if err := p.Document.Rig.ValidateLayerSizes(p.Document, func(id string) (matrix.Vec2i, error) {
+		for _, tex := range p.textures {
+			if tex.id == id {
+				cfg, err := png.DecodeConfig(bytes.NewReader(tex.data))
+				return matrix.Vec2i{int32(cfg.Width), int32(cfg.Height)}, err
+			}
+		}
+		_, size, err := cache.SpriteTexture(files, id)
+		return size, err
+	}); err != nil {
+		return nil, err
+	}
 	data, err := p.Document.RuntimeBytes(p.size)
 	if err != nil {
 		return nil, err

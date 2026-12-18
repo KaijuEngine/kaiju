@@ -21,6 +21,9 @@ in seconds and a typed value. Times increase strictly within a track.
 | `sprite.region`, `sprite.variation`, `sprite.layer` | Stable sprite document ID for the selected region, variation or layer. Empty restores the default choice. |
 | `sprite.tint`, `sprite.opacity` | RGBA multiplier, or opacity from 0 to 1 |
 | `sprite.material` | Material Content ID, or an empty string for the built-in sprite material |
+| `sprite.rigClip`, `sprite.rigPose` | Stable clip or pose ID in the selected [sprite rig](sprite_rig.md). Use stepped keys and an empty string to clear the choice. |
+| `sprite.rigTime` | Clip time in seconds. Set Rig Speed to 0 so the sequence controls the clock. |
+| `sprite.rigBlend`, `sprite.rigAdditive` | Weight from 0 to 1 for the blend or additive clip selected in Stage. |
 | `material.PARAMETER` | An exposed Material Studio input on a mesh, matched by its parameter ID |
 | `camera.fov`, `camera.width`, `camera.height` | Perspective angle in degrees or positive projection dimensions |
 | `light.color`, `light.intensity` | Diffuse RGB, or nonnegative intensity |

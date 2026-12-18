@@ -35,6 +35,7 @@ type Variation struct {
 }
 
 func (d SpriteDocument) Clone() SpriteDocument {
+	d.Rig = d.Rig.Clone()
 	d.TileShapes = maps.Clone(d.TileShapes)
 	for id, shape := range d.TileShapes {
 		shape.Points = slices.Clone(shape.Points)

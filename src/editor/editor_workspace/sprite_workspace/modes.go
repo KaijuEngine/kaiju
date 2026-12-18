@@ -5,6 +5,7 @@ import "kaijuengine.com/matrix"
 func (w *Workspace) resetModes() {
 	w.mode = ""
 	w.stack = layerEditor{}
+	w.rig = rigEditor{}
 	w.animation = clipEditor{}
 	w.tiles = tileEditor{}
 	w.borders = borderEditor{}
@@ -19,6 +20,12 @@ func (w *Workspace) canvasSize() matrix.Vec2i {
 	switch w.mode {
 	case "animate":
 		return w.clipSize()
+	case "geometry", "rig":
+		if w.rig.layer > 0 {
+			return w.doc.Regions[0].Size
+		}
+		f := w.doc.Regions[w.index].Source
+		return matrix.Vec2i{f[2], f[3]}
 	case "tileset":
 		return w.tileRegion().Size
 	case "borders":
@@ -31,6 +38,7 @@ func (w *Workspace) canvasSize() matrix.Vec2i {
 
 func (w *Workspace) changeMode(mode string) {
 	w.animation.playing = false
+	w.stopRigEdit()
 	w.view.draw = false
 	w.view.drag = ""
 	w.mode = mode
@@ -42,6 +50,10 @@ func (w *Workspace) changeMode(mode string) {
 	}
 	w.refresh()
 	switch mode {
+	case "geometry":
+		w.status("Choose a region or layer. Generate a grid, then drag vertices or edit triangles by number.")
+	case "rig":
+		w.status("Add bones and drag their endpoints. Use Weights to bind a mesh, then Motion or Poses for playback.")
 	case "animate":
 		w.status("Drag a region to the canvas to append or onto a frame to insert. Use + Frame to add the selection.")
 	case "tileset":
@@ -67,7 +79,14 @@ func (w *Workspace) refreshModes() {
 	}
 	w.active("importArt", w.mode == "artwork")
 	w.el("layerFields").UI.SetVisibility(w.mode == "layers")
-	w.el("preview").UI.SetVisibility(ready && w.mode != "layers")
+	w.el("preview").UI.SetVisibility(ready && w.mode != "layers" && !w.rigMode())
+	w.el("rigModes").UI.SetVisibility(ready && (w.mode == "" || w.rigMode()))
+	w.el("rigFields").UI.SetVisibility(w.rigMode())
+	for _, id := range []string{"geometry", "rig"} {
+		w.el(id).UI.SetDisabled(w.preview != nil)
+		w.active(id, w.mode == id)
+	}
+	w.el("rigDone").UI.SetVisibility(w.rigMode())
 	w.el("borderFields").UI.SetVisibility(w.mode == "borders")
 	w.el("artworkFields").UI.SetVisibility(w.mode == "artwork")
 	animated := ready && w.mode == "animate"
@@ -89,6 +108,8 @@ func (w *Workspace) refreshModes() {
 		switch w.mode {
 		case "animate":
 			w.refreshClip()
+		case "geometry", "rig":
+			w.refreshRig()
 		case "tileset":
 			w.refreshTile()
 		case "layers":

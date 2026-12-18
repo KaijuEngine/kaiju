@@ -93,6 +93,9 @@ func bind(h *engine.Host, e *engine.Entity, t sequence.Track) (*binding, error) 
 		if s.Clip != "" && selection {
 			return nil, errors.New("frame animation owns this sprite selection")
 		}
+		if key == "RigTime" && s.RigSpeed != 0 {
+			return nil, errors.New("set RigSpeed to 0 before animating RigTime")
+		}
 		b.sprite = s
 		b.read = reflect.ValueOf(s).Elem().FieldByName(key).Interface
 		b.check = func() bool { return sprite.RuntimeFor(e) == s && (!selection || s.Clip == "") }

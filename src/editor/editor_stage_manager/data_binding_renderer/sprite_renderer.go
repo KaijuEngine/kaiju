@@ -112,16 +112,19 @@ func (r spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.StageE
 	if p == nil || p.binding != d {
 		return
 	}
-	p.clear(host, e)
 	settings, ok := SpriteSettings(d)
 	if !ok || settings.Sprite == "" && settings.Texture == "" {
+		p.clear(host, e)
 		return
 	}
+	// A stale pose or mesh reference must leave the previous preview
+	// selectable while the user repairs the binding.
 	draws, parts, err := settings.Drawings(&e.Entity, host, e.StageData.Description.Id)
 	if err != nil {
 		slog.Error("previewing sprite", "entity", e.Name(), "error", err)
 		return
 	}
+	p.clear(host, e)
 	if len(draws) == 0 {
 		return
 	}

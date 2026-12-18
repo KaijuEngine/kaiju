@@ -66,6 +66,13 @@ func testSpriteArchive(t *testing.T, source string) {
 	doc.Layers = []visual2d.SpriteLayer{{ID: "face", Name: "Face", Texture: hidden.Id(), Opacity: 1, Tint: matrix.ColorWhite()}}
 	doc.Variations = []visual2d.Variation{{ID: "happy", Name: "Happy", Layers: []string{"face"}}}
 	doc.Regions[1].Borders = &visual2d.Borders{Insets: [4]matrix.Float{1, 2, 3, 2}, Fill: true}
+	if fromStage {
+		doc.Rig = &visual2d.Rig{
+			Bones:       []visual2d.RigBone{{ID: "chin", End: matrix.Vec2{0, 2}}},
+			Attachments: []visual2d.RigAttachment{{ID: "tip", Bone: "chin", Position: matrix.Vec2{0, 2}}},
+			Poses:       []visual2d.RigPose{{ID: "nod", Bones: []visual2d.BoneDelta{{Bone: "chin", Offset: matrix.Vec2{0, 1}}}}},
+		}
+	}
 	data, err := doc.RuntimeBytes(matrix.Vec2i{16, 8})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +94,7 @@ func testSpriteArchive(t *testing.T, source string) {
 	stage := stages.Stage{Id: "entry"}
 	if fromStage {
 		p.ensureBuiltInEntityDataBindings()
-		binding := stages.EntityDataBinding{RegistraionKey: renderer.BindingKey(), Fields: map[string]any{"Sprite": doc.ContentID, "Region": "right"}}
+		binding := stages.EntityDataBinding{RegistraionKey: renderer.BindingKey(), Fields: map[string]any{"Sprite": doc.ContentID, "Region": "right", "RigPose": "nod"}}
 		stage.Entities = []stages.EntityDescription{{Id: "actor", Name: "Actor", Scale: matrix.Vec3One(), DataBinding: []stages.EntityDataBinding{binding}}}
 	} else if source == "dialogue" {
 		guidAsset(t, p, "Kui", "dialogue", `<kui version="1"><body key="root"><div key="frame" style="border-image-source:url('characters#right')">Hello</div></body></kui>`, "")
@@ -168,6 +175,10 @@ func testSpriteArchive(t *testing.T, source string) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		sample, err := binding.RigSample(sheet)
+		if err != nil || sample.Attachments["tip"] != (matrix.Vec2{0, 3}) {
+			t.Fatal("packaged pose did not move the attachment", sample, err)
+		}
 		rawImage, err := archive.Read(sheet.Texture)
 		if err != nil {
 			t.Fatal(err)
@@ -185,6 +196,10 @@ func testSpriteArchive(t *testing.T, source string) {
 		t.Fatal(err, string(raw))
 	}
 	if fromStage {
+		guidWrite(t, p, entries[0].Path, strings.Replace(string(data), `"nod"`, `"renamed"`, 1))
+		if err := p.Package(debug); err == nil || !strings.Contains(err.Error(), "nod") {
+			t.Fatal("packaged stale rig pose", err)
+		}
 		guidWrite(t, p, entries[0].Path, strings.Replace(string(data), `"right"`, `"other"`, 1))
 		if err := p.Package(debug); err == nil || !strings.Contains(err.Error(), `missing region "right"`) {
 			t.Fatal("packaged stale region binding", err)

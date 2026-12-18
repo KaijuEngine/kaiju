@@ -381,17 +381,27 @@ The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogona
 
 ### 9A · Sprite geometry and rigs · Needs 3B, 7B
 
-- [ ] **9A.1** Add optional Geometry and Rig modes with mesh generation, manual triangulation, vertex editing, bone hierarchies and attachment points.
-- [ ] **9A.2** Implement automatic weighting, weight painting, normalization and deformation previews. Preserve layer and region bindings on reimport.
+- [x] **9A.1** Add optional Geometry and Rig modes with mesh generation, manual triangulation, vertex editing, bone hierarchies and attachment points.
+- [x] **9A.2** Implement automatic weighting, weight painting, normalization and deformation previews. Preserve layer and region bindings on reimport.
 
 ### 9B · Rig animation · Needs 4B, 9A
 
-- [ ] **9B.1** Add bone and mesh deformation tracks, IK, constraints, blending, additive animation, reusable poses and parameter-driven deformation.
-- [ ] **9B.2** Test runtime bounds, sorting, attachment motion, interpolation and recovery from invalid bindings.
+- [x] **9B.1** Add bone and mesh deformation tracks, IK, constraints, blending, additive animation, reusable poses and parameter-driven deformation.
+- [x] **9B.2** Test runtime bounds, sorting, attachment motion, interpolation and recovery from invalid bindings.
 
 ### Phase acceptance
 
-- [ ] **Gate 9** — Animate articulated motion and facial deformation. Confirm simple variation editing remains available without rig controls.
+- [x] **Gate 9** — Animate articulated motion and facial deformation. Confirm simple variation editing remains available without rig controls.
+
+#### Phase 9 evidence
+
+- [Sprite Studio](docs/editor/sprite_rig.md) keeps Geometry and Rig optional. In the live [rig-studio test](src/integration_testing/integration_test_rig_studio.go), mouse drags changed vertices and weights, undo and redo restored strokes, and the preview showed textured deformation. The test saved `Content/Ribbon.sprite`, changed a bone key from 35° to 20° and back, and reopened each save. Switching to Layers revealed the variation editor and hid rig controls. Validation passed with **0/0** editable/total project materials.
+- [Reimport checks](src/editor/authoring/artwork_test.go) preserved mesh IDs through Aseprite reordering and updated the canvas origin after a layer pivot change. A smaller replacement that clipped a hidden mesh failed validation. [Archive checks](src/editor/project/sprite_archive_test.go) sampled a packaged attachment and rejected a stale pose. [Lua previews](docs/editor/sprite_studio.md#preview-a-rig) covered grid generation, normalization, automatic and sparse manual weights, stale revisions and removal confirmation.
+- [Runtime](docs/engine/sprite_rig.md) and [sequence](docs/engine/sequence.md) tests covered interpolation, local rotation limits, one- and two-bone IK, pose parameters, blending, additive offsets and conflicting clocks. The Vulkan `sprite-rig` test checked transparent draw order, moving bounds and attachment positions, 2× playback and rollback after an invalid clip. `sprite-renderer`, `sprite-clips`, `sprite-layers`, `sprite-tileset` and `sequence-runtime` also passed.
+- [Gate 9](src/integration_testing/scene2d_rig_test.go) used `.cache/scene2d-1100887062/Puppet/`. The blank project, live Stage and saved project passed validation. The final Stage had four entities, four components and **0/0** editable/total project materials. No authoring exceptions. The fixture saved `Content/Puppet.stage`, `Content/Puppet.sprite`, `Content/Harbor.sprite`, the two source PNGs and `database/lighting.json`.
+- Stage Details showed the background variation without rig fields. On Hero, Rig Time changed from 0 to 1 second and back across saves and reopens. Play verified hand motion inside the bounds, the glove and smile pixels at three samples, and the sequence clock. Stage versus Play RMS was 0.01158 at 1 second and 0.01207 at rest. The inspector edit changed Play by 0.02482 RMS. The restored frame matched the sequence's start exactly.
+- The prepared two-bone, 300-vertex evaluator took 28–36 µs per sample with nine allocations and 3,872 bytes per operation on a Windows Ryzen 9 7900X. This measures CPU sampling alone. Sprite Studio previews one region or layer at a time. Use Stage for the complete composition. A vertex supports four bone influences.
+- The CGO-free Windows regression run passed 47 packages. From `src`, build the editor with `debug,editor,filedrop,rawsrc`, set `KAIJU_SCENE2D_EDITOR` to its absolute path and run `go test -tags="debug,editor,filedrop,rawsrc" -count=1 -timeout=15m -run "^TestScene2D$/^Puppet$" ./integration_testing`. Run the editor from the repository root with `-integrationtest=rig-studio` and `-integrationtest=sprite-rig` for the isolated editor and GPU checks.
 
 ## Phase 10 — Optional narrative tools and examples
 

@@ -1,6 +1,7 @@
 package sprite
 
 import (
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -16,6 +17,7 @@ type Part struct {
 	Patches              []visual2d.Quad
 	Tint                 matrix.Color
 	Pivot, PixelsPerUnit matrix.Vec2
+	mesh                 *spriteMesh
 }
 
 func (p *Part) quads() []visual2d.Quad {
@@ -25,18 +27,69 @@ func (p *Part) quads() []visual2d.Quad {
 	return []visual2d.Quad{p.Quad}
 }
 
+// WorldBounds transforms each visible vertex, including sparse mesh outlines,
+// without allocating another set of upload buffers to answer a gameplay query.
+func WorldBounds(parts []Part, world matrix.Mat4) (geometry.AABB, bool) {
+	var lo, hi matrix.Vec3
+	anyPoint := false
+	include := func(local matrix.Vec3) {
+		p := world.TransformPoint(local)
+		if !anyPoint {
+			lo, hi, anyPoint = p, p, true
+			return
+		}
+		lo, hi = matrix.Vec3Min(lo, p), matrix.Vec3Max(hi, p)
+	}
+	for i := range parts {
+		part := &parts[i]
+		if m := part.mesh; m != nil {
+			for j := range m.vertices {
+				include(m.vertices[j].Position)
+			}
+			continue
+		}
+		for _, q := range part.quads() {
+			half := q.Size.Scale(.5)
+			for _, x := range [2]matrix.Float{-half[0], half[0]} {
+				for _, y := range [2]matrix.Float{-half[1], half[1]} {
+					include(matrix.Vec3{q.Center[0] + x, q.Center[1] + y, 0})
+				}
+			}
+		}
+	}
+	return geometry.AABBFromMinMax(lo, hi), anyPoint
+}
+
 // Geometry concatenates parts for shared picking and bounds. Each material
 // draw uses only the subset sampling its own texture.
 func Geometry(parts []Part) ([]rendering.Vertex, []uint32) {
-	n := 0
+	n, elements := 0, 0
 	for i := range parts {
-		n += len(parts[i].quads())
+		if m := parts[i].mesh; m != nil {
+			n += len(m.vertices)
+			elements += len(m.triangles)
+		} else {
+			count := len(parts[i].quads())
+			n += count * 4
+			elements += count * 6
+		}
 	}
-	vertices := make([]rendering.Vertex, 0, 4*n)
-	indices := make([]uint32, 0, 6*n)
+	vertices := make([]rendering.Vertex, 0, n)
+	indices := make([]uint32, 0, elements)
 	verts, ids := rendering.MeshQuadData()
 	for i := range parts {
 		p := &parts[i]
+		if m := p.mesh; m != nil {
+			base := uint32(len(vertices))
+			for _, v := range m.vertices {
+				v.Color = p.Tint
+				vertices = append(vertices, v)
+			}
+			for _, j := range m.triangles {
+				indices = append(indices, base+j)
+			}
+			continue
+		}
 		for _, q := range p.quads() {
 			base := uint32(len(vertices))
 			for _, v := range verts {
@@ -63,6 +116,9 @@ func Geometry(parts []Part) ([]rendering.Vertex, []uint32) {
 // Sample returns normalized top-left texture coordinates at a local point.
 // Empty centers and spaces between layers do not produce a hit.
 func (p *Part) Sample(point matrix.Vec2) (matrix.Vec2, bool) {
+	if p.mesh != nil {
+		return p.mesh.sample(point)
+	}
 	for _, q := range p.quads() {
 		x := (point[0]-q.Center[0])/q.Size[0] + .5
 		y := (point[1]-q.Center[1])/q.Size[1] + .5

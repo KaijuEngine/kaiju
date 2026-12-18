@@ -1,9 +1,11 @@
 package stage_workspace
 
 import (
+	"cmp"
 	"fmt"
 	"log/slog"
 	"reflect"
+	"strings"
 	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -156,8 +158,24 @@ func (dui *WorkspaceDetailsUI) changeSpriteSource(entity *editor_stage_manager.S
 	if old == source {
 		return
 	}
+	// A replacement sheet owns different rig IDs. Keep a copy of all the
+	// previous playback controls so undo can restore the complete selection.
 	h := &detailsDataChangeHistory{From: old, To: source, ValueChangeProcedure: func(v reflect.Value) {
-		v.Interface().(spriteSource).apply(binding)
+		next := v.Interface().(spriteSource)
+		next.apply(binding)
+		if old.sprite != source.sprite || source.clip != "" {
+			rig := current
+			if next == source {
+				rig = sprite.SpriteRendererEntityData{RigSpeed: 1}
+			}
+			value := reflect.ValueOf(rig)
+			for i := range value.NumField() {
+				name := value.Type().Field(i).Name
+				if strings.HasPrefix(name, "Rig") {
+					binding.SetFieldByName(name, value.Field(i).Interface())
+				}
+			}
+		}
 		data_binding_renderer.Updated(binding, weak.Make(w.Host), entity)
 		dui.reload()
 	}}
@@ -182,8 +200,12 @@ func (dui *WorkspaceDetailsUI) spriteOptions(g *entity_data_binding.EntityDataEn
 	if d.Clip == "" {
 		opts["ClipSpeed"] = nil
 	}
+	var rig *visual2d.Rig
 	if d.Sprite != "" {
 		doc, err := d.Source(dui.workspace.Value().Host.AssetDatabase().Read)
+		if err == nil && d.Clip == "" {
+			rig = doc.Rig
+		}
 		if err == nil && len(doc.Clips) > 0 {
 			opts["Clip"] = []ui.SelectOption{{Name: "Still image"}}
 			for _, c := range doc.Clips {
@@ -210,7 +232,31 @@ func (dui *WorkspaceDetailsUI) spriteOptions(g *entity_data_binding.EntityDataEn
 			}
 		}
 	}
-	for key, id := range map[string]string{"Variation": d.Variation, "Layer": d.Layer, "Clip": d.Clip} {
+	if rig == nil {
+		// If a rig was removed on disk, keep stale controls reachable so
+		// the artist can clear them and recover the sprite.
+		if d.ValidateRig(visual2d.SpriteDocument{}) == nil {
+			for _, f := range g.Fields {
+				if strings.HasPrefix(f.Name, "Rig") {
+					opts[f.Name] = nil
+				}
+			}
+		}
+	} else {
+		poses := []ui.SelectOption{{Name: "Bind pose"}}
+		for _, p := range rig.Poses {
+			poses = append(poses, ui.SelectOption{Name: cmp.Or(p.Name, p.ID), Value: p.ID})
+		}
+		opts["RigPose"] = poses
+		clips := []ui.SelectOption{{Name: "None"}}
+		for _, c := range rig.Clips {
+			clips = append(clips, ui.SelectOption{Name: cmp.Or(c.Name, c.ID), Value: c.ID})
+		}
+		for _, name := range []string{"RigClip", "RigBlendClip", "RigAdditiveClip"} {
+			opts[name] = clips
+		}
+	}
+	for key, id := range map[string]string{"Variation": d.Variation, "Layer": d.Layer, "Clip": d.Clip, "RigPose": d.RigPose, "RigClip": d.RigClip, "RigBlendClip": d.RigBlendClip, "RigAdditiveClip": d.RigAdditiveClip} {
 		if id != "" && len(opts[key]) == 0 {
 			opts[key] = []ui.SelectOption{{Name: "Clear selection"}}
 		}

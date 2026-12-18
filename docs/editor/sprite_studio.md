@@ -60,6 +60,10 @@ and choose [Borders](sprite_borders.md).
 
 Choose **Animate**, select a region and create a clip with **New**. Drag regions onto the canvas to append frames or onto a frame to insert before it. Adjust **FPS** and **Hold ticks**, then use **Play** and **Onion skin** to check the motion. Save and select the clip in Stage Details. See [Sprite frame animation](../engine/sprite_animation.md) for events, attachment points and Aseprite timing.
 
+## Articulate a character
+
+Choose [Geometry and Rig](sprite_rig.md) for triangulation, weights, bones, attachments and motion. Use [Layers](#compose-a-character) alone for simple expression swaps. A saved rig adds [playback controls](../engine/sprite_rig.md) to its Sprite Renderer and additional tracks in Animation.
+
 ## Place a region on Stage
 
 For grid painting, choose [Tileset](sprite_tilesets.md) to turn regions into a reusable tile palette.
@@ -85,3 +89,28 @@ Use `kaiju.sprite.preview{id=sheet.id,slice={mode="grid",cell={16,16}}}` to insp
 The same save operation accepts complete `layers` and `variations` lists.
 Omitting a list preserves its contents. See [the artwork fixture](../../src/integration_testing/testdata/scene2d/artwork.lua)
 for an import, variation, border and reimport sequence.
+
+## Preview a rig
+
+`kaiju.sprite.rig` is a read operation. It samples the saved rig or a supplied draft and returns `meshes`, `bones` and `attachments` keyed by stable IDs. The optional `mesh` edit also returns a revised `rig`. Review that draft before saving. The example starts with a sheet that has a region and no previous rig.
+
+```lua
+local sp = kaiju.sprite
+local sheet = sp.open{id="Content/Flag.sprite"}
+local region = sheet.document.regions[1]
+local width = region.source[3]
+local draft = {bones={{id="pole",pivot={0,0},["end"]={width,0}}}}
+local result = sp.rig{id=sheet.id,rig=draft,
+    mesh={id="cloth",region=region.id,columns=4,rows=2,autoWeight=true}}
+assert(#result.meshes.cloth==15)
+return result.rig
+```
+
+When ready to save, run the same script with the last line replaced by
+`return sp.save{id=sheet.id,revision=sheet.revision,rig=result.rig}` and grant save permission. Omit `rig` from a later save to preserve it. Removing stable IDs requires `confirmRemoved=true`. To remove the entire rig also pass `clearRig=true`.
+
+For a layer mesh use `layer` in place of `region`. To paint an existing mesh, pass `mesh={id="cloth",paint={{vertex=2,bone="pole",weight=1}}}`. The file stores **zero-based** triangle and vertex indices. The Studio fields and Lua list positions start at one. Use `normalize=true` to normalize existing weights. Up to four bones influence each vertex.
+
+For a [rigged character](../../src/integration_testing/testdata/scene2d/rig.lua), try
+`sp.rig{id=sheet.id,options={clip="wave",time=0.5,parameters={lift=0.25}}}`.
+The result uses source pixels. A layer's bone and attachment points are in the shared canvas. Use [the game driver](../engine/sprite_rig.md) to read them in world space during Play.

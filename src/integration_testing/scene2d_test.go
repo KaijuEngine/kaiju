@@ -42,7 +42,7 @@ func TestScene2D(t *testing.T) {
 	}
 	t.Log("Evidence:", base)
 	scripts := filepath.Join(repo, "src", "integration_testing", "testdata", "scene2d")
-	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites", "Illustration", "Pan", "Artwork", "Sequence", "Tiles", "Orthogonal", "Isometric", "Hexagonal", "Platformer", "Hotspots", "LitHarbor", "PixelHarbor"} {
+	for _, scene := range []string{"Story", "Pixel", "Mixed", "Sprites", "Illustration", "Pan", "Artwork", "Sequence", "Tiles", "Orthogonal", "Isometric", "Hexagonal", "Platformer", "Hotspots", "LitHarbor", "PixelHarbor", "Puppet"} {
 		t.Run(scene, func(t *testing.T) {
 			root := filepath.Join(base, scene)
 			run := func(edit string, args ...string) {
@@ -62,6 +62,10 @@ func TestScene2D(t *testing.T) {
 			}
 			run("", "-newproject="+root, "-enginemode=custom", "-enginepath="+filepath.Join(repo, "src"), "-projectname="+scene)
 			run("", "validate", "--project", root)
+			if scene == "Puppet" {
+				checkRig2D(t, root, scripts, run)
+				return
+			}
 			if scene == "LitHarbor" || scene == "PixelHarbor" {
 				checkRendering2D(t, root, scripts, run)
 				return

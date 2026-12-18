@@ -23,6 +23,11 @@ func (w *Workspace) selectIndex(index int) {
 		return
 	}
 	w.index = index
+	if w.rigMode() {
+		w.stopRigEdit()
+		w.rig.layer = 0
+		w.view.fit(w.canvasSize())
+	}
 	w.refresh()
 	w.el("entries").UIPanel.ScrollToChild(w.el("entries").Children[1+w.index%pageSize].UI)
 }

@@ -42,6 +42,7 @@ type Workspace struct {
 	stack       layerEditor
 	animation   clipEditor
 	tiles       tileEditor
+	rig         rigEditor
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -56,6 +57,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"borderAction": w.borderAction, "layerAction": w.layerAction,
 		"clipAction": w.clipAction, "clipDrag": w.clipDrag, "clipDrop": w.clipDrop,
 		"tileAction":      w.tileAction,
+		"rigAction":       w.rigAction,
 		"terrainAction":   w.terrainAction,
 		"tileShapeAction": w.tileShapeAction,
 	})
@@ -63,6 +65,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		return err
 	}
 	w.el("regionRow").UI.Hide()
+	w.initRigFields()
 	for id, value := range map[string]string{"cellX": "32", "cellY": "32", "marginX": "0", "marginY": "0", "offsetX": "0", "offsetY": "0", "spacingX": "0", "spacingY": "0", "threshold": "0", "prefix": "Region"} {
 		w.field(id, value)
 	}
@@ -70,8 +73,8 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	return nil
 }
 func (w *Workspace) Open()     { w.CommonOpen(); w.view.dirty = true }
-func (w *Workspace) Close()    { w.view.drag = ""; w.CommonClose() }
-func (w *Workspace) Blur()     { w.view.drag = ""; w.CommonWorkspace.Blur() }
+func (w *Workspace) Close()    { w.rig.stroke = nil; w.view.drag = ""; w.CommonClose() }
+func (w *Workspace) Blur()     { w.rig.stroke = nil; w.view.drag = ""; w.CommonWorkspace.Blur() }
 func (w *Workspace) Shutdown() { w.CommonShutdown(); *w = Workspace{} }
 
 func (w *Workspace) el(id string) *document.Element {
@@ -286,6 +289,7 @@ func (w *Workspace) Save() error {
 	return nil
 }
 func (w *Workspace) Undo() {
+	w.stopRigEdit()
 	w.animation.playing = false
 	if w.model != nil && w.model.Undo() {
 		w.preview = nil
@@ -294,6 +298,7 @@ func (w *Workspace) Undo() {
 	}
 }
 func (w *Workspace) Redo() {
+	w.stopRigEdit()
 	w.animation.playing = false
 	if w.model != nil && w.model.Redo() {
 		w.preview = nil

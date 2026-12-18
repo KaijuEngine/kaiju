@@ -276,14 +276,18 @@ func drawLayer(dst *image.RGBA, c *canvas, src image.Image, l v.SpriteLayer, f v
 		sy := int(f.Source[1]) + int((matrix.Float(y)+.5-origin[1])/c.scale)
 		for x := area.Min.X; x < area.Max.X; x++ {
 			sx := int(f.Source[0]) + int((matrix.Float(x)+.5-origin[0])/c.scale)
-			r, g, b, a := src.At(sx, sy).RGBA()
-			alpha := l.Tint[3] * l.Opacity
-			remain := 1 - matrix.Float(a)/65535*alpha
-			base := dst.RGBAAt(x, y)
-			ch := func(v uint32, t matrix.Float, b byte) byte {
-				return byte(matrix.Float(v)/257*t*alpha + matrix.Float(b)*remain + .5)
-			}
-			dst.SetRGBA(x, y, color.RGBA{ch(r, l.Tint[0], base.R), ch(g, l.Tint[1], base.G), ch(b, l.Tint[2], base.B), 255})
+			drawLayerPixel(dst, x, y, src.At(sx, sy), l)
 		}
 	}
+}
+
+func drawLayerPixel(dst *image.RGBA, x, y int, sample color.Color, l v.SpriteLayer) {
+	r, g, b, a := sample.RGBA()
+	alpha := l.Tint[3] * l.Opacity
+	remain := 1 - matrix.Float(a)/65535*alpha
+	base := dst.RGBAAt(x, y)
+	ch := func(v uint32, t matrix.Float, b byte) byte {
+		return byte(matrix.Float(v)/257*t*alpha + matrix.Float(b)*remain + .5)
+	}
+	dst.SetRGBA(x, y, color.RGBA{ch(r, l.Tint[0], base.R), ch(g, l.Tint[1], base.G), ch(b, l.Tint[2], base.B), 255})
 }

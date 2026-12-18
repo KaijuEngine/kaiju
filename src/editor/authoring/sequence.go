@@ -216,7 +216,23 @@ func (d *Document) checkTrack(e *entity, t sequence.Track) error {
 		}
 		return sequence.ValidateField(t, f)
 	}
-	if t.Property == "sprite.region" || t.Property == "sprite.variation" || t.Property == "sprite.layer" {
+	if strings.HasPrefix(t.Property, "sprite.rig") {
+		s, err := d.SpriteSettings(b)
+		if err != nil {
+			return err
+		}
+		doc, err := s.Source(d.spriteBytes)
+		if err != nil {
+			return err
+		}
+		if doc.Rig == nil {
+			return errors.New("sprite track requires a rig")
+		}
+		if field == "RigTime" && s.RigSpeed != 0 {
+			return errors.New("set RigSpeed to 0 before animating RigTime")
+		}
+	}
+	if t.Property == "sprite.region" || t.Property == "sprite.variation" || t.Property == "sprite.layer" || strings.HasPrefix(t.Property, "sprite.rig") {
 		b.Fields = maps.Clone(b.Fields)
 		for _, key := range t.Keys {
 			b.Fields[field] = key.Value

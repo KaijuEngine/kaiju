@@ -32,6 +32,15 @@ type SpriteRendererEntityData struct {
 	ClipSpeed          float32             `default:"1" tip:"Playback speed multiplier. One follows the clip timing. Zero pauses on the current frame."`
 	Variation          string              `tip:"Choose the visible layer set by stable ID. Empty uses default visibility."`
 	Layer              string              `tip:"Solo one layer by stable ID. Empty displays the whole variation."`
+	RigPose            string              `tip:"Reusable pose by stable ID. Empty starts from the bind pose."`
+	RigClip            string              `tip:"Rig animation by stable ID. Leave empty for a still pose."`
+	RigTime            float32             `tip:"Preview and starting time in seconds."`
+	RigSpeed           float32             `default:"1" tip:"Playback speed multiplier. Set to zero to drive time from a sequence."`
+	RigBlendClip       string              `tip:"Second clip sampled at the same time."`
+	RigBlend           float32             `clamp:"0,0,1" tip:"Mix between the base and second clip."`
+	RigAdditiveClip    string              `tip:"Clip whose offsets are added to the mixed animation."`
+	RigAdditive        float32             `clamp:"0,0,1" tip:"Amount of additive animation."`
+	RigParameters      string              `tip:"JSON map of deformation parameter IDs to values, for example {\"smile\":0.5}."`
 	Size               matrix.Vec2         `tip:"Logical width and height in world units. Zero keeps that axis at the source size."`
 	OverridePivot      bool                `tip:"Use the pivot below instead of the source pivot."`
 	Pivot              matrix.Vec2         `tip:"Pivot in pixels from the original untrimmed top left."`
@@ -180,13 +189,22 @@ func (d SpriteRendererEntityData) layout(doc visual2d.SpriteDocument, size matri
 	if err != nil {
 		return l, err
 	}
+	if err := l.setScale(d, doc.PixelsPerUnit); err != nil {
+		return l, err
+	}
+	l.quad = q
+	err = l.resize(&l.quad)
+	return l, err
+}
+
+func (l *spriteLayout) setScale(d SpriteRendererEntityData, ppu matrix.Float) error {
 	l.scale = matrix.Vec2{1, 1}
 	for i, n := range d.Size {
 		if n < 0 || matrix.IsNaN(n) || matrix.IsInf(n, 0) {
-			return l, errors.New("invalid sprite size")
+			return errors.New("invalid sprite size")
 		}
 		if n > 0 {
-			l.scale[i] = n * doc.PixelsPerUnit / matrix.Float(frame.Size[i])
+			l.scale[i] = n * ppu / matrix.Float(l.region.Size[i])
 		}
 	}
 	if d.DrawMode == DrawModeFit {
@@ -198,9 +216,7 @@ func (d SpriteRendererEntityData) layout(doc visual2d.SpriteDocument, size matri
 		}
 		l.scale = matrix.Vec2{f, f}
 	}
-	l.quad = q
-	err = l.resize(&l.quad)
-	return l, err
+	return nil
 }
 
 func (l spriteLayout) resize(q *visual2d.Quad) error {
@@ -236,12 +252,20 @@ func (d SpriteRendererEntityData) Overrides(doc visual2d.SpriteDocument) (sprite
 }
 
 func (d SpriteRendererEntityData) drawDocument(e *engine.Entity, host *engine.Host, id string, doc visual2d.SpriteDocument) ([]rendering.Drawing, []sprite.Part, error) {
+	sample, err := d.RigSample(doc)
+	if err != nil {
+		return nil, nil, err
+	}
+	return d.drawSample(e, host, id, doc, sample)
+}
+
+func (d SpriteRendererEntityData) drawSample(e *engine.Entity, host *engine.Host, id string, doc visual2d.SpriteDocument, sample visual2d.RigSample) ([]rendering.Drawing, []sprite.Part, error) {
 	inputs, err := d.Overrides(doc)
 	if err != nil {
 		return nil, nil, err
 	}
 	images := map[string]*rendering.Texture{}
-	parts, err := d.Parts(doc, func(key string) (matrix.Vec2i, error) {
+	parts, err := d.sampleParts(doc, sample, func(key string) (matrix.Vec2i, error) {
 		tex, err := host.TextureCache().Texture(key, textures.TextureFilterLinear)
 		if err != nil {
 			return matrix.Vec2i{}, err

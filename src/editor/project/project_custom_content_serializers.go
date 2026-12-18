@@ -192,6 +192,9 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 						}
 					}
 				}
+				if err := data.ValidateRig(doc); err != nil {
+					return fmt.Errorf("stage %q entity %q sprite rig: %w", s.Id, desc.Id, err)
+				}
 				inputs, err := data.Overrides(doc)
 				if err == nil {
 					err = validateMaterial(string(data.Material), inputs)

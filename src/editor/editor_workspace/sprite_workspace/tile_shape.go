@@ -203,20 +203,28 @@ func (w *Workspace) paintTileShape(dst *image.RGBA, tile v.Tile, size matrix.Vec
 			break
 		}
 		a, b := screen(p), screen(loop.Points[(i+1)%len(loop.Points)])
-		delta := b.Subtract(a)
-		axis := 0
-		if matrix.Abs(delta[1]) > matrix.Abs(delta[0]) {
-			axis = 1
-		}
-		if delta[axis] == 0 {
-			continue
-		}
-		// Walk only pixels on screen, even for highly magnified frames.
-		end := min(pixel(max(a[axis], b[axis])), []int{dst.Bounds().Dx(), dst.Bounds().Dy()}[axis])
-		for j := max(0, pixel(min(a[axis], b[axis]))); j <= end; j++ {
-			q := a.Add(delta.Scale((matrix.Float(j) - a[axis]) / delta[axis]))
-			x, y := pixel(q[0]), pixel(q[1])
-			fill(dst, image.Rect(x-1, y-1, x+2, y+2), color.RGBA{83, 255, 121, 255})
+		canvasLine(dst, a, b, color.RGBA{83, 255, 121, 255}, 1)
+	}
+}
+
+func canvasLine(dst *image.RGBA, a, b matrix.Vec2, tint color.RGBA, half int) {
+	delta := b.Subtract(a)
+	axis := 0
+	if matrix.Abs(delta[1]) > matrix.Abs(delta[0]) {
+		axis = 1
+	}
+	if delta[axis] == 0 {
+		return
+	}
+	// Walk only pixels on screen, even for highly magnified frames.
+	end := min(pixel(max(a[axis], b[axis])), []int{dst.Bounds().Dx(), dst.Bounds().Dy()}[axis])
+	for j := max(0, pixel(min(a[axis], b[axis]))); j <= end; j++ {
+		q := a.Add(delta.Scale((matrix.Float(j) - a[axis]) / delta[axis]))
+		x, y := pixel(q[0]), pixel(q[1])
+		if half == 0 {
+			dst.SetRGBA(x, y, tint)
+		} else {
+			fill(dst, image.Rect(x-half, y-half, x+half+1, y+half+1), tint)
 		}
 	}
 }

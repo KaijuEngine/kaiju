@@ -27,6 +27,15 @@ func spriteSources(t *testing.T, root string) {
 			t.Fatal(err)
 		}
 	}
+	if filepath.Base(root) == "Puppet" {
+		save("Puppet", puppetSheet())
+		illustratedSources(func(name string, img image.Image) {
+			if name == "Harbor" {
+				save(name, img)
+			}
+		})
+		return
+	}
 	if filepath.Base(root) == "Illustration" || filepath.Base(root) == "LitHarbor" {
 		illustratedSources(save)
 	} else {

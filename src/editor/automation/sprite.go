@@ -15,6 +15,60 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func removedRigBinding(old, next *visual2d.Rig) bool {
+	if old == nil {
+		return false
+	}
+	type key struct{ kind, id string }
+	ids := make(map[key]bool)
+	collect := func(r *visual2d.Rig, add bool) {
+		mark := func(kind, id string) {
+			k := key{kind, id}
+			if add {
+				ids[k] = true
+			} else {
+				delete(ids, k)
+			}
+		}
+		for _, v := range r.Meshes {
+			mark("mesh", v.ID)
+		}
+		for _, v := range r.Bones {
+			mark("bone", v.ID)
+		}
+		for _, v := range r.Attachments {
+			mark("attachment", v.ID)
+		}
+		for _, v := range r.Clips {
+			mark("clip", v.ID)
+		}
+		for _, v := range r.Poses {
+			mark("pose", v.ID)
+		}
+		for _, v := range r.Parameters {
+			mark("parameter", v.ID)
+		}
+	}
+	collect(old, true)
+	collect(next, false)
+	return len(ids) > 0
+}
+
+// Nil entries disappear from Lua arrays. Keep an explicit table at every
+// unweighted vertex so a sparse paint stroke round-trips without renumbering.
+func keepRigRows(r *visual2d.Rig) {
+	if r == nil {
+		return
+	}
+	for _, m := range r.Meshes {
+		for i, row := range m.Weights {
+			if row == nil {
+				m.Weights[i] = []visual2d.BoneWeight{}
+			}
+		}
+	}
+}
+
 func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if b.doc.Files == nil || b.doc.Cache == nil {
 		return nil, errors.New("sprites require an open project")
@@ -27,6 +81,10 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Layers                                         []visual2d.SpriteLayer
 		Variations                                     []visual2d.Variation
 		Clips                                          []visual2d.FrameClip
+		Rig                                            *visual2d.Rig
+		ClearRig                                       bool
+		Options                                        visual2d.RigOptions
+		Mesh                                           *authoring.RigMeshEdit
 		Tiles                                          []visual2d.Tile
 		TileShapes                                     map[string]shape2d.Shape
 		Clip                                           string
@@ -44,6 +102,18 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 			a[field] = []any{}
 		}
 	}
+	// Empty tables from Lua decode as maps. Weight rows are always lists.
+	rig, _ := a["rig"].(map[string]any)
+	meshes, _ := rig["meshes"].([]any)
+	for _, mesh := range meshes {
+		m, _ := mesh.(map[string]any)
+		rows, _ := m["weights"].([]any)
+		for i, row := range rows {
+			if empty, ok := row.(map[string]any); ok && len(empty) == 0 {
+				rows[i] = []any{}
+			}
+		}
+	}
 	raw, err := json.Marshal(a)
 	if err != nil {
 		return nil, err
@@ -56,7 +126,7 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	creating := opts.ID == ""
 	var e *authoring.SpriteEditor
 	if creating {
-		if name == "sprite.open" || name == "sprite.sample" || name == "sprite.terrain" || opts.Texture == "" || opts.Path == "" {
+		if name == "sprite.open" || name == "sprite.sample" || name == "sprite.terrain" || name == "sprite.rig" || opts.Texture == "" || opts.Path == "" {
 			return nil, errors.New("provide a sprite id or create with texture and path")
 		}
 		e, err = authoring.NewSprite(b.doc.Files, b.doc.Cache, opts.Texture, opts.Path)
@@ -72,7 +142,37 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	doc := e.Document()
 	result := Args{"id": doc.ContentID, "path": e.Path(), "document": doc, "revision": e.Revision(), "size": e.Size()}
 	if name == "sprite.open" {
+		keepRigRows(doc.Rig)
 		return result, nil
+	}
+	if name == "sprite.rig" {
+		if opts.Rig != nil {
+			doc.Rig = opts.Rig
+		}
+		if opts.Mesh != nil {
+			doc.Rig, err = e.PreviewRigMesh(doc, *opts.Mesh)
+			if err != nil {
+				return nil, err
+			}
+		} else if opts.Rig != nil {
+			doc.Rig.SyncOrigins(doc)
+			if err := doc.Validate(e.Size()); err != nil {
+				return nil, err
+			}
+		}
+		if doc.Rig == nil {
+			return nil, errors.New("sprite has no rig")
+		}
+		sample, err := doc.Rig.Sample(opts.Options)
+		if err != nil {
+			return nil, err
+		}
+		out := Args{"meshes": sample.Meshes, "attachments": sample.Attachments, "bones": sample.Bones}
+		if opts.Mesh != nil {
+			keepRigRows(doc.Rig)
+			out["rig"] = doc.Rig
+		}
+		return out, nil
 	}
 	if name == "sprite.terrain" {
 		return authoring.PreviewTerrain(doc, opts.Terrain, opts.Neighbors, tilemap.Coord{X: opts.X, Y: opts.Y}, opts.Seed)
@@ -106,6 +206,9 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if err := b.independent(); err != nil {
 		return nil, err
 	}
+	if opts.Mesh != nil {
+		return nil, errors.New("preview mesh edits with sprite.rig then save the returned rig")
+	}
 	if !creating && opts.Revision != e.Revision() {
 		return nil, errors.New("provide the current revision from sprite.open")
 	}
@@ -130,6 +233,17 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	}
 	if opts.Clips != nil {
 		next.Clips = opts.Clips
+	}
+	if opts.ClearRig {
+		if opts.Rig != nil || !opts.ConfirmRemoved {
+			return nil, errors.New("clearRig requires confirmRemoved=true and no replacement rig")
+		}
+		next.Rig = nil
+	} else if opts.Rig != nil {
+		if !opts.ConfirmRemoved && removedRigBinding(doc.Rig, opts.Rig) {
+			return nil, errors.New("review removed rig bindings and set confirmRemoved=true to continue")
+		}
+		next.Rig = opts.Rig
 	}
 	if opts.Tiles != nil {
 		next.Tiles = opts.Tiles

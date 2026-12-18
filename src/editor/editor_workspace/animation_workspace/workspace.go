@@ -11,6 +11,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
@@ -300,6 +301,13 @@ func (w *Workspace) properties(active string) {
 			}
 		}
 		for _, b := range e.DataBindings() {
+			if _, ok := authoring.SequenceField("sprite.rigClip", b.Gen.RegisterKey); ok {
+				if s, ok := data_binding_renderer.SpriteSettings(b); ok && s.Sprite != "" && s.Clip == "" {
+					if doc, err := s.Source(w.Host.AssetDatabase().Read); err == nil && doc.Rig != nil {
+						list = append(list, "sprite.rigClip", "sprite.rigPose", "sprite.rigTime", "sprite.rigBlend", "sprite.rigAdditive")
+					}
+				}
+			}
 			for _, name := range []string{"sprite.region", "sprite.tint", "sprite.opacity", "sprite.variation", "sprite.layer", "sprite.material", "camera.fov", "camera.width", "camera.height", "light.color", "light.intensity", "audio.play", "audio.volume"} {
 				if _, ok := authoring.SequenceField(name, b.Gen.RegisterKey); ok && !slices.Contains(list, name) {
 					list = append(list, name)

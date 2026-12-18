@@ -177,13 +177,14 @@ func (e *SpriteEditor) Edit(d visual2d.SpriteDocument) error {
 	if d.Header != e.doc.Header || d.Texture != e.doc.Texture {
 		return errors.New("cannot change a sprite's identity or source through a region edit")
 	}
+	d = d.Clone()
+	d.Rig.SyncOrigins(d)
 	if err := d.Validate(e.size); err != nil {
 		return err
 	}
 	if equalSprite(e.doc, d) {
 		return nil
 	}
-	d = d.Clone()
 	e.undo = append(e.undo, e.doc)
 	e.doc = d
 	e.redo = nil
@@ -249,17 +250,25 @@ func (e *SpriteEditor) SaveTo(files *pfs.FileSystem, cache *db.Cache) error {
 	if err := spritePath(files, e.path); err != nil {
 		return err
 	}
-	raw, _, err := cache.SpriteTexture(files, e.doc.Texture)
+	raw, size, err := cache.SpriteTexture(files, e.doc.Texture)
 	if err != nil {
 		return err
 	}
 	if sha256.Sum256(raw) != e.imageDigest {
 		return errors.New("sprite texture changed on disk, reopen the document")
 	}
+	sizes := map[string]matrix.Vec2i{e.doc.Texture: size}
 	for _, id := range e.doc.TextureIDs()[1:] {
-		if _, _, err := cache.SpriteTexture(files, id); err != nil {
+		_, dims, err := cache.SpriteTexture(files, id)
+		if err != nil {
 			return err
 		}
+		sizes[id] = dims
+	}
+	if err := e.doc.Rig.ValidateLayerSizes(e.doc, func(id string) (matrix.Vec2i, error) {
+		return sizes[id], nil
+	}); err != nil {
+		return err
 	}
 	data, err := e.doc.RuntimeBytes(e.size)
 	if err != nil {

@@ -29,11 +29,15 @@ func NewDrawing(host *engine.Host, transform *matrix.Transform, texture *renderi
 
 func (part Part) Drawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder) (rendering.Drawing, error) {
 	verts, indices := Geometry([]Part{part})
-	return GeometryDrawing(host, transform, texture, material, order, part.Quad.UVs, verts, indices)
+	return geometryDrawing(host, transform, texture, material, order, part.Quad.UVs, verts, indices, part.mesh != nil)
 }
 
 // GeometryDrawing also accepts batched quads with per-patch atlas clamps.
 func GeometryDrawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder, uv matrix.Vec4, verts []rendering.Vertex, indices []uint32) (rendering.Drawing, error) {
+	return geometryDrawing(host, transform, texture, material, order, uv, verts, indices, false)
+}
+
+func geometryDrawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder, uv matrix.Vec4, verts []rendering.Vertex, indices []uint32, dynamic bool) (rendering.Drawing, error) {
 	if material == "" {
 		material = assets.MaterialDefinitionSpriteOrdered
 	}
@@ -70,7 +74,11 @@ func GeometryDrawing(host *engine.Host, transform *matrix.Transform, texture *re
 		return rendering.Drawing{}, fmt.Errorf("sprite material %q requires an unlit or Material Studio surface", material)
 	}
 	textures[0] = texture
-	mesh := host.MeshCache().Mesh(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
+	build := host.MeshCache().Mesh
+	if dynamic {
+		build = host.MeshCache().DynamicMesh
+	}
+	mesh := build(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
 	return rendering.Drawing{Material: mat.CreateInstance(textures), Mesh: mesh, ShaderData: data,
 		Transform: transform, ViewCuller: &host.Cameras.Primary, SkipShadows: true,
 		Order: &order}, nil

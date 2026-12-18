@@ -15,7 +15,7 @@ import (
 
 func keyValue(property, text string) any {
 	switch property {
-	case "sprite.region", "sprite.layer", "sprite.variation", "sprite.material", "event", "audio.play":
+	case "sprite.region", "sprite.layer", "sprite.variation", "sprite.material", "sprite.rigClip", "sprite.rigPose", "event", "audio.play":
 		return text
 	}
 	var v any

@@ -12,6 +12,14 @@ import (
 // Parts resolves the same local geometry for Stage, headless tools and Play.
 // Texture sizes are read at most once per distinct visible texture.
 func (d SpriteRendererEntityData) Parts(doc visual2d.SpriteDocument, dimensions func(string) (matrix.Vec2i, error)) ([]sprite.Part, error) {
+	sample, err := d.RigSample(doc)
+	if err != nil {
+		return nil, err
+	}
+	return d.sampleParts(doc, sample, dimensions)
+}
+
+func (d SpriteRendererEntityData) sampleParts(doc visual2d.SpriteDocument, sample visual2d.RigSample, dimensions func(string) (matrix.Vec2i, error)) ([]sprite.Part, error) {
 	size, err := dimensions(doc.Texture)
 	if err != nil {
 		return nil, err
@@ -20,14 +28,8 @@ func (d SpriteRendererEntityData) Parts(doc visual2d.SpriteDocument, dimensions 
 	if err != nil {
 		return nil, err
 	}
-	base := sprite.Part{Texture: doc.Texture, Quad: l.quad, Tint: d.Tint, Pivot: l.region.Pivot}
+	base := sprite.Part{Texture: doc.Texture, Quad: l.quad, Tint: d.Tint, Pivot: l.region.Pivot, PixelsPerUnit: l.signedPPU(d, doc.PixelsPerUnit)}
 	base.Tint[3] *= d.Opacity
-	for i, flip := range [2]bool{d.FlipX, d.FlipY} {
-		base.PixelsPerUnit[i] = doc.PixelsPerUnit / l.scale[i]
-		if flip != (i == 1) {
-			base.PixelsPerUnit[i] *= -1
-		}
-	}
 	if d.DrawMode == DrawModeNineSlice {
 		b := visual2d.Borders{Fill: true}
 		if l.region.Borders != nil {
@@ -49,6 +51,9 @@ func (d SpriteRendererEntityData) Parts(doc visual2d.SpriteDocument, dimensions 
 		}
 	}
 	if !l.layered {
+		if err := d.bindRigMesh(doc, sample, &base, l.region.ID, l.region.Frame, size); err != nil {
+			return nil, err
+		}
 		return []sprite.Part{base}, nil
 	}
 	layers, err := doc.ResolveLayers(d.Variation, d.Layer)
@@ -89,9 +94,23 @@ func (d SpriteRendererEntityData) Parts(doc visual2d.SpriteDocument, dimensions 
 			part.Tint[i] *= tint
 		}
 		part.Tint[3] *= layer.Opacity
+		if err := d.bindRigMesh(doc, sample, &part, layer.Region, f, img); err != nil {
+			return nil, err
+		}
 		parts = append(parts, part)
 	}
 	return parts, nil
+}
+
+func (l spriteLayout) signedPPU(d SpriteRendererEntityData, ppu matrix.Float) matrix.Vec2 {
+	var result matrix.Vec2
+	for i, flip := range [2]bool{d.FlipX, d.FlipY} {
+		result[i] = ppu / l.scale[i]
+		if flip != (i == 1) {
+			result[i] *= -1
+		}
+	}
+	return result
 }
 
 // Patch source rectangles use signed, top-left atlas pixels. The stock shader

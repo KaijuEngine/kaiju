@@ -92,6 +92,93 @@ button { padding:0 7px; }
  <span id="empty">Choose From texture or open a sprite.</span>
 </div>
 <div id="properties">
+ <div id="rigModes" class="row"><button id="geometry" onclick="rigAction">Geometry</button><button id="rig" onclick="rigAction">Rig</button><button id="rigDone" onclick="rigAction">Done</button></div>
+ <div id="rigFields" style="width:100%;">
+  <div class="propertyHeading" id="rigTarget">Target</div>
+  <div id="rigLayerPicker" style="width:100%;">
+   <div class="row"><button id="rigRegion" onclick="rigAction" title="Use the selected region">Region</button><button id="rigLayerPrev" onclick="rigAction">&lt; Layer</button><button id="rigLayerNext" onclick="rigAction">Layer &gt;</button></div>
+  </div>
+  <div id="rigPages" style="width:100%;">
+   <div class="row"><button id="rigBones" onclick="rigAction">Bones</button><button id="rigWeights" onclick="rigAction">Weights</button><button id="rigMotion" onclick="rigAction">Motion</button><button id="rigPoses" onclick="rigAction">Poses</button></div>
+  </div>
+  <div id="rigGeometry" style="width:100%;">
+   <div class="row"><span>Grid X / Y</span><input id="rigCols" type="text"/><input id="rigRows" type="text"/></div>
+   <div class="row"><button id="rigGrid" onclick="rigAction" title="Subdivide the visible image into a grid. Remove an existing mesh before replacing it.">Generate</button><button id="rigRemove" onclick="rigAction">Remove mesh</button></div>
+  </div>
+  <div id="rigVertexFields" style="width:100%;">
+   <div class="propertyHeading" id="rigVertexInfo">Vertex</div>
+   <div class="row"><button id="rigVertexPrev" onclick="rigAction">Prev</button><button id="rigVertexNext" onclick="rigAction">Next</button></div>
+   <div id="rigGeometryEdit" style="width:100%;">
+    <div class="row"><span>Vertex X / Y</span><input id="rigVX" type="text" onsubmit="rigAction"/><input id="rigVY" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><button id="rigVertexNew" onclick="rigAction" title="Insert an unconnected vertex at X, Y">+ Vertex</button><button id="rigVertexDelete" onclick="rigAction" title="Remove the last vertex if it is unused">Remove last</button></div>
+    <div class="propertyHeading" id="rigTriangleInfo">Triangle</div>
+    <div class="row"><button id="rigTrianglePrev" onclick="rigAction">Prev</button><button id="rigTriangleNext" onclick="rigAction">Next</button></div>
+    <div class="row"><span>Indices</span><input id="rigA" type="text"/><input id="rigB" type="text"/><input id="rigC" type="text"/></div>
+    <div class="row"><button id="rigPick" onclick="rigAction" title="Click three vertices on the canvas to fill the index fields">Pick 3</button><button id="rigTriangleNew" onclick="rigAction">Add</button><button id="rigTriangleSet" onclick="rigAction">Replace</button><button id="rigTriangleDelete" onclick="rigAction">Delete</button></div>
+   </div>
+  </div>
+  <div id="rigBoneSelect" style="width:100%;">
+   <div class="propertyHeading" id="rigBoneInfo">Bones</div>
+   <div class="row"><button id="rigBonePrev" onclick="rigAction">Prev</button><button id="rigBoneNext" onclick="rigAction">Next</button><button id="rigBoneNew" onclick="rigAction">+ Bone</button><button id="rigBoneDelete" onclick="rigAction">Delete</button></div>
+  </div>
+  <div id="rigSkeleton" style="width:100%;">
+   <div class="row"><span>Name</span><input id="rigBoneName" type="text" onsubmit="rigAction"/></div>
+   <div class="row"><span>Parent #</span><input id="rigParent" type="text" onsubmit="rigAction"/></div>
+   <div class="row"><span>Pivot X / Y</span><input id="rigPX" type="text" onsubmit="rigAction"/><input id="rigPY" type="text" onsubmit="rigAction"/></div>
+   <div class="row"><span>End X / Y</span><input id="rigEX" type="text" onsubmit="rigAction"/><input id="rigEY" type="text" onsubmit="rigAction"/></div>
+   <div class="row"><span>Limit °</span><input id="rigMin" type="text"/><input id="rigMax" type="text"/></div>
+   <div class="row"><button id="rigLimit" onclick="rigAction">Set limits</button><button id="rigFree" onclick="rigAction">Clear</button></div>
+   <div class="propertyHeading" id="rigIKInfo">Aim / reach</div>
+   <div class="row"><span>Target X / Y</span><input id="rigTX" type="text"/><input id="rigTY" type="text"/></div>
+   <div class="row"><span>Links, mix</span><input id="rigLinks" type="text"/><input id="rigMix" type="text"/></div>
+   <div class="row"><button id="rigIK" onclick="rigAction">Apply IK</button><button id="rigBend" onclick="rigAction">Flip bend</button><button id="rigClearIK" onclick="rigAction">Remove</button></div>
+   <div class="propertyHeading" id="rigMountInfo">Attachments</div>
+   <div class="row"><button id="rigMountPrev" onclick="rigAction">Prev</button><button id="rigMountNext" onclick="rigAction">Next</button><button id="rigMountNew" onclick="rigAction">+ Point</button><button id="rigMountDelete" onclick="rigAction">Delete</button></div>
+   <div id="rigMountFields" style="width:100%;">
+    <div class="row"><span>Name</span><input id="rigMountName" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Bone #</span><input id="rigMountBone" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Point X / Y</span><input id="rigMX" type="text" onsubmit="rigAction"/><input id="rigMY" type="text" onsubmit="rigAction"/></div>
+   </div>
+  </div>
+  <div id="rigSkin" style="width:100%;">
+   <div class="propertyHeading" id="rigWeightInfo">Weights</div>
+   <div class="row"><button id="rigAuto" onclick="rigAction">Auto weight</button><button id="rigNormalize" onclick="rigAction">Normalize</button></div>
+   <div class="row"><span>Strength</span><input id="rigStrength" type="text"/></div>
+   <div class="row"><span>Radius px</span><input id="rigRadius" type="text"/></div>
+   <div class="row"><button id="rigPaint" onclick="rigAction" title="Drag across vertices to set bone influence">Paint</button><button id="rigSetWeight" onclick="rigAction">Set vertex</button></div>
+  </div>
+  <div id="rigClipFields" style="width:100%;">
+   <div class="propertyHeading" id="rigClipInfo">Motion</div>
+   <div class="row"><button id="rigClipPrev" onclick="rigAction">Prev</button><button id="rigClipNext" onclick="rigAction">Next</button><button id="rigClipNew" onclick="rigAction">+ Clip</button><button id="rigClipDelete" onclick="rigAction">Delete</button></div>
+   <div id="rigTimeline" style="width:100%;">
+    <div class="row"><span>Name</span><input id="rigClipName" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Duration s</span><input id="rigDuration" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Time s</span><input id="rigTime" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><button id="rigPlay" onclick="rigAction">Play</button><button id="rigLoop" onclick="rigAction">Loop</button><button id="rigPrevKey" onclick="rigAction">&lt; Key</button><button id="rigNextKey" onclick="rigAction">Key &gt;</button></div>
+    <div class="row"><span>Blend #, mix</span><input id="rigBlend" type="text" onsubmit="rigAction"/><input id="rigBlendMix" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Add #, mix</span><input id="rigAdd" type="text" onsubmit="rigAction"/><input id="rigAddMix" type="text" onsubmit="rigAction"/></div>
+   </div>
+  </div>
+  <div id="rigPoseFields" style="width:100%;">
+   <div class="propertyHeading" id="rigPoseInfo">Pose</div>
+   <div class="row"><button id="rigPosePrev" onclick="rigAction">Prev</button><button id="rigPoseNext" onclick="rigAction">Next</button><button id="rigPoseNew" onclick="rigAction">+ Pose</button><button id="rigPoseDelete" onclick="rigAction">Delete</button></div>
+   <div id="rigPoseEdit" style="width:100%;">
+    <div class="row"><span>Name</span><input id="rigPoseName" type="text" onsubmit="rigAction"/></div>
+    <div class="row"><span>Parameter</span><input id="rigParameter" type="text"/></div>
+    <div class="row"><span>Default</span><input id="rigDefault" type="text"/></div>
+    <div class="row"><button id="rigParamSet" onclick="rigAction">Drive pose</button><button id="rigParamClear" onclick="rigAction">Remove</button></div>
+   </div>
+  </div>
+  <div id="rigChannels" style="width:100%;">
+   <div class="propertyHeading" id="rigChannelsInfo">Channels</div>
+   <div class="row"><span>Rotate °</span><input id="rigAngle" type="text"/></div>
+   <div class="row"><span>Move X / Y</span><input id="rigDX" type="text"/><input id="rigDY" type="text"/></div>
+   <div class="row"><button id="rigBoneSet" onclick="rigAction">Key bone</button><button id="rigBoneClear" onclick="rigAction">Remove</button></div>
+   <div class="row"><span>Shift X / Y</span><input id="rigUX" type="text"/><input id="rigUY" type="text"/></div>
+   <div class="row"><button id="rigVertexSet" onclick="rigAction">Key vertex</button><button id="rigVertexClear" onclick="rigAction">Remove</button></div>
+   <div class="row"><button id="rigOverlay" onclick="rigAction">Show guides</button><button id="rigBind" onclick="rigAction">Bind pose</button></div>
+  </div>
+ </div>
  <div id="tileFields" style="width:100%;">
   <div class="propertyHeading">Build palette</div>
   <div class="row"><button id="tileNew" onclick="tileAction" title="Add the selected region as a new tile">+ Selected</button><button id="tileAll" onclick="tileAction" title="Add one tile per unused region">+ All unused</button></div>

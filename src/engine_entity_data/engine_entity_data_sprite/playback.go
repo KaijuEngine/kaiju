@@ -27,6 +27,7 @@ type Playback struct {
 	host            *engine.Host
 	document        visual2d.SpriteDocument
 	sequence        *visual2d.FrameSequence
+	rig             *rigPlayback
 	active          string
 	poses           map[string]spritePose
 	elapsed         float64
@@ -109,11 +110,20 @@ func (p *Playback) retint(d SpriteRendererEntityData, region string) error {
 
 // Refresh rebuilds the current pose after a binding edit. Keep the clock and
 // event subscriptions across changes to tint, material, opacity or speed.
-func (d *SpriteRendererEntityData) Refresh(e *engine.Entity, h *engine.Host) error {
+func (d *SpriteRendererEntityData) Refresh(e *engine.Entity, h *engine.Host) (refreshErr error) {
 	p := PlaybackFor(e)
 	if p == nil {
 		p = &Playback{entity: e, host: h}
 	} else {
+		// RuntimeFor exposes the stored binding itself. A failed edit must
+		// leave even that caller on the last successfully displayed pose.
+		if d == &p.settings {
+			defer func() {
+				if refreshErr != nil {
+					p.settings = p.applied
+				}
+			}()
+		}
 		prev := p.applied
 		prev.Tint, prev.Opacity = d.Tint, d.Opacity
 		if prev == *d {
@@ -138,6 +148,12 @@ func (d *SpriteRendererEntityData) Refresh(e *engine.Entity, h *engine.Host) err
 	var started, paused bool
 	var index int
 	pose := *d
+	var rig *rigPlayback
+	var sample visual2d.RigSample
+	opts, err := d.rigRequest(doc)
+	if err != nil {
+		return err
+	}
 	if d.Clip != "" {
 		if err := d.validateClip(); err != nil {
 			return err
@@ -151,8 +167,28 @@ func (d *SpriteRendererEntityData) Refresh(e *engine.Entity, h *engine.Host) err
 		}
 		index, _ = sequence.Sample(elapsed)
 		pose.Region, pose.Clip = sequence.Frame(index).Region, ""
+		if doc.Rig != nil {
+			sample, err = doc.Rig.Sample(opts)
+			if err != nil {
+				return err
+			}
+		}
+	} else if doc.Rig != nil {
+		rig, paused, err = p.prepareRig(*d, doc, opts)
+		if err != nil {
+			return err
+		}
+		elapsed, sample = rig.options.Time, rig.sample
+		if p.rig != nil && d.sameRigSurface(p.applied) {
+			if err := p.deform(sample); err != nil {
+				return err
+			}
+			p.settings, p.applied, p.rig, p.elapsed, p.paused = *d, *d, rig, elapsed, paused
+			p.syncRigClock()
+			return nil
+		}
 	}
-	draws, parts, err := pose.drawDocument(e, h, string(e.Id()), doc)
+	draws, parts, err := pose.drawSample(e, h, string(e.Id()), doc, sample)
 	if err != nil {
 		return err
 	}
@@ -162,16 +198,15 @@ func (d *SpriteRendererEntityData) Refresh(e *engine.Entity, h *engine.Host) err
 	} else {
 		// Re-registering while another player is evaluating can starve this
 		// callback when a track writes a new value on every simulation step.
-		p.release(sequence != nil)
+		p.release(sequence != nil || rig != nil && rig.clip.ID != "")
 	}
+	p.rig = rig
 	p.settings, p.document, p.sequence, p.active = *d, doc, sequence, d.Clip
 	p.applied = *d
 	p.poses = map[string]spritePose{}
 	p.elapsed, p.index, p.started, p.paused = elapsed, index, started, paused
 	p.attach(pose.Region, spritePose{draws, parts})
-	if sequence != nil && p.cancel == nil {
-		p.cancel = h.AddAnimationUpdate(p.update)
-	}
+	p.syncRigClock()
 	return nil
 }
 
@@ -185,6 +220,13 @@ func (p *Playback) Current() visual2d.ClipFrame {
 // Attachment resolves an authored point into world space, accounting for
 // pixel density, flip, resizing, pivot overrides and parent transforms.
 func (p *Playback) Attachment(name string) (matrix.Vec3, bool) {
+	if p.rig != nil && p.entity != nil {
+		v, ok := p.rig.sample.Attachments[name]
+		if !ok {
+			return matrix.Vec3{}, false
+		}
+		return p.rigAttachment(v)
+	}
 	if p.entity != nil && p.sequence != nil {
 		f := p.Current()
 		for _, a := range f.Attachments {
@@ -230,6 +272,15 @@ func (p *Playback) display(index int) error {
 
 func (p *Playback) Pause() { p.paused = true }
 func (p *Playback) Play() {
+	if p.rig != nil && p.entity != nil && p.rig.clip.ID != "" {
+		if p.rig.finished(p.elapsed) {
+			if err := p.Seek(0); err != nil {
+				return
+			}
+		}
+		p.paused = false
+		return
+	}
 	if p.sequence == nil || p.entity == nil {
 		return
 	}
@@ -242,10 +293,28 @@ func (p *Playback) Play() {
 	p.paused = false
 }
 func (p *Playback) Playing() bool {
+	if p.rig != nil {
+		return p.entity != nil && p.rig.clip.ID != "" && !p.paused && p.applied.RigSpeed > 0
+	}
 	return p.entity != nil && p.sequence != nil && !p.paused && p.settings.ClipSpeed > 0
 }
-func (p *Playback) Name() string { clip, _ := p.document.Clip(p.active); return clip.Name }
+func (p *Playback) Name() string {
+	if p.rig != nil {
+		if p.rig.clip.Name != "" {
+			return p.rig.clip.Name
+		}
+		return p.rig.clip.ID
+	}
+	clip, _ := p.document.Clip(p.active)
+	return clip.Name
+}
 func (p *Playback) Mode() string {
+	if p.rig != nil {
+		if p.rig.clip.Loop {
+			return "loop"
+		}
+		return "once"
+	}
 	clip, _ := p.document.Clip(p.active)
 	if clip.PingPong {
 		return "pingpong"
@@ -255,8 +324,16 @@ func (p *Playback) Mode() string {
 	}
 	return "once"
 }
-func (p *Playback) Speed() float64 { return float64(p.settings.ClipSpeed) }
+func (p *Playback) Speed() float64 {
+	if p.rig != nil {
+		return float64(p.applied.RigSpeed)
+	}
+	return float64(p.settings.ClipSpeed)
+}
 func (p *Playback) Duration() float64 {
+	if p.rig != nil {
+		return p.rig.clip.Duration
+	}
 	if p.sequence == nil {
 		return 0
 	}
@@ -266,6 +343,13 @@ func (p *Playback) Time() float64 { return p.elapsed }
 
 // Seek pauses on a sample without emitting events.
 func (p *Playback) Seek(seconds float64) error {
+	if p.entity != nil && p.rig != nil && p.rig.clip.ID != "" {
+		if err := p.displayRig(seconds); err != nil {
+			return err
+		}
+		p.paused = true
+		return nil
+	}
 	if p.entity == nil || p.sequence == nil || !(seconds >= 0) || matrix.IsInf(seconds, 0) {
 		return errors.New("expected an active sprite clip and non-negative time")
 	}
@@ -278,6 +362,17 @@ func (p *Playback) Seek(seconds float64) error {
 }
 
 func (p *Playback) update(dt float64) {
+	if p.rig != nil {
+		if p.Playing() && p.entity.IsActive() && dt > 0 {
+			if err := p.displayRig(p.elapsed + dt*p.Speed()); err != nil {
+				slog.Error("sprite rig playback", "error", err)
+				p.paused = true
+			} else if p.rig.finished(p.elapsed) {
+				p.paused = true
+			}
+		}
+		return
+	}
 	if p.paused || !p.entity.IsActive() || p.settings.ClipSpeed <= 0 || dt <= 0 {
 		return
 	}

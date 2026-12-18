@@ -39,16 +39,20 @@ func (c *Cache) SpriteRuntimeBytes(root *pfs.FileSystem, cc CachedContent) ([]by
 	if err != nil {
 		return nil, err
 	}
-	_, size, err := c.SpriteTexture(root, doc.Texture)
-	if err != nil {
-		return nil, err
-	}
-	for _, id := range doc.TextureIDs()[1:] {
-		if _, _, err := c.SpriteTexture(root, id); err != nil {
+	sizes := make(map[string]matrix.Vec2i)
+	for _, id := range doc.TextureIDs() {
+		_, size, err := c.SpriteTexture(root, id)
+		if err != nil {
 			return nil, err
 		}
+		sizes[id] = size
 	}
-	return doc.RuntimeBytes(size)
+	if err := doc.Rig.ValidateLayerSizes(doc, func(id string) (matrix.Vec2i, error) {
+		return sizes[id], nil
+	}); err != nil {
+		return nil, err
+	}
+	return doc.RuntimeBytes(sizes[doc.Texture])
 }
 
 // UIAssets resolves a CSS image reference to the files Studio must watch.

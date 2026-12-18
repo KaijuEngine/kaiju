@@ -283,6 +283,7 @@ func (d *Document) editComponents(e *entity, a args) error {
 				return fmt.Errorf("invalid field %s.%s", name, key)
 			}
 			if schema.ID == effect.BindingKey() && key == "Parameters" ||
+				schema.ID == spritedata.BindingKey() && key == "RigParameters" ||
 				(schema.ID == spritedata.BindingKey() || schema.ID == grid.LayerBindingKey()) && (key == "MaterialParameters" || key == "MaterialResponses") {
 				if table, ok := value.(args); ok {
 					data, err := json.Marshal(table)
