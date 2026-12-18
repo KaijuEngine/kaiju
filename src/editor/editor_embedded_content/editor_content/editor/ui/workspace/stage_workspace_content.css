@@ -23,6 +23,7 @@
 .entry.meshChild { border-left: 2px solid var(--hot); }
 .preview, .entryLabel, .typeThumb, .typeLabel { position: absolute; pointer-events: none; }
 .preview { width: 46px; height: 46px; left: 50%; transform: translateX(-50%); top: 0; object-fit: contain; }
+[data-type="kui"] .preview { width: 100%; }
 .entryLabel, .typeLabel {
 	left: 6px; top: 48px; width: calc(100% - 12px); height: 16px;
 	overflow: hidden; white-space: nowrap; text-overflow: ellipsis;

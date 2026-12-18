@@ -18,8 +18,11 @@ func HasSourcePreview(cc content_database.CachedContent) bool {
 	if cc.Missing {
 		return false
 	}
-	kind := cc.Config.Type
-	return kind == (content_database.Effect{}).TypeName() || kind == (content_database.Material{}).TypeName()
+	switch cc.Config.Type {
+	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(), content_database.Kui{}.TypeName():
+		return true
+	}
+	return false
 }
 
 func (p *ContentPreviewer) renderSourcePreview(cc content_database.CachedContent) {
@@ -65,6 +68,9 @@ func (p *ContentPreviewer) refreshPreviewTexture(id string, data []byte) {
 }
 
 func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent) ([]byte, error) {
+	if cc.Config.Type == (content_database.Kui{}).TypeName() {
+		return p.cacheUIPreview(cc.Id())
+	}
 	fs := p.ed.ProjectFileSystem()
 	path := cc.ContentPath()
 	source, err := fs.Stat(path)

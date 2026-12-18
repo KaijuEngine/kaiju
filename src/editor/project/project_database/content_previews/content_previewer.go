@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -30,12 +31,13 @@ import (
 const contentPreviewCacheVersion = "v2"
 
 type ContentPreviewer struct {
-	ed      EditorInterface
-	pending []string
-	mat     *rendering.Material
-	cam     cameras.Camera
-	mutex   sync.Mutex
-	inProc  bool
+	ed       EditorInterface
+	pending  []string
+	uiInputs map[string][]string
+	mat      *rendering.Material
+	cam      cameras.Camera
+	mutex    sync.Mutex
+	inProc   bool
 }
 
 func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
@@ -52,12 +54,32 @@ func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
 	p.cam = cameras.NewStandardCamera(float32(rp.Width()), float32(rp.Height()),
 		float32(rp.Width()), float32(rp.Height()), matrix.Vec3Zero())
 	p.cam.SetPositionAndLookAt(pos, matrix.Vec3Zero())
-	ed.Events().OnContentChangesSaved.Add(func(id string) {
-		if cc, err := ed.Cache().Read(id); err == nil && HasSourcePreview(cc) {
-			p.GeneratePreviews([]string{id})
+	ed.Events().OnContentChangesSaved.Add(p.contentSaved)
+	ed.Events().OnContentRemoved.Add(func(ids []string) {
+		p.mutex.Lock()
+		defer p.mutex.Unlock()
+		for _, id := range ids {
+			delete(p.uiInputs, id)
 		}
 	})
 	return nil
+}
+
+func (p *ContentPreviewer) contentSaved(id string) {
+	var ids []string
+	if cc, err := p.ed.Cache().Read(id); err == nil && HasSourcePreview(cc) {
+		ids = append(ids, id)
+	}
+	p.mutex.Lock()
+	for screen, inputs := range p.uiInputs {
+		if screen != id && slices.Contains(inputs, id) {
+			ids = append(ids, screen)
+		}
+	}
+	p.mutex.Unlock()
+	if len(ids) > 0 {
+		p.GeneratePreviews(ids)
+	}
 }
 
 func (p *ContentPreviewer) GeneratePreviews(ids []string) {
@@ -102,6 +124,7 @@ func (p *ContentPreviewer) expandPreviewIds(ids []string) []string {
 func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 	ids := append([]string{to}, affected...)
 	p.mutex.Lock()
+	delete(p.uiInputs, from)
 	for i, id := range p.pending {
 		if kaiju_mesh.ParseMeshRef(id).Asset == from {
 			p.pending[i] = to + id[len(from):]
