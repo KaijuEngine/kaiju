@@ -104,9 +104,8 @@ func (p *Project) CacheDatabase() *content_database.Cache {
 	return &p.cacheDatabase
 }
 
-// Initialize constructs a new project that is bound to the given path. This
-// function can fail if the project path already exists and is not empty, or if
-// the supplied path is to that of a file and not a folder.
+// Initialize creates a project in a new or empty folder. An existing .git
+// directory is allowed and preserved.
 func (p *Project) Initialize(path, templatePath string, editorVersion float64) error {
 	return p.InitializeWithEngine(path, templatePath, editorVersion, EngineConfig{Mode: "managed"})
 }
@@ -135,7 +134,7 @@ func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion 
 		return err
 	}
 	if templatePath != "" {
-		if err = filesystem.Unzip(templatePath, path); err != nil {
+		if err = filesystem.UnzipExcept(templatePath, path, ".git"); err != nil {
 			return err
 		}
 		if err = p.fileSystem.MkdirAll(project_file_system.StockFolder, 0755); err != nil {
@@ -721,8 +720,8 @@ func (p *Project) ExportAsTemplate(path, name string) error {
 	}
 	err := filesystem.Zip(p.fileSystem.FullPath(""), fullPath,
 		[]string{project_file_system.ProjectConfigFile, project_file_system.EngineConfigFile,
-			project_file_system.ProjectWorkFile, project_file_system.ProjectWorkFile + ".sum", gameConfigFile},
-		[]string{"build", "kaiju", ".kaiju"},
+			project_file_system.ProjectWorkFile, project_file_system.ProjectWorkFile + ".sum", gameConfigFile, ".git"},
+		[]string{"build", "kaiju", ".kaiju", ".git"},
 		[]string{".exe"})
 	if err != nil {
 		slog.Info("Failed to create template project", "path", fullPath, "error", err)
@@ -739,18 +738,23 @@ func (p *Project) reconstruct() {
 
 func ensurePathIsNewOrEmpty(path string) error {
 	defer tracing.NewRegion("Project.ensurePathIsNewOrEmpty").End()
-	if stat, err := os.Stat(path); err == nil {
-		if !stat.IsDir() {
-			return fmt.Errorf("the supplied path '%s' is a file", path)
-		}
-		if stat.IsDir() {
-			dir, err := os.ReadDir(path)
-			if err != nil {
-				return fmt.Errorf("failed to check the path '%s' for existing files: %v", path, err)
-			}
-			if len(dir) > 0 {
-				return fmt.Errorf("the specified path '%s' is not empty", path)
-			}
+	stat, err := os.Stat(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !stat.IsDir() {
+		return fmt.Errorf("the supplied path '%s' is a file", path)
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return fmt.Errorf("failed to check the path '%s' for existing files: %w", path, err)
+	}
+	for _, entry := range entries {
+		if entry.Name() != ".git" || !entry.IsDir() {
+			return fmt.Errorf("the specified path '%s' is not empty", path)
 		}
 	}
 	return nil

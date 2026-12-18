@@ -16,6 +16,8 @@ New exports omit debugger executables, including numbered copies such as `__debu
 
 Kaiju records a successful install or full verification in the local user cache under `Kaiju/SDKVerification`. On subsequent opens it checks the paths, sizes, modification times and file modes against that record. A missing record or a change triggers a full SHA-256 check. A same-size edit with a preserved modification time can escape the metadata check. Set `KAIJU_VERIFY_SDK=1` before launching the editor or a build to force a full check when resolving the SDK.
 
+To start in a freshly cloned repository, select the clone's root folder in **New Project**. The folder can contain a `.git` directory and nothing else. Kaiju preserves that directory even when applying a project template. The same rule applies to `-newproject`.
+
 ## Switching from the command line
 
 Close the project in the editor before switching its engine from the command line. These PowerShell examples use the editor executable.

@@ -222,6 +222,12 @@ func Zip(srcDir, outFile string, skipFiles, skipFolders, skipExtensions []string
 }
 
 func Unzip(src, dest string) error {
+	return UnzipExcept(src, dest)
+}
+
+// UnzipExcept extracts an archive while skipping the named top-level entries
+// and their contents. Names are matched case-insensitively.
+func UnzipExcept(src, dest string, skipRoots ...string) error {
 	r, err := zip.OpenReader(src)
 	if err != nil {
 		return err
@@ -230,10 +236,18 @@ func Unzip(src, dest string) error {
 	if err := os.MkdirAll(dest, 0755); err != nil {
 		return err
 	}
+	prefix := filepath.Clean(dest) + string(os.PathSeparator)
 	for _, f := range r.File {
 		fpath := filepath.Join(dest, f.Name)
-		if !strings.HasPrefix(fpath, filepath.Clean(dest)+string(os.PathSeparator)) {
+		rel, ok := strings.CutPrefix(fpath, prefix)
+		if !ok {
 			return fmt.Errorf("illegal file path: %s", f.Name)
+		}
+		root, _, _ := strings.Cut(rel, string(os.PathSeparator))
+		if slices.ContainsFunc(skipRoots, func(name string) bool {
+			return strings.EqualFold(root, name)
+		}) {
+			continue
 		}
 		if f.FileInfo().IsDir() {
 			if err := os.MkdirAll(fpath, f.Mode()); err != nil {

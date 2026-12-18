@@ -9,6 +9,7 @@ import (
 	"testing/fstest"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/platform/filesystem"
 )
 
 func engineFixture(t *testing.T) fstest.MapFS {
@@ -52,6 +53,67 @@ func readProjectFile(t *testing.T, p *Project, name string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestInitializeInGitRepository(t *testing.T) {
+	engineFixture(t)
+	for _, name := range []string{"blank", "legacy template"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.Mkdir(filepath.Join(dir, ".git"), 0755); err != nil {
+				t.Fatal(err)
+			}
+			const head = "ref: refs/heads/main\n"
+			if err := os.WriteFile(filepath.Join(dir, ".git", "HEAD"), []byte(head), 0644); err != nil {
+				t.Fatal(err)
+			}
+			path := ""
+			if name == "legacy template" {
+				// Older project templates could include the source repository.
+				src := testEngineProject(t).FileSystem()
+				if err := src.Mkdir(".git", 0755); err != nil {
+					t.Fatal(err)
+				}
+				if err := src.WriteFile(".git/HEAD", []byte("ref: refs/heads/other\n"), 0644); err != nil {
+					t.Fatal(err)
+				}
+				path = filepath.Join(t.TempDir(), "legacy.zip")
+				if err := filesystem.Zip(src.Name(), path, nil, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var p Project
+			if err := p.Initialize(dir, path, 1); err != nil {
+				t.Fatal(err)
+			}
+			defer p.FileSystem().Close()
+			if got := readProjectFile(t, &p, ".git/HEAD"); got != head {
+				t.Fatalf("project changed Git HEAD to %q", got)
+			}
+			if !p.FileSystem().Exists(pfs.ProjectConfigFile) {
+				t.Fatal("missing project configuration")
+			}
+		})
+	}
+}
+
+func TestNewProjectRejectsOtherEntries(t *testing.T) {
+	for _, name := range []string{"README.md", ".gitignore", ".git"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if name != ".git" {
+				if err := os.Mkdir(filepath.Join(dir, ".git"), 0755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(dir, name), nil, 0644); err != nil {
+				t.Fatal(err)
+			}
+			if err := ensurePathIsNewOrEmpty(dir); err == nil {
+				t.Fatalf("accepted directory containing file %q", name)
+			}
+		})
+	}
 }
 
 func TestManagedProjectsShareOnlyRuntime(t *testing.T) {
@@ -219,6 +281,9 @@ func TestLegacyEngineUpgradeKeepsDeveloperFiles(t *testing.T) {
 func TestEngineTemplateRebindsWithoutLocalSettings(t *testing.T) {
 	engineFixture(t)
 	p := testEngineProject(t)
+	if err := p.FileSystem().Mkdir(".git", 0755); err != nil {
+		t.Fatal(err)
+	}
 	p.Settings.ArchiveEncryptionKey = "private-key"
 	p.SetName("Original")
 	path := t.TempDir()
@@ -232,7 +297,7 @@ func TestEngineTemplateRebindsWithoutLocalSettings(t *testing.T) {
 	defer archive.Close()
 	for _, f := range archive.File {
 		switch f.Name {
-		case pfs.ProjectConfigFile, pfs.EngineConfigFile, pfs.ProjectWorkFile, pfs.ProjectWorkFile + ".sum", gameConfigFile:
+		case ".git/", pfs.ProjectConfigFile, pfs.EngineConfigFile, pfs.ProjectWorkFile, pfs.ProjectWorkFile + ".sum", gameConfigFile:
 			t.Fatalf("template included local file %s", f.Name)
 		}
 	}
