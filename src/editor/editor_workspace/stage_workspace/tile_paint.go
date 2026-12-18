@@ -2,7 +2,6 @@ package stage_workspace
 
 import (
 	"slices"
-	"weak"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -33,9 +32,11 @@ type tilePainter struct {
 	ghostCell     tilemap.Coord
 }
 type tileState struct {
-	brush    authoring.TileEdit
-	selected bool
-	from, to tilemap.Coord
+	chunks, solo bool
+	mask         map[tilemap.Coord]bool
+	brush        authoring.TileEdit
+	selected     bool
+	from, to     tilemap.Coord
 }
 
 type tileGesture struct {
@@ -46,9 +47,10 @@ type tileGesture struct {
 func (s tileState) begin(at tilemap.Coord) authoring.TileEdit {
 	b := s.brush
 	switch b.Tool {
-	case "select", "rectangle":
+	case "select", "rectangle", "clear", "line", "ellipse", "pattern", "scatter":
 		b.From, b.To = at, at
-	case "move", "duplicate", "fill":
+	case "move", "duplicate", "fill", "replace":
+		b.Mask = s.mask
 		b.From, b.To = s.from, s.to
 		b.Path = []tilemap.Coord{at}
 	default:
@@ -58,9 +60,9 @@ func (s tileState) begin(at tilemap.Coord) authoring.TileEdit {
 }
 func extendTilePath(b *authoring.TileEdit, at tilemap.Coord) {
 	switch b.Tool {
-	case "select", "rectangle":
+	case "select", "rectangle", "clear", "line", "ellipse", "pattern", "scatter":
 		b.To = at
-	case "brush", "erase":
+	case "brush", "erase", "terrain", "terrainErase", "entity":
 		if b.Path[len(b.Path)-1] != at {
 			b.Path = append(b.Path, at)
 		}
@@ -91,6 +93,16 @@ func (t *tilePainter) UpdateViewportTool(v *editor_stage_view.StageView) bool {
 		if !m.Pressed(hid.MouseButtonLeft) {
 			return true
 		}
+		if t.state.brush.Tool == "connected" {
+			mask, lo, hi, err := authoring.ConnectedTiles(t.cells, t.grid, at)
+			if err != nil {
+				t.status(err.Error())
+				return true
+			}
+			t.state.mask, t.state.from, t.state.to, t.state.selected = mask, lo, hi, true
+			t.status("Connected cells selected. Choose Replace, Copy, Move or Duplicate.")
+			return true
+		}
 		if t.state.brush.Tool == "pick" {
 			if cell, ok := t.cells[at]; ok {
 				t.state.brush = authoring.TileEdit{Tool: "brush", Stamp: []tilemap.Cell{{Tile: cell.Tile}}, Rotation: cell.Rotation, FlipX: cell.FlipX, FlipY: cell.FlipY}
@@ -98,6 +110,10 @@ func (t *tilePainter) UpdateViewportTool(v *editor_stage_view.StageView) bool {
 			} else {
 				t.status("No tile here")
 			}
+			return true
+		}
+		if err := t.readBrushValues(); err != nil {
+			t.status(err.Error())
 			return true
 		}
 		h := &tileHistory{host: t.w.Host, e: t.e, binding: t.binding}
@@ -115,12 +131,20 @@ func (t *tilePainter) UpdateViewportTool(v *editor_stage_view.StageView) bool {
 	t.gesture = nil
 	t.clearGhost()
 	if g.edit.Tool == "select" {
+		t.state.mask = nil
 		t.state.from, t.state.to, t.state.selected = g.edit.From, g.edit.To, true
 		v.CancelToolStroke()
 		t.status("Choose Fill, Move, Duplicate or Copy")
 		return true
 	}
-	changes, err := authoring.PaintTiles(t.cells, t.doc, g.edit)
+	if g.edit.Tool == "entity" || g.edit.Tool == "convert" {
+		v.CancelToolStroke()
+		if err := t.placeEntities(g.edit); err != nil {
+			t.status(err.Error())
+		}
+		return true
+	}
+	changes, err := authoring.PaintGrid(t.cells, t.doc, g.edit, t.grid)
 	if err == nil && len(changes) > 0 {
 		var raw string
 		raw, err = g.history.store(t.cells)
@@ -160,6 +184,13 @@ func (s *tileState) followMove(edit authoring.TileEdit) {
 	p := edit.Path[0]
 	s.from = tilemap.Coord{X: p.X + min(dx, 0), Y: p.Y + min(dy, 0)}
 	s.to = tilemap.Coord{X: p.X + max(dx, 0), Y: p.Y + max(dy, 0)}
+	if s.mask != nil {
+		s.mask = map[tilemap.Coord]bool{}
+		placed, _ := authoring.TileStamp(edit, p)
+		for _, c := range placed {
+			s.mask[c.Coord()] = true
+		}
+	}
 	s.brush.Rotation, s.brush.FlipX, s.brush.FlipY = 0, false, false
 }
 
@@ -180,7 +211,7 @@ func (h *tileHistory) store(cells tilemap.Cells) (string, error) {
 	if err = h.binding.TrySetFieldByName("Cells", raw); err != nil {
 		return "", err
 	}
-	data_binding_renderer.Updated(h.binding, weak.Make(h.host), h.e)
+	data_binding_renderer.UpdatedTileCells(h.binding, h.host, h.e, cells)
 	return raw, nil
 }
 func applyTileHistory(cells tilemap.Cells, changes []authoring.TileChange, redo bool) {

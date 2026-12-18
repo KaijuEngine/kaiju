@@ -158,5 +158,24 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity,
 	return nil
 }
 
+// ImportChildren appends authored subtrees while retaining existing bindings
+// and selection. The caller owns the history transaction and its rollback.
+func (m *StageManager) ImportChildren(p *project.Project, parent *StageEntity, children []stages.EntityDescription) error {
+	if err := m.CheckStageReady(); err != nil {
+		return err
+	}
+	models := new(StageImport)
+	for i := range children {
+		e, err := m.importEntity(m.host, p, parent, &children[i], models)
+		if err != nil {
+			return err
+		}
+		if e.StageData.Mesh == nil && e.StageData.Description.Mesh != "" {
+			return fmt.Errorf("mesh unavailable for %s", e.Name())
+		}
+	}
+	return nil
+}
+
 // ResetUnsavedIdentity undoes a failed first save.
 func (m *StageManager) ResetUnsavedIdentity() { m.stageId = ""; m.stageName = "" }

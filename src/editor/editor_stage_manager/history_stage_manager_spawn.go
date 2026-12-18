@@ -15,8 +15,9 @@ type objectSpawnHistory struct {
 
 func (h *objectSpawnHistory) Redo() {
 	defer tracing.NewRegion("objectSpawnHistory.Redo").End()
-	h.e.Activate()
+	// Preview activation callbacks check the entity's deletion state.
 	h.e.isDeleted = false
+	h.e.Activate()
 	if h.e.StageData.ShaderData != nil {
 		h.e.StageData.ShaderData.Activate()
 	}

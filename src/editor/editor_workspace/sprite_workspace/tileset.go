@@ -18,6 +18,7 @@ import (
 const tilesPerPage = 8
 
 type tileEditor struct {
+	terrain      terrainEditor
 	index, meta  int
 	turns        int
 	flipX, flipY bool
@@ -61,6 +62,7 @@ func (w *Workspace) refreshTile() {
 	w.el("tilePagePrev").UI.SetDisabled(start == 0)
 	w.el("tilePageNext").UI.SetDisabled(start+tilesPerPage >= n)
 	w.el("tileSelection").UI.SetVisibility(t != nil)
+	w.refreshTerrain(t)
 	for _, id := range []string{"tileTurn", "tileMirrorX", "tileMirrorY"} {
 		w.el(id).UI.SetVisibility(t != nil)
 	}

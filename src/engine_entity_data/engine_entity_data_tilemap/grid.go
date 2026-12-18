@@ -1,8 +1,9 @@
-// Package engine_entity_data_tilemap binds rectangular tile layers to Stage entities.
+// Package engine_entity_data_tilemap binds projected tile layers to Stage entities.
 package engine_entity_data_tilemap
 
 import (
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"kaijuengine.com/engine"
@@ -15,8 +16,11 @@ import (
 )
 
 type GridEntityData struct {
-	CellSize matrix.Vec2 `default:"1,1" tip:"Width and height of each cell in layer-local units."`
-	Origin   matrix.Vec2 `tip:"Lower left of cell (0,0), relative to each layer."`
+	CellSize    matrix.Vec2 `default:"1,1" tip:"Width and height of each cell in layer-local units."`
+	Origin      matrix.Vec2 `tip:"Lower left of the bounding box of cell (0,0), relative to each layer."`
+	Projection  string      `tip:"Orthogonal (default), isometric, diamond, staggered or hexagonal."`
+	Orientation string      `tip:"Isometric or diamond: right or left. Staggered: rows or columns. Hexagonal: pointy or flat."`
+	Spacing     matrix.Vec2 `tip:"Extra space in each grid pitch. Gaps do not pick a cell."`
 }
 
 type LayerEntityData struct {
@@ -27,6 +31,7 @@ type LayerEntityData struct {
 	Order        int32             `tip:"Order within the sorting layer, from back to front."`
 	Visible      bool              `default:"true" tip:"Display tiles in Stage and the game."`
 	Locked       bool              `tip:"Prevent painting this layer in Stage."`
+	Stream       bool              `tip:"Load visible chunks on demand. Keep distant chunks encoded until needed."`
 }
 
 func init() {
@@ -38,16 +43,36 @@ func GridBindingKey() string  { return pod.QualifiedNameForLayout(GridEntityData
 func LayerBindingKey() string { return pod.QualifiedNameForLayout(LayerEntityData{}) }
 
 func (g GridEntityData) Validate() error {
+	if g.Orientation != "" {
+		valid := false
+		switch g.Projection {
+		case "isometric", "diamond":
+			valid = g.Orientation == "right" || g.Orientation == "left"
+		case "staggered":
+			valid = g.Orientation == "rows" || g.Orientation == "columns"
+		case "hexagonal":
+			valid = g.Orientation == "pointy" || g.Orientation == "flat"
+		}
+		if !valid {
+			return fmt.Errorf("invalid orientation %q for projection %q", g.Orientation, g.Projection)
+		}
+	}
+	switch g.Projection {
+	case "", "orthogonal", "isometric", "diamond", "staggered", "hexagonal":
+	default:
+		return fmt.Errorf("unknown grid projection %q", g.Projection)
+	}
 	for i, s := range g.CellSize {
-		if !(s > 0) || matrix.IsNaN(g.Origin[i]) || matrix.IsInf(matrix.Abs(g.Origin[i])+s*(tilemap.MaxCoordinate+1), 0) {
-			return errors.New("cell size must be positive with finite grid coordinates")
+		if !(s > 0) || !(g.Spacing[i] >= 0) || matrix.IsNaN(g.Origin[i]) || matrix.IsInf(matrix.Abs(g.Origin[i])+(s+g.Spacing[i])*(tilemap.MaxCoordinate+1), 0) {
+			return errors.New("cell size must be positive, spacing nonnegative and grid coordinates finite")
 		}
 	}
 	return nil
 }
 
 func (g GridEntityData) Local(p tilemap.Coord) matrix.Vec2 {
-	return g.Origin.Add(matrix.Vec2{matrix.Float(p.X) * g.CellSize[0], matrix.Float(p.Y) * g.CellSize[1]})
+	x, y := g.position(p)
+	return g.Origin.Add(matrix.Vec2{matrix.Float(x) / 4 * (g.CellSize[0] + g.Spacing[0]), matrix.Float(y) / 4 * (g.CellSize[1] + g.Spacing[1])})
 }
 
 func (g GridEntityData) World(world matrix.Mat4, p tilemap.Coord) matrix.Vec3 {
@@ -55,12 +80,9 @@ func (g GridEntityData) World(world matrix.Mat4, p tilemap.Coord) matrix.Vec3 {
 	return world.TransformPoint(matrix.Vec3{v[0], v[1], 0})
 }
 
-func (g GridEntityData) Cell(local matrix.Vec2) tilemap.Coord {
-	xy, ok := visual2d.CellAt(local, g.Origin, g.CellSize)
-	if !ok {
-		return tilemap.Coord{X: tilemap.MaxCoordinate + 1}
-	}
-	return tilemap.Coord{X: int(xy[0]), Y: int(xy[1])}
+func (g GridEntityData) WorldCenter(world matrix.Mat4, p tilemap.Coord) matrix.Vec3 {
+	v := g.Center(p)
+	return world.TransformPoint(matrix.Vec3{v[0], v[1], 0})
 }
 
 // RayCell intersects the actual layer plane, including its parent transform.

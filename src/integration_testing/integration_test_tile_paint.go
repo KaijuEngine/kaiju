@@ -171,8 +171,6 @@ func integrationTilePaint(host *engine.Host) {
 				verify(0, 8)
 				step(func() { ed.History().Redo() })
 				verify(0, 11)
-				// The remaining exercises are temporary. After six writes and one
-				// cancelled drag, six undos must restore the intended three flowers.
 				gesture := func(tool string, x0, y0, x1, y1 float32) {
 					step(func() {
 						click("tile" + tool)
@@ -181,12 +179,16 @@ func integrationTilePaint(host *engine.Host) {
 					})
 					step(func() { move(x0, y0); host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
 					step(func() {
-						check(tool == "Pick" || v.ToolStrokeActive(), "no active "+tool+" gesture")
+						check(tool == "Pick" || tool == "Connected" || v.ToolStrokeActive(), "no active "+tool+" gesture")
 						move(x1, y1)
 					})
 					step(func() { move(x1, y1); host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
 					step(func() { check(!v.ToolStrokeActive(), "uncommitted "+tool+" gesture") })
 				}
+				checkAdvancedTileBrushes(ctx, handler, ed, host, root, run, step, gesture, click)
+				verify(0, 11)
+				// After six writes and one cancelled drag, six undos must
+				// restore the intended three flowers.
 				gesture("Pick", -1, 0, -1, 0)
 				step(func() {
 					check(el("tileBrush").HasClass("active"), "picker did not return to brush")

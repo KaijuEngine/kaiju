@@ -18,6 +18,7 @@ nav:
     - Sprite Studio: editor/sprite_studio.md
     - Tilesets: editor/sprite_tilesets.md
     - Painting tiles: editor/tile_painting.md
+    - Streaming and navigation: editor/tile_streaming.md
     - Animation: editor/animation.md
     - UI presentation: editor/ui_presentation.md
     - Sprite borders: editor/sprite_borders.md

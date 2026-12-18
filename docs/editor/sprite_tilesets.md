@@ -20,6 +20,34 @@ The preview shows a reference cell the size of the untrimmed region. The cyan ou
 * **Offset X / Y** moves that point from the cell center in source pixels. Positive X moves right and positive Y moves down. For example, a tile with a bottom-center pivot and zero offset rests on the center of the cell.
 * **Flip X** and **Flip Y** mirror the local image about its pivot. Rotation then turns it clockwise in 90° steps. The offset remains fixed.
 
+## Animated tiles
+
+Create a frame clip in **Animate**, then return to **Tileset → Properties**. Use the arrows beside **Clip** to choose an animation or **Static**. The canvas plays the chosen clip. The palette thumbnail keeps the original region so the tile stays recognizable while painting.
+
+The clip supplies the region for each frame. The tile keeps its pivot, offset, transforms, terrain and metadata throughout playback. A layer samples each clip once per simulation tick and updates only resident batches whose frame changed. Tiles sharing a clip stay in sync as chunks load and unload. Hiding the layer pauses its clock. The layer uses the clip's timing, loops and ping-pong settings. It does not dispatch frame events or create attachments for individual cells.
+
+## Terrain rules
+
+Use the **Terrain** tab for tiles that should adapt when their neighbors change. Each tile describes one possible result. Give all variants the same terrain name, such as `grass`. Keep one variant without conditions as a fallback if every layout should work.
+
+1. Select a tile and type the **Terrain** name. Press Enter to apply. Clearing the name removes this tile's conditions and weight.
+2. Click a direction in **Neighbor conditions**. Use **Same**, **Empty**, **Other** or **Any**, or enter an exact terrain name or predicate in **Require**. Directions are relative to the projected grid. For example, an edge can require **N** to be empty. A corner can require both **N** and **E** to be empty. A transition can require **E** to be `water`.
+3. Choose **Use rule** to make a sample layout from the conditions. Click a direction and change **Preview** to test a specific neighbor. Use a name, `same`, `occupied` or leave the field empty. **Clear layout** tests an isolated tile. The canvas shows the winning variant. **Missing rule** leaves the selected tile visible and explains the unmatched layout in the status bar.
+4. Change **Weight** to adjust the relative frequency of equally specific results. For example, weights 3 and 1 give the first variant a 75% chance. **Seed** changes only the sample. The preview uses cell (0, 0) and all eight directions. Use the [Stage brush preview](../engine/automation_tiles.md) to check an actual cell and projection.
+5. Save the palette. In Stage use the terrain brush to place a terrain or erase it. The brush recalculates the entire stroke and its immediate neighbors across chunk boundaries. If any occupied terrain lacks a match, fix the rule or add a fallback before applying. A regular brush places the exact tile you choose.
+
+| Condition | Neighbor required |
+| --- | --- |
+| **Any** or blank | No restriction |
+| `same` | The center tile's terrain |
+| `other` | Another named terrain |
+| `empty` | No tile |
+| `occupied` | Any tile, including one without a terrain |
+| `different` | Anything except the center terrain, including empty space |
+| A terrain name | That specific terrain |
+
+All specified conditions must match. The tile with the most conditions wins. Ties use the weight, stable tile IDs, terrain name, cell coordinates and seed. Reordering the palette or reversing a stroke preserves the result. A pointy hex grid omits N and S. A flat hex grid omits E and W. Rules that require a missing direction cannot match on that grid.
+
 ## Data for game components
 
 **Collision** stores an optional project-defined shape key. It does not generate a collider. Use **Metadata** to record text properties such as `surface` and `stone`. Click **New**, enter the key and value, then click **Set**. Use **Previous** and **Next** to browse keys in alphabetical order. **Remove** deletes the current key.
@@ -46,3 +74,14 @@ kaiju.sprite.save{id=asset.id, revision=asset.revision, tiles=tiles}
 ```
 
 Run the example once for a new ID. A duplicate tile ID or missing region fails validation. Omitting `tiles` keeps the palette. Clearing it requires `tiles={}` and `confirmRemoved=true`. A slice preview returns affected tiles in `preview.tileChanges`, with `removed=true` when the region would disappear.
+
+Optional fields on a tile include `clip` (a clip ID from the same document), `terrain`, `neighbors` and `weight`. For example, `terrain="grass", neighbors={N="same", E="water"}, weight=3` describes a shoreline variant. Omit unrestricted directions. A missing or zero weight defaults to 1. The maximum weight is 1,000,000. Terrain names are case-sensitive and cannot use a predicate from the table.
+
+Use `kaiju.sprite.terrain` to test the saved palette without a Stage or write permission. The result includes `matched`, the chosen `tile` ID and the tied `candidates`. A missing match returns `matched=false` and a diagnostic `message`.
+
+```lua
+return kaiju.sprite.terrain{
+    id="Content/Terrain.sprite", terrain="grass",
+    neighbors={N="same", E="water"}, x=-1, y=3, seed=7
+}
+```

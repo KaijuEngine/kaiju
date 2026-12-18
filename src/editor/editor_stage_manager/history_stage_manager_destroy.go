@@ -34,6 +34,11 @@ func (h *objectDeleteHistory) Redo() {
 
 func (h *objectDeleteHistory) Undo() {
 	defer tracing.NewRegion("objectDeleteHistory.Undo").End()
+	// Activating a parent can synchronously wake its children. Mark the
+	// entire hierarchy live before any preview sees those callbacks.
+	for _, e := range h.entities {
+		e.isDeleted = false
+	}
 	for _, e := range h.entities {
 		e.Activate()
 		if e.StageData.ShaderData != nil {
@@ -43,7 +48,6 @@ func (h *objectDeleteHistory) Undo() {
 			e.StageData.PickingShaderData.Activate()
 		}
 		h.m.OnEntitySpawn.Execute(e)
-		e.isDeleted = false
 		if e.StageData.Bvh != nil {
 			h.m.AddBVH(e)
 		}

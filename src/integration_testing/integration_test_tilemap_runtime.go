@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine_entity_data/content_id"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_tilemap/testdata"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/gpu_types"
@@ -137,6 +138,32 @@ func integrationTilemapRuntime(h *engine.Host) {
 			must(l.Refresh(g, d))
 		case 5:
 			pixel(100, 40, 2)
+		default:
+			// Overlap cells (-1,0) and (0,0) across a chunk boundary.
+			// Only the diamond layout puts the negative column in front.
+			want := 1
+			if g.Projection == "diamond" {
+				want = 0
+			}
+			pixel(80, 40, want)
+		}
+		if step >= 5 && step-4 < len(testdata.Projections) {
+			tc := testdata.Projections[step-4]
+			g.Projection, g.Orientation = tc.Projection, tc.Orientation
+			g.Origin = matrix.Vec2{-.25, -.25}
+			g.Origin = g.Origin.Subtract(g.Center(tilemap.Coord{X: -1}).Scale(.5))
+			d.Visible = true
+			d.Cells = `[{"x":-1,"y":0,"tile":"tred"},{"x":0,"y":0,"tile":"tgreen"},{"x":96,"y":0,"tile":"tred"}]`
+			must(l.Refresh(g, d))
+			inView := 0
+			for _, draw := range l.Drawings() {
+				box := draw.Mesh.Bounds().Transform(e.Transform.WorldMatrix())
+				if box.IntersectsFrustum(cam.Frustum()) {
+					inView++
+				}
+			}
+			check(len(l.Drawings()) == 3 && inView == 2, tc)
+		} else if step >= 5 {
 			ed.cleanup()
 			fmt.Println("tilemap-runtime passed")
 			os.Exit(0)

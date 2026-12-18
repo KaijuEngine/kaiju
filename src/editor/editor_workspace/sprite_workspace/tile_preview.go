@@ -51,12 +51,17 @@ func tileRect(r v.Region) image.Rectangle {
 
 func (w *Workspace) paintTile(dst *image.RGBA) {
 	c, s := &w.view, &w.tiles
-	region := w.tileRegion()
+	base := w.tileRegion()
+	region := base
 	tile := v.Tile{Pivot: region.Pivot}
 	if t := s.selected(&w.doc); t != nil {
 		tile = *t
+		if s.terrain.preview.ID != "" {
+			tile = s.terrain.preview
+			region, _ = w.doc.Region(tile.Region)
+		}
 	}
-	center := matrix.Vec2FromArray(region.Size).Scale(.5)
+	center := matrix.Vec2FromArray(base.Size).Scale(.5)
 	trim := matrix.Vec2FromArray(region.Trim)
 	corner := func(p matrix.Vec2) matrix.Vec2 {
 		return c.screen(center.Add(tile.Point(p, s.turns, s.flipX, s.flipY)))
@@ -64,7 +69,7 @@ func (w *Workspace) paintTile(dst *image.RGBA) {
 	a := corner(trim)
 	b := corner(trim.Add(matrix.Vec2{matrix.Float(region.Source[2]), matrix.Float(region.Source[3])}))
 	area := image.Rect(pixel(a[0]), pixel(a[1]), pixel(b[0]), pixel(b[1]))
-	cell := c.box(matrix.Vec4i{0, 0, region.Size[0], region.Size[1]})
+	cell := c.box(matrix.Vec4i{0, 0, base.Size[0], base.Size[1]})
 	checkerboard(dst, cell)
 	src := tileImage{w.source, tileRect(region), s.turns, s.flipX, s.flipY}
 	draw.NearestNeighbor.Scale(dst, area, src, src.Bounds(), draw.Over, nil)

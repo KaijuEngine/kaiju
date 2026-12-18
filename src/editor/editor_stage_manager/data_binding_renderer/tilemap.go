@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/events"
+	"kaijuengine.com/engine/systems/tilemap"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 )
 
@@ -22,6 +23,51 @@ type tilePreview struct {
 }
 
 var stageTiles = make(layerRenderer)
+var isolatedTile = map[*editor_stage_manager.StageManager]*editor_stage_manager.StageEntity{}
+
+// TileStats reports the actual editor preview. A Stage without a prepared
+// renderer has no resident pages.
+func TileStats(e *editor_stage_manager.StageEntity) grid.StreamStats {
+	if p := stageTiles[e]; p != nil {
+		return p.layer.Stats()
+	}
+	return grid.StreamStats{}
+}
+
+func TileResident(e *editor_stage_manager.StageEntity, key tilemap.Coord) bool {
+	if p := stageTiles[e]; p != nil {
+		return p.layer.Resident(key)
+	}
+	return false
+}
+
+// IsolateTileLayer affects tile previews only. Preserve ordinary sprites,
+// Stage visibility flags and any user-authored locks.
+func IsolateTileLayer(m *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity) {
+	if isolatedTile[m] == target {
+		return
+	}
+	if target == nil {
+		delete(isolatedTile, m)
+	} else {
+		isolatedTile[m] = target
+	}
+	for e, p := range stageTiles {
+		if p.manager == m {
+			p.layer.SetIsolatedOut(target != nil && target != e)
+			p.sync(e)
+		}
+	}
+}
+
+func (p *tilePreview) detach(e *editor_stage_manager.StageEntity) {
+	p.manager.OnEntityChangedParent.Remove(p.reparent)
+	p.clear(e)
+	delete(stageTiles, e)
+	if isolatedTile[p.manager] == e {
+		IsolateTileLayer(p.manager, nil)
+	}
+}
 
 func init() {
 	AddRenderer(grid.GridBindingKey(), gridRenderer{})
@@ -89,7 +135,7 @@ func (p *tilePreview) clear(e *editor_stage_manager.StageEntity) {
 }
 func (p *tilePreview) sync(e *editor_stage_manager.StageEntity) {
 	p.layer.SyncVisibility()
-	if p.layer.Settings().Visible {
+	if p.layer.Visible() {
 		p.manager.SetSpritePreview(e, p.layer.Drawings())
 	} else {
 		p.manager.SetSpritePreview(e, nil)
@@ -101,6 +147,10 @@ func (r layerRenderer) Attached(h *engine.Host, m *editor_stage_manager.StageMan
 	}
 	p := &tilePreview{manager: m, binding: d, layer: grid.NewLayer(h, &e.Entity, e.StageData.Description.Id)}
 	r[e] = p
+	p.layer.DrawingsChanged = func() { p.sync(e) }
+	if selected := isolatedTile[m]; selected != nil && selected != e {
+		p.layer.SetIsolatedOut(true)
+	}
 	p.activate = e.OnActivate.Add(func() { p.sync(e) })
 	p.deactivate = e.OnDeactivate.Add(p.layer.SyncVisibility)
 	p.reparent = m.OnEntityChangedParent.Add(func(child *editor_stage_manager.StageEntity) {
@@ -109,9 +159,7 @@ func (r layerRenderer) Attached(h *engine.Host, m *editor_stage_manager.StageMan
 		}
 	})
 	p.destroy = e.OnDestroy.Add(func() {
-		m.OnEntityChangedParent.Remove(p.reparent)
-		p.clear(e)
-		delete(r, e)
+		p.detach(e)
 	})
 	r.Update(h, e, d)
 }
@@ -120,9 +168,7 @@ func (r layerRenderer) Detatched(_ *engine.Host, _ *editor_stage_manager.StageMa
 		e.OnActivate.Remove(p.activate)
 		e.OnDeactivate.Remove(p.deactivate)
 		e.OnDestroy.Remove(p.destroy)
-		p.manager.OnEntityChangedParent.Remove(p.reparent)
-		p.clear(e)
-		delete(r, e)
+		p.detach(e)
 	}
 }
 func (layerRenderer) Show(*engine.Host, *editor_stage_manager.StageEntity, *entity_data_binding.EntityDataEntry) {
@@ -146,6 +192,18 @@ func (r layerRenderer) Update(_ *engine.Host, e *editor_stage_manager.StageEntit
 		return
 	}
 	p.sync(e)
+}
+
+// UpdatedTileCells receives the painter's existing validated cell map.
+// Avoid re-reading the sheet and decoding the full Stage JSON per stroke.
+func UpdatedTileCells(d *entity_data_binding.EntityDataEntry, h *engine.Host, e *editor_stage_manager.StageEntity, cells tilemap.Cells) {
+	p := stageTiles[e]
+	if p == nil || p.binding != d {
+		return
+	}
+	if err := p.layer.ReplaceCells(cells); err != nil {
+		stageTiles.Update(h, e, d)
+	}
 }
 
 func ReloadTiles(h *engine.Host, id string) {

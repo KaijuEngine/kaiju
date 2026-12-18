@@ -33,7 +33,7 @@ type tilePaintUI struct {
 	previews               map[string][]*document.Element
 }
 
-var tileButtons = []string{"Brush", "Erase", "Pick", "Fill", "Rectangle", "Select", "Move", "Duplicate", "Copy", "Paste", "Rotate", "FlipX", "FlipY", "Edit"}
+var tileButtons = []string{"Brush", "Erase", "Pick", "Fill", "Rectangle", "Select", "Move", "Duplicate", "Copy", "Paste", "Rotate", "FlipX", "FlipY", "Edit", "More", "Settings", "Back", "CloseSettings", "Line", "Ellipse", "Connected", "Replace", "Pattern", "Scatter", "Terrain", "TerrainErase", "Clear", "Entity", "Convert", "Chunks", "Solo", "Save", "Load", "Forget"}
 
 func (s *tilePaintUI) init(w *StageWorkspace) {
 	s.controls, _ = w.detailsDoc.GetElementById("tileLayerTools")
@@ -200,6 +200,7 @@ func (t *tilePainter) mount() {
 	}
 	// A region request renders every thumbnail on this sheet.
 	w.ed.ContentPreviewer().GeneratePreviews([]string{owner})
+	t.setupBrushOptions()
 	t.syncPalette()
 	w.Host.RunAfterFrames(2, func() {
 		if s.active == t {
@@ -226,6 +227,7 @@ func (t *tilePainter) StopViewportTool() {
 	w := t.w
 	s, c := &w.tileUI, &w.contentUI
 	t.clearGhost()
+	t.stopStreaming()
 	s.overlay.Hide()
 	s.active = nil
 	s.previews = nil
@@ -251,7 +253,7 @@ func (t *tilePainter) syncPalette() {
 	c := &t.w.contentUI
 	brush := t.state.brush
 	for _, name := range tileButtons {
-		selected := strings.ToLower(name) == brush.Tool || name == "FlipX" && brush.FlipX || name == "FlipY" && brush.FlipY
+		selected := strings.EqualFold(name, brush.Tool) || name == "FlipX" && brush.FlipX || name == "FlipY" && brush.FlipY
 		node := c.element("tile" + name)
 		if selected {
 			c.doc.SetElementClassesWithoutApply(node, "active")
@@ -270,6 +272,7 @@ func (t *tilePainter) syncPalette() {
 		}
 		c.doc.SetElementClassesWithoutApply(choice, classes...)
 	}
+	t.syncStreamingButtons()
 	c.doc.ApplySubtreeStyles(c.element("tilePalette"))
 	t.clearGhost()
 	t.status("")
@@ -305,7 +308,11 @@ func (t *tilePainter) choose(tile visual2d.Tile, extend bool) {
 		b.Stamp = []tilemap.Cell{{Tile: tile.ID}}
 	}
 	b.Rotation, b.FlipX, b.FlipY = 0, false, false
-	b.Tool = "brush"
+	switch b.Tool {
+	case "pattern", "scatter", "terrain", "line", "ellipse", "entity", "replace":
+	default:
+		b.Tool = "brush"
+	}
 	t.syncPalette()
 }
 
@@ -338,8 +345,14 @@ func (t *tilePainter) action(action string) {
 	s := &t.w.tileUI
 	state := &t.state
 	b := &state.brush
-	if (action == "fill" || action == "rectangle") && (len(b.Stamp) != 1 || b.Stamp[0].Coord() != (tilemap.Coord{})) {
-		t.status("Choose a single tile for fill or rectangle")
+	if action == "terrainerase" {
+		action = "terrainErase"
+	}
+	if t.optionAction(action) {
+		return
+	}
+	if (action == "fill" || action == "rectangle" || action == "replace" || action == "ellipse" || action == "terrain") && (len(b.Stamp) != 1 || b.Stamp[0].Coord() != (tilemap.Coord{})) {
+		t.status("Choose a single tile for " + action)
 		return
 	}
 	switch action {
@@ -361,13 +374,13 @@ func (t *tilePainter) action(action string) {
 			return
 		}
 		*b = candidate
-	case "move", "duplicate", "copy", "fill":
+	case "move", "duplicate", "copy", "fill", "replace":
 		if !state.selected {
 			t.status("Select a bounded region first")
 			return
 		}
-		if action != "fill" {
-			cells, err := authoring.CopyTiles(t.cells, state.from, state.to)
+		if action != "fill" && action != "replace" {
+			cells, err := authoring.CopyTileSelection(t.cells, state.from, state.to, state.mask)
 			if err != nil {
 				t.status(err.Error())
 				return

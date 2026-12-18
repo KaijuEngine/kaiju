@@ -11,6 +11,9 @@
 	gap: 3px; padding: 0 6px; background-color: var(--header);
 }
 .tileTools button, .tileHeading { flex: none; white-space: nowrap; }
+.tileTools select, .tileTools input { flex: none; width: 124px; height: 24px; font-size: 12px; }
+.tileTools span { flex: none; font-size: 12px; }
+#tileDensity, #tileSeed { width: 56px; }
 .tileHeading { font-weight: bold; color: var(--text); padding-right: 6px; }
 .tileTools button { padding: 2px 6px; font-size: 12px; height: 24px; }
 .tileTools button.active, .tileChoice.active { background-color: var(--selected); color: white; }

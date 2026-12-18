@@ -36,6 +36,9 @@ func tileOperation(b *batch, name string, a Args) (any, error) {
 	var params struct {
 		ID string `json:"id"`
 		tilePoint
+		Seed     int             `json:"seed"`
+		Density  int             `json:"density"`
+		Template string          `json:"template"`
 		Tool     string          `json:"tool"`
 		Tile     string          `json:"tile"`
 		Path     []tilePoint     `json:"path"`
@@ -58,21 +61,28 @@ func tileOperation(b *batch, name string, a Args) (any, error) {
 	if params.Tool == "" {
 		params.Tool = "brush"
 	}
+	if _, explicit := a["density"]; explicit && (params.Density < 1 || params.Density > 100) {
+		return nil, errors.New("scatter density must be 1 to 100")
+	}
 	if err := checkTileArgs(name, params.Tool, a); err != nil {
 		return nil, err
 	}
 	switch name {
-	case "stage.tile":
+	case "stage.tile", "stage.connected_tiles":
 		p, err := params.tilePoint.coord()
 		if err != nil {
 			return nil, err
+		}
+		if name == "stage.connected_tiles" {
+			return b.doc.ConnectedTileSelection(params.ID, p)
 		}
 		return b.doc.InspectTile(params.ID, p)
 	case "stage.tiles":
 		return b.doc.TileSummary(params.ID)
 	}
 	edit := authoring.TileEdit{Tool: params.Tool, Rotation: params.Rotation, FlipX: params.FlipX, FlipY: params.FlipY}
-	if name == "stage.copy_tiles" || edit.Tool == "fill" || edit.Tool == "rectangle" || edit.Tool == "duplicate" || edit.Tool == "move" {
+	edit.Seed, edit.Density, edit.Template = params.Seed, params.Density, params.Template
+	if name == "stage.copy_tiles" || boundedBrush(edit.Tool) {
 		if edit.From, err = params.From.coord(); err != nil {
 			return nil, fmt.Errorf("from: %w", err)
 		}
@@ -114,6 +124,14 @@ func tileOperation(b *batch, name string, a Args) (any, error) {
 	return b.doc.EditTiles(params.ID, edit, name == "stage.preview_tiles")
 }
 
+func boundedBrush(tool string) bool {
+	switch tool {
+	case "fill", "rectangle", "move", "duplicate", "ellipse", "replace", "line", "pattern", "scatter", "clear":
+		return true
+	}
+	return false
+}
+
 // Reject fields that would otherwise be silently discarded. In particular,
 // an eraser has a one-cell footprint and never consumes a supplied stamp.
 func checkTileArgs(name, tool string, a Args) error {
@@ -123,7 +141,7 @@ func checkTileArgs(name, tool string, a Args) error {
 		}
 		allowed := false
 		switch name {
-		case "stage.tile":
+		case "stage.tile", "stage.connected_tiles":
 			allowed = key == "x" || key == "y"
 		case "stage.copy_tiles":
 			allowed = key == "from" || key == "to"
@@ -132,13 +150,21 @@ func checkTileArgs(name, tool string, a Args) error {
 			case "tool":
 				allowed = true
 			case "path", "x", "y":
-				allowed = tool != "rectangle"
+				allowed = !boundedBrush(tool) || tool == "fill" || tool == "replace" || tool == "move" || tool == "duplicate"
 			case "from", "to":
-				allowed = tool == "fill" || tool == "rectangle" || tool == "move" || tool == "duplicate"
-			case "tile", "stamp":
-				allowed = tool != "erase" && tool != "move" && tool != "duplicate"
+				allowed = boundedBrush(tool)
+			case "seed":
+				allowed = tool == "scatter" || tool == "terrain" || tool == "terrainErase"
+			case "density":
+				allowed = tool == "scatter"
+			case "template":
+				allowed = tool == "entity"
+			case "stamp":
+				allowed = tool == "brush" || tool == "line" || tool == "pattern" || tool == "scatter" || tool == "paste" || tool == "entity" && a["template"] == nil || tool == "rectangle" || tool == "ellipse" || tool == "fill" || tool == "replace"
+			case "tile":
+				allowed = tool != "erase" && tool != "move" && tool != "duplicate" && tool != "clear" && tool != "terrainErase" && tool != "convert" && a["template"] == nil
 			case "rotation", "flipX", "flipY":
-				allowed = tool != "erase"
+				allowed = tool != "erase" && tool != "clear" && tool != "terrain" && tool != "terrainErase" && tool != "convert" && a["template"] == nil
 			}
 		}
 		if !allowed {

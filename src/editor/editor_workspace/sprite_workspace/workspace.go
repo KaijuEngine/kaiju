@@ -55,7 +55,8 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"command": w.command, "editField": w.editField, "selectRegion": w.selectRegion,
 		"borderAction": w.borderAction, "layerAction": w.layerAction,
 		"clipAction": w.clipAction, "clipDrag": w.clipDrag, "clipDrop": w.clipDrop,
-		"tileAction": w.tileAction,
+		"tileAction":    w.tileAction,
+		"terrainAction": w.terrainAction,
 	})
 	if err != nil {
 		return err

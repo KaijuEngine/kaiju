@@ -26,7 +26,8 @@ button { padding:0 7px; }
 #canvas.tiling { height:calc(100% - var(--bar) - 106px); }
 #tileStrip { width:100%; height:106px; background-color:var(--header); }
 #tilePalette { width:100%; height:calc(106px - var(--bar)); }
-#tileRange,#tileSource { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#tileRange,#tileSource,#tileClip,#ruleMatch { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#tileRuleFields button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #clipStrip { width:100%; height:72px; padding:4px 8px; background-color:var(--header); }
 #clipFrames button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #clipTime { flex:1; min-width:0; color:var(--subtle); }
@@ -96,8 +97,11 @@ button { padding:0 7px; }
   <div class="row"><button id="tileNew" onclick="tileAction" title="Add the selected region as a new tile">+ Selected</button><button id="tileAll" onclick="tileAction" title="Add one tile per unused region">+ All unused</button></div>
   <div id="tileSelection" style="width:100%;">
    <div id="tileHeading" class="propertyHeading">Tile</div>
+   <div class="row"><button id="tileInfo" onclick="terrainAction">Properties</button><button id="tileRules" onclick="terrainAction">Terrain</button></div>
+   <div id="tileInfoFields" style="width:100%;">
    <div class="row"><span>Name</span><input type="text" id="tileName" onsubmit="tileAction"/></div>
    <div class="row"><span>Region</span><div id="tileSource">Region</div></div>
+   <div class="row"><span>Clip</span><div id="tileClip">Static</div><button id="tileClipPrev" onclick="terrainAction" title="Previous animation clip" style="flex:0;min-width:26px;">&lt;</button><button id="tileClipNext" onclick="terrainAction" title="Next animation clip" style="flex:0;min-width:26px;">&gt;</button></div>
    <div class="row"><button id="tileBind" onclick="tileAction" title="Change the source of this tile without changing its ID">Use selection</button><button id="tileDelete" onclick="tileAction">Remove tile</button></div>
    <div class="row"><span>Offset X / Y</span><input id="tileDX" type="text" onsubmit="tileAction"/><input id="tileDY" type="text" onsubmit="tileAction"/></div>
    <div class="row"><span>Pivot X / Y</span><input id="tilePX" type="text" onsubmit="tileAction"/><input id="tilePY" type="text" onsubmit="tileAction"/></div>
@@ -110,6 +114,22 @@ button { padding:0 7px; }
    <div class="row"><span>Key</span><input id="tileKey" type="text" placeholder="Key"/></div>
    <div class="row"><span>Value</span><input id="tileValue" type="text" placeholder="Text" onsubmit="tileAction"/></div>
    <div class="row"><button id="tileMetaSet" onclick="tileAction">Set</button><button id="tileMetaDelete" onclick="tileAction">Remove</button></div>
+   </div>
+   <div id="tileRuleFields" style="width:100%;">
+    <div class="row"><span>Terrain</span><input id="ruleTerrain" type="text" placeholder="Name or blank" onsubmit="terrainAction"/></div>
+    <div class="row"><span>Weight</span><input id="ruleWeight" type="text" title="Relative likelihood among equally specific matches" onsubmit="terrainAction"/></div>
+    <div class="propertyHeading">Neighbor conditions</div>
+    <div class="row"><button id="ruleDirNW" onclick="terrainAction">NW</button><button id="ruleDirN" onclick="terrainAction">N</button><button id="ruleDirNE" onclick="terrainAction">NE</button></div>
+    <div class="row"><button id="ruleDirW" onclick="terrainAction">W</button><button id="ruleCenter" disabled="disabled">Tile</button><button id="ruleDirE" onclick="terrainAction">E</button></div>
+    <div class="row"><button id="ruleDirSW" onclick="terrainAction">SW</button><button id="ruleDirS" onclick="terrainAction">S</button><button id="ruleDirSE" onclick="terrainAction">SE</button></div>
+    <div class="row"><span id="ruleLabel">Require N</span><input id="ruleCondition" type="text" title="Named terrain, same, other, occupied, empty, different or blank" placeholder="Any or terrain" onsubmit="terrainAction"/></div>
+    <div class="row"><button id="ruleAny" onclick="terrainAction">Any</button><button id="ruleSame" onclick="terrainAction">Same</button><button id="ruleEmpty" onclick="terrainAction">Empty</button><button id="ruleOther" onclick="terrainAction">Other</button></div>
+    <div class="propertyHeading">Preview layout</div>
+    <div class="row"><span id="sampleLabel">Neighbor N</span><input id="sampleValue" type="text" placeholder="Empty" title="Enter a terrain, same, occupied, or blank for empty" onsubmit="terrainAction"/></div>
+    <div class="row"><span>Seed</span><input id="sampleSeed" type="text" onsubmit="terrainAction"/></div>
+    <div class="row"><button id="sampleRule" onclick="terrainAction">Use rule</button><button id="sampleClear" onclick="terrainAction">Clear layout</button></div>
+    <div class="row"><span>Match</span><div id="ruleMatch">None</div></div>
+   </div>
   </div>
  </div>
  <div id="clipFields" style="width:100%;">

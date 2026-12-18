@@ -56,6 +56,17 @@ func TestSpriteAuthoringSession(t *testing.T) {
  assert(sp.sample{id=asset.id,clip="glow",time=.33}.frame==1)`)
 	reject(open+`sp.sample{id=asset.id,clip="unknown"}`, "unknown sprite clip")
 	reject(open+`sp.save{id=asset.id,revision=asset.revision,clips={}}`, "confirmRemoved")
+	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,tiles={{id="lamp",name="Lamp",region=d.regions[1].id,clip="glow",terrain="lights",neighbors={N="same",SW="water"},weight=3}}}`)
+	run(t, h, open+`assert(d.tiles[1].clip=="glow" and d.tiles[1].neighbors.N=="same" and d.tiles[1].weight==3)
+ local q={id=asset.id,terrain="lights",neighbors={N="same",SW="water"},seed=11,x=-4,y=2}
+ local m=sp.terrain(q)
+ assert(m.matched and m.tile=="lamp" and m.candidates[1]=="lamp")
+ q.neighbors.N="empty"
+ m=sp.terrain(q)
+ assert(not m.matched and string.find(m.message,"lights"))`)
+	reject(open+`sp.terrain{id=asset.id,terrain="lights",neighbors={bad="water"}}`, "direction")
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,clips={},confirmRemoved=true}`, "missing clip")
+	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,tiles={},confirmRemoved=true}`)
 	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,clips={},confirmRemoved=true}`)
 	run(t, h, open+`assert(d.clips==nil or #d.clips==0)`)
 	const saveTile = `local tile={id="stone",region=d.regions[1].id,name="Stone",pivot={2,2},offset={1,-1},

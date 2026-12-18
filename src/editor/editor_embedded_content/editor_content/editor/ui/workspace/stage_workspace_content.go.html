@@ -33,8 +33,10 @@
 		</div>
 		<div id="shelfEmpty">No matching assets</div>
 		<div id="tilePalette">
-			<div class="tileTools">
+			<div id="tileMain" class="tileTools">
 				<span class="tileHeading">Tile Palette</span>
+				<button id="tileMore" title="Shapes, terrain, entity painting and streaming">More</button>
+				<button id="tileSettings" title="Brush presets, seed, density and entity templates">Presets</button>
 				<button id="tileBrush" title="Paint the current tile or stamp (B)">Brush</button>
 				<button id="tileErase" title="Erase cells along a stroke (E)">Erase</button>
 				<button id="tilePick" title="Pick a tile and its orientation from the layer (I)">Pick</button>
@@ -49,6 +51,33 @@
 				<button id="tileFlipX" title="Flip horizontally (X)">Flip X</button>
 				<button id="tileFlipY" title="Flip vertically (Y)">Flip Y</button>
 				<button id="tileEdit" title="Edit the selected tile in Sprite Studio">Edit tile</button>
+			</div>
+			<div id="tileAdvanced" class="tileTools">
+				<button id="tileBack">Back</button>
+				<button id="tileLine" title="Drag a straight stroke">Line</button>
+				<button id="tileEllipse" title="Drag a filled ellipse">Ellipse</button>
+				<button id="tileConnected" title="Click a connected group of matching tiles">Connected</button>
+				<button id="tileReplace" title="Select an area, then click the tile to replace">Replace</button>
+				<button id="tilePattern" title="Repeat a stamp within a rectangle">Pattern</button>
+				<button id="tileScatter" title="Scatter from the stamp using seed and density in Presets">Scatter</button>
+				<button id="tileTerrain" title="Paint the selected terrain and update its neighbors">Terrain</button>
+				<button id="tileTerrainErase" title="Remove terrain and update neighboring tiles">Trim</button>
+				<button id="tileClear" title="Drag to clear a rectangle">Clear</button>
+				<button id="tileEntity" title="Place sprites or the template chosen in Presets">Entity</button>
+				<button id="tileConvert" title="Turn an occupied cell into an editable sprite">Convert</button>
+				<button id="tileChunks" title="Show chunk boundaries">Chunks</button>
+				<button id="tileSolo" title="Isolate this layer">Solo</button>
+			</div>
+			<div id="tileOptions" class="tileTools">
+				<button id="tileCloseSettings">Back</button>
+				<select id="tileSaved" title="Saved brushes for this tileset"></select>
+				<button id="tileLoad">Load</button>
+				<input type="text" id="tileName" placeholder="Brush name" />
+				<button id="tileSave" title="Save or update this named brush">Save</button>
+				<button id="tileForget" title="Delete the selected brush preset">Delete</button>
+				<span>Seed</span><input id="tileSeed" type="text" />
+				<span>Density %</span><input id="tileDensity" type="text" />
+				<select id="tileSource" title="Entity brush source"></select>
 			</div>
 			<div id="tileChoices">
 				<div id="tileTemplate" class="tileChoice">

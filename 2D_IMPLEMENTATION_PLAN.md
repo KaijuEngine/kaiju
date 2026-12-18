@@ -283,23 +283,36 @@ Stage Details moved the grid from X = 0 to 1 and back, saving and reopening each
 
 ### 6A · Terrain and brushes · Needs 5B, 5C
 
-- [ ] **6A.1** Author neighbor rules for corners, edges and transitions, with deterministic weighted variants, previews and missing-rule diagnostics.
-- [ ] **6A.2** Add line, ellipse, replace, connected selection, pattern, scatter and reusable brush presets. Add animated tiles using 4A clips.
-- [ ] **6A.3** Place ordinary Stage entities with brushes and convert individual cells to editable entities while preserving appearance and transforms.
+- [x] **6A.1** Author neighbor rules for corners, edges and transitions, with deterministic weighted variants, previews and missing-rule diagnostics.
+- [x] **6A.2** Add line, ellipse, replace, connected selection, pattern, scatter and reusable brush presets. Add animated tiles using 4A clips.
+- [x] **6A.3** Place ordinary Stage entities with brushes and convert individual cells to editable entities while preserving appearance and transforms.
 
 ### 6B · Grid projections · Needs 5A
 
-- [ ] **6B.1** Implement shared forward and inverse conversions for isometric, staggered, diamond and hexagonal layouts, including configurable spacing and orientation.
-- [ ] **6B.2** Verify picking, painting, neighbors, sorting, culling, runtime queries and automation against identical coordinate fixtures.
+- [x] **6B.1** Implement shared forward and inverse conversions for isometric, staggered, diamond and hexagonal layouts, including configurable spacing and orientation.
+- [x] **6B.2** Verify picking, painting, neighbors, sorting, culling, runtime queries and automation against identical coordinate fixtures.
 
 ### 6C · Large worlds · Needs 5A
 
-- [ ] **6C.1** Add on-demand chunk loading, streaming, boundary visualization, large-region edits, layer isolation and navigation metadata.
-- [ ] **6C.2** Measure incremental rebuilds, dirty neighbor updates and memory use across chunk boundaries.
+- [x] **6C.1** Add on-demand chunk loading, streaming, boundary visualization, large-region edits, layer isolation and navigation metadata.
+- [x] **6C.2** Measure incremental rebuilds, dirty neighbor updates and memory use across chunk boundaries.
 
 ### Phase acceptance
 
-- [ ] **Gate 6** — Paint and reopen orthogonal, isometric and hexagonal scenes. Verify terrain transitions, seeded variations and streamed edits.
+- [x] **Gate 6** — Paint and reopen orthogonal, isometric and hexagonal scenes. Verify terrain transitions, seeded variations and streamed edits.
+
+#### Phase 6 evidence
+
+All 25 affected packages passed the tagged regression run, including automation discovery, SDK export, archives and rendering. Advanced tools remain in [Paint Tiles](docs/editor/tile_painting.md) under **More** and **Presets**. Brushes are saved per project and tileset in `.kaiju/tile-brushes.json`. [Sprite Studio](docs/editor/sprite_tilesets.md) owns terrain rules and references existing frame clips.
+
+- Live Vulkan test `sprite-terrain` verified transition previews, missing rules, weighted variants, undo, redo, save, reopen and restore. A tile stepped from green to orange while keeping its mesh. Animated cells share the layer clock. Events and attachments remain on sprites.
+- [Shared coordinate fixtures](src/engine_entity_data/engine_entity_data_tilemap/testdata/projections.go) covered nine orientation and layout combinations, including negative addresses. Projection tests and `tilemap-runtime` verified picking, neighbor sets, cell centers, sorting and culling in the editor, game driver and [automation](docs/engine/automation_tiles.md).
+- [Live brush tests](src/integration_testing/integration_test_tile_advanced.go) exercised shapes, connected selection, replace, pattern, saved scatter presets, clear, entity placement and conversion. The captures before conversion, after conversion and after redo were byte-identical. Template placement preserved child hierarchies in both Lua sessions. The restored five-entity `Content/Tiles.stage` passed validation and Play checks in `.cache/scene2d-950867926/Tiles/`.
+- `tile-streaming` loaded 3 of 259 chunks, rebuilt two affected meshes at a terrain boundary and rebuilt none for a distant edit. Camera and parent movement revealed the edit. The 260 occupied cells used 2,080 bytes of packed records. Resident mesh payload varied from 0 to 1,824 bytes in this fixture. [Streaming measurements](docs/editor/tile_streaming.md) exclude allocator overhead. Stage reads the complete file at startup, then expands compact in-memory records on demand. Paint mode retains a full editable cell map.
+
+[Gate 6](src/integration_testing/scene2d_world_tiles_test.go) created separate disposable Orthogonal, Isometric and Hexagonal projects with `Content/Meadow.png`, `Content/Meadow.sprite` and a Stage named for each projection. Painting water updated the adjoining shore, undo and redo restored it, and a seeded repaint changed zero cells. A distant edit survived save and reopen, then was restored and reopened again. The blank projects, live Stages and saved files validated with no issues. Each Stage had three entities, three components and **0/0** editable/total project materials. No authoring exceptions.
+
+The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogonal, **0.00367** for isometric and **0.00465** for hexagonal in both runs. Local captures are in `.cache/scene2d-3529662382/` under each projection, including `terrain.png`, `check-preview.png` and `check/marsh.png`.
 
 ## Phase 7 — Physics, collision and interaction
 

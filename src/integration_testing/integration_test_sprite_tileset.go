@@ -22,9 +22,12 @@ import (
 	"kaijuengine.com/engine/ui/markup/document"
 )
 
-func init() { tests["sprite-tileset"] = testSpriteTileset }
+func init() {
+	tests["sprite-tileset"] = func(h *engine.Host) { testSpriteTileset(h, false) }
+	tests["sprite-terrain"] = func(h *engine.Host) { testSpriteTileset(h, true) }
+}
 
-func testSpriteTileset(host *engine.Host) {
+func testSpriteTileset(host *engine.Host, terrain bool) {
 	root := automationEditorFixture()
 	ed, w, closeEditor, err := editor.IntegrationSpriteEditor(host, root)
 	if err != nil {
@@ -118,6 +121,89 @@ func testSpriteTileset(host *engine.Host) {
 	}
 
 	var selected string
+	if terrain {
+		label := func(id string) string { return el(id).InnerLabel().Text() }
+		host.RunAfterFrames(3, func() {
+			open("Content/Terrain.png", "")
+			click("sheet")
+			click("apply")
+			click("animate")
+			click("clipNew")
+			submit("clipName", "Ripple")
+			submit("frameMS", "10")
+			el("entries").Children[2].UI.ExecuteEvent(ui.EventTypeClick)
+			click("frameAppend")
+			submit("frameMS", "500")
+			click("animate")
+			click("tileset")
+			click("tileAll")
+			// Use a different thumbnail from both animated poses so that
+			// the paused first frame also exercises a real batch update.
+			el("entries").Children[3].UI.ExecuteEvent(ui.EventTypeClick)
+			click("tileBind")
+			click("tileClipNext")
+			check(label("tileClip") == "Ripple", "clip selection")
+			click("tileRules")
+			submit("ruleTerrain", "shore")
+			click("ruleSame")
+			check(label("ruleMatch") == "Missing rule" && strings.Contains(label("status"), "no occupied neighbors"), "missing-rule diagnostic "+label("status"))
+			click("ruleDirE")
+			submit("ruleCondition", "sand")
+			click("sampleRule")
+			check(label("ruleMatch") == "Region 1", "layout preview "+label("ruleMatch"))
+			submit("ruleWeight", "4")
+			click("undo")
+			check(field("ruleWeight") == "1", "undo variant weight")
+			click("redo")
+			check(field("ruleWeight") == "4", "redo variant weight")
+			click("save")
+			d := read()
+			selected = d.Tiles[0].ID
+			check(d.Tiles[0].Clip == d.Clips[0].ID && d.Tiles[0].Weight == 4, "clip or weight lost")
+			check(d.Tiles[0].Region == d.Regions[2].ID, "expected blue thumbnail")
+			check(d.Clips[0].Frames[0].Region == d.Regions[0].ID && d.Clips[0].Frames[1].Region == d.Regions[1].ID, "green and orange regions expected")
+			back()
+		})
+		host.RunAfterFrames(9, func() {
+			open(dest, "tile:"+selected)
+			check(label("tileClip") == "Ripple", "clip reopen")
+			click("tileRules")
+			check(field("ruleWeight") == "4" && field("ruleCondition") == "same", "reopen rules")
+			click("ruleDirE")
+			check(field("ruleCondition") == "sand", "transition lost")
+			submit("sampleValue", "sand")
+			click("ruleDirN")
+			submit("sampleValue", "same")
+			check(label("ruleMatch") == "Region 1", "preview layout did not match")
+		})
+		host.RunAfterFrames(16, func() {
+			img, err := captureScreenshotImage(host)
+			must(err)
+			must(os.MkdirAll(".cache", 0755))
+			must(writeScreenshotImage(img, ".cache/sprite-terrain.png"))
+			submit("ruleWeight", "1")
+			click("tileInfo")
+			click("tileClipPrev")
+			check(label("tileClip") == "Static", "unlink clip")
+			click("tileClipNext")
+			click("save")
+			back()
+		})
+		host.RunAfterFrames(21, func() {
+			open(dest, "tile:"+selected)
+			click("tileRules")
+			check(field("ruleWeight") == "1" && label("tileClip") == "Ripple", "restore weight and clip")
+			back()
+			project, err := authoring.Open(root, "")
+			must(err)
+			report, err := project.ValidateProject(context.Background())
+			must(err)
+			check(report.Valid && report.Materials == 0, fmt.Sprintf("validation %+v", report))
+			project.Close()
+			testTileClipFrames(host, ed, read(), cleanup)
+		})
+		return
+	}
 	host.RunAfterFrames(3, func() {
 		open("Content/Terrain.png", "")
 		click("sheet")

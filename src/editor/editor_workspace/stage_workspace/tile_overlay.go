@@ -45,7 +45,11 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 	c := &t.w.tileUI.overlay
 	c.Begin(t.w.Host, v, v.ViewportSize())
 	defer c.End()
-	if t.state.selected {
+	if t.state.mask != nil && len(t.state.mask) <= 512 {
+		for _, p := range tilemap.Sorted(t.state.mask) {
+			t.outline(v, p, p, matrix.Color{1, .78, .13, 1})
+		}
+	} else if t.state.selected {
 		t.outline(v, t.state.from, t.state.to, matrix.Color{1, .78, .13, 1})
 	}
 	at, ok := t.cursor(v)
@@ -68,14 +72,15 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 	from := at
 	color := matrix.Color{.2, .9, 1, 1}
 	tool := t.state.brush.Tool
-	if t.gesture != nil && (tool == "select" || tool == "rectangle") {
+	if t.gesture != nil && (tool == "select" || tool == "rectangle" || tool == "clear" || tool == "ellipse" || tool == "pattern" || tool == "scatter") {
 		from = t.gesture.edit.From
 	}
 	if tool == "erase" {
 		color = matrix.Color{1, .25, .26, 1}
 	}
 	t.outline(v, from, at, color)
-	if tool == "pick" || tool == "select" || tool == "erase" {
+	t.paintChunks(v, at)
+	if tool == "pick" || tool == "select" || tool == "erase" || tool == "clear" || tool == "connected" || tool == "convert" || tool == "entity" && t.state.brush.Template != "" {
 		return
 	}
 	if t.ghost.ShaderData != nil && t.ghostCell == at {
@@ -101,7 +106,14 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 func (t *tilePainter) previewCells(at tilemap.Coord) tilemap.Cells {
 	const maxPreview = 4096
 	preview := t.state.begin(at)
-	if t.gesture != nil && (preview.Tool == "brush" || preview.Tool == "rectangle") {
+	if preview.Tool == "terrain" || preview.Tool == "terrainErase" {
+		if t.gesture != nil {
+			preview = t.gesture.edit
+			extendTilePath(&preview, at)
+		}
+		return t.terrainGhost(preview)
+	}
+	if t.gesture != nil && (preview.Tool == "brush" || preview.Tool == "rectangle" || preview.Tool == "ellipse" || preview.Tool == "line" || preview.Tool == "pattern" || preview.Tool == "scatter") {
 		drag := t.gesture.edit
 		extendTilePath(&drag, at)
 		if previewFits(drag, maxPreview) {
@@ -112,7 +124,7 @@ func (t *tilePainter) previewCells(at tilemap.Coord) tilemap.Cells {
 		}
 	}
 	if preview.Tool == "move" || preview.Tool == "duplicate" {
-		stamp, err := authoring.CopyTiles(t.cells, preview.From, preview.To)
+		stamp, err := authoring.CopyTileSelection(t.cells, preview.From, preview.To, preview.Mask)
 		if err != nil {
 			return nil
 		}
@@ -131,7 +143,7 @@ func (t *tilePainter) previewCells(at tilemap.Coord) tilemap.Cells {
 
 func previewFits(b authoring.TileEdit, limit int) bool {
 	distance := func(a, b int) int { return max(a, b) - min(a, b) }
-	if b.Tool == "rectangle" {
+	if b.Tool == "rectangle" || b.Tool == "line" || b.Tool == "ellipse" || b.Tool == "pattern" || b.Tool == "scatter" {
 		return distance(b.From.Y, b.To.Y)+1 <= limit/(distance(b.From.X, b.To.X)+1)
 	}
 	n := 1
@@ -146,16 +158,14 @@ func previewFits(b authoring.TileEdit, limit int) bool {
 }
 
 func (t *tilePainter) outline(v *editor_stage_view.StageView, a, b tilemap.Coord, color matrix.Color) {
-	x, y := min(a.X, b.X), min(a.Y, b.Y)
-	r, u := max(a.X, b.X)+1, max(a.Y, b.Y)+1
-	corners := [4]tilemap.Coord{{X: x, Y: y}, {X: r, Y: y}, {X: r, Y: u}, {X: x, Y: u}}
-	var points [4]matrix.Vec2
+	corners := t.grid.Outline(a, b)
+	points := make([]matrix.Vec2, len(corners))
 	camera := v.Camera().Camera()
 	world := t.e.Transform.WorldMatrix()
 	size := v.ViewportSize()
 	projection := camera.Projection()
 	for i, corner := range corners {
-		p, ok := matrix.Mat4ToScreenSpace(t.grid.World(world, corner), camera.View(), projection, matrix.Vec4{0, 0, size[0], size[1]})
+		p, ok := matrix.Mat4ToScreenSpace(world.TransformPoint(matrix.Vec3{corner[0], corner[1], 0}), camera.View(), projection, matrix.Vec4{0, 0, size[0], size[1]})
 		if !ok {
 			return
 		}
@@ -165,6 +175,6 @@ func (t *tilePainter) outline(v *editor_stage_view.StageView, a, b tilemap.Coord
 		points[i] = p.AsVec2()
 	}
 	for i, p := range points {
-		t.w.tileUI.overlay.Line(p, points[(i+1)%4], t.w.Host.Window.ScalePixels(2), color)
+		t.w.tileUI.overlay.Line(p, points[(i+1)%len(points)], t.w.Host.Window.ScalePixels(2), color)
 	}
 }

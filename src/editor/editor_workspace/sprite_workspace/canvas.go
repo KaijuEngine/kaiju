@@ -87,6 +87,8 @@ func (w *Workspace) Update(dt float64) {
 	}
 	if w.mode == "animate" {
 		w.updateClip(dt)
+	} else if w.mode == "tileset" {
+		w.updateTileClip(dt)
 	}
 	r := w.doc.Regions[w.index]
 	if k.KeyDown(hid.KeyboardKeyEscape) && !w.IsFocusedOnInput() {

@@ -9,6 +9,7 @@ import (
 	"maps"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/matrix"
 )
@@ -27,6 +28,9 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Clips                                          []visual2d.FrameClip
 		Tiles                                          []visual2d.Tile
 		Clip                                           string
+		Terrain                                        string
+		Neighbors                                      map[string]string
+		X, Y, Seed                                     int
 		Time                                           float64
 		PixelsPerUnit                                  *matrix.Float
 		ConfirmRemoved                                 bool
@@ -50,7 +54,7 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	creating := opts.ID == ""
 	var e *authoring.SpriteEditor
 	if creating {
-		if name == "sprite.open" || name == "sprite.sample" || opts.Texture == "" || opts.Path == "" {
+		if name == "sprite.open" || name == "sprite.sample" || name == "sprite.terrain" || opts.Texture == "" || opts.Path == "" {
 			return nil, errors.New("provide a sprite id or create with texture and path")
 		}
 		e, err = authoring.NewSprite(b.doc.Files, b.doc.Cache, opts.Texture, opts.Path)
@@ -67,6 +71,9 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	result := Args{"id": doc.ContentID, "path": e.Path(), "document": doc, "revision": e.Revision(), "size": e.Size()}
 	if name == "sprite.open" {
 		return result, nil
+	}
+	if name == "sprite.terrain" {
+		return authoring.PreviewTerrain(doc, opts.Terrain, opts.Neighbors, tilemap.Coord{X: opts.X, Y: opts.Y}, opts.Seed)
 	}
 	if name == "sprite.sample" {
 		if opts.Time < 0 {

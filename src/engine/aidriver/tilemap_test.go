@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_tilemap/testdata"
 	"kaijuengine.com/matrix"
 )
 
@@ -38,5 +39,21 @@ func TestTileInspectionEmptyLayer(t *testing.T) {
 	info = tileInfo(e, l, nil)
 	if info["grid"] != parent.Id() || info["count"] != 0 || info["visible"] != false || info["locked"] != true || info["localMin"] != nil {
 		t.Fatal(info)
+	}
+	// A cold page can be inspected without scheduling or creating a GPU mesh.
+	for _, tc := range testdata.Projections {
+		g := grid.GridEntityData{Projection: tc.Projection, Orientation: tc.Orientation, CellSize: matrix.Vec2{4, 2}, Origin: matrix.Vec2{-2, -1}, Spacing: matrix.Vec2{2, 2}}
+		if err := l.Refresh(g, grid.LayerEntityData{Tileset: "sheet", Stream: true, Cells: `[{"x":-1,"y":3,"tile":"grass"}]`}); err != nil {
+			t.Fatal(err)
+		}
+		info := tileInfo(e, l, &testdata.Address)
+		want := matrix.Vec3{tc.Center[0] + 10, tc.Center[1] + 7, 1}
+		if info["occupied"] != true || info["center"] != want || len(info["corners"].([]matrix.Vec3)) != tc.Edges || len(info["neighbors"].([]tilemap.Coord)) != tc.Edges || info["navigation"].(tilemap.Navigation).Cost != 1 {
+			t.Fatal(tc, info)
+		}
+		info = tileInfo(e, l, nil)
+		if info["projection"] != tc.Projection || info["orientation"] != tc.Orientation || info["spacing"] != g.Spacing || info["count"] != 1 || info["stream"] != true || info["stats"] == nil {
+			t.Fatal(tc, info)
+		}
 	}
 }

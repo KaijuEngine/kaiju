@@ -9,7 +9,6 @@ import (
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
-	"kaijuengine.com/matrix"
 )
 
 func tileComponent(e *entity, kind string) (*stages.EntityDataBinding, error) {
@@ -141,14 +140,15 @@ func (d *Document) InspectTile(id string, p tilemap.Coord) (map[string]any, erro
 	if err != nil {
 		return nil, err
 	}
-	local := s.grid.Local(p)
-	center := local.Add(s.grid.CellSize.Scale(.5))
 	world := l.transform().WorldMatrix()
 	cell, ok := s.cells[p]
-	info := args{"id": l.id(), "x": p.X, "y": p.Y, "occupied": ok, "chunk": p.Chunk(), "origin": world.TransformPoint(matrix.Vec3{local[0], local[1], 0}), "center": world.TransformPoint(matrix.Vec3{center[0], center[1], 0})}
+	info := args{"id": l.id(), "x": p.X, "y": p.Y, "occupied": ok, "chunk": p.Chunk(),
+		"origin": s.grid.World(world, p), "center": s.grid.WorldCenter(world, p),
+		"corners": s.grid.WorldCorners(world, p), "neighbors": s.grid.Neighbors(p)}
 	if ok {
 		tile, _ := s.doc.Tile(cell.Tile)
 		info["cell"], info["tile"] = cell, tile
+		info["navigation"] = tilemap.NavigationFor(tile)
 	}
 	return info, nil
 }
@@ -160,6 +160,7 @@ func (d *Document) TileSummary(id string) (map[string]any, error) {
 	}
 	info := args{"id": l.id(), "grid": l.parent.id(), "count": len(s.cells), "cellSize": s.grid.CellSize, "origin": s.grid.Origin, "tileset": s.settings.Tileset,
 		"visible": s.settings.Visible, "locked": s.settings.Locked || l.get().Locked || l.parent.get().Locked, "sortingLayer": s.settings.SortingLayer, "layerName": s.settings.LayerName, "order": s.settings.Order}
+	info["projection"], info["orientation"], info["spacing"], info["stream"] = s.grid.ProjectionName(), s.grid.Orientation, s.grid.Spacing, s.settings.Stream
 	if lo, hi, ok := s.grid.Bounds(s.doc, s.cells); ok {
 		info["localMin"], info["localMax"] = lo, hi
 	}
@@ -174,6 +175,22 @@ func (d *Document) CopyTiles(id string, from, to tilemap.Coord) ([]tilemap.Cell,
 	return CopyTiles(s.cells, from, to)
 }
 
+func (d *Document) ConnectedTileSelection(id string, p tilemap.Coord) (map[string]any, error) {
+	_, s, err := d.tileLayerAt(id)
+	if err != nil {
+		return nil, err
+	}
+	mask, lo, hi, err := ConnectedTiles(s.cells, s.grid, p)
+	if err != nil {
+		return nil, err
+	}
+	stamp, err := CopyTileSelection(s.cells, lo, hi, mask)
+	if err != nil {
+		return nil, err
+	}
+	return args{"from": lo, "to": hi, "stamp": stamp, "count": len(mask)}, nil
+}
+
 // EditTiles works on decoded values and commits a single field only after
 // validating the entire stroke. A preview never touches the Stage.
 func (d *Document) EditTiles(id string, edit TileEdit, preview bool) (map[string]any, error) {
@@ -181,13 +198,31 @@ func (d *Document) EditTiles(id string, edit TileEdit, preview bool) (map[string
 	if err != nil {
 		return nil, err
 	}
-	if l.get().Locked || l.parent.get().Locked || s.settings.Locked {
-		return nil, errors.New("unlock the grid and layer before painting")
+	if err = s.editable(l); err != nil {
+		return nil, err
 	}
-	if !s.settings.Visible {
-		return nil, errors.New("show the layer before painting")
+	if edit.Tool == "entity" || edit.Tool == "convert" {
+		created, changes, err := d.TileEntities(l.id(), edit, preview)
+		if err != nil {
+			return nil, err
+		}
+		ids := make([]string, 0, len(created))
+		if !preview {
+			for _, e := range created {
+				ids = append(ids, e.Id)
+			}
+		}
+		return args{"id": l.id(), "count": len(s.cells) - len(changes), "changed": len(changes), "placed": len(created), "entities": ids}, nil
 	}
-	changes, err := PaintTiles(s.cells, s.doc, edit)
+	if preview && (edit.Tool == "terrain" || edit.Tool == "terrainErase") {
+		pending, issues, err := TerrainStroke(s.cells, s.doc, edit, s.grid)
+		if err != nil {
+			return nil, err
+		}
+		changes := applyTileDelta(s.cells, pending)
+		return args{"id": l.id(), "count": len(s.cells), "changed": len(changes), "issues": issues, "valid": len(issues) == 0}, nil
+	}
+	changes, err := PaintGrid(s.cells, s.doc, edit, s.grid)
 	if err != nil {
 		return nil, err
 	}

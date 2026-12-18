@@ -31,6 +31,30 @@ Choose a thumbnail. Hover in the viewport to preview the stamp and inspect the c
 
 To create a two-dimensional stamp, use **Select → Copy → Paste**. For example, select a cluster of flowers, copy it, then place several rotated copies around the map. Each click has its own undo entry.
 
+## Advanced brushes
+
+Choose **More** in the palette. **Back** returns to the usual controls without changing the active brush. The status line shows the current tool. Pick a tile or make a stamp before choosing a tool.
+
+| Tool | Gesture |
+| --- | --- |
+| Line | Drag between two endpoints to stamp along the line in grid coordinates. |
+| Ellipse | Drag opposite corners of a box to fill an ellipse with one tile. |
+| Connected | Click an occupied cell to select matching tiles that share an edge. Copy, Move, Duplicate and Replace respect holes in the selection. |
+| Replace | Select a region, choose a tile, then click a cell inside the selection. All occurrences of that cell's tile change, including disconnected ones. |
+| Pattern | Drag a box to repeat the current stamp. Empty places in the stamp leave earlier artwork intact. |
+| Scatter | Drag a box to distribute tiles from the stamp. Choose seed and density under **Presets**. Adjacent strokes with the same seed agree at their boundaries. |
+| Terrain and Trim | Select a [terrain tile](sprite_tilesets.md), then paint or remove cells. The preview includes affected neighbors. A missing rule blocks the entire stroke and identifies the affected coordinate. |
+| Clear | Drag a rectangle to remove occupied cells in one undoable edit. |
+| Entity | Paint individually editable Sprite Renderer children from the stamp. Choose a template under **Presets** to place one instance per visited cell instead. |
+| Convert | Click one occupied cell to replace it with a Sprite Renderer child, including its pivot, offset, orientation, clip and sorting settings. |
+| Chunks and Solo | Inspect [streaming boundaries and navigation](tile_streaming.md) or isolate this layer. Leaving the tool restores the other layers. |
+
+Entities inherit the layer's transform. Select the new object in the hierarchy after leaving Paint Tiles to move it freely or attach components. Moving a painted entity does not change any cells. A single brush stroke can place up to 1,024 entities.
+
+## Save a brush
+
+Choose **Presets**, enter a name and click **Save**. Saving under the same name updates that brush. Choose the name in the list and click **Load** to restore the stamp, tool, orientation, seed, density and entity source. **Delete** removes the selected preset. Each tileset has its own list in the project's local `.kaiju/tile-brushes.json`. Presets stay out of the game archive.
+
 ## Edit the source
 
 Choose **Edit tile** to open the selected entry in [Sprite Studio](sprite_studio.md). With a multi-tile stamp this opens the first tile. Save changes there, then use **Return** to restore the Stage selection, camera, brush and palette. A removed tile or newly prohibited orientation can prevent restoring that brush. Run **File → Validate authoring** after changing tile definitions.

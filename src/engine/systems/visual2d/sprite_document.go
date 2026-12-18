@@ -89,7 +89,7 @@ func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 	if err := validateClips(d.Clips, seen); err != nil {
 		return err
 	}
-	if err := validateTiles(d.Tiles, seen); err != nil {
+	if err := d.validateTiles(seen); err != nil {
 		return err
 	}
 	if d.Artwork != nil {

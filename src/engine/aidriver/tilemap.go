@@ -10,7 +10,6 @@ import (
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/tilemap"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
-	"kaijuengine.com/matrix"
 )
 
 func (b *batch) inspectTiles(h *engine.Host, name string, data []byte) (any, error) {
@@ -58,33 +57,39 @@ func tileInfo(e *engine.Entity, l *grid.Layer, p *tilemap.Coord) session.Args {
 	g, world := l.Grid(), e.Transform.WorldMatrix()
 	if p != nil {
 		c, ok := l.Cell(*p)
-		center := g.Local(*p).Add(g.CellSize.Scale(.5))
-		info := session.Args{"id": e.Id(), "x": p.X, "y": p.Y, "occupied": ok, "chunk": p.Chunk(), "origin": g.World(world, *p), "center": world.TransformPoint(matrix.Vec3{center[0], center[1], 0})}
+		info := session.Args{"id": e.Id(), "x": p.X, "y": p.Y, "occupied": ok, "chunk": p.Chunk(),
+			"origin": g.World(world, *p), "center": g.WorldCenter(world, *p),
+			"corners": g.WorldCorners(world, *p), "neighbors": g.Neighbors(*p)}
 		if ok {
 			info["cell"] = c
-			info["tile"], _ = l.Tile(c.Tile)
+			tile, _ := l.Tile(c.Tile)
+			info["tile"], info["navigation"] = tile, tilemap.NavigationFor(tile)
 		}
 		return info
 	}
-	d := l.Settings()
-	cells := l.Cells()
-	groups := cells.Chunks()
-	chunks := make([]session.Args, 0, len(groups))
-	info := session.Args{"id": e.Id(), "count": len(cells), "cellSize": g.CellSize, "origin": g.Origin, "tileset": d.Tileset, "visible": d.Visible, "locked": d.Locked, "sortingLayer": d.SortingLayer, "order": d.Order, "layerName": d.LayerName}
+	d, pages := l.Summary()
+	chunks := make([]session.Args, 0, len(pages))
+	info := session.Args{"id": e.Id(), "cellSize": g.CellSize, "origin": g.Origin, "tileset": d.Tileset, "visible": d.Visible, "locked": d.Locked, "sortingLayer": d.SortingLayer, "order": d.Order, "layerName": d.LayerName}
+	info["projection"], info["orientation"], info["spacing"], info["stream"] = g.ProjectionName(), g.Orientation, g.Spacing, d.Stream
+	info["stats"] = l.Stats()
 	if e.Parent != nil {
 		info["grid"] = e.Parent.Id()
 	}
-	for _, key := range tilemap.Sorted(groups) {
-		lo, hi, ok := l.Bounds(groups[key])
-		if !ok {
-			continue
+	var bounds geometry.AABB
+	count := 0
+	for i, page := range pages {
+		if i == 0 {
+			bounds = page.Bounds
+		} else {
+			bounds = geometry.AABBUnion(bounds, page.Bounds)
 		}
-		box := geometry.AABBFromMinMax(matrix.Vec3{lo[0], lo[1], 0}, matrix.Vec3{hi[0], hi[1], 0}).Transform(world)
-		chunks = append(chunks, session.Args{"x": key.X, "y": key.Y, "count": len(groups[key]), "min": box.Min(), "max": box.Max()})
+		count += page.Count
+		box := page.Bounds.Transform(world)
+		chunks = append(chunks, session.Args{"x": page.Coord.X, "y": page.Coord.Y, "count": page.Count, "resident": page.Resident, "min": box.Min(), "max": box.Max()})
 	}
-	if lo, hi, ok := l.Bounds(cells); ok {
-		info["localMin"], info["localMax"] = lo, hi
+	if count > 0 {
+		info["localMin"], info["localMax"] = bounds.Min().AsVec2(), bounds.Max().AsVec2()
 	}
-	info["chunks"] = chunks
+	info["chunks"], info["count"] = chunks, count
 	return info
 }

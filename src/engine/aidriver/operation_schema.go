@@ -98,10 +98,12 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []session.Field{id, req("x", "integer"), req("y", "integer")}
 		d.ResultFields = []session.Field{id, req("x", "integer"), req("y", "integer"), req("occupied", "boolean"), req("origin", "number[]"), req("center", "number[]"), req("chunk", "table"), opt("cell", "table"), opt("tile", "table")}
 		d.Example = `return kaiju.game.tile{id="Ground",x=-1,y=0}`
+		d.ResultFields = append(d.ResultFields, req("corners", "table[]"), req("neighbors", "table[]"), opt("navigation", "table"))
 	case "game.tiles":
 		d.Parameters = []session.Field{id}
 		d.ResultFields = []session.Field{id, req("grid", "string"), req("tileset", "string"), req("count", "integer"), req("cellSize", "number[]"), req("origin", "number[]"), req("visible", "boolean"), req("locked", "boolean"), req("sortingLayer", "integer"), req("layerName", "string"), req("order", "integer"), req("chunks", "table[]"), opt("localMin", "number[]"), opt("localMax", "number[]")}
 		d.Example = `return kaiju.game.tiles{id="Ground"}`
+		d.ResultFields = append(d.ResultFields, req("projection", "string"), req("orientation", "string"), req("spacing", "number[]"), req("stream", "boolean"), req("stats", "table"))
 	case "game.seek":
 		d.Parameters = []session.Field{id, req("time", "number"), animationKind}
 		d.Example = `return kaiju.game.seek{id="Player",time=0.5}`

@@ -14,6 +14,11 @@ func TestTileRoundTripAndValidation(t *testing.T) {
 	}
 	size := matrix.Vec2i{128, 64}
 	d.Tiles = []Tile{{ID: "arch", Name: "Stone arch", Region: "idle", Offset: matrix.Vec2{2, -4}, Pivot: matrix.Vec2{16, 8}, AllowRotate: true, AllowFlipY: true, Metadata: map[string]string{"surface": "stone"}, Collision: "ledge"}}
+	d.Clips = []FrameClip{{ID: "loop", Name: "Loop", FPS: 8, Frames: []ClipFrame{{Region: "idle", Hold: 1}}}}
+	d.Tiles[0].Terrain = "castle"
+	d.Tiles[0].Neighbors = map[string]string{"SW": "sand", "N": "same"}
+	d.Tiles[0].Weight = 7
+	d.Tiles[0].Clip = "loop"
 	b, err := d.RuntimeBytes(size)
 	if err != nil {
 		t.Fatal(err)
@@ -36,6 +41,10 @@ func TestTileRoundTripAndValidation(t *testing.T) {
 		t.Fatal(p)
 	}
 	clone := disk.Clone()
+	clone.Tiles[0].Neighbors["N"] = "empty"
+	if disk.Tiles[0].Neighbors["N"] != "same" {
+		t.Fatal("shared neighbor rules")
+	}
 	clone.Tiles[0].Metadata["surface"] = "sand"
 	if disk.Tiles[0].Metadata["surface"] != "stone" {
 		t.Fatal("clone shared mutable metadata")
@@ -46,6 +55,12 @@ func TestTileRoundTripAndValidation(t *testing.T) {
 		func(t *Tile) { t.Region = "missing" },
 		func(t *Tile) { t.Collision = "path/file" },
 		func(t *Tile) { t.Metadata[""] = "empty" },
+		func(t *Tile) { t.Neighbors["R"] = "same" },
+		func(t *Tile) { t.Neighbors["E"] = "" },
+		func(t *Tile) { t.Terrain = "same" },
+		func(t *Tile) { t.Terrain = "" },
+		func(t *Tile) { t.Weight = -1 },
+		func(t *Tile) { t.Clip = "missing" },
 	} {
 		copy := d.Clone()
 		edit(&copy.Tiles[0])

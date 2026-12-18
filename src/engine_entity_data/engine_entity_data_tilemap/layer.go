@@ -7,6 +7,7 @@ import (
 	"reflect"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/systems/visual2d/sprite"
@@ -51,17 +52,24 @@ type chunk struct {
 	draw  rendering.Drawing
 }
 
-// Layer owns only disposable meshes. The entity owns all transforms.
+// Layer keeps compact logical pages separate from resident drawing batches.
 type Layer struct {
-	host     *engine.Host
-	entity   *engine.Entity
-	id       string
-	chunks   map[tilemap.Coord]chunk
-	grid     GridEntityData
-	settings LayerEntityData
-	doc      visual2d.SpriteDocument
-	rows     bool
-	edited   bool
+	host                           *engine.Host
+	entity                         *engine.Entity
+	id                             string
+	chunks                         map[tilemap.Coord]chunk
+	grid                           GridEntityData
+	settings                       LayerEntityData
+	doc                            visual2d.SpriteDocument
+	pages                          map[tilemap.Coord]*chunkPage
+	counts                         StreamStats
+	animation                      tileAnimation
+	isolated, streaming, scheduled bool
+	lastView                       streamView
+	views                          []rendering.RenderViewFrame
+	planes                         []geometry.Frustum
+	// DrawingsChanged lets an editor refresh pick geometry after streaming.
+	DrawingsChanged func()
 }
 
 func NewLayer(h *engine.Host, e *engine.Entity, id string) *Layer {
@@ -73,31 +81,36 @@ func (l *Layer) Bounds(cells tilemap.Cells) (matrix.Vec2, matrix.Vec2, bool) {
 	return l.grid.Bounds(l.doc, cells)
 }
 func (l *Layer) Settings() LayerEntityData {
-	if l.edited {
-		l.settings.Cells, _ = l.Cells().Encode()
-		l.edited = false
+	d := l.settings
+	if d.Cells == "" && len(l.pages) > 0 {
+		d.Cells, _ = l.Cells().Encode()
 	}
-	return l.settings
+	return d
 }
 
 // A lower row in the chunk to the right may overlap a higher row to
 // the left. Use row strips for palettes that can overhang on both axes.
 // The storage and inspection grid always remains 32 by 32.
 func (g GridEntityData) needsRows(doc visual2d.SpriteDocument) bool {
+	if g.Projection != "" && g.Projection != "orthogonal" {
+		return true
+	}
 	var over [2]bool
 	for _, t := range doc.Tiles {
-		r, _ := doc.Region(t.Region)
-		var extent matrix.Vec2
-		for i := range 2 {
-			a := matrix.Float(r.Trim[i]) - t.Pivot[i]
-			extent[i] = max(matrix.Abs(a), matrix.Abs(a+matrix.Float(r.Source[i+2])))
-		}
-		if t.AllowRotate {
-			radius := max(extent[0], extent[1])
-			extent = matrix.Vec2{radius, radius}
-		}
-		for i := range 2 {
-			over[i] = over[i] || matrix.Abs(t.Offset[i])+extent[i] > g.CellSize[i]*doc.PixelsPerUnit/2
+		for _, id := range doc.TileRegions(t) {
+			r, _ := doc.Region(id)
+			var extent matrix.Vec2
+			for i := range 2 {
+				a := matrix.Float(r.Trim[i]) - t.Pivot[i]
+				extent[i] = max(matrix.Abs(a), matrix.Abs(a+matrix.Float(r.Source[i+2])))
+			}
+			if t.AllowRotate {
+				radius := max(extent[0], extent[1])
+				extent = matrix.Vec2{radius, radius}
+			}
+			for i := range 2 {
+				over[i] = over[i] || matrix.Abs(t.Offset[i])+extent[i] > g.CellSize[i]*doc.PixelsPerUnit/2
+			}
 		}
 	}
 	return over[0] && over[1]
@@ -110,17 +123,15 @@ func batchKey(p tilemap.Coord, rows bool) tilemap.Coord {
 	}
 	return key
 }
-func (l *Layer) Cell(p tilemap.Coord) (tilemap.Cell, bool) {
-	c, ok := l.chunks[batchKey(p, l.rows)].cells[p]
-	return c, ok
-}
 func (l *Layer) Tile(id string) (visual2d.Tile, bool) { return l.doc.Tile(id) }
-func (l *Layer) Cells() tilemap.Cells {
-	out := make(tilemap.Cells)
-	for _, c := range l.chunks {
-		maps.Copy(out, c.cells)
-	}
-	return out
+
+func (l *Layer) Visible() bool {
+	return l.settings.Visible && !l.isolated && l.entity.IsActive()
+}
+
+func (l *Layer) SetIsolatedOut(hidden bool) {
+	l.isolated = hidden
+	l.SyncVisibility()
 }
 
 func (l *Layer) Drawings() []rendering.Drawing {
@@ -132,6 +143,13 @@ func (l *Layer) Drawings() []rendering.Drawing {
 }
 
 func (l *Layer) Close() {
+	l.stopTileAnimations()
+	l.streaming = false
+	l.pages = nil
+	l.settings = LayerEntityData{}
+	l.doc = visual2d.SpriteDocument{}
+	l.counts = StreamStats{}
+	l.lastView = streamView{}
 	for _, c := range l.chunks {
 		sprite.ReleaseDrawing(l.host, c.draw)
 	}
@@ -140,7 +158,7 @@ func (l *Layer) Close() {
 
 func (l *Layer) SyncVisibility() {
 	for _, c := range l.chunks {
-		if l.settings.Visible && l.entity.IsActive() {
+		if l.Visible() {
 			c.draw.ShaderData.Activate()
 		} else {
 			c.draw.ShaderData.Deactivate()
@@ -158,40 +176,18 @@ func (l *Layer) Refresh(g GridEntityData, d LayerEntityData) error {
 	if err != nil {
 		return err
 	}
-	reuse := g == l.grid && d.Tileset == l.settings.Tileset && reflect.DeepEqual(l.doc, doc) && d.DrawOrder("", tilemap.Coord{}) == l.settings.DrawOrder("", tilemap.Coord{})
-	rows := g.needsRows(doc)
-	next := make(map[tilemap.Coord]tilemap.Cells)
-	for p, c := range cells {
-		key := batchKey(p, rows)
-		if next[key] == nil {
-			next[key] = make(tilemap.Cells)
-		}
-		next[key][p] = c
+	reuse := g == l.grid && d.Tileset == l.settings.Tileset && reflect.DeepEqual(l.doc, doc) && g.DrawOrder(d, "", tilemap.Coord{}) == g.DrawOrder(l.settings, "", tilemap.Coord{})
+	if d.Stream {
+		d.Cells = ""
 	}
-	changed := make(map[tilemap.Coord]chunk)
-	for key, group := range next {
-		if reuse && maps.Equal(group, l.chunks[key].cells) {
-			continue
-		}
-		draw, err := g.draw(l.host, l.entity, d.DrawOrder(l.id, key), doc, group, matrix.ColorWhite())
-		if err != nil {
-			for _, c := range changed {
-				sprite.ReleaseDrawing(l.host, c.draw)
-			}
-			return err
-		}
-		changed[key] = chunk{group, draw}
+	pages := packPages(cells, doc)
+	if err := l.reconcile(pages, g, d, doc, reuse, l.view(d)); err != nil {
+		return err
 	}
-	for key, c := range l.chunks {
-		if _, ok := next[key]; !ok {
-			sprite.ReleaseDrawing(l.host, c.draw)
-			delete(l.chunks, key)
-		}
-	}
-	l.settings, l.grid, l.doc = d, g, doc
-	l.rows, l.edited = rows, false
-	for key, c := range changed {
-		l.replace(key, c)
+	l.streaming = d.Stream
+	if l.streaming && !l.scheduled {
+		l.scheduled = true
+		l.host.RunBeforeRender(l.beforeRender)
 	}
 	l.SyncVisibility()
 	return nil
@@ -199,6 +195,7 @@ func (l *Layer) Refresh(g GridEntityData, d LayerEntityData) error {
 
 func (l *Layer) replace(key tilemap.Coord, c chunk) {
 	if old, ok := l.chunks[key]; ok {
+		l.untrackAnimations(key)
 		sprite.ReleaseDrawing(l.host, old.draw)
 	}
 	if len(c.cells) == 0 {
@@ -206,45 +203,80 @@ func (l *Layer) replace(key tilemap.Coord, c chunk) {
 		return
 	}
 	l.chunks[key] = c
-	if !l.settings.Visible || !l.entity.IsActive() {
+	l.trackAnimations(key)
+	if !l.Visible() {
 		c.draw.ShaderData.Deactivate()
 	}
 	l.host.Drawings.AddDrawing(c.draw)
 }
 
-func (l *Layer) SetCell(c tilemap.Cell) error { return l.edit(c.Coord(), &c) }
-func (l *Layer) Erase(p tilemap.Coord) error  { return l.edit(p, nil) }
-
-func (l *Layer) edit(p tilemap.Coord, value *tilemap.Cell) error {
-	if !p.Valid() {
-		return errors.New("tile coordinates out of range")
-	}
-	old, ok := l.Cell(p)
-	if (value == nil && !ok) || (value != nil && ok && old == *value) {
-		return nil
-	}
-	key := batchKey(p, l.rows)
-	cells := maps.Clone(l.chunks[key].cells)
-	if cells == nil {
-		cells = make(tilemap.Cells)
-	}
-	if value == nil {
-		delete(cells, p)
-	} else {
-		cells[p] = *value
+// ReplaceCells accepts a complete, already decoded selection of authored
+// cells. Retain identical pages and only regenerate changed resident batches.
+func (l *Layer) ReplaceCells(cells tilemap.Cells) error {
+	if l.pages == nil {
+		return errors.New("uninitialized tile layer")
 	}
 	if err := cells.Validate(l.doc); err != nil {
 		return err
 	}
-	c := chunk{cells: cells}
-	if len(cells) != 0 {
-		draw, err := l.grid.draw(l.host, l.entity, l.settings.DrawOrder(l.id, key), l.doc, cells, matrix.ColorWhite())
-		if err != nil {
-			return err
-		}
-		c.draw = draw
+	d := l.settings
+	d.Cells = ""
+	return l.reconcile(packPages(cells, l.doc), l.grid, d, l.doc, true, l.view(d))
+}
+
+func (l *Layer) SetCell(c tilemap.Cell) error {
+	if c.Tile == "" {
+		return errors.New("tile ID required")
 	}
-	l.replace(key, c)
-	l.edited = true
-	return nil
+	return l.SetCells(tilemap.Cells{c.Coord(): c})
+}
+
+func (l *Layer) Erase(p tilemap.Coord) error {
+	return l.SetCells(tilemap.Cells{p: {X: p.X, Y: p.Y}})
+}
+
+// SetCells applies one sparse change set atomically. An empty tile ID clears
+// a cell. Only touched pages are decoded, even for offscreen edits.
+func (l *Layer) SetCells(changes tilemap.Cells) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	if l.pages == nil {
+		return errors.New("uninitialized tile layer")
+	}
+	// Validate additions before applying any deletion. Keep the common
+	// paint-only case allocation free here.
+	paint := changes
+	var hasDeletes bool
+	for p, c := range changes {
+		if !p.Valid() || p != c.Coord() {
+			return errors.New("invalid tile coordinate")
+		}
+		if c.Tile == "" {
+			if !hasDeletes {
+				paint = maps.Clone(changes)
+				hasDeletes = true
+			}
+			delete(paint, p)
+		}
+	}
+	if err := paint.Validate(l.doc); err != nil {
+		return err
+	}
+	next := maps.Clone(l.pages)
+	for key, patch := range packPages(changes, l.doc) {
+		var before []packedCell
+		if old := l.pages[key]; old != nil {
+			before = old.records
+		}
+		patch.records = mergeRecords(before, patch.records)
+		if len(patch.records) == 0 {
+			delete(next, key)
+		} else {
+			next[key] = patch
+		}
+	}
+	d := l.settings
+	d.Cells = ""
+	return l.reconcile(next, l.grid, d, l.doc, true, l.view(d))
 }

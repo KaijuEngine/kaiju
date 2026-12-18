@@ -80,8 +80,9 @@ For transparent sprites in the same pass, draw back to front by ascending
 sorting-layer rank, then ascending signed order, then descending world Y of
 the sort origin on Y-sorted layers. Use zero for that key elsewhere. Reject
 nonfinite positions. Break ties by persistent entity ID in byte order, then
-authored component and part order. Within a tile layer use row, then column,
-both ascending, for tied cells. Sort groups as a unit using the group's key
+authored component and part order. Within an orthogonal tile layer use row,
+then column, both ascending. [Projected tile layers](tilemap.md) use descending
+local center Y, then ascending local center X. Sort groups as a unit using the group's key
 and repeat inside each group. Batching must preserve this order regardless of
 cache hits, map iteration, chunk boundaries or atlas layout.
 

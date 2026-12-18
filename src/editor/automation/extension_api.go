@@ -180,13 +180,15 @@ func extensionClasses() map[string][]luaField {
 		"KaijuFrameAttachment": {field("name", "string"), field("position", "number[]")},
 		"KaijuSpriteFrame":     {field("region", "string"), opt("hold", "integer"), opt("duration", "integer"), opt("event", "string"), opt("attachments", "KaijuFrameAttachment[]")},
 		"KaijuFrameClip":       {field("id", "string"), field("name", "string"), field("fps", "number"), opt("loop", "boolean"), opt("pingPong", "boolean"), field("frames", "KaijuSpriteFrame[]")},
+		"KaijuTerrainPreview":  {field("id", "string"), field("terrain", "string"), opt("neighbors", "table"), opt("x", "integer"), opt("y", "integer"), opt("seed", "integer")},
+		"KaijuTerrainMatch":    {field("matched", "boolean"), opt("tile", "string"), opt("candidates", "string[]"), opt("message", "string")},
 		"KaijuSpriteSample":    {field("id", "string"), field("clip", "string"), field("time", "number")},
-		"KaijuTile":            {field("id", "string"), field("name", "string"), field("region", "string"), field("pivot", "number[]"), opt("offset", "number[]"), opt("allowRotate", "boolean"), opt("allowFlipX", "boolean"), opt("allowFlipY", "boolean"), opt("metadata", "table"), opt("collision", "string")},
+		"KaijuTile":            {field("id", "string"), field("name", "string"), field("region", "string"), field("pivot", "number[]"), opt("offset", "number[]"), opt("allowRotate", "boolean"), opt("allowFlipX", "boolean"), opt("allowFlipY", "boolean"), opt("metadata", "table"), opt("collision", "string"), opt("terrain", "string"), opt("neighbors", "table"), opt("weight", "integer"), opt("clip", "string")},
 		"KaijuTilePoint":       {field("x", "integer"), field("y", "integer")},
 		"KaijuTileCell":        {field("x", "integer"), field("y", "integer"), field("tile", "string"), opt("rotation", "integer"), opt("flipX", "boolean"), opt("flipY", "boolean")},
 		"KaijuTileInspect":     {field("id", "string"), field("x", "integer"), field("y", "integer")},
 		"KaijuTileCopy":        {field("id", "string"), field("from", "KaijuTilePoint"), field("to", "KaijuTilePoint")},
-		"KaijuTilePaint":       {field("id", "string"), opt("tool", "'brush'|'erase'|'rectangle'|'fill'|'move'|'duplicate'|'paste'"), opt("tile", "string"), opt("stamp", "KaijuTileCell[]"), opt("x", "integer"), opt("y", "integer"), opt("path", "KaijuTilePoint[]"), opt("from", "KaijuTilePoint"), opt("to", "KaijuTilePoint"), opt("rotation", "integer"), opt("flipX", "boolean"), opt("flipY", "boolean")},
+		"KaijuTilePaint":       {field("id", "string"), opt("tool", "'brush'|'erase'|'rectangle'|'fill'|'move'|'duplicate'|'paste'|'clear'|'replace'|'line'|'ellipse'|'pattern'|'scatter'|'terrain'|'terrainErase'|'entity'|'convert'"), opt("seed", "integer"), opt("density", "integer"), opt("template", "string"), opt("tile", "string"), opt("stamp", "KaijuTileCell[]"), opt("x", "integer"), opt("y", "integer"), opt("path", "KaijuTilePoint[]"), opt("from", "KaijuTilePoint"), opt("to", "KaijuTilePoint"), opt("rotation", "integer"), opt("flipX", "boolean"), opt("flipY", "boolean")},
 		"KaijuSpriteOpen":      {field("id", "string")},
 		"KaijuSpriteSlice":     {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
 		"KaijuSpriteRegion":    {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]"), opt("borders", "KaijuBorders"), opt("packed", "boolean")},
@@ -236,7 +238,7 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":
 			options, result, optional = "KaijuStageBounds", "table", false
-		case "stage.tile":
+		case "stage.tile", "stage.connected_tiles":
 			options, result, optional = "KaijuTileInspect", "table", false
 		case "stage.tiles":
 			options, result, optional = "KaijuID", "table", false
@@ -258,6 +260,8 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuArtworkImport", "table", false
 		case "sprite.apply_import":
 			options, result, optional = "KaijuArtworkImport", "boolean", false
+		case "sprite.terrain":
+			options, result, optional = "KaijuTerrainPreview", "KaijuTerrainMatch", false
 		case "sprite.sample":
 			options, result, optional = "KaijuSpriteSample", "table", false
 		case "sprite.open":
