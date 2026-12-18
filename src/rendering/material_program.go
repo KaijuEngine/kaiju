@@ -177,7 +177,8 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		if err != nil {
 			return nil, err
 		}
-		pick := MaterialData{RenderPass: "editor_picking.renderpass", ShaderPipeline: "editor_picking.shaderpipeline"}
+		// Stage reads one ID buffer. Share its depth test with native meshes and markers.
+		pick := MaterialData{RenderPass: "editor_pick.renderpass", ShaderPipeline: "editor_pick.shaderpipeline"}
 		root.pickingVariant, err = pick.CompileShader(db, device, sd, copyShader)
 		if err != nil {
 			return nil, err

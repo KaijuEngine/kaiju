@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -50,7 +51,10 @@ func testMaterialRuntime(host *engine.Host) {
 	if pick == nil {
 		panic("missing editor picking variant")
 	}
-	ids := pick.RenderPass().Texture(0)
+	// Read the same attachment Stage uses for clicks and box selection.
+	stagePick, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)
+	must(err)
+	ids := stagePick.RenderPass().Texture(0)
 	target, err := host.RenderTargets.Create(rendering.RenderTargetOptions{Name: "material-pick", Width: ids.Width, Height: ids.Height})
 	must(err)
 	_, err = host.RenderViews.Create(rendering.RenderViewOptions{Name: "material-pick", Target: target, Camera: host.PrimaryCamera(), LayerMask: rendering.RenderLayerEditorPicking, Clear: true, Sort: -90})

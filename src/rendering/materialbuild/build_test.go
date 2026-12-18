@@ -167,7 +167,7 @@ func TestCookedMeshVariants(t *testing.T) {
 				if saved.Program.Motion != nil {
 					t.Fatal("surface with no vertex position override acquired motion program")
 				}
-				verifyModule(t, *saved.Program.Picking, "editor_picking.renderpass", "editor_picking.shaderpipeline")
+				verifyModule(t, *saved.Program.Picking, "editor_pick.renderpass", "editor_pick.shaderpipeline")
 				verifyModule(t, m, saved.RenderPass, saved.ShaderPipeline)
 				s := rendering.NewShader(m.Shader.Compile())
 				inst := s.NewPropertyDrawInstance()
