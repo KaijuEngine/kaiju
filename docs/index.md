@@ -67,4 +67,4 @@ Develop on Windows, Linux or macOS and ship to those platforms or Android. Deskt
 
 ## Join the community
 
-[Kaiju blog](blog/index.md) · [GitHub](https://github.com/KaijuEngine/kaiju) · [Discord](https://discord.gg/8rFPEu8U52) · [Brent Farris on X](https://twitter.com/ShieldCrush) · [Sponsor Kaiju](https://github.com/sponsors/BrentFarris)
+[Kaiju blog](blog/index.md) · [GitHub](https://github.com/KaijuEngine/kaiju) · [Discord](https://discord.gg/8rFPEu8U52) · [Brent Farris on X](https://twitter.com/ShieldCrush)

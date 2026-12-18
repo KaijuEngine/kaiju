@@ -37,7 +37,7 @@ async function listSponsors() {
 }
 
 function processPage() {
-	listSponsors();
+	//listSponsors();
 }
 
 if (typeof document$ !== "undefined") {
