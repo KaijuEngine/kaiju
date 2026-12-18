@@ -8,13 +8,16 @@ package editor
 
 import (
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/platform/hid"
 )
 
 const (
+	ActionEditorOpenStage   editor_action.ActionID = "editor.openStage"
 	ActionEditorSaveStage   editor_action.ActionID = "editor.saveStage"
 	ActionVFXSave           editor_action.ActionID = "vfx.save"
 	ActionMaterialSave      editor_action.ActionID = "material.save"
@@ -47,6 +50,21 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		}
 		return editor_action.Success("material build requested")
 	}, nil)
+	mustRegister(editor_action.Definition{
+		ID:          ActionEditorOpenStage,
+		Label:       "Open Stage",
+		Description: "Opens a content selector to pick a stage.",
+		Category:    "Editor",
+		Tags:        []string{"open", "stage", "file"},
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action:  ActionEditorOpenStage,
+			Enabled: true,
+			Chord:   editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyO)}, CtrlOrMeta: true},
+		}},
+		UndoPolicy:        editor_action.UndoPolicyNone,
+		Visible:           true,
+		RequiredWorkspace: stage_workspace.ID,
+	}, ed.actionOpenStage, ed.stageCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionEditorSaveStage,
 		Label:       "Save Stage",
@@ -116,6 +134,23 @@ func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
 		UndoPolicy:  editor_action.UndoPolicyNone,
 		Visible:     true,
 	}, ed.actionOpenPalette, nil)
+}
+
+func (ed *Editor) actionOpenStage(editor_action.Context, editor_action.Request) editor_action.Result {
+	if err := ed.stageView.Manager().CheckStageReady(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	ed.BlurInterface()
+	if _, err := content_selector.Show(ed, (content_database.Stage{}).TypeName(), func(id string) {
+		ed.FocusInterface()
+		if id != "" {
+			ed.StageWorkspace().OpenStage(id)
+		}
+	}, ed.FocusInterface); err != nil {
+		ed.FocusInterface()
+		return editor_action.Failure(err.Error())
+	}
+	return editor_action.Success("stage selector opened")
 }
 
 func (ed *Editor) actionSaveStage(editor_action.Context, editor_action.Request) editor_action.Result {

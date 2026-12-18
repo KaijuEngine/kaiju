@@ -74,6 +74,7 @@ func TestStageViewActionsDefaultBindings(t *testing.T) {
 		action editor_action.ActionID
 		chord  editor_action.KeyChord
 	}{
+		{ActionEditorOpenStage, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyO)}, CtrlOrMeta: true}},
 		{ActionEditorSaveStage, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true}},
 		{ActionStageToggleViewportLayout, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyP)}}},
 		{ActionStageToggleContentPanel, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyC)}}},
