@@ -17,6 +17,7 @@
 .tileHeading { font-weight: bold; color: var(--text); padding-right: 6px; }
 .tileTools button { padding: 2px 6px; font-size: 12px; height: 24px; }
 .tileTools button.active, .tileChoice.active { background-color: var(--selected); color: white; }
+#tileGridViewport { width:100%; height:calc(100% - 54px); overflow:hidden; }
 #tileChoices {
 	display: grid; grid-template-columns: repeat(auto-fill,minmax(80px,1fr)); gap: 4px;
 	width: 100%; height: calc(100% - 54px); padding: 3px 6px; overflow-y: auto;

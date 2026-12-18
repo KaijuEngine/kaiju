@@ -223,6 +223,13 @@ func UpdatedTileCells(d *entity_data_binding.EntityDataEntry, h *engine.Host, e 
 	return p.layer.ReplaceCells(cells)
 }
 
+func TileReplacementBuilder(d *entity_data_binding.EntityDataEntry, e *editor_stage_manager.StageEntity) grid.ReplacementBuilder {
+	if p := stageTiles[e]; p != nil && p.binding == d {
+		return p.layer.ReplacementBuilder()
+	}
+	return nil
+}
+
 func ReloadTiles(h *engine.Host, id string) {
 	for e, p := range stageTiles {
 		if d, ok := TileLayer(e); ok && string(d.Tileset) == id {

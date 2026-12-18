@@ -343,6 +343,9 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		return
 	}
 	w.updateToolbar()
+	if t := w.tileUI.active; t != nil && t.largePalette() {
+		w.tileUI.virtual.Resize()
+	}
 	// Styles (including responsive media queries) settle in the UI update,
 	// after the window's resize notification.
 	if area := w.viewportArea(); area != w.stageViewport.area {

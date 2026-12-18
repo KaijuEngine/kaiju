@@ -210,8 +210,11 @@ func validateImport(name string, data []byte) error {
 	case ".kui":
 		_, err := kui.Parse(string(data))
 		return err
+	case ".atlas":
+		_, err := DecodeAtlas(data, "")
+		return err
 	case ".sprite":
-		_, err := visual2d.DecodeSprite(data,"")
+		_, err := visual2d.DecodeSprite(data, "")
 		return err
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {

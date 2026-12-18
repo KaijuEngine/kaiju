@@ -42,7 +42,7 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 	switch cc.Config.Type {
 	case "Html", "Kui", "Css":
 		out = change.rewriteMarkup(data, cc.Config.Type != "Css")
-	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass", "Sprite":
+	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass", "Sprite", "Atlas":
 		var root map[string]any
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.UseNumber()
@@ -130,6 +130,9 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 		objects(root["Entities"], w.entity)
 	case "Template":
 		w.entity(root)
+	case "Atlas":
+		w.fields(root, "sprite", "texture")
+		objects(root["inputs"], func(input map[string]any) { w.fields(input, "ContentID") })
 	case "Sprite":
 		// Region IDs and display names are local to the sheet.
 		w.fields(root, "texture")

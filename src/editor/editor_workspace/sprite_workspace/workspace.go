@@ -33,12 +33,16 @@ type Workspace struct {
 	model       *authoring.SpriteEditor
 	doc         visual2d.SpriteDocument
 	index, page int
+	regions     *common_workspace.Collection
 	preview     *authoring.SlicePreview
 	source      *image.NRGBA
 	view        canvas
 	mode        string
 	borders     borderEditor
 	artwork     *authoring.ArtworkPreview
+	artRequest  authoring.ArtworkRequest
+	artJob      <-chan artworkResult
+	artPage     int
 	stack       layerEditor
 	animation   clipEditor
 	tiles       tileEditor
@@ -325,7 +329,18 @@ func (w *Workspace) refresh() {
 		return
 	}
 	w.doc = w.model.Document()
+	name := w.model.Path()
+	if w.model.Dirty() {
+		name += " *"
+	}
+	w.text("path", name)
+	size := w.model.Size()
+	w.text("coordinates", fmt.Sprintf("%d × %d px", size[0], size[1]))
 	w.index = max(0, min(w.index, len(w.doc.Regions)-1))
+	w.refreshRegion()
+}
+
+func (w *Workspace) refreshRegion() {
 	w.page = w.index / pageSize
 	r := w.doc.Regions[w.index]
 	w.field("name", r.Name)
@@ -335,13 +350,6 @@ func (w *Workspace) refresh() {
 	w.field("pivotX", r.Pivot[0])
 	w.field("pivotY", r.Pivot[1])
 	w.field("ppu", w.doc.PixelsPerUnit)
-	name := w.model.Path()
-	if w.model.Dirty() {
-		name += " *"
-	}
-	w.text("path", name)
-	size := w.model.Size()
-	w.text("coordinates", fmt.Sprintf("%d × %d px", size[0], size[1]))
 	w.list()
 	w.view.dirty = true
 	w.active("grid", w.view.grid)
@@ -351,10 +359,26 @@ func (w *Workspace) list() {
 	count := len(w.doc.Regions)
 	w.text("count", fmt.Sprintf("Regions  ·  %d", count))
 	w.el("paging").UI.SetVisibility(count > pageSize)
+	w.el("virtualRegions").UI.SetVisibility(count > pageSize)
+	w.el("entries").UI.SetVisibility(count <= pageSize)
 	start := w.page * pageSize
 	end := min(count, start+pageSize)
 	w.el("prev").UI.SetDisabled(start == 0)
 	w.el("next").UI.SetDisabled(end == count)
+	if count > pageSize {
+		w.field("regionNumber", w.index+1)
+		if w.regions == nil {
+			w.regions = common_workspace.NewCollection(&w.UiMan, w.el("virtualRegions").UI, false, func(i int) common_workspace.CollectionItem {
+				return common_workspace.CollectionItem{Name: w.doc.Regions[i].Name, Selected: i == w.index}
+			}, w.selectIndex, w.dragRegion)
+		}
+		w.regions.Reload(count)
+		w.regions.Reveal(w.index)
+		return
+	}
+	if w.regions != nil {
+		w.regions.Reload(0)
+	}
 	list, template := w.el("entries"), w.el("regionRow")
 	for len(list.Children)-1 < end-start {
 		w.Doc.DuplicateElementWithoutApplyStyles(template)

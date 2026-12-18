@@ -29,6 +29,10 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 		return
 	}
 	if layer != t.layer || cfg != t.grid {
+		if t.pending != nil {
+			t.pending = nil
+			t.status("Layer changed. Fill cancelled.")
+		}
 		v.CancelToolStroke()
 		cells, err := tilemap.Decode(layer.Cells)
 		if err != nil || cells.Validate(t.doc) != nil {
@@ -37,6 +41,9 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 		}
 		t.layer, t.grid, t.cells = layer, cfg, cells
 		t.clearGhost()
+	}
+	if t.pending != nil {
+		t.finishFill()
 	}
 	if !v.ToolStrokeActive() && t.gesture != nil {
 		t.gesture = nil

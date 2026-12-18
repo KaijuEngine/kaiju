@@ -65,8 +65,14 @@ func (c *canvas) rectangle(size matrix.Vec2i) matrix.Vec4i {
 	return r
 }
 func (w *Workspace) Update(dt float64) {
+	if !w.IsBlurred && w.artJob != nil {
+		w.pollArtwork()
+	}
 	if w.model == nil || w.IsBlurred {
 		return
+	}
+	if w.regions != nil && len(w.doc.Regions) > pageSize {
+		w.regions.Resize()
 	}
 	area := w.el("canvas").UI
 	size := area.Layout().PixelSize()

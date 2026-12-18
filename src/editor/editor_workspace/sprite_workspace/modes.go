@@ -10,6 +10,7 @@ func (w *Workspace) resetModes() {
 	w.tiles = tileEditor{}
 	w.borders = borderEditor{}
 	w.artwork = nil
+	w.artJob = nil
 	for _, field := range []string{"artworkSource", "artworkPath"} {
 		w.field(field, "")
 	}
@@ -44,6 +45,7 @@ func (w *Workspace) changeMode(mode string) {
 	w.mode = mode
 	if mode != "artwork" {
 		w.artwork = nil
+		w.artJob = nil
 	}
 	if w.model != nil {
 		w.view.fit(w.canvasSize())
@@ -89,6 +91,9 @@ func (w *Workspace) refreshModes() {
 	w.el("rigDone").UI.SetVisibility(w.rigMode())
 	w.el("borderFields").UI.SetVisibility(w.mode == "borders")
 	w.el("artworkFields").UI.SetVisibility(w.mode == "artwork")
+	if w.mode == "artwork" && w.artwork == nil {
+		w.showArtworkPage(0)
+	}
 	animated := ready && w.mode == "animate"
 	w.el("clipFields").UI.SetVisibility(animated)
 	w.el("clipStrip").UI.SetVisibility(animated)

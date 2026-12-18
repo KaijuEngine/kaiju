@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/engine/ui"
@@ -23,6 +24,8 @@ import (
 // branches and search field never become the palette's storage.
 type tilePaintUI struct {
 	active                 *tilePainter
+	virtual                *common_workspace.Collection
+	selectedIDs            map[string]bool
 	overlay                transform_tools.Overlay
 	controls, hint, launch *document.Element
 	inspected              *editor_stage_manager.StageEntity
@@ -145,6 +148,9 @@ func (t *tilePainter) ViewportToolResume() func() editor_stage_view.InteractiveV
 	w, e, state, source := t.w, t.e, t.state, t.layer.Tileset
 	state.brush.Stamp = slices.Clone(state.brush.Stamp)
 	scroll := w.contentUI.element("tileChoices").UIPanel.ScrollY()
+	if t.largePalette() {
+		scroll = w.tileUI.virtual.Scroll()
+	}
 	contentScroll := [2]float32{w.tileUI.scrollX, w.tileUI.scrollY}
 	return func() editor_stage_view.InteractiveViewportTool {
 		if w.tileUI.selected(w) != e {
@@ -177,6 +183,28 @@ func (t *tilePainter) mount() {
 	w.layoutPanels()
 	s.launch.UI.ToButton().Label().SetText("Done painting")
 	s.hint.InnerLabel().SetText("Escape cancels the stroke and leaves painting.")
+	c.element("tileGridViewport").UI.SetVisibility(t.largePalette())
+	c.element("tileChoices").UI.SetVisibility(!t.largePalette())
+	if t.largePalette() {
+		t.mountGrid()
+	} else {
+		t.mountChoices()
+	}
+	t.setupBrushOptions()
+	t.syncPalette()
+	w.Host.RunAfterFrames(2, func() {
+		if s.active == t {
+			if t.largePalette() {
+				s.virtual.SetScroll(t.scroll)
+			} else {
+				c.element("tileChoices").UIPanel.SetScrollY(t.scroll)
+			}
+		}
+	})
+}
+func (t *tilePainter) mountChoices() {
+	w := t.w
+	s, c := &w.tileUI, &w.contentUI
 	s.previews = map[string][]*document.Element{}
 	choices := c.doc.DuplicateElementRepeatWithoutApplyStyles(c.element("tileTemplate"), len(t.doc.Tiles))
 	owner := string(t.layer.Tileset) + "#region="
@@ -200,13 +228,6 @@ func (t *tilePainter) mount() {
 	}
 	// A region request renders every thumbnail on this sheet.
 	w.ed.ContentPreviewer().GeneratePreviews([]string{owner})
-	t.setupBrushOptions()
-	t.syncPalette()
-	w.Host.RunAfterFrames(2, func() {
-		if s.active == t {
-			c.element("tileChoices").UIPanel.SetScrollY(t.scroll)
-		}
-	})
 }
 
 func (s *tilePaintUI) preview(w *StageWorkspace, id string) {
@@ -224,11 +245,16 @@ func (s *tilePaintUI) preview(w *StageWorkspace, id string) {
 }
 
 func (t *tilePainter) StopViewportTool() {
+	t.pending = nil
 	w := t.w
 	s, c := &w.tileUI, &w.contentUI
 	t.clearGhost()
 	t.stopStreaming()
 	s.overlay.Hide()
+	if s.virtual != nil {
+		s.virtual.Reload(0)
+	}
+	s.selectedIDs = nil
 	s.active = nil
 	s.previews = nil
 	s.launch.UI.ToButton().Label().SetText("Paint Tiles")
@@ -265,6 +291,11 @@ func (t *tilePainter) syncPalette() {
 	for _, cell := range brush.Stamp {
 		selected[cell.Tile] = true
 	}
+	if t.largePalette() {
+		s := &t.w.tileUI
+		s.selectedIDs = selected
+		s.virtual.Reload(len(t.doc.Tiles))
+	}
 	for _, choice := range c.element("tileChoices").Children[1:] {
 		classes := []string{"tileChoice"}
 		if selected[choice.Attribute("data-tile")] {
@@ -297,6 +328,9 @@ func (t *tilePainter) status(message string) {
 }
 
 func (t *tilePainter) choose(tile visual2d.Tile, extend bool) {
+	if t.pending != nil {
+		return
+	}
 	b := &t.state.brush
 	if extend {
 		next := 0
@@ -342,6 +376,9 @@ func (t *tilePainter) selectedTile() editor_workspace.AssetTarget {
 }
 
 func (t *tilePainter) action(action string) {
+	if t.pending != nil {
+		return
+	}
 	s := &t.w.tileUI
 	state := &t.state
 	b := &state.brush

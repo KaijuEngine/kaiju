@@ -562,6 +562,10 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		Key:     stages.EntryPointAssetKey,
 		RawData: []byte(p.Settings.EntryPointStage),
 	})
+	// Android and standalone packaging can be the first build after a clean checkout.
+	if err := p.fileSystem.MkdirAll(project_file_system.ProjectBuildFolder, 0755); err != nil {
+		return fmt.Errorf("prepare archive folder: %w", err)
+	}
 	err = content_archive.CreateArchiveFromFiles(materials, outPath,
 		files, []byte(p.Settings.ArchiveEncryptionKey))
 	if err != nil {

@@ -174,6 +174,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuChild":           {opt("parent", "string"), field("tag", "string"), opt("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuElement":         {field("id", "string"), opt("attrs", "table"), opt("style", "table"), opt("text", "string")},
 		"KaijuTemplateData":    {opt("data", "table")},
+		"KaijuAtlas":           {field("path", "string"), opt("inputs", "string[]"), opt("pageSize", "integer"), opt("padding", "integer"), opt("extrusion", "integer"), opt("revision", "string"), opt("confirmRemoved", "boolean")},
 		"KaijuArtworkImport":   {field("path", "string"), opt("source", "string"), opt("texture", "string"), opt("images", "string[]"), opt("revision", "string")},
 		"KaijuSpriteLayer":     {field("id", "string"), field("name", "string"), opt("texture", "string"), opt("region", "string"), field("pivot", "number[]"), field("offset", "number[]"), field("visible", "boolean"), field("tint", "number[]"), field("opacity", "number"), field("order", "integer")},
 		"KaijuVariation":       {field("id", "string"), field("name", "string"), field("layers", "string[]")},
@@ -276,6 +277,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuFraming", "table", false
 		case "stage.plan_collision", "stage.generate_collision":
 			options, result, optional = "KaijuCollisionFit", "table", false
+		case "atlas.preview":
+			options, result, optional = "KaijuAtlas", "table", false
+		case "atlas.pack":
+			options, result, optional = "KaijuAtlas", "boolean", false
 		case "sprite.preview_import":
 			options, result, optional = "KaijuArtworkImport", "table", false
 		case "sprite.apply_import":

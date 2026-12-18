@@ -51,6 +51,15 @@ func (efs EngineFileSystem) CopyFolder(pfs *FileSystem, from, to string, skipExt
 				continue
 			}
 			entryPath := filepath.ToSlash(filepath.Join(path, name))
+			// A raw-source checkout can contain local Gradle and CMake
+			// outputs with absolute paths back into the template author's tree.
+			// Never copy them into a new Android project.
+			if rel, ok := strings.CutPrefix(entryPath, "editor/project_templates/android/"); ok {
+				switch rel {
+				case ".gradle", ".idea", "local.properties", "build", "app/.cxx", "app/.externalNativeBuild", "app/build":
+					continue
+				}
+			}
 			if dir[i].IsDir() {
 				if err := copyFolder(entryPath); err != nil {
 					return err

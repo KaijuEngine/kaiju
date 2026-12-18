@@ -339,6 +339,9 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		}
 		if updated, _ := result["updated"].(bool); updated {
 			id, _ := result["id"].(string)
+			if tex, ok := result["atlasTexture"].(string); ok {
+				editor_workspace.RefreshAtlas(ed, tex)
+			}
 			if result["kind"] == "Sprite" {
 				ed.events.OnContentRefreshed.Execute([]string{id})
 			}

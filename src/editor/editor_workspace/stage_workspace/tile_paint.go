@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/rendering"
 )
@@ -26,8 +27,11 @@ type tilePainter struct {
 	cells         tilemap.Cells
 	state         tileState
 	scroll        float32
+	sheet         *rendering.Texture
+	regions       map[string]matrix.Vec4
 	contentScroll *[2]float32
 	gesture       *tileGesture
+	pending       <-chan fillResult
 	ghost         rendering.Drawing
 	ghostCell     tilemap.Coord
 }
@@ -83,6 +87,9 @@ func (t *tilePainter) cursor(v *editor_stage_view.StageView) (tilemap.Coord, boo
 // The live layer only changes on release. A cancelled gesture, picker or
 // selection therefore has no history entry and never dirties the renderer.
 func (t *tilePainter) UpdateViewportTool(v *editor_stage_view.StageView) bool {
+	if t.pending != nil {
+		return true
+	}
 	at, ok := t.cursor(v)
 	if !ok {
 		v.CancelToolStroke()
@@ -144,13 +151,18 @@ func (t *tilePainter) UpdateViewportTool(v *editor_stage_view.StageView) bool {
 		}
 		return true
 	}
+	if largeFill(g.edit, len(t.cells)) {
+		v.CancelToolStroke()
+		t.startFill(g.edit)
+		return true
+	}
 	changes, err := authoring.PaintGrid(t.cells, t.doc, g.edit, t.grid)
 	if err == nil && len(changes) > 0 {
 		var raw string
 		raw, err = g.history.store(t.cells)
 		if err == nil {
 			t.layer.Cells = raw
-			g.history.changes = changes
+			g.history.record(changes)
 			if g.edit.Tool == "move" {
 				t.state.followMove(g.edit)
 				t.syncPalette()
@@ -201,6 +213,7 @@ type tileHistory struct {
 	e       *editor_stage_manager.StageEntity
 	binding *entity_data_binding.EntityDataEntry
 	changes []authoring.TileChange
+	runs    []tileRun
 }
 
 func (h *tileHistory) store(cells tilemap.Cells) (string, error) {
@@ -208,11 +221,17 @@ func (h *tileHistory) store(cells tilemap.Cells) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return h.storeEncoded(cells, raw, nil)
+}
+func (h *tileHistory) storeEncoded(cells tilemap.Cells, raw string, commit func() error) (string, error) {
+	if commit == nil {
+		commit = func() error { return data_binding_renderer.UpdatedTileCells(h.binding, h.host, h.e, cells) }
+	}
 	old := h.binding.FieldValueByName("Cells")
-	if err = h.binding.TrySetFieldByName("Cells", raw); err != nil {
+	if err := h.binding.TrySetFieldByName("Cells", raw); err != nil {
 		return "", err
 	}
-	if err := data_binding_renderer.UpdatedTileCells(h.binding, h.host, h.e, cells); err != nil {
+	if err := commit(); err != nil {
 		h.binding.SetFieldByName("Cells", old)
 		return "", err
 	}
@@ -232,7 +251,7 @@ func applyTileHistory(cells tilemap.Cells, changes []authoring.TileChange, redo 
 	}
 }
 func (h *tileHistory) apply(redo bool) {
-	if len(h.changes) == 0 || !slices.Contains(h.e.DataBindings(), h.binding) {
+	if len(h.changes) == 0 && len(h.runs) == 0 || !slices.Contains(h.e.DataBindings(), h.binding) {
 		return
 	}
 	raw, _ := h.binding.FieldValueByName("Cells").(string)
@@ -240,7 +259,7 @@ func (h *tileHistory) apply(redo bool) {
 	if err != nil {
 		return
 	}
-	applyTileHistory(cells, h.changes, redo)
+	h.replay(cells, redo)
 	h.store(cells)
 }
 func (h *tileHistory) Undo()   { h.apply(false) }

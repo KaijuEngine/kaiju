@@ -28,8 +28,11 @@ func (w *Workspace) selectIndex(index int) {
 		w.rig.layer = 0
 		w.view.fit(w.canvasSize())
 	}
-	w.refresh()
-	w.el("entries").UIPanel.ScrollToChild(w.el("entries").Children[1+w.index%pageSize].UI)
+	w.refreshRegion()
+	w.refreshModes()
+	if len(w.doc.Regions) <= pageSize {
+		w.el("entries").UIPanel.ScrollToChild(w.el("entries").Children[1+w.index].UI)
+	}
 }
 
 func (w *Workspace) editField(e *document.Element) {
@@ -105,7 +108,7 @@ func (w *Workspace) command(e *document.Element) {
 		}
 		w.changeMode(mode)
 		return
-	case "artworkPreview", "artworkApply", "artworkCancel":
+	case "artworkPreview", "artworkApply", "artworkCancel", "artworkPrev", "artworkNext":
 		w.artworkCommand(id)
 		return
 	case "open":
@@ -174,6 +177,13 @@ func (w *Workspace) command(e *document.Element) {
 		return
 	}
 	switch id {
+	case "regionNumber":
+		n, err := strconv.Atoi(w.input("regionNumber"))
+		if err != nil || n < 1 || n > len(w.doc.Regions) {
+			w.status(fmt.Sprintf("Enter a region number from 1 to %d.", len(w.doc.Regions)))
+			return
+		}
+		w.selectIndex(n - 1)
 	case "prev":
 		w.selectIndex((w.page - 1) * pageSize)
 	case "next":

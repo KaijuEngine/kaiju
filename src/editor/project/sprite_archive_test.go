@@ -30,7 +30,7 @@ func testSpriteArchive(t *testing.T, source string) {
 	p := guidProject(t)
 	root := p.FileSystem()
 	t.Chdir(root.Name())
-	for _, dir := range []string{"build", "database/stock", "src"} {
+	for _, dir := range []string{"database/stock", "src"} {
 		if err := root.MkdirAll(dir, 0755); err != nil {
 			t.Fatal(err)
 		}

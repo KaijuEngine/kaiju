@@ -74,6 +74,7 @@ type Layer struct {
 	doc                            visual2d.SpriteDocument
 	pages                          map[tilemap.Coord]*chunkPage
 	counts                         StreamStats
+	rows                           bool
 	animation                      tileAnimation
 	collider                       *Collider
 	isolated, streaming, scheduled bool
@@ -108,9 +109,21 @@ func (g GridEntityData) needsRows(doc visual2d.SpriteDocument) bool {
 		return true
 	}
 	var over [2]bool
+	var regions map[string]*visual2d.Region
+	if len(doc.Tiles) > 64 {
+		regions = make(map[string]*visual2d.Region, len(doc.Regions))
+		for i := range doc.Regions {
+			regions[doc.Regions[i].ID] = &doc.Regions[i]
+		}
+	}
 	for _, t := range doc.Tiles {
 		for _, id := range doc.TileRegions(t) {
-			r, _ := doc.Region(id)
+			var r visual2d.Region
+			if regions == nil {
+				r, _ = doc.Region(id)
+			} else if p := regions[id]; p != nil {
+				r = *p
+			}
 			var extent matrix.Vec2
 			for i := range 2 {
 				a := matrix.Float(r.Trim[i]) - t.Pivot[i]

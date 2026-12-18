@@ -813,6 +813,9 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 				target.Workspace = "sprite"
 			case "Sprite":
 				label = "Open in Sprite Studio"
+				options = append(options, context_menu.ContextMenuOption{Label: "Pack into sprite atlas...", Call: func() { w.createAtlas(e, cc) }})
+			case "Atlas":
+				options = append(options, context_menu.ContextMenuOption{Label: "Edit and repack atlas...", Call: func() { w.editAtlas(cc) }})
 			case content_database.Kui{}.TypeName():
 				label = "Open in UI Studio"
 			case content_database.Material{}.TypeName():

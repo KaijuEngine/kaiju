@@ -137,7 +137,22 @@ func (p *Project) findContentReferences(id string, onFound func(ContentReference
 			if err != nil {
 				return err
 			}
-			found = bytes.Contains(data, []byte(id))
+			if cc.Config.Type == "Atlas" {
+				asset, key, part := strings.Cut(id, "#region=")
+				def, err := content_database.DecodeAtlas(data, cc.Id())
+				if err != nil {
+					return err
+				}
+				found = !part && (asset == def.Sprite || asset == def.Texture)
+				for _, input := range def.Inputs {
+					if asset == input.ContentID && (!part || input.ID == key) || part && asset == def.Sprite && input.Baseline.ID == key {
+						found = true
+						break
+					}
+				}
+			} else {
+				found = bytes.Contains(data, []byte(id))
+			}
 		}
 		if found {
 			onFound(ContentReference{Id: cc.Id(), Name: cc.Config.Name, Source: cc.Config.Type})

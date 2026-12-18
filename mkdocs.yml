@@ -19,6 +19,7 @@ nav:
     - Sprite Studio: editor/sprite_studio.md
     - Geometry and rigs: editor/sprite_rig.md
     - 2D viewport diagnostics: editor/diagnostics_2d.md
+    - Large 2D assets: editor/scale_2d.md
     - Tilesets: editor/sprite_tilesets.md
     - Painting tiles: editor/tile_painting.md
     - Streaming and navigation: editor/tile_streaming.md
@@ -49,6 +50,9 @@ nav:
     - Procedural animation: engine/procedural_animation.md
     - Branching dialogue: engine/dialogue.md
     - Sprite animation: engine/sprite_animation.md
+    - Sprite atlases: engine/sprite_atlas.md
+    - Measuring 2D performance: engine/performance_2d.md
+    - Verifying 2D releases: engine/release_2d.md
     - Playing rigged sprites: engine/sprite_rig.md
     - Sprite materials: engine/sprite_materials.md
     - 2D lighting: engine/lighting2d.md

@@ -14,7 +14,7 @@ func documentKey(kind string) string {
 	switch kind {
 	case "Stage":
 		return "Id"
-	case "Material", "Shader", "ShaderPipeline", "RenderPass", "Template", "TableOfContents", "Sprite":
+	case "Material", "Shader", "ShaderPipeline", "RenderPass", "Template", "TableOfContents", "Sprite", "Atlas":
 		return "ContentID"
 	}
 	return ""

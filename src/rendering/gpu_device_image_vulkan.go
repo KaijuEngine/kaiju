@@ -72,6 +72,7 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 	g.LogicalDevice.dbg.track(unsafe.Pointer(tidMemory))
 
 	id.Memory.Handle = unsafe.Pointer(tidMemory)
+	g.LogicalDevice.allocations.add(id.Memory.Handle, uint64(aInfo.AllocationSize), true)
 	vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
 		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0)
 	id.Access = 0

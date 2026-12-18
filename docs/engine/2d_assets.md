@@ -103,7 +103,7 @@ same reference and packaging checks.
 | `.tileset` | Reserved | [Tilesets](../editor/sprite_tilesets.md) live in `.sprite` documents and share their texture |
 | `.anim` | Animation | `tracks[]` with typed channels, ordered keys in seconds and typed values, including discrete region references |
 | `.sequence` | Sequence | `tracks[]` keyed by binding ID, with timed clips referencing animation Content IDs. Stage owns entity bindings. |
-| `.atlas` | Atlas | `inputs[]` of region references, positive integer page size, nonnegative pixel padding and extrusion |
+| `.atlas` | Atlas | [Packed sprite page](sprite_atlas.md) with `inputs[]` of region references, output sprite and texture IDs, page size, padding and extrusion |
 | `.rig` | Rig | `bones[]` with optional local parent IDs and bind transforms, optional attachments referencing bones and regions |
 
 Each addressable element has a unique document-local `id`. Sprite regions

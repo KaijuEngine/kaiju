@@ -27,6 +27,9 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale" || testName == "font-scaled"}
 		g.rayPreview = testName == "lighting-workspace"
+		if testName == "profile-2d" {
+			g.width, g.height = 640, 360
+		}
 		if testName == "viewport-benchmark" {
 			switch size := os.Getenv("KAIJU_VIEWPORT_RESOLUTION"); size {
 			case "", "1920x1080":

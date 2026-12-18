@@ -107,6 +107,7 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 		return gpu_types.Buffer{}, bufferMemory, fmt.Errorf("failed to allocate vertex buffer memory: %d", res)
 	}
 	bufferMemory.Handle = unsafe.Pointer(localBufferMemory)
+	g.LogicalDevice.allocations.add(bufferMemory.Handle, uint64(aInfo.AllocationSize), false)
 	g.LogicalDevice.dbg.track(bufferMemory.Handle)
 	res = vk.BindBufferMemory(vk.Device(g.LogicalDevice.Handle),
 		vk.Buffer(buffer.Handle), vk.DeviceMemory(bufferMemory.Handle), 0)
@@ -126,6 +127,7 @@ func (g *GPUDevice) destroyBufferImpl(buffer gpu_types.Buffer) {
 
 func (g *GPUDevice) freeMemoryImpl(memory gpu_types.DeviceMemory) {
 	defer tracing.NewRegion("GPUDevice.freeMemoryImpl").End()
+	g.LogicalDevice.allocations.remove(memory.Handle)
 	vk.FreeMemory(vk.Device(g.LogicalDevice.Handle), vk.DeviceMemory(memory.Handle), nil)
 	g.LogicalDevice.dbg.remove(memory.Handle)
 }

@@ -170,7 +170,12 @@ type regionDrag struct {
 func (regionDrag) DragUpdate() {}
 func (w *Workspace) clipDrag(e *document.Element) {
 	i, err := strconv.Atoi(e.Attribute("data-index"))
-	if w.mode == "animate" && err == nil && i >= 0 && i < len(w.doc.Regions) {
+	if err == nil {
+		w.dragRegion(i)
+	}
+}
+func (w *Workspace) dragRegion(i int) {
+	if w.mode == "animate" && i >= 0 && i < len(w.doc.Regions) {
 		windowing.SetDragData(regionDrag{w, w.doc.ContentID, w.doc.Regions[i].ID})
 		w.status("Drop onto a frame to insert before it, or onto the canvas to append.")
 	}

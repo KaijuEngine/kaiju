@@ -1,6 +1,11 @@
 local g,p=kaiju.game,kaiju.params()
 g.pause()
-g.resize{width=640,height=360}
+-- Wait for the requested swapchain before sampling the first frame.
+local size=g.resize{width=640,height=360}
+if size.width~=640 or size.height~=360 then
+    size=g.resize{width=640,height=360,settle_frames=30}
+    assert(size.width==640 and size.height==360,"game framebuffer did not resize")
+end
 g.step(8)
 local rpg=p.scene=="RPG"
 local function snap(name)

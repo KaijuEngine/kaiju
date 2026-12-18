@@ -436,20 +436,30 @@ The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogona
 
 ### 11A · Atlas pipeline and rendering · Needs 1A, 1B
 
-- [ ] **11A.1** Add Content atlas definitions, padding, extrusion, incremental repacking and stable source mapping. Test filtering, borders and region references across repacks.
-- [ ] **11A.2** Profile batching, instancing, material reuse, visibility, transparency, GPU memory and camera motion using the baseline scenes.
+- [x] **11A.1** Add Content atlas definitions, padding, extrusion, incremental repacking and stable source mapping. Test filtering, borders and region references across repacks.
+- [x] **11A.2** Profile batching, instancing, material reuse, visibility, transparency, GPU memory and camera motion using the baseline scenes.
 
 ### 11B · Editor scale · Needs 0D, 5C
 
-- [ ] **11B.1** Virtualize large palettes and region lists. Profile background imports, incremental previews, history size, save/load times and repeated workspace switches.
-- [ ] **11B.2** Verify responsive editing during large fills, reimports and streaming. Record measurements against the baseline and resolve regressions.
+- [x] **11B.1** Virtualize large palettes and region lists. Profile background imports, incremental previews, history size, save/load times and repeated workspace switches.
+- [x] **11B.2** Verify responsive editing during large fills, reimports and streaming. Record measurements against the baseline and resolve regressions.
 
 ### 11C · Runtime and release · Needs 0D
 
 - [ ] **11C.1** Define measured performance budgets by target platform. Track streaming, collision, animation, layered sprites, quality settings and resource lifetime as features land.
-- [ ] **11C.2** Exercise source moves, renames, missing references, reimport, clean cache rebuilds, archive loading, SDK export and packaged games.
-- [ ] **11C.3** Run all three reference projects through final validation, authoring round trips, Play checks and capture comparisons. Record limitations and compatibility notes.
+- [x] **11C.2** Exercise source moves, renames, missing references, reimport, clean cache rebuilds, archive loading, SDK export and packaged games.
+- [x] **11C.3** Run all three reference projects through final validation, authoring round trips, Play checks and capture comparisons. Record limitations and compatibility notes.
 
 ### Phase acceptance
 
 - [ ] **Gate 11** — Verify all earlier gates, package and run the examples on supported targets, compare performance with baseline measurements and link the release evidence.
+
+#### Phase 11 evidence
+
+- [Content atlases](docs/engine/sprite_atlas.md) pack one page per definition. The [Vulkan round trip](src/integration_testing/integration_test_sprite_atlas.go) changed the blue region pivot from 12 to 7, saved, repacked with padding 1 → 3, verified its relocated region retained the ID and pivot, restored 12 and reopened. Filtering, extrusion, borders, stale sources, incremental updates and packaged output passed. Local capture in `.cache/sprite-atlas.png`. Original assets remain independent until the packed sheet is assigned.
+- [Editor scale](docs/editor/scale_2d.md) and [interactive test](src/integration_testing/integration_test_editor_scale.go) covered 4,096 tiles and regions, five workspace round trips, 1,024-frame imports and a 65,536-cell fill. The fill completed across 28 rendered frames with 3.62 ms maximum frame interval. Its history fell from 6,291,456 to 26,624 bytes. Undo and import application still ran synchronously in 23–36 ms. Cold edits measured 14.82/19.24 µs within/across chunks against 59/116 µs in Phase 6, with 24 additional temporary bytes per dirty page. See `.cache/editor-scale-{palette,tail,regions}.png`.
+- [Profiling](docs/engine/performance_2d.md) exercised eight saved scenes, camera pans, batching, blending, material changes, presets, animation, collision, streaming and unload/reload. The final Windows RTX 4080 SUPER run (`.cache/profile2d-2907688153`) and Ubuntu WSL llvmpipe run (`.cache/profile2d-2036583810`) passed the opt-in budgets. Maximum per-pass p95 Vulkan times were 0.091 ms and 13.445 ms respectively. Peak tracked buffer/image requests were 306.63 and 293.08 MiB. WSL uses software rendering. **11C.1 remains open** for native Linux hardware, macOS and Android performance baselines.
+- [Recovery tests](src/editor/project/project_database/content_database/sprite_lifecycle_test.go) exercised source renames and moves, explicit relinking, a clipped reimport and restoration after a fresh index build. Archive loading, managed SDK export and documented examples passed. The integrated suite passed 53 tested packages and 21 standalone Vulkan checks. All 20 [scene fixtures](src/integration_testing/scene2d_test.go) passed across the initial run and targeted reruns. Local projects under `.cache/scene2d-2937369982` and `.cache/scene2d-509668752` include Stage previews, saved sources and Play checkpoints. LitHarbor and PixelHarbor had 1/1 editable/total project materials each. The remaining fixtures had 0/0. No authoring exceptions.
+- The final three reference projects (`.cache/scene2d-88646205`) passed blank, live Stage and saved validation. Frame → Width survived 16 → 20 → 16 through the inspector, saves and fresh launches. Play checked both projections and the Beacon timeline. Story, Pixel and Mixed restored Stage-to-Play RMS values were 0.01159, 0.00000 and 0.01088. Eight-frame recording maxima measured 1.226, 1.569 and 1.526 ms against Phase 0 values of 1.237, 1.199 and 1.223 ms. Pixel and Mixed maxima increased. Mixed now includes a harbor sprite. Use the longer per-pass samples above for timing gates.
+- [Release procedure and per-project comparisons](docs/engine/release_2d.md) cover nine clean copies. Each launched from a release executable and `game.dat` alone with a test-only capture hook. Windows amd64 matched Play exactly. Linux amd64 under WSL measured RMS 0.00193–0.01647. See `packages/*/release.png` under the local `.cache/release2d-` directories numbered 3940305097, 3597079029, 1330616530 and 3186811789. Android packaging now creates the build directory and skips local Gradle and CMake outputs.
+- **Gate 11 remains open.** The nine macOS ARM64 binaries were cross-compiled without a Mac to run them. All nine unsigned Android packages contained the archive and ARM64 library. A signed Story test copy failed at startup on the API 31 x86-64 emulator with an unsupported ARM translation instruction. A diagnostic x86-64 build reached Vulkan and received `VK_ERROR_FEATURE_NOT_PRESENT`. No physical ARM64 device was available. Native launches, frame comparisons and target performance measurements are still required.

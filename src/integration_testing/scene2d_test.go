@@ -216,7 +216,7 @@ func TestScene2D(t *testing.T) {
 				check("fade", "faded", 16)
 				run("restore", "-integrationtest=scene2d")
 			}
-			if scene == "Story" || scene == "Mixed" {
+			if scene == "Story" || scene == "Pixel" || scene == "Mixed" {
 				check("widen", "wide", 20)
 				run("restore", "-integrationtest=scene2d")
 			}

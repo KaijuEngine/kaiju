@@ -202,6 +202,7 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 		texId.Image.Reset()
 	}
 	if texId.Memory.IsValid() {
+		g.allocations.remove(texId.Memory.Handle)
 		vk.FreeMemory(vkDevice, vk.DeviceMemory(texId.Memory.Handle), nil)
 		g.dbg.remove(texId.Memory.Handle)
 		texId.Memory.Reset()

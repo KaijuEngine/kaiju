@@ -232,7 +232,11 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 	if err != nil {
 		return err
 	}
-	rows := g.needsRows(doc)
+	// The overhang rule depends on the palette and grid, never on the view.
+	rows := l.rows
+	if !reuse {
+		rows = g.needsRows(doc)
+	}
 	changed := make(map[tilemap.Coord]chunk)
 	replacing := make(map[tilemap.Coord]*chunkPage)
 	rollback := func() {
@@ -255,13 +259,9 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 		same := reuse && prev != nil && (prev == page || slices.Equal(prev.records, page.records))
 		if same {
 			page = prev
-		} else {
-			lo, hi, ok := g.boundsFor(doc, page.iter(key, doc))
-			if !ok {
-				rollback()
-				return errors.New("missing tile bounds")
-			}
-			page.bounds = geometry.AABBFromMinMax(matrix.Vec3{lo[0], lo[1], 0}, matrix.Vec3{hi[0], hi[1], 0})
+		} else if page.bounds == (geometry.AABB{}) && !page.measure(key, g, doc) {
+			rollback()
+			return errors.New("missing tile bounds")
 		}
 		want := !l.collisionOnly() && (!d.Stream || v.intersects(page.bounds))
 		was := prev != nil && len(prev.keys) > 0
@@ -339,7 +339,7 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 	l.counts.Evicted += evicted
 	maps.Copy(next, replacing)
 	l.pages = next
-	l.grid, l.settings, l.doc = g, d, doc
+	l.grid, l.settings, l.doc, l.rows = g, d, doc, rows
 	l.lastView.world = v.world
 	l.lastView.frusta = append(l.lastView.frusta[:0], v.frusta...)
 	if !reuse {

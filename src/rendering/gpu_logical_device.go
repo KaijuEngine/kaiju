@@ -30,6 +30,7 @@ type GPULogicalDevice struct {
 	instanceArena      staticArena
 	instanceArenaBytes int
 	dbg                memoryDebugger
+	allocations        allocationTracker
 	renderPassCache    map[string]*RenderPass
 }
 

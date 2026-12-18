@@ -109,6 +109,15 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 			continue
 		}
 		switch cc.Config.Type {
+		case "Atlas":
+			preview, err := PreviewAtlas(d.Files, d.Cache, AtlasRequest{Path: cc.Path})
+			if err != nil {
+				v.issue(loc, "atlas.invalid", "%v", err)
+			} else if preview.Changed {
+				v.issue(loc, "atlas.stale", "Source changes require repacking this atlas in Content.")
+			} else {
+				r.RoundTrips = append(r.RoundTrips, cc.Path)
+			}
 		case "Material":
 			v.material(loc)
 		case "Template":
