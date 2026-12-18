@@ -62,7 +62,7 @@ func TestUIThumbnailDependencySave(t *testing.T) {
 	cache := db.New()
 	p := ContentPreviewer{
 		ed: previewTestEditor{cache: &cache}, inProc: true,
-		uiInputs: map[string][]string{"screen": {"style", "card", "screen"}, "other": {"logo", "other"}},
+		sourceInputs: map[string][]string{"screen": {"style", "card", "screen"}, "other": {"logo", "other"}},
 	}
 	p.contentSaved("style")
 	if !slices.Equal(p.pending, []string{"screen"}) {

@@ -21,7 +21,7 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	// in succession. Avoid recompiling and hashing its textures on each hit.
 	cached, cacheErr := project.Files.Stat(p.previewPath(id))
 	p.mutex.Lock()
-	inputs, known := p.uiInputs[id]
+	inputs, known := p.sourceInputs[id]
 	p.mutex.Unlock()
 	if cacheErr == nil && known && uiPreviewCurrent(project, inputs, cached.ModTime()) {
 		return nil, nil
@@ -40,12 +40,7 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	}
 	inputs = append(screen.Dependencies(), compiled.Assets...)
 	inputs = append(inputs, id)
-	p.mutex.Lock()
-	if p.uiInputs == nil {
-		p.uiInputs = make(map[string][]string)
-	}
-	p.uiInputs[id] = inputs
-	p.mutex.Unlock()
+	p.trackInputs(id, inputs)
 	if cacheErr == nil && !known && uiPreviewCurrent(project, inputs, cached.ModTime()) {
 		return nil, nil
 	}
@@ -58,7 +53,18 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	src, err := png.Decode(bytes.NewReader(frame.PNG))
+	dataPNG, err := wideThumbnail(frame.PNG)
+	if err != nil {
+		return nil, err
+	}
+	if err := screen.Check(project); err != nil {
+		return nil, err
+	}
+	return dataPNG, p.writePreviewFile(id, dataPNG)
+}
+
+func wideThumbnail(frame []byte) ([]byte, error) {
+	src, err := png.Decode(bytes.NewReader(frame))
 	if err != nil {
 		return nil, err
 	}
@@ -68,10 +74,7 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	if err := png.Encode(&buf, thumb); err != nil {
 		return nil, err
 	}
-	if err := screen.Check(project); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), p.writePreviewFile(id, buf.Bytes())
+	return buf.Bytes(), nil
 }
 
 func uiPreviewCurrent(project *authoring.Document, ids []string, cached time.Time) bool {

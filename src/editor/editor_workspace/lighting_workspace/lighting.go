@@ -417,6 +417,7 @@ func (w *Workspace) save() {
 	w.base = w.config
 	w.ed.StageView().SavedLighting = w.config
 	w.Host.LightingProfiles = w.config
+	w.ed.ContentPreviewer().LightingSaved()
 	if err := w.ed.Project().PackageDebug(); err != nil {
 		w.status("Saved lighting, debug assets are stale: " + err.Error())
 		return

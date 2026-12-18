@@ -64,8 +64,10 @@ func entryPreview(e *document.Element) *document.Element {
 }
 
 func (w *ContentWorkspace) setPreview(e *document.Element, tex *rendering.Texture) {
-	entryPreview(e).UIPanel.SetBackground(tex)
-	w.setActive(e.Children[0], "art", "ready", true)
+	if tex != nil {
+		entryPreview(e).UIPanel.SetBackground(tex)
+	}
+	w.setActive(e.Children[0], "art", "ready", tex != nil)
 	w.Doc.ApplySubtreeStyles(e.Children[0])
 	if len(w.selectedContent) == 1 && w.selectedContent[0] == e {
 		w.showDetailPreview(e)

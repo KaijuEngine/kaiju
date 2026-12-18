@@ -390,7 +390,7 @@ func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 		return
 	}
 	tex, err := w.editor.ContentPreviewer().LoadPreviewImage(id)
-	if err != nil {
+	if err != nil && elm.Attribute("data-type") != "stage" {
 		return
 	}
 	w.setPreview(elm, tex)
@@ -659,6 +659,7 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 		}
 		if cc.Config.Type == (content_database.Texture{}).TypeName() {
 			w.Host.TextureCache().ReloadTexture(cc.Id(), textures.TextureFilterLinear)
+			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			editor_workspace.RefreshParticleMeshes(w.Host, cc)
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())

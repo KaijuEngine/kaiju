@@ -31,13 +31,14 @@ import (
 const contentPreviewCacheVersion = "v2"
 
 type ContentPreviewer struct {
-	ed       EditorInterface
-	pending  []string
-	uiInputs map[string][]string
-	mat      *rendering.Material
-	cam      cameras.Camera
-	mutex    sync.Mutex
-	inProc   bool
+	ed           EditorInterface
+	pending      []string
+	queued       map[string]bool
+	sourceInputs map[string][]string
+	mat          *rendering.Material
+	cam          cameras.Camera
+	mutex        sync.Mutex
+	inProc       bool
 }
 
 func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
@@ -59,10 +60,19 @@ func (p *ContentPreviewer) Initialize(ed EditorInterface) error {
 		p.mutex.Lock()
 		defer p.mutex.Unlock()
 		for _, id := range ids {
-			delete(p.uiInputs, id)
+			delete(p.sourceInputs, id)
 		}
 	})
 	return nil
+}
+
+func (p *ContentPreviewer) trackInputs(id string, inputs []string) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if p.sourceInputs == nil {
+		p.sourceInputs = make(map[string][]string)
+	}
+	p.sourceInputs[id] = inputs
 }
 
 func (p *ContentPreviewer) contentSaved(id string) {
@@ -71,9 +81,9 @@ func (p *ContentPreviewer) contentSaved(id string) {
 		ids = append(ids, id)
 	}
 	p.mutex.Lock()
-	for screen, inputs := range p.uiInputs {
-		if screen != id && slices.Contains(inputs, id) {
-			ids = append(ids, screen)
+	for owner, inputs := range p.sourceInputs {
+		if owner != id && slices.Contains(inputs, id) {
+			ids = append(ids, owner)
 		}
 	}
 	p.mutex.Unlock()
@@ -88,8 +98,19 @@ func (p *ContentPreviewer) GeneratePreviews(ids []string) {
 	defer p.mutex.Unlock()
 	// The shelves request submesh thumbnails only when expanded. Keep
 	// expandPreviewIds for invalidation, which must include unseen children.
-	p.pending = append(p.pending, ids...)
-	if p.inProc {
+	// Coalesce pending requests, but allow a save during a render to queue
+	// another check against the newer source.
+	if p.queued == nil {
+		p.queued = make(map[string]bool)
+	}
+	wasEmpty := len(p.pending) == 0
+	for _, id := range ids {
+		if id != "" && !p.queued[id] {
+			p.pending = append(p.pending, id)
+			p.queued[id] = true
+		}
+	}
+	if p.inProc || !wasEmpty || len(p.pending) == 0 {
 		return
 	}
 	// goroutine
@@ -124,10 +145,12 @@ func (p *ContentPreviewer) expandPreviewIds(ids []string) []string {
 func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 	ids := append([]string{to}, affected...)
 	p.mutex.Lock()
-	delete(p.uiInputs, from)
+	delete(p.sourceInputs, from)
 	for i, id := range p.pending {
 		if kaiju_mesh.ParseMeshRef(id).Asset == from {
 			p.pending[i] = to + id[len(from):]
+			delete(p.queued, id)
+			p.queued[p.pending[i]] = true
 		}
 	}
 	p.mutex.Unlock()
@@ -145,6 +168,7 @@ func (p *ContentPreviewer) RefreshGuid(from, to string, affected []string) {
 func (p *ContentPreviewer) DeletePreviewImage(id string) error {
 	defer tracing.NewRegion("ContentPreviewer.DeletePreviewImage").End()
 	path := p.previewPath(id)
+	_ = p.ed.ProjectFileSystem().Remove(stageInputsPath(path))
 	return p.ed.ProjectFileSystem().Remove(path)
 }
 
@@ -152,6 +176,11 @@ func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, erro
 	defer tracing.NewRegion("ContentPreviewer.LoadPreviewImage").End()
 	host := p.ed.Host()
 	const filter = textures.TextureFilterLinear
+	// An old GPU texture can still be owned by submitted UI frames after a
+	// Stage is cleared. Keep it for later in-place updates, but hide it now.
+	if cc, err := p.ed.Cache().Read(id); err == nil && cc.Config.Type == (content_database.Stage{}).TypeName() && !p.previewExists(id) {
+		return nil, os.ErrNotExist
+	}
 	if tex, ok := host.TextureCache().Find(previewTextureKey(id), filter); ok {
 		return tex, nil
 	}
@@ -203,6 +232,7 @@ func (p *ContentPreviewer) nextPreview() {
 	for len(p.pending) > 0 && id == "" {
 		id = p.pending[0]
 		p.pending = p.pending[1:]
+		delete(p.queued, id)
 	}
 	p.inProc = id != ""
 	p.mutex.Unlock()

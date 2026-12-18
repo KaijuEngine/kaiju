@@ -19,7 +19,8 @@ func HasSourcePreview(cc content_database.CachedContent) bool {
 		return false
 	}
 	switch cc.Config.Type {
-	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(), content_database.Kui{}.TypeName():
+	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(),
+		content_database.Kui{}.TypeName(), content_database.Stage{}.TypeName():
 		return true
 	}
 	return false
@@ -31,6 +32,11 @@ func (p *ContentPreviewer) renderSourcePreview(cc content_database.CachedContent
 	updated, err := p.cacheSourcePreview(cc)
 	if err != nil {
 		slog.Debug("skipping content thumbnail", "id", id, "error", err)
+		if cc.Config.Type == (content_database.Stage{}).TypeName() && err != context.Canceled {
+			// A previously rendered Stage may now be empty or unavailable.
+			_ = p.DeletePreviewImage(id)
+			p.publishPreview(id, nil)
+		}
 		return
 	}
 	p.publishPreview(id, updated)
@@ -68,6 +74,9 @@ func (p *ContentPreviewer) refreshPreviewTexture(id string, data []byte) {
 }
 
 func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent) ([]byte, error) {
+	if cc.Config.Type == (content_database.Stage{}).TypeName() {
+		return p.cacheStagePreview(cc)
+	}
 	if cc.Config.Type == (content_database.Kui{}).TypeName() {
 		return p.cacheUIPreview(cc.Id())
 	}

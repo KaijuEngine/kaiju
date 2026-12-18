@@ -294,6 +294,8 @@ func (ed *Editor) writeStage(name string) error {
 	}
 	if fresh {
 		ed.events.OnContentAdded.Execute([]string{sm.StageId()})
+	} else {
+		ed.events.OnContentChangesSaved.Execute(sm.StageId())
 	}
 	return nil
 }

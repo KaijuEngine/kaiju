@@ -323,6 +323,7 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		}
 		if cfg, ok := result["lighting"].(lighting.Config); ok {
 			ed.stageView.SetLightingProfiles(cfg, true)
+			ed.ContentPreviewer().LightingSaved()
 		}
 		ids, _ := result["ids"].([]string)
 		if len(ids) > 0 {

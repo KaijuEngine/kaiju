@@ -307,6 +307,9 @@ func (cui *WorkspaceContentUI) contentPreviewGenerated(id string) {
 		return
 	}
 	tex, err := w.ed.ContentPreviewer().LoadPreviewImage(id)
+	if err != nil && elm.Attribute("data-type") == "stage" {
+		tex, err = w.Host.TextureCache().Texture("editor/textures/icons/Stage.png", textures.TextureFilterLinear)
+	}
 	if err != nil {
 		return
 	}

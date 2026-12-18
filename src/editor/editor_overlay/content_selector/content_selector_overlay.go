@@ -132,12 +132,12 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 	})
 	o.list, _ = o.doc.GetElementById("list")
 	if len(previews) > 0 {
-		o.watchPreviews(ed, previews)
+		o.watchPreviews(ed, previews, typeName == (content_database.Stage{}).TypeName())
 	}
 	return o, err
 }
 
-func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string) {
+func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInterface, ids []string, stages bool) {
 	previews := ed.ContentPreviewer()
 	show := func(id string) bool {
 		art, ok := o.doc.GetElementById("preview-" + id)
@@ -146,6 +146,9 @@ func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInter
 		}
 		tex, err := previews.LoadPreviewImage(id)
 		if err != nil {
+			if art.HasClass("ready") {
+				o.doc.SetElementClasses(art, "art")
+			}
 			return false
 		}
 		art.Children[0].UIPanel.SetBackground(tex)
@@ -157,7 +160,7 @@ func (o *ContentSelector) watchPreviews(ed editor_workspace.WorkspaceEditorInter
 	o.stopPreviews = func() { generated.Remove(token) }
 	var pending []string
 	for _, id := range ids {
-		if !show(id) {
+		if !show(id) || stages {
 			pending = append(pending, id)
 		}
 	}

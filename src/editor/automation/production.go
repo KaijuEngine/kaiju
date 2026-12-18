@@ -24,6 +24,7 @@ import (
 	"kaijuengine.com/engine"
 	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/markers"
 	"kaijuengine.com/engine/stages"
 	audioData "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
@@ -42,6 +43,7 @@ type productionRequest struct {
 	Display                       *rendering.ViewportDisplay
 	Root                          string
 	Stage                         stages.Stage
+	StageThumbnail                string `json:",omitempty"`
 	Profile                       lighting.Profile
 	Bake                          *lighting.Bake
 	Camera                        string
@@ -197,11 +199,18 @@ func RunProductionWorker() error {
 	if len(r.Shots) > 0 && (r.Frames < len(r.Shots) || r.Frames > 240 || r.Settle < 0 || r.Settle > 240) {
 		return errors.New("invalid traversal profiling window")
 	}
-	d, err := authoring.Open(r.Root, "")
+	d, err := authoring.Open(r.Root, r.StageThumbnail)
 	if err != nil {
 		return err
 	}
 	defer d.Close()
+	if r.StageThumbnail != "" {
+		r.Stage = d.Stage
+		r.Camera, err = stageThumbnailCamera(d.Stage.Entities)
+		if err != nil {
+			return err
+		}
+	}
 	if err = r.Profile.Validate(); err != nil {
 		return err
 	}
@@ -278,6 +287,8 @@ func RunProductionWorker() error {
 		}
 	}
 	var add func([]stages.EntityDescription, *engine.Entity) error
+	var overview geometry.AABB
+	haveBounds := false
 	count := 0
 	// Rebuild only the requested camera bindings on the same transform tree
 	// as the meshes. The runtime resolves projection, viewport fit and pose.
@@ -307,9 +318,23 @@ func RunProductionWorker() error {
 				if _, err := stages.SetupEntityFromDescription(e, host, s); err != nil {
 					return fmt.Errorf("%s: %w", s.Name, err)
 				}
+				if r.StageThumbnail != "" && r.Camera == "" {
+					mesh, ok := host.MeshCache().FindMesh(s.Mesh)
+					if !ok {
+						return fmt.Errorf("missing bounds for %s", s.Name)
+					}
+					box := mesh.Bounds().Transform(e.Transform.WorldMatrix())
+					if haveBounds {
+						box = geometry.AABBUnion(overview, box)
+					}
+					overview, haveBounds = box, true
+				}
 			}
 			for _, b := range s.DataBinding {
 				if b.RegistraionKey == cameraData.BindingKey() {
+					if r.StageThumbnail != "" && (s.Id != r.Camera || b.Fields["IsMainCamera"] != true) {
+						continue
+					}
 					for _, key := range []string{s.Id, s.Name} {
 						if _, requested := stageCameras[key]; !requested {
 							continue
@@ -354,6 +379,9 @@ func RunProductionWorker() error {
 	}
 	if err = add(r.Stage.Entities, nil); err != nil {
 		return err
+	}
+	if haveBounds {
+		frameStageOverview(cam, overview)
 	}
 	for key, c := range stageCameras {
 		if c == nil {
