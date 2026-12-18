@@ -160,7 +160,7 @@ func testFileBrowser(host *engine.Host) {
 		}
 		selected = nil
 		_, err = file_browser.Show(host, file_browser.Config{
-			OnlyFolders: true, StartingPath: start,
+			OnlyFolders: true, MultiSelect: true, StartingPath: start,
 			OnConfirm: func(paths []string) { selected = paths },
 		})
 		if err != nil {
@@ -187,10 +187,36 @@ func testFileBrowser(host *engine.Host) {
 		}
 	})
 	host.RunAfterFrames(124, func() { win.Keyboard.SetKeyDownUp(hid.KeyboardKeyEnter) })
+	host.RunAfterFrames(128, func() {
+		if got := element("summaryValue").InnerLabel().Text(); got != "src" {
+			panic(fmt.Errorf("expected src after path entry, got %q", got))
+		}
+		// Refine "engine" to "engine_". Shift must type the underscore
+		// without extending the selection across both folders.
+		for _, key := range []hid.KeyboardKey{hid.KeyboardKeyE, hid.KeyboardKeyN, hid.KeyboardKeyG, hid.KeyboardKeyI, hid.KeyboardKeyN, hid.KeyboardKeyE} {
+			win.Keyboard.SetKeyDownUp(key)
+		}
+		if got := element("summaryValue").InnerLabel().Text(); got != "engine" {
+			panic(fmt.Errorf("expected engine to be selected, got %q", got))
+		}
+		win.Keyboard.SetKeyDown(hid.KeyboardKeyLeftShift)
+		win.Keyboard.SetKeyDownUp(hid.KeyboardKeyMinus)
+		win.Keyboard.SetKeyUp(hid.KeyboardKeyLeftShift)
+		if got := element("summaryValue").InnerLabel().Text(); got != "engine_entity_data" {
+			panic(fmt.Errorf("expected only engine_entity_data to be selected, got %q", got))
+		}
+	})
+	host.RunAfterFrames(132, func() { win.Keyboard.SetKeyDown(hid.KeyboardKeyEnter) })
+	host.RunAfterFrames(133, func() {
+		win.Keyboard.SetKeyUp(hid.KeyboardKeyEnter)
+		if got := element("summaryLabel").InnerLabel().Text(); got != "Current folder" {
+			panic(fmt.Errorf("expected Enter to open the selected folder, got %q", got))
+		}
+	})
 	click(135, "confirm", 0)
 	host.RunAfterFrames(147, func() {
-		if !slices.Equal(selected, []string{"src"}) {
-			panic(fmt.Errorf("expected current folder after path entry, got %v", selected))
+		if !slices.Equal(selected, []string{filepath.Join("src", "engine_entity_data")}) {
+			panic(fmt.Errorf("expected Enter to open the typed folder, got %v", selected))
 		}
 		if !hasSystem {
 			os.Exit(0)

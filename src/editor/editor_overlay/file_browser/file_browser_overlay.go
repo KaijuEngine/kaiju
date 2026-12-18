@@ -16,7 +16,6 @@ import (
 	"strings"
 	"time"
 	"unicode"
-	"unicode/utf8"
 
 	"kaijuengine.com/editor/editor_overlay/input_prompt"
 	"kaijuengine.com/engine"
@@ -40,6 +39,8 @@ type FileBrowser struct {
 	byDate, descending bool
 	filePath           *document.Element
 	selected           []*document.Element
+	typePrefix         string
+	lastTyped          time.Time
 	history            []string
 	historyIdx         int
 	config             Config
@@ -173,7 +174,7 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 			"systemBrowser":     fb.systemBrowser,
 			"showSystemHint":    func(*document.Element) { fb.doc.SetElementClasses(fb.element("systemHint"), "systemHint", "visible") },
 			"hideSystemHint":    func(*document.Element) { fb.doc.SetElementClasses(fb.element("systemHint"), "systemHint") },
-			"selectEntry":       fb.selectEntry,
+			"selectEntry":       fb.clickEntry,
 			"openEntry":         fb.openEntry,
 			"confirmSelection":  fb.confirmSelection,
 			"cancel":            fb.cancel,
@@ -222,24 +223,54 @@ func (fb *FileBrowser) onKeyboardType(keyId int, keyState hid.KeyState) {
 	if r == 0 {
 		return
 	}
-	from := 1
+	current := -1
 	if len(fb.selected) > 0 {
-		from = fb.entryListElm.IndexOfChild(fb.selected[len(fb.selected)-1]) + 1
+		// Child zero is the hidden row template.
+		current = max(0, fb.entryListElm.IndexOfChild(fb.selected[len(fb.selected)-1])) - 1
 	}
-	locate := func(start int) bool {
-		for _, c := range fb.entryListElm.Children[start:] {
-			first, _ := utf8.DecodeRuneInString(filepath.Base(c.Attribute("data-path")))
-			if unicode.ToLower(first) == unicode.ToLower(r) {
-				fb.selectEntry(c)
-				fb.entryListElm.UIPanel.ScrollToChild(c.UI)
-				return true
-			}
+	if idx := fb.typeAhead(r, current, time.Now()); idx >= 0 {
+		fb.selectAndScroll(fb.entryListElm.Children[idx+1])
+	}
+}
+
+func (fb *FileBrowser) typeAhead(r rune, current int, now time.Time) int {
+	if now.Sub(fb.lastTyped) >= time.Second {
+		fb.typePrefix = ""
+	}
+	fb.lastTyped = now
+	letter := string(unicode.ToLower(r))
+	// Start a new search after the selection, but keep a matching row
+	// selected while the user refines the prefix.
+	start := current + 1
+	if fb.typePrefix != "" {
+		start = max(current, 0)
+	}
+	fb.typePrefix += letter
+	idx := fb.findPrefix(fb.typePrefix, start, true)
+	if idx < 0 && fb.typePrefix != letter && strings.Trim(fb.typePrefix, letter) == "" {
+		// Repeated letters cycle unless they actually begin a name.
+		fb.typePrefix = letter
+		idx = fb.findPrefix(letter, current+1, false)
+	}
+	return idx
+}
+
+func (fb *FileBrowser) findPrefix(prefix string, start int, preferExact bool) int {
+	first := -1
+	for offset := range fb.entries {
+		idx := (start + offset) % len(fb.entries)
+		name := strings.ToLower(fb.entries[idx].name)
+		if !strings.HasPrefix(name, prefix) {
+			continue
 		}
-		return false
+		if !preferExact || name == prefix {
+			return idx
+		}
+		if first < 0 {
+			first = idx
+		}
 	}
-	if !locate(from) && from > 1 {
-		locate(1)
-	}
+	return first
 }
 
 func (fb *FileBrowser) update(float64) {
@@ -256,6 +287,7 @@ func (fb *FileBrowser) update(float64) {
 	}
 	kb := &fb.uiMan.Host.Window.Keyboard
 	if kb.KeyDown(hid.KeyboardKeyUp) || kb.KeyDown(hid.KeyboardKeyDown) {
+		fb.typePrefix = ""
 		// We start at 1 because of the template being 0
 		idx := 1
 		if len(fb.entryListElm.Children) <= 1 {
@@ -270,10 +302,7 @@ func (fb *FileBrowser) update(float64) {
 					fb.entryListElm.IndexOfChild(last)+1)
 			}
 		}
-		fb.clearSelection()
-		fb.selectEntry(fb.entryListElm.Children[idx])
-		p := fb.entryListElm.UI.ToPanel()
-		p.ScrollToChild(fb.entryListElm.Children[idx].UI)
+		fb.selectAndScroll(fb.entryListElm.Children[idx])
 	} else if kb.KeyDown(hid.KeyboardKeyEnter) || kb.KeyDown(hid.KeyboardKeyReturn) {
 		if len(fb.selected) == 1 {
 			fb.openEntry(fb.selected[0])
@@ -454,6 +483,7 @@ func (fb *FileBrowser) sortBy(date bool) {
 }
 
 func (fb *FileBrowser) renderEntries() {
+	fb.typePrefix = ""
 	selected := make(map[string]bool, len(fb.selected))
 	for _, row := range fb.selected {
 		selected[row.Attribute("data-path")] = true
@@ -570,6 +600,7 @@ func (fb *FileBrowser) execReload() {
 
 func (fb *FileBrowser) newFolder(*document.Element) {
 	defer tracing.NewRegion("FileBrowser.newFolder").End()
+	fb.typePrefix = ""
 	fb.uiMan.DisableUpdate()
 	resume := func() {
 		fb.uiMan.EnableUpdate()
@@ -591,8 +622,7 @@ func (fb *FileBrowser) newFolder(*document.Element) {
 		fb.execReload()
 		for _, c := range fb.entryListElm.Children[1:] {
 			if path == c.Attribute("data-path") {
-				fb.selectEntry(c)
-				fb.entryListElm.UIPanel.ScrollToChild(c.UI)
+				fb.selectAndScroll(c)
 				break
 			}
 		}
@@ -618,8 +648,21 @@ func (fb *FileBrowser) clearSelection() {
 	fb.selected = klib.WipeSlice(fb.selected)
 }
 
-func (fb *FileBrowser) selectEntry(e *document.Element) {
-	defer tracing.NewRegion("FileBrowser.selectEntry").End()
+func (fb *FileBrowser) addSelection(e *document.Element) {
+	fb.doc.SetElementClassesWithoutApply(e, "entry", "selected")
+	fb.selected = append(fb.selected, e)
+}
+
+func (fb *FileBrowser) selectAndScroll(e *document.Element) {
+	fb.clearSelection()
+	fb.addSelection(e)
+	fb.updateSummary()
+	fb.entryListElm.UIPanel.ScrollToChild(e.UI)
+}
+
+func (fb *FileBrowser) clickEntry(e *document.Element) {
+	defer tracing.NewRegion("FileBrowser.clickEntry").End()
+	fb.typePrefix = ""
 	kb := &fb.uiMan.Host.Window.Keyboard
 	if fb.config.MultiSelect && kb.HasShift() && len(fb.selected) > 0 {
 		from := fb.entryListElm.IndexOfChild(e)
@@ -632,9 +675,7 @@ func (fb *FileBrowser) selectEntry(e *document.Element) {
 		}
 		fb.clearSelection()
 		for i := from; i <= idx; i++ {
-			target := fb.entryListElm.Children[i]
-			fb.doc.SetElementClassesWithoutApply(target, "entry", "selected")
-			fb.selected = append(fb.selected, target)
+			fb.addSelection(fb.entryListElm.Children[i])
 		}
 	} else if kb.HasCtrlOrMeta() && slices.Contains(fb.selected, e) {
 		idx := slices.Index(fb.selected, e)
@@ -644,8 +685,7 @@ func (fb *FileBrowser) selectEntry(e *document.Element) {
 		if !fb.config.MultiSelect || !kb.HasCtrlOrMeta() {
 			fb.clearSelection()
 		}
-		fb.doc.SetElementClassesWithoutApply(e, "entry", "selected")
-		fb.selected = append(fb.selected, e)
+		fb.addSelection(e)
 	}
 	fb.updateSummary()
 }
@@ -744,6 +784,7 @@ func (fb *FileBrowser) updateSummary() {
 }
 
 func (fb *FileBrowser) editPath(*document.Element) {
+	fb.typePrefix = ""
 	fb.editingPath = true
 	fb.element("address").UI.Hide()
 	fb.element("refresh").UI.Hide()
