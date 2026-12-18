@@ -4,7 +4,24 @@ import (
 	"bytes"
 	"encoding/binary"
 	"testing"
+
+	"kaijuengine.com/engine/assets"
 )
+
+func TestFontStrikeSharedWithBaseFace(t *testing.T) {
+	cache := NewFontCache(nil, assets.NewMockDB(map[string][]byte{
+		"Test.bin":             testFontBin(t, map[rune]float32{'A': 0.6}),
+		"Test.css.bin":         testFontBin(t, map[rune]float32{'A': 0.7}),
+		"Test.css.strikes.zip": {1},
+	}))
+	base, css := cache.requireFace("Test"), cache.requireFace("Test.css")
+	if base.strikes == nil || base.strikes != css.strikes {
+		t.Fatal("expected one shared strike archive")
+	}
+	if base.letters['A'].advance != 0.6 || css.letters['A'].advance != 0.7 {
+		t.Fatal("sharing masks changed the layout metrics")
+	}
+}
 
 func TestFontStrikeSubpixelBearings(t *testing.T) {
 	var encoded bytes.Buffer

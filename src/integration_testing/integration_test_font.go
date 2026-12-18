@@ -23,15 +23,17 @@ const fontScreenshotOutput = "integration_test_font.png"
 
 func init() {
 	tests["font"] = IntegrationTestFont
+	tests["font-scaled"] = IntegrationTestFont
 }
 
 func IntegrationTestFont(host *engine.Host) {
+	slog.Info("Font rendering", "dpi", host.Window.DotsPerMillimeter()*25.4, "uiScale", host.UIScale(), "width", host.Window.Width(), "height", host.Window.Height())
 	uiMan := ui.Manager{}
 	uiMan.Init(host)
 	doc := markup.DocumentFromHTMLString(&uiMan, fontHTML, "", nil, nil, nil)
 
 	host.RunAfterFrames(8, func() {
-		if err := assertFontValues(doc); err != nil {
+		if err := assertFontValues(doc, host.UIScale()); err != nil {
 			takeScreenshotToFile(host, fontScreenshotOutput)
 			slog.Error("font integration test failed", "error", err)
 			os.Exit(1)
@@ -41,7 +43,7 @@ func IntegrationTestFont(host *engine.Host) {
 	})
 }
 
-func assertFontValues(doc *document.Document) error {
+func assertFontValues(doc *document.Document, scale float32) error {
 	headline, err := fontLabel(doc, "headline")
 	if err != nil {
 		return err
@@ -49,8 +51,8 @@ func assertFontValues(doc *document.Document) error {
 	if got := headline.FontFace(); got != rendering.FontBoldItalic {
 		return fmt.Errorf("expected #headline font face %s but got %s", rendering.FontBoldItalic, got)
 	}
-	if !matrix.Approx(headline.FontSize(), 34) {
-		return fmt.Errorf("expected #headline font size 34 but got %.2f", headline.FontSize())
+	if !matrix.Approx(headline.FontSize(), 34*scale) {
+		return fmt.Errorf("expected #headline font size %.2f but got %.2f", 34*scale, headline.FontSize())
 	}
 
 	body, err := fontLabel(doc, "body")
@@ -60,8 +62,8 @@ func assertFontValues(doc *document.Document) error {
 	if got := body.FontFace(); got != rendering.FontRegular {
 		return fmt.Errorf("expected #body font face %s but got %s", rendering.FontRegular, got)
 	}
-	if !matrix.Approx(body.FontSize(), 22) {
-		return fmt.Errorf("expected #body font size 22 but got %.2f", body.FontSize())
+	if !matrix.Approx(body.FontSize(), 22*scale) {
+		return fmt.Errorf("expected #body font size %.2f but got %.2f", 22*scale, body.FontSize())
 	}
 
 	line, err := fontLabel(doc, "line")
@@ -71,8 +73,8 @@ func assertFontValues(doc *document.Document) error {
 	if got := line.FontFace(); got != rendering.FontSemiBold {
 		return fmt.Errorf("expected #line font face %s but got %s", rendering.FontSemiBold, got)
 	}
-	if !matrix.Approx(line.FontSize(), 26) {
-		return fmt.Errorf("expected #line font size 26 but got %.2f", line.FontSize())
+	if !matrix.Approx(line.FontSize(), 26*scale) {
+		return fmt.Errorf("expected #line font size %.2f but got %.2f", 26*scale, line.FontSize())
 	}
 	if line.LineHeight() <= 0 {
 		return fmt.Errorf("expected #line line-height to be applied")
@@ -119,12 +121,32 @@ const fontHTML = `
 			#line {
 				font: normal 600 26px/55% 'OpenSans-Regular';
 			}
+			.sample {
+				width: 700px;
+				padding: 4px 10px;
+				color: #e8eaed;
+				background-color: #25272b;
+				font-size: 12px;
+			}
+			.light { color: #111827; background-color: #ffffff; }
+			.section { font-weight: 600; font-size: 13px; }
+			.mono { font-family: 'JetBrainsMono-Regular'; }
+			.fraction { font-size: 13.5px; }
 		</style>
 	</head>
 	<body>
 		<div id="headline" class="row">Italic bold shorthand</div>
 		<div id="body" class="row">Regular shorthand reset</div>
 		<div id="line" class="row">Semibold 600 shorthand with line height</div>
+		<div class="sample">Hierarchy   Inspector   Position   Lighting   Material Studio   File 1234567890</div>
+		<div class="sample section">Hierarchy   Inspector   Position   Lighting   Material Studio   File 1234567890</div>
+		<div class="sample mono">Transform.Position.X = 0.125    Scale = 1.000    0123456789</div>
+		<div class="sample fraction">The quick brown fox jumps over the lazy dog. 0123456789</div>
+		<div class="sample light">Hierarchy   Inspector   Position   Lighting   Material Studio   File 1234567890</div>
+		<div class="sample section light">Hierarchy   Inspector   Position   Lighting   Material Studio   File 1234567890</div>
+		<div class="sample mono light">Transform.Position.X = 0.125    Scale = 1.000    0123456789</div>
+		<div class="sample fraction light">The quick brown fox jumps over the lazy dog. 0123456789</div>
+		<input class="sample" type="text" value="Material name 1234567890" />
 	</body>
 </html>
 `

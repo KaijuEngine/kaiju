@@ -30,6 +30,11 @@ var (
 	advapi32 = windows.NewLazySystemDLL("advapi32.dll")
 )
 
+var (
+	procAdjustWindowRectExForDpi      = user32.NewProc("AdjustWindowRectExForDpi")
+	procSetProcessDpiAwarenessContext = user32.NewProc("SetProcessDpiAwarenessContext")
+)
+
 // Cached function pointers: resolved lazily exactly once, never per call.
 var (
 	procAdjustWindowRectEx         = user32.NewProc("AdjustWindowRectEx")
@@ -136,6 +141,7 @@ const (
 	wmDestroy       = 0x0002
 	wmMove          = 0x0003
 	wmSize          = 0x0005
+	wmDpiChanged    = 0x02E0
 	wmActivate      = 0x0006
 	wmSetCursor     = 0x0020
 	wmNcCreate      = 0x0081
@@ -527,6 +533,15 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		s.push(Event{Kind: Close})
 		s.flushEvents()
 		return 0
+	case wmDpiChanged:
+		// The suggested outer rectangle belongs to Windows only for this
+		// callback. Copy it before dispatch, which may be deferred.
+		r := *(*rect)(nativePointer(lParam))
+		s.push(Event{Kind: DPIChanged, DPI: lowWord(wParam), Bounds: Bounds{
+			Left: r.left, Top: r.top, Right: r.right, Bottom: r.bottom,
+		}})
+		s.flushEvents()
+		return 0
 	case wmDestroy:
 		// Each host owns its own window. Closing one must not quit the thread.
 		return 0
@@ -860,6 +875,13 @@ func ToggleKeys() (caps, num, scroll bool) {
 
 var className = utf16Ptr("Kaiju Window Class")
 var registerClass = sync.OnceValues(func() (uintptr, error) {
+	// Request physical client pixels before creating any HWND. A host
+	// manifest can already have set the process policy, in which case
+	// Windows keeps it and GetDpiForWindow reports the effective DPI.
+	if procSetProcessDpiAwarenessContext.Find() == nil {
+		const perMonitorAwareV2 = ^uintptr(3) // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2 (-4)
+		procSetProcessDpiAwarenessContext.Call(perMonitorAwareV2)
+	}
 	hInstance, _, err := procGetModuleHandleW.Call(0)
 	if hInstance == 0 {
 		return 0, err
@@ -935,6 +957,12 @@ func newSurface(name string, clientWidth, clientHeight, x, y int, style uintptr)
 	if hwnd == 0 {
 		byHandle.Delete(s.hwnd)
 		return nil, err
+	}
+	// AdjustWindowRectEx uses the system DPI. The selected window may be
+	// on a different monitor. Preserve the requested client pixel size.
+	if style == wsOverlappedWindow {
+		width, height = s.frameSize(clientWidth, clientHeight, style, 0)
+		s.requestedTrackSize = point{int32(width), int32(height)}
 	}
 	var actual rect
 	if getWindowRect(hwnd, &actual) && (actual.right-actual.left != int32(width) || actual.bottom-actual.top != int32(height)) {
@@ -1267,12 +1295,19 @@ func clipboardText(hData uintptr) string {
 	return windows.UTF16ToString(wide)
 }
 
-func (s *Window) DotsPerMillimeter() float64 {
+func (s *Window) DPI() int {
 	if s == nil {
 		return 0
 	}
+	if procGetDpiForWindow.Find() != nil {
+		return 96
+	}
 	dpi, _, _ := procGetDpiForWindow.Call(s.hwnd)
-	return float64(dpi) / 25.4
+	return int(dpi)
+}
+
+func (s *Window) DotsPerMillimeter() float64 {
+	return float64(s.DPI()) / 25.4
 }
 
 func (s *Window) MonitorCount() int {
@@ -1334,6 +1369,47 @@ func (s *Window) SetPosition(x, y int) {
 			uintptr(int32(x)), uintptr(int32(y)), 0, 0,
 			swpNoSize|swpNoZOrder)
 	}
+}
+
+func (s *Window) frameSize(width, height int, style, exStyle uintptr) (int, int) {
+	r := rect{right: int32(width), bottom: int32(height)}
+	if procAdjustWindowRectExForDpi.Find() == nil {
+		if ok, _, _ := procAdjustWindowRectExForDpi.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle, uintptr(s.DPI())); ok != 0 {
+			return int(r.right - r.left), int(r.bottom - r.top)
+		}
+	}
+	procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&r)), style, 0, exStyle)
+	return int(r.right - r.left), int(r.bottom - r.top)
+}
+
+// PlaceScaledClient positions a still-hidden window once its monitor and DPI
+// are known. Fit the entire frame, including the caption, in the work area.
+func (s *Window) PlaceScaledClient(width, height, x, y int) {
+	monitor, _, _ := procMonitorFromWindow.Call(s.hwnd, monitorDefaultToNearest)
+	var info monitorInfo
+	info.cbSize = uint32(unsafe.Sizeof(info))
+	if ok, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ok != 0 {
+		width, height = s.frameSize(width, height, wsOverlappedWindow, 0)
+		r := info.rcWork
+		width = min(width, int(r.right-r.left))
+		height = min(height, int(r.bottom-r.top))
+		if x < 0 {
+			x = int(r.left) + (int(r.right-r.left)-width)/2
+		}
+		if y < 0 {
+			y = int(r.top) + (int(r.bottom-r.top)-height)/2
+		}
+	} else {
+		s.SetSize(width, height)
+		return
+	}
+	s.SetFrame(Bounds{Left: int32(x), Top: int32(y), Right: int32(x + width), Bottom: int32(y + height)})
+}
+
+func (s *Window) SetFrame(b Bounds) {
+	width, height := b.Right-b.Left, b.Bottom-b.Top
+	s.requestedTrackSize = point{width, height}
+	procSetWindowPos.Call(s.hwnd, 0, uintptr(b.Left), uintptr(b.Top), uintptr(width), uintptr(height), swpNoZOrder|swpNoActivate)
 }
 
 func (s *Window) SetSize(width, height int) {
@@ -1442,11 +1518,7 @@ func (s *Window) SetWindowed(width, height int) {
 			uintptr(s.savedState.rect.bottom-s.savedState.rect.top),
 			swpNoZOrder|swpNoActivate|swpFrameChanged)
 	} else {
-		clientArea := rect{0, 0, int32(width), int32(height)}
-		procAdjustWindowRectEx.Call(uintptr(unsafe.Pointer(&clientArea)),
-			uintptr(s.savedState.style), 0, uintptr(s.savedState.exStyle))
-		width = int(clientArea.right - clientArea.left)
-		height = int(clientArea.bottom - clientArea.top)
+		width, height = s.frameSize(width, height, uintptr(s.savedState.style), uintptr(s.savedState.exStyle))
 		procSetWindowPos.Call(s.hwnd, 0,
 			uintptr(s.savedState.rect.left),
 			uintptr(s.savedState.rect.top),

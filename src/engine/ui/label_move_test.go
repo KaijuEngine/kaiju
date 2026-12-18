@@ -39,10 +39,8 @@ type labelMoveScene struct {
 	glyphs  []*rendering.TextShaderData // the stand-in glyph of each label
 }
 
-// newLabelMoveScene builds the scene and settles its layout. With snapped,
-// the content panel is CSS-painted and the labels use the line-box baseline,
-// so their glyphs are snapped to the pixel grid.
-func newLabelMoveScene(t *testing.T, snapped bool) *labelMoveScene {
+// newLabelMoveScene builds the scene with CSS line boxes or native labels.
+func newLabelMoveScene(t *testing.T, css bool) *labelMoveScene {
 	t.Helper()
 	host := engine.NewHost("label move", nil, assets.NewMockDB(nil))
 	host.Window = windowing.NewHeadless(800, 600)
@@ -55,15 +53,15 @@ func newLabelMoveScene(t *testing.T, snapped bool) *labelMoveScene {
 	s := &labelMoveScene{host: host, man: &Manager{Host: host}}
 	root := s.panel(nil, 800, 600)
 	s.content = s.panel(root, 400, 500)
-	if snapped {
+	if css {
 		s.content.EnableCSSPaint()
 	}
 	s.spacer = s.panel(s.content, 400, 20)
 	for range 4 {
-		s.addLabel(s.content, snapped)
+		s.addLabel(s.content, css)
 	}
 	for range 4 {
-		s.addLabel(s.panel(s.content, 400, 24), snapped)
+		s.addLabel(s.panel(s.content, 400, 24), css)
 	}
 	for range uiPerfWarmupFrames {
 		s.frame()
@@ -86,10 +84,10 @@ func (s *labelMoveScene) panel(parent *Panel, width, height float32) *Panel {
 	return p
 }
 
-func (s *labelMoveScene) addLabel(parent *Panel, snapped bool) {
+func (s *labelMoveScene) addLabel(parent *Panel, css bool) {
 	l := s.man.Add().ToLabel()
 	l.Init("")
-	if snapped {
+	if css {
 		l.SetBaseline(rendering.FontBaselineLineBox)
 	}
 	l.layout.Scale(100, 20)
@@ -132,6 +130,9 @@ func stubGlyph(l *Label) *rendering.TextShaderData {
 // follow the move, and that frames moving them do not allocate.
 func TestFlowMovedLabelsKeepTheirGlyphs(t *testing.T) {
 	s := newLabelMoveScene(t, false)
+	if !s.labels[0].LabelData().gridSnapped {
+		t.Fatal("native labels should use the pixel grid")
+	}
 	before := make([]float32, len(s.labels))
 	for i, l := range s.labels {
 		before[i] = l.entity.Transform.WorldPosition().Y()
@@ -156,6 +157,20 @@ func TestFlowMovedLabelsKeepTheirGlyphs(t *testing.T) {
 	})
 	if allocs != 0 {
 		t.Errorf("%v allocations per frame moving labels after a GC, want 0", allocs)
+	}
+}
+
+func TestLabelGridFollowsPaintTransform(t *testing.T) {
+	s := newLabelMoveScene(t, true)
+	label := s.labels[0]
+	before, _ := label.pixelGridOrigin()
+	s.content.SetPaintTranslation(matrix.Vec2{0.25, 0})
+	if origin, ok := label.pixelGridOrigin(); !ok || !matrix.Approx(origin.X()-before.X(), 0.25) {
+		t.Errorf("translated label snapped at %v, original %v", origin, before)
+	}
+	s.content.SetPaintScale(matrix.Vec2{1.5, 1.5})
+	if _, ok := label.pixelGridOrigin(); ok {
+		t.Fatal("a scaled parent would stretch the device-pixel mask")
 	}
 }
 

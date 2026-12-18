@@ -21,6 +21,8 @@ func init() { tests["display-scale"] = testDisplayScale }
 // variant is driven by the isolated X11 settings manager in the window tests.
 func testDisplayScale(host *engine.Host) {
 	win := host.Window
+	// Keep real cursor messages from replacing the test's client coordinates.
+	win.EnableScriptedInput()
 	man := new(ui.Manager)
 	man.Init(host)
 	doc := markup.DocumentFromHTMLString(man, `<!doctype html><html><head><style>
@@ -51,7 +53,7 @@ func testDisplayScale(host *engine.Host) {
 			panic(fmt.Sprintf("unexpected scale %g at step %d", scale, step))
 		}
 		wantW, wantH := engine.DefaultWindowWidth, engine.DefaultWindowHeight
-		if runtime.GOOS == "linux" {
+		if runtime.GOOS == "linux" || runtime.GOOS == "windows" {
 			wantW = int(matrix.Round(float32(wantW) * scale))
 			wantH = int(matrix.Round(float32(wantH) * scale))
 		}

@@ -149,7 +149,7 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		title:      windowName,
 		windowSync: make(chan struct{}),
 
-		automaticScaling: options.AutomaticScaling && runtime.GOOS == "linux",
+		automaticScaling: options.AutomaticScaling && (runtime.GOOS == "linux" || runtime.GOOS == "windows"),
 		hidden:           options.Hidden,
 		rawMouseEnabled:  true,
 	}

@@ -3,7 +3,11 @@ title: Building new fonts | Kaiju Engine
 ---
 
 # Building new fonts
-Kaiju uses MSDF (multi-channel signed distance field) fonts for rendering text. This allows for high quality text rendering at any size. Other forms of fonts (such as bitmap) is not supported by default, you'll need to add support for fonts like that yourself if you need to [[1](#notes)].
+Kaiju uses MSDF (multi-channel signed distance field) fonts for scalable text.
+UI labels align each line to the pixel grid while keeping fractional letter
+advances. At whole pixel sizes, labels can also use hinted glyph masks
+called strikes. The bundled regular Open Sans face includes these masks.
+Kaiju uses MSDF for missing glyph masks, fractional sizes, and 3D text.
 
 ## Building MSDF fonts
 
@@ -33,5 +37,14 @@ You'll need to replace `OpenSans` with whatever your folder name is. Once this p
 
 Copy these files over to the `content/fonts` folder or the `content/editor/fonts` folder to begin using them. At this point you can create a `const` wherever you need it that is `rendering.FontFace` (a `string` alias). This is what you will pass into the font/label code to bind your font face for use.
 
-## Notes
-[1] The font system uses a mapping of character->glyph so it has everything you need to support bitmap fonts. You'll need to change the shader that is used by the font system to support bitmap fonts. You'll also need to make a custom build of the `.bin` file to go along with your font, see how the `src/generators/msdf/main.go` builds this binary for more information.
+## Optional UI strikes
+
+The MSDF generator produces the base atlas and metrics. A separate
+`<face>.strikes.zip` can provide masks at selected device pixel sizes.
+The base face can reuse `<face>.css.strikes.zip` when it has no archive of
+its own. Both faces keep their own layout metrics.
+
+Each size uses a grayscale PNG and binary placement records, for example
+`14.png` and `14.bin`. The records in `src/rendering/font_strike.go` describe
+four horizontal positions per glyph at quarter-pixel intervals. Only the
+sizes used by the UI are uploaded to the GPU.

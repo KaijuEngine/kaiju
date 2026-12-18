@@ -104,6 +104,7 @@ type FontCache struct {
 	renderCaches                 RenderCaches
 	assetDb                      assets.Database
 	fontFaces                    map[string]fontBin
+	strikeSets                   map[string]*fontStrikeSet
 	// cssFaces remembers the face CSSFace picked for each face it was asked
 	// about, so layout can ask on every pass without building a name.
 	cssFaces    map[FontFace]FontFace
@@ -361,8 +362,21 @@ func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 		slog.Error("invalid font metrics", "face", face, "error", err)
 		return false
 	}
-	if key := face.string() + ".strikes.zip"; adb.Exists(key) {
-		bin.strikes = &fontStrikeSet{key: key}
+	// The CSS variant changes layout metrics. Its hinted masks can also
+	// paint the base face, using the base face's own advances and breaks.
+	for _, suffix := range []string{".strikes.zip", ".css.strikes.zip"} {
+		key := face.string() + suffix
+		if !adb.Exists(key) {
+			continue
+		}
+		if cache.strikeSets == nil {
+			cache.strikeSets = make(map[string]*fontStrikeSet)
+		}
+		if cache.strikeSets[key] == nil {
+			cache.strikeSets[key] = &fontStrikeSet{key: key}
+		}
+		bin.strikes = cache.strikeSets[key]
+		break
 	}
 	sample := findBinChar(bin, '-')
 	cSpace := fontBinChar{
@@ -530,9 +544,8 @@ func (cache *FontCache) AppendWrappedMeshesOnPixelGrid(dst []Drawing, caches Ren
 // cache without render caches (see initFont) has nothing to draw with and
 // calls glyph for none.
 //
-// With center, the window position of the text's center, and line-box text
-// drawn instanced in 2D, glyphs come from the face's strikes and snap to the
-// pixel grid relative to center.
+// With center, the window position of the text's center, instanced 2D
+// text aligns baselines to device pixels and uses hinted masks when available.
 func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 	text string, x, y, z, scale, maxWidth float32, fgColor, bgColor matrix.Color,
 	justify FontJustify, baseline FontBaseline, rootScale matrix.Vec3, instanced,
@@ -550,7 +563,8 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 	cx := x * inverseWidth
 	cy := y * inverseHeight
 	var strike *fontStrike
-	if center != nil && baseline == FontBaselineLineBox && instanced && !is3D {
+	onGrid := center != nil && instanced && !is3D
+	if onGrid {
 		strike = fontFace.strikes.selectSize(cache, scale)
 	}
 	var material *Material
@@ -622,6 +636,12 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 		xOffset *= inverseWidth
 		yOffset -= fontFace.metrics.Descender * scale
 		yOffset *= inverseHeight
+		if onGrid {
+			// Align the line once, including MSDF fallback glyphs. Retain
+			// fractional advances and avoid accumulating rounding over lines.
+			penY := center.Y() - (cy+yOffset)*es.Y()
+			yOffset += (penY - matrix.Round(penY)) * inverseHeight
+		}
 		justifySpaceAdvance := float32(0)
 		if justify == FontJustifyJustify && current+lineLen < textLen && maxWidth > lineWidth {
 			spaceCount := 0
@@ -678,10 +698,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				}
 				if mask != nil {
 					g.Model.Scale(matrix.Vec3{w, -h, 1})
-					baselineY := (cy + yOffset) * es.Y()
-					// Coordinates increase upward in the camera and downward in the atlas.
-					baselineSnap := (center.Y() - baselineY) - matrix.Round(center.Y()-baselineY)
-					g.Model.Translate(matrix.Vec3{xPos, yPos + h + baselineSnap*inverseHeight, zPos})
+					g.Model.Translate(matrix.Vec3{xPos, yPos + h, zPos})
 					g.UVs = mask.uv
 					g.UVs[1] = 1 - g.UVs[1] - g.UVs[3]
 					g.Mesh = clm.mesh

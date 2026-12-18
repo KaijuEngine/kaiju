@@ -39,14 +39,20 @@ void main() {
 #ifdef CSS_PAINT
 	if (uiPaintClipped(paintPoint)) discard;
 #endif
+#ifdef WORLD_TEXT
 	vec3 msdfColor = texture(texSampler, fragTexCoord).rgb;
 	float dist = median(msdfColor.r, msdfColor.g, msdfColor.b) - 0.5;
 	float opacity = clamp(dist * screenPxRange() + 0.5, 0.0, 1.0);
-#ifdef CSS_PAINT
-    if (fragPxRange.x == 0.0) {
-        outColor = vec4(fragColor.rgb, fragColor.a * texture(texSampler,fragTexCoord).a);
-        return;
-    }
+#else
+	// Sample the original distance field, without filtering across a
+	// minified footprint. A zero range identifies a device-pixel mask.
+	vec4 glyph = textureLod(texSampler, fragTexCoord, 0.0);
+	float dist = median(glyph.r, glyph.g, glyph.b) - 0.5;
+	float opacity = fragPxRange.x == 0.0 ? glyph.a :
+		clamp(dist * screenPxRange() + 0.5, 0.0, 1.0);
+	// Steepen the middle of the coverage ramp while retaining faint
+	// strokes and the original half-coverage contour.
+	opacity = mix(opacity, smoothstep(0.0, 1.0, opacity), 0.5);
 #endif
 
 	// A negative background alpha marks opaque cutout text. Discard the quad
@@ -66,7 +72,7 @@ void main() {
 
 	vec4 unWeightedColor = mix(fragBGColor, fragColor, opacity);
 #ifdef CSS_PAINT
-    if (fragBGColor.a <= 0.0) unWeightedColor = vec4(fragColor.rgb, fragColor.a * opacity);
+	if (fragBGColor.a <= 0.0) unWeightedColor = vec4(fragColor.rgb, fragColor.a * opacity);
 #endif
 #ifdef WORLD_TEXT
 	// Match the scene accumulation scale even when mixed with PBR.
