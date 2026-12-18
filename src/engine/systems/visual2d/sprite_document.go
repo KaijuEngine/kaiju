@@ -22,6 +22,7 @@ type SpriteDocument struct {
 	Variations    []Variation   `json:"variations,omitempty"`
 	Artwork       *Artwork      `json:"artwork,omitempty"`
 	Clips         []FrameClip   `json:"clips,omitempty"`
+	Tiles         []Tile        `json:"tiles,omitempty"`
 }
 
 type Region struct {
@@ -86,6 +87,9 @@ func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 		return err
 	}
 	if err := validateClips(d.Clips, seen); err != nil {
+		return err
+	}
+	if err := validateTiles(d.Tiles, seen); err != nil {
 		return err
 	}
 	if d.Artwork != nil {

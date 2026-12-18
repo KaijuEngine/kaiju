@@ -154,7 +154,7 @@ func (cui *WorkspaceContentUI) layout(full bool) {
 	}
 	cui.doc.SetElementClasses(cui.contentArea, classes...)
 	cui.filterArea.UI.Hide()
-	cui.contentPreviewArea.UI.SetVisibility(!cui.collapsed)
+	cui.contentPreviewArea.UI.SetVisibility(!cui.collapsed && cui.workspace.Value().tileUI.active == nil)
 	if cui.collapsed {
 		cui.element("shelfArrow").InnerLabel().SetText("\ue5ce")
 	} else {
@@ -303,6 +303,7 @@ func (cui *WorkspaceContentUI) renameContent(id string) {
 func (cui *WorkspaceContentUI) contentPreviewGenerated(id string) {
 	defer tracing.NewRegion("WorkspaceContentUI.contentPreviewGenerated").End()
 	w := cui.workspace.Value()
+	w.tileUI.preview(w, id)
 	elementId := content_workspace.PreviewEntryID(id)
 	elm, ok := cui.doc.GetElementById(elementId)
 	if !ok {
@@ -447,7 +448,7 @@ func (cui *WorkspaceContentUI) runFilter() {
 	}
 	cui.element("assetCount").InnerLabel().SetText(caption)
 	empty := cui.element("shelfEmpty")
-	empty.UI.SetVisibility(count == 0 && !cui.collapsed)
+	empty.UI.SetVisibility(count == 0 && !cui.collapsed && w.tileUI.active == nil)
 	if count == 0 {
 		msg := "No matching assets"
 		if len(entries) <= 1 {

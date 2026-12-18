@@ -192,6 +192,10 @@ func checkerboard(dst *image.RGBA, area image.Rectangle) {
 func (w *Workspace) paint() {
 	c := &w.view
 	dst := raster(&c.sheet, c.area)
+	if w.mode == "tileset" {
+		w.paintTile(dst)
+		return
+	}
 	if w.mode == "animate" {
 		w.paintClip(dst)
 		return

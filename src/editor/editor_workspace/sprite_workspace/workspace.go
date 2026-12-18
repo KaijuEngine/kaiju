@@ -41,6 +41,7 @@ type Workspace struct {
 	artwork     *authoring.ArtworkPreview
 	stack       layerEditor
 	animation   clipEditor
+	tiles       tileEditor
 }
 
 func (*Workspace) ID() string                         { return ID }
@@ -54,6 +55,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"command": w.command, "editField": w.editField, "selectRegion": w.selectRegion,
 		"borderAction": w.borderAction, "layerAction": w.layerAction,
 		"clipAction": w.clipAction, "clipDrag": w.clipDrag, "clipDrop": w.clipDrop,
+		"tileAction": w.tileAction,
 	})
 	if err != nil {
 		return err
@@ -152,6 +154,17 @@ func (w *Workspace) PrepareRelatedAsset(cc db.CachedContent, region string) (fun
 func (w *Workspace) prepare(model *authoring.SpriteEditor, region string) (func() error, error) {
 	doc := model.Document()
 	idx := 0
+	tileIndex := -1
+	if key, ok := strings.CutPrefix(region, "tile:"); ok {
+		if model == w.model && w.preview != nil {
+			return nil, errors.New("apply or cancel the current slice preview before editing tiles")
+		}
+		tileIndex = slices.IndexFunc(doc.Tiles, func(t visual2d.Tile) bool { return t.ID == key })
+		if tileIndex < 0 {
+			return nil, fmt.Errorf("missing tile %q in %s", key, model.Path())
+		}
+		region = doc.Tiles[tileIndex].Region
+	}
 	if region != "" {
 		idx = slices.IndexFunc(doc.Regions, func(r visual2d.Region) bool { return r.ID == region })
 		if idx < 0 {
@@ -170,7 +183,16 @@ func (w *Workspace) prepare(model *authoring.SpriteEditor, region string) (func(
 			w.status("Wheel to zoom, middle drag to pan. Drag the cross to move a pivot.")
 		}
 		w.index = idx
-		w.refresh()
+		if tileIndex >= 0 {
+			w.tiles = tileEditor{index: tileIndex}
+			w.doc = doc
+			w.changeMode("tileset")
+		} else {
+			if w.mode == "tileset" && region != "" {
+				w.mode = ""
+			}
+			w.refresh()
+		}
 		return nil
 	}, nil
 }

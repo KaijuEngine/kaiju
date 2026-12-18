@@ -98,8 +98,8 @@ same reference and packaging checks.
 
 | Suffix | Content category | Required payload shape |
 | --- | --- | --- |
-| `.sprite` | Sprite | One `texture` Content ID, positive `pixelsPerUnit`, `regions[]` with ID, name and Frame fields |
-| `.tileset` | Tileset | `tiles[]` with region references, optional named rules referencing tile IDs |
+| `.sprite` | Sprite | One `texture` Content ID, positive `pixelsPerUnit`, `regions[]` with ID, name and Frame fields, optional `tiles[]` referencing local region IDs |
+| `.tileset` | Reserved | [Tilesets](../editor/sprite_tilesets.md) live in `.sprite` documents and share their texture |
 | `.anim` | Animation | `tracks[]` with typed channels, ordered keys in seconds and typed values, including discrete region references |
 | `.sequence` | Sequence | `tracks[]` keyed by binding ID, with timed clips referencing animation Content IDs. Stage owns entity bindings. |
 | `.atlas` | Atlas | `inputs[]` of region references, positive integer page size, nonnegative pixel padding and extrusion |
@@ -134,9 +134,15 @@ A minimal example with shortened IDs follows.
 ```
 
 The [Content registry](../../src/editor/project/project_database/content_database/content_database_category.go)
-recognizes `.sprite`. The other five suffixes are planned. Its comparison
-lowercases the last extension. Reserve each suffix for its category and reject foreign formats
-with the same suffix through header validation. Register `ContentID` in
+recognizes `.sprite`. A tile layer's `Tileset` field references the Content ID of that
+sprite. Each cell selects a local tile ID, and the tile selects a local region ID.
+Keep these two IDs independent when reassigning artwork. For a related-asset visit,
+use the sprite ID as `asset` and `tile:<tile-id>` as `region` to open Tileset mode.
+The standalone `.tileset` suffix is reserved. There is no separate file to import,
+save or package. See [tile layer automation](automation_tiles.md).
+
+Extension comparison lowercases the last extension. Reserve each suffix for its
+category and reject foreign formats with the same suffix through header validation. Register `ContentID` in
 `documentKey` with each importer. Leave existing Stage `Id`, template entity
 IDs, sprite-sheet bytes and transform timeline serialization unchanged.
 

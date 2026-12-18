@@ -25,6 +25,11 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.tile", session.Read, "kaiju.stage.tile{id='Ground',x=-1,y=2} returns occupied, cell, tile definition, chunk, world origin and center.", tileOperation),
+	table("stage.tiles", session.Read, "kaiju.stage.tiles{id='Ground'} inspects the grid, tileset, cell count, local bounds, sorting, visibility and locks.", tileOperation),
+	table("stage.copy_tiles", session.Read, "kaiju.stage.copy_tiles{id='Ground',from={x=-2,y=0},to={x=1,y=1}} copies a sparse stamp relative to the lower left of an inclusive selection.", tileOperation),
+	table("stage.preview_tiles", session.Read, "kaiju.stage.preview_tiles{id='Ground',tile='grass',path={{x=0,y=0},{x=4,y=2}}} checks a stage.paint_tiles stroke without applying it. Returns changed and count.", tileOperation),
+	table("stage.paint_tiles", session.Edit, "kaiju.stage.paint_tiles{id='Ground',tile='grass',x=0,y=1} applies one undoable stroke. Supply path={{x=0,y=1},{x=9,y=1}} for a drag. Choose tool brush, erase, rectangle, fill, move, duplicate or paste. Supply from and to bounds for rectangle, fill, move and duplicate. Use x,y for a seed or destination. A stamp can replace tile. Rotation is clockwise degrees after flipX and flipY.", tileOperation),
 	table("stage.draw_order", session.Read, "kaiju.stage.draw_order{} lists sprites back to front including layer, group, order, Y and worldPosition. Add camera, width and height to inspect displayPosition after parallax and snapping.", compositionOperation),
 	table("stage.arrange", session.Edit, "kaiju.stage.arrange{ids={'A','B','C'},operation='distributeX'} aligns left, right, top, bottom, centerX, centerY or distributes equal gaps with distributeX or distributeY. Returns XY moves by entity ID. Measures authored bounds including children.", compositionOperation),
 	table("stage.snap", session.Edit, "kaiju.stage.snap{id='A',targets={'B'},edges=true,tolerance=0.1} snaps once. Enable centers, guidesX/Y, grid={1,1}, rotation step degrees or camera with width and height independently. Returns position, rotation and matched guides.", compositionOperation),
@@ -34,7 +39,7 @@ var documentMethods = []method{
 	table("sprite.sample", session.Read, "kaiju.sprite.sample{id=asset,clip='walk',time=0.5} returns frame, region, event, attachments, duration and completion at elapsed seconds.", spriteOperation),
 	table("sprite.open", session.Read, "kaiju.sprite.open{id='Content/Hero.sprite'} returns the saved document, texture size and revision.", spriteOperation),
 	table("sprite.preview", session.Read, "kaiju.sprite.preview{id=asset,slice={mode='grid',cell={32,32}}} previews single, rect, grid or alpha slices, removed IDs and conflicts. Use texture and path instead of id to start a new document.", spriteOperation),
-	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice, regions (including optional borders), layers, variations or clips. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),
+	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice, regions (including optional borders), layers, variations, clips or tiles. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),
 	table("project.validate", session.Read, "kaiju.project.validate() checks all project materials, sources, Stage assignments, component schemas and references. Uses the active Stage snapshot. Inspect valid, issues and sourceRoundTrips.", func(b *batch, _ string, _ Args) (any, error) {
 		return b.doc.ValidateProject(b.ctx)
 	}),

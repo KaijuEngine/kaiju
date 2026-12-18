@@ -44,6 +44,12 @@ func stageHelp(query string) []Args {
 		case "ui":
 			example = "return s:create('ui',{name='Screen',fields={Document='Content/Line.kui'}})"
 			spec["notes"] = "Set Document to a saved KUI asset. Data accepts a JSON object of properties. Target an element id with ui.ID.reveal, ui.ID.opacity or ui.ID.portrait in a sequence."
+		case "grid":
+			example = "return s:create('grid',{name='Map',fields={CellSize={1,1},Origin={0,0}}})"
+			spec["notes"] = "Parent tileLayer entities directly to this grid. Cell (0,0) starts at Origin, with positive Y up."
+		case "tileLayer":
+			example = "return s:create('tileLayer',{name='Ground',parent=kaiju.params().grid,fields={Tileset='Content/Terrain.sprite'}})"
+			spec["notes"] = "Choose a sprite with tiles from Sprite Studio. Use stage.paint_tiles for edits and stage.tile for inspection."
 		case "sprite":
 			example = "return s:create('sprite',{name='Portrait',fields={Sprite=kaiju.params().asset,Region=kaiju.params().region}})"
 			spec["notes"] = "Use a sprite document and stable region ID, or Texture for a whole image. Set LayerName, SortingGroup and SortY to control overlap. Parallax defaults to {1,1} for world placement."

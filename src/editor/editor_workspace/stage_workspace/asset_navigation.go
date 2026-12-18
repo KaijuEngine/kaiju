@@ -25,6 +25,9 @@ func (dui *WorkspaceDetailsUI) openRelatedAsset(e *document.Element) {
 // Prefer an editable material, then a mesh or a component reference. An
 // explicit Details field always bypasses this palette default.
 func (w *StageWorkspace) SelectedAsset() editor_workspace.AssetTarget {
+	if tool := w.tileUI.active; tool != nil {
+		return tool.selectedTile()
+	}
 	selected := w.detailsUI.selection()
 	if len(selected) != 1 {
 		return editor_workspace.AssetTarget{}

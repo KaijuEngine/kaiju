@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/engine/stages"
 	cam "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -63,6 +64,10 @@ type previewScene struct {
 }
 
 func (s *previewScene) collect(ctx context.Context, d *Document, entities []stages.EntityDescription, parent matrix.Mat4, camera string) error {
+	return s.collectChildren(ctx, d, entities, parent, camera, nil)
+}
+
+func (s *previewScene) collectChildren(ctx context.Context, d *Document, entities []stages.EntityDescription, parent matrix.Mat4, camera string, parentGrid *grid.GridEntityData) error {
 	for _, e := range entities {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -113,8 +118,54 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				return err
 			}
 		}
+		var childGrid *grid.GridEntityData
 		if s.meshes != nil {
 			for _, b := range e.DataBinding {
+				if b.RegistraionKey == grid.GridBindingKey() {
+					g, err := d.GridSettings(b)
+					if err != nil {
+						return err
+					}
+					childGrid = &g
+				}
+				if b.RegistraionKey == grid.LayerBindingKey() {
+					l, err := d.LayerSettings(b)
+					if err != nil {
+						return err
+					}
+					if !l.Visible {
+						continue
+					}
+					if parentGrid == nil {
+						return fmt.Errorf("tile layer %s requires a grid parent", e.Name)
+					}
+					palette, cells, err := l.Resolve(func(id string) ([]byte, error) {
+						cc, err := d.Cache.Read(id)
+						if err != nil {
+							return nil, err
+						}
+						return d.Cache.SpriteRuntimeBytes(d.Files, cc)
+					})
+					if err != nil {
+						return err
+					}
+					if len(cells) == 0 {
+						continue
+					}
+					_, size, err := d.Cache.SpriteTexture(d.Files, palette.Texture)
+					if err != nil {
+						return err
+					}
+					verts, ids, err := parentGrid.Geometry(palette, size, cells, matrix.ColorWhite())
+					if err != nil {
+						return err
+					}
+					surface := stages.EntityDescription{Id: e.Id, Name: e.Name, Textures: []string{palette.Texture}}
+					if err := s.addSurface(d, surface, model, meshData{verts, ids}); err != nil {
+						return err
+					}
+					continue
+				}
 				if b.RegistraionKey != spriteData.BindingKey() {
 					continue
 				}
@@ -134,7 +185,7 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 				}
 			}
 		}
-		if err := s.collect(ctx, d, e.Children, model, camera); err != nil {
+		if err := s.collectChildren(ctx, d, e.Children, model, camera, childGrid); err != nil {
 			return err
 		}
 	}

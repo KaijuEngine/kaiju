@@ -224,7 +224,17 @@ func TestComponentsAndAppearance(t *testing.T) {
 	}
 	for _, spec := range specs {
 		kind := spec["name"].(string)
-		result := call(t, d, "stage.create", args{"kind": kind}).(args)
+		create := args{"kind": kind}
+		if kind == "tileLayer" {
+			// A layer needs both a Grid parent and a saved tileset.
+			// TestTileAuthoringSession exercises the complete setup.
+			create["parent"] = call(t, d, "stage.create", args{"kind": "grid"}).(args)["id"]
+			if _, err := d.Call("stage.create", create); err == nil {
+				t.Fatal("accepted a layer without a tileset")
+			}
+			continue
+		}
+		result := call(t, d, "stage.create", create).(args)
 		if !reflect.DeepEqual(result["fields"], spec["fields"]) {
 			t.Fatalf("defaults mismatch for %s", kind)
 		}

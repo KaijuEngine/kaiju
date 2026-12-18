@@ -86,7 +86,7 @@ func changeField(d *visual2d.SpriteDocument, index int, field, text string) erro
 func (w *Workspace) command(e *document.Element) {
 	id := e.Attribute("id")
 	switch id {
-	case "importArt", "layers", "animate":
+	case "importArt", "layers", "animate", "tileset":
 		if w.preview != nil {
 			w.status("Apply or cancel the slice preview first.")
 			return
@@ -253,8 +253,17 @@ func (w *Workspace) beginSlice(o authoring.SliceOptions) error {
 	w.view.dirty = true
 	w.el("review").UI.Show()
 	w.el("apply").UI.SetDisabled(len(p.Conflicts) != 0)
+	for _, t := range p.TileChanges {
+		if t.Removed {
+			w.el("apply").UI.SetDisabled(true)
+			w.status(fmt.Sprintf("Tile %q would lose its region. Cancel and reassign the tile before slicing.", t.Name))
+			return nil
+		}
+	}
 	if len(p.Conflicts) > 0 {
 		w.status(fmt.Sprintf("%d ambiguous matches. Cancel and edit the conflicting regions first.", len(p.Conflicts)))
+	} else if len(p.TileChanges) > 0 {
+		w.status(fmt.Sprintf("Preview · %d regions · %d tile sources changed · %d old IDs removed.", len(p.Regions), len(p.TileChanges), len(p.Removed)))
 	} else {
 		w.status(fmt.Sprintf("Preview · %d regions · %d old IDs removed. Apply or cancel.", len(p.Regions), len(p.Removed)))
 	}

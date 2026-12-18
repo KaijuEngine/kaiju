@@ -41,6 +41,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_ui"
 	"kaijuengine.com/platform/filesystem"
@@ -701,6 +702,8 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteRendererEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_tilemap.GridBindingKey(), engine_entity_data_tilemap.GridEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_tilemap.LayerBindingKey(), engine_entity_data_tilemap.LayerEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_sequence.BindingKey(), engine_entity_data_sequence.SequenceEntityData{}),

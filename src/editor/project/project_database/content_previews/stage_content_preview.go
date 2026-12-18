@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/visual2d"
 	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -118,11 +119,11 @@ func (p *ContentPreviewer) stageInputs(cc db.CachedContent, profile lighting.Pro
 	visit = func(entities []stages.EntityDescriptionJson) {
 		for i := range entities {
 			for _, b := range entities[i].DataBinding {
-				if b.RegistraionKey != spriteData.BindingKey() {
+				if b.RegistraionKey != spriteData.BindingKey() && b.RegistraionKey != grid.LayerBindingKey() {
 					continue
 				}
 				hasGeometry = true
-				for _, field := range []string{"Sprite", "Texture", "Material"} {
+				for _, field := range []string{"Sprite", "Texture", "Material", "Tileset"} {
 					if id, ok := b.Fields[field].(string); ok && id != "" {
 						pending = append(pending, id)
 					}

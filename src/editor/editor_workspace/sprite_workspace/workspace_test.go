@@ -154,4 +154,49 @@ func TestSpriteStudioDraftNavigation(t *testing.T) {
 	if w.HasUnsavedChanges() || w.index != 1 || w.doc.Regions[1].Pivot[1] != 32 || added != 1 || refreshed != 1 {
 		t.Fatal("wrong selection, pivot or refresh count")
 	}
+	click("tileset")
+	click("tileAll")
+	if len(w.doc.Tiles) != 2 {
+		t.Fatal("palette not created")
+	}
+	tile := w.doc.Tiles[1]
+	visit(sprite, "tile:"+tile.ID)
+	if w.mode != "tileset" || w.index != 1 || w.tiles.index != 1 || !w.HasUnsavedChanges() {
+		t.Fatal("tile target lost selection or unsaved draft")
+	}
+	if _, err := w.PrepareRelatedAsset(sprite, "tile:missing"); err == nil {
+		t.Fatal("accepted missing tile")
+	}
+	click("tileTurn")
+	click("tileMirrorY")
+	if w.tiles.turns != 1 || !w.tiles.flipY {
+		t.Fatal("preview transform")
+	}
+	click("tileRotate")
+	click("tileFlipY")
+	if w.tiles.turns != 0 || w.tiles.flipY {
+		t.Fatal("disabled transform stayed in preview")
+	}
+	w.selectIndex(0)
+	click("tileBind")
+	if w.doc.Tiles[1].Region != w.doc.Regions[0].ID || w.doc.Tiles[1].ID != tile.ID {
+		t.Fatal("tile replacement changed ID")
+	}
+	click("undo")
+	if w.doc.Tiles[1].Region != key {
+		t.Fatal("replacement undo")
+	}
+	click("tileDelete")
+	if len(w.doc.Tiles) != 1 {
+		t.Fatal("tile delete")
+	}
+	click("undo")
+	if len(w.doc.Tiles) != 2 {
+		t.Fatal("delete undo")
+	}
+	click("tileset")
+	click("single")
+	if _, err := w.PrepareRelatedAsset(sprite, "tile:"+tile.ID); err == nil || w.preview == nil {
+		t.Fatal("navigation discarded a pending slice preview")
+	}
 }

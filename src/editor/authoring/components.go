@@ -28,6 +28,7 @@ import (
 	seqdata "kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	spritedata "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	uiDocument "kaijuengine.com/engine_entity_data/engine_entity_data_ui"
 	"kaijuengine.com/matrix"
@@ -43,6 +44,8 @@ var componentTypes = map[string]engine.EntityData{
 	"materialResponse": response.MaterialResponse{},
 	"effect":           effect.EffectEntityData{},
 	"sprite":           spritedata.SpriteRendererEntityData{},
+	"grid":             grid.GridEntityData{},
+	"tileLayer":        grid.LayerEntityData{},
 	"sequence":         seqdata.SequenceEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
 	"sound":            audio.PlaySoundEntityData{},
@@ -135,7 +138,7 @@ func (d *Document) componentLayout(name string) (component_schema.Component, ref
 }
 
 // StageKindSpec returns the field defaults and inspector metadata from the
-// very same binding used for stage.create. Mesh and template need an asset.
+// very same binding used for stage.create, including required dependencies.
 func StageKindSpec(name string) (args, error) {
 	spec := args{"name": name}
 	if typ, ok := componentTypes[name]; ok {
@@ -145,6 +148,9 @@ func StageKindSpec(name string) (args, error) {
 		}
 		spec["schema"] = schema
 		spec["fields"] = componentFields(name, binding.Fields)
+		if name == "tileLayer" {
+			spec["required"] = []string{"parent", "fields.Tileset"}
+		}
 	} else if name == "mesh" || name == "template" {
 		spec["required"] = []string{name}
 	}
@@ -247,6 +253,9 @@ func (d *Document) editComponents(e *entity, a args) error {
 			binding.Fields[field.Name] = go_binding.FieldValue(instance, field.Name).Interface()
 		}
 		for key, value := range fields {
+			if schema.ID == grid.LayerBindingKey() && key == "Cells" {
+				return errors.New("edit cells with stage.paint_tiles")
+			}
 			f, ok := go_binding.LookupField(typ, key)
 			if !ok || value == nil {
 				return fmt.Errorf("invalid field %s.%s", name, key)

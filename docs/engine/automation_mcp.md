@@ -335,6 +335,7 @@ Use the returned `id` for inspection and the qualified `name` for invocation. Th
 - `game.step(n)` pauses, runs 1–1800 ticks using the host's fixed physics timestep and stays paused. `game.resume()` returns to variable-time updates. Each scheduled input frame while paused advances one fixed tick.
 - `game.record(fn)` executes and collects successful `game.input` and `game.step` calls, including `press` and `hold`. `game.replay(tape)` reissues them. It does not restore initial state, capture physical device events or control random seeds. Pause first for repeatable tick counts.
 - `game.timeline{id='Lift'}` reads playback state. Use `game.play`, `game.pause_timeline` and `game.seek` for [per-entity playback](automation_animation.md).
+- `game.tile{id='Ground',x=-1,y=0}` inspects one occupied or empty cell. `game.tiles{id='Ground'}` lists [layer and chunk bounds](tilemap.md) in the running game.
 - `game.resize({width=1280,height=720})` takes logical window dimensions. Mouse input defaults to framebuffer pixels with the origin at the upper left. Use `coordinate_space="window"` for logical points. `game.state()` reports both sizes and their scale.
 
 ```lua

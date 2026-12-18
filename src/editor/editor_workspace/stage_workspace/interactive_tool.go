@@ -101,6 +101,9 @@ func (w *StageWorkspace) ProcessToolShortcut(kb *hid.Keyboard) bool {
 		if p.Key == hid.KeyboardKeyEscape || p.Key == hid.KeyboardKeySpace {
 			return false
 		}
+		if paint := w.tileUI.active; paint != nil && paint.shortcut(p) {
+			return true
+		}
 		for _, actions := range [][]editor_stage_view.ToolAction{c.Toolbar, c.Details, c.Shelf} {
 			for _, a := range actions {
 				if a.Shortcut != (hid.KeyPress{}) && p == a.Shortcut && a.Run != nil {

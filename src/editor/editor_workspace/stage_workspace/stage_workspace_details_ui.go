@@ -35,6 +35,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -1488,6 +1489,12 @@ func (dui *WorkspaceDetailsUI) removeEntityData(e *document.Element) {
 }
 
 func componentTitle(name string, g codegen.GeneratedType) string {
+	switch g.RegisterKey {
+	case grid.GridBindingKey():
+		return "Grid"
+	case grid.LayerBindingKey():
+		return "Tile Layer"
+	}
 	if g.Lua != nil {
 		return name + " (Lua)"
 	}

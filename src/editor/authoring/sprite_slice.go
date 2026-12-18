@@ -24,11 +24,12 @@ type SliceOptions struct {
 }
 
 type SlicePreview struct {
-	Regions   []visual2d.Region `json:"regions"`
-	Removed   []string          `json:"removed"`
-	Conflicts []SliceConflict   `json:"conflicts"`
-	revision  string
-	blocked   bool
+	Regions     []visual2d.Region  `json:"regions"`
+	Removed     []string           `json:"removed"`
+	Conflicts   []SliceConflict    `json:"conflicts"`
+	TileChanges []TileRegionChange `json:"tileChanges,omitempty"`
+	revision    string
+	blocked     bool
 }
 
 func sliceKey(texture string, f visual2d.Frame) SliceIdentity {
@@ -85,6 +86,7 @@ func (e *SpriteEditor) Preview(o SliceOptions) (*SlicePreview, error) {
 			p.Regions[i].Name = fmt.Sprintf("Region %d", i+1)
 		}
 	}
+	p.TileChanges = tileChanges(e.doc, p.Regions)
 	return p, nil
 }
 

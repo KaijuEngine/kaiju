@@ -32,6 +32,7 @@ import (
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	spriteData "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -332,6 +333,40 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == grid.GridBindingKey() {
+					g, err := d.GridSettings(b)
+					if err != nil {
+						return fmt.Errorf("grid %s: %w", s.Name, err)
+					}
+					g.Init(e, host)
+				}
+				if b.RegistraionKey == grid.LayerBindingKey() {
+					settings, err := d.LayerSettings(b)
+					if err != nil {
+						return fmt.Errorf("tile layer %s: %w", s.Name, err)
+					}
+					if !settings.Visible {
+						continue
+					}
+					g := grid.GridFor(parent)
+					if g == nil {
+						return fmt.Errorf("tile layer %s requires a grid parent", s.Name)
+					}
+					layer := grid.NewLayer(host, e, s.Id)
+					if err := layer.Refresh(*g, settings); err != nil {
+						return fmt.Errorf("tile layer %s: %w", s.Name, err)
+					}
+					e.OnDestroy.Add(layer.Close)
+					if r.StageThumbnail != "" && r.Camera == "" {
+						for _, draw := range layer.Drawings() {
+							box := draw.Mesh.Bounds().Transform(e.Transform.WorldMatrix())
+							if haveBounds {
+								box = geometry.AABBUnion(overview, box)
+							}
+							overview, haveBounds = box, true
+						}
+					}
+				}
 				if b.RegistraionKey == spriteData.BindingKey() {
 					settings, err := d.SpriteSettings(b)
 					if err != nil {

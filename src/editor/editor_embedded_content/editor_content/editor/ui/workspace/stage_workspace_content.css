@@ -5,6 +5,35 @@
 }
 #contentArea.full { width: 100%; }
 #contentArea.closed { height: var(--bar); }
+#tilePalette { width: 100%; height: 100%; }
+.tileTools {
+	display: flex; align-items: center; overflow-x: auto; width: 100%; height: 32px;
+	gap: 3px; padding: 0 6px; background-color: var(--header);
+}
+.tileTools button, .tileHeading { flex: none; white-space: nowrap; }
+.tileHeading { font-weight: bold; color: var(--text); padding-right: 6px; }
+.tileTools button { padding: 2px 6px; font-size: 12px; height: 24px; }
+.tileTools button.active, .tileChoice.active { background-color: var(--selected); color: white; }
+#tileChoices {
+	display: grid; grid-template-columns: repeat(auto-fill,minmax(80px,1fr)); gap: 4px;
+	width: 100%; height: calc(100% - 54px); padding: 3px 6px; overflow-y: auto;
+}
+.tileChoice {
+	position: relative; height: 66px; cursor: pointer; overflow: hidden;
+	background-color: var(--base); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.tileChoice:hover { border-color: var(--hot); }
+.tileChoice.active { border-color: var(--hot); }
+.tileChoice img, .tileChoice span { position: absolute; pointer-events: none; }
+.tileChoice img { width: 44px; height: 44px; left: 50%; transform: translateX(-50%); top: 1px; object-fit: contain; }
+.tileChoice span {
+	font-size: 11px; height: 16px; top: 46px; width: 100%;
+	text-align: center; white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+}
+#tileStatus {
+	width: 100%; height: 22px; padding: 1px 8px; color: var(--text); background-color: var(--header);
+	font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
 .shelfTitle, .views, .filterTitle { display: flex; align-items: center; }
 .shelfTitle { height: 100%; cursor: pointer; gap: 5px; }
 .shelfTitle:hover, .shelfTitle .accent { color: var(--hot); }

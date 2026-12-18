@@ -218,6 +218,20 @@ func (p *artworkImport) merge() error {
 			next = append(next, r)
 		}
 	}
+	for _, change := range tileChanges(*doc, next) {
+		p.change("Review", change.Name, change.ID, nil, "tile source changed")
+	}
+	if len(oldFrames) > 0 {
+		detached := map[string]bool{}
+		for _, f := range oldFrames {
+			detached[f.Region.ID] = true
+		}
+		for _, t := range doc.Tiles {
+			if detached[t.Region] {
+				p.change("Review", t.Name, t.ID, nil, "tile region detached")
+			}
+		}
+	}
 	doc.Regions = next
 	if p.next.Kind == "aseprite" {
 		if err := p.mergeAsepriteClips(); err != nil {

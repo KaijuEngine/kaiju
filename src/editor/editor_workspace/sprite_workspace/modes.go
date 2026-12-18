@@ -6,6 +6,7 @@ func (w *Workspace) resetModes() {
 	w.mode = ""
 	w.stack = layerEditor{}
 	w.animation = clipEditor{}
+	w.tiles = tileEditor{}
 	w.borders = borderEditor{}
 	w.artwork = nil
 	for _, field := range []string{"artworkSource", "artworkPath"} {
@@ -18,6 +19,8 @@ func (w *Workspace) canvasSize() matrix.Vec2i {
 	switch w.mode {
 	case "animate":
 		return w.clipSize()
+	case "tileset":
+		return w.tileRegion().Size
 	case "borders":
 		return w.doc.Regions[w.index].Size
 	case "layers":
@@ -41,6 +44,8 @@ func (w *Workspace) changeMode(mode string) {
 	switch mode {
 	case "animate":
 		w.status("Drag a region to the canvas to append or onto a frame to insert. Use + Frame to add the selection.")
+	case "tileset":
+		w.status("Choose a region and add a tile, or add all unused regions. Select a tile in the palette below.")
 	case "layers":
 		w.status("Choose a region or image. Visible changes only the current variation. Offset and pivot use source pixels.")
 	case "artwork":
@@ -55,7 +60,7 @@ func (w *Workspace) refreshModes() {
 	for _, id := range []string{"edit", "slice", "rect", "grid"} {
 		w.el(id).UI.SetVisibility(ready && w.mode == "")
 	}
-	for _, id := range []string{"borders", "layers", "animate"} {
+	for _, id := range []string{"borders", "layers", "animate", "tileset"} {
 		w.el(id).UI.SetDisabled(!ready || w.preview != nil)
 		w.el(id).UI.SetVisibility(w.mode == "" || w.mode == id)
 		w.active(id, w.mode == id)
@@ -68,8 +73,13 @@ func (w *Workspace) refreshModes() {
 	animated := ready && w.mode == "animate"
 	w.el("clipFields").UI.SetVisibility(animated)
 	w.el("clipStrip").UI.SetVisibility(animated)
-	if animated != w.el("canvas").HasClass("animating") {
-		if animated {
+	tiled := ready && w.mode == "tileset"
+	w.el("tileFields").UI.SetVisibility(tiled)
+	w.el("tileStrip").UI.SetVisibility(tiled)
+	if animated != w.el("canvas").HasClass("animating") || tiled != w.el("canvas").HasClass("tiling") {
+		if tiled {
+			w.Doc.SetElementClasses(w.el("canvas"), "tiling")
+		} else if animated {
 			w.Doc.SetElementClasses(w.el("canvas"), "animating")
 		} else {
 			w.Doc.SetElementClasses(w.el("canvas"))
@@ -79,6 +89,8 @@ func (w *Workspace) refreshModes() {
 		switch w.mode {
 		case "animate":
 			w.refreshClip()
+		case "tileset":
+			w.refreshTile()
 		case "layers":
 			w.refreshLayers()
 		case "borders":

@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
+	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -46,8 +47,9 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	// A reachable sprite asset can still have a deleted region. Resolve each
 	// sheet once, including when hundreds of entities use the same artwork.
 	regions := make(map[string]map[string]bool)
-	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error
-	removeUnpackedDataBindings = func(desc *stages.EntityDescription) error {
+	var removeUnpackedDataBindings func(desc *stages.EntityDescription, parentGrid bool) error
+	removeUnpackedDataBindings = func(desc *stages.EntityDescription, parentGrid bool) error {
+		hasGrid, hasLayer := false, false
 		for _, binding := range desc.DataBinding {
 			g, ok := bindings[binding.RegistraionKey]
 			if !ok {
@@ -58,6 +60,30 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 			if err := de.LoadSaved(*g, binding.Version, binding.Fields, false); err != nil {
 				return fmt.Errorf("stage %q entity %q (%s) binding %q: %w",
 					s.Id, desc.Name, desc.Id, binding.RegistraionKey, err)
+			}
+			switch data := de.BoundData.(type) {
+			case *grid.GridEntityData:
+				if hasGrid {
+					return fmt.Errorf("stage %q entity %q has multiple grids", s.Id, desc.Id)
+				}
+				if err := data.Validate(); err != nil {
+					return fmt.Errorf("stage %q entity %q grid: %w", s.Id, desc.Id, err)
+				}
+				hasGrid = true
+			case *grid.LayerEntityData:
+				if hasLayer {
+					return fmt.Errorf("stage %q entity %q has multiple tile layers", s.Id, desc.Id)
+				}
+				if !parentGrid {
+					return fmt.Errorf("stage %q entity %q tile layer requires a grid parent", s.Id, desc.Id)
+				}
+				if reader == nil {
+					return fmt.Errorf("missing asset reader for tileset %q", data.Tileset)
+				}
+				if _, _, err := data.Resolve(reader.Read); err != nil {
+					return fmt.Errorf("stage %q entity %q tile layer: %w", s.Id, desc.Id, err)
+				}
+				hasLayer = true
 			}
 			if data, ok := de.BoundData.(*sprite.SpriteRendererEntityData); ok && data.Sprite != "" {
 				id := string(data.Sprite)
@@ -87,14 +113,14 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 			}
 		}
 		for i := range desc.Children {
-			if err := removeUnpackedDataBindings(&desc.Children[i]); err != nil {
+			if err := removeUnpackedDataBindings(&desc.Children[i], hasGrid); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	for i := range s.Entities {
-		if err := removeUnpackedDataBindings(&s.Entities[i]); err != nil {
+		if err := removeUnpackedDataBindings(&s.Entities[i], false); err != nil {
 			return rawData, err
 		}
 	}

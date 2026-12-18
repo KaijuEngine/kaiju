@@ -23,6 +23,10 @@ button { padding:0 7px; }
 #center { left:198px; width:calc(100% - 460px); background-color:var(--base); }
 #canvas { width:100%; height:calc(100% - var(--bar)); background-color:var(--base); }
 #canvas.animating { height:calc(100% - var(--bar) - 72px); }
+#canvas.tiling { height:calc(100% - var(--bar) - 106px); }
+#tileStrip { width:100%; height:106px; background-color:var(--header); }
+#tilePalette { width:100%; height:calc(106px - var(--bar)); }
+#tileRange,#tileSource { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #clipStrip { width:100%; height:72px; padding:4px 8px; background-color:var(--header); }
 #clipFrames button { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #clipTime { flex:1; min-width:0; color:var(--subtle); }
@@ -65,8 +69,19 @@ button { padding:0 7px; }
   <button id="borders" onclick="borderAction">Borders</button>
   <button id="layers" onclick="command">Layers</button>
   <button id="animate" onclick="command">Animate</button>
+  <button id="tileset" onclick="command">Tileset</button>
  </div>
  <div id="canvas" ondrop="clipDrop"></div>
+ <div id="tileStrip">
+  <div class="bar">
+   <button id="tilePagePrev" onclick="tileAction">Previous</button><button id="tilePageNext" onclick="tileAction">Next</button>
+   <span id="tileRange">Tile palette</span>
+   <span>Preview</span>
+   <button id="tileTurn" onclick="tileAction" title="Rotate preview clockwise">0°</button>
+   <button id="tileMirrorX" onclick="tileAction">Flip X</button><button id="tileMirrorY" onclick="tileAction">Flip Y</button>
+  </div>
+  <div id="tilePalette" onclick="tileAction"></div>
+ </div>
  <div id="clipStrip">
   <div class="bar"><button id="framePrev" onclick="clipAction">Previous</button><button id="clipPlay" onclick="clipAction">Play</button><button id="frameNext" onclick="clipAction">Next</button>
    <span id="clipTime">Drag a region here</span><button id="clipOnion" onclick="clipAction">Onion skin</button>
@@ -76,6 +91,27 @@ button { padding:0 7px; }
  <span id="empty">Choose From texture or open a sprite.</span>
 </div>
 <div id="properties">
+ <div id="tileFields" style="width:100%;">
+  <div class="propertyHeading">Build palette</div>
+  <div class="row"><button id="tileNew" onclick="tileAction" title="Add the selected region as a new tile">+ Selected</button><button id="tileAll" onclick="tileAction" title="Add one tile per unused region">+ All unused</button></div>
+  <div id="tileSelection" style="width:100%;">
+   <div id="tileHeading" class="propertyHeading">Tile</div>
+   <div class="row"><span>Name</span><input type="text" id="tileName" onsubmit="tileAction"/></div>
+   <div class="row"><span>Region</span><div id="tileSource">Region</div></div>
+   <div class="row"><button id="tileBind" onclick="tileAction" title="Change the source of this tile without changing its ID">Use selection</button><button id="tileDelete" onclick="tileAction">Remove tile</button></div>
+   <div class="row"><span>Offset X / Y</span><input id="tileDX" type="text" onsubmit="tileAction"/><input id="tileDY" type="text" onsubmit="tileAction"/></div>
+   <div class="row"><span>Pivot X / Y</span><input id="tilePX" type="text" onsubmit="tileAction"/><input id="tilePY" type="text" onsubmit="tileAction"/></div>
+   <div class="row"><button id="tileReset" onclick="tileAction">Use region pivot</button></div>
+   <div class="propertyHeading">Allowed transforms</div>
+   <div class="row"><button id="tileRotate" onclick="tileAction">Rotate</button><button id="tileFlipX" onclick="tileAction">Flip X</button><button id="tileFlipY" onclick="tileAction">Flip Y</button></div>
+   <div class="row"><span>Collision</span><input id="tileCollision" type="text" title="Project-defined collision shape key" placeholder="None" onsubmit="tileAction"/></div>
+   <div id="tileMetaHeading" class="propertyHeading">Metadata</div>
+   <div class="row"><button id="tileMetaPrev" onclick="tileAction">Previous</button><button id="tileMetaNext" onclick="tileAction">Next</button><button id="tileMetaNew" onclick="tileAction">New</button></div>
+   <div class="row"><span>Key</span><input id="tileKey" type="text" placeholder="Key"/></div>
+   <div class="row"><span>Value</span><input id="tileValue" type="text" placeholder="Text" onsubmit="tileAction"/></div>
+   <div class="row"><button id="tileMetaSet" onclick="tileAction">Set</button><button id="tileMetaDelete" onclick="tileAction">Remove</button></div>
+  </div>
+ </div>
  <div id="clipFields" style="width:100%;">
   <div class="propertyHeading" id="clipHeading">Clips</div>
   <div class="row"><button id="clipPrev" onclick="clipAction">Previous</button><button id="clipNext" onclick="clipAction">Next</button><button id="clipNew" onclick="clipAction">New</button></div>

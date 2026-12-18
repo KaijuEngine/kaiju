@@ -25,15 +25,18 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Layers                                         []visual2d.SpriteLayer
 		Variations                                     []visual2d.Variation
 		Clips                                          []visual2d.FrameClip
+		Tiles                                          []visual2d.Tile
 		Clip                                           string
 		Time                                           float64
 		PixelsPerUnit                                  *matrix.Float
 		ConfirmRemoved                                 bool
 	}
-	// An explicit empty Lua table clears clips. Omission retains them.
-	if clips, ok := a["clips"].(map[string]any); ok && len(clips) == 0 {
-		a = maps.Clone(a)
-		a["clips"] = []any{}
+	// An explicit empty Lua table clears a list. Omission retains it.
+	for _, field := range []string{"clips", "tiles"} {
+		if value, ok := a[field].(map[string]any); ok && len(value) == 0 {
+			a = maps.Clone(a)
+			a[field] = []any{}
+		}
 	}
 	raw, err := json.Marshal(a)
 	if err != nil {
@@ -119,10 +122,24 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if opts.Clips != nil {
 		next.Clips = opts.Clips
 	}
+	if opts.Tiles != nil {
+		next.Tiles = opts.Tiles
+	}
 	if opts.PixelsPerUnit != nil {
 		next.PixelsPerUnit = *opts.PixelsPerUnit
 	}
 	if !creating && !opts.ConfirmRemoved {
+		if opts.Tiles != nil {
+			kept := make(map[string]bool, len(next.Tiles))
+			for _, tile := range next.Tiles {
+				kept[tile.ID] = true
+			}
+			for _, tile := range doc.Tiles {
+				if !kept[tile.ID] {
+					return nil, fmt.Errorf("review removed tile %q and set confirmRemoved=true to continue", tile.Name)
+				}
+			}
+		}
 		for _, clip := range doc.Clips {
 			if _, ok := next.Clip(clip.ID); !ok {
 				return nil, fmt.Errorf("review removed clip %q and set confirmRemoved=true to continue", clip.Name)

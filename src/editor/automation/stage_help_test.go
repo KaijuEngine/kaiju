@@ -41,6 +41,12 @@ func TestStageHelpMatchesBindings(t *testing.T) {
 					}
 					continue
 				}
+				if name == "tileLayer" {
+					if !reflect.DeepEqual(spec["required"], []string{"parent", "fields.Tileset"}) {
+						t.Error("tileLayer requires a grid parent and tileset")
+					}
+					continue
+				}
 				result, err := o.Current.Call("stage.create", Args{"kind": name})
 				if err != nil {
 					t.Fatalf("%s: %v", name, err)

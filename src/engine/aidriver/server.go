@@ -67,6 +67,8 @@ func NewSession(host *engine.Host) session.Session {
 	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
 		{Name: "session", Effect: session.Read, Usage: "kaiju.session() returns game session metadata and capabilities."},
 		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='start',entities={'Hero'},fields={'active','render'},hud={minContrast=4.5}} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. Add render for drawing diagnostics and hud for game.hud checks. Compare PNGs with test --checkpoints DIR or editor playtest sheets. Optional region={x=0,y=0,width=320,height=80} restricts image comparison to framebuffer pixels from the top left."},
+		{Name: "game.tile", Effect: session.Read, Bind: true, Usage: "kaiju.game.tile{id='Ground',x=-1,y=0} inspects the cell and tile, occupied, chunk, world origin and center."},
+		{Name: "game.tiles", Effect: session.Read, Bind: true, Usage: "kaiju.game.tiles{id='Ground'} inspects a layer, its grid, count, sorting, visibility and occupied chunk bounds."},
 		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed. Optional kind chooses sequence, timeline or sprite in that priority. Sequences include samples, eventCount and lastEvent. Sprite clips include frame."},
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
 		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the selected sequence, transform timeline or sprite animation."},
@@ -218,6 +220,8 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		})
 	case "game.list":
 		return b.entities(data)
+	case "game.tile", "game.tiles":
+		return b.inspectTiles(h, name, data)
 	case "game.entity", "game.timeline", "game.play", "game.pause_timeline", "game.seek":
 		id, _ := a["id"].(string)
 		var seek struct{ Time *float64 }

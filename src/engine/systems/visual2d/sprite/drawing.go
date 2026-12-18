@@ -28,6 +28,12 @@ func NewDrawing(host *engine.Host, transform *matrix.Transform, texture *renderi
 }
 
 func (part Part) Drawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder) (rendering.Drawing, error) {
+	verts, indices := Geometry([]Part{part})
+	return GeometryDrawing(host, transform, texture, material, order, part.Quad.UVs, verts, indices)
+}
+
+// GeometryDrawing also accepts batched quads with per-patch atlas clamps.
+func GeometryDrawing(host *engine.Host, transform *matrix.Transform, texture *rendering.Texture, material string, order rendering.DrawOrder, uv matrix.Vec4, verts []rendering.Vertex, indices []uint32) (rendering.Drawing, error) {
 	if material == "" {
 		material = assets.MaterialDefinitionSpriteOrdered
 	}
@@ -46,14 +52,14 @@ func (part Part) Drawing(host *engine.Host, transform *matrix.Transform, texture
 		d.Color = matrix.ColorWhite()
 		d.UVs = matrix.Vec4{0, 0, 1, 1}
 	case *shader_data_registry.ShaderDataOrderedSprite:
-		d.UVs = part.Quad.UVs
+		d.UVs = uv
 	case *rendering.PropertyDrawInstance:
 		// Material Studio controls keep their declared defaults. Custom graphs
 		// sample the region through UV0 and opt into tint via vertex color.
 	default:
 		return rendering.Drawing{}, fmt.Errorf("sprite material %q requires an unlit or Material Studio surface", material)
 	}
-	mesh := Mesh(host, []Part{part})
+	mesh := host.MeshCache().Mesh(fmt.Sprintf("sprite:quad:%d", meshID.Add(1)), verts, indices)
 	return rendering.Drawing{Material: mat.CreateInstance(textures), Mesh: mesh, ShaderData: data,
 		Transform: transform, ViewCuller: &host.Cameras.Primary, SkipShadows: true,
 		Order: &order}, nil

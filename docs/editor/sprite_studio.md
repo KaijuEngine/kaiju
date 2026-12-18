@@ -62,6 +62,8 @@ Choose **Animate**, select a region and create a clip with **New**. Drag regions
 
 ## Place a region on Stage
 
+For grid painting, choose [Tileset](sprite_tilesets.md) to turn regions into a reusable tile palette.
+
 Expand a sprite with **+** on the Stage shelf and drag a region onto the viewport. Dragging a whole multi-region definition without layers opens Sprite Studio so you can review its regions. Single-region and layered definitions place directly. In 2D view you can also drag an ordinary texture into the scene. The [Sprite Renderer](stage.md#sprite-renderer) keeps sizing and ordering on the individual Stage entity.
 
 To replace the source on a selected renderer, drop a region on **Sprite** or an image on **Texture** in Details. Undo restores the previous source and region together. Right-click a region and choose **Find references** to check for uses before reslicing. Run **File → Validate authoring** to identify any broken selections.

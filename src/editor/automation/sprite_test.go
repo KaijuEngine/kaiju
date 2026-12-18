@@ -58,4 +58,18 @@ func TestSpriteAuthoringSession(t *testing.T) {
 	reject(open+`sp.save{id=asset.id,revision=asset.revision,clips={}}`, "confirmRemoved")
 	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,clips={},confirmRemoved=true}`)
 	run(t, h, open+`assert(d.clips==nil or #d.clips==0)`)
+	const saveTile = `local tile={id="stone",region=d.regions[1].id,name="Stone",pivot={2,2},offset={1,-1},
+ allowRotate=true,allowFlipX=true,collision="solid",metadata={sound="tap"}}
+ `
+	reject(open+saveTile+`sp.save{id=asset.id,revision=asset.revision,tiles={tile,tile}}`, "duplicate tile ID")
+	reject(open+saveTile+`tile.region="gone" sp.save{id=asset.id,revision=asset.revision,tiles={tile}}`, "missing region")
+	run(t, h, open+saveTile+`sp.save{id=asset.id,revision=asset.revision,tiles={tile}}`)
+	run(t, h, open+`local tile=d.tiles[1]
+ assert(tile.id=="stone" and tile.allowRotate and tile.metadata.sound=="tap" and tile.collision=="solid")
+ local changes=sp.preview{id=asset.id,slice={mode="single"}}.preview.tileChanges
+ assert(#changes==1 and changes[1].id==tile.id and changes[1].removed)`)
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,slice={mode="single"},confirmRemoved=true}`, "missing region")
+	reject(open+`sp.save{id=asset.id,revision=asset.revision,tiles={}}`, "confirmRemoved")
+	run(t, h, open+`sp.save{id=asset.id,revision=asset.revision,tiles={},confirmRemoved=true}`)
+	run(t, h, open+`assert(d.tiles==nil or #d.tiles==0)`)
 }

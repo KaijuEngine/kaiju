@@ -217,6 +217,9 @@ func (d *Document) put(e entity, old *location, a args) (any, error) {
 	if err := d.edit(&e, parent, a); err != nil {
 		return nil, err
 	}
+	if err := d.checkGrid(&e, parent); err != nil {
+		return nil, err
+	}
 	result := entityInfo(&e, parent)
 	if old != nil {
 		if parent.id() == old.parent.id() {

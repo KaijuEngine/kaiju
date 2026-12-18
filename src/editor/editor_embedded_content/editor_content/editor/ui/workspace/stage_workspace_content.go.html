@@ -9,7 +9,7 @@
 <body>
 	<img id="dragPreview" src="editor/textures/icons/file.png" />
 	<div id="contentArea">
-		<div class="shelfBar edPanelTitle">
+		<div id="contentShelfBar" class="shelfBar edPanelTitle">
 			<div class="shelfTitle" onclick="toggleShelf" title="Toggle content shelf">
 				<span class="icon accent">&#xE2C8;</span><span>Content</span><span id="shelfArrow" class="icon">&#xE5CF;</span>
 			</div>
@@ -32,6 +32,32 @@
 			</div>
 		</div>
 		<div id="shelfEmpty">No matching assets</div>
+		<div id="tilePalette">
+			<div class="tileTools">
+				<span class="tileHeading">Tile Palette</span>
+				<button id="tileBrush" title="Paint the current tile or stamp (B)">Brush</button>
+				<button id="tileErase" title="Erase cells along a stroke (E)">Erase</button>
+				<button id="tilePick" title="Pick a tile and its orientation from the layer (I)">Pick</button>
+				<button id="tileFill" title="Fill connected cells inside the selected region (F)">Fill</button>
+				<button id="tileRectangle" title="Drag a rectangle to paint it">Rect</button>
+				<button id="tileSelect" title="Drag to select a rectangular region of this layer">Select</button>
+				<button id="tileMove" title="Click to move the selection by its lower left corner">Move</button>
+				<button id="tileDuplicate" title="Click to duplicate the selection (Ctrl+D)">Duplicate</button>
+				<button id="tileCopy" title="Copy the selected cells as a stamp (Ctrl+C)">Copy</button>
+				<button id="tilePaste" title="Place the copied stamp (Ctrl+V)">Paste</button>
+				<button id="tileRotate" title="Rotate the brush 90 degrees clockwise (R)">Rotate</button>
+				<button id="tileFlipX" title="Flip horizontally (X)">Flip X</button>
+				<button id="tileFlipY" title="Flip vertically (Y)">Flip Y</button>
+				<button id="tileEdit" title="Edit the selected tile in Sprite Studio">Edit tile</button>
+			</div>
+			<div id="tileChoices">
+				<div id="tileTemplate" class="tileChoice">
+					<img src="editor/textures/icons/file.png" />
+					<span>Tile</span>
+				</div>
+			</div>
+			<div id="tileStatus">Choose a tile</div>
+		</div>
 	</div>
 	<div id="filterArea" onmiss="closeFilters">
 		<div class="filterTitle"><span id="filterHeading">Asset type</span><button class="icon" onclick="closeFilters" title="Close filters">&#xE5CD;</button></div>

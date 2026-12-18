@@ -249,25 +249,35 @@ The generated game played both sprite clips, then moved the camera and character
 
 ### 5A · Grid model and runtime · Needs 0A, 1A
 
-- [ ] **5A.1** Define a grid parent and editable layer components with rectangular cells, configurable size, origin, local transforms, layer sorting and visibility.
-- [ ] **5A.2** Implement sparse cell storage, negative coordinates, per-cell inspection, serialization and chunk bounds. Keep cells individually editable and generated meshes disposable.
-- [ ] **5A.3** Cull and batch compatible visible chunks, rebuild only changed regions and preserve transparent draw order alongside freeform sprites.
+- [x] **5A.1** Define a grid parent and editable layer components with rectangular cells, configurable size, origin, local transforms, layer sorting and visibility.
+- [x] **5A.2** Implement sparse cell storage, negative coordinates, per-cell inspection, serialization and chunk bounds. Keep cells individually editable and generated meshes disposable.
+- [x] **5A.3** Cull and batch compatible visible chunks, rebuild only changed regions and preserve transparent draw order alongside freeform sprites.
 
 ### 5B · Tileset documents · Needs 1B, 1C
 
-- [ ] **5B.1** Add Tileset mode to Sprite Studio. Define tiles by stable sprite region, name, offset, pivot, allowed transforms, metadata and optional collision reference.
-- [ ] **5B.2** Add palette previews and validation for missing regions, duplicate IDs and reimport changes.
+- [x] **5B.1** Add Tileset mode to Sprite Studio. Define tiles by stable sprite region, name, offset, pivot, allowed transforms, metadata and optional collision reference.
+- [x] **5B.2** Add palette previews and validation for missing regions, duplicate IDs and reimport changes.
 
 ### 5C · Painting · Needs 0B, 0C, 5A, 5B
 
-- [ ] **5C.1** Add Paint Tiles to layer Details. Temporarily show brush tools, settings and a Tile Palette in the existing shelf. Preserve navigation and the previous Content state.
-- [ ] **5C.2** Implement hover preview, brush, eraser, picker, flood fill with finite bounds, rectangle, multi-cell stamps, rotation and flips.
-- [ ] **5C.3** Add region selection, move, duplicate, copy and paste. Record one changed-cell transaction per stroke. Test fast drags, cancellation, locked layers and chunk boundaries.
-- [ ] **5C.4** Open the selected tile in Sprite Studio and return to the same layer, camera and brush. Escape restores ordinary Stage controls.
+- [x] **5C.1** Add Paint Tiles to layer Details. Temporarily show brush tools, settings and a Tile Palette in the existing shelf. Preserve navigation and the previous Content state.
+- [x] **5C.2** Implement hover preview, brush, eraser, picker, flood fill with finite bounds, rectangle, multi-cell stamps, rotation and flips.
+- [x] **5C.3** Add region selection, move, duplicate, copy and paste. Record one changed-cell transaction per stroke. Test fast drags, cancellation, locked layers and chunk boundaries.
+- [x] **5C.4** Open the selected tile in Sprite Studio and return to the same layer, camera and brush. Escape restores ordinary Stage controls.
 
 ### Phase acceptance
 
-- [ ] **Gate 5** — Paint, undo and reopen a multi-layer level with freeform props. Move its parent and inspect individual cells. Confirm tile controls disappear outside painting.
+- [x] **Gate 5** — Paint, undo and reopen a multi-layer level with freeform props. Move its parent and inspect individual cells. Confirm tile controls disappear outside painting.
+
+#### Phase 5 evidence
+
+The tagged regression run passed in 22 packages, including Stage, Sprite Studio, automation, rendering, archive validation, the game driver and the exported SDK. [Tilesets](docs/editor/sprite_tilesets.md) share regions in a `.sprite` file. A collision key references project data. Collider generation remains in Phase 7. [Paint Tiles](docs/editor/tile_painting.md) uses the existing Content shelf. The editor and [Lua operations](docs/engine/automation_tiles.md) use the same stroke calculations.
+
+- Live Vulkan test `sprite-tileset` checked eight thumbnails, selection, undo and redo, blocked invalid reslicing, saved and reopened tile metadata, and restored the pivot and allowed transforms.
+- `tilemap-runtime` verified [chunk rendering](docs/engine/tilemap.md), culling, visibility, a one-chunk mesh update, empty chunk removal and transparent ordering across a chunk boundary. `stage-interactive-tool` verified cancellation, focus and restoration of Stage controls.
+- [TestScene2D/Tiles](src/integration_testing/scene2d_tiles_test.go) created a disposable project with `Content/Tiles.stage`, `Terrain.sprite`, `Terrain.png` and `Traveler.png`. The [live editor test](src/integration_testing/integration_test_tile_paint.go) returned from Sprite Studio with the same camera, brush and layer. One stroke painted three rotated flowers across zero. Undo removed all three and redo restored them. Picker, flips, rectangle, selection, copy, paste, duplicate, move, erase, bounded fill and cancellation passed. Escape restored the Content filter.
+
+Stage Details moved the grid from X = 0 to 1 and back, saving and reopening each change. Play confirmed the world-space cell centers, 231 ground cells and 11 flowers. The freeform character stayed in place. The 640 × 360 Stage and Play captures differed by **0.00134 RMS** after moving and **0.00132 RMS** after restoring. The existing freeform Sprites scene passed both comparisons. The blank project, live Stage and reopened files validated with no issues. The tile scene had five entities, five components and **0/0** editable/total project materials. No authoring exceptions. Local evidence is in `.cache/scene2d-2936610307/Tiles/` and `.cache/sprite-tileset.png`.
 
 ## Phase 6 — Advanced tilesets and world building
 

@@ -69,6 +69,13 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 				r.Components++
 				at.Component = b.RegistraionKey
 				v.binding(at, b, ids)
+				if kind := componentNames[b.RegistraionKey]; kind == "grid" || kind == "tileLayer" {
+					if l, err := scene.find(e.Id); err != nil {
+						v.issue(at, "grid.invalid", "%v", err)
+					} else if err = scene.checkGrid(e, l.parent); err != nil {
+						v.issue(at, "grid.invalid", "%v", err)
+					}
+				}
 				if componentNames[b.RegistraionKey] == "sequence" {
 					if _, err := scene.checkedSequence(e); err != nil {
 						v.issue(at, "sequence.invalid", "%v", err)

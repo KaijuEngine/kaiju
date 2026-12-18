@@ -9,6 +9,7 @@ package stage_workspace
 import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -65,6 +66,7 @@ type StageWorkspace struct {
 	isOpen           bool
 	toolbar          *document.Element
 	toolUI           interactiveToolUI
+	tileUI           tilePaintUI
 	hideTree         bool
 	hideDetails      bool
 	maximized        bool
@@ -132,6 +134,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.contentUI.setup(w, w.ed.Events())
 	w.hierarchyUI.setup(w)
 	w.detailsUI.setup(w)
+	w.tileUI.init(w)
 	w.stageView.OnCompositionPivotEdited = w.detailsUI.reloadTargetedValues
 	// Subscribe to cross-workspace requests. The content workspace publishes
 	// OnRequestOpenStage when the user picks a stage asset; we open it and
@@ -144,6 +147,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.refreshModel(id)
 		w.refreshEffect(id)
 		w.refreshSprites(id)
+		data_binding_renderer.ReloadTiles(w.Host, id)
 	})
 	w.loadLastOpenStage()
 	return nil
@@ -403,6 +407,10 @@ func (w *StageWorkspace) ToggleViewportSplitFocus() bool {
 
 func (w *StageWorkspace) ToggleContentPanel() bool {
 	defer tracing.NewRegion("StageWorkspace.ToggleContentPanel").End()
+	if w.tileUI.active != nil {
+		w.stageView.StopInteractiveTool()
+		return true
+	}
 	if w.contentUI.contentArea == nil || w.contentUI.contentArea.UI == nil {
 		return false
 	}
@@ -503,6 +511,7 @@ func (w *StageWorkspace) layoutPanels() {
 
 func (w *StageWorkspace) updateToolbar() {
 	w.toolUI.sync(w)
+	w.tileUI.updateDetails(w)
 	changed := false
 	setActive := func(el *document.Element, on bool) {
 		if el.HasClass("active") == on {

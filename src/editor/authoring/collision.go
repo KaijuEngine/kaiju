@@ -36,6 +36,26 @@ func (f boundsFitter) meshBounds(e *entity, descendants bool, world *matrix.Tran
 	var include func(*entity, matrix.Mat4) error
 	include = func(node *entity, local matrix.Mat4) error {
 		for _, b := range node.DataBinding {
+			if componentNames[b.RegistraionKey] == "tileLayer" {
+				_, s, err := f.doc.tileLayerAt(node.Id)
+				if err != nil {
+					return err
+				}
+				if lo, hi, ok := s.grid.Bounds(s.doc, s.cells); ok {
+					for _, x := range []matrix.Float{lo[0], hi[0]} {
+						for _, y := range []matrix.Float{lo[1], hi[1]} {
+							p := local.TransformPoint(matrix.Vec3{x, y, 0})
+							if p.IsNaN() || p.IsInf(0) {
+								return fmt.Errorf("non-finite tile bounds on %q", node.Name)
+							}
+							bounds.Min = matrix.Vec3Min(bounds.Min, p)
+							bounds.Max = matrix.Vec3Max(bounds.Max, p)
+							found = true
+						}
+					}
+				}
+				continue
+			}
 			if componentNames[b.RegistraionKey] != "sprite" {
 				continue
 			}
