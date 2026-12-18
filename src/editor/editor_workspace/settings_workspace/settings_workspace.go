@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/klib"
@@ -546,6 +547,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"fieldHelp":              w.fieldHelp,
 		"toggleSecret":           w.toggleSecret,
 		"valueChanged":           w.valueChanged,
+		"previewCrash":           w.previewCrash,
 		"openPluginWebsite":      w.openPluginWebsite,
 		"togglePlugin":           w.togglePlugin,
 		"toggleExtension":        w.toggleExtension,
@@ -567,8 +569,16 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 	}
 }
 
+func (w *SettingsWorkspace) previewCrash(*document.Element) {
+	if err := crashreport.Preview(w.projectSettings.CrashReporting, w.projectSettings.Name); err != nil {
+		slog.Error("Preview crash report", "error", err)
+		w.setHelp("Crash reporting", err.Error())
+	}
+}
+
 func (w *SettingsWorkspace) reloadedUI() {
 	defer tracing.NewRegion("SettingsWorkspace.reloadedUI").End()
+	w.setupCrashReporting()
 	w.tooltips.Bind(w.Doc, "propertyRow", "listRow", "shortcutRow", "actionRow")
 	w.reloadRequested = false
 	if w.collapsed == nil {

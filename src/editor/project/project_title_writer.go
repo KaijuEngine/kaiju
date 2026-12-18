@@ -35,14 +35,19 @@ func (p *Project) titleFiles(config EngineConfig) []engineFile {
 		}
 		return files
 	}
+	var extraImport, setup string
+	if c := p.Settings.CrashReporting; c.Destination != "" {
+		extraImport = "\nimport \"kaijuengine.com/engine/systems/crashreport\""
+		setup = fmt.Sprintf("\n\tcrashreport.Game = %#v", c)
+	}
 	src := generatedHeader + fmt.Sprintf(`
-import "kaijuengine.com/build"
+import "kaijuengine.com/build"%s
 
 func init() {
 	build.Title = build.GameTitle(%q)
-	build.ArchiveEncryptionKey = %q
+	build.ArchiveEncryptionKey = %q%s
 }
-`, name, key)
+`, extraImport, name, key, setup)
 	return []engineFile{{path: gameConfigFile, data: []byte(src)}}
 }
 

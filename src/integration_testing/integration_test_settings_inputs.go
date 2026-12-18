@@ -147,6 +147,13 @@ func testSettingsInputs(host *engine.Host) {
 		return elm
 	}
 	stage := element("EntryPointStage").UI.ToSelect()
+	destination := element("CrashReporting.Destination").UI.ToSelect()
+	for i, value := range []string{"", "github", "https", ""} {
+		destination.PickOption(i % 3)
+		if destination.Value() != value || ed.project.Settings.CrashReporting.Destination != value {
+			panic("crash reporting selector did not update project settings")
+		}
+	}
 	name, empty := element("Name").UI.ToInput(), element("ArchiveEncryptionKey").UI.ToInput()
 	// Compare identical glyphs in the value and placeholder.
 	empty.SetPlaceholder(ed.project.Settings.Name)

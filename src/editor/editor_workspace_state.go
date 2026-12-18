@@ -6,7 +6,10 @@
 
 package editor
 
-import "kaijuengine.com/platform/profiler/tracing"
+import (
+	"kaijuengine.com/engine/systems/crashreport"
+	"kaijuengine.com/platform/profiler/tracing"
+)
 
 // WorkspaceState is the id of the currently active workspace. Empty string
 // means "none active". The set of valid values is determined at runtime by
@@ -39,6 +42,7 @@ func (ed *Editor) setWorkspaceState(state WorkspaceState) {
 		ed.currentWorkspace.Close()
 	}
 	ed.workspaceState = state
+	crashreport.Breadcrumb("Workspace " + state)
 	ed.currentWorkspace = next
 	ed.globalInterfaces.menuBar.SetActiveTab(state)
 	ed.currentWorkspace.Open()

@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/materials"
 )
 
@@ -175,6 +176,7 @@ func (w *Workspace) read(id string) ([]byte, error) {
 // Save publishes a single atomic source + runtime package. The immutable
 // snapshot can be compiled without blocking the inspector or holding a lock.
 func (w *Workspace) Save(asCopy bool) error {
+	crashreport.Breadcrumb("Saving material")
 	if w.cancelSave != nil {
 		return errors.New("material build already in progress")
 	}

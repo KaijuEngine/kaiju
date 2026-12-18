@@ -20,6 +20,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -251,6 +252,7 @@ func (s *Stage) FromMinimized(ss StageJson) {
 }
 
 func Deserialize(rawData []byte) (Stage, error) {
+	crashreport.Breadcrumb("Decoding stage")
 	if build.Debug && !klib.IsMobile() {
 		j := StageJson{}
 		if err := json.Unmarshal(rawData, &j); err != nil {
@@ -277,6 +279,7 @@ func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, er
 }
 
 func (s *Stage) Load(host *engine.Host) LoadResult {
+	crashreport.Breadcrumb("Loading stage")
 	host.ApplyStageLighting(s.Id)
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),

@@ -28,6 +28,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -602,6 +603,7 @@ func (m *StageManager) toStage() stages.Stage {
 }
 
 func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file_system.FileSystem) error {
+	crashreport.Breadcrumb("Saving stage")
 	defer tracing.NewRegion("StageManager.SaveStage").End()
 	if err := m.CheckStageReady(); err != nil {
 		return err
@@ -619,6 +621,7 @@ func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file
 }
 
 func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_database.Cache, proj *project.Project) (err error) {
+	crashreport.Breadcrumb("Opening stage")
 	defer tracing.NewRegion("StageManager.LoadStage").End()
 	if m.stageImportLocked() {
 		return ErrStageLoading

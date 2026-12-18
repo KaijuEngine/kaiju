@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/systems/crashreport"
 )
 
 // New documents and external drops use the selected directory. Files already
@@ -114,6 +115,7 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 	if !ok {
 		return nil, CategoryNotFoundError{Path: path}
 	}
+	crashreport.Breadcrumb("Importing " + cat.TypeName())
 	rel := root.NormalizePath(path)
 	if !inContent(rel) {
 		// Bring the source into the project once. Retain relative companion paths.
@@ -301,6 +303,7 @@ func childID(parent, key string) string {
 }
 
 func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
+	crashreport.Breadcrumb("Reimporting content")
 	cc, err := c.Read(id)
 	if err != nil {
 		return ImportResult{}, err

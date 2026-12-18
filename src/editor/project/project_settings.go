@@ -12,6 +12,7 @@ import (
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
@@ -24,6 +25,7 @@ type Settings struct {
 	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings
+	CrashReporting       crashreport.Config
 	EditorVersion        float64 `visible:"false"`
 }
 

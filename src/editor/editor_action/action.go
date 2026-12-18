@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 )
 
@@ -433,6 +434,7 @@ func (s *Service) Run(req Request) Result {
 	if can := action.canRun(ctx, req); !can.OK {
 		return can
 	}
+	crashreport.Breadcrumb("Action " + string(req.ID))
 	if action.def.UndoPolicy == UndoPolicyTransaction && s.beginTransaction != nil {
 		s.beginTransaction()
 		result := action.handler(ctx, req)

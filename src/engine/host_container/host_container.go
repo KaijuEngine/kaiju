@@ -15,6 +15,7 @@ import (
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -119,6 +120,7 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 			if useRenderThread {
 				if err := c.Host.RenderThreadNextFrame(); err != nil {
 					slog.Error("Failed to submit render-thread frame", "error", err)
+					crashreport.Failure("Render thread failed")
 					c.Host.Close()
 				}
 			} else {

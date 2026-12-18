@@ -38,6 +38,7 @@ At one second, the platform should now be at `(0, 0.5, 0)`. An attached agent ca
 | [Import game assets](docs/engine/automation_assets.md#import-and-place-a-mesh) | Inspect a mesh before importing it, then place it in a scene. |
 | [Design a game HUD](docs/engine/automation_ui.md#create-and-preview-a-hud) | Edit HTML and CSS, render a draft in the editor, and review the image before saving the source files. |
 | [Test gameplay](docs/engine/automation_mcp.md#run-a-gameplay-test) | Pause a debug game, replay input and step the simulation. The [platform test](docs/examples/automation/check_platform.lua) checks the original one-unit rise and verifies that pausing stops the lift. |
+| [Configure crash reporting](docs/engine/crash_reporting.md) | Let desktop players review a crash report and open a GitHub issue draft or send it to your HTTPS endpoint. |
 
 The editor executable doubles as a command-line tool. Run `.\kaijuengine.com.exe guide` in PowerShell or `./kaijuengine.com guide` on Linux and macOS for an offline walkthrough. See the [Lua API and examples](docs/engine/automation.md), [automation skill](agent_skill/kaijuengine-automation/SKILL.md) and [documentation index for agents](docs/llms.txt).
 

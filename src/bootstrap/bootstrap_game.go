@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/host_container"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler"
@@ -49,6 +50,7 @@ func gameWindow(game GameInterface) initialWindow {
 }
 
 func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformState any) error {
+	crashreport.Breadcrumb("Opening content database")
 	adb, err := game.ContentDatabase()
 	if err != nil {
 		slog.Error("failed to start the game, could not access the content database")
@@ -75,7 +77,9 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			html_preview.SetupConsole(container.Host)
 		}
 		plugins.GamePluginRegistry = append(plugins.GamePluginRegistry, game.PluginRegistry()...)
+		crashreport.Breadcrumb("Launching application")
 		game.Launch(container.Host)
+		crashreport.Breadcrumb("Launch complete")
 		if build.Debug {
 			runtime.AddCleanup(container, func(s struct{}) { containerCleanedUp = true }, struct{}{})
 			runtime.AddCleanup(container.Host, func(s struct{}) { hostCleanedUp = true }, struct{}{})
@@ -89,7 +93,21 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 }
 
 func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platformState any) error {
+	params := engine.LaunchParams
+	if params.IntegrationTest == "" && !params.AutoTest && !build.Ai_driver {
+		c, title := crashreport.Game, build.Title.String()
+		if editor, ok := game.(interface{ CrashReporting() crashreport.Config }); build.Editor && ok {
+			c = editor.CrashReporting()
+			title = "Kaiju Editor"
+		}
+		if !build.Debug || c.Debug {
+			if err := crashreport.Start(c, title); err != nil {
+				slog.Warn("Crash reporter unavailable", "error", err)
+			}
+		}
+	}
 	if err := bootstrapLoop(logStream, game, platformState); err != nil {
+		crashreport.Failure("Engine startup failed")
 		return err
 	}
 	if waitForCleanup {

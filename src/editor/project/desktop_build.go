@@ -108,7 +108,7 @@ func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]co
 			}
 		}()
 	}
-	err = p.compileTo(output, tags...)
+	err = p.compileTo(output, revision, tags...)
 	if packaged != nil {
 		if packageErr := <-packaged; packageErr != nil {
 			err = errors.Join(err, fmt.Errorf("package game content: %w", packageErr))

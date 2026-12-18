@@ -22,6 +22,7 @@ import (
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/collision_system"
 	"kaijuengine.com/engine/lighting"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/systems/tweening"
@@ -246,6 +247,7 @@ func (host *Host) StartPhysics() {
 }
 
 func (host *Host) InitializeRenderer() error {
+	crashreport.Breadcrumb("Initializing renderer")
 	hasProfiles := host.assetDatabase.Exists(profiles.AssetKey)
 	if hasProfiles {
 		data, err := host.assetDatabase.Read(profiles.AssetKey)
@@ -265,6 +267,7 @@ func (host *Host) InitializeRenderer() error {
 	}
 	host.applySwapChainClearColorToRenderer()
 	gpuDevice := host.Window.GpuInstance.PrimaryDevice()
+	crashreport.GPU(gpuDevice.PhysicalDevice.Properties.DeviceName)
 	host.Drawings.InitRayTracingApplication(gpuDevice, &host.Window.GpuHost)
 	host.shaderCache = rendering.NewShaderCache(gpuDevice, host.assetDatabase)
 	host.textureCache = rendering.NewTextureCache(gpuDevice, host.assetDatabase)
@@ -746,6 +749,7 @@ func (host *Host) RunAfterTime(wait time.Duration, call func()) {
 // Teardown will destroy the host and all of its resources. This will also
 // execute the OnClose event. This will also signal the CloseSignal channel.
 func (host *Host) Teardown() {
+	crashreport.Breadcrumb("Shutting down")
 	host.OnClose.Execute()
 	host.closeComponents()
 	host.processDestroyedEntities()

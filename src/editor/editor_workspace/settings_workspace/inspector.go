@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
@@ -34,6 +35,8 @@ func (f inspectorField) Kind() string {
 	switch f.Path {
 	case "EntryPointStage":
 		return "stage"
+	case "CrashReporting.Destination":
+		return "destination"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
 	}
@@ -63,6 +66,15 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"VirtualizedGeometry.PixelError", "Target screen error", "Sets the target error in screen pixels for each view. Lower values preserve finer mesh detail. Values at or below zero use 1 pixel.", p.VirtualizedGeometry.PixelError, "px"},
 			{"VirtualizedGeometry.MemoryBudgetMiB", "Geometry memory budget", "Limits memory for streamed geometry detail across all views. The maximum is 1024 MiB. Values below 1 use 128 MiB.", p.VirtualizedGeometry.MemoryBudgetMiB, "MiB"},
 			{"VirtualizedGeometry.UploadBudgetMiB", "Upload budget per frame", "Limits new geometry detail uploaded per frame. Higher values load detail faster. Values below 1 use 2 MiB, capped by the memory budget.", p.VirtualizedGeometry.UploadBudgetMiB, "MiB"},
+		}},
+		{"crashReporting", "Crash reporting", []inspectorField{
+			{"CrashReporting.Destination", "Destination", "Choose where desktop players can report a crash. Off disables the monitor. Rebuild to apply.", p.CrashReporting.Destination, ""},
+			{"CrashReporting.Target", "Repository or endpoint", "Enter owner/repository for GitHub or a public HTTPS submission URL. Never include secrets.", p.CrashReporting.Target, ""},
+			{"CrashReporting.Version", "Game version", "Public version shown in crash reports alongside the build revision.", p.CrashReporting.Version, ""},
+			{"CrashReporting.Hardware", "Include GPU model", "Adds the graphics device name if the renderer started.", p.CrashReporting.Hardware, ""},
+			{"CrashReporting.Logs", "Include warning and error locations", "Adds source file names and line numbers for recent warnings and errors. Messages and arguments stay private.", p.CrashReporting.Logs, ""},
+			{"CrashReporting.Debug", "Enable in debug builds", "Also show the crash reporter during interactive debug runs.", p.CrashReporting.Debug, ""},
+			{"CrashReporting.Restart", "Offer restart", "Allow the player to restart the application after closing the report.", p.CrashReporting.Restart, ""},
 		}},
 		{"android", "Android", []inspectorField{
 			{"Android.RootProjectName", "Root project name", "Sets the Gradle root project name and the app name displayed on Android.", p.Android.RootProjectName, ""},
@@ -128,6 +140,14 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 func (w *SettingsWorkspace) element(id string) *document.Element {
 	e, _ := w.Doc.GetElementById(id)
 	return e
+}
+
+func (w *SettingsWorkspace) setupCrashReporting() {
+	sel := w.element("CrashReporting.Destination").UI.ToSelect()
+	sel.AddOption("Off", "")
+	sel.AddOption("GitHub Issues", crashreport.GitHub)
+	sel.AddOption("HTTPS endpoint", crashreport.HTTPS)
+	sel.PickOptionWithoutEvent(max(0, slices.Index([]string{"", crashreport.GitHub, crashreport.HTTPS}, w.projectSettings.CrashReporting.Destination)))
 }
 
 func (w *SettingsWorkspace) refreshStages() {

@@ -29,6 +29,7 @@ import (
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
@@ -187,6 +188,7 @@ func (p *Project) Close() error {
 // opened will check that all the base folder structure is in place and if not,
 // it will create the missing folders.
 func (p *Project) Open(path string) error {
+	crashreport.Breadcrumb("Opening project")
 	defer tracing.NewRegion("Project.Open").End()
 	p.reconstruct()
 	if s, err := os.Stat(path); err != nil {
@@ -309,6 +311,7 @@ func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(str
 }
 
 func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start func(string) error, tags ...string) (BuildResult, error) {
+	crashreport.Breadcrumb("Building desktop game")
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
 	if err := p.cacheDatabase.CheckConversions(); err != nil {
@@ -324,6 +327,14 @@ func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start fu
 // Discover again for the exact target before both packaging and compilation.
 // A cached inspector snapshot may be stale or include debug-only components.
 func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, error) {
+	if err := p.Settings.CrashReporting.Validate(); err != nil {
+		return nil, fmt.Errorf("crash reporting: %w", err)
+	}
+	if p.Settings.CrashReporting.Destination != "" {
+		if _, err := p.fileSystem.ReadEngineFile("engine/systems/crashreport/report.go"); err != nil {
+			return nil, errors.New("crash reporting requires an updated runtime SDK")
+		}
+	}
 	if err := p.CheckEngineCompatibility(); err != nil {
 		return nil, err
 	}
@@ -362,7 +373,7 @@ func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, 
 	return data, nil
 }
 
-func (p *Project) compileTo(output string, tags ...string) error {
+func (p *Project) compileTo(output, revision string, tags ...string) error {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
 	args := []string{"build", "-o", output}
 	if len(tags) > 0 {
@@ -372,8 +383,15 @@ func (p *Project) compileTo(output string, tags ...string) error {
 	} else {
 		slog.Info("compiling the project")
 	}
+	var ldflags []string
 	if !slices.Contains(tags, "debug") {
-		args = append(args, `-ldflags=-s -w`)
+		ldflags = append(ldflags, "-s", "-w")
+	}
+	if revision != "" && p.Settings.CrashReporting.Destination != "" {
+		ldflags = append(ldflags, "-X", "kaijuengine.com/engine/systems/crashreport.Revision="+revision)
+	}
+	if len(ldflags) != 0 {
+		args = append(args, "-ldflags="+strings.Join(ldflags, " "))
 	}
 	args = append(args, "./src")
 	cmd := gobuild.Command(args...)

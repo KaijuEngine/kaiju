@@ -11,17 +11,24 @@ import (
 	"image/png"
 	"log/slog"
 	"reflect"
+	"strconv"
 
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/systems/console"
+	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
 // EditorGame satisfies [bootstrap.GameInterface] and will allow the engine to
 // bootstrap the editor (as it would a game).
 type EditorGame struct{}
+
+func (EditorGame) CrashReporting() crashreport.Config {
+	return crashreport.Config{Destination: crashreport.GitHub, Target: "KaijuEngine/kaiju",
+		Version: strconv.FormatFloat(EditorVersion, 'f', -1, 64), Hardware: true, Logs: true, Debug: true, Restart: true}
+}
 
 // Lighting profiles can change after the editor has opened its device.
 func (EditorGame) RayTracingPreview() bool { return true }
