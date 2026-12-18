@@ -9,6 +9,7 @@ package stage_workspace
 import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_controls"
+	"kaijuengine.com/editor/editor_overlay/texture_preview"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
@@ -61,6 +62,7 @@ type StageWorkspace struct {
 	DisplayPanel     viewport_display.Panel
 	tooltips         common_workspace.RowTooltips
 	cameraPreview    stageWorkspaceCameraPreview
+	texturePreview   *texture_preview.Overlay
 	live             liveGame
 	isOpen           bool
 	toolbar          *document.Element
@@ -224,6 +226,7 @@ func (w *StageWorkspace) Shutdown() {
 	w.tooltips = common_workspace.RowTooltips{}
 	w.StopLiveGame()
 	w.StopAudioPreview()
+	w.CloseTexturePreview()
 	defer tracing.NewRegion("StageWorkspace.Shutdown").End()
 	w.closeDiagnostics()
 	w.contentUI.contentLoader.Stop()
@@ -285,6 +288,7 @@ func (w *StageWorkspace) Close() {
 	w.tooltips.Hide()
 	w.StopLiveGame()
 	w.StopAudioPreview()
+	w.CloseTexturePreview()
 	defer tracing.NewRegion("StageWorkspace.Close").End()
 	w.closeDiagnostics()
 	w.isOpen = false

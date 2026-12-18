@@ -13,10 +13,13 @@ type contentMenuTestEditor struct {
 	editor_workspace.WorkspaceEditorInterface
 	events editor_events.EditorEvents
 	cache  *content_database.Cache
+	blurs  int
 }
 
 func (e *contentMenuTestEditor) Events() *editor_events.EditorEvents { return &e.events }
 func (e *contentMenuTestEditor) Cache() *content_database.Cache      { return e.cache }
+func (e *contentMenuTestEditor) BlurInterface()                      { e.blurs++ }
+func (e *contentMenuTestEditor) FocusInterface()                     { e.blurs-- }
 
 func TestStageContentKuiOpensInUIStudio(t *testing.T) {
 	cache := content_database.New()
@@ -77,6 +80,104 @@ func TestStageContentKuiOpensInUIStudio(t *testing.T) {
 	for _, opt := range cui.contentContextOptions(w, "hud-id", "sub") {
 		if opt.Label == "Open in UI Studio" {
 			t.Fatalf("unexpected Open in UI Studio option for submesh key")
+		}
+	}
+}
+
+func TestStageContentTexturePreviewMenuAvailability(t *testing.T) {
+	cache := content_database.New()
+	items := []content_database.CachedContent{
+		{
+			Path: "Content/hero.png",
+			Config: content_database.ContentConfig{
+				ID:   "tex-id",
+				Name: "hero",
+				Type: (content_database.Texture{}).TypeName(),
+			},
+		},
+		{
+			Path: "Content/crate.glb",
+			Config: content_database.ContentConfig{
+				ID:   "mesh-id",
+				Name: "crate",
+				Type: (content_database.Mesh{}).TypeName(),
+			},
+		},
+		{
+			Path: "Content/rock.material",
+			Config: content_database.ContentConfig{
+				ID:   "mat-id",
+				Name: "rock",
+				Type: (content_database.Material{}).TypeName(),
+			},
+		},
+		{
+			Path: "Content/click.wav",
+			Config: content_database.ContentConfig{
+				ID:   "snd-id",
+				Name: "click",
+				Type: (content_database.Sound{}).TypeName(),
+			},
+		},
+		{
+			Path: "Content/hud.kui",
+			Config: content_database.ContentConfig{
+				ID:   "kui-id",
+				Name: "hud",
+				Type: (content_database.Kui{}).TypeName(),
+			},
+		},
+		{
+			Path: "Content/main.stage",
+			Config: content_database.ContentConfig{
+				ID:   "stage-id",
+				Name: "main",
+				Type: (content_database.Stage{}).TypeName(),
+			},
+		},
+	}
+	for _, item := range items {
+		cache.IndexCachedContent(item)
+	}
+
+	ed := &contentMenuTestEditor{cache: &cache}
+	w := &StageWorkspace{ed: ed}
+	var cui WorkspaceContentUI
+
+	texOpts := cui.contentContextOptions(w, "tex-id", "")
+	if len(texOpts) == 0 || texOpts[0].Label != "Preview" {
+		t.Fatalf("expected Preview as first option for texture, got %+v", texOpts)
+	}
+
+	for _, tc := range []struct {
+		name string
+		id   string
+		key  string
+	}{
+		{name: "texture with submesh key", id: "tex-id", key: "sub"},
+		{name: "mesh", id: "mesh-id", key: ""},
+		{name: "mesh submesh", id: "mesh-id", key: "part_0"},
+		{name: "material", id: "mat-id", key: ""},
+		{name: "sound", id: "snd-id", key: ""},
+		{name: "kui", id: "kui-id", key: ""},
+		{name: "stage", id: "stage-id", key: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, opt := range cui.contentContextOptions(w, tc.id, tc.key) {
+				if opt.Label == "Preview" {
+					t.Fatalf("unexpected Preview option for %s", tc.name)
+				}
+			}
+		})
+	}
+
+	// Rejecting invalid PreviewTexture calls must not suspend editor focus.
+	for _, badID := range []string{"", "   ", "missing-id", "mesh-id"} {
+		if err := w.PreviewTexture(badID); err == nil {
+			t.Fatalf("expected PreviewTexture(%q) to fail", badID)
+		}
+		if ed.blurs != 0 {
+			t.Fatalf("PreviewTexture(%q) leaked blur count: %d", badID, ed.blurs)
 		}
 	}
 }

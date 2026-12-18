@@ -1,0 +1,84 @@
+body { z-index: 100; }
+
+#texturePreviewModal {
+	width: 90vw;
+	height: 90vh;
+	max-width: 90vw;
+	max-height: 90vh;
+	overflow: hidden;
+}
+
+.modalHeader {
+	gap: 8px;
+}
+
+.metaBadge {
+	padding: 2px 6px;
+	background-color: var(--input);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	color: var(--subtle);
+	font-family: 'JetBrainsMono-Regular';
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.zoomBadge {
+	min-width: 48px;
+	text-align: center;
+}
+
+.previewViewport {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	width: 100%;
+	overflow: hidden;
+	background-color: var(--input);
+}
+
+.checkerBg {
+	position: absolute;
+	outline: 1px solid var(--edge);
+	pointer-events: none;
+}
+
+.previewImage {
+	position: absolute;
+	pointer-events: none;
+}
+
+.previewStatus {
+	position: absolute;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50% -50%);
+	max-width: 80%;
+	padding: 8px 12px;
+	background-color: var(--header);
+	border: 1px solid var(--line);
+	border-radius: var(--radius);
+	color: var(--subtle);
+	text-align: center;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	pointer-events: none;
+}
+
+.previewStatus.error {
+	border-color: var(--red);
+	color: var(--error);
+}
+
+.previewHint {
+	height: 22px;
+	line-height: 22px;
+	padding: 0 8px;
+	background-color: var(--panel);
+	border-top: 1px solid var(--line);
+	color: var(--subtle);
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

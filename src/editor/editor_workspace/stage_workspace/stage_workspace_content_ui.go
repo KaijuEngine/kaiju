@@ -655,6 +655,16 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 	}
 	if key == "" {
 		if cc, err := w.ed.Cache().Read(id); err == nil {
+			if cc.Config.Type == (content_database.Texture{}).TypeName() {
+				options = append([]context_menu.ContextMenuOption{{
+					Label: "Preview",
+					Call: func() {
+						if err := w.PreviewTexture(id); err != nil {
+							slog.Error("failed to preview texture", "id", id, "error", err)
+						}
+					},
+				}}, options...)
+			}
 			if cc.Config.Type == (content_database.Kui{}).TypeName() {
 				options = append(options, context_menu.ContextMenuOption{
 					Label: "Open in UI Studio",

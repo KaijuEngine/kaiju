@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/texture_preview.css" />
+</head>
+<body>
+	<div id="previewBackdrop" class="backdrop"></div>
+	<div id="texturePreviewModal" class="modal" onmiss="clickClose">
+		<div class="edPanelTitle modalHeader">
+			<span class="icon">&#xE3F4;</span>
+			<div id="previewTitle" class="modalTitle">{{.Name}}</div>
+			<div id="previewDims" class="metaBadge">-</div>
+			<div id="previewZoom" class="metaBadge zoomBadge">-</div>
+			<button id="fitButton" onclick="clickFit" title="Fit texture to view">Fit</button>
+			<button id="closeButton" class="icon" onclick="clickClose" title="Close (Esc)">&#xE5CD;</button>
+		</div>
+		<div id="previewViewport" class="previewViewport">
+			<div id="checkerBg" class="checkerBg"></div>
+			<div id="previewImage" class="previewImage"></div>
+			<div id="previewStatus" class="previewStatus">Loading texture...</div>
+		</div>
+		<div class="previewHint">Scroll to zoom at cursor • Left-drag to pan • Fit to recenter • Esc to close</div>
+	</div>
+</body>
+</html>

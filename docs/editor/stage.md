@@ -62,6 +62,21 @@ At the bottom of the interface, the Content Panel serves as an asset browser whe
 - Drag assets directly into the scene
 - Preview assets before placement
 
+### Texture Preview
+
+Right-click a texture in either grid or list view and choose **Preview** at the top of the menu to inspect it in a large, read-only modal over a checkerboard background. The header shows the asset name, original pixel dimensions, and current zoom percentage.
+
+| Control | Behavior |
+| --- | --- |
+| Mouse wheel | Zoom toward or away from the cursor |
+| Left-click and drag | Pan the image within its bounds |
+| **Fit** | Recenter and scale the entire texture into view |
+| `Escape`, close button, or backdrop click | Close the preview and restore Stage focus |
+
+The preview preserves the texture's original aspect ratio, configured filtering (`Nearest` or `Linear`), and alpha transparency, and automatically refits when the window resizes.
+
+With an attached editor, run `kaiju.editor.actions.run("stage.previewTexture", {id="<asset-id>"})` to open the preview for a texture asset ID and `kaiju.editor.actions.run("stage.closeTexturePreview")` to close it.
+
 ## Sound and music
 
 Drag a WAV sound or an Ogg or MP3 music track from **Content** into Stage.
