@@ -38,7 +38,9 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
@@ -704,6 +706,9 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteRendererEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tilemap.GridBindingKey(), engine_entity_data_tilemap.GridEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tilemap.LayerBindingKey(), engine_entity_data_tilemap.LayerEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_tilemap.ColliderBindingKey(), engine_entity_data_tilemap.TileColliderEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_shape2d.BindingKey(), engine_entity_data_shape2d.ShapeEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_physics2d.BindingKey(), engine_entity_data_physics2d.BodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_sequence.BindingKey(), engine_entity_data_sequence.SequenceEntityData{}),

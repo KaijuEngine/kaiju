@@ -44,6 +44,15 @@ func stageHelp(query string) []Args {
 		case "ui":
 			example = "return s:create('ui',{name='Screen',fields={Document='Content/Line.kui'}})"
 			spec["notes"] = "Set Document to a saved KUI asset. Data accepts a JSON object of properties. Target an element id with ui.ID.reveal, ui.ID.opacity or ui.ID.portrait in a sequence."
+		case "shape2d":
+			example = "return s:create('shape2d',{name='Hotspot',fields={Kind='circle',Radius=1,Priority=2}})"
+			spec["notes"] = "Shape2D supports rectangle, circle, capsule, polygon, edge and chain. Points are local {x,y} pairs. Query shapes with stage.query2d even without a physics body."
+		case "body2d":
+			example = "return s:create('body2d',{name='Crate',fields={Kind='dynamic'},components={shape2d={Kind='rectangle',Size={1,1}}}})"
+			spec["notes"] = "Attach shape2d on the same entity. Choose static, kinematic or dynamic. Use Layer and Mask bitfields, Trigger for sensors and OneWay for pass-through surfaces."
+		case "tileCollider":
+			example = "return s:create('tileCollider',{parent=kaiju.params().grid,components={tileLayer={Tileset='Content/Terrain.sprite'}}})"
+			spec["notes"] = "Add to a tileLayer under a grid. Set CollisionOnly for a separate painted map. The tile collision key selects a shared shape, or solid for the full cell."
 		case "grid":
 			example = "return s:create('grid',{name='Map',fields={CellSize={1,1},Origin={0,0}}})"
 			spec["notes"] = "Parent tileLayer entities directly to this grid. Cell (0,0) starts at Origin, with positive Y up."

@@ -3,6 +3,7 @@ package visual2d
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -34,6 +35,11 @@ type Variation struct {
 }
 
 func (d SpriteDocument) Clone() SpriteDocument {
+	d.TileShapes = maps.Clone(d.TileShapes)
+	for id, shape := range d.TileShapes {
+		shape.Points = slices.Clone(shape.Points)
+		d.TileShapes[id] = shape
+	}
 	d.Tiles = slices.Clone(d.Tiles)
 	for i := range d.Tiles {
 		d.Tiles[i] = d.Tiles[i].Clone()

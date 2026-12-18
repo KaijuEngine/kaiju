@@ -61,7 +61,7 @@ func integrationTilemapRuntime(h *engine.Host) {
 	for i, id := range []string{"red", "green", "blue"} {
 		f := visual2d.Frame{Source: matrix.Vec4i{int32(16 * i), 0, 16, 16}, Size: matrix.Vec2i{16, 16}, Pivot: matrix.Vec2{8, 8}}
 		doc.Regions = append(doc.Regions, visual2d.Region{ID: id, Name: id, Frame: f})
-		doc.Tiles = append(doc.Tiles, visual2d.Tile{ID: "t" + id, Name: id, Region: id, Pivot: f.Pivot})
+		doc.Tiles = append(doc.Tiles, visual2d.Tile{ID: "t" + id, Name: id, Region: id, Pivot: f.Pivot, Collision: "solid"})
 	}
 	must(src.Edit(doc))
 	must(src.Save())
@@ -76,6 +76,29 @@ func integrationTilemapRuntime(h *engine.Host) {
 	g.Init(parent, h)
 	d := grid.LayerEntityData{Tileset: content_id.Sprite(doc.ContentID), Visible: true, Cells: `[{"x":-1,"y":0,"tile":"tred"},{"x":0,"y":0,"tile":"tgreen"},{"x":1,"y":0,"tile":"tred"},{"x":128,"y":0,"tile":"tgreen"}]`}
 	d.Init(e, h)
+	// Reuse the same sheet for a separately painted hidden collision map.
+	walls := h.NewEntity()
+	check(h.SetEntityId(walls, "walls"), "wall ID")
+	walls.SetParent(parent)
+	grid.TileColliderEntityData{Layer: 1, Mask: ^uint32(0), CollisionOnly: true}.Init(walls, h)
+	d.Init(walls, h)
+	wallLayer := grid.LayerFor(walls)
+	check(wallLayer != nil && len(wallLayer.Drawings()) == 0 && !wallLayer.Visible(), "collision layer created artwork")
+	world := h.Physics2D()
+	inside := func(x matrix.Float) bool { return len(world.Point(matrix.Vec2{x, 0}, 1)) == 1 }
+	check(inside(-.5) && inside(128.5) && !inside(2.5), "missing wall collider")
+	must(wallLayer.Erase(tilemap.Coord{X: -1}))
+	check(!inside(-.5) && inside(.5) && grid.ColliderFor(walls).Stats().Edges == 8, "collision edit")
+	parent.Transform.SetPosition(matrix.Vec3{3, 0, 0})
+	world.Step(1.0 / 60)
+	check(inside(3.5) && !inside(.5), "moving parent")
+	parent.Deactivate()
+	check(!inside(3.5), "inactive layer collides")
+	parent.Activate()
+	check(inside(3.5), "reactivated collision missing")
+	wallLayer.Close()
+	check(world.Body("walls") == nil, "dangling collider")
+	parent.Transform.SetPosition(matrix.Vec3{})
 	l := grid.LayerFor(e)
 	check(l != nil && len(l.Drawings()) == 3, "expected three batches for four tiles")
 	front.Transform.SetPosition(matrix.Vec3{.5, 0, 0})

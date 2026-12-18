@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor"
 	"kaijuengine.com/editor/editor_action"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
@@ -25,7 +27,8 @@ func init() { tests["tile-paint"] = integrationTilePaint }
 
 func integrationTilePaint(host *engine.Host) {
 	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
-	if !filepath.IsAbs(root) || filepath.Base(root) != "Tiles" {
+	collision := op == "collision" && filepath.Base(root) == "Platformer"
+	if !filepath.IsAbs(root) || !collision && filepath.Base(root) != "Tiles" {
 		panic("use TestScene2D/Tiles")
 	}
 	var stage, shelf *document.Document
@@ -117,16 +120,76 @@ func integrationTilePaint(host *engine.Host) {
 				})
 				run("kaiju.stage.current():save()")
 			}
+			mode2D := func() {
+				button, _ := stage.GetElementById("dimensionToggle")
+				if button.UI.ToButton().Label().Text() == "3D" {
+					button.UI.ExecuteEvent(ui.EventTypeClick)
+				}
+			}
 			switch op {
+			case "collision":
+				check(collision, "expected platformer fixture")
+				step(mode2D)
+				step(func() { selectEntity("Ground") })
+				setCollision := func(on bool) {
+					for _, group := range el("boundEntityDataList").Children[1:] {
+						for _, row := range group.Children[1].Children {
+							if strings.EqualFold(strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", ""), "CollisionOnly") {
+								row.Children[2].Children[0].UI.ToCheckbox().SetChecked(on)
+								return
+							}
+						}
+					}
+					panic("missing Collision Only")
+				}
+				verifyMap := func(hidden bool, cells, edges int) {
+					step(func() {
+						layer := v.Manager().Selection()[0]
+						c := data_binding_renderer.TileCollider(layer)
+						check(c != nil, "missing collision preview")
+						s := c.Stats()
+						check(s.Cells == cells && s.Edges == edges && s.CollisionOnly == hidden, fmt.Sprintf("unexpected collision preview %+v", s))
+						check((data_binding_renderer.TileStats(layer).Batches == 0) == hidden, "collision layer drawings")
+					})
+					run(`assert(kaiju.project.validate().valid)`)
+				}
+				verifyMap(false, 42, 4)
+				step(func() { setCollision(true) })
+				verifyMap(true, 42, 4)
+				step(func() { click("paintTiles") })
+				step(func() {
+					for _, e := range el("tileChoices").Children[1:] {
+						if e.Attribute("data-tile") == "stone" {
+							e.UI.ExecuteEvent(ui.EventTypeClick)
+						}
+					}
+					move(-1, 0)
+				})
+				step(func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+				step(func() { check(v.ToolStrokeActive(), "collision stroke did not begin"); move(1, 0) })
+				step(func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+				verifyMap(true, 45, 8)
+				step(func() { takeScreenshotToFile(host, filepath.Join(root, "collision.png")); ed.History().Undo() })
+				verifyMap(true, 42, 4)
+				step(func() { ed.History().Redo() })
+				verifyMap(true, 45, 8)
+				step(func() { ed.History().Undo() })
+				step(esp)
+				verifyMap(true, 42, 4)
+				run("kaiju.viewport.camera{width=640,height=360}")
+				image, err := handler(ctx, "capture", []byte(`{"target":"camera_preview","settle":5}`))
+				if err != nil {
+					panic(err)
+				}
+				if err := os.WriteFile(filepath.Join(root, "collision-only.png"), image.PNG, 0600); err != nil {
+					panic(err)
+				}
+				step(func() { setCollision(false) })
+				verifyMap(false, 42, 4)
 			case "edit":
 				verify(0, 8)
 				var search *ui.Input
-				step(func() {
-					button, _ := stage.GetElementById("dimensionToggle")
-					if button.UI.ToButton().Label().Text() == "3D" {
-						button.UI.ExecuteEvent(ui.EventTypeClick)
-					}
-				})
+				step(mode2D)
 				step(func() {
 					for _, e := range shelf.GetElementsByTagName("input") {
 						if e.Attribute("onchange") == "inputFilter" {

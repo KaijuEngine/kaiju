@@ -97,7 +97,7 @@ button { padding:0 7px; }
   <div class="row"><button id="tileNew" onclick="tileAction" title="Add the selected region as a new tile">+ Selected</button><button id="tileAll" onclick="tileAction" title="Add one tile per unused region">+ All unused</button></div>
   <div id="tileSelection" style="width:100%;">
    <div id="tileHeading" class="propertyHeading">Tile</div>
-   <div class="row"><button id="tileInfo" onclick="terrainAction">Properties</button><button id="tileRules" onclick="terrainAction">Terrain</button></div>
+   <div class="row"><button id="tileInfo" onclick="terrainAction">Properties</button><button id="tileRules" onclick="terrainAction">Terrain</button><button id="tileShapes" onclick="tileShapeAction">Collision</button></div>
    <div id="tileInfoFields" style="width:100%;">
    <div class="row"><span>Name</span><input type="text" id="tileName" onsubmit="tileAction"/></div>
    <div class="row"><span>Region</span><div id="tileSource">Region</div></div>
@@ -108,12 +108,24 @@ button { padding:0 7px; }
    <div class="row"><button id="tileReset" onclick="tileAction">Use region pivot</button></div>
    <div class="propertyHeading">Allowed transforms</div>
    <div class="row"><button id="tileRotate" onclick="tileAction">Rotate</button><button id="tileFlipX" onclick="tileAction">Flip X</button><button id="tileFlipY" onclick="tileAction">Flip Y</button></div>
-   <div class="row"><span>Collision</span><input id="tileCollision" type="text" title="Project-defined collision shape key" placeholder="None" onsubmit="tileAction"/></div>
+   <div class="row"><span>Collision</span><input id="tileCollision" type="text" title="Shape key. Choose Collision to edit the shared geometry." placeholder="None" onsubmit="tileAction"/></div>
    <div id="tileMetaHeading" class="propertyHeading">Metadata</div>
    <div class="row"><button id="tileMetaPrev" onclick="tileAction">Previous</button><button id="tileMetaNext" onclick="tileAction">Next</button><button id="tileMetaNew" onclick="tileAction">New</button></div>
    <div class="row"><span>Key</span><input id="tileKey" type="text" placeholder="Key"/></div>
    <div class="row"><span>Value</span><input id="tileValue" type="text" placeholder="Text" onsubmit="tileAction"/></div>
    <div class="row"><button id="tileMetaSet" onclick="tileAction">Set</button><button id="tileMetaDelete" onclick="tileAction">Remove</button></div>
+   </div>
+   <div id="tileShapeFields" style="width:100%;">
+    <div class="row"><button id="tileShapeNone" onclick="tileShapeAction">None</button><button id="tileShapeSolid" onclick="tileShapeAction" title="Follow the grid cell outline">Full cell</button></div>
+    <div class="row"><span>Use shape</span><button id="tileShapePrev" onclick="tileShapeAction" title="Assign previous shared shape">&lt;</button><button id="tileShapeNext" onclick="tileShapeAction" title="Assign next shared shape">&gt;</button></div>
+    <div class="row"><span>Shape key</span><input id="tileShapeKey" type="text" placeholder="e.g. ledge" title="Enter a new name to create an independent copy"/></div>
+    <div class="row"><span>Kind</span><button id="tileShapeKind" onclick="tileShapeAction" title="Cycle shape kinds and reset dimensions">rectangle</button></div>
+    <div class="row"><span>Center XY</span><input id="tileShapeX" type="text"/><input id="tileShapeY" type="text"/></div>
+    <div class="row" id="tileShapeSize"><span>Size WH</span><input id="tileShapeW" type="text"/><input id="tileShapeH" type="text"/></div>
+    <div class="row" id="tileShapeRound"><span>Radius</span><input id="tileShapeRadius" type="text"/></div>
+    <div class="row" id="tileShapeTall"><span>Height</span><input id="tileShapeHeight" type="text"/></div>
+    <div class="row" id="tileShapePath"><span>Points</span><input id="tileShapePoints" type="text" title="XY pairs relative to Center. Positive Y points up."/></div>
+    <div class="row"><button id="tileShapeApply" onclick="tileShapeAction" title="Assign and update all tiles sharing this key">Apply shape</button><button id="tileShapeDelete" onclick="tileShapeAction">Delete</button></div>
    </div>
    <div id="tileRuleFields" style="width:100%;">
     <div class="row"><span>Terrain</span><input id="ruleTerrain" type="text" placeholder="Name or blank" onsubmit="terrainAction"/></div>

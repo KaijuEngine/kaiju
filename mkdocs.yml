@@ -45,6 +45,9 @@ nav:
     - Procedural animation: engine/procedural_animation.md
     - Sprite animation: engine/sprite_animation.md
     - Tilemaps: engine/tilemap.md
+    - Tile collision: editor/tile_collision.md
+    - Shapes and hotspots: engine/shape2d.md
+    - 2D physics: engine/physics2d.md
     - Typed sequences: engine/sequence.md
     - Runtime drawing: engine/runtime_drawing.md
     - 2D cameras: engine/camera2d.md
@@ -59,6 +62,7 @@ nav:
     - UI proposals and protections: engine/ui_variations.md
     - Animate and test transforms: engine/automation_animation.md
     - Author and inspect tiles: engine/automation_tiles.md
+    - Query shapes and trace sprites: engine/automation_shapes.md
     - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md

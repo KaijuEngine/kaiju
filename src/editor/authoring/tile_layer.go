@@ -11,7 +11,7 @@ import (
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 )
 
-func tileComponent(e *entity, kind string) (*stages.EntityDataBinding, error) {
+func entityComponent(e *entity, kind string) (*stages.EntityDataBinding, error) {
 	var found *stages.EntityDataBinding
 	for i, b := range e.DataBinding {
 		if componentNames[b.RegistraionKey] == kind {
@@ -37,7 +37,7 @@ func (d *Document) LayerSettings(b stages.EntityDataBinding) (grid.LayerEntityDa
 }
 
 func (d *Document) gridSettings(e *entity) (grid.GridEntityData, error) {
-	b, err := tileComponent(e, "grid")
+	b, err := entityComponent(e, "grid")
 	if err != nil {
 		return grid.GridEntityData{}, err
 	}
@@ -64,7 +64,7 @@ func (d *Document) layerState(e *entity, parent *location) (tileLayer, error) {
 	if s.grid, err = d.gridSettings(parent.get()); err != nil {
 		return s, err
 	}
-	s.binding, err = tileComponent(e, "tileLayer")
+	s.binding, err = entityComponent(e, "tileLayer")
 	if err != nil {
 		return s, err
 	}
@@ -79,13 +79,24 @@ func (d *Document) layerState(e *entity, parent *location) (tileLayer, error) {
 		return s, errors.New("tile layer requires a project filesystem")
 	}
 	s.doc, s.cells, err = s.settings.Resolve(d.spriteBytes)
-	return s, err
+	if err != nil {
+		return s, err
+	}
+	return s, s.validateCollider(d, e)
+}
+
+func (s tileLayer) validateCollider(d *Document, e *entity) error {
+	collider, err := optionalComponent[grid.TileColliderEntityData](d, e, "tileCollider")
+	if err != nil || collider == nil {
+		return err
+	}
+	return grid.ValidateCollider(*collider, s.doc, s.cells)
 }
 
 // Validate hierarchy before a reparent or component edit. A Grid cannot
 // silently disappear from beneath an existing layer.
 func (d *Document) checkGrid(e *entity, parent *location) error {
-	g, err := tileComponent(e, "grid")
+	g, err := entityComponent(e, "grid")
 	if err != nil {
 		return err
 	}
@@ -95,16 +106,24 @@ func (d *Document) checkGrid(e *entity, parent *location) error {
 		}
 	} else {
 		for i := range e.Children {
-			if b, err := tileComponent(&e.Children[i], "tileLayer"); err != nil {
+			if b, err := entityComponent(&e.Children[i], "tileLayer"); err != nil {
 				return err
 			} else if b != nil {
 				return fmt.Errorf("child %q requires a Grid parent", e.Children[i].Name)
 			}
 		}
 	}
-	b, err := tileComponent(e, "tileLayer")
-	if err != nil || b == nil {
+	b, err := entityComponent(e, "tileLayer")
+	if err != nil {
 		return err
+	}
+	if b == nil {
+		if collider, err := entityComponent(e, "tileCollider"); err != nil {
+			return err
+		} else if collider != nil {
+			return fmt.Errorf("tile collider on %q requires a tile layer", e.Name)
+		}
+		return nil
 	}
 	s, err := d.layerState(e, parent)
 	if err != nil {
@@ -220,10 +239,16 @@ func (d *Document) EditTiles(id string, edit TileEdit, preview bool) (map[string
 			return nil, err
 		}
 		changes := applyTileDelta(s.cells, pending)
+		if err = s.validateCollider(d, l.get()); err != nil {
+			return nil, err
+		}
 		return args{"id": l.id(), "count": len(s.cells), "changed": len(changes), "issues": issues, "valid": len(issues) == 0}, nil
 	}
 	changes, err := PaintGrid(s.cells, s.doc, edit, s.grid)
 	if err != nil {
+		return nil, err
+	}
+	if err = s.validateCollider(d, l.get()); err != nil {
 		return nil, err
 	}
 	if !preview && len(changes) > 0 {

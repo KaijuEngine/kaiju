@@ -184,6 +184,9 @@ func extensionClasses() map[string][]luaField {
 		"KaijuTerrainMatch":    {field("matched", "boolean"), opt("tile", "string"), opt("candidates", "string[]"), opt("message", "string")},
 		"KaijuSpriteSample":    {field("id", "string"), field("clip", "string"), field("time", "number")},
 		"KaijuTile":            {field("id", "string"), field("name", "string"), field("region", "string"), field("pivot", "number[]"), opt("offset", "number[]"), opt("allowRotate", "boolean"), opt("allowFlipX", "boolean"), opt("allowFlipY", "boolean"), opt("metadata", "table"), opt("collision", "string"), opt("terrain", "string"), opt("neighbors", "table"), opt("weight", "integer"), opt("clip", "string")},
+		"KaijuShape2D":         {field("kind", "'rectangle'|'circle'|'capsule'|'polygon'|'edge'|'chain'"), opt("center", "number[]"), opt("size", "number[]"), opt("radius", "number"), opt("height", "number"), opt("points", "number[][]")},
+		"KaijuQuery2D":         {opt("point", "number[]"), opt("from", "number[]"), opt("to", "number[]"), opt("min", "number[]"), opt("max", "number[]"), opt("tolerance", "number")},
+		"KaijuTraceShape":      {field("id", "string"), opt("threshold", "integer"), opt("tolerance", "number")},
 		"KaijuTilePoint":       {field("x", "integer"), field("y", "integer")},
 		"KaijuTileCell":        {field("x", "integer"), field("y", "integer"), field("tile", "string"), opt("rotation", "integer"), opt("flipX", "boolean"), opt("flipY", "boolean")},
 		"KaijuTileInspect":     {field("id", "string"), field("x", "integer"), field("y", "integer")},
@@ -193,7 +196,7 @@ func extensionClasses() map[string][]luaField {
 		"KaijuSpriteSlice":     {field("mode", "'single'|'rect'|'grid'|'alpha'"), opt("rect", "integer[]"), opt("cell", "integer[]"), opt("margin", "integer[]"), opt("offset", "integer[]"), opt("spacing", "integer[]"), opt("trim", "boolean"), opt("threshold", "integer")},
 		"KaijuSpriteRegion":    {field("id", "string"), field("name", "string"), field("source", "integer[]"), field("size", "integer[]"), field("trim", "integer[]"), field("pivot", "number[]"), opt("borders", "KaijuBorders"), opt("packed", "boolean")},
 		"KaijuSpritePreview":   {opt("id", "string"), opt("texture", "string"), opt("path", "string"), field("slice", "KaijuSpriteSlice")},
-		"KaijuSpriteSave":      {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("layers", "KaijuSpriteLayer[]"), opt("variations", "KaijuVariation[]"), opt("clips", "KaijuFrameClip[]"), opt("tiles", "KaijuTile[]"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
+		"KaijuSpriteSave":      {opt("id", "string"), opt("texture", "string"), opt("path", "string"), opt("revision", "string"), opt("slice", "KaijuSpriteSlice"), opt("regions", "KaijuSpriteRegion[]"), opt("layers", "KaijuSpriteLayer[]"), opt("variations", "KaijuVariation[]"), opt("clips", "KaijuFrameClip[]"), opt("tiles", "KaijuTile[]"), opt("tileShapes", "table<string, KaijuShape2D>"), opt("pixelsPerUnit", "number"), opt("confirmRemoved", "boolean"), opt("duplicate", "string"), opt("prefix", "string"), opt("start", "integer")},
 		"KaijuInputBinding":    {opt("key", "string"), opt("button", "string"), opt("axis", "string"), opt("scale", "number"), opt("device", "integer"), opt("deadzone", "number")},
 		"KaijuInputAction":     {field("name", "string"), field("bindings", "KaijuInputBinding[]"), opt("repeatDelay", "number"), opt("repeatInterval", "number")},
 		"KaijuActionMap":       {field("actions", "KaijuInputAction[]")},
@@ -238,6 +241,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":
 			options, result, optional = "KaijuStageBounds", "table", false
+		case "stage.query2d":
+			options, result, optional = "KaijuQuery2D", "table", false
+		case "stage.trace_shape":
+			options, result, optional = "KaijuTraceShape", "table", false
 		case "stage.tile", "stage.connected_tiles":
 			options, result, optional = "KaijuTileInspect", "table", false
 		case "stage.tiles":

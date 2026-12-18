@@ -16,6 +16,10 @@ import (
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/tilemap"
+	"kaijuengine.com/engine/systems/visual2d"
+	body2d "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
+	shape "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -50,6 +54,11 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription, parentGrid bool) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription, parentGrid bool) error {
 		hasGrid, hasLayer := false, false
+		var tileCollider *grid.TileColliderEntityData
+		var region *shape.ShapeEntityData
+		var body *body2d.BodyEntityData
+		var tileDoc visual2d.SpriteDocument
+		var tileCells tilemap.Cells
 		for _, binding := range desc.DataBinding {
 			g, ok := bindings[binding.RegistraionKey]
 			if !ok {
@@ -62,6 +71,16 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 					s.Id, desc.Name, desc.Id, binding.RegistraionKey, err)
 			}
 			switch data := de.BoundData.(type) {
+			case *shape.ShapeEntityData:
+				if region != nil {
+					return fmt.Errorf("stage %q entity %q has multiple shapes", s.Id, desc.Id)
+				}
+				region = data
+			case *body2d.BodyEntityData:
+				if body != nil {
+					return fmt.Errorf("stage %q entity %q has multiple bodies", s.Id, desc.Id)
+				}
+				body = data
 			case *grid.GridEntityData:
 				if hasGrid {
 					return fmt.Errorf("stage %q entity %q has multiple grids", s.Id, desc.Id)
@@ -70,6 +89,11 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 					return fmt.Errorf("stage %q entity %q grid: %w", s.Id, desc.Id, err)
 				}
 				hasGrid = true
+			case *grid.TileColliderEntityData:
+				if tileCollider != nil {
+					return fmt.Errorf("stage %q entity %q has multiple tile colliders", s.Id, desc.Id)
+				}
+				tileCollider = data
 			case *grid.LayerEntityData:
 				if hasLayer {
 					return fmt.Errorf("stage %q entity %q has multiple tile layers", s.Id, desc.Id)
@@ -80,7 +104,9 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 				if reader == nil {
 					return fmt.Errorf("missing asset reader for tileset %q", data.Tileset)
 				}
-				if _, _, err := data.Resolve(reader.Read); err != nil {
+				var err error
+				tileDoc, tileCells, err = data.Resolve(reader.Read)
+				if err != nil {
 					return fmt.Errorf("stage %q entity %q tile layer: %w", s.Id, desc.Id, err)
 				}
 				hasLayer = true
@@ -106,6 +132,17 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 			}
 			desc.RawDataBinding = append(desc.RawDataBinding, de.BoundData)
 		}
+		if err := ValidateShapes(region, body, tileCollider != nil); err != nil {
+			return fmt.Errorf("stage %q entity %q: %w", s.Id, desc.Id, err)
+		}
+		if tileCollider != nil {
+			if !hasLayer {
+				return fmt.Errorf("stage %q entity %q tile collider requires a tile layer", s.Id, desc.Id)
+			}
+			if err := grid.ValidateCollider(*tileCollider, tileDoc, tileCells); err != nil {
+				return fmt.Errorf("stage %q entity %q tile collider: %w", s.Id, desc.Id, err)
+			}
+		}
 		desc.DataBinding = make([]stages.EntityDataBinding, 0)
 		if len(desc.ShaderData) > 0 && desc.Material != "" {
 			if err := packShaderFields(reader, desc); err != nil {
@@ -128,6 +165,27 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	stream.Reset()
 	err := pod.NewEncoder(stream).Encode(s)
 	return stream.Bytes(), err
+}
+
+// ValidateShapes checks the complete component set independently of binding order.
+func ValidateShapes(region *shape.ShapeEntityData, body *body2d.BodyEntityData, tileCollider bool) error {
+	if region == nil {
+		if body != nil {
+			return fmt.Errorf("body2d requires shape2d")
+		}
+		return nil
+	}
+	s, err := region.Shape()
+	if err != nil {
+		return err
+	}
+	if body == nil {
+		return nil
+	}
+	if tileCollider {
+		return fmt.Errorf("body2d cannot share an entity with a tile collider")
+	}
+	return body.ValidateShape(s)
 }
 
 // JSON numbers and arrays need their concrete types before POD serialization.

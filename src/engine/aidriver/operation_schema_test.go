@@ -21,8 +21,16 @@ func TestGameOperationDiscovery(t *testing.T) {
 		assert(kaiju.describe('game.inspect_entity').schema.parameters[2].name=='name')
 		assert(kaiju.describe('game.assert_entity').schema.parameters[3].name=='active')
 		assert(kaiju.describe('game.assert_visible').schema.defaults.tolerance==2)
+		assert(kaiju.describe('game.body2d').schema.parameters[1].name=='id')
+		assert(kaiju.describe('game.ray2d').schema.parameters[3].optional)
+		assert(type(kaiju.game.physics2d)=='function')
 		assert(kaiju.describe('game.tile').schema.parameters[3].name=='y')
 		assert(kaiju.describe('game.tiles').schema.parameters[1].name=='id')
+		local collider
+		for _,f in ipairs(kaiju.describe('game.tiles').schema.resultFields) do
+			if f.name=='tileCollider' then collider=f end
+		end
+		assert(collider and collider.optional)
 		assert(kaiju.describe('render.regression').schema.parameters[1].name=='baseline')
 		assert(kaiju.describe('game.input').schema.classes.KaijuInputEvent[1].name=='type')
 		assert(kaiju.describe('render.profile').schema.defaults.settle==4)

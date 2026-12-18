@@ -208,10 +208,14 @@ func (h *tileHistory) store(cells tilemap.Cells) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	old := h.binding.FieldValueByName("Cells")
 	if err = h.binding.TrySetFieldByName("Cells", raw); err != nil {
 		return "", err
 	}
-	data_binding_renderer.UpdatedTileCells(h.binding, h.host, h.e, cells)
+	if err := data_binding_renderer.UpdatedTileCells(h.binding, h.host, h.e, cells); err != nil {
+		h.binding.SetFieldByName("Cells", old)
+		return "", err
+	}
 	return raw, nil
 }
 func applyTileHistory(cells tilemap.Cells, changes []authoring.TileChange, redo bool) {

@@ -1494,6 +1494,8 @@ func componentTitle(name string, g codegen.GeneratedType) string {
 		return "Grid"
 	case grid.LayerBindingKey():
 		return "Tile Layer"
+	case grid.ColliderBindingKey():
+		return "Tile Collider"
 	}
 	if g.Lua != nil {
 		return name + " (Lua)"

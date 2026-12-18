@@ -9,6 +9,7 @@ import (
 	"maps"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine/systems/shape2d"
 	"kaijuengine.com/engine/systems/tilemap"
 	"kaijuengine.com/engine/systems/visual2d"
 	"kaijuengine.com/matrix"
@@ -27,6 +28,7 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 		Variations                                     []visual2d.Variation
 		Clips                                          []visual2d.FrameClip
 		Tiles                                          []visual2d.Tile
+		TileShapes                                     map[string]shape2d.Shape
 		Clip                                           string
 		Terrain                                        string
 		Neighbors                                      map[string]string
@@ -132,10 +134,18 @@ func spriteOperation(b *batch, name string, a Args) (any, error) {
 	if opts.Tiles != nil {
 		next.Tiles = opts.Tiles
 	}
+	if opts.TileShapes != nil {
+		next.TileShapes = opts.TileShapes
+	}
 	if opts.PixelsPerUnit != nil {
 		next.PixelsPerUnit = *opts.PixelsPerUnit
 	}
 	if !creating && !opts.ConfirmRemoved {
+		for id := range doc.TileShapes {
+			if _, ok := next.TileShapes[id]; !ok {
+				return nil, fmt.Errorf("review removed tile shape %q and set confirmRemoved=true to continue", id)
+			}
+		}
 		if opts.Tiles != nil {
 			kept := make(map[string]bool, len(next.Tiles))
 			for _, tile := range next.Tiles {

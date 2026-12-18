@@ -67,6 +67,7 @@ type StageWorkspace struct {
 	toolbar          *document.Element
 	toolUI           interactiveToolUI
 	tileUI           tilePaintUI
+	shapeUI          shapeToolUI
 	hideTree         bool
 	hideDetails      bool
 	maximized        bool
@@ -135,6 +136,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.hierarchyUI.setup(w)
 	w.detailsUI.setup(w)
 	w.tileUI.init(w)
+	w.shapeUI.init(w)
 	w.stageView.OnCompositionPivotEdited = w.detailsUI.reloadTargetedValues
 	// Subscribe to cross-workspace requests. The content workspace publishes
 	// OnRequestOpenStage when the user picks a stage asset; we open it and
@@ -512,6 +514,7 @@ func (w *StageWorkspace) layoutPanels() {
 func (w *StageWorkspace) updateToolbar() {
 	w.toolUI.sync(w)
 	w.tileUI.updateDetails(w)
+	w.shapeUI.update(w)
 	changed := false
 	setActive := func(el *document.Element, on bool) {
 		if el.HasClass("active") == on {

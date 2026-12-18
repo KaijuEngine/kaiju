@@ -1,6 +1,7 @@
 package data_binding_renderer
 
 import (
+	"errors"
 	"log/slog"
 	"reflect"
 
@@ -72,6 +73,7 @@ func (p *tilePreview) detach(e *editor_stage_manager.StageEntity) {
 func init() {
 	AddRenderer(grid.GridBindingKey(), gridRenderer{})
 	AddRenderer(grid.LayerBindingKey(), stageTiles)
+	AddRenderer(grid.ColliderBindingKey(), tileColliderRenderer{})
 }
 
 // Editor-discovered anonymous structs can represent content_id.Sprite as string.
@@ -186,6 +188,16 @@ func (r layerRenderer) Update(_ *engine.Host, e *editor_stage_manager.StageEntit
 		p.clear(e)
 		return
 	}
+	var settings grid.TileColliderEntityData
+	var collider *grid.TileColliderEntityData
+	if tileSettings(e, grid.ColliderBindingKey(), &settings) {
+		collider = &settings
+	}
+	if err := p.layer.ConfigureCollider(collider); err != nil {
+		p.clear(e)
+		slog.Warn("previewing tile collider", "entity", e.Name(), "error", err)
+		return
+	}
 	if err := p.layer.Refresh(g, l); err != nil {
 		p.clear(e)
 		slog.Warn("previewing tiles", "entity", e.Name(), "error", err)
@@ -196,14 +208,19 @@ func (r layerRenderer) Update(_ *engine.Host, e *editor_stage_manager.StageEntit
 
 // UpdatedTileCells receives the painter's existing validated cell map.
 // Avoid re-reading the sheet and decoding the full Stage JSON per stroke.
-func UpdatedTileCells(d *entity_data_binding.EntityDataEntry, h *engine.Host, e *editor_stage_manager.StageEntity, cells tilemap.Cells) {
+func UpdatedTileCells(d *entity_data_binding.EntityDataEntry, h *engine.Host, e *editor_stage_manager.StageEntity, cells tilemap.Cells) error {
 	p := stageTiles[e]
 	if p == nil || p.binding != d {
-		return
+		return nil
 	}
-	if err := p.layer.ReplaceCells(cells); err != nil {
+	if !p.layer.Ready() {
 		stageTiles.Update(h, e, d)
+		if !p.layer.Ready() {
+			return errors.New("check tile layer settings and collision shape keys")
+		}
+		return nil
 	}
+	return p.layer.ReplaceCells(cells)
 }
 
 func ReloadTiles(h *engine.Host, id string) {

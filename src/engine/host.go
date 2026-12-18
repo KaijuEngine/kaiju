@@ -25,6 +25,7 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/systems/logging"
+	"kaijuengine.com/engine/systems/physics2d"
 	"kaijuengine.com/engine/systems/tweening"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/localization"
@@ -134,6 +135,7 @@ type Host struct {
 	LateUpdater                 Updater
 	assetDatabase               assets.Database
 	physics                     StagePhysics
+	physics2D                   physics2d.World
 	OnClose                     events.Event
 	CloseSignal                 chan struct{}
 	frameRateLimit              *time.Ticker
@@ -333,6 +335,9 @@ func (host *Host) Threads() *concurrent.Threads {
 
 // Physics returns the stage physics system
 func (host *Host) Physics() *StagePhysics { return &host.physics }
+
+// Physics2D follows the same fixed clock as gameplay and Box3D.
+func (host *Host) Physics2D() *physics2d.World { return &host.physics2D }
 
 // UIThreads returns the long-running threads for the UI
 func (host *Host) UIThreads() *concurrent.Threads {
@@ -754,6 +759,7 @@ func (host *Host) Teardown() {
 	host.closeComponents()
 	host.processDestroyedEntities()
 	host.physics.Destroy()
+	host.physics2D.Clear()
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()

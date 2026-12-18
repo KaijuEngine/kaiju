@@ -172,7 +172,7 @@ type streamView struct {
 
 func (l *Layer) view(d LayerEntityData) streamView {
 	var v streamView
-	if !d.Stream || !d.Visible || l.isolated || !l.entity.IsActive() {
+	if !d.Stream || !d.Visible || l.isolated || l.collisionOnly() || !l.entity.IsActive() {
 		return v
 	}
 	v.world = l.entity.Transform.WorldMatrix()
@@ -259,7 +259,7 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 			}
 			page.bounds = geometry.AABBFromMinMax(matrix.Vec3{lo[0], lo[1], 0}, matrix.Vec3{hi[0], hi[1], 0})
 		}
-		want := !d.Stream || v.intersects(page.bounds)
+		want := !l.collisionOnly() && (!d.Stream || v.intersects(page.bounds))
 		was := prev != nil && len(prev.keys) > 0
 		if same && want == was {
 			if next[key] != prev {
@@ -310,6 +310,16 @@ func (l *Layer) reconcile(next map[tilemap.Coord]*chunkPage, g GridEntityData, d
 				return err
 			}
 			changed[k] = chunk{cells: group, draw: draw}
+		}
+	}
+	if l.collider != nil {
+		previous := l.pages
+		if !reuse {
+			previous = nil
+		}
+		if err := l.collider.rebuild(next, previous, g, doc); err != nil {
+			rollback()
+			return err
 		}
 	}
 	l.counts.Rebuilt += len(changed)

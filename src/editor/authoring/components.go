@@ -25,7 +25,9 @@ import (
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	body2d "kaijuengine.com/engine_entity_data/engine_entity_data_physics2d"
 	seqdata "kaijuengine.com/engine_entity_data/engine_entity_data_sequence"
+	shape "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	spritedata "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	grid "kaijuengine.com/engine_entity_data/engine_entity_data_tilemap"
@@ -46,6 +48,9 @@ var componentTypes = map[string]engine.EntityData{
 	"sprite":           spritedata.SpriteRendererEntityData{},
 	"grid":             grid.GridEntityData{},
 	"tileLayer":        grid.LayerEntityData{},
+	"tileCollider":     grid.TileColliderEntityData{},
+	"shape2d":          shape.ShapeEntityData{},
+	"body2d":           body2d.BodyEntityData{},
 	"sequence":         seqdata.SequenceEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
 	"sound":            audio.PlaySoundEntityData{},
@@ -148,7 +153,12 @@ func StageKindSpec(name string) (args, error) {
 		}
 		spec["schema"] = schema
 		spec["fields"] = componentFields(name, binding.Fields)
-		if name == "tileLayer" {
+		switch name {
+		case "body2d":
+			spec["required"] = []string{"components.shape2d"}
+		case "tileCollider":
+			spec["required"] = []string{"parent", "components.tileLayer.Tileset"}
+		case "tileLayer":
 			spec["required"] = []string{"parent", "fields.Tileset"}
 		}
 	} else if name == "mesh" || name == "template" {
@@ -253,6 +263,15 @@ func (d *Document) editComponents(e *entity, a args) error {
 			binding.Fields[field.Name] = go_binding.FieldValue(instance, field.Name).Interface()
 		}
 		for key, value := range fields {
+			if schema.ID == shape.BindingKey() && key == "Points" {
+				if _, ok := value.(string); !ok {
+					raw, err := json.Marshal(value)
+					if err != nil {
+						return fmt.Errorf("shape2d.Points: %w", err)
+					}
+					value = string(raw)
+				}
+			}
 			if schema.ID == grid.LayerBindingKey() && key == "Cells" {
 				return errors.New("edit cells with stage.paint_tiles")
 			}

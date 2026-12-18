@@ -74,6 +74,9 @@ func (w *Workspace) paintTile(dst *image.RGBA) {
 	src := tileImage{w.source, tileRect(region), s.turns, s.flipX, s.flipY}
 	draw.NearestNeighbor.Scale(dst, area, src, src.Bounds(), draw.Over, nil)
 	outline(dst, cell, color.RGBA{110, 189, 213, 255})
+	if s.collision {
+		w.paintTileShape(dst, tile, matrix.Vec2FromArray(base.Size))
+	}
 	mark := corner(tile.Pivot)
 	x, y := pixel(mark[0]), pixel(mark[1])
 	amber := color.RGBA{255, 193, 87, 255}

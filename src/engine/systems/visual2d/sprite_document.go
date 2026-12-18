@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"kaijuengine.com/engine/systems/shape2d"
 	"kaijuengine.com/matrix"
 )
 
@@ -15,14 +16,15 @@ import (
 // For a composite, the first region supplies the logical canvas and anchor.
 type SpriteDocument struct {
 	Header
-	Texture       string        `json:"texture"`
-	PixelsPerUnit matrix.Float  `json:"pixelsPerUnit"`
-	Regions       []Region      `json:"regions"`
-	Layers        []SpriteLayer `json:"layers,omitempty"`
-	Variations    []Variation   `json:"variations,omitempty"`
-	Artwork       *Artwork      `json:"artwork,omitempty"`
-	Clips         []FrameClip   `json:"clips,omitempty"`
-	Tiles         []Tile        `json:"tiles,omitempty"`
+	Texture       string                   `json:"texture"`
+	PixelsPerUnit matrix.Float             `json:"pixelsPerUnit"`
+	Regions       []Region                 `json:"regions"`
+	Layers        []SpriteLayer            `json:"layers,omitempty"`
+	Variations    []Variation              `json:"variations,omitempty"`
+	Artwork       *Artwork                 `json:"artwork,omitempty"`
+	Clips         []FrameClip              `json:"clips,omitempty"`
+	Tiles         []Tile                   `json:"tiles,omitempty"`
+	TileShapes    map[string]shape2d.Shape `json:"tileShapes,omitempty"`
 }
 
 type Region struct {
@@ -91,6 +93,19 @@ func (d SpriteDocument) Validate(size matrix.Vec2i) error {
 	}
 	if err := d.validateTiles(seen); err != nil {
 		return err
+	}
+	for id, shape := range d.TileShapes {
+		if id == "solid" || !ValidID(id) {
+			return fmt.Errorf("invalid or reserved tile shape ID %q", id)
+		}
+		if err := shape.Validate(); err != nil {
+			return fmt.Errorf("tile shape %q: %w", id, err)
+		}
+		for _, p := range shape.Outline(24) {
+			if matrix.Abs(p[0]) > .500001 || matrix.Abs(p[1]) > .500001 {
+				return fmt.Errorf("tile shape %q must fit within -0.5 to 0.5 on each axis", id)
+			}
+		}
 	}
 	if d.Artwork != nil {
 		return d.Artwork.Validate(d)

@@ -32,7 +32,8 @@ func (host *Host) updateFixed(dt float64, singleStep bool) {
 	clock := host.FixedClock()
 	hasGameplay := host.hasFixedComponents()
 	hasPhysics := !build.Editor && p.IsActive()
-	if !hasGameplay && !hasPhysics {
+	has2D := !build.Editor && host.physics2D.Active()
+	if !hasGameplay && !hasPhysics && !has2D {
 		// New subscribers must not inherit a backlog from an inactive scene.
 		clock.accumulatedTime = 0
 		return
@@ -44,7 +45,7 @@ func (host *Host) updateFixed(dt float64, singleStep bool) {
 	if !singleStep {
 		step, ticks = clock.advance(dt)
 	}
-	if !hasGameplay || ticks == 0 {
+	if !hasGameplay && !has2D || ticks == 0 {
 		if hasPhysics {
 			// Without callbacks between ticks, one transform sync suffices.
 			p.step(step, ticks)
@@ -52,11 +53,16 @@ func (host *Host) updateFixed(dt float64, singleStep bool) {
 		return
 	}
 	for range ticks {
-		host.fixedComponents(matrix.Float(step))
+		if hasGameplay {
+			host.fixedComponents(matrix.Float(step))
+		}
 		// A callback may have started or torn down the world. Publish each
 		// step's new poses before dispatching the next gameplay tick.
 		if !build.Editor && p.IsActive() {
 			p.step(step, 1)
+		}
+		if !build.Editor && host.physics2D.Active() {
+			host.physics2D.Step(matrix.Float(step))
 		}
 	}
 }

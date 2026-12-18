@@ -25,6 +25,8 @@ func table(name string, effect session.Effect, usage string, run func(*batch, st
 }
 
 var documentMethods = []method{
+	table("stage.query2d", session.Read, "kaiju.stage.query2d{point={0,0}} tests Shape 2D regions without simulation. Use point with optional tolerance, min and max for a box, or from and to for a ray segment. Returns count and hits.", shapeOperation),
+	table("stage.trace_shape", session.Read, "kaiju.stage.trace_shape{id='Hero',threshold=128,tolerance=1} traces the largest opaque sprite outline. Returns islands, holes, shape and editable fields for shape2d.", shapeOperation),
 	table("stage.tile", session.Read, "kaiju.stage.tile{id='Ground',x=-1,y=2} returns occupied, cell, tile definition, chunk, world origin and center.", tileOperation),
 	table("stage.tiles", session.Read, "kaiju.stage.tiles{id='Ground'} inspects the grid, tileset, cell count, local bounds, sorting, visibility and locks.", tileOperation),
 	table("stage.connected_tiles", session.Read, "kaiju.stage.connected_tiles{id='Ground',x=0,y=0} returns edge-connected matching cells as a relative stamp with from, to and count.", tileOperation),
@@ -41,7 +43,7 @@ var documentMethods = []method{
 	table("sprite.terrain", session.Read, "kaiju.sprite.terrain{id=asset,terrain='grass',neighbors={N='same',E='water'},x=1,y=2,seed=9} previews a tile, matching candidates or a missing-rule message. Unspecified neighbors are empty.", spriteOperation),
 	table("sprite.open", session.Read, "kaiju.sprite.open{id='Content/Hero.sprite'} returns the saved document, texture size and revision.", spriteOperation),
 	table("sprite.preview", session.Read, "kaiju.sprite.preview{id=asset,slice={mode='grid',cell={32,32}}} previews single, rect, grid or alpha slices, removed IDs and conflicts. Use texture and path instead of id to start a new document.", spriteOperation),
-	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice, regions (including optional borders), layers, variations, clips or tiles. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),
+	table("sprite.save", session.Save, "kaiju.sprite.save{texture='Content/Hero.png',path='Content/Hero.sprite',pixelsPerUnit=32,slice={mode='grid',cell={32,32}}} creates a sprite. To edit pass id and revision with slice, regions (including optional borders), layers, variations, clips, tileShapes or tiles. Review removals with sprite.preview and supply confirmRemoved=true. Optional duplicate, prefix and start.", spriteOperation),
 	table("project.validate", session.Read, "kaiju.project.validate() checks all project materials, sources, Stage assignments, component schemas and references. Uses the active Stage snapshot. Inspect valid, issues and sourceRoundTrips.", func(b *batch, _ string, _ Args) (any, error) {
 		return b.doc.ValidateProject(b.ctx)
 	}),

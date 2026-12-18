@@ -47,7 +47,20 @@ func TestStageHelpMatchesBindings(t *testing.T) {
 					}
 					continue
 				}
-				result, err := o.Current.Call("stage.create", Args{"kind": name})
+				if name == "tileCollider" {
+					if !reflect.DeepEqual(spec["required"], []string{"parent", "components.tileLayer.Tileset"}) {
+						t.Error("tile collider needs an attached layer and a grid")
+					}
+					continue
+				}
+				create := Args{"kind": name}
+				if name == "body2d" {
+					if !reflect.DeepEqual(spec["required"], []string{"components.shape2d"}) {
+						t.Error("body needs an attached shape")
+					}
+					create["components"] = Args{"shape2d": Args{}}
+				}
+				result, err := o.Current.Call("stage.create", create)
 				if err != nil {
 					t.Fatalf("%s: %v", name, err)
 				}

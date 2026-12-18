@@ -225,6 +225,15 @@ func TestComponentsAndAppearance(t *testing.T) {
 	for _, spec := range specs {
 		kind := spec["name"].(string)
 		create := args{"kind": kind}
+		if kind == "body2d" {
+			create["components"] = args{"shape2d": args{}}
+		}
+		if kind == "tileCollider" {
+			if _, err := d.Call("stage.create", create); err == nil {
+				t.Fatal("accepted a collider without a tile layer")
+			}
+			continue
+		}
 		if kind == "tileLayer" {
 			// A layer needs both a Grid parent and a saved tileset.
 			// TestTileAuthoringSession exercises the complete setup.

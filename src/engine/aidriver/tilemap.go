@@ -72,6 +72,9 @@ func tileInfo(e *engine.Entity, l *grid.Layer, p *tilemap.Coord) session.Args {
 	info := session.Args{"id": e.Id(), "cellSize": g.CellSize, "origin": g.Origin, "tileset": d.Tileset, "visible": d.Visible, "locked": d.Locked, "sortingLayer": d.SortingLayer, "order": d.Order, "layerName": d.LayerName}
 	info["projection"], info["orientation"], info["spacing"], info["stream"] = g.ProjectionName(), g.Orientation, g.Spacing, d.Stream
 	info["stats"] = l.Stats()
+	if c := l.Collider(); c != nil {
+		info["tileCollider"] = c.Stats()
+	}
 	if e.Parent != nil {
 		info["grid"] = e.Parent.Id()
 	}

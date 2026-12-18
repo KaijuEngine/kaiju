@@ -94,15 +94,32 @@ func describeOperation(op session.Operation) session.Schema {
 		if op.Name == "game.entity" {
 			d.Example = `return kaiju.game.find("Player")`
 		}
+	case "game.body2d":
+		d.Parameters = []session.Field{id}
+		d.ResultFields = []session.Field{id, req("kind", "string"), req("position", "number[]"), req("velocity", "number[]"), req("grounded", "boolean"), req("enabled", "boolean"), req("trigger", "boolean"), req("oneWay", "boolean"), req("layer", "integer"), req("mask", "integer"), req("contours", "integer"), req("contacts", "table[]")}
+		d.Example = `return kaiju.game.body2d{id="Player"}`
+	case "game.physics2d":
+		for _, field := range []string{"bodies", "contacts", "triggers", "ticks", "pairs", "substeps"} {
+			d.ResultFields = append(d.ResultFields, req(field, "integer"))
+		}
+	case "game.ray2d":
+		d.Parameters = []session.Field{req("from", "number[]"), req("to", "number[]"), opt("mask", "integer")}
+		d.ResultFields = []session.Field{req("hit", "boolean"), opt("id", "string"), opt("point", "number[]"), opt("normal", "number[]"), opt("fraction", "number"), opt("trigger", "boolean")}
+		d.Example = `return kaiju.game.ray2d{from={0,4},to={0,-2},mask=1}`
 	case "game.tile":
 		d.Parameters = []session.Field{id, req("x", "integer"), req("y", "integer")}
 		d.ResultFields = []session.Field{id, req("x", "integer"), req("y", "integer"), req("occupied", "boolean"), req("origin", "number[]"), req("center", "number[]"), req("chunk", "table"), opt("cell", "table"), opt("tile", "table")}
 		d.Example = `return kaiju.game.tile{id="Ground",x=-1,y=0}`
 		d.ResultFields = append(d.ResultFields, req("corners", "table[]"), req("neighbors", "table[]"), opt("navigation", "table"))
+	case "game.query2d":
+		d.Parameters = []session.Field{opt("pointer", "boolean"), opt("point", "number[]"), opt("tolerance", "number"), opt("min", "number[]"), opt("max", "number[]"), opt("from", "number[]"), opt("to", "number[]")}
+		d.ResultFields = []session.Field{req("count", "integer"), req("hits", "table[]")}
+		d.Example = `return kaiju.game.query2d{pointer=true}`
 	case "game.tiles":
 		d.Parameters = []session.Field{id}
 		d.ResultFields = []session.Field{id, req("grid", "string"), req("tileset", "string"), req("count", "integer"), req("cellSize", "number[]"), req("origin", "number[]"), req("visible", "boolean"), req("locked", "boolean"), req("sortingLayer", "integer"), req("layerName", "string"), req("order", "integer"), req("chunks", "table[]"), opt("localMin", "number[]"), opt("localMax", "number[]")}
 		d.Example = `return kaiju.game.tiles{id="Ground"}`
+		d.ResultFields = append(d.ResultFields, opt("tileCollider", "table"))
 		d.ResultFields = append(d.ResultFields, req("projection", "string"), req("orientation", "string"), req("spacing", "number[]"), req("stream", "boolean"), req("stats", "table"))
 	case "game.seek":
 		d.Parameters = []session.Field{id, req("time", "number"), animationKind}

@@ -1,0 +1,114 @@
+//go:build editor && debug
+
+package integration_testing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor"
+	"kaijuengine.com/engine"
+)
+
+func init() { tests["physics2d"] = integrationPhysics2D }
+
+func integrationPhysics2D(host *engine.Host) {
+	root, op := os.Getenv("KAIJU_SCENE2D_PROJECT"), os.Getenv("KAIJU_SCENE2D_EDIT")
+	scene := filepath.Base(root)
+	if !filepath.IsAbs(root) || (scene != "Platformer" && scene != "Hotspots") {
+		panic("use TestScene2D for the physics fixtures")
+	}
+	ed, _, handler, cleanup, err := editor.IntegrationTileEditor(host, root)
+	if err != nil {
+		panic(err)
+	}
+	field, before, after := "Shift", 4, 5
+	if scene == "Platformer" {
+		field, before, after = "Jump", 6, 9
+	}
+	switch op {
+	case "restore":
+		before, after = after, before
+	case "check":
+		after = before
+	case "edit":
+	default:
+		panic(op)
+	}
+	host.RunAfterFrames(12, func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			run := func(code string) {
+				raw, _ := json.Marshal(session.Args{"script": code})
+				if _, err := handler(ctx, "execute", raw); err != nil {
+					panic(fmt.Sprintf("%s: %v", code, err))
+				}
+			}
+			step := func(f func()) {
+				done := make(chan struct{})
+				host.RunOnMainThread(func() { f(); host.RunAfterFrames(6, func() { close(done) }) })
+				select {
+				case <-done:
+				case <-ctx.Done():
+					panic(ctx.Err())
+				}
+			}
+			const check = `assert(kaiju.project.validate().valid)
+ assert(kaiju.stage.query2d{min={-8,-4},max={8,4}}.count>=1)`
+			run(check)
+			step(func() {
+				m := ed.StageView().Manager()
+				for _, e := range m.List() {
+					if e.Name() == "Hero" {
+						m.SelectEntity(e)
+						return
+					}
+				}
+				panic("missing Hero")
+			})
+			step(func() {
+				list := ed.StageWorkspace().TilePaintElement("boundEntityDataList")
+				var labels []string
+				for _, group := range list.Children[1:] {
+					for _, row := range group.Children[1].Children {
+						label := strings.ReplaceAll(row.Children[0].InnerLabel().Text(), " ", "")
+						labels = append(labels, label)
+						if !strings.EqualFold(label, field) {
+							continue
+						}
+						input := row.Children[1].Children[0].UI.ToInput()
+						if x, err := strconv.ParseFloat(input.Text(), 32); err != nil || x != float64(before) {
+							panic("unexpected " + field + ": " + input.Text())
+						}
+						if before != after {
+							input.SetText(strconv.Itoa(after))
+						}
+						return
+					}
+				}
+				panic(fmt.Sprintf("inspector missing %s in %v", field, labels))
+			})
+			if before != after {
+				run("kaiju.stage.current():save()")
+			}
+			run(check)
+			run("kaiju.viewport.camera{width=640,height=360}")
+			result, err := handler(ctx, "capture", []byte(`{"target":"camera_preview","settle":6}`))
+			if err != nil {
+				panic(err)
+			}
+			if err = os.WriteFile(filepath.Join(root, op+"-preview.png"), result.PNG, 0600); err != nil {
+				panic(err)
+			}
+			host.RunOnMainThread(func() { cleanup(); os.Exit(0) })
+		}()
+	})
+}

@@ -318,23 +318,33 @@ The 640 × 360 Stage and Play captures differed by **0.00482 RMS** for orthogona
 
 ### 7A · Physics decision · Needs 0A
 
-- [ ] **7A.1** Compare constrained Box3D bodies and a dedicated 2D approach using equivalent contact, query, determinism, tilemap performance and portability tests.
-- [ ] **7A.2** Document the choice and query interfaces. Preserve desktop CGO-free builds and existing native binding conventions.
+- [x] **7A.1** Compare constrained Box3D bodies and a dedicated 2D approach using equivalent contact, query, determinism, tilemap performance and portability tests.
+- [x] **7A.2** Document the choice and query interfaces. Preserve desktop CGO-free builds and existing native binding conventions.
 
 ### 7B · Shapes and hotspots · Needs 0B, 1A
 
-- [ ] **7B.1** Define editable rectangles, circles, capsules, polygons, edges and chains with shared geometry checks, handles, alpha tracing and simplification.
-- [ ] **7B.2** Support pointer hit tests and lightweight spatial queries without simulation. Test overlapping sprites, illustrated hotspots and transformed shapes.
+- [x] **7B.1** Define editable rectangles, circles, capsules, polygons, edges and chains with shared geometry checks, handles, alpha tracing and simplification.
+- [x] **7B.2** Support pointer hit tests and lightweight spatial queries without simulation. Test overlapping sprites, illustrated hotspots and transformed shapes.
 
 ### 7C · Simulation and composite collision · Needs 7A, 7B, 5A, 5B
 
-- [ ] **7C.1** Integrate bodies, triggers, masks, collision layers, one-way surfaces and diagnostics using the selected physics approach.
-- [ ] **7C.2** Author reusable tile shapes and paint independent collision layers. Merge compatible outlines, remove internal edges and rebuild affected boundaries while preserving source shapes.
-- [ ] **7C.3** Test seams, holes, transformed layers, moving bodies and cell edits across chunk boundaries.
+- [x] **7C.1** Integrate bodies, triggers, masks, collision layers, one-way surfaces and diagnostics using the selected physics approach.
+- [x] **7C.2** Author reusable tile shapes and paint independent collision layers. Merge compatible outlines, remove internal edges and rebuild affected boundaries while preserving source shapes.
+- [x] **7C.3** Test seams, holes, transformed layers, moving bodies and cell edits across chunk boundaries.
 
 ### Phase acceptance
 
-- [ ] **Gate 7** — Play a platformer over merged terrain. Verify clickable illustrated regions without requiring a physics simulation.
+- [x] **Gate 7** — Play a platformer over merged terrain. Verify clickable illustrated regions without requiring a physics simulation.
+
+#### Phase 7 evidence
+
+- [Physics comparison and decision](docs/engine/physics2d.md) covers replay, contact timing, rays and 512 separate versus merged floor cells. The dedicated XY solver uses the existing fixed clock. On Windows amd64, a merged step and ray took 537 ns with XY and 10,249 ns with constrained Box3D. Box3D was faster on separate cells. Windows ran with CGO disabled. The comparison cross-compiled for Linux amd64 and macOS arm64. Dynamic bodies require a convex closed shape, rotation is authored and extreme speeds can tunnel.
+- [Shape editing](docs/engine/shape2d.md) and [automation](docs/engine/automation_shapes.md) share geometry checks. The live `shape-studio` test traced the largest outline, dragged a handle, undid and redid the change, saved and reopened the Stage, then retraced, saved and checked the restored points and priority. The trace reports omitted islands and holes.
+- [Tile collision](docs/editor/tile_collision.md) passed the Sprite Studio edit, undo, redo, save, reopen and restore cycle. Stage hid the artwork for a collision-only layer, painted 42 cells to 45, checked the boundary change from four edges to eight, and restored the original layer. `tilemap-runtime` verified offscreen collision, edits, parent movement, activation and teardown. Changed chunks regenerate their edges before the exposed boundaries are stitched together. Arbitrary crossing custom polygons can retain internal edges.
+- [Gate 7](src/integration_testing/scene2d_physics_test.go) created two disposable projects under `.cache/scene2d-1732999749/`. The blank projects, live Stages and saved files passed validation. Each used **0/0** editable/total project materials. No authoring exceptions. The inspector edits below survived save and reopen, affected Play, and were restored and rechecked in both Stage and Play.
+- `Platformer/Content/Platformer.stage` had six entities and eleven components. The [project runner](src/integration_testing/testdata/scene2d/runner.go) crossed the chunk seam over 42 cells merged into one rectangle. The game driver verified the ground ray, trigger entry, jump, exit, landing and re-entry with Jump changed from 6 to 9 and back. Stage camera versus Play RMS was 0.00095.
+- `Hotspots/Content/Hotspots.stage` had three entities and six components. A [project click handler](src/integration_testing/testdata/scene2d/hotspot.go) moved the rotated, scaled, traced foreground sprite, exposing the lower-priority region. Shift changed from 4 to 5 and back. The driver observed zero bodies and zero physics ticks. Stage camera versus Play RMS was 0.00643.
+- The CGO-free editor regression run passed 31 packages. To repeat the two Play fixtures, build the editor with `debug,editor,filedrop,rawsrc`, set `KAIJU_SCENE2D_EDITOR` to its absolute path and run `go test -tags="debug,editor,filedrop,rawsrc" -count=1 -timeout=15m -run "^TestScene2D$/^(Platformer|Hotspots)$" ./integration_testing` from `src`.
 
 ## Phase 8 — Rendering, lighting and materials
 

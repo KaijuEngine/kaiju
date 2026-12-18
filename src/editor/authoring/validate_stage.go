@@ -65,11 +65,16 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			for _, id := range e.Textures {
 				v.asset(at, id, "Texture")
 			}
+			if err := scene.checkShapes(e); err != nil {
+				v.issue(at, "shape2d.invalid", "%v", err)
+			}
+			checkedGrid := false
 			for _, b := range e.DataBinding {
 				r.Components++
 				at.Component = b.RegistraionKey
 				v.binding(at, b, ids)
-				if kind := componentNames[b.RegistraionKey]; kind == "grid" || kind == "tileLayer" {
+				if kind := componentNames[b.RegistraionKey]; !checkedGrid && (kind == "grid" || kind == "tileLayer" || kind == "tileCollider") {
+					checkedGrid = true
 					if l, err := scene.find(e.Id); err != nil {
 						v.issue(at, "grid.invalid", "%v", err)
 					} else if err = scene.checkGrid(e, l.parent); err != nil {

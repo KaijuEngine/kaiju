@@ -12,9 +12,11 @@ import (
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/automation/shapequery"
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema/go_binding"
+	shapes "kaijuengine.com/engine_entity_data/engine_entity_data_shape2d"
 	"kaijuengine.com/rendering"
 )
 
@@ -68,7 +70,11 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "session", Effect: session.Read, Usage: "kaiju.session() returns game session metadata and capabilities."},
 		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='start',entities={'Hero'},fields={'active','render'},hud={minContrast=4.5}} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. Add render for drawing diagnostics and hud for game.hud checks. Compare PNGs with test --checkpoints DIR or editor playtest sheets. Optional region={x=0,y=0,width=320,height=80} restricts image comparison to framebuffer pixels from the top left."},
 		{Name: "game.tile", Effect: session.Read, Bind: true, Usage: "kaiju.game.tile{id='Ground',x=-1,y=0} inspects the cell and tile, occupied, chunk, world origin and center."},
+		{Name: "game.query2d", Effect: session.Read, Bind: true, Usage: "kaiju.game.query2d{pointer=true} tests active Shape 2D regions without requiring physics. Alternatively pass point, min/max or from/to in world units."},
 		{Name: "game.tiles", Effect: session.Read, Bind: true, Usage: "kaiju.game.tiles{id='Ground'} inspects a layer, its grid, count, sorting, visibility and occupied chunk bounds."},
+		{Name: "game.body2d", Effect: session.Read, Bind: true, Usage: "kaiju.game.body2d{id='Player'} inspects an XY body, velocity, grounding and contacts from the last fixed tick."},
+		{Name: "game.physics2d", Effect: session.Read, Bind: true, Usage: "kaiju.game.physics2d{} reports active world counts and the last fixed tick's contact diagnostics."},
+		{Name: "game.ray2d", Effect: session.Read, Bind: true, Usage: "kaiju.game.ray2d{from={0,4},to={0,-2},mask=1} finds the nearest enabled 2D body boundary in world XY."},
 		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed. Optional kind chooses sequence, timeline or sprite in that priority. Sequences include samples, eventCount and lastEvent. Sprite clips include frame."},
 		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
 		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the selected sequence, transform timeline or sprite animation."},
@@ -220,8 +226,22 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		})
 	case "game.list":
 		return b.entities(data)
+	case "game.query2d":
+		q, err := shapequery.Parse(data, true)
+		if err != nil {
+			return nil, err
+		}
+		return dispatch(b.ctx, h, func(ch chan shapequery.Result) {
+			if q.Pointer {
+				ch <- shapequery.Matches(shapes.Pointer(h, q.Tolerance))
+			} else {
+				ch <- shapequery.Matches(q.Run(shapes.Instances(h)))
+			}
+		})
 	case "game.tile", "game.tiles":
 		return b.inspectTiles(h, name, data)
+	case "game.body2d", "game.physics2d", "game.ray2d":
+		return b.inspectPhysics2D(h, name, data)
 	case "game.entity", "game.timeline", "game.play", "game.pause_timeline", "game.seek":
 		id, _ := a["id"].(string)
 		var seek struct{ Time *float64 }

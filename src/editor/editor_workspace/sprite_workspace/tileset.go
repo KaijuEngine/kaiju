@@ -19,6 +19,8 @@ const tilesPerPage = 8
 
 type tileEditor struct {
 	terrain      terrainEditor
+	collision    bool
+	shapeKind    string
 	index, meta  int
 	turns        int
 	flipX, flipY bool

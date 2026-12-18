@@ -336,6 +336,8 @@ Use the returned `id` for inspection and the qualified `name` for invocation. Th
 - `game.record(fn)` executes and collects successful `game.input` and `game.step` calls, including `press` and `hold`. `game.replay(tape)` reissues them. It does not restore initial state, capture physical device events or control random seeds. Pause first for repeatable tick counts.
 - `game.timeline{id='Lift'}` reads playback state. Use `game.play`, `game.pause_timeline` and `game.seek` for [per-entity playback](automation_animation.md).
 - `game.tile{id='Ground',x=-1,y=0}` inspects one occupied or empty cell. `game.tiles{id='Ground'}` lists [layer and chunk bounds](tilemap.md) in the running game.
+- `game.query2d{pointer=true}` returns active [shape hits](automation_shapes.md) in priority order, including regions without a physics body.
+- `game.body2d{id='Mover'}` reports velocity and contacts. `game.ray2d{from={0,3},to={0,-3}}` probes the nearest boundary. `game.physics2d{}` summarizes the [2D simulation](physics2d.md).
 - `game.resize({width=1280,height=720})` takes logical window dimensions. Mouse input defaults to framebuffer pixels with the origin at the upper left. Use `coordinate_space="window"` for logical points. `game.state()` reports both sizes and their scale.
 
 ```lua

@@ -45,6 +45,14 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 	c := &t.w.tileUI.overlay
 	c.Begin(t.w.Host, v, v.ViewportSize())
 	defer c.End()
+	collider := data_binding_renderer.TileCollider(t.e)
+	if collider != nil {
+		stats := collider.Stats()
+		for _, loop := range collider.Outlines() {
+			t.worldOutline(v, loop.Points, loop.Closed, matrix.Color{.33, 1, .48, 1})
+		}
+		c.Label(matrix.Vec2{12, 104}.Scale(t.w.Host.Window.UIScale()), fmt.Sprintf("Collision   %d outlines   %d edges   %d holes", stats.Contours, stats.Edges, stats.Holes), matrix.ColorWhite())
+	}
 	if t.state.mask != nil && len(t.state.mask) <= 512 {
 		for _, p := range tilemap.Sorted(t.state.mask) {
 			t.outline(v, p, p, matrix.Color{1, .78, .13, 1})
@@ -61,6 +69,13 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 	if cell, found := t.cells[at]; found {
 		tile, _ := t.doc.Tile(cell.Tile)
 		msg += fmt.Sprintf("   %s   %d°", tile.Name, cell.Rotation)
+		if collider != nil {
+			if tile.Collision != "" {
+				msg += "   Shape " + tile.Collision
+			} else {
+				msg += "   No collision"
+			}
+		}
 		if cell.FlipX {
 			msg += "   Flip X"
 		}
@@ -81,6 +96,22 @@ func (t *tilePainter) paint(v *editor_stage_view.StageView) {
 	t.outline(v, from, at, color)
 	t.paintChunks(v, at)
 	if tool == "pick" || tool == "select" || tool == "erase" || tool == "clear" || tool == "connected" || tool == "convert" || tool == "entity" && t.state.brush.Template != "" {
+		return
+	}
+	if collider != nil && collider.Stats().CollisionOnly {
+		t.clearGhost()
+		for _, cell := range t.previewCells(at) {
+			shape, err := t.grid.TileOutline(t.doc, cell)
+			if err != nil || len(shape.Points) == 0 {
+				msg := "Choose a tile with a collision shape"
+				if err != nil {
+					msg = err.Error()
+				}
+				c.Label(matrix.Vec2{12, 134}.Scale(t.w.Host.Window.UIScale()), msg, matrix.ColorWhite())
+				break
+			}
+			t.worldOutline(v, shape.Points, shape.Closed, color)
+		}
 		return
 	}
 	if t.ghost.ShaderData != nil && t.ghostCell == at {
@@ -158,7 +189,10 @@ func previewFits(b authoring.TileEdit, limit int) bool {
 }
 
 func (t *tilePainter) outline(v *editor_stage_view.StageView, a, b tilemap.Coord, color matrix.Color) {
-	corners := t.grid.Outline(a, b)
+	t.worldOutline(v, t.grid.Outline(a, b), true, color)
+}
+
+func (t *tilePainter) worldOutline(v *editor_stage_view.StageView, corners []matrix.Vec2, closed bool, color matrix.Color) {
 	points := make([]matrix.Vec2, len(corners))
 	camera := v.Camera().Camera()
 	world := t.e.Transform.WorldMatrix()
@@ -175,6 +209,13 @@ func (t *tilePainter) outline(v *editor_stage_view.StageView, a, b tilemap.Coord
 		points[i] = p.AsVec2()
 	}
 	for i, p := range points {
-		t.w.tileUI.overlay.Line(p, points[(i+1)%len(points)], t.w.Host.Window.ScalePixels(2), color)
+		if !closed && i+1 == len(points) {
+			break
+		}
+		q := points[(i+1)%len(points)]
+		if max(p[0], q[0]) < 0 || min(p[0], q[0]) > size[0] || max(p[1], q[1]) < 0 || min(p[1], q[1]) > size[1] {
+			continue
+		}
+		t.w.tileUI.overlay.Line(p, q, t.w.Host.Window.ScalePixels(2), color)
 	}
 }

@@ -28,10 +28,16 @@ func (w *Workspace) refreshTerrain(tile *v.Tile) {
 	if tile == nil {
 		return
 	}
-	w.active("tileInfo", !s.rules)
+	info := !s.rules && !w.tiles.collision
+	w.active("tileInfo", info)
+	w.active("tileShapes", w.tiles.collision)
+	w.el("tileShapeFields").UI.SetVisibility(w.tiles.collision)
+	if w.tiles.collision {
+		w.refreshTileShape(tile)
+	}
 	w.active("tileRules", s.rules)
 	w.el("tileRuleFields").UI.SetVisibility(s.rules)
-	w.el("tileInfoFields").UI.SetVisibility(!s.rules)
+	w.el("tileInfoFields").UI.SetVisibility(info)
 	w.el("tileClipPrev").UI.SetDisabled(len(w.doc.Clips) == 0)
 	w.el("tileClipNext").UI.SetDisabled(len(w.doc.Clips) == 0)
 	clip := "Static"
@@ -140,6 +146,7 @@ func (w *Workspace) terrainAction(e *document.Element) {
 	var err error
 	switch id {
 	case "tileInfo", "tileRules":
+		w.tiles.collision = false
 		s.rules = id == "tileRules"
 		if !s.rules {
 			w.status("Choose a frame clip or leave the tile static. Create clips in Animate.")

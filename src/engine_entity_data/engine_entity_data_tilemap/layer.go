@@ -26,11 +26,22 @@ func (d LayerEntityData) Init(e *engine.Entity, h *engine.Host) {
 		return
 	}
 	layer := NewLayer(h, e, string(e.Id()))
+	for _, data := range e.NamedData(ColliderBindingKey()) {
+		if d, ok := data.(TileColliderEntityData); ok {
+			if err := layer.ConfigureCollider(&d); err != nil {
+				slog.Error("loading tile collider", "entity", e.Name(), "error", err)
+				return
+			}
+		}
+	}
 	if err := layer.Refresh(*g, d); err != nil {
 		slog.Error("loading tiles", "entity", e.Name(), "error", err)
 		return
 	}
 	e.AddNamedData(LayerBindingKey(), layer)
+	if layer.collider != nil {
+		layer.collider.bind(e, h)
+	}
 	e.OnActivate.Add(layer.SyncVisibility)
 	e.OnDeactivate.Add(layer.SyncVisibility)
 	e.OnDestroy.Add(layer.Close)
@@ -64,6 +75,7 @@ type Layer struct {
 	pages                          map[tilemap.Coord]*chunkPage
 	counts                         StreamStats
 	animation                      tileAnimation
+	collider                       *Collider
 	isolated, streaming, scheduled bool
 	lastView                       streamView
 	views                          []rendering.RenderViewFrame
@@ -126,7 +138,7 @@ func batchKey(p tilemap.Coord, rows bool) tilemap.Coord {
 func (l *Layer) Tile(id string) (visual2d.Tile, bool) { return l.doc.Tile(id) }
 
 func (l *Layer) Visible() bool {
-	return l.settings.Visible && !l.isolated && l.entity.IsActive()
+	return l.settings.Visible && !l.isolated && l.entity.IsActive() && !l.collisionOnly()
 }
 
 func (l *Layer) SetIsolatedOut(hidden bool) {
@@ -142,8 +154,14 @@ func (l *Layer) Drawings() []rendering.Drawing {
 	return out
 }
 
+func (l *Layer) Ready() bool { return l.pages != nil }
+
 func (l *Layer) Close() {
 	l.stopTileAnimations()
+	if c := l.collider; c != nil && c.release != nil {
+		c.release()
+	}
+	l.collider = nil
 	l.streaming = false
 	l.pages = nil
 	l.settings = LayerEntityData{}

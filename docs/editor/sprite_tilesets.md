@@ -50,7 +50,9 @@ All specified conditions must match. The tile with the most conditions wins. Tie
 
 ## Data for game components
 
-**Collision** stores an optional project-defined shape key. It does not generate a collider. Use **Metadata** to record text properties such as `surface` and `stone`. Click **New**, enter the key and value, then click **Set**. Use **Previous** and **Next** to browse keys in alphabetical order. **Remove** deletes the current key.
+Use **Collision** to [define reusable shapes and paint collision layers](tile_collision.md). **Properties** shows the assigned key. A layer without a Tile Collider can also use this field for project-defined collision metadata.
+
+Use **Metadata** to record text properties such as `surface` and `stone`. Click **New**, enter the key and value, then click **Set**. Use **Previous** and **Next** to browse keys in alphabetical order. **Remove** deletes the current key.
 
 ## Reslicing and reimport
 

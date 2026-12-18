@@ -20,6 +20,17 @@
 				<input id="detailsName" type="text" placeholder="Name..." onsubmit="submitDetailsName" data-copypaste="entityName" onrightclick="onRightClick" />
 			</div>
 			<div id="detailsMultiSelect">Multiple objects selected</div>
+			<div id="shapeTools" style="width:100%;padding:4px 8px;">
+				<button id="editShape" style="width:100%;" title="Edit local geometry with viewport handles">Edit Shape</button>
+				<div id="shapeOptions" style="width:100%;">
+					<div style="width:100%;display:flex;gap:4px;padding:4px 0;">
+						<button id="shapeKind" style="flex:1;">Kind...</button>
+						<button id="shapeSimplify" style="flex:1;" title="Simplify with a tolerance of one viewport pixel">Simplify</button>
+						<button id="shapeTrace" style="flex:1;" title="Trace the largest visible sprite outline at half alpha">Trace</button>
+					</div>
+					<div id="shapeHint" style="width:100%;font-size:12px;color:var(--subtle);">Drag a handle to edit.</div>
+				</div>
+			</div>
 			<div id="tileLayerTools" style="width:100%;padding:4px 8px;">
 				<button id="paintTiles" style="width:100%;" title="Show the tile palette and paint this layer in the viewport">Paint Tiles</button>
 				<div id="tileHint" style="width:100%;font-size:12px;color:var(--subtle);">Choose a Tileset to paint.</div>

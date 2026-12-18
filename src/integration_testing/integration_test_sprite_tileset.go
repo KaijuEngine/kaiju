@@ -235,10 +235,23 @@ func testSpriteTileset(host *engine.Host, terrain bool) {
 		set("tileKey", "surface")
 		set("tileValue", "stone")
 		click("tileMetaSet")
+		click("tileShapes")
+		check(field("tileShapeKey") == "ledge", "collision shape key")
+		set("tileShapeY", "-0.25")
+		set("tileShapeH", "0.5")
+		click("tileShapeApply")
+		click("undo")
+		check(field("tileShapeH") == "1", "undo collision shape")
+		click("redo")
+		check(field("tileShapeH") == "0.5", "redo collision shape")
+		click("tileShapeNone")
+		click("tileShapeNext")
+		check(field("tileShapeKey") == "ledge", "reuse collision shape")
 		click("save")
 		d := read()
 		tile, ok := d.Tile(selected)
 		check(ok && tile.Name == "Sandstone" && tile.Metadata["surface"] == "stone" && tile.Collision == "ledge" && tile.AllowFlipX && !tile.AllowFlipY && tile.Pivot[1] == 14, "incomplete tile save")
+		check(d.TileShapes["ledge"].Size[1] == .5 && d.TileShapes["ledge"].Center[1] == -.25, "missing collision shape")
 		back()
 	})
 	host.RunAfterFrames(13, func() {
@@ -265,6 +278,11 @@ func testSpriteTileset(host *engine.Host, terrain bool) {
 		submit("tileDX", "0")
 		click("tileReset")
 		click("tileFlipY")
+		click("tileShapes")
+		check(field("tileShapeH") == "0.5" && field("tileShapeY") == "-0.25", "reopen ledge")
+		set("tileShapeH", "1")
+		set("tileShapeY", "0")
+		click("tileShapeApply")
 		click("save")
 		click("tileset")
 		click("single")
@@ -277,6 +295,24 @@ func testSpriteTileset(host *engine.Host, terrain bool) {
 		check(field("tileDX") == "0" && field("tilePY") == "16" && field("tileValue") == "stone" && field("tileCollision") == "ledge", "restored controls")
 		d := read()
 		check(d.Tiles[1].ID == selected && d.Tiles[1].AllowFlipY, "lost tile identity or restored transform")
+		click("tileShapes")
+		check(d.TileShapes["ledge"].Size[1] == 1 && field("tileShapeH") == "1" && field("tileShapeY") == "0", "restored shape")
+	})
+	host.RunAfterFrames(31, func() {
+		capture, err := captureScreenshotImage(host)
+		must(err)
+		must(writeScreenshotImage(capture, ".cache/sprite-tile-collision.png"))
+		canvas := elementBoundsRectangle(host, capture.Bounds(), el("canvas").UI)
+		green := 0
+		for y := canvas.Min.Y; y < canvas.Max.Y; y++ {
+			for x := canvas.Min.X; x < canvas.Max.X; x++ {
+				p := capture.RGBAAt(x, y)
+				if p.G > 235 && p.R < 108 && p.B < 155 {
+					green++
+				}
+			}
+		}
+		check(green > 100, fmt.Sprintf("missing collision outline, %d green pixels", green))
 		back()
 		project, err := authoring.Open(root, "")
 		must(err)
