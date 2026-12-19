@@ -38,7 +38,7 @@ func (plan *cameraPlan) imageCount(history bool) int {
 	return 1
 }
 
-// Eight RGB8 samples and eight four-bit outline coverages per editor pixel.
+// Eight RGB8 samples and eight four-bit outline coverages per pixel.
 const cameraSampleBytes = 24 + 4
 
 // Retain the sample window while paused. stationary() still rejects those
