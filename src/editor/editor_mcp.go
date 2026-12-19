@@ -263,6 +263,11 @@ func (l *liveAdapter) Apply(ctx context.Context, before, after *authoring.Docume
 			// The stage itself has been written. Even if updating the project or
 			// debug index fails, keep history aligned with the persisted stage.
 			ed.history.CommitTransaction()
+			if ed.workspaceState == "animation" {
+				if w, ok := ed.currentWorkspace.(interface{ StageChanged() }); ok {
+					w.StageChanged()
+				}
+			}
 			draws = models.SubmitDraws(ed.host)
 			if save {
 				if err := ed.recordStageSave(); err != nil {
@@ -393,6 +398,8 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			}
 			ed.stageView.SetLightingProfiles(cfg, false)
 			return true, nil
+		case "animation.current", "animation.preview":
+			return l.invokeAnimation(name, args)
 		case "vfx.current", "vfx.preview", "vfx.share", "vfx.context":
 			return l.invokeVFX(name, args)
 		case "material.current", "material.preview", "material.snapshot":
@@ -576,7 +583,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
 	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
 		return automation.Permissions{Build: true, Save: true}, true
-	case ActionEditorSaveStage, ActionVFXSave, ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
+	case ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true
 	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:
 		return automation.Permissions{}, true
@@ -673,8 +680,8 @@ func (l *liveAdapter) Capture(ctx context.Context, a session.Args) (mcp.Result, 
 		return mcp.Result{}, err
 	}
 	box, err := l.main(ctx, func() (any, error) {
-		if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting") {
-			return nil, errors.New("open the Stage or Lighting workspace first")
+		if ed.currentWorkspace == nil || (ed.currentWorkspace.ID() != "stage" && ed.currentWorkspace.ID() != "lighting" && ed.currentWorkspace.ID() != "animation") {
+			return nil, errors.New("open the Stage, Lighting or Animation workspace first")
 		}
 		x, y, w, h := ed.stageView.ViewportRect()
 		if w <= 0 || h <= 0 {

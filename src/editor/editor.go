@@ -351,6 +351,7 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 var defaultWorkspaceOrder = []string{
 	"stage",
 	"content",
+	"animation",
 	"ui",
 	"vfx",
 	"material",

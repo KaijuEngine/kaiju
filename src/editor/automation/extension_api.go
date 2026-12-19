@@ -80,7 +80,7 @@ func extensionClasses() map[string][]luaField {
 	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
-	return map[string][]luaField{
+	classes := map[string][]luaField{
 		"KaijuDisplayOptions":      {opt("viewDistance", "number"), opt("grid", "KaijuViewportGrid"), opt("markers", "KaijuViewportMarkers"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
 		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean"), opt("audio", "boolean")},
 		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
@@ -179,6 +179,8 @@ func extensionClasses() map[string][]luaField {
 		"KaijuVFXRecipe":      {field("layer", "string"), field("action", "'create'|'update'|'detach'"), opt("name", "string"), opt("revision", "string")},
 		"KaijuVFXContext":     {opt("entity", "string"), opt("joint", "string"), opt("volume", "boolean"), opt("environment", "string")},
 	}
+	maps.Copy(classes, animationClasses)
+	return classes
 }
 
 // Signatures describe the Lua-facing wrappers, including entity methods whose
@@ -192,6 +194,9 @@ func extensionSignatures(op session.Operation) []luaFunction {
 	query := opt("query", "string")
 	if op.Bind {
 		options, result, optional := "table", "any", true
+		if spec, ok := animationSignatures[op.Name]; ok {
+			return []luaFunction{fn("kaiju."+op.Name, spec.result, luaField{Name: "options", Type: spec.options, Optional: spec.optional})}
+		}
 		switch op.Name {
 		case "operations.describe":
 			options, result, optional = "KaijuOperation", "table", false

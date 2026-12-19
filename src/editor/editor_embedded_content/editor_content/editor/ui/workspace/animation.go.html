@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
+<style>
+ :root { --inspector:316px; --tracks:35%; }
+ @media (max-height:612px) { :root { --tracks:214px; } }
+ .row { display:flex; align-items:center; width:100%; gap:4px; height:28px; }
+ .grow { flex:1; min-width:0; }
+ .muted { color:var(--subtle); }
+ button { padding:0 6px; white-space:nowrap; }
+ .surface { position:absolute; background-color:var(--panel); z-index:3; }
+ .strip { left:0; width:calc(100% - var(--inspector)); background-color:var(--header); height:var(--bar); padding:0 6px; }
+ #clipTools { top:var(--ed-menu-bar-height); border-bottom:1px solid var(--line); }
+ #view { position:absolute; left:0; top:calc(var(--ed-menu-bar-height) + var(--bar)); width:calc(100% - var(--inspector)); height:calc(100% - var(--tracks) - var(--ed-menu-bar-height) - var(--bar) - var(--bar) - var(--row) - var(--ed-status-bar-height)); pointer-events:none; }
+ #transport { bottom:calc(var(--tracks) + var(--row) + var(--ed-status-bar-height)); border-top:1px solid var(--line); }
+ #timeline { left:0; bottom:calc(var(--row) + var(--ed-status-bar-height)); height:var(--tracks); width:calc(100% - var(--inspector)); }
+ #animationStatus { left:0; bottom:var(--ed-status-bar-height); height:var(--row); width:calc(100% - var(--inspector)); padding:2px 8px; user-select:text; }
+ #sourceName, #animationStatus { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--subtle); }
+ #playClip { width:58px; }
+ #seconds { width:82px; }
+ #frame { width:60px; }
+ #inspector { right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--inspector); overflow-y:auto; border-left:1px solid var(--line); padding:0 0 12px 0; }
+ #inspector .row { padding:0 8px; }
+ #inspector .row .caption { width:67px; color:var(--subtle); }
+ #inspector .edPanelTitle { margin-top:4px; }
+ #inspector .axis { width:19px; padding:0; font-weight:600; }
+ .x { color:#FF6575; }
+ .y { color:#78DC98; }
+ .z { color:#70A8FF; }
+ #inspector .pose { width:56px; padding:0 2px; font-size:11px; }
+ #inspector .poseRow { gap:2px; }
+ #inspector .poseRow input { padding:0 3px; }
+ #eventArgs { width:100%; }
+ #argTemplate { display:none; }
+ @media (max-width:1024px) { .strip button { padding:0 4px; } .compact { display:none; } }
+ <kaiju-include src="animation_timeline.css"/>
+</style>
+</head>
+<body>
+<div id="clipTools" class="row surface strip">
+ <button onclick="newClip">New</button>
+ <button onclick="openClip">Open</button>
+ <button id="saveClip" class="primary" onclick="saveClip">Save</button>
+ <button id="copyClip" class="hint" onclick="copyClip" title="Choose a new file path in the Clip panel first">Save as</button>
+ <button id="undoClip" onclick="undoClip">Undo</button>
+ <button id="redoClip" onclick="redoClip">Redo</button>
+ <span id="sourceName" class="grow">Untitled</span>
+ <button id="position" class="hint" onclick="setGizmo" data-property="position" title="Move the preview target">Move</button>
+ <button id="rotation" class="hint" onclick="setGizmo" data-property="rotation" title="Rotate the preview target">Rotate</button>
+ <button id="scale" class="hint" onclick="setGizmo" data-property="scale" title="Scale the preview target">Scale</button>
+ <button id="isolate" class="hint" onclick="toggleStage" title="Show just the animated targets">Isolate</button>
+</div>
+<img id="view" src="square.png" />
+<div id="transport" class="row surface strip">
+ <button class="icon hint" onclick="restartClip" title="Go to start">&#xE045;</button>
+ <button class="icon hint" onclick="stepBack" title="Previous frame (Left)">&#xE5CB;</button>
+ <button id="playClip" class="primary hint" onclick="playClip" title="Play or pause (Space)">Play</button>
+ <button class="icon hint" onclick="stepAhead" title="Next frame (Right)">&#xE5CC;</button>
+ <button class="icon hint" onclick="endClip" title="Go to end">&#xE044;</button>
+ <button id="loopClip" class="hint" onclick="toggleLoop" title="Loop the preview">Loop</button>
+ <span class="grow"></span>
+ <span class="muted">Frame</span><input id="frame" type="text" onsubmit="jumpTo" />
+ <input id="seconds" type="text" onsubmit="jumpTo" /><span class="muted">s</span>
+ <span class="grow"></span>
+ <button id="autoKey" class="hint" onclick="toggleAuto" title="Record keys on inspector edits or completed gizmo drags">Auto key</button>
+</div>
+<div id="timeline" class="surface"><kaiju-include src="animation_timeline.go.html"/></div>
+<div id="animationStatus" class="surface hint" title="Animation status">Ready</div>
+<div id="inspector" class="surface">
+ <div class="edPanelTitle">Clip</div>
+ <div class="row"><span class="caption">Name</span><input id="clipName" type="text" class="grow" onsubmit="clipSettings" /></div>
+ <div class="row"><span class="caption">Duration</span><input id="duration" type="text" class="grow" onsubmit="clipSettings" /><span class="muted">s</span><span class="muted">FPS</span><input id="fps" type="text" class="grow" onsubmit="clipSettings" /></div>
+ <div class="row hint" title="Used for new clips or Save as. Save always updates the current asset."><span class="caption">Save as</span><input id="savePath" type="text" class="grow" placeholder="Content/Animation.kanim" /></div>
+ <div class="edPanelTitle"><span class="grow">Stage bindings</span><button id="assignClip" class="hint" title="Assign this saved clip and target bindings to the player in Stage" onclick="assignClip">Assign to Stage</button></div>
+ <div class="row"><span class="caption">Target</span><select id="target" class="grow" onchange="pickTarget"></select></div>
+ <div class="row"><select id="entity" class="grow"></select><button id="mapTarget" class="hint" title="Preview the current target on this entity. The self target is the player." onclick="mapTarget">Bind</button></div>
+ <div class="row"><input id="newSlot" class="grow" type="text" placeholder="New target name" /><button id="mapSlot" class="hint" title="Add a named target mapped to the entity above" onclick="mapSlot">+ Target</button></div>
+ <div class="edPanelTitle">Local pose</div>
+ <div class="row hint" title="Relative channels store offsets or scale ratios from the reference pose. Existing channels keep their mode."><span class="muted">New channels</span><select id="space" class="grow" onchange="changeSpace"><option value="relative" selected>Relative</option><option value="absolute">Absolute</option></select></div>
+ <div class="row poseRow">
+  <button class="pose hint" title="Key all three position axes" data-property="position" onclick="axisKey">Position</button>
+  <button class="axis x hint" title="Key position X" data-property="position" data-axis="x" onclick="axisKey">X</button>
+  <input id="positionx" type="text" class="grow" data-property="position" data-axis="x" onsubmit="axisSubmit" />
+  <button class="axis y hint" title="Key position Y" data-property="position" data-axis="y" onclick="axisKey">Y</button>
+  <input id="positiony" type="text" class="grow" data-property="position" data-axis="y" onsubmit="axisSubmit" />
+  <button class="axis z hint" title="Key position Z" data-property="position" data-axis="z" onclick="axisKey">Z</button>
+  <input id="positionz" type="text" class="grow" data-property="position" data-axis="z" onsubmit="axisSubmit" />
+ </div>
+ <div class="row poseRow">
+  <button class="pose hint" title="Key all three rotation axes" data-property="rotation" onclick="axisKey">Rotation</button>
+  <button class="axis x hint" title="Key rotation X" data-property="rotation" data-axis="x" onclick="axisKey">X</button>
+  <input id="rotationx" type="text" class="grow" data-property="rotation" data-axis="x" onsubmit="axisSubmit" />
+  <button class="axis y hint" title="Key rotation Y" data-property="rotation" data-axis="y" onclick="axisKey">Y</button>
+  <input id="rotationy" type="text" class="grow" data-property="rotation" data-axis="y" onsubmit="axisSubmit" />
+  <button class="axis z hint" title="Key rotation Z" data-property="rotation" data-axis="z" onclick="axisKey">Z</button>
+  <input id="rotationz" type="text" class="grow" data-property="rotation" data-axis="z" onsubmit="axisSubmit" />
+ </div>
+ <div class="row poseRow">
+  <button class="pose hint" title="Key all three scale axes" data-property="scale" onclick="axisKey">Scale</button>
+  <button class="axis x hint" title="Key scale X" data-property="scale" data-axis="x" onclick="axisKey">X</button>
+  <input id="scalex" type="text" class="grow" data-property="scale" data-axis="x" onsubmit="axisSubmit" />
+  <button class="axis y hint" title="Key scale Y" data-property="scale" data-axis="y" onclick="axisKey">Y</button>
+  <input id="scaley" type="text" class="grow" data-property="scale" data-axis="y" onsubmit="axisSubmit" />
+  <button class="axis z hint" title="Key scale Z" data-property="scale" data-axis="z" onclick="axisKey">Z</button>
+  <input id="scalez" type="text" class="grow" data-property="scale" data-axis="z" onsubmit="axisSubmit" />
+ </div>
+ <div class="edPanelTitle">Go properties</div>
+ <div class="row"><select id="property" class="grow" onchange="pickField"></select></div>
+ <div class="row hint" title="Key a component property. For booleans enter 1 for true or 0 for false."><span class="caption">Value</span><input id="fieldValue" type="text" class="grow" onsubmit="axisSubmit" /><button id="fieldKey" onclick="axisKey">Key</button></div>
+ <div class="edPanelTitle">Go cues</div>
+ <div class="row"><select id="event" class="grow" onchange="pickEvent"></select></div>
+ <div id="eventArgs"><div id="argTemplate" class="row"><span class="caption">Arg</span><input type="text" class="grow" /></div></div>
+ <div class="row"><input id="reverseCue" type="checkbox" /><span class="muted grow">Also in reverse</span><button id="updateCue" class="hint" title="Replace the selected cue, keeping its time" onclick="updateCue">Update</button><button id="addCue" onclick="addCue">+ Cue</button></div>
+</div>
+</body>
+</html>

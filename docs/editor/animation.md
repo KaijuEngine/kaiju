@@ -1,0 +1,126 @@
+# Animation
+
+Use **Animation** to key an entity's local pose, change Go component fields over
+time and schedule Go events. A clip is a reusable `.kanim` asset. The Stage
+holds the links between that clip and the entities it animates.
+
+If the tab is hidden, enable **Animation** in **Settings → Workspaces**.
+Select an entity in Stage and run **Animate Selection** from the command
+palette. The last selected entity becomes the preview player, called
+`self`. You can also double-click a `.kanim` file in Content or choose
+**Open** in Animation.
+
+## Animate a lift
+
+Start with a cube at local Y = 0. Try a rise and return over one second.
+
+1. Choose **New** and name the clip **Lift**. Keep **Duration** at 1,
+   **FPS** at 60 and **Auto key** on.
+2. Enter **30** in **Frame**. Set **Local pose → Position → Y** to 1
+   and press Enter. The first edit on a new channel after time zero also
+   keys its reference value at time zero.
+3. Enter frame **60** and set Y back to 0. Press **Space** to play or
+   pause. Use **Left** and **Right** to step a frame.
+4. In **Tracks**, drag the middle diamond to frame 36. Select **Curves**
+   to shape the motion. Try **Smooth** on the first and middle keys.
+   Each choice controls the segment leaving the selected key.
+5. Move to frame 36 and click **+ Marker**. Type **Apex** in the marker
+   name field below the timeline. Markers label moments for editing.
+6. Choose **Save** to create `Content/Lift.kanim`. Click **Assign to Stage**,
+   return to Stage and save the Stage. In Play, the cube rises for 0.6
+   seconds and returns over the next 0.4 seconds.
+
+The preview shows a copy of the animated transforms. Scrubbing leaves the
+authored Stage pose intact. **Loop** controls the editor preview. To repeat
+in the game, set the player's **Mode** to `loop` in Stage Details.
+
+## Pose and key controls
+
+- Use **Move**, **Rotate** or **Scale** to edit the target with the viewport
+  gizmo. Auto key records the changed axes when you finish a drag. With it
+  off, key the values shown in **Local pose** before seeking elsewhere.
+- Click **X**, **Y** or **Z** to key one value. Click the **Position**,
+  **Rotation** or **Scale** label to key all three axes in one edit.
+- The inspector displays local values. New **Relative** channels store
+  offsets for position and Euler rotation in degrees, and ratios for scale.
+  The graph shows those stored values. For instance, from local Y = 4,
+  entering 5 adds a relative key of 1. Entering 720 degrees from zero
+  preserves two turns. Choose **Absolute** before creating a channel for a
+  fixed local destination or a scale axis whose reference value is zero.
+  Changing **New channels** leaves existing curves intact.
+- Enter an exact time in seconds or a frame in the transport. FPS defines
+  the editing grid. Changing it preserves times in seconds. Use **Snap** to
+  align timeline drags to frames, or hold **Alt** to bypass snapping.
+- **Isolate** shows the targets and their descendants. Choose another
+  target in **Stage bindings** to edit its pose, fields and events.
+
+## Edit the timeline
+
+| View | What to do |
+| --- | --- |
+| **Poses** | Drag a target's diamond to retime the keys at that moment together. Use **All poses** to work across targets. |
+| **Tracks** | Collapse a property to move its keyed axes together or expand it to edit individual axes. Use **L** to lock edits, **M** to mute, and **S** to solo for review. These states belong to the edit session. |
+| **Curves** | Select a key to edit its time, stored value and interpolation. Drag the handles or enter **In** and **Out** slopes in units per second. **Link** matches slopes. **Flat** zeros them. |
+
+Choose **Step** for an instant change, **Linear** for a constant rate, or
+one of the ease options. **Auto** smooths monotone sections. **Cubic**
+uses the left key's outgoing slope and the right key's incoming slope.
+The first and last values hold outside the keyed interval.
+
+Drag across a lane to select a range. Shift-click to extend it. Drag a
+diamond to move the selection or Ctrl-drag to copy. The operation menu
+also lets you move, copy, stretch or ripple a selection and remove a track.
+Choose **Apply** to run it. **Delete** removes the selected items. Use
+the mouse wheel over the time area to zoom and over the labels to scroll.
+**Fit** restores the full duration.
+
+## Animate Go fields and events
+
+Attach a [gameplay component with animation enabled](../engine/gameplay_components.md#animate-go-fields-and-call-cues)
+to the target in Stage. Fields tagged `animate:"true"` appear under **Go
+properties**. Pick a field or individual vector or color channel, set its
+value and click **Key**. Component values are absolute. Boolean channels use
+0 or 1. Boolean, integer and enum keys use **Step**.
+
+An exported component method with a `//kaiju:cue` name appears under
+**Go cues**. Move to the desired frame, choose an event, fill in its typed
+arguments and click **+ Cue**. Enter strings as plain text, booleans as
+`true` or `false`, and vectors as arrays such as `[0,1,0]`. To revise an
+event, select its timeline marker and use **Update**. Drag it to change its
+time. **Also in reverse** includes the return leg of ping-pong playback.
+
+Preview shows sampled property values without invoking gameplay code.
+Test the effects of fields and events in Play. Cues fire when gameplay
+crosses their time, including when a single update crosses several cues.
+
+## Reuse and save
+
+Under **Stage bindings**, select **self**, choose an entity and click **Bind**
+to preview another player. For a second target, choose its Stage entity,
+enter a name such as **Lid** and click **+ Target**. Key that target in the
+same timeline. Reuse the clip by mapping **Lid** to a different entity on
+another player.
+
+**Save** updates the current asset. For a new asset or copy, enter a path
+such as `Content/Props/Open.kanim` in the **Save as** field and use **Save**
+for the first save or **Save as** for a copy. If another editor changed the
+file, reopen it or save a copy to preserve both versions.
+
+**Assign to Stage** binds the saved asset under its clip name. Inspect
+**AnimationPlayer**, **AnimationClip** and **AnimationTarget** in Stage
+Details. Additional bindings may appear on child entities. Nested players
+have their own names and targets. Set **Default** on an existing player
+to choose its startup clip. Keep each animated channel under one writer,
+including any legacy transform timeline. Undo clip edits in Animation and
+undo Stage assignment in Stage. Save each separately.
+
+## Work with an MCP agent
+
+Attach to the editor to share an unsaved clip. Try asking the agent to keep
+the endpoints fixed, delay the apex by three frames and preview the change
+without saving. Use **Undo** to reverse a published edit. An agent can read
+the working revision with `animation.current`, discover targets, patch the
+draft, sample curves and trace cues, then publish with `animation.preview`.
+Asset saving and Stage assignment are separate operations. See
+[animation automation and runtime playback](../engine/automation_animation.md)
+for Lua commands, validation and Play checks.

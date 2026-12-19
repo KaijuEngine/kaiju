@@ -1,0 +1,128 @@
+//go:build editor && debug
+
+package integration_testing
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor"
+	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui"
+)
+
+func init() { tests["animation-live"] = animationLive }
+func animationLive(host *engine.Host) {
+	root := automationEditorFixture()
+	const fixture = `package main
+import "kaijuengine.com/engine"
+//kaiju:component drive
+type Drive struct{
+ Strength float64 "field:\"strength\" animate:\"true\""
+}
+//kaiju:cue engage
+func (*Drive) Engage(ctx engine.Context, active bool){}
+`
+	if err := os.WriteFile(filepath.Join(root, "src/drive.go"), []byte(fixture), 0600); err != nil {
+		panic(err)
+	}
+	w, h, cleanup, err := editor.IntegrationAnimation(host, root)
+	if err != nil {
+		panic(err)
+	}
+	host.RunAfterFrames(6, func() {
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			check := func(err error) {
+				if err != nil {
+					panic(err)
+				}
+			}
+			_, err := h(ctx, "inspect", json.RawMessage(`{"query":"session"}`))
+			check(err)
+			run := func(s string) {
+				data, _ := json.Marshal(session.Args{"script": s})
+				if _, err := h(ctx, "execute", data); err != nil {
+					panic(fmt.Errorf("%s: %w", s, err))
+				}
+			}
+			run(`local s=kaiju.stage.current()
+   local p=s:create("entity",{name="Hinge",components={drive={strength=1}}})
+   s:create("cube",{name="Panel",parent=p.id})
+   kaiju.viewport.frame_all()`)
+			run(`local a=kaiju.animation
+   local draft=a.new{name="Swing",duration=2,owner="Hinge"}
+   a.patch{revision=draft.revision,operations={
+    {op="key",channel={target="Panel",property="rotation",axis="y"},key={time=0,value=0}},
+    {op="key",track=0,key={time=2,value=90}},
+    {op="marker",marker={time=1,name="Half"}}}}
+   a.preview{links={Panel=kaiju.stage.current():get("Panel").id},time=1}`)
+			run(`local a=kaiju.animation
+   assert(a.evaluate{}.values[1].value==45)
+   assert(kaiju.stage.current():get("Panel").rotation.y==0)
+   local r=a.current().revision
+   a.patch{revision=r,operations={{op="key",track=0,key={time=2,value=120}}}}
+   a.preview{frame=60}`)
+			run(`local a=kaiju.animation
+   assert(a.evaluate{}.values[1].value==60)
+   a.undo{revision=a.current().revision}`)
+			run(`local a=kaiju.animation
+   assert(a.evaluate{}.values[1].value==45)`)
+			// Hand the same unsaved revision to the inspector, then read the
+			// artist's typed value and event back through a fresh Lua VM.
+			ready := make(chan struct{})
+			host.RunOnMainThread(func() {
+				host.RunAfterFrames(4, func() {
+					field, _ := w.Doc.GetElementById("fieldValue")
+					field.UI.ToInput().SetTextWithoutEvent("12")
+					button, _ := w.Doc.GetElementById("fieldKey")
+					button.UI.ExecuteEvent(ui.EventTypeClick)
+					args, _ := w.Doc.GetElementById("eventArgs")
+					if len(args.Children) != 2 || !args.Children[1].UI.IsActive() {
+						panic("missing typed event controls")
+					}
+					args.Children[1].Children[1].UI.ToInput().SetTextWithoutEvent("true")
+					add, _ := w.Doc.GetElementById("addCue")
+					add.UI.ExecuteEvent(ui.EventTypeClick)
+					close(ready)
+				})
+			})
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				panic(ctx.Err())
+			}
+			run(`local a=kaiju.animation
+   local c=a.current().clip
+   assert(c.tracks[2].property=="strength" and a.evaluate{}.values[2].value==12)
+   assert(c.cues[1].event=="engage" and c.cues[1].args[1]==true)
+   a.save{path="Content/Swing.kanim"}`)
+			run(`local a=kaiju.animation
+   local saved=a.current()
+   assert(not saved.dirty and saved.id~="")
+   a.assign{owner="Hinge",name="Swing",id=saved.id,links={Panel=kaiju.stage.current():get("Panel").id}}
+   kaiju.stage.current():save("Main")`)
+			doc, err := authoring.Open(root, "Main")
+			check(err)
+			asset, err := doc.OpenAnimation("Content/Swing.kanim", "")
+			check(err)
+			if asset.Model.Plan().Sample(0, 1) != 45 {
+				panic("wrong saved sample")
+			}
+			links, err := doc.AnimationLinks("Hinge")
+			check(err)
+			if links["Panel"] == "" {
+				panic("missing saved slot")
+			}
+			check(doc.Files.Close())
+			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("animation-live passed"); os.Exit(0) })
+		}()
+	})
+}

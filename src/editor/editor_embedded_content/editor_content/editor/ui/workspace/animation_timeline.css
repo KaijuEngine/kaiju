@@ -1,0 +1,24 @@
+#tlBar, #tlBottom {
+    width:100%; height:30px; background-color:var(--header);
+    gap:4px; padding:0 6px; overflow:hidden; align-items:center;
+}
+#tlBar button, #tlBottom button {
+    height:23px; margin:0; padding:0 6px; width:auto; font-size:12px; white-space:nowrap;
+}
+#tlBottom input, #tlBar input, #tlBottom select, #tlBar select {
+    height:23px; width:68px; font-size:12px;
+}
+#tlBar #tlOperation { width:138px; }
+#tlBar #tlFactor { width:42px; }
+#tlBottom #tlValue { width:90px; }
+#tlBottom #tlEase { width:105px; }
+#tlSelection { overflow:hidden; white-space:nowrap; color:var(--subtle); font-size:12px; }
+#tlStage { position:relative; width:100%; height:calc(100% - 60px); overflow:hidden; background-color:var(--base); }
+#tlCanvas { width:100%; height:100%; position:absolute; left:0; top:0; }
+#tlCursor { position:absolute; left:0; top:0; width:2px; height:100%; pointer-events:none; background-color:#ff806f; }
+@media (max-width: 1120px) {
+    #tlBar button, #tlBottom button { padding:0 3px; font-size:11px; }
+    #tlBar, #tlBottom { gap:2px; padding:0 3px; }
+    #tlBottom input { width:50px; }
+    #tlBar #tlOperation { width:104px; }
+}

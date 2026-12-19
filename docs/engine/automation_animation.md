@@ -3,11 +3,85 @@
 ## Reusable animation assets
 
 Use an Animation Player to play a `.kanim` file on one entity or coordinate
-several entities. Clips are JSON assets. Edit the file and use Stage Details
-to set up its player, clip names and target assignments. The existing
+several entities. Edit the clip in **Animation** or through MCP. Use Stage
+Details to inspect its player, clip names and target assignments. The existing
 [inline transform timelines](#inline-transform-timelines) and mesh animation
 components still work. Upgrade older projects to an SDK with animation
 support before adding the new components.
+
+### Edit a workspace clip through MCP or Lua
+
+Inspect `session` for `animation.workspace`. Attach to edit a live document or
+start a headless session with a saved Stage. Try the
+[Rise example](../examples/automation/animation_workspace.lua) with a Stage
+object named **Display** or pass its ID as the `owner` script parameter.
+It keys local Y, verifies the midpoint at frame 30 and previews the result.
+Stage stays at its original pose.
+
+Use MCP `execute` for Lua. Start from `kaiju.animation.current()` to preserve
+unsaved edits, `open{path="Content/Rise.kanim"}` for a saved clip, or
+`new{name="Rise",duration=1.5,fps=60}` for a blank one. Edits are private
+to the script until it queues a preview or save. For example, to move the
+last pose and its marker together after running the Rise example, execute
+
+```lua
+local a = kaiju.animation
+local d = a.current()
+d = a.patch{revision=d.revision, operations={
+    {op="move", from=1, to=1, offset=0.25}
+}}
+return a.preview{revision=d.revision, frame=75}
+```
+
+Each patch is one undo step. A stale revision, locked channel or invalid
+edit rejects the patch. Inspect `current()` again before retrying. End a script
+with one of `preview`, `undo{revision=...}`, `redo{revision=...}` or `save`.
+Keep Stage edits in another script. A one-shot CLI session loses its preview
+when it exits. Use the same MCP session for follow-up edits.
+
+Use `kaiju.describe("animation.patch")` to see the field schemas. Track and
+marker/cue indices **in operations** start at zero. Lua result arrays start at one.
+
+| Edit | Fields |
+| --- | --- |
+| `settings` | Change `name`, `duration` or `fps`. |
+| `key` | Supply `track` or a `channel` such as `{property="position",axis="y"}` and a `key` with `time`, `value` and optional `interpolation`. Write the incoming cubic tangent as `["in"]=2` in Lua. |
+| `track`, `removeTrack`, `removeKey` | Replace a track by number with a complete `channel` including `keys`, remove that track, or remove its key at `from` seconds. |
+| `state` | Replace a track's `state` with any combination of `muted`, `solo` and `locked`. These are session settings. |
+| `marker`, `cue` | Append a `marker={name="Top",time=1}` or a `cue={component="motor",event="click",time=1,args={0.7}}` matching a project event. Supply `index` to replace. Use `removeMarker` or `removeCue` with `index` to delete. |
+| `move`, `duplicate`, `delete`, `stretch`, `ripple` | Use inclusive `from` and `to` seconds. Move or duplicate by `offset` seconds. Stretch by `factor` about `from`. Ripple shifts everything from `from` onward by `offset`. Use `tracks={0,2}` for selected tracks or omit it to include all tracks, markers and cues. |
+
+Discover Stage entities with `kaiju.animation.targets()`. Pass
+`{owner="Display"}` to list just that player and its bound targets. Each
+result includes `fields` with reusable channel descriptors and `events` with
+typed arguments. To test a new slot before assignment, use `target="Lid"`
+on a channel or cue and supply `links={Lid=lid.id}` with the preview owner.
+Use `links={}` to revert to Stage bindings.
+
+- `evaluate{frame=30}` or `evaluate{time=0.5}` samples scalar values before
+  applying the reference pose. Check each track's `enabled` flag.
+- `trace{from=0,to=3,mode="pingpong",start=true}` predicts cue crossings
+  without running gameplay. Check actual component behavior in Play.
+- MCP `capture` with `{"target":"animation","time":0.5,"isolated":true}`
+  renders transforms on a Stage copy. Supply `path` or `id` and `owner` to
+  capture a saved clip directly. Live preview also accepts `playing`,
+  `loop` and `autoKey`. Scrubbing with `preview` leaves Stage unchanged.
+  The older `animation.seek` edits the inline timeline's Stage transform.
+
+With save permission, execute `return kaiju.animation.save{path="Content/Rise.kanim"}`.
+Omit `path` to update the opened asset or give a new path to save a copy.
+The save checks project component schemas and detects changes on disk.
+Then bind the saved asset in a separate Stage transaction and save the
+Stage when ready.
+
+```lua
+local a = kaiju.animation
+local saved = a.current{path="Content/Rise.kanim"}
+return a.assign{owner="Display", id=saved.id, name="Rise"}
+```
+
+For named slots, pass the same `links` table to `assign`. Assignment modifies
+the Stage document. Save the Stage before reopening the project.
 
 ### Try a turntable
 

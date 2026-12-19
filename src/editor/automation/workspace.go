@@ -100,7 +100,8 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range documentMethods {
 		register(m)
 	}
-	for _, methods := range [][]method{uiStudioMethods, uiScenarioMethods, uiVariationMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
+	caps = append(caps, "animation.workspace")
+	for _, methods := range [][]method{animationMethods, uiStudioMethods, uiScenarioMethods, uiVariationMethods, materialMethods, explorationMethods, probeMethods, qualityMethods, bindingMethods} {
 		for _, m := range methods {
 			register(m)
 		}
@@ -175,6 +176,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " Target animation renders a sampled .kanim preview at time in seconds using owner (Stage entity), optional path or id and isolated=true to show only its hierarchy."
 				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
 				s.Operations[i].Usage += " In both modes, target studio with states={{name='Idle'},{name='Glow',inputs={charge=1}}} renders a private Vulkan comparison from the preview or a path, id or variation. Optional mesh, time, columns and sheet width/height. See material.response_states."
@@ -183,6 +185,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "animation" {
+				return w.captureAnimation(ctx, a)
+			}
 			if a["target"] == "studio" && a["states"] != nil {
 				return w.captureResponseStates(ctx, a)
 			}
@@ -203,18 +208,19 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
-	sdkCache      sdkdoc.Cache
-	live          bool
-	uiPreview     uiDraft
-	uiVariations  map[string]uiVariation
-	studio        materialSession
-	display       rendering.ViewportDisplay
-	previewLights *lightDraft
-	fx            effectSession
-	a             Adapter
-	p             Permissions
-	variants      map[string]variation
-	methods       map[string]method
+	sdkCache         sdkdoc.Cache
+	live             bool
+	uiPreview        uiDraft
+	uiVariations     map[string]uiVariation
+	studio           materialSession
+	display          rendering.ViewportDisplay
+	previewLights    *lightDraft
+	fx               effectSession
+	animationPreview animationDraft
+	a                Adapter
+	p                Permissions
+	variants         map[string]variation
+	methods          map[string]method
 }
 type batch struct {
 	sdk      *sdkdoc.Index
@@ -225,6 +231,7 @@ type batch struct {
 	light          *lightDraft
 	savingLighting bool
 	effect         effectBatch
+	animation      animationDraft
 	schemas        project.ComponentBindings
 	schemaErr      error
 	layout         authoring.UILayout

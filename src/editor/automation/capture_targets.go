@@ -54,6 +54,7 @@ func (b *batch) captureTargets(state Args) Args {
 	responseSheet := Args{"fields": responseFields, "types": mcp.CaptureFieldTypes(responseFields), "required": []string{"states"}}
 	const vfx = "time times columns width height span lookAt autoFrame layer solo moving trigger parameters yaw pitch studio exposure variation shots flipbook temporal"
 	add("production", production, true, "")
+	add("animation", "width height camera eye lookAt time frames settle id path owner links isolated revision", true, "Use animation.preview first, or supply a .kanim path or id and a Stage owner.")
 	add("ui", "path variation scenario suiteRevision image against revision data width height dpr time backdrop settle", true, "Use ui.preview, a variation or pass a .kui path.")["hasPreview"] = b.uiPreview.doc != nil
 	if !b.live {
 		for _, target := range []string{"geometry", "material", "depth", "normals", "wireframe", "object_ids", "lighting"} {
@@ -66,7 +67,7 @@ func (b *batch) captureTargets(state Args) Args {
 	}
 	add("editor", "settle", true, "")
 	add("window", "settle", true, "")
-	add("viewport", "settle", state["viewportReady"] == true, "Open Stage or Lighting with a visible viewport.")["workspaces"] = []string{"stage", "lighting"}
+	add("viewport", "settle", state["viewportReady"] == true, "Open Stage, Lighting or Animation with a visible viewport.")["workspaces"] = []string{"stage", "lighting", "animation"}
 	add("camera_preview", "settle", state["cameraReady"] == true, "Select a Stage camera or call kaiju.viewport.camera{width=1280,height=720}.")["workspaces"] = []string{"stage"}
 	studio := add("studio", "settle revision overdraw states", state["workspace"] == "material" && state["previewReady"] == true, "Use material.preview and wait for a live preview. Dimensions come from the view. See responseSheet for offscreen captures with states.")
 	studio["workspaces"] = []string{"material"}

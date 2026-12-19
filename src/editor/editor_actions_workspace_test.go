@@ -44,7 +44,7 @@ func TestDefaultWorkspaceOrder(t *testing.T) {
 	ed.initializeActions()
 	ed.reconcileWorkspaces()
 
-	want := []string{"stage", "content", "ui", "vfx", "material", "lighting", "scripting", "settings"}
+	want := []string{"stage", "content", "animation", "ui", "vfx", "material", "lighting", "scripting", "settings"}
 	if got := ed.workspaceOrder; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("workspace order %v, want built-in tabs first in order %v", got, want)
 	}

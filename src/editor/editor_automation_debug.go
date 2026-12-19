@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -16,6 +17,22 @@ import (
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 )
+
+// IntegrationAnimation opens the same live adapter as the editor without
+// loading a user's settings or plugins.
+func IntegrationAnimation(host *engine.Host, root string) (*animation_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	w := new(animation_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	return w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
+}
 
 // IntegrationUIStudio uses the live adapter without opening a user project.
 func IntegrationUIStudio(host *engine.Host, root string) (*ui_workspace.UIWorkspace, mcp.Handler, func(), error) {

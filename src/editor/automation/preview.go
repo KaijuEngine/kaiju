@@ -291,21 +291,7 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 			}
 			d = v.doc
 		}
-		if d.Files == nil {
-			return mcp.Result{}, errors.New("scene capture requires a project")
-		}
-		var cfg lighting.Config
-		if d.Lighting.Default.MemoryMiB > 0 {
-			cfg = d.Lighting
-		} else if w.previewLights != nil {
-			cfg = w.previewLights.config
-		} else {
-			cfg, err = lighting.ReadProject(d.Files)
-			if err != nil {
-				return mcp.Result{}, err
-			}
-		}
-		return productionPreview(ctx, d, args, cfg, w.captureDisplay(args))
+		return w.renderStage(ctx, d, args)
 	}
 	if args["target"] == "vfx" {
 		return w.captureEffect(ctx, args)
@@ -361,4 +347,23 @@ func (w *workspace) capture(ctx context.Context, args Args) (mcp.Result, error) 
 		result.Data.(Args)["time"] = *o.Time
 	}
 	return result, err
+}
+
+func (w *workspace) renderStage(ctx context.Context, d *Document, args Args) (mcp.Result, error) {
+	if d.Files == nil {
+		return mcp.Result{}, errors.New("scene capture requires a project")
+	}
+	var cfg lighting.Config
+	if d.Lighting.Default.MemoryMiB > 0 {
+		cfg = d.Lighting
+	} else if w.previewLights != nil {
+		cfg = w.previewLights.config
+	} else {
+		var err error
+		cfg, err = lighting.ReadProject(d.Files)
+		if err != nil {
+			return mcp.Result{}, err
+		}
+	}
+	return productionPreview(ctx, d, args, cfg, w.captureDisplay(args))
 }

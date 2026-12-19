@@ -9,6 +9,7 @@ package editor
 import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	aw "kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
@@ -31,6 +32,36 @@ func init() {
 }
 
 func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: "stage.animateSelection", Label: "Animate Selection", Category: "Stage", Visible: true,
+		Description:       "Open Animation with the selected Stage object as the player.",
+		RequiredWorkspace: stage_workspace.ID, UndoPolicy: editor_action.UndoPolicyNone,
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		if len(ed.stageView.Manager().Selection()) == 0 {
+			return editor_action.Failure("Select an entity first")
+		}
+		if err := ed.SelectWorkspace(aw.ID); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		w, _ := workspaceAs[*aw.Workspace](ed, aw.ID)
+		w.AnimateSelection()
+		return editor_action.Success("Animation opened")
+	}, ed.stageCanRun)
+	mustRegister(editor_action.Definition{
+		ID: "animation.saveClip", Label: "Save Animation", Category: "Animation", Visible: true,
+		Description:       "Save the current animation in Content.",
+		RequiredWorkspace: aw.ID, UndoPolicy: editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{Action: "animation.saveClip", Enabled: true, Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true}}},
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		w, ok := ed.currentWorkspace.(*aw.Workspace)
+		if !ok {
+			return editor_action.Failure("Open Animation first")
+		}
+		if err := w.Save(false); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		return editor_action.Success("Animation saved")
+	}, nil)
 	mustRegister(editor_action.Definition{
 		ID: ActionMaterialSave, Label: "Save Material", Category: "Materials",
 		Description:       "Build and save the current Studio material in Content.",
@@ -173,6 +204,10 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 }
 
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
+		w.Undo()
+		return editor_action.Success("undo animation edit")
+	}
 	if w, ok := ed.currentWorkspace.(*material_workspace.Workspace); ok {
 		w.Undo()
 		return editor_action.Success("undo material edit")
@@ -186,6 +221,10 @@ func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) edito
 }
 
 func (ed *Editor) actionRedo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
+		w.Redo()
+		return editor_action.Success("redo animation edit")
+	}
 	if w, ok := ed.currentWorkspace.(*material_workspace.Workspace); ok {
 		w.Redo()
 		return editor_action.Success("redo material edit")
