@@ -271,6 +271,31 @@ static int32_t local_input_handle(struct android_app* app, AInputEvent* event) {
 	return 0;
 }
 
+static void local_send_resize(struct android_app* app, SharedMem* sm) {
+	if (!app->window || !sm) return;
+	sm->windowWidth = ANativeWindow_getWidth(app->window);
+	sm->windowHeight = ANativeWindow_getHeight(app->window);
+	shared_mem_add_event(sm, (WindowEvent) {
+		.type = WINDOW_EVENT_TYPE_RESIZE,
+		.windowResize = {
+			.width = sm->windowWidth, .height = sm->windowHeight,
+			.right = sm->windowWidth, .bottom = sm->windowHeight,
+		}
+	});
+	shared_mem_flush_events(sm);
+}
+
+// The android_app remains alive while activities such as a document picker
+// can destroy and replace its ANativeWindow. Signal even a reused pointer.
+static void local_send_surface(struct android_app* app, SharedMem* sm, ANativeWindow* window) {
+	if (!sm || !sm->goWindow) return;
+	shared_mem_add_event(sm, (WindowEvent) {
+		.type = WINDOW_EVENT_TYPE_SET_HANDLE,
+		.setHandle = { .hwnd = app, .instance = window },
+	});
+	shared_mem_flush_events(sm);
+}
+
 static void local_handle_cmd(struct android_app* app, int32_t cmd) {
 	SharedMem* sm = local_shared_memory(app);
 	switch (cmd) {
@@ -292,18 +317,16 @@ static void local_handle_cmd(struct android_app* app, int32_t cmd) {
 						// TODO:  Need to do this later
 						log_info("Saved state was found, loading state");
 					}
+				} else {
+					local_send_surface(app, sm, app->window);
+					local_send_resize(app, sm);
 				}
 			}
 			break;
 		}
 		case APP_CMD_TERM_WINDOW:
 			log_info("Window terminate requested");
-			// The window is being hidden or closed, clean it up.
-			//shared_mem_add_event(sm, (WindowEvent) {
-			//	.type = WINDOW_EVENT_TYPE_ACTIVITY,
-			//	.windowActivity = { WINDOW_EVENT_ACTIVITY_TYPE_CLOSE }
-			//});
-			//shared_mem_flush_events(sm);
+			local_send_surface(app, sm, NULL);
 			break;
 		case APP_CMD_PAUSE:
 		case APP_CMD_STOP:
@@ -327,26 +350,8 @@ static void local_handle_cmd(struct android_app* app, int32_t cmd) {
 			break;
 		}
 		case APP_CMD_WINDOW_RESIZED:
-		{
-			log_info("Window resize requested");
-			int w = ANativeWindow_getWidth(app->window);
-			int h = ANativeWindow_getHeight(app->window);
-			if (sm->windowWidth != w && sm->windowHeight != h) {
-				log_info("Window is resizing from <%d, %d> to <%d, %d>",
-					sm->windowWidth, sm->windowHeight, w, h);
-				sm->windowWidth = w;
-				sm->windowHeight = h;
-			}
-			shared_mem_add_event(sm, (WindowEvent) {
-				.type = WINDOW_EVENT_TYPE_RESIZE,
-				.windowResize = {
-					.width = w,
-					.height = h,
-				}
-			});
-			shared_mem_flush_events(sm);
+			local_send_resize(app, sm);
 			break;
-		}
 		case APP_CMD_LOST_FOCUS:
 		{
 			log_info("Window lost focus requested");
@@ -428,7 +433,7 @@ void* pull_android_window(void* androidApp) {
 
 void window_poll(void* androidApp) {
 	struct android_app* state = androidApp;
-	struct android_poll_source* source;
+	struct android_poll_source* source = NULL;
 	int result;
 	while ((result = ALooper_pollOnce(0, NULL, NULL, (void**)&source)) != ALOOPER_POLL_TIMEOUT) {
 		if (result == ALOOPER_POLL_ERROR) {

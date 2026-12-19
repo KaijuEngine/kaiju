@@ -19,3 +19,11 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Native window methods use GetMethodID on the project's activity.
+-keepclassmembers class * extends android.app.NativeActivity {
+    public byte[] kaijuDocuments(byte[]);
+    public void open_web_url(java.lang.String);
+    public float width_mm();
+    public float height_mm();
+}

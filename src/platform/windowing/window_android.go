@@ -53,6 +53,11 @@ func (w *Window) createWindow(_ string, _, _ int, platformState any) {
 func destroyWindow(handle unsafe.Pointer) {
 }
 
+// NativeSurfaceRevision changes on every TERM_WINDOW and INIT_WINDOW, even
+// when Android reuses the address of the previous surface. Poll and render
+// run on the same thread. PlatformInstance is nil while the window is absent.
+func (w *Window) NativeSurfaceRevision() uint64 { return w.nativeSurfaceRevision }
+
 func (w *Window) pollGamepad() {
 }
 

@@ -148,3 +148,49 @@ Android retains the NDK NativeActivity bridge and CGO for Go's external shared-l
 ```sh
 go run ./generators/engine_builds/engine_builds_android
 ```
+
+### Android document picker and sharing
+
+Build the editor and the game's managed SDK from the same Kaiju revision.
+The generated Activity, manifest, provider paths and shrinker rules live in
+`src/editor/project_templates/android`. Kaiju preserves existing Android
+projects. For an older project, back up `build/android` and move it aside
+before building again. Reapply any customizations to the regenerated project.
+A missing Activity method produces a launch error instead of a JNI crash.
+
+Use `windowing.NewDocumentPicker(host.Window)` once per window. A nil picker
+means the platform uses another mechanism, such as desktop file dialogs.
+Start a request on the window thread, check the returned error and keep
+the event loop running. Call `Poll` once per update until `done` is true.
+
+```go
+// Start with an empty, private file under the app's files or cache directory.
+err := picker.Open(stagingPath, "image/png", 32<<20)
+```
+
+```go
+// In the same window's update loop after successful submission.
+if name, done, err := picker.Poll(); done {
+    defer os.Remove(stagingPath)
+    switch {
+    case errors.Is(err, context.Canceled):
+        return
+    case err != nil:
+        slog.Error("import failed", "error", err)
+    default:
+        // Read stagingPath here. Treat name as untrusted display metadata.
+        slog.Info("document ready", "displayName", name)
+    }
+}
+```
+
+Use `Create(path, "drawing.png", "image/png")` to copy a completed private
+file to a user-selected destination or `Share(path, "drawing.png", "image/png")`
+to open the system chooser. Keep the source until completion. A successful
+share means the chooser opened. Android grants temporary read access to
+a separate cache copy. The next share prunes copies older than 24 hours.
+
+Only one request may be pending. The caller owns its staging files, including
+cleanup on cancellation, errors and a later launch after process death.
+The bridge handles content URIs and streams on Android. It retains no
+long-term permission and requires no broad storage permission.

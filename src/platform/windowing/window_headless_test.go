@@ -9,9 +9,35 @@ package windowing
 import (
 	"slices"
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/platform/hid"
 )
+
+// Android may reuse the same ANativeWindow address after a system picker.
+// TERM and INIT must each invalidate the surface while keeping the app alive.
+func TestNativeSurfaceRevision(t *testing.T) {
+	app := unsafe.Pointer(new(byte))
+	surface := unsafe.Pointer(new(byte))
+	w := &Window{handle: app, instance: surface}
+	id := nextLookupId.Add(1)
+	windowLookup.Store(id, w)
+	defer windowLookup.Delete(id)
+
+	var event struct {
+		kind uint64
+		body SetHandleEvent
+		_    [evtUnionSize]byte
+	}
+	event.kind = uint64(windowEventTypeSetHandle)
+	for i, next := range []unsafe.Pointer{nil, surface, nil, unsafe.Pointer(new(byte))} {
+		event.body = SetHandleEvent{hwnd: app, instance: next}
+		goProcessEventsCommon(id, unsafe.Pointer(&event), 1)
+		if w.handle != app || w.instance != next || w.nativeSurfaceRevision != uint64(i+1) || w.IsClosed() {
+			t.Fatalf("native window transition %d lost the activity, surface or generation", i)
+		}
+	}
+}
 
 func TestCursorDragInterruptions(t *testing.T) {
 	w := NewHeadless(800, 600)

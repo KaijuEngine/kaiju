@@ -7,6 +7,7 @@
 package engine
 
 import (
+	"runtime"
 	"slices"
 	"unsafe"
 
@@ -177,6 +178,9 @@ func (host *Host) renderCapturedFrame(frame RenderFrame) (published bool) {
 	// must stay valid through present, so the lock spans the whole frame.
 	host.Window.RenderLock()
 	defer host.Window.RenderUnlock()
+	if runtime.GOOS == "android" && !gpuInstance.RefreshWindowSurface(host.Window) {
+		return
+	}
 	if gpuDevice.ReadyFrame(gpuInstance, frame.Window, frame.PrimaryCamera,
 		frame.UICamera, frame.Lights, float32(frame.Runtime), frame.Views) {
 		host.Drawings.Render(gpuDevice, frame.Lights, frame.Views)

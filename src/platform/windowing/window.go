@@ -38,6 +38,7 @@ var (
 type Window struct {
 	cssCursors               map[string]uintptr
 	lookupId                 uint64
+	nativeSurfaceRevision    uint64
 	handle                   unsafe.Pointer
 	instance                 unsafe.Pointer
 	Mouse                    hid.Mouse
@@ -1032,6 +1033,7 @@ func goProcessEventsCommon(goWindow uint64, events unsafe.Pointer, eventCount ui
 			evt := asSetHandleEvent(body)
 			win.handle = evt.hwnd
 			win.instance = evt.instance
+			win.nativeSurfaceRevision++
 		case windowEventTypeActivity:
 			win.processWindowActivityEvent(asWindowActivityEvent(body))
 		case windowEventTypeMove:
