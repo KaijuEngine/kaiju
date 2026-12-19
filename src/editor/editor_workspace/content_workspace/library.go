@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
@@ -78,7 +79,11 @@ func (w *ContentWorkspace) showDetailPreview(entry *document.Element) {
 	hero := w.el("hero")
 	ready := entry.Children[0].HasClass("ready")
 	if ready {
-		w.el("detailPreview").UIPanel.SetBackground(entryPreview(entry).UIPanel.Background())
+		src := entryPreview(entry)
+		dst := w.el("detailPreview")
+		dst.UIPanel.SetBackground(src.UIPanel.Background())
+		dst.UI.ShaderData().BorderLen = matrix.Vec2Zero()
+		dst.UI.ShaderData().UVs = src.UI.ShaderData().UVs
 	} else {
 		w.el("detailIcon").InnerLabel().SetText(entry.Children[2].InnerLabel().Text())
 	}

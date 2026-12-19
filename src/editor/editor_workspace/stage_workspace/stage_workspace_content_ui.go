@@ -250,7 +250,7 @@ func (cui *WorkspaceContentUI) setupSubmeshEntry(e *document.Element, cc *conten
 	cui.setSubmeshEntryIcon(e)
 }
 
-func (cui *WorkspaceContentUI) setupSpriteChildEntry(e *document.Element, cc *content_database.CachedContent, sp textures.SpriteRect) {
+func (cui *WorkspaceContentUI) setupSpriteChildEntry(e *document.Element, cc *content_database.CachedContent, tex *rendering.Texture, isTransparent bool, sp textures.SpriteRect) {
 	cui.doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#sprite:"+sp.Key)
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-sprite-key", sp.Key)
@@ -262,10 +262,10 @@ func (cui *WorkspaceContentUI) setupSpriteChildEntry(e *document.Element, cc *co
 	e.Children[1].Children[0].UI.ToLabel().SetText(sp.Name)
 	e.Children[4].InnerLabel().SetText("Sprite")
 	cui.setMeshExpandVisible(e, false)
-	cui.applySpriteThumbnail(e, cc, sp)
+	content_workspace.ApplySpriteUVPreview(e.Children[0].UIPanel, tex, isTransparent, sp)
 }
 
-func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *content_database.CachedContent, anim textures.SpriteAnimation) {
+func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *content_database.CachedContent, tex *rendering.Texture, isTransparent bool, anim textures.SpriteAnimation) {
 	cui.doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#clip:"+anim.Name)
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-sprite-clip", anim.Name)
@@ -279,25 +279,8 @@ func (cui *WorkspaceContentUI) setupAnimChildEntry(e *document.Element, cc *cont
 	cui.setMeshExpandVisible(e, false)
 	if len(anim.Frames) > 0 && cc.Config.Texture != nil {
 		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {
-			cui.applySpriteThumbnail(e, cc, sp)
+			content_workspace.ApplySpriteUVPreview(e.Children[0].UIPanel, tex, isTransparent, sp)
 		}
-	}
-}
-
-func (cui *WorkspaceContentUI) applySpriteThumbnail(e *document.Element, cc *content_database.CachedContent, sp textures.SpriteRect) {
-	filter := textures.TextureFilterLinear
-	if strings.EqualFold(cc.Filter(), "Nearest") {
-		filter = textures.TextureFilterNearest
-	}
-	tex, err := cui.workspace.Value().Host.TextureCache().TextureWithPriority(cc.Id(), filter, rendering.TextureUploadPriorityHigh)
-	if err != nil || tex == nil || len(e.Children) == 0 || len(e.Children[0].Children) == 0 {
-		return
-	}
-	imgEl := e.Children[0].Children[0]
-	imgEl.UI.ToImage().SetTexture(tex)
-	if tex.Width > 0 && tex.Height > 0 {
-		uvs := sp.ShaderUVs(tex.Width, tex.Height)
-		imgEl.UI.ShaderData().UVs = matrix.NewVec4(uvs[0], uvs[1], uvs[2], uvs[3])
 	}
 }
 
@@ -586,6 +569,8 @@ func (cui *WorkspaceContentUI) entryDragStart(e *document.Element) {
 	cui.dragging = e
 	cui.dragPreview.UI.Show()
 	cui.dragPreview.UIPanel.SetBackground(e.Children[0].UIPanel.Background())
+	cui.dragPreview.UI.ShaderData().BorderLen = matrix.Vec2Zero()
+	cui.dragPreview.UI.ShaderData().UVs = e.Children[0].UI.ShaderData().UVs
 	cui.dragContentId, cui.dragSubmeshKey = stageContentEntryRef(e)
 	cui.dragSpriteKey = e.Attribute("data-sprite-key")
 	cui.dragSpriteClip = e.Attribute("data-sprite-clip")
@@ -697,7 +682,7 @@ func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {
 	} else {
 		w := cui.workspace.Value()
 		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
-			content_workspace.ExpandSprites(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSpriteChildEntry, cui.setupAnimChildEntry)
+			content_workspace.ExpandSprites(w.ed, cui.doc, cui.entryTemplate, parent, parent.Children[0].UIPanel, cui.setupSpriteChildEntry, cui.setupAnimChildEntry)
 		} else {
 			content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)
 		}

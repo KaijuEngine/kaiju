@@ -885,7 +885,7 @@ func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 		e.InnerLabel().SetText("+")
 	} else {
 		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
-			ExpandSprites(w.editor, w.Doc, w.entryTemplate, parent, w.setupSpriteChildEntry, w.setupAnimChildEntry)
+			ExpandSprites(w.editor, w.Doc, w.entryTemplate, parent, entryPreview(parent).UIPanel, w.setupSpriteChildEntry, w.setupAnimChildEntry)
 		} else {
 			ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)
 		}

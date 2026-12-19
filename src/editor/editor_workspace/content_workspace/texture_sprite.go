@@ -16,6 +16,8 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
@@ -162,11 +164,45 @@ func (w *ContentWorkspace) removeSpriteChildElements(parentId string) {
 	}
 }
 
+// ResolveSpriteAtlasTexture reuses the parent entry's already-loaded atlas
+// texture when available, falling back to a single TextureCache lookup.
+func ResolveSpriteAtlasTexture(host *engine.Host, parentPreview *ui.Panel, cc *db.CachedContent) (*rendering.Texture, bool) {
+	if parentPreview != nil {
+		if tex := parentPreview.Background(); tex != nil && tex.Key != "editor/textures/icons/file.png" && tex.Width > 0 && tex.Height > 0 {
+			return tex, true
+		}
+	}
+	tex, err := host.TextureCache().TextureWithPriority(cc.Id(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+	if err != nil || tex == nil {
+		return nil, false
+	}
+	return tex, true
+}
+
+// ApplySpriteUVPreview reuses the shared atlas texture and applies a tight UV
+// crop for the given SpriteRect without allocating a separate thumbnail texture.
+func ApplySpriteUVPreview(panel *ui.Panel, tex *rendering.Texture, isTransparent bool, sp textures.SpriteRect) {
+	if panel == nil || tex == nil {
+		return
+	}
+	panel.SetBackground(tex)
+	if isTransparent {
+		panel.SetUseBlending(true)
+	}
+	sd := panel.Base().ShaderData()
+	sd.BorderLen = matrix.Vec2Zero()
+	if tex.Width > 0 && tex.Height > 0 {
+		uvs := sp.ShaderUVs(tex.Width, tex.Height)
+		sd.UVs = matrix.NewVec4(uvs[0], uvs[1], uvs[2], uvs[3])
+	}
+}
+
 // ExpandSprites inserts child entries for each SpriteRect and SpriteAnimation
 // defined on a texture right after its parent entry, mirroring ExpandSubmeshes.
 func ExpandSprites(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
-	setupSprite func(*document.Element, *db.CachedContent, textures.SpriteRect),
-	setupAnim func(*document.Element, *db.CachedContent, textures.SpriteAnimation)) {
+	parentPreview *ui.Panel,
+	setupSprite func(*document.Element, *db.CachedContent, *rendering.Texture, bool, textures.SpriteRect),
+	setupAnim func(*document.Element, *db.CachedContent, *rendering.Texture, bool, textures.SpriteAnimation)) {
 	if parent.Attribute("data-loaded") == "true" {
 		return
 	}
@@ -180,6 +216,7 @@ func ExpandSprites(ed editor_workspace.WorkspaceEditorInterface, doc *document.D
 	if total == 0 {
 		return
 	}
+	tex, isTransparent := ResolveSpriteAtlasTexture(ed.Host(), parentPreview, &cc)
 	container := parent.Parent.Value()
 	order := make(map[*document.Element]int, len(container.Children)+total)
 	for i, entry := range container.Children {
@@ -188,12 +225,12 @@ func ExpandSprites(ed editor_workspace.WorkspaceEditorInterface, doc *document.D
 	children := doc.DuplicateElementRepeatWithoutApplyStyles(template, total)
 	idx := 0
 	for _, sp := range sprites {
-		setupSprite(children[idx], &cc, sp)
+		setupSprite(children[idx], &cc, tex, isTransparent, sp)
 		order[children[idx]] = order[parent]
 		idx++
 	}
 	for _, anim := range anims {
-		setupAnim(children[idx], &cc, anim)
+		setupAnim(children[idx], &cc, tex, isTransparent, anim)
 		order[children[idx]] = order[parent]
 		idx++
 	}
@@ -202,7 +239,7 @@ func ExpandSprites(ed editor_workspace.WorkspaceEditorInterface, doc *document.D
 	doc.ApplyStyles()
 }
 
-func (w *ContentWorkspace) setupSpriteChildEntry(e *document.Element, cc *db.CachedContent, sp textures.SpriteRect) {
+func (w *ContentWorkspace) setupSpriteChildEntry(e *document.Element, cc *db.CachedContent, tex *rendering.Texture, isTransparent bool, sp textures.SpriteRect) {
 	w.Doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#sprite:"+sp.Key)
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-sprite-key", sp.Key)
@@ -213,10 +250,14 @@ func (w *ContentWorkspace) setupSpriteChildEntry(e *document.Element, cc *db.Cac
 	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].InnerLabel().SetText(sp.Name)
 	e.Children[4].InnerLabel().SetText("Sprite")
-	w.applySpriteThumbnail(e, cc, sp)
+	w.setMeshExpandVisible(e, false)
+	if tex != nil {
+		ApplySpriteUVPreview(entryPreview(e).UIPanel, tex, isTransparent, sp)
+		w.setActive(e.Children[0], "art", "ready", true)
+	}
 }
 
-func (w *ContentWorkspace) setupAnimChildEntry(e *document.Element, cc *db.CachedContent, anim textures.SpriteAnimation) {
+func (w *ContentWorkspace) setupAnimChildEntry(e *document.Element, cc *db.CachedContent, tex *rendering.Texture, isTransparent bool, anim textures.SpriteAnimation) {
 	w.Doc.SetElementIdWithoutApplyStyles(e, cc.Id()+"#clip:"+anim.Name)
 	e.SetAttribute("data-content-id", cc.Id())
 	e.SetAttribute("data-sprite-clip", anim.Name)
@@ -227,26 +268,11 @@ func (w *ContentWorkspace) setupAnimChildEntry(e *document.Element, cc *db.Cache
 	w.Doc.SetElementClassesWithoutApply(e, "entry", "meshChild")
 	e.Children[1].InnerLabel().SetText(fmt.Sprintf("%s (%df)", anim.Name, len(anim.Frames)))
 	e.Children[4].InnerLabel().SetText("Clip")
-	if len(anim.Frames) > 0 {
+	w.setMeshExpandVisible(e, false)
+	if tex != nil && len(anim.Frames) > 0 {
 		if sp, ok := cc.Config.Texture.SpriteByKey(anim.Frames[0].SpriteKey); ok {
-			w.applySpriteThumbnail(e, cc, sp)
+			ApplySpriteUVPreview(entryPreview(e).UIPanel, tex, isTransparent, sp)
+			w.setActive(e.Children[0], "art", "ready", true)
 		}
-	}
-}
-
-func (w *ContentWorkspace) applySpriteThumbnail(e *document.Element, cc *db.CachedContent, sp textures.SpriteRect) {
-	filter := textures.TextureFilterLinear
-	if strings.EqualFold(cc.Filter(), "Nearest") {
-		filter = textures.TextureFilterNearest
-	}
-	tex, err := w.Host.TextureCache().TextureWithPriority(cc.Id(), filter, rendering.TextureUploadPriorityHigh)
-	if err != nil || tex == nil || len(e.Children) == 0 || len(e.Children[0].Children) == 0 {
-		return
-	}
-	imgEl := e.Children[0].Children[0]
-	imgEl.UI.ToImage().SetTexture(tex)
-	if tex.Width > 0 && tex.Height > 0 {
-		uvs := sp.ShaderUVs(tex.Width, tex.Height)
-		imgEl.UI.ShaderData().UVs = matrix.NewVec4(uvs[0], uvs[1], uvs[2], uvs[3])
 	}
 }
