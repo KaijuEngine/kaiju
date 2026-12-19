@@ -74,7 +74,7 @@ func (w *Workspace) newClip() {
 	// An untouched blank page should never prompt before opening an asset.
 	m.MarkSaved()
 	w.installSource(authoring.AnimationAsset{Model: m})
-	w.message("Choose a Stage entity or key a transform on self. Space plays the preview.")
+	w.message("Choose a Stage entity or key a transform on self. Shift+Space plays or pauses the preview.")
 }
 
 func (w *Workspace) installSource(a authoring.AnimationAsset) {

@@ -234,6 +234,27 @@ func testAnimationTimeline(host *engine.Host) {
 	jump(hid.KeyboardKeyPeriod, "24")
 	jump(hid.KeyboardKeyEnd, "60")
 	jump(hid.KeyboardKeyComma, "30")
+	// Space must leave playback alone both before and during a preview.
+	expectTransport := func(want string) {
+		then(func() {
+			button, _ := w.Doc.GetElementById("playClip")
+			if got := button.InnerLabel().Text(); got != want {
+				must(fmt.Errorf("transport button shows %q, want %q", got, want))
+			}
+		})
+	}
+	press(hid.KeyboardKeySpace)
+	expectTransport("Play")
+	press(hid.KeyboardKeyLeftShift, hid.KeyboardKeySpace)
+	expectTransport("Pause")
+	press(hid.KeyboardKeySpace)
+	expectTransport("Pause")
+	then(func() {
+		kb.SetKeyDown(hid.KeyboardKeyRightShift)
+		kb.SetKeyDownUp(hid.KeyboardKeySpace)
+		kb.SetKeyUp(hid.KeyboardKeyRightShift)
+	})
+	expectTransport("Play")
 	press(modifier, hid.KeyboardKeyA)
 	press(hid.KeyboardKeyBackspace)
 	then(func() {

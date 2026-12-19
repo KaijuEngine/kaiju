@@ -54,7 +54,7 @@ Start with a cube at local Y = 0. Try a rise and return over one second.
 2. Enter **30** in **Frame**. Set **Local pose → Position → Y** to 1
    and press Enter. The first edit on a new channel after time zero also
    keys its reference value at time zero.
-3. Enter frame **60** and set Y back to 0. Press **Space** to play or
+3. Enter frame **60** and set Y back to 0. Press **Shift+Space** to play or
    pause. Use **Left** and **Right** to step a frame.
 4. In **Tracks**, drag the middle diamond to frame 36. Select **Curves**
    to shape the motion. Try **Smooth** on the first and middle keys.
@@ -125,6 +125,7 @@ field keeps its editing shortcuts.
 
 | Shortcut | Action |
 | --- | --- |
+| Shift+Space | Play or pause the preview. Space alone opens the action palette. |
 | Ctrl+C, Ctrl+X | Copy or cut the selected keys, including grouped poses and ranges. |
 | Ctrl+V | Paste at the playhead and select the pasted keys. |
 | Ctrl+A | Select all keys in Tracks or Poses, or just the displayed channel in Curves. |

@@ -47,6 +47,10 @@ func (w *Workspace) timelineShortcuts(k *hid.Keyboard) {
 		}
 		switch p.Key {
 		case hid.KeyboardKeySpace:
+			// Plain Space belongs to the editor's action palette.
+			if !p.Shift || p.Ctrl || p.Alt || p.Meta {
+				continue
+			}
 			w.togglePlay()
 		case hid.KeyboardKeyLeft:
 			w.step(-1)
