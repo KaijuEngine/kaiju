@@ -38,7 +38,8 @@ go test ./engine/ui/... ./platform/concurrent
 go test -count=1 ./network/...
 go test -tags=steam ./platform/steam
 go build -tags=steam -o "$RUNNER_TEMP/kaiju-steam" .
-go list -deps -tags=debug,editor,filedrop,steam -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"
+# Inspect the checkout directly. The editor build generates src.zip later.
+go list -deps -tags=debug,editor,filedrop,steam,rawsrc -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"
 if grep -Eq '^(runtime/cgo|github.com/ebitengine/purego)(/|$)' "$RUNNER_TEMP/kaiju-packages"; then
   echo "Unexpected native binding dependency" >&2
   exit 1

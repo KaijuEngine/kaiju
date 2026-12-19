@@ -34,6 +34,11 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 		at.Entity, at.Component = issue.ID, "reference"
 		v.issue(at, "stage.reference", "Role %q: %s", issue.Role, issue.Message)
 	}
+	for _, issue := range project.StageAnimationIssues(minimized, v.doc.Bindings, v.animations) {
+		at := loc
+		at.Entity, at.Component = issue.ID, issue.Component
+		v.issue(at, "animation.binding", "%s", issue.Message)
+	}
 	if isStage && r.Stages == 1 && len(s.Entities) > 0 {
 		if err := probeStage(minimized); err != nil {
 			v.issue(loc, "stage.roundTrip", "%v", err)

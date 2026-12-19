@@ -25,6 +25,15 @@ func stageHelp(query string) []Args {
 		const stage = "local s=kaiju.stage.current() "
 		example := fmt.Sprintf("return s:create(%q)", kind)
 		switch kind {
+		case "animationPlayer":
+			example = "return s:create('animationPlayer',{fields={Default='Open'},components={animationClip={Name='Open',Clip=kaiju.params().asset}}})"
+			spec["notes"] = "Assign .kanim clips and target slots on this entity or descendants. Nested players have their own scope. Self is implicit."
+		case "animationClip":
+			example = "return s:create('animationClip',{parent=kaiju.params().player,fields={Name='Open',Clip=kaiju.params().asset}})"
+			spec["notes"] = "Use a unique name within the player and an imported Animation asset. Add more named clips on child entities."
+		case "animationTarget":
+			example = "return s:create('animationTarget',{parent=kaiju.params().player,fields={Slot='Lid',Target=kaiju.params().lid}})"
+			spec["notes"] = "Use a unique slot within the nearest player. Component optionally requires a component ID on the target."
 		case "mesh", "template":
 			example = fmt.Sprintf("return s:create(%q,{%s=kaiju.params().asset})", kind, kind)
 			if kind == "mesh" {

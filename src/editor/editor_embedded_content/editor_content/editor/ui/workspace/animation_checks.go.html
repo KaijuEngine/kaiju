@@ -1,0 +1,21 @@
+<div class="edPanelTitle">Motion checks</div>
+<div class="row hint" title="Number of evenly spaced samples for path, speed, clearance and comparison. Use 2 to 4097."><span class="caption">Samples</span><input id="checkSamples" class="grow" type="text" placeholder="61"/><button id="checkPathData" onclick="checkAnalyze">Path data</button><button id="checkAnalyze" class="primary" onclick="checkAnalyze">Analyze</button></div>
+<div class="row"><select id="checkList" class="grow" onchange="pickCheck"></select><button id="checkNew" onclick="newCheck">New</button><button id="checkRemove" onclick="removeCheck">Delete</button></div>
+<div class="row"><span class="caption">Name</span><input id="checkName" class="grow" type="text" placeholder="Name this check"/></div>
+<div class="row"><span class="caption">Measure</span><select id="checkKind" class="grow" onchange="checkKind">
+ <option value="loop">Loop · value gap</option><option value="velocity">Loop · velocity gap</option>
+ <option value="value">Channel value</option><option value="min">Channel minimum</option><option value="max">Channel maximum</option>
+ <option value="point">World coordinate</option><option value="speed">Peak point speed</option><option value="clearance">Point clearance</option>
+ <option value="cue">Cue time</option><option value="order">Cue order</option>
+</select></div>
+<div class="row"><span class="caption">Target</span><input id="checkTarget" type="text" class="grow" placeholder="self"/><button id="checkUse" class="hint" title="Copy the selected target, channel, cue, playhead and tracked point" onclick="useCheck">Use selection</button></div>
+<div id="checkChannelRow" class="row"><span class="caption">Property</span><input id="checkProperty" type="text" class="grow" placeholder="All channels"/></div>
+<div id="checkComponentRow" class="row"><span class="caption">Go type</span><input id="checkComponent" class="grow" type="text" placeholder="Blank for transforms"/></div>
+<div id="checkAxisRow" class="row"><span class="caption">Axis</span><input id="checkAxis" class="grow" type="text" placeholder="x, y, z or component axis"/></div>
+<div id="checkPointRow" class="row"><span class="caption">Local XYZ</span><input id="checkX" type="text" class="grow"/><input id="checkY" type="text" class="grow"/><input id="checkZ" type="text" class="grow"/></div>
+<div id="checkObstacleRow" class="row"><span class="caption">Obstacle</span><input id="checkObstacle" type="text" class="grow" placeholder="Slot or entity · blank for plane"/></div>
+<div id="checkEventRow" class="row"><span class="caption">Event</span><input id="checkEvent" class="grow" type="text" placeholder="Exposed event name"/></div>
+<div id="checkAfterRow" class="row"><span class="caption">After</span><input id="checkAfter" class="grow" type="text" placeholder="Earlier event name"/></div>
+<div id="checkTimeRow" class="row"><span class="caption">Time (s)</span><input id="checkTime" type="text" class="grow"/><span class="muted">or</span><input id="checkMarker" class="grow" type="text" placeholder="Marker"/></div>
+<div id="checkValueRow" class="row"><span id="checkCaption" class="caption">Expected</span><input id="checkValue" class="grow" type="text"/></div>
+<div class="row"><span class="caption">Tolerance</span><input id="checkTolerance" class="grow" type="text"/><button id="checkSave" class="primary" onclick="saveCheck">Add check</button></div>

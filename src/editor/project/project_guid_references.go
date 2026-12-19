@@ -208,6 +208,9 @@ func unsupportedGuidReference(kind string, data []byte, id string) (bool, error)
 				}
 			}
 		}
+	case "Animation":
+		// Animation slots and cue arguments are not Content IDs.
+		return false, nil
 	case "Effect":
 		report, err := vfx.Validate(data)
 		if err != nil {

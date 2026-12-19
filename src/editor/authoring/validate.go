@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets"
@@ -38,6 +39,7 @@ type ValidationReport struct {
 	Templates         int               `json:"templates"`
 	Entities          int               `json:"entities"`
 	Components        int               `json:"components"`
+	Animations        int               `json:"animations"`
 	Materials         int               `json:"materials"`
 	EditableMaterials int               `json:"editableMaterials"`
 	RoundTrips        []string          `json:"sourceRoundTrips"`
@@ -45,10 +47,11 @@ type ValidationReport struct {
 }
 
 type projectCheck struct {
-	doc     *Document
-	report  ValidationReport
-	cameras map[string]bool
-	meshes  map[string]kaiju_mesh.KaijuMeshSet
+	doc        *Document
+	report     ValidationReport
+	cameras    map[string]bool
+	meshes     map[string]kaiju_mesh.KaijuMeshSet
+	animations project.AnimationLoader
 }
 
 func (v *projectCheck) issue(loc ValidationIssue, code, format string, args ...any) {
@@ -67,6 +70,7 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 	}
 	copyDoc := *d
 	v := projectCheck{doc: &copyDoc, cameras: map[string]bool{}, meshes: map[string]kaiju_mesh.KaijuMeshSet{}}
+	v.animations = project.LoadAnimations(d.Files, d.Cache)
 	r := &v.report
 	r.Issues = []ValidationIssue{}
 	r.RoundTrips = []string{}
@@ -106,6 +110,15 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 		switch cc.Config.Type {
 		case "Material":
 			v.material(loc)
+		case "Animation":
+			r.Animations++
+			plan, err := v.animations(cc.Id())
+			if err == nil {
+				err = project.ValidateAnimationProperties(plan, copyDoc.Bindings.ComponentSchema)
+			}
+			if err != nil {
+				v.issue(loc, "animation.invalid", "%v", err)
+			}
 		case "Template":
 			saved = append(saved, cc)
 		case "Stage":

@@ -15,6 +15,7 @@ type Metadata struct {
 	// Lua declarations supply the inspector metadata. Verify that each
 	// editable key has matching storage in the generated Go wrapper.
 	LuaFields  []component_schema.Field     `json:"luaFields"`
+	Cues       []component_schema.Cue       `json:"cues,omitempty"`
 	Version    int                          `json:"version,omitempty"`
 	Migrations []component_schema.Migration `json:"migrations,omitempty"`
 }
@@ -40,7 +41,7 @@ func ApplyMetadata(c *component_schema.Component, raw string) error {
 		}
 		c.Name, c.Language, c.Fields = m.Name, "lua", m.LuaFields
 	}
-	c.Version, c.Migrations = m.Version, m.Migrations
+	c.Version, c.Migrations, c.Cues = m.Version, m.Migrations, m.Cues
 	return nil
 }
 

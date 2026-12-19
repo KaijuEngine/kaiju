@@ -116,6 +116,10 @@ func checkTarget(target *stages.EntityDescriptionJson, r gameplay.StageReference
 	if alias := referenceComponents[key]; alias != "" {
 		key = alias
 	}
+	return checkTargetKey(target, r, key)
+}
+
+func checkTargetKey(target *stages.EntityDescriptionJson, r gameplay.StageReference, key string) error {
 	count := 0
 	triggered := false
 	for _, b := range target.DataBinding {
@@ -145,6 +149,10 @@ func hasClip(id any) bool { return id != nil && fmt.Sprint(id) != "" }
 
 // ValidateStageReferences checks the requested launch stage. Other stages may be works in progress.
 func (p *Project) ValidateStageReferences(id string) error {
+	return p.validateStageReferences(id, p.EntityData())
+}
+
+func (p *Project) validateStageReferences(id string, bindings ComponentBindings) error {
 	cc, err := p.cacheDatabase.Read(id)
 	if err != nil {
 		return err
@@ -156,7 +164,7 @@ func (p *Project) ValidateStageReferences(id string) error {
 	if err != nil {
 		return err
 	}
-	if !bytes.Contains(raw, []byte(referenceKey)) {
+	if !bytes.Contains(raw, []byte(referenceKey)) && !hasAnimationBindings(raw) {
 		return nil
 	}
 	var s stages.StageJson
@@ -164,6 +172,9 @@ func (p *Project) ValidateStageReferences(id string) error {
 		return err
 	}
 	if err := CheckStageReferences(s).Err(); err != nil {
+		return fmt.Errorf("%s: %w", cc.Path, err)
+	}
+	if err := CheckStageAnimations(s, bindings, LoadAnimations(p.FileSystem(), p.CacheDatabase())); err != nil {
 		return fmt.Errorf("%s: %w", cc.Path, err)
 	}
 	return nil

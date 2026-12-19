@@ -29,6 +29,7 @@ import (
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_audio"
@@ -312,6 +313,12 @@ func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(str
 }
 
 func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start func(string) error, tags ...string) (BuildResult, error) {
+	return p.BuildStageResult(reader, p.Settings.EntryPointStage, start, tags...)
+}
+
+// BuildStageResult checks the requested stage against the exact target's
+// component catalog. The editor snapshot may be stale or debug-only.
+func (p *Project) BuildStageResult(reader content_archive.FileReader, stage string, start func(string) error, tags ...string) (BuildResult, error) {
 	crashreport.Breadcrumb("Building desktop game")
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
@@ -321,6 +328,11 @@ func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start fu
 	bindings, err := p.prepareBindings(tags, gobuild.Environment())
 	if err != nil {
 		return BuildResult{}, err
+	}
+	if stage != "" {
+		if err := p.validateStageReferences(stage, bindings); err != nil {
+			return BuildResult{}, err
+		}
 	}
 	return p.buildOutputs(reader, &bindings, start, tags...)
 }
@@ -451,6 +463,13 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		return err
 	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
+	plans := map[string]*animation.Plan{}
+	loadClip := func(id string) (*animation.Plan, error) {
+		if plan := plans[id]; plan != nil {
+			return plan, nil
+		}
+		return nil, fmt.Errorf("missing animation asset %q in archive", id)
+	}
 	aliases := map[string]string{}
 	embedded := map[string]bool{}
 	for i := range allReferencedContent {
@@ -470,8 +489,26 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 					}
 				}
 			}
-		case (content_database.Stage{}).TypeName():
-			sc.CustomSerializer = byID.stageArchiveSerializer
+		case (content_database.Stage{}).TypeName(), (content_database.Template{}).TypeName():
+			template := allReferencedContent[i].Config.Type == "Template"
+			sc.CustomSerializer = func(reader content_archive.FileReader, raw []byte) ([]byte, error) {
+				return byID.serializeHierarchy(reader, raw, loadClip, template)
+			}
+		case (content_database.Animation{}).TypeName():
+			// Freeze the exact clip checked by the Stage serializer, even if
+			// an external edit races the final archive write.
+			sc.RawData, err = p.fileSystem.ReadFile(relPath)
+			if err != nil {
+				return err
+			}
+			plan, err := animation.Decode(sc.RawData)
+			if err == nil {
+				err = ValidateAnimationProperties(plan, ComponentBindings(bindings).ComponentSchema)
+			}
+			if err != nil {
+				return fmt.Errorf("package animation %s: %w", relPath, err)
+			}
+			plans[sc.Key] = plan
 		case toc.TypeName():
 			sc.CustomSerializer = toc.ArchiveSerializer
 		}
@@ -700,6 +737,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 	}
+	builtIns = append(builtIns, animationTypes...)
 	for _, joint := range engine_entity_data_physics.JointBindings() {
 		builtIns = append(builtIns, codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(joint), joint))
 	}

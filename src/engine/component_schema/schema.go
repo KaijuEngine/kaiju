@@ -39,6 +39,7 @@ type Component struct {
 	Version    int         `json:"version"`
 	Language   string      `json:"language"`
 	Fields     []Field     `json:"fields"`
+	Cues       []Cue       `json:"cues,omitempty"`
 	Migrations []Migration `json:"migrations,omitempty"`
 }
 
@@ -49,6 +50,8 @@ type Field struct {
 	Name          string                     `json:"name"`
 	Formerly      []string                   `json:"formerly,omitempty"`
 	Kind          Kind                       `json:"type"`
+	Animate       bool                       `json:"animate,omitempty"`
+	Bits          int                        `json:"bits,omitempty"` // numeric animation storage, per axis for vectors
 	ContentType   string                     `json:"contentType,omitempty"`
 	Default       json.RawMessage            `json:"default,omitempty"`
 	Min           json.RawMessage            `json:"min,omitempty"`
@@ -84,6 +87,9 @@ func (c Component) Validate() error {
 			return fmt.Errorf("component %q field %q: %w", c.ID, field.Name, err)
 		}
 	}
+	if err := c.validateCues(); err != nil {
+		return err
+	}
 	return c.validateMigrations()
 }
 
@@ -91,6 +97,9 @@ func (c Component) Validate() error {
 func (f Field) Validate() error {
 	if strings.TrimSpace(f.Name) == "" {
 		return errors.New("missing field name")
+	}
+	if f.Animate && !f.animationKind() {
+		return fmt.Errorf("cannot animate %s", f.Kind)
 	}
 	if (f.Kind == Content) != (strings.TrimSpace(f.ContentType) != "") {
 		return errors.New("contentType is required only for content references")

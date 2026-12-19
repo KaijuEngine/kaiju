@@ -43,6 +43,57 @@ tag sets the authored field key. Preserve these keys when renaming Go
 declarations. Assigning a new key does not migrate existing content. Keep
 the underlying POD names unique too. Release archives use the current layout.
 
+## Animate Go fields and call cues
+
+Use `animate:"true"` on a direct exported field of a marked Go component.
+Read the field in gameplay each update so an animated change takes effect.
+Use `//kaiju:cue` on an exported method to let an animation call it in Play.
+
+```go
+package gameplay
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/matrix"
+)
+
+//kaiju:component turntable
+type Turntable struct {
+    Speed matrix.Float `field:"speed" animate:"true" clamp:"0,360"`
+    reversed bool
+}
+
+//kaiju:cue reverse
+func (t *Turntable) SetReverse(ctx engine.Context, enabled bool) {
+    t.reversed = enabled
+}
+
+func (t *Turntable) Update(ctx engine.Context, dt matrix.Float) {
+    delta := t.Speed * dt
+    if t.reversed {
+        delta = -delta
+    }
+    ctx.Entity.Transform.AddRotation(matrix.Vec3{0, delta, 0})
+}
+```
+
+Attach one `turntable` to the target, key `speed` from 0 to 90 and add
+the `reverse` cue with arguments `[true]`. Leave rotation Y under the
+component's control. Rebuild after source changes. Inspect the same field
+and cue definitions using `kaiju.components.describe{id="turntable"}`.
+Keep the component, field and cue IDs stable across Go renames.
+
+Float tracks can interpolate. Key vector axes individually using `x`,
+`y`, `z`, `w` as applicable, or `r`, `g`, `b`, `a` for colors. Use step
+interpolation for integers, booleans (0 or 1) and numeric enums. Respect
+field bounds throughout each curve, including overshoot.
+
+Cue methods take `engine.Context` followed by fixed, ordered arguments
+and return no values. Supported payloads include numbers, booleans,
+strings, numeric enums, vectors and colors. Supply a JSON boolean for
+a boolean argument. Scrubbing does not run game code. See
+[animation authoring](automation_animation.md) for playback and preview.
+
 ## Fit a box collider to geometry
 
 In Stage, select a mesh or empty hierarchy. Run **Fit Box Collider to Selection** from the command palette to add a rigid body in one undo step.

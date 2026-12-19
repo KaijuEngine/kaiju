@@ -44,9 +44,27 @@ func TestDefaultWorkspaceOrder(t *testing.T) {
 	ed.initializeActions()
 	ed.reconcileWorkspaces()
 
-	want := []string{"stage", "content", "ui", "vfx", "material", "lighting", "scripting", "settings"}
+	want := []string{"stage", "content", "ui", "animation", "vfx", "material", "lighting", "scripting", "settings"}
 	if got := ed.workspaceOrder; len(got) < len(want) || !slices.Equal(got[:len(want)], want) {
 		t.Fatalf("workspace order %v, want built-in tabs first in order %v", got, want)
+	}
+}
+
+func TestAnimationWorkspacePlacement(t *testing.T) {
+	for _, tc := range []struct{ stored, want []string }{
+		{[]string{"content", "vfx", "stage"}, []string{"content", "animation", "vfx", "stage"}},
+		{[]string{"vfx", "stage", "animation"}, []string{"vfx", "stage", "animation"}},
+	} {
+		ed := &Editor{activeWorkspaces: make(map[string]editor_workspace.Workspace)}
+		for _, id := range tc.stored {
+			ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
+		}
+		ed.history.Initialize(8)
+		ed.initializeActions()
+		ed.reconcileWorkspaces()
+		if got := ed.workspaceOrder; len(got) < len(tc.want) || !slices.Equal(got[:len(tc.want)], tc.want) {
+			t.Fatalf("from %v got %v, want prefix %v", tc.stored, got, tc.want)
+		}
 	}
 }
 

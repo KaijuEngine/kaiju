@@ -34,6 +34,7 @@ func init() {
 	RegisterType[engine.EntityId]()
 	RegisterType[engine.Host]()
 	RegisterType[engine.UpdateId]()
+	RegisterType[content_id.Animation]()
 	RegisterType[content_id.Css]()
 	RegisterType[content_id.Font]()
 	RegisterType[content_id.Html]()

@@ -110,7 +110,7 @@ func (l *liveAdapter) workspaceState() session.Args {
 	}
 	id := ed.currentWorkspace.ID()
 	state["workspace"] = id
-	if id == "stage" || id == "lighting" {
+	if id == "stage" || id == "lighting" || id == "animation" {
 		_, _, w, h := ed.stageView.ViewportRect()
 		state["viewportReady"] = w > 0 && h > 0
 	}

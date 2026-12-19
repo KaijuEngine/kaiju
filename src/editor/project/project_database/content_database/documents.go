@@ -41,6 +41,9 @@ func embeddedID(root *pfs.FileSystem, path, kind string) string {
 }
 
 func documentBytes(kind, id string, data []byte) ([]byte, error) {
+	if kind == (Animation{}).TypeName() {
+		return data, validateAnimation(data)
+	}
 	key := documentKey(kind)
 	if key == "" {
 		return data, nil

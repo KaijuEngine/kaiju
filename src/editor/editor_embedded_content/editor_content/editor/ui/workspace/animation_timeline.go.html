@@ -1,0 +1,49 @@
+<div id="tlBar" class="row">
+    <button id="tlPoses" onclick="tlView" class="hint" title="Group keys by target. Drag a diamond to move the full pose.">Poses</button>
+    <button id="tlTracks" onclick="tlView" class="hint" title="Edit individual channels. Use L to lock, M to mute and S to solo.">Tracks</button>
+    <button id="tlCurves" onclick="tlView" class="hint" title="Edit a channel's values and cubic handles.">Curves</button>
+    <button id="tlSnap" onclick="tlView" class="hint" title="Snap timeline drags to frames. Hold Alt to bypass.">Snap</button>
+    <button id="tlAddMarker" onclick="tlAddMarker" class="hint" title="Create a named marker at the playhead. Rename it below.">+ Marker</button>
+    <button id="tlMinus" onclick="tlZoom" class="hint" title="Zoom out around the playhead">−</button>
+    <button id="tlFit" onclick="tlZoom" class="hint" title="Show the full clip">Fit</button>
+    <button id="tlPlus" onclick="tlZoom" class="hint" title="Zoom in around the playhead">+</button>
+    <span class="grow"></span>
+    <select id="tlOperation" class="hint" title="Drag on an empty lane or Shift-click to select a time range.">
+        <option value="move">Move to cursor</option>
+        <option value="duplicate">Copy to cursor</option>
+        <option value="stretch">Stretch by factor</option>
+        <option value="ripple">Ripple to cursor</option>
+        <option value="removeTrack">Remove track</option>
+    </select>
+    <input id="tlFactor" type="text" value="1.5" class="hint" title="Stretch factor"/>
+    <button onclick="tlRun">Apply</button>
+    <button id="tlDelete" onclick="tlDelete" class="hint" title="Delete the selected items (Delete or Backspace)">Delete</button>
+</div>
+<div id="tlStage">
+    <div id="tlCanvas" onmousedown="tlPress" onmousewheel="tlWheel"></div>
+    <div id="tlCursor"></div>
+</div>
+<div id="tlBottom" class="row">
+    <span id="tlSelection" class="grow">Click a key or drag a range</span>
+    <span id="tlTimeLabel">Sec</span>
+    <input id="tlTime" type="text" class="hint" title="Time in seconds" onsubmit="tlCommit"/>
+    <span id="tlValueLabel">Value</span>
+    <input id="tlValue" type="text" class="hint" title="Selected value or marker name" onsubmit="tlCommit"/>
+    <select id="tlEase" class="hint" title="Outgoing interpolation" onchange="tlEase">
+        <option value="linear">Linear</option>
+        <option value="step">Step</option>
+        <option value="smooth">Smooth</option>
+        <option value="in">Ease in</option>
+        <option value="out">Ease out</option>
+        <option value="inout">Ease in/out</option>
+        <option value="auto">Auto</option>
+        <option value="cubic">Cubic</option>
+    </select>
+    <span id="tlInLabel">In</span>
+    <input id="tlIn" type="text" class="hint" title="Incoming slope in units per second" onsubmit="tlCommit"/>
+    <span id="tlOutLabel">Out</span>
+    <input id="tlOut" type="text" class="hint" title="Outgoing slope in units per second" onsubmit="tlCommit"/>
+    <button id="tlLink" onclick="tlLink" class="hint" title="Keep both cubic slopes equal when editing a handle">Link</button>
+    <button id="tlFlat" onclick="tlFlat" class="hint" title="Flatten both cubic tangents">Flat</button>
+    <button id="tlSet" onclick="tlCommit">Set</button>
+</div>

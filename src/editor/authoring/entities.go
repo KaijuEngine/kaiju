@@ -337,7 +337,7 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 			return true, nil
 		case "stage.duplicate":
 			copy := cloneEntities([]entity{*e})[0]
-			stages.RegenerateEntityIdsAndRewriteReferences(&copy)
+			d.regenerateIDs(&copy)
 			if _, ok := a["parent"]; !ok {
 				a = maps.Clone(a)
 				a["parent"] = l.parent.id()

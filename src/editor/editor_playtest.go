@@ -199,7 +199,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 		game, launchErr = startInstrumentedGame(context.Background(), cmd, token)
 		return launchErr
 	}
-	build, err := ed.project.BuildDesktopResult(ed.host.AssetDatabase(), launch, "debug", "ai_driver")
+	build, err := ed.project.BuildStageResult(ed.host.AssetDatabase(), job.Stage, launch, "debug", "ai_driver")
 	job.Revision, job.Executable = build.Revision, build.Executable
 	report.Revision = build.Revision
 	if err == nil {

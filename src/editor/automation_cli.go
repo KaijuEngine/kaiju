@@ -397,9 +397,6 @@ func buildProject(root string, release, instrument bool, start func(string) erro
 	if p.Settings.EntryPointStage == "" {
 		return errors.New("configure an entry point stage before building")
 	}
-	if err := p.ValidateStageReferences(p.Settings.EntryPointStage); err != nil {
-		return err
-	}
 	var tags []string
 	if !release {
 		tags = append(tags, "debug")

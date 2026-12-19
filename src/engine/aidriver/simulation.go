@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
+	anim "kaijuengine.com/engine_entity_data/engine_entity_data_animation"
 	tween "kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/matrix"
 )
@@ -84,7 +85,18 @@ func lookupEntity(h *engine.Host, key string) (*engine.Entity, error) {
 	return e, nil
 }
 
-func entityOperation(h *engine.Host, key, name string, seek *float64) (session.Args, error) {
+type timeline interface {
+	Name() string
+	Mode() string
+	Speed() float64
+	Duration() float64
+	Time() float64
+	Playing() bool
+	Pause()
+	Seek(float64) error
+}
+
+func entityOperation(h *engine.Host, key, name string, seek *float64, clip string) (session.Args, error) {
 	e, err := lookupEntity(h, key)
 	if err != nil {
 		return nil, err
@@ -92,15 +104,35 @@ func entityOperation(h *engine.Host, key, name string, seek *float64) (session.A
 	if name == "game.entity" {
 		return describeEntity(h, e), nil
 	}
-	p := tween.TimelineFor(e)
-	if p == nil {
-		return nil, fmt.Errorf("entity %q has no transform timeline", key)
+	player := anim.PlayerFor(e)
+	legacy := tween.TimelineFor(e)
+	var p timeline
+	switch {
+	case player != nil:
+		p = player
+	case clip != "" || name == "game.stop_timeline":
+		return nil, fmt.Errorf("entity %q has no Animation Player", key)
+	case legacy != nil:
+		p = legacy
+	default:
+		return nil, fmt.Errorf("entity %q has no timeline", key)
 	}
 	switch name {
 	case "game.play":
-		p.Play()
+		if player == nil {
+			legacy.Play()
+		} else if clip != "" {
+			err = player.Play(clip)
+		} else {
+			err = player.Resume()
+		}
+		if err != nil {
+			return nil, err
+		}
 	case "game.pause_timeline":
 		p.Pause()
+	case "game.stop_timeline":
+		player.Stop()
 	case "game.seek":
 		if seek == nil {
 			return nil, errors.New("game.seek requires time in seconds")
@@ -109,7 +141,14 @@ func entityOperation(h *engine.Host, key, name string, seek *float64) (session.A
 			return nil, err
 		}
 	}
-	return session.Args{"id": string(e.Id()), "name": p.Name(), "mode": p.Mode(), "speed": p.Speed(), "duration": p.Duration(), "time": p.Time(), "playing": p.Playing()}, nil
+	state := session.Args{"id": string(e.Id()), "name": p.Name(), "mode": p.Mode(), "speed": p.Speed(), "duration": p.Duration(), "time": p.Time(), "playing": p.Playing()}
+	if player != nil {
+		state["clips"] = player.Names()
+		if err := player.Err(); err != nil {
+			state["error"] = err.Error()
+		}
+	}
+	return state, nil
 }
 
 func (b *batch) entities(data []byte) (any, error) {
