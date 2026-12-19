@@ -171,6 +171,39 @@ func TestOwnershipAndRestoration(t *testing.T) {
 	}
 }
 
+func TestAnchoredCuesDuringGamePlayback(t *testing.T) {
+	h := engine.NewHost("test", nil, nil)
+	e := h.NewEntity()
+	v := engine.AddComponent[testComponent](e)
+	plan := decode(t, `{"name":"Open","duration":1,
+		"tracks":[{"component":"test","property":"level","keys":[{"time":0,"value":0},{"time":1,"value":1}]}],
+		"markers":[{"name":"Released","time":0.625}],
+		"cues":[
+			{"component":"test","event":"signal","args":[2],"marker":"Released","offset":0.125},
+			{"component":"test","event":"signal","args":[1],"crossing":{"component":"test","property":"level","value":0.25,"direction":"rising"}}
+		]}`)
+	p, err := NewPlayer(h, e, AnimationPlayer{Mode: "once", Speed: 1, Autoplay: true}, map[string]*animation.Plan{"open": plan}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []float64{1, 0} {
+		if err = p.Seek(at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(v.events) != 0 {
+		t.Fatal("scrub dispatched events", v.events)
+	}
+	if err = p.Resume(); err != nil {
+		t.Fatal(err)
+	}
+	h.AdvanceSimulation(1.25)
+	h.AdvanceSimulation(.25)
+	if !slices.Equal(v.events, []float64{.25, 1.5}) {
+		t.Fatal("unexpected crossing order or sampled values", v.events)
+	}
+}
+
 func TestCuesAndLifetime(t *testing.T) {
 	h := engine.NewHost("test", nil, nil)
 	e := h.NewEntity()

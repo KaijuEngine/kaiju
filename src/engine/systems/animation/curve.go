@@ -149,6 +149,11 @@ func (c *curve) includeExtrema(left float64, p polynomial) {
 			c.low, c.high = min(c.low, v), max(c.high, v)
 		}
 	}
+	p.turns(include)
+}
+
+// turns visits the roots of the derivative. The caller filters to [0,1].
+func (p polynomial) turns(include func(float64)) {
 	// Solve the derivative in normalized coordinates. Rescaling avoids
 	// overflow, and using the product of the roots avoids cancellation.
 	scale := max(math.Abs(p.a), math.Abs(p.b), math.Abs(p.c))

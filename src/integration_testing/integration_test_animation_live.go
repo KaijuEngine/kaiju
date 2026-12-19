@@ -103,6 +103,66 @@ func (*Drive) Engage(ctx engine.Context, active bool){}
    local c=a.current().clip
    assert(c.tracks[2].property=="strength" and a.evaluate{}.values[2].value==12)
    assert(c.cues[1].event=="engage" and c.cues[1].args[1]==true)
+   local d=a.patch{revision=a.current().revision,operations={
+     {op="cue",index=0,cue={component="drive",event="engage",args={true},
+       crossing={target="Panel",property="rotation",axis="y",value=45,direction="rising"}}},
+     {op="check",check={name="Engage",kind="cue",component="drive",event="engage",marker="Half",tolerance=0.001}}}}
+   assert(a.check().passed)
+   a.preview{target="Panel",point={1,0,0},pathVisible=true,ghosts=true}`)
+			run(`local a=kaiju.animation
+   local d=a.current()
+   assert(d.target=="Panel" and d.point[1]==1 and d.pathVisible and d.ghosts)
+   local v=a.patch{revision=d.revision,operations={{op="recipe",recipe="overshoot",tracks={0}}}}
+   assert(not a.check().passed and a.trace().events[1].time<1)
+   a.variation{revision=v.revision,name="Fast"}`)
+			run(`local a=kaiju.animation
+   assert(a.check().passed)
+   assert(a.compare{variation="Fast"}.regressions[1]=="Engage")
+   a.share{revision=a.current().revision,name="Fast"}`)
+			reviewed := make(chan struct{})
+			host.RunOnMainThread(func() {
+				host.RunAfterFrames(4, func() {
+					tab, _ := w.Doc.GetElementById("reviewTab")
+					tab.UI.ExecuteEvent(ui.EventTypeClick)
+					host.RunAfterFrames(3, func() {
+						pair, _ := w.Doc.GetElementById("pairSheet")
+						pair.UI.ToCheckbox().SetCheckedWithoutEvent(true)
+						sheet, _ := w.Doc.GetElementById("renderSheet")
+						sheet.UI.ExecuteEvent(ui.EventTypeClick)
+						var waitForSheet func()
+						waitForSheet = func() {
+							image, _ := w.Doc.GetElementById("reviewImage")
+							if image.HasClass("animHidden") {
+								if ctx.Err() != nil {
+									panic("animation contact sheet unavailable")
+								}
+								host.RunAfterFrames(3, waitForSheet)
+								return
+							}
+							host.RunAfterFrames(4, func() {
+								img, err := captureScreenshotImage(host)
+								check(err)
+								check(os.MkdirAll(".cache/animation", 0755))
+								check(writeScreenshotImage(img, ".cache/animation/comparison.png"))
+								button, _ := w.Doc.GetElementById("acceptVariant")
+								button.UI.ExecuteEvent(ui.EventTypeClick)
+								close(reviewed)
+							})
+						}
+						host.RunAfterFrames(3, waitForSheet)
+					})
+				})
+			})
+			select {
+			case <-reviewed:
+			case <-ctx.Done():
+				panic(ctx.Err())
+			}
+			run(`local a=kaiju.animation
+   assert(not a.check().passed)
+   a.undo{revision=a.current().revision}`)
+			run(`local a=kaiju.animation
+   assert(a.check().passed)
    a.save{path="Content/Swing.kanim"}`)
 			run(`local a=kaiju.animation
    local saved=a.current()
@@ -113,7 +173,7 @@ func (*Drive) Engage(ctx engine.Context, active bool){}
 			check(err)
 			asset, err := doc.OpenAnimation("Content/Swing.kanim", "")
 			check(err)
-			if asset.Model.Plan().Sample(0, 1) != 45 {
+			if asset.Model.Plan().Sample(0, 1) != 45 || len(asset.Model.Clip().Checks) != 1 || asset.Model.Clip().Cues[0].Crossing == nil {
 				panic("wrong saved sample")
 			}
 			links, err := doc.AnimationLinks("Hinge")

@@ -204,6 +204,12 @@ func (w *workspace) studioSheet(ctx context.Context, a Args) (mcp.Result, error)
 }
 
 func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, Args) (mcp.Result, error)) (mcp.Result, error) {
+	return renderContactSheet(ctx, "studio", a, count, 0, render)
+}
+
+// Compare the second half of a paired sheet against the corresponding
+// sample from the first half. Single sequences use the first cell.
+func renderContactSheet(ctx context.Context, target string, a Args, count, pairs int, render func(int, Args) (mcp.Result, error)) (mcp.Result, error) {
 	var empty mcp.Result
 	cols := int(matrix.Ceil(matrix.Sqrt(float64(count))))
 	if a["columns"] != nil {
@@ -221,7 +227,7 @@ func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, 
 		}
 	}
 	if width > 4096 || height > 4096 || width < 64*cols || height < 64*rows {
-		return empty, errors.New("studio sheet requires at least 64 pixels per cell and at most 4096 per side")
+		return empty, fmt.Errorf("%s sheet requires at least 64 pixels per cell and at most 4096 per side", target)
 	}
 	base := maps.Clone(a)
 	delete(base, "shots")
@@ -229,7 +235,7 @@ func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, 
 	cw, ch := width/cols, height/rows
 	base["width"], base["height"] = cw, ch
 	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
-	var first *image.RGBA
+	cells := make([]*image.RGBA, count)
 	frames := make([]Args, count)
 	for i := range count {
 		if err := ctx.Err(); err != nil {
@@ -238,7 +244,7 @@ func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, 
 		opts := maps.Clone(base)
 		r, err := render(i, opts)
 		if err != nil {
-			return empty, fmt.Errorf("studio shot %d: %w", i+1, err)
+			return empty, fmt.Errorf("%s shot %d: %w", target, i+1, err)
 		}
 		img, err := png.Decode(bytes.NewReader(r.PNG))
 		if err != nil {
@@ -247,13 +253,19 @@ func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, 
 		rect := image.Rect(0, 0, cw, ch).Add(image.Pt(i%cols*cw, i/cols*ch))
 		draw.Draw(sheet, rect, img, image.Point{}, draw.Src)
 		cell := sheet.SubImage(rect).(*image.RGBA)
-		if i == 0 {
-			first = cell
+		cells[i] = cell
+		baseIndex := 0
+		if pairs > 0 {
+			baseIndex = i % pairs
 		}
 		frame := r.Data.(Args)
 		delete(frame, "profile")
-		frame["variation"], frame["rmse"] = opts["variation"], imageError(first, cell)
+		frame["variation"], frame["rmse"] = opts["variation"], imageError(cells[baseIndex], cell)
 		frames[i] = frame
 	}
-	return encodeSheet(ctx, sheet, Args{"target": "studio", "renderer": "Vulkan", "width": width, "height": height, "rows": rows, "columns": cols, "frames": frames, "comparison": "Normalized RGBA RMS against the first cell, including background"})
+	comparison := "Normalized RGBA RMS against the first cell, including background"
+	if pairs > 0 {
+		comparison = "Normalized RGBA RMS against the corresponding baseline pose, including background"
+	}
+	return encodeSheet(ctx, sheet, Args{"target": target, "renderer": "Vulkan", "width": width, "height": height, "rows": rows, "columns": cols, "frames": frames, "comparison": comparison})
 }

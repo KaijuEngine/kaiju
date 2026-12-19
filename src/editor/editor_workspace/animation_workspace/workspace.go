@@ -22,6 +22,8 @@ const ID = "animation"
 func init() { editor_workspace_registry.Register(&Workspace{}) }
 
 type Workspace struct {
+	review  reviewUI
+	checkUI checkUI
 	common_workspace.CommonWorkspace
 	ed                                         editor_workspace.WorkspaceEditorInterface
 	tooltips                                   common_workspace.RowTooltips
@@ -68,6 +70,9 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		"toggleStage": func(_ *document.Element) { w.isolated = !w.isolated; w.refreshTransport() },
 		"setGizmo":    func(e *document.Element) { w.gizmo = e.Attribute("data-property"); w.refreshTransport() },
 	}
+	maps.Copy(actions, w.motionFuncs())
+	maps.Copy(actions, w.reviewFuncs())
+	maps.Copy(actions, w.checkFuncs())
 	maps.Copy(actions, w.timelineFuncs())
 	maps.Copy(actions, w.inspectorFuncs())
 	if err := w.InitializeWithUI(ed.Host(), "editor/ui/workspace/animation.go.html", nil, actions); err != nil {
@@ -121,6 +126,7 @@ func (w *Workspace) Blur() {
 func (w *Workspace) Close() {
 	w.opened, w.playing = false, false
 	w.tooltips.Hide()
+	w.closeReview()
 	w.closeTimeline()
 	w.closePreview()
 	w.CommonClose()
@@ -138,10 +144,14 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	w.tooltips.Update(dt)
+	w.pollReview()
 	if w.refreshPending {
 		w.refreshPending = false
 		w.refreshSource()
 		w.refreshInspector()
+		w.refreshReview()
+		w.refreshMotion()
+		w.refreshChecks()
 		w.refreshTransport()
 		w.refreshTimeline()
 		w.Doc.ApplyStyles()
@@ -213,6 +223,7 @@ func (w *Workspace) edit(ops ...animationdoc.Op) bool {
 
 func (w *Workspace) Undo() {
 	if w.model != nil && w.model.Undo() {
+		w.timeline.sel = timelineSelection{}
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()
@@ -221,6 +232,7 @@ func (w *Workspace) Undo() {
 }
 func (w *Workspace) Redo() {
 	if w.model != nil && w.model.Redo() {
+		w.timeline.sel = timelineSelection{}
 		w.playing = false
 		w.inspector.cue = -1
 		w.changed()

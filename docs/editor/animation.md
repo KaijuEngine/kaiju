@@ -10,6 +10,39 @@ palette. The last selected entity becomes the preview player, called
 `self`. You can also double-click a `.kanim` file in Content or choose
 **Open** in Animation.
 
+The inspector has three tabs. **Pose** holds the clip, bindings, properties
+and cues. **Motion** lets you [edit a path in the viewport](animation_paths.md)
+and [shape timing with recipes](../engine/animation_recipes.md). **Review**
+lets you [measure animation requirements](../engine/animation_analysis.md)
+and compare different versions before accepting edits.
+
+## Try a change without losing the previous motion
+
+1. Choose **Review**, enter a variation name and click **Keep**. This takes
+   a snapshot of the current clip. Continue editing the working version.
+2. Select a channel in Tracks. Choose **Motion → Overshoot → Apply**.
+   You can move the added keys or undo the recipe in one step.
+3. Choose **Review → Compare**. Check the candidate's numbered channels,
+   travel, timing and failed requirements. **Pair** and **Contact sheet**
+   show the working version above the selected variation. The preview uses
+   the same camera at matched fractions of each clip's duration. Enter
+   comma-separated sample times in seconds or leave the field empty for
+   four evenly spaced poses. The sheet supports 16 frames or 8 pairs.
+4. To restore selected motion from the snapshot, enter its channel numbers
+   (for example `0,2`) and click **Accept**. Leave the field blank to take
+   the entire snapshot, including its markers, cues and checks. Acceptance
+   is one undo step. Save the resulting asset to keep it on disk.
+
+The working clip's protected items and session locks constrain acceptance.
+**[P]** marks protected tracks and markers. A dark center marks a protected
+key. A tilde on an event indicates that it follows a marker or a property
+crossing. Move such an event to adjust its offset.
+
+Variations last for the lifetime of the open document. **Discard** removes
+a snapshot from the list. Keep a version permanently with **Save as**.
+An attached [MCP session](../engine/automation_animation.md#review-a-motion-variation)
+can share a proposal here for the artist to inspect.
+
 ## Animate a lift
 
 Start with a cube at local Y = 0. Try a rise and return over one second.

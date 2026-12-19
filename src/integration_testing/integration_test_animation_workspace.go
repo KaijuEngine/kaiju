@@ -5,6 +5,7 @@ package integration_testing
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_settings"
@@ -136,9 +137,16 @@ func testAnimationWorkspace(host *engine.Host) {
 		}
 		submit("tlIn", "2")
 		click("tlCurves")
+		click("motionTab")
+		click("motionPath")
+		submit("pointX", "0.75")
+		click("motionGhost")
 	})
 	host.RunAfterFrames(38, func() {
 		apexY = capture("curves")
+		click("motionGhost")
+		click("motionPath")
+		click("poseTab")
 		click("tlAddMarker")
 	})
 	var id string
@@ -224,6 +232,60 @@ func testAnimationWorkspace(host *engine.Host) {
 		w.Undo()
 		if w.Dirty() {
 			must(fmt.Errorf("gizmo drag did not undo in one edit"))
+		}
+		click("reviewTab")
+		click("checkNew")
+	})
+	host.RunAfterFrames(106, func() {
+		el("checkName").UI.ToInput().SetTextWithoutEvent("Rest pose")
+		el("checkProperty").UI.ToInput().SetTextWithoutEvent("position")
+		el("checkAxis").UI.ToInput().SetTextWithoutEvent("y")
+		click("checkSave")
+	})
+	host.RunAfterFrames(111, func() { click("checkAnalyze") })
+	host.RunAfterFrames(116, func() {
+		if text := el("reviewBody").InnerLabel().Text(); !strings.Contains(text, "PASS  Rest pose") {
+			must(fmt.Errorf("motion review failed: %s", text))
+		}
+		img, err := captureScreenshotImage(host)
+		must(err)
+		must(writeScreenshotImage(img, ".cache/animation/review.png"))
+		click("checkRemove")
+		if w.Dirty() {
+			must(fmt.Errorf("motion check removal did not restore clip"))
+		}
+		click("motionTab")
+		click("motionPath")
+		click("motionGhost")
+	})
+	// Grab the apex onion skin by its tracked point from the rest pose.
+	// Project the offset from the actual camera to support window scaling.
+	var grab matrix.Vec2
+	host.RunAfterFrames(122, func() {
+		_, _, width, height := ed.StageView().ViewportRect()
+		cam := ed.StageView().Camera().Camera()
+		proj := cam.Projection()
+		screen, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{.75, 1, 0}, cam.View(), proj, matrix.Vec4{0, 0, width, height})
+		if !ok {
+			must(fmt.Errorf("apex is behind camera"))
+		}
+		if proj[matrix.Mat4x1y1] > 0 {
+			screen[1] = height - screen[1]
+		}
+		grab = matrix.Vec2{screen[0] - width*.5, screen[1] - height*.5}
+		move(grab[0], grab[1])
+	})
+	host.RunAfterFrames(125, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(128, func() { move(grab[0]+90, grab[1]) })
+	host.RunAfterFrames(131, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(137, func() {
+		capture("path-drag")
+		if !w.Dirty() || el("frame").UI.ToInput().Text() != "36" || el("positionx").UI.ToInput().Text() == "0" || el("positiony").UI.ToInput().Text() != "1" || m.Snapshot().Entities[0].Position != matrix.Vec3Zero() {
+			must(fmt.Errorf("path drag changed the wrong pose: frame %s, x %s, y %s, status %q", el("frame").UI.ToInput().Text(), el("positionx").UI.ToInput().Text(), el("positiony").UI.ToInput().Text(), el("animationStatus").InnerLabel().Text()))
+		}
+		w.Undo()
+		if w.Dirty() {
+			must(fmt.Errorf("path drag did not undo in one edit"))
 		}
 		w.Close()
 		ed.cleanup()

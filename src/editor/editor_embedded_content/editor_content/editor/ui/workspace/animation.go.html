@@ -21,7 +21,13 @@
  #playClip { width:58px; }
  #seconds { width:82px; }
  #frame { width:60px; }
- #inspector { right:0; top:var(--ed-menu-bar-height); height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--inspector); overflow-y:auto; border-left:1px solid var(--line); padding:0 0 12px 0; }
+ #animTabs { right:0; top:var(--ed-menu-bar-height); width:var(--inspector); background-color:var(--header); padding:0 8px; height:var(--bar); }
+ .animHidden { display:none; }
+ .animPage { width:100%; }
+ .reviewWindow { position:absolute; left:0; top:calc(var(--ed-menu-bar-height) + var(--bar)); width:calc(100% - var(--inspector)); height:calc(100% - var(--tracks) - var(--ed-menu-bar-height) - var(--bar) - var(--bar) - var(--row) - var(--ed-status-bar-height)); overflow-y:auto; background-color:var(--panel); z-index:8; padding:8px; }
+ #reviewBody { width:100%; user-select:text; }
+ #reviewImage { width:100%; height:80%; object-fit:contain; }
+ #inspector { right:0; top:calc(var(--ed-menu-bar-height) + var(--bar)); height:calc(100% - var(--bar) - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); width:var(--inspector); overflow-y:auto; border-left:1px solid var(--line); padding:0 0 12px 0; }
  #inspector .row { padding:0 8px; }
  #inspector .row .caption { width:67px; color:var(--subtle); }
  #inspector .edPanelTitle { margin-top:4px; }
@@ -68,7 +74,13 @@
 </div>
 <div id="timeline" class="surface"><kaiju-include src="animation_timeline.go.html"/></div>
 <div id="animationStatus" class="surface hint" title="Animation status">Ready</div>
+<div id="animTabs" class="row surface">
+ <button class="grow active" id="poseTab" onclick="animTab">Pose</button>
+ <button class="grow" id="motionTab" onclick="animTab">Motion</button>
+ <button class="grow" id="reviewTab" onclick="animTab">Review</button>
+</div>
 <div id="inspector" class="surface">
+<div class="animPage" id="posePage">
  <div class="edPanelTitle">Clip</div>
  <div class="row"><span class="caption">Name</span><input id="clipName" type="text" class="grow" onsubmit="clipSettings" /></div>
  <div class="row"><span class="caption">Duration</span><input id="duration" type="text" class="grow" onsubmit="clipSettings" /><span class="muted">s</span><span class="muted">FPS</span><input id="fps" type="text" class="grow" onsubmit="clipSettings" /></div>
@@ -112,7 +124,39 @@
  <div class="edPanelTitle">Go cues</div>
  <div class="row"><select id="event" class="grow" onchange="pickEvent"></select></div>
  <div id="eventArgs"><div id="argTemplate" class="row"><span class="caption">Arg</span><input type="text" class="grow" /></div></div>
+ <div class="row"><span class="caption">Timing</span><select id="cueAnchor" class="grow"><option value="fixed" selected>Playhead</option><option value="marker">Marker</option><option value="rising">Crosses upward</option><option value="falling">Crosses downward</option><option value="either">Crosses either way</option></select></div>
+ <div class="row hint" title="Marker name or the value to cross on the chosen track. Offset is in seconds."><input class="grow" id="cueThreshold" type="text" placeholder="Marker or value"/><input class="grow" id="cueOffset" type="text" placeholder="Offset (s)"/></div>
+ <div class="row"><span class="caption">Crossing</span><select class="grow" id="cueTrack"></select></div>
  <div class="row"><input id="reverseCue" type="checkbox" /><span class="muted grow">Also in reverse</span><button id="updateCue" class="hint" title="Replace the selected cue, keeping its time" onclick="updateCue">Update</button><button id="addCue" onclick="addCue">+ Cue</button></div>
+</div>
+<div class="animPage animHidden" id="motionPage">
+ <div class="edPanelTitle">Viewport</div>
+ <div class="row"><button id="motionPath" class="hint" title="Show the focused target's world path" onclick="motionPath">Path</button><button id="motionGhost" class="hint" title="Show adjacent key poses" onclick="motionGhost">Onion</button><span class="grow muted" id="motionSpeed">0 u/s</span></div>
+ <div class="row hint" title="Track a local XYZ offset from the active target. Press Enter to apply."><span class="caption">Point</span><input id="pointX" type="text" class="grow" placeholder="X" onsubmit="motionPoint"/><input id="pointY" type="text" class="grow" placeholder="Y" onsubmit="motionPoint"/><input id="pointZ" type="text" class="grow" placeholder="Z" onsubmit="motionPoint"/></div>
+ <div class="edPanelTitle">Motion recipes</div>
+ <div class="row"><select id="recipe" class="grow"><option value="overshoot">Overshoot</option><option value="anticipation">Anticipation</option><option value="bounce">Bounce</option><option value="settle">Settle</option><option value="stagger">Stagger</option><option value="mirror">Mirror</option><option value="reverse">Reverse</option><option value="smooth">Smooth</option><option value="loop">Loop</option><option value="normalize">Normalize</option></select><button id="applyRecipe" class="primary" onclick="applyRecipe">Apply</button></div>
+ <div class="row"><span class="caption">Scope</span><select id="recipeScope" class="grow"><option value="track">Selected track</option><option value="range">Timeline selection</option><option value="all">Whole clip</option><option value="custom">Custom tracks</option></select></div>
+ <div class="row"><span class="caption">Tracks</span><input id="recipeTracks" class="grow" type="text" placeholder="Custom order, e.g. 0,2,1"/></div>
+ <div class="row hint" title="Optional fraction for follow-through or seconds per track for stagger"><span class="caption">Amount</span><input class="grow" type="text" id="recipeAmount" placeholder="0.15 or stagger 0.05 s"/></div>
+ <div class="edPanelTitle">Protect selection</div>
+ <div class="row"><button class="grow" id="protectTrack" data-kind="track" onclick="protectItem">Track</button><button class="grow" id="protectKey" data-kind="key" onclick="protectItem">Key</button><button class="grow" id="protectMarker" data-kind="marker" onclick="protectItem">Marker</button></div>
+ <div class="edPanelTitle">Stretch around marker</div>
+ <div class="row"><input type="text" class="grow" id="warpTime" placeholder="New time (s)"/><button class="hint" title="Stretch timing up to the nearest protected anchors" id="warpMarker" onclick="warpMarker">Retime</button></div>
+</div>
+<div class="animPage animHidden" id="reviewPage">
+ <div class="edPanelTitle">Session variations</div>
+ <div class="row"><input class="grow" id="variationName" type="text" placeholder="Name this version"/><button id="keepVariant" onclick="keepVariant">Keep</button></div>
+ <div class="row"><select class="grow" id="variationPicker"></select><button id="dropVariant" onclick="dropVariant">Discard</button></div>
+ <div class="row"><button class="grow" id="compareVariant" onclick="compareVariant">Compare</button><button class="grow" id="renderSheet" onclick="renderSheet">Contact sheet</button></div>
+ <div class="row"><input type="text" id="sheetTimes" class="grow" placeholder="Seconds, e.g. 0,0.4,0.8,1"/><input id="pairSheet" type="checkbox"/><span>Pair</span></div>
+ <div class="row"><input class="grow" id="acceptTracks" type="text" placeholder="All or tracks 0,2"/><button class="primary" id="acceptVariant" onclick="acceptVariant">Accept</button></div>
+ <kaiju-include src="animation_checks.go.html"/>
+</div>
+</div>
+<div id="reviewWindow" class="reviewWindow animHidden">
+ <div class="row"><span id="reviewTitle" class="grow">Animation review</span><button onclick="closeReview">Close</button></div>
+ <img id="reviewImage" src="square.png" class="animHidden"/>
+ <div id="reviewBody">Results</div>
 </div>
 </body>
 </html>

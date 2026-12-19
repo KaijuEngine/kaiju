@@ -32,6 +32,7 @@ type Clip struct {
 	Tracks   []Track  `json:"tracks,omitempty"`
 	Cues     []Cue    `json:"cues,omitempty"`
 	Markers  []Marker `json:"markers,omitempty"`
+	Checks   []Check  `json:"checks,omitempty"`
 }
 
 // Track owns one scalar channel. An empty target is the player entity.
@@ -44,6 +45,7 @@ type Track struct {
 	Axis      string `json:"axis,omitempty"`
 	Mode      string `json:"mode,omitempty"`
 	Keys      []Key  `json:"keys"`
+	Protected bool   `json:"protected,omitempty,omitzero"`
 }
 
 // Interpolation controls the outgoing segment. In and Out are derivatives
@@ -54,11 +56,13 @@ type Key struct {
 	Interpolation string  `json:"interpolation,omitempty"`
 	In            float64 `json:"in,omitempty,omitzero"`
 	Out           float64 `json:"out,omitempty,omitzero"`
+	Protected     bool    `json:"protected,omitempty,omitzero"`
 }
 
 type Marker struct {
-	Name string  `json:"name"`
-	Time float64 `json:"time"`
+	Name      string  `json:"name"`
+	Time      float64 `json:"time"`
+	Protected bool    `json:"protected,omitempty,omitzero"`
 }
 
 // Cue invokes an explicitly exposed component event on forward crossings.
@@ -71,6 +75,9 @@ type Cue struct {
 	Event     string            `json:"event"`
 	Args      []json.RawMessage `json:"args,omitempty"`
 	Reverse   bool              `json:"reverse,omitempty,omitzero"`
+	Marker    string            `json:"marker,omitempty"`
+	Crossing  *Crossing         `json:"crossing,omitempty"`
+	Offset    float64           `json:"offset,omitempty,omitzero"`
 }
 
 type Plan struct {
@@ -85,12 +92,17 @@ func (p *Plan) Clip() Clip { return p.clip.clone() }
 
 func (c Clip) clone() Clip {
 	c.Markers = slices.Clone(c.Markers)
+	c.Checks = slices.Clone(c.Checks)
 	c.Tracks = slices.Clone(c.Tracks)
 	for i, t := range c.Tracks {
 		c.Tracks[i].Keys = slices.Clone(t.Keys)
 	}
 	c.Cues = slices.Clone(c.Cues)
 	for i, q := range c.Cues {
+		if q.Crossing != nil {
+			x := *q.Crossing
+			c.Cues[i].Crossing = &x
+		}
 		c.Cues[i].Args = slices.Clone(q.Args)
 		for j, arg := range q.Args {
 			c.Cues[i].Args[j] = slices.Clone(arg)
@@ -123,6 +135,11 @@ var decodeOptions = jsonv2.JoinOptions(jsonv2.RejectUnknownMembers(true),
 			type wire Cue
 			q.Time = math.NaN()
 			return jsonv2.UnmarshalDecode(d, (*wire)(q))
+		}),
+		jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, x *Crossing) error {
+			type wire Crossing
+			x.Value = math.NaN()
+			return jsonv2.UnmarshalDecode(d, (*wire)(x))
 		}),
 	)))
 
@@ -194,12 +211,19 @@ func compile(c Clip) (*Plan, error) {
 			return nil, fmt.Errorf("tracks[%d]: %w", i, err)
 		}
 	}
-	names := make(map[string]bool)
+	names := make(map[string]float64)
 	for i, m := range c.Markers {
-		if !validName(m.Name) || names[m.Name] || !(m.Time >= 0 && m.Time <= c.Duration) {
+		_, used := names[m.Name]
+		if !validName(m.Name) || used || !(m.Time >= 0 && m.Time <= c.Duration) {
 			return nil, fmt.Errorf("markers[%d] requires a unique name and time within the clip", i)
 		}
-		names[m.Name] = true
+		names[m.Name] = m.Time
+	}
+	if err := validateChecks(&c); err != nil {
+		return nil, err
+	}
+	if err := p.resolveCues(&c, names, seen); err != nil {
+		return nil, err
 	}
 	for i := range c.Cues {
 		q := &c.Cues[i]

@@ -64,6 +64,7 @@ func (w *Workspace) refreshArguments(t *Target) {
 		}
 	}
 	w.el("reverseCue").UI.ToCheckbox().SetCheckedWithoutEvent(cue.Reverse)
+	w.loadAnchor(cue)
 	list := w.el("eventArgs")
 	for len(list.Children) < len(event.Args)+1 {
 		w.Doc.DuplicateElementWithoutApplyStyles(list.Children[0])
@@ -99,6 +100,10 @@ func (w *Workspace) recordCue(index int) {
 		}
 		q.Time = w.model.Clip().Cues[index].Time
 	}
+	if err := w.anchorCue(&q); err != nil {
+		w.fail(err)
+		return
+	}
 	rows := w.el("eventArgs").Children[1:]
 	if len(rows) != len(e.Args) {
 		return
@@ -123,6 +128,7 @@ func (w *Workspace) recordCue(index int) {
 		if index < 0 {
 			index = len(w.model.Clip().Cues) - 1
 		}
+		q = w.model.Clip().Cues[index]
 		w.inspector.cue = index
 		w.timeline.sel = timelineSelection{kind: "cue", index: index, from: q.Time, to: q.Time}
 		w.message(fmt.Sprintf("%s at %.4g s. Cues run only in Play.", q.Event, q.Time))

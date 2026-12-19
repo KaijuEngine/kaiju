@@ -252,8 +252,14 @@ func (w *Workspace) drawTimeline() {
 			var at float64
 			if kind == "cue" {
 				name, at = clip.Cues[i].Event, clip.Cues[i].Time
+				if clip.Cues[i].Marker != "" || clip.Cues[i].Crossing != nil {
+					name = "~ " + name
+				}
 			} else {
 				name, at = clip.Markers[i].Name, clip.Markers[i].Time
+				if clip.Markers[i].Protected {
+					name = "[P] " + name
+				}
 			}
 			x := t.x(at)
 			if x < c.left || x > c.right {
@@ -313,7 +319,15 @@ func (w *Workspace) drawTimeline() {
 		} else if l.child {
 			left += c.row * 3 / 2
 		}
-		c.text(left, cy, limit-left-2, l.name, 0xd9dfe7)
+		label := l.name
+		if !l.header() && t.view != "tlPoses" {
+			i := l.tracks[0]
+			label = fmt.Sprintf("%d  %s", i, label)
+			if clip.Tracks[i].Protected {
+				label = "[P] " + label
+			}
+		}
+		c.text(left, cy, limit-left-2, label, 0xd9dfe7)
 		if t.view == "tlCurves" {
 			continue
 		}
@@ -335,6 +349,9 @@ func (w *Workspace) drawTimeline() {
 					s.kind = "pose"
 				}
 				t.point(x, cy, s, col)
+				if k.Protected {
+					c.box(x-2, cy-2, 4, 4, 0x201c27)
+				}
 			}
 		}
 	}
@@ -414,6 +431,9 @@ func (w *Workspace) drawCurve() {
 			}
 		}
 		t.point(x, y, s, 0x83e0cc)
+		if k.Protected {
+			c.box(x-2, y-2, 4, 4, 0x201c27)
+		}
 	}
 }
 

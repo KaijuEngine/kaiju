@@ -63,9 +63,14 @@ func (g *TransformGizmo) setCursor(kind ToolState) {
 
 func (g *TransformGizmo) begin(f *gizmoFrame, h gizmoHandle, gesture, pivotEdit, duplicate bool) {
 	sel := g.stage.Manager()
+	// A preview can manipulate a bound target without a Stage selection.
+	up := matrix.Vec3Up()
+	if len(sel.Selection()) > 0 {
+		up = matrix.QuaternionFromEuler(sel.LastSelected().Transform.WorldRotation()).MultiplyVec3(up)
+	}
 	g.drag = gizmoDrag{handle: h, start: f.cursor, last: f.cursor, center: f.center, pivot: f.pivot,
 		gesture: gesture, pivotEdit: pivotEdit, duplicate: duplicate, bounds: sel.SelectionBounds(),
-		up: matrix.QuaternionFromEuler(sel.LastSelected().Transform.WorldRotation()).MultiplyVec3(matrix.Vec3Up())}
+		up: up}
 	if h.kind == ToolStateMove {
 		g.snap.begin(g.stage, f.pivot)
 	}

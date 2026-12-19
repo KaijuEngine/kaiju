@@ -238,6 +238,9 @@ func (w *Workspace) timelineRange(op string, offset, factor float64) {
 		change = animationdoc.Op{Op: s.kind, Index: s.index}
 		if s.kind == "cue" {
 			change.Cue = w.model.Clip().Cues[s.index]
+			if change.Cue.Marker != "" || change.Cue.Crossing != nil {
+				change.Cue.Offset += offset
+			}
 			change.Cue.Time += offset
 		} else {
 			change.Marker = w.model.Clip().Markers[s.index]

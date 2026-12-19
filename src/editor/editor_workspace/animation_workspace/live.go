@@ -7,13 +7,15 @@ import (
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/matrix"
 )
 
 func (w *Workspace) revision() string {
 	if w.model == nil {
 		return ""
 	}
-	return fmt.Sprintf("%q/%q/%s/%t/%q/%v", w.asset.ID, w.asset.Path, w.model.Revision(), w.Dirty(), w.owner, w.links)
+	return fmt.Sprintf("%q/%q/%s/%t/%q/%v/%d", w.asset.ID, w.asset.Path, w.model.Revision(), w.Dirty(), w.owner, w.links, w.model.Variants.Generation())
 }
 
 func (w *Workspace) Snapshot() (session.Args, error) {
@@ -24,11 +26,16 @@ func (w *Workspace) Snapshot() (session.Args, error) {
 	asset.Model = w.model.Clone()
 	links := maps.Clone(w.links)
 	delete(links, "")
-	return session.Args{"asset": asset, "revision": w.revision(), "owner": w.owner, "time": w.time, "playing": w.playing, "isolated": w.isolated, "autoKey": w.autoKey, "links": links, "loop": w.loop}, nil
+	slot := ""
+	if target := w.currentTarget(); target != nil {
+		slot = target.Slot
+	}
+	m := &w.preview.motion
+	return session.Args{"asset": asset, "revision": w.revision(), "owner": w.owner, "time": w.time, "playing": w.playing, "isolated": w.isolated, "autoKey": w.autoKey, "links": links, "loop": w.loop, "target": slot, "point": m.point, "pathVisible": m.path, "ghosts": m.ghosts}, nil
 }
 
 func (w *Workspace) CheckRevision(token string) error {
-	if w.timeline.drag.active || (w.preview.initialized && w.preview.gizmo.Busy()) {
+	if w.timeline.drag.active || w.preview.motion.drag.active || (w.preview.initialized && w.preview.gizmo.Busy()) {
 		return errors.New("finish editing the animation first")
 	}
 	if token != "" && token != w.revision() || token == "" && w.Dirty() {
@@ -38,6 +45,11 @@ func (w *Workspace) CheckRevision(token string) error {
 }
 
 func (w *Workspace) Publish(a authoring.AnimationAsset, options session.Args) {
+	if options["variationsOnly"] == true {
+		w.model.Variants = a.Model.Variants
+		w.refreshPending = true
+		return
+	}
 	if owner, _ := options["owner"].(string); owner != "" && owner != w.owner {
 		w.owner = owner
 		w.links = nil
@@ -59,6 +71,18 @@ func (w *Workspace) Publish(a authoring.AnimationAsset, options session.Args) {
 	}
 	w.autoKey, _ = options["autoKey"].(bool)
 	w.isolated, _ = options["isolated"].(bool)
+	if slot, ok := options["target"].(string); ok {
+		w.chooseTarget(animation.NormalizeTarget(slot))
+	}
+	if point, ok := options["point"].(matrix.Vec3); ok {
+		w.preview.motion.point = point
+	}
+	if path, ok := options["pathVisible"].(bool); ok {
+		w.preview.motion.path = path
+	}
+	if ghosts, ok := options["ghosts"].(bool); ok {
+		w.preview.motion.ghosts = ghosts
+	}
 	w.changed()
 }
 

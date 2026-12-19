@@ -9,6 +9,10 @@ Details to inspect its player, clip names and target assignments. The existing
 components still work. Upgrade older projects to an SDK with animation
 support before adding the new components.
 
+See [motion recipes and cue timing](animation_recipes.md),
+[motion paths](../editor/animation_paths.md) and
+[animation checks](animation_analysis.md) for the `animation.direction` capability.
+
 ### Edit a workspace clip through MCP or Lua
 
 Inspect `session` for `animation.workspace`. Attach to edit a live document or
@@ -37,7 +41,8 @@ Each patch is one undo step. A stale revision, locked channel or invalid
 edit rejects the patch. Inspect `current()` again before retrying. End a script
 with one of `preview`, `undo{revision=...}`, `redo{revision=...}` or `save`.
 Keep Stage edits in another script. A one-shot CLI session loses its preview
-when it exits. Use the same MCP session for follow-up edits.
+when it exits. Use the same MCP session for follow-up edits. For a private
+proposal, end with `variation` instead of publishing the working draft.
 
 Use `kaiju.describe("animation.patch")` to see the field schemas. Track and
 marker/cue indices **in operations** start at zero. Lua result arrays start at one.
@@ -82,6 +87,60 @@ return a.assign{owner="Display", id=saved.id, name="Rise"}
 
 For named slots, pass the same `links` table to `assign`. Assignment modifies
 the Stage document. Save the Stage before reopening the project.
+
+### Review a motion variation
+
+Run these scripts in separate requests on the same persistent session after
+previewing the Rise example. First make an editable overshoot in a private
+copy. No Stage, workspace or asset changes are published.
+
+```lua
+local a = kaiju.animation
+local d = a.patch{revision=a.current().revision, operations={
+    {op="recipe", recipe="overshoot", tracks={0}, amount=0.1}
+}}
+return a.variation{name="Pop", revision=d.revision}
+```
+
+Compare motion against the working clip with the same criteria. The first
+track exceeds the original height of two units, so the candidate should
+fail the following temporary check.
+
+```lua
+local a = kaiju.animation
+return a.compare{variation="Pop", checks={
+    {name="Ceiling", kind="max", property="position", axis="y", value=2}
+}}
+```
+
+Capture a paired sheet with MCP `capture` and
+`{"target":"animation","times":[0,0.5,0.76,1],"columns":4,"against":"Pop"}`.
+The baseline comes first, followed by the candidate at the corresponding
+fractions of its duration. Each candidate frame reports its pixel difference
+from its matching baseline frame. Use `variation` in place of `against` to
+render the private version alone. A sheet can contain up to 16 frames total.
+Supply a fixed `eye` and `lookAt` to override automatic framing.
+
+To hand the variation to the artist for review, run
+`local a=kaiju.animation return a.share{name="Pop",revision=a.current().revision}`.
+It appears in **Review**. Sharing leaves the current keys unchanged.
+Inspect names with `variations()`. Use `current{variation="Pop"}` to inspect a
+private candidate or `open{variation="Pop"}` to start editing a copy. Supply
+`shared=true` to use a workspace snapshot. Use `discard{name="Pop",revision=r}`
+to remove a private snapshot, or add `shared=true` for a workspace snapshot.
+
+For an approved change, use the two revisions returned by the reviewed
+comparison. This example accepts only the first candidate track.
+Omit `tracks` to replace the whole clip. Protected items are checked before
+the merge. An accepted change can be undone in one step.
+
+```lua
+local a = kaiju.animation
+local reviewed = kaiju.params()
+local d = a.accept{variation="Pop", revision=reviewed.revision,
+    candidateRevision=reviewed.candidateRevision, tracks={0}}
+return a.preview{revision=d.revision}
+```
 
 ### Try a turntable
 

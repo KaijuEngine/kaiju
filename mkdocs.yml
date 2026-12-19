@@ -15,6 +15,7 @@ nav:
   - Kaiju Editor:
     - Stage: editor/stage.md
     - Animation: editor/animation.md
+    - Motion paths and onion skins: editor/animation_paths.md
     - Content:
       - Content workspace: editor/content/workspace.md
       - Reference viewer: editor/content/reference_viewer.md
@@ -46,6 +47,8 @@ nav:
     - Verify UI scenarios: engine/ui_checks.md
     - UI proposals and protections: engine/ui_variations.md
     - Animate and test transforms: engine/automation_animation.md
+    - Motion recipes and cue timing: engine/animation_recipes.md
+    - Animation checks: engine/animation_analysis.md
     - MCP and gameplay testing: engine/automation_mcp.md
     - Build tags: engine/build_tags.md
     - Render targets and views: engine/render_targets.md

@@ -22,22 +22,27 @@ type State struct {
 }
 
 type Op struct {
-	Op       string           `json:"op"`
-	Track    int              `json:"track"`
-	Channel  animation.Track  `json:"channel"`
-	Key      animation.Key    `json:"key"`
-	Marker   animation.Marker `json:"marker"`
-	Cue      animation.Cue    `json:"cue"`
-	Index    int              `json:"index"`
-	State    State            `json:"state"`
-	From     float64          `json:"from"`
-	To       float64          `json:"to"`
-	Offset   float64          `json:"offset"`
-	Factor   float64          `json:"factor"`
-	Tracks   []int            `json:"tracks"`
-	Name     string           `json:"name"`
-	Duration float64          `json:"duration"`
-	FPS      float64          `json:"fps"`
+	Op        string           `json:"op"`
+	Track     int              `json:"track"`
+	Channel   animation.Track  `json:"channel"`
+	Key       animation.Key    `json:"key"`
+	Marker    animation.Marker `json:"marker"`
+	Cue       animation.Cue    `json:"cue"`
+	Index     int              `json:"index"`
+	State     State            `json:"state"`
+	From      float64          `json:"from"`
+	To        float64          `json:"to"`
+	Offset    float64          `json:"offset"`
+	Factor    float64          `json:"factor"`
+	Tracks    []int            `json:"tracks"`
+	Name      string           `json:"name"`
+	Duration  float64          `json:"duration"`
+	FPS       float64          `json:"fps"`
+	Recipe    string           `json:"recipe"`
+	Amount    float64          `json:"amount"`
+	Kind      string           `json:"kind"`
+	Protected bool             `json:"protected"`
+	Check     animation.Check  `json:"check"`
 }
 
 type snapshot struct {
@@ -50,9 +55,10 @@ type snapshot struct {
 }
 
 type Document struct {
-	history []snapshot
-	pos     int
-	saved   []byte
+	Variants Variants
+	history  []snapshot
+	pos      int
+	saved    []byte
 }
 
 // Large clips keep fewer undo steps. Every retained version also owns the
@@ -126,13 +132,13 @@ func (d *Document) Apply(ops ...Op) error {
 		}
 		// Duplication can multiply the draft repeatedly within a single
 		// transaction. Enforce runtime limits before expanding it again.
-		if o.Op == "duplicate" {
+		if o.Op == "duplicate" || o.Op == "recipe" {
 			count := 0
 			for _, track := range c.Tracks {
 				count += len(track.Keys)
 			}
 			if count > animation.MaxKeys || len(c.Cues) > animation.MaxCues || len(c.Markers) > 4096 {
-				return fmt.Errorf("edit %d: duplication exceeds clip limits", i+1)
+				return fmt.Errorf("edit %d: %s exceeds clip limits", i+1, o.Op)
 			}
 		}
 	}
@@ -140,7 +146,10 @@ func (d *Document) Apply(ops ...Op) error {
 	if err != nil {
 		return err
 	}
-	s := freeze(p, states)
+	return d.commit(freeze(p, states))
+}
+
+func (d *Document) commit(s snapshot) error {
 	if s.revision == d.Revision() {
 		return nil
 	}
@@ -165,6 +174,26 @@ func order(a, b animation.Key) int { return cmp.Compare(a.Time, b.Time) }
 
 func (o Op) apply(c *animation.Clip, states *[]State) error {
 	switch o.Op {
+	case "recipe":
+		return o.recipe(c, *states)
+	case "retime":
+		return o.retimeMarker(c, *states)
+	case "protect":
+		return o.protect(c, *states)
+	case "check", "removeCheck":
+		if o.Op == "check" && o.Index == -1 {
+			c.Checks = append(c.Checks, o.Check)
+			return nil
+		}
+		if o.Index < 0 || o.Index >= len(c.Checks) {
+			return fmt.Errorf("unknown check %d", o.Index)
+		}
+		if o.Op == "check" {
+			c.Checks[o.Index] = o.Check
+		} else {
+			c.Checks = slices.Delete(c.Checks, o.Index, o.Index+1)
+		}
+		return nil
 	case "settings":
 		if o.Name != "" {
 			c.Name = o.Name
@@ -184,7 +213,23 @@ func (o Op) apply(c *animation.Clip, states *[]State) error {
 		if o.Index < 0 || o.Index >= len(c.Markers) {
 			return fmt.Errorf("unknown marker %d", o.Index)
 		}
+		old := c.Markers[o.Index]
+		if old.Protected {
+			return fmt.Errorf("marker %q is protected", old.Name)
+		}
 		if o.Op == "marker" {
+			if old.Name != o.Marker.Name {
+				for i := range c.Cues {
+					if c.Cues[i].Marker == old.Name {
+						c.Cues[i].Marker = o.Marker.Name
+					}
+				}
+				for i := range c.Checks {
+					if c.Checks[i].Marker == old.Name {
+						c.Checks[i].Marker = o.Marker.Name
+					}
+				}
+			}
 			c.Markers[o.Index] = o.Marker
 		} else {
 			c.Markers = slices.Delete(c.Markers, o.Index, o.Index+1)
@@ -232,13 +277,22 @@ func (o Op) apply(c *animation.Clip, states *[]State) error {
 		return fmt.Errorf("track %d is locked", i)
 	}
 	t := &c.Tracks[i]
+	if t.Protected {
+		return fmt.Errorf("track %d is protected", i)
+	}
 	switch o.Op {
 	case "track":
+		if err := checkKeys(*t, o.Channel); err != nil {
+			return err
+		}
 		*t = o.Channel
 		t.Keys = slices.Clone(t.Keys)
 	case "key":
 		j := slices.IndexFunc(t.Keys, func(k animation.Key) bool { return same(k.Time, o.Key.Time) })
 		if j >= 0 {
+			if t.Keys[j].Protected {
+				return fmt.Errorf("key %d is protected", j)
+			}
 			t.Keys[j] = o.Key
 		} else {
 			t.Keys = append(t.Keys, o.Key)
@@ -249,12 +303,18 @@ func (o Op) apply(c *animation.Clip, states *[]State) error {
 		if j < 0 {
 			return fmt.Errorf("no key at %g", o.From)
 		}
+		if t.Keys[j].Protected {
+			return fmt.Errorf("key %d is protected", j)
+		}
 		t.Keys = slices.Delete(t.Keys, j, j+1)
 		if len(t.Keys) > 0 {
 			return nil
 		}
 		fallthrough
 	case "removeTrack":
+		if err := checkKeys(*t, animation.Track{}); err != nil {
+			return err
+		}
 		c.Tracks = slices.Delete(c.Tracks, i, i+1)
 		*states = slices.Delete(*states, i, i+1)
 	default:
@@ -300,6 +360,9 @@ func (o Op) retime(c *animation.Clip, states *[]State) error {
 			if (*states)[i].Locked {
 				return fmt.Errorf("track %d is locked", i)
 			}
+			if t.Protected || k.Protected {
+				return fmt.Errorf("track %d or its key at %g is protected", i, k.Time)
+			}
 			switch o.Op {
 			case "duplicate":
 				keys = append(keys, k)
@@ -321,11 +384,27 @@ func (o Op) retime(c *animation.Clip, states *[]State) error {
 		}
 	}
 	if o.Tracks == nil {
+		markers := map[string]bool{}
+		for _, m := range c.Markers {
+			if includes(m.Time) {
+				if m.Protected {
+					return fmt.Errorf("marker %q is protected", m.Name)
+				}
+				markers[m.Name] = true
+			}
+		}
 		if o.Op == "delete" {
-			c.Cues = slices.DeleteFunc(c.Cues, func(q animation.Cue) bool { return includes(q.Time) })
+			c.Cues = slices.DeleteFunc(c.Cues, func(q animation.Cue) bool { return markers[q.Marker] || !anchored(q) && includes(q.Time) })
 			c.Markers = slices.DeleteFunc(c.Markers, func(m animation.Marker) bool { return includes(m.Time) })
 		} else {
 			for i, q := range c.Cues {
+				if anchored(q) {
+					if o.Op == "duplicate" && markers[q.Marker] {
+						q.Marker += " copy"
+						c.Cues = append(c.Cues, q)
+					}
+					continue
+				}
 				if includes(q.Time) {
 					q.Time = shift(q.Time)
 					if o.Op == "duplicate" {

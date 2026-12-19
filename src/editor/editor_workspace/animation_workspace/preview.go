@@ -30,8 +30,10 @@ type previewNode struct {
 	tr      matrix.Transform
 	base    pose
 	visible bool
+	mesh    *rendering.Mesh
 }
 type previewScene struct {
+	motion                motionView
 	gizmo                 tools.TransformGizmo
 	initialized, isolated bool
 	nodes                 map[string]*previewNode
@@ -160,10 +162,15 @@ func (w *Workspace) assign() error {
 }
 
 func (p *previewScene) clear() {
+	p.hideGuides()
 	for _, f := range p.restore {
 		f()
 	}
 	p.nodes, p.restore, p.slots, p.pending = nil, nil, nil, nil
+}
+
+func (p *previewScene) hideGuides() {
+	p.motion.clear()
 	if p.initialized {
 		p.gizmo.Hide()
 		p.gizmo.ResetPivot()
@@ -175,6 +182,7 @@ func (w *Workspace) startPreview() {
 	v.SetViewportUI(w.el("view").UI)
 	v.Open()
 	p := &w.preview
+	p.motion.overlay.Initialize(w.Host, v)
 	if !p.initialized {
 		p.gizmo.Initialize(w.Host, v, w.ed.Settings())
 		p.initialized = true
@@ -183,6 +191,7 @@ func (w *Workspace) startPreview() {
 }
 func (w *Workspace) closePreview() {
 	w.preview.clear()
+	w.preview.motion.overlay.Close()
 	v := w.ed.StageView()
 	v.SetViewportUI(nil)
 	v.Close()
@@ -207,7 +216,7 @@ func (w *Workspace) buildPreview() {
 		if n := p.nodes[id]; n != nil {
 			return n
 		}
-		n := &previewNode{base: local(&e.Transform), visible: included[id]}
+		n := &previewNode{base: local(&e.Transform), visible: included[id], mesh: e.StageData.Mesh}
 		p.nodes[id] = n
 		n.tr.Initialize(w.Host.WorkGroup())
 		if e.Parent != nil {
@@ -235,6 +244,10 @@ func (w *Workspace) buildPreview() {
 
 func (w *Workspace) updatePreview() {
 	p := &w.preview
+	if w.review.visible {
+		p.hideGuides()
+		return
+	}
 	v := w.ed.StageView()
 	v.SyncStageViewport()
 	if p.nodes == nil || p.isolated != w.isolated {
@@ -257,9 +270,12 @@ func (w *Workspace) updatePreview() {
 	p.last = now
 	xy, size := v.ViewportCursorScreenPosition(&w.Host.Window.Cursor), v.ViewportSize()
 	active := xy[0] >= 0 && xy[1] >= 0 && xy[0] < size[0] && xy[1] < size[1] && !w.IsFocusedOnInput() && !w.UiMan.Group.HasRequests()
-	if !p.gizmo.Busy() && active && v.Camera().Update(w.Host, dt) {
+	if !p.gizmo.Busy() && !p.motion.drag.active && active && v.Camera().Update(w.Host, dt) {
 		active = false
 	}
+	// An arc click can seek to another pose. Sample that pose before
+	// solving the drag in parent space, including any keyed ancestors.
+	motionInput := w.updateMotion(active && !p.gizmo.Busy())
 	for _, n := range p.slots {
 		if n != nil {
 			n.base.set(&n.tr)
@@ -292,6 +308,11 @@ func (w *Workspace) updatePreview() {
 		mode = tools.ToolStateScale
 	}
 	t := &n.tr
+	if motionInput {
+		p.gizmo.Hide()
+		w.applyMotionDrag(target, t)
+		return
+	}
 	edit := p.gizmo.Update(mode, t.WorldPosition(), active)
 	if edit.Cancel || edit.Rotation.IsZero() {
 		return
@@ -319,8 +340,11 @@ func (w *Workspace) updatePreview() {
 	if !edit.Commit {
 		return
 	}
-	end := local(t)
-	before, after := []matrix.Vec3{p.start.p, p.start.r, p.start.s}, []matrix.Vec3{end.p, end.r, end.s}
+	w.commitPose(target, p.start, local(t), w.autoKey)
+}
+
+func (w *Workspace) commitPose(target Target, start, end pose, record bool) {
+	before, after := []matrix.Vec3{start.p, start.r, start.s}, []matrix.Vec3{end.p, end.r, end.s}
 	var ops []animationdoc.Op
 	for i, f := range target.Fields {
 		if i >= 9 {
@@ -330,13 +354,13 @@ func (w *Workspace) updatePreview() {
 		if math.Abs(float64(x-before[i/3][i%3])) < 1e-5 {
 			continue
 		}
-		if !w.autoKey {
+		if !record {
 			w.pendingValue(f, float64(x))
 			continue
 		}
 		o, err := w.keyOps(f, float64(x))
 		if err != nil {
-			w.fail(fmt.Errorf("gizmo: %w", err))
+			w.fail(fmt.Errorf("pose: %w", err))
 			return
 		}
 		ops = append(ops, o...)
