@@ -2,7 +2,9 @@ package rendering
 
 import (
 	"testing"
+	"unsafe"
 
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -141,5 +143,61 @@ func TestCameraPassEditsPreserveHistory(t *testing.T) {
 	}
 	if v.Lighting() != p || shadow != v.geometry.shadowRevision || temporal != v.options.temporalRevision {
 		t.Fatal("camera edit lost or invalidated world histories")
+	}
+}
+
+func TestStationaryAccumulationForRuntimeViews(t *testing.T) {
+	var u viewportShaderData
+	cam := cameras.NewStandardCamera(640, 360, 640, 360, matrix.Vec3{0, 0, 4})
+	cam.SetLookAt(matrix.Vec3Zero())
+	sky := SkyEnvironment{Exposure: 1}
+	run := func(name string, target *RenderTarget, configure func(*GPUDevice, *globalUniformBufferSet, *RenderViewOptions)) bool {
+		taa := &gpuTemporal{active: true, width: 640, height: 360}
+		state := &globalUniformBufferSet{temporal: taa}
+		state.mapped[0] = unsafe.Pointer(&u)
+		opts := RenderViewOptions{
+			Name:       name,
+			Target:     target,
+			TemporalAA: true,
+			Sky:        sky,
+		}
+		v := newRenderView(opts, 0)
+		g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{v: state}}
+		g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange = 1 << 30
+		if configure != nil {
+			configure(&g, state, &opts)
+			v = newRenderView(opts, 0)
+			g.globalUniforms[v] = state
+		}
+		if err := g.updateGlobalUniformBufferForView(newRenderViewFrame(v), cam, nil, LightsForRender{}, 0); err != nil {
+			t.Fatal(err)
+		}
+		return state.camera.accumulate
+	}
+	if !run(DefaultRenderViewName, nil, nil) {
+		t.Fatal("default swapchain view did not enable stationary accumulation")
+	}
+	target := newRenderTarget(RenderTargetOptions{Name: "pane", Width: 640, Height: 360}, nil)
+	if !run("pane", target, nil) {
+		t.Fatal("render target view did not enable stationary accumulation")
+	}
+	if run("pane", nil, nil) {
+		t.Fatal("non-default targetless view enabled stationary accumulation")
+	}
+	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, s *globalUniformBufferSet, _ *RenderViewOptions) {
+		s.temporal.push.raster = 320 | 180<<16
+	}) {
+		t.Fatal("upscaling view enabled stationary accumulation")
+	}
+	if run(DefaultRenderViewName, nil, func(g *GPUDevice, _ *globalUniformBufferSet, _ *RenderViewOptions) {
+		g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange = 1
+	}) {
+		t.Fatal("storage-constrained view enabled stationary accumulation")
+	}
+	if run(DefaultRenderViewName, nil, func(_ *GPUDevice, _ *globalUniformBufferSet, o *RenderViewOptions) {
+		o.Lighting.RayTracing.Enabled = true
+		o.Lighting.RayTracing.Debug = 1
+	}) {
+		t.Fatal("ray-tracing debug view enabled stationary accumulation")
 	}
 }
