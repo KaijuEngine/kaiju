@@ -97,11 +97,53 @@ func (group *Group) requestEvent(ui *UI, eType EventType) {
 	}
 }
 
+// focusedInputTargets records, per UI group, the input or text area
+// currently holding keyboard focus. Overlays run their own Manager, so
+// a focused field can live outside the editor's current workspace;
+// AnyInputFocused lets editor hotkey handling tell that apart.
+var focusedInputTargets sync.Map // map[*Group]weak.Pointer[UI]
+
+func trackFocusedInput(group *Group, ui *UI) {
+	if ui != nil && (ui.IsType(ElementTypeInput) || ui.IsType(ElementTypeTextArea)) {
+		focusedInputTargets.Store(group, weak.Make(ui))
+		return
+	}
+	focusedInputTargets.Delete(group)
+}
+
+// AnyInputFocused reports whether any UI manager has an input or text
+// area focused. Stale entries (destroyed or unfocused fields) are pruned.
+func AnyInputFocused() bool {
+	found := false
+	focusedInputTargets.Range(func(key, value any) bool {
+		target := value.(weak.Pointer[UI]).Value()
+		active := target != nil && target.IsActive()
+		if active {
+			switch target.Type() {
+			case ElementTypeInput:
+				active = target.ToInput().InputData().isActive
+			case ElementTypeTextArea:
+				active = target.ToTextArea().Data().isActive
+			default:
+				active = false
+			}
+		}
+		if !active {
+			focusedInputTargets.Delete(key)
+			return true
+		}
+		found = true
+		return false
+	})
+	return found
+}
+
 func (group *Group) setFocus(ui *UI) {
 	if group.focus != nil && group.focus != ui {
 		group.focus.ExecuteEvent(EventTypeMiss)
 	}
 	group.focus = ui
+	trackFocusedInput(group, ui)
 	if group.focus != nil {
 		group.focus.ExecuteEvent(EventTypeClick)
 	}

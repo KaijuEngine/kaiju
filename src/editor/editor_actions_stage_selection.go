@@ -98,7 +98,7 @@ func registerStageSelectionActions(ed *Editor, mustRegister editorActionRegistra
 		UndoPolicy:        editor_action.UndoPolicyNone,
 		Visible:           true,
 		RequiredWorkspace: stage_workspace.ID,
-	}, ed.actionCopySelection, ed.stageSelectionCanRun)
+	}, ed.actionCopySelection, ed.stageClipboardSelectionCanRun)
 	mustRegister(editor_action.Definition{
 		ID:          ActionStagePasteSelection,
 		Label:       "Paste Selection",

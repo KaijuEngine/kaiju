@@ -167,6 +167,9 @@ func (ed *Editor) BlurInterface() {
 }
 
 func (ed *Editor) IsInputFocused() bool {
+	if ui.AnyInputFocused() {
+		return true
+	}
 	if ed.globalInterfaces.menuBar.IsFocusedOnInput() {
 		return true
 	} else if ed.globalInterfaces.statusBar.IsFocusedOnInput() {

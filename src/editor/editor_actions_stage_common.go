@@ -33,6 +33,9 @@ func (ed *Editor) stageSelectionCanRun(ctx editor_action.Context, req editor_act
 }
 
 func (ed *Editor) stagePasteCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
+	if ctx.InputFocused {
+		return editor_action.Failure("text input is focused")
+	}
 	if can := ed.stageCanRun(ctx, req); !can.OK {
 		return can
 	}

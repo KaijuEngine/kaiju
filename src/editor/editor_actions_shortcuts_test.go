@@ -138,3 +138,28 @@ func TestSaveActionsDefaultBindingsAreWorkspaceScoped(t *testing.T) {
 		}
 	}
 }
+
+func TestStageClipboardActionsRejectFocusedInput(t *testing.T) {
+	stage := &stage_workspace.StageWorkspace{}
+	ed := &Editor{
+		activeWorkspaces: map[string]editor_workspace.Workspace{stage_workspace.ID: stage},
+		currentWorkspace: stage,
+	}
+	ed.initializeActions()
+	ctx := editor_action.Context{InputFocused: true}
+	for _, check := range []struct {
+		id     editor_action.ActionID
+		canRun func(editor_action.Context, editor_action.Request) editor_action.Result
+	}{
+		{ActionStageCopySelection, ed.stageClipboardSelectionCanRun},
+		{ActionStageCutSelection, ed.stageClipboardSelectionCanRun},
+		{ActionStagePasteSelection, ed.stagePasteCanRun},
+	} {
+		if result := check.canRun(ctx, editor_action.Request{ID: check.id}); result.OK {
+			t.Errorf("%s ran while a text input was focused", check.id)
+		}
+		if _, ok := ed.Actions().Registry().Definition(check.id); !ok {
+			t.Errorf("action %s was not registered", check.id)
+		}
+	}
+}
