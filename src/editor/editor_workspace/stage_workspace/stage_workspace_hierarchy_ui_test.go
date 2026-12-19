@@ -106,6 +106,101 @@ func TestHierarchyBulkRowsRespectUndoSearchAndSelection(t *testing.T) {
 	}
 }
 
+func TestHierarchyKeyboardLeftRightNavigation(t *testing.T) {
+	w, _ := newHierarchyWorkspace(t)
+	man, hui, host := w.stageView.Manager(), &w.hierarchyUI, w.Host
+	root := man.AddEntity("root", matrix.Vec3Zero())
+	parent := man.AddEntity("parent", matrix.Vec3Zero())
+	man.SetEntityParent(parent, root)
+	first := man.AddEntity("first", matrix.Vec3Zero())
+	man.SetEntityParent(first, parent)
+	second := man.AddEntity("second", matrix.Vec3Zero())
+	man.SetEntityParent(second, parent)
+	leaf := man.AddEntity("leaf", matrix.Vec3Zero())
+	rootRow, _ := hui.entityRow(root)
+	parentRow, _ := hui.entityRow(parent)
+	firstRow, _ := hui.entityRow(first)
+	leafRow, _ := hui.entityRow(leaf)
+	if rootRow == nil || parentRow == nil || firstRow == nil || leafRow == nil {
+		t.Fatal("hierarchy rows were not created")
+	}
+	press := func(key hid.KeyboardKey) bool {
+		host.Window.Keyboard.SetKeyDown(key)
+		handled := hui.updateKeyboardSelection()
+		host.Window.Keyboard.SetKeyUp(key)
+		return handled
+	}
+	expectSelected := func(want *editor_stage_manager.StageEntity) {
+		t.Helper()
+		if man.LastSelected() != want {
+			t.Fatalf("selected %v, want %v", man.LastSelected(), want)
+		}
+	}
+
+	// Left from a child goes to its parent, then collapses that parent,
+	// then goes to the parent's parent.
+	man.SelectEntity(first)
+	if !press(hid.KeyboardKeyLeft) {
+		t.Fatal("left from child was not handled")
+	}
+	expectSelected(parent)
+	if !press(hid.KeyboardKeyLeft) {
+		t.Fatal("left on expanded parent was not handled")
+	}
+	expectSelected(parent)
+	if parentRow.Attribute("data-collapsed") != "true" || firstRow.UI.IsActive() {
+		t.Fatal("left on expanded parent did not collapse it")
+	}
+	if !press(hid.KeyboardKeyLeft) {
+		t.Fatal("left on collapsed parent was not handled")
+	}
+	expectSelected(root)
+
+	// Right expands a collapsed row in place, then descends to its first
+	// child, and keeps descending through expanded parents.
+	if !press(hid.KeyboardKeyLeft) {
+		t.Fatal("left on expanded root was not handled")
+	}
+	if rootRow.Attribute("data-collapsed") != "true" {
+		t.Fatal("left on expanded root did not collapse it")
+	}
+	if !press(hid.KeyboardKeyRight) {
+		t.Fatal("right on collapsed root was not handled")
+	}
+	expectSelected(root)
+	if rootRow.Attribute("data-collapsed") == "true" {
+		t.Fatal("right on collapsed root did not expand it")
+	}
+	if !press(hid.KeyboardKeyRight) {
+		t.Fatal("right on expanded root was not handled")
+	}
+	expectSelected(parent)
+	// Parent was collapsed earlier, so the first right expands it in
+	// place; the next right descends to its first child.
+	if !press(hid.KeyboardKeyRight) {
+		t.Fatal("right on collapsed parent was not handled")
+	}
+	expectSelected(parent)
+	if parentRow.Attribute("data-collapsed") == "true" {
+		t.Fatal("right on collapsed parent did not expand it")
+	}
+	if !press(hid.KeyboardKeyRight) {
+		t.Fatal("right on expanded parent was not handled")
+	}
+	expectSelected(first)
+
+	// Leaves have no children or, at the stage root, no parent.
+	if press(hid.KeyboardKeyRight) {
+		t.Fatal("right on a leaf was handled")
+	}
+	expectSelected(first)
+	man.SelectEntity(leaf)
+	if press(hid.KeyboardKeyLeft) || press(hid.KeyboardKeyRight) {
+		t.Fatal("arrow keys on a top-level leaf were handled")
+	}
+	expectSelected(leaf)
+}
+
 func TestHierarchyPointerDrag(t *testing.T) {
 	w, editor := newHierarchyWorkspace(t)
 	man, hui, host := w.stageView.Manager(), &w.hierarchyUI, w.Host

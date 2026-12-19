@@ -364,6 +364,16 @@ func (hui *WorkspaceHierarchyUI) updateKeyboardSelection() bool {
 	if kb.HasModifier() {
 		return false
 	}
+	man := w.stageView.Manager()
+	if !man.HasSelection() {
+		return false
+	}
+	if kb.KeyDown(hid.KeyboardKeyLeft) {
+		return hui.navigateHierarchyLeft(man)
+	}
+	if kb.KeyDown(hid.KeyboardKeyRight) {
+		return hui.navigateHierarchyRight(man)
+	}
 	direction := 0
 	if kb.KeyDown(hid.KeyboardKeyUp) {
 		direction = -1
@@ -371,10 +381,6 @@ func (hui *WorkspaceHierarchyUI) updateKeyboardSelection() bool {
 		direction = 1
 	}
 	if direction == 0 {
-		return false
-	}
-	man := w.stageView.Manager()
-	if !man.HasSelection() {
 		return false
 	}
 	rows := hui.selectableHierarchyRows()
@@ -405,6 +411,103 @@ func (hui *WorkspaceHierarchyUI) updateKeyboardSelection() bool {
 	return true
 }
 
+// navigateHierarchyLeft collapses an expanded parent and keeps the
+// selection on it, or moves the selection to the parent when the selected
+// row is already collapsed or has no children to fold. A row with no parent
+// that is already collapsed (or a leaf) does nothing.
+func (hui *WorkspaceHierarchyUI) navigateHierarchyLeft(man *editor_stage_manager.StageManager) bool {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.navigateHierarchyLeft").End()
+	row := hui.selectedHierarchyRow(man)
+	if row == nil {
+		return false
+	}
+	if !hui.isSearching() && hui.hasHierarchyChildren(row) && row.Attribute("data-collapsed") != "true" {
+		hui.setHierarchyCollapsed(row, true)
+		return true
+	}
+	parent := hui.hierarchyParentRow(row)
+	if parent == nil || !hui.hierarchyRowSelectable(man, parent) {
+		return false
+	}
+	man.SelectEntityById(parent.Attribute("id"))
+	return true
+}
+
+// navigateHierarchyRight expands a collapsed parent and keeps the selection
+// on it, or moves the selection to its first selectable child when the
+// selected row is already expanded. A row with no children does nothing.
+func (hui *WorkspaceHierarchyUI) navigateHierarchyRight(man *editor_stage_manager.StageManager) bool {
+	defer tracing.NewRegion("WorkspaceHierarchyUI.navigateHierarchyRight").End()
+	row := hui.selectedHierarchyRow(man)
+	if row == nil {
+		return false
+	}
+	if !hui.isSearching() && hui.hasHierarchyChildren(row) && row.Attribute("data-collapsed") == "true" {
+		hui.setHierarchyCollapsed(row, false)
+		return true
+	}
+	for _, child := range hui.hierarchyChildRows(row) {
+		if hui.hierarchyRowSelectable(man, child) {
+			man.SelectEntityById(child.Attribute("id"))
+			return true
+		}
+	}
+	return false
+}
+
+func (hui *WorkspaceHierarchyUI) selectedHierarchyRow(man *editor_stage_manager.StageManager) *document.Element {
+	selected := man.LastSelected()
+	if selected == nil {
+		return nil
+	}
+	id := selected.StageData.Description.Id
+	for _, row := range hui.hierarchyRows() {
+		if row.Attribute("id") == id {
+			return row
+		}
+	}
+	return nil
+}
+
+func (hui *WorkspaceHierarchyUI) hierarchyParentRow(row *document.Element) *document.Element {
+	if row == nil {
+		return nil
+	}
+	parent := row.Parent.Value()
+	if parent == nil || parent == hui.entityList || !parent.HasClass("hierarchyEntry") {
+		return nil
+	}
+	return parent
+}
+
+func (hui *WorkspaceHierarchyUI) hierarchyChildRows(row *document.Element) []*document.Element {
+	if row == nil || len(row.Children) <= hierarchyEntryChildStart {
+		return nil
+	}
+	children := make([]*document.Element, 0, len(row.Children)-hierarchyEntryChildStart)
+	for i := hierarchyEntryChildStart; i < len(row.Children); i++ {
+		if child := row.Children[i]; child.HasClass("hierarchyEntry") {
+			children = append(children, child)
+		}
+	}
+	return children
+}
+
+// hierarchyRowSelectable reports whether the row can take the selection.
+// It mirrors selectableHierarchyRows so horizontal navigation never calls
+// SelectEntityById on a locked, deleted or hidden row, which would clear
+// the current selection and then fail to add the target.
+func (hui *WorkspaceHierarchyUI) hierarchyRowSelectable(man *editor_stage_manager.StageManager, row *document.Element) bool {
+	if row == nil || row.Attribute("id") == "" {
+		return false
+	}
+	entity, ok := man.EntityById(row.Attribute("id"))
+	if !ok || entity.IsDeleted() || entity.IsLocked() || !hui.hierarchyRowVisible(row) {
+		return false
+	}
+	return true
+}
+
 func (hui *WorkspaceHierarchyUI) selectableHierarchyRows() []*document.Element {
 	defer tracing.NewRegion("WorkspaceHierarchyUI.selectableHierarchyRows").End()
 	w := hui.workspace.Value()
@@ -415,11 +518,9 @@ func (hui *WorkspaceHierarchyUI) selectableHierarchyRows() []*document.Element {
 	rows := hui.hierarchyRows()
 	selectable := make([]*document.Element, 0, len(rows))
 	for _, row := range rows {
-		entity, ok := man.EntityById(row.Attribute("id"))
-		if !ok || entity.IsDeleted() || entity.IsLocked() || !hui.hierarchyRowVisible(row) {
-			continue
+		if hui.hierarchyRowSelectable(man, row) {
+			selectable = append(selectable, row)
 		}
-		selectable = append(selectable, row)
 	}
 	return selectable
 }
