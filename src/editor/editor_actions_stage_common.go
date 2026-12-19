@@ -32,6 +32,19 @@ func (ed *Editor) stageSelectionCanRun(ctx editor_action.Context, req editor_act
 	return editor_action.Success("")
 }
 
+func (ed *Editor) stagePasteCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
+	if can := ed.stageCanRun(ctx, req); !can.OK {
+		return can
+	}
+	if ed.host == nil {
+		return editor_action.Failure("editor window is not available")
+	}
+	if !ed.stageView.Manager().HasStageClipboardPayload(ed.host.Window.ClipboardContents()) {
+		return editor_action.Failure("clipboard does not contain a stage selection")
+	}
+	return editor_action.Success("")
+}
+
 func (ed *Editor) stageSingleSelectionCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
 	if can := ed.stageCanRun(ctx, req); !can.OK {
 		return can

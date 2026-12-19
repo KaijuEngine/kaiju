@@ -97,6 +97,7 @@ var (
 	procOpenClipboard              = user32.NewProc("OpenClipboard")
 	procCloseClipboard             = user32.NewProc("CloseClipboard")
 	procEmptyClipboard             = user32.NewProc("EmptyClipboard")
+	procGetClipboardOwner          = user32.NewProc("GetClipboardOwner")
 	procGetClipboardData           = user32.NewProc("GetClipboardData")
 	procSetClipboardData           = user32.NewProc("SetClipboardData")
 	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
@@ -1226,14 +1227,25 @@ func (s *Window) CopyToClipboard(text string) {
 	if hGlobal == 0 {
 		return
 	}
-	if ok, _, _ := procEmptyClipboard.Call(); ok == 0 {
-		procGlobalFree.Call(hGlobal)
-		return
+	// Skip EmptyClipboard when this window already owns the clipboard.
+	// The only format we ever set is CF_UNICODETEXT, so SetClipboardData
+	// replaces it in place. EmptyClipboard can block for seconds while
+	// clipboard viewers release the previous contents.
+	if !clipboardOwnedBy(s.hwnd) {
+		if ok, _, _ := procEmptyClipboard.Call(); ok == 0 {
+			procGlobalFree.Call(hGlobal)
+			return
+		}
 	}
 	if r, _, _ := procSetClipboardData.Call(cfUnicodeText, hGlobal); r == 0 {
 		// The clipboard takes ownership only on success.
 		procGlobalFree.Call(hGlobal)
 	}
+}
+
+func clipboardOwnedBy(hwnd uintptr) bool {
+	r, _, _ := procGetClipboardOwner.Call()
+	return r == hwnd
 }
 
 func newClipboardText(text string) uintptr {

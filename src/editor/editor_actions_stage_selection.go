@@ -20,6 +20,8 @@ const (
 	ActionStageClearSelection   editor_action.ActionID = "stage.clearSelection"
 	ActionStageSelectByID       editor_action.ActionID = "stage.selectById"
 	ActionStageDeleteSelection  editor_action.ActionID = "stage.deleteSelection"
+	ActionStageCopySelection    editor_action.ActionID = "stage.copySelection"
+	ActionStagePasteSelection   editor_action.ActionID = "stage.pasteSelection"
 	ActionStageDuplicate        editor_action.ActionID = "stage.duplicateSelection"
 	ActionStageRemoveFromParent editor_action.ActionID = "stage.removeFromParent"
 )
@@ -82,6 +84,36 @@ func registerStageSelectionActions(ed *Editor, mustRegister editorActionRegistra
 		RequiredWorkspace: stage_workspace.ID,
 	}, ed.actionDeleteSelection, ed.stageSelectionCanRun)
 	mustRegister(editor_action.Definition{
+		ID:          ActionStageCopySelection,
+		Label:       "Copy Selection",
+		Description: "Copies selected stage entities to the clipboard.",
+		Category:    "Stage",
+		Tags:        []string{"copy", "clipboard", "selection"},
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action:  ActionStageCopySelection,
+			Enabled: true,
+			Chord:   editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyC)}, CtrlOrMeta: true},
+		}},
+		UndoPolicy:        editor_action.UndoPolicyNone,
+		Visible:           true,
+		RequiredWorkspace: stage_workspace.ID,
+	}, ed.actionCopySelection, ed.stageSelectionCanRun)
+	mustRegister(editor_action.Definition{
+		ID:          ActionStagePasteSelection,
+		Label:       "Paste Selection",
+		Description: "Pastes stage entities copied from the clipboard.",
+		Category:    "Stage",
+		Tags:        []string{"paste", "clipboard", "selection"},
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action:  ActionStagePasteSelection,
+			Enabled: true,
+			Chord:   editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyV)}, CtrlOrMeta: true},
+		}},
+		UndoPolicy:        editor_action.UndoPolicyManaged,
+		Visible:           true,
+		RequiredWorkspace: stage_workspace.ID,
+	}, ed.actionPasteSelection, ed.stagePasteCanRun)
+	mustRegister(editor_action.Definition{
 		ID:          ActionStageDuplicate,
 		Label:       "Duplicate Selection",
 		Description: "Duplicates selected stage entities.",
@@ -143,6 +175,31 @@ func (ed *Editor) actionDeleteSelection(editor_action.Context, editor_action.Req
 	man.DestroySelected()
 	result := stageSelectionResult("selection deleted", man.Selection())
 	result.AffectedEntityIDs = before
+	return result
+}
+
+func (ed *Editor) actionCopySelection(editor_action.Context, editor_action.Request) editor_action.Result {
+	if ed.host == nil {
+		return editor_action.Failure("editor window is not available")
+	}
+	text, err := ed.stageView.Manager().SerializeSelection()
+	if err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	ed.host.Window.CopyToClipboard(text)
+	return stageSelectionResult("selection copied", ed.stageView.Manager().Selection())
+}
+
+func (ed *Editor) actionPasteSelection(editor_action.Context, editor_action.Request) editor_action.Result {
+	if ed.host == nil {
+		return editor_action.Failure("editor window is not available")
+	}
+	pasted, err := ed.stageView.PasteSelection(ed.host.Window.ClipboardContents(), &ed.project)
+	if err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	result := stageSelectionResult("selection pasted", ed.stageView.Manager().Selection())
+	result.AffectedEntityIDs = stageEntityIDs(pasted)
 	return result
 }
 

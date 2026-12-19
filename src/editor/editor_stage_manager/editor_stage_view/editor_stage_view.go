@@ -375,6 +375,21 @@ func (v *StageView) DuplicateSelected(proj *project.Project) {
 	}
 	v.manager.DuplicateSelected(proj)
 	// The new selection is the duplicated entities
+	v.attachSelectionBindings()
+}
+
+// PasteSelection imports clipboard text as new stage entities and
+// re-attaches their data bindings, like DuplicateSelected.
+func (v *StageView) PasteSelection(text string, proj *project.Project) ([]*editor_stage_manager.StageEntity, error) {
+	pasted, err := v.manager.PasteFromClipboardText(text, proj)
+	if err != nil {
+		return nil, err
+	}
+	v.attachSelectionBindings()
+	return pasted, nil
+}
+
+func (v *StageView) attachSelectionBindings() {
 	weakHost := weak.Make(v.host)
 	var callAttachments func(e *editor_stage_manager.StageEntity)
 	callAttachments = func(e *editor_stage_manager.StageEntity) {
