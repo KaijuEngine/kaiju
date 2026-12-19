@@ -136,3 +136,34 @@ func TestStageClipboardSerializeEmptySelection(t *testing.T) {
 		t.Fatal("SerializeSelection with no selection succeeded, want error")
 	}
 }
+
+func TestStageClipboardCutRemovesSelectionAndPasteRestoresIt(t *testing.T) {
+	m, p := newClipboardTestManager(t)
+	parent := m.AddEntityWithId("parent", "Parent", matrix.NewVec3(1, 2, 3))
+	child := m.AddEntityWithId("child", "Child", matrix.NewVec3(4, 5, 6))
+	m.SetEntityParent(child, parent)
+	m.SelectEntity(parent)
+	text, err := m.SerializeSelection()
+	if err != nil {
+		t.Fatalf("SerializeSelection: %v", err)
+	}
+	// Cut = serialize, then destroy. The clipboard payload must survive
+	// the destruction and paste back as fresh entities.
+	m.DestroySelected()
+	if len(m.List()) != 0 {
+		t.Fatalf("entities after cut = %d, want 0", len(m.List()))
+	}
+	pasted, err := m.PasteFromClipboardText(text, p)
+	if err != nil {
+		t.Fatalf("paste after cut: %v", err)
+	}
+	if len(pasted) != 1 || pasted[0].StageData.Description.Id == parent.StageData.Description.Id {
+		t.Fatalf("pasted roots = %v, want one fresh entity", pasted)
+	}
+	if pasted[0].Transform.Position() != parent.Transform.Position() || len(pasted[0].Children) != 1 {
+		t.Fatal("pasted entity did not restore position and child")
+	}
+	if len(m.List()) != 2 {
+		t.Fatalf("entities after paste = %d, want 2", len(m.List()))
+	}
+}

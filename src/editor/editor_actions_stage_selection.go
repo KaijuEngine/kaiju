@@ -22,6 +22,7 @@ const (
 	ActionStageDeleteSelection  editor_action.ActionID = "stage.deleteSelection"
 	ActionStageCopySelection    editor_action.ActionID = "stage.copySelection"
 	ActionStagePasteSelection   editor_action.ActionID = "stage.pasteSelection"
+	ActionStageCutSelection     editor_action.ActionID = "stage.cutSelection"
 	ActionStageDuplicate        editor_action.ActionID = "stage.duplicateSelection"
 	ActionStageRemoveFromParent editor_action.ActionID = "stage.removeFromParent"
 )
@@ -114,6 +115,21 @@ func registerStageSelectionActions(ed *Editor, mustRegister editorActionRegistra
 		RequiredWorkspace: stage_workspace.ID,
 	}, ed.actionPasteSelection, ed.stagePasteCanRun)
 	mustRegister(editor_action.Definition{
+		ID:          ActionStageCutSelection,
+		Label:       "Cut Selection",
+		Description: "Cuts selected stage entities to the clipboard.",
+		Category:    "Stage",
+		Tags:        []string{"cut", "clipboard", "selection"},
+		DefaultBindings: []editor_action.ActionBinding{{
+			Action:  ActionStageCutSelection,
+			Enabled: true,
+			Chord:   editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyX)}, CtrlOrMeta: true},
+		}},
+		UndoPolicy:        editor_action.UndoPolicyManaged,
+		Visible:           true,
+		RequiredWorkspace: stage_workspace.ID,
+	}, ed.actionCutSelection, ed.stageClipboardSelectionCanRun)
+	mustRegister(editor_action.Definition{
 		ID:          ActionStageDuplicate,
 		Label:       "Duplicate Selection",
 		Description: "Duplicates selected stage entities.",
@@ -200,6 +216,24 @@ func (ed *Editor) actionPasteSelection(editor_action.Context, editor_action.Requ
 	}
 	result := stageSelectionResult("selection pasted", ed.stageView.Manager().Selection())
 	result.AffectedEntityIDs = stageEntityIDs(pasted)
+	return result
+}
+
+func (ed *Editor) actionCutSelection(editor_action.Context, editor_action.Request) editor_action.Result {
+	if ed.host == nil {
+		return editor_action.Failure("editor window is not available")
+	}
+	man := ed.stageView.Manager()
+	// Serialize before destroying: a failed copy must not delete anything.
+	text, err := man.SerializeSelection()
+	if err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	ed.host.Window.CopyToClipboard(text)
+	before := stageEntityIDs(man.Selection())
+	man.DestroySelected()
+	result := stageSelectionResult("selection cut", man.Selection())
+	result.AffectedEntityIDs = before
 	return result
 }
 

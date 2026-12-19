@@ -91,6 +91,7 @@ func TestStageViewActionsDefaultBindings(t *testing.T) {
 		{ActionStageWireframeScale, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyR)}, Alt: true}},
 		{ActionStageCopySelection, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyC)}, CtrlOrMeta: true}},
 		{ActionStagePasteSelection, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyV)}, CtrlOrMeta: true}},
+		{ActionStageCutSelection, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyX)}, CtrlOrMeta: true}},
 		{ActionStageCreateTemplate, editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyT)}, CtrlOrMeta: true}},
 	}
 	for _, check := range checks {

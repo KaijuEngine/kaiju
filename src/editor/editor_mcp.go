@@ -586,7 +586,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		ActionStageSpawnReference, ActionStageCheckReferences,
 		ActionStageFitBox,
 		ActionStageSpawnCube, ActionStageSpawnSphere, ActionStageSpawnPlane, ActionStageSpawnCapsule, ActionStageSpawnCylinder, ActionStageSpawnCone, ActionStageSpawnArrow,
-		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageCopySelection, ActionStagePasteSelection, ActionStageRemoveFromParent,
+		ActionStageSelectAll, ActionStageClearSelection, ActionStageSelectByID, ActionStageDeleteSelection, ActionStageDuplicate, ActionStageCopySelection, ActionStagePasteSelection, ActionStageCutSelection, ActionStageRemoveFromParent,
 		ActionStageToggleViewportLayout, ActionStageToggleContentPanel, ActionStageToggleHierarchyPanel, ActionStageToggleDetailsPanel,
 		ActionStageRenameActor, ActionStageFocusSelection, ActionStageAlignWithView, ActionStageTransformMove, ActionStageTransformRotate, ActionStageTransformScale,
 		ActionStageWireframeMove, ActionStageWireframeRotate, ActionStageWireframeScale:

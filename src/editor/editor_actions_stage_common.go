@@ -45,6 +45,16 @@ func (ed *Editor) stagePasteCanRun(ctx editor_action.Context, req editor_action.
 	return editor_action.Success("")
 }
 
+// stageClipboardSelectionCanRun requires a selection and no focused
+// text input, so stage copy/cut never steal Ctrl/Cmd+C or Ctrl/Cmd+X
+// from a field being edited.
+func (ed *Editor) stageClipboardSelectionCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
+	if ctx.InputFocused {
+		return editor_action.Failure("text input is focused")
+	}
+	return ed.stageSelectionCanRun(ctx, req)
+}
+
 func (ed *Editor) stageSingleSelectionCanRun(ctx editor_action.Context, req editor_action.Request) editor_action.Result {
 	if can := ed.stageCanRun(ctx, req); !can.OK {
 		return can
