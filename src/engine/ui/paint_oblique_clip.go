@@ -18,7 +18,7 @@ func (u *UI) obliqueAncestorClip() *paintClip {
 		if !cx && !cy {
 			continue
 		}
-		m := p.Base().paintBoxModel()
+		m := p.Base().childClipModel()
 		if (m[1] == 0 && m[4] == 0) || (m[0] == 0 && m[5] == 0) {
 			continue
 		}

@@ -1165,6 +1165,14 @@ func uiCleanDiag(root *UI, tree []*UI, iterations int, elapsed time.Duration, st
 		"elapsedMs", elapsed.Milliseconds(), "treeSize", len(tree), "dirtyEvents", len(srcs))
 }
 
+func (ui *UI) childScissor() matrix.Vec4 {
+	clip := ui.selfScissor()
+	if ui.IsType(ElementTypeInput) && ui.ToPanel().Overflow() != OverflowVisible {
+		clip = intersectClips(clip, ui.ToInput().contentBounds())
+	}
+	return clip
+}
+
 func (ui *UI) GenerateScissor() {
 	pos := ui.entity.Transform.WorldPosition()
 	size := ui.layout.PixelSize()
@@ -1191,11 +1199,12 @@ func (ui *UI) GenerateScissor() {
 			}
 			p = next
 		}
-		ps := p.selfScissor()
-		bounds.SetX(max(bounds.X(), ps.X()))
-		bounds.SetY(max(bounds.Y(), ps.Y()))
-		bounds.SetZ(min(bounds.Z(), ps.Z()))
-		bounds.SetW(min(bounds.W(), ps.W()))
+		if ui.IsType(ElementTypeLabel) && p.IsType(ElementTypeInput) {
+			// The shifted label can draw past its own layout width.
+			bounds = p.childScissor()
+		} else {
+			bounds = intersectClips(bounds, p.childScissor())
+		}
 	}
 	ui.setScissor(bounds)
 }

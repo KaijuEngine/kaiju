@@ -220,6 +220,17 @@ func (input *Input) onLayoutUpdating() {
 	}
 }
 
+// contentBounds is the stationary viewport for the scrolling text and editing
+// decorations, in world coordinates before CSS transforms.
+func (input *Input) contentBounds() matrix.Vec4 {
+	pos, size := input.entity.Transform.WorldPosition(), input.layout.PixelSize()
+	inset := input.layout.Border().Add(input.layout.Padding())
+	content := input.layout.ContentSize()
+	left := pos.X() - size.X()/2 + inset.Left()
+	top := pos.Y() + size.Y()/2 - inset.Top()
+	return matrix.Vec4{left, top - max(0, content.Y()), left + max(0, content.X()), top}
+}
+
 func (input *Input) centeredContentY(height float32) float32 {
 	return input.layout.Padding().Top() + (input.layout.ContentSize().Height()-height)*0.5
 }

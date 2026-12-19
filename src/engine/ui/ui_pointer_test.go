@@ -545,6 +545,46 @@ func TestShowingFormKeepsUnfocusedCaretsHidden(t *testing.T) {
 	}
 }
 
+func TestInputClipsToContentBox(t *testing.T) {
+	sc := newPointerScene(t, false)
+	field := sc.elems["inputA"]
+	input := field.ToInput()
+	field.layout.SetPadding(7, 2, 11, 4)
+	field.layout.SetBorder(1, 2, 3, 1)
+	sc.step(nil)
+
+	pos, size := field.entity.Transform.WorldPosition(), field.layout.PixelSize()
+	left, top := pos.X()-size.X()/2, pos.Y()+size.Y()/2
+	want := matrix.Vec4{left + 8, top - size.Y() + 5, left + size.X() - 14, top - 4}
+	for name, child := range map[string]*UI{
+		"text":        input.Label().Base(),
+		"placeholder": input.Placeholder().Base(),
+		"selection":   input.InputData().highlight.Base(),
+		"caret":       input.Cursor().Base(),
+	} {
+		if got := sc.man.paintSpace(child).clip; !matrix.Vec4Approx(got, want) {
+			t.Errorf("%s clip = %v, want %v", name, got, want)
+		}
+	}
+	// The label moves when scrolling, but the text viewport stays put.
+	input.SetText("a long value")
+	input.InputData().labelShift = -30
+	field.SetDirty(DirtyTypeLayout)
+	sc.step(nil)
+	if got := input.Label().Base().selfScissor(); !matrix.Vec4Approx(got, want) {
+		t.Errorf("scrolled label scissor = %v, want %v", got, want)
+	}
+	field.ToPanel().EnableCSSPaint()
+	padding := matrix.Vec2{left + 3, pos.Y()}
+	if !field.PaintContainsPoint(padding) || input.Label().Base().PaintContainsPoint(padding) {
+		t.Error("input lost its clickable padding")
+	}
+	field.ToPanel().SetOverflow(OverflowVisible)
+	if !input.Label().Base().PaintContainsPoint(padding) {
+		t.Error("explicit visible overflow still clips the shifted label")
+	}
+}
+
 func TestCaretPlacedOnPressFrame(t *testing.T) {
 	sc := newPointerScene(t, false)
 	input := sc.elems["inputA"].ToInput()

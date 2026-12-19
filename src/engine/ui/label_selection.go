@@ -479,7 +479,7 @@ func labelInstanceRange(text string, runeStart, runeEnd int) (int, int) {
 func (label *Label) selectionScissor() matrix.Vec4 {
 	s := label.Base().selfScissor()
 	if label.entity.Parent != nil {
-		s = FirstOnEntity(label.entity.Parent).selfScissor()
+		s = FirstOnEntity(label.entity.Parent).childScissor()
 	}
 	return s
 }

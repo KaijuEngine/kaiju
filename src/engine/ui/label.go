@@ -755,11 +755,7 @@ func (label *Label) SetText(text string) {
 }
 
 func (label *Label) setLabelScissors() {
-	s := label.Base().selfScissor()
-	if label.entity.Parent != nil {
-		p := FirstOnEntity(label.entity.Parent)
-		s = p.selfScissor()
-	}
+	s := label.selectionScissor()
 	ld := label.LabelData()
 	for i := 0; i < len(ld.runeDrawings); i++ {
 		ld.runeDrawings[i].ShaderData.(*rendering.TextShaderData).Scissor = s

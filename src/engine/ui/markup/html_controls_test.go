@@ -10,6 +10,32 @@ import (
 	"kaijuengine.com/platform/windowing"
 )
 
+func TestInputOverflow(t *testing.T) {
+	for _, doctype := range []string{"", "<!DOCTYPE html>"} {
+		scene, _ := newSettledStyleScene(t, doctype+`
+			<input id="box" value="C:/projects/example/build/lua-check/demo.lua">
+			<input id="password" type="password">
+			<input id="visible" type="text" style="overflow: visible">
+			<input id="checkbox" type="checkbox">
+			<input id="range" type="range">`, "input { width: 100px; height: 24px; }")
+		for id, want := range map[string]ui.Overflow{
+			"box":      ui.OverflowHidden,
+			"password": ui.OverflowHidden,
+			"visible":  ui.OverflowVisible,
+			"checkbox": ui.OverflowVisible,
+			"range":    ui.OverflowVisible,
+		} {
+			el, ok := scene.doc.GetElementById(id)
+			if !ok {
+				t.Fatalf("missing #%s", id)
+			}
+			if got := el.UIPanel.Overflow(); got != want {
+				t.Errorf("doctype %q: #%s overflow = %v, want %v", doctype, id, got, want)
+			}
+		}
+	}
+}
+
 func TestButtonClickDestroysDocument(t *testing.T) {
 	host := engine.NewHost("cancel overlay", nil, assets.NewMockDB(nil))
 	host.Window = &windowing.Window{}

@@ -119,7 +119,7 @@ func (c *HUDCheck) Add(path string, l *Label) {
 		if !cx && !cy || clipped {
 			continue
 		}
-		pm := p.Base().PaintModel()
+		pm := p.Base().childClipModel()
 		for _, pt := range corners {
 			x, y, ok := localPaintPoint(pm, pt)
 			if !ok || cx && matrix.Abs(x) > .5001 || cy && matrix.Abs(y) > .5001 {

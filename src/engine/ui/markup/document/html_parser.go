@@ -410,12 +410,14 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 				cb.SetRadio(strings.EqualFold(e.Attribute("type"), "radio"))
 				cb.SetCheckedWithoutEvent(e.HasAttribute("checked"))
 				cb.SetDisabled(e.HasAttribute("disabled"))
+				panel.SetOverflow(ui.OverflowVisible)
 			case htmlInputTypeSlider:
 				slider := panel.Base().ToSlider()
 				slider.Init()
 				panel.DontFitContent()
 				slider.SetValueWithoutEvent(e.sliderInitialValue())
 				slider.SetDisabled(e.HasAttribute("disabled"))
+				panel.SetOverflow(ui.OverflowVisible)
 			case htmlInputTypeNumber:
 				initTextInput(ui.InputTypeNumber)
 			case htmlInputTypeEmail:
@@ -429,7 +431,6 @@ func (d *Document) createUIElement(uiMan *ui.Manager, e *Element, parent *ui.Pan
 			default:
 				initTextInput(ui.InputTypeText)
 			}
-			panel.SetOverflow(ui.OverflowVisible)
 		} else if e.IsTextArea() {
 			textarea := panel.Base().ToTextArea()
 			textarea.Init(e.Attribute("placeholder"))

@@ -182,7 +182,7 @@ func clipToPaintBox(clip matrix.Vec4, p *Panel) matrix.Vec4 {
 	if !clipX && !clipY {
 		return clip
 	}
-	model := p.Base().paintBoxModel()
+	model := p.Base().childClipModel()
 	if model[0] == 0 && model[5] == 0 {
 		clipX, clipY = clipY, clipX
 		model[0], model[5] = model[4], model[1]

@@ -227,6 +227,18 @@ func (u *UI) paintBoxModel() matrix.Mat4 {
 	return u.applyPaintTransform(m)
 }
 
+// childClipModel keeps the input's own paint and hit box at full size.
+func (u *UI) childClipModel() matrix.Mat4 {
+	if !u.IsType(ElementTypeInput) {
+		return u.paintBoxModel()
+	}
+	b := u.ToInput().contentBounds()
+	m := matrix.Mat4Identity()
+	m[0], m[5] = b[2]-b[0], b[3]-b[1]
+	m[12], m[13] = (b[0]+b[2])/2, (b[1]+b[3])/2
+	return u.applyPaintTransform(m)
+}
+
 func (u *UI) PaintModel() matrix.Mat4 { return u.paintBoxModel() }
 func (p *Panel) PaintTransform() (matrix.Vec2, matrix.Vec2) {
 	if s := p.paintState(false); s != nil {
@@ -287,7 +299,7 @@ func (u *UI) PaintContainsPoint(point matrix.Vec2) bool {
 		if !cx && !cy {
 			continue
 		}
-		x, y, ok = localPaintPoint(panel.Base().paintBoxModel(), point)
+		x, y, ok = localPaintPoint(panel.Base().childClipModel(), point)
 		if !ok || cx && math.Abs(float64(x)) > .5 || cy && math.Abs(float64(y)) > .5 {
 			return false
 		}
