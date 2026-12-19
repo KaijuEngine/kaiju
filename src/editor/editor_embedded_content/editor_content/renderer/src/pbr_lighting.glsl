@@ -11,13 +11,6 @@ vec3 pbrSafeNormalize(vec3 value, vec3 fallback) {
 	return value * inversesqrt(len2);
 }
 
-vec3 pbrSrgbToLinear(vec3 color) {
-	color = max(color, vec3(0.0));
-	// Base color and emission use sRGB bytes in UNORM textures.
-	return mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92,
-		lessThanEqual(color, vec3(0.04045)));
-}
-
 // Cosine-weighted mean radiance of the two linear sky gradients. The odd
 // component integrates to y/3. Fit the even component at the poles and
 // horizon so the weights stay positive and sum to one for every normal.

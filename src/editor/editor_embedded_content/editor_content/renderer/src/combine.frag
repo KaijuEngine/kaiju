@@ -73,6 +73,9 @@ void main() {
 		return;
 	}
 	if (fragColor.a > 1.5) {
+#ifdef KAIJU_VIEWPORT_DISPLAY
+		float oitCoverage = isOccupied(gBufferFlags(centerPos)) ? 0.0 : clamp(sceneColor.a, 0.0, 1.0);
+#endif
 		if (postLens.w > 0.0) {
 			// The camera chain selects the completed display image by slot.
 			ivec2 dst = ivec2(gl_FragCoord.xy);
@@ -103,7 +106,7 @@ void main() {
 			sceneColor.rgb += viewportBackground.rgb * (brightness * (1.0-sceneColor.a));
 			sceneColor.a = 1.0;
 		}
-		sceneColor.rgb = viewportGridOverlay(sceneColor.rgb,centerPos,vec2(gBufferMax + 1));
+		sceneColor.rgb = viewportGridOverlay(sceneColor.rgb,centerPos,vec2(gBufferMax + 1),oitCoverage);
 #endif
 	} else {
 		sceneColor *= fragColor;

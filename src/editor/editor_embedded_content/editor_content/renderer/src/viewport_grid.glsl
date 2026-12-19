@@ -30,8 +30,8 @@ float gridLevel(vec2 p, vec2 footprint, float spacing) {
 	return max(0.5*minor, 0.78*major);
 }
 
-vec3 viewportGridOverlay(vec3 display, vec4 position, vec2 size) {
-	if (viewportGrid.x == 0.0) return display;
+vec3 viewportGridOverlay(vec3 display, vec4 position, vec2 size, float oitCoverage) {
+	if (viewportGrid.x == 0.0 || oitCoverage >= 0.999) return display;
 
 	// Reconstruct from the display pixel, independent of scene refraction.
 	// View-space Z is -1, so the intersection parameter is linear eye depth.
@@ -99,7 +99,7 @@ vec3 viewportGridOverlay(vec3 display, vec4 position, vec2 size) {
 	}
 	// Roll off the whole grid together so the coarser lines don't form
 	// a second, darker grid at the horizon.
-	float fade = ortho ? 1.0 : 1.0-smoothstep(0.85,2.6,depth/reference);
+	float fade = (ortho ? 1.0 : 1.0-smoothstep(0.85,2.6,depth/reference)) * (1.0 - oitCoverage);
 	vec3 ink = viewportColor.rgb;
 	if (viewportScale.z != 3.0) {
 		bool light = viewportScale.z == 1.0 ||

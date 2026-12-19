@@ -398,6 +398,13 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 // Fragment shader helper functions
 ////////////////////////////////////////////////////////////////////////////////
 #if defined(FRAGMENT_SHADER) || defined(KAIJU_CAMERA_COMPUTE)
+	vec3 pbrSrgbToLinear(vec3 color) {
+		color = max(color, vec3(0.0));
+		// Base color and emission use sRGB bytes in UNORM textures.
+		return mix(pow((color + 0.055) / 1.055, vec3(2.4)), color / 12.92,
+			lessThanEqual(color, vec3(0.04045)));
+	}
+
 	vec3 pbrLinearToSrgb(vec3 color) {
 		vec3 c = max(color, vec3(0.0));
 		return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,

@@ -12,6 +12,10 @@
 #include "kaiju.glsl"
 
 void main() {
-    vec4 unWeightedColor = texture(textures[0], fragTexCoords) * fragColor;
+    vec4 texColor = texture(textures[0], fragTexCoords);
+    if (sceneSky.w > 0.0) {
+        texColor.rgb = pbrSrgbToLinear(texColor.rgb);
+    }
+    vec4 unWeightedColor = texColor * fragColor;
     processFinalColor(unWeightedColor);
 }

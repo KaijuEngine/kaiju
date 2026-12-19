@@ -77,8 +77,6 @@ vec3 atmosphereScene(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
 	float mu = clamp(dot(ray,sceneSun.xyz), -1.0,1.0);
 	vec3 sky = atmosphereSky(ray,mu);
 	vec3 disc = sceneSunRadiance.rgb * (16.0*smoothstep(0.999983,0.999994,mu));
-	vec3 linear = scene.rgb + (sky+disc)*(1.0-scene.a);
-	if (hit) linear = mix(sky,linear,exp(-sceneSun.w*d));
 	float tau = atmosphereHeight(eye.y,ray.y,d);
 	vec3 radiance = atmoColor.rgb*tau;
 	for (int i=0; i<int(atmoControls.z); ++i) {
@@ -88,19 +86,22 @@ vec3 atmosphereScene(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
 	}
 	// Blend the media by optical depth, independent of authoring order.
 	float transmittance = exp(-tau);
-	linear = linear*transmittance + radiance*((1.0-transmittance)/max(1e-6,tau));
+	vec3 scatter = radiance*((1.0-transmittance)/max(1e-6,tau));
+	vec3 shafts = vec3(0.0);
 	if (postRuntime.w > 0.0) {
 		float depth = hit ? max(0.0,-(view*vec4(position.xyz,1)).z) : 0.0;
 		float scattering = atmosphereShafts(uv,depth);
-		linear += sceneSunRadiance.rgb * (atmoControls.x * scattering * atmospherePhase(mu) / (4.0*PI));
+		shafts = sceneSunRadiance.rgb * (atmoControls.x * scattering * atmospherePhase(mu) / (4.0*PI));
 	}
+	if (hit) {
+		vec3 linear = mix(sky, scene.rgb + (sky+disc)*(1.0-scene.a), exp(-sceneSun.w*d));
+		return linear*transmittance + scatter + shafts;
+	}
+	// Transparent OIT layers cover the sky without writing opaque depth.
+	// Fog and shafts belong to the sky backdrop, not the foreground layer.
+	vec3 backdrop = (sky+disc)*transmittance + scatter + shafts;
 #ifdef KAIJU_VIEWPORT_DISPLAY
-	// Recover the full backdrop by removing the premultiplied OIT term and
-	// restoring the sky it obscured. Only the exposed fraction gets the gain.
-	if (!hit && viewportBackground.w != 1.0) {
-		vec3 backdrop = linear + ((sky+disc)*scene.a - scene.rgb)*transmittance;
-		linear += backdrop*((1.0-scene.a)*(viewportBackground.w-1.0));
-	}
+	backdrop *= viewportBackground.w;
 #endif
-	return linear;
+	return scene.rgb + backdrop*(1.0-scene.a);
 }
