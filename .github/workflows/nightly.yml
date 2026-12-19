@@ -105,7 +105,7 @@ jobs:
       - name: Build editor (Debug)
         working-directory: ./src
         run: |
-          go build -tags="debug,editor" -o ../kaiju.exe ./
+          go build -tags="debug,editor" -ldflags="-s -w" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
       - name: Upload build artifacts
@@ -155,7 +155,7 @@ jobs:
       - name: Build editor (Debug)
         working-directory: ./src
         run: |
-          go build -tags="debug,editor" -o ../kaiju-linux ./
+          go build -tags="debug,editor" -ldflags="-s -w" -o ../kaiju-linux ./
           ls -lh ../kaiju-linux
 
       - name: Upload build artifacts
@@ -222,7 +222,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
-          go build -v -tags="debug,editor" -o ../kaiju-macos ./
+          go build -v -tags="debug,editor" -ldflags="-s -w" -o ../kaiju-macos ./
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
