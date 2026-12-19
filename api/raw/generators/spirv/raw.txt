@@ -1,0 +1,3 @@
+Run go run ./generators/spirv from src with glslc on PATH. Every .shader is a
+recipe. prebuilt.json adds standalone modules such as compute kernels and paged
+vertex variants that have no .shader of their own.

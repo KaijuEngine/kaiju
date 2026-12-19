@@ -1,0 +1,72 @@
+package crashreport // import "kaijuengine.com/engine/systems/crashreport"
+
+Package crashreport collects a short diagnostic history for a separate desktop
+crash reporter. Do not put user data in breadcrumb labels.
+
+CONSTANTS
+
+const (
+	GitHub = "github"
+	HTTPS  = "https"
+)
+
+VARIABLES
+
+var Revision string
+    Revision is set at link time for packaged desktop games.
+
+
+FUNCTIONS
+
+func Breadcrumb(label string)
+    Breadcrumb records a short public activity label. Never supply free-form
+    user input, paths, credentials, identifiers or arbitrary log messages.
+
+func Failure(reason string)
+    Failure signals an unrecoverable returned error, without exposing its text.
+
+func GPU(name string)
+func LoggingEnabled() bool
+func Preview(c Config, app string) error
+    Preview opens a separate dialog with synthetic data. Opening a draft or
+    sending the test report still requires a deliberate click in the dialog.
+
+func Start(c Config, app string) error
+    Start is called once for interactive desktop sessions. Keep the pipe open
+    until process exit, including teardown and panics unwinding main.
+
+
+TYPES
+
+type Config struct {
+	Destination string
+	Target      string
+	Version     string
+	Debug       bool
+	Hardware    bool
+	Logs        bool
+	Restart     bool
+}
+
+var Game Config
+    Game is set by the generated project configuration, never by editor projects
+    opened in a running editor.
+
+func (c Config) Validate() error
+
+type Report struct {
+	Schema      int      `json:"schemaVersion"`
+	ID          string   `json:"reportId"`
+	Application string   `json:"application"`
+	Version     string   `json:"version,omitempty"`
+	Build       string   `json:"build,omitempty"`
+	Platform    string   `json:"platform"`
+	GPU         string   `json:"gpu,omitempty"`
+	Uptime      int64    `json:"uptimeSeconds"`
+	Error       string   `json:"error"`
+	Fingerprint string   `json:"fingerprint"`
+	Stack       []string `json:"stackTrace,omitempty"`
+	Breadcrumbs []string `json:"breadcrumbs,omitempty"`
+	Comment     string   `json:"comment,omitempty"`
+}
+

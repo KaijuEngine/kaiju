@@ -1,0 +1,3200 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="The official documentation for the Kaiju game engine">
+      
+      
+        <meta name="author" content="Brent Farris">
+      
+      
+      
+        <link rel="prev" href="../audio_diagnostics/">
+      
+      
+        <link rel="next" href="../automation_assets/">
+      
+      
+      <link rel="icon" href="../../assets/images/favicon.png">
+      <meta name="generator" content="mkdocs-1.5.3, mkdocs-material-9.5.17">
+    
+    
+      
+        <title>Lua automation - Kaiju Engine</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.bcfcd587.min.css">
+      
+        
+        <link rel="stylesheet" href="../../assets/stylesheets/palette.06af60db.min.css">
+      
+      
+
+  
+  
+  
+  
+  <style>:root{--md-annotation-icon:url('data:image/svg+xml;charset=utf-8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M22 12a10 10 0 0 1-10 10A10 10 0 0 1 2 12 10 10 0 0 1 12 2a10 10 0 0 1 10 10m-12 6 6-6-6-6-1.4 1.4 4.6 4.6-4.6 4.6L10 18Z"/></svg>');}</style>
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/style.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#automate-kaiju-with-lua" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Kaiju Engine" class="md-header__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3V6m0 5h18v2H3v-2m0 5h18v2H3v-2Z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Kaiju Engine
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Lua automation
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme)" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1M8 13h8v-2H8v2m9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.71-1.39 3.1-3.1 3.1h-4V17h4a5 5 0 0 0 5-5 5 5 0 0 0-5-5Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: light)" data-md-color-scheme="default" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_2" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5m0 8a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="(prefers-color-scheme: dark)" data-md-color-scheme="slate" data-md-color-primary="red" data-md-color-accent="deep-orange"  aria-label="Switch to system preference"  type="radio" name="__palette" id="__palette_2">
+    
+      <label class="md-header__button md-icon" title="Switch to system preference" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M17 7H7a5 5 0 0 0-5 5 5 5 0 0 0 5 5h10a5 5 0 0 0 5-5 5 5 0 0 0-5-5M7 15a3 3 0 0 1-3-3 3 3 0 0 1 3-3 3 3 0 0 1 3 3 3 3 0 0 1-3 3Z"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var media,input,key,value,palette=__md_get("__palette");if(palette&&palette.color){"(prefers-color-scheme)"===palette.color.media&&(media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']"),palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent"));for([key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      <label class="md-header__button md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+      </label>
+      <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.516 6.516 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5Z"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11h12Z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12 19 6.41Z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+  
+
+<nav class="md-nav md-nav--primary md-nav--integrated" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Kaiju Engine" class="md-nav__button md-logo" aria-label="Kaiju Engine" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 8a3 3 0 0 0 3-3 3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3m0 3.54C9.64 9.35 6.5 8 3 8v11c3.5 0 6.64 1.35 9 3.54 2.36-2.19 5.5-3.54 9-3.54V8c-3.5 0-6.64 1.35-9 3.54Z"/></svg>
+
+    </a>
+    Kaiju Engine
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/KaijuEngine/kaiju" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.5.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2023 Fonticons, Inc.--><path d="M439.55 236.05 244 40.45a28.87 28.87 0 0 0-40.81 0l-40.66 40.63 51.52 51.52c27.06-9.14 52.68 16.77 43.39 43.68l49.66 49.66c34.23-11.8 61.18 31 35.47 56.69-26.49 26.49-70.21-2.87-56-37.34L240.22 199v121.85c25.3 12.54 22.26 41.85 9.08 55a34.34 34.34 0 0 1-48.55 0c-17.57-17.6-11.07-46.91 11.25-56v-123c-20.8-8.51-24.6-30.74-18.64-45L142.57 101 8.45 235.14a28.86 28.86 0 0 0 0 40.81l195.61 195.6a28.86 28.86 0 0 0 40.8 0l194.69-194.69a28.86 28.86 0 0 0 0-40.81z"/></svg>
+  </div>
+  <div class="md-source__repository">
+    KaijuEngine/kaiju
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Home
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../blog/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blog
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        
+          
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Getting started
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
+            <span class="md-nav__icon md-icon"></span>
+            Getting started
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_with_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    With editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../getting_started/start_without_editor/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Without editor
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
+        
+          
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Editor
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Editor
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/stage/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_2" id="__nav_4_2_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Content
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_2">
+            <span class="md-nav__icon md-icon"></span>
+            Content
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/workspace/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Content workspace
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/reference_viewer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Reference viewer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/content/table_of_contents/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Table of contents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/shading/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Shading
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/vfx/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX (particles)
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_studio/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_exploration/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visual authoring and exploration
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/material_sculpting/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Sculpting and masks
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI Studio
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/ui_scenarios/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Scenarios and review
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/settings/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Settings
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4_11" >
+        
+          
+          <label class="md-nav__link" for="__nav_4_11" id="__nav_4_11_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    Programming
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_4_11_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4_11">
+            <span class="md-nav__icon md-icon"></span>
+            Programming
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/programming/data_binding/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Data Binding
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../editor/plugins/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Plugins
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Kaiju Engine
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
+            <span class="md-nav__icon md-icon"></span>
+            Kaiju Engine
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../design_goals/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Design goals
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_from_source/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build from source
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../gameplay_components/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay components
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../procedural_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Procedural animation
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../runtime_drawing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Runtime drawing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../stage_references/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Stage references
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../blender_reimport/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Blender reimport
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../live_game_preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Live game preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../audio_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Audio diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  <span class="md-ellipsis">
+    Lua automation
+  </span>
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#game-materials-and-framing" class="md-nav__link">
+    <span class="md-ellipsis">
+      Game materials and framing
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#validate-project-authoring" class="md-nav__link">
+    <span class="md-ellipsis">
+      Validate project authoring
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#find-supported-components-and-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      Find supported components and actions
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#start-as-an-agent" class="md-nav__link">
+    <span class="md-ellipsis">
+      Start as an agent
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#try-a-stage" class="md-nav__link">
+    <span class="md-ellipsis">
+      Try a stage
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choose-a-command" class="md-nav__link">
+    <span class="md-ellipsis">
+      Choose a command
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#gameplay-checkpoints" class="md-nav__link">
+    <span class="md-ellipsis">
+      Gameplay checkpoints
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#write-a-script" class="md-nav__link">
+    <span class="md-ellipsis">
+      Write a script
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Write a script">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#viewport-display" class="md-nav__link">
+    <span class="md-ellipsis">
+      Viewport display
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#custom-shader-properties" class="md-nav__link">
+    <span class="md-ellipsis">
+      Custom shader properties
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#author-effects" class="md-nav__link">
+    <span class="md-ellipsis">
+      Author effects
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Author effects">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#edit-what-the-artist-is-watching" class="md-nav__link">
+    <span class="md-ellipsis">
+      Edit what the artist is watching
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#drive-exposed-parameters" class="md-nav__link">
+    <span class="md-ellipsis">
+      Drive exposed parameters
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#compare-and-measure" class="md-nav__link">
+    <span class="md-ellipsis">
+      Compare and measure
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#save-an-effect" class="md-nav__link">
+    <span class="md-ellipsis">
+      Save an effect
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#inspect-component-schemas" class="md-nav__link">
+    <span class="md-ellipsis">
+      Inspect component schemas
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#attach-go-and-lua-components" class="md-nav__link">
+    <span class="md-ellipsis">
+      Attach Go and Lua components
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#work-with-project-content" class="md-nav__link">
+    <span class="md-ellipsis">
+      Work with project content
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#compare-variations" class="md-nav__link">
+    <span class="md-ellipsis">
+      Compare variations
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#editable-generated-scenery" class="md-nav__link">
+    <span class="md-ellipsis">
+      Editable generated scenery
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#verify-a-result" class="md-nav__link">
+    <span class="md-ellipsis">
+      Verify a result
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#register-a-reusable-tool" class="md-nav__link">
+    <span class="md-ellipsis">
+      Register a reusable tool
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#author-materials-through-mcp" class="md-nav__link">
+    <span class="md-ellipsis">
+      Author materials through MCP
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Author materials through MCP">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#find-the-projects-style" class="md-nav__link">
+    <span class="md-ellipsis">
+      Find the project's style
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#propose-and-review-changes" class="md-nav__link">
+    <span class="md-ellipsis">
+      Propose and review changes
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#render-diagnose-and-refine" class="md-nav__link">
+    <span class="md-ellipsis">
+      Render, diagnose and refine
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#save-and-apply" class="md-nav__link">
+    <span class="md-ellipsis">
+      Save and apply
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#from-imported-assets-to-a-running-game" class="md-nav__link">
+    <span class="md-ellipsis">
+      From imported assets to a running game
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#input-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      Input actions
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Input actions">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#read-actions-in-go" class="md-nav__link">
+    <span class="md-ellipsis">
+      Read actions in Go
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#test-a-mapped-action" class="md-nav__link">
+    <span class="md-ellipsis">
+      Test a mapped action
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#extend-automation" class="md-nav__link">
+    <span class="md-ellipsis">
+      Extend automation
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_assets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Import project assets
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_ui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Author UI layouts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_checks/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Verify UI scenarios
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui_variations/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    UI proposals and protections
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_animation/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Animate and test transforms
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automation_mcp/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    MCP and gameplay testing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../build_tags/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Build tags
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../render_targets/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Render targets and views
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_language/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material language and compiler
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_edits/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material graph edits
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_runtime/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material runtime
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_pbr_profile/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Profiling generated PBR
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_responses/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Gameplay responses
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_diagnostics/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Material diagnostics
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../material_quality/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Quality profiles and baking
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../world_markers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    World markers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fbx_importer/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    FBX importer
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../physics_constraints/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Physics constraints
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../visibility/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Visibility queries
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../performance_profiling/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Performance profiling
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vfx_materials/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    VFX materials and textures
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../vulkan_validation_layers/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Vulkan validation layers
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../fonts/building_fonts/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Building new fonts
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    
+    
+    
+      
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5_34" >
+        
+          
+          <label class="md-nav__link" for="__nav_5_34" id="__nav_5_34_label" tabindex="0">
+            
+  
+  <span class="md-ellipsis">
+    UI
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_5_34_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_5_34">
+            <span class="md-nav__icon md-icon"></span>
+            UI
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/kui/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Native documents
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/writing/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Writing
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/preview/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Preview
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/go_access/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Go access
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../ui/html_attributes/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    HTML attributes
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../api/" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    API
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+      
+        
+        
+      
+    
+    
+    <li class="md-nav__item md-nav__item--section md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
+        
+          
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
+            
+  
+  <span class="md-ellipsis">
+    Community
+  </span>
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
+            <span class="md-nav__icon md-icon"></span>
+            Community
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://github.com/KaijuEngine/kaiju" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    GitHub
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://twitter.com/ShieldCrush" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Creator X
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://discord.gg/8rFPEu8U52" class="md-nav__link">
+        
+  
+  <span class="md-ellipsis">
+    Discord
+  </span>
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+  
+  
+
+
+<h1 id="automate-kaiju-with-lua">Automate Kaiju with Lua</h1>
+<p>Use the same Lua script in the Scripting workspace, in a terminal or from an <a href="../automation_mcp/">MCP client</a>. The four MCP tools are <code>help</code>, <code>inspect</code>, <code>execute</code> and <code>capture</code>. Choose a session before editing. Headless commands read the saved project. Attaching to an editor sees its unsaved changes and uses its undo stack.</p>
+<p>Use <a href="../lighting/">Lighting</a> for directional shadows, skylight, ambient occlusion, atmosphere, reflections and camera grading. <a href="../lighting/#preview-and-automate">Preview a lighting profile</a> with <code>render.configure</code>, import HDR maps and 3D LUTs with <code>render.environment</code> and <code>render.lut</code>, and measure the result with <code>render.profile</code>. See <a href="../lighting/#lighting-diagnostics">lighting diagnostics</a> for game controls, camera routes, budgets and comparisons.</p>
+<h2 id="game-materials-and-framing">Game materials and framing</h2>
+<p>For <a href="../lighting/#full-screen-camera-passes">full-screen camera effects</a>, inspect <code>render.camera_passes</code> and <code>render.settings</code>. Preview an ordered stack with <code>render.configure</code> and check the <code>production</code> capture. Try <a href="../../examples/automation/camera_passes.lua">lens distortion and film grain</a>. For a custom pass try <a href="../../examples/automation/camera_effect.lua">the Depth Echo draft</a> and follow <a href="../../editor/material_studio/#camera-effects">Camera Effects</a> to bind the saved graph.</p>
+<p>Use <strong>Material Studio</strong> first for surface shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect <code>material.current</code> or <code>material.open</code>, then <code>material.library</code> and <code>material.operations</code>. Try the <a href="../../examples/automation/vertex_toon.lua">vertex-toon example</a> for painted meshes. Validate, profile and capture <code>studio</code> on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.</p>
+<p><a href="../../examples/velvet/">Velvet</a> uses the Stage main camera. Enable <strong>IsMainCamera</strong> and, for an orthographic camera, <strong>FitViewport</strong> to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose <strong>Pin preview 16:9</strong> or <strong>Pin preview 4:3</strong>. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.</p>
+<p>With Stage open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.</p>
+<div class="language-sh highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>kaiju<span class="w"> </span><span class="nb">eval</span><span class="w"> </span><span class="s2">&quot;kaiju.viewport.camera{width=1280,height=720}&quot;</span><span class="w"> </span>--attach
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>kaiju<span class="w"> </span>inspect<span class="w"> </span>viewport.camera_status<span class="w"> </span>--attach
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>kaiju<span class="w"> </span>render<span class="w"> </span>--target<span class="w"> </span>camera_preview<span class="w"> </span>--out<span class="w"> </span>camera.png<span class="w"> </span>--attach
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>kaiju<span class="w"> </span><span class="nb">eval</span><span class="w"> </span><span class="s2">&quot;kaiju.viewport.camera{}&quot;</span><span class="w"> </span>--attach
+</span></code></pre></div>
+<p>Check <code>source</code> (default, main, selection or none) and <code>mainCount</code> in <code>kaiju.viewport.camera_status()</code>. Use <code>editor</code> for the caption and surrounding UI. The preview shows the world only. A game can replace the camera from Go or draw its own HUD. Inspect <code>game.state</code> and capture the game window after a simulation step for those changes.</p>
+<h2 id="validate-project-authoring">Validate project authoring</h2>
+<p>Run <code>kaiju validate --project DIR</code> before and after game authoring work.
+It writes a JSON report to stdout. A nonzero exit code means validation
+found issues or could not finish. Treat a missing report as a failed check.
+The same check is available in <strong>File → Validate authoring</strong>. Click the
+editor status message for the findings. The command is independent of Play,
+build and export.</p>
+<p>Use <code>kaiju validate --attach</code> or MCP <code>inspect</code> with
+<code>{"query":"project.validate"}</code> for the active Stage, including unsaved
+edits. Other Stages, templates and materials come from the project.
+Save authorized changes and recheck from disk before reporting completion.
+For a Lua assertion, run the following in an authoring session.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="kd">local</span> <span class="n">r</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">project</span><span class="p">.</span><span class="n">validate</span><span class="p">()</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nb">print</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">editableMaterials</span><span class="p">,</span> <span class="n">r</span><span class="p">.</span><span class="n">materials</span><span class="p">,</span> <span class="n">r</span><span class="p">.</span><span class="n">stages</span><span class="p">,</span> <span class="n">r</span><span class="p">.</span><span class="n">templates</span><span class="p">,</span> <span class="n">r</span><span class="p">.</span><span class="n">components</span><span class="p">)</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="kr">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">issue</span> <span class="kr">in</span> <span class="nb">ipairs</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">issues</span><span class="p">)</span> <span class="kr">do</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>    <span class="nb">print</span><span class="p">(</span><span class="n">issue</span><span class="p">.</span><span class="n">code</span><span class="p">,</span> <span class="n">issue</span><span class="p">.</span><span class="n">path</span><span class="p">,</span> <span class="n">issue</span><span class="p">.</span><span class="n">name</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">issue</span><span class="p">.</span><span class="n">field</span> <span class="ow">or</span> <span class="s2">&quot;&quot;</span><span class="p">,</span> <span class="n">issue</span><span class="p">.</span><span class="n">message</span><span class="p">)</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="kr">end</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="nb">assert</span><span class="p">(</span><span class="n">r</span><span class="p">.</span><span class="n">valid</span><span class="p">,</span> <span class="s2">&quot;Review project authoring findings&quot;</span><span class="p">)</span>
+</span></code></pre></div>
+<p>Check <code>issues</code> for asset IDs, paths, entity IDs, component keys and field
+names. The validator checks indexed project materials with Studio's source
+reader, including materials generated by import. A native material without
+a graph reports <code>material.noGraph</code> even if it renders successfully.
+Built-in engine materials are outside the project material count.
+The check also covers missing manifest sources, unindexed Stage, template
+and material files, mesh keys, material and texture IDs, component
+discovery, saved field conversion, migrations and typed references.
+Set the <strong>Component</strong> field on a Stage reference to require a specific
+attachment. An ordinary static mesh does not imply a missing behavior.</p>
+<p><code>sourceRoundTrips</code> lists successful in-memory edit, serialization and
+reopen checks on a representative Stage and editable graph when available.
+The validator never saves these changes or runs game code. Separately
+open, edit, save and reopen representative changes in the authoring tools,
+verify inspector behavior in Play, then restore and verify the intended
+values. Report that evidence and any approved exceptions with the counts.</p>
+<h2 id="find-supported-components-and-actions">Find supported components and actions</h2>
+<p>Use <code>kaiju.describe("stage.create.sound")</code> in Lua or inspect <code>operations.describe</code> with <code>params.name</code> for a single operation. Exact help matches also include a schema. Look at <code>schema.parameters</code> for dispatch fields, <code>schema.signatures</code> for Lua wrappers and <code>topics</code> for kind or action details. Use <code>kaiju.capture.targets{target="studio"}</code> before requesting a screenshot. See <a href="../automation_mcp/#identify-the-project-and-preview">project and preview discovery</a>.</p>
+<p>Use <code>kaiju help stage.create</code> to discover kinds. Narrow the result with <code>kaiju help stage.create.sound</code>, <code>kaiju help audio</code> or <code>kaiju help stage.create.reference</code>. Inspect <code>kaiju.stage.components{query="sound"}</code> for fields and defaults. In a live editor, <code>kaiju help editor.runPlaytest --attach</code> looks up the registered action and its required grants. Always check <code>actions.can_run</code> against the current workspace, selection and project before committing a command.</p>
+<p>Stage shows sound and music as selectable speaker and note markers. Hover to check the clip and trigger. Click a stack of sources at the same position to choose one by name. Select a spatial sound and drag its wire sphere to edit the radius. Release to commit one undo step or press Escape to cancel. A radius of zero means global playback. Use <strong>Viewport Display → Markers → Audio</strong> or <code>kaiju.viewport.configure{markers={audio=false}}</code> to hide them. The markers are editor helpers. For audition, select the entity and run <code>actions.run("stage.previewAudio")</code>, then <code>actions.run("stage.stopAudio")</code> separately.</p>
+<p>For a saved Lua route see <a href="../automation_mcp/#run-a-saved-playtest">Run a saved playtest</a>.</p>
+<h2 id="start-as-an-agent">Start as an agent</h2>
+<p>Run the editor executable with <code>--help</code> for commands, <code>guide</code> for a standalone Markdown walkthrough or <code>help stage</code> for JSON examples from this build. None needs a project. New games include the walkthrough in <code>AGENTS.md</code> and a <code>CLAUDE.md</code> pointer. Templates can supply their own instructions. Opening and upgrading a project leave these files alone.</p>
+<p>With an existing MCP connection, call <code>inspect</code> with <code>{"query":"session"}</code>. Check the mode and capabilities. Search <code>help</code> for <code>stage</code>, <code>assets</code>, <code>animation</code>, <code>vfx</code>, <code>ui</code> or <code>game</code> as appropriate. A command such as <code>inspect stage.summary --project DIR</code> reads a saved stage. Use <code>--attach</code> to read unsaved editor state. For the full documentation map, see <a href="../../llms.txt">llms.txt</a>.</p>
+<h2 id="try-a-stage">Try a stage</h2>
+<p>Build the editor according to <a href="../build_from_source/">Build from source</a>. These examples use PowerShell from the repository root. Use a new project for the example. The <a href="../../examples/automation/courtyard.lua">courtyard script</a> updates existing objects by name if they are present.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-2-1"><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nv">$kaiju</span> <span class="p">=</span> <span class="p">(</span><span class="nb">Resolve-Path</span> <span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span><span class="p">).</span><span class="n">Path</span>
+</span><span id="__span-2-2"><a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nv">$project</span> <span class="p">=</span> <span class="nb">Join-Path</span> <span class="nv">$env:TEMP</span> <span class="p">(</span><span class="s2">&quot;kaiju-courtyard-&quot;</span> <span class="p">+</span> <span class="no">[guid]</span><span class="p">::</span><span class="n">NewGuid</span><span class="p">())</span>
+</span><span id="__span-2-3"><a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nv">$script</span> <span class="p">=</span> <span class="s2">&quot;.\docs\examples\automation\courtyard.lua&quot;</span>
+</span><span id="__span-2-4"><a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="s2">&quot;-newproject=$project&quot;</span> <span class="n">-projectname</span><span class="p">=</span><span class="n">CourtyardDemo</span>
+</span><span id="__span-2-5"><a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="nv">$script</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span>
+</span><span id="__span-2-6"><a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="nv">$script</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-allow-save</span>
+</span><span id="__span-2-7"><a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">stage</span><span class="p">.</span><span class="n">summary</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Courtyard</span>
+</span><span id="__span-2-8"><a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Courtyard</span> <span class="p">-</span><span class="n">-out</span> <span class="n">courtyard</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<p>The first run reports a proposed 15-entity stage and exits without saving. The second grants the script's explicit <code>s:save("Courtyard")</code> call. The first save also fills an empty project entry point. Use <code>--stage</code> with a stage ID, name or project-relative path. The default is the entry point, then the last open stage, then a blank stage.</p>
+<p>Open the project in the editor, enable <strong>Settings → Editor → MCP</strong> and supply the editor key in the calling process's <code>KAIJU_MCP_TOKEN</code> environment variable. Leave saving disabled to review edits first.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-3-1"><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">session</span> <span class="p">-</span><span class="n">-attach</span>
+</span><span id="__span-3-2"><a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="nv">$script</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-target</span> <span class="n">viewport</span> <span class="p">-</span><span class="n">-out</span> <span class="n">live</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-3-3"><a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s1">&#39;kaiju.history.undo()&#39;</span> <span class="p">-</span><span class="n">-attach</span>
+</span></code></pre></div>
+<p>For a direct local run, paste Lua in <strong>Scripting</strong> and choose <strong>Run</strong>. The workspace works with the listener disabled. Use <strong>Preview</strong> to keep edits separate from the active stage. The <strong>Review</strong> controls show the source, stage and changes. Record supported spawn actions in the Stage workspace and stop recording to get Lua with final transforms. Recording covers a subset of actions.</p>
+<h2 id="choose-a-command">Choose a command</h2>
+<table>
+<thead>
+<tr>
+<th>Command</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>guide</code></td>
+<td>Print the project agent guide as Markdown without connecting to a server.</td>
+</tr>
+<tr>
+<td><code>help [query]</code></td>
+<td>Search the available Lua API. No project is required for offline help.</td>
+</tr>
+<tr>
+<td><code>inspect [query]</code></td>
+<td>Read state. Try <code>session</code>, <code>stage.summary</code>, <code>stage.components</code>, <code>stage.list</code>, <code>assets.list</code> or <code>history.list</code>.</td>
+</tr>
+<tr>
+<td><code>eval 'return ...'</code></td>
+<td>Execute inline Lua. Use <code>return</code> for the JSON value.</td>
+</tr>
+<tr>
+<td><code>run file.lua</code></td>
+<td>Execute a file. A one-shot headless session discards in-memory edits at exit.</td>
+</tr>
+<tr>
+<td><code>render --out image.png</code></td>
+<td>Capture the selected session. <code>run</code>, <code>eval</code> and <code>test</code> also accept <code>--out</code> for a post-script capture.</td>
+</tr>
+<tr>
+<td><code>mcp</code></td>
+<td>Keep a session open over stdio. Use <code>--transport http --port 39393</code> with a token for an authenticated localhost listener.</td>
+</tr>
+<tr>
+<td><code>build --project DIR</code></td>
+<td>Explicitly build and package the project. Add <code>--release</code> or <code>--ai-driver</code> for an instrumented development build.</td>
+</tr>
+<tr>
+<td><code>test file.lua</code></td>
+<td>Run assertions. <code>--launch</code> builds and starts a temporary game. See <a href="../automation_mcp/">gameplay testing</a>.</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>--attach --port 39393</code> to direct calls to an existing server. With <code>mcp --attach</code>, stdio forwards requests to that server. The server owns permissions. Ordinary stage commands run before window, audio and renderer startup. Only captures use a GPU in a headless session. Build and launch commands execute project code, so use trusted projects.</p>
+<h2 id="gameplay-checkpoints">Gameplay checkpoints</h2>
+<p>See <a href="../visual_regression/">visual and performance regression tests</a> for
+multi-resolution game captures, optional HUD validation, checkpoint
+regions and automated frame cost checks. Use <a href="../entity_diagnostics/">entity diagnostics</a>
+to compare an actor's activation, prepared drawings and actual pixel contribution.</p>
+<p>Use <code>test</code> with <code>--launch</code> or <code>--attach</code> to compare a route against reviewed game states and screenshots. The <a href="../../examples/automation/velvet.lua">Velvet example</a> requires the Velvet / The Jade Job project. It pauses during movement, deliberately gets caught, retries, collects both keys and all three rubies, opens the vault and escapes with the opal. To use it, set <code>$project</code> to the Velvet project directory.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-4-1"><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a><span class="nv">$route</span> <span class="p">=</span> <span class="s2">&quot;.\docs\examples\automation\velvet.lua&quot;</span>
+</span><span id="__span-4-2"><a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a><span class="nv">$previous</span> <span class="p">=</span> <span class="nv">$env:AI_DRIVER_PAUSED</span>
+</span><span id="__span-4-3"><a id="__codelineno-4-3" name="__codelineno-4-3" href="#__codelineno-4-3"></a><span class="k">try</span> <span class="p">{</span>
+</span><span id="__span-4-4"><a id="__codelineno-4-4" name="__codelineno-4-4" href="#__codelineno-4-4"></a>    <span class="nv">$env:AI_DRIVER_PAUSED</span> <span class="p">=</span> <span class="s2">&quot;1&quot;</span>
+</span><span id="__span-4-5"><a id="__codelineno-4-5" name="__codelineno-4-5" href="#__codelineno-4-5"></a>    <span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">test</span> <span class="nv">$route</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-launch</span> <span class="p">-</span><span class="n">-checkpoints</span> <span class="p">.\</span><span class="n">baselines</span><span class="p">\</span><span class="n">velvet</span> <span class="p">-</span><span class="n">-update-checkpoints</span>
+</span><span id="__span-4-6"><a id="__codelineno-4-6" name="__codelineno-4-6" href="#__codelineno-4-6"></a>    <span class="c"># Review checkpoints.json and the PNGs before accepting them.</span>
+</span><span id="__span-4-7"><a id="__codelineno-4-7" name="__codelineno-4-7" href="#__codelineno-4-7"></a>    <span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">test</span> <span class="nv">$route</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-launch</span> <span class="p">-</span><span class="n">-checkpoints</span> <span class="p">.\</span><span class="n">baselines</span><span class="p">\</span><span class="n">velvet</span> <span class="p">-</span><span class="n">-checkpoint-tolerance</span> <span class="n">0</span><span class="p">.</span><span class="n">01</span>
+</span><span id="__span-4-8"><a id="__codelineno-4-8" name="__codelineno-4-8" href="#__codelineno-4-8"></a><span class="p">}</span> <span class="k">finally</span> <span class="p">{</span>
+</span><span id="__span-4-9"><a id="__codelineno-4-9" name="__codelineno-4-9" href="#__codelineno-4-9"></a>    <span class="nv">$env:AI_DRIVER_PAUSED</span> <span class="p">=</span> <span class="nv">$previous</span>
+</span><span id="__span-4-10"><a id="__codelineno-4-10" name="__codelineno-4-10" href="#__codelineno-4-10"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Start a fresh instrumented game paused (<code>AI_DRIVER_PAUSED=1</code> in the game environment or <code>startPaused=true</code> for an editor launch) to avoid startup timing differences. In each script call <code>pause()</code> to set tick zero, even if already paused. Gameplay and physics advance on fixed steps. Host callbacks, UI and rendering continue independently. Seed any game randomness and drive animations from simulation time if they must repeat exactly.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-5-1"><a id="__codelineno-5-1" name="__codelineno-5-1" href="#__codelineno-5-1"></a><span class="kd">local</span> <span class="n">g</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">game</span>
+</span><span id="__span-5-2"><a id="__codelineno-5-2" name="__codelineno-5-2" href="#__codelineno-5-2"></a><span class="n">g</span><span class="p">.</span><span class="n">pause</span><span class="p">()</span>
+</span><span id="__span-5-3"><a id="__codelineno-5-3" name="__codelineno-5-3" href="#__codelineno-5-3"></a><span class="n">g</span><span class="p">.</span><span class="n">resize</span><span class="p">{</span><span class="n">width</span><span class="o">=</span><span class="mi">1280</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">720</span><span class="p">}</span>
+</span><span id="__span-5-4"><a id="__codelineno-5-4" name="__codelineno-5-4" href="#__codelineno-5-4"></a><span class="n">g</span><span class="p">.</span><span class="n">hold</span><span class="p">(</span><span class="s2">&quot;W&quot;</span><span class="p">,</span> <span class="mi">59</span><span class="p">)</span> <span class="c1">-- 59 ticks held, one tick released</span>
+</span><span id="__span-5-5"><a id="__codelineno-5-5" name="__codelineno-5-5" href="#__codelineno-5-5"></a><span class="kd">local</span> <span class="n">snap</span> <span class="o">=</span> <span class="n">g</span><span class="p">.</span><span class="n">checkpoint</span><span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;door&quot;</span><span class="p">,</span> <span class="n">tick</span><span class="o">=</span><span class="mi">60</span><span class="p">,</span> <span class="n">width</span><span class="o">=</span><span class="mi">1280</span><span class="p">,</span> <span class="n">height</span><span class="o">=</span><span class="mi">720</span><span class="p">,</span>
+</span><span id="__span-5-6"><a id="__codelineno-5-6" name="__codelineno-5-6" href="#__codelineno-5-6"></a>                          <span class="n">entities</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;Hero&quot;</span><span class="p">,</span> <span class="s2">&quot;Door&quot;</span><span class="p">},</span> <span class="n">fields</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;position&quot;</span><span class="p">,</span> <span class="s2">&quot;active&quot;</span><span class="p">}}</span>
+</span><span id="__span-5-7"><a id="__codelineno-5-7" name="__codelineno-5-7" href="#__codelineno-5-7"></a><span class="nb">assert</span><span class="p">(</span><span class="n">snap</span><span class="p">.</span><span class="n">entities</span><span class="p">.</span><span class="n">Hero</span><span class="p">.</span><span class="n">active</span><span class="p">)</span>
+</span><span id="__span-5-8"><a id="__codelineno-5-8" name="__codelineno-5-8" href="#__codelineno-5-8"></a><span class="kr">return</span> <span class="n">snap</span><span class="p">.</span><span class="n">tick</span>
+</span></code></pre></div>
+<p>Each checkpoint captures the window PNG and returns the tick, fixed timestep, framebuffer size, primary camera view and projection matrices, and selected entity fields. Optional <code>tick</code> and <code>width</code>/<code>height</code> assert the expected tick and framebuffer pixels. The OS can clamp or scale the logical size requested by <code>resize</code>. Choose entities by unique name or ID. Fields default to <code>active</code>, <code>position</code>, <code>rotation</code> and <code>scale</code> in world space. You can also select <code>children</code>, or <code>velocity</code> and <code>awake</code> for bodies. Use distinct names of 1–64 ASCII letters, digits, hyphens or underscores. A script can capture 16 checkpoints, 64 entities each, up to 4096 pixels per side and 16 MiB of PNGs total.</p>
+<p><code>game.record</code> records input, step and checkpoint calls. To replay the tape, start from the same state in a fresh script, pause, set the same viewport and call <code>game.replay(tape)</code>. Restore the original pause state when attaching to an existing game. MCP returns PNGs as base64 under <code>checkpoints[name].png</code>. The CLI prints the states without the PNG payload. Only the CLI writes files.</p>
+<p>Use one baseline directory per route. Only <code>--update-checkpoints</code> creates or replaces baselines. Comparison requires the same names and exact state in <code>checkpoints.json</code>. Each PNG must match dimensions and stay within <code>--checkpoint-tolerance</code>, the normalized RGBA root mean square error from 0 to 1 (default 0.01, use 0 for exact pixels). On a mismatch the command fails and saves <code>checkpoints.actual.json</code>, the affected <code>NAME.actual.png</code> and, when dimensions match, a highlighted <code>NAME.diff.png</code> for review.</p>
+<h2 id="write-a-script">Write a script</h2>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-6-1"><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="kd">local</span> <span class="n">s</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-6-2"><a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="kd">local</span> <span class="n">group</span> <span class="o">=</span> <span class="n">s</span><span class="p">:</span><span class="n">create</span><span class="p">(</span><span class="s2">&quot;entity&quot;</span><span class="p">,</span> <span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Row&quot;</span><span class="p">})</span>
+</span><span id="__span-6-3"><a id="__codelineno-6-3" name="__codelineno-6-3" href="#__codelineno-6-3"></a><span class="kr">for</span> <span class="n">i</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="mi">5</span> <span class="kr">do</span>
+</span><span id="__span-6-4"><a id="__codelineno-6-4" name="__codelineno-6-4" href="#__codelineno-6-4"></a>    <span class="kd">local</span> <span class="n">e</span> <span class="o">=</span> <span class="n">s</span><span class="p">:</span><span class="n">create</span><span class="p">(</span><span class="s2">&quot;cube&quot;</span><span class="p">,</span> <span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Block_&quot;</span><span class="o">..</span><span class="n">i</span><span class="p">,</span> <span class="n">parent</span><span class="o">=</span><span class="n">group</span><span class="p">})</span>
+</span><span id="__span-6-5"><a id="__codelineno-6-5" name="__codelineno-6-5" href="#__codelineno-6-5"></a>    <span class="n">e</span><span class="p">:</span><span class="n">set</span><span class="p">{</span><span class="n">position</span><span class="o">=</span><span class="n">vec3</span><span class="p">(</span><span class="n">i</span><span class="o">*</span><span class="mi">2</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="mi">0</span><span class="p">),</span> <span class="n">scale</span><span class="o">=</span><span class="n">vec3</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span><span class="n">i</span><span class="p">,</span><span class="mi">1</span><span class="p">)}</span>
+</span><span id="__span-6-6"><a id="__codelineno-6-6" name="__codelineno-6-6" href="#__codelineno-6-6"></a>    <span class="n">e</span><span class="p">.</span><span class="n">shader</span> <span class="o">=</span> <span class="p">{</span><span class="n">VertColors</span><span class="o">=</span><span class="p">{</span><span class="mf">0.1</span><span class="p">,</span><span class="mf">0.5</span><span class="p">,</span><span class="mf">0.8</span><span class="p">,</span><span class="mi">1</span><span class="p">}}</span>
+</span><span id="__span-6-7"><a id="__codelineno-6-7" name="__codelineno-6-7" href="#__codelineno-6-7"></a><span class="kr">end</span>
+</span><span id="__span-6-8"><a id="__codelineno-6-8" name="__codelineno-6-8" href="#__codelineno-6-8"></a><span class="kr">if</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">supports</span><span class="p">(</span><span class="s2">&quot;viewport&quot;</span><span class="p">)</span> <span class="kr">then</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">viewport</span><span class="p">.</span><span class="n">frame_all</span><span class="p">()</span> <span class="kr">end</span>
+</span><span id="__span-6-9"><a id="__codelineno-6-9" name="__codelineno-6-9" href="#__codelineno-6-9"></a><span class="kr">return</span> <span class="n">s</span><span class="p">:</span><span class="n">find</span><span class="p">(</span><span class="s2">&quot;Block_*&quot;</span><span class="p">)</span>
+</span></code></pre></div>
+<ul>
+<li>Use <code>s:get(id)</code> or a unique name. Entity IDs survive saves. <code>s:query{kind="cube",limit=50}</code> and <code>s:find_in_radius(vec3(),10)</code> return handles. <code>e:duplicate()</code> copies a subtree with new IDs. <code>e:delete()</code> removes the subtree.</li>
+<li>Assign complete local or world vectors, such as <code>e.worldPosition=vec3(0,1,0)</code>. Read components as <code>e.position.x</code>. Mutating a nested Lua table alone changes a copy. Use <code>s:get(e.id)</code> to fetch a fresh handle after changing another object. Rotations use degrees.</li>
+<li>Set <code>e.parent</code> to another handle or <code>nil</code>. Use <code>e.locked</code> to protect an object. Create a primitive, an empty <code>entity</code>, a built-in component or a <code>template</code> with <code>{template=id}</code>.</li>
+<li>Find project content with <code>kaiju.assets.list("Stone*")</code> and <code>kaiju.assets.get(id)</code>. Assign mesh, material and texture references to existing assets.</li>
+<li>New primitives use <code>pbr_opaque.material</code> and cast and receive shadows. Set their tint with <code>VertColors</code>. Older scripts can still set <code>Color</code> on this material. Use <code>material="basic.material"</code> to create a primitive with the previous shader.</li>
+<li>Query <code>kaiju.stage.components()</code> for built-in field names and defaults. Use <code>e.components={light={Intensity=2}}</code> or <code>s:create("camera",{fields={FOV=60}})</code>. Other bindings include rigid bodies, joints, effects (<code>s:create("effect",{fields={Id=effectId}})</code>), music, sound, skin animation and transform tweens. Custom game bindings are preserved.</li>
+<li><a href="../../editor/stage/#sound-and-music">Sound and music</a> covers asset references, audition actions, event triggers, looping and spatial sound.</li>
+<li>In the editor, use <code>kaiju.viewport.selection()</code>, <code>kaiju.viewport.pick(x,y)</code> and <code>kaiju.viewport.frame_all()</code>. Run <code>kaiju.viewport.mode("wireframe")</code> separately. Other modes are <code>normal</code>, <code>unlit</code> and <code>profile</code>.</li>
+<li><code>actions.definitions()</code>, <code>actions.list("spawn")</code>, <code>actions.can_run(id,params)</code> and <code>actions.run(id,params)</code> expose editor actions. A permitted run queues one action in its own script. Check the response's <code>action</code> field. Discovery can include actions excluded from remote use, including the unrestricted plugin script runner.</li>
+</ul>
+<p>Each execute call uses a fresh restricted Lua VM. Scripts can grow a stage to 100,000 entities and nest objects up to 128 levels deep. Persist values in the stage or return them to the caller. Script errors discard pending stage changes. A successful script applies the edits as one undo step and reports added, modified and removed IDs. An explicit <code>kaiju.history.transaction(label,fn)</code> aborts the entire batch if the function fails. Invoke <code>kaiju.history.undo()</code> and <code>kaiju.history.redo()</code> in separate calls. Undo affects memory. Save again to change disk.</p>
+<p>Saving, building and launching through the editor require separate grants. Editor builds save the stage first, so they also need the save grant. Launch actions require all three. Switching workspaces can write settings and requires the save grant. The editor locks the project against simultaneous headless writes. A stale offline save reports a conflict. Reopen the stage and reapply the change after inspection.</p>
+<h3 id="viewport-display">Viewport display</h3>
+<p>Check <code>kaiju.supports("viewport.display")</code> in attached and headless sessions. The separate <code>viewport</code> capability covers live camera, selection and picking operations.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-7-1"><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="kd">local</span> <span class="n">v</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">viewport</span>
+</span><span id="__span-7-2"><a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="n">v</span><span class="p">.</span><span class="n">preset</span><span class="p">(</span><span class="s2">&quot;modeling&quot;</span><span class="p">)</span>
+</span><span id="__span-7-3"><a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="n">v</span><span class="p">.</span><span class="n">configure</span><span class="p">{</span>
+</span><span id="__span-7-4"><a id="__codelineno-7-4" name="__codelineno-7-4" href="#__codelineno-7-4"></a>    <span class="n">grid</span><span class="o">=</span><span class="p">{</span><span class="n">scale</span><span class="o">=</span><span class="s2">&quot;fixed&quot;</span><span class="p">,</span> <span class="n">spacing</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">contrast</span><span class="o">=</span><span class="s2">&quot;light&quot;</span><span class="p">,</span> <span class="n">opacity</span><span class="o">=</span><span class="mf">0.55</span><span class="p">},</span>
+</span><span id="__span-7-5"><a id="__codelineno-7-5" name="__codelineno-7-5" href="#__codelineno-7-5"></a>    <span class="n">markers</span><span class="o">=</span><span class="p">{</span><span class="n">size</span><span class="o">=</span><span class="mi">28</span><span class="p">,</span> <span class="n">occlusion</span><span class="o">=</span><span class="s2">&quot;ghost&quot;</span><span class="p">,</span> <span class="n">cameras</span><span class="o">=</span><span class="kc">false</span><span class="p">},</span>
+</span><span id="__span-7-6"><a id="__codelineno-7-6" name="__codelineno-7-6" href="#__codelineno-7-6"></a>    <span class="n">environment</span><span class="o">=</span><span class="p">{</span><span class="n">background</span><span class="o">=</span><span class="s2">&quot;custom&quot;</span><span class="p">,</span> <span class="n">color</span><span class="o">=</span><span class="p">{</span><span class="mf">0.12</span><span class="p">,</span><span class="mf">0.16</span><span class="p">,</span><span class="mf">0.20</span><span class="p">}},</span>
+</span><span id="__span-7-7"><a id="__codelineno-7-7" name="__codelineno-7-7" href="#__codelineno-7-7"></a>    <span class="n">helpers</span><span class="o">=</span><span class="kc">true</span>
+</span><span id="__span-7-8"><a id="__codelineno-7-8" name="__codelineno-7-8" href="#__codelineno-7-8"></a><span class="p">}</span>
+</span><span id="__span-7-9"><a id="__codelineno-7-9" name="__codelineno-7-9" href="#__codelineno-7-9"></a><span class="kr">return</span> <span class="n">v</span><span class="p">.</span><span class="n">display</span><span class="p">()</span>
+</span></code></pre></div>
+<p>Each call returns <code>configured</code>, <code>effective</code> and <code>lighting</code>. In Lighting, the grid and markers stay editable while the workspace shows the authored environment. Returning to Stage restores the configured environment. A patch changes only supplied fields. The changes last for the session without altering stage history, artist preferences, lighting profiles or exported games. In an attached editor, submit display changes separately from stage or asset edits.</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>grid</code></td>
+<td><code>visible</code>, <code>axes</code>, <code>contrast</code> (auto, light, dark, custom), <code>color</code> (RGB 0–1), <code>opacity</code> and <code>axisOpacity</code> (0–1)</td>
+</tr>
+<tr>
+<td>Grid spacing and weight</td>
+<td><code>scale</code> (adaptive, fixed, snap), positive <code>spacing</code>, <code>majorDivisions</code> (2–100), <code>thickness</code> (0.5–3)</td>
+</tr>
+<tr>
+<td><code>environment</code></td>
+<td><code>background</code> (sky, neutral, custom, hidden), <code>color</code> (RGB 0–1), <code>brightness</code> (0–2), <code>fog</code>, <code>shafts</code>, <code>cameraEffects</code>, <code>cameraPasses</code></td>
+</tr>
+<tr>
+<td><code>markers</code></td>
+<td><code>enabled</code>, <code>lights</code>, <code>cameras</code>, <code>effects</code> (all default to true), <code>size</code> (12–96 logical pixels, default 24), <code>occlusion</code> (ghost, visible, occluded)</td>
+</tr>
+<tr>
+<td><code>helpers</code></td>
+<td>Boolean toggle for editor helpers, including markers</td>
+</tr>
+<tr>
+<td><code>viewDistance</code></td>
+<td>Editor camera far clipping distance in world units (1–10,000). Display presets preserve the current distance.</td>
+</tr>
+</tbody>
+</table>
+<p>Use <code>kaiju.viewport.configure{viewDistance=500}</code> for a session preview.
+Use <strong>Settings → Editor → Camera → View distance</strong> to save a preference.
+Headless viewport captures default to 10,000. Explicit Stage cameras and
+production captures retain their own clipping planes.</p>
+<p>For <a href="../../editor/settings/#world-markers">world markers</a> behind geometry, <code>"ghost"</code> fades the icon, <code>"visible"</code> keeps it visible and <code>"occluded"</code> hides it. Turning off <code>helpers</code> hides all markers and preserves their individual settings.</p>
+<p><code>viewport.preset("editing")</code> keeps exposure, bloom and grading but skips the full-screen camera stack to keep picking aligned. <code>"modeling"</code> uses a neutral background and disables fog, shafts and camera effects. <code>"production"</code> restores the authored stack and hides the grid and helpers. To preview the stack while editing, use <code>kaiju.viewport.configure{environment={cameraEffects=true,cameraPasses=true}}</code>. The lighting profile's own bypass still applies. <code>viewport.reset()</code> restores the artist's saved display in an attached editor and editing defaults headlessly.</p>
+<p>Run the <a href="../../examples/automation/viewport.lua">viewport example</a> with a fresh PNG path. Omit <code>--out</code> to check the settings without rendering.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-8-1"><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">viewport</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-target</span> <span class="n">viewport</span> <span class="p">-</span><span class="n">-out</span> <span class="n">work</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-8-2"><a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-target</span> <span class="n">production</span> <span class="p">-</span><span class="n">-out</span> <span class="n">clean</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<h3 id="custom-shader-properties">Custom shader properties</h3>
+<p>For a mesh using a <a href="../../editor/shading/">custom shader</a>, <code>e:describe()</code>
+returns visible, active inputs in <code>shaderProperties</code> and their current
+values in <code>shader</code>. Use each field's <code>ID</code> as the key. Its <code>Label</code> can
+change. This example expects a <code>vec4</code> at location 12 and a <code>float</code> at 13.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-9-1"><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a><span class="kd">local</span> <span class="n">e</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">():</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;Example&quot;</span><span class="p">)</span>
+</span><span id="__span-9-2"><a id="__codelineno-9-2" name="__codelineno-9-2" href="#__codelineno-9-2"></a><span class="kd">local</span> <span class="n">d</span> <span class="o">=</span> <span class="n">e</span><span class="p">:</span><span class="n">describe</span><span class="p">()</span>
+</span><span id="__span-9-3"><a id="__codelineno-9-3" name="__codelineno-9-3" href="#__codelineno-9-3"></a><span class="nb">assert</span><span class="p">(</span><span class="n">d</span><span class="p">.</span><span class="n">shaderProperties</span> <span class="ow">and</span> <span class="n">d</span><span class="p">.</span><span class="n">shader</span><span class="p">.</span><span class="n">loc13</span> <span class="o">~=</span> <span class="kc">nil</span><span class="p">)</span>
+</span><span id="__span-9-4"><a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a><span class="n">e</span><span class="p">:</span><span class="n">set</span><span class="p">{</span><span class="n">shader</span><span class="o">=</span><span class="p">{</span><span class="n">loc12</span><span class="o">=</span><span class="p">{</span><span class="mi">1</span><span class="p">,</span><span class="mf">0.2</span><span class="p">,</span><span class="mf">0.1</span><span class="p">,</span><span class="mi">1</span><span class="p">},</span> <span class="n">loc13</span><span class="o">=</span><span class="mf">0.5</span><span class="p">}}</span>
+</span><span id="__span-9-5"><a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a><span class="kr">return</span> <span class="n">e</span><span class="p">:</span><span class="n">describe</span><span class="p">().</span><span class="n">shader</span>
+</span></code></pre></div>
+<p>Supply a number for a scalar or a numeric array of the exact vector length.
+Omitted properties keep their values. Unknown IDs, hidden or inactive
+properties and invalid values reject the edit. Both headless and attached
+sessions use the saved shader metadata. Use a live capture to see custom
+shading.</p>
+<h2 id="author-effects">Author effects</h2>
+<p>Search <code>help vfx</code> for the available operations. Both project sessions expose
+<code>vfx</code>. The editor also advertises <code>vfx.live</code>. The <a href="../../examples/automation/vfx.lua">Twin halos example</a>
+builds a spiral and two shockwaves, measures the simulation, previews the
+result and captures four moments in one PNG. No save grant is needed.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-10-1"><a id="__codelineno-10-1" name="__codelineno-10-1" href="#__codelineno-10-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">vfx</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-out</span> <span class="n">study</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-10-2"><a id="__codelineno-10-2" name="__codelineno-10-2" href="#__codelineno-10-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">vfx</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-out</span> <span class="n">live</span><span class="p">.</span><span class="n">png</span>
+</span><span id="__span-10-3"><a id="__codelineno-10-3" name="__codelineno-10-3" href="#__codelineno-10-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">vfx</span><span class="p">.</span><span class="n">current</span> <span class="p">-</span><span class="n">-attach</span>
+</span></code></pre></div>
+<p>Headless capture is a <strong>CPU diagnostic</strong>. It uses the same seeded simulation
+with approximate masks and blending. It omits project textures, depth and
+post-processing. For the final image, enable the VFX workspace, start in
+Stage, Scripting or VFX and attach to the editor. Finish editing text or
+dragging keys before publishing. The editor uses its Vulkan viewport and
+camera. Capturing samples temporarily displays them in that viewport, then
+restores the artist's playback and layer visibility.</p>
+<h3 id="edit-what-the-artist-is-watching">Edit what the artist is watching</h3>
+<p>Run this script after previewing Twin halos. The two changes become one
+VFX undo step. Omit the time and playing options to keep the current
+playhead and paused state during an in-place edit.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-11-1"><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="kd">local</span> <span class="n">fx</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">vfx</span>
+</span><span id="__span-11-2"><a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="kd">local</span> <span class="n">before</span> <span class="o">=</span> <span class="n">fx</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-11-3"><a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="n">fx</span><span class="p">.</span><span class="n">patch</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">before</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span> <span class="n">set</span><span class="o">=</span><span class="p">{</span><span class="n">markers</span><span class="o">=</span><span class="p">{</span><span class="n">release</span><span class="o">=</span><span class="mf">1.1</span><span class="p">}}}</span>
+</span><span id="__span-11-4"><a id="__codelineno-11-4" name="__codelineno-11-4" href="#__codelineno-11-4"></a><span class="n">fx</span><span class="p">.</span><span class="n">patch</span><span class="p">{</span><span class="n">layer</span><span class="o">=</span><span class="s2">&quot;Echo&quot;</span><span class="p">,</span> <span class="n">set</span><span class="o">=</span><span class="p">{</span><span class="n">appearance</span><span class="o">=</span><span class="p">{</span><span class="n">emission</span><span class="o">=</span><span class="mi">4</span><span class="p">}}}</span>
+</span><span id="__span-11-5"><a id="__codelineno-11-5" name="__codelineno-11-5" href="#__codelineno-11-5"></a><span class="kd">local</span> <span class="n">report</span> <span class="o">=</span> <span class="n">fx</span><span class="p">.</span><span class="n">profile</span><span class="p">{</span><span class="n">time</span><span class="o">=</span><span class="mf">1.4</span><span class="p">}</span>
+</span><span id="__span-11-6"><a id="__codelineno-11-6" name="__codelineno-11-6" href="#__codelineno-11-6"></a><span class="n">fx</span><span class="p">.</span><span class="n">preview</span><span class="p">{</span><span class="n">time</span><span class="o">=</span><span class="mf">1.4</span><span class="p">,</span> <span class="n">playing</span><span class="o">=</span><span class="kc">false</span><span class="p">}</span>
+</span><span id="__span-11-7"><a id="__codelineno-11-7" name="__codelineno-11-7" href="#__codelineno-11-7"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">capture</span><span class="p">{</span><span class="n">target</span><span class="o">=</span><span class="s2">&quot;vfx&quot;</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="mf">1.4</span><span class="p">}</span>
+</span><span id="__span-11-8"><a id="__codelineno-11-8" name="__codelineno-11-8" href="#__codelineno-11-8"></a><span class="kr">return</span> <span class="n">report</span>
+</span></code></pre></div>
+<ul>
+<li>Begin with <code>current()</code> for unsaved edits, <code>open{path="Content/Fire.vfx"}</code>
+  or <code>open{id=...}</code> for a saved asset, or <code>create{preset="campfire"}</code>
+  for a new draft. A script-local draft lasts one call. A published preview
+  lasts for the session. Headless previews are paused.</li>
+<li>Use <code>kaiju.vfx.library()</code> or inspect <code>vfx.library</code> to list complete
+  <code>presets</code>, layer <code>recipes</code> and built-in <code>textures</code>. Each preset has an
+  <code>id</code>, <code>name</code>, <code>category</code>, <code>description</code> and suggested <code>previewTime</code> in seconds.
+  Pass the ID to <code>create{preset="magma-vent", name="Blue caldera"}</code>.
+  For a single layer use <code>create{recipe="builtin/smoke"}</code>. Choose one of
+  <code>preset</code>, <code>recipe</code> or <code>source</code>. The <a href="../../examples/automation/vfx-library.lua">library example</a>
+  recolors the jet and captures its flipbook at four times.</li>
+<li>Read <code>schema()</code> for JSON Schema text, <code>source()</code> for the authored JSON and
+  <code>inspect{layer="Echo"}</code> for an expanded layer. The summary includes capacity,
+  estimated peak births, markers and a source revision. Use <code>validate{source=...}</code>
+  for a standalone check. Compilation reports texture and mesh references
+  and the expanded <code>renderCapacity</code> including strip segments. Binding
+  project assets requires the live renderer.</li>
+<li><code>create{source=...}</code> and <code>replace{source=...}</code> take a complete JSON string
+  or Lua table. <code>add{name="Mist",recipe="builtin/smoke"}</code> appends a layer.
+  <code>remove{layer="Mist"}</code> removes it. Each change must compile. Patch objects
+  merge by field. Arrays and flipbook layouts replace the previous value.
+  Unchanged recipe references and explicit zero overrides survive edits.
+  See the <a href="../../editor/vfx/#version-1">effect format</a>.</li>
+<li>Try the <a href="../../examples/automation/vfx-procedural.lua">Silkwing halo</a> to
+  build a morph target cloud, retime a gradient or curve, and capture the
+  result. When patching the number of values, update the corresponding
+  <code>sizeKeys</code>, <code>opacityKeys</code> or <code>colorKeys</code> array too.</li>
+<li>Use <code>kaiju.vfx.bake_surface{layer="Sparks",mesh="cube"}</code> on a draft to
+  <a href="../../editor/vfx/#emit-from-a-mesh">emit from a mesh</a>. Supply a project
+  mesh ID or path to use your own geometry. Select a part with <code>#mesh=</code>.
+  Inspect the returned <code>triangleCount</code>, then preview or save the draft.
+  The snapshot counts toward the 1 MiB automation source limit. Bake again
+  after editing a mesh. Both headless and attached sessions support baking.</li>
+<li>Finish with one of <code>preview</code>, <code>variation</code>, <code>discard</code> or <code>save</code>. Keep it
+  separate from stage changes and other commands. A script error cancels the
+  operation. Image capture runs after commit and can fail independently.
+  In the active VFX workspace, <code>kaiju.history.undo()</code> and
+  <code>kaiju.history.redo()</code> use VFX history. Call each in a separate script.</li>
+<li>In the live editor, <code>kaiju.vfx.seek{time=1.4,solo="Echo"}</code> pauses and
+  isolates Echo. Use <code>solo={}</code> to clear solos and <code>playing=true</code> to resume.
+  Existing mute settings still apply. Run seek separately from edits.</li>
+<li>For a live GPU preview, use <code>kaiju.vfx.preview{resolution="adaptive",overdraw=false}</code>.
+  Choose <code>full</code>, <code>half</code>, <code>quarter</code> or <code>adaptive</code> for eligible weighted particles.
+  In the VFX workspace these controls sit below the effect library.
+  Use <code>kaiju.vfx.seek{time=1.4,overdraw=true}</code> to inspect overlap at a fixed tick.
+  Read the requested settings from <code>kaiju.vfx.current().resolution</code> and
+  <code>.overdraw</code>. The workspace keeps them across edits, comparisons and live
+  captures. Omitted values stay unchanged. These controls require the live
+  editor and never change the saved effect.</li>
+<li>Choose <strong>Move source</strong> or call <code>kaiju.vfx.preview{moving=true,time=1}</code>
+  to test trails and distance emission. The source follows a horizontal
+  circle of radius one every four seconds, sampled at each simulation tick.
+  Motion starts disabled and never changes the asset. Read
+  <code>kaiju.vfx.current().moving</code> and use <code>moving=false</code> to reset. Editor and
+  headless captures inherit preview motion for the current effect and its
+  variations. Pass <code>moving</code> to override it for one capture, or use
+  <code>kaiju.vfx.profile{moving=true,time=1}</code> to measure a moving simulation.</li>
+<li>Try <a href="../../examples/automation/vfx-events.lua">Starlight shower</a> to drop six
+  particles and emit rings and spray at the actual <a href="../../editor/vfx/#collisions-and-secondary-emission">collision points</a>.
+  <code>kaiju.vfx.preview{trigger="rain",time=0.6,playing=false}</code> fires the named
+  event once at tick zero of every replay. <code>current().trigger</code> reports the
+  selection. Use <code>trigger=""</code> to clear it. Capturing the current effect
+  inherits its trigger. Pass <code>trigger</code> to override it for one capture or
+  sample a variation. Pass it explicitly to
+  <code>kaiju.vfx.profile{time=0.6,trigger="rain"}</code> to measure that replay.
+  A headless player can collide with authored shapes. Use the game to test
+  scene physics and custom collision queries.</li>
+</ul>
+<h3 id="drive-exposed-parameters">Drive exposed parameters</h3>
+<p><a href="../../examples/automation/vfx-parameters.lua">Aurora signal</a> binds one charge
+control to a fountain's emission rate and a shockwave's size. Run it in a
+fresh VFX workspace, then change the color and direction at the same tick.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-12-1"><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="kd">local</span> <span class="n">fx</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">vfx</span>
+</span><span id="__span-12-2"><a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="kd">local</span> <span class="n">current</span> <span class="o">=</span> <span class="n">fx</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-12-3"><a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="kd">local</span> <span class="n">controls</span> <span class="o">=</span> <span class="n">current</span><span class="p">.</span><span class="n">overrides</span>
+</span><span id="__span-12-4"><a id="__codelineno-12-4" name="__codelineno-12-4" href="#__codelineno-12-4"></a><span class="n">controls</span><span class="p">.</span><span class="n">tint</span> <span class="o">=</span> <span class="p">{</span><span class="mi">1</span><span class="p">,</span> <span class="mf">0.24</span><span class="p">,</span> <span class="mf">0.1</span><span class="p">,</span> <span class="mi">1</span><span class="p">}</span>
+</span><span id="__span-12-5"><a id="__codelineno-12-5" name="__codelineno-12-5" href="#__codelineno-12-5"></a><span class="n">controls</span><span class="p">.</span><span class="n">drift</span> <span class="o">=</span> <span class="p">{</span><span class="o">-</span><span class="mf">0.8</span><span class="p">,</span> <span class="mf">2.2</span><span class="p">,</span> <span class="mi">0</span><span class="p">}</span>
+</span><span id="__span-12-6"><a id="__codelineno-12-6" name="__codelineno-12-6" href="#__codelineno-12-6"></a><span class="n">fx</span><span class="p">.</span><span class="n">preview</span><span class="p">{</span><span class="n">parameters</span><span class="o">=</span><span class="n">controls</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">playing</span><span class="o">=</span><span class="kc">false</span><span class="p">}</span>
+</span><span id="__span-12-7"><a id="__codelineno-12-7" name="__codelineno-12-7" href="#__codelineno-12-7"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">capture</span><span class="p">{</span><span class="n">target</span><span class="o">=</span><span class="s2">&quot;vfx&quot;</span><span class="p">,</span> <span class="n">time</span><span class="o">=</span><span class="mf">0.5</span><span class="p">}</span>
+</span><span id="__span-12-8"><a id="__codelineno-12-8" name="__codelineno-12-8" href="#__codelineno-12-8"></a><span class="kr">return</span> <span class="n">current</span><span class="p">.</span><span class="n">parameters</span>
+</span></code></pre></div>
+<ul>
+<li>Read <code>inspect().parameters</code> for authored names, types, defaults and float
+  ranges. Read <code>inspect{layer="Fountain"}.layer.bindings</code> for the targets.
+  Use <code>patch{set={parameters=...}}</code> to replace declarations and
+  <code>patch{layer="Fountain", set={bindings=...}}</code> to replace a layer's bindings.
+  Clear a list with <code>{}</code>. Each edit must leave every reference valid.</li>
+<li><code>preview</code> and live <code>seek</code> accept a complete <code>parameters</code> table. Supply
+  numbers, three-component XYZ arrays or four-component RGBA arrays by exact
+  name. <code>parameters={}</code> restores all defaults. Omit the option to preserve
+  compatible overrides when editing the current effect. Invalid names, types
+  and ranges reject the whole update. Overrides never modify the saved asset.</li>
+<li>Capturing the current effect replays its overrides from tick zero. Use
+  MCP <code>capture</code> with <code>{"target":"vfx","time":0.5,"parameters":{"charge":1}}</code>
+  for a one-shot comparison. Saved assets, private variations and <code>profile</code>
+  start from authored defaults. Pass <code>fx.profile{time=0.5,parameters=current.overrides,trigger=current.trigger}</code>
+  to profile the same parameter and event settings.</li>
+</ul>
+<p>Try the <a href="../../examples/automation/helix.lua">Helix study</a> in a fresh workspace.
+It builds a beam, coil, trails, mesh burst, decal, refraction and a point light
+using the same recipes as the inspector. To change winding in an open study,
+run <code>local fx=kaiju.vfx; fx.current(); fx.patch{layer="Spiral",set={appearance={turns=-2,coil=0.35}}}; fx.preview{}</code>.
+Headless captures show approximate mesh and decal silhouettes and expanded
+strips. Use live capture for opaque depth, project assets, distortion and lights.</p>
+<h3 id="compare-and-measure">Compare and measure</h3>
+<p>With <code>vfx.direction</code>, use <code>autoFrame=true</code> with <code>shots</code> for angle, lighting,
+parameter and variation sweeps. <code>vfx.bounds</code> samples a draft before capture.
+<code>vfx.optimize</code> tests emission rates on a private draft. Attach to compare
+the results against a GPU budget with <code>profileFrames</code> and <code>gpuBudgetMs</code>.
+For examples and loop baking see <a href="../vfx_direction/">Direct and compare particle effects</a>.</p>
+<p>In a persistent session, end an edit with <code>fx.variation{name="Late"}</code> in
+place of <code>fx.preview{}</code>. The artist's source stays unchanged. Use MCP
+<code>capture</code> with the following arguments to sample the private version.
+Omit <code>variation</code> to compare the original at the same times.</p>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-13-1"><a id="__codelineno-13-1" name="__codelineno-13-1" href="#__codelineno-13-1"></a><span class="p">{</span><span class="nt">&quot;target&quot;</span><span class="p">:</span><span class="s2">&quot;vfx&quot;</span><span class="p">,</span><span class="nt">&quot;variation&quot;</span><span class="p">:</span><span class="s2">&quot;Late&quot;</span><span class="p">,</span><span class="nt">&quot;times&quot;</span><span class="p">:[</span><span class="mf">0.6</span><span class="p">,</span><span class="mf">0.8</span><span class="p">,</span><span class="mf">1.1</span><span class="p">,</span><span class="mf">1.4</span><span class="p">],</span><span class="nt">&quot;columns&quot;</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="mi">1280</span><span class="p">,</span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="mi">720</span><span class="p">}</span>
+</span></code></pre></div>
+<p>Use <code>time</code> for a single frame or <code>times</code> for 1–16 frames in row-major order.
+Times round to the nearest 60 Hz tick within 0–120 seconds and must fit
+the live timeline. Width and height apply to the whole PNG, up to 2048
+each. Set <code>layer</code> for one layer. Headless capture accepts a saved <code>path</code>
+or <code>id</code>, plus <code>lookAt</code> and vertical world-space <code>span</code> for framing.
+Headless replay stops at 120 million live sprite-ticks and rendering at
+64 million clipped sprite rectangle pixels. Lower the time or resolution
+if needed.</p>
+<p>For a short MP4, use the local CLI with FFmpeg on <code>PATH</code> or set
+<code>KAIJU_FFMPEG</code>. It streams sampled frames to the local encoder. Choose
+a fresh output path, even dimensions, 1–300 frames and 1–60 fps. The clip
+starts at <code>--time</code> (default zero). Leave the editor camera and source
+unchanged while the CLI captures successive batches.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-14-1"><a id="__codelineno-14-1" name="__codelineno-14-1" href="#__codelineno-14-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-attach</span> <span class="p">-</span><span class="n">-target</span> <span class="n">vfx</span> <span class="p">-</span><span class="n">-time</span> <span class="n">0</span><span class="p">.</span><span class="n">2</span> <span class="p">-</span><span class="n">-frames</span> <span class="n">48</span> <span class="p">-</span><span class="n">-fps</span> <span class="n">24</span> <span class="p">-</span><span class="n">-out</span> <span class="n">cast</span><span class="p">.</span><span class="n">mp4</span>
+</span><span id="__span-14-2"><a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-effect</span> <span class="n">Content</span><span class="p">/</span><span class="n">Fire</span><span class="p">.</span><span class="n">vfx</span> <span class="p">-</span><span class="n">-frames</span> <span class="n">60</span> <span class="p">-</span><span class="n">-fps</span> <span class="n">30</span> <span class="p">-</span><span class="n">-out</span> <span class="n">fire</span><span class="p">.</span><span class="n">mp4</span>
+</span></code></pre></div>
+<p>Inspect <code>vfx.variations</code> to list up to eight named snapshots. Use
+<code>fx.open{variation="Late"}</code> to continue editing or
+<code>fx.preview{variation="Late"}</code> to apply it. If the underlying editor
+document changed, read its current source and reapply the edits. Free a
+slot with <code>fx.discard{name="Late"}</code>. A one-shot CLI process forgets snapshots
+when it exits.</p>
+<ul>
+<li>Inspect <code>vfx.profile</code> with <code>time</code> and optional <code>path</code>, <code>id</code>, <code>variation</code>
+  or <code>layer</code>. It reports single-threaded CPU step times in nanoseconds,
+  current and peak populations, layer bounds and dropped births. Isolating
+  a layer changes visible counts while the full simulation continues.</li>
+<li>In the live editor <code>kaiju.vfx.current().execution</code> maps each layer name
+  to <code>cpu</code>, <code>analytical</code> or <code>compute</code>. The <code>layerLightingPercent</code> map reports
+  <a href="../vfx_adaptive_lighting/">lighting tiers</a> before view-specific adjustments.
+  Both GPU paths dispatch before the
+  associated graphics pass. The <code>vfx_compute</code> timestamp includes spawning,
+  simulation, culling and compaction. See <a href="../../editor/vfx/#gpu-execution">GPU execution</a>
+  for selection rules and the difference between random streams.</li>
+<li>In the active VFX workspace run <code>kaiju.vfx.gpu_profile{frames=30}</code>
+  separately. The response's <code>action</code> contains Vulkan frame and pass
+  medians and p95 in nanoseconds, omitted frames and dropped query counts.
+  Use 1–240 samples on a device with timestamp support. All editor views
+  contribute. Passes may overlap, and weighted particles share the transparent
+  pass with other content. Compare the same paused pose with layers isolated.</li>
+</ul>
+<h3 id="save-an-effect">Save an effect</h3>
+<p>With save permission, use <code>kaiju.vfx.current(); kaiju.vfx.save{path="Content/Twin.vfx"}</code>
+in the editor. A new path creates a new asset and refuses to overwrite a
+file. Use <code>save{}</code> after <code>current()</code> or <code>open</code> to update an existing source.
+Stale file or editor revisions fail. The committed response includes
+<code>action.id</code> and <code>action.path</code>. Headless writes require <code>--allow-save</code> and a
+project without an active editor writer. Read back the saved version with
+<code>inspect vfx.inspect --params '{"path":"Content/Twin.vfx"}'</code> and capture
+with <code>render --project DIR --effect Content/Twin.vfx --time 1.4 --out saved.png</code>.</p>
+<h2 id="inspect-component-schemas">Inspect component schemas</h2>
+<p>Use <code>kaiju.supports("components")</code> to check availability. The same calls work
+in a headless project, the Scripting workspace and an instrumented debug game.
+They read field definitions without attaching a component or changing the stage.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-15-1"><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="kd">local</span> <span class="n">matches</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">components</span><span class="p">.</span><span class="n">list</span><span class="p">{</span><span class="n">query</span><span class="o">=</span><span class="s2">&quot;Camera*&quot;</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">10</span><span class="p">}</span>
+</span><span id="__span-15-2"><a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="kr">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">row</span> <span class="kr">in</span> <span class="nb">ipairs</span><span class="p">(</span><span class="n">matches</span><span class="p">)</span> <span class="kr">do</span>
+</span><span id="__span-15-3"><a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a>    <span class="kr">if</span> <span class="n">row</span><span class="p">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">&quot;CameraEntityData&quot;</span> <span class="kr">then</span>
+</span><span id="__span-15-4"><a id="__codelineno-15-4" name="__codelineno-15-4" href="#__codelineno-15-4"></a>        <span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">components</span><span class="p">.</span><span class="n">describe</span><span class="p">{</span><span class="n">id</span><span class="o">=</span><span class="n">row</span><span class="p">.</span><span class="n">id</span><span class="p">}</span>
+</span><span id="__span-15-5"><a id="__codelineno-15-5" name="__codelineno-15-5" href="#__codelineno-15-5"></a>    <span class="kr">end</span>
+</span><span id="__span-15-6"><a id="__codelineno-15-6" name="__codelineno-15-6" href="#__codelineno-15-6"></a><span class="kr">end</span>
+</span></code></pre></div>
+<p>The list contains <code>id</code>, <code>name</code>, <code>language</code> and <code>version</code> in ID order. The optional
+<code>query</code> matches a case-insensitive substring or glob on the ID or name.
+Use the exact returned ID for <code>describe</code> to get the ordered <a href="../../editor/programming/data_binding/#component-schemas">fields and their
+metadata</a>. For the
+writable built-in aliases and their initial values, keep using <code>kaiju.stage.components()</code>.
+Unsigned values above Lua's signed integer range arrive in Lua as decimal
+strings. Direct MCP <code>inspect</code> results keep the original JSON numbers.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-16-1"><a id="__codelineno-16-1" name="__codelineno-16-1" href="#__codelineno-16-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">components</span><span class="p">.</span><span class="n">list</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-params</span> <span class="s1">&#39;{&quot;query&quot;:&quot;Camera*&quot;}&#39;</span>
+</span><span id="__span-16-2"><a id="__codelineno-16-2" name="__codelineno-16-2" href="#__codelineno-16-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">run</span> <span class="p">.\</span><span class="n">docs</span><span class="p">\</span><span class="n">examples</span><span class="p">\</span><span class="n">automation</span><span class="p">\</span><span class="n">components</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span>
+</span></code></pre></div>
+<table>
+<thead>
+<tr>
+<th>Session</th>
+<th>Where the schema comes from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Editor</td>
+<td>The editor's current discovery snapshot, which may be the last successful scan while code is broken.</td>
+</tr>
+<tr>
+<td>Headless</td>
+<td>The saved debug sources, scanned once per request that uses these operations. A content-only project without <code>src/go.mod</code> gets the built-in catalog.</td>
+</tr>
+<tr>
+<td>Debug game</td>
+<td>The compiled registry of the running build. Source-only enum names are unavailable.</td>
+</tr>
+</tbody>
+</table>
+<p>For headless Go projects, keep the project's <code>go.work</code>, engine sources, a
+compatible local Go toolchain and cached dependencies available. Discovery
+uses CGO-disabled desktop settings and never launches the game. If a scan
+fails, fix the reported diagnostic and retry. Other stage operations still work.</p>
+<h2 id="attach-go-and-lua-components">Attach Go and Lua components</h2>
+<p>In the editor or a headless authoring session, use a component's exact ID as
+the key in <code>components</code>. Supply an empty table for the declared defaults, or
+provide field values using the names returned by <code>kaiju.components.describe</code>.
+For example, in a project with one Spinner component and a field named <code>speed</code>,
+the following script creates a cube and sets its rotation speed.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-17-1"><a id="__codelineno-17-1" name="__codelineno-17-1" href="#__codelineno-17-1"></a><span class="kd">local</span> <span class="n">matches</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">components</span><span class="p">.</span><span class="n">list</span><span class="p">{</span><span class="n">query</span><span class="o">=</span><span class="s2">&quot;Spinner&quot;</span><span class="p">}</span>
+</span><span id="__span-17-2"><a id="__codelineno-17-2" name="__codelineno-17-2" href="#__codelineno-17-2"></a><span class="nb">assert</span><span class="p">(</span><span class="o">#</span><span class="n">matches</span> <span class="o">==</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;Expected one Spinner component&quot;</span><span class="p">)</span>
+</span><span id="__span-17-3"><a id="__codelineno-17-3" name="__codelineno-17-3" href="#__codelineno-17-3"></a><span class="kd">local</span> <span class="n">id</span> <span class="o">=</span> <span class="n">matches</span><span class="p">[</span><span class="mi">1</span><span class="p">].</span><span class="n">id</span>
+</span><span id="__span-17-4"><a id="__codelineno-17-4" name="__codelineno-17-4" href="#__codelineno-17-4"></a><span class="kd">local</span> <span class="n">stage</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-17-5"><a id="__codelineno-17-5" name="__codelineno-17-5" href="#__codelineno-17-5"></a><span class="kd">local</span> <span class="n">cube</span> <span class="o">=</span> <span class="n">stage</span><span class="p">:</span><span class="n">create</span><span class="p">(</span><span class="s2">&quot;cube&quot;</span><span class="p">,</span> <span class="p">{</span><span class="n">components</span><span class="o">=</span><span class="p">{[</span><span class="n">id</span><span class="p">]</span><span class="o">=</span><span class="p">{}}})</span>
+</span><span id="__span-17-6"><a id="__codelineno-17-6" name="__codelineno-17-6" href="#__codelineno-17-6"></a><span class="n">cube</span><span class="p">.</span><span class="n">components</span> <span class="o">=</span> <span class="p">{[</span><span class="n">id</span><span class="p">]</span><span class="o">=</span><span class="p">{</span><span class="n">speed</span><span class="o">=</span><span class="mi">45</span><span class="p">}}</span>
+</span><span id="__span-17-7"><a id="__codelineno-17-7" name="__codelineno-17-7" href="#__codelineno-17-7"></a><span class="nb">assert</span><span class="p">(</span><span class="n">cube</span><span class="p">:</span><span class="n">describe</span><span class="p">().</span><span class="n">components</span><span class="p">[</span><span class="n">id</span><span class="p">].</span><span class="n">speed</span> <span class="o">==</span> <span class="mi">45</span><span class="p">)</span>
+</span></code></pre></div>
+<p>Updating a binding preserves other fields and applies any pending schema
+migrations. Use <code>cube.components = {[id]=false}</code> to detach it. An edit fails
+if the entity has multiple instances of the requested component. Stage edits
+participate in the usual script transaction and require an explicit save to
+persist to disk. Gameplay callbacks run when the game loads the stage.</p>
+<h2 id="work-with-project-content">Work with project content</h2>
+<table>
+<thead>
+<tr>
+<th>Task</th>
+<th>Start here</th>
+<th>How changes persist</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../automation_assets/">Import assets</a></td>
+<td>Review <code>kaiju.assets.plan_import</code>. Use the revision when calling <code>kaiju.assets.import</code>.</td>
+<td>Read <code>action.id</code> after a successful import. In the next script create a mesh with <code>s:create("mesh",{mesh=id})</code>.</td>
+</tr>
+<tr>
+<td><a href="../automation_ui/">Create a HUD</a></td>
+<td>Create and patch native <code>.kui</code> documents with revision checks and typed bindings.</td>
+<td>Use <code>ui.preview{}</code> then <code>ui.resume()</code> across calls, <code>ui.apply</code> to update unsaved work, or <code>ui.save</code> for disk.</td>
+</tr>
+<tr>
+<td><a href="../automation_animation/">Animate a platform</a></td>
+<td>Add transform keyframes, sample a pose and test playback in a game.</td>
+<td>Timelines are stage edits. Use the same undo, variations and save flow as other entity changes.</td>
+</tr>
+</tbody>
+</table>
+<p>A UI save or import requires save permission. Run one content write per script, separately from stage changes and variations. The adapter checks permission again before the write. A script error discards the queued write. The stage undo stack covers stage edits only.</p>
+<p>Pass structured inputs to <code>inspect</code>, <code>run</code>, <code>eval</code> or <code>test</code> with <code>--params</code>. Scripts read the object with <code>kaiju.params()</code>. For example, on the saved Lift stage in PowerShell 7.3+ use the following commands.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-18-1"><a id="__codelineno-18-1" name="__codelineno-18-1" href="#__codelineno-18-1"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">inspect</span> <span class="n">animation</span><span class="p">.</span><span class="n">sample</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Lift</span> <span class="p">-</span><span class="n">-params</span> <span class="s1">&#39;{&quot;id&quot;:&quot;Lift&quot;,&quot;time&quot;:0.5}&#39;</span>
+</span><span id="__span-18-2"><a id="__codelineno-18-2" name="__codelineno-18-2" href="#__codelineno-18-2"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">eval</span> <span class="s1">&#39;return kaiju.animation.sample(kaiju.params())&#39;</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Lift</span> <span class="p">-</span><span class="n">-params</span> <span class="s1">&#39;{&quot;id&quot;:&quot;Lift&quot;,&quot;time&quot;:0.5}&#39;</span>
+</span><span id="__span-18-3"><a id="__codelineno-18-3" name="__codelineno-18-3" href="#__codelineno-18-3"></a><span class="p">&amp;</span> <span class="nv">$kaiju</span> <span class="n">render</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-stage</span> <span class="n">Lift</span> <span class="p">-</span><span class="n">-target</span> <span class="n">material</span> <span class="p">-</span><span class="n">-time</span> <span class="n">0</span><span class="p">.</span><span class="n">5</span> <span class="p">-</span><span class="n">-out</span> <span class="n">lift</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<h2 id="compare-variations">Compare variations</h2>
+<p>Use a persistent session. Each call below is a separate script.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-19-1"><a id="__codelineno-19-1" name="__codelineno-19-1" href="#__codelineno-19-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">history</span><span class="p">.</span><span class="n">preview</span><span class="p">(</span><span class="s2">&quot;Taller&quot;</span><span class="p">)</span>
+</span><span id="__span-19-2"><a id="__codelineno-19-2" name="__codelineno-19-2" href="#__codelineno-19-2"></a><span class="kd">local</span> <span class="n">c</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">():</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;Column 1&quot;</span><span class="p">)</span>
+</span><span id="__span-19-3"><a id="__codelineno-19-3" name="__codelineno-19-3" href="#__codelineno-19-3"></a><span class="n">c</span><span class="p">.</span><span class="n">scale</span> <span class="o">=</span> <span class="n">vec3</span><span class="p">(</span><span class="mf">0.55</span><span class="p">,</span><span class="mi">5</span><span class="p">,</span><span class="mf">0.55</span><span class="p">)</span>
+</span><span id="__span-19-4"><a id="__codelineno-19-4" name="__codelineno-19-4" href="#__codelineno-19-4"></a><span class="kr">if</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">supports</span><span class="p">(</span><span class="s2">&quot;capture&quot;</span><span class="p">)</span> <span class="kr">then</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">render</span><span class="p">.</span><span class="n">capture</span><span class="p">{</span><span class="n">target</span><span class="o">=</span><span class="s2">&quot;geometry&quot;</span><span class="p">}</span> <span class="kr">end</span>
+</span><span id="__span-19-5"><a id="__codelineno-19-5" name="__codelineno-19-5" href="#__codelineno-19-5"></a><span class="kr">return</span> <span class="n">c</span>
+</span></code></pre></div>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-20-1"><a id="__codelineno-20-1" name="__codelineno-20-1" href="#__codelineno-20-1"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">history</span><span class="p">.</span><span class="n">list</span><span class="p">()</span>
+</span></code></pre></div>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-21-1"><a id="__codelineno-21-1" name="__codelineno-21-1" href="#__codelineno-21-1"></a><span class="n">kaiju</span><span class="p">.</span><span class="n">history</span><span class="p">.</span><span class="n">accept</span><span class="p">(</span><span class="s2">&quot;Taller&quot;</span><span class="p">)</span>
+</span></code></pre></div>
+<p>A session holds up to eight named variations in memory. Review <code>changes</code> and <code>version</code> from the list. To accept only selected changes, use <code>kaiju.history.accept(name,{id1,id2},version)</code>. Pass <code>nil</code> for the IDs to accept everything. Accepting consumes the entire draft. Use <code>kaiju.history.discard(name,version)</code> to drop it. A version check protects against a draft being replaced between review and approval. The merge preserves unrelated changes and rejects conflicts or missing dependencies. Restarting the session clears drafts. Everyone connected to one server shares the session.</p>
+<h2 id="editable-generated-scenery">Editable generated scenery</h2>
+<p>Use named Stage primitives for simple layouts. If the game builds meshes in Go,
+reuse that generator from an export command or an opt-in test in the game project.
+Split the output at logical object boundaries before combining by material.
+Keep vertices relative to the pivot where the artist should move or rotate the
+object. For example, with <code>km</code> imported from
+<code>kaijuengine.com/rendering/loaders/kaiju_mesh</code>, append one part at a time.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-22-1"><a id="__codelineno-22-1" name="__codelineno-22-1" href="#__codelineno-22-1"></a><span class="nx">set</span><span class="p">.</span><span class="nx">Meshes</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="nb">append</span><span class="p">(</span><span class="nx">set</span><span class="p">.</span><span class="nx">Meshes</span><span class="p">,</span><span class="w"> </span><span class="nx">km</span><span class="p">.</span><span class="nx">KaijuMesh</span><span class="p">{</span>
+</span><span id="__span-22-2"><a id="__codelineno-22-2" name="__codelineno-22-2" href="#__codelineno-22-2"></a><span class="w">    </span><span class="nx">Name</span><span class="p">:</span><span class="w"> </span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">Key</span><span class="p">:</span><span class="w"> </span><span class="nx">key</span><span class="p">,</span><span class="w"> </span><span class="nx">Verts</span><span class="p">:</span><span class="w"> </span><span class="nx">vertices</span><span class="p">,</span><span class="w"> </span><span class="nx">Indexes</span><span class="p">:</span><span class="w"> </span><span class="nx">indices</span><span class="p">,</span>
+</span><span id="__span-22-3"><a id="__codelineno-22-3" name="__codelineno-22-3" href="#__codelineno-22-3"></a><span class="w">    </span><span class="nx">Node</span><span class="p">:</span><span class="w"> </span><span class="nx">km</span><span class="p">.</span><span class="nx">KaijuMeshNode</span><span class="p">{</span><span class="nx">Name</span><span class="p">:</span><span class="w"> </span><span class="nx">name</span><span class="p">,</span><span class="w"> </span><span class="nx">Position</span><span class="p">:</span><span class="w"> </span><span class="nx">pivot</span><span class="p">,</span><span class="w"> </span><span class="nx">Scale</span><span class="p">:</span><span class="w"> </span><span class="nx">matrix</span><span class="p">.</span><span class="nx">Vec3One</span><span class="p">()},</span>
+</span><span id="__span-22-4"><a id="__codelineno-22-4" name="__codelineno-22-4" href="#__codelineno-22-4"></a><span class="p">})</span>
+</span></code></pre></div>
+<p>Write the bytes from <code>set.Serialize()</code> to a GLB under the project's <code>Imports/</code>.
+Review <code>assets.plan_import</code> and pass the revision to <code>assets.import</code> in a separate
+call. Use <code>assets.place_model</code> for a hierarchy or create each mesh using the
+imported asset ID and its returned <code>#mesh=</code> key. Parent material parts with the
+same pivot under the named object at zero offset. Share assets across repeated
+instances. Use Stage references and <code>stages.Bind</code> for moving objects and animate
+the loaded entities from Go. Remove the corresponding runtime creation loop.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-23-1"><a id="__codelineno-23-1" name="__codelineno-23-1" href="#__codelineno-23-1"></a><span class="kd">local</span> <span class="n">s</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-23-2"><a id="__codelineno-23-2" name="__codelineno-23-2" href="#__codelineno-23-2"></a><span class="kd">local</span> <span class="n">e</span> <span class="o">=</span> <span class="n">s</span><span class="p">:</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;Arch&quot;</span><span class="p">)</span>
+</span><span id="__span-23-3"><a id="__codelineno-23-3" name="__codelineno-23-3" href="#__codelineno-23-3"></a><span class="n">e</span><span class="p">:</span><span class="n">set</span><span class="p">{</span><span class="n">worldPosition</span><span class="o">=</span><span class="n">vec3</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span><span class="mi">0</span><span class="p">,</span><span class="o">-</span><span class="mi">8</span><span class="p">),</span><span class="n">rotation</span><span class="o">=</span><span class="n">vec3</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span><span class="mi">30</span><span class="p">,</span><span class="mi">0</span><span class="p">)}</span>
+</span><span id="__span-23-4"><a id="__codelineno-23-4" name="__codelineno-23-4" href="#__codelineno-23-4"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">bounds</span><span class="p">{</span><span class="n">id</span><span class="o">=</span><span class="n">e</span><span class="p">.</span><span class="n">id</span><span class="p">}</span>
+</span></code></pre></div>
+<p>For a project material that uses a stock engine shader, inspect
+<code>e:describe().shaderProperties</code> before editing. PBR exposes <code>VertColors</code>
+and <code>MeRoEmAo</code> (metallic, roughness, emissive, ambient occlusion).
+Use <code>e:set{shader={VertColors={1,0.5,0.25,1}}}</code> to tint one instance.
+Unlit materials expose <code>Color</code> and <code>UVs</code>.</p>
+<p>Bounds report the world-space minimum, maximum, center and size of indexed
+vertices. Pass <code>descendants=false</code> to measure only the selected mesh. Use
+the center as the capture target (<code>lookAt</code>). In the editor, check
+<code>actions.can_run</code> and call <code>actions.run("stage.selectById",{id=id})</code>, then
+<code>actions.run("stage.focusSelection")</code> in a separate script. Capture <code>viewport</code>
+to see the selection. Pin a Stage camera and capture <code>camera_preview</code> for
+composition. Verify references, save when authorized and check the saved
+scene in a playtest, especially when game code adds effects or drives a camera.</p>
+<h2 id="verify-a-result">Verify a result</h2>
+<p>Use MCP <code>capture</code> or include <code>capture</code> options alongside <code>script</code> in <code>execute</code>. A script can also request one image with <code>kaiju.render.capture{target="viewport",settle=3}</code> or <code>kaiju.test.capture</code>. The image arrives in the tool response after commit. A capture failure at that point leaves edits applied. The CLI writes PNG bytes only when an output path is provided.</p>
+<table>
+<thead>
+<tr>
+<th>Session</th>
+<th>Capture targets</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Editor</td>
+<td><code>editor</code> for the window or <code>viewport</code> for the live Stage or Lighting area. In both editor and headless sessions use <code>ui</code> after <code>kaiju.ui.preview{}</code> for an isolated native render with per-element metrics.</td>
+</tr>
+<tr>
+<td>Instrumented game</td>
+<td><code>game</code> for a presented frame.</td>
+</tr>
+<tr>
+<td>Vulkan scene</td>
+<td><code>production</code> renders the stage snapshot with authored lighting on a hidden desktop surface, free of viewport adjustments. It accepts an explicit camera or automatically frames the scene, even when attached. Headless <code>viewport</code> uses the same renderer with the session display, <a href="../world_markers/">world markers</a>, XZ grid and a one-unit snap increment. Headless scenes omit transform gizmos. See <a href="../lighting/">Lighting</a> for limits and timing options.</td>
+</tr>
+<tr>
+<td>Headless</td>
+<td><code>geometry</code>, <code>material</code>, <code>object_ids</code>, <code>normals</code>, <code>wireframe</code>, <code>depth</code> or <code>lighting</code>. Choose <code>width</code> and <code>height</code> from 1 to 2048, <code>camera</code> by ID or name, or <code>eye</code> and <code>lookAt</code> vectors. A named <code>variation</code> can be rendered before acceptance.</td>
+</tr>
+</tbody>
+</table>
+<p>Windowless previews use Vulkan compute to rasterize project mesh triangles and basic colors. The response lists visible IDs, pixel bounds and object indices. The <code>object_ids</code> image encodes indices in RGB, least significant byte first. <code>lighting</code> shows a neutral directional light. Use <code>material</code> to sample the first texture with a color tint and basic lighting. Supply <code>time</code> in seconds to sample transform timelines on a temporary stage copy for any headless pass. These previews omit skeletal deformation, shadows and custom shader evaluation. Triangles crossing the camera plane can disappear. Use a live capture for final appearance.</p>
+<h2 id="register-a-reusable-tool">Register a reusable tool</h2>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-24-1"><a id="__codelineno-24-1" name="__codelineno-24-1" href="#__codelineno-24-1"></a><span class="kr">return</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">editor</span><span class="p">.</span><span class="n">tool</span><span class="p">{</span>
+</span><span id="__span-24-2"><a id="__codelineno-24-2" name="__codelineno-24-2" href="#__codelineno-24-2"></a>    <span class="n">name</span><span class="o">=</span><span class="s2">&quot;Steps&quot;</span><span class="p">,</span>
+</span><span id="__span-24-3"><a id="__codelineno-24-3" name="__codelineno-24-3" href="#__codelineno-24-3"></a>    <span class="n">parameters</span><span class="o">=</span><span class="p">{</span><span class="n">count</span><span class="o">=</span><span class="p">{</span><span class="nb">type</span><span class="o">=</span><span class="s2">&quot;int&quot;</span><span class="p">,</span><span class="n">min</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">max</span><span class="o">=</span><span class="mi">50</span><span class="p">,</span><span class="n">default</span><span class="o">=</span><span class="mi">5</span><span class="p">}},</span>
+</span><span id="__span-24-4"><a id="__codelineno-24-4" name="__codelineno-24-4" href="#__codelineno-24-4"></a>    <span class="n">execute</span><span class="o">=</span><span class="kr">function</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+</span><span id="__span-24-5"><a id="__codelineno-24-5" name="__codelineno-24-5" href="#__codelineno-24-5"></a>        <span class="kd">local</span> <span class="n">s</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">stage</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-24-6"><a id="__codelineno-24-6" name="__codelineno-24-6" href="#__codelineno-24-6"></a>        <span class="kr">for</span> <span class="n">i</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span><span class="n">p</span><span class="p">.</span><span class="n">count</span> <span class="kr">do</span> <span class="n">s</span><span class="p">:</span><span class="n">create</span><span class="p">(</span><span class="s2">&quot;cube&quot;</span><span class="p">,{</span><span class="n">position</span><span class="o">=</span><span class="n">vec3</span><span class="p">(</span><span class="n">i</span><span class="p">,</span><span class="n">i</span><span class="p">,</span><span class="mi">0</span><span class="p">)})</span> <span class="kr">end</span>
+</span><span id="__span-24-7"><a id="__codelineno-24-7" name="__codelineno-24-7" href="#__codelineno-24-7"></a>        <span class="kr">return</span> <span class="n">s</span><span class="p">:</span><span class="n">summary</span><span class="p">()</span>
+</span><span id="__span-24-8"><a id="__codelineno-24-8" name="__codelineno-24-8" href="#__codelineno-24-8"></a>    <span class="kr">end</span>
+</span><span id="__span-24-9"><a id="__codelineno-24-9" name="__codelineno-24-9" href="#__codelineno-24-9"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Run the definition alone. Then call <code>return kaiju.editor.run_tool("Steps",{count=8})</code> in the same session. In the editor, the command palette opens a parameter form with editable defaults. Session tools live in memory. Package a <a href="../../editor/plugins/">Lua extension</a> to keep a tool across editor restarts. Registered tools can query state, work with temporary drafts and make reversible edits. Supported parameters are <code>int</code>, <code>float</code>, <code>bool</code>, <code>string</code> and <code>material</code>.</p>
+<h2 id="author-materials-through-mcp">Author materials through MCP</h2>
+<p>Try <a href="../../examples/automation/material_exploration.lua">Enchanted Glass</a> to
+shape a lighting response, paint a mask and preview a gameplay input.
+The <a href="../../editor/material_exploration/">exploration guide</a> covers gallery
+permissions, transient previews, Vulkan measurements and publishing.</p>
+<p>Inspect <code>session</code>, search <code>help</code> for <code>material</code>, then use <code>execute</code> with Lua.
+Both session modes share <a href="../../editor/material_studio/">Material Studio</a>
+source, typed graph edits, the compiler and project assets. To try
+<a href="../../examples/automation/material.lua">Sea Glass</a> in an isolated Vulkan preview,
+run the following command from the engine checkout. Set <code>$project</code> to the
+directory containing <code>database/project.json</code>. Preview and save require
+<code>glslc</code> on PATH.</p>
+<div class="language-powershell highlight"><pre><span></span><code><span id="__span-25-1"><a id="__codelineno-25-1" name="__codelineno-25-1" href="#__codelineno-25-1"></a><span class="p">.\</span><span class="n">kaijuengine</span><span class="p">.</span><span class="n">com</span><span class="p">.</span><span class="n">exe</span> <span class="n">run</span> <span class="n">docs</span><span class="p">/</span><span class="n">examples</span><span class="p">/</span><span class="n">automation</span><span class="p">/</span><span class="n">material</span><span class="p">.</span><span class="n">lua</span> <span class="p">-</span><span class="n">-project</span> <span class="nv">$project</span> <span class="p">-</span><span class="n">-target</span> <span class="n">studio</span> <span class="p">-</span><span class="n">-out</span> <span class="n">glass</span><span class="p">.</span><span class="n">png</span>
+</span></code></pre></div>
+<h3 id="find-the-projects-style">Find the project's style</h3>
+<p>Inspect <code>material.library</code> with optional <code>filter</code> to search preset,
+effect and project material names. Use <code>material.style</code> to find functions,
+palette colors and exposed controls. For example, send
+<code>{"query":"material.style","params":{"path":"Content/Ice.material"}}</code>
+to MCP <code>inspect</code>. Native shader assets lack Studio source.
+For a Studio material, use <code>stack.import</code> or <code>function.import</code> to copy the
+actual implementation into another draft. Shared functions inside one
+document affect all their callers. Use <code>layer.local</code> before customizing one.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-26-1"><a id="__codelineno-26-1" name="__codelineno-26-1" href="#__codelineno-26-1"></a><span class="kd">local</span> <span class="n">library</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">material</span><span class="p">.</span><span class="n">library</span><span class="p">()</span>
+</span><span id="__span-26-2"><a id="__codelineno-26-2" name="__codelineno-26-2" href="#__codelineno-26-2"></a><span class="kd">local</span> <span class="n">glass</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">material</span><span class="p">.</span><span class="n">inspect</span><span class="p">{</span><span class="n">preset</span><span class="o">=</span><span class="s2">&quot;toon-glass&quot;</span><span class="p">}</span>
+</span><span id="__span-26-3"><a id="__codelineno-26-3" name="__codelineno-26-3" href="#__codelineno-26-3"></a><span class="c1">-- For a project asset use kaiju.material.inspect{id=&quot;Content/Glass.material&quot;}</span>
+</span><span id="__span-26-4"><a id="__codelineno-26-4" name="__codelineno-26-4" href="#__codelineno-26-4"></a><span class="kr">return</span> <span class="p">{</span><span class="n">effects</span><span class="o">=</span><span class="n">library</span><span class="p">.</span><span class="n">effects</span><span class="p">,</span> <span class="n">layers</span><span class="o">=</span><span class="n">glass</span><span class="p">.</span><span class="n">layers</span><span class="p">,</span> <span class="n">controls</span><span class="o">=</span><span class="n">glass</span><span class="p">.</span><span class="n">source</span><span class="p">.</span><span class="n">document</span><span class="p">.</span><span class="n">parameters</span><span class="p">}</span>
+</span></code></pre></div>
+<h3 id="propose-and-review-changes">Propose and review changes</h3>
+<p>A draft lasts one script. Start with <code>m.create{name="Vial"}</code> for a blank
+material, <code>m.create{preset="toon-glass"}</code>, <code>m.open{path=...}</code>, or
+<code>m.current()</code> for unsaved work. Inspect <code>material.operations</code> for portable
+node signatures, <code>material.edits</code> for commands and <code>material.graph</code> for
+typed connections. See the <a href="../material_edits/">patch reference</a> for all
+edits. Use one batch for interdependent operations. A failed patch leaves
+the draft unchanged.</p>
+<p>After previewing Sea Glass, run the following scripts separately in the
+same persistent session. First protect the artist's painted reflection.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-27-1"><a id="__codelineno-27-1" name="__codelineno-27-1" href="#__codelineno-27-1"></a><span class="kd">local</span> <span class="n">m</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">material</span>
+</span><span id="__span-27-2"><a id="__codelineno-27-2" name="__codelineno-27-2" href="#__codelineno-27-2"></a><span class="kd">local</span> <span class="n">d</span> <span class="o">=</span> <span class="n">m</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-27-3"><a id="__codelineno-27-3" name="__codelineno-27-3" href="#__codelineno-27-3"></a><span class="n">m</span><span class="p">.</span><span class="n">lock</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">d</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span> <span class="n">locks</span><span class="o">=</span><span class="p">{{</span><span class="n">kind</span><span class="o">=</span><span class="s2">&quot;layer&quot;</span><span class="p">,</span><span class="n">id</span><span class="o">=</span><span class="s2">&quot;layer.highlight&quot;</span><span class="p">}}}</span>
+</span></code></pre></div>
+<p>Create a private proposal. Preview, variation, lock, unlock, discard and
+save commands commit only after the script succeeds. Queue one as the last
+action in its script, separately from stage changes.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-28-1"><a id="__codelineno-28-1" name="__codelineno-28-1" href="#__codelineno-28-1"></a><span class="kd">local</span> <span class="n">m</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">material</span>
+</span><span id="__span-28-2"><a id="__codelineno-28-2" name="__codelineno-28-2" href="#__codelineno-28-2"></a><span class="kd">local</span> <span class="n">d</span> <span class="o">=</span> <span class="n">m</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-28-3"><a id="__codelineno-28-3" name="__codelineno-28-3" href="#__codelineno-28-3"></a><span class="n">m</span><span class="p">.</span><span class="n">patch</span><span class="p">{</span><span class="n">revision</span><span class="o">=</span><span class="n">d</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span> <span class="n">edits</span><span class="o">=</span><span class="p">{</span>
+</span><span id="__span-28-4"><a id="__codelineno-28-4" name="__codelineno-28-4" href="#__codelineno-28-4"></a>    <span class="p">{</span><span class="n">op</span><span class="o">=</span><span class="s2">&quot;set&quot;</span><span class="p">,</span><span class="n">id</span><span class="o">=</span><span class="s2">&quot;tint&quot;</span><span class="p">,</span><span class="n">value</span><span class="o">=</span><span class="p">{</span><span class="mf">0.25</span><span class="p">,</span><span class="mf">0.55</span><span class="p">,</span><span class="mf">0.9</span><span class="p">}},</span>
+</span><span id="__span-28-5"><a id="__codelineno-28-5" name="__codelineno-28-5" href="#__codelineno-28-5"></a>    <span class="p">{</span><span class="n">op</span><span class="o">=</span><span class="s2">&quot;set&quot;</span><span class="p">,</span><span class="n">id</span><span class="o">=</span><span class="s2">&quot;opacity&quot;</span><span class="p">,</span><span class="n">value</span><span class="o">=</span><span class="mf">0.85</span><span class="p">}</span>
+</span><span id="__span-28-6"><a id="__codelineno-28-6" name="__codelineno-28-6" href="#__codelineno-28-6"></a><span class="p">}}</span>
+</span><span id="__span-28-7"><a id="__codelineno-28-7" name="__codelineno-28-7" href="#__codelineno-28-7"></a><span class="nb">assert</span><span class="p">(</span><span class="n">m</span><span class="p">.</span><span class="n">validate</span><span class="p">().</span><span class="n">valid</span><span class="p">)</span>
+</span><span id="__span-28-8"><a id="__codelineno-28-8" name="__codelineno-28-8" href="#__codelineno-28-8"></a><span class="n">m</span><span class="p">.</span><span class="n">variation</span><span class="p">{</span><span class="n">name</span><span class="o">=</span><span class="s2">&quot;Lagoon&quot;</span><span class="p">}</span>
+</span></code></pre></div>
+<p>Inspect <code>material.compare</code> with <code>params={"variation":"Lagoon"}</code> for the
+original proposal. To compare against intervening edits, call <code>m.current()</code>
+and then <code>m.compare</code> in one script. Accept just the tint below. The review
+retains unrelated changes since the proposal was created. A conflict on a
+selected path requires a new decision. Omit <code>paths</code> to accept all proposed
+changes when there are no conflicts. Acceptance changes only the draft.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-29-1"><a id="__codelineno-29-1" name="__codelineno-29-1" href="#__codelineno-29-1"></a><span class="kd">local</span> <span class="n">m</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">material</span>
+</span><span id="__span-29-2"><a id="__codelineno-29-2" name="__codelineno-29-2" href="#__codelineno-29-2"></a><span class="kd">local</span> <span class="n">d</span> <span class="o">=</span> <span class="n">m</span><span class="p">.</span><span class="n">current</span><span class="p">()</span>
+</span><span id="__span-29-3"><a id="__codelineno-29-3" name="__codelineno-29-3" href="#__codelineno-29-3"></a><span class="kd">local</span> <span class="n">diff</span> <span class="o">=</span> <span class="n">m</span><span class="p">.</span><span class="n">compare</span><span class="p">{</span><span class="n">variation</span><span class="o">=</span><span class="s2">&quot;Lagoon&quot;</span><span class="p">}</span>
+</span><span id="__span-29-4"><a id="__codelineno-29-4" name="__codelineno-29-4" href="#__codelineno-29-4"></a><span class="nb">assert</span><span class="p">(</span><span class="o">#</span><span class="n">diff</span><span class="p">.</span><span class="n">conflicts</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span>
+</span><span id="__span-29-5"><a id="__codelineno-29-5" name="__codelineno-29-5" href="#__codelineno-29-5"></a><span class="n">m</span><span class="p">.</span><span class="n">accept</span><span class="p">{</span><span class="n">variation</span><span class="o">=</span><span class="s2">&quot;Lagoon&quot;</span><span class="p">,</span> <span class="n">revision</span><span class="o">=</span><span class="n">d</span><span class="p">.</span><span class="n">revision</span><span class="p">,</span>
+</span><span id="__span-29-6"><a id="__codelineno-29-6" name="__codelineno-29-6" href="#__codelineno-29-6"></a>    <span class="n">proposalRevision</span><span class="o">=</span><span class="n">diff</span><span class="p">.</span><span class="n">proposalRevision</span><span class="p">,</span> <span class="n">paths</span><span class="o">=</span><span class="p">{</span><span class="s2">&quot;parameter/tint&quot;</span><span class="p">}}</span>
+</span><span id="__span-29-7"><a id="__codelineno-29-7" name="__codelineno-29-7" href="#__codelineno-29-7"></a><span class="kd">local</span> <span class="n">options</span> <span class="o">=</span> <span class="p">{}</span>
+</span><span id="__span-29-8"><a id="__codelineno-29-8" name="__codelineno-29-8" href="#__codelineno-29-8"></a><span class="kr">if</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">supports</span><span class="p">(</span><span class="s2">&quot;material.live&quot;</span><span class="p">)</span> <span class="kr">then</span> <span class="n">options</span><span class="p">.</span><span class="n">compare</span> <span class="o">=</span> <span class="kc">true</span> <span class="kr">end</span>
+</span><span id="__span-29-9"><a id="__codelineno-29-9" name="__codelineno-29-9" href="#__codelineno-29-9"></a><span class="n">m</span><span class="p">.</span><span class="n">preview</span><span class="p">(</span><span class="n">options</span><span class="p">)</span>
+</span></code></pre></div>
+<p><code>m.variations()</code> lists up to eight session snapshots. Reopen one with
+<code>m.open{variation="Lagoon"}</code>, compare two using <code>against</code>, or remove it
+with <code>m.discard{name="Lagoon"}</code>. Session locks belong to the automation
+session and material asset ID. Unsaved drafts share the session's unbound
+slot. Clear session locks with <code>m.current()</code> and <code>m.unlock{all=true}</code> in
+a separate script. Saved <a href="../material_edits/#artist-protections-and-session-locks">artist protections</a>
+apply to manual and automated edits and can only be released in Studio.
+Reload <code>m.current()</code> after an artist edit. The editor rejects stale publication.</p>
+<h3 id="render-diagnose-and-refine">Render, diagnose and refine</h3>
+<p>Use MCP <code>capture</code> with <code>{"target":"studio"}</code> or request capture in the
+<code>execute</code> envelope. A capture failure after commit leaves the edit in
+place. Inspect the current revision before retrying. Pass <code>revision</code> to
+capture to reject stale images.</p>
+<p>Use <code>m.clips{mesh=id}</code> to list playable clips and <code>unsupportedCubic</code>.
+Pass <code>pose={clip="Walk",time=0.5,loop=true}</code>, <code>shadows=true</code> and
+<code>ground=true</code> to preview a specific instant. See
+<a href="../material_diagnostics/#inspect-a-moving-character">diagnostic replay</a>
+for matching pixel and GPU measurements.</p>
+<ul>
+<li><strong>Attached editor</strong> — <code>m.preview{mesh="selected",rig="daylight",exposure=1.2}</code>
+  shows the last selected Stage mesh. Add <code>pose={stage=true}</code> to follow its
+  bones. For a clip, add <code>playing=true</code> and <code>speed=1</code> to animate the view.
+  Use <code>playing=false</code> to hold the current pose. Other choices include sphere, cube,
+  plane, capsule or project mesh ID. Rigs include studio, daylight, night
+  and stage. Use <code>node</code> and optional function <code>scope</code> to isolate a branch.
+  Call preview without a node to restore the full graph. After the current
+  build is live, <code>compare=true</code> pins it beside the edit and <code>compare=false</code>
+  releases it. The graph change is one Studio undo step. Capture waits for
+  the current build and rejects the fallback image from an earlier build.</li>
+<li><strong>Headless</strong> — capture the preview or specify a private <code>variation</code>.
+  The production Vulkan worker renders the compiled material on
+  an isolated mesh without writing an asset. Configure <code>mesh</code>, <code>eye</code>,
+  <code>lookAt</code>, <code>rig</code> (studio, daylight or night) and <code>exposure</code> on capture.
+  Compare up to eight shots on a contact sheet. Each frame reports its
+  revision and normalized RGBA difference from the first cell, including
+  background. The existing <code>material</code> target is a simplified stage pass.</li>
+</ul>
+<div class="language-json highlight"><pre><span></span><code><span id="__span-30-1"><a id="__codelineno-30-1" name="__codelineno-30-1" href="#__codelineno-30-1"></a><span class="p">{</span><span class="nt">&quot;target&quot;</span><span class="p">:</span><span class="s2">&quot;studio&quot;</span><span class="p">,</span><span class="nt">&quot;width&quot;</span><span class="p">:</span><span class="mi">960</span><span class="p">,</span><span class="nt">&quot;height&quot;</span><span class="p">:</span><span class="mi">320</span><span class="p">,</span><span class="nt">&quot;columns&quot;</span><span class="p">:</span><span class="mi">3</span><span class="p">,</span>
+</span><span id="__span-30-2"><a id="__codelineno-30-2" name="__codelineno-30-2" href="#__codelineno-30-2"></a><span class="w"> </span><span class="nt">&quot;shots&quot;</span><span class="p">:[{</span><span class="nt">&quot;rig&quot;</span><span class="p">:</span><span class="s2">&quot;studio&quot;</span><span class="p">},{</span><span class="nt">&quot;variation&quot;</span><span class="p">:</span><span class="s2">&quot;Lagoon&quot;</span><span class="p">},{</span><span class="nt">&quot;variation&quot;</span><span class="p">:</span><span class="s2">&quot;Lagoon&quot;</span><span class="p">,</span><span class="nt">&quot;rig&quot;</span><span class="p">:</span><span class="s2">&quot;night&quot;</span><span class="p">}]}</span>
+</span></code></pre></div>
+<p>Check <code>m.validate().diagnostics</code> or pass <code>source</code> to diagnose a candidate
+before opening it. <code>m.compile{backend="mesh",stage="fragment"}</code> emits
+source and line mappings. Choose mesh pass <code>surface</code>, <code>picking</code> or
+<code>shadow</code> where enabled. Portable backends are <code>glsl</code> and <code>wgsl</code>.
+<code>m.profile()</code> counts optimized operations, samples, uniform bytes and
+variants. These are static counts. Compare images and GPU timings under
+matching capture conditions before choosing a cheaper proposal.</p>
+<h3 id="save-and-apply">Save and apply</h3>
+<p>With save permission, use <code>m.current()</code> followed by
+<code>m.save{path="Content/Lagoon.material"}</code> for a new asset. Omit the path
+to update the opened asset against its disk revision. Check <code>action.id</code>
+and any reload warning. Headless writes require <code>--allow-save</code>.
+Inspect the saved ID again in a fresh session. In a separate script,
+use <code>kaiju.material.apply{entity="Bottle",path="Content/Lagoon.material"}</code>
+to change a mesh in Stage. Stage history and stage persistence are separate
+from saving the material.</p>
+<h2 id="from-imported-assets-to-a-running-game">From imported assets to a running game</h2>
+<ol>
+<li><a href="../blender_reimport/">Place or refresh a Blender hierarchy</a> with
+   <code>assets.place_model</code> or review <code>assets.plan_reimport</code> before <code>assets.reimport</code>.</li>
+<li><a href="../stage_references/">Bind Stage roles to Go</a> and inspect
+   <code>kaiju.stage.references{}</code> for broken targets before launching.</li>
+<li><a href="../live_game_preview/">Preview a live game with the HUD</a> in Stage and
+   capture a camera snapshot from a running development build.</li>
+<li><a href="../audio_diagnostics/">Inspect audio sources and triggers</a> in the monitor
+   or use <code>kaiju.game.audio{}</code> to check a cue across simulation ticks.</li>
+</ol>
+<h2 id="input-actions">Input actions</h2>
+<p>Open <strong>Settings → Input actions</strong> to bind named controls in a game project.
+New projects start with an empty action map (<code>[]</code>). Choose <strong>Add action</strong>,
+give it a name and add at least one binding. Game code decides how to
+respond to each action.</p>
+<p>Select <strong>Save actions</strong> and rebuild.
+The map lives in <code>src/game_host/input_actions.json</code>. The new project template
+embeds it in debug and release builds. An editor session and a headless
+session both read the saved map. Pending Settings edits remain local until
+saved. Reload discards them. Inspect the latest revision before retrying a
+conflict.</p>
+<table>
+<thead>
+<tr>
+<th>Operation</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>input.current</code></td>
+<td>Read the path, revision and complete ordered action list. An absent file returns an empty list and revision <code>missing</code>.</td>
+</tr>
+<tr>
+<td><code>input.controls</code></td>
+<td>List accepted key, button and axis names and the number of gamepad devices.</td>
+</tr>
+<tr>
+<td><code>input.validate</code></td>
+<td>Check a proposed list without writing. Inspect <code>valid</code> and the optional <code>error</code>.</td>
+</tr>
+<tr>
+<td><code>input.save</code></td>
+<td>Submit the complete list and current revision in a separate script with save permission. An explicit empty list clears bindings. Check <code>action.revision</code> and reopen.</td>
+</tr>
+<tr>
+<td><code>game.actions</code></td>
+<td>In a running instrumented game, inspect <code>configured</code>, simulation <code>frame</code> and a table indexed by action name.</td>
+</tr>
+</tbody>
+</table>
+<p>Run <a href="../../examples/automation/input_actions.lua">input_actions.lua</a> for a
+read-only example. To add or replace menuNext in a closed game project,
+pass <code>--params '{"save":true}' --allow-save</code>. Use <code>--attach</code> and the editor's
+save grant for an open project. The example preserves unrelated bindings.</p>
+<p>Each action has a unique case-sensitive <code>name</code> and one or more <code>bindings</code>.
+Each binding chooses one of <code>key</code>, <code>button</code> or <code>axis</code>. Controller <code>device</code>
+indices start at zero. Use a negative <code>scale</code> for the opposite direction.
+Omitted or zero scale means one. An axis <code>deadzone</code> in [0, 1) removes center
+drift and rescales the remaining travel. Values add and clamp to [-1, 1].
+A positive <code>repeatInterval</code> enables repeat in simulation seconds. The first
+repeat occurs after <code>repeatDelay</code>, or one interval when the delay is zero.</p>
+<h3 id="read-actions-in-go">Read actions in Go</h3>
+<p>The host samples <code>host.Input</code> once before gameplay components and concurrent
+updaters on each simulation tick. Read it in gameplay callbacks. Do not
+update it again or reconfigure it from a worker. A complete tap can report
+both Pressed and Released with Held false. Repeats excludes the initial press.
+This example uses <code>menuNext</code> from the optional Lua example above.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-31-1"><a id="__codelineno-31-1" name="__codelineno-31-1" href="#__codelineno-31-1"></a><span class="kn">package</span><span class="w"> </span><span class="nx">example</span>
+</span><span id="__span-31-2"><a id="__codelineno-31-2" name="__codelineno-31-2" href="#__codelineno-31-2"></a>
+</span><span id="__span-31-3"><a id="__codelineno-31-3" name="__codelineno-31-3" href="#__codelineno-31-3"></a><span class="kn">import</span><span class="w"> </span><span class="s">&quot;kaijuengine.com/engine&quot;</span>
+</span><span id="__span-31-4"><a id="__codelineno-31-4" name="__codelineno-31-4" href="#__codelineno-31-4"></a>
+</span><span id="__span-31-5"><a id="__codelineno-31-5" name="__codelineno-31-5" href="#__codelineno-31-5"></a><span class="kd">type</span><span class="w"> </span><span class="nx">Menu</span><span class="w"> </span><span class="kd">struct</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-31-6"><a id="__codelineno-31-6" name="__codelineno-31-6" href="#__codelineno-31-6"></a><span class="w">    </span><span class="nx">Index</span><span class="w"> </span><span class="kt">int</span>
+</span><span id="__span-31-7"><a id="__codelineno-31-7" name="__codelineno-31-7" href="#__codelineno-31-7"></a><span class="p">}</span>
+</span><span id="__span-31-8"><a id="__codelineno-31-8" name="__codelineno-31-8" href="#__codelineno-31-8"></a>
+</span><span id="__span-31-9"><a id="__codelineno-31-9" name="__codelineno-31-9" href="#__codelineno-31-9"></a><span class="kd">func</span><span class="w"> </span><span class="p">(</span><span class="nx">m</span><span class="w"> </span><span class="o">*</span><span class="nx">Menu</span><span class="p">)</span><span class="w"> </span><span class="nx">Update</span><span class="p">(</span><span class="nx">host</span><span class="w"> </span><span class="o">*</span><span class="nx">engine</span><span class="p">.</span><span class="nx">Host</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-31-10"><a id="__codelineno-31-10" name="__codelineno-31-10" href="#__codelineno-31-10"></a><span class="w">    </span><span class="nx">next</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">host</span><span class="p">.</span><span class="nx">Input</span><span class="p">.</span><span class="nx">State</span><span class="p">(</span><span class="s">&quot;menuNext&quot;</span><span class="p">)</span>
+</span><span id="__span-31-11"><a id="__codelineno-31-11" name="__codelineno-31-11" href="#__codelineno-31-11"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="nx">next</span><span class="p">.</span><span class="nx">Pressed</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-31-12"><a id="__codelineno-31-12" name="__codelineno-31-12" href="#__codelineno-31-12"></a><span class="w">        </span><span class="nx">m</span><span class="p">.</span><span class="nx">Index</span><span class="o">++</span>
+</span><span id="__span-31-13"><a id="__codelineno-31-13" name="__codelineno-31-13" href="#__codelineno-31-13"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-31-14"><a id="__codelineno-31-14" name="__codelineno-31-14" href="#__codelineno-31-14"></a><span class="w">    </span><span class="nx">m</span><span class="p">.</span><span class="nx">Index</span><span class="w"> </span><span class="o">+=</span><span class="w"> </span><span class="nx">next</span><span class="p">.</span><span class="nx">Repeats</span>
+</span><span id="__span-31-15"><a id="__codelineno-31-15" name="__codelineno-31-15" href="#__codelineno-31-15"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>Existing projects keep their Go files. Select a compatible SDK and save an
+action map first. Import <code>_ "embed"</code> and <code>"kaijuengine.com/platform/hid"</code>
+in <code>src/game_host/game_host.go</code>. Add the following at package scope and call
+<code>installInput(host)</code> during launch, handling its error before starting gameplay.</p>
+<div class="language-go highlight"><pre><span></span><code><span id="__span-32-1"><a id="__codelineno-32-1" name="__codelineno-32-1" href="#__codelineno-32-1"></a><span class="c1">//go:embed input_actions.json</span>
+</span><span id="__span-32-2"><a id="__codelineno-32-2" name="__codelineno-32-2" href="#__codelineno-32-2"></a><span class="kd">var</span><span class="w"> </span><span class="nx">inputActions</span><span class="w"> </span><span class="p">[]</span><span class="kt">byte</span>
+</span><span id="__span-32-3"><a id="__codelineno-32-3" name="__codelineno-32-3" href="#__codelineno-32-3"></a>
+</span><span id="__span-32-4"><a id="__codelineno-32-4" name="__codelineno-32-4" href="#__codelineno-32-4"></a><span class="kd">func</span><span class="w"> </span><span class="nx">installInput</span><span class="p">(</span><span class="nx">host</span><span class="w"> </span><span class="o">*</span><span class="nx">engine</span><span class="p">.</span><span class="nx">Host</span><span class="p">)</span><span class="w"> </span><span class="kt">error</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-32-5"><a id="__codelineno-32-5" name="__codelineno-32-5" href="#__codelineno-32-5"></a><span class="w">    </span><span class="nx">config</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">:=</span><span class="w"> </span><span class="nx">hid</span><span class="p">.</span><span class="nx">ParseActionConfig</span><span class="p">(</span><span class="nx">inputActions</span><span class="p">)</span>
+</span><span id="__span-32-6"><a id="__codelineno-32-6" name="__codelineno-32-6" href="#__codelineno-32-6"></a><span class="w">    </span><span class="k">if</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="o">!=</span><span class="w"> </span><span class="kc">nil</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-32-7"><a id="__codelineno-32-7" name="__codelineno-32-7" href="#__codelineno-32-7"></a><span class="w">        </span><span class="k">return</span><span class="w"> </span><span class="nx">err</span>
+</span><span id="__span-32-8"><a id="__codelineno-32-8" name="__codelineno-32-8" href="#__codelineno-32-8"></a><span class="w">    </span><span class="p">}</span>
+</span><span id="__span-32-9"><a id="__codelineno-32-9" name="__codelineno-32-9" href="#__codelineno-32-9"></a><span class="w">    </span><span class="nx">host</span><span class="p">.</span><span class="nx">Input</span><span class="p">,</span><span class="w"> </span><span class="nx">err</span><span class="w"> </span><span class="p">=</span><span class="w"> </span><span class="nx">hid</span><span class="p">.</span><span class="nx">NewActionMap</span><span class="p">(</span><span class="nx">config</span><span class="p">)</span>
+</span><span id="__span-32-10"><a id="__codelineno-32-10" name="__codelineno-32-10" href="#__codelineno-32-10"></a><span class="w">    </span><span class="k">return</span><span class="w"> </span><span class="nx">err</span>
+</span><span id="__span-32-11"><a id="__codelineno-32-11" name="__codelineno-32-11" href="#__codelineno-32-11"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>For a temporary runtime remap, call <code>host.Input.Configure(config)</code> on the
+host thread between ticks. It resets action state on success and preserves
+the old bindings on failure. The editor file remains unchanged.</p>
+<h3 id="test-a-mapped-action">Test a mapped action</h3>
+<p>In a paused game, <code>configured</code> indicates that the host has an action map.
+A new project reports <code>configured=true</code> with no actions. To run this check,
+save the optional <code>menuNext</code> example, rebuild and launch the game paused.
+Avoid extra steps or settle frames until the edge has been inspected.</p>
+<div class="language-lua highlight"><pre><span></span><code><span id="__span-33-1"><a id="__codelineno-33-1" name="__codelineno-33-1" href="#__codelineno-33-1"></a><span class="kd">local</span> <span class="n">g</span> <span class="o">=</span> <span class="n">kaiju</span><span class="p">.</span><span class="n">game</span>
+</span><span id="__span-33-2"><a id="__codelineno-33-2" name="__codelineno-33-2" href="#__codelineno-33-2"></a><span class="kd">local</span> <span class="n">map</span> <span class="o">=</span> <span class="n">g</span><span class="p">.</span><span class="n">actions</span><span class="p">()</span>
+</span><span id="__span-33-3"><a id="__codelineno-33-3" name="__codelineno-33-3" href="#__codelineno-33-3"></a><span class="nb">assert</span><span class="p">(</span><span class="n">map</span><span class="p">.</span><span class="n">configured</span> <span class="ow">and</span> <span class="n">map</span><span class="p">.</span><span class="n">actions</span><span class="p">.</span><span class="n">menuNext</span><span class="p">)</span>
+</span><span id="__span-33-4"><a id="__codelineno-33-4" name="__codelineno-33-4" href="#__codelineno-33-4"></a><span class="n">g</span><span class="p">.</span><span class="n">press</span><span class="p">(</span><span class="s2">&quot;Down&quot;</span><span class="p">)</span>
+</span><span id="__span-33-5"><a id="__codelineno-33-5" name="__codelineno-33-5" href="#__codelineno-33-5"></a><span class="kd">local</span> <span class="n">tap</span> <span class="o">=</span> <span class="n">g</span><span class="p">.</span><span class="n">actions</span><span class="p">().</span><span class="n">actions</span><span class="p">.</span><span class="n">menuNext</span>
+</span><span id="__span-33-6"><a id="__codelineno-33-6" name="__codelineno-33-6" href="#__codelineno-33-6"></a><span class="nb">assert</span><span class="p">(</span><span class="n">tap</span><span class="p">.</span><span class="n">pressed</span> <span class="ow">and</span> <span class="n">tap</span><span class="p">.</span><span class="n">released</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">tap</span><span class="p">.</span><span class="n">held</span><span class="p">)</span>
+</span><span id="__span-33-7"><a id="__codelineno-33-7" name="__codelineno-33-7" href="#__codelineno-33-7"></a><span class="n">g</span><span class="p">.</span><span class="n">step</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+</span><span id="__span-33-8"><a id="__codelineno-33-8" name="__codelineno-33-8" href="#__codelineno-33-8"></a><span class="nb">assert</span><span class="p">(</span><span class="ow">not</span> <span class="n">g</span><span class="p">.</span><span class="n">actions</span><span class="p">().</span><span class="n">actions</span><span class="p">.</span><span class="n">menuNext</span><span class="p">.</span><span class="n">pressed</span><span class="p">)</span>
+</span></code></pre></div>
+<p>The driver holds a controller axis for <code>hold_frames</code> ticks (one by default)
+and centers it before returning. Check the game's response to verify
+the applied magnitude. For an axis bound with a deadzone of 0.2, an input of 0.6
+produces a value of 0.5 during the hold.</p>
+<h2 id="extend-automation">Extend automation</h2>
+<p>Keep the four MCP tools stable. <code>src/automation/mcp</code> handles the protocol and transports, <code>automation/session</code> serializes requests and builds Lua bindings, and <code>automation/scripting</code> limits the VM and converts values.</p>
+<ol>
+<li>Put portable project logic in <code>src/editor/authoring</code>. Provide a handler in <code>src/editor/automation/operations.go</code> and add a descriptor to <code>documentMethods</code>. For example, <code>table("animation.sample", session.Read, "kaiju.animation.sample{id=e.id,time=0.5}", animate)</code> registers a Lua function, its help entry and inspection support. Only positional arguments or special handles need a wrapper in <code>automation/session/api.lua</code>.</li>
+<li>Choose the effect from the table below. A session advertises only operations it can provide. Put live-only behavior behind the editor adapter or in <code>engine/aidriver</code> for game controls. For a game method taking an options table, use <code>session.Operation</code> with <code>Bind: true</code> and dispatch it in the game batch.</li>
+<li>Exercise the method through the session handler. Test denied calls and errors as well as success. For persistent edits, reopen the project and verify the result. See <code>src/automation/session/operations_test.go</code>, <code>src/editor/automation/content_test.go</code> and the <code>automation-editor</code> integration test.</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>Effect</th>
+<th>Contract</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Read</code></td>
+<td>Accept inspection without modifying state.</td>
+</tr>
+<tr>
+<td><code>Edit</code></td>
+<td>Mutate the private stage copy. Successful edits enter stage history together.</td>
+</tr>
+<tr>
+<td><code>Draft</code></td>
+<td>Modify scratch data that expires at the end of the script.</td>
+</tr>
+<tr>
+<td><code>Save</code></td>
+<td>Require save permission. Defer disk changes to commit and recheck the project and permissions in the adapter.</td>
+</tr>
+<tr>
+<td><code>Command</code></td>
+<td>Perform a host or session action. Check any required grants in the handler.</td>
+</tr>
+</tbody>
+</table>
+<p>Registered Lua tools can use read, edit and draft methods. Keeping save and command calls outside these tools lets callers review side effects separately.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    <script id="__config" type="application/json">{"base": "../..", "features": ["content.code.copy", "content.code.annotate", "navigation.sections", "navigation.instant", "toc.integrate"], "search": "../../assets/javascripts/workers/search.b8dbb3d2.min.js", "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.1e8ae164.min.js"></script>
+      
+        <script src="../../javascripts/script.js"></script>
+      
+    
+  </body>
+</html>

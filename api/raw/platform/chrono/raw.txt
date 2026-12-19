@@ -1,0 +1,16 @@
+package chrono // import "kaijuengine.com/platform/chrono"
+
+
+TYPES
+
+type HighResolutionTimer struct {
+	// Has unexported fields.
+}
+
+func (t *HighResolutionTimer) Elapsed() time.Duration
+    Elapsed reports time since Start without resetting the counter.
+
+func (t *HighResolutionTimer) Start()
+
+func (t *HighResolutionTimer) Stop() (seconds float64)
+

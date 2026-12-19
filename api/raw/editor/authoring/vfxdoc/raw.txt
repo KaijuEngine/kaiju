@@ -1,0 +1,87 @@
+package vfxdoc // import "kaijuengine.com/editor/authoring/vfxdoc"
+
+Package vfxdoc edits .vfx sources independently of the workspace and GPU.
+
+FUNCTIONS
+
+func CheckLocks(before, after []byte) error
+func PreviewOrigin(center matrix.Vec3, tick int, moving bool) matrix.Vec3
+    PreviewOrigin gives editor and headless replays the same unit-radius
+    horizontal orbit. Sampling by tick keeps scrubbing independent of frame
+    rate.
+
+
+TYPES
+
+type Document struct {
+	// Has unexported fields.
+}
+
+func New(data []byte) (*Document, error)
+
+func NewDraft(data []byte) (*Document, error)
+    NewDraft starts a source that has never been saved. Replacing it must
+    trigger the same unsaved-work checks as a hand-edited document.
+
+func (d *Document) AddRecipe(recipe, name string) error
+
+func (d *Document) CanRedo() bool
+
+func (d *Document) CanUndo() bool
+
+func (d *Document) Compose(child *vfx.Effect, selected, group string) error
+    Compose copies a complete child or one layer and its transitive
+    dependencies. Resolve recipes once so subsequent changes to an external
+    file cannot silently modify this asset. Group names namespace markers,
+    parameters and layer links.
+
+func (d *Document) Data() []byte
+
+func (d *Document) DetachRecipe(index int) error
+
+func (d *Document) Dirty() bool
+
+func (d *Document) Duplicate(index int, name string) error
+    Duplicate inserts a copy with independent overrides after the original.
+
+func (d *Document) Edit(change func(*vfx.Effect)) error
+    Edit records one atomic undo step. Failed and unchanged edits leave both the
+    playing plan and redo history untouched. Layers follow their names across
+    moves. Rename a layer in place and use Duplicate to copy a recipe.
+
+func (d *Document) Effect() *vfx.Effect
+    Effect and Data borrow the current revision. Callers must not mutate them.
+
+func (d *Document) Err() error
+    Err reports why the most recent Undo or Redo failed. At either end of
+    history, a move returns false with a nil error.
+
+func (d *Document) MarkSaved()
+
+func (d *Document) Plan() *vfx.Plan
+
+func (d *Document) Recipe(index int) string
+
+func (d *Document) Recipes() []string
+
+func (d *Document) Redo() bool
+
+func (d *Document) RenameParameter(old, name string) error
+    RenameParameter changes explicit and inherited references in one undo step.
+    Editing expanded layers alone would leave even unused recipes broken.
+
+func (d *Document) SetCheck(check func(*vfx.Plan) error)
+    SetCheck lets the editor bind the candidate plan before publishing an edit,
+    undo or redo. Returning an error leaves the old revision in place.
+
+func (d *Document) ShareRecipe(index int, name string, update bool) error
+    ShareRecipe promotes the current layer to a local template or publishes a
+    new default from an existing instance. Sibling overrides keep precedence.
+
+func (d *Document) Undo() bool
+
+func (d *Document) WithSource(data []byte) (*Document, error)
+    WithSource prepares a single undo step without changing the live document
+    or calling its playback binder. The caller binds the returned plan before
+    publishing it. Old revisions are immutable and can be shared.
+

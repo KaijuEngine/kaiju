@@ -1,0 +1,32 @@
+package sprite_editor // import "kaijuengine.com/editor/editor_overlay/sprite_editor"
+
+
+TYPES
+
+type Config struct {
+	TextureName string
+	TextureData []byte
+	Filter      textures.Filter
+	InitialMeta *textures.TextureMeta
+	InitialTab  TabMode
+	OnSave      func(meta *textures.TextureMeta)
+	OnCancel    func()
+}
+
+type SpriteEditorOverlay struct {
+	// Has unexported fields.
+}
+
+func Show(host *engine.Host, cfg Config) (*SpriteEditorOverlay, error)
+
+func (o *SpriteEditorOverlay) Close()
+
+func (o *SpriteEditorOverlay) SetTab(tab TabMode)
+
+type TabMode string
+
+const (
+	TabNineSlice  TabMode = "nineslice"
+	TabSprites    TabMode = "sprites"
+	TabAnimations TabMode = "animations"
+)

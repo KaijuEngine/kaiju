@@ -1,0 +1,238 @@
+package visibility // import "kaijuengine.com/engine/visibility"
+
+Package visibility tests points and samples visible boundaries against immutable
+snapshots of 2D segments or 3D triangles and axis-aligned boxes.
+
+BuildInto uses caller-owned tree storage. Query functions write to the supplied
+slices and never grow them. Scene queries are safe for concurrent readers with
+separate outputs. Build and Refit require exclusive access. Use Test2D and
+Test3D for decisions, and Query2D and Query3D for drawing. Sampled boundaries
+alone cannot determine visibility through small gaps.
+
+FUNCTIONS
+
+func CastDirections2D(s *Scene2D, origin matrix.Vec2, limit matrix.Float, mask uint64, directions, dst []matrix.Vec2) int
+    CastDirections2D clips precomputed unit directions, for example the result
+    of Directions2D. It writes the first-hit positions to dst. Use the same
+    slice or disjoint slices. Returns len(directions), or -1 without writing if
+    the origin or limit is invalid or the output slice is too short.
+
+func CastDirections3D(s *Scene3D, origin matrix.Vec3, limit matrix.Float, mask uint64, directions, dst []matrix.Vec3) int
+    CastDirections3D clips precomputed world-space unit vectors, such as those
+    from Directions3D, and writes first-hit positions. Group neighboring
+    directions together for coherent traversal. Directions and dst may be the
+    same slice or disjoint. Returns len(directions) or -1 without writing on
+    invalid origin, nonpositive/nonfinite limit, or insufficient output.
+
+func ClosedVolumeIndices3D(columns, rows int, wrap bool, dst []uint32) int
+    ClosedVolumeIndices3D connects the edges of a sampled grid to the observer
+    to form an inward-facing shell. Append the observer position at vertex
+    columns*rows. For 360-degree views use wrap=true to omit the two coincident
+    side walls. The first and last grid columns must then match. At 180 degrees
+    vertical FOV the two poles give degenerate cap triangles.
+
+    Returns the index count or -1 without writing on invalid sizes. The surface
+    needs 6*(columns-1)*(rows-1) indices. The walls need 6*(columns-1) more,
+    plus 6*(rows-1) when wrap is false.
+
+func Directions2D(v View2D, segments int, dst []matrix.Vec2) int
+    Directions2D writes segments+1 unit directions in Query2D order, returning
+    the number written or -1 on invalid input or insufficient space.
+
+func Directions3D(v View3D, columns, rows int, dst []matrix.Vec3) int
+    Directions3D writes columns*rows unit vectors in the same order as Query3D.
+    Columns run from left to right, rows from bottom to top. The seam is
+    repeated at 360 degrees. Each dimension must be at least two. Returns the
+    number written or -1 without writing on bad input or short storage.
+
+func Query2D(s *Scene2D, v View2D, segments int, dst []matrix.Vec2) int
+    Query2D writes segments+1 sampled perimeter positions from -FOV/2 to +FOV/2
+    counterclockwise. Pass v.Origin separately as the triangle fan center.
+    A 360 degree fan repeats its first sample at the end. Returns -1 on invalid
+    input or insufficient space. For narrow occluders use QueryCorners2D.
+    Test2D does not depend on fan resolution.
+
+func Query3D(s *Scene3D, v View3D, columns, rows int, dst []matrix.Vec3) int
+    Query3D samples first-hit positions, capped at Range, in Directions3D order.
+    Returns columns*rows or -1 without writing on invalid input or insufficient
+    output. This angular grid approximates the visible boundary. Small occluders
+    between rays can be missed. Use Test3D for point queries.
+
+func QueryCorners2D(s *Scene2D, v View2D, segments int, dst []matrix.Vec2, angles []matrix.Float) int
+    QueryCorners2D augments the regular fan with samples at and just to either
+    side of every in-range segment endpoint. It returns the number of points
+    written, or -1 on invalid input or insufficient working space. Both dst and
+    angles can be sized to segments+1+6*len(sceneSegments). The fan approximates
+    the boundary; gaps smaller than the angular offset (0.00001 radians) may be
+    missed.
+
+func QueryTargets2D(s *Scene2D, v View2D, targets []matrix.Vec2, dst []int) int
+    QueryTargets2D writes visible indices in input order and returns the count.
+    Returns -1 without writing on invalid views or len(dst)<len(targets).
+
+func QueryTargets3D(s *Scene3D, v View3D, targets []matrix.Vec3, dst []int) int
+    QueryTargets3D writes indices of visible targets in input order and returns
+    the count, or -1 without writing on invalid views or len(dst)<len(targets).
+
+func SliceXZ(y matrix.Float, triangles []Triangle, boxes []Box3D, dst []Segment) int
+    SliceXZ intersects world-space obstacle surfaces with a horizontal plane.
+    The output is suitable for Scene2D.Build, with (x,z) mapped to (x,y).
+    This is a geometric section, not a top-down projection. Coplanar triangles
+    (e.g. floors), isolated points and zero-length edges are skipped. Collinear
+    segments are not merged. Boxes yield outlines, so avoid placing observers
+    inside them. Masks are preserved.
+
+    Allow len(triangles)+4*len(boxes) segments. Returns the number written,
+    or -1 on insufficient storage (discard partial output). Coordinates must be
+    finite. Static slices can be cached across any number of planar queries.
+
+func Test2D(s *Scene2D, v View2D, target matrix.Vec2) bool
+    Test2D checks a target against the sector and the original segments.
+    The first surface is visible. An invalid view returns false.
+
+func Test3D(s *Scene3D, v View3D, target matrix.Vec3) bool
+    Test3D tests range and angles, then exits on the first occluder before
+    target. It does not use an approximate sampled mesh. The origin and first
+    surface are visible. A nil scene checks the view alone. Invalid views fail.
+
+func TestBounds3D(s *Scene3D, v View3D, target Box3D) bool
+    TestBounds3D samples an axis-aligned target's nearest point, center, face
+    centers and corners. The target's Mask is ignored. A true result witnesses
+    a visible point. A narrow visible sliver between samples can be missed.
+    For custom sample locations use QueryTargets3D.
+
+func VolumeIndices3D(columns, rows int, dst []uint32) int
+    VolumeIndices3D triangulates the sampled surface from Query3D, facing the
+    observer. The four outer edges are open. At depth discontinuities triangles
+    can bridge a gap. Returns 6*(columns-1)*(rows-1) or -1 on invalid sizes.
+
+
+TYPES
+
+type Box3D struct {
+	Min, Max matrix.Vec3
+	Mask     uint64
+}
+    Box3D is a solid, axis-aligned occluder, including its boundary. Min and Max
+    must be ordered component-wise. Mask zero matches every query.
+
+type Edge2D struct {
+	// Has unexported fields.
+}
+    Edge2D is opaque segment storage for Scene2D.BuildInto.
+
+type Node2D struct {
+	// Has unexported fields.
+}
+    Node2D is opaque acceleration structure storage for Scene2D.BuildInto.
+    In preorder layout an internal node's first child immediately follows it,
+    and skip points past its subtree. A leaf has skip == its own index + 1.
+
+type Node3D struct {
+	Box3D
+	// Has unexported fields.
+}
+    Node3D is storage for one tree node. Treat its fields as opaque. Children
+    follow their parent in preorder. The first is adjacent, the second is at
+    right. A leaf stores its original primitive index in slot.
+
+type Scene2D struct {
+	// Has unexported fields.
+}
+    Scene2D is a native planar acceleration structure. The zero value and nil
+    scene pointers are empty in queries. Concurrent readers may share a scene
+    between Build/Refit calls. Do not copy a scene after its first use.
+
+func NewScene2D(segments []Segment) *Scene2D
+    NewScene2D builds a scene from a snapshot of the supplied geometry.
+
+func (s *Scene2D) Build(segments []Segment)
+    Build replaces the geometry, reusing storage where possible. Pass finite
+    coordinates. Call Build after large movements to restore spatial locality.
+
+func (s *Scene2D) BuildInto(segments []Segment, nodes []Node2D, edges []Edge2D) bool
+    BuildInto uses caller storage without allocation. Both slices must have
+    length at least len(segments). Each leaf has at least two edges unless
+    the root is the only node, so at most len(segments) nodes are needed.
+    The scene retains exclusive use of the two buffers, but copies segments.
+    Insufficient space or more than 1<<30 segments returns false without writes.
+
+func (s *Scene2D) Cast(origin, direction matrix.Vec2, limit matrix.Float, mask uint64) matrix.Float
+    Cast returns the first blocking t on origin + t*direction for 0<t<limit,
+    or limit when clear. Direction need not be normalized. Zero mask selects
+    every layer. Segments collinear with the ray are ignored.
+
+func (s *Scene2D) Refit(segments []Segment) bool
+    Refit updates masks and bounds in place, without sorting or allocating.
+    Supply segments in Build order. A changed count leaves the scene untouched
+    and returns false.
+
+type Scene3D struct {
+	// Has unexported fields.
+}
+    Scene3D owns a snapshot of world-space occluders. Its zero value contains
+    no obstacles. Queries may run concurrently with independent output slices.
+    Build and Refit require exclusive access.
+
+func NewScene3D(triangles []Triangle, boxes []Box3D) *Scene3D
+    NewScene3D builds a scene from a snapshot of triangles and solid boxes.
+
+func (s *Scene3D) Build(triangles []Triangle, boxes []Box3D)
+    Build replaces the scene with a median-split BVH. Input slices can be reused
+    immediately after the call. Geometry coordinates must be finite.
+
+func (s *Scene3D) BuildInto(triangles []Triangle, boxes []Box3D, nodes []Node3D, data []TriangleData3D) bool
+    BuildInto initializes the scene in caller-owned storage, including the first
+    build. For n occluders, pass max(0, 2*n-1) nodes and len(triangles) data
+    entries. The scene retains both buffers. Short buffers return false without
+    modifying the scene. No additional scratch storage is required.
+
+func (s *Scene3D) Cast(origin, direction matrix.Vec3, limit matrix.Float, mask uint64) matrix.Float
+    Cast returns the smallest t in [0, limit] at which origin+t*direction hits
+    a matching occluder, or limit when clear. Direction need not be unit.
+    Mask zero includes all occluders. Starting inside a solid box returns 0.
+
+func (s *Scene3D) Refit(triangles []Triangle, boxes []Box3D) bool
+    Refit updates positions and masks in the original input order without
+    reallocating. It leaves the scene unchanged and returns false if the counts
+    differ. Rebuild after large rearrangements to restore traversal efficiency.
+
+type Segment struct {
+	A, B matrix.Vec2
+	Mask uint64
+}
+    Segment is a two-sided line segment. A zero mask belongs to every layer.
+
+type Triangle struct {
+	A, B, C matrix.Vec3
+	Mask    uint64
+}
+    Triangle is a two-sided, opaque triangle in world space. Mask zero matches
+    every query. Degenerate triangles and rays parallel to the plane are
+    ignored.
+
+type TriangleData3D struct {
+	// Has unexported fields.
+}
+    TriangleData3D is opaque storage for one triangle's precomputed edges.
+
+type View2D struct {
+	Origin, Direction matrix.Vec2
+	FOV, Range        matrix.Float
+	Mask              uint64
+}
+    View2D describes a circular sector. FOV is its full angle in degrees
+    (0,360], Range is positive, and Direction is any nonzero forward vector.
+    Mask zero selects every layer.
+
+type View3D struct {
+	Origin, Direction, Up             matrix.Vec3
+	HorizontalFOV, VerticalFOV, Range matrix.Float
+	Mask                              uint64
+}
+    View3D spans azimuth around Up and elevation above or below Direction.
+    The full angles are in degrees, horizontal (0,360] and vertical (0,180].
+    Direction and Up must be independent. Up is orthogonalized against
+    Direction. Range is a positive radial distance. Mask zero includes all
+    geometry.
+

@@ -1,0 +1,135 @@
+package editor_settings // import "kaijuengine.com/editor/editor_settings"
+
+
+CONSTANTS
+
+const (
+	DefaultMCPPort = 39393
+)
+
+FUNCTIONS
+
+func GenerateMCPKey() string
+func ReadRecentProjects(dir string) ([]string, error)
+    ReadRecentProjects takes a snapshot without initializing editor settings or
+    scanning for build tools. A Jump List refresh may run in another process.
+
+
+TYPES
+
+type AppDataMissingError struct {
+	Err error
+}
+
+func (e AppDataMissingError) Error() string
+
+type BuildToolSettings struct {
+	AndroidNDK string `label:"Android NDK"`
+	JavaHome   string
+}
+
+type EditorCameraSettings struct {
+	ViewDistance       float32 `default:"10000" label:"View Distance"`
+	ZoomSpeed          float32 `default:"120" label:"Zoom Speed"`
+	FlySpeed           float32 `default:"10"`
+	FlyBoostMultiplier float32 `default:"4" label:"Fly Boost Multiplier"`
+	FlyXSensitivity    float32 `default:"0.2"`
+	FlyYSensitivity    float32 `default:"0.2"`
+}
+
+func (s *EditorCameraSettings) EffectiveViewDistance() float32
+
+type GizmoSettings struct {
+	Size, Thickness, HitRadius float32
+	Opacity, Animation         float32
+}
+
+func DefaultGizmoSettings() GizmoSettings
+
+type MCPSettings struct {
+	AllowSave   bool
+	AllowBuild  bool
+	AllowLaunch bool
+	Enabled     bool
+	Port        int32  `default:"39393"`
+	APIKey      string `label:"API Key"`
+}
+
+type ReadError struct {
+	Err error
+	// Has unexported fields.
+}
+
+func (e ReadError) Error() string
+
+type Settings struct {
+	RecentProjects        []string `visible:"false"`
+	RefreshRate           int32    `clamp:"60,0,320"`
+	UseBatteryRefreshRate bool     `default:"false" label:"Use Battery Refresh Rate"`
+	BatteryRefreshRate    int32    `default:"30" clamp:"30,0,320" label:"Battery Refresh Rate"`
+	CodeEditor            string   `default:"code"`
+	ImageEditor           string
+	MeshEditor            string
+	AudioEditor           string
+	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
+	ShowGrid              bool                      `default:"true" label:"Show Viewport Grid"`
+	ViewportGrid          rendering.ViewportGrid    `visible:"false"`
+	ViewportMarkers       rendering.ViewportMarkers `visible:"false"`
+	UseSystemFileBrowser  bool                      `default:"false" label:"Use System File Browser"`
+	// ShowFirstTimePopups toggles the first-time developer experience prompts
+	// (ftde) shown in the stage and content workspaces for new projects.
+	ShowFirstTimePopups bool `default:"true" label:"Show First Time Popups"`
+	EditorCamera        EditorCameraSettings
+	Snapping            SnapSettings
+	Gizmo               GizmoSettings
+	BuildTools          BuildToolSettings
+	MCP                 MCPSettings                   `visible:"false" label:"MCP"`
+	ActionBindings      []editor_action.ActionBinding `visible:"false" label:"Action Bindings"`
+	// Workspaces is the persisted enable / visible / order state for every
+	// known workspace, keyed by Workspace.ID(). Slice order is the load /
+	// tab order. The editor's reconcile step on startup adds defaults for
+	// any registered workspace that is missing from this slice and drops
+	// entries whose workspace is no longer registered. Hidden from the
+	// reflection-rendered settings UI because the Workspaces panel renders
+	// it with a bespoke drag-to-reorder + toggle layout.
+	Workspaces []WorkspaceConfig `visible:"false"`
+}
+
+func (s *Settings) AddRecentProject(path string) error
+
+func (s *Settings) Load() error
+
+func (s *Settings) NormalizeMCP()
+
+func (s *Settings) RemoveRecentProject(path string) error
+
+func (s *Settings) Save() error
+
+func (s *Settings) SavedViewportDisplay() rendering.ViewportDisplay
+    Environment overrides and helper visibility belong to the editor session.
+    ShowGrid remains authoritative for the View menu and the general settings
+    UI.
+
+type SnapSettings struct {
+	TranslateIncrement float32
+	RotateIncrement    float32
+	ScaleIncrement     float32
+}
+
+type WorkspaceConfig struct {
+	ID      string `visible:"false"`
+	Enabled bool
+}
+    WorkspaceConfig is a single workspace's persisted state.
+
+    Enabled=false skips initialization entirely: the workspace is not added to
+    the active set, its tab is not rendered, and event subscriptions are not
+    wired up. Enabled=true means initialized and tabbed.
+
+type WriteError struct {
+	Err error
+	// Has unexported fields.
+}
+
+func (e WriteError) Error() string
+

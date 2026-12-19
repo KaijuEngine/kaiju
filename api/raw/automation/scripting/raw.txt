@@ -1,0 +1,17 @@
+package scripting // import "kaijuengine.com/automation/scripting"
+
+Package scripting executes text-only Lua in a fresh, bounded automation VM.
+
+FUNCTIONS
+
+func Run(ctx context.Context, script, prelude string, call Call) (value any, output string, err error)
+    Run installs the trusted bindings in prelude, then evaluates script. Results
+    are JSON-compatible values. Multiple returns are reported as an array.
+
+
+TYPES
+
+type Call func(name string, args map[string]any) (any, error)
+    Call dispatches an operation. The implementation must authorize each request
+    and respect the caller's context while waiting for engine or GPU work.
+

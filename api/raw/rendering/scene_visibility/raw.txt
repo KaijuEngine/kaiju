@@ -1,0 +1,238 @@
+package scene_visibility // import "kaijuengine.com/rendering/scene_visibility"
+
+Package scene_visibility groups static placements by prototype and culls their
+world-space bounds. One immutable index can serve multiple views.
+
+TYPES
+
+type Batch struct{ Prototype, FirstRange, RangeCount, Count uint32 }
+    Batch refers to consecutive ranges for one prototype. Count is the number of
+    visible placements across those ranges. Only nonempty batches are emitted.
+
+type CellBatch struct {
+	Words            []uint32
+	Cells            []Range
+	GroupsX, GroupsY uint32
+	Draws            []Draw
+}
+    CellBatch describes a single scene_cells.comp dispatch. A spatial cell is
+    one leaf of a prototype's tree and has at most 32 placements. The returned
+    slices are valid until the iterator advances.
+
+func (b CellBatch) CellBounds(leaf uint32) (lo, hi matrix.Vec3)
+    CellBounds returns the world-space min and max for one packed leaf.
+
+func (b CellBatch) CommandOffset(pose int) uint32
+    CommandOffset points at packed VkDrawIndexedIndirectCommand records in
+    words.
+
+func (b CellBatch) Compare(pose int, ref Result) (int, error)
+    Compare checks every membership bit against CPU ranges in index order.
+
+func (b CellBatch) CompareIDs(pose int, ref Result, ids, scratch []uint32) (int, int, error)
+    CompareIDs checks the packed commands and exact, unordered placement IDs
+    after an ID-only DrawBatches dispatch. ids is Index.PlacementIDs. scratch
+    must be zeroed, sized to the original placement table, and can be reused on
+    success. The returned counts are visible placements and nonempty draws.
+
+func (b CellBatch) DrawCount() uint32
+
+func (b CellBatch) InstanceOffset(pose int) uint32
+    InstanceOffset points at the compacted vertex stream in words. Bind here and
+    use the command's firstInstance to index each prototype's survivors.
+
+func (b CellBatch) Masks(pose int) []uint32
+    Masks returns one survivor mask per cell after this dispatch has completed.
+    Bit j refers to Index.PlacementIDs()[Cells[i].First+j].
+
+func (b *CellBatch) PackSourceTail(n uint32)
+    PackSourceTail omits shared words from the immutable input. Call this before
+    populating Records. The output keeps the full vertex binding stride.
+
+func (b CellBatch) PlacementCount() uint32
+
+func (b CellBatch) PlacementIDs() []uint32
+    PlacementIDs returns the stable source IDs ordered by spatial leaf.
+
+func (b CellBatch) Prepare(pose int, f geometry.Frustum)
+    Prepare updates a camera and clears its draw counters without reallocating.
+    Call for each pose before reusing a completed dispatch slot.
+
+func (b CellBatch) PrepareDetail(pose int, f geometry.Frustum, d DetailBand)
+
+func (b CellBatch) Records() []uint32
+    Records is the writable source stream for a nonzero record stride.
+
+func (b CellBatch) RejectionOffset(pose int) uint32
+    RejectionOffset is valid for batches with vertex instance records.
+
+func (b CellBatch) SetSharedTail(n uint32)
+    SetSharedTail replaces the last n words of every output record with a shared
+    template. Source records retain their original stride.
+
+func (b CellBatch) SharedTail() []uint32
+
+func (b *CellBatch) SplitStaticTail()
+    SplitStaticTail follows PackSourceTail on a single-prototype, single-pose
+    batch before filling Records. Compact only the model, keeping the material
+    in the fenced header for a zero-stride binding. The last sixteen words must
+    remain available for the alternate shadow planes in scene_cells.comp.
+
+func (b CellBatch) StaticTailOffset() uint32
+    StaticTailOffset locates the separate material payload in words.
+
+func (b CellBatch) WriteStaticTail(tail []uint32)
+
+type DetailBand struct {
+	Eye                              matrix.Vec3
+	PixelScale, MinPixels, MaxPixels matrix.Float
+}
+    DetailBand selects a half-open range of projected bounding radii. The radial
+    metric is independent of view direction so offscreen casters get the same
+    detail as their color pass. Zero MaxPixels means unbounded.
+
+type DetailLeafQuery struct {
+	// Has unexported fields.
+}
+    DetailLeafQuery shares the light planes and thresholds across the leaves of
+    one placement band. Additions and removals can use different eyes.
+
+func (query *DetailLeafQuery) Visit(batch CellBatch, offset, leaf uint32, eye matrix.Vec3, visit func(uint32) bool) bool
+
+type Draw struct {
+	DrawGeometry
+	Prototype, FirstInstance, Capacity uint32
+}
+    Draw reserves a disjoint region of the instance stream for a prototype.
+    FirstInstance indexes the local PlacementIDs and the compacted output.
+
+type DrawGeometry struct {
+	IndexCount, FirstIndex uint32
+	VertexOffset           int32
+}
+    DrawGeometry describes a prototype's section in the caller's shared buffers.
+
+type Index struct {
+	// Has unexported fields.
+}
+    Each prototype has its own spatial tree. A node covers the same contiguous
+    half-open range in boxes and IDs. Its left child immediately follows it.
+
+func Build(src []Placement) (*Index, error)
+
+func BuildFrom(count int, at func(int) Placement) (*Index, error)
+    BuildFrom avoids a temporary placement array for existing scene stores. The
+    source must be stable during the two consecutive scans. The index retains
+    neither the callback nor a reference to the input.
+
+func BuildSpatiallyOrdered(count int, at func(int) Placement) (*Index, error)
+    BuildSpatiallyOrdered preserves the order of one spatially grouped,
+    all-enabled prototype. Each placement is read exactly once in ID order.
+    Use BuildFrom for unsorted data, disabled entries or multiple prototypes.
+
+func (idx *Index) CellBatches(frusta []geometry.Frustum) (iter.Seq[CellBatch], error)
+    CellBatches packs camera planes, leaf records and placement bounds into
+    one SSBO per dispatch. Chunk by storage, not by scene size. Each placement
+    crosses the upload boundary once, even for a whole camera path.
+
+func (idx *Index) DetailLeaves(f geometry.Frustum, band DetailBand) DetailLeafQuery
+
+func (idx *Index) DrawBatches(frusta []geometry.Frustum, geometryFor func(prototype uint32) DrawGeometry, recordWords uint32) (iter.Seq[CellBatch], error)
+    DrawBatches additionally generates one indexed indirect command per
+    prototype per chunk. With recordWords == 0 the shader writes original
+    placement IDs. Otherwise populate Records in PlacementIDs order before
+    dispatch to compact the vertex instance records themselves. Order within a
+    draw is unspecified. Render opaque or masked surfaces with this path.
+
+    Copy Words to persistent storage once per slot. For subsequent dispatches
+    only the camera and command counts need resetting via Prepare. Synchronize
+    compute writes with both indirect command and instance reads before drawing.
+
+func (idx *Index) InBand(j uint32, d DetailBand) bool
+    InBand is the graphics-only fallback for the compute shader's LOD test.
+
+func (idx *Index) IntersectsCells(f geometry.Frustum) bool
+    IntersectsCells conservatively tests whether any GPU leaf could contribute.
+    Stop at the first intersecting leaf without visiting individual placements,
+    generating ranges or changing the state of any existing view.
+
+func (idx *Index) MaxRadiusSquared() matrix.Float
+    MaxRadiusSquared bounds every placement in a spatially ordered field.
+
+func (idx *Index) NewView() *View
+
+func (idx *Index) PlacementBounds(j uint32) geometry.AABB
+    PlacementBounds takes the same spatially ordered index as InBand.
+
+func (idx *Index) PlacementIDs() []uint32
+    PlacementIDs is a persistent, read-only remap. Upload this once and resolve
+    each visible range as ids[r.First:r.First+r.Count].
+
+func (idx *Index) StorageBytes() uint64
+    StorageBytes counts the retained backing arrays, excluding allocator
+    overhead.
+
+func (idx *Index) VisitBox(lo, hi matrix.Vec3, minRadius float32, visit func(matrix.Vec3, matrix.Vec3))
+    VisitBox queries the immutable world index, independent of camera
+    visibility, current LOD and GPU residency. Ignore sub-voxel clutter when the
+    hierarchy supplies a conservative maximum radius.
+
+func (idx *Index) VisitCasterBlocks(f geometry.Frustum, budget *int, visit func(geometry.AABB) bool) bool
+    VisitCasterBlocks refines partially clipped leaves down to individual
+    boxes. Each box covers a block of triangles in a virtual mesh. As with
+    VisitCasterBounds, the budget is in tree nodes, including leaves.
+
+func (idx *Index) VisitCasterBounds(f geometry.Frustum, budget *int, visit func(geometry.AABB) bool) bool
+    VisitCasterBounds visits the bounds of each fully contained subtree or
+    intersecting leaf. The boxes conservatively cover every potential caster
+    without reading individual placements. Each node tested costs one budget
+    unit, including rejected nodes. A false result means the query stopped early
+    and the caller cannot assume complete coverage.
+
+func (idx *Index) VisitDetailChanges(f geometry.Frustum, band DetailBand, oldEye matrix.Vec3, budget *int, visit func(id uint32) bool) bool
+    VisitDetailChanges reports potentially changed placements in the frustum
+    using the same offsets as PlacementBounds and InBand. Ordered indices have
+    per-node radius ranges to prune whole subtrees. Each visited node costs one
+    budget unit, including culled nodes. A false result requires a full fallback
+    because the visitor stopped or the budget ran out before the query finished.
+
+func (idx *Index) VisitDetailLeaf(batch CellBatch, offset, leaf uint32, f geometry.Frustum, band DetailBand, visit func(uint32) bool) bool
+    VisitDetailLeaf visits only potential casters for a single changed leaf in
+    an ordered batch. Offset is its batch's base placement in the source index.
+    Use the same conservative rounding interval as VisitDetailChanges.
+
+func (idx *Index) VisitNearby(d DetailBand, reach matrix.Float, visit func(uint32))
+    VisitNearby visits original placement IDs in a camera-centered box, even
+    outside the frustum. Apply the same exclusive detail bands as rasterization.
+
+type Placement struct {
+	Center, Extent matrix.Vec3
+	Prototype      uint32
+	Disabled       bool
+}
+    Placement describes one world-space AABB. Its input offset is its stable
+    placement ID. Disabled entries keep their ID but never enter the hierarchy.
+
+type Range struct{ First, Count uint32 }
+    Range indexes the persistent placement ID table. All offsets and counts are
+    in elements, not bytes.
+
+type Result struct {
+	Batches []Batch
+	Ranges  []Range
+}
+    Result holds read-only slices valid until the next Cull on the same View.
+
+type View struct {
+	// Has unexported fields.
+}
+    View owns the reusable scratch for one frustum query. Use independent views
+    for concurrent cameras or frame slots that still consume previous results.
+
+func (v *View) Cull(f geometry.Frustum) Result
+    Cull returns exact AABB/frustum survivors in ascending prototype order. Even
+    an unchanged frustum is re-evaluated. No per-placement stream is copied.
+
+func (v *View) StorageBytes() uint64
+    StorageBytes counts the reserved backing arrays of this view.
+

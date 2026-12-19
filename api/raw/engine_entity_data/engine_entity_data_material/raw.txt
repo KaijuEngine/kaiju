@@ -1,0 +1,38 @@
+package engine_entity_data_material // import "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+
+Copyright (c) 2015-present Brent Farris. MIT License. Package
+engine_entity_data_material maps live component fields to per-object material
+responses. The stage stores only portable schema IDs and ranges.
+
+FUNCTIONS
+
+func BindingKey() string
+func Update(raw string, b Binding, remove bool) (string, error)
+    Update replaces one input binding, preserving unrelated gameplay channels.
+
+
+TYPES
+
+type Binding struct {
+	Response  string           `json:"response"`
+	Component string           `json:"component"`
+	Field     string           `json:"field"`
+	Range     *[2]matrix.Float `json:"range,omitempty"`
+}
+
+func (b Binding) Validate(r materials.Response, component cs.Component) error
+
+type MaterialResponse struct {
+	Bindings string `tip:"Map material response names to component fields in JSON so changes to those fields drive this instance."`
+
+	// Has unexported fields.
+}
+
+func (d *MaterialResponse) Destroy(_ engine.Context)
+
+func (d MaterialResponse) Init(e *engine.Entity, h *engine.Host)
+    Generated project hooks schedule the typed instance directly. Legacy stage
+    loaders only invoke Init, so attach a live instance in that case.
+
+func (d *MaterialResponse) LateUpdate(c engine.Context, _ matrix.Float)
+

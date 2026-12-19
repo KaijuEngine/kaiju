@@ -1,0 +1,611 @@
+package authoring // import "kaijuengine.com/editor/authoring"
+
+Package authoring edits stage descriptions independently of a running renderer.
+The live editor supplies the same data from its stage manager.
+
+Copyright (c) 2026 Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+FUNCTIONS
+
+func AcquireEditorLock(root string) (release func(), err error)
+    AcquireEditorLock excludes headless writers for the interactive project's
+    lifetime. A crash releases the kernel lock. Keep the file in place so
+    concurrent callers always lock the same inode.
+
+func BakeImage(ctx context.Context, p m.Program, width, height int) (*image.NRGBA, error)
+    BakeImage is the standalone RGBA8 helper for resource-free programs.
+
+func BuildStudio(ctx context.Context, doc materials.Document, opt materialbuild.Options) (rendering.MaterialData, error)
+    BuildStudio builds previews and published assets with the matching SDK
+    headers. A packaged editor has no on-disk shader checkout. Each job owns
+    its temporary include directory so cancelling a preview cannot disturb a
+    concurrent save.
+
+func CapturePreviewView(ctx context.Context, host *engine.Host, settle int, resolve func() *rendering.RenderView) (*image.RGBA, error)
+    CapturePreviewView waits for a completed frame on a worker goroutine.
+    resolve runs on the main thread after settling. Only the chosen target is
+    read on the render thread, never the UI or another workspace's view.
+
+func Changes(base, proposed *Document) map[string][]string
+    Changes reports IDs in hierarchy order, excluding unchanged ancestors.
+
+func CheckEmbeddedTexture(key string) error
+    Validate generated texture keys through the same decoder as runtime.
+
+func CheckStudioProtections(before, after string, locks []StudioProtection) error
+    CheckStudioProtections compares final documents, so replacing the entire
+    source, undoing or moving a parent cannot bypass the corresponding locks.
+
+func CookStudio(ctx context.Context, state ms.State, id string) ([]byte, error)
+    CookStudio publishes the editable source and its runtime programs together.
+
+func DecodeStage(data []byte) (stages.Stage, error)
+    DecodeStage applies the same checks to live and offline editor loads.
+    FromMinimized assumes valid indices and edits require unambiguous IDs.
+
+func LoadGallery(files *pfs.FileSystem, asset string) (ms.Gallery, string, error)
+func LocalClass(node *kui.Element) string
+    LocalClass only reports a scope attached to this layer. A deleted layer's
+    stylesheet may still exist even after a new layer reuses the same key.
+
+func NeedsComponentBindings(a map[string]any) bool
+    NeedsComponentBindings keeps ordinary built-in edits available even if a
+    project cannot currently compile. Automation resolves only one discovery
+    snapshot for all script edits and schema queries in a transaction.
+
+func StageKinds() []string
+    StageKinds includes aliases added by package initializers (e.g. joints).
+
+func StudioBindPose(skin *rendering.SkinnedShaderDataHeader, palette []matrix.Mat4, model matrix.Mat4) error
+    StudioBindPose projects the same immutable snapshot onto each preview
+    instance, including offset side-by-side comparisons. The skinned shader
+    receives world matrices and does not apply the model a second time.
+
+func StudioBoard(cache *rendering.MeshCache) *rendering.Mesh
+    StudioBoard is shared by the live editor and isolated diagnostic replays.
+
+func StudioBottle(cache *rendering.MeshCache) *rendering.Mesh
+    StudioBottle revolves a cross section from the inside of the lip down to the
+    foot. Arc-length UVs keep a single continuous chart over the shoulder.
+
+func StudioEnvironment(rig string, exposure, angle matrix.Float) (rendering.SkyEnvironment, error)
+    StudioEnvironment builds the same isolated sky for headless and editor
+    previews. The stage rig instead uses the open project's light sources.
+
+func StudioGround(h *engine.Host, layer rendering.RenderLayerMask, shadows bool) (rendering.DrawInstance, error)
+    The basic checker shader uses fixed illumination and cannot receive shadows.
+    Use a matte PBR surface for the shadow study, with the same geometry and
+    UVs.
+
+func StudioKey(tree *kui.Document, base string) string
+func StudioLighting() lighting.Profile
+    StudioLighting returns an independent copy of the preview lighting profile.
+
+func StudioMesh(h *engine.Host, key string) (*rendering.Mesh, *kaiju_mesh.KaijuMesh, error)
+    StudioMesh keeps the preview, probe and timing workers on identical
+    geometry. Return the source alongside imported meshes so live clip discovery
+    requires no extra asset read. Stage selections already have GPU geometry.
+
+func StudioOptions(s ms.State, id string) materialbuild.Options
+    StudioOptions keeps previews and published programs on the same mesh ABI.
+
+func StudioPreview(ctx context.Context, s ms.State) (ms.State, *lighting.CameraProgram, error)
+    StudioPreview separates the full-screen program from the reference surface
+    so live previews, replay and thumbnails all shade the same scene.
+
+func StudioRigLighting(shadows bool) lighting.Profile
+    A single tightly fitted cascade covers the normalized turntable.
+
+func StudioSelection(tree *kui.Document, keys []string) []*kui.Element
+    StudioSelection returns top-level selected subtrees in source order.
+    Never apply a destructive edit twice to a child selected with its ancestor.
+
+func StudioSkin(dst, src []rendering.Vertex, palette []matrix.Mat4) ([]rendering.Vertex, error)
+    StudioSkin evaluates the pose for CPU hit testing without changing the asset
+    or its UVs. Use the inverse-transpose of the blended linear transform for
+    normals, matching the generated skinned vertex shader.
+
+func ValidateStudioProtectionTargets(source string, locks []StudioProtection) error
+func ValidateStudioProtections(locks []StudioProtection) error
+func StageKindSpec(name string) (args, error)
+    StageKindSpec returns the field defaults and inspector metadata from the
+    very same binding used for stage.create. Mesh and template need an asset.
+
+
+TYPES
+
+type DesignRule struct {
+	Selector, Timeline string
+	MaxWidth           int
+	Declarations       []syntax.Declaration
+	// Has unexported fields.
+}
+    DesignRule is a single editable scope. Other nested CSS stays intact and
+    remains available through source editing.
+
+func DesignRules(source string, doc *kui.Document) []DesignRule
+    DesignRules lists the screen's local rules, including inactive states,
+    breakpoints and motion keys. Declaration spans refer to their source CSS.
+
+type Document struct {
+	// Live settings share immutable override maps with the editor.
+	Lighting, SavedLighting lighting.Config
+	// The live editor supplies its current snapshot. Offline scripts discover
+	// components lazily, without persisting metadata in undo or stage data.
+	Bindings project.ComponentBindings
+	Stage    stages.Stage
+	Name     string
+	Cache    *db.Cache
+	Files    *pfs.FileSystem
+
+	// Has unexported fields.
+}
+
+func Merge(base, proposed, current *Document, onlyIDs []string) (*Document, error)
+    Merge overlays the requested changes onto current without mutating any of
+    the input documents. A nil selection accepts all changes. Dependencies are
+    never silently added or removed to satisfy a partial selection.
+
+func Open(root, selector string) (*Document, error)
+    Open only reads existing project files. An empty selector uses the project's
+    entry point, then the last open stage, then an unsaved blank stage.
+
+func (d *Document) Animation(name string, a map[string]any) (any, error)
+    Animation edits only a document's private stage. The session is responsible
+    for commit, live application, undo, preview and persistence permissions.
+
+func (d *Document) ApproveStudio(s *ms.State, profile, key string, locks []ms.Lock) error
+
+func (d *Document) AtTime(ctx context.Context, seconds float64) (*Document, error)
+    AtTime samples in clip seconds just like animation.sample, including paused
+    and locked entities. The returned snapshot has independent poses.
+
+func (d *Document) BakeSkylight(ctx context.Context, c lighting.Config, platform string, center matrix.Vec3, remove bool) (lighting.Config, error)
+    BakeSkylight uses the same hierarchy and source geometry in a live editor
+    snapshot or a headless project. Bake only changes a private draft.
+
+func (d *Document) BakeStudio(ctx context.Context, s ms.State, r ms.BakeRecipe, locks []ms.Lock) (ms.State, error)
+
+func (d *Document) BindResponse(entity, revision string, b response.Binding, remove bool) (any, error)
+    BindResponse changes a stage component through the same lock, schema and
+    transactional stage edit as an ordinary property change.
+
+func (d *Document) Call(name string, a map[string]any) (any, error)
+    Call only changes in-memory stage data. Saving and undo boundaries are
+    controlled by the session, never by individual operations.
+
+func (d *Document) CheckStudioPath(file string) error
+    CheckStudioPath rejects aliases before starting an expensive material build.
+
+func (d *Document) Clone() *Document
+
+func (d *Document) Close()
+    Close releases the handle opened by Open, once all clones are finished.
+
+func (d *Document) CombineSprites(a args) (args, error)
+    CombineSprites merges 2 or more sprites by key into a single encompassing
+    bounding box.
+
+func (d *Document) ComponentBindings(ctx context.Context) (project.ComponentBindings, error)
+    ComponentBindings is independent of the built-in aliases used by stage
+    edits. Content-only projects can still inspect the stock components.
+
+func (d *Document) DeleteSpriteAnimation(a args) (args, error)
+    DeleteSpriteAnimation deletes a named animation clip from a texture.
+
+func (d *Document) DeleteSprites(a args) (args, error)
+    DeleteSprites removes one or more sprites by key and prunes invalid
+    animation frames.
+
+func (d *Document) DetectSprites(a args) (args, error)
+    DetectSprites auto-detects sprites on a texture and saves them to
+    .kaiju.json.
+
+func (d *Document) ForkGallery(ctx context.Context, id, expected string, b ms.Branch, base, current ms.State) (ms.Branch, error)
+    ForkGallery uses an optimistic revision so a delayed editor operation cannot
+    replace newer branches. Publication is the final action of the transaction.
+
+func (d *Document) GenerateCollision(a args, apply bool) (args, error)
+    GenerateCollision previews or applies a box collider as one normal Stage
+    edit. Re-fitting preserves unrelated material and body fields.
+
+func (d *Document) Geometry(key string) ([]rendering.Vertex, []uint32, error)
+    Geometry resolves the persisted mesh key without initializing an engine
+    host. Reuse a processed mesh in the live editor. A read-only project can
+    load its source geometry directly, without generating import products.
+
+func (d *Document) ImportAsset(ctx context.Context, a args) (args, error)
+    ImportAsset is invoked at commit after the session grants save access.
+    The live adapter already owns the project lock for the editor lifetime.
+
+func (d *Document) ImportLighting(p lighting.Profile, asset LightingAsset, lut bool) (lighting.Profile, error)
+
+func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cooked *rendering.MaterialProgram) (MaterialCost, error)
+
+func (d *Document) ModelReimport(ctx context.Context, a args, save bool) (args, error)
+
+func (d *Document) OpenStudio(key string) (ms.State, string, string, error)
+    OpenStudio resolves identifiers through the project index, never as
+    arbitrary filesystem paths. Only editable source crosses the automation
+    boundary.
+
+func (d *Document) OptimizeStudio(ctx context.Context, s ms.State, profile string, locks []ms.Lock) (ms.State, error)
+    OptimizeStudio compares independent edits against the same immutable source.
+    The search never assumes a numeric input is safe to freeze.
+
+func (d *Document) PlaceModel(a args) (args, error)
+    PlaceModel builds a detached tree so a bad key, material, parent or depth
+    cannot leave partially created entities in the script's private document.
+
+func (d *Document) PlaceModelContext(ctx context.Context, a args) (args, error)
+
+func (d *Document) PlanDetectSprites(a args) (args, error)
+    PlanDetectSprites previews sprite auto-detection without modifying the
+    project.
+
+func (d *Document) PlanImport(a args) (args, error)
+    PlanImport checks source paths, size, companion references and conflicts.
+    It never creates a cache folder, takes a write lock or runs converters.
+
+func (d *Document) PlanImportContext(ctx context.Context, a args) (args, error)
+
+func (d *Document) PublishStudio(ctx context.Context, p StudioPublication, source, revision string) error
+
+func (d *Document) RefreshDebug() error
+    RefreshDebug reloads the committed sources. An import may have replaced a
+    whole mesh family and the authoring snapshot deliberately uses raw sources.
+
+func (d *Document) Save() error
+    Save persists through the same content database path as the editor. Only the
+    caller enforcing write permissions may invoke this method.
+
+func (d *Document) SaveLighting(base, next lighting.Config) error
+    SaveLighting uses the same editor lock and commit-time revision check as
+    other authoring commands. Never replace the project's unrelated settings.
+
+func (d *Document) SetSpriteAnimation(a args) (args, error)
+    SetSpriteAnimation creates or updates a named sprite animation clip on a
+    texture.
+
+func (d *Document) SetTextureFilter(id, mode string) (args, error)
+    SetTextureFilter runs at commit, under the editor or headless project lock.
+
+func (d *Document) SetTextureMeta(a args) (args, error)
+    SetTextureMeta updates isSprite, pixelsPerUnit, nineSlice (whole texture or
+    per-sprite via spriteKey), and/or bulk sprites/animations on a texture.
+
+func (d *Document) SliceSpriteGrid(a args) (args, error)
+    SliceSpriteGrid slices a texture into a uniform grid and saves the sprites.
+
+func (d *Document) StageBounds(a args) (args, error)
+    StageBounds measures the actual indexed geometry, including flat surfaces.
+    Transform vertices before fitting so a rotated object has tight world
+    bounds.
+
+func (d *Document) StudioBakeMesh(key string, deps map[string]string) ([]rendering.Vertex, []uint32, error)
+    StudioBakeMesh uses the same tessellation, object axes and UVs as the
+    audition room. Only imported geometry adds an asset dependency.
+
+func (d *Document) StudioRig(key string) (*StudioRig, error)
+    StudioRig uses the same submesh resolution as Geometry, including the source
+    fallback used by a read-only automation session.
+
+func (d *Document) StudioSource(key string) ([]byte, string, string, error)
+    StudioSource lets apply validate both source and runtime against one read.
+
+func (d *Document) StudioTexture(key string) ([]byte, error)
+
+func (d *Document) TextureMeta(a args) (args, error)
+    TextureMeta inspects a texture's dimensions, nine-slice borders, sprites,
+    and animations.
+
+func (d *Document) UpsertSprite(a args) (args, error)
+    UpsertSprite adds a new sprite box or updates an existing one by key.
+
+func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error)
+    ValidateProject uses the active Stage snapshot and the other saved Stages.
+    All edits for the serialization probes are isolated from the live document.
+
+func (d *Document) WriteStudio(ctx context.Context, file, id, base string, raw []byte) error
+    WriteStudio compares the editable revision inside the project write lock.
+    The native compiler runs outside this critical section and the editor
+    thread.
+
+type ImageCost struct {
+	Parameter string `json:"parameter"`
+	Width     int    `json:"width"`
+	Height    int    `json:"height"`
+	Mips      int    `json:"mips"`
+	Bytes     int64  `json:"bytes"`
+	Format    string `json:"format"`
+	Storage   string `json:"storage,omitempty"`
+}
+
+type LightingAsset struct {
+	Path   string `json:"path"`
+	Probe  int    `json:"probe"`
+	Remove bool   `json:"remove"`
+}
+    LightingAsset is a source import into a draft. Probe zero selects the world
+    environment. The resulting profile is self-contained in the exported game.
+
+type MaterialCost struct {
+	Profile      string                 `json:"profile"`
+	Stages       map[m.Stage]*StageCost `json:"stages"`
+	Wires        []WireCost             `json:"wires"`
+	Instructions int                    `json:"instructions"`
+	Samples      int                    `json:"textureSamples"`
+	Instance     int                    `json:"instanceBytes"`
+	Slots        int                    `json:"samplers"`
+	Textures     []ImageCost            `json:"textures"`
+	Bytes        int64                  `json:"textureBytes"`
+	Traffic      int                    `json:"textureBytesPerEvaluation"`
+	Programs     map[string]int         `json:"cookedBytes,omitempty"`
+	Budget       ms.Budget              `json:"budget"`
+	Warnings     []string               `json:"warnings"`
+	Suggestions  []string               `json:"suggestions"`
+}
+
+type StageCost struct {
+	Instructions int            `json:"instructions"`
+	Samples      int            `json:"textureSamples"`
+	Operations   map[string]int `json:"operations"`
+}
+
+type StudioChange struct {
+	Kind     string `json:"kind"`
+	Key      string `json:"key,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	Property string `json:"property,omitempty"`
+	Before   string `json:"before"`
+	After    string `json:"after"`
+	Added    bool   `json:"added,omitempty"`
+	Removed  bool   `json:"removed,omitempty"`
+}
+
+func StudioChanges(before, after string) ([]StudioChange, error)
+    StudioChanges addresses edits by authored identity, independent of runtime
+    instances and sample data. The exact source stays available for full review.
+
+type StudioClip struct {
+	Name     string  `json:"name"`
+	Duration float64 `json:"duration"`
+}
+
+type StudioDocument struct {
+	// Has unexported fields.
+}
+    StudioDocument is a private working copy shared by the visual editor and
+    automation. The project and its last on-disk digest stay outside history.
+    Callers serialize access as for Document and clone before a speculative
+    edit.
+
+func NewStudio(d *Document, name, source string) (*StudioDocument, error)
+
+func OpenStudio(d *Document, key string) (*StudioDocument, error)
+
+func SelectStudioChanges(base *StudioDocument, changes []StudioChange, indices []int) (*StudioDocument, error)
+    SelectStudioChanges applies only explicitly reviewed edits. Re-diff the
+    candidate to catch side effects such as an implicit class, a shorthand
+    fallback, a different priority or a changed source target.
+
+func (s *StudioDocument) Check(d *Document) error
+    Check revalidates all inputs immediately before rendering or committing.
+    Locking for publication is centralized in Save.
+
+func (s *StudioDocument) CheckAssets(d *Document, ids []string) error
+    CheckAssets pins the set of textures selected by compilation for this data
+    sample. A different sample may reference different IDs at the same revision.
+
+func (s *StudioDocument) Clone() *StudioDocument
+
+func (s *StudioDocument) CollapseReview(source, revision string) error
+    CollapseReview gives the accepted private proposal exactly one undo step
+    back to its source. The live workspace has independent artist history.
+
+func (s *StudioDocument) Compile(d *Document, data map[string]any) (*kui.Result, error)
+    Compile validates both the project snapshot and data-dependent references.
+    Use the returned immutable markup for captures, never re-read the source.
+
+func (s *StudioDocument) Dependencies() []string
+
+func (s *StudioDocument) Dirty() bool
+
+func (s *StudioDocument) ID() string
+
+func (s *StudioDocument) Patch(revision string, edits []StudioEdit) error
+    Patch resolves each target in the result of the preceding edit, then
+    publishes one undo step only after the entire dependency graph is valid.
+
+func (s *StudioDocument) Path() string
+
+func (s *StudioDocument) Redo(revision string) error
+
+func (s *StudioDocument) Resolve(id string) (string, error)
+
+func (s *StudioDocument) Revision() string
+
+func (s *StudioDocument) Save(d *Document, revision string) (string, error)
+    Save publishes a previously compiled draft. The caller owns permission and
+    sample-specific validation. History remains available across saves.
+
+func (s *StudioDocument) Source() string
+
+func (s *StudioDocument) Undo(revision string) error
+
+func (s *StudioDocument) ValidateComponent(d *Document, data map[string]any, children ...*StudioDocument) error
+    ValidateComponent checks a proposed nested save against one retained
+    ancestor. Pass the open definitions from its direct child through the edited
+    leaf, so newer definitions and their new dependencies win. Never publish the
+    candidate or disturb the ancestor's dependency pins.
+
+func (s *StudioDocument) WithComponent(d *Document, child *StudioDocument) (*StudioDocument, error)
+    WithComponent refreshes only a component explicitly saved from the nested
+    editor. All unrelated dependencies retain the normal conflict checks.
+    Keep parent history usable across a change to the child's revision.
+
+type StudioEdit struct {
+	Op       string   `json:"op"`
+	Key      string   `json:"key,omitempty"`
+	Keys     []string `json:"keys,omitempty"`
+	Name     string   `json:"name,omitempty"`
+	Value    string   `json:"value,omitempty"`
+	Parent   string   `json:"parent,omitempty"`
+	Before   string   `json:"before,omitempty"`
+	Selector string   `json:"selector,omitempty"`
+	State    string   `json:"state,omitempty"`
+	MaxWidth int      `json:"maxWidth,omitempty"`
+	Timeline string   `json:"timeline,omitempty"`
+}
+    StudioEdit addresses authored nodes, never a rendered instance of a repeat.
+    Insert accepts a KUI fragment. Text and attribute values are unescaped.
+
+func DuplicateLayers(source string, keys []string) ([]StudioEdit, []string, error)
+    DuplicateLayers prepares one patch. Only edit actual opening-tag spans
+    (including self-closing tags), preserving comments and binding expressions.
+
+func GroupLayers(tree *kui.Document, keys []string, layout string) ([]StudioEdit, string, error)
+    GroupLayers restricts grouping to contiguous siblings. Otherwise the
+    operation would implicitly reorder unselected elements.
+
+type StudioPalette struct {
+	Pose   StudioPose
+	Joints []matrix.Mat4
+}
+
+type StudioPose struct {
+	Clip       string  `json:"clip,omitempty"`
+	Time       float64 `json:"time"`
+	Loop       bool    `json:"loop,omitempty"`
+	RootMotion bool    `json:"rootMotion,omitempty"`
+	Stage      bool    `json:"stage,omitempty"`
+}
+    StudioPose is independent of the shader clock. Stage is available only in
+    the editor. Workers receive a frozen palette, never a live entity.
+
+func (p StudioPose) Freeze(r *StudioRig, skin *rendering.SkinnedShaderDataHeader, model matrix.Mat4) (*StudioPalette, error)
+
+func (p StudioPose) Validate() error
+
+type StudioProtection struct {
+	Key      string `json:"key,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	Property string `json:"property,omitempty"`
+}
+    StudioProtection guards authored source. Rendered results, including
+    inherited values and the effects of other rules, belong in scenario
+    requirements.
+
+type StudioPublication struct {
+	Files []db.MaterialFile
+	State ms.State
+}
+
+func PrepareStudioPublication(ctx context.Context, s ms.State, file string) (StudioPublication, error)
+
+type StudioRig struct {
+	// Has unexported fields.
+}
+    StudioRig indexes an immutable mesh for random-access sampling. Animation
+    channels refer to node IDs, while vertex influences refer to joint slots.
+
+func NewStudioRig(src *km.KaijuMesh) (*StudioRig, error)
+
+func (r *StudioRig) Clips() []StudioClip
+
+func (r *StudioRig) Sample(clip string, seconds float64, loop, rootMotion bool) ([]matrix.Mat4, error)
+    Sample returns a fresh mesh-local shader palette. An empty clip name selects
+    the skeleton's rest pose. With root motion off, keep each root translation
+    at its first key without suppressing its rotation or scale.
+
+func (r *StudioRig) Stage(skin *rendering.SkinnedShaderDataHeader, model matrix.Mat4) ([]matrix.Mat4, error)
+    Stage snapshots a live skeleton on the editor thread without changing its
+    playback. Remove the scene transform so another preview model can be used.
+
+func (r *StudioRig) UnsupportedClips() []string
+    UnsupportedClips lists cubic tracks whose tangents are absent from the mesh.
+
+type UILayout struct {
+	// Has unexported fields.
+}
+    UILayout holds one script's working copy, independent of the stage. A save
+    request freezes it until the session authorizes and commits the write.
+
+func (u *UILayout) Call(d *Document, name string, a map[string]any) (any, error)
+
+func (u *UILayout) Preview() (string, error)
+    Preview returns bounded, expanded markup after validation. No callbacks or
+    code from the project are needed for a visual preview.
+
+func (u *UILayout) Save(d *Document) (string, error)
+
+type VFXDraft struct {
+	Data, Baseline []byte
+	Path, ID       string
+
+	// Has unexported fields.
+}
+    VFXDraft is a private copy of a .vfx source. The editor can seed Data
+    with unsaved work and Baseline with the last file it read. Both slices are
+    immutable. Copying the draft is enough to fork a variation.
+
+func (v *VFXDraft) Call(ctx context.Context, d *Document, name string, a args) (any, error)
+    Call stages changes on a copy. An invalid edit never replaces the previous
+    source, even if the Lua caller catches the error and keeps working.
+
+func (v *VFXDraft) Revision() string
+    Revision identifies the exact authored bytes, including recipe metadata.
+
+func (v *VFXDraft) Save(ctx context.Context, d *Document) (args, error)
+    Save runs only at script commit, under the project's writer lock. Check both
+    file identity and bytes so moving, recreating or editing the source while a
+    draft is open never redirects the write.
+
+type ValidationIssue struct {
+	Code      string `json:"code"`
+	Path      string `json:"path"`
+	Asset     string `json:"asset,omitempty"`
+	Entity    string `json:"entity,omitempty"`
+	Name      string `json:"name,omitempty"`
+	Component string `json:"component,omitempty"`
+	Field     string `json:"field,omitempty"`
+	Message   string `json:"message"`
+}
+    ValidationIssue identifies the authoring location even when names repeat.
+
+type ValidationReport struct {
+	Valid             bool              `json:"valid"`
+	Stages            int               `json:"stages"`
+	Templates         int               `json:"templates"`
+	Entities          int               `json:"entities"`
+	Components        int               `json:"components"`
+	Materials         int               `json:"materials"`
+	EditableMaterials int               `json:"editableMaterials"`
+	RoundTrips        []string          `json:"sourceRoundTrips"`
+	Issues            []ValidationIssue `json:"issues"`
+}
+
+type WireCost struct {
+	Stage   m.Stage  `json:"stage"`
+	Op      string   `json:"operation"`
+	Origins []string `json:"origins"`
+}
+

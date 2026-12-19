@@ -1,0 +1,22 @@
+package engine_entity_data_skin_animation // import "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
+
+
+FUNCTIONS
+
+func BindingKey() string
+
+TYPES
+
+type MeshSkinningAnimation struct {
+	// Has unexported fields.
+}
+
+func (a *MeshSkinningAnimation) SetAnimation(name string)
+
+type SkinAnimationEntityData struct {
+	MeshId   content_id.Mesh `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`
+	AnimName string          `options:"animations" tip:"Choose which clip from the selected mesh drives the skeleton."`
+}
+
+func (c SkinAnimationEntityData) Init(e *engine.Entity, host *engine.Host)
+

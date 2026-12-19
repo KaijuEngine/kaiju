@@ -1,0 +1,26 @@
+package paneldata // import "kaijuengine.com/engine/ui/paneldata"
+
+Package paneldata shares the panel instance layout between native UI and runtime
+drawings.
+
+TYPES
+
+type ShaderData struct {
+	rendering.ShaderDataBase
+	UVs           matrix.Vec4
+	FgColor       matrix.Color
+	BgColor       matrix.Color
+	Scissor       matrix.Vec4
+	Size2D        matrix.Vec4
+	BorderRadius  matrix.Vec4
+	BorderSize    matrix.Vec4
+	BorderColor   [4]matrix.Color
+	BorderLen     matrix.Vec2
+	OutlineColor  matrix.Color
+	OutlineSize   matrix.Vec2
+	BgAtlas       bool
+	BgPos, BgSize [2]style.BGDim
+}
+
+func (ShaderData) Size() int
+

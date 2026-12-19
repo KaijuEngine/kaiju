@@ -1,0 +1,12 @@
+{
+  "CastsShadows": false,
+  "ContentID": "01a27bee-2e19-729e-ac3e-fedfbaa3e749",
+  "IsLit": false,
+  "PrepassMaterial": "",
+  "ReceivesShadows": false,
+  "RenderPass": "opaque.renderpass",
+  "Shader": "basic.shader",
+  "ShaderPipeline": "basic.shaderpipeline",
+  "Textures": [],
+  "ViewModeOverrides": null
+}

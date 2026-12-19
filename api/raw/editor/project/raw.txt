@@ -1,0 +1,267 @@
+package project // import "kaijuengine.com/editor/project"
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+FUNCTIONS
+
+func AgentGuide() string
+    AgentGuide is the offline CLI guide and the starting point for new games.
+
+func ConfigureEngine(projectRoot string, config EngineConfig) error
+    ConfigureEngine works even when the previous SDK is unavailable. Do not open
+    a second editor session or rewrite unrelated settings during repair.
+
+func DiscoverComponentBindings(ctx context.Context, fs *pfs.FileSystem) ([]codegen.GeneratedType, error)
+    DiscoverComponentBindings inspects the saved debug sources without opening
+    the editor project, generating imports or executing package initializers.
+
+
+TYPES
+
+type AndroidSettings struct {
+	RootProjectName string
+	ApplicationId   string
+}
+
+type BuildResult struct {
+	Executable, Archive, Revision string
+}
+
+type ComponentBindings []codegen.GeneratedType
+    ComponentBindings is a read-only discovery snapshot. Hold one across a
+    script so an editor refresh cannot change the meaning of a listed ID.
+
+func (bindings ComponentBindings) ComponentSchema(id string) (component_schema.Component, error)
+    ComponentSchema describes one component by its existing stage registration
+    key. An invalid, unrelated component doesn't prevent inspecting this one.
+
+func (snapshot ComponentBindings) ComponentSchemas() ([]component_schema.Component, error)
+    ComponentSchemas describes a single discovery snapshot in component ID
+    order. The returned metadata is owned by the caller. Reject ambiguous IDs
+    before a consumer can accidentally select a different component by discovery
+    order.
+
+type ConfigLoadError struct {
+	Err error
+}
+
+func (e ConfigLoadError) Error() string
+
+type ContentGuidChange struct {
+	From, To string
+	Affected []string
+}
+    ContentGuidChange describes one committed change and the other assets it
+    edits.
+
+type ContentReference struct {
+	Id           string
+	Name         string
+	Source       string
+	SubReference []ContentReference
+}
+
+type EditorSettings struct {
+	CameraMode      int    `visible:"false"`
+	LatestOpenStage string `visible:"false"`
+}
+
+type EngineConfig = pfs.EngineConfig
+
+type GameBuildMode int
+
+const (
+	GameBuildModeDebug GameBuildMode = iota
+	GameBuildModeRelease
+)
+type Project struct {
+
+	// OnNameChange will fire whenever [SetName] is called, it will pass the
+	// name that was set as the argument.
+	OnNameChange        func(string)
+	OnEntityDataUpdated events.EventWithArg[[]codegen.GeneratedType]
+
+	Settings Settings
+
+	// Has unexported fields.
+}
+    Project is the mediator/container for all information about the developer's
+    project. This type is used to access the file system, project specific
+    settings, content, cache, and anything related to the project.
+
+func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaHome string, tags []string) error
+
+func (p *Project) BuildDesktop(reader content_archive.FileReader, start func(string) error, tags ...string) error
+    BuildDesktop compiles and packages one build. If provided, start receives
+    the exact executable produced by this build while the output is still
+    protected from concurrent builds. It should return once the process starts.
+
+func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start func(string) error, tags ...string) (BuildResult, error)
+
+func (p *Project) BuildGame(mode GameBuildMode, reader content_archive.FileReader, play bool, args ...string) error
+    BuildGame runs the same checked build for Play, Play Current Stage and
+    Build.
+
+func (p *Project) BuildRunAndroid(reader content_archive.FileReader, ndkHome, javaHome string, tags []string) error
+
+func (p *Project) CacheDatabase() *content_database.Cache
+    ContentDatabase returns a pointer to [cache_database.CacheDatabase]
+
+func (p *Project) ChangeContentGuid(from, to string) error
+
+func (p *Project) ChangeContentGuidChecked(from, input string, check func(ContentGuidChange) error) (ContentGuidChange, error)
+    ChangeContentGuidChecked lets live workspaces veto a prepared change before
+    anything is written. The callback must not start another GUID change.
+
+func (p *Project) CheckEngineCompatibility() error
+    CheckEngineCompatibility runs before generating build files. Both debug and
+    archive packaging serialize the editor's full lighting profile, including
+    defaults absent from the source file. An older game's strict decoder can
+    therefore reject even a project with no saved lighting settings.
+
+func (p *Project) Close() error
+    Close will finalize the closing of the project and save any unsaved
+    configurations for the project. An error can be returned if there was an
+    error saving the config.
+
+func (p *Project) CompileChecked(tags ...string) error
+    CompileChecked compiles without packaging or starting the game.
+
+func (p *Project) CompileDebug()
+    CompileDebug will build all of the Go code for the project without launching
+    it. The build will be compiled using the 'debug' tag.
+
+func (p *Project) CompileGame(buildMode GameBuildMode)
+    CompileGame will build all of the Go code for the project without
+    launching it. Internally, this will call Project.CompileDebug or
+    Project.CompileRelease based on the supplied buildMode.
+
+func (p *Project) CompileRelease()
+    CompileRelease will build all of the Go code for the project without
+    launching it.
+
+func (p *Project) CompileWithTags(tags ...string)
+    CompileWithTags will build all of the Go code for the project without
+    launching it. Any errors during the build process will be contained within
+    an error slog. Look for the fields "error", "log", and "errorlog" for more
+    details.
+
+func (p *Project) ComponentSchema(id string) (component_schema.Component, error)
+
+func (p *Project) ComponentSchemas() ([]component_schema.Component, error)
+
+func (p *Project) DiscoverInspector(ctx context.Context) ([]codegen.GeneratedType, error)
+    DiscoverInspector builds a detached catalog. Only the editor thread can
+    publish it, after checking that this is still the active stage load.
+
+func (p *Project) EngineConfig() (EngineConfig, error)
+
+func (p *Project) EntityData() []codegen.GeneratedType
+    EntityData returns a read-only snapshot of the discovered bindings.
+
+func (p *Project) EntityDataBinding(name string) (codegen.GeneratedType, bool)
+    EntityDataBinding will search through the generated/reflected entity data
+    binding types for the one with the matching registration key
+
+func (p *Project) ExportAsTemplate(path, name string) error
+
+func (p *Project) FileSystem() *project_file_system.FileSystem
+    FileSystem returns a pointer to project_file_system.FileSystem
+
+func (p *Project) FindReferences(id string) ([]ContentReference, error)
+
+func (p *Project) FindReferencesWithCallback(id string, onFound func(ref ContentReference)) error
+
+func (p *Project) Initialize(path, templatePath string, editorVersion float64) error
+    Initialize creates a project in a new or empty folder. An existing .git
+    directory is allowed and preserved.
+
+func (p *Project) InitializeWithEngine(path, templatePath string, editorVersion float64, config EngineConfig) error
+
+func (p *Project) IsValid() bool
+    IsValid will return if this project has been constructed by simply returning
+    if the file system for it has is valid.
+
+func (p *Project) LoadBuiltInBindings()
+    LoadBuiltInBindings gives a newly created blank project its initial
+    inspector types without waiting for Go to load the SDK dependency graph.
+
+func (p *Project) Name() string
+    Name will return the name that has been set for this project. If the name is
+    not set, either the project hasn't been setup/selected or it is an error.
+
+func (p *Project) Open(path string) error
+    Open constructs an existing project given a target folder. This function can
+    fail if the target path is not a folder, or if the folder is deemed to not
+    be a project. This will open a project in an empty folder. A project that is
+    opened will check that all the base folder structure is in place and if not,
+    it will create the missing folders.
+
+func (p *Project) Package(reader content_archive.FileReader) error
+
+func (p *Project) PackageDebug() error
+
+func (p *Project) PublishInspector(data []codegen.GeneratedType)
+
+func (p *Project) ReadEntityTemplate(id string) (stages.EntityDescription, error)
+
+func (p *Project) ReadSourceCode()
+
+func (p *Project) SetEngine(config EngineConfig) error
+
+func (p *Project) SetName(name string)
+    SetName will update the name of the project and save the project config
+    file. When the name is successfully set, the [OnNameChange] func will be
+    called.
+
+func (p *Project) StageSaved(id string) error
+    StageSaved updates the startup stage only when none was chosen.
+
+func (p *Project) StartGame(path string, args ...string) (int, error)
+
+func (p *Project) TryUpgrade() error
+
+func (p *Project) ValidateStageReferences(id string) error
+    ValidateStageReferences checks the requested launch stage. Other stages may
+    be works in progress.
+
+type ProjectOpenError struct {
+	Path      string
+	IsFile    bool
+	IsMissing bool
+}
+
+func (e ProjectOpenError) Error() string
+
+type Settings struct {
+	Name                 string
+	EntryPointStage      string
+	ArchiveEncryptionKey string
+	MaterialQuality      string // Blank ships the authored material. See Studio > Quality.
+	VirtualizedGeometry  vg.Settings
+	EditorSettings       EditorSettings `visible:"false"`
+	Android              AndroidSettings
+	CrashReporting       crashreport.Config
+	EditorVersion        float64 `visible:"false"`
+}
+
+func (c *Settings) Save(fs *project_file_system.FileSystem) error
+
+type StageReferenceIssue struct {
+	ID      string `json:"id"`
+	Role    string `json:"role"`
+	Message string `json:"message"`
+}
+
+type StageReferenceReport struct {
+	Valid  bool                         `json:"valid"`
+	Roles  map[string][]engine.EntityId `json:"roles"`
+	Issues []StageReferenceIssue        `json:"issues"`
+}
+
+func CheckStageReferences(s stages.StageJson) StageReferenceReport
+    CheckStageReferences works on the authoring snapshot before packaging strips
+    component names. IDs may refer to siblings or to later roots.
+
+func (r StageReferenceReport) Err() error
+

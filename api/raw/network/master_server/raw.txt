@@ -1,0 +1,119 @@
+package master_server // import "kaijuengine.com/network/master_server"
+
+
+CONSTANTS
+
+const (
+	MaxPasswordSize = 16
+	// MaxGameNameSize is the maximum session name length in bytes.
+	MaxGameNameSize = gameNameSize
+)
+const (
+	ErrorNone = Error(iota)
+	ErrorIncorrectPassword
+	ErrorServerDoesntExist
+)
+const (
+	RequestTypeRegisterServer = MasterServerRequestType(iota)
+	RequestTypeUnregisterServer
+	RequestTypePing
+	RequestTypeServerList
+	RequestTypeJoinServer
+)
+const (
+	ResponseTypeConfirmRegister = MasterServerResponseType(iota)
+	ResponseTypeServerList
+	ResponseTypeJoinServerInfo
+	ResponseTypeClientJoinInfo
+	ResponseTypeError
+)
+
+TYPES
+
+type Error = uint8
+
+type MasterServer struct {
+	// Has unexported fields.
+}
+
+func New(updater *engine.Updater) (*MasterServer, error)
+
+func (m *MasterServer) Close()
+    Close stops processing discovery requests and releases the UDP socket.
+
+type MasterServerClient struct {
+	OnServerList func([]ResponseServerList, uint32)
+	OnServerJoin func(string)
+	OnClientJoin func(string)
+	OnError      func(uint8)
+	// Has unexported fields.
+}
+
+func (c *MasterServerClient) Connect(updater *engine.Updater) error
+
+func (c *MasterServerClient) ConnectManual(updater *engine.Updater) error
+    ConnectManual leaves heartbeat and callback dispatch to Poll. The updater
+    still drives UDP retries.
+
+func (c *MasterServerClient) Disconnect(updater *engine.Updater)
+
+func (c *MasterServerClient) JoinServer(id uint64) error
+
+func (c *MasterServerClient) ListServers(game string) error
+
+func (c *MasterServerClient) Poll(dt float64)
+    Poll advances the heartbeat timer in seconds and dispatches queued responses
+    for a client started with ConnectManual.
+
+func (c *MasterServerClient) RegisterServer(game, name string, gamePort, maxPlayers, currentPlayers uint16) error
+    RegisterServer lists a session using the port on which it accepts players.
+
+func (c *MasterServerClient) SetPlayerCount(n uint16)
+    SetPlayerCount updates the count included in subsequent heartbeats.
+
+func (c *MasterServerClient) UnregisterServer()
+    UnregisterServer stops heartbeats and requests removal of the listing.
+
+type MasterServerRequestType = uint8
+
+type MasterServerResponseType = uint8
+
+type Request struct {
+	Game           [gameKeySize]byte
+	Name           [gameNameSize]byte
+	Password       [MaxPasswordSize]byte
+	ServerId       uint64
+	MaxPlayers     uint16
+	CurrentPlayers uint16
+	Port           uint16 // Port on which the session accepts players.
+	Type           MasterServerRequestType
+}
+
+func DeserializeRequest(buffer []byte) Request
+
+func (r *Request) Serialize(buffer []byte)
+
+type Response struct {
+	Type      MasterServerResponseType
+	List      [serversPerResponse]ResponseServerList
+	Address   [addressMaxLen]byte
+	TotalList uint32
+	Error     uint8
+}
+
+func DeserializeResponse(buffer []byte) Response
+
+func (r Response) Serialize(buffer []byte) []byte
+
+type ResponseServerList struct {
+	Name           [gameNameSize]byte
+	Id             uint64
+	MaxPlayers     uint16
+	CurrentPlayers uint16
+	Port           uint16 // See Request.Port.
+}
+
+type ServerListing struct {
+	// Has unexported fields.
+}
+

@@ -1,0 +1,1 @@
+Command gen emits the reflection subset of the Khronos SPIR-V grammar.

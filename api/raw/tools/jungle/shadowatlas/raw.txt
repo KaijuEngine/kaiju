@@ -1,0 +1,2 @@
+package shadowatlas // import "kaijuengine.com/tools/jungle/shadowatlas"
+

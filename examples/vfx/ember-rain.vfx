@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "name": "Ember Rain",
+  "seed": 1917,
+  "layers": [
+    {
+      "name": "Copper trails",
+      "capacity": 768, "rate": 420, "lifetime": [0.78, 1.35],
+      "offset": [0, 1.65, 0], "radius": 0.72,
+      "velocity": [0.42, -1.2, 0], "spread": [1.45, 0.9, 1.45],
+      "acceleration": [0, -9.81, 0],
+      "collision": {"shape": "depth", "response": "bounce", "restitution": 0.58, "friction": 0.21},
+      "appearance": {
+        "shape": "spark", "blend": "additive", "aspect": 4,
+        "color": ["#fff6c0", "#ffb338", "#ff3f0b", "#8d1407"],
+        "size": [0.007, 0.011, 0.006, 0.002],
+        "opacity": [0, 0.95, 0.95, 0.65, 0], "emission": 4
+      }
+    },
+    {
+      "name": "Skimming coals",
+      "capacity": 256, "rate": 110, "lifetime": [0.72, 1.72],
+      "offset": [0, 1.4, 0], "radius": 0.46,
+      "velocity": [0.46, -0.55, 0], "spread": [1.8, 0.45, 1.8],
+      "acceleration": [0, -8.1, 0],
+      "collision": {"shape": "depth", "response": "slide", "friction": 0.04},
+      "appearance": {
+        "shape": "glow", "blend": "additive",
+        "color": ["#ffbf50", "#ff7222", "#b51b04"],
+        "size": [0.024, 0.052, 0.037, 0.012],
+        "opacity": [0, 0.38, 0.44, 0.16, 0], "emission": 2.4
+      }
+    }
+  ]
+}

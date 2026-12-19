@@ -1,0 +1,143 @@
+package virtual_geometry // import "kaijuengine.com/rendering/virtual_geometry"
+
+Package virtual_geometry builds and selects independent regions of a mesh.
+Hierarchies are immutable after construction or validation.
+
+CONSTANTS
+
+const (
+	MaxClusterTriangles = 128
+	MaxClusterVertices  = 128
+	ClustersPerGroup    = 16
+)
+const BlobFormat = "kaiju.virtualized_geometry.le.v1"
+    BlobFormat is stored in the Kaiju extras of each cooked GLB primitive.
+    The little-endian header holds group, cluster and index counts and the
+    payload checksum. Group records are followed by their clusters. All index
+    data follows the metadata in a single contiguous, word-aligned array.
+
+const CookVersion = 2
+    CookVersion invalidates cached mesh conversions when the simplification
+    policy changes independently of the on-disk BlobFormat.
+
+const SettingsKey = ".virtualized-geometry"
+    SettingsKey is the project-wide runtime policy in a packaged game.
+
+
+FUNCTIONS
+
+func ArchiveMeshKey(ref string) string
+
+TYPES
+
+type ArchiveMesh struct {
+	Hierarchy       *Hierarchy
+	Min, Max        matrix.Vec3
+	SourceTriangles int
+
+	// Has unexported fields.
+}
+    ArchiveMesh loads one independently checksummed group at a time. Its
+    hierarchy stores global cluster offsets without allocating source indices.
+
+func OpenArchiveMesh(db assets.Database, ref string) (*ArchiveMesh, error)
+
+func (m *ArchiveMesh) ReadPage(group int) ([]Vertex, []uint32, error)
+
+type Cluster struct {
+	Refined      int
+	First, Count uint32
+}
+    A cluster belongs to a single group. Its replacement can be shared by
+    clusters in several other groups. Refined is -1 for source triangles.
+
+type Group struct {
+	Center        matrix.Vec3
+	Radius, Error matrix.Float
+	Depth         int
+	Clusters      []Cluster
+}
+    Group is the atomic unit of refinement. Its sphere bounds the entire
+    represented surface, including descendants. Error bounds geometric deviation
+    in model units if the next coarser representation is used. Split-normal
+    collapses can increase this bound to retain shading detail.
+
+type Hierarchy struct {
+	Groups  []Group // fine to coarse
+	Indices []uint32
+	// Has unexported fields.
+}
+
+func Build(verts []Vertex, indices []uint32, locked map[matrix.Vec3]bool) (*Hierarchy, error)
+    Build cooks a section in isolation. Pass the positions shared with other
+    material sections in locked, in this section's coordinate space.
+
+func BuildFoliage(verts []Vertex, indices []uint32, locked map[matrix.Vec3]bool) (*Hierarchy, error)
+    BuildFoliage cooks a static alpha-tested section. Pack small connected cards
+    whole, without welding separate faces, thinning leaves or changing winding.
+    Only planar interiors with affine UVs and constant vertex alpha can
+    simplify. Material selection and two-sided rasterization stay with the
+    caller. Alpha-blended sections require their original draw order.
+
+func Decode(data []byte, vertexCount int) (*Hierarchy, error)
+    Decode validates the record lengths before allocating and restores the
+    parent links needed for atomic group replacement.
+
+func (h *Hierarchy) ArchiveEntries(ref string, section uint32, vertices []Vertex, emit func(string, []byte))
+    ArchiveEntries writes a validated cooked section without interleaving
+    material sections or duplicating the full source in each group.
+
+func (h *Hierarchy) Cut(expanded []bool, want, resident func(int) bool, request func(int), emit func(int, int))
+    Cut follows Adventure's two-pass selection. Only replace a coarse region
+    when every parent can participate. Otherwise a missing page could leave
+    overlapping triangles or a hole at a shared refinement. The caller owns
+    expanded (one flag per group) and keeps root groups resident.
+
+func (h *Hierarchy) CutVisible(expanded []bool, want, resident func(int) bool, request func(int), emit func(int, int))
+    CutVisible also evaluates want for roots, so a view can reject entire
+    offscreen regions. Every visible root must be accepted regardless of error.
+
+func (h *Hierarchy) Encode() []byte
+
+func (h *Hierarchy) Parents(i int) []int
+
+func (h *Hierarchy) Root(i int) bool
+
+func (h *Hierarchy) Validate(vertexCount int) error
+    Validate checks all ranges and rebuilds the derived parent links. Call once
+    after decoding and before sharing the hierarchy between views.
+
+type Settings struct {
+	Enabled          bool
+	MinimumTriangles int
+	PixelError       matrix.Float
+	MemoryBudgetMiB  int
+	UploadBudgetMiB  int
+}
+
+func DefaultSettings() Settings
+
+func (s Settings) Eligible(mode string, triangles int) bool
+    Eligible controls cooking. Material and vertex compatibility are checked
+    separately.
+
+func (s Settings) Normalized() Settings
+
+type Vertex struct {
+	Position     matrix.Vec3
+	Normal       matrix.Vec3
+	Tangent      matrix.Vec4
+	UV0          matrix.Vec2
+	Color        matrix.Color
+	JointIds     matrix.Vec4i
+	JointWeights matrix.Vec4
+	MorphTarget  matrix.Vec3
+}
+    Vertex is shared with the renderer. Every cluster references the original
+    vertex data, including the exact attribute variants at seams.
+
+func (v *Vertex) HasMorphTarget() bool
+    HasMorphTarget follows the mesh serializer's two representations of a static
+    vertex. The glTF loader initializes the target to the base position when a
+    primitive has no morph attributes. Other loaders leave it zero.
+

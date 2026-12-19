@@ -1,0 +1,117 @@
+package content_workspace // import "kaijuengine.com/editor/editor_workspace/content_workspace"
+
+
+CONSTANTS
+
+const (
+	// ID is the stable workspace identifier used for registration, settings,
+	// and SelectWorkspace calls.
+	ID = "content"
+
+	// DisplayName is the label shown on the content workspace's menu bar tab.
+	DisplayName = "Content"
+)
+const DefaultContentLoadBatchSize = 48
+
+FUNCTIONS
+
+func ExpandSprites(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
+	setupSprite func(*document.Element, *db.CachedContent, textures.SpriteRect),
+	setupAnim func(*document.Element, *db.CachedContent, textures.SpriteAnimation))
+    ExpandSprites inserts child entries for each SpriteRect and SpriteAnimation
+    defined on a texture right after its parent entry, mirroring
+    ExpandSubmeshes.
+
+func ExpandSubmeshes(ed editor_workspace.WorkspaceEditorInterface, doc *document.Document, template, parent *document.Element,
+	setup func(*document.Element, *content_database.CachedContent, content_database.MeshSubmeshConfig))
+    ExpandSubmeshes builds a model's children on first use. Both shelves keep
+    collapsed models cheap, even when an asset contains thousands of parts.
+
+func HasExpandableSprites(cc *db.CachedContent) bool
+func ImportPaths(paths []string, pfs *project_file_system.FileSystem, cache *content_database.Cache) []string
+    ImportPaths is shared by the content workspace and global file-drop routing.
+
+func RemoveContentEntries(entries []*document.Element, ids []string, remove func(*document.Element))
+    RemoveContentEntries removes matching asset and submesh rows in either
+    browser. An asset awaiting reimport may have no rows in the Stage panel.
+
+func ShouldHideContent(id string, typeFilters, tagFilters map[string]struct{}, cdb *content_database.Cache) bool
+func ShouldShowContent(query, id string, typeFilters, tagFilters map[string]struct{}, cdb *content_database.Cache) bool
+func TypeIcon(name string) string
+    TypeIcon returns the Material Icons glyph for an asset type.
+
+
+TYPES
+
+type BatchedContentLoader struct {
+	// Has unexported fields.
+}
+
+func (l *BatchedContentLoader) Configure(host *engine.Host, batchSize int, process func([]string))
+
+func (l *BatchedContentLoader) Enqueue(ids []string)
+
+func (l *BatchedContentLoader) Remap(doc *document.Document, from, to string)
+    Remap keeps selected tiles and their submeshes alive in both asset browsers.
+
+func (l *BatchedContentLoader) Stop()
+
+type ContentAudioView struct {
+	// Has unexported fields.
+}
+
+type ContentWorkspace struct {
+	common_workspace.CommonWorkspace
+
+	// Has unexported fields.
+}
+
+func (w *ContentWorkspace) CheckContentGuidChange(c project.ContentGuidChange) error
+
+func (w *ContentWorkspace) Close()
+
+func (w *ContentWorkspace) ContentGuidChanged(c project.ContentGuidChange)
+
+func (w *ContentWorkspace) DisplayName() string
+
+func (w *ContentWorkspace) Hotkeys() []common_workspace.HotKey
+
+func (w *ContentWorkspace) ID() string
+
+func (w *ContentWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) error
+
+func (w *ContentWorkspace) IsRequired() bool
+
+func (w *ContentWorkspace) Open()
+
+func (w *ContentWorkspace) Shutdown()
+    Shutdown is called when the editor disables this workspace at runtime.
+    It drops the UI document. (Event subscriptions are not currently tracked
+    for removal — the editor process owns the EditorEvents lifetime so leaked
+    subscriptions are harmless until restart. Add explicit Remove calls if
+    disabling/re-enabling within a session becomes a hot path.)
+
+func (w *ContentWorkspace) Update(deltaTime float64)
+
+type EntryTooltip struct {
+	// Has unexported fields.
+}
+    EntryTooltip displays asset metadata in the Stage and Content workspaces.
+
+func (t *EntryTooltip) Enter(e *document.Element)
+
+func (t *EntryTooltip) Hide()
+
+func (t *EntryTooltip) Init(man *ui.Manager, cache *content_database.Cache)
+
+func (t *EntryTooltip) Leave(e *document.Element)
+
+func (t *EntryTooltip) Move(e *document.Element)
+
+type WorkspaceUIData struct {
+	Filters map[string]int
+	Tags    map[string]int
+}
+
+func (w *WorkspaceUIData) SetupUIData(cdb *content_database.Cache) []string
+

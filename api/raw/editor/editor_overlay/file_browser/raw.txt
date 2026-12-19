@@ -1,0 +1,40 @@
+package file_browser // import "kaijuengine.com/editor/editor_overlay/file_browser"
+
+
+TYPES
+
+type Config struct {
+	Title        string
+	StartingPath string
+	ExtFilter    []string
+	OnConfirm    func(paths []string)
+	OnCancel     func()
+	OnlyFiles    bool
+	OnlyFolders  bool
+	MultiSelect  bool
+}
+
+type FileBrowser struct {
+	// Has unexported fields.
+}
+
+func Show(host *engine.Host, config Config) (*FileBrowser, error)
+    Show returns a nil overlay when the system picker handles the request.
+    Both paths deliver the result through config's callbacks.
+
+func (fb *FileBrowser) Close()
+
+type FileBrowserData struct {
+	SystemBrowser      bool
+	Title              string
+	QuickAccessFolders []QuickAccessFolder
+	CurrentPath        string
+	Drives             []QuickAccessFolder
+}
+
+type QuickAccessFolder struct {
+	Name string
+	Path string
+	Icon string
+}
+

@@ -1,0 +1,62 @@
+package markers // import "kaijuengine.com/engine/markers"
+
+Package markers attaches screen-sized icons to world positions. Ordinary sprites
+and particles still participate in lighting and atmosphere.
+
+FUNCTIONS
+
+func Enabled(kind Kind, d rendering.ViewportMarkers) bool
+func Hit(kind Kind, offset matrix.Vec2, size float32) bool
+    Hit uses the same silhouette and outline as the GPU pick shader. Offset is
+    measured in pixels from the projected anchor, with positive Y down.
+
+func HitSelected(kind Kind, offset matrix.Vec2, size float32, selected bool) bool
+
+TYPES
+
+type Kind uint8
+
+const (
+	Light Kind = iota
+	Camera
+	Effect
+	Pin
+	Sound
+	Music
+)
+type Marker struct {
+	// Has unexported fields.
+}
+
+func Attach(host *engine.Host, entity *engine.Entity, kind Kind) (*Marker, error)
+    Attach adds a game marker. All markers on one layer share an instanced quad
+    and an atlas. Only translation is taken from the entity's world transform.
+
+func AttachEditor(host *engine.Host, entity *engine.Entity, kind Kind, pickID uint32) *Marker
+    AttachEditor puts a helper on the editor layer. A zero ID omits the picking
+    draw entirely for headless preview captures.
+
+func (m *Marker) Activate()
+
+func (m *Marker) Deactivate()
+
+func (m *Marker) Destroy()
+    Destroy detaches a marker early. Destroying the anchor also releases it.
+
+func (m *Marker) SetColor(color matrix.Color)
+
+func (m *Marker) SetDisplay(d rendering.ViewportMarkers)
+    SetDisplay applies the viewport's category filters. Callers scale Size to
+    the pane's pixel density before applying it.
+
+func (m *Marker) SetHovered(on bool)
+
+func (m *Marker) SetOcclusion(mode string)
+
+func (m *Marker) SetPickID(id uint32)
+
+func (m *Marker) SetSelected(on bool)
+
+func (m *Marker) SetSize(pixels float32)
+    SetSize takes physical pixels, independent of camera zoom.
+

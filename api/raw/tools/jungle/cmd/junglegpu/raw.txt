@@ -1,0 +1,3 @@
+Command junglegpu checks spatial-cell visibility over the extracted camera path.
+Run from src. The reported time includes device creation, transfer, dispatch and
+readback for every chunk. It is not a rendering frame time.

@@ -1,0 +1,42 @@
+package aidriver // import "kaijuengine.com/engine/aidriver"
+
+Package aidriver implements the game-thread operations of an instrumented game.
+
+Copyright (c) 2015-present Brent Farris. MIT License.
+
+CONSTANTS
+
+const (
+	MaxCheckpoints     = 16
+	MaxCheckpointBytes = 16 << 20 // All PNGs in one response, before base64 encoding.
+	MaxCheckpointSide  = 4096
+)
+
+FUNCTIONS
+
+func Capture(ctx context.Context, h *engine.Host, a session.Args) (mcp.Result, error)
+    Capture waits for presentation instead of sleeping or guessing GPU timing.
+
+func NewSession(host *engine.Host) session.Session
+    NewSession binds gameplay operations to a running host on its main thread.
+    Network transport is optional, so local tests can exercise the same API.
+
+func Start(host *engine.Host)
+    Start is called only by the ai_driver bootstrap. An instrumented game still
+    requires a secret from its launcher before accepting requests.
+
+func ValidCheckpointName(name string) bool
+
+TYPES
+
+type CheckpointRegion struct {
+	X      int `json:"x"`
+	Y      int `json:"y"`
+	Width  int `json:"width"`
+	Height int `json:"height"`
+}
+    CheckpointRegion uses physical pixels from the upper left. Keep the entire
+    PNG for review even when only this rectangle gates the comparison.
+
+func (r CheckpointRegion) Bounds(w, h int) (image.Rectangle, error)
+

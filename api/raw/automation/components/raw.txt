@@ -1,0 +1,31 @@
+package components // import "kaijuengine.com/automation/components"
+
+Package components exposes the same read-only schema operations in authoring
+sessions and instrumented games.
+
+CONSTANTS
+
+const (
+	Capability = "components"
+	List       = "components.list"
+	Describe   = "components.describe"
+)
+
+FUNCTIONS
+
+func Inspect(name string, a session.Args, src Source) (any, error)
+func Operations() []session.Operation
+
+TYPES
+
+type Source interface {
+	ComponentSchemas() ([]component_schema.Component, error)
+	ComponentSchema(id string) (component_schema.Component, error)
+}
+    Source provides an ID-ordered catalog and exact lookups on the same
+    snapshot.
+
+func Registry(load func() ([]component_schema.Component, error)) Source
+    Registry adapts a fixed compiled registry. The session only reads this data,
+    and the Lua bridge copies it into fresh tables for each call.
+

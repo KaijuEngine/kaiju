@@ -1,0 +1,210 @@
+package shader_data_registry // import "kaijuengine.com/registry/shader_data_registry"
+
+
+CONSTANTS
+
+const (
+	ShaderDataStandardFlagOutline = StandardShaderDataFlags(1 << iota)
+	// Enable bit will be set anytime there are flags. This is needed because
+	// bits at the extremes of the float will be truncated to 0 otherwise. By
+	// setting this bit (largest exponent bit 2^1) this issue can be prevented.
+	ShaderDataStandardFlagEnable = 1 << 30
+)
+const (
+	ShaderDataStandardOutlineGroupShift = 8
+	ShaderDataStandardOutlineGroupMask  = StandardShaderDataFlags(0x7FFF) << ShaderDataStandardOutlineGroupShift
+)
+    Outline groups let the selection outline separate selected objects that
+    overlap on screen, an outline is only drawn where the group changes.
+    These bits sit in the mantissa of the float the flags are packed into for
+    the g-buffer, so they can never turn it into a NaN or infinity.
+
+const ShaderDataPBRFlagTransmission = StandardShaderDataFlags(1 << 1)
+    ShaderDataPBRFlagTransmission enables thin-sheet transmission from the
+    metallic-roughness texture's alpha channel for masked PBR in sky-lit views.
+    Keep this bit in sync with transmissionFlag in pbr.frag.
+
+
+FUNCTIONS
+
+func Create(name string) rendering.DrawInstance
+func CreateForData(data rendering.ShaderDataCompiled) rendering.DrawInstance
+    CreateForData is the offline equivalent used by stage export.
+
+func CreateForShader(s *rendering.Shader) rendering.DrawInstance
+    CreateForShader shares live property metadata while allocating independent
+    instance data. Registered shaders retain all of their custom Go behavior.
+
+func StandardShaderDataFlagsClear(target rendering.DrawInstance, flag StandardShaderDataFlags)
+func StandardShaderDataFlagsSet(target rendering.DrawInstance, flag StandardShaderDataFlags)
+func StandardShaderDataFlagsTest(target rendering.DrawInstance, flag StandardShaderDataFlags) bool
+func StandardShaderDataOutlineGroupSet(target rendering.DrawInstance, group uint32)
+    StandardShaderDataOutlineGroupSet replaces the outline group of the target,
+    only the lower bits of group that fit within the group mask are kept
+
+
+TYPES
+
+type ShaderDataEdFrustumWire struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	Color             matrix.Color
+	FrustumProjection matrix.Mat4
+}
+
+func (ShaderDataEdFrustumWire) Size() int
+
+type ShaderDataEdThumbPreviewMesh struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	View       matrix.Mat4 `visible:"false"`
+	Projection matrix.Mat4 `visible:"false"`
+}
+
+func (s *ShaderDataEdThumbPreviewMesh) SetCamera(view, projection matrix.Mat4)
+
+func (ShaderDataEdThumbPreviewMesh) Size() int
+
+type ShaderDataEdTransformWire struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	Color matrix.Color
+}
+
+func (ShaderDataEdTransformWire) Size() int
+
+type ShaderDataEditorPicking struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	PickID uint32 `visible:"false"`
+}
+
+func (ShaderDataEditorPicking) Size() int
+
+type ShaderDataGrid struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	Color matrix.Color
+}
+
+func (ShaderDataGrid) Size() int
+
+type ShaderDataOcean struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	ShallowColor      matrix.Color            `tip:"Set the water color at the shallow end of the ocean shader's color blend."`
+	DeepColor         matrix.Color            `tip:"Set the water color at the deep end of the ocean shader's color blend."`
+	WaveParams        matrix.Vec4             `tip:"Set wave amplitude, animation speed, spatial frequency and surface roughness in X, Y, Z and W respectively."`
+	Flags             StandardShaderDataFlags `visible:"false"`
+	LightIds          [4]int32                `visible:"false"`
+	BrushCenterRadius matrix.Vec4             `visible:"false"`
+	BrushParams       matrix.Vec4             `visible:"false"`
+	BrushColor        matrix.Color            `tip:"Set the color of the brush indicator when a brush is active on the water."`
+}
+    ShaderDataOcean controls a procedural, nonmetallic water surface. WaveParams
+    are amplitude, speed, spatial frequency, and roughness.
+
+func (s *ShaderDataOcean) ClearBrush()
+
+func (s *ShaderDataOcean) SelectLights(lights rendering.LightsForRender)
+
+func (s *ShaderDataOcean) SetBrush(centerXZ matrix.Vec2, radius, ringWidth matrix.Float, color matrix.Color)
+
+func (ShaderDataOcean) Size() int
+
+type ShaderDataPBR struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	VertColors matrix.Color            `tip:"Multiply the mesh vertex color by this RGBA tint before shading the material."`
+	MeRoEmAo   matrix.Vec4             `tip:"Set metallic, roughness and emissive factors in X, Y and Z. The standard PBR shader leaves W unused."`
+	Flags      StandardShaderDataFlags `visible:"false"`
+	LightIds   [4]int32                `visible:"false"`
+}
+
+func (s *ShaderDataPBR) RayPBRFactors() (matrix.Color, matrix.Vec4)
+    RayPBRFactors snapshots the same instance factors used by pbr.vert.
+
+func (s *ShaderDataPBR) SelectLights(lights rendering.LightsForRender)
+
+func (s *ShaderDataPBR) ShadowOpacity() float32
+
+func (ShaderDataPBR) Size() int
+
+type ShaderDataPbrSkinned struct {
+	rendering.SkinnedShaderDataHeader `visible:"false"`
+	rendering.ShaderDataBase          `visible:"false"`
+
+	VertColors matrix.Color            `tip:"Multiply the mesh vertex color by this RGBA tint before shading the material."`
+	MeRoEmAo   matrix.Vec4             `tip:"Set metallic, roughness and emissive factors in X, Y and Z. The standard PBR shader leaves W unused."`
+	Flags      StandardShaderDataFlags `visible:"false"`
+	LightIds   [4]int32                `visible:"false"`
+}
+
+func (t *ShaderDataPbrSkinned) BoundDataPointer() unsafe.Pointer
+
+func (t *ShaderDataPbrSkinned) InstanceBoundDataSize() int
+
+func (s *ShaderDataPbrSkinned) RayPBRFactors() (matrix.Color, matrix.Vec4)
+
+func (s *ShaderDataPbrSkinned) SelectLights(lights rendering.LightsForRender)
+
+func (ShaderDataPbrSkinned) Size() int
+
+func (t *ShaderDataPbrSkinned) SkinningHeader() *rendering.SkinnedShaderDataHeader
+
+func (t *ShaderDataPbrSkinned) UpdateBoundData() bool
+
+type ShaderDataStandard struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	Color matrix.Color            `tip:"Multiply the surface color by this RGBA tint. White preserves the original color."`
+	Flags StandardShaderDataFlags `visible:"false"`
+}
+
+func (s *ShaderDataStandard) RayPBRFactors() (matrix.Color, matrix.Vec4)
+    Basic has a single diffuse texture. Match the nonmetallic surface used for
+    indirect receivers in basic.frag.
+
+func (ShaderDataStandard) Size() int
+
+type ShaderDataStandardSkinned struct {
+	rendering.SkinnedShaderDataHeader `visible:"false"`
+	rendering.ShaderDataBase          `visible:"false"`
+
+	Color matrix.Color            `tip:"Multiply the surface color by this RGBA tint. White preserves the original color."`
+	Flags StandardShaderDataFlags `visible:"false"`
+}
+
+func (t *ShaderDataStandardSkinned) BoundDataPointer() unsafe.Pointer
+
+func (t *ShaderDataStandardSkinned) InstanceBoundDataSize() int
+
+func (ShaderDataStandardSkinned) Size() int
+
+func (t *ShaderDataStandardSkinned) SkinningHeader() *rendering.SkinnedShaderDataHeader
+
+func (t *ShaderDataStandardSkinned) UpdateBoundData() bool
+
+type ShaderDataUnlit struct {
+	rendering.ShaderDataBase `visible:"false"`
+
+	Color matrix.Color            `tip:"Multiply the surface color by this RGBA tint. White preserves the original color."`
+	UVs   matrix.Vec4             `default:"0,0,1,1" tip:"Set the texture region as a U and V offset followed by its width and height in normalized texture coordinates."`
+	Flags StandardShaderDataFlags `visible:"false"`
+}
+
+func (ShaderDataUnlit) Size() int
+
+type ShaderDataWorldMarker struct {
+	rendering.ShaderDataBase `visible:"false"`
+	Color                    matrix.Color
+	Style                    matrix.Vec4
+	PickID                   uint32
+}
+    Both passes consume the same record. Style is atlas cell, size in pixels,
+    occlusion mode and interaction flags.
+
+func (ShaderDataWorldMarker) Size() int
+
+type StandardShaderDataFlags = uint32
+
