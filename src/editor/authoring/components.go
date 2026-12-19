@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
+	anim "kaijuengine.com/engine_entity_data/engine_entity_data_animation"
 	audio "kaijuengine.com/engine_entity_data/engine_entity_data_audio"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effect "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
@@ -44,6 +45,9 @@ var componentTypes = map[string]engine.EntityData{
 	"sound":            audio.PlaySoundEntityData{},
 	"music":            audio.PlayMusicEntityData{},
 	"animation":        animation.SkinAnimationEntityData{},
+	"animationPlayer":  anim.AnimationPlayer{},
+	"animationClip":    anim.AnimationClip{},
+	"animationTarget":  anim.AnimationTarget{},
 	"sprite":           sprite.SpriteEntityData{},
 	"tween":            tween.TweenTransformEntityData{},
 }
@@ -128,6 +132,42 @@ func (d *Document) componentLayout(name string) (component_schema.Component, ref
 		}
 	}
 	return c, nil, fmt.Errorf("missing layout for component %q", name)
+}
+
+// Saved references arrive as JSON strings. A non-debug authoring host lacks
+// the game's debug type registry, but still has the inspector field schemas.
+func (d *Document) regenerateIDs(root *entity) {
+	ids := stages.RegenerateEntityIdsAndRewriteReferences(root)
+	var rewrite func(*entity)
+	rewrite = func(e *entity) {
+		for _, b := range e.DataBinding {
+			name := b.RegistraionKey
+			if alias, ok := componentNames[name]; ok {
+				name = alias
+			}
+			for key, value := range b.Fields {
+				s, ok := value.(string)
+				if !ok {
+					continue
+				}
+				id, ok := ids[engine.EntityId(s)]
+				if !ok {
+					continue
+				}
+				schema, _, err := d.componentLayout(name)
+				if err != nil {
+					continue
+				}
+				if field, ok := schema.SavedField(b.Version, key); ok && field.Kind == component_schema.Entity {
+					b.Fields[key] = id
+				}
+			}
+		}
+		for i := range e.Children {
+			rewrite(&e.Children[i])
+		}
+	}
+	rewrite(root)
 }
 
 // StageKindSpec returns the field defaults and inspector metadata from the

@@ -345,6 +345,7 @@ func bindingRegistrySource(bindings []codegen.GeneratedType) ([]byte, error) {
 			if g.Lifecycle.HasTicks() {
 				imports["kaijuengine.com/matrix"] = "kaijuMatrix"
 			}
+			addAnimationImports(imports, g)
 			if path != "main" {
 				imports[path] = ""
 			}
@@ -392,6 +393,9 @@ package main
 			}
 			if g.Lifecycle.Persistent {
 				writeComponentHooks(&f, name, g)
+				if err := writeAnimationBindings(&f, imports, name, g); err != nil {
+					return nil, err
+				}
 				continue
 			}
 			if g.PointerReceiver {

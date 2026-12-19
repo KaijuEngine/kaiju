@@ -26,6 +26,7 @@ type GeneratedType struct {
 	PointerReceiver bool
 	Lifecycle       ComponentLifecycle
 	Metadata        string
+	Cues            []GeneratedCue
 	Lua             *LuaSource
 	// A library can also live in a directory called main.
 	MainPackage bool

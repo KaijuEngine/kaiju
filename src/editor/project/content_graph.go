@@ -123,7 +123,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			}
 		}
 		switch cc.Config.Type {
-		case "Sound", "Music", "Texture", "Font", "Spv", "Mesh":
+		case "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation":
 			continue
 		}
 		data, err := p.fileSystem.ReadFile(cc.ContentPath())

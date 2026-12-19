@@ -67,10 +67,11 @@ func NewSession(host *engine.Host) session.Session {
 	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
 		{Name: "session", Effect: session.Read, Usage: "kaiju.session() returns game session metadata and capabilities."},
 		{Name: "game.checkpoint", Effect: session.Command, Bind: true, Usage: "After kaiju.game.pause(), kaiju.game.checkpoint{name='start',entities={'Hero'},fields={'active','render'},hud={minContrast=4.5}} returns relative tick, step, framebuffer size, camera and entities. Optional tick, width and height assert expected values. Defaults to active, position, rotation and scale. Add render for drawing diagnostics and hud for game.hud checks. Compare PNGs with test --checkpoints DIR or editor playtest sheets. Optional region={x=0,y=0,width=320,height=80} restricts image comparison to framebuffer pixels from the top left."},
-		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed."},
-		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} plays or resumes an entity timeline. A completed once clip restarts."},
-		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses just the entity's transform timeline."},
-		{Name: "game.seek", Effect: session.Command, Bind: true, Usage: "kaiju.game.seek{id='Player',time=0.5} pauses and applies the pose at this clip time in seconds."},
+		{Name: "game.timeline", Effect: session.Read, Bind: true, Usage: "kaiju.game.timeline{id='Player'} returns clip name, duration, playing state, time, mode and speed. An Animation Player also reports its named clips and any playback error."},
+		{Name: "game.play", Effect: session.Command, Bind: true, Usage: "kaiju.game.play{id='Player'} resumes a timeline or restarts a completed once clip. Supply clip='Open' to start a named Animation Player clip from zero."},
+		{Name: "game.pause_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.pause_timeline{id='Player'} pauses the entity timeline at the current pose."},
+		{Name: "game.stop_timeline", Effect: session.Command, Bind: true, Usage: "kaiju.game.stop_timeline{id='Player'} stops an Animation Player, releases its channels and resets the clock. RestoreOnStop controls pose restoration."},
+		{Name: "game.seek", Effect: session.Command, Bind: true, Usage: "kaiju.game.seek{id='Player',time=0.5} pauses and applies the current clip's pose at this time in seconds without firing cues."},
 		{Name: "game.state", Effect: session.Read, Usage: "kaiju.game.state() returns window, framebuffer, scale, frame, simulation {paused,frame,seconds,step} and optional gameplay values from the game's PlaytestState() map[string]any."},
 		{Name: "game.actions", Effect: session.Read, Bind: true, Usage: "kaiju.game.actions() returns {configured,frame,actions} for the last simulation tick. Each named action has value, pressed, released, held, repeated and repeats. Pause before injecting input for deterministic checks."},
 		{Name: "game.pause", Effect: session.Command, Usage: "kaiju.game.pause() pauses gameplay and physics. UI and host callbacks continue."},
@@ -218,8 +219,15 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		})
 	case "game.list":
 		return b.entities(data)
-	case "game.entity", "game.timeline", "game.play", "game.pause_timeline", "game.seek":
+	case "game.entity", "game.timeline", "game.play", "game.pause_timeline", "game.stop_timeline", "game.seek":
 		id, _ := a["id"].(string)
+		var clip string
+		if raw, ok := a["clip"]; ok {
+			clip, _ = raw.(string)
+			if name != "game.play" || clip == "" {
+				return nil, errors.New("only game.play accepts clip, a nonempty clip name")
+			}
+		}
 		var seek struct{ Time *float64 }
 		if name == "game.seek" {
 			if err := json.Unmarshal(data, &seek); err != nil || seek.Time == nil {
@@ -231,7 +239,7 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 			err  error
 		}
 		result, err := dispatch(b.ctx, h, func(ch chan lookup) {
-			v, err := entityOperation(h, id, name, seek.Time)
+			v, err := entityOperation(h, id, name, seek.Time, clip)
 			ch <- lookup{v, err}
 		})
 		if err != nil {

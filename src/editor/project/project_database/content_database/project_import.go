@@ -211,6 +211,8 @@ func validateImport(name string, data []byte) error {
 	case ".kui":
 		_, err := kui.Parse(string(data))
 		return err
+	case ".kanim":
+		return validateAnimation(data)
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			return errors.New("invalid UTF-8 text")

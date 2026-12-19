@@ -10,14 +10,13 @@ import (
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
-	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering"
 )
 
 func (d *Document) instantiate(key string) (entity, error) {
 	e, err := d.readTemplate(key)
 	if err == nil {
-		stages.RegenerateEntityIdsAndRewriteReferences(&e)
+		d.regenerateIDs(&e)
 	}
 	return e, err
 }

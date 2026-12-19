@@ -130,6 +130,10 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 		if err != nil {
 			errs = append(errs, err)
 		}
+		cues, err := cueMarkers(pkg, marked, lifecycle.context)
+		if err != nil {
+			errs = append(errs, err)
+		}
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
 			decl := scope.Lookup(name)
@@ -143,6 +147,10 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 			}
 			marker, persistent := marked[decl]
 			if marker.invalid {
+				continue
+			}
+			if err := checkAnimationFields(named, persistent); err != nil {
+				errs = append(errs, err)
 				continue
 			}
 			hooks, err := lifecycle.inspect(named, persistent)
@@ -185,6 +193,10 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 			record(seenPOD, "POD name", g.RegisterKey, named.String())
 			if marker.id != "" {
 				g.RegisterKey = marker.id
+			}
+			if err := g.addCues(cues[decl]); err != nil {
+				errs = append(errs, fmt.Errorf("component %s: %w", named, err))
+				continue
 			}
 			record(seen, "component ID", g.RegisterKey, named.String())
 			result = append(result, g)

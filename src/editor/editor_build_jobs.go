@@ -269,12 +269,6 @@ func (ed *Editor) prepareBuild(job buildJob) {
 }
 
 func (ed *Editor) runBuild(job buildJob, token string) {
-	if job.Play {
-		if err := ed.project.ValidateStageReferences(job.Stage); err != nil {
-			ed.buildJobs.finish(job, err)
-			return
-		}
-	}
 	if job.playtest != nil {
 		err := ed.runPlaytest(&job, token)
 		ed.buildJobs.finish(job, err)
@@ -317,7 +311,7 @@ func (ed *Editor) runBuild(job buildJob, token string) {
 			return nil
 		}
 	}
-	result, err := ed.project.BuildDesktopResult(ed.host.AssetDatabase(), start, tags...)
+	result, err := ed.project.BuildStageResult(ed.host.AssetDatabase(), job.Stage, start, tags...)
 	job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
 	ed.buildJobs.finish(job, err)
 }

@@ -113,6 +113,19 @@ func DescribeField(f reflect.StructField, enumValues map[string]any) (component_
 		field.ContentType = f.Type.Name()
 	}
 	var errs []error
+	if animate, ok := f.Tag.Lookup("animate"); ok {
+		switch animate {
+		case "true":
+			field.Animate = true
+			field.Bits = AnimationBits(f.Type)
+			if err := field.Validate(); err != nil {
+				errs = append(errs, fmt.Errorf("animate: %w", err))
+			}
+		case "false":
+		default:
+			errs = append(errs, errors.New("animate: expected true or false"))
+		}
+	}
 	if formerly, ok := f.Tag.Lookup("formerly"); ok {
 		for name := range strings.SplitSeq(formerly, ",") {
 			field.Formerly = append(field.Formerly, strings.TrimSpace(name))
@@ -166,6 +179,17 @@ func DescribeField(f reflect.StructField, enumValues map[string]any) (component_
 		}
 	}
 	return field, errors.Join(errs...)
+}
+
+// AnimationBits preserves the target storage width for portable range checks.
+func AnimationBits(t reflect.Type) int {
+	switch KindOf(t) {
+	case component_schema.Int, component_schema.Uint, component_schema.Float:
+		return t.Bits()
+	case component_schema.Vec2, component_schema.Vec3, component_schema.Vec4, component_schema.Color:
+		return t.Elem().Bits()
+	}
+	return 0
 }
 
 // KindOf classifies a Go type without parsing tags or building a schema.

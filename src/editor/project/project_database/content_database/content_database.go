@@ -117,11 +117,25 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 	}
 	crashreport.Breadcrumb("Importing " + cat.TypeName())
 	rel := root.NormalizePath(path)
+	if _, ok := cat.(Animation); ok && inContent(rel) {
+		data, err := root.ReadFile(rel)
+		if err != nil {
+			return nil, err
+		}
+		if err := validateAnimation(data); err != nil {
+			return nil, err
+		}
+	}
 	if !inContent(rel) {
 		// Bring the source into the project once. Retain relative companion paths.
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
+		}
+		if _, ok := cat.(Animation); ok {
+			if err := validateAnimation(data); err != nil {
+				return nil, err
+			}
 		}
 		dir := c.Destination()
 		if _, mesh := cat.(Mesh); mesh {

@@ -111,7 +111,7 @@ func (p *Project) findContentReferences(id string, onFound func(ContentReference
 			continue
 		}
 		switch cc.Config.Type {
-		case "Stage", "Template", "Texture", "Font", "Sound", "Music", "Spv":
+		case "Stage", "Template", "Texture", "Font", "Sound", "Music", "Spv", "Animation":
 			continue
 		}
 		found := false

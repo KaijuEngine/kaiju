@@ -1,4 +1,146 @@
-# Author and test transform animation
+# Author and test animation
+
+## Reusable animation assets
+
+Use an Animation Player to play a `.kanim` file on one entity or coordinate
+several entities. Clips are JSON assets. Edit the file and use Stage Details
+to set up its player, clip names and target assignments. The existing
+[inline transform timelines](#inline-transform-timelines) and mesh animation
+components still work. Upgrade older projects to an SDK with animation
+support before adding the new components.
+
+### Try a turntable
+
+Add the [Turntable component](gameplay_components.md#animate-go-fields-and-call-cues)
+to your game. Copy [turntable.kanim](../examples/animation/turntable.kanim)
+to `Imports/turntable.kanim` in the project. Import it in Content, or run the
+following Lua through MCP or the CLI with save permission.
+
+```lua
+local a = {source="Imports/turntable.kanim", path="Content/Turntable.kanim"}
+a.revision = kaiju.assets.plan_import(a).revision
+return kaiju.assets.import(a)
+```
+
+In Stage add **Turntable**, **AnimationPlayer** and **AnimationClip** to
+a cube. Choose the asset in **Clip**, set **Name** to **Spin** and set the
+player's **Mode** to **loop**. Or run this as a separate script on a blank Stage.
+
+```lua
+local s = kaiju.stage.current()
+local clip = kaiju.assets.get("Content/Turntable.kanim")
+local box = s:create("cube", {name="Display", components={
+    turntable={speed=0},
+    animationPlayer={Default="Spin", Mode="loop", Speed=1, Autoplay=true},
+    animationClip={Name="Spin", Clip=clip.id}
+}})
+s:save("Display")
+return box.id
+```
+
+Run `kaiju validate --project DIR` and Play. The cube rises while the component
+turns it. At one second, speed reaches zero and the cue reverses the component.
+The animation owns position Y and the component's speed. Gameplay controls
+rotation. Changing the player's Speed to 2 halves the cycle time.
+
+### Reuse a clip on several objects
+
+Each player has a separate set of names. Put one AnimationClip per entity on
+the player or its descendants. Add child entities for additional named clips.
+Default selects an alias, with the first clip in hierarchy order as fallback.
+Nested players start their own scope. A track or cue with no target, or the
+reserved name `self`, addresses the player entity.
+
+For instance, to animate a lid on a child entity, add an AnimationTarget
+to the player with **Slot** set to **Lid** and **Target** set to the child.
+Select the child with the entity picker. Add more target bindings on
+descendants as needed. **Component** optionally requires a specific component
+ID on the target during validation. Duplicating a hierarchy remaps internal
+entity links. Both copies can share the same clip.
+
+```json
+{
+  "version": 1, "name": "Open", "duration": 1, "fps": 60,
+  "tracks": [
+    {"target": "Lid", "property": "rotation", "axis": "x",
+     "keys": [{"time": 0, "value": 0, "interpolation": "cubic", "out": 45},
+              {"time": 0.8, "value": -90, "in": 0}]}
+  ]
+}
+```
+
+Through Lua, add `animationTarget={Slot="Lid",Target=lid.id}` to the
+player's components. Search help for `stage.create.animationPlayer`,
+`stage.create.animationClip` or `stage.create.animationTarget`.
+
+### Curve and cue semantics
+
+- All times use seconds. The FPS grid defaults to 60. A key on frame 24 at
+  60 FPS has `time=0.4`. Duration is explicit and can include a final hold.
+  Keys on each track have unique, increasing times. Values before the first
+  key and after the last key hold the nearest endpoint.
+- Each transform track addresses one axis of `position`, `rotation` or
+  `scale`. Relative mode uses the initial parent-local pose. Position and
+  Euler degrees add offsets and scale multiplies. Full turns are preserved.
+  Set `"mode":"absolute"` to write a local value directly.
+- Component tracks use the stable component ID and field key, with an axis
+  for vectors or colors. Values are absolute. Use step for booleans (0 or 1),
+  integers and enums. A missing field, ambiguous instance, out-of-range
+  curve or invalid cue payload fails validation.
+- Interpolation applies to the outgoing segment. Choose `linear` (default),
+  `step`, `smooth`, `in`, `out`, `inout`, `auto` or `cubic`. Auto limits
+  slopes to preserve monotone segments. Cubic uses Hermite tangents in
+  units per second, with `out` on the left key and `in` on the right.
+  Use zero slopes for a flat tangent. Named markers are timing metadata.
+- Cues run on simulation updates before gameplay Update. A fresh start
+  includes time-zero cues. Later ticks exclude departure and include arrival.
+  Crossed cues see their sampled pose in travel order. Ties follow file order.
+  Loop boundaries dispatch the end before the next start. Use `"reverse":true`
+  to also fire on the return leg of ping-pong. A turnaround fires once.
+  One advance accepts up to 65,536 crossings. Sampling and seeking never
+  invoke a cue or reconstruct prior gameplay effects.
+
+### Control a player
+
+Import `kaijuengine.com/engine_entity_data/engine_entity_data_animation`
+as `anim`. On the host thread, call `p := anim.PlayerFor(entity)` and check
+for nil. `p.Play("Spin")` restarts the named clip from zero. `p.Pause()` and
+`p.Resume()` preserve the clock and direction. `p.Seek(seconds)` and
+`p.SetProgress(fraction)` apply a pose and pause. Check returned errors.
+Use `p.Progress()`, `p.Time()`, `p.Playing()` and `p.Err()` to monitor playback.
+
+Speed must be positive and at most 1000. StartTime sets the initial offset
+for the default clip. Modes are once, loop and pingpong. Pausing retains
+ownership. Stop, interruption and normal completion release the channels.
+RestoreOnStop and RestoreOnFinish optionally restore the values captured
+when playback acquired the channels. Otherwise the last pose remains.
+A conflicting player cannot claim an occupied channel. Avoid external
+gameplay or physics writes to those same channels.
+
+For procedural setup, `animation.Compile` and `animation.Decode` in
+`kaijuengine.com/engine/systems/animation` produce immutable plans.
+`plan.Clip()` returns an editable copy. `plan.Sample(trackIndex, seconds)`
+and `plan.Crossings` work without a host or GPU. `anim.NewPlayer` accepts
+a host, owner, settings, named plans and target entities.
+
+For an instrumented game, use the existing driver operations.
+
+```lua
+local g = kaiju.game
+g.pause()
+g.play{id="Display", clip="Spin"}
+g.step(6)
+local state = g.timeline{id="Display"}
+g.pause_timeline{id="Display"}
+g.seek{id="Display", time=0.5}
+g.stop_timeline{id="Display"}
+return state
+```
+
+Omit `clip` from `game.play` to resume. The timeline result includes the
+available clip names. Stop is specific to asset-backed players.
+
+## Inline transform timelines
 
 A transform timeline belongs to one stage entity. You can animate position, Euler rotation in degrees and scale independently. Times are seconds. Timelines travel with saved stages, duplicated entities and templates. They play in the game without an MCP connection. If an existing project predates timeline support, upgrade its exported engine sources before building.
 

@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -33,15 +34,51 @@ func bindingsByID(bindings []codegen.GeneratedType) stageBindings {
 }
 
 func (bindings stageBindings) stageArchiveSerializer(reader content_archive.FileReader, rawData []byte) ([]byte, error) {
+	return bindings.serializeHierarchy(reader, rawData, func(id string) (*animation.Plan, error) {
+		if reader == nil {
+			return nil, fmt.Errorf("missing animation reader for %q", id)
+		}
+		raw, err := reader.Read(id)
+		if err != nil {
+			return nil, err
+		}
+		return animation.Decode(raw)
+	}, false)
+}
+
+func (bindings stageBindings) serializeHierarchy(reader content_archive.FileReader, rawData []byte, load AnimationLoader, template bool) ([]byte, error) {
 	var ss stages.StageJson
-	if err := json.Unmarshal(rawData, &ss); err != nil {
-		return rawData, err
+	var s stages.Stage
+	if template {
+		// Preserve existing template products unless they need animation
+		// links. SpawnTemplate remaps the packed EntityId on each instance.
+		if !hasAnimationBindings(rawData) {
+			return rawData, nil
+		}
+		var root stages.EntityDescription
+		if err := json.Unmarshal(rawData, &root); err != nil {
+			return rawData, err
+		}
+		s = stages.Stage{Id: root.Id, Entities: []stages.EntityDescription{root}}
+		ss = s.ToMinimized()
+	} else {
+		if err := json.Unmarshal(rawData, &ss); err != nil {
+			return rawData, err
+		}
 	}
 	if err := CheckStageReferences(ss).Err(); err != nil {
 		return rawData, fmt.Errorf("stage %q: %w", ss.Id, err)
 	}
-	s := stages.Stage{}
-	s.FromMinimized(ss)
+	var catalog ComponentBindings
+	for _, g := range bindings {
+		catalog = append(catalog, *g)
+	}
+	if err := CheckStageAnimations(ss, catalog, load); err != nil {
+		return rawData, fmt.Errorf("stage %q: %w", ss.Id, err)
+	}
+	if !template {
+		s.FromMinimized(ss)
+	}
 	var removeUnpackedDataBindings func(desc *stages.EntityDescription) error
 	removeUnpackedDataBindings = func(desc *stages.EntityDescription) error {
 		for _, binding := range desc.DataBinding {
@@ -77,7 +114,11 @@ func (bindings stageBindings) stageArchiveSerializer(reader content_archive.File
 	}
 	stream := bytes.NewBuffer(rawData)
 	stream.Reset()
-	err := pod.NewEncoder(stream).Encode(s)
+	var product any = s
+	if template {
+		product = s.Entities[0]
+	}
+	err := pod.NewEncoder(stream).Encode(product)
 	return stream.Bytes(), err
 }
 

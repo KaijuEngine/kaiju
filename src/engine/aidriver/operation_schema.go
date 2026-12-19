@@ -84,15 +84,24 @@ func describeOperation(op session.Operation) session.Schema {
 		if op.Name == "game.list" {
 			d.Defaults = session.Args{"limit": 100}
 		}
-	case "game.timeline", "game.play", "game.pause_timeline", "components.describe", "game.entity":
+	case "components.describe", "game.entity":
 		d.Parameters = []session.Field{id}
 		d.Example = "return kaiju." + op.Name + "(kaiju.params())"
 		if op.Name == "game.entity" {
 			d.Example = `return kaiju.game.find("Player")`
 		}
-	case "game.seek":
-		d.Parameters = []session.Field{id, req("time", "number")}
-		d.Example = `return kaiju.game.seek{id="Player",time=0.5}`
+	case "game.timeline", "game.play", "game.pause_timeline", "game.stop_timeline", "game.seek":
+		d.Parameters = []session.Field{id}
+		d.Example = "return kaiju." + op.Name + `{id="Player"}`
+		d.ResultFields = []session.Field{id, req("name", "string"), req("duration", "number"), req("time", "number"), req("playing", "boolean"), req("mode", "string"), req("speed", "number"), opt("clips", "string[]"), opt("error", "string")}
+		switch op.Name {
+		case "game.play":
+			d.Parameters = append(d.Parameters, opt("clip", "string"))
+			d.Example = `return kaiju.game.play{id="Player",clip="Open"}`
+		case "game.seek":
+			d.Parameters = append(d.Parameters, req("time", "number"))
+			d.Example = `return kaiju.game.seek{id="Player",time=0.5}`
+		}
 	case "render.configure":
 		d.Parameters = []session.Field{opt("rayTracing", "table"), opt("preset", "string"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "table")}
 		d.Example = `return kaiju.render.configure{preset="balanced"}`
