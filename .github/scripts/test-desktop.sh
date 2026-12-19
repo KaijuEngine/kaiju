@@ -30,15 +30,15 @@ go test -count=1 -tags=debug,editor,filedrop,rawsrc \
   -run 'TestStudioPose|TestPaintFit|TestPreviewMask|TestMaterialPaintRegionMCP' \
   ./editor/authoring ./editor/editor_workspace/material_workspace ./editor/automation
 
-go test -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./platform/filesystem ./platform/chrono ./platform/hid ./localization ./platform/power
+go test -count=1 -tags=filedrop ./editor/internal/gobuild ./platform/windowing/... ./platform/filesystem ./platform/chrono ./platform/hid ./localization ./platform/power
 # Headless UI tests: layout, input, and the guards that keep idle and
 # layout-only frames free of heap allocations.
-go test ./engine/ui/... ./platform/concurrent
+go test -count=1 ./engine/ui/... ./platform/concurrent
 # Exercise UDP retries, packet loss and server discovery over loopback.
 go test -count=1 ./network/...
-go test -tags=steam ./platform/steam
+go test -count=1 -tags=steam ./platform/steam
 go build -tags=steam -o "$RUNNER_TEMP/kaiju-steam" .
-# Inspect the checkout directly. The editor build generates src.zip later.
+# Inspect the checkout directly. The editor job generates src.zip separately.
 go list -deps -tags=debug,editor,filedrop,steam,rawsrc -f '{{.ImportPath}}' . > "$RUNNER_TEMP/kaiju-packages"
 if grep -Eq '^(runtime/cgo|github.com/ebitengine/purego)(/|$)' "$RUNNER_TEMP/kaiju-packages"; then
   echo "Unexpected native binding dependency" >&2

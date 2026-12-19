@@ -11,7 +11,6 @@ on:
       - staging
   workflow_dispatch:
 
-
 env:
   CGO_ENABLED: "0"
   GO_VERSION: '1.27.x'
@@ -38,14 +37,16 @@ jobs:
           GOTOOLCHAIN: local
         run: go test -count=1 ./box3d
 
-  # Quick smoke test - runs on every commit for fast feedback
+  # Each suite gets a clean checkout. A failure in one suite must not
+  # cancel the other suites or OS versions.
   build-and-test-windows:
-    name: Build and E2E Test on Windows (${{ matrix.os }})
+    name: ${{ matrix.suite }} on Windows (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
 
     strategy:
       fail-fast: false
       matrix:
+        suite: [Desktop, Vulkan, Build and E2E Test]
         os:
           - windows-2022
           - windows-2025
@@ -58,14 +59,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # optional, but handy if you need full history
-          submodules: recursive   # or: true
+          submodules: recursive
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
+          workload: ${{ matrix.suite }}
 
       - name: Restore Vulkan SDK from Cache
         id: cache-vulkansdk
@@ -139,15 +137,18 @@ jobs:
 
 
       - uses: actions/setup-node@v4
+        if: matrix.suite == 'Desktop'
         with:
           node-version: '24'
 
       - name: Test desktop bindings, materials and optional packages
+        if: matrix.suite == 'Desktop'
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
 
       - name: Test Vulkan without CGO
+        if: matrix.suite == 'Vulkan'
         working-directory: ./src
         env:
           CGO_ENABLED: '0'
@@ -155,6 +156,7 @@ jobs:
         run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
       - name: Build editor (debug mode)
+        if: matrix.suite == 'Build and E2E Test'
         working-directory: ./src
         run: |
           go run ./generators/embed_src
@@ -162,6 +164,7 @@ jobs:
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
       - name: Run editor autotest with timeout + diagnostics
+        if: matrix.suite == 'Build and E2E Test'
         shell: pwsh
         run: |
 
@@ -206,25 +209,24 @@ jobs:
           exit $p.ExitCode
 
       - name: Upload build artifacts
-        if: always()
+        if: always() && matrix.suite == 'Build and E2E Test'
         uses: actions/upload-artifact@v4
         with:
           name: kaiju-editor-${{ matrix.os }}
           path: kaiju.exe
           retention-days: 7
 
-
-  # Quick smoke test - runs on every commit for fast feedback
   build-and-test-macos:
-    name: Build and E2E Test on macOS (${{ matrix.os }})
+    name: ${{ matrix.suite }} on macOS (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
 
     strategy:
       fail-fast: false
       matrix:
+        suite: [Desktop, Vulkan, Build and E2E Test]
         os:
           - macos-15
-          
+
         #  - macos-15-intel  # does not work with current src
 
     env:
@@ -236,17 +238,17 @@ jobs:
         with:
           submodules: recursive
 
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
+          workload: ${{ matrix.suite }}
 
       - name: Test MP3 decoder
+        if: matrix.suite == 'Desktop'
         working-directory: ./src
         run: go test -count=1 -run '^TestDrmp3' ./soloud/decoders
 
       - name: Install GNU timeout
+        if: matrix.suite == 'Build and E2E Test'
         run: brew install coreutils
 
       - name: Restore Vulkan SDK from Cache
@@ -283,15 +285,18 @@ jobs:
           echo "VULKAN_SDK: $VULKAN_SDK"
 
       - uses: actions/setup-node@v4
+        if: matrix.suite == 'Desktop'
         with:
           node-version: '24'
 
       - name: Test desktop bindings, materials and optional packages
+        if: matrix.suite == 'Desktop'
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
 
       - name: Test Vulkan without CGO
+        if: matrix.suite == 'Vulkan'
         working-directory: ./src
         env:
           CGO_ENABLED: '0'
@@ -299,6 +304,7 @@ jobs:
         run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
       - name: Build editor (debug mode)
+        if: matrix.suite == 'Build and E2E Test'
         working-directory: ./src
         run: |
           go run ./generators/embed_src
@@ -306,9 +312,10 @@ jobs:
           ls -lh ../kaiju
 
       - name: Run editor E2E test
+        if: matrix.suite == 'Build and E2E Test'
         working-directory: .
         run: |
-          
+
           # Run the editor with automated integration tests
           echo "Starting Kaiju Editor with automated tests..."
           gtimeout 2m ./kaiju --autotest 2>&1 || EXIT_CODE=$?
@@ -329,56 +336,28 @@ jobs:
           exit $TEST_RESULT
 
       - name: Upload build artifacts
-        if: always()
+        if: always() && matrix.suite == 'Build and E2E Test'
         uses: actions/upload-artifact@v4
         with:
           name: kaiju-editor-${{ matrix.os }}
           path: kaiju
           retention-days: 7
 
-  # Quick smoke test - runs on every commit for fast feedback
-  build-and-test-linux:
-    name: Build and E2E Test on Linux
+  test-linux:
+    name: ${{ matrix.suite }} on Linux
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [Desktop, Vulkan]
     runs-on: ubuntu-22.04
-
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
-          
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libx11-6 \
-            libxcursor1 \
-            libxrandr2 \
-            mesa-vulkan-drivers \
-            vulkan-tools \
-            libvulkan1 \
-            xvfb \
-            xauth
-
-      - name: Install Vulkan SDK
-        run: |
-          # Add LunarG public key (modern approach without apt-key)
-          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | \
-            sudo tee /etc/apt/trusted.gpg.d/lunarg.asc
-
-          # Add LunarG repository
-          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list \
-            https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
-
-          # Update and install Vulkan SDK
-          sudo apt-get update
-          sudo apt-get install -y vulkan-sdk
+          workload: ${{ matrix.suite }}
+      - uses: ./.github/actions/setup-linux-vulkan
 
       - name: Verify Vulkan installation
         run: |
@@ -388,15 +367,18 @@ jobs:
           echo "VULKAN_SDK: $VULKAN_SDK"
 
       - uses: actions/setup-node@v4
+        if: matrix.suite == 'Desktop'
         with:
           node-version: '24'
 
       - name: Test desktop bindings, materials and optional packages
+        if: matrix.suite == 'Desktop'
         working-directory: src
         shell: bash
         run: bash ../.github/scripts/test-desktop.sh
 
       - name: Cross-compile material and rendering packages for Android ARM64
+        if: matrix.suite == 'Vulkan'
         working-directory: src
         env:
           GOOS: android
@@ -404,6 +386,7 @@ jobs:
         run: go build ./materials ./rendering/materialbuild ./rendering
 
       - name: Test Vulkan without CGO
+        if: matrix.suite == 'Vulkan'
         working-directory: ./src
         env:
           CGO_ENABLED: '0'
@@ -411,6 +394,7 @@ jobs:
         run: go test -count=1 ./platform/dynlib ./rendering/vulkan ./rendering
 
       - name: Test UI Studio scenarios, agent review and game callbacks
+        if: matrix.suite == 'Vulkan'
         working-directory: src
         env:
           CGO_ENABLED: '0'
@@ -424,6 +408,7 @@ jobs:
             ./editor/authoring ./editor/automation ./editor/project ./editor
 
       - name: Test VFX simulation, allocation budgets and preset validation
+        if: matrix.suite == 'Vulkan'
         working-directory: src
         run: |
           go test -count=1 ./vfx ./engine/effects ./tools/vfxcheck
@@ -432,6 +417,7 @@ jobs:
           go run ./tools/vfxcheck -library
 
       - name: Test VFX workspace, automation, GPU coverage and published examples
+        if: matrix.suite == 'Vulkan'
         working-directory: src
         env:
           KAIJU_TEST_VULKAN: '1'
@@ -440,12 +426,58 @@ jobs:
           go test -count=1 -tags=debug,editor,filedrop,rawsrc -run '^Test(VFX|Helix|Effect|PublishedPresets|Ascension)' \
             ./editor/authoring ./editor/automation ./editor ./integration_testing ./editor/editor_embedded_content
 
+  # Publish the embedded editor as soon as it builds. The X11 and GPU
+  # jobs can then run independently against the same executable.
+  build-linux-editor:
+    name: Build Linux editor
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/setup-go
+        with:
+          workload: editor-build
+
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
           go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaiju-editor-linux
+          path: kaiju
+          if-no-files-found: error
+          retention-days: 7
+
+  build-and-test-linux:
+    name: Build and E2E Test on Linux
+    needs: build-linux-editor
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: ./.github/actions/setup-go
+        with:
+          workload: editor-runtime
+      - uses: ./.github/actions/setup-linux-vulkan
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaiju-editor-linux
+      - name: Restore executable permission
+        run: chmod +x ./kaiju
+
+      - name: Verify Vulkan installation
+        run: |
+          echo "Vulkan SDK version:"
+          vulkaninfo --summary || echo "vulkaninfo failed, but continuing..."
+          echo "VK_SDK_PATH: $VK_SDK_PATH"
+          echo "VULKAN_SDK: $VULKAN_SDK"
 
       - name: Test X11 display scaling and live editor reflow
         working-directory: src
@@ -481,14 +513,6 @@ jobs:
           rm -rf autotestproject
           exit $TEST_RESULT
 
-      - name: Upload build artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: kaiju-editor-linux
-          path: kaiju
-          retention-days: 7
-
   # Run production material probes on the newer Mesa stack independently of UI Studio.
   material-studio:
     name: Material Studio (Linux Vulkan)
@@ -516,6 +540,7 @@ jobs:
 
   # Multi-GPU scenario testing - tests with different GPU profiles using Lavapipe
   gpu-scenario-matrix:
+    needs: build-linux-editor
     name: GPU Test (${{ matrix.profile_name }}, ${{ matrix.validation }})
     runs-on: ubuntu-22.04
     strategy:
@@ -548,38 +573,18 @@ jobs:
             validation: extended
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           submodules: recursive
-          
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: ./.github/actions/setup-go
         with:
-          go-version: ${{ env.GO_VERSION }}
-          cache-dependency-path: src/go.sum
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libx11-6 \
-            libxcursor1 \
-            libxrandr2 \
-            mesa-vulkan-drivers \
-            vulkan-tools \
-            libvulkan1 \
-            xvfb \
-            xauth
-
-      - name: Install Vulkan SDK
-        run: |
-          wget -qO- https://packages.lunarg.com/lunarg-signing-key-pub.asc | \
-            sudo tee /etc/apt/trusted.gpg.d/lunarg.asc
-          sudo wget -qO /etc/apt/sources.list.d/lunarg-vulkan-jammy.list \
-            https://packages.lunarg.com/vulkan/lunarg-vulkan-jammy.list
-          sudo apt-get update
-          sudo apt-get install -y vulkan-sdk
+          workload: editor-runtime
+      - uses: ./.github/actions/setup-linux-vulkan
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaiju-editor-linux
+      - name: Restore executable permission
+        run: chmod +x ./kaiju
 
       - name: Configure GPU profile
         run: |
@@ -617,13 +622,6 @@ jobs:
           echo ""
           echo "Vulkan info:"
           vulkaninfo --summary || echo "vulkaninfo failed"
-
-      - name: Build editor (debug mode)
-        working-directory: ./src
-        run: |
-          go run ./generators/embed_src
-          go build -v -tags="debug,editor" -o ../kaiju ./
-          ls -lh ../kaiju
 
       - name: Run editor E2E test
         working-directory: .

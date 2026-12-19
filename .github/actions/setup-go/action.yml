@@ -1,0 +1,34 @@
+name: Set up Go for CI
+description: Cache Go modules and compiled packages separately for each workload
+inputs:
+  workload:
+    description: Jobs with the same compiled dependencies share a cache
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      id: go
+      with:
+        go-version: ${{ env.GO_VERSION }}
+        cache: false
+
+    # Cache entries are immutable. Refresh weekly even if go.sum hasn't
+    # changed, seeding the new entry with the most recent compatible build.
+    - id: cache
+      shell: bash
+      env:
+        PREFIX: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ inputs.workload }}-${{ hashFiles('src/go.mod', 'src/go.sum') }}-
+      run: |
+        echo "modules=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        echo "prefix=$PREFIX" >> "$GITHUB_OUTPUT"
+        echo "key=$PREFIX$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/cache@v5
+      with:
+        path: |
+          ${{ steps.cache.outputs.modules }}
+          ${{ steps.cache.outputs.build }}
+        key: ${{ steps.cache.outputs.key }}
+        restore-keys: ${{ steps.cache.outputs.prefix }}
