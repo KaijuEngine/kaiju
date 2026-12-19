@@ -69,7 +69,11 @@ func (w *Workspace) Publish(a authoring.AnimationAsset, options session.Args) {
 	if loop, ok := options["loop"].(bool); ok {
 		w.loop = loop
 	}
-	w.autoKey, _ = options["autoKey"].(bool)
+	// The artist's recording preference survives switching clips. Only an
+	// explicit transport change should replace it on publication.
+	if autoKey, ok := options["autoKey"].(bool); ok {
+		w.autoKey = autoKey
+	}
 	w.isolated, _ = options["isolated"].(bool)
 	if slot, ok := options["target"].(string); ok {
 		w.chooseTarget(animation.NormalizeTarget(slot))

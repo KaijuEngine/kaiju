@@ -4,18 +4,52 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"slices"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/matrix"
 )
 
+// Keep the original gallery even if the first item on a paired sheet is
+// itself a variation. Snapshots contain no nested gallery.
+func (w *workspace) captureVariation(ctx context.Context, name string, scope *bool, source *animationdoc.Document) (*animationdoc.Document, bool, error) {
+	useShared := !slices.Contains(w.animationVariants.Names(), name)
+	if scope != nil {
+		useShared = *scope
+	}
+	gallery, label := w.animationVariants, "private"
+	if useShared {
+		// A saved baseline has no gallery. Resolve its comparison on
+		// the open workspace only when a shared variation is needed.
+		if source == nil {
+			current, err := w.currentAnimation(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			source = current.asset.Model
+		}
+		gallery, label = source.Variants, "shared"
+	}
+	v, err := gallery.Open(name)
+	if err != nil {
+		return nil, false, fmt.Errorf("%s: %w", label, err)
+	}
+	return v, useShared, nil
+}
+
 // Sample on a detached Stage snapshot. Rendering uses the production worker
 // in both sessions, so it cannot move the artist's playhead or run Go cues.
 func (w *workspace) captureAnimation(ctx context.Context, args Args) (mcp.Result, error) {
 	var empty mcp.Result
-	var req animationRequest
+	var req struct {
+		animationRequest
+		Shared, AgainstShared *bool
+		Against               string
+		Times                 []float64
+	}
 	data, err := json.Marshal(args)
 	if err != nil {
 		return empty, err
@@ -23,24 +57,39 @@ func (w *workspace) captureAnimation(ctx context.Context, args Args) (mcp.Result
 	if err := json.Unmarshal(data, &req); err != nil {
 		return empty, err
 	}
+	if req.Shared != nil && req.Variation == "" && req.Against == "" {
+		return empty, errors.New("shared requires variation or against")
+	}
+	if req.AgainstShared != nil && req.Against == "" {
+		return empty, errors.New("againstShared requires against")
+	}
+	if args["against"] != nil && (req.Against == "" || args["times"] == nil) {
+		return empty, errors.New("comparison requires times and a named variation")
+	}
+	if req.AgainstShared == nil {
+		req.AgainstShared = req.Shared
+	}
 	d, err := w.a.Snapshot(ctx)
 	if err != nil {
 		return empty, err
 	}
 	var a animationDraft
+	var gallery *animationdoc.Document
 	if req.ID != "" || req.Path != "" {
 		a.asset, err = d.OpenAnimation(req.Path, req.ID)
 	} else {
 		a, err = w.currentAnimation(ctx)
+		gallery = a.asset.Model
 	}
 	if err != nil {
 		return empty, err
 	}
+	var shared, againstShared bool
 	if req.Variation != "" {
 		if req.Path != "" || req.ID != "" {
 			return empty, errors.New("choose variation or asset")
 		}
-		a.asset.Model, err = w.animationVariants.Open(req.Variation)
+		a.asset.Model, shared, err = w.captureVariation(ctx, req.Variation, req.Shared, gallery)
 		if err != nil {
 			return empty, err
 		}
@@ -51,31 +100,34 @@ func (w *workspace) captureAnimation(ctx context.Context, args Args) (mcp.Result
 	if err := req.checkLinks(); err != nil {
 		return empty, err
 	}
-	if err := a.setPreview(d, req); err != nil {
+	if err := a.setPreview(d, req.animationRequest); err != nil {
 		return empty, err
 	}
 	if a.owner == "" {
 		return empty, errors.New("animation capture requires a Stage owner")
 	}
-	if args["against"] != nil && args["times"] == nil {
-		return empty, errors.New("comparison requires times")
-	}
 	if args["times"] != nil {
 		if req.Time != nil {
 			return empty, errors.New("choose time or times")
 		}
-		var samples struct{ Times []float64 }
-		if err := json.Unmarshal(data, &samples); err != nil {
-			return empty, err
-		}
 		var candidate *animationdoc.Document
-		if name, ok := args["against"].(string); ok {
-			candidate, err = w.animationVariants.Open(name)
+		if req.Against != "" {
+			candidate, againstShared, err = w.captureVariation(ctx, req.Against, req.AgainstShared, gallery)
 			if err != nil {
 				return empty, err
 			}
 		}
-		return AnimationSheet(ctx, d, a.owner, a.links, a.isolated, a.asset.Model, candidate, samples.Times, args)
+		result, err := AnimationSheet(ctx, d, a.owner, a.links, a.isolated, a.asset.Model, candidate, req.Times, args)
+		if err == nil {
+			meta := result.Data.(Args)
+			if req.Variation != "" {
+				meta["shared"] = shared
+			}
+			if candidate != nil {
+				meta["againstShared"] = againstShared
+			}
+		}
+		return result, err
 	}
 	stage, err := d.AnimationAt(ctx, a.owner, a.asset.Model, a.time, a.isolated, a.links)
 	if err != nil {
@@ -88,6 +140,9 @@ func (w *workspace) captureAnimation(ctx context.Context, args Args) (mcp.Result
 	if err == nil {
 		if meta, ok := result.Data.(Args); ok {
 			meta["target"], meta["time"], meta["revision"] = "animation", a.time, a.asset.Model.Revision()
+			if req.Variation != "" {
+				meta["shared"] = shared
+			}
 		}
 	}
 	return result, err

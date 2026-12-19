@@ -29,13 +29,17 @@ type animationDraft struct {
 	isolated, playing, autoKey, loop bool
 }
 
-func (a animationDraft) info() Args {
+func (a animationDraft) info(doc *Document) Args {
 	m := a.asset.Model
+	// Draft edits, undo and preview overrides can each change this list.
+	// A stale Stage owner must not make the draft itself unreadable.
+	links, _ := doc.AnimationAnalysisLinks(a.owner, a.links)
+	_, missing := m.MissingTargets(links)
 	states := make([]animationdoc.State, len(m.Clip().Tracks))
 	for i := range states {
 		states[i] = m.State(i)
 	}
-	return Args{"target": a.target, "point": a.point, "pathVisible": a.pathVisible, "ghosts": a.ghosts, "clip": m.Clip(), "states": states, "revision": m.Revision(), "dirty": m.Dirty(), "canUndo": m.CanUndo(), "canRedo": m.CanRedo(),
+	return Args{"missingTargets": missing, "target": a.target, "point": a.point, "pathVisible": a.pathVisible, "ghosts": a.ghosts, "clip": m.Clip(), "states": states, "revision": m.Revision(), "dirty": m.Dirty(), "canUndo": m.CanUndo(), "canRedo": m.CanRedo(),
 		"id": a.asset.ID, "path": a.asset.Path, "owner": a.owner, "links": a.links, "time": a.time, "isolated": a.isolated, "playing": a.playing, "autoKey": a.autoKey, "loop": a.loop}
 }
 
@@ -79,6 +83,7 @@ func (w *workspace) currentAnimation(ctx context.Context) (animationDraft, error
 // Accept only the fields advertised for the selected operation. Lua numbers
 // and inspection parameters then take the same typed JSON decoding path.
 type animationRequest struct {
+	AllowPartial                          bool
 	Adjacent                              string
 	Track                                 *int
 	Target                                *string
@@ -141,6 +146,46 @@ func (r animationRequest) checkLinks() error {
 		}
 	}
 	return nil
+}
+
+// A script may publish a work in progress with unresolved named roles.
+// Validate supplied links even when other roles are missing. Rendering and
+// Stage assignment have separate, strict binding checks.
+func (b *batch) checkPreviewBindings(a *animationDraft, allowPartial bool) error {
+	if err := b.ctx.Err(); err != nil {
+		return err
+	}
+	links, err := b.doc.AnimationAnalysisLinks(a.owner, a.links)
+	if err != nil {
+		return err
+	}
+	missing, all := a.asset.Model.MissingTargets(links)
+	if !allowPartial && a.owner != "" && len(missing) != 0 {
+		return fmt.Errorf("unbound target %q, supply links or set allowPartial=true", missing[0])
+	}
+	b.animationMissing = all
+	return nil
+}
+
+// Report the live preferences from the first draft read. Never inherit the
+// editor revision, which would allow a new clip to overwrite a dirty one.
+func (b *batch) beginAnimation(asset authoring.AnimationAsset, owner string) Args {
+	d := animationDraft{asset: asset, owner: owner, loop: true, autoKey: b.live}
+	if b.live {
+		if current, err := b.currentAnimation(b.ctx); err == nil {
+			d.autoKey, d.loop, d.isolated = current.autoKey, current.loop, current.isolated
+			if owner == "" {
+				d.owner = current.owner
+			} else if links, err := b.doc.AnimationLinks(owner); err == nil {
+				d.owner = links[""]
+			}
+			if d.owner == current.owner {
+				d.links = current.links
+			}
+		}
+	}
+	b.animation = d
+	return d.info(b.doc)
 }
 
 // Resolve aliases before comparing owners so recapturing the same entity by
@@ -227,7 +272,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			return (animationDraft{asset: authoring.AnimationAsset{Model: m}}).info(), nil
+			return (animationDraft{asset: authoring.AnimationAsset{Model: m}}).info(b.doc), nil
 		}
 	case "animation.targets":
 		return b.doc.AnimationTargets(b.ctx, r.Owner)
@@ -251,8 +296,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		b.animation = animationDraft{asset: authoring.AnimationAsset{Model: m}, owner: r.Owner, loop: true}
-		return b.animation.info(), nil
+		return b.beginAnimation(authoring.AnimationAsset{Model: m}, r.Owner), nil
 	case "animation.open":
 		if r.Variation != "" {
 			if r.Path != "" || r.ID != "" {
@@ -262,15 +306,13 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 			if err != nil {
 				return nil, err
 			}
-			b.animation = animationDraft{asset: authoring.AnimationAsset{Model: m}, owner: r.Owner, loop: true}
-			return b.animation.info(), nil
+			return b.beginAnimation(authoring.AnimationAsset{Model: m}, r.Owner), nil
 		}
 		asset, err := b.doc.OpenAnimation(r.Path, r.ID)
 		if err != nil {
 			return nil, err
 		}
-		b.animation = animationDraft{asset: asset, owner: r.Owner, loop: true}
-		return b.animation.info(), nil
+		return b.beginAnimation(asset, r.Owner), nil
 	}
 	d := &b.animation
 	if r.ID != "" || r.Path != "" && name != "animation.save" {
@@ -341,7 +383,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 		d.time, d.playing = at, false
-		return d.info(), nil
+		return d.info(b.doc), nil
 	case "animation.variations":
 		return Args{"private": b.animationVariants.Names(), "shared": m.Variants.Names(), "revision": m.Revision()}, nil
 	case "animation.analyze", "animation.path", "animation.check", "animation.compare":
@@ -358,9 +400,9 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 		d.time = min(d.time, m.Clip().Duration)
-		return d.info(), nil
+		return d.info(b.doc), nil
 	case "animation.current":
-		return d.info(), nil
+		return d.info(b.doc), nil
 	case "animation.evaluate":
 		t, err := r.seconds(m, d.time)
 		if err != nil {
@@ -382,7 +424,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 			return nil, err
 		}
 		d.time = min(d.time, m.Clip().Duration)
-		return d.info(), nil
+		return d.info(b.doc), nil
 	}
 	if err := b.independent(); err != nil {
 		return nil, err
@@ -417,7 +459,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 				// A gallery edit must not rewind playback, change selections,
 				// or require every Stage binding to be resolved.
 				b.action, b.params = "animation.preview", Args{"asset": d.asset, "revision": d.editorRevision, "variationsOnly": true}
-				return d.info(), nil
+				return d.info(b.doc), nil
 			}
 		} else {
 			v := b.animationVariants
@@ -430,7 +472,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 				return nil, err
 			}
 			b.publish = func() (any, error) { b.animationVariants = v; return Args{"name": r.Name}, nil }
-			return d.info(), nil
+			return d.info(b.doc), nil
 		}
 	case "animation.save":
 		return b.saveAnimation(r.Path)
@@ -485,20 +527,23 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 	default:
 		return nil, fmt.Errorf("unknown animation operation %q", name)
 	}
-	if d.owner != "" && name != "animation.share" && name != "animation.discard" {
-		if _, err := b.doc.AnimationAt(b.ctx, d.owner, m, d.time, d.isolated, d.links); err != nil {
+	if name != "animation.share" && name != "animation.discard" {
+		if err := b.checkPreviewBindings(d, r.AllowPartial); err != nil {
 			return nil, err
 		}
 	}
 	if b.live {
-		b.action, b.params = "animation.preview", Args{"target": d.target, "point": d.point, "pathVisible": d.pathVisible, "ghosts": d.ghosts, "asset": d.asset, "revision": d.editorRevision, "owner": d.owner, "links": d.links, "time": d.time, "isolated": d.isolated, "playing": d.playing, "autoKey": d.autoKey, "loop": d.loop}
+		b.action, b.params = "animation.preview", Args{"target": d.target, "point": d.point, "pathVisible": d.pathVisible, "ghosts": d.ghosts, "asset": d.asset, "revision": d.editorRevision, "owner": d.owner, "links": d.links, "time": d.time, "isolated": d.isolated, "playing": d.playing, "loop": d.loop}
+		if r.AutoKey != nil {
+			b.params["autoKey"] = *r.AutoKey
+		}
 	} else {
 		b.publish = func() (any, error) {
 			b.animationPreview = *d
 			return Args{"revision": m.Revision(), "time": d.time}, nil
 		}
 	}
-	return d.info(), nil
+	return d.info(b.doc), nil
 }
 
 func (b *batch) saveAnimation(path string) (Args, error) {
@@ -529,28 +574,11 @@ func (b *batch) saveAnimation(path string) (Args, error) {
 }
 
 func traceAnimation(m *animationdoc.Document, r animationRequest) (Args, error) {
-	from, to := 0.0, m.Clip().Duration
-	if r.From != nil {
-		from = *r.From
-	}
-	if r.To != nil {
-		to = *r.To
-	}
-	if r.Start && from != 0 {
-		return nil, errors.New("start requires from=0")
-	}
-	events := []Args{}
-	add := func(i int, elapsed float64) {
-		cue := m.Clip().Cues[i]
-		events = append(events, Args{"index": i, "elapsed": elapsed, "time": cue.Time, "event": cue.Event, "component": cue.Component, "target": cue.Target})
-	}
-	if r.Start {
-		m.Plan().StartCues(func(i int) { add(i, 0) })
-	}
-	if err := m.Plan().VisitCrossings(from, to, r.Mode, add); err != nil {
+	trace, err := m.Trace(r.From, r.To, r.Mode, r.Start)
+	if err != nil {
 		return nil, err
 	}
-	return Args{"revision": m.Revision(), "events": events}, nil
+	return Args{"revision": m.Revision(), "events": trace.Events}, nil
 }
 
 func animationEdits(raw any) ([]animationdoc.Op, error) {

@@ -34,6 +34,15 @@ func (w *Workspace) analysisSamples() int {
 
 func (w *Workspace) checkFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
+		"traceCues":    func(*document.Element) { w.traceCues(false) },
+		"reverseTrace": func(*document.Element) { w.traceCues(true) },
+		"tracePage": func(e *document.Element) {
+			offset := 1
+			if e == w.el("tracePrev") {
+				offset = -1
+			}
+			w.showTracePage(w.review.tracePage + offset)
+		},
 		"pickCheck": func(e *document.Element) { w.pickCheck(e.UI.ToSelect().Value()) },
 		"newCheck":  func(*document.Element) { w.pickCheck("") },
 		"checkKind": func(*document.Element) { w.changed() },

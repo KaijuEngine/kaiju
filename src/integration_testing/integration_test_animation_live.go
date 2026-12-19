@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -199,6 +200,87 @@ func (*Drive) Engage(ctx engine.Context, active bool){}
 				panic("missing saved slot")
 			}
 			check(doc.Files.Close())
+			// Saving a new Stage assigns it an ID. Keep the existing player
+			// and preview links as the artist hands the clip back to MCP.
+			run(`local a=kaiju.animation
+   local d=a.current()
+   assert(d.owner==kaiju.stage.current():get("Hinge").id and d.links.Panel)
+   assert(d.autoKey)
+   a.discard{name="Fast",revision=d.revision}`)
+			// Only the shared snapshot remains. Both capture forms must
+			// resolve it, even without a matching private snapshot.
+			run(`local a=kaiju.animation
+   assert(a.compare{variation="Fast",shared=true}.regressions[1]=="Engage")`)
+			for _, req := range []string{
+				`{"target":"animation","variation":"Fast","time":1,"width":192,"height":128}`,
+				`{"target":"animation","against":"Fast","times":[0,1],"shared":true,"width":384,"height":128}`,
+			} {
+				result, err := h(ctx, "capture", json.RawMessage(req))
+				check(err)
+				if len(result.PNG) == 0 {
+					panic("empty animation capture for " + req)
+				}
+			}
+			// Switching assets must preserve either recording preference.
+			run(`local a=kaiju.animation assert(a.open{path="Content/Swing.kanim",owner="Hinge"}.autoKey) a.preview{}`)
+			run(`local a=kaiju.animation assert(a.current().autoKey) a.preview{autoKey=false}`)
+			run(`local a=kaiju.animation assert(not a.open{path="Content/Swing.kanim",owner="Hinge"}.autoKey) a.preview{}`)
+			run(`local a=kaiju.animation assert(not a.current().autoKey) a.preview{autoKey=true}`)
+			// Exercise the actual inspector handlers. A crossing follows its
+			// source curve to the new axis, including when tracing two loops.
+			edited := make(chan struct{})
+			host.RunOnMainThread(func() {
+				host.RunAfterFrames(4, func() {
+					control := func(id string) *ui.UI {
+						e, ok := w.Doc.GetElementById(id)
+						if !ok {
+							panic("missing animation control " + id)
+						}
+						return e.UI
+					}
+					pick := func(id, value string) {
+						control(id).ToSelect().PickOptionByLabelWithoutEvent(value)
+						control(id).ExecuteEvent(ui.EventTypeChange)
+					}
+					control("poseTab").ExecuteEvent(ui.EventTypeClick)
+					pick("rebindSource", "0")
+					pick("rebindTarget", "Panel")
+					pick("rebindField", "rotation.z")
+					pick("rebindMode", "absolute")
+					control("rebindTrack").ExecuteEvent(ui.EventTypeClick)
+					control("reviewTab").ExecuteEvent(ui.EventTypeClick)
+					control("traceTo").ToInput().SetTextWithoutEvent("4")
+					pick("traceMode", "loop")
+					control("traceRun").ExecuteEvent(ui.EventTypeClick)
+					body, _ := w.Doc.GetElementById("reviewBody")
+					if s := body.InnerLabel().Text(); strings.Count(s, "drive  /  engage") != 2 {
+						panic("unexpected cue trace: " + s)
+					}
+					close(edited)
+				})
+			})
+			select {
+			case <-edited:
+			case <-ctx.Done():
+				panic(ctx.Err())
+			}
+			run(`local a=kaiju.animation local d=a.current()
+   assert(d.clip.tracks[1].axis=="z" and d.clip.tracks[1].mode=="absolute")
+   assert(d.clip.cues[1].crossing.axis=="z" and #a.trace{mode="loop",to=4}.events==2)
+   a.undo{revision=d.revision}`)
+			run(`local a=kaiju.animation assert(a.current().clip.tracks[1].axis=="y")
+   assert(a.new{name="Fresh",duration=1,owner="Hinge"}.autoKey) a.preview{}`)
+			run(`local a=kaiju.animation local d=a.current()
+   assert(d.autoKey,"Auto Key changed when publishing a new clip")
+   a.patch{revision=d.revision,operations={
+     {op="key",channel={target="Unbound",property="position",axis="x"},key={time=0,value=1}}}}
+   assert(a.preview{allowPartial=true}.missingTargets[1]=="Unbound")`)
+			run(`local a=kaiju.animation local d=a.current()
+   assert(d.missingTargets[1]=="Unbound")
+   a.undo{revision=d.revision,allowPartial=true}`)
+			run(`local a=kaiju.animation local d=a.current()
+   assert(#(d.clip.tracks or {})==0)
+   assert(a.redo{revision=d.revision,allowPartial=true}.missingTargets[1]=="Unbound")`)
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("animation-live passed"); os.Exit(0) })
 		}()
 	})

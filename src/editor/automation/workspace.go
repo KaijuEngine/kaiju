@@ -177,7 +177,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
-				s.Operations[i].Usage += " Target animation renders a sampled .kanim preview at time in seconds using owner (Stage entity), optional path or id and isolated=true to show only its hierarchy. Use times and columns for a contact sheet or against for paired frames of a private variation."
+				s.Operations[i].Usage += " Target animation renders a sampled .kanim preview at time in seconds using owner (Stage entity), optional path or id and isolated=true to show only its hierarchy. Use times and columns for a contact sheet or against for paired frames. Named variations prefer private, then shared. Use shared=true or false to force a scope and againstShared to override it for the candidate."
 				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
 				s.Operations[i].Usage += " In both modes, target studio with states={{name='Idle'},{name='Glow',inputs={charge=1}}} renders a private Vulkan comparison from the preview or a path, id or variation. Optional mesh, time, columns and sheet width/height. See material.response_states."
@@ -228,17 +228,18 @@ type batch struct {
 	sdk      *sdkdoc.Index
 	material materialDraft
 	// A draft can queue one publication, executed only after a successful script.
-	publish        func() (any, error)
-	viewport       *viewportDraft
-	light          *lightDraft
-	savingLighting bool
-	effect         effectBatch
-	animation      animationDraft
-	schemas        project.ComponentBindings
-	schemaErr      error
-	layout         authoring.UILayout
-	ui             uiDraft
-	write          ContentWrite
+	publish          func() (any, error)
+	viewport         *viewportDraft
+	light            *lightDraft
+	savingLighting   bool
+	effect           effectBatch
+	animation        animationDraft
+	animationMissing []string
+	schemas          project.ComponentBindings
+	schemaErr        error
+	layout           authoring.UILayout
+	ui               uiDraft
+	write            ContentWrite
 	*workspace
 	ctx                                      context.Context
 	base, doc                                *Document
@@ -466,6 +467,9 @@ func (b *batch) commitChanges() error {
 }
 func (b *batch) Details() Args {
 	d := Args{}
+	if len(b.animationMissing) != 0 {
+		d["missingTargets"] = b.animationMissing
+	}
 	if b.result != nil {
 		d["action"] = b.result
 	}

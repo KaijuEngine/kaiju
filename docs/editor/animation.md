@@ -161,6 +161,15 @@ Preview shows sampled property values without invoking gameplay code.
 Test the effects of fields and events in Play. Cues fire when gameplay
 crosses their time, including when a single update crosses several cues.
 
+Use **Review → Cue trace** to check the order before Play. Enter elapsed
+seconds in **From** and **To**. Blank fields cover one clip duration from
+zero. Choose **Once**, **Loop** or **Ping-pong**, then **Trace**. For
+example, trace a two-second clip from 0 to 4 to see both legs of a
+ping-pong cycle. **Include start** adds time-zero cues when starting at
+zero. **Reverse** swaps the endpoints and runs the trace again. Each row
+shows elapsed time, clip time, cue index, target, component and event.
+Use **Previous** and **Next** for traces longer than 32 events.
+
 ## Reuse and save
 
 Under **Stage bindings**, select **self**, choose an entity and click **Bind**
@@ -169,12 +178,21 @@ enter a name such as **Lid** and click **+ Target**. Key that target in the
 same timeline. Reuse the clip by mapping **Lid** to a different entity on
 another player.
 
+The toolbar lists unbound slots. You can keep editing and undoing while
+you connect them. To move an existing curve, use **Pose → Rebind track**.
+Choose the source track, destination target, channel and mode, then click
+**Rebind**. This preserves key times, numeric values and tangents. Changing
+units or switching between relative and absolute can change the resulting
+pose. Go fields use absolute values. Crossing cues follow the curve and
+keep their original receivers. One undo restores the track and cues.
+
 **Save** updates the current asset. For a new asset or copy, enter a path
 such as `Content/Props/Open.kanim` in the **Save as** field and use **Save**
 for the first save or **Save as** for a copy. If another editor changed the
 file, reopen it or save a copy to preserve both versions.
 
-**Assign to Stage** binds the saved asset under its clip name. Inspect
+**Assign to Stage** uses the saved clip name unless you enter a **Clip alias**
+for this player. Reusing an alias replaces its binding. Inspect
 **AnimationPlayer**, **AnimationClip** and **AnimationTarget** in Stage
 Details. Additional bindings may appear on child entities. Nested players
 have their own names and targets. Set **Default** on an existing player

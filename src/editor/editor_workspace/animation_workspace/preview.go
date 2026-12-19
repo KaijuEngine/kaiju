@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strings"
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/animationdoc"
@@ -55,11 +56,7 @@ func (w *Workspace) refreshTargets() {
 		return
 	}
 	m := w.ed.StageView().Manager()
-	if w.preview.stage != m.StageId() {
-		w.owner = ""
-		w.links = nil
-		w.preview.stage = m.StageId()
-	}
+	w.syncStage(m.StageId())
 	if w.owner == "" && len(m.Selection()) > 0 {
 		w.owner = m.LastSelected().StageData.Description.Id
 	}
@@ -81,6 +78,20 @@ func (w *Workspace) refreshTargets() {
 	}
 	w.rebuildTargets()
 }
+
+func (w *Workspace) syncStage(id string) {
+	if w.preview.stage == id {
+		return
+	}
+	// Saving an untitled Stage gives it its first asset ID without
+	// replacing its entities. Keep the player even when selection moved.
+	if w.preview.stage != "" || !slices.ContainsFunc(w.entities, func(t Target) bool { return t.ID == w.owner }) {
+		w.owner = ""
+		w.links = nil
+	}
+	w.preview.stage = id
+}
+
 func (w *Workspace) rebuildTargets() {
 	w.targets = nil
 	for _, slot := range slices.Sorted(maps.Keys(w.links)) {
@@ -146,7 +157,11 @@ func (w *Workspace) assign() error {
 		return errors.New("finish the current Stage edit first")
 	}
 	d := w.stageDocument().Clone()
-	if err := d.AssignAnimation(w.owner, w.asset.ID, w.model.Clip().Name, w.links); err != nil {
+	alias := strings.TrimSpace(w.el("clipAlias").UI.ToInput().Text())
+	if alias == "" {
+		alias = w.model.Clip().Name
+	}
+	if err := d.AssignAnimation(w.owner, w.asset.ID, alias, w.links); err != nil {
 		return err
 	}
 	w.preview.clear()

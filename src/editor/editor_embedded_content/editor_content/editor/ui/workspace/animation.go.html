@@ -52,7 +52,7 @@
  <button id="copyClip" class="hint" onclick="copyClip" title="Choose a new file path in the Clip panel first">Save as</button>
  <button id="undoClip" onclick="undoClip">Undo</button>
  <button id="redoClip" onclick="redoClip">Redo</button>
- <span id="sourceName" class="grow">Untitled</span>
+ <span id="sourceName" class="grow hint" title="Animation source">Untitled</span>
  <button id="position" class="hint" onclick="setGizmo" data-property="position" title="Move the preview target">Move</button>
  <button id="rotation" class="hint" onclick="setGizmo" data-property="rotation" title="Rotate the preview target">Rotate</button>
  <button id="scale" class="hint" onclick="setGizmo" data-property="scale" title="Scale the preview target">Scale</button>
@@ -86,6 +86,7 @@
  <div class="row"><span class="caption">Duration</span><input id="duration" type="text" class="grow" onsubmit="clipSettings" /><span class="muted">s</span><span class="muted">FPS</span><input id="fps" type="text" class="grow" onsubmit="clipSettings" /></div>
  <div class="row hint" title="Used for new clips or Save as. Save always updates the current asset."><span class="caption">Save as</span><input id="savePath" type="text" class="grow" placeholder="Content/Animation.kanim" /></div>
  <div class="edPanelTitle"><span class="grow">Stage bindings</span><button id="assignClip" class="hint" title="Assign this saved clip and target bindings to the player in Stage" onclick="assignClip">Assign to Stage</button></div>
+ <div class="row hint" title="Name on this player. Assigning an existing alias replaces that binding."><span class="caption">Clip alias</span><input id="clipAlias" class="grow" type="text" placeholder="Use clip name" /></div>
  <div class="row"><span class="caption">Target</span><select id="target" class="grow" onchange="pickTarget"></select></div>
  <div class="row"><select id="entity" class="grow"></select><button id="mapTarget" class="hint" title="Preview the current target on this entity. The self target is the player." onclick="mapTarget">Bind</button></div>
  <div class="row"><input id="newSlot" class="grow" type="text" placeholder="New target name" /><button id="mapSlot" class="hint" title="Add a named target mapped to the entity above" onclick="mapSlot">+ Target</button></div>
@@ -121,6 +122,11 @@
  <div class="edPanelTitle">Go properties</div>
  <div class="row"><select id="property" class="grow" onchange="pickField"></select></div>
  <div class="row hint" title="Key a component property. For booleans enter 1 for true or 0 for false."><span class="caption">Value</span><input id="fieldValue" type="text" class="grow" onsubmit="axisSubmit" /><button id="fieldKey" onclick="axisKey">Key</button></div>
+ <div class="edPanelTitle">Rebind track</div>
+ <div class="row"><span class="caption">From</span><select id="rebindSource" class="grow" onchange="pickRebindSource"></select></div>
+ <div class="row"><span class="caption">To target</span><select id="rebindTarget" class="grow" onchange="pickRebindTarget"></select></div>
+ <div class="row"><span class="caption">Channel</span><select id="rebindField" class="grow" onchange="pickRebindField"></select></div>
+ <div class="row hint" title="Keep numeric keys and tangents. Changing the channel or reference mode reinterprets those values. Crossing cues follow the track."><span class="caption">Mode</span><select id="rebindMode" class="grow"><option value="relative" selected>Relative</option><option value="absolute">Absolute</option></select><button id="rebindTrack" onclick="rebindTrack">Rebind</button></div>
  <div class="edPanelTitle">Go cues</div>
  <div class="row"><select id="event" class="grow" onchange="pickEvent"></select></div>
  <div id="eventArgs"><div id="argTemplate" class="row"><span class="caption">Arg</span><input type="text" class="grow" /></div></div>

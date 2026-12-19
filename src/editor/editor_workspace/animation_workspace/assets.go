@@ -83,6 +83,7 @@ func (w *Workspace) installSource(a authoring.AnimationAsset) {
 	w.inspector = inspectorState{cue: -1}
 	w.setInput("savePath", a.Path)
 	w.setInput("newSlot", "")
+	w.setInput("clipAlias", "")
 	w.refreshTargets()
 	w.changed()
 }
@@ -102,7 +103,14 @@ func (w *Workspace) refreshSource() {
 	if w.Dirty() {
 		path = "* " + path
 	}
-	w.el("sourceName").InnerLabel().SetText(path)
+	// Keep unresolved roles visible even after other status messages
+	// replace the result of a partial preview or undo.
+	if _, missing := w.model.MissingTargets(w.links); len(missing) != 0 {
+		path = "Unbound " + strings.Join(missing, ", ") + " · " + path
+	}
+	source := w.el("sourceName")
+	source.InnerLabel().SetText(path)
+	source.SetAttribute("title", path)
 	w.el("undoClip").UI.SetDisabled(!w.model.CanUndo())
 	w.el("redoClip").UI.SetDisabled(!w.model.CanRedo())
 }

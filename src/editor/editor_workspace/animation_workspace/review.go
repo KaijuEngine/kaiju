@@ -26,6 +26,8 @@ type sheetResult struct {
 	label string
 }
 type reviewUI struct {
+	trace      animationdoc.CueTrace
+	tracePage  int
 	visible    bool
 	result     chan sheetResult
 	cancel     context.CancelFunc
@@ -173,6 +175,11 @@ func (w *Workspace) variantAction(e *document.Element) {
 	w.changed()
 }
 func (w *Workspace) closeReview() {
+	if len(w.review.trace.Events) > tracePageSize {
+		w.Doc.SetElementClasses(w.el("tracePages"), "row", "animHidden")
+	}
+	w.review.trace = animationdoc.CueTrace{}
+	w.review.tracePage = 0
 	if w.review.cancel != nil {
 		w.review.cancel()
 		w.review.cancel = nil

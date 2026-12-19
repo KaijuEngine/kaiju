@@ -19,14 +19,19 @@ type inspectorState struct {
 	firstEntity, firstTarget, shown *Target
 	field, event, cue               int
 	refreshArgs                     bool
+	rebind                          rebindState
 }
 
 func (w *Workspace) inspectorFuncs() map[string]func(*document.Element) {
 	return map[string]func(*document.Element){
-		"clipSettings": w.clipSettings,
-		"pickTarget":   func(e *document.Element) { w.chooseTarget(e.UI.ToSelect().Value()); w.changed() },
-		"mapTarget":    func(*document.Element) { w.mapTarget(false) },
-		"mapSlot":      func(*document.Element) { w.mapTarget(true) },
+		"clipSettings":     w.clipSettings,
+		"pickRebindSource": w.pickRebindSource,
+		"pickRebindTarget": func(*document.Element) { w.refreshRebindFields() },
+		"pickRebindField":  func(*document.Element) { w.refreshRebindMode() },
+		"rebindTrack":      func(*document.Element) { w.rebindTrack() },
+		"pickTarget":       func(e *document.Element) { w.chooseTarget(e.UI.ToSelect().Value()); w.changed() },
+		"mapTarget":        func(*document.Element) { w.mapTarget(false) },
+		"mapSlot":          func(*document.Element) { w.mapTarget(true) },
 		"assignClip": func(*document.Element) {
 			if w.Dirty() || w.asset.ID == "" {
 				w.message("Save the clip before assigning it to Stage")
@@ -127,6 +132,7 @@ func (w *Workspace) selectTrack(index int) {
 	}
 	ch := w.model.Clip().Tracks[index]
 	if !w.chooseTarget(ch.Target) {
+		w.changed()
 		return
 	}
 	w.selected = index
@@ -146,6 +152,7 @@ func (w *Workspace) refreshInspector() {
 	w.setInput("fps", animNumber(c.FPS))
 	state := &w.inspector
 	t := w.currentTarget()
+	w.refreshRebind()
 	var first *Target
 	if len(w.entities) > 0 {
 		first = &w.entities[0]

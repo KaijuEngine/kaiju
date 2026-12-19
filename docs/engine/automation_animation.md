@@ -63,14 +63,28 @@ typed arguments. To test a new slot before assignment, use `target="Lid"`
 on a channel or cue and supply `links={Lid=lid.id}` with the preview owner.
 Use `links={}` to revert to Stage bindings.
 
+While wiring a clip, use `preview{allowPartial=true}` to show the bound
+tracks. The same option works on `undo` and `redo` with a revision.
+`current().missingTargets` lists unresolved slots for enabled tracks and
+cue receivers in sorted order. Explicit owners, links and selected
+preview targets must still resolve. Capture requires all enabled tracks
+to resolve. Stage assignment validates the complete clip.
+
+To rebind a curve as in **Pose → Rebind track**, copy its keys into the
+replacement `track` channel. In the same patch update each dependent
+`cue` crossing to the new channel, preserving the receiver and arguments.
+
 - `evaluate{frame=30}` or `evaluate{time=0.5}` samples scalar values before
   applying the reference pose. Check each track's `enabled` flag.
 - `trace{from=0,to=3,mode="pingpong",start=true}` predicts cue crossings
-  without running gameplay. Check actual component behavior in Play.
+  without running gameplay. This matches **Review → Cue trace**. Supply
+  elapsed seconds, use a decreasing interval to trace backward and set
+  `start=true` only when starting at zero. Check component behavior in Play.
 - MCP `capture` with `{"target":"animation","time":0.5,"isolated":true}`
   renders transforms on a Stage copy. Supply `path` or `id` and `owner` to
   capture a saved clip directly. Live preview also accepts `playing`,
-  `loop` and `autoKey`. Scrubbing with `preview` leaves Stage unchanged.
+  `loop` and `autoKey`. Omit `autoKey` to keep the artist's recording
+  preference across `new`, `open` and `preview`. Scrubbing leaves Stage unchanged.
   The older `animation.seek` edits the inline timeline's Stage transform.
 
 With save permission, execute `return kaiju.animation.save{path="Content/Rise.kanim"}`.
@@ -148,8 +162,16 @@ Capture a paired sheet with MCP `capture` and
 The baseline comes first, followed by the candidate at the corresponding
 fractions of its duration. Each candidate frame reports its pixel difference
 from its matching baseline frame. Use `variation` in place of `against` to
-render the private version alone. A sheet can contain up to 16 frames total.
+render the candidate alone. A sheet can contain up to 16 frames total.
 Supply a fixed `eye` and `lookAt` to override automatic framing.
+
+For animation captures, each name resolves to a private variation first,
+then a shared snapshot such as one the artist saved with **Keep**. Set
+`"shared":true` to require shared snapshots or `"shared":false` to require
+private ones. Override the second selection with `againstShared`. For
+example, compare two versions with the same name using
+`{"target":"animation","variation":"Pop","shared":false,"against":"Pop","againstShared":true,"times":[0,0.5,1]}`.
+The returned metadata identifies the scope used for each named version.
 
 To hand the variation to the artist for review, run
 `local a=kaiju.animation return a.share{name="Pop",revision=a.current().revision}`.

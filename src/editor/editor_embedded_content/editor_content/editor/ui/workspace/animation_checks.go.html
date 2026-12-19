@@ -1,3 +1,17 @@
+<div class="edPanelTitle">Cue trace</div>
+<div class="row hint" title="Use elapsed seconds. For repeated cycles enter a time past the clip duration. Reverse swaps the endpoints.">
+ <span>From</span><input class="grow" id="traceFrom" type="text" placeholder="0 s"/>
+ <span>To</span><input class="grow" id="traceTo" type="text" placeholder="End (s)"/>
+ <button id="traceReverse" onclick="reverseTrace">Reverse</button>
+</div>
+<div class="row">
+ <select class="grow" id="traceMode"><option value="once">Once</option><option value="loop">Loop</option><option value="pingpong">Ping-pong</option></select>
+ <input type="checkbox" id="traceStart"/><span class="hint" title="Include time-zero cues on a fresh start. From must be zero.">Include start</span>
+ <button class="primary hint" id="traceRun" title="Show cues in playback order without running game code" onclick="traceCues">Trace</button>
+</div>
+<div id="tracePages" class="row animHidden">
+ <button id="tracePrev" onclick="tracePage">Previous</button><span class="grow" id="tracePageLabel">Page 1</span><button id="traceNext" onclick="tracePage">Next</button>
+</div>
 <div class="edPanelTitle">Motion checks</div>
 <div class="row hint" title="Number of evenly spaced samples for path, speed, clearance and comparison. Use 2 to 4097."><span class="caption">Samples</span><input id="checkSamples" class="grow" type="text" placeholder="61"/><button id="checkPathData" onclick="checkAnalyze">Path data</button><button id="checkAnalyze" class="primary" onclick="checkAnalyze">Analyze</button></div>
 <div class="row"><select id="checkList" class="grow" onchange="pickCheck"></select><button id="checkNew" onclick="newCheck">New</button><button id="checkRemove" onclick="removeCheck">Delete</button></div>
