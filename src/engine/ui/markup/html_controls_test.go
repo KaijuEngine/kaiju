@@ -36,6 +36,24 @@ func TestInputOverflow(t *testing.T) {
 	}
 }
 
+func TestTextAreaViewportRespectsPadding(t *testing.T) {
+	for _, doctype := range []string{"", "<!DOCTYPE html>"} {
+		for _, padding := range []string{"9px 16px 12px 7px", "0"} {
+			_, field := newSettledStyleScene(t, doctype+`<textarea id="box" placeholder="Notes"></textarea>`,
+				"textarea { width: 200px; height: 80px; border: 2px solid black; padding: "+padding+"; }")
+			list := field.UIPanel.Child(0)
+			layout := field.UI.Layout()
+			if got, want := list.Layout().PixelSize(), layout.ContentSize(); got != want {
+				t.Errorf("doctype %q, padding %s: viewport size = %v, want %v", doctype, padding, got, want)
+			}
+			offset := list.Layout().Offset()
+			if offset.X() != layout.Padding().Left() || offset.Y() != layout.Padding().Top() {
+				t.Errorf("doctype %q, padding %s: viewport offset = %v, want top-left padding %v", doctype, padding, offset, layout.Padding())
+			}
+		}
+	}
+}
+
 func TestButtonClickDestroysDocument(t *testing.T) {
 	host := engine.NewHost("cancel overlay", nil, assets.NewMockDB(nil))
 	host.Window = &windowing.Window{}

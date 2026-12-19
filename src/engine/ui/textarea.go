@@ -138,6 +138,9 @@ func (textarea *TextArea) Init(placeholderText string) {
 	host := man.Host
 	tex := controlTexture(host, assets.TextureSquare)
 	p.Init(tex, ElementTypeTextArea)
+	// Native controls start with a five-pixel inset. Markup can override it,
+	// including with zero padding, without changing how the list is clipped.
+	p.layout.SetPadding(textareaPadding, textareaPadding, textareaPadding, textareaPadding)
 	p.layout.Scale(textareaDefaultWidth, textareaDefaultHeight)
 	p.DontFitContent()
 	p.SetOverflow(OverflowHidden)
@@ -675,25 +678,21 @@ func (textarea *TextArea) ensureSelectionPanelIndex(index int) *Panel {
 
 func (textarea *TextArea) onLayoutUpdating() {
 	data := textarea.Data()
-	ps := textarea.layout.PixelSize()
-	left, top, right, bottom := float32(textareaPadding), float32(textareaPadding), float32(textareaPadding), float32(textareaPadding)
 	if textarea.Base().ToPanel().UsesCSSPaint() {
-		pad := textarea.layout.Padding()
-		left, top, right, bottom = pad.Left(), pad.Top(), pad.Right(), pad.Bottom()
 		if data.resizeHeight > 0 {
 			textarea.layout.ScaleHeight(data.resizeHeight)
-			ps = textarea.layout.PixelSize()
 		}
 		if data.resizeGrip != nil {
+			ps := textarea.layout.PixelSize()
 			data.resizeGrip.layout.SetOffset(max(0, ps.X()-textarea.layout.Border().Horizontal()-12), max(0, ps.Y()-textarea.layout.Border().Vertical()-12))
 		}
 	}
-	innerH := max(ps.Height()-top-bottom-textarea.layout.Border().Vertical(), 1)
-	data.list.Base().layout.SetOffset(left, top)
+	pad, content := textarea.layout.Padding(), textarea.layout.ContentSize()
+	data.list.Base().layout.SetOffset(pad.Left(), pad.Top())
 	// Wrapping and caret positions use the list width after CSS padding and
 	// borders. Recompute row offsets when that width actually changes.
 	oldWidth := textarea.textContentWidth()
-	data.list.Base().layout.Scale(max(ps.Width()-left-right-textarea.layout.Border().Horizontal(), 1), innerH)
+	data.list.Base().layout.Scale(max(content.Width(), 1), max(content.Height(), 1))
 	if data.wrap && textarea.textContentWidth() != oldWidth {
 		data.list.ReloadData()
 	}

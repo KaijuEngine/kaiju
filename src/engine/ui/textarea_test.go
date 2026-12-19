@@ -32,6 +32,39 @@ func assertVec4s(t *testing.T, got, want []matrix.Vec4) {
 	}
 }
 
+func TestTextAreaScrollClipStaysInsidePadding(t *testing.T) {
+	sc := newPointerScene(t, false)
+	area := sc.man.Add().ToTextArea()
+	area.Init("Notes")
+	sc.place(sc.root, area.Base(), 470, 680, 240, 80)
+	sc.step(nil)
+	list := area.Data().list
+	if got := list.layout.PixelSize(); got != (matrix.Vec2{230, 70}) {
+		t.Fatalf("default viewport = %v, want a five-pixel inset", got)
+	}
+
+	area.layout.SetPadding(9, 7, 12, 5)
+	area.layout.SetBorder(1, 2, 3, 4)
+	area.layout.Scale(240, 80)
+	area.SetWrap(false)
+	area.SetText("one\ntwo\nthree\nfour\nfive\nsix\nseven\neight")
+	list.SetContentWidth(400)
+	panel := list.Base().ToPanel()
+	panel.SetScrollDirection(PanelScrollDirectionBoth)
+	sc.step(nil)
+	panel.SetScrollX(20)
+	panel.SetScrollY(10)
+	sc.step(nil)
+	if panel.ScrollX() <= 0 || panel.ScrollY() <= 0 {
+		t.Fatalf("expected scrolling on both axes, got %v, %v", panel.ScrollX(), panel.ScrollY())
+	}
+	pos := area.entity.Transform.WorldPosition()
+	want := matrix.Vec4{pos.X() - 120 + 10, pos.Y() - 40 + 9, pos.X() + 120 - 15, pos.Y() + 40 - 9}
+	if got := sc.man.paintSpace(area.Data().cursor.Base()).clip; !matrix.Vec4Approx(got, want) {
+		t.Errorf("scrolled content clip = %v, want %v", got, want)
+	}
+}
+
 func TestTextAreaCaretGeometryShortLine(t *testing.T) {
 	t.Parallel()
 
