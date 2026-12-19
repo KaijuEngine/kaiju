@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -498,7 +499,17 @@ func (ed *Editor) RecompileWithPlugins(plugins []editor_plugin.PluginInfo, onCom
 		slog.Warn("go mod tidy emitted diagnostics on plugin-augmented editor build", "output", out)
 	}
 
-	cmd := gobuild.Command("build", "-tags="+strings.Join(pluginBuildTags(), ","), "-o", filepath.Base(exe), ".")
+	tags := pluginBuildTags()
+	if !slices.Contains(tags, "rawsrc") {
+		embedCmd := gobuild.Command("run", "./generators/embed_src")
+		embedCmd.Dir = to
+		if out, embedErr := embedCmd.CombinedOutput(); embedErr != nil {
+			slog.Error("failed to generate embedded src.zip for plugin-augmented editor build", "error", embedErr, "output", string(out))
+			return fmt.Errorf("generate src.zip: %w", embedErr)
+		}
+	}
+
+	cmd := gobuild.Command("build", "-tags="+strings.Join(tags, ","), "-o", filepath.Base(exe), ".")
 	cmd.Dir = to
 
 	var buildOutput strings.Builder

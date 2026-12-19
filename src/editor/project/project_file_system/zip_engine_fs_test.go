@@ -1,0 +1,73 @@
+/******************************************************************************/
+/* zip_engine_fs_test.go                                                      */
+/******************************************************************************/
+/* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
+/******************************************************************************/
+
+package project_file_system
+
+import (
+	"archive/zip"
+	"bytes"
+	"testing"
+	"testing/fstest"
+)
+
+func TestZipEngineFSMatchesSDKHash(t *testing.T) {
+	mem := fstest.MapFS{
+		"go.mod":             &fstest.MapFile{Data: []byte("module kaijuengine.com\n\ngo 1.27\n")},
+		"engine/host.go":     &fstest.MapFile{Data: []byte("package engine\n")},
+		"editor/ui/app.html": &fstest.MapFile{Data: []byte("<div>ok</div>")},
+	}
+
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, file := range mem {
+		w, err := zw.Create(name)
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+		if _, err := w.Write(file.Data); err != nil {
+			t.Fatalf("write %s: %v", name, err)
+		}
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("close zip: %v", err)
+	}
+
+	zfs, err := NewZipEngineFS(buf.Bytes())
+	if err != nil {
+		t.Fatalf("NewZipEngineFS: %v", err)
+	}
+
+	data, err := zfs.ReadFile("editor/ui/app.html")
+	if err != nil {
+		t.Fatalf("ReadFile: %v", err)
+	}
+	if string(data) != "<div>ok</div>" {
+		t.Fatalf("ReadFile = %q, want %q", data, "<div>ok</div>")
+	}
+
+	entries, err := zfs.ReadDir(".")
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	if len(entries) != 3 {
+		t.Fatalf("ReadDir(.) len = %d, want 3", len(entries))
+	}
+
+	_, wantHash, err := readSDK(mem, true)
+	if err != nil {
+		t.Fatalf("readSDK(mem): %v", err)
+	}
+	files, gotHash, err := readSDK(zfs, true)
+	if err != nil {
+		t.Fatalf("readSDK(zfs): %v", err)
+	}
+	if gotHash != wantHash {
+		t.Fatalf("SDK hash mismatch: got %s, want %s", gotHash, wantHash)
+	}
+	if len(files) != 2 {
+		t.Fatalf("SDK exported %d files, want 2 (editor/ should be skipped)", len(files))
+	}
+}

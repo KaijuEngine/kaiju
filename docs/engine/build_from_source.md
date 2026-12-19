@@ -15,6 +15,7 @@ From `src`, set `$env:CGO_ENABLED = "0"` in PowerShell or `export CGO_ENABLED=0`
 in a POSIX shell, then run the desired build.
 
 ```sh
+go run ./generators/embed_src
 go build -tags="debug,editor,filedrop" -o ../ ./
 go build -ldflags="-s -w" -tags="editor" -o ../ ./
 go build -o ../bin/ ./

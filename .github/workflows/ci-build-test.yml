@@ -157,6 +157,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
+          go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
@@ -300,6 +301,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
+          go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
 
@@ -441,6 +443,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
+          go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
 
@@ -618,6 +621,7 @@ jobs:
       - name: Build editor (debug mode)
         working-directory: ./src
         run: |
+          go run ./generators/embed_src
           go build -v -tags="debug,editor" -o ../kaiju ./
           ls -lh ../kaiju
 

@@ -30,6 +30,7 @@ var skipFiles = []string{
 	"main.ed.dbg_test.go",
 	"main.test.go",
 	"build/generator.go",
+	"src.zip",
 }
 
 const srcGitignoreFileData = `# Binaries for programs and plugins
