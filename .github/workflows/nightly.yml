@@ -108,15 +108,11 @@ jobs:
           go build -tags="debug,editor" -o ../kaiju.exe ./
           Get-ChildItem ../kaiju.exe | Format-Table Name, Length, LastWriteTime
 
-      - name: Package Windows build
-        shell: pwsh
-        run: Compress-Archive -Path kaiju.exe -DestinationPath kaiju-editor-windows.zip -Force
-
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: kaiju-editor-windows
-          path: kaiju-editor-windows.zip
+          path: kaiju.exe
           retention-days: 7
 
   build-linux:
@@ -291,3 +287,21 @@ jobs:
           prerelease: true
           artifacts: "artifacts/**/*"
           token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prune old nightly releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEEP_COUNT: 14
+        run: |
+          gh release list \
+            --repo "${{ github.repository }}" \
+            --exclude-drafts \
+            --limit 1000 \
+            --json tagName,isPrerelease,publishedAt \
+            --jq "[.[] | select(.isPrerelease and (.tagName | endswith(\"-nightly\")))] | sort_by(.publishedAt) | reverse | .[$KEEP_COUNT:] | .[].tagName" \
+          | while IFS= read -r tag; do
+              if [ -n "$tag" ]; then
+                echo "Deleting old nightly release: $tag"
+                gh release delete "$tag" --repo "${{ github.repository }}" --cleanup-tag --yes
+              fi
+            done
