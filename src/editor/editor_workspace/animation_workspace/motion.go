@@ -6,9 +6,10 @@ import (
 	"slices"
 	"strconv"
 
-	"kaijuengine.com/editor/authoring/animationdoc"
+	"kaijuengine.com/editor/authoring"
 	tools "kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -23,7 +24,7 @@ type motionView struct {
 	point        matrix.Vec3
 	overlay      tools.ViewportOverlay
 	node         *previewNode
-	revision     string
+	plan         *animation.Plan
 	sample       func(float64) matrix.Mat4
 	arc          motionArc
 	skins        [2]*shader_data_registry.ShaderDataUnlit
@@ -39,7 +40,7 @@ func (v *motionView) clear() {
 			v.skins[i] = nil
 		}
 	}
-	v.node, v.sample, v.revision = nil, nil, ""
+	v.node, v.sample, v.plan = nil, nil, nil
 	v.arc = motionArc{}
 	v.drag = motionDrag{}
 }
@@ -114,7 +115,7 @@ type motionArc struct {
 // Probe only the channels in the selected object's parent chain. The path
 // has uniform time ticks plus exact key times, even between frame numbers.
 // Keep the paint and pick workloads bounded for dense imported clips.
-func buildArc(model *animationdoc.Document, chain map[string]bool, point matrix.Vec3, sample func(float64) matrix.Mat4) motionArc {
+func buildArc(model authoring.AnimationView, chain map[string]bool, point matrix.Vec3, sample func(float64) matrix.Mat4) motionArc {
 	c := model.Clip()
 	arc := motionArc{point: point}
 	for i, ch := range c.Tracks {
@@ -203,11 +204,12 @@ func (w *Workspace) prepareMotion(t *Target, n *previewNode) bool {
 		m.clear()
 		m.node = n
 	}
-	if m.revision != w.model.Revision() || m.arc.point != m.point {
-		m.revision = w.model.Revision()
+	view := w.timelineView()
+	if m.plan != view.Plan() || m.arc.point != m.point {
+		m.plan = view.Plan()
 		m.drag = motionDrag{}
 		var err error
-		m.sample, err = w.stageDocument().AnimationProbeMatrix(w.model, w.links, t.Slot)
+		m.sample, err = w.stageDocument().AnimationProbeMatrix(view, w.links, t.Slot)
 		if err != nil {
 			m.arc.point = m.point
 			w.fail(err)
@@ -221,7 +223,7 @@ func (w *Workspace) prepareMotion(t *Target, n *previewNode) bool {
 				}
 			}
 		}
-		m.arc = buildArc(w.model, chain, m.point, m.sample)
+		m.arc = buildArc(view, chain, m.point, m.sample)
 	}
 	if m.sample == nil {
 		return false

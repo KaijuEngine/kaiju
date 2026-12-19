@@ -5,7 +5,9 @@ import (
 	"math"
 	"slices"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/animationdoc"
+	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
@@ -14,10 +16,40 @@ import (
 type timelineDrag struct {
 	active, moved, duplicate         bool
 	mode                             string
-	anchor                           image.Point
+	anchor, pointer                  image.Point
 	click                            timelineSelection
 	start, offset, slope, valueDelta float64
 	revision                         string
+	anchorTime, viewStart, playhead  float64
+	empty                            bool
+	preview                          *animation.Plan
+	clip                             animation.Clip
+	invalid                          error
+}
+
+// Drags change values and times but never the order or state of tracks.
+type dragView struct {
+	*animationdoc.Document
+	drag *timelineDrag
+}
+
+func (v dragView) Plan() *animation.Plan { return v.drag.preview }
+func (v dragView) Clip() animation.Clip  { return v.drag.clip }
+
+func (w *Workspace) timelineView() authoring.AnimationView {
+	d := &w.timeline.drag
+	if d.preview != nil && d.revision == w.model.Revision() {
+		return dragView{w.model, d}
+	}
+	return w.model
+}
+
+func (d *timelineDrag) moving() bool { return d.active && d.moved && d.mode == "move" }
+
+// A group or all-poses range can be picked up via a selected child lane.
+func (s timelineSelection) includesKey(index int, at float64) bool {
+	return (s.kind == "key" || s.kind == "pose" || s.kind == "range") &&
+		at >= s.from-1e-9 && at <= s.to+1e-9 && (s.tracks == nil || slices.Contains(s.tracks, index)) && s.times.Contains(index, at-s.from)
 }
 
 func (w *Workspace) timelineZoom(factor, at float64) {
@@ -145,7 +177,8 @@ func (w *Workspace) timelinePress(e *document.Element) {
 		return
 	}
 	at := w.snapTime(t.seconds(p.X))
-	drag := timelineDrag{active: true, mode: "scrub", start: at, anchor: p, duplicate: kb.HasCtrlOrMeta(), revision: w.model.Revision()}
+	drag := timelineDrag{active: true, mode: "scrub", start: at, anchor: p, duplicate: kb.HasCtrlOrMeta(), revision: w.model.Revision(),
+		anchorTime: t.seconds(p.X), viewStart: t.start, playhead: w.time}
 	h, hit := c.hit(p, t.sel)
 	switch {
 	case kb.HasShift() && t.sel.kind != "":
@@ -169,7 +202,7 @@ func (w *Workspace) timelinePress(e *document.Element) {
 			w.selectCue(s.index)
 		}
 		// Pressing a selected diamond moves the complete interval.
-		if t.sel.kind != "range" || at < t.sel.from || at > t.sel.to || (t.sel.tracks != nil && !slices.Equal(s.tracks, t.sel.tracks)) {
+		if (t.sel.kind != "range" && t.sel.kind != "pose") || (s.kind != "key" && s.kind != "pose") || !t.sel.includesKey(s.index, at) {
 			t.sel = s
 		} else {
 			// Release without movement narrows a range to one key.
@@ -177,10 +210,14 @@ func (w *Workspace) timelinePress(e *document.Element) {
 		}
 	case p.Y >= c.top && len(tracks) > 0:
 		drag.mode = "range"
+		drag.empty = true
 		t.sel = timelineSelection{kind: "range", tracks: tracks, from: at, to: at}
 	case p.Y < c.row && kb.HasShift():
 		drag.mode = "range"
 		t.sel = timelineSelection{kind: "range", from: at, to: at}
+	case p.Y >= c.row:
+		t.sel = timelineSelection{}
+		w.changed()
 	}
 	t.drag = drag
 	w.seek(at)
@@ -189,11 +226,30 @@ func (w *Workspace) timelinePress(e *document.Element) {
 	}
 }
 
-func (w *Workspace) timelineDragTo(p image.Point, release bool) {
+// Keep the grab point in clip seconds, since the view itself moves during a drag.
+func (t *timelineState) edgeScroll(x int, dt, duration float64) {
+	c := &t.canvas
+	margin := max(1, min(c.row, (c.right-c.left)/4))
+	distance := max(0, x-c.right+margin) - max(0, c.left+margin-x)
+	speed := max(-1.0, min(1.0, float64(distance)/float64(margin)))
+	t.start = max(0, min(duration-t.span, t.start+speed*t.span*min(.05, dt)*.8))
+}
+
+func (w *Workspace) timelineDragTo(p image.Point, release bool, dt float64) {
 	t := &w.timeline
 	c, d := &t.canvas, &t.drag
-	if d.revision != w.model.Revision() || w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
+	kb := &w.Host.Window.Keyboard
+	cancel := slices.ContainsFunc(kb.KeyPresses(), func(k hid.KeyPress) bool { return k.Key == hid.KeyboardKeyEscape })
+	if d.revision != w.model.Revision() || cancel {
+		if d.revision == w.model.Revision() {
+			t.start = d.viewStart
+			w.seek(d.playhead)
+			if d.mode == "range" {
+				t.sel = timelineSelection{}
+			}
+		}
 		*d = timelineDrag{}
+		c.dirty = true
 		w.changed()
 		return
 	}
@@ -201,6 +257,11 @@ func (w *Workspace) timelineDragTo(p image.Point, release bool) {
 		d.moved = true
 	}
 	if d.moved {
+		if !release {
+			t.edgeScroll(p.X, dt, w.model.Clip().Duration)
+		}
+		d.pointer = p
+		oldSlope, oldOffset, oldValue, oldCopy := d.slope, d.offset, d.valueDelta, d.duplicate
 		at := w.snapTime(t.seconds(p.X))
 		switch d.mode {
 		case "scrub":
@@ -216,12 +277,22 @@ func (w *Workspace) timelineDragTo(p image.Point, release bool) {
 				}
 			}
 		case "move":
-			requested := w.snapTime(d.start + t.seconds(p.X) - t.seconds(d.anchor.X))
+			d.duplicate = kb.HasCtrlOrMeta()
+			requested := w.snapTime(d.start + t.seconds(p.X) - d.anchorTime)
 			d.offset = max(-t.sel.from, min(w.model.Clip().Duration-t.sel.to, requested-d.start))
-			if t.view == "tlCurves" && t.sel.kind == "key" && !d.duplicate {
+			if t.view == "tlCurves" && t.sel.kind == "key" {
 				d.valueDelta = c.value(p.Y) - c.value(d.anchor.Y)
 			}
 			w.seek(d.start + d.offset)
+		}
+		if d.mode == "move" || d.mode == "in" || d.mode == "out" {
+			if d.preview == nil && d.invalid == nil || d.slope != oldSlope || d.offset != oldOffset || d.valueDelta != oldValue || d.duplicate != oldCopy {
+				ops, _ := w.dragEdits()
+				d.preview, d.invalid = w.model.Preview(ops...)
+				if d.preview != nil {
+					d.clip = d.preview.Clip()
+				}
+			}
 		}
 		if d.mode != "scrub" {
 			c.dirty = true
@@ -230,7 +301,11 @@ func (w *Workspace) timelineDragTo(p image.Point, release bool) {
 	if !release {
 		return
 	}
-	defer func() { *d = timelineDrag{} }()
+	defer func() { *d = timelineDrag{}; c.dirty = true }()
+	if !d.moved && d.empty {
+		t.sel = timelineSelection{}
+		w.changed()
+	}
 	if !d.moved && d.click.kind != "" {
 		t.sel = d.click
 		w.changed()
@@ -239,32 +314,49 @@ func (w *Workspace) timelineDragTo(p image.Point, release bool) {
 		return
 	}
 	w.changed()
-	switch d.mode {
-	case "in", "out":
-		if key, ok := w.timelineKey(); ok {
-			in, out := d.mode == "in" || t.linked, d.mode == "out" || t.linked
-			if in {
-				key.In = d.slope
-			}
-			if out {
-				key.Out = d.slope
-			}
-			w.timelineSetKey(key, in, out)
-		}
-	case "move":
-		if d.duplicate {
-			w.timelineRange("duplicate", d.offset, 1)
-		} else if key, ok := w.timelineKey(); ok && d.valueDelta != 0 {
-			key.Time += d.offset
-			key.Value += d.valueDelta
-			w.timelineSetKey(key, false, false)
-		} else {
-			w.timelineRange("move", d.offset, 1)
+	if d.invalid != nil {
+		w.message(d.invalid.Error())
+		w.seek(d.start)
+	} else if d.preview != nil {
+		ops, next := w.dragEdits()
+		if w.edit(ops...) {
+			t.sel = next
 		}
 	}
 }
 
-func (w *Workspace) updateTimeline() {
+// Use identical operations for the transient preview and the one undoable release.
+func (w *Workspace) dragEdits() ([]animationdoc.Op, timelineSelection) {
+	t := &w.timeline
+	d := &t.drag
+	if d.mode == "in" || d.mode == "out" {
+		key, ok := w.timelineKey()
+		if !ok {
+			return nil, t.sel
+		}
+		in, out := d.mode == "in" || t.linked, d.mode == "out" || t.linked
+		if in {
+			key.In = d.slope
+		}
+		if out {
+			key.Out = d.slope
+		}
+		return w.timelineKeyOps(key, in, out), t.sel
+	}
+	op := "move"
+	if d.duplicate {
+		op = "duplicate"
+	}
+	change, next := w.timelineRangeOp(op, d.offset, 1)
+	ops := []animationdoc.Op{change}
+	if key, ok := w.timelineKey(); ok && d.valueDelta != 0 {
+		key.Time, key.Value = next.from, key.Value+d.valueDelta
+		ops = append(ops, animationdoc.Op{Op: "key", Track: next.index, Key: key})
+	}
+	return ops, next
+}
+
+func (w *Workspace) updateTimeline(dt float64) {
 	t := &w.timeline
 	c := &t.canvas
 	view := w.el("tlCanvas")
@@ -278,7 +370,7 @@ func (w *Workspace) updateTimeline() {
 		p, ok := c.pointer(view)
 		mouse := &w.Host.Window.Mouse
 		if ok {
-			w.timelineDragTo(p, !mouse.Pressed(hid.MouseButtonLeft) && !mouse.Held(hid.MouseButtonLeft))
+			w.timelineDragTo(p, !mouse.Pressed(hid.MouseButtonLeft) && !mouse.Held(hid.MouseButtonLeft), dt)
 		}
 	}
 	if c.dirty {
@@ -287,6 +379,6 @@ func (w *Workspace) updateTimeline() {
 	}
 	cursor := w.el("tlCursor")
 	x := t.x(w.time)
-	cursor.UI.SetVisibility(x >= c.left && x <= c.right)
+	cursor.UI.SetVisibility(!t.drag.moving() && x >= c.left && x <= c.right)
 	cursor.UIPanel.SetPaintTranslation(matrix.Vec2{matrix.Float(x), 0})
 }

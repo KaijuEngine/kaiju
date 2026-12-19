@@ -140,8 +140,8 @@ type keyCallback struct {
 
 // KeyPress records a down edge and the modifier state at the time of the press.
 type KeyPress struct {
-	Key              KeyboardKey
-	Shift, Ctrl, Alt bool
+	Key                    KeyboardKey
+	Shift, Ctrl, Alt, Meta bool
 }
 
 type Keyboard struct {
@@ -202,7 +202,7 @@ func (k *Keyboard) KeyPresses() []KeyPress {
 }
 
 func (k *Keyboard) recordPress(key KeyboardKey) {
-	k.presses = append(k.presses, KeyPress{Key: key, Shift: k.HasShift(), Ctrl: k.HasCtrl(), Alt: k.HasAlt()})
+	k.presses = append(k.presses, KeyPress{Key: key, Shift: k.HasShift(), Ctrl: k.HasCtrl(), Alt: k.HasAlt(), Meta: k.HasMeta()})
 }
 
 func (k Keyboard) KeyHeld(key KeyboardKey) bool {

@@ -269,7 +269,7 @@ func (w *Workspace) updatePreview() {
 	dt := min(now-p.last, .1)
 	p.last = now
 	xy, size := v.ViewportCursorScreenPosition(&w.Host.Window.Cursor), v.ViewportSize()
-	active := xy[0] >= 0 && xy[1] >= 0 && xy[0] < size[0] && xy[1] < size[1] && !w.IsFocusedOnInput() && !w.UiMan.Group.HasRequests()
+	active := !w.timeline.drag.active && xy[0] >= 0 && xy[1] >= 0 && xy[0] < size[0] && xy[1] < size[1] && !w.IsFocusedOnInput() && !w.UiMan.Group.HasRequests()
 	if !p.gizmo.Busy() && !p.motion.drag.active && active && v.Camera().Update(w.Host, dt) {
 		active = false
 	}
@@ -281,13 +281,14 @@ func (w *Workspace) updatePreview() {
 			n.base.set(&n.tr)
 		}
 	}
+	plan := w.timelineView().Plan()
 	for i, t := range w.model.Clip().Tracks {
 		n := p.slots[t.Target]
 		if n == nil || t.Component != "" || !w.model.Enabled(i) {
 			continue
 		}
 		pose := local(&n.tr)
-		authoring.SampleTransform(t, w.model.Plan().Sample(i, w.time), &pose.p, &pose.r, &pose.s)
+		authoring.SampleTransform(t, plan.Sample(i, w.time), &pose.p, &pose.r, &pose.s)
 		pose.set(&n.tr)
 	}
 	if w.target < 0 || w.target >= len(w.targets) || w.playing {

@@ -18,6 +18,7 @@ type timelineSelection struct {
 	index    int
 	from, to float64
 	tracks   []int
+	times    animationdoc.KeyTimes
 }
 
 type timelineState struct {
@@ -84,7 +85,7 @@ func (w *Workspace) timelineFuncs() map[string]func(*document.Element) {
 				t.sel = timelineSelection{kind: "marker", index: len(c.Markers), from: m.Time, to: m.Time}
 			}
 		},
-		"tlDelete": func(*document.Element) { w.timelineRange("delete", 0, 1) },
+		"tlDelete": func(*document.Element) { w.deleteTimelineSelection() },
 		"tlRun": func(*document.Element) {
 			op := w.el("tlOperation").UI.ToSelect().Value()
 			if op == "" {
@@ -141,6 +142,14 @@ func (w *Workspace) timelineSetKey(k animation.Key, in, out bool) {
 	if _, ok := w.timelineKey(); !ok {
 		return
 	}
+	if w.edit(w.timelineKeyOps(k, in, out)...) {
+		s.from, s.to = k.Time, k.Time
+		w.seek(k.Time)
+	}
+}
+
+func (w *Workspace) timelineKeyOps(k animation.Key, in, out bool) []animationdoc.Op {
+	s := w.timeline.sel
 	ops := []animationdoc.Op{}
 	if in {
 		keys := w.model.Clip().Tracks[s.index].Keys
@@ -159,11 +168,7 @@ func (w *Workspace) timelineSetKey(k animation.Key, in, out bool) {
 	if k.Time != s.from {
 		ops = append(ops, animationdoc.Op{Op: "move", Tracks: s.tracks, From: s.from, To: s.from, Offset: k.Time - s.from})
 	}
-	ops = append(ops, animationdoc.Op{Op: "key", Track: s.index, Key: k})
-	if w.edit(ops...) {
-		s.from, s.to = k.Time, k.Time
-		w.seek(k.Time)
-	}
+	return append(ops, animationdoc.Op{Op: "key", Track: s.index, Key: k})
 }
 
 func (w *Workspace) timelineCommit(e *document.Element) {
@@ -207,34 +212,51 @@ func (w *Workspace) timelineCommit(e *document.Element) {
 	}
 }
 
-func (w *Workspace) timelineRange(op string, offset, factor float64) {
+func (w *Workspace) timelineRange(op string, offset, factor float64) bool {
 	if w.model == nil {
-		return
+		return false
 	}
 	s := w.timeline.sel
 	if op == "removeTrack" {
 		if w.selected < 0 || w.selected >= len(w.model.Clip().Tracks) {
 			w.message("Choose a track to remove")
-			return
+			return false
 		}
 		if w.edit(animationdoc.Op{Op: op, Track: w.selected}) {
 			w.timeline.sel = timelineSelection{}
+			return true
 		}
-		return
+		return false
 	}
 	if s.kind == "" {
 		w.message("Click a key or drag across a lane to select a range")
-		return
+		return false
 	}
+	if op == "stretch" && (s.kind == "cue" || s.kind == "marker") {
+		w.message("Select an interval to stretch")
+		return false
+	}
+	change, next := w.timelineRangeOp(op, offset, factor)
+	if !w.edit(change) {
+		return false
+	}
+	w.timeline.sel = next
+	if op != "delete" && op != "stretch" {
+		w.seek(next.from)
+	}
+	return true
+}
+
+func (w *Workspace) timelineRangeOp(op string, offset, factor float64) (animationdoc.Op, timelineSelection) {
+	s := w.timeline.sel
 	change := animationdoc.Op{Op: op, Tracks: s.tracks, From: s.from, To: s.to, Offset: offset, Factor: factor}
+	if op != "ripple" {
+		change.KeyTimes = s.times
+	}
 	if op == "stretch" {
 		change.Offset = 0
 	}
 	if (s.kind == "cue" || s.kind == "marker") && op != "ripple" {
-		if op == "stretch" {
-			w.message("Select an interval to stretch")
-			return
-		}
 		change = animationdoc.Op{Op: s.kind, Index: s.index}
 		if s.kind == "cue" {
 			change.Cue = w.model.Clip().Cues[s.index]
@@ -263,20 +285,25 @@ func (w *Workspace) timelineRange(op string, offset, factor float64) {
 			}
 		}
 	}
-	if !w.edit(change) {
-		return
-	}
 	switch op {
 	case "delete":
 		s = timelineSelection{}
 	case "stretch":
 		s.to = s.from + (s.to-s.from)*factor
+		if s.times != nil {
+			scaled := make(animationdoc.KeyTimes, len(s.times))
+			for track, times := range s.times {
+				for _, at := range times {
+					scaled[track] = append(scaled[track], at*factor)
+				}
+			}
+			s.times = scaled
+		}
 	default:
 		s.from += offset
 		s.to += offset
-		w.seek(s.from)
 	}
-	w.timeline.sel = s
+	return change, s
 }
 
 func (w *Workspace) refreshTimeline() {
@@ -304,7 +331,7 @@ func (w *Workspace) refreshTimeline() {
 	t.canvas.dirty = true
 	s := &t.sel
 	key, isKey := w.timelineKey()
-	name := "Drag to select a range  ·  Shift-click to extend  ·  Ctrl-drag to copy"
+	name := "Drag to select a range  ·  Shift-click to extend  ·  " + timelineModifier() + "-drag to copy"
 	switch s.kind {
 	case "marker":
 		if s.index < len(c.Markers) {
@@ -334,7 +361,7 @@ func (w *Workspace) refreshTimeline() {
 		}
 		w.el("tlEase").UI.ToSelect().PickOptionByLabelWithoutEvent(key.Interpolation)
 	case "range", "pose":
-		name = fmt.Sprintf("Selection   %.3g – %.3g s", s.from, s.to)
+		name = s.summary(c)
 	}
 	w.el("tlSelection").InnerLabel().SetText(name)
 	w.setInput("tlTime", animNumber(s.from))

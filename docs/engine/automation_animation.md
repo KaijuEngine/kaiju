@@ -88,6 +88,36 @@ return a.assign{owner="Display", id=saved.id, name="Rise"}
 For named slots, pass the same `links` table to `assign`. Assignment modifies
 the Stage document. Save the Stage before reopening the project.
 
+### Copy, cut, paste and navigate keys
+
+Use `animation.copy` or `animation.cut` with inclusive `from` and `to` times
+in seconds and optional zero-based `tracks`. Omit tracks for all channels.
+These operations collect keys only. The result includes a portable
+`clipboard` table, `count`, `span` in seconds and the document revision.
+Cut requires the current revision. Copy also accepts a saved asset path
+or ID. Return the clipboard to the caller to reuse it in another script.
+
+```lua
+local a = kaiju.animation
+local d = a.current()
+local c = a.copy{revision=d.revision, tracks={0}, from=0, to=0.5}
+d = a.paste{revision=c.revision, clipboard=c.clipboard, time=d.clip.duration}
+return a.preview{revision=d.revision}
+```
+
+Paste defaults to the playhead or takes `time` or `frame`. It matches
+channels by target, component, property and axis, replaces keys at equal
+times and extends the clip when necessary. It preserves relative timing
+and curve data across clips. A locked track, protected destination or
+mode conflict rejects the edit. Like other draft edits, cut and paste
+require an explicit preview or save to publish changes.
+
+Use `a.preview{adjacent="next",track=0}` or `adjacent="previous"` to seek
+from the current playhead. Omit `track` to search all tracks. At either end
+the playhead stays put. To nudge a range by one frame, use `animation.patch`
+with `op="move"` and `offset=1/d.clip.fps`. Pass explicit `tracks` with
+`op="move"` or `op="delete"` to leave markers and cues alone.
+
 ### Review a motion variation
 
 Run these scripts in separate requests on the same persistent session after

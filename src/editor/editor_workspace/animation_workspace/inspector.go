@@ -251,7 +251,7 @@ func (w *Workspace) sampledValue(f Field) float64 {
 	if i < 0 || !w.model.Enabled(i) {
 		return f.Value
 	}
-	v := w.model.Plan().Sample(i, w.time)
+	v := w.timelineView().Plan().Sample(i, w.time)
 	ch := w.model.Clip().Tracks[i]
 	if ch.Mode == "absolute" {
 		return v

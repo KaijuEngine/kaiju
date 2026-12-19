@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 
-	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/engine/systems/animation"
 	"kaijuengine.com/matrix"
 )
@@ -35,10 +34,18 @@ func (d *Document) AnimationAnalysisLinks(owner string, overrides map[string]str
 	return links, nil
 }
 
+// AnimationView allows a motion probe to sample a document or a provisional
+// timeline edit without publishing the edit to the live session.
+type AnimationView interface {
+	Clip() animation.Clip
+	Plan() *animation.Plan
+	Enabled(int) bool
+}
+
 // AnimationProbeMatrix snapshots only the selected entity and ancestors.
 // Repeated samples need neither a Stage clone nor a live entity. Rebuild the
 // probe after editing the clip, switching bindings or changing the base pose.
-func (d *Document) AnimationProbeMatrix(m *animationdoc.Document, links map[string]string, target string) (func(float64) matrix.Mat4, error) {
+func (d *Document) AnimationProbeMatrix(m AnimationView, links map[string]string, target string) (func(float64) matrix.Mat4, error) {
 	id := links[animation.NormalizeTarget(target)]
 	if id == "" {
 		return nil, fmt.Errorf("unbound animation target %q", target)
@@ -46,7 +53,7 @@ func (d *Document) AnimationProbeMatrix(m *animationdoc.Document, links map[stri
 	return d.animationMatrixFor(m, links, id)
 }
 
-func (d *Document) animationMatrixFor(m *animationdoc.Document, links map[string]string, id string) (func(float64) matrix.Mat4, error) {
+func (d *Document) animationMatrixFor(m AnimationView, links map[string]string, id string) (func(float64) matrix.Mat4, error) {
 	loc, err := d.find(id)
 	if err != nil {
 		return nil, err
@@ -88,7 +95,7 @@ func (d *Document) animationMatrixFor(m *animationdoc.Document, links map[string
 	}, nil
 }
 
-func (d *Document) AnimationProbe(m *animationdoc.Document, links map[string]string, target string, point matrix.Vec3) (func(float64) matrix.Vec3, error) {
+func (d *Document) AnimationProbe(m AnimationView, links map[string]string, target string, point matrix.Vec3) (func(float64) matrix.Vec3, error) {
 	f, err := d.AnimationProbeMatrix(m, links, target)
 	if err != nil {
 		return nil, err

@@ -4,7 +4,9 @@ Use **Animation** to key an entity's local pose, change Go component fields over
 time and schedule Go events. A clip is a reusable `.kanim` asset. The Stage
 holds the links between that clip and the entities it animates.
 
-If the tab is hidden, enable **Animation** in **Settings → Workspaces**.
+The default tab order places **Animation** just before **VFX**. Existing
+custom layouts keep their order. If the tab is hidden, enable **Animation**
+in **Settings → Workspaces**.
 Select an entity in Stage and run **Animate Selection** from the command
 palette. The last selected entity becomes the preview player, called
 `self`. You can also double-click a `.kanim` file in Content or choose
@@ -100,12 +102,45 @@ one of the ease options. **Auto** smooths monotone sections. **Cubic**
 uses the left key's outgoing slope and the right key's incoming slope.
 The first and last values hold outside the keyed interval.
 
-Drag across a lane to select a range. Shift-click to extend it. Drag a
-diamond to move the selection or Ctrl-drag to copy. The operation menu
-also lets you move, copy, stretch or ripple a selection and remove a track.
-Choose **Apply** to run it. **Delete** removes the selected items. Use
-the mouse wheel over the time area to zoom and over the labels to scroll.
-**Fit** restores the full duration.
+Drag across a lane to select a range. Shift-click to extend it. The bottom
+bar shows the key and track counts, frames and duration. Click an empty
+lane to clear the selection. Use the mouse wheel over the time area to zoom
+and over the labels to scroll. **Fit** restores the full duration.
+
+Drag a diamond to move the selected keys. Hold Ctrl (Command on macOS)
+at any point during the drag to preview copies in cyan. Release the modifier
+to switch back to moving. The readout shows the destination frame, offset
+and time. In Curves, drag vertically to change a key's value. Hold near
+an edge to scroll a zoomed timeline. Red outlines indicate an invalid edit,
+such as two keys at the same time on one channel. Release to commit a valid
+drag as one undo step. Escape cancels it.
+
+The operation menu also lets you move, copy, stretch or ripple a selection
+and remove a track. Choose **Apply** to run it.
+
+### Timeline shortcuts
+
+Use Command in place of Ctrl on macOS. When a text field has focus, the
+field keeps its editing shortcuts.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+C, Ctrl+X | Copy or cut the selected keys, including grouped poses and ranges. |
+| Ctrl+V | Paste at the playhead and select the pasted keys. |
+| Ctrl+A | Select all keys in Tracks or Poses, or just the displayed channel in Curves. |
+| Delete or Backspace | Remove the selection, like the **Delete** button. |
+| Ctrl+Left or Ctrl+Right | Move the selection by one frame. Add Shift for ten frames. |
+| Comma or period | Jump to the previous or next key on the active track, or across tracks if none is active. |
+| Home or End | Go to the start or end of the clip. |
+| Escape | Cancel a drag or clear the selection. |
+
+The Animation clipboard stays available across clips in the editor. It
+keeps channel bindings, timing in seconds, interpolation and tangents.
+Paste aligns the earliest copied key with the playhead, replaces matching
+keys at the same time and extends the duration if needed. Existing keys
+between pasted keys stay unselected. Locks, protected destinations and
+incompatible relative or absolute modes can block the edit. Markers and
+cues stay outside this key clipboard. Use a modifier drag to copy one.
 
 ## Animate Go fields and events
 

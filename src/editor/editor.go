@@ -8,6 +8,7 @@ package editor
 
 import (
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -351,8 +352,8 @@ func (ed *Editor) finishProjectLoad(blank bool) {
 var defaultWorkspaceOrder = []string{
 	"stage",
 	"content",
-	"animation",
 	"ui",
+	"animation",
 	"vfx",
 	"material",
 	"lighting",
@@ -408,10 +409,15 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		if !missing[id] {
 			continue
 		}
-		ed.settings.Workspaces = append(ed.settings.Workspaces, editor_settings.WorkspaceConfig{
-			ID:      id,
-			Enabled: true,
-		})
+		// Upgrading a layout that predates Animation should also put the
+		// new tab beside VFX. Never reorder an existing user configuration.
+		at := len(ed.settings.Workspaces)
+		if id == "animation" && known["vfx"] {
+			at = slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
+				return cfg.ID == "vfx"
+			})
+		}
+		ed.settings.Workspaces = slices.Insert(ed.settings.Workspaces, at, editor_settings.WorkspaceConfig{ID: id, Enabled: true})
 		delete(missing, id)
 	}
 	for _, w := range all {

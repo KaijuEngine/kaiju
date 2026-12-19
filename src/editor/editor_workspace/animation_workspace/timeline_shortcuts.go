@@ -1,0 +1,240 @@
+package animation_workspace
+
+import (
+	"fmt"
+	"runtime"
+	"slices"
+
+	"kaijuengine.com/editor/authoring/animationdoc"
+	"kaijuengine.com/engine/systems/animation"
+	"kaijuengine.com/platform/hid"
+)
+
+func timelineModifier() string {
+	if runtime.GOOS == "darwin" {
+		return "Cmd"
+	}
+	return "Ctrl"
+}
+
+func (w *Workspace) timelineShortcuts(k *hid.Keyboard) {
+	// Use the modifiers at press time. A complete tap may have arrived
+	// between updates, including the release of Ctrl or Command.
+	for _, p := range k.KeyPresses() {
+		mod := p.Ctrl
+		if runtime.GOOS == "darwin" {
+			mod = p.Meta
+		}
+		if mod {
+			switch p.Key {
+			case hid.KeyboardKeyA:
+				w.selectTimelineKeys()
+			case hid.KeyboardKeyC, hid.KeyboardKeyX:
+				w.copyTimelineKeys(p.Key == hid.KeyboardKeyX)
+			case hid.KeyboardKeyV:
+				w.pasteTimelineKeys()
+			case hid.KeyboardKeyLeft, hid.KeyboardKeyRight:
+				frames := 1
+				if p.Shift {
+					frames = 10
+				}
+				if p.Key == hid.KeyboardKeyLeft {
+					frames = -frames
+				}
+				w.nudgeTimeline(frames)
+			}
+			continue
+		}
+		switch p.Key {
+		case hid.KeyboardKeySpace:
+			w.togglePlay()
+		case hid.KeyboardKeyLeft:
+			w.step(-1)
+		case hid.KeyboardKeyRight:
+			w.step(1)
+		case hid.KeyboardKeyHome:
+			w.seek(0)
+		case hid.KeyboardKeyEnd:
+			w.seek(w.model.Clip().Duration)
+		case hid.KeyboardKeyComma, hid.KeyboardKeyPeriod:
+			w.jumpToKey(p.Key == hid.KeyboardKeyPeriod)
+		case hid.KeyboardKeyDelete, hid.KeyboardKeyBackspace:
+			w.deleteTimelineSelection()
+		case hid.KeyboardKeyEscape:
+			w.timeline.sel = timelineSelection{}
+			w.changed()
+		default:
+			continue
+		}
+		w.revealPlayhead()
+	}
+}
+
+func (w *Workspace) revealPlayhead() {
+	t := &w.timeline
+	if t.span > 0 && (w.time < t.start || w.time > t.start+t.span) {
+		t.start = max(0, min(w.model.Clip().Duration-t.span, w.time-t.span/2))
+		t.canvas.dirty = true
+	}
+}
+
+func (w *Workspace) jumpToKey(forward bool) {
+	if at, found := w.model.AdjacentKey(w.time, w.selected, forward); found {
+		w.seek(at)
+	}
+}
+
+func (w *Workspace) nudgeTimeline(frames int) {
+	s, c := w.timeline.sel, w.model.Clip()
+	delta := float64(frames) / c.FPS
+	if s.kind != "" && (s.from+delta < -1e-9 || s.to+delta > c.Duration+1e-9) {
+		w.message("Move would leave the clip")
+		return
+	}
+	if w.timelineRange("move", max(-s.from, min(c.Duration-s.to, delta)), 1) {
+		w.revealPlayhead()
+	}
+}
+
+// Explicit tracks keep Select All scoped to keys. A nil track list in
+// the document protocol also includes the clip's markers and events.
+func (w *Workspace) selectTimelineKeys() {
+	c := w.model.Clip()
+	s := timelineSelection{kind: "range", from: c.Duration}
+	for i, tr := range c.Tracks {
+		if w.timeline.view == "tlCurves" && w.selected != i {
+			continue
+		}
+		s.tracks = append(s.tracks, i)
+		s.from = min(s.from, tr.Keys[0].Time)
+		s.to = max(s.to, tr.Keys[len(tr.Keys)-1].Time)
+	}
+	if len(s.tracks) == 0 {
+		w.message("No keys to select in this view")
+		return
+	}
+	w.timeline.sel = s
+	w.changed()
+}
+
+func (s timelineSelection) counts(c animation.Clip) (keys, tracks int) {
+	if s.kind != "key" && s.kind != "pose" && s.kind != "range" {
+		return
+	}
+	for i, tr := range c.Tracks {
+		if s.tracks != nil && !slices.Contains(s.tracks, i) {
+			continue
+		}
+		before := keys
+		for _, k := range tr.Keys {
+			if k.Time >= s.from-1e-9 && k.Time <= s.to+1e-9 && s.times.Contains(i, k.Time-s.from) {
+				keys++
+			}
+		}
+		if keys > before {
+			tracks++
+		}
+	}
+	return
+}
+
+func keyCount(n int) string {
+	if n == 1 {
+		return "1 key"
+	}
+	return fmt.Sprintf("%d keys", n)
+}
+
+func (s timelineSelection) summary(c animation.Clip) string {
+	n, tracks := s.counts(c)
+	label := "1 track"
+	if tracks != 1 {
+		label = fmt.Sprintf("%d tracks", tracks)
+	}
+	return fmt.Sprintf("%s · %s · Frames %.6g – %.6g · %.3g s", keyCount(n), label, s.from*c.FPS, s.to*c.FPS, s.to-s.from)
+}
+
+func (w *Workspace) deleteTimelineSelection() {
+	s := w.timeline.sel
+	count, _ := s.counts(w.model.Clip())
+	if count == 0 && s.tracks != nil && s.kind == "range" {
+		w.message("No keys in the selected range")
+		return
+	}
+	if !w.timelineRange("delete", 0, 1) {
+		return
+	}
+	switch {
+	case s.kind == "marker":
+		w.message("Deleted marker")
+	case s.kind == "cue":
+		w.message("Deleted event")
+	case s.tracks == nil:
+		w.message("Deleted selected interval")
+	default:
+		w.message("Deleted " + keyCount(count))
+	}
+}
+
+func (w *Workspace) copyTimelineKeys(cut bool) {
+	s := w.timeline.sel
+	if s.kind != "key" && s.kind != "range" && s.kind != "pose" {
+		w.message("Select keys or a pose first")
+		return
+	}
+	clip, err := w.model.CollectKeys(animationdoc.Op{Tracks: s.tracks, From: s.from, To: s.to, KeyTimes: s.times}, cut)
+	action := "Copied "
+	if cut {
+		action = "Cut "
+	}
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	w.clipboard = clip
+	if cut {
+		w.timeline.sel = timelineSelection{}
+		w.playing = false
+		w.changed()
+	}
+	w.message(action + keyCount(clip.Count()))
+}
+
+func (w *Workspace) pasteTimelineKeys() {
+	clip := w.clipboard
+	if clip.Count() == 0 {
+		w.message("Copy or cut animation keys first")
+		return
+	}
+	tracks, err := w.model.PasteKeys(clip, w.time)
+	if err != nil {
+		w.fail(err)
+		return
+	}
+	s := pastedSelection(w.model.Clip(), clip, tracks, w.time)
+	w.timeline.sel = s
+	w.selectTrack(s.index)
+	w.playing = false
+	w.changed()
+	w.revealPlayhead()
+	w.message(fmt.Sprintf("Pasted %s at frame %.6g", keyCount(clip.Count()), w.time*w.model.Clip().FPS))
+}
+
+func pastedSelection(c animation.Clip, clip animationdoc.Clipboard, tracks []int, at float64) timelineSelection {
+	s := timelineSelection{kind: "range", index: tracks[0], tracks: tracks, from: at, to: at + clip.Span()}
+	if n, _ := s.counts(c); n > clip.Count() {
+		s.times = make(animationdoc.KeyTimes, len(tracks))
+		for j, i := range tracks {
+			for _, k := range clip.Tracks[j].Keys {
+				s.times[i] = append(s.times[i], k.Time)
+			}
+		}
+	}
+	if s.from == s.to {
+		s.kind = "pose"
+		if len(tracks) == 1 {
+			s.kind = "key"
+		}
+	}
+	return s
+}

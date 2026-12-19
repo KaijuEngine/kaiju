@@ -79,6 +79,8 @@ func (w *workspace) currentAnimation(ctx context.Context) (animationDraft, error
 // Accept only the fields advertised for the selected operation. Lua numbers
 // and inspection parameters then take the same typed JSON decoding path.
 type animationRequest struct {
+	Adjacent                              string
+	Track                                 *int
 	Target                                *string
 	Point                                 *matrix.Vec3
 	PathVisible, Ghosts                   *bool
@@ -170,6 +172,24 @@ func (a *animationDraft) setPreview(d *Document, r animationRequest) error {
 	t, err := r.seconds(a.asset.Model, a.time)
 	if err != nil {
 		return err
+	}
+	if r.Adjacent != "" {
+		if r.Frame != nil || r.Time != nil || r.Playing != nil && *r.Playing {
+			return errors.New("adjacent seeks from the paused playhead, omit time, frame and playing")
+		}
+		if r.Adjacent != "previous" && r.Adjacent != "next" {
+			return errors.New("adjacent requires previous or next")
+		}
+		track := -1
+		if r.Track != nil {
+			track = *r.Track
+			if track < 0 || track >= len(a.asset.Model.Clip().Tracks) {
+				return fmt.Errorf("unknown track %d", track)
+			}
+		}
+		t, _ = a.asset.Model.AdjacentKey(t, track, r.Adjacent == "next")
+	} else if r.Track != nil {
+		return errors.New("track requires adjacent")
 	}
 	a.time = t
 	return nil
@@ -282,6 +302,46 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 		return nil, errors.New("animation revision changed, inspect it again")
 	}
 	switch name {
+	case "animation.copy", "animation.cut":
+		if r.From == nil || r.To == nil {
+			return nil, errors.New("key selection requires from and to")
+		}
+		collect := m.CopyKeys
+		if name == "animation.cut" {
+			collect = m.CutKeys
+		}
+		keys, err := collect(r.Tracks, *r.From, *r.To)
+		if err != nil {
+			return nil, err
+		}
+		if name == "animation.cut" {
+			d.playing = false
+		}
+		return Args{"clipboard": keys, "revision": m.Revision(), "count": keys.Count(), "span": keys.Span()}, nil
+	case "animation.paste":
+		at, err := r.seconds(m, d.time)
+		if err != nil {
+			return nil, err
+		}
+		// Clipboard data can cross VM boundaries. Validate incoming channels
+		// with the same strict decoder used when importing a clip.
+		raw, ok := a["clipboard"].(Args)
+		if !ok || len(raw) != 1 || raw["tracks"] == nil {
+			return nil, errors.New("supply clipboard.tracks from animation.copy or animation.cut")
+		}
+		data, err := json.Marshal(Args{"name": "clipboard", "duration": animation.MaxDuration, "tracks": raw["tracks"]})
+		if err != nil {
+			return nil, err
+		}
+		src, err := animation.Decode(data)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := m.PasteKeys(animationdoc.Clipboard{Tracks: src.Clip().Tracks}, at); err != nil {
+			return nil, err
+		}
+		d.time, d.playing = at, false
+		return d.info(), nil
 	case "animation.variations":
 		return Args{"private": b.animationVariants.Names(), "shared": m.Variants.Names(), "revision": m.Revision()}, nil
 	case "animation.analyze", "animation.path", "animation.check", "animation.compare":
@@ -410,7 +470,7 @@ func animationCall(b *batch, name string, a Args) (any, error) {
 		}
 		if r.Playing != nil {
 			d.playing = *r.Playing
-		} else if r.Frame != nil || r.Time != nil {
+		} else if r.Frame != nil || r.Time != nil || r.Adjacent != "" {
 			d.playing = false
 		}
 		if r.AutoKey != nil {

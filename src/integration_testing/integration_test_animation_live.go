@@ -75,6 +75,23 @@ func (*Drive) Engage(ctx engine.Context, active bool){}
    a.undo{revision=a.current().revision}`)
 			run(`local a=kaiju.animation
    assert(a.evaluate{}.values[1].value==45)`)
+			// Publish a copied key, move it via cut/paste from a second VM,
+			// then delete it to restore the original curve for the inspector.
+			run(`local a=kaiju.animation
+   local c=a.copy{tracks={0},from=2,to=2}
+   local d=a.paste{revision=c.revision,clipboard=c.clipboard,frame=90}
+   a.preview{revision=d.revision}`)
+			run(`local a=kaiju.animation
+   local d=a.current()
+   assert(d.time==1.5 and #d.clip.tracks[1].keys==3)
+   local c=a.cut{revision=d.revision,tracks={0},from=d.time,to=d.time}
+   d=a.paste{revision=c.revision,clipboard=c.clipboard,time=0.5}
+   a.preview{revision=d.revision,adjacent="next",track=0}`)
+			run(`local a=kaiju.animation
+   local d=a.current()
+   assert(d.time==2 and d.clip.tracks[1].keys[2].time==0.5)
+   d=a.patch{revision=d.revision,operations={{op="delete",tracks={0},from=0.5,to=0.5}}}
+   a.preview{revision=d.revision,time=1}`)
 			// Hand the same unsaved revision to the inspector, then read the
 			// artist's typed value and event back through a fresh Lua VM.
 			ready := make(chan struct{})

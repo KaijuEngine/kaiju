@@ -5,6 +5,9 @@ import "kaijuengine.com/automation/session"
 // The original animation.create/get/keyframe/... operations keep editing
 // inline transform timelines. These operations edit reusable clip assets.
 var animationMethods = []method{
+	table("animation.copy", session.Read, "kaiju.animation.copy{from=0,to=1,tracks={0}} returns clipboard, revision, count and span. Copies keys only, inclusive seconds. Omit tracks for all channels. Optional revision, path or id. Times in clipboard.tracks start at zero.", animationCall),
+	table("animation.cut", session.Draft, "kaiju.animation.cut{revision=r,from=0,to=1,tracks={0}} cuts keys only, inclusive seconds. Omit tracks for all channels. Returns clipboard, new revision, count and span. Keep clipboard to paste later. End with animation.preview or save.", animationCall),
+	table("animation.paste", session.Draft, "kaiju.animation.paste{revision=r,clipboard=c.clipboard,frame=30} merges animation.copy or cut keys by channel, replacing matching times and extending duration as needed. Use frame or time, default playhead. End with animation.preview or save.", animationCall),
 	table("animation.analyze", session.Read, "kaiju.animation.analyze{} Measure per-track motion, world point path, velocity, loop seams and cue timing. Use owner, links, target slot, point={x,y,z}, samples and optional checks.", animationCall),
 	table("animation.check", session.Read, "kaiju.animation.check{} Evaluate stored animation requirements or checks supplied for this call. Returns measured values, tolerances and failures.", animationCall),
 	table("animation.path", session.Read, "kaiju.animation.path{} Inspect the tracked local point in world space over the clip. Supply owner, target, point and samples.", animationCall),
@@ -21,7 +24,7 @@ var animationMethods = []method{
 	table("animation.patch", session.Draft, "kaiju.animation.patch{revision=r,operations={{op='key',channel={property='rotation',axis='x'},key={time=0,value=0}}}} changes a draft atomically. recipe supports anticipation, overshoot, bounce, settle, stagger, mirror, reverse, smooth, loop and normalize on tracks over from..to. retime moves marker index to time to. protect marks a track, key or marker. check stores a requirement. Cues accept marker plus offset or crossing. Track and index are zero-based. Use channel to find/create a track, omit index to append a cue or marker. End with animation.preview or animation.save.", animationCall),
 	table("animation.evaluate", session.Read, "kaiju.animation.evaluate{time=0.5} returns sampled scalar values by track, before applying reference poses. Use time in seconds or frame. Optional path or asset id.", animationCall),
 	table("animation.trace", session.Read, "kaiju.animation.trace{from=0,to=2,mode='pingpong',start=true} predicts ordered cue crossings in elapsed seconds without executing Go. Set start=true to include initial cues at zero. Optional path or id.", animationCall),
-	table("animation.preview", session.Command, "kaiju.animation.preview{owner='Door',links={Knob=entityID},time=0.5,isolated=true} publishes the draft or scrubs the current preview without changing Stage or firing events. Pass links={} to clear temporary links. Accepts frame instead of time. Set loop=false for one pass. Live editor supports playing, autoKey, target slot, point, pathVisible and ghosts. Queue last.", animationCall),
+	table("animation.preview", session.Command, "kaiju.animation.preview{owner='Door',links={Knob=entityID},time=0.5,isolated=true} publishes the draft or scrubs the current preview without changing Stage or firing events. Pass links={} to clear temporary links. Choose time, frame, or adjacent='previous'|'next' to pause at a neighboring key (optional zero-based track, default all channels, no wrapping). Set loop=false for one pass. Live editor supports playing, autoKey, target slot, point, pathVisible and ghosts. Queue last.", animationCall),
 	table("animation.undo", session.Command, "kaiju.animation.undo{revision=r} undoes a clip edit and publishes the result without changing Stage history.", animationCall),
 	table("animation.redo", session.Command, "kaiju.animation.redo{revision=r} redoes a clip edit and publishes the result without changing Stage history.", animationCall),
 	table("animation.save", session.Save, "kaiju.animation.save{path='Content/Open.kanim'} queues a new clip or saves a copy. Omit path to update the opened asset. Requires save permission. Read action.id after commit. Assign separately.", animationCall),
@@ -41,6 +44,9 @@ var animationSignatures = map[string]struct {
 	"animation.discard":    {"KaijuAnimationVariant", "table", false},
 	"animation.share":      {"KaijuAnimationVariant", "table", false},
 	"animation.accept":     {"KaijuAnimationAccept", "table", false},
+	"animation.copy":       {"KaijuAnimationCopy", "KaijuAnimationCopied", false},
+	"animation.cut":        {"KaijuAnimationCut", "KaijuAnimationCopied", false},
+	"animation.paste":      {"KaijuAnimationPaste", "KaijuAnimationDraft", false},
 	"animation.new":        {"KaijuAnimationNew", "KaijuAnimationDraft", false},
 	"animation.open":       {"KaijuAnimationOpen", "KaijuAnimationDraft", false},
 	"animation.current":    {"KaijuAnimationSource", "KaijuAnimationDraft", true},
@@ -56,6 +62,11 @@ var animationSignatures = map[string]struct {
 }
 
 var animationClasses = map[string][]luaField{
+	"KaijuAnimationClipboard":  {field("tracks", "KaijuAnimationTrack[]")},
+	"KaijuAnimationCopied":     {field("revision", "string"), field("clipboard", "KaijuAnimationClipboard"), field("count", "integer"), field("span", "number")},
+	"KaijuAnimationCopy":       {field("from", "number"), field("to", "number"), opt("tracks", "integer[]"), opt("revision", "string"), opt("path", "string"), opt("id", "string")},
+	"KaijuAnimationCut":        {field("revision", "string"), field("from", "number"), field("to", "number"), opt("tracks", "integer[]")},
+	"KaijuAnimationPaste":      {field("revision", "string"), field("clipboard", "KaijuAnimationClipboard"), opt("time", "number"), opt("frame", "integer")},
 	"KaijuAnimationAnalysis":   {opt("owner", "string"), opt("links", "table<string,string>"), opt("target", "string"), opt("samples", "integer"), opt("point", "number[]"), opt("checks", "KaijuAnimationCheck[]"), opt("revision", "string"), opt("path", "string"), opt("id", "string"), opt("variation", "string"), opt("shared", "boolean")},
 	"KaijuAnimationComparison": {field("variation", "string"), opt("shared", "boolean"), opt("owner", "string"), opt("links", "table<string,string>"), opt("target", "string"), opt("samples", "integer"), opt("point", "number[]"), opt("checks", "KaijuAnimationCheck[]"), opt("revision", "string")},
 	"KaijuAnimationList":       {},
@@ -77,7 +88,7 @@ var animationClasses = map[string][]luaField{
 	"KaijuAnimationEdit":       {field("op", "'recipe'|'protect'|'retime'|'check'|'removeCheck'|'settings'|'key'|'removeKey'|'track'|'removeTrack'|'state'|'marker'|'removeMarker'|'cue'|'removeCue'|'move'|'duplicate'|'delete'|'ripple'|'stretch'"), opt("recipe", "string"), opt("amount", "number"), opt("protected", "boolean"), opt("kind", "string"), opt("check", "KaijuAnimationCheck"), opt("track", "integer"), opt("channel", "KaijuAnimationTrack"), opt("key", "KaijuAnimationKey"), opt("index", "integer"), opt("marker", "KaijuAnimationMarker"), opt("cue", "KaijuAnimationCue"), opt("state", "KaijuAnimationState"), opt("tracks", "integer[]"), opt("from", "number"), opt("to", "number"), opt("offset", "number"), opt("factor", "number"), opt("name", "string"), opt("duration", "number"), opt("fps", "number")},
 	"KaijuAnimationEvaluate":   {opt("path", "string"), opt("id", "string"), opt("time", "number"), opt("frame", "integer"), opt("revision", "string")},
 	"KaijuAnimationTrace":      {opt("path", "string"), opt("id", "string"), opt("from", "number"), opt("to", "number"), opt("start", "boolean"), opt("mode", "'once'|'loop'|'pingpong'"), opt("revision", "string")},
-	"KaijuAnimationPreview":    {opt("target", "string"), opt("point", "number[]"), opt("pathVisible", "boolean"), opt("ghosts", "boolean"), opt("owner", "string"), opt("links", "table<string,string>"), opt("time", "number"), opt("frame", "integer"), opt("playing", "boolean"), opt("isolated", "boolean"), opt("autoKey", "boolean"), opt("loop", "boolean"), opt("revision", "string")},
+	"KaijuAnimationPreview":    {opt("target", "string"), opt("point", "number[]"), opt("pathVisible", "boolean"), opt("ghosts", "boolean"), opt("owner", "string"), opt("links", "table<string,string>"), opt("time", "number"), opt("frame", "integer"), opt("adjacent", "'previous'|'next'"), opt("track", "integer"), opt("playing", "boolean"), opt("isolated", "boolean"), opt("autoKey", "boolean"), opt("loop", "boolean"), opt("revision", "string")},
 	"KaijuAnimationSave":       {opt("path", "string"), opt("revision", "string")},
 	"KaijuAnimationAssignment": {field("owner", "string"), field("id", "string"), field("name", "string"), opt("links", "table<string,string>")},
 	"KaijuAnimationRevision":   {field("revision", "string")},

@@ -35,6 +35,7 @@ type Op struct {
 	Offset    float64          `json:"offset"`
 	Factor    float64          `json:"factor"`
 	Tracks    []int            `json:"tracks"`
+	KeyTimes  KeyTimes         `json:"-"` // transient selection after paste
 	Name      string           `json:"name"`
 	Duration  float64          `json:"duration"`
 	FPS       float64          `json:"fps"`
@@ -124,11 +125,26 @@ func (d *Document) Enabled(i int) bool {
 }
 
 func (d *Document) Apply(ops ...Op) error {
+	p, states, err := d.prepare(ops)
+	if err != nil {
+		return err
+	}
+	return d.commit(freeze(p, states))
+}
+
+// Preview validates exactly the same edits as Apply without encoding a snapshot
+// or changing document state while the pointer moves.
+func (d *Document) Preview(ops ...Op) (*animation.Plan, error) {
+	p, _, err := d.prepare(ops)
+	return p, err
+}
+
+func (d *Document) prepare(ops []Op) (*animation.Plan, []State, error) {
 	c := d.Plan().Clip()
 	states := slices.Clone(d.history[d.pos].states)
 	for i, o := range ops {
 		if err := o.apply(&c, &states); err != nil {
-			return fmt.Errorf("edit %d (%s): %w", i+1, o.Op, err)
+			return nil, nil, fmt.Errorf("edit %d (%s): %w", i+1, o.Op, err)
 		}
 		// Duplication can multiply the draft repeatedly within a single
 		// transaction. Enforce runtime limits before expanding it again.
@@ -138,15 +154,12 @@ func (d *Document) Apply(ops ...Op) error {
 				count += len(track.Keys)
 			}
 			if count > animation.MaxKeys || len(c.Cues) > animation.MaxCues || len(c.Markers) > 4096 {
-				return fmt.Errorf("edit %d: %s exceeds clip limits", i+1, o.Op)
+				return nil, nil, fmt.Errorf("edit %d: %s exceeds clip limits", i+1, o.Op)
 			}
 		}
 	}
 	p, err := animation.Compile(c)
-	if err != nil {
-		return err
-	}
-	return d.commit(freeze(p, states))
+	return p, states, err
 }
 
 func (d *Document) commit(s snapshot) error {
@@ -353,7 +366,7 @@ func (o Op) retime(c *animation.Clip, states *[]State) error {
 		t := &c.Tracks[i]
 		keys := make([]animation.Key, 0, len(t.Keys))
 		for _, k := range t.Keys {
-			if !includes(k.Time) {
+			if !includes(k.Time) || !o.KeyTimes.Contains(i, k.Time-o.From) {
 				keys = append(keys, k)
 				continue
 			}
@@ -376,6 +389,13 @@ func (o Op) retime(c *animation.Clip, states *[]State) error {
 			keys = append(keys, k)
 		}
 		slices.SortFunc(keys, order)
+		// Treat frame arithmetic (e.g. 0.1 + 0.2) like direct key
+		// edits. Two keys at the same instant cannot be picked separately.
+		for j := 1; j < len(keys); j++ {
+			if same(keys[j-1].Time, keys[j].Time) {
+				return fmt.Errorf("track %d already has a key at %.9g seconds", i, keys[j].Time)
+			}
+		}
 		if len(keys) == 0 {
 			c.Tracks = slices.Delete(c.Tracks, i, i+1)
 			*states = slices.Delete(*states, i, i+1)

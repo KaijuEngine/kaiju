@@ -13,8 +13,8 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/platform/hid"
 )
 
 const ID = "animation"
@@ -38,6 +38,7 @@ type Workspace struct {
 	target                                     int
 	gizmo                                      string
 	timeline                                   timelineState
+	clipboard                                  animationdoc.Clipboard
 	selected                                   int
 	inspector                                  inspectorState
 	opened, refreshPending, readoutPending     bool
@@ -160,16 +161,9 @@ func (w *Workspace) Update(dt float64) {
 	if w.playing && w.IsFocusedOnInput() {
 		w.togglePlay()
 	}
-	if !w.UiMan.Group.HasRequests() && !w.IsFocusedOnInput() {
-		k := w.Host.Window.Keyboard
-		switch {
-		case k.KeyDown(hid.KeyboardKeySpace):
-			w.togglePlay()
-		case k.KeyDown(hid.KeyboardKeyLeft):
-			w.step(-1)
-		case k.KeyDown(hid.KeyboardKeyRight):
-			w.step(1)
-		}
+	if !w.timeline.drag.active && !w.preview.motion.drag.active && !(w.preview.initialized && w.preview.gizmo.Busy()) &&
+		!w.IsFocusedOnInput() && len(w.Host.Window.Keyboard.KeyPresses()) > 0 && !ui.AnyInputFocused() {
+		w.timelineShortcuts(&w.Host.Window.Keyboard)
 	}
 	if w.playing {
 		w.time += dt
@@ -186,7 +180,7 @@ func (w *Workspace) Update(dt float64) {
 			w.readout = .05
 		}
 	}
-	w.updateTimeline()
+	w.updateTimeline(dt)
 	if w.readoutPending && !w.IsFocusedOnInput() {
 		w.readoutPending = false
 		w.setInput("seconds", animNumber(w.time))

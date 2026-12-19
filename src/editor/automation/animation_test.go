@@ -26,6 +26,68 @@ func rejectAnimation(t *testing.T, h mcp.Handler, script, want string) {
 	}
 }
 
+func TestAnimationKeyClipboard(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `
+		local a=kaiju.animation
+		assert(kaiju.describe("animation.paste").schema.classes.KaijuAnimationClipboard)
+		local d=a.new{name="Original",duration=1,tracks={
+		  {property="position",axis="x",keys={{time=0,value=1,out=3,interpolation="cubic"},{time=0.5,value=2}}}
+		}}
+		local c=a.copy{from=0,to=1,tracks={0}}
+		assert(c.count==2 and c.span==0.5 and d.revision==c.revision)
+		d=a.new{name="Destination",duration=1,fps=30}
+		d=a.paste{revision=d.revision,clipboard=c.clipboard,frame=30}
+		assert(d.time==1 and d.clip.duration==1.5 and d.clip.tracks[1].keys[1].out==3)
+		a.preview{revision=d.revision}
+	`)
+	run(t, h, `
+		local a=kaiju.animation
+		local c=a.cut{revision=a.current().revision,from=1,to=1}
+		assert(c.count==1 and #a.current().clip.tracks[1].keys==1)
+		local d=a.paste{revision=c.revision,clipboard=c.clipboard,time=0.5}
+		assert(d.clip.tracks[1].keys[1].time==0.5)
+		a.preview{revision=d.revision}
+	`)
+	rejectAnimation(t, h, `kaiju.animation.cut{revision="stale",from=0,to=1}`, "revision changed")
+	rejectAnimation(t, h, `kaiju.animation.cut{from=0,to=1}`, "revision")
+	rejectAnimation(t, h, `kaiju.animation.copy{from=0}`, "to")
+	rejectAnimation(t, h, `kaiju.animation.paste{clipboard={}}`, "revision")
+	rejectAnimation(t, h, `local a=kaiju.animation a.cut{revision=a.current().revision,track=0,from=0,to=1}`, "unexpected")
+	rejectAnimation(t, h, `local a=kaiju.animation a.paste{revision=a.current().revision,clipboard={tracks={{property="rotation",axis="x",keys={{time=0}}}}}}`, "finite value")
+	for _, keys := range []string{
+		"{time=0,value=1},{time=0,value=2}",
+		"{time=1,value=2},{time=0,value=1}",
+		"{time=-1,value=1}",
+	} {
+		rejectAnimation(t, h, `local a=kaiju.animation a.paste{revision=a.current().revision,clipboard={tracks={{property="rotation",axis="x",keys={`+keys+`}}}}}`, "increasing time")
+	}
+	run(t, h, `local a=kaiju.animation a.undo{revision=a.current().revision}`)
+	run(t, h, `local a=kaiju.animation assert(#a.current().clip.tracks[1].keys==1) a.undo{revision=a.current().revision}`)
+	run(t, h, `assert(kaiju.animation.current().clip.tracks[1].keys[1].time==1)`)
+}
+
+func TestAnimationAdjacentKey(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `
+		local a=kaiju.animation
+		a.new{name="Jump",duration=1,tracks={
+			{property="position",axis="x",keys={{time=0,value=1},{time=0.75,value=2}}},
+			{property="position",axis="y",keys={{time=0.25,value=1},{time=0.75,value=2}}}
+		}}
+		a.preview{adjacent="next"}
+	`)
+	run(t, h, `local a=kaiju.animation assert(a.current().time==0.25) a.preview{adjacent="next",track=0}`)
+	run(t, h, `local a=kaiju.animation assert(a.current().time==0.75) a.preview{adjacent="next"}`)
+	run(t, h, `local a=kaiju.animation assert(a.current().time==0.75) a.preview{adjacent="previous",track=0}`)
+	run(t, h, `assert(kaiju.animation.current().time==0)`)
+	rejectAnimation(t, h, `kaiju.animation.preview{track=0}`, "requires adjacent")
+	rejectAnimation(t, h, `kaiju.animation.preview{adjacent="next",track=2}`, "unknown track")
+	rejectAnimation(t, h, `kaiju.animation.preview{adjacent="previous",frame=1}`, "omit time")
+}
+
 func TestAnimationWorkspaceExample(t *testing.T) {
 	vulkan := os.Getenv("KAIJU_TEST_VULKAN") == "1"
 	if vulkan {

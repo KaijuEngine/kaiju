@@ -45,6 +45,7 @@ type timelineCanvas struct {
 	lo, hi                               float64
 	hits                                 []timelineHit
 	lanes                                []timelineLane
+	moving                               []image.Point
 }
 
 func timelineTrackLabel(t animation.Track) string {
@@ -164,29 +165,99 @@ func (c *timelineCanvas) line(a, b image.Point, col uint32) {
 		c.img.SetRGBA(x, y+1, tlColor(col))
 	}
 }
-func (t *timelineState) point(x, y int, s timelineSelection, col uint32) {
-	c := &t.canvas
-	if x < c.left || x > c.right {
-		return
-	}
-	r := max(4, c.row/5)
-	active := false
-	if s.kind == "marker" || s.kind == "cue" {
-		active = s.kind == t.sel.kind && s.index == t.sel.index
-	} else if t.sel.kind == "key" || t.sel.kind == "pose" || t.sel.kind == "range" {
-		active = s.from >= t.sel.from && s.from <= t.sel.to && (t.sel.tracks == nil || slices.Contains(t.sel.tracks, s.index))
-	}
-	if active {
-		col = 0xffdf91
-		r++
-	}
+func (c *timelineCanvas) diamond(x, y, r int, col uint32, outline, ghost bool) {
 	for j := -r; j <= r; j++ {
 		h := r - int(math.Abs(float64(j)))
 		for i := -h; i <= h; i++ {
+			if outline && i > -h+1 && i < h-1 {
+				if ghost {
+					bg, fg := c.img.RGBAAt(x+i, y+j), tlColor(col)
+					c.img.SetRGBA(x+i, y+j, color.RGBA{bg.R/2 + fg.R/2, bg.G/2 + fg.G/2, bg.B/2 + fg.B/2, 255})
+				}
+				continue
+			}
 			c.img.SetRGBA(x+i, y+j, tlColor(col))
 		}
 	}
+}
+
+func (t *timelineState) selectedPoint(s timelineSelection) bool {
+	if s.kind == "marker" || s.kind == "cue" {
+		if t.sel.kind == "range" && t.sel.tracks == nil {
+			return t.sel.includesKey(0, s.from)
+		}
+		return s.kind == t.sel.kind && s.index == t.sel.index
+	}
+	return t.sel.includesKey(s.index, s.from)
+}
+
+// Compute destinations before clipping so auto-scrolling can move the source
+// off screen. Draw the moving diamonds last, above occupied destinations.
+func (t *timelineState) point(x, y int, s timelineSelection, col uint32, value float64) {
+	c, d := &t.canvas, &t.drag
+	r := max(4, c.row/5)
+	if t.selectedPoint(s) {
+		if d.moving() {
+			dest := image.Pt(t.x(s.from+d.offset), y)
+			if t.view == "tlCurves" && s.kind == "key" {
+				dest.Y = c.y(value + d.valueDelta)
+			}
+			if dest.X >= c.left && dest.X <= c.right {
+				c.moving = append(c.moving, dest)
+			}
+			if d.invalid != nil {
+				col = 0x747982
+			} else if !d.duplicate {
+				return
+			}
+		} else {
+			col = 0xffdf91
+			r++
+		}
+	}
+	if x < c.left || x > c.right {
+		return
+	}
+	c.diamond(x, y, r, col, false, false)
 	c.hits = append(c.hits, timelineHit{point: image.Pt(x, y), sel: s})
+}
+
+func (w *Workspace) drawDrag() {
+	t := &w.timeline
+	c, d := &t.canvas, &t.drag
+	col, action := uint32(0xffdf91), "Move"
+	if d.duplicate {
+		col, action = 0x5de6f5, "Copy"
+	}
+	if d.invalid != nil {
+		col, action = 0xff6372, "Invalid"
+	} else if n, _ := t.sel.counts(w.model.Clip()); n > 1 {
+		action += " " + keyCount(n)
+	}
+	for _, pt := range c.moving {
+		c.diamond(pt.X, pt.Y, max(4, c.row/5)+1, col, d.duplicate || d.invalid != nil, d.duplicate && d.invalid == nil)
+	}
+	fps := w.model.Clip().FPS
+	at := d.start + d.offset
+	label := fmt.Sprintf("%s   Frame %.6g   %+.4gf   %.3fs", action, at*fps, d.offset*fps, at)
+	if key, ok := w.timelineKey(); ok && t.view == "tlCurves" {
+		label += fmt.Sprintf("   Value %.5g", key.Value+d.valueDelta)
+	}
+	if !t.free {
+		if w.Host.Window.Keyboard.HasAlt() {
+			label += "   Free"
+		} else {
+			label += "   Alt: free"
+		}
+	}
+	width := min(c.width, font.MeasureString(c.face, label).Ceil()+16)
+	x := max(0, min(c.width-width, d.pointer.X+c.row/2))
+	y := min(c.height-c.row, d.pointer.Y-2*c.row)
+	if y < 0 {
+		y = max(0, min(c.height-c.row, d.pointer.Y+c.row))
+	}
+	c.box(x, y, width, c.row, 0x101319)
+	c.text(x+8, y+c.row/2, width-16, label, col)
 }
 
 func (w *Workspace) drawTimeline() {
@@ -194,6 +265,7 @@ func (w *Workspace) drawTimeline() {
 	c := &t.canvas
 	clip := w.model.Clip()
 	c.hits = c.hits[:0]
+	c.moving = c.moving[:0]
 	if t.view == "tlTracks" {
 		c.lanes = timelineTrackLanes(clip, t.collapsed)
 	} else {
@@ -211,7 +283,11 @@ func (w *Workspace) drawTimeline() {
 	c.box(0, 0, c.width, c.row, 0x292c34)
 	c.text(10, c.row/2, c.left-20, fmt.Sprintf("FRAMES    %g fps", clip.FPS), 0xb5becc)
 	if t.sel.kind == "range" {
-		a, b := max(c.left, t.x(t.sel.from)), min(c.right, t.x(t.sel.to))
+		offset := 0.0
+		if t.drag.moving() {
+			offset = t.drag.offset
+		}
+		a, b := max(c.left, t.x(t.sel.from+offset)), min(c.right, t.x(t.sel.to+offset))
 		if b > a {
 			c.box(a, c.row, b-a, c.height-c.row, 0x343442)
 		}
@@ -235,11 +311,20 @@ func (w *Workspace) drawTimeline() {
 		c.box(x, c.row*3/4, 1, c.height, 0x353943)
 		c.text(x-4, c.row/2, c.row*3, fmt.Sprintf("%.0f", frame), 0xb5becc)
 	}
+	if t.drag.moving() {
+		x := t.x(w.time)
+		if x >= c.left && x <= c.right {
+			c.box(x, 0, 2, c.height, 0xf08080)
+		}
+	}
 	y := c.row + c.row/2
+	// Compiling a dragged pose also resolves marker- and threshold-anchored
+	// cues. Use their actual times even when an event itself isn't selected.
+	events := w.timelineView().Clip()
 	for _, kind := range []string{"marker", "cue"} {
-		n, label, col := len(clip.Markers), "Markers", uint32(0xf4b96d)
+		n, original, label, col := len(events.Markers), len(clip.Markers), "Markers", uint32(0xf4b96d)
 		if kind == "cue" {
-			n, label, col = len(clip.Cues), "Events", 0xbea2ff
+			n, original, label, col = len(events.Cues), len(clip.Cues), "Events", 0xbea2ff
 		}
 		if n == 0 {
 			continue
@@ -251,24 +336,46 @@ func (w *Workspace) drawTimeline() {
 			var name string
 			var at float64
 			if kind == "cue" {
-				name, at = clip.Cues[i].Event, clip.Cues[i].Time
-				if clip.Cues[i].Marker != "" || clip.Cues[i].Crossing != nil {
+				name, at = events.Cues[i].Event, events.Cues[i].Time
+				if events.Cues[i].Marker != "" || events.Cues[i].Crossing != nil {
 					name = "~ " + name
 				}
 			} else {
-				name, at = clip.Markers[i].Name, clip.Markers[i].Time
-				if clip.Markers[i].Protected {
+				name, at = events.Markers[i].Name, events.Markers[i].Time
+				if events.Markers[i].Protected {
 					name = "[P] " + name
 				}
 			}
+			s := timelineSelection{kind: kind, index: i, from: at, to: at}
 			x := t.x(at)
+			if t.drag.moving() && t.drag.preview != nil {
+				if x < c.left || x > c.right {
+					continue
+				}
+				if i >= original {
+					c.moving = append(c.moving, image.Pt(x, y))
+				} else {
+					// Cue and marker indices are stable through a move.
+					if kind == "cue" {
+						s.from = clip.Cues[i].Time
+					} else {
+						s.from = clip.Markers[i].Time
+					}
+					if !t.drag.duplicate && t.selectedPoint(s) {
+						c.moving = append(c.moving, image.Pt(x, y))
+					} else {
+						c.diamond(x, y, max(4, c.row/5), col, false, false)
+					}
+				}
+			} else {
+				t.point(x, y, s, col, 0)
+			}
 			if x < c.left || x > c.right {
 				continue
 			}
 			if kind == "marker" {
 				c.box(x, c.row, 1, c.height-c.row, 0x6d523c)
 			}
-			t.point(x, y, timelineSelection{kind: kind, index: i, from: at, to: at}, col)
 			if x > last {
 				offset := x + c.row/3
 				width := min(c.row*5, font.MeasureString(c.face, name).Ceil()+2)
@@ -340,7 +447,7 @@ func (w *Workspace) drawTimeline() {
 			}
 			for _, k := range clip.Tracks[track].Keys {
 				x := t.x(k.Time)
-				if painted[x] || x < c.left || x > c.right {
+				if painted[x] && !t.sel.includesKey(track, k.Time) {
 					continue
 				}
 				painted[x] = true
@@ -348,8 +455,8 @@ func (w *Workspace) drawTimeline() {
 				if t.view == "tlPoses" || l.header() {
 					s.kind = "pose"
 				}
-				t.point(x, cy, s, col)
-				if k.Protected {
+				t.point(x, cy, s, col, k.Value)
+				if k.Protected && x >= c.left && x <= c.right {
 					c.box(x-2, cy-2, 4, 4, 0x201c27)
 				}
 			}
@@ -364,8 +471,8 @@ func (w *Workspace) drawTimeline() {
 	} else if t.view == "tlCurves" && c.height > c.top+c.row {
 		w.drawCurve()
 	}
-	if t.drag.active && t.drag.moved && t.drag.mode == "move" {
-		c.box(t.x(t.sel.from+t.drag.offset), c.row, 2, c.height, 0xffdf91)
+	if t.drag.moving() {
+		w.drawDrag()
 	}
 	w.presentTimeline()
 }
@@ -380,6 +487,11 @@ func (w *Workspace) drawCurve() {
 	}
 	p := w.model.Plan()
 	c.lo, c.hi = p.Range(i)
+	// Keep the original value scale while dragging to avoid a feedback loop
+	// between pointer position and the candidate curve's new extrema.
+	if t.drag.preview != nil {
+		p = t.drag.preview
+	}
 	if c.lo == c.hi {
 		c.lo--
 		c.hi++
@@ -403,11 +515,8 @@ func (w *Workspace) drawCurve() {
 	keys := w.model.Clip().Tracks[i].Keys
 	for j, k := range keys {
 		x, y := t.x(k.Time), c.y(k.Value)
-		if x < c.left || x > c.right {
-			continue
-		}
 		s := timelineSelection{kind: "key", index: i, from: k.Time, to: k.Time, tracks: []int{i}}
-		if t.sel.kind == "key" && t.sel.index == i && t.sel.from == k.Time {
+		if !t.drag.moving() && x >= c.left && x <= c.right && t.sel.kind == "key" && t.sel.index == i && t.sel.from == k.Time {
 			for _, dir := range []int{-1, 1} {
 				if j+dir < 0 || j+dir >= len(keys) {
 					continue
@@ -430,8 +539,8 @@ func (w *Workspace) drawCurve() {
 				c.hits = append(c.hits, timelineHit{image.Pt(hx, hy), s, style})
 			}
 		}
-		t.point(x, y, s, 0x83e0cc)
-		if k.Protected {
+		t.point(x, y, s, 0x83e0cc, k.Value)
+		if k.Protected && x >= c.left && x <= c.right {
 			c.box(x-2, y-2, 4, 4, 0x201c27)
 		}
 	}
