@@ -22,11 +22,12 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
-	"kaijuengine.com/editor/editor_overlay/file_browser"
+	"kaijuengine.com/editor/editor_overlay/content_selector"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/kui"
@@ -298,16 +299,16 @@ func (w *UIWorkspace) load(key string) {
 }
 func (w *UIWorkspace) browse() {
 	w.ed.BlurInterface()
-	fs := w.ed.ProjectFileSystem()
-	file_browser.Show(w.Host, file_browser.Config{
-		Title: "Open UI Studio document", StartingPath: fs.FullPath("Content"), ExtFilter: []string{".kui"}, OnlyFiles: true,
-		OnCancel: w.ed.FocusInterface, OnConfirm: func(paths []string) {
-			w.ed.FocusInterface()
-			if len(paths) > 0 {
-				w.load(fs.NormalizePath(paths[0]))
-			}
-		},
-	})
+	_, err := content_selector.Show(w.ed, (content_database.Kui{}).TypeName(), func(id string) {
+		w.ed.FocusInterface()
+		if id != "" {
+			w.load(id)
+		}
+	}, w.ed.FocusInterface)
+	if err != nil {
+		w.ed.FocusInterface()
+		w.status(err.Error())
+	}
 }
 
 // The source text may temporarily be invalid. Keep it intact and expose a
