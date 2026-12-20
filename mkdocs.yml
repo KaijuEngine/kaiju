@@ -52,47 +52,77 @@ nav:
       - Data Binding: editor/programming/data_binding.md
     - Plugins: editor/plugins.md
   - Kaiju Engine:
-    - Design goals: engine/design_goals.md
-    - Build from source: engine/build_from_source.md
-    - Gameplay components: engine/gameplay_components.md
-    - Procedural animation: engine/procedural_animation.md
-    - Runtime drawing: engine/runtime_drawing.md
-    - Stage references: engine/stage_references.md
-    - Blender reimport: engine/blender_reimport.md
-    - Live game preview: engine/live_game_preview.md
-    - Audio diagnostics: engine/audio_diagnostics.md
-    - Lua automation: engine/automation.md
-    - Import project assets: engine/automation_assets.md
-    - Author UI layouts: engine/automation_ui.md
-    - Verify UI scenarios: engine/ui_checks.md
-    - UI proposals and protections: engine/ui_variations.md
-    - Animate and test transforms: engine/automation_animation.md
-    - Motion recipes and cue timing: engine/animation_recipes.md
-    - Animation checks: engine/animation_analysis.md
-    - MCP and gameplay testing: engine/automation_mcp.md
-    - Build tags: engine/build_tags.md
-    - Render targets and views: engine/render_targets.md
-    - Material language and compiler: engine/material_language.md
-    - Material graph edits: engine/material_edits.md
-    - Material runtime: engine/material_runtime.md
-    - Profiling generated PBR: engine/material_pbr_profile.md
-    - Gameplay responses: engine/material_responses.md
-    - Material diagnostics: engine/material_diagnostics.md
-    - Quality profiles and baking: engine/material_quality.md
-    - World markers: engine/world_markers.md
-    - FBX importer: engine/fbx_importer.md
-    - Physics constraints: engine/physics_constraints.md
-    - Visibility queries: engine/visibility.md
-    - Performance profiling: engine/performance_profiling.md
-    - VFX materials and textures: engine/vfx_materials.md
-    - Vulkan validation layers: engine/vulkan_validation_layers.md
-    - Building new fonts: engine/fonts/building_fonts.md
+    - Setup and builds:
+      - Design goals: engine/design_goals.md
+      - Choosing a project engine: engine/project_engines.md
+      - Build from source: engine/build_from_source.md
+      - Build tags: engine/build_tags.md
+      - Android input and storage: engine/android.md
+    - Gameplay:
+      - Gameplay components: engine/gameplay_components.md
+      - Stage references: engine/stage_references.md
+      - Inspector field tags: engine/struct_ui_reflect_tags.md
+      - Physics constraints: engine/physics_constraints.md
+      - Visibility queries: engine/visibility.md
+      - World markers: engine/world_markers.md
+    - Asset imports:
+      - Import assets with Lua: engine/automation_assets.md
+      - Blender reimport: engine/blender_reimport.md
+      - FBX importer: engine/fbx_importer.md
+    - Animation:
+      - Procedural animation: engine/procedural_animation.md
+      - Animate and test transforms: engine/automation_animation.md
+      - Motion recipes and cue timing: engine/animation_recipes.md
+      - Animation checks: engine/animation_analysis.md
+    - Rendering:
+      - Runtime drawing: engine/runtime_drawing.md
+      - Render targets and views: engine/render_targets.md
+      - Lighting, atmosphere and camera: engine/lighting.md
+      - Ray tracing: engine/ray_tracing.md
+      - Virtualized geometry: engine/virtualized_geometry.md
+    - Materials:
+      - Material language and compiler: engine/material_language.md
+      - Material graph edits: engine/material_edits.md
+      - Material runtime: engine/material_runtime.md
+      - Gameplay responses: engine/material_responses.md
+      - Quality profiles and baking: engine/material_quality.md
+      - Material diagnostics: engine/material_diagnostics.md
+      - Profiling generated PBR: engine/material_pbr_profile.md
+    - VFX (particles):
+      - Effect gallery: engine/vfx_gallery.md
+      - Build a layered effect: engine/vfx_production.md
+      - Direct and compare effects: engine/vfx_direction.md
+      - Materials and textures: engine/vfx_materials.md
+      - GPU collisions: engine/vfx_gpu_collision.md
+      - GPU event graphs: engine/vfx_gpu_events.md
+      - Adaptive lighting: engine/vfx_adaptive_lighting.md
+      - Resolution and upsampling: engine/vfx_resolution.md
     - UI:
       - Native documents: engine/ui/kui.md
-      - Writing: engine/ui/writing.md
-      - Preview: engine/ui/preview.md
-      - Go access: engine/ui/go_access.md
-      - HTML attributes: engine/ui/html_attributes.md
+      - UI Studio architecture: engine/ui/foundation.md
+      - Author layouts with Lua: engine/automation_ui.md
+      - Verify UI scenarios: engine/ui_checks.md
+      - UI proposals and protections: engine/ui_variations.md
+      - Building new fonts: engine/fonts/building_fonts.md
+      - HTML and CSS:
+        - Writing layouts: engine/ui/writing.md
+        - Preview: engine/ui/preview.md
+        - Go access: engine/ui/go_access.md
+        - HTML attributes: engine/ui/html_attributes.md
+    - Automation and testing:
+      - Lua automation: engine/automation.md
+      - MCP and gameplay testing: engine/automation_mcp.md
+      - Visual and performance regression tests: engine/visual_regression.md
+    - Debugging:
+      - Live game preview: engine/live_game_preview.md
+      - Entity diagnostics: engine/entity_diagnostics.md
+      - Audio diagnostics: engine/audio_diagnostics.md
+      - Vulkan validation layers: engine/vulkan_validation_layers.md
+      - Desktop crash reporting: engine/crash_reporting.md
+    - Performance:
+      - Performance profiling: engine/performance_profiling.md
+      - Jungle Ruins benchmark: engine/jungle_ruins_benchmark.md
+      - Jungle Ruins GPU profile: engine/jungle_ruins_gpu_profile.md
   - API: api/
   - Community:
     - GitHub: https://github.com/KaijuEngine/kaiju
