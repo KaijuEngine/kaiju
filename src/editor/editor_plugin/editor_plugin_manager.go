@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
 )
@@ -106,14 +108,31 @@ func CreatePluginProject(path string) error {
 	if err := createPluginFolder(path); err != nil {
 		return err
 	}
+	root, err := project_file_system.EditorModuleRoot()
+	if err != nil {
+		return fmt.Errorf("prepare plugin workspace: %w", err)
+	}
+	version, err := editorGoVersion(root)
+	if err != nil {
+		return fmt.Errorf("prepare plugin workspace: %w", err)
+	}
 	name := filepath.Base(filepath.Clean(path))
 	pkg := strings.ToLower(strings.Join(scaffoldWords.FindAllString(name, -1), "_"))
 	if !token.IsIdentifier(pkg) || pkg == "main" {
 		pkg = "plugin_" + pkg
 	}
 	modulePath := "example.com/kaiju-" + pkg
-	mod := fmt.Sprintf("module %s\n\ngo 1.27.0\n", modulePath)
+	mod := fmt.Sprintf("module %s\n\ngo %s\n", modulePath, version)
 	if err := os.WriteFile(filepath.Join(path, "go.mod"), []byte(mod), 0o644); err != nil {
+		return err
+	}
+	// Keep the machine-specific editor path out of the published module.
+	// The editor rebuild uses its own module and imports this plugin by key.
+	work := fmt.Sprintf("go %s\n\nuse (\n\t.\n\t%s\n)\n", version, modfile.AutoQuote(filepath.ToSlash(root)))
+	if err := os.WriteFile(filepath.Join(path, "go.work"), []byte(work), 0o644); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(path, ".gitignore"), []byte("/go.work\n/go.work.sum\n"), 0o644); err != nil {
 		return err
 	}
 	source := fmt.Sprintf(editorPluginGo, pkg, modulePath)
@@ -122,6 +141,27 @@ func CreatePluginProject(path string) error {
 	}
 	// Publish the manifest last so discovery only sees complete projects.
 	return createConfigFile(path, name, pkg)
+}
+
+func editorGoVersion(root string) (string, error) {
+	path := filepath.Join(root, "go.mod")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	mod, err := modfile.ParseLax(path, data, nil)
+	if err != nil {
+		return "", err
+	}
+	if mod.Module == nil || mod.Module.Mod.Path != "kaijuengine.com" || mod.Go == nil {
+		return "", fmt.Errorf("expected a kaijuengine.com module with a Go version in %s", path)
+	}
+	for _, file := range []string{"editor/editor.go", "editor/editor_plugin/editor_plugin.go"} {
+		if _, err := os.Stat(filepath.Join(root, file)); err != nil {
+			return "", fmt.Errorf("need full Kaiju editor sources: %w", err)
+		}
+	}
+	return mod.Go.Version, nil
 }
 
 func IsPluginFolder(path string) bool {

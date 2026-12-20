@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -21,10 +22,36 @@ import (
 	"golang.org/x/mod/modfile"
 )
 
+// EditorModuleRoot supplies the editor packages that are deliberately absent
+// from game SDKs. A rawsrc editor already has a checkout. Packaged editors
+// share a content-addressed snapshot independent of the editor_build scratch
+// directory, which is deleted on each plugin rebuild.
+func EditorModuleRoot() (string, error) {
+	switch src := EngineFS.EngineFileSystemInterface.(type) {
+	case interface{ Name() string }:
+		return filepath.Abs(src.Name())
+	case nil:
+		// Programs using CreatePluginProject directly from a checkout do
+		// not run the editor's main package to initialize EngineFS.
+		_, file, _, ok := runtime.Caller(0)
+		if !ok || !filepath.IsAbs(file) {
+			return "", errors.New("no editor sources loaded, create the plugin from the Kaiju editor")
+		}
+		return filepath.Join(filepath.Dir(file), "../../.."), nil
+	default:
+		root, _, err := managedSDK("", editorSDK)
+		return root, err
+	}
+}
+
 // ManagedSDK resolves a content pin without consulting the current editor
 // when the SDK is installed. An empty pin selects the editor's own runtime.
 // A missing pin can only be restored by an editor with identical sources.
 func ManagedSDK(version string) (root string, resolvedVersion string, err error) {
+	return managedSDK(version, runtimeSDK)
+}
+
+func managedSDK(version string, mode sdkMode) (root string, resolvedVersion string, err error) {
 	base := os.Getenv("KAIJU_SDK_ROOT")
 	if base == "" {
 		cache, err := os.UserCacheDir()
@@ -32,6 +59,9 @@ func ManagedSDK(version string) (root string, resolvedVersion string, err error)
 			return "", "", err
 		}
 		base = filepath.Join(cache, "Kaiju", "SDKs")
+	}
+	if mode == editorSDK {
+		base = filepath.Join(base, "editor")
 	}
 	base, err = filepath.Abs(base)
 	if err != nil {
@@ -52,7 +82,7 @@ func ManagedSDK(version string) (root string, resolvedVersion string, err error)
 	if EngineFS.EngineFileSystemInterface == nil {
 		return "", "", fmt.Errorf("managed SDK %q is unavailable in %s and no editor sources are loaded", version, base)
 	}
-	files, current, err := readSDK(EngineFS, true)
+	files, current, err := readSDK(EngineFS, mode)
 	if err != nil {
 		return "", "", fmt.Errorf("read editor runtime: %w", err)
 	}
@@ -100,7 +130,7 @@ func installedSDK(root, version string) (bool, error) {
 	}
 	// A failed full check must not leave a previously trusted stamp behind.
 	_ = os.Remove(sdkStampPath(root))
-	_, actual, err := readSDK(os.DirFS(root), false)
+	_, actual, err := readSDK(os.DirFS(root), verifySDK)
 	if err != nil {
 		return false, fmt.Errorf("read managed SDK %s: %w", root, err)
 	}
@@ -120,7 +150,7 @@ func EmbedSDK(projectRoot, sdkRoot string) error {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	files, _, err := readSDK(os.DirFS(sdkRoot), true)
+	files, _, err := readSDK(os.DirFS(sdkRoot), runtimeSDK)
 	if err != nil {
 		return fmt.Errorf("read engine sources at %s: %w", sdkRoot, err)
 	}
@@ -139,9 +169,17 @@ type sdkFile struct {
 	data []byte
 }
 
+type sdkMode int
+
+const (
+	verifySDK sdkMode = iota
+	runtimeSDK
+	editorSDK
+)
+
 // Snapshot the bytes used for the hash so a concurrent edit to a rawsrc
 // checkout cannot change what gets published under the computed version.
-func readSDK(source fs.FS, export bool) ([]sdkFile, string, error) {
+func readSDK(source fs.FS, mode sdkMode) ([]sdkFile, string, error) {
 	var files []sdkFile
 	var module string
 	hash := sha256.New()
@@ -152,10 +190,10 @@ func readSDK(source fs.FS, export bool) ([]sdkFile, string, error) {
 		if name == "." {
 			return nil
 		}
-		if export {
+		if mode != verifySDK {
 			// Keep all platforms, assembly, templates and embedded assets.
 			// build/raw_game.go supplies the defaults for a shared runtime.
-			if name == "editor" || strings.HasPrefix(d.Name(), ".") {
+			if (mode == runtimeSDK && name == "editor") || strings.HasPrefix(d.Name(), ".") {
 				if d.IsDir() {
 					return fs.SkipDir
 				}
@@ -182,7 +220,7 @@ func readSDK(source fs.FS, export bool) ([]sdkFile, string, error) {
 		// WalkDir is lexical. Frame both variable-length inputs explicitly.
 		fmt.Fprintf(hash, "%d:%s%d:", len(name), name, len(data))
 		hash.Write(data)
-		if export {
+		if mode != verifySDK {
 			files = append(files, sdkFile{name, data})
 		}
 		return nil

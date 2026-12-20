@@ -9,6 +9,8 @@ package project_file_system
 import (
 	"archive/zip"
 	"bytes"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
 )
@@ -56,11 +58,11 @@ func TestZipEngineFSMatchesSDKHash(t *testing.T) {
 		t.Fatalf("ReadDir(.) len = %d, want 3", len(entries))
 	}
 
-	_, wantHash, err := readSDK(mem, true)
+	_, wantHash, err := readSDK(mem, runtimeSDK)
 	if err != nil {
 		t.Fatalf("readSDK(mem): %v", err)
 	}
-	files, gotHash, err := readSDK(zfs, true)
+	files, gotHash, err := readSDK(zfs, runtimeSDK)
 	if err != nil {
 		t.Fatalf("readSDK(zfs): %v", err)
 	}
@@ -69,5 +71,23 @@ func TestZipEngineFSMatchesSDKHash(t *testing.T) {
 	}
 	if len(files) != 2 {
 		t.Fatalf("SDK exported %d files, want 2 (editor/ should be skipped)", len(files))
+	}
+
+	// The same archive must supply editor files to native plugins without
+	// changing the runtime SDK used by games.
+	sdkFixture(t)
+	EngineFS.EngineFileSystemInterface = zfs
+	root, err := EditorModuleRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(filepath.Join(root, "editor/ui/app.html")); err != nil || !bytes.Equal(got, data) {
+		t.Fatalf("editor file = %q, err %v", got, err)
+	}
+	if again, err := EditorModuleRoot(); err != nil || again != root {
+		t.Fatalf("expected to reuse %s, got %s, err %v", root, again, err)
+	}
+	if game, pin, err := ManagedSDK(""); err != nil || game == root || pin != wantHash {
+		t.Fatalf("unexpected game SDK %s, pin %s, err %v", game, pin, err)
 	}
 }

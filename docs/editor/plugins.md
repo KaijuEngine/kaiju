@@ -173,7 +173,9 @@ Each local native plugin lives in its own folder under the **plugins** directory
 
 * `plugin.json` – a JSON configuration describing the plugin.
 * `plugin.go` – the Go entry point that implements the `editor_plugin.EditorPlugin` interface.
-* `go.mod` – the module declaration. **Create plugin project** generates all three files.
+* `go.mod` – the module declaration.
+
+**Create plugin project** generates these files and a local `go.work` that connects the plugin to the editor's Go module. The generated `.gitignore` excludes `go.work` and `go.work.sum` because the editor path is specific to your machine.
 
 The remaining sections describe native Go plugins.
 
@@ -254,8 +256,9 @@ func (p *Plugin) Launch(ed editor_plugin.EditorInterface) error {
 
 1. Install Go 1.27 or later and make sure the editor can find `go` on your `PATH`.
 2. Click the Kaiju logo and choose **Create plugin project**. Create and select an empty subfolder directly inside the global plugins folder that opens.
-3. Implement `Launch` in `plugin.go` and update the description and author in `plugin.json`. The generated module path works locally. Before publishing, change both the `module` line in `go.mod` and `pluginKey` to your repository's module path, including any major version suffix such as `/v2`.
-4. In **Settings → Plugins**, enable the new plugin and click **Recompile editor**. Open a project after the editor restarts to run `Launch`.
+3. Open the plugin folder in your IDE. Run `go build ./...` there to check the starter package. A successful build of a library package produces no standalone executable.
+4. Implement `Launch` in `plugin.go` and update the description and author in `plugin.json`. The generated module path works locally. Before publishing, change both the `module` line in `go.mod` and `pluginKey` to your repository's module path, including any major version suffix such as `/v2`.
+5. In **Settings → Plugins**, enable the new plugin and click **Recompile editor**. Open a project after the editor restarts to run `Launch`.
 
 If you choose a folder elsewhere, move the plugin directory into the **Global folder** for automatic discovery. Each plugin needs a unique module path.
 
@@ -333,8 +336,22 @@ go 1.27.0
 
 ---
 
+## Resolving editor imports
+
+An editor built with `rawsrc` links the workspace to its checkout's `src` directory. A packaged editor extracts its matching sources into the local SDK cache. The game SDK omits the editor packages.
+
+For an older plugin or a fresh clone, run these commands from the plugin folder with the path to a full Kaiju checkout.
+
+```sh
+go work init . /path/to/kaiju/src
+go build ./...
+```
+
+If you have a packaged editor without a checkout, create a temporary plugin using **Create plugin project** and copy its `go.work` into the older plugin folder. The `.` entry resolves relative to that file.
+
+If a workspace already exists, use `go work use` to add both modules or update the old editor path in `go.work`. Check `go env GOWORK` to see which file Go is using. Workspace mode must be enabled. The editor resolves the plugin from its own module during **Recompile editor**.
+
 ## Working with a locally built editor (or debugging)
-The editor rebuild resolves local plugin modules from their own directories. To use Go tooling with the full editor API, create a Go workspace in the plugin directory with `go work init . /path/to/kaiju/src`. If you already use a workspace, add both modules with `go work use`.
 
 For a manual build from the engine checkout, include both modules in the build's Go workspace and add a blank import in a local editor-only Go file under `src`. Use the path from the plugin's `go.mod`.
 
