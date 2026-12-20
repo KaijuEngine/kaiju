@@ -1,96 +1,95 @@
 ---
-title: Getting Started With Editor | Kaiju Engine
-description: Guide to getting started with the Kaiju Engine editor, covering installation, project creation, and editor controls.
-keywords: Kaiju Engine, editor, getting started, installation, tutorial, game development
+title: Getting started with the Kaiju editor
+description: Create a Kaiju project, place a cube and a camera in Stage, preview the shot and run your first scene.
+keywords: Kaiju Engine, editor, getting started, Stage, camera, tutorial, game development
 ---
 
 # Getting started with the editor
-The best way to get started with the engine is to get the editor up and running and create a project. I'd highly recommend watching through the Sudoku port series I've created on YouTube to learn the basics on how to use the engine/editor.
 
-## Installing the editor
-Kaiju is a portable program and doesn't require installation at this time. You can either [download a prebuilt version](https://github.com/KaijuEngine/kaiju/tags) or [build from source](../engine/build_from_source.md).
+Build a small scene with a cube and a camera, then run it in a game window. You'll use the shapes that come with Kaiju, so you can follow along without importing assets or writing code.
 
-Use a Vulkan-capable driver. Desktop builds use Go 1.27+ with CGO disabled.
-See the [platform prerequisites](../engine/build_from_source.md#prerequisites).
+## Get the editor {#installing-the-editor}
 
-## Learn through the Sudoku series
-<iframe width="560" height="315" src="https://www.youtube.com/embed/cmjX_M6lEZE?si=ZiCpQOjbgfp_9AV6" title="YouTube video player" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+[Download the editor](https://github.com/KaijuEngine/kaiju/releases){.md-button .md-button--primary}
+[Build from source](../engine/build_from_source.md){.md-button}
 
-## Launching the editor
-When you launch the editor, you will be presented with the project select window. In this window, you can either select an existing project from the list of previously opened projects, or create a new project.
+Kaiju is portable. Under **Assets** on the releases page, download the executable for your system. On Linux and macOS, open a terminal in the download folder and make the file executable before launching it.
 
-### Selecting a project folder
-If you clicked on the "Select project folder" button, an overlay will pop up, allowing you to browse your file system and select a folder. Navigate into the folder you wish to select, and then click on the "Select" button in the top right.
+| System | Launch the editor |
+| --- | --- |
+| Windows | Double-click `kaiju.exe`. |
+| Linux | Run `chmod +x kaiju-linux`, then `./kaiju-linux`. |
+| macOS | Run `chmod +x kaiju-macos`, then `./kaiju-macos`. |
 
-If the folder is empty, a new project will be created inside of that folder. if there are content inside of the folder, Then the engine will try to determine if it is a kaiju engine project. If it is, it will be opened. If it's not, you will be presented with a warning that the selected folder is not a kaiju project.
+You'll need a Vulkan driver to run the editor ([MoltenVK on macOS](../engine/build_from_source.md#macos-development)) and [Go 1.27 or newer](https://go.dev/dl/) to build your game. If the editor won't launch, check the [platform prerequisites](../engine/build_from_source.md#prerequisites).
 
-You will then be loaded into the main editor window.
+## Create a project {#launching-the-editor}
 
-### Selecting an existing project
-Back on the project select window, there is a list of existing projects if you have previously opened any. By clicking on any of the labels with the project name you're interested in, it will immediately be opened. If that project no longer exists, you will get a warning, and the project will be removed from the list.
+1. In the project picker, choose **New project**.
+2. Enter `FirstGame` as the **Project name**. Under **Project folder**, browse to an empty folder. Kaiju puts the project files directly in that folder.
+3. Leave **Template** set to **No template** and click **Create project**.
 
-You will then be loaded into the main editor window.
+To reopen your project later, choose **Continue** or select it from the recent projects list. Use **Open folder...** to browse to a project that isn't listed.
 
-### Launch parameters
-The editor supports several command-line flags that can be passed when launching from a terminal.
+## Build your first stage
 
-| Flag                | Description                                                    |
-|---------------------|----------------------------------------------------------------|
-| `-newproject`       | Create a new blank project at the specified path               |
-| `-projectname`      | Name of the project to create (used with `-newproject`)        |
-| `-projecttemplate`  | Path to a template zip to use (used with `-newproject`)        |
-| `-generate`         | Run a generator, e.g. `pluginapi`                              |
-| `-record_pgo`       | Capture a `default.pgo` profile for this run                   |
+A **stage** is a scene in your game. Each object in the scene is an **entity**. In the [Stage workspace](../editor/stage.md), the **Hierarchy** lists the entities and **Details** shows the properties of the selected one.
 
-For example, to create a new project from the command line:
+1. Choose **Create → Cube (texturable)**. Kaiju selects the new **Cube** in the Hierarchy.
+2. In **Details → Transform**, set **Position** to `0, 0, 0`. Enter the values in the X, Y and Z fields from left to right.
+3. Set **Rotation** to `15, 30, 0` degrees so you can see three faces of the cube. Move the pointer over the viewport and press **F** to frame the selection.
+4. Choose **Create → Camera**. Set its **Position** to `0, 0, 4` and leave **Rotation** at `0, 0, 0`. Kaiju makes the first camera you create the main game camera.
+5. Press **Shift+V** over the viewport and choose **Pin preview 16:9**. The inset shows the cube from the game camera.
+
+Try changing the camera's **Position Z** from `4` to `3`. The cube should look larger in the preview. You can orbit the editor view with **Alt+left drag** to see how the camera and cube line up without changing the shot.
+
+## Save and run
+
+Choose **File → Save stage** (**Ctrl+S**) and name the stage `Main`. Then press **F5** or choose **File → Run current stage**. Kaiju builds the game and opens a separate window. Look for the same view of the cube you saw in the inset.
+
+The first stage you save becomes the game's **entry point**. When you have more than one stage, you can change it in [Settings → Project → Entry point stage](../editor/settings.md#general-settings).
+
+| Shortcut | What runs |
+| --- | --- |
+| **F5** | The stage open in the editor, in debug mode |
+| **Ctrl+F5** | The game from its entry point, in debug mode |
+| **Ctrl+Shift+F5** | The game from its entry point, in release mode |
+
+## Editor controls
+
+Use these defaults with the pointer over the Stage viewport. On macOS, use **Cmd** in place of **Ctrl**. You can change bindings in [Settings → Shortcuts](../editor/settings.md#shortcuts).
+
+| Control | Action |
+| --- | --- |
+| **F** | Frame the selected entity |
+| **Alt+left drag** / **Mouse wheel** | Orbit in 3D / zoom |
+| **Right mouse button + WASD** | Hold the button to look around and use the keys to fly in 3D |
+| **W**, **E**, **R** | Move, rotate or scale the selection |
+| **T** | Show all three transform tools together |
+| **X**, **Y**, **Z** | Constrain a drag to one axis |
+| **Ctrl+D** | Duplicate the selection |
+| **Ctrl+Z** / **Ctrl+Y** | Undo / redo |
+| **C**, **H**, **D** | Toggle Content, Hierarchy or Details |
+
+## Create a project from the command line {#launch-parameters}
+
+To skip the project picker, run these commands in PowerShell from the folder containing the Windows release. The first creates a new project in an empty folder. If you already created it, use just the second command with your project path.
+
+```powershell
+.\kaiju.exe -newproject="C:\Games\FirstGame" -projectname="FirstGame"
+.\kaiju.exe -openproject="C:\Games\FirstGame"
 ```
-kaiju -newproject /path/to/my/project -projectname "My Game"
-```
 
-Or to create a project from a template:
-```
-kaiju -newproject /path/to/my/project -projectname "My Game" -projecttemplate /path/to/template.zip
-```
+To start from a project template, add `-projecttemplate="C:\Games\Starter.zip"` to the first command. See [Choosing a project engine](../engine/project_engines.md) for more options.
 
-## Special terms
-**Stage** - A collection of entities that are to be loaded, others may call it a "map", "scene", "level", etc. Stages help you build out your map in "stages", they can be merged together at runtime. *The term "Stage" is also a throw-back to what we would call maps/levels for games in the 90s*
+## What to try next
 
-**Template** - A singular entity, it's transform, shader data, any entity data attached to it, and all of the child entities likewise. In other environments people would call these "prefabs" or "blueprints". When a template is updated, all usages of the template across the game are updated as well.
+- [Make the cube spin](../engine/gameplay_components.md) with a gameplay component and adjust its speed in **Details**.
+- [Import a model](../editor/content/workspace.md) and drag it from **Content** into the scene.
+- [Adjust the lighting](../editor/lighting/index.md) and compare the result in the camera preview.
 
-**Table of Contents** - A collection of content ids that are grouped together for easy referencing. You can use a friendly `string` name to access various content found in the table at runtime. This can help reduce the need to have `const` string ids to content in your game code.
+## Video tutorials
 
-## Editor Controls
-The primary editor window gives you access to all other editor windows. The main window is also the primary viewport for your game stage (level/map/scene).
+<iframe src="https://www.youtube.com/embed/videoseries?list=PLHjh1dPXJAPE" title="Kaiju Engine Tutorials" loading="lazy" style="width: 100%; aspect-ratio: 16 / 9; border: 0;" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 
-| Shortcut       | Description                                |
-|----------------|--------------------------------------------|
-| `Alt + LMB`    | Rotate viewport                            |
-| `MMB`	         | Pan viewport                               |
-| `Space + LMB`  | Pan viewport                               |
-| `Alt + RMB`    | Zoom viewport                              |
-| `Scroll`       | Zoom viewport                              |
-| `F`            | Focus the selection                        |
-| `G`            | Grab/move selection                        |
-| `R`            | Rotate selection                           |
-| `S`            | Scale selection                            |
-| `X`            | Locks transform mod to X axis              |
-| `Y`            | Locks transform mod to Y axis              |
-| `Z`            | Locks transform mod to Z axis              |
-| `C`            | Toggle content panel                       |
-| `H`            | Toggle hierarchy panel                     |
-| `D`            | Toggle details panel                       |
-| `Ctrl + S`     | Save the current stage                     |
-| `Ctrl + T`     | Create template from selected              |
-| `Ctrl + P`     | Parent selection [1](#note_1)              |
-| `F5`           | Build and run a debug build [2](#note_2)   |
-| `Ctrl + F5`    | Build and run a release build [3](#note_3) |
-
-### Notes
-<a id="note_1"></a>
-[1] Parenting selection will parent all selected entities to the last selected entity. If there is only 1 entity selected when parenting, then it will be removed from it's parent and moved to the root.
-
-<a id="note_2"></a>
-[2] If a stage is currently open, that stage will be automatically loaded into by the debug instance that runs.
-
-<a id="note_3"></a>
-[3] This will start from the main entry point of the game, it will not load the current stage.
+[Watch the Kaiju Engine Tutorials playlist on YouTube](https://www.youtube.com/playlist?list=PLHjh1dPXJAPE)
