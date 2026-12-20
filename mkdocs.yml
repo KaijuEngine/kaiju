@@ -32,6 +32,11 @@ nav:
       - Visual authoring and exploration: editor/material_exploration.md
       - Sculpting and masks: editor/material_sculpting.md
       - Shading: editor/shading.md
+    - Scripting workspace:
+      - Run Lua scripts: editor/scripting/index.md
+      - Preview and review changes: editor/scripting/preview.md
+      - Record Stage actions: editor/scripting/recording.md
+      - Use and create tools: editor/scripting/tools.md
     - Settings workspace:
       - Settings: editor/settings.md
     - Programming:

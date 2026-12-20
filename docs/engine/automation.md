@@ -106,7 +106,7 @@ Open the project in the editor, enable **Settings → Editor → MCP** and suppl
 & $kaiju eval 'kaiju.history.undo()' --attach
 ```
 
-For a direct local run, paste Lua in **Scripting** and choose **Run**. The workspace works with the listener disabled. Use **Preview** to keep edits separate from the active stage. The **Review** controls show the source, stage and changes. Record supported spawn actions in the Stage workspace and stop recording to get Lua with final transforms. Recording covers a subset of actions.
+To run Lua locally with the listener off, open the [Scripting workspace](../editor/scripting/index.md). Choose **Run** to apply Stage edits or [Preview](../editor/scripting/preview.md) to review them first. You can also [record Stage actions](../editor/scripting/recording.md) to generate Lua with the final object transforms.
 
 ## Choose a command
 

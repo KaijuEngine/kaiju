@@ -33,7 +33,7 @@ kaiju extension install block-row --project MyGame
 
 ### Save a recording
 
-Choose **Record** in Scripting, switch to Stage, spawn objects, then return and choose **Stop**. Review or edit the generated script. Choose **Save as Extension** and enter a unique tool name. Kaiju wraps the script in a tool, writes it to the global folder and refreshes the command palette. Use **Global folder** to edit its source, add parameters or run its smoke test. A recording that references project materials needs those assets in the target project.
+[Record Stage actions](scripting/recording.md) in Scripting, then choose **Save as Extension** and enter a unique tool name. Kaiju wraps the script in a tool, writes it to the global folder and refreshes the command palette. Use **Global folder** to edit its source, [add parameters](scripting/tools.md#create-a-tool-for-this-session) or run its smoke test. A recording that references project materials needs those assets in the target project.
 
 ### Share a project extension
 
