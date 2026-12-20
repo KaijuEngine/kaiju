@@ -55,7 +55,7 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 		PresentMode:      gpu_types.PresentModeToVulkan[presentMode],
 		Clipped:          vulkan_const.True,
 		OldSwapchain:     vk.Swapchain(oldSwapChain.Handle),
-		PreTransform:     vulkan_const.SurfaceTransformFlagBits(capabilities.CurrentTransform),
+		PreTransform:     swapChainPreTransform(capabilities),
 		ImageExtent: vk.Extent2D{
 			Width:  uint32(extent.Width()),
 			Height: uint32(extent.Height()),
@@ -102,6 +102,16 @@ func (g *GPUSwapChain) setupImpl(window RenderingContainer, inst *GPUApplication
 	}
 	g.Extent = extent
 	return nil
+}
+
+// Android draws in native window coordinates, including on devices whose
+// display panel is mounted sideways. Let the compositor rotate that image.
+func swapChainPreTransform(c gpu_types.SurfaceCapabilities) vulkan_const.SurfaceTransformFlagBits {
+	preferred := preTransform(gpu_types.SwapChainSupportDetails{Capabilities: c})
+	if preferred&c.SupportedTransforms.ToVulkan() != 0 {
+		return vulkan_const.SurfaceTransformFlagBits(preferred)
+	}
+	return vulkan_const.SurfaceTransformFlagBits(c.CurrentTransform.ToVulkan())
 }
 
 func (g *GPUSwapChain) setupImageViewsImpl(device *GPUDevice) error {

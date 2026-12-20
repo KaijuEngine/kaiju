@@ -128,13 +128,21 @@ func (g *GPUDevice) allocateInstanceStream(state *DrawInstanceViewState, frameBy
 	return nil
 }
 
+// Retained draws outlive their swap chain. Their sets are allocated for
+// the previous image count, which can grow when an Android device rotates.
+func (state *DrawInstanceViewState) missingDescriptorSlots(images int) bool {
+	return state.generatedSets && images > 0 &&
+		(images > len(state.descriptorSets) || !state.descriptorSets[images-1].IsValid())
+}
+
 func (g *GPUDevice) resizeBuffers(material *Material, group *DrawInstanceGroup, state *DrawInstanceViewState) error {
 	defer tracing.NewRegion("GPUDevice.resizeUniformBuffer").End()
 	currentCount := len(group.Instances)
 	if group.spriteBatch && !group.gpuSprites {
 		currentCount = group.spriteCapacity
 	}
-	if currentCount > 0 && group.instanceDescriptorLayoutChanged(material, state) {
+	if currentCount > 0 && (group.instanceDescriptorLayoutChanged(material, state) ||
+		state.missingDescriptorSlots(len(g.LogicalDevice.SwapChain.Images))) {
 		g.LogicalDevice.destroyGroupDescriptorSets(state)
 		state.instanceCapacity.Reset()
 	}
