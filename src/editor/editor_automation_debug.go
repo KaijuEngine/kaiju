@@ -10,8 +10,10 @@ import (
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/animation_workspace"
+	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
+	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/ui_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
@@ -120,6 +122,43 @@ func IntegrationToolEditor(host *engine.Host, root string, ext editor_plugin.Lua
 		ed.applyExtensions(extensionScan{})
 		cleanup()
 		sw.Shutdown()
+	}, nil
+}
+
+// IntegrationCloseEditor installs the normal close path in an isolated project.
+func IntegrationCloseEditor(host *engine.Host, root string) (*Editor, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	ed.logging.Initialize(host, host.LogStream)
+	ed.earlyLoadUI()
+	extra := []editor_workspace.Workspace{
+		new(animation_workspace.Workspace), new(vfx_workspace.Workspace),
+		new(material_workspace.Workspace), new(lighting_workspace.Workspace),
+		new(scripting_workspace.Workspace), new(settings_workspace.SettingsWorkspace),
+	}
+	ed.workspaceOrder = []string{stage_workspace.ID, ui_workspace.ID}
+	for _, w := range extra {
+		if err := w.Initialize(ed); err != nil {
+			cleanup()
+			return nil, nil, err
+		}
+		ed.activeWorkspaces[w.ID()] = w
+		ed.workspaceOrder = append(ed.workspaceOrder, w.ID())
+	}
+	ed.initializedWorkspaces = map[string]struct{}{}
+	for _, id := range ed.workspaceOrder {
+		ed.initializedWorkspaces[id] = struct{}{}
+	}
+	ed.rebuildMenuBarTabs()
+	host.Window.OnCloseRequest = ed.requestClose
+	return ed, func() {
+		host.Window.OnCloseRequest = nil
+		cleanup()
+		for _, w := range extra {
+			w.Shutdown()
+		}
 	}, nil
 }
 

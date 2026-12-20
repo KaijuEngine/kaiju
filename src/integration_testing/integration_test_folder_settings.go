@@ -89,6 +89,9 @@ func testFolderSettings(host *engine.Host) {
 	click(19, open)
 	host.RunAfterFrames(27, func() {
 		shot("open")
+		if len(w.UnsavedChanges()) != 0 {
+			fail("untouched folder settings should not block exit")
+		}
 		if !w.UiMan.IsUpdateDisabled() || el("folderHint").UI.IsActive() || !el("filterOptions").Children[0].HasClass("selected") {
 			fail("expected isolated dialog with Inherit selected")
 		}
@@ -118,6 +121,11 @@ func testFolderSettings(host *engine.Host) {
 	click(51, func() *document.Element { return el("addTag") })
 	host.RunAfterFrames(60, func() {
 		shot("tags")
+		resume := w.PrepareForClose()
+		if len(w.UnsavedChanges()) != 1 || modal.IsActive() {
+			fail("missing folder draft while checking for unsaved work")
+		}
+		resume()
 		if len(el("tags").Children) != 3 || !el("filterOptions").Children[2].HasClass("selected") || fs.Exists(db.ManifestPath(dir)) {
 			fail("expected unsaved draft with two tags and Nearest selected")
 		}
@@ -126,6 +134,9 @@ func testFolderSettings(host *engine.Host) {
 	click(62, func() *document.Element { return el("tags").Children[2].Children[1] })
 	click(70, func() *document.Element { return el("save") })
 	checkSaved := func() {
+		if len(w.UnsavedChanges()) != 0 {
+			fail("saved folder still listed")
+		}
 		m, err := db.ReadManifest(fs, dir)
 		must(err)
 		if w.UiMan.IsUpdateDisabled() || m.Files["tree.png"].ID != "tree" || m.Defaults.Filter != "Nearest" || len(m.Defaults.Tags) != 1 || !m.Defaults.Tags.Contains("forest") {

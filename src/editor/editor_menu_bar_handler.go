@@ -123,6 +123,10 @@ func (ed *Editor) saveForAction(done func(error)) {
 		done(nil)
 		return
 	}
+	ed.saveStageWithPrompt(done)
+}
+
+func (ed *Editor) saveStageWithPrompt(done func(error)) {
 	sm := ed.stageView.Manager()
 	if !sm.IsNew() {
 		done(ed.saveStage(""))

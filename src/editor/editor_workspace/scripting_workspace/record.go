@@ -50,7 +50,9 @@ func (r *recording) observe(event editor_action.Execution) {
 func vector(v matrix.Vec3) string { return fmt.Sprintf("vec3(%g, %g, %g)", v[0], v[1], v[2]) }
 
 func (r *recording) script(manager *editor_stage_manager.StageManager) string {
-	if r.stageID != manager.StageId() {
+	// A recording started on an untitled stage must remain available if
+	// Save All names the stage and a later save prompt is canceled.
+	if r.stageID != "" && r.stageID != manager.StageId() {
 		return ""
 	}
 	var b strings.Builder
@@ -160,6 +162,7 @@ func (w *Workspace) writeRecording(name string) {
 			if reload, ok := w.editor.(interface{ ReloadLuaExtensions() }); ok {
 				reload.ReloadLuaExtensions()
 			}
+			w.markScriptSaved(script)
 			w.status("Extension saved")
 			w.result.SetTextWithoutEvent(fmt.Sprintf("Search for Lua / %s in the command palette.\n%s", ext.Name, ext.Path))
 		})

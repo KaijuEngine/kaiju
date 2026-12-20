@@ -8,6 +8,7 @@ package settings_workspace
 
 import (
 	"log/slog"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -70,6 +71,8 @@ type SettingsWorkspace struct {
 	shortcutCapture     *shortcutCaptureState
 	isSettingKeybinding bool
 	inputs              inputEditor
+	projectBeforeEdit   []inspectorGroup
+	editorBeforeEdit    []inspectorGroup
 }
 
 // workspaceRowData is the per-row data the Workspaces panel template loops over.
@@ -110,7 +113,9 @@ func (w *SettingsWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterf
 		for i := range ids {
 			if ids[i] == w.projectSettings.EntryPointStage {
 				w.projectSettings.EntryPointStage = ""
-				w.projectSettings.Save(w.editor.Project().FileSystem())
+				if err := w.projectSettings.Save(w.editor.Project().FileSystem()); err == nil {
+					w.projectBeforeEdit = nil
+				}
 				w.RequestReload()
 			}
 		}
@@ -157,22 +162,67 @@ func (w *SettingsWorkspace) Close() {
 	w.tooltips.Hide()
 	w.maskSecrets()
 	w.CommonClose()
+	if err := w.saveProjectSettings(); err != nil {
+		slog.Error("Saving project settings", "error", err)
+	}
+	w.editor.UpdateSettings()
+}
+
+func (w *SettingsWorkspace) saveProjectSettings() error {
 	s := w.projectSettings.VirtualizedGeometry.Normalized()
 	if s != w.projectSettings.VirtualizedGeometry {
 		w.projectSettings.VirtualizedGeometry = s
 		w.RequestReload()
 	}
 	if err := w.projectSettings.Save(w.editor.ProjectFileSystem()); err != nil {
-		slog.Error("Saving project settings", "error", err)
-	} else if w.geometryOnOpen != s {
+		return err
+	}
+	w.projectBeforeEdit = nil
+	if w.geometryOnOpen != s {
 		w.Host.MeshCache().SetGeometrySettings(s)
 		if w.geometryOnOpen.Enabled != s.Enabled || w.geometryOnOpen.MinimumTriangles != s.MinimumTriangles {
 			if err := editor_workspace.RebuildVirtualizedGeometry(w.editor, ""); err != nil {
-				slog.Error("Rebuilding Virtualized Geometry", "error", err)
+				return err
 			}
 		}
 	}
-	w.editor.UpdateSettings()
+	w.geometryOnOpen = s
+	return nil
+}
+
+// Ordinary inspector fields are persisted when switching away from Settings.
+// A window close while this tab is active bypasses that lifecycle event.
+func (w *SettingsWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	var items []editor_workspace.PendingChange
+	if w.projectBeforeEdit != nil && !reflect.DeepEqual(w.projectBeforeEdit, projectGroups(w.projectSettings)) {
+		items = append(items, editor_workspace.PendingChange{Name: "Project settings", Save: func(done func(error)) {
+			done(w.saveProjectSettings())
+		}})
+	}
+	if w.editorBeforeEdit != nil && !reflect.DeepEqual(w.editorBeforeEdit, editorGroups(w.editorSettings)) {
+		items = append(items, editor_workspace.PendingChange{Name: "Editor preferences", Save: func(done func(error)) {
+			done(w.saveEditorSettings())
+		}})
+	}
+	if w.inputs.dirty {
+		cfg, err := w.inputs.config()
+		if err != nil || !reflect.DeepEqual(cfg, w.inputs.saved) {
+			items = append(items, editor_workspace.PendingChange{Name: "Input actions", Save: func(done func(error)) {
+				done(w.saveInputMap())
+			}})
+		}
+	}
+	return items
+}
+
+func (w *SettingsWorkspace) EditorSettingsSaved() { w.editorBeforeEdit = nil }
+
+func (w *SettingsWorkspace) saveEditorSettings() error {
+	err := w.editorSettings.Save()
+	if err == nil {
+		w.EditorSettingsSaved()
+	}
+	return err
 }
 
 func (w *SettingsWorkspace) Hotkeys() []common_workspace.HotKey {
@@ -231,7 +281,7 @@ func (w *SettingsWorkspace) moveWorkspaceDown(e *document.Element) {
 // reorder buttons feel responsive. Toggle handlers pass false because the
 // checkbox already updated the checkbox state visually.
 func (w *SettingsWorkspace) applyWorkspaceChanges(reloadUI bool) {
-	if err := w.editorSettings.Save(); err != nil {
+	if err := w.saveEditorSettings(); err != nil {
 		slog.Error("failed to persist workspace settings", "error", err)
 	}
 	if c, ok := w.editor.(editorWorkspaceController); ok {
@@ -258,11 +308,17 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 	if strings.HasPrefix(path, "MCP.") {
 		w.mcpValueChanged(e)
 	} else if e.Attribute("data-page") == "project" {
+		if w.projectBeforeEdit == nil {
+			w.projectBeforeEdit = projectGroups(w.projectSettings)
+		}
 		common_workspace.SetObjectValueFromUI(w.projectSettings, e)
 		if path == "Name" && w.page == "project" && w.element("settingsSearch").UI.ToInput().Text() == "" {
 			w.element("scope").InnerLabel().SetText(w.projectSettings.Name)
 		}
 	} else {
+		if w.editorBeforeEdit == nil {
+			w.editorBeforeEdit = editorGroups(w.editorSettings)
+		}
 		common_workspace.SetObjectValueFromUI(w.editorSettings, e)
 		switch path {
 		case "EditorCamera.ViewDistance":

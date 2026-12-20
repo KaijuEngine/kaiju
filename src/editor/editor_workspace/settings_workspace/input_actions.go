@@ -15,6 +15,7 @@ import (
 // Fields stay as text until Save so incomplete numbers survive switching
 // actions, switching workspaces and rebuilding the settings document.
 type inputEditor struct {
+	saved           hid.ActionConfig
 	actions         []actionFields
 	action, binding int
 	revision        string
@@ -39,7 +40,7 @@ func (b bindingFields) label() string {
 }
 
 func inputFields(config hid.ActionConfig, revision string) inputEditor {
-	d := inputEditor{revision: revision}
+	d := inputEditor{revision: revision, saved: config}
 	for _, a := range config {
 		row := actionFields{name: a.Name, delay: fmt.Sprint(a.RepeatDelay), interval: fmt.Sprint(a.RepeatInterval)}
 		for _, b := range a.Bindings {
@@ -220,6 +221,22 @@ func (w *SettingsWorkspace) inputChanged(*document.Element) {
 	w.inputStatus("Unsaved changes. Save to apply on the next game build.")
 }
 
+func (w *SettingsWorkspace) saveInputMap() error {
+	d := &w.inputs
+	cfg, err := d.config()
+	if err != nil {
+		return err
+	}
+	rev, err := pfs.SaveInputActions(w.editor.ProjectFileSystem(), cfg, d.revision)
+	if err != nil {
+		return err
+	}
+	d.revision, d.dirty, d.saved = rev, false, cfg
+	w.showInputMap()
+	w.inputStatus("Saved. Rebuild the game to use these actions.")
+	return nil
+}
+
 func (w *SettingsWorkspace) editInputMap(e *document.Element) {
 	d := &w.inputs
 	id := e.Attribute("id")
@@ -229,19 +246,9 @@ func (w *SettingsWorkspace) editInputMap(e *document.Element) {
 		w.loadInputMap(true)
 		return
 	case "saveInputMap":
-		cfg, err := d.config()
-		if err != nil {
+		if err := w.saveInputMap(); err != nil {
 			w.inputStatus(err.Error())
-			return
 		}
-		rev, err := pfs.SaveInputActions(w.editor.ProjectFileSystem(), cfg, d.revision)
-		if err != nil {
-			w.inputStatus(err.Error())
-			return
-		}
-		d.revision, d.dirty = rev, false
-		w.showInputMap()
-		w.inputStatus("Saved. Rebuild the game to use these actions.")
 		return
 	case "newInputAction":
 		d.action, d.binding = len(d.actions), 0

@@ -55,7 +55,7 @@ func (w *Window) poll() {
 func (w *Window) processWin32Event(e win32.Event) {
 	switch e.Kind {
 	case win32.Close:
-		w.isClosed = true
+		w.RequestClose()
 	case win32.Focus:
 		w.becameActive()
 	case win32.Blur:

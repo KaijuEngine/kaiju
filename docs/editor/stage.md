@@ -17,6 +17,22 @@ The Stage Workspace consists of several integrated panels and tools that work to
 - **Transform Tools**: Gizmos for moving, rotating, and scaling entities
 - **Camera Controls**: Navigation tools for viewing the scene from different angles
 
+## Closing the editor
+
+The window close button, Alt+F4 and **Close Editor** in the Kaiju logo menu
+check for unsaved work across tabs. If everything is saved, the editor closes
+immediately. Otherwise, the warning lists the affected workspaces and names
+the documents when available.
+
+- **Cancel** or Escape returns to editing with your changes intact.
+- **Discard and Close** exits without saving the listed edits.
+- **Save All and Close** saves each item and waits for background saves to
+  finish. A new Stage needs a name. A [Lua draft](scripting/index.md) needs
+  a file location.
+
+If you cancel a save or a save fails, the editor stays open. Completed saves
+remain on disk. Try closing again to see which edits still need attention.
+
 ## Stage View
 The Stage View is the heart of the Stage Workspace, displaying your scene in either 3D or 2D mode. You can toggle between camera modes using the dimension toggle button.
 

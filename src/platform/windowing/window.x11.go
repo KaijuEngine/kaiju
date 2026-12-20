@@ -517,7 +517,7 @@ func (w *Window) poll() {
 			}
 		case 33:
 			if e[5] == s.wmProtocols && e[7] == s.wmDelete {
-				w.isClosed = true
+				w.RequestClose()
 			}
 		}
 	}

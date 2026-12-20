@@ -198,7 +198,7 @@ func (w *UIWorkspace) Shutdown() {
 	*w = UIWorkspace{}
 }
 func (w *UIWorkspace) Hotkeys() []common_workspace.HotKey {
-	return []common_workspace.HotKey{{Ctrl: true, Keys: []hid.KeyboardKey{hid.KeyboardKeyS}, Call: w.save}}
+	return []common_workspace.HotKey{{Ctrl: true, Keys: []hid.KeyboardKey{hid.KeyboardKeyS}, Call: func() { w.save() }}}
 }
 func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
 	if s := w.draft; s != nil && (s.ID() == c.From || len(c.Affected) > 0) {
@@ -372,22 +372,35 @@ func (w *UIWorkspace) syncSource() (*kui.Result, error) {
 	w.refreshStudio()
 	return compiled, nil
 }
-func (w *UIWorkspace) save() {
+func (w *UIWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if !w.unsaved() {
+		return nil
+	}
+	name := w.input("path")
+	if w.sc.pending {
+		name += " (including scenarios)"
+	}
+	return []editor_workspace.PendingChange{{Name: name, Save: func(done func(error)) {
+		done(w.save())
+	}}}
+}
+
+func (w *UIWorkspace) save() error {
 	_, err := w.syncSource()
 	if err != nil {
 		w.previewError(err.Error())
-		return
+		return err
 	}
 	s := w.draft
 	if err = w.validateComponentSave(s); err != nil {
 		w.status(err.Error())
-		return
+		return err
 	}
 	fresh := s.ID() == ""
 	id, err := s.Save(w.project(), s.Revision())
 	if err != nil {
 		w.status(err.Error())
-		return
+		return err
 	}
 	if fresh {
 		w.ed.Events().OnContentAdded.Execute([]string{id})
@@ -397,13 +410,15 @@ func (w *UIWorkspace) save() {
 	w.updateTitle()
 	if w.sc.pending {
 		if err := w.persistSuite(w.sc.suite, w.sc.name); err != nil {
-			w.status("Screen saved. Retry Save to retain scenarios. " + err.Error())
-			return
+			err = fmt.Errorf("Screen saved. Retry Save to retain scenarios. %w", err)
+			w.status(err.Error())
+			return err
 		}
 	} else if fresh && w.sc.open {
 		w.reloadSuite()
 	}
 	w.status("Saved " + s.Path())
+	return nil
 }
 func (w *UIWorkspace) travel(redo bool) {
 	if w.draft == nil {

@@ -38,6 +38,7 @@ type Workspace struct {
 	cursor                  int
 	draft                   string
 	draftRecorded           bool
+	savedScripts            map[string]bool
 	recording               *recording
 	recorded                bool
 	variations              []variation

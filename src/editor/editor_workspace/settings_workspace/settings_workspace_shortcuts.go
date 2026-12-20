@@ -473,7 +473,7 @@ func (w *SettingsWorkspace) validateShortcutBindings(bindings []editor_action.Ac
 }
 
 func (w *SettingsWorkspace) persistShortcutSettings() {
-	if err := w.editorSettings.Save(); err != nil {
+	if err := w.saveEditorSettings(); err != nil {
 		slog.Error("failed to persist keyboard shortcut settings", "error", err)
 	}
 }

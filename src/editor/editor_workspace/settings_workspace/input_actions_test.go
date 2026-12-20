@@ -4,8 +4,30 @@ import (
 	"reflect"
 	"testing"
 
+	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/platform/hid"
 )
+
+func TestPendingSettingsAndReverts(t *testing.T) {
+	w := SettingsWorkspace{editorSettings: &editor_settings.Settings{}, projectSettings: &project.Settings{}}
+	w.projectBeforeEdit = projectGroups(w.projectSettings)
+	w.editorBeforeEdit = editorGroups(w.editorSettings)
+	w.inputs = inputFields(hid.ActionConfig{{Name: "Jump", Bindings: []hid.Binding{{Key: "Space"}}}}, "revision")
+	w.inputs.dirty = true
+	w.inputs.actions[0].delay = "-"
+	w.projectSettings.Name = "Forest"
+	w.editorSettings.ShowGrid = true
+	if changes := w.UnsavedChanges(); len(changes) != 3 {
+		t.Fatalf("expected project, editor and invalid input draft, got %v", changes)
+	}
+	w.inputs.actions[0].delay = "0"
+	w.projectSettings.Name = ""
+	w.editorSettings.ShowGrid = false
+	if changes := w.UnsavedChanges(); len(changes) != 0 {
+		t.Fatalf("reverted fields still listed: %v", changes)
+	}
+}
 
 func TestInputActionDraft(t *testing.T) {
 	want := hid.ActionConfig{

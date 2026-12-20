@@ -82,6 +82,15 @@ func (w *CommonWorkspace) IsFocusedOnInput() bool {
 	return w.UiMan.Group.IsFocusedOnInput()
 }
 
+// PrepareForClose commits the last edit through the normal blur handlers.
+// A workspace with a nested dialog can return a function to resume it.
+func (w *CommonWorkspace) PrepareForClose() func() {
+	if w.UiMan.Group.IsFocusedOnInput() {
+		w.UiMan.Group.ClearFocus()
+	}
+	return nil
+}
+
 // TypeIcon returns the Material Icons glyph shared by Content, the Stage shelf and the asset selector.
 func TypeIcon(name string) string {
 	switch name {

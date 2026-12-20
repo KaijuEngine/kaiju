@@ -7,6 +7,10 @@
 	<style>
 		body { z-index: 100; }
 		.modal { width: 460px; }
+		.modal.exit { width: 520px; }
+		.exit .modalFields { max-height: calc(94vh - 86px); }
+		.pendingItem { width: 100%; margin: 6px 0 0 0; padding: 6px 8px; background-color: var(--header); overflow-wrap: anywhere; white-space: normal; }
+		.exit button:focus-visible { border-color: var(--hot); }
 		.modalHeader { height: auto; min-height: var(--bar); padding: 4px 10px; }
 		.modalTitle { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
 		.modalFields { max-height: 55vh; }
@@ -15,18 +19,24 @@
 </head>
 <body>
 	<div class="backdrop"></div>
-	<div class="modal">
+	<div class="modal{{if .OnDiscard}} exit{{end}}">
 		<div class="edPanelTitle modalHeader">
 			<h1 class="modalTitle">{{.Title}}</h1>
 			<button class="icon modalClose" onclick="cancel" title="Close">&#xE5CD;</button>
 		</div>
 		<div class="modalFields">
 			<p class="modalDescription">{{.Description}}</p>
+			{{range .Items}}
+			<div class="pendingItem">{{.}}</div>
+			{{end}}
 		</div>
 		<div class="modalFooter">
-			<button class="modalButton cancel{{if not .OnConfirm}} primary{{end}}" onclick="cancel">{{.CancelText}}</button>
+			<button id="cancel" class="modalButton cancel{{if not .OnConfirm}} primary{{end}}" onclick="cancel">{{.CancelText}}</button>
+			{{if .OnDiscard}}
+			<button id="discard" class="modalButton" onclick="discard">{{.DiscardText}}</button>
+			{{end}}
 			{{if .OnConfirm}}
-			<button class="modalButton primary confirm" onclick="confirm">{{.ConfirmText}}</button>
+			<button id="confirm" class="modalButton primary confirm" onclick="confirm">{{.ConfirmText}}</button>
 			{{end}}
 		</div>
 	</div>

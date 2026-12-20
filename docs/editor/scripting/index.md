@@ -65,7 +65,10 @@ even with the listener off.
 Use **Previous** and **Next** beside **Lua** to browse up to 32 history
 entries. Go forward past the newest entry to get back to the draft you
 left. Browsing leaves the stage alone. Use **Copy** on this toolbar to
-keep the script in a `.lua` file before closing the project.
+keep a copy while you work. When you [close the editor](../stage.md#closing-the-editor),
+**Save All and Close** asks where to save an edited draft or recording as a
+`.lua` file. To install a recording as a command across projects, choose
+[Save as Extension](recording.md#save-the-recording-as-a-command) instead.
 
 Choose **Cancel** to request a stop during execution. If the status reads
 **Stopped**, check Output for the error. A Lua error discards pending Stage

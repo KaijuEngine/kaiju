@@ -52,3 +52,17 @@ type Workspace interface {
 	Update(deltaTime float64)
 	IsFocusedOnInput() bool
 }
+
+// PendingChange describes one independently saved item. Save must call done
+// once on the editor thread, after the write finishes (including async work).
+// Report context.Canceled when the user cancels a naming or file prompt.
+type PendingChange struct {
+	Name string
+	Save func(done func(error))
+}
+
+// UnsavedWorkspace is optional so plugins without documents need no changes.
+// The editor queries initialized workspaces even when their tabs are hidden.
+type UnsavedWorkspace interface {
+	UnsavedChanges() []PendingChange
+}

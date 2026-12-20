@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/systems/animation"
 )
@@ -21,6 +22,15 @@ func (w *Workspace) stageDocument() *authoring.Document {
 }
 
 func (w *Workspace) Dirty() bool { return w.model != nil && w.model.Dirty() }
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if !w.Dirty() {
+		return nil
+	}
+	return []editor_workspace.PendingChange{{Name: w.model.Clip().Name, Save: func(done func(error)) {
+		done(w.Save(false))
+	}}}
+}
 
 func (w *Workspace) confirmReplace(apply func()) {
 	if !w.Dirty() {

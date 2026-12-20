@@ -72,6 +72,7 @@ func ApplyContentGuidChange(ed WorkspaceEditorInterface, c project.ContentGuidCh
 		// reintroduce them into a subsequently saved stage.
 		ed.History().Clear()
 		ed.History().SetSavePosition()
+		ed.StageView().Manager().MarkContentSaved()
 	}
 	for _, w := range ed.Workspaces() {
 		if listener, ok := w.(interface {

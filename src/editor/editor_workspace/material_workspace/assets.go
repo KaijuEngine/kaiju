@@ -12,6 +12,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/systems/crashreport"
@@ -173,6 +174,22 @@ func (w *Workspace) read(id string) ([]byte, error) {
 	return fs.ReadFile(path)
 }
 
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if !w.dirty && w.cancelSave == nil {
+		return nil
+	}
+	return []editor_workspace.PendingChange{{Name: w.state.Doc.Name, Save: func(done func(error)) {
+		// Join an existing build instead of racing it with another publish.
+		if w.cancelSave == nil {
+			if err := w.Save(false); err != nil {
+				done(err)
+				return
+			}
+		}
+		w.saveDone = done
+	}}}
+}
+
 // Save publishes a single atomic source + runtime package. The immutable
 // snapshot can be compiled without blocking the inspector or holding a lock.
 func (w *Workspace) Save(asCopy bool) error {
@@ -213,6 +230,10 @@ func (w *Workspace) Save(asCopy bool) error {
 			}
 			w.report(err)
 			w.header()
+			if done := w.saveDone; done != nil {
+				w.saveDone = nil
+				done(err)
+			}
 		})
 	}()
 	return nil

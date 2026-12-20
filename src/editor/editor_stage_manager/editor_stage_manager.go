@@ -7,6 +7,7 @@
 package editor_stage_manager
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -51,6 +52,7 @@ type StageManager struct {
 	OnTransformsChanged   events.Event // Discrete edits, including undo and redo.
 	stageId               string
 	stageName             string
+	savedContent          [sha256.Size]byte
 	host                  *engine.Host
 	editorUI              EditorUserInterface
 	history               *memento.History
@@ -94,6 +96,7 @@ func (m *StageManager) NewStage() {
 	m.stageLoadErr = nil
 	m.history.Clear()
 	m.stageId = ""
+	m.savedContent = [sha256.Size]byte{}
 }
 
 func (m *StageManager) StageName() string {
@@ -553,7 +556,17 @@ func (m *StageManager) entityToDescription(parent *StageEntity) stages.EntityDes
 }
 
 func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
+	return h.description(parent, false)
+}
+
+func (h stageHierarchy) description(parent *StageEntity, compare bool) stages.EntityDescription {
 	desc := &parent.StageData.Description
+	if compare {
+		// A close check must not replace live descriptions or include
+		// runtime pointers that aren't part of the saved document.
+		snapshot := *desc
+		desc = &snapshot
+	}
 	desc.Name = parent.Name()
 	desc.Locked = parent.IsLocked()
 	desc.Position = parent.Transform.Position()
@@ -585,12 +598,43 @@ func (h stageHierarchy) describe(parent *StageEntity) stages.EntityDescription {
 			db.Fields[field.Name] = d.FieldValue(field.Idx)
 		}
 		desc.DataBinding = append(desc.DataBinding, db)
-		desc.RawDataBinding = append(desc.RawDataBinding, d.BoundData)
+		if !compare {
+			desc.RawDataBinding = append(desc.RawDataBinding, d.BoundData)
+		}
 	}
 	for _, e := range h[&parent.Entity] {
-		desc.Children = append(desc.Children, h.describe(e))
+		desc.Children = append(desc.Children, h.description(e, compare))
 	}
 	return *desc
+}
+
+// Compare authored data directly. Undo positions include navigation and
+// selection, and ToMinimized assigns resource indices in map iteration order.
+func (m *StageManager) contentDigest() ([sha256.Size]byte, error) {
+	h := m.hierarchy()
+	if len(h[nil]) == 0 {
+		return [sha256.Size]byte{}, nil
+	}
+	hash := sha256.New()
+	enc := json.NewEncoder(hash)
+	for _, root := range h[nil] {
+		if err := enc.Encode(h.description(root, true)); err != nil {
+			return [sha256.Size]byte{}, err
+		}
+	}
+	return [sha256.Size]byte(hash.Sum(nil)), nil
+}
+
+func (m *StageManager) MarkContentSaved() {
+	m.savedContent, _ = m.contentDigest()
+}
+
+func (m *StageManager) HasUnsavedContent() bool {
+	if m.CheckStageReady() != nil {
+		return false // The initial import is still read-only.
+	}
+	current, err := m.contentDigest()
+	return err != nil || current != m.savedContent
 }
 
 func (m *StageManager) toStage() stages.Stage {
@@ -618,6 +662,7 @@ func (m *StageManager) SaveStage(cache *content_database.Cache, fs *project_file
 		return err
 	}
 	slog.Info("Stage saved successfully")
+	m.MarkContentSaved()
 	return nil
 }
 
@@ -662,6 +707,9 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	}
 	m.stageId = id
 	m.stageName = cc.Config.Name
+	if m.bindingLoad == nil {
+		m.MarkContentSaved()
+	}
 	return nil
 }
 

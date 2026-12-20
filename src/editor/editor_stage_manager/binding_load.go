@@ -90,6 +90,7 @@ func (l *BindingLoad) Step(attach func(*StageEntity, *entity_data_binding.Entity
 		if l.next == len(l.work) {
 			if l.published {
 				l.manager.bindingLoad = nil
+				l.manager.MarkContentSaved()
 				return true
 			}
 			// Publish as one main-thread operation, without a yield or a callback.

@@ -36,6 +36,9 @@ var (
 )
 
 type Window struct {
+	// OnCloseRequest lets the application defer a normal user exit. It is
+	// responsible for closing the host if it accepts the request.
+	OnCloseRequest        func()
 	cssCursors            map[string]uintptr
 	lookupId              uint64
 	nativeSurfaceRevision uint64
@@ -227,6 +230,14 @@ func (w *Window) ToLocalPosition(x, y int) (int, int) {
 
 func (w *Window) PlatformWindow() unsafe.Pointer   { return w.cHandle() }
 func (w *Window) PlatformInstance() unsafe.Pointer { return w.cInstance() }
+
+func (w *Window) RequestClose() {
+	if w.OnCloseRequest != nil {
+		w.OnCloseRequest()
+		return
+	}
+	w.isClosed = true
+}
 
 func (w *Window) IsClosed() bool  { return w.isClosed }
 func (w *Window) IsCrashed() bool { return w.isCrashed }
@@ -822,7 +833,7 @@ func (w *Window) processWindowActivityEvent(evt *WindowActivityEvent) {
 	case windowEventActivityTypeMaximize:
 		// TODO:  Not implemented yet
 	case windowEventActivityTypeClose:
-		w.isClosed = true
+		w.RequestClose()
 	case windowEventActivityTypeFocus:
 		w.becameActive()
 	case windowEventActivityTypeBlur:

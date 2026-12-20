@@ -2,6 +2,7 @@ package content_workspace
 
 import (
 	"log/slog"
+	"maps"
 	"strings"
 
 	"kaijuengine.com/editor/editor_workspace"
@@ -17,6 +18,7 @@ type folderSettingsDialog struct {
 	workspace       *ContentWorkspace
 	dir             string
 	draft           db.FolderDefaults
+	saved           db.FolderDefaults
 	geometryChanged bool
 	manager         ui.Manager
 	doc             *document.Document
@@ -34,7 +36,8 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 		slog.Error("reading folder settings", "error", err)
 		return
 	}
-	d := &folderSettingsDialog{workspace: w, dir: dir, draft: m.Defaults}
+	d := &folderSettingsDialog{workspace: w, dir: dir, draft: m.Defaults, saved: m.Defaults}
+	d.draft.Tags = maps.Clone(d.saved.Tags)
 	d.manager.Init(w.Host)
 	d.doc, err = markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/folder_settings.go.html",
 		struct{ Path string }{dir}, map[string]func(*document.Element){
@@ -42,7 +45,7 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 			"selectGeometry": d.selectGeometry,
 			"addTag":         d.addTag,
 			"removeTag":      d.removeTag,
-			"save":           d.save,
+			"save":           func(*document.Element) { d.save() },
 			"cancel":         d.close,
 		})
 	if err != nil {
@@ -57,7 +60,7 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 	d.updateOptions("geometry", d.draft.VirtualizedGeometry)
 	d.showTags()
 	d.key = w.Host.Window.Keyboard.AddKeyCallback(func(key int, state hid.KeyState) {
-		if key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) {
+		if d.doc.IsActive() && key == hid.KeyboardKeyEscape && (state == hid.KeyStateDown || state == hid.KeyStatePressedAndReleased) {
 			w.Host.RunNextFrame(func() { d.close(nil) })
 		}
 	})
@@ -135,14 +138,39 @@ func (d *folderSettingsDialog) removeTag(e *document.Element) {
 	d.showTags()
 }
 
-func (d *folderSettingsDialog) save(*document.Element) {
+func (w *ContentWorkspace) PrepareForClose() func() {
+	if d := w.settings; d != nil {
+		// The folder dialog owns a separate keyboard listener and manager.
+		// Escape in the exit warning must not discard this draft.
+		d.doc.Deactivate()
+		return func() {
+			if w.settings == d {
+				d.doc.Activate()
+			}
+		}
+	}
+	return w.CommonWorkspace.PrepareForClose()
+}
+
+func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
+	d := w.settings
+	if d == nil || d.draft.Filter == d.saved.Filter && d.draft.VirtualizedGeometry == d.saved.VirtualizedGeometry &&
+		maps.Equal(d.draft.Tags, d.saved.Tags) && strings.TrimSpace(d.el("tagInput").UI.ToInput().Text()) == "" {
+		return nil
+	}
+	return []editor_workspace.PendingChange{{Name: "Folder settings: " + d.dir, Save: func(done func(error)) {
+		done(d.save())
+	}}}
+}
+
+func (d *folderSettingsDialog) save() error {
 	d.takeTag()
 	if err := d.writeDefaults(); err != nil {
 		slog.Error("saving folder settings", "path", d.dir, "error", err)
 		d.showTags()
 		d.el("saveError").InnerLabel().SetText("Couldn’t save settings. Check the folder and try again.")
 		d.el("saveError").UI.Show()
-		return
+		return err
 	}
 	// Discovery also writes manifests. Release the manifest lock first.
 	if d.geometryChanged {
@@ -151,7 +179,7 @@ func (d *folderSettingsDialog) save(*document.Element) {
 			slog.Error("rebuilding folder geometry", "path", d.dir, "error", err)
 			d.el("saveError").InnerLabel().SetText("Settings saved. Mesh rebuild failed. See the editor log.")
 			d.el("saveError").UI.Show()
-			return
+			return err
 		}
 		if len(w.selectedContent) == 1 {
 			if cc, err := w.cache.Read(w.contentEntryId(w.selectedContent[0])); err == nil {
@@ -161,6 +189,7 @@ func (d *folderSettingsDialog) save(*document.Element) {
 		}
 	}
 	d.close(nil)
+	return nil
 }
 
 func (d *folderSettingsDialog) writeDefaults() error {

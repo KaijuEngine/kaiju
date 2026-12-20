@@ -690,7 +690,7 @@ func (b *MenuBar) clickCreatePluginProject(*document.Element) {
 func (b *MenuBar) clickCloseEditor(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickCloseEditor").End()
 	b.hidePopups()
-	b.uiMan.Host.Close()
+	b.uiMan.Host.Window.RequestClose()
 }
 
 func (b *MenuBar) clickToggleGrid(e *document.Element) {

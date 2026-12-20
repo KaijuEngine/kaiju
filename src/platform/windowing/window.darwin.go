@@ -119,7 +119,7 @@ func (w *Window) poll() {
 		}
 		switch e.kind {
 		case cocoaClose:
-			w.isClosed = true
+			w.RequestClose()
 		case cocoaDrop:
 			w.deliverDrop(e)
 		case 1, 2, 3, 4, 25, 26:

@@ -3,7 +3,9 @@ package lighting_workspace
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"reflect"
 	"runtime"
 	"slices"
 	"strconv"
@@ -406,25 +408,39 @@ func (w *Workspace) restore(from, to *[]lighting.Config) {
 	w.refresh()
 	w.status("Review and save to apply")
 }
-func (w *Workspace) save() {
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if !w.invalid && reflect.DeepEqual(w.Host.LightingProfiles, w.ed.StageView().SavedLighting) {
+		return nil
+	}
+	return []editor_workspace.PendingChange{{Save: func(done func(error)) {
+		// Automation can change lighting while this workspace is inactive.
+		w.base, w.config = w.ed.StageView().SavedLighting, w.Host.LightingProfiles
+		done(w.save())
+	}}}
+}
+
+func (w *Workspace) save() error {
 	if w.invalid {
-		w.status("Fix the invalid value before saving.")
-		return
+		const message = "Fix the invalid value before saving."
+		w.status(message)
+		return errors.New(message)
 	}
 	d := authoring.Document{Files: w.ed.ProjectFileSystem()}
 	if err := d.SaveLighting(w.base, w.config); err != nil {
 		w.status(err.Error())
-		return
+		return err
 	}
 	w.base = w.config
 	w.ed.StageView().SavedLighting = w.config
 	w.Host.LightingProfiles = w.config
 	w.ed.ContentPreviewer().LightingSaved()
 	if err := w.ed.Project().PackageDebug(); err != nil {
-		w.status("Saved lighting, debug assets are stale: " + err.Error())
-		return
+		err = fmt.Errorf("Saved lighting, debug assets are stale: %w", err)
+		w.status(err.Error())
+		return err
 	}
 	w.status("Saved game lighting")
+	return nil
 }
 func (w *Workspace) Update(dt float64) {
 	if w.IsBlurred || w.UiMan.IsUpdateDisabled() {

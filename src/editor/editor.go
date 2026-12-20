@@ -46,7 +46,7 @@ import (
 	_ "kaijuengine.com/editor/editor_workspace/content_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/material_workspace"
-	_ "kaijuengine.com/editor/editor_workspace/settings_workspace"
+	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/ui_workspace"
 	_ "kaijuengine.com/editor/editor_workspace/vfx_workspace"
@@ -61,6 +61,8 @@ import (
 // will supply interface functions that are needed to the systems that it holds
 // internally.
 type Editor struct {
+	closePending          bool
+	resumeAfterClose      func()
 	projectSelected       bool
 	opening               *openingStage
 	contentScan           contentScan
@@ -200,6 +202,9 @@ func (ed *Editor) UpdateSettings() {
 		slog.Error("failed to save the editor settings", "error", err)
 		return
 	}
+	if w, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
+		w.EditorSettingsSaved()
+	}
 }
 
 func (ed *Editor) queryAndCachePowerStatus() platformPower.Status {
@@ -303,6 +308,7 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 }
 
 func (ed *Editor) finishProjectLoad(blank bool) {
+	ed.host.Window.OnCloseRequest = ed.requestClose
 	ed.setupWindowActivity()
 	ed.watchLuaExtensions()
 	ed.connectFileDropRouter()

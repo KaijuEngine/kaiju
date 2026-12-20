@@ -41,6 +41,7 @@ type Workspace struct {
 	original                                    []byte
 	stale                                       map[string]bool
 	cancelSave                                  context.CancelFunc
+	saveDone                                    func(error)
 	active, dirty, rebuild, repalette, expanded bool
 	graph                                       graphView
 	preview                                     studioPreview

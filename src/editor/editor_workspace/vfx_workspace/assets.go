@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/editor/authoring/vfxdoc"
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_overlay/content_selector"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui"
@@ -161,6 +162,15 @@ func (w *Workspace) checkSource() {
 }
 
 const conflictMessage = "File changed externally. Reload or save a copy."
+
+func (w *Workspace) UnsavedChanges() []editor_workspace.PendingChange {
+	if w.model == nil || !w.model.Dirty() {
+		return nil
+	}
+	return []editor_workspace.PendingChange{{Name: w.model.Effect().Name, Save: func(done func(error)) {
+		done(w.Save(false))
+	}}}
+}
 
 // Save rechecks the bytes even if the polling interval hasn't elapsed. Files
 // follow their content IDs through a rename, but never overwrite a changed file.
