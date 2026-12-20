@@ -4,17 +4,18 @@
 		<link rel="stylesheet" href="kaiju:theme" />
 		<link rel="stylesheet" href="editor/ui/base.css" />
 		<style>
+			body { z-index: 90; }
 			#bar {
 				position: absolute; bottom: 0; width: 100%; height: var(--ed-status-bar-height);
-				color: var(--subtle); background-color: var(--base); z-index: 90;
+				color: var(--subtle); background-color: var(--base);
 			}
 			.msg {
 				display: flex; align-items: center; font-size: 11px; padding: 0 10px; gap: 5px;
 				width: 100%; height: 100%; border-top: 1px solid var(--line);
 			}
 			#logPopup {
-				position: absolute; bottom: var(--ed-status-bar-height); left: 50%; transform: translateX(-50%);
-				width: 760px; max-width: 96vw; height: 320px; max-height: 65vh; z-index: 90;
+				position: absolute; bottom: var(--ed-status-bar-height); left: 0;
+				width: 760px; max-width: 96vw; height: 320px; max-height: 65vh;
 				display: flex; flex-direction: column; background-color: var(--panel);
 				border: 1px solid var(--edge); border-radius: var(--radius);
 			}

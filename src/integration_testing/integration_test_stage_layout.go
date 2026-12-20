@@ -13,11 +13,13 @@ import (
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_embedded_content"
+	"kaijuengine.com/editor/editor_logging"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_theme"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/global_interface/menu_bar"
+	"kaijuengine.com/editor/global_interface/status_bar"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
@@ -70,8 +72,6 @@ func runStageLayout(host *engine.Host, design string) {
 	db.Pfs = fs
 	db.SetProjectContentIndex(ed.Cache().List())
 	must(ed.contentPreview.Initialize(ed))
-	man := new(ui.Manager)
-	man.Init(host)
 	menu := new(menuTestHandler)
 	must(menu.bar.Initialize(host, menu))
 	docs := map[string]*document.Document{}
@@ -83,9 +83,9 @@ func runStageLayout(host *engine.Host, design string) {
 		{ID: "settings", DisplayName: "Settings"},
 	}, "content")
 	menu.bar.SetActiveTab("stage")
-	status, err := markup.DocumentFromHTMLAsset(man, "editor/ui/global/status_bar.go.html", nil, stageHierarchyNoopFuncs())
-	must(err)
-	hideStageHierarchyElement(status, "logPopup")
+	status := new(status_bar.StatusBar)
+	logs := new(editor_logging.Logging)
+	must(status.Initialize(host, logs, ed))
 	w := new(stage_workspace.StageWorkspace)
 	must(w.Initialize(ed))
 	markup.InspectDocument = nil
@@ -281,6 +281,25 @@ func runStageLayout(host *engine.Host, design string) {
 		click("listView")
 		click("stageSplit")
 	})
+	host.RunAfterFrames(33, func() {
+		logs.OnNewLog(editor_logging.Message{Time: "12:00:00", Category: "info", Message: "Opened stage"})
+		click("log")
+	})
+	host.RunAfterFrames(39, func() {
+		img := shot("log")
+		popup, bar := rect("logPopup"), rect("bar")
+		if !el("logPopup").UI.IsActive() || !near(popup.Min.X, bar.Min.X) || !near(popup.Max.Y, bar.Min.Y) {
+			fail("editor log %v should open above the left edge of the status bar %v", popup, bar)
+		}
+		// The empty log background must cover the Content header without a seam.
+		header := bounds(el("contentArea").Children[0])
+		overlap := header.Intersect(rect("logList"))
+		x, y := overlap.Min.X+overlap.Dx()/2, overlap.Min.Y+overlap.Dy()/2
+		if overlap.Empty() || img.RGBAAt(x, y) != img.RGBAAt(x, y-header.Dy()) {
+			fail("Content header %v showing through editor log %v", header, popup)
+		}
+		click("logPopup")
+	})
 	host.RunAfterFrames(43, func() {
 		shot("split")
 		check(true)
@@ -406,7 +425,6 @@ func runStageLayout(host *engine.Host, design string) {
 			host.RunAfterFrames(20, finish)
 			return
 		}
-		runtime.KeepAlive(man)
 		runtime.KeepAlive(menu)
 		runtime.KeepAlive(status)
 		ed.cleanup()
