@@ -25,7 +25,7 @@ func newBuiltinComputeShader(path string) *Shader {
 		name, local, push = "Volumetric sunlight", [3]uint32{8, 8, 1}, shaftPushBytes
 		images, imageBinding, buffers = 4, 1, []int{2, 3}
 	case "camera.comp.spv":
-		name, local, push = "Camera passes", [3]uint32{8, 8, 1}, uint32(unsafe.Sizeof(cameraPush{}))
+		name, local, push = "Camera passes", [3]uint32{8, 8, 1}, uint32(cameraPushLayout.size)
 		images, imageBinding, buffers = 4, 1, []int{2, 3}
 	case "post.comp.spv":
 		name, local, push = "Meter and bloom", [3]uint32{8, 8, 1}, 16

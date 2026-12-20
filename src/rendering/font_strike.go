@@ -146,7 +146,7 @@ func parseFontStrike(data []byte, size int) (*fontStrike, int, int, error) {
 				return nil, 0, 0, fmt.Errorf("glyph %U exceeds strike atlas", code)
 			}
 			phases[i].plane = [4]float32{left / scale, top / scale, (left + float32(gw)) / scale, (top - float32(gh)) / scale}
-			phases[i].uv = matrix.Vec4{float32(x) / float32(w), float32(y) / float32(h), float32(gw) / float32(w), float32(gh) / float32(h)}
+			phases[i].uv = matrix.NewVec4(float32(x)/float32(w), float32(y)/float32(h), float32(gw)/float32(w), float32(gh)/float32(h))
 			data = data[12:]
 		}
 		strike.glyphs[code] = phases

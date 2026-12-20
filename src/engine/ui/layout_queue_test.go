@@ -99,7 +99,7 @@ func TestSubtreeLayoutClimbsWhenAFitContentParentGrows(t *testing.T) {
 	if got := group.layout.PixelSize().Y(); got < 100 {
 		t.Errorf("the fit-content group is %v tall, want it grown to fit its 100 tall item", got)
 	}
-	if moved := before - sibling.entity.Transform.WorldPosition().Y(); !matrix.Approx(moved, 60) {
+	if moved := before - sibling.entity.Transform.WorldPosition().Y(); !matrix.ApproxTo(moved, 60, 1e-5) {
 		t.Errorf("the sibling below the group moved down %v, want 60", moved)
 	}
 	if wasUpdated(s.content.Base()) {

@@ -41,7 +41,7 @@ func TestStageThumbnailOverview(t *testing.T) {
 		for _, corner := range box.Corners() {
 			pos := cam.View().TransformPoint(corner)
 			proj := cam.Projection()
-			if -pos[2] <= cam.NearPlane() || -pos[2] >= cam.FarPlane() ||
+			if -pos[2] <= matrix.Float(cam.NearPlane()) || -pos[2] >= matrix.Float(cam.FarPlane()) ||
 				matrix.Abs(pos[0]*proj[0]) > -pos[2] || matrix.Abs(pos[1]*proj[5]) > -pos[2] {
 				t.Fatalf("overview clips %v for extent %v at %v", corner, extent, pos)
 			}

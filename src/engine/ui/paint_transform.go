@@ -9,9 +9,9 @@ import (
 
 // Snap box edges in CSS paint coordinates, before the compositor applies
 // device scale. Adjacent backgrounds then share an edge at every density.
-func snapCSSBox(center, size, viewport float32) (float32, float32) {
-	snap := func(value float32) float32 {
-		// Stabilize half-pixel ties after composing nested float32 transforms.
+func snapCSSBox(center, size, viewport matrix.Float) (matrix.Float, matrix.Float) {
+	snap := func(value matrix.Float) matrix.Float {
+		// Stabilize half-pixel ties after composing nested matrix.Float transforms.
 		return matrix.Floor(matrix.Round(value*64)/64 + 0.5)
 	}
 	start := snap((viewport-size)/2 + center)
@@ -20,8 +20,8 @@ func snapCSSBox(center, size, viewport float32) (float32, float32) {
 }
 
 func snapPaintBox(center *matrix.Vec3, size *matrix.Vec2, w *windowing.Window) {
-	center[0], size[0] = snapCSSBox(center[0], size[0], float32(w.Width()))
-	top, height := snapCSSBox(-center[1], size[1], float32(w.Height()))
+	center[0], size[0] = snapCSSBox(center[0], size[0], matrix.Float(w.Width()))
+	top, height := snapCSSBox(-center[1], size[1], matrix.Float(w.Height()))
 	center[1], size[1] = -top, height
 }
 
@@ -94,9 +94,9 @@ func (p *Panel) SetCSSComponent(which TransformComponent, m matrix.Affine2D, act
 			}
 		}
 	}
-	scale := matrix.Vec2{float32(m[0]), float32(m[3])}
-	shear := matrix.Vec2{float32(m[1]), float32(m[2])}
-	translation := matrix.Vec2{float32(m[4]), float32(m[5])}
+	scale := matrix.NewVec2(m[0], m[3])
+	shear := matrix.NewVec2(m[1], m[2])
+	translation := matrix.NewVec2(m[4], m[5])
 	if s.scale == scale && s.shear == shear && s.translation == translation && s.cssTransform == active {
 		return
 	}
@@ -117,7 +117,7 @@ func (p *Panel) SetCSSComponent(which TransformComponent, m matrix.Affine2D, act
 
 func (p *Panel) CSSAffine() [6]float32 {
 	if s := p.paintState(false); s != nil {
-		return [6]float32{s.scale[0], s.shear[0], s.shear[1], s.scale[1], s.translation[0], s.translation[1]}
+		return [6]float32{float32(s.scale[0]), float32(s.shear[0]), float32(s.shear[1]), float32(s.scale[1]), float32(s.translation[0]), float32(s.translation[1])}
 	}
 	return [6]float32{1, 0, 0, 1, 0, 0}
 }
@@ -156,7 +156,7 @@ func (u *UI) applyPaintTransform(model matrix.Mat4) matrix.Mat4 {
 // paintTransformStep is the CSS transform of one element with a paint
 // state, about its transform origin, as applyPaintTransform applies it.
 type paintTransformStep struct {
-	ox, oy, a, b, c, d, tx, ty float32
+	ox, oy, a, b, c, d, tx, ty matrix.Float
 }
 
 func (u *UI) paintTransformStep() (paintTransformStep, bool) {
@@ -218,9 +218,9 @@ func (u *UI) paintBoxModel() matrix.Mat4 {
 	size := u.layout.PixelSize()
 	center := u.entity.Transform.WorldPosition()
 	if !u.IsType(ElementTypeLabel) && u.elmData != nil {
-		height, offset := u.ToPanel().inlinePaintBounds(size.Y())
-		size.SetY(height)
-		center[1] += offset
+		height, offset := u.ToPanel().inlinePaintBounds(float32(size.Y()))
+		size.SetY(matrix.Float(height))
+		center[1] += matrix.Float(offset)
 	}
 	m.Scale(matrix.Vec3{size.X(), size.Y(), 1})
 	m.Translate(center)
@@ -307,7 +307,7 @@ func (u *UI) PaintContainsPoint(point matrix.Vec2) bool {
 	return true
 }
 
-func localPaintPoint(m matrix.Mat4, p matrix.Vec2) (float32, float32, bool) {
+func localPaintPoint(m matrix.Mat4, p matrix.Vec2) (matrix.Float, matrix.Float, bool) {
 	det := m[0]*m[5] - m[1]*m[4]
 	if math.Abs(float64(det)) < 1e-8 {
 		return 0, 0, false

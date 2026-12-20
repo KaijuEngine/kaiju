@@ -252,19 +252,19 @@ func TestSetSwapChainClearColorUpdatesCachedFinalPasses(t *testing.T) {
 	device.SetSwapChainClearColor(color)
 
 	combineClear := matrix.Color{
-		matrix.Float(combine.construction.ImageClears[0].R),
-		matrix.Float(combine.construction.ImageClears[0].G),
-		matrix.Float(combine.construction.ImageClears[0].B),
-		matrix.Float(combine.construction.ImageClears[0].A),
+		float32(combine.construction.ImageClears[0].R),
+		float32(combine.construction.ImageClears[0].G),
+		float32(combine.construction.ImageClears[0].B),
+		float32(combine.construction.ImageClears[0].A),
 	}
 	if !combineClear.Equals(color) {
 		t.Fatalf("combine clear = %+v, want %v", combine.construction.ImageClears[0], color)
 	}
 	swapChainClear := matrix.Color{
-		matrix.Float(swapchain.construction.ImageClears[0].R),
-		matrix.Float(swapchain.construction.ImageClears[0].G),
-		matrix.Float(swapchain.construction.ImageClears[0].B),
-		matrix.Float(swapchain.construction.ImageClears[0].A),
+		float32(swapchain.construction.ImageClears[0].R),
+		float32(swapchain.construction.ImageClears[0].G),
+		float32(swapchain.construction.ImageClears[0].B),
+		float32(swapchain.construction.ImageClears[0].A),
 	}
 	if !swapChainClear.Equals(color) {
 		t.Fatalf("swapchain clear = %+v, want %v", swapchain.construction.ImageClears[0], color)
@@ -349,7 +349,7 @@ func TestUIClipScissorsAtPixelCenters(t *testing.T) {
 		}
 		for y := 0; y < int(extent.Height); y++ {
 			for x := 0; x < int(extent.Width); x++ {
-				px, py := float32(x)+.5-float32(extent.Width)/2, float32(extent.Height)/2-float32(y)-.5
+				px, py := matrix.Float(x)+.5-matrix.Float(extent.Width)/2, matrix.Float(extent.Height)/2-matrix.Float(y)-.5
 				inside := true
 				for _, a := range axes {
 					if matrix.Abs(a[0]*px+a[1]*py+a[2]) > a[3] {

@@ -67,14 +67,14 @@ func (slider *Slider) onLayoutUpdating() {
 	bl := &ld.bgPanel.layout
 	pLayout := FirstOnEntity(bl.Ui().Entity().Parent).Layout()
 	wh := pLayout.ContentSize()
-	bl.Scale(max(0.001, wh.Width()-10), wh.Height())
+	bl.Scale(float32(max(0.001, wh.Width()-10)), float32(wh.Height()))
 
 	// Foreground
 	fl := &ld.fgPanel.layout
 	pp := FirstPanelOnEntity(fl.Ui().Entity().Parent)
 	ps := (*Slider)(pp)
 	wh = pp.Base().layout.ContentSize()
-	fl.Scale(wh.Height()/2, wh.Height())
+	fl.Scale(float32(wh.Height()/2), float32(wh.Height()))
 	ps.SetValueWithoutEvent(ps.Value())
 }
 
@@ -102,7 +102,7 @@ func (slider *Slider) Delta() float32 {
 	}
 	center := slider.entity.Transform.WorldPosition().X()
 	cursor := slider.Base().cursorPos(&host.Window.Cursor).X()
-	return .5 + (cursor-center)/width
+	return float32(.5 + (cursor-center)/width)
 }
 
 func (slider *Slider) Value() float32 {
@@ -111,10 +111,10 @@ func (slider *Slider) Value() float32 {
 
 func (slider *Slider) SetValueWithoutEvent(value float32) {
 	ld := slider.SliderData()
-	ld.value = matrix.Clamp(value, 0, 1)
+	ld.value = float32(matrix.Clamp(value, 0, 1))
 	w := ld.bgPanel.layout.PixelSize().X()
-	x := matrix.Clamp((w * ld.value), 0, w-ld.fgPanel.layout.PixelSize().X())
-	ld.fgPanel.layout.SetInnerOffsetLeft(x)
+	x := matrix.Clamp((w * matrix.Float(ld.value)), 0, w-ld.fgPanel.layout.PixelSize().X())
+	ld.fgPanel.layout.SetInnerOffsetLeft(float32(x))
 }
 
 func (slider *Slider) SetValue(value float32) {

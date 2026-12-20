@@ -71,7 +71,7 @@ func (b *SpriteBatch) capturePool(state *DrawInstanceViewState, camera any) int 
 		entry.stateBase = uint32(index * s.Plan.Capacity)
 		at := len(v.words)
 		v.words = v.words[:at+count*vfxTickWords]
-		ticks := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&v.words[at])), count)
+		ticks := unsafe.Slice((*gpuTick)(unsafe.Pointer(&v.words[at])), count)
 		packVFXTicks(ticks, a, z, s.Plan.Variable)
 		largest = max(largest, int(entry.candidates))
 		total += int(entry.candidates)

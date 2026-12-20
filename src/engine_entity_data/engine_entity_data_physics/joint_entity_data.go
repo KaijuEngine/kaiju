@@ -498,16 +498,16 @@ func (d Box3DRevoluteJoint) Init(owner *engine.Entity, host *engine.Host) {
 	def.Base.ForceThreshold = d.ForceThreshold
 	def.Base.ConstraintDampingRatio = d.ConstraintDampingRatio
 	def.Base.ConstraintHertz = d.ConstraintHertz
-	def.TargetAngle = matrix.Deg2Rad(d.TargetAngleDegrees)
+	def.TargetAngle = float32(matrix.Deg2Rad(d.TargetAngleDegrees))
 	def.EnableSpring = d.EnableSpring
 	def.Hertz = d.Hertz
 	def.DampingRatio = d.DampingRatio
 	def.EnableLimit = d.EnableLimit
-	def.LowerAngle = matrix.Deg2Rad(d.LowerAngleDegrees)
-	def.UpperAngle = matrix.Deg2Rad(d.UpperAngleDegrees)
+	def.LowerAngle = float32(matrix.Deg2Rad(d.LowerAngleDegrees))
+	def.UpperAngle = float32(matrix.Deg2Rad(d.UpperAngleDegrees))
 	def.EnableMotor = d.EnableMotor
 	def.MaxMotorTorque = d.MaxMotorTorque
-	def.MotorSpeed = matrix.Deg2Rad(d.MotorSpeedDegrees)
+	def.MotorSpeed = float32(matrix.Deg2Rad(d.MotorSpeedDegrees))
 	if !def.IsValid() {
 		slog.Error("invalid Box3D revolute joint settings", "entity", owner.Name())
 		return
@@ -560,10 +560,10 @@ func (d Box3DSphericalJoint) Init(owner *engine.Entity, host *engine.Host) {
 	def.DampingRatio = d.DampingRatio
 	def.TargetRotation = engine.PhysicsRotation(d.TargetRotationDegrees)
 	def.EnableConeLimit = d.EnableConeLimit
-	def.ConeAngle = matrix.Deg2Rad(d.ConeAngleDegrees)
+	def.ConeAngle = float32(matrix.Deg2Rad(d.ConeAngleDegrees))
 	def.EnableTwistLimit = d.EnableTwistLimit
-	def.LowerTwistAngle = matrix.Deg2Rad(d.LowerTwistAngleDegrees)
-	def.UpperTwistAngle = matrix.Deg2Rad(d.UpperTwistAngleDegrees)
+	def.LowerTwistAngle = float32(matrix.Deg2Rad(d.LowerTwistAngleDegrees))
+	def.UpperTwistAngle = float32(matrix.Deg2Rad(d.UpperTwistAngleDegrees))
 	def.EnableMotor = d.EnableMotor
 	def.MaxMotorTorque = d.MaxMotorTorque
 	def.MotorVelocity = engine.PhysicsVector(d.MotorVelocityDegrees.Scale(matrix.Deg2Rad(1)))
@@ -737,15 +737,15 @@ func (d Box3DWheelJoint) Init(owner *engine.Entity, host *engine.Host) {
 	def.UpperSuspensionLimit = d.UpperSuspensionLimit
 	def.EnableSpinMotor = d.EnableSpinMotor
 	def.MaxSpinTorque = d.MaxSpinTorque
-	def.SpinSpeed = matrix.Deg2Rad(d.SpinSpeedDegrees)
+	def.SpinSpeed = float32(matrix.Deg2Rad(d.SpinSpeedDegrees))
 	def.EnableSteering = d.EnableSteering
 	def.SteeringHertz = d.SteeringHertz
 	def.SteeringDampingRatio = d.SteeringDampingRatio
-	def.TargetSteeringAngle = matrix.Deg2Rad(d.TargetSteeringAngleDegrees)
+	def.TargetSteeringAngle = float32(matrix.Deg2Rad(d.TargetSteeringAngleDegrees))
 	def.MaxSteeringTorque = d.MaxSteeringTorque
 	def.EnableSteeringLimit = d.EnableSteeringLimit
-	def.LowerSteeringLimit = matrix.Deg2Rad(d.LowerSteeringLimitDegrees)
-	def.UpperSteeringLimit = matrix.Deg2Rad(d.UpperSteeringLimitDegrees)
+	def.LowerSteeringLimit = float32(matrix.Deg2Rad(d.LowerSteeringLimitDegrees))
+	def.UpperSteeringLimit = float32(matrix.Deg2Rad(d.UpperSteeringLimitDegrees))
 	if !def.IsValid() {
 		slog.Error("invalid Box3D wheel joint settings", "entity", owner.Name())
 		return

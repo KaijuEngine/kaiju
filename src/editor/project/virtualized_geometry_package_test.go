@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	vg "kaijuengine.com/rendering/virtual_geometry"
@@ -23,7 +24,7 @@ func TestVirtualizedGeometryGamePackaging(t *testing.T) {
 	lights := lighting.Default()
 	mobile, _ := lighting.Preset("performance")
 	mobile.Skylight.Mode = "baked"
-	bake := lighting.BakeVisibility(mobile.Skylight, [3]float32{1, 2, 3}, func(*lighting.Volume) {})
+	bake := lighting.BakeVisibility(mobile.Skylight, matrix.Vec3{1, 2, 3}, func(*lighting.Volume) {})
 	lights = lights.With("test", "android", mobile, false).WithBake("test", "android", bake)
 	rawLights, err := json.Marshal(lights)
 	if err != nil {

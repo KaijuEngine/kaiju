@@ -99,7 +99,7 @@ func campfire(host *engine.Host, profile bool) {
 // silhouette behind the smoke, and a warm reference around the fire pit.
 func campfireScene(host *engine.Host) {
 	rng := rand.New(rand.NewPCG(19, 57))
-	rnd := rng.Float32
+	rnd := func() matrix.Float { return matrix.Float(rng.Float32()) }
 	type v = matrix.Vec3
 	type color = matrix.Color
 	var verts []rendering.Vertex
@@ -137,7 +137,7 @@ func campfireScene(host *engine.Host) {
 		for j := -85; j < 30; j++ {
 			a := v{matrix.Float(i) * .105, -.115, matrix.Float(j) * .105}
 			b, c := a.Add(v{.105, 0, 0}), a.Add(v{0, 0, .105})
-			heat := (.7 + .3*rnd()) / (1 + matrix.Pow(a.Dot(a)*1.45, 2))
+			heat := float32((.7 + .3*rnd()) / (1 + matrix.Pow(a.Dot(a)*1.45, 2)))
 			tint := color{.018 + .41*heat, .025 + .122*heat, .041 + .024*heat, 1}
 			tri(a, b, c, tint)
 			tri(b, c, b.Add(v{0, 0, .105}), tint)
@@ -174,14 +174,14 @@ func campfireScene(host *engine.Host) {
 						n = n.Negative()
 					}
 					light := v{0, .57, 0}.Subtract(p)
-					h := max(0, n.Dot(light.Normal())) * (.64 + .35*rnd()) / (.35 + light.Dot(light))
-					moon := .04 + .042*n[1]
+					h := float32(max(0, n.Dot(light.Normal())) * (.64 + .35*rnd()) / (.35 + light.Dot(light)))
+					moon := float32(.04 + .042*n[1])
 					tint := color{moon + .75*h, moon + .32*h, moon*1.57 + .1*h, 1}
 					if bark {
 						tint = color{.05 + .39*h, .021 + .081*h, .02 + .014*h, 1}
 					}
 					if coal {
-						tint = color{.43 + .56*rnd(), .034 + .19*rnd(), .006, 1}
+						tint = color{.43 + .56*rng.Float32(), .034 + .19*rng.Float32(), .006, 1}
 					}
 					if row > 1 {
 						tri(last[i], last[j], p, tint)

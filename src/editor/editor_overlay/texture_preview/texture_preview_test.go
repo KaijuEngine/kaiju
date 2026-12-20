@@ -29,39 +29,39 @@ func TestViewStateAspectRatioFit(t *testing.T) {
 		wantZoomPercentage int
 	}{
 		{
-			name:               "landscape texture in landscape viewport",
-			vpW:                1000, vpH: 600, pad: 50,
-			texW:               1800, texH: 900,
-			wantZoom:           0.5,
-			wantW:              900, wantH: 450,
-			wantX:              50, wantY: 75,
+			name: "landscape texture in landscape viewport",
+			vpW:  1000, vpH: 600, pad: 50,
+			texW: 1800, texH: 900,
+			wantZoom: 0.5,
+			wantW:    900, wantH: 450,
+			wantX: 50, wantY: 75,
 			wantZoomPercentage: 50,
 		},
 		{
-			name:               "portrait texture constrained by height",
-			vpW:                1000, vpH: 600, pad: 50,
-			texW:               400, texH: 1000,
-			wantZoom:           0.5,
-			wantW:              200, wantH: 500,
-			wantX:              400, wantY: 50,
+			name: "portrait texture constrained by height",
+			vpW:  1000, vpH: 600, pad: 50,
+			texW: 400, texH: 1000,
+			wantZoom: 0.5,
+			wantW:    200, wantH: 500,
+			wantX: 400, wantY: 50,
 			wantZoomPercentage: 50,
 		},
 		{
-			name:               "square texture scaled up to fit",
-			vpW:                864, vpH: 664, pad: 32,
-			texW:               100, texH: 100,
-			wantZoom:           6.0,
-			wantW:              600, wantH: 600,
-			wantX:              132, wantY: 32,
+			name: "square texture scaled up to fit",
+			vpW:  864, vpH: 664, pad: 32,
+			texW: 100, texH: 100,
+			wantZoom: 6.0,
+			wantW:    600, wantH: 600,
+			wantX: 132, wantY: 32,
 			wantZoomPercentage: 600,
 		},
 		{
-			name:               "tiny viewport falls back without negative available size",
-			vpW:                40, vpH: 20, pad: 32,
-			texW:               80, texH: 40,
-			wantZoom:           0.5,
-			wantW:              40, wantH: 20,
-			wantX:              0, wantY: 0,
+			name: "tiny viewport falls back without negative available size",
+			vpW:  40, vpH: 20, pad: 32,
+			texW: 80, texH: 40,
+			wantZoom: 0.5,
+			wantW:    40, wantH: 20,
+			wantX: 0, wantY: 0,
 			wantZoomPercentage: 50,
 		},
 	}
@@ -104,8 +104,8 @@ func TestViewStateCursorCenteredWheelZoom(t *testing.T) {
 	// Zoom in 1 wheel notch anchored at an off-center point.
 	anchor := matrix.NewVec2(560, 210)
 	x0, y0, _, _ := v.ImageRect()
-	u0 := (anchor.X() - x0) / v.zoom
-	vv0 := (anchor.Y() - y0) / v.zoom
+	u0 := (anchor.X() - matrix.Float(x0)) / matrix.Float(v.zoom)
+	vv0 := (anchor.Y() - matrix.Float(y0)) / matrix.Float(v.zoom)
 
 	if !v.ZoomWheel(1, anchor) {
 		t.Fatal("expected ZoomWheel(1) to change zoom")
@@ -115,9 +115,9 @@ func TestViewStateCursorCenteredWheelZoom(t *testing.T) {
 		t.Fatalf("zoom after +1 notch = %v, want %v", v.zoom, wantZoom)
 	}
 	x1, y1, _, _ := v.ImageRect()
-	u1 := (anchor.X() - x1) / v.zoom
-	vv1 := (anchor.Y() - y1) / v.zoom
-	if !approxEqual(u1, u0, 1e-3) || !approxEqual(vv1, vv0, 1e-3) {
+	u1 := (anchor.X() - matrix.Float(x1)) / matrix.Float(v.zoom)
+	vv1 := (anchor.Y() - matrix.Float(y1)) / matrix.Float(v.zoom)
+	if !approxEqual(float32(u1), float32(u0), 1e-3) || !approxEqual(float32(vv1), float32(vv0), 1e-3) {
 		t.Fatalf("texel under cursor shifted from (%v, %v) to (%v, %v)", u0, vv0, u1, vv1)
 	}
 
@@ -128,7 +128,7 @@ func TestViewStateCursorCenteredWheelZoom(t *testing.T) {
 	if !approxEqual(v.zoom, 2.0, 1e-3) {
 		t.Fatalf("zoom after -1 notch = %v, want 2.0", v.zoom)
 	}
-	if !approxEqual(v.pan.X(), 0, 1e-3) || !approxEqual(v.pan.Y(), 0, 1e-3) {
+	if !approxEqual(float32(v.pan.X()), 0, 1e-3) || !approxEqual(float32(v.pan.Y()), 0, 1e-3) {
 		t.Fatalf("expected pan reset near fit zoom, got %v", v.pan)
 	}
 
@@ -197,20 +197,20 @@ func TestViewStatePanBoundsAndReset(t *testing.T) {
 	if !v.PanBy(matrix.NewVec2(500, 500)) {
 		t.Fatal("expected horizontal pan when width exceeds viewport")
 	}
-	if !approxEqual(v.pan.X(), 100, 1e-4) || !approxEqual(v.pan.Y(), 0, 1e-4) {
+	if !approxEqual(float32(v.pan.X()), 100, 1e-4) || !approxEqual(float32(v.pan.Y()), 0, 1e-4) {
 		t.Fatalf("pan = %v, want (100, 0)", v.pan)
 	}
 	if !v.PanBy(matrix.NewVec2(-999, -999)) {
 		t.Fatal("expected pan to clamp to opposite horizontal edge")
 	}
-	if !approxEqual(v.pan.X(), -100, 1e-4) || !approxEqual(v.pan.Y(), 0, 1e-4) {
+	if !approxEqual(float32(v.pan.X()), -100, 1e-4) || !approxEqual(float32(v.pan.Y()), 0, 1e-4) {
 		t.Fatalf("pan = %v, want (-100, 0)", v.pan)
 	}
 
 	// Zoom to 2.0 -> displayed size is 2000x1000; X limit ±600, Y limit ±200.
 	v.ZoomAt(2.0, matrix.NewVec2(400, 300))
 	v.PanBy(matrix.NewVec2(2000, 2000))
-	if !approxEqual(v.pan.X(), 600, 1e-4) || !approxEqual(v.pan.Y(), 200, 1e-4) {
+	if !approxEqual(float32(v.pan.X()), 600, 1e-4) || !approxEqual(float32(v.pan.Y()), 200, 1e-4) {
 		t.Fatalf("pan = %v, want (600, 200)", v.pan)
 	}
 
@@ -247,7 +247,7 @@ func TestViewStateResizeRecalculatesFitAndClampsManualView(t *testing.T) {
 	if !approxEqual(v.zoom, 2.0, 1e-4) {
 		t.Fatalf("expected manual zoom 2.0 preserved across resize, got %v", v.zoom)
 	}
-	if !approxEqual(v.pan.X(), 400, 1e-4) || !approxEqual(v.pan.Y(), 100, 1e-4) {
+	if !approxEqual(float32(v.pan.X()), 400, 1e-4) || !approxEqual(float32(v.pan.Y()), 100, 1e-4) {
 		t.Fatalf("expected pan clamped to (400, 100), got %v", v.pan)
 	}
 

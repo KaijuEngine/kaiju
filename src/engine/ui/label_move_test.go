@@ -133,7 +133,7 @@ func TestFlowMovedLabelsKeepTheirGlyphs(t *testing.T) {
 	if !s.labels[0].LabelData().gridSnapped {
 		t.Fatal("native labels should use the pixel grid")
 	}
-	before := make([]float32, len(s.labels))
+	before := make([]matrix.Float, len(s.labels))
 	for i, l := range s.labels {
 		before[i] = l.entity.Transform.WorldPosition().Y()
 	}
@@ -244,7 +244,7 @@ func TestWholePixelMove(t *testing.T) {
 // Far down a long list, a world position is a multiple of 1/64 pixel, so a
 // whole-pixel scroll can look a sixty-fourth of a pixel off.
 func TestWholePixelMoveFarFromTheCenter(t *testing.T) {
-	from := matrix.Vec2{100.25, -200000.015625}
+	from := matrix.Vec2{100.25, -200000 - 0x1p17*matrix.FloatEpsilon}
 	if !wholePixelMove(from, matrix.Vec2{100.25, -199960}, 0) {
 		t.Error("a whole-pixel scroll far down a list counts as a fractional move")
 	}
@@ -261,7 +261,8 @@ func TestWholePixelMoveInsideALargeContainer(t *testing.T) {
 	if wholePixelMove(from, to, 0) {
 		t.Fatal("the move is whole pixels without the containers' float error, so the test proves nothing")
 	}
-	positionError := gridPositionSteps * 100000 * matrix.FloatEpsilon
+	// The container in this example has float32 CSS coordinates.
+	positionError := matrix.Float(gridPositionSteps * 100000 * 0x1p-23)
 	if !wholePixelMove(from, to, positionError) {
 		t.Error("a whole-pixel scroll inside a large container counts as a fractional move")
 	}

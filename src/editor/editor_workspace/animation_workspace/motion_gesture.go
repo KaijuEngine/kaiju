@@ -88,7 +88,7 @@ func (m *motionView) drawPath(f motionFrame, now float64, pick *motionPick, scal
 		p, ok := f.project(s.world)
 		if valid && ok {
 			heat := s.speed / max(m.arc.peak, .0001)
-			color := matrix.Color{.16 + .84*heat, .86 - .22*heat, 1 - .76*heat, .93}
+			color := matrix.Color{float32(.16 + .84*heat), float32(.86 - .22*heat), float32(1 - .76*heat), .93}
 			m.overlay.Line(previous, p, 2.25*scale, color)
 		}
 		previous, valid = p, ok
@@ -156,16 +156,16 @@ func (w *Workspace) drawMotion(active bool) bool {
 	defer m.overlay.End()
 	var pick motionPick
 	if m.path {
-		m.drawPath(f, w.time, &pick, scale)
+		m.drawPath(f, w.time, &pick, matrix.Float(scale))
 	}
-	m.drawGhosts(f, w.time, &pick, scale)
+	m.drawGhosts(f, w.time, &pick, matrix.Float(scale))
 	here := m.sample(w.time).TransformPoint(m.point)
 	current, visible := f.project(here)
 	if visible && m.path {
 		if center, ok := f.project(m.sample(w.time).ExtractPosition()); ok {
-			m.overlay.Line(center, current, 1.4*scale, matrix.Color{1, 1, 1, .58})
+			m.overlay.Line(center, current, matrix.Float(1.4*scale), matrix.Color{1, 1, 1, .58})
 		}
-		m.overlay.Disc(current, 3.3*scale, matrix.ColorWhite())
+		m.overlay.Disc(current, matrix.Float(3.3*scale), matrix.ColorWhite())
 	}
 	d := &m.drag
 	if !d.active {
@@ -175,13 +175,13 @@ func (w *Workspace) drawMotion(active bool) bool {
 		// Preserve the regular gizmo at the pivot. Shift lets the user
 		// select another time that projects onto the exact same pixel.
 		origin, ok := f.project(m.sample(w.time).ExtractPosition())
-		if ok && origin.Subtract(f.cursor).Length() < 11*scale && !win.Keyboard.HasShift() {
+		if ok && origin.Subtract(f.cursor).Length() < 11*matrix.Float(scale) && !win.Keyboard.HasShift() {
 			return false
 		}
 		if pick.rank == 1 {
 			pick.at = w.snapTime(pick.at)
 		}
-		m.overlay.Label(pick.position.Add(matrix.Vec2{12 * scale, 20 * scale}), fmt.Sprintf("%.4g s   ·   %.3g u/s", pick.at, m.speed(pick.at, w.model.Clip().Duration, w.model.Clip().FPS)), matrix.ColorWhite())
+		m.overlay.Label(pick.position.Add(matrix.Vec2{matrix.Float(12 * scale), matrix.Float(20 * scale)}), fmt.Sprintf("%.4g s   ·   %.3g u/s", pick.at, m.speed(pick.at, w.model.Clip().Duration, w.model.Clip().FPS)), matrix.ColorWhite())
 		if !cursor.Pressed() {
 			return false
 		}
@@ -196,13 +196,13 @@ func (w *Workspace) drawMotion(active bool) bool {
 		return true
 	}
 	delta := f.cursor.Subtract(d.start)
-	d.moved = d.moved || delta.Length() >= 3*scale
+	d.moved = d.moved || delta.Length() >= 3*matrix.Float(scale)
 	d.release = cursor.Released()
 	if d.moved {
 		d.delta = d.right.Scale(delta.X()).Add(d.up.Scale(delta.Y()))
 		if p, ok := f.project(m.sample(d.at).TransformPoint(m.point).Add(d.delta)); ok {
-			m.overlay.Line(d.start, p, 1.25*scale, matrix.ColorWhite())
-			m.overlay.Disc(p, 5*scale, matrix.ColorWhite())
+			m.overlay.Line(d.start, p, matrix.Float(1.25*scale), matrix.ColorWhite())
+			m.overlay.Disc(p, matrix.Float(5*scale), matrix.ColorWhite())
 		}
 	}
 	return true

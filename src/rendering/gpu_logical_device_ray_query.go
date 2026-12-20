@@ -38,8 +38,8 @@ func (g *GPUPhysicalDevice) supportsRayQueryExtensions() bool {
 	// Acceleration structures are built on the graphics queue. On 32-bit
 	// hosts dynlib's uintptr return value cannot carry device addresses.
 	// Geometry builds read an R32G32B32 position at the start of each vertex.
-	if unsafe.Sizeof(uintptr(0)) != 8 || unsafe.Sizeof(Vertex{}.Position) != 12 ||
-		unsafe.Offsetof(Vertex{}.Position) != 0 || g.Properties.ApiVersion < vulkan_const.ApiVersion12 ||
+	if unsafe.Sizeof(uintptr(0)) != 8 || unsafe.Sizeof(gpuVertex{}.Position) != 12 ||
+		unsafe.Offsetof(gpuVertex{}.Position) != 0 || g.Properties.ApiVersion < vulkan_const.ApiVersion12 ||
 		!g.FindGraphicsFamiliy().IsCompute {
 		return false
 	}

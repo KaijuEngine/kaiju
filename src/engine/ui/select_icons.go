@@ -25,9 +25,9 @@ func selectIcon(host *engine.Host, key string, path ...matrix.Vec2) *rendering.T
 	}
 	const size = selectIconSize
 	r := vector.NewRasterizer(size, size)
-	r.MoveTo(path[0].X(), path[0].Y())
+	r.MoveTo(float32(path[0].X()), float32(path[0].Y()))
 	for _, point := range path[1:] {
-		r.LineTo(point.X(), point.Y())
+		r.LineTo(float32(point.X()), float32(point.Y()))
 	}
 	r.ClosePath()
 	mask := image.NewAlpha(image.Rect(0, 0, size, size))

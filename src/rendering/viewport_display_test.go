@@ -93,7 +93,7 @@ func TestViewportPostExtent(t *testing.T) {
 
 func TestViewportDisplaySnapshot(t *testing.T) {
 	var u viewportShaderData
-	if unsafe.Offsetof(u.display) != unsafe.Sizeof(GlobalShaderData{}) || unsafe.Sizeof(u) > 16*1024 {
+	if packedOffset(u, unsafe.Offsetof(u.display)) != packedSize(GlobalShaderData{}) || packedSize(u) > 16*1024 {
 		t.Fatal("editor uniforms must follow the global prefix and fit the Vulkan minimum")
 	}
 	g := GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: {}}}

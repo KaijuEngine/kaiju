@@ -211,7 +211,7 @@ func (p *StagePhysics) syncToEntity(entry *StagePhysicsEntry) {
 	pose := box3d.BodyGetTransform(entry.Body)
 	q := pose.Q
 	entry.Entity.Transform.SetWorldPosition(matrix.NewVec3(pose.P.X, pose.P.Y, pose.P.Z))
-	entry.Entity.Transform.SetWorldRotation(matrix.NewQuaternion(q.S, q.V.X, q.V.Y, q.V.Z).ToEuler())
+	entry.Entity.Transform.SetWorldRotation(matrix.NewQuaternion(matrix.Float(q.S), matrix.Float(q.V.X), matrix.Float(q.V.Y), matrix.Float(q.V.Z)).ToEuler())
 }
 
 func (p *StagePhysics) Update(deltaTime float64) {

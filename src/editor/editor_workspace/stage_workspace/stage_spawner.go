@@ -205,7 +205,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 func (w *StageWorkspace) contentDropTarget(m *hid.Mouse) (matrix.Vec3, *editor_stage_manager.StageEntity) {
 	camera := w.stageView.Camera()
 	cam := camera.Camera()
-	return contentDropTarget(w.stageView.Manager(), camera.RayCast(m), w.stageView.ViewportGridPlane(), cam.NearPlane(), cam.FarPlane())
+	return contentDropTarget(w.stageView.Manager(), camera.RayCast(m), w.stageView.ViewportGridPlane(), matrix.Float(cam.NearPlane()), matrix.Float(cam.FarPlane()))
 }
 
 func contentDropTarget(man *editor_stage_manager.StageManager, ray geometry.Ray, grid rendering.GridPlane, near, far matrix.Float) (matrix.Vec3, *editor_stage_manager.StageEntity) {

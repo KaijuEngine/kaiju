@@ -362,7 +362,7 @@ func (g *constraintGizmo) color() matrix.Color {
 }
 
 func constraintDrawWireSphere(host *engine.Host, transform *matrix.Transform, color matrix.Color) (rendering.DrawInstance, error) {
-	mesh := rendering.NewMeshWireSphere(host.MeshCache(), constraintAnchorRadius, 8, 8)
+	mesh := rendering.NewMeshWireSphere(host.MeshCache(), float32(constraintAnchorRadius), 8, 8)
 	return addWireDrawing(host, mesh, transform, color)
 }
 
@@ -441,8 +441,8 @@ func constraintGizmoDataFromEntry(data *entity_data_binding.EntityDataEntry) con
 		frame := matrix.QuaternionFromEuler(data.FieldValueByName("FrameRotationA").(matrix.Vec3))
 		g.hingeAxis = frame.MultiplyVec3(matrix.Vec3Backward())
 		g.enableLimits = data.FieldValueByName("EnableLimit").(bool)
-		g.minAngleDegrees = data.FieldValueByName("LowerAngleDegrees").(matrix.Float)
-		g.maxAngleDegrees = data.FieldValueByName("UpperAngleDegrees").(matrix.Float)
+		g.minAngleDegrees = matrix.Float(data.FieldValueByName("LowerAngleDegrees").(float32))
+		g.maxAngleDegrees = matrix.Float(data.FieldValueByName("UpperAngleDegrees").(float32))
 	}
 	return g
 }

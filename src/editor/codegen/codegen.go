@@ -21,6 +21,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 	"golang.org/x/tools/go/types/typeutil"
+	"kaijuengine.com/editor/internal/gobuild"
 )
 
 const enginePath = "kaijuengine.com/engine"
@@ -53,6 +54,7 @@ func DiscoverContext(ctx context.Context, dir string, patterns, tags, env []stri
 		return nil, err
 	}
 	cfg := &packages.Config{Context: ctx, Dir: dir, Mode: packages.LoadSyntax, Env: env}
+	tags = gobuild.WithPrecision(tags)
 	if len(tags) != 0 {
 		cfg.BuildFlags = []string{"-tags=" + strings.Join(tags, ",")}
 	}

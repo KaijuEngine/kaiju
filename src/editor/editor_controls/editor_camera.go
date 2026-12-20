@@ -135,7 +135,7 @@ func (e *EditorCamera) SetViewportBounds(left, top, width, height float32) {
 	}
 	// A workspace can change the pane without resizing the window. The host
 	// can also resize the primary camera before the pane layout is updated.
-	if v := c.Viewport(); v.Width() != width || v.Height() != height {
+	if v := c.Viewport(); v.Width() != matrix.Float(width) || v.Height() != matrix.Float(height) {
 		c.ViewportChanged(width, height)
 	}
 	if c.IsOrthographic() {
@@ -166,10 +166,10 @@ func (e *EditorCamera) screenInViewport(pos matrix.Vec2) bool {
 	if !e.viewport.Enabled {
 		return true
 	}
-	return pos.X() >= e.viewport.Left &&
-		pos.X() <= e.viewport.Left+e.viewport.Width &&
-		pos.Y() >= e.viewport.Top &&
-		pos.Y() <= e.viewport.Top+e.viewport.Height
+	return pos.X() >= matrix.Float(e.viewport.Left) &&
+		pos.X() <= matrix.Float(e.viewport.Left)+matrix.Float(e.viewport.Width) &&
+		pos.Y() >= matrix.Float(e.viewport.Top) &&
+		pos.Y() <= matrix.Float(e.viewport.Top)+matrix.Float(e.viewport.Height)
 }
 
 func (e *EditorCamera) mouseInViewport(host *engine.Host) bool {
@@ -180,14 +180,14 @@ func (e *EditorCamera) localScreenPosition(pos matrix.Vec2) matrix.Vec2 {
 	if !e.viewport.Enabled {
 		return pos
 	}
-	return matrix.NewVec2(pos.X()-e.viewport.Left, pos.Y()-e.viewport.Top)
+	return matrix.NewVec2(pos.X()-matrix.Float(e.viewport.Left), pos.Y()-matrix.Float(e.viewport.Top))
 }
 
 func (e *EditorCamera) localPositionFromScreen(host *engine.Host, pos matrix.Vec2) matrix.Vec2 {
 	if !e.viewport.Enabled {
-		return matrix.NewVec2(pos.X(), float32(host.Window.Height())-pos.Y())
+		return matrix.NewVec2(pos.X(), matrix.Float(host.Window.Height())-pos.Y())
 	}
-	return matrix.NewVec2(pos.X()-e.viewport.Left, e.viewport.Height-(pos.Y()-e.viewport.Top))
+	return matrix.NewVec2(pos.X()-matrix.Float(e.viewport.Left), matrix.Float(e.viewport.Height)-(pos.Y()-matrix.Float(e.viewport.Top)))
 }
 
 func (e *EditorCamera) mousePosition(host *engine.Host) matrix.Vec2 {
@@ -205,8 +205,8 @@ func (e *EditorCamera) mousePositionForRay(mouse *hid.Mouse) matrix.Vec2 {
 	if !e.viewport.Enabled {
 		return mouse.Position()
 	}
-	return matrix.NewVec2(mouse.ScreenPosition().X()-e.viewport.Left,
-		e.viewport.Height-(mouse.ScreenPosition().Y()-e.viewport.Top))
+	return matrix.NewVec2(mouse.ScreenPosition().X()-matrix.Float(e.viewport.Left),
+		matrix.Float(e.viewport.Height)-(mouse.ScreenPosition().Y()-matrix.Float(e.viewport.Top)))
 }
 
 func (e *EditorCamera) mouseScreenPositionForRay(mouse *hid.Mouse) matrix.Vec2 {
@@ -326,9 +326,9 @@ func (e *EditorCamera) Focus(bounds geometry.AABB) {
 		c.SetPositionAndLookAtWithUp(bounds.Center.Add(offset), bounds.Center, c.Up())
 		r := c.Width() / c.Height()
 		if c.Width() > c.Height() {
-			c.Resize(z*r, z)
+			c.Resize(float32(z*matrix.Float(r)), float32(z))
 		} else {
-			c.Resize(z, z/r)
+			c.Resize(float32(z), float32(z/matrix.Float(r)))
 		}
 	} else {
 		c := e.camera.(*cameras.TurntableCamera)
@@ -393,7 +393,7 @@ func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (change
 		motion = mouse.RelativeMotion()
 	}
 	if motion != matrix.Vec2Zero() {
-		tc.FlyRotate(-motion.X()*xSensitivity, motion.Y()*ySensitivity)
+		tc.FlyRotate(-motion.X()*matrix.Float(xSensitivity), motion.Y()*matrix.Float(ySensitivity))
 	}
 	cp := e.camera.Position()
 	cl := e.camera.LookAt()
@@ -413,24 +413,24 @@ func (e *EditorCamera) update3dFly(host *engine.Host, deltaTime float64) (change
 	}
 	flySpeed *= e.flySpeedModifier
 	if kb.KeyHeld(hid.KeyboardKeyW) {
-		delta = e.camera.Forward().Scale(matrix.Float(deltaTime) * flySpeed)
+		delta = e.camera.Forward().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed))
 		changed = true
 	} else if kb.KeyHeld(hid.KeyboardKeyS) {
-		delta = e.camera.Forward().Negative().Scale(matrix.Float(deltaTime) * flySpeed)
+		delta = e.camera.Forward().Negative().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed))
 		changed = true
 	}
 	if kb.KeyHeld(hid.KeyboardKeyA) {
-		delta.AddAssign(e.camera.Right().Negative().Scale(matrix.Float(deltaTime) * flySpeed))
+		delta.AddAssign(e.camera.Right().Negative().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed)))
 		changed = true
 	} else if kb.KeyHeld(hid.KeyboardKeyD) {
-		delta.AddAssign(e.camera.Right().Scale(matrix.Float(deltaTime) * flySpeed))
+		delta.AddAssign(e.camera.Right().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed)))
 		changed = true
 	}
 	if kb.KeyHeld(hid.KeyboardKeyQ) {
-		delta.AddAssign(e.camera.Up().Negative().Scale(matrix.Float(deltaTime) * flySpeed))
+		delta.AddAssign(e.camera.Up().Negative().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed)))
 		changed = true
 	} else if kb.KeyHeld(hid.KeyboardKeyE) {
-		delta.AddAssign(e.camera.Up().Scale(matrix.Float(deltaTime) * flySpeed))
+		delta.AddAssign(e.camera.Up().Scale(matrix.Float(deltaTime) * matrix.Float(flySpeed)))
 		changed = true
 	}
 	if changed {
@@ -482,8 +482,8 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 	} else if e.dragging && mouse.Held(hid.MouseButtonLeft) {
 		if kb.HasAlt() {
 			x := mouse.DY * rotScale
-			y := -mouse.DX * e.yawScale
-			tc.Orbit(matrix.Vec3{x, y, 0.0})
+			y := matrix.Float(-mouse.DX) * e.yawScale
+			tc.Orbit(matrix.Vec3{matrix.Float(x), y, 0.0})
 			changed = true
 		} else if kb.KeyHeld(hid.KeyboardKeySpace) {
 			e.pan3d(tc, mp)
@@ -497,9 +497,9 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		zoom := tc.Zoom()
 		scale := zoomScale3D
 		if zoom < 1.0 {
-			scale *= zoom / 1.0
+			scale *= float32(zoom / 1.0)
 		}
-		tc.Dolly(dragDelta * scale)
+		tc.Dolly(matrix.Float(dragDelta * scale))
 		changed = true
 	} else if mouse.Released(hid.MouseButtonLeft) || mouse.Released(hid.MouseButtonMiddle) ||
 		mouse.Released(hid.MouseButtonRight) {
@@ -513,18 +513,18 @@ func (e *EditorCamera) update3d(host *engine.Host, _ float64) (changed bool) {
 		zoom := tc.Zoom()
 		scale := -zoomScale3DScroll
 		if zoom < 1.0 {
-			scale *= zoom / 1.0
+			scale *= float32(zoom / 1.0)
 		}
-		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), e.Settings.ZoomSpeed)
+		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), matrix.Float(e.Settings.ZoomSpeed))
 		if hid.Keyboard.KeyHeld(host.Window.Keyboard, hid.KeyboardKeyLeftAlt) {
 			hitPoint, ok := tc.ForwardPlaneHit(mp, tc.LookAt())
 			if ok {
-				tc.DollyTo(zoomFloor*scale, hitPoint)
+				tc.DollyTo(zoomFloor*matrix.Float(scale), hitPoint)
 			} else {
 				slog.Warn("CameraCursor Zoom: mouse screen to world conversion failed")
 			}
 		} else {
-			tc.Dolly(zoomFloor * scale)
+			tc.Dolly(zoomFloor * matrix.Float(scale))
 		}
 		changed = true
 	}
@@ -558,7 +558,7 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 		dragDelta := mouse.DX - mouse.DY
 		w += (cw / cw) * r * -zoomScale2D * dragDelta
 		h += (ch / cw) * r * -zoomScale2D * dragDelta
-		if w > matrix.FloatSmallestNonzero && h > matrix.FloatSmallestNonzero {
+		if matrix.Float(w) > matrix.FloatSmallestNonzero && matrix.Float(h) > matrix.FloatSmallestNonzero {
 			oc.Resize(w, h)
 			changed = true
 		}
@@ -580,31 +580,31 @@ func (e *EditorCamera) update2d(host *engine.Host, _ float64) (changed bool) {
 		w := oc.Width()
 		h := oc.Height()
 		r := cw / ch
-		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), e.Settings.ZoomSpeed)
+		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), matrix.Float(e.Settings.ZoomSpeed))
 		// Compute mouse world position before zoom (using consistent mapping from pan2d)
 		winW, winH := e.viewportSize(host)
 		sx := w / winW
 		sy := h / winH
 		centerX := oc.LookAt().X()
 		centerY := oc.LookAt().Y()
-		mouseWorldX := centerX + (mp.X()-winW*0.5)*sx
-		mouseWorldY := centerY + (mp.Y()-winH*0.5)*sy
+		mouseWorldX := centerX + (mp.X()-matrix.Float(winW*0.5))*matrix.Float(sx)
+		mouseWorldY := centerY + (mp.Y()-matrix.Float(winH*0.5))*matrix.Float(sy)
 		// Compute new size (additive zoom, preserving aspect via r)
-		dw := (cw / cw) * r * -zoomScale2DScroll * zoomFloor
-		dh := (ch / cw) * r * -zoomScale2DScroll * zoomFloor
-		newW := w + dw
-		newH := h + dh
+		dw := matrix.Float((cw/cw)*r*-zoomScale2DScroll) * zoomFloor
+		dh := matrix.Float((ch/cw)*r*-zoomScale2DScroll) * zoomFloor
+		newW := matrix.Float(w) + dw
+		newH := matrix.Float(h) + dh
 		if newW > matrix.FloatSmallestNonzero && newH > matrix.FloatSmallestNonzero {
 			// Adjust center so mouse world point stays under cursor after resize
-			newSx := newW / winW
-			newSy := newH / winH
-			newCenterX := mouseWorldX - (mp.X()-winW*0.5)*newSx
-			newCenterY := mouseWorldY - (mp.Y()-winH*0.5)*newSy
+			newSx := newW / matrix.Float(winW)
+			newSy := newH / matrix.Float(winH)
+			newCenterX := mouseWorldX - (mp.X()-matrix.Float(winW*0.5))*newSx
+			newCenterY := mouseWorldY - (mp.Y()-matrix.Float(winH*0.5))*newSy
 			delta := matrix.NewVec3(newCenterX-centerX, newCenterY-centerY, 0)
 			pos := oc.Position()
 			look := oc.LookAt()
 			oc.SetPositionAndLookAt(pos.Add(delta), look.Add(delta))
-			oc.Resize(newW, newH)
+			oc.Resize(float32(newW), float32(newH))
 			changed = true
 		}
 	}
@@ -633,7 +633,7 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 		r := oc.Width() / oc.Height()
 		newW := oc.Width() + r*-zoomScale2D*dragDelta
 		newH := oc.Height() + -zoomScale2D*dragDelta
-		if newW > matrix.FloatSmallestNonzero && newH > matrix.FloatSmallestNonzero {
+		if matrix.Float(newW) > matrix.FloatSmallestNonzero && matrix.Float(newH) > matrix.FloatSmallestNonzero {
 			oc.Resize(newW, newH)
 			changed = true
 		}
@@ -649,12 +649,12 @@ func (e *EditorCamera) updateFixedOrthographic(host *engine.Host, _ float64) (ch
 		changed = true
 	}
 	if mouseInside && mouse.Scrolled() {
-		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), e.zoomSpeed())
+		zoomFloor := klib.ClampAbs(mouse.Scroll().Y(), matrix.Float(e.zoomSpeed()))
 		r := oc.Width() / oc.Height()
-		newW := oc.Width() + r*-zoomScale2DScroll*zoomFloor
-		newH := oc.Height() + -zoomScale2DScroll*zoomFloor
+		newW := matrix.Float(oc.Width()) + matrix.Float(r*-zoomScale2DScroll)*zoomFloor
+		newH := matrix.Float(oc.Height()) + matrix.Float(-zoomScale2DScroll)*zoomFloor
 		if newW > matrix.FloatSmallestNonzero && newH > matrix.FloatSmallestNonzero {
-			oc.Resize(newW, newH)
+			oc.Resize(float32(newW), float32(newH))
 			changed = true
 		}
 	}
@@ -666,7 +666,7 @@ func (e *EditorCamera) panFixedOrthographic(oc *cameras.StandardCamera, mouse *h
 	vw, vh := e.viewportSize(host)
 	dx := -mouse.DX * oc.Width() / vw
 	dy := -mouse.DY * oc.Height() / vh
-	delta := oc.Right().Scale(dx).Add(oc.Up().Scale(dy))
+	delta := oc.Right().Scale(matrix.Float(dx)).Add(oc.Up().Scale(matrix.Float(dy)))
 	oc.SetPositionAndLookAt(oc.Position().Add(delta), oc.LookAt().Add(delta))
 }
 

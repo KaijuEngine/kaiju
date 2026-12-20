@@ -172,7 +172,7 @@ func (g *audioGizmo) preview(e *editor_stage_manager.StageEntity, d *entity_data
 	}
 	v := e.Transform.WorldPosition()
 	// Playback uses a world-space radius, independent of actor scale.
-	g.outline.ring(matrix.Vec2{v[0], v[2]}, v[1], radius)
+	g.outline.ring(matrix.Vec2{v[0], v[2]}, v[1], matrix.Float(radius))
 	equator := g.outline.points
 	for _, q := range equator {
 		g.outline.points = append(g.outline.points, matrix.Vec3{q[0], v[1] + q[2] - v[2], v[2]})

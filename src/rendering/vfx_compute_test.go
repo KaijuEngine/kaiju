@@ -98,15 +98,15 @@ func checkVFXDispatch(t *testing.T, spv []byte, layer vfx.Layer) {
 		if !slices.Equal(output[:5], []uint32{6, uint32(len(want)), 0, 0, 0}) {
 			t.Fatalf("tick %d: indirect command %v, expected %d visible sprites", stream.Tick, output[:5], len(want))
 		}
-		got := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&output[vfxSpriteOffset/4])), len(want))
+		got := decodeVFXOutput(output, len(want))
 		byAge := func(a, b vfx.Sprite) int { return cmp.Compare(a.Age, b.Age) }
 		slices.SortFunc(got, byAge)
 		slices.SortFunc(want, byAge)
 		for i, a := range got {
 			b := want[i]
 			if !(a.Position.Distance(b.Position) <= 1e-5 && a.Velocity.Distance(b.Velocity) <= 1e-4 &&
-				matrix.Abs(a.Age-b.Age) <= 1e-6 && a.Color == b.Color && a.Width == b.Width &&
-				a.Height == b.Height && a.Shape == b.Shape && a.Phase >= 0 && a.Phase < 1 && a.Spin >= -1 && a.Spin < 1) {
+				matrix.Abs(a.Age-b.Age) <= 1e-6 && a.Color == b.Color && float32(a.Width) == float32(b.Width) &&
+				float32(a.Height) == float32(b.Height) && a.Shape == b.Shape && a.Phase >= 0 && a.Phase < 1 && a.Spin >= -1 && a.Spin < 1) {
 				t.Fatalf("tick %d sprite %d: GPU %+v CPU %+v", stream.Tick, i, a, b)
 			}
 		}
@@ -194,12 +194,12 @@ func TestVFXComputeMillion(t *testing.T) {
 	var ages [60]int
 	var center matrix.Vec3
 	inner := 0
-	for i, b := range unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&output[vfxSpriteOffset/4])), count) {
+	for i, b := range decodeVFXOutput(output, count) {
 		// One-second lifetime means normalized age is time in seconds.
 		start := b.Position.Subtract(b.Velocity.Scale(b.Age))
 		r2 := start.LengthSquared()
 		if !(r2 <= layer.Radius*layer.Radius+.00001 && b.Age >= 0 && b.Age <= .99 &&
-			b.Width == .006 && b.Height == .012 && b.Color[3] == .18 && b.Shape == 3) {
+			float32(b.Width) == .006 && float32(b.Height) == .012 && b.Color[3] == .18 && b.Shape == 3) {
 			t.Fatalf("invalid spark %d: %+v", i, b)
 		}
 		if r2 < layer.Radius*layer.Radius/4 {
@@ -217,4 +217,19 @@ func TestVFXComputeMillion(t *testing.T) {
 			t.Fatalf("tick age %d has %d sprites", age, n)
 		}
 	}
+}
+
+// A sprite always uses four FP32 vec4s, even when simulation uses F64.
+func decodeVFXOutput(words []uint32, count int) []vfx.Sprite {
+	src := unsafe.Slice((*packedSprite)(unsafe.Pointer(&words[vfxSpriteOffset/4])), count)
+	out := make([]vfx.Sprite, count)
+	for i, p := range src {
+		out[i] = vfx.Sprite{
+			Position: matrix.NewVec3(p[0], p[1], p[2]), Phase: matrix.Float(p[3]),
+			Color: matrix.Color(p[4:8]), Width: matrix.Float(p[8]), Height: matrix.Float(p[9]),
+			Age: matrix.Float(p[10]), Shape: matrix.Float(p[11]),
+			Velocity: matrix.NewVec3(p[12], p[13], p[14]), Spin: matrix.Float(p[15]),
+		}
+	}
+	return out
 }

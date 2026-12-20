@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
@@ -84,13 +83,13 @@ func TestVFXRibbonReadback(t *testing.T) {
 				}
 				continue
 			}
-			got := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), int(out[1]))
+			got := decodeVFXOutput(out, int(out[1]))
 			if len(got) != len(want) {
 				t.Fatalf("got %d segments, want %d", len(got), len(want))
 			}
 			slices.SortFunc(got, order)
 			for i := range got {
-				a, c := (*[16]matrix.Float)(unsafe.Pointer(&got[i])), (*[16]matrix.Float)(unsafe.Pointer(&want[i]))
+				a, c := packSprite(&got[i]), packSprite(&want[i])
 				for j := range a {
 					if !(matrix.Abs(a[j]-c[j]) < 1e-5) {
 						t.Fatalf("tick %d segment %d got %+v want %+v", steps, i, got[i], want[i])

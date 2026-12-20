@@ -39,8 +39,8 @@ func (v *Volume) Box(lo, hi matrix.Vec3, opacity uint32) {
 	}
 	a, b := [3]int{}, [3]int{}
 	for i := range 3 {
-		a[i] = max(0, int((lo[i]-v.Origin[i])/v.Cell))
-		b[i] = min(v.N-1, int((hi[i]-v.Origin[i])/v.Cell))
+		a[i] = max(0, int((lo[i]-v.Origin[i])/matrix.Float(v.Cell)))
+		b[i] = min(v.N-1, int((hi[i]-v.Origin[i])/matrix.Float(v.Cell)))
 	}
 	for z := a[2]; z <= b[2]; z++ {
 		for y := a[1]; y <= b[1]; y++ {
@@ -58,7 +58,7 @@ func (v *Volume) Triangle(a, b, c matrix.Vec3, opacity uint32) {
 	if !v.Inside(matrix.Vec3Min(a, b, c), matrix.Vec3Max(a, b, c)) || opacity == 0 {
 		return
 	}
-	inv := 1 / v.Cell
+	inv := 1 / matrix.Float(v.Cell)
 	u, w := b.Subtract(a).Scale(inv), c.Subtract(a).Scale(inv)
 	a = a.Subtract(v.Origin).Scale(inv)
 	norm := u.Cross(w).Abs()
@@ -80,13 +80,13 @@ func (v *Volume) Triangle(a, b, c matrix.Vec3, opacity uint32) {
 	y1 := min(v.N-1, int(a[j]+max(0, u[j], w[j])))
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
-			dx, dy := float32(x)+.5-a[i], float32(y)+.5-a[j]
+			dx, dy := matrix.Float(x)+.5-a[i], matrix.Float(y)+.5-a[j]
 			s, t := (dx*w[j]-dy*w[i])*det, (dy*u[i]-dx*u[j])*det
 			if s < -.0001 || t < -.0001 || s+t > 1.0001 {
 				continue
 			}
 			h := a[k] + s*u[k] + t*w[k]
-			if h < 0 || h >= float32(v.N) {
+			if h < 0 || h >= matrix.Float(v.N) {
 				continue
 			}
 			var p [3]int
@@ -108,10 +108,10 @@ func Opacity(s Skylight, thin bool) uint32 {
 // once on entry, independent of how many voxels the same crown spans.
 func (v *Volume) Trace(x, y, z, steps int) uint32 {
 	var moment matrix.Vec3
-	var total float32
+	var total matrix.Float
 	for dz := -1; dz <= 1; dz++ {
 		for dx := -1; dx <= 1; dx++ {
-			tr := float32(1)
+			tr := matrix.Float(1)
 			var prev uint32
 			for i := 1; i <= steps; i++ {
 				a, b, c := x+i*dx, y+i, z+i*dz
@@ -120,14 +120,14 @@ func (v *Volume) Trace(x, y, z, steps int) uint32 {
 				}
 				d := v.Density[a+v.N*(b+v.N*c)]
 				if d > prev {
-					tr *= float32(255-d) / float32(255-prev)
+					tr *= matrix.Float(255-d) / matrix.Float(255-prev)
 				}
 				if tr < .003 {
 					break
 				}
 				prev = d
 			}
-			dir := matrix.Vec3{float32(dx), 1, float32(dz)}.Normal()
+			dir := matrix.Vec3{matrix.Float(dx), 1, matrix.Float(dz)}.Normal()
 			moment = moment.Add(dir.Scale(tr))
 			total += tr
 		}
@@ -137,7 +137,7 @@ func (v *Volume) Trace(x, y, z, steps int) uint32 {
 	} else {
 		moment = moment.Normal()
 	}
-	pack := func(x float32) uint32 { return uint32(math.Round(float64(max(0, min(1, x)) * 255))) }
+	pack := func(x matrix.Float) uint32 { return uint32(math.Round(float64(max(0, min(1, x)) * 255))) }
 	return pack(moment[0]*.5+.5) | pack(moment[1]*.5+.5)<<8 | pack(moment[2]*.5+.5)<<16 | pack(total/9)<<24
 }
 

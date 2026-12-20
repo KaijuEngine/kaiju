@@ -60,8 +60,8 @@ func testEditorSelection(host *engine.Host) {
 	var line *ui.Label
 	move := func(dx float32) {
 		m := line.Base().PaintModel()
-		x := float32(win.Width())/2 + m[12] - m[0]/2 + dx*host.UIScale()
-		y := float32(win.Height())/2 - m[13]
+		x := float32(win.Width())/2 + float32(m[12]) - float32(m[0])/2 + dx*host.UIScale()
+		y := float32(win.Height())/2 - float32(m[13])
 		win.Mouse.SetPosition(x, y, float32(win.Width()), float32(win.Height()))
 	}
 	at(5, func() {

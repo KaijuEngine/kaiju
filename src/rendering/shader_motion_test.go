@@ -56,7 +56,7 @@ func TestShaderMotionCaptureAndPacking(t *testing.T) {
 	vp := matrix.Mat4Identity()
 	dst := make([]byte, size)
 	c.pack(dst, vp)
-	if *(*matrix.Mat4)(unsafe.Pointer(&dst[0])) != vp || *(*matrix.Vec4)(unsafe.Pointer(&dst[64])) != (matrix.Vec4{1, 2, 3, 7}) {
+	if readMat4(dst) != vp || *(*[4]float32)(unsafe.Pointer(&dst[64])) != ([4]float32{1, 2, 3, 7}) {
 		t.Fatal("previous camera or time came from a discarded recording")
 	}
 	for at, want := range map[int]uint32{80: 7, 84: 13, 88: 0, 92: 0, 96: 0, 11 * 16: 31, 11*16 + 12: 0, 12 * 16: 32, 17 * 16: 11, 17*16 + 12: 0, 18 * 16: 12} {
@@ -116,14 +116,14 @@ func TestShaderMotionFreshAndViewInputs(t *testing.T) {
 func TestShaderMotionSubmittedLights(t *testing.T) {
 	// motion_light.glsl reads seven uvec4 words per GPULightInfo.
 	var l GPULightInfo
-	if unsafe.Sizeof(l) != 112 || unsafe.Offsetof(l.Position) != 0 || unsafe.Offsetof(l.Intensity) != 12 ||
+	if motionLightsPlan.size != 112*MaxLocalLights || (unsafe.Sizeof(matrix.Float(0)) == 4 && (unsafe.Sizeof(l) != 112 || unsafe.Offsetof(l.Position) != 0 || unsafe.Offsetof(l.Intensity) != 12 ||
 		unsafe.Offsetof(l.Direction) != 16 || unsafe.Offsetof(l.Cutoff) != 28 ||
 		unsafe.Offsetof(l.Ambient) != 32 || unsafe.Offsetof(l.OuterCutoff) != 44 ||
 		unsafe.Offsetof(l.Diffuse) != 48 || unsafe.Offsetof(l.Constant) != 60 ||
 		unsafe.Offsetof(l.Specular) != 64 || unsafe.Offsetof(l.Linear) != 76 ||
 		unsafe.Offsetof(l.Quadratic) != 80 || unsafe.Offsetof(l.NearPlane) != 84 ||
 		unsafe.Offsetof(l.FarPlane) != 88 || unsafe.Offsetof(l.Type) != 92 ||
-		unsafe.Offsetof(l.ShadowIndex) != 96 || unsafe.Offsetof(l.ClusterRange) != 100 {
+		unsafe.Offsetof(l.ShadowIndex) != 96 || unsafe.Offsetof(l.ClusterRange) != 100)) {
 		t.Fatal("shader motion light layout changed")
 	}
 	g := shaderMotionGroup()
@@ -163,7 +163,8 @@ func TestShaderMotionSubmittedLights(t *testing.T) {
 	for i := range c.draws {
 		header := dst[shaderMotionPrefix+i*2*jointHeaderSize:]
 		base := binary.NativeEndian.Uint32(header[20:])
-		if base != 9 || *(*[MaxLocalLights]GPULightInfo)(unsafe.Pointer(&dst[base*16])) != submitted {
+		words := (*[28]float32)(unsafe.Pointer(&dst[int(base)*16+3*112]))
+		if base != 9 || words[3] != submitted[3].Intensity || words[4] != 1 || words[5] != 2 || words[6] != 3 || binary.NativeEndian.Uint32(dst[int(base)*16+3*112+92:]) != uint32(submitted[3].Type) {
 			t.Fatal("light offset or previous submitted lighting was lost")
 		}
 	}

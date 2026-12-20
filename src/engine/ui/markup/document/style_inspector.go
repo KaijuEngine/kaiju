@@ -35,7 +35,7 @@ func (i StyleInspector) Measure(e *Element, w, h int) map[string]any {
 	if l := e.UI.Layout(); !l.FlexBasisAuto() && l.FlexBasis() == 0 {
 		m["flexGrow"] = l.FlexGrow()
 	}
-	m["contentSize"] = []float32{content[0] / e.UIScale(), content[1] / e.UIScale()}
+	m["contentSize"] = []float32{float32(content[0]) / e.UIScale(), float32(content[1]) / e.UIScale()}
 	if img := e.UIPanel.BorderImage().Source; img != nil {
 		m["borderImageSize"] = []int{img.Bounds().Dx(), img.Bounds().Dy()}
 	}

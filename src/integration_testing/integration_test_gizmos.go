@@ -222,7 +222,7 @@ func integrationTestStageGizmos(host *engine.Host) {
 			fail(err.Error())
 		}
 		left, top, w, h := view.ViewportRect()
-		p, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{-.32, .32, .5}, cam.View(), cam.Projection(), matrix.Vec4{left, top, w, h})
+		p, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{-.32, .32, .5}, cam.View(), cam.Projection(), matrix.NewVec4(left, top, w, h))
 		if !ok {
 			fail("could not project cube face")
 		}

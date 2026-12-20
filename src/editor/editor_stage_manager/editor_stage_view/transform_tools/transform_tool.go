@@ -385,8 +385,8 @@ func (t *TransformTool) updateDrag(host *engine.Host) {
 		}
 		oc := host.PrimaryCamera().(*cameras.StandardCamera)
 		viewportSize := t.stage.ViewportSize()
-		cw := oc.Width() / viewportSize.X()
-		ch := oc.Height() / viewportSize.Y()
+		cw := matrix.Float(oc.Width()) / viewportSize.X()
+		ch := matrix.Float(oc.Height()) / viewportSize.Y()
 		delta = t.lastHit.Subtract(point).Multiply(matrix.NewVec3(-cw, -ch, 0))
 		switch t.state {
 		case ToolStateMove:
@@ -426,7 +426,7 @@ func (t *TransformTool) updateDrag(host *engine.Host) {
 	}
 }
 
-func (t *TransformTool) translate(idx int, delta matrix.Vec3, snap bool, snapScale float32) matrix.Vec3 {
+func (t *TransformTool) translate(idx int, delta matrix.Vec3, snap bool, snapScale matrix.Float) matrix.Vec3 {
 	defer tracing.NewRegion("TransformTool.translate").End()
 	p := t.unsnapped[idx].Add(delta)
 	t.unsnapped[idx] = p
@@ -445,10 +445,10 @@ func (t *TransformTool) translate(idx int, delta matrix.Vec3, snap bool, snapSca
 	return p
 }
 
-func (t *TransformTool) rotate(idx int, delta matrix.Vec3, snap bool, snapScale float32) matrix.Vec3 {
+func (t *TransformTool) rotate(idx int, delta matrix.Vec3, snap bool, snapScale matrix.Float) matrix.Vec3 {
 	defer tracing.NewRegion("TransformTool.rotate").End()
 	var axis matrix.Vec3
-	var angle float32
+	var angle matrix.Float
 	camera := t.stage.WorkspaceHost().PrimaryCamera()
 	forward := camera.Forward()
 	switch t.axis {
@@ -500,7 +500,7 @@ func (t *TransformTool) rotate(idx int, delta matrix.Vec3, snap bool, snapScale 
 	return newEuler
 }
 
-func (t *TransformTool) scale(idx int, delta matrix.Vec3, snap bool, snapScale float32) matrix.Vec3 {
+func (t *TransformTool) scale(idx int, delta matrix.Vec3, snap bool, snapScale matrix.Float) matrix.Vec3 {
 	defer tracing.NewRegion("TransformTool.scale").End()
 	scale := matrix.Vec3Zero()
 	target := delta.LargestAxisDelta()
@@ -535,15 +535,15 @@ func (t *TransformTool) scale(idx int, delta matrix.Vec3, snap bool, snapScale f
 
 func (t *TransformTool) transform(delta matrix.Vec3, snap bool) {
 	defer tracing.NewRegion("TransformTool.transform").End()
-	snapScale := float32(1)
+	snapScale := matrix.Float(1)
 	if snap {
 		switch t.state {
 		case ToolStateMove:
-			snapScale = t.snapSettings.TranslateIncrement
+			snapScale = matrix.Float(t.snapSettings.TranslateIncrement)
 		case ToolStateRotate:
-			snapScale = t.snapSettings.RotateIncrement
+			snapScale = matrix.Float(t.snapSettings.RotateIncrement)
 		case ToolStateScale:
-			snapScale = t.snapSettings.ScaleIncrement
+			snapScale = matrix.Float(t.snapSettings.ScaleIncrement)
 		}
 		snap = !matrix.Approx(snapScale, 0)
 	}

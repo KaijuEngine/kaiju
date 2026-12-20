@@ -134,7 +134,7 @@ func (v *graphView) hit(pt matrix.Vec2) graphHit {
 func (v *graphView) pointer(pt matrix.Vec2, mouse *hid.Mouse, k *hid.Keyboard) {
 	if v.drag == "" {
 		if mouse.Scrolled() {
-			v.zoomAt(pt, matrix.Pow(matrix.Float(1.15), max(-4, min(4, mouse.ScrollY))))
+			v.zoomAt(pt, matrix.Pow(matrix.Float(1.15), matrix.Float(max(-4, min(4, mouse.ScrollY)))))
 		}
 		v.start, v.last = pt, pt
 		if mouse.Pressed(hid.MouseButtonRight) || mouse.Pressed(hid.MouseButtonMiddle) {

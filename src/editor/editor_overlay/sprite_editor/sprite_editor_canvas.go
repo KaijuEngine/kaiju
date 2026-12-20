@@ -29,7 +29,7 @@ func (o *SpriteEditorOverlay) buildCheckerTexture() *rendering.Texture {
 	c2 := color.NRGBA{R: 24, G: 28, B: 35, A: 255}
 	for y := 0; y < sz; y++ {
 		for x := 0; x < sz; x++ {
-			if ((x / 8) + (y / 8)) % 2 == 0 {
+			if ((x/8)+(y/8))%2 == 0 {
 				img.SetNRGBA(x, y, c1)
 			} else {
 				img.SetNRGBA(x, y, c2)
@@ -100,12 +100,12 @@ func (o *SpriteEditorOverlay) zoomFit(*document.Element) {
 	}
 	tw := float32(max(1, o.img.Bounds().Dx()))
 	th := float32(max(1, o.img.Bounds().Dy()))
-	fit := min((vpSize.X()-48)/tw, (vpSize.Y()-48)/th)
+	fit := min((vpSize.X()-48)/matrix.Float(tw), (vpSize.Y()-48)/matrix.Float(th))
 	if fit <= 0 {
 		fit = 1
 	}
 	o.pan = matrix.Vec2Zero()
-	o.setZoom(fit)
+	o.setZoom(float32(fit))
 }
 
 func (o *SpriteEditorOverlay) focusSprites(indices []int) {
@@ -148,47 +148,47 @@ func (o *SpriteEditorOverlay) focusSprites(indices []int) {
 	boxW := float32(maxX - minX)
 	boxH := float32(maxY - minY)
 	pad := float32(80)
-	availW := max(32, vpSize.X()-pad)
-	availH := max(32, vpSize.Y()-pad)
-	zoom := matrix.Clamp(min(availW/boxW, availH/boxH), 0.25, 16)
+	availW := max(32, vpSize.X()-matrix.Float(pad))
+	availH := max(32, vpSize.Y()-matrix.Float(pad))
+	zoom := matrix.Clamp(min(availW/matrix.Float(boxW), availH/matrix.Float(boxH)), 0.25, 16)
 
 	imgW := float32(o.img.Bounds().Dx())
 	imgH := float32(o.img.Bounds().Dy())
 	cx := float32(minX) + boxW*0.5
 	cy := float32(minY) + boxH*0.5
 	o.pan = matrix.NewVec2(
-		(imgW*0.5-cx)*zoom,
-		(imgH*0.5-cy)*zoom,
+		matrix.Float((imgW*0.5-cx))*zoom,
+		matrix.Float((imgH*0.5-cy))*zoom,
 	)
-	o.setZoom(zoom)
+	o.setZoom(float32(zoom))
 }
 
 func (o *SpriteEditorOverlay) setZoom(z float32) {
-	o.zoom = matrix.Clamp(z, 0.25, 24)
+	o.zoom = float32(matrix.Clamp(z, 0.25, 24))
 	o.el("zoomLabel").InnerLabel().SetText(fmt.Sprintf("%d%%", int(math.Round(float64(o.zoom*100)))))
 	o.layoutCanvas()
 }
 
 func (o *SpriteEditorOverlay) setZoomAt(z float32, anchor matrix.Vec2) {
 	newZoom := matrix.Clamp(z, 0.25, 24)
-	if newZoom == o.zoom {
+	if newZoom == matrix.Float(o.zoom) {
 		return
 	}
 	oldTx, oldTy, _, _ := o.texRectInViewport()
-	u := (anchor.X() - oldTx) / o.zoom
-	v := (anchor.Y() - oldTy) / o.zoom
+	u := (anchor.X() - matrix.Float(oldTx)) / matrix.Float(o.zoom)
+	v := (anchor.Y() - matrix.Float(oldTy)) / matrix.Float(o.zoom)
 
 	vp := o.el("canvasViewport")
 	vpSize := vp.UI.Layout().PixelSize()
-	newW := float32(o.img.Bounds().Dx()) * newZoom
-	newH := float32(o.img.Bounds().Dy()) * newZoom
+	newW := matrix.Float(o.img.Bounds().Dx()) * newZoom
+	newH := matrix.Float(o.img.Bounds().Dy()) * newZoom
 	newTx := anchor.X() - u*newZoom
 	newTy := anchor.Y() - v*newZoom
 	o.pan = matrix.NewVec2(
 		newTx-(vpSize.X()-newW)*0.5,
 		newTy-(vpSize.Y()-newH)*0.5,
 	)
-	o.setZoom(newZoom)
+	o.setZoom(float32(newZoom))
 }
 
 func (o *SpriteEditorOverlay) texRectInViewport() (x, y, w, h float32) {
@@ -196,8 +196,8 @@ func (o *SpriteEditorOverlay) texRectInViewport() (x, y, w, h float32) {
 	vpSize := vp.UI.Layout().PixelSize()
 	w = float32(o.img.Bounds().Dx()) * o.zoom
 	h = float32(o.img.Bounds().Dy()) * o.zoom
-	x = (vpSize.X()-w)*0.5 + o.pan.X()
-	y = (vpSize.Y()-h)*0.5 + o.pan.Y()
+	x = float32((vpSize.X()-matrix.Float(w))*0.5 + o.pan.X())
+	y = float32((vpSize.Y()-matrix.Float(h))*0.5 + o.pan.Y())
 	return x, y, w, h
 }
 
@@ -277,9 +277,9 @@ func (o *SpriteEditorOverlay) renderSpriteOverlay() {
 	}
 
 	tx, ty, _, _ := o.texRectInViewport()
-	unselectedBorder := color.NRGBA{R: 79, G: 195, B: 247, A: 235}  // #4FC3F7
+	unselectedBorder := color.NRGBA{R: 79, G: 195, B: 247, A: 235} // #4FC3F7
 	unselectedFill := color.NRGBA{R: 79, G: 195, B: 247, A: 24}
-	selectedBorder := color.NRGBA{R: 255, G: 72, B: 88, A: 255}     // --hot (#FF4858)
+	selectedBorder := color.NRGBA{R: 255, G: 72, B: 88, A: 255} // --hot (#FF4858)
 	selectedFill := color.NRGBA{R: 255, G: 72, B: 88, A: 54}
 
 	// Draw unselected boxes first, then selected boxes on top so selection stays crisp.
@@ -454,15 +454,15 @@ func (o *SpriteEditorOverlay) viewportLocalMouse(m *hid.Mouse) (matrix.Vec2, boo
 	}
 	mp := m.ScreenPosition()
 	vx, vy, vw, vh := vp.UI.ScreenBounds()
-	local := matrix.NewVec2(mp.X()-vx, mp.Y()-vy)
-	inside := local.X() >= 0 && local.Y() >= 0 && local.X() <= vw && local.Y() <= vh
+	local := matrix.NewVec2(mp.X()-matrix.Float(vx), mp.Y()-matrix.Float(vy))
+	inside := local.X() >= 0 && local.Y() >= 0 && local.X() <= matrix.Float(vw) && local.Y() <= matrix.Float(vh)
 	return local, inside
 }
 
 func (o *SpriteEditorOverlay) screenToTexPixel(local matrix.Vec2) (int, int) {
 	tx, ty, _, _ := o.texRectInViewport()
-	px := int(math.Floor(float64((local.X() - tx) / o.zoom)))
-	py := int(math.Floor(float64((local.Y() - ty) / o.zoom)))
+	px := int(math.Floor(float64((local.X() - matrix.Float(tx)) / matrix.Float(o.zoom))))
+	py := int(math.Floor(float64((local.Y() - matrix.Float(ty)) / matrix.Float(o.zoom))))
 	return px, py
 }
 
@@ -638,23 +638,23 @@ func (o *SpriteEditorOverlay) updateMarqueeDimTags(x0, y0, x1, y1 int) {
 	wTag.InnerLabel().SetText(strconv.Itoa(bw))
 	wTag.UI.Show()
 	wSize := wTag.UI.Layout().PixelSize()
-	wx := matrix.Clamp((sx0+sx1-wSize.X())*0.5, 4, max(4, vpSize.X()-wSize.X()-4))
-	wy := sy0 - wSize.Y() - 4
+	wx := matrix.Clamp((matrix.Float(sx0+sx1)-wSize.X())*0.5, 4, max(4, vpSize.X()-wSize.X()-4))
+	wy := matrix.Float(sy0) - wSize.Y() - 4
 	if wy < 4 {
-		wy = min(vpSize.Y()-wSize.Y()-4, sy1+4)
+		wy = min(vpSize.Y()-wSize.Y()-4, matrix.Float(sy1+4))
 	}
-	wTag.UI.Layout().SetOffset(wx, wy)
+	wTag.UI.Layout().SetOffset(float32(wx), float32(wy))
 
 	hTag := o.el("marqueeHeightTag")
 	hTag.InnerLabel().SetText(strconv.Itoa(bh))
 	hTag.UI.Show()
 	hSize := hTag.UI.Layout().PixelSize()
 	hx := sx1 + 4
-	if hx+hSize.X() > vpSize.X()-4 {
-		hx = max(4, sx0-hSize.X()-4)
+	if matrix.Float(hx)+hSize.X() > vpSize.X()-4 {
+		hx = float32(max(4, matrix.Float(sx0)-hSize.X()-4))
 	}
-	hy := matrix.Clamp((sy0+sy1-hSize.Y())*0.5, 4, max(4, vpSize.Y()-hSize.Y()-4))
-	hTag.UI.Layout().SetOffset(hx, hy)
+	hy := matrix.Clamp((matrix.Float(sy0+sy1)-hSize.Y())*0.5, 4, max(4, vpSize.Y()-hSize.Y()-4))
+	hTag.UI.Layout().SetOffset(hx, float32(hy))
 }
 
 func (o *SpriteEditorOverlay) hideMarqueeDimTags() {
@@ -730,19 +730,19 @@ func (o *SpriteEditorOverlay) hitTestSliceGuide(local matrix.Vec2) string {
 	leftX := bx + float32(ns.Left)*o.zoom
 	rightX := bx + bw - float32(ns.Right)*o.zoom
 
-	if local.X() >= bx-grab && local.X() <= bx+bw+grab {
-		if matrix.Abs(local.Y()-topY) <= grab {
+	if local.X() >= matrix.Float(bx)-matrix.Float(grab) && local.X() <= matrix.Float(bx+bw+grab) {
+		if matrix.Abs(local.Y()-matrix.Float(topY)) <= matrix.Float(grab) {
 			return "sliceTop"
 		}
-		if matrix.Abs(local.Y()-botY) <= grab {
+		if matrix.Abs(local.Y()-matrix.Float(botY)) <= matrix.Float(grab) {
 			return "sliceBottom"
 		}
 	}
-	if local.Y() >= by-grab && local.Y() <= by+bh+grab {
-		if matrix.Abs(local.X()-leftX) <= grab {
+	if local.Y() >= matrix.Float(by)-matrix.Float(grab) && local.Y() <= matrix.Float(by+bh+grab) {
+		if matrix.Abs(local.X()-matrix.Float(leftX)) <= matrix.Float(grab) {
 			return "sliceLeft"
 		}
-		if matrix.Abs(local.X()-rightX) <= grab {
+		if matrix.Abs(local.X()-matrix.Float(rightX)) <= matrix.Float(grab) {
 			return "sliceRight"
 		}
 	}

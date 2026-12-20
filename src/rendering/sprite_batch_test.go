@@ -14,6 +14,25 @@ func testSprite(x, y, z matrix.Float) vfx.Sprite {
 	return vfx.Sprite{Position: matrix.Vec3{x, y, z}, Width: 1, Height: 1, Color: matrix.ColorWhite()}
 }
 
+func TestSpriteCaptureLayout(t *testing.T) {
+	s := vfx.Sprite{
+		Position: matrix.Vec3{1, 2, 3}, Phase: 4,
+		Color: matrix.Color{5, 6, 7, 8},
+		Width: 9, Height: 10, Age: 11, Shape: 12,
+		Velocity: matrix.Vec3{13, 14, 15}, Spin: 16,
+	}
+	src := []vfx.Sprite{{}, s}
+	var dst [2]packedSprite
+	if n := packSpriteBlock(dst[:], src, nil); n != 1 || spriteStride != 64 {
+		t.Fatalf("captured %d sprites with stride %d", n, spriteStride)
+	}
+	for i, x := range dst[0] {
+		if x != float32(i+1) {
+			t.Fatalf("sprite lane %d = %g, want %d", i, x, i+1)
+		}
+	}
+}
+
 func TestSpriteStride(t *testing.T) {
 	var device GPUPhysicalDevice
 	device.Properties.Limits.MinUniformBufferOffsetAlignment = 256
@@ -35,7 +54,7 @@ func TestCinematicBatchIdentity(t *testing.T) {
 	var d Drawings
 	var m Material
 	var motion vfxMotionFrame
-	if unsafe.Sizeof(VFXSurface{}) != 48 || unsafe.Sizeof(motion.push) != 128 {
+	if packedSize(VFXSurface{}) != 48 || packedSize(motion.push) != 128 {
 		t.Fatal("cinematic push constant ABI changed")
 	}
 	a, b := &SpriteBatch{Surface: &VFXSurface{}}, &SpriteBatch{Surface: &VFXSurface{}}
@@ -77,7 +96,7 @@ func TestSpriteCapture(t *testing.T) {
 	group.captureSprites(state, nil)
 	b.Sprites[0].Width = 0
 	f := &state.frameData
-	if len(f.raw) != 192 || f.visibleCount != 3 || cap(f.raw) != 12*64 || (*vfx.Sprite)(unsafe.Pointer(&f.raw[128])).Width != 23 {
+	if len(f.raw) != 192 || f.visibleCount != 3 || cap(f.raw) != 12*64 || (*packedSprite)(unsafe.Pointer(&f.raw[128]))[8] != 23 {
 		t.Fatal("corrupt snapshot")
 	}
 	if n := testing.AllocsPerRun(100, func() {
@@ -134,8 +153,8 @@ func TestSpriteCaptureViews(t *testing.T) {
 			t.Fatalf("view %d captured %d sprites", tc.v.Order, f.visibleCount)
 		}
 		for i, index := range tc.want {
-			got := (*vfx.Sprite)(unsafe.Pointer(&f.raw[i*a.Size()]))
-			if *got != a.Sprites[index] {
+			got := (*packedSprite)(unsafe.Pointer(&f.raw[i*a.Size()]))
+			if *got != packSprite(&a.Sprites[index]) {
 				t.Fatalf("sprite %d in view %d: got %+v", i, tc.v.Order, got)
 			}
 		}

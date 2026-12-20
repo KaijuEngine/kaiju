@@ -8,6 +8,7 @@ package properties
 
 import (
 	"errors"
+	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -41,8 +42,8 @@ func (p Left) Process(panel *ui.Panel, elm *document.Element, values style.Value
 		if err != nil {
 			return err
 		}
-		offsetX = v
+		offsetX = matrix.Float(v)
 	}
-	layout.SetInnerOffsetLeft(offsetX)
+	layout.SetInnerOffsetLeft(float32(offsetX))
 	return nil
 }

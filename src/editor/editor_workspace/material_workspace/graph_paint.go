@@ -374,7 +374,7 @@ func (v *graphView) card(id string) {
 	if len(value) > 0 {
 		if kind == m.Color && len(value) == 3 {
 			ch := func(linear matrix.Float) uint32 {
-				return uint32(255 * matrix.Pow(min(1, max(0, linear)), 1/float32(2.2)))
+				return uint32(255 * matrix.Pow(min(1, max(0, linear)), matrix.Float(1/float32(2.2))))
 			}
 			v.box(x+unit(10), y+unit(32), unit(144), unit(19), ch(value[0])<<16|ch(value[1])<<8|ch(value[2]))
 		} else if len(value) == 1 {

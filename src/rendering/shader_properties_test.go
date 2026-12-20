@@ -120,7 +120,7 @@ func TestPropertyDrawDataCapture(t *testing.T) {
 	state.instanceBuffer.size = 96
 	state.instanceCapacity.Commit(2)
 	var dst [2]struct {
-		Model     matrix.Mat4
+		Model     gpuMat4
 		Tint      matrix.Color
 		Intensity float32
 		Padding   [12]byte
@@ -132,8 +132,8 @@ func TestPropertyDrawDataCapture(t *testing.T) {
 			group.CaptureDataForView(LightsForRender{}, view)
 		}
 		group.UpdateDataForView(nil, 0, LightsForRender{}, view.Key())
-		if dst[0].Model != a.Model() || dst[0].Tint != matrix.ColorRed() || dst[0].Intensity != 0.5 ||
-			dst[1].Model != b.Model() || dst[1].Tint != matrix.ColorBlue() || dst[1].Intensity != 0.25 {
+		if dst[0].Model != packMat4(a.Model()) || dst[0].Tint != matrix.ColorRed() || dst[0].Intensity != 0.5 ||
+			dst[1].Model != packMat4(b.Model()) || dst[1].Tint != matrix.ColorBlue() || dst[1].Intensity != 0.25 {
 			t.Fatalf("wrong upload (capture=%v): %+v", capture, dst)
 		}
 	}

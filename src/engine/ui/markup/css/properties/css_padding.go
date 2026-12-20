@@ -28,8 +28,8 @@ func paddingSize(elm *document.Element, v style.Value, idx matrix.VectorComponen
 		}
 	default:
 		basis, _ := cssContainingSize(elm.UI.ToPanel())
-		var err error
-		size, err = v.ResolveLength(cssLengthContext(elm, host, basis))
+		px, err := v.ResolveLength(cssLengthContext(elm, host, basis))
+		size = matrix.Float(px)
 		if err != nil {
 			return current, err
 		}

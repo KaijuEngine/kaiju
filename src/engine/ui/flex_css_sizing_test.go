@@ -22,7 +22,7 @@ func TestCSSFlexAutoMargins(t *testing.T) {
 	check := func(x, y float32) {
 		t.Helper()
 		row.panelPostLayoutUpdate()
-		if got := last.layout.CalcOffset(); !matrix.Vec2Approx(got, matrix.Vec2{x, y}) {
+		if got := last.layout.CalcOffset(); !matrix.Vec2Approx(got, matrix.NewVec2(x, y)) {
 			t.Fatalf("last item at %v, want (%g, %g)", got, x, y)
 		}
 	}
@@ -114,10 +114,10 @@ func TestCSSFlexAlignsWithinUsedCrossSize(t *testing.T) {
 	check := func(height, offset float32) {
 		t.Helper()
 		runLayout(grid.Base(), 8)
-		if got := row.layout.PixelSize().Y(); !matrix.ApproxTo(got, height, .001) {
+		if got := row.layout.PixelSize().Y(); !matrix.ApproxTo(got, matrix.Float(height), .001) {
 			t.Fatalf("flex row height %g, want %g", got, height)
 		}
-		if got := item.Layout().CalcOffset().Y(); !matrix.ApproxTo(got, offset, .001) {
+		if got := item.Layout().CalcOffset().Y(); !matrix.ApproxTo(got, matrix.Float(offset), .001) {
 			t.Fatalf("child offset %g at row height %g, want %g", got, height, offset)
 		}
 	}
@@ -177,7 +177,7 @@ func TestNestedCSSFlexColumnKeepsPreferredHeight(t *testing.T) {
 	for _, height := range []float32{200, 60, 300} {
 		drawer.layout.ScaleHeight(height)
 		runLayout(drawer.Base(), 10)
-		if got, want := form.layout.PixelSize().Y(), min(height, 86); !matrix.ApproxTo(got, want, .1) {
+		if got, want := form.layout.PixelSize().Y(), min(height, 86); !matrix.ApproxTo(got, matrix.Float(want), .1) {
 			t.Fatalf("form height %g in a %gpx drawer, want %g", got, height, want)
 		}
 	}
@@ -204,7 +204,7 @@ func TestCSSFlexDistributesFractionalRemainder(t *testing.T) {
 		if i < 16 && i%2 == 0 {
 			want = 24.40625
 		}
-		if got := child.Layout().PixelSize().X(); !matrix.ApproxTo(got, want, .001) {
+		if got := child.Layout().PixelSize().X(); !matrix.ApproxTo(got, matrix.Float(want), .001) {
 			t.Errorf("item %d width %g, want %g", i, got, want)
 		}
 	}

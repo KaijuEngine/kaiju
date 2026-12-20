@@ -147,7 +147,7 @@ func (w *UIWorkspace) canvasPoint() (x, y float32, inside bool) {
 	}
 	p, inside := w.canvasPointer()
 	pt := c.point(p)
-	return pt[0], pt[1], inside && (canvasRect{size: c.viewport}).contains(pt)
+	return float32(pt[0]), float32(pt[1]), inside && (canvasRect{size: c.viewport}).contains(pt)
 }
 
 func (w *UIWorkspace) canvasKeyAtPointer() string {
@@ -156,7 +156,7 @@ func (w *UIWorkspace) canvasKeyAtPointer() string {
 		return ""
 	}
 	c := &w.canvas
-	return c.box(canvasHit(c.boxes, matrix.Vec2{x, y})).key
+	return c.box(canvasHit(c.boxes, matrix.Vec2{matrix.Float(x), matrix.Float(y)})).key
 }
 
 func (w *UIWorkspace) canvasHoverKey() string { return w.canvas.box(w.canvas.hover).key }
@@ -174,9 +174,9 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 	if size[0] <= 0 || size[1] <= 0 || c.viewport[0] <= 0 {
 		return
 	}
-	if c.area != size || c.dpi != dpi {
-		c.area, c.dpi = size, dpi
-		if tight := size[0] < 460*dpi; tight != c.compact {
+	if c.area != size || c.dpi != matrix.Float(dpi) {
+		c.area, c.dpi = size, matrix.Float(dpi)
+		if tight := size[0] < 460*matrix.Float(dpi); tight != c.compact {
 			c.compact = tight
 			toolbar, area := w.element("canvasTools"), w.element("canvas")
 			if tight {
@@ -225,7 +225,7 @@ func (w *UIWorkspace) updateCanvas(dt float64) {
 		} else if !m.Held(hid.MouseButtonLeft) && !m.Held(hid.MouseButtonMiddle) {
 			gesture := *d
 			c.drag = canvasDrag{}
-			if gesture.mode != "pan" && gesture.start.Distance(p) >= 3*dpi {
+			if gesture.mode != "pan" && gesture.start.Distance(p) >= 3*matrix.Float(dpi) {
 				w.canvasCommit(gesture)
 			}
 		}
@@ -418,8 +418,8 @@ func (w *UIWorkspace) canvasPlace(id string, r canvasRect, show bool) {
 		return
 	}
 	e.Show()
-	e.Layout().Scale(r.size[0], r.size[1])
-	e.Layout().SetOffset(r.at[0], r.at[1])
+	e.Layout().Scale(float32(r.size[0]), float32(r.size[1]))
+	e.Layout().SetOffset(float32(r.at[0]), float32(r.at[1]))
 }
 
 func (w *UIWorkspace) paintCanvas() {
@@ -512,7 +512,7 @@ func (w *UIWorkspace) drawRulers() {
 			}
 			pos[axis] = origin[axis] + value*c.scale
 			tick.UI.Show()
-			tick.UI.Layout().SetOffset(pos[0], pos[1])
+			tick.UI.Layout().SetOffset(float32(pos[0]), float32(pos[1]))
 			w.label(id, strconv.Itoa(int(value)))
 		}
 	}

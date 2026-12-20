@@ -663,7 +663,7 @@ func (d HierarchyEntityDragData) DragUpdate() {
 	defer tracing.NewRegion("HierarchyEntityDragData.DragUpdate").End()
 	m := &d.hui.workspace.Value().Host.Window.Mouse
 	mp := m.ScreenPosition()
-	d.hui.hierarchyDragPreview.UI.Layout().SetOffset(mp.X()+12, mp.Y()+12)
+	d.hui.hierarchyDragPreview.UI.Layout().SetOffset(float32(mp.X()+12), float32(mp.Y()+12))
 }
 
 func (hui *WorkspaceHierarchyUI) entityDragStart(e *document.Element) {

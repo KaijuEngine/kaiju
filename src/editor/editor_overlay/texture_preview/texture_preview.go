@@ -290,7 +290,7 @@ func (o *Overlay) syncViewport() bool {
 		dpi = 1
 	}
 	o.dpi = dpi
-	return o.view.SetViewport(size.X(), size.Y(), fitPaddingPx*dpi)
+	return o.view.SetViewport(float32(size.X()), float32(size.Y()), fitPaddingPx*dpi)
 }
 
 func (o *Overlay) update(float64) {
@@ -315,8 +315,8 @@ func (o *Overlay) viewportLocalMouse(m *hid.Mouse) (matrix.Vec2, bool) {
 	}
 	mp := m.ScreenPosition()
 	vx, vy, vw, vh := vp.UI.ScreenBounds()
-	local := matrix.NewVec2(mp.X()-vx, mp.Y()-vy)
-	inside := vw > 0 && vh > 0 && local.X() >= 0 && local.Y() >= 0 && local.X() <= vw && local.Y() <= vh
+	local := matrix.NewVec2(mp.X()-matrix.Float(vx), mp.Y()-matrix.Float(vy))
+	inside := vw > 0 && vh > 0 && local.X() >= 0 && local.Y() >= 0 && local.X() <= matrix.Float(vw) && local.Y() <= matrix.Float(vh)
 	return local, inside
 }
 
@@ -328,7 +328,7 @@ func (o *Overlay) handlePointer() {
 	local, inside := o.viewportLocalMouse(m)
 
 	if inside && m.Scrolled() {
-		if o.view.ZoomWheel(m.Scroll().Y(), local) {
+		if o.view.ZoomWheel(float32(m.Scroll().Y()), local) {
 			o.updateZoomLabel()
 			o.layoutCanvas()
 		}
@@ -389,7 +389,7 @@ func ensureCheckerTexture(host *engine.Host) *rendering.Texture {
 	c2 := color.NRGBA{R: 27, G: 31, B: 39, A: 255}
 	for y := 0; y < sz; y++ {
 		for x := 0; x < sz; x++ {
-			if ((x / 8) + (y / 8)) % 2 == 0 {
+			if ((x/8)+(y/8))%2 == 0 {
 				img.SetNRGBA(x, y, c1)
 			} else {
 				img.SetNRGBA(x, y, c2)

@@ -51,7 +51,7 @@ func evalGizmoNumber(expr ast.Expr) (matrix.Float, bool) {
 		if e.Kind != token.INT && e.Kind != token.FLOAT {
 			return 0, false
 		}
-		v, err := strconv.ParseFloat(e.Value, 32)
+		v, err := strconv.ParseFloat(e.Value, matrix.FloatBits)
 		return matrix.Float(v), err == nil
 	case *ast.ParenExpr:
 		return evalGizmoNumber(e.X)

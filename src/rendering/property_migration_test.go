@@ -68,7 +68,7 @@ func TestMaterialStructuralMigration(t *testing.T) {
 	}
 	commit()
 	if draw.PropertyRevision() <= before || !draw.DataChanged() || draw.IsInView() || draw.IsDestroyed() ||
-		draw.Size() != int(data.InstanceLayout.Stride) || *(*matrix.Mat4)(draw.DataPointer()) != m {
+		draw.Size() != int(data.InstanceLayout.Stride) || *(*gpuMat4)(draw.DataPointer()) != packMat4(m) {
 		t.Fatal("lost draw state or old stride survived")
 	}
 	if !draw.PropertyOverridden("charge") || draw.PropertyOverridden("enabled") || draw.PropertyOverridden("glow.tint") {

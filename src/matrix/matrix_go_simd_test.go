@@ -1,10 +1,10 @@
+//go:build goexperiment.simd && amd64 && !F64 && !purego
+
 /******************************************************************************/
 /* matrix_go_simd_test.go                                                     */
 /******************************************************************************/
 /* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
 /******************************************************************************/
-
-//go:build goexperiment.simd && amd64
 
 package matrix
 
@@ -50,11 +50,7 @@ func TestMat4MultiplyArchSIMD(t *testing.T) {
 			}
 
 			if archsimd.X86.AVX512() {
-				got := Mat4MultiplyAVX512(testCase.a, testCase.b)
-				if !Mat4ApproxTo(got, want, 0.0001) {
-					t.Fatalf("AVX-512 assembly result:\n%v\nwant:\n%v", got, want)
-				}
-				got = mat4MultiplyAvx512(testCase.a, testCase.b)
+				got := mat4MultiplyAvx512(testCase.a, testCase.b)
 				if !Mat4ApproxTo(got, want, 0.0001) {
 					t.Fatalf("AVX-512 Go result:\n%v\nwant:\n%v", got, want)
 				}
@@ -76,17 +72,6 @@ func BenchmarkMat4MultiplyAVX(b *testing.B) {
 	c := testMat4()
 	for i := 0; i < b.N; i++ {
 		mat4MultiplyAvx(a, c)
-	}
-}
-
-func BenchmarkMat4MultiplyAVX512(b *testing.B) {
-	if !archsimd.X86.AVX512() {
-		b.Skip("AVX-512 is not supported")
-	}
-	a := testMat4()
-	c := testMat4()
-	for i := 0; i < b.N; i++ {
-		Mat4MultiplyAVX512(a, c)
 	}
 }
 

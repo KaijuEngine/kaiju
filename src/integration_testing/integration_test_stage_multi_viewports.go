@@ -122,7 +122,7 @@ func createStageMultiViewportLayout(host *engine.Host, uiMan *ui.Manager, specs 
 	}
 	for i := range specs {
 		specs[i].ui = createStageViewportImage(uiMan, blank, rects[i], 2)
-		specs[i].tag = createStageViewportLabel(uiMan, specs[i].label, rects[i].Left()+8, rects[i].Top()+8)
+		specs[i].tag = createStageViewportLabel(uiMan, specs[i].label, float32(rects[i].Left())+8, float32(rects[i].Top())+8)
 	}
 }
 
@@ -132,8 +132,8 @@ func createStageViewportImage(uiMan *ui.Manager, texture *rendering.Texture, rec
 	img.Base().ToPanel().AllowClickThrough()
 	layout := img.Base().Layout()
 	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetOffset(rect.Left(), rect.Top())
-	layout.Scale(rect.Right()-rect.Left(), rect.Bottom()-rect.Top())
+	layout.SetOffset(float32(rect.Left()), float32(rect.Top()))
+	layout.Scale(float32(rect.Right()-rect.Left()), float32(rect.Bottom()-rect.Top()))
 	layout.SetZ(z)
 	return img.Base()
 }

@@ -195,15 +195,15 @@ func TestConstraintRendererHingeAxisAndLimitEditsRefresh(t *testing.T) {
 	}
 
 	entry.SetFieldByName("EnableLimit", true)
-	entry.SetFieldByName("LowerAngleDegrees", matrix.Float(-20))
-	entry.SetFieldByName("UpperAngleDegrees", matrix.Float(60))
+	entry.SetFieldByName("LowerAngleDegrees", float32(-20))
+	entry.SetFieldByName("UpperAngleDegrees", float32(60))
 	renderer.Update(host, owner, entry)
 	if g.arc == nil {
 		t.Fatal("enabling limits should create a limit arc")
 	}
 	oldArc := g.arc
 	oldArcKey := g.arcKey
-	entry.SetFieldByName("UpperAngleDegrees", matrix.Float(90))
+	entry.SetFieldByName("UpperAngleDegrees", float32(90))
 	renderer.Update(host, owner, entry)
 	if g.arc == nil || g.arc == oldArc || g.arcKey == oldArcKey {
 		t.Fatal("limit angle edits should rebuild the limit arc")

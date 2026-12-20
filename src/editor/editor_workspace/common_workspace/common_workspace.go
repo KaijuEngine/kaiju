@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 )
 
@@ -110,15 +111,15 @@ func PositionTooltip(tooltip *ui.UI) {
 	p := win.Mouse.ScreenPosition()
 	layout := tooltip.Layout()
 	size := layout.PixelSize()
-	gapX, gapY, statusBarHeight := win.ScalePixels(10), win.ScalePixels(20), win.ScalePixels(20)
+	gapX, gapY, statusBarHeight := matrix.Float(win.ScalePixels(10)), matrix.Float(win.ScalePixels(20)), matrix.Float(win.ScalePixels(20))
 	x, y := p.X()+gapX, p.Y()+gapY
-	if x+size.Width() > float32(win.Width()) {
+	if x+size.Width() > matrix.Float(win.Width()) {
 		x = max(0, p.X()-size.Width()-gapX)
 	}
-	if y+size.Height()+statusBarHeight > float32(win.Height()) {
+	if y+size.Height()+statusBarHeight > matrix.Float(win.Height()) {
 		y = max(0, p.Y()-size.Height()-gapY)
 	}
-	layout.SetOffset(x, y)
+	layout.SetOffset(float32(x), float32(y))
 }
 
 // CommonShutdown tears down the workspace's UI document AND its UI manager.

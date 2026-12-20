@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/matrix"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 	"kaijuengine.com/rendering/virtual_geometry/fixture"
 )
@@ -31,6 +32,24 @@ func TestArchivePages(t *testing.T) {
 	m, err := vg.OpenArchiveMesh(db, ref)
 	if err != nil || m == nil {
 		t.Fatal(err)
+	}
+	// The archive stores IEEE binary32 values in both precision builds.
+	round := func(data []matrix.Float) {
+		for i, x := range data {
+			data[i] = matrix.Float(float32(x))
+		}
+	}
+	for i := range h.Groups {
+		g := &h.Groups[i]
+		round(g.Center[:])
+		g.Radius, g.Error = matrix.Float(float32(g.Radius)), matrix.Float(float32(g.Error))
+	}
+	for i := range verts {
+		v := &verts[i]
+		round(v.Position[:])
+		round(v.Normal[:])
+		round(v.Tangent[:])
+		round(v.UV0[:])
 	}
 	if m.SourceTriangles != len(indices)/3 || m.Hierarchy.Indices != nil || !reflect.DeepEqual(m.Hierarchy.Groups, h.Groups) {
 		t.Fatal("archive metadata changed")

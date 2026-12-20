@@ -49,7 +49,7 @@ func (c viewportCaption) layout(b stageWorkspaceUIBounds, scale float32, visible
 		return
 	}
 	c.label.SetFontSize(12 * scale)
-	width := min(available, matrix.Ceil(c.label.Measure().X())+2*pad+1)
+	width := min(available, float32(matrix.Ceil(c.label.Measure().X())+matrix.Float(2*pad)+1))
 	r := 2 * scale
 	c.back.SetBorderRadius(r, r, r, r)
 	box := stageWorkspaceUIBounds{b.left + inset, b.top + inset, width, height}
@@ -175,14 +175,14 @@ func (w *StageWorkspace) viewportArea() stageWorkspaceUIBounds {
 	}
 	bar := w.toolbar.UI
 	pos, size := bar.Entity().Transform.WorldPosition(), bar.Layout().PixelSize()
-	left := width/2 + pos.X() - size.X()/2
-	top := height/2 - pos.Y() + size.Y()/2
+	left := matrix.Float(width/2) + pos.X() - size.X()/2
+	top := matrix.Float(height/2) - pos.Y() + size.Y()/2
 	bottom := height - common_workspace.StatusBarHeight*w.Host.UIScale()
 	if elementIsActive(w.contentUI.contentArea) {
 		shelf := w.contentUI.contentArea.UI
-		bottom = height/2 - shelf.Entity().Transform.WorldPosition().Y() - shelf.Layout().PixelSize().Y()/2
+		bottom = float32(matrix.Float(height/2) - shelf.Entity().Transform.WorldPosition().Y() - shelf.Layout().PixelSize().Y()/2)
 	}
-	return stageWorkspaceUIBounds{left: left, top: top, width: max(1, size.X()), height: max(1, bottom-top)}
+	return stageWorkspaceUIBounds{left: float32(left), top: float32(top), width: float32(max(1, size.X())), height: float32(max(1, matrix.Float(bottom)-top))}
 }
 
 func (v *stageWorkspaceStageViewport) viewportBounds(kind editor_stage_view.StageViewportKind) stageWorkspaceUIBounds {

@@ -100,9 +100,9 @@ func scrollFragmentIntoView(target *Element) {
 		border := p.BorderSize()
 		if p.ScrollDirection()&ui.PanelScrollDirectionVertical != 0 || p.CSSOverflowAxis(1) == "hidden" {
 			delta := pos.Y() + box.Y()/2 - border.Top() - top
-			y := matrix.Clamp(p.ScrollY()+delta, 0, p.MaxScroll().Y())
-			top += y - p.ScrollY()
-			p.SetScrollY(y)
+			y := matrix.Clamp(p.ScrollY()+float32(delta), 0, float32(p.MaxScroll().Y()))
+			top += y - matrix.Float(p.ScrollY())
+			p.SetScrollY(float32(y))
 		}
 		if p.ScrollDirection()&ui.PanelScrollDirectionHorizontal != 0 || p.CSSOverflowAxis(0) == "hidden" {
 			start, end := pos.X()-box.X()/2+border.Left(), pos.X()+box.X()/2-border.Right()
@@ -110,13 +110,13 @@ func scrollFragmentIntoView(target *Element) {
 			delta := float32(0)
 			switch {
 			case left < start && right <= end:
-				delta = max(left-start, right-end)
+				delta = float32(max(left-start, right-end))
 			case right > end && left >= start:
-				delta = min(left-start, right-end)
+				delta = float32(min(left-start, right-end))
 			}
-			x := matrix.Clamp(p.ScrollX()+delta, 0, p.MaxScroll().X())
-			left -= x - p.ScrollX()
-			p.SetScrollX(x)
+			x := matrix.Clamp(p.ScrollX()+delta, 0, float32(p.MaxScroll().X()))
+			left -= x - matrix.Float(p.ScrollX())
+			p.SetScrollX(float32(x))
 		}
 	}
 }

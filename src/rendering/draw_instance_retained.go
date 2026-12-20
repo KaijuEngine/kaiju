@@ -235,7 +235,7 @@ func (d *DrawInstanceGroup) captureRetainedChanges(state *DrawInstanceViewState,
 		base.owner.SelectLights(lights)
 		start := int(index) * size
 		dst := state.frameData.raw[start : start+size]
-		if src := unsafe.Slice((*byte)(base.DataPointer()), size); !bytes.Equal(dst, src) {
+		if src := unsafe.Slice((*byte)(state.packer.pointer(base.owner, size)), size); !bytes.Equal(dst, src) {
 			copy(dst, src)
 			state.upload.add(int(index), int(index)+1)
 			changed = true

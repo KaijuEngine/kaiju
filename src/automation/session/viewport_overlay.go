@@ -32,7 +32,7 @@ func ParseViewportOverlay(raw any) ([]ViewportSegment, error) {
 			if !ok {
 				return nil, fmt.Errorf("overlay[%d].color requires three RGB values in [0,1]", i+1)
 			}
-			color = matrix.NewColor(rgb[0], rgb[1], rgb[2], 1)
+			color = matrix.ColorFromVec3(rgb)
 		}
 		segments[i].Color = color
 		for j, key := range []string{"from", "to"} {

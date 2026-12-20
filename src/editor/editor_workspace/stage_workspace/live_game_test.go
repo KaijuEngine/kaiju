@@ -68,7 +68,7 @@ func TestLiveFrame(t *testing.T) {
 		}
 		for _, corner := range []matrix.Vec2{{290, 180}, {190, 220}} {
 			v = liveBounds(a, wh[0], wh[1], 1.5, corner)
-			if v.width <= 0 || v.height <= 0 || (v.left+v.width > corner.X()-17.99 && v.top+v.height > corner.Y()-17.99) {
+			if v.width <= 0 || v.height <= 0 || (v.left+v.width > float32(corner.X())-17.99 && v.top+v.height > float32(corner.Y())-17.99) {
 				t.Fatalf("live image %+v overlaps camera inset at %v", v, corner)
 			}
 		}

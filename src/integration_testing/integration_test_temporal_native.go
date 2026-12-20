@@ -132,13 +132,13 @@ func newTemporalNativeCards(host *engine.Host, split *rendering.Texture, unit ma
 				m[12], m[13] = 0, 0
 				m.Inverse()
 				v := m.TransformPoint(matrix.Vec3{matrix.Float(1-2*i) * 6 * unit, 0, 0})
-				d.Color = matrix.Color{v[0], v[1], 0, 0}
+				d.Color = matrix.Color{float32(v[0]), float32(v[1]), 0, 0}
 			} else {
 				m[12], m[13] = 0, 0
 				d.SetModel(m)
 				m.Inverse()
 				p := m.TransformPoint(center)
-				d.Color = matrix.Color{0, 0, p[0], p[1]}
+				d.Color = matrix.Color{0, 0, float32(p[0]), float32(p[1])}
 			}
 		}
 	}

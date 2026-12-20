@@ -53,7 +53,7 @@ func largestBoxChange(a, b []documentBox) float32 {
 	largest := float32(0)
 	for i := range a {
 		pos, size := a[i].pos.Subtract(b[i].pos), a[i].size.Subtract(b[i].size)
-		for _, d := range []float32{pos.X(), pos.Y(), size.X(), size.Y()} {
+		for _, d := range []float32{float32(pos.X()), float32(pos.Y()), float32(size.X()), float32(size.Y())} {
 			largest = max(largest, d, -d)
 		}
 	}

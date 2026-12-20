@@ -341,7 +341,7 @@ func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 		return
 	}
 	if l.lightType == LightTypeDirectional {
-		l.position = l.direction.Scale(-camera.FarPlane() * 0.5)
+		l.position = l.direction.Scale(-matrix.Float(camera.FarPlane()) * 0.5)
 		l.position.AddAssign(l.lastFollowPos)
 	}
 	switch l.lightType {
@@ -364,8 +364,8 @@ func (l *Light) recalculateGrid(camera cameras.Camera, grid *shadowGrid) {
 		for i := range min(len(csmProjections), MaxCascades) {
 			// Fit a rotation-invariant sphere around each camera slice. Computing
 			// its extent in view space avoids cancellation at large world offsets.
-			near := receiverNear(splits, camera.NearPlane(), i)
-			far := splits[i]
+			near := matrix.Float(receiverNear(splits, camera.NearPlane(), i))
+			far := matrix.Float(splits[i])
 			scale := far
 			if camera.IsOrthographic() {
 				scale = 1

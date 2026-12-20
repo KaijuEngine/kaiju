@@ -97,7 +97,7 @@ func TestRevoluteMotorAndWorldAnchor(t *testing.T) {
 	source := testBody(t, h, "source", 0)
 	Box3DRevoluteJoint{EnableLimit: true, LowerAngleDegrees: -12, UpperAngleDegrees: 30, EnableMotor: true, MotorSpeedDegrees: 90, MaxMotorTorque: 12}.Init(source, h)
 	id := source.NamedData(engine.PhysicsJointNamedData)[0].(box3d.JointId)
-	if box3d.JointGetBodyB(id) != h.Physics().WorldAnchor() || box3d.RevoluteJointGetLowerLimit(id) != matrix.Deg2Rad(-12) || box3d.RevoluteJointGetMotorSpeed(id) != matrix.Deg2Rad(90) || box3d.RevoluteJointGetMaxMotorTorque(id) != 12 {
+	if box3d.JointGetBodyB(id) != h.Physics().WorldAnchor() || box3d.RevoluteJointGetLowerLimit(id) != float32(matrix.Deg2Rad(-12)) || box3d.RevoluteJointGetMotorSpeed(id) != float32(matrix.Deg2Rad(90)) || box3d.RevoluteJointGetMaxMotorTorque(id) != 12 {
 		t.Fatal("incorrect revolute world joint")
 	}
 	box3d.DestroyJoint(id, true)

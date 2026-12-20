@@ -86,7 +86,7 @@ func TestSetMoveDeltaRepeatedDeltasSurvive(t *testing.T) {
 		if !m.Moved() {
 			t.Fatalf("frame %d: repeated delta was dropped (Moved() = false)", i)
 		}
-		yaw += m.CenteredPosition().X() * sens
+		yaw += float32(m.CenteredPosition().X() * sens)
 		m.EndUpdate()
 	}
 	// 100 counts must yield 100 counts' worth of rotation.

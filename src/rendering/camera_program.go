@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"unsafe"
 
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/spirv"
@@ -36,7 +35,7 @@ func ValidateCameraProgram(p *lighting.CameraProgram) error {
 	if err != nil {
 		return err
 	}
-	if group.WorkGroups != [3]uint32{8, 8, 1} || group.PushConstant == nil || group.PushConstant.End > uint64(unsafe.Sizeof(cameraPush{})) {
+	if group.WorkGroups != [3]uint32{8, 8, 1} || group.PushConstant == nil || group.PushConstant.End > uint64(cameraPushLayout.size) {
 		return fmt.Errorf("incompatible camera workgroup or push constants")
 	}
 	output := false
@@ -44,7 +43,7 @@ func ValidateCameraProgram(p *lighting.CameraProgram) error {
 		if l.Set == 0 {
 			switch l.Binding {
 			case 0:
-				if l.Kind == spirv.UniformBuffer && l.Count == 1 && l.Block != nil && l.Block.End <= uint64(unsafe.Sizeof(GlobalShaderData{})) {
+				if l.Kind == spirv.UniformBuffer && l.Count == 1 && l.Block != nil && l.Block.End <= uint64(globalUniformBytes) {
 					continue
 				}
 			case 1:

@@ -36,7 +36,7 @@ func (w *Workspace) parameterFuncs() map[string]func(*document.Element) {
 		"fxParamSlide": func(e *document.Element) {
 			if i := w.parameterIndex(); i >= 0 {
 				p := w.model.Effect().Parameters[i]
-				p.Default = matrix.Clamp(matrix.Lerp(p.Min, p.Max, e.UI.ToSlider().Value()), p.Min, p.Max)
+				p.Default = matrix.Clamp(matrix.Lerp(p.Min, p.Max, matrix.Float(e.UI.ToSlider().Value())), p.Min, p.Max)
 				w.changeParameter(p, true)
 			}
 		},
@@ -259,7 +259,7 @@ func (w *Workspace) showParameter(id string, p vfx.Parameter) {
 	case "float":
 		w.fx(id + "Float").UI.ToInput().SetTextWithoutEvent(fmt.Sprint(p.Default))
 		if id == "Preview" {
-			w.fx("ParamSlider").UI.ToSlider().SetValueWithoutEvent((p.Default - p.Min) / (p.Max - p.Min))
+			w.fx("ParamSlider").UI.ToSlider().SetValueWithoutEvent(float32((p.Default - p.Min) / (p.Max - p.Min)))
 		}
 	case "color":
 		w.fx(id + "Color").UI.ToInput().SetTextWithoutEvent(p.Color.Hex())

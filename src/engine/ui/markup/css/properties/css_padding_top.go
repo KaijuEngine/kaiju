@@ -27,6 +27,6 @@ func (PaddingTop) Process(panel *ui.Panel, elm *document.Element, values style.V
 		return err
 	}
 
-	elm.UI.Layout().SetPadding(padding.X(), padding.Y(), padding.Z(), padding.W())
+	elm.UI.Layout().SetPadding(float32(padding.X()), float32(padding.Y()), float32(padding.Z()), float32(padding.W()))
 	return nil
 }

@@ -42,7 +42,7 @@ func TestShadowReceivers(t *testing.T) {
 				(r.x|r.y|r.w|r.h)%shadowPageSize != 0 {
 				t.Fatalf("expected a tight, page-aligned rectangle, got %+v", r)
 			}
-			for _, d := range []matrix.Float{near, far} {
+			for _, d := range []matrix.Float{matrix.Float(near), matrix.Float(far)} {
 				// All corners at an extreme subpixel offset on the smallest
 				// supported target, transformed without the combined matrix.
 				for _, sx := range []matrix.Float{-1.03, 1.03} {

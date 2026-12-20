@@ -48,7 +48,7 @@ type vfxCompute struct {
 }
 
 func vfxOutputBytes(capacity int) int {
-	return vfxSpriteOffset + capacity*int(unsafe.Sizeof(vfx.Sprite{}))
+	return vfxSpriteOffset + capacity*spriteStride
 }
 
 func vfxDispatchGroups(n int) uint32 {
@@ -197,7 +197,7 @@ func (g *GPUDevice) vfxPipeline(k vfxKernel) *Shader {
 // the host chooses its pool layout. Missing assets or hardware use CPU pools.
 func (g *GPUDevice) SupportsGPUVFX() bool {
 	limits := g.PhysicalDevice.Properties.Limits
-	return unsafe.Sizeof(vfx.Sprite{}) == 64 && g.PhysicalDevice.FindGraphicsFamiliy().IsCompute &&
+	return g.PhysicalDevice.FindGraphicsFamiliy().IsCompute &&
 		limits.MaxComputeWorkGroupSize[0] >= vfxWorkgroupSize && limits.MaxComputeWorkGroupInvocations >= vfxWorkgroupSize &&
 		limits.MaxPerStageDescriptorStorageBuffers >= 3 && limits.MaxDescriptorSetStorageBuffers >= 3 &&
 		g.vfxPipeline(vfxBase) != nil

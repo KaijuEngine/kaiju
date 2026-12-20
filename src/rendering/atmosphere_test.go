@@ -13,8 +13,8 @@ func TestAtmosphereLUT(t *testing.T) {
 	var c atmosphereCache
 	var u GlobalShaderData
 	var dir matrix.Vec3
-	if unsafe.Sizeof(u.Atmosphere) != 1200 || unsafe.Offsetof(u.Atmosphere)%16 != 0 || unsafe.Sizeof(u) > 16384 {
-		t.Fatalf("atmosphere layout broke std140, uniform buffer size is %d", unsafe.Sizeof(u))
+	if packedSize(u.Atmosphere) != 1200 || packedOffset(u, unsafe.Offsetof(u.Atmosphere))%16 != 0 || packedSize(u) > 16384 {
+		t.Fatalf("atmosphere layout broke std140, uniform buffer size is %d", packedSize(u))
 	}
 	p, _ := lighting.Preset("balanced")
 	p.Atmosphere.Volumes[3] = lighting.FogVolume{Center: matrix.Vec3{4, 5, 6}, Color: matrix.Vec3One(), Radius: 3, Density: .5}
@@ -58,7 +58,7 @@ func TestAtmosphereTracksShadowLight(t *testing.T) {
 	p, _ := lighting.Preset("ultra")
 	p.Atmosphere.Clock, p.Atmosphere.DaySeconds = true, 60
 	v := newRenderViewFrame(newRenderView(RenderViewOptions{Name: DefaultRenderViewName, Lighting: p}, 0))
-	var elapsed matrix.Float
+	var elapsed float32
 	update := func() {
 		if err := g.updateGlobalUniformBufferForView(v, cam, nil, lights, elapsed); err != nil {
 			t.Fatal(err)

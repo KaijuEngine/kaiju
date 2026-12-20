@@ -23,12 +23,12 @@ func (p GridGap) Process(panel *ui.Panel, elm *document.Element, values style.Va
 		return fmt.Errorf("gap expects one or two values")
 	}
 	size := panel.Base().Layout().ContentSize()
-	row, err := values[0].ResolveLength(cssLengthContext(elm, host, size.Y()))
+	row, err := values[0].ResolveLength(cssLengthContext(elm, host, float32(size.Y())))
 	if err != nil {
 		return err
 	}
 	column := values[len(values)-1]
-	gapX, err := column.ResolveLength(cssLengthContext(elm, host, size.X()))
+	gapX, err := column.ResolveLength(cssLengthContext(elm, host, float32(size.X())))
 	if err != nil {
 		return err
 	}

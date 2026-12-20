@@ -129,7 +129,8 @@ func TestStaticStreamReuseAndDrawIsolation(t *testing.T) {
 		at := int(b.InstanceOffset(0))
 		for _, span := range v.Cull(f).Ranges {
 			for _, id := range order[span.First : span.First+span.Count] {
-				if !slices.Equal(b.Words[at:at+16], unsafe.Slice((*uint32)(unsafe.Pointer(&src.models[id])), 16)) || !slices.Equal(b.Words[at+16:at+20], []uint32{42, 43, 0, 0}) {
+				packed := packMat4(src.models[id])
+				if !slices.Equal(b.Words[at:at+16], unsafe.Slice((*uint32)(unsafe.Pointer(&packed)), 16)) || !slices.Equal(b.Words[at+16:at+20], []uint32{42, 43, 0, 0}) {
 					t.Fatal("bad packed record")
 				}
 				at += 20

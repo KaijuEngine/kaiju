@@ -43,7 +43,7 @@ func TestShadowReceiverDepth(t *testing.T) {
 			if !ok || limit < hi || limit > 1 || limit*32 != matrix.Ceil(limit*32) || limit-hi > .032 {
 				t.Fatalf("invalid depth range %g..%g, limit %g", lo, hi, limit)
 			}
-			for _, depth := range []matrix.Float{near, far} {
+			for _, depth := range []matrix.Float{matrix.Float(near), matrix.Float(far)} {
 				for _, sx := range []matrix.Float{-1, 1} {
 					for _, sy := range []matrix.Float{-1, 1} {
 						world := inv.TransformPoint(matrix.Vec3{sx * (1 + 1/size[0]) * depth / p[0], sy * (1 + 1/size[1]) * depth / p[5], -depth})

@@ -388,8 +388,8 @@ func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI
 	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
 	man.updateMu.Lock()
 	defer man.updateMu.Unlock()
-	if !man.hits.current(width, height) {
-		man.hits.build(man, threads, width, height)
+	if !man.hits.current(float32(width), float32(height)) {
+		man.hits.build(man, threads, float32(width), float32(height))
 	}
 	return man.hits.appendAt(pos, targets)
 }

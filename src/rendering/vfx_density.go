@@ -3,8 +3,6 @@ package rendering
 import (
 	"math/bits"
 	"unsafe"
-
-	"kaijuengine.com/matrix"
 )
 
 // DrawCapacity bounds the number of instances submitted by this batch.
@@ -38,7 +36,7 @@ func (b *SpriteBatch) gpuDrawCount(words []uint32, view *vfxProjection) int {
 		// Sample whole trails. A cap smaller than one trail truncates
 		// the tail and always preserves the newest segment.
 		stride := min(n, b.DrawCapacity())
-		h.curve[0].Reserved[1] = matrix.Float(stride)
+		h.curve[0].Reserved[1] = float32(stride)
 		return int(h.candidates) * stride
 	}
 	return int(h.candidates)

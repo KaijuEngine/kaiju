@@ -130,7 +130,8 @@ func TestMaterialQualityArchive(t *testing.T) {
 			for _, field := range decoded.Entities[0].ShaderData {
 				values[field.Name] = field.Value
 			}
-			if values["tint"] != matrix.ColorBlue() || values["layer.rim.power"] != matrix.Float(5) {
+			// Scalar shader properties are stored as float32 in the runtime archive.
+			if values["tint"] != matrix.ColorBlue() || values["layer.rim.power"] != float32(5) {
 				t.Fatalf("stage override dropped: %#v", values)
 			}
 		}()

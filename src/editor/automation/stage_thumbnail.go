@@ -59,7 +59,7 @@ func frameStageOverview(cam *cameras.StandardCamera, box geometry.AABB) {
 	right := matrix.Vec3Up().Cross(back).Normal()
 	up := back.Cross(right)
 	tanY := matrix.Tan(matrix.Deg2Rad(fov / 2.0))
-	tanX := tanY * cam.Width() / cam.Height()
+	tanX := tanY * matrix.Float(cam.Width()) / matrix.Float(cam.Height())
 	var distance matrix.Float
 	for _, point := range box.Corners() {
 		v := point.Subtract(box.Center)
@@ -67,6 +67,6 @@ func frameStageOverview(cam *cameras.StandardCamera, box geometry.AABB) {
 		distance = max(distance, v.Dot(back)+span*1.1)
 	}
 	distance = max(.01, distance)
-	cam.SetProperties(fov, distance*.001, distance*3, cam.Width(), cam.Height())
+	cam.SetProperties(fov, float32(distance*.001), float32(distance*3), cam.Width(), cam.Height())
 	cam.SetPositionAndLookAt(box.Center.Add(back.Scale(distance)), box.Center)
 }

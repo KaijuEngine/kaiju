@@ -214,7 +214,7 @@ func TestLayoutRemovesInsetsFromUndersizedBoxes(t *testing.T) {
 			l := testLayoutUI(100, 40).Layout()
 			l.SetPadding(8, 8, 8, 8)
 			l.SetBorder(1, 1, 1, 1)
-			l.Scale(tc.size.X(), tc.size.Y())
+			l.Scale(float32(tc.size.X()), float32(tc.size.Y()))
 			tc.remove(l)
 			if got := l.PixelSize(); got != tc.want {
 				t.Fatalf("size after removal = %v, want %v", got, tc.want)

@@ -229,7 +229,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.next = matrix.Mat4Multiply(u.View, u.Projection)
 	t.overlayPrepared = false
 	t.motion.reset(t.push.previous, u.Time)
-	t.rigid.custom.pending.camera = matrix.Vec4{u.CameraPosition[0], u.CameraPosition[1], u.CameraPosition[2], u.Time}
+	t.rigid.custom.pending.camera = matrix.NewVec4(u.CameraPosition[0], u.CameraPosition[1], u.CameraPosition[2], u.Time)
 	t.rigid.custom.captureLights(&u.LightInfos)
 	t.push.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
 	t.active = true
@@ -302,7 +302,7 @@ func (t *gpuTemporal) record(g *GPUDevice, cmd vk.CommandBuffer, color, pos *Tex
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &t.set, 0, nil)
-	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, temporalPushBytes, unsafe.Pointer(&t.push))
+	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, temporalPushBytes, (&pushWords{}).data(&temporalPushLayout, unsafe.Pointer(&t.push)))
 	w, h := uint32(t.width), uint32(t.height)
 	vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
 	if t.reveal != nil {

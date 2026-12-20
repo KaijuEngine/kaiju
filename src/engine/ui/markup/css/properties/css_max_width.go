@@ -35,7 +35,7 @@ func (p MaxWidth) Process(panel *ui.Panel, elm *document.Element, values style.V
 	// A definite width declaration clamps itself later in this pass.
 	if !elm.Stylizer.AppliesDefiniteSize("width") {
 		layout := panel.Base().Layout()
-		layout.ScaleWidth(applyWidthConstraints(panel, layout.PixelSize().Width()))
+		layout.ScaleWidth(applyWidthConstraints(panel, float32(layout.PixelSize().Width())))
 	}
 	return nil
 }

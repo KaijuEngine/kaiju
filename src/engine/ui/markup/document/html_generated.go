@@ -159,7 +159,7 @@ func (e *Element) applyAbsoluteInsets(all []style.Rule) {
 		if len(values) != 1 {
 			continue
 		}
-		ctx.PercentBasis = area[side%2]
+		ctx.PercentBasis = float32(area[side%2])
 		value, err := values[0].ResolveLength(ctx)
 		if err == nil {
 			inset[side], set[side] = value, true
@@ -179,8 +179,8 @@ func (e *Element) applyAbsoluteInsets(all []style.Rule) {
 		}
 		return len(values) == 0
 	}
-	stretch := func(axis int, margins, decoration float32) float32 {
-		size := area[axis] - inset[axis] - inset[axis+2] - margins
+	stretch := func(axis int, margins, decoration matrix.Float) float32 {
+		size := area[axis] - matrix.Float(inset[axis]) - matrix.Float(inset[axis+2]) - margins
 		extra := decoration
 		if e.UIPanel.GetUsesBorderBox() {
 			extra = 0
@@ -191,7 +191,7 @@ func (e *Element) applyAbsoluteInsets(all []style.Rule) {
 		if limit := e.UIPanel.GetMinSize()[axis]; limit >= 0 {
 			size = max(size, limit+extra)
 		}
-		return max(1, decoration, size)
+		return float32(max(1, decoration, size))
 	}
 	if set[0] && set[2] && autoSize("width") {
 		e.UIPanel.DontFitContentWidth()
@@ -212,13 +212,13 @@ func (e *Element) applyAbsoluteInsets(all []style.Rule) {
 		origin = paddingOrigin(block).Subtract(paddingOrigin(parent))
 	}
 	if set[0] {
-		layout.SetInnerOffsetLeft(origin.X() + inset[0] + margin.Left())
+		layout.SetInnerOffsetLeft(float32(origin.X() + matrix.Float(inset[0]) + margin.Left()))
 	} else if set[2] {
-		layout.SetInnerOffsetLeft(origin.X() + area[0] - layout.PixelSize().X() - inset[2] - margin.Right())
+		layout.SetInnerOffsetLeft(float32(origin.X() + area[0] - layout.PixelSize().X() - matrix.Float(inset[2]) - margin.Right()))
 	}
 	if set[1] {
-		layout.SetInnerOffsetTop(-origin.Y() - inset[1] - margin.Top())
+		layout.SetInnerOffsetTop(float32(-origin.Y() - matrix.Float(inset[1]) - margin.Top()))
 	} else if set[3] {
-		layout.SetInnerOffsetTop(-origin.Y() - area[1] + layout.PixelSize().Y() + inset[3] + margin.Bottom())
+		layout.SetInnerOffsetTop(float32(-origin.Y() - area[1] + layout.PixelSize().Y() + matrix.Float(inset[3]) + margin.Bottom()))
 	}
 }

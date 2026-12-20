@@ -166,7 +166,7 @@ func BenchmarkMarkerHover4096(b *testing.B) {
 		e := &StageEntity{}
 		e.Init(nil)
 		m.AssignPickID(e)
-		e.Transform.SetPosition(matrix.Vec3{float32(i%64 - 32), float32(i/64 - 32), -50})
+		e.Transform.SetPosition(matrix.Vec3{matrix.Float(i%64 - 32), matrix.Float(i/64 - 32), -50})
 		m.markers.byEntity[e] = []stageMarker{{kind: markers.Light}}
 	}
 	b.ReportAllocs()

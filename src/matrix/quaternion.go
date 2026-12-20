@@ -46,10 +46,12 @@ func QuaternionFromVec4(v Vec4) Quaternion {
 }
 
 func QuaternionApprox(a, b Quaternion) bool {
-	return Abs(a.W()-b.W()) < math.SmallestNonzeroFloat32 &&
-		Abs(a.X()-b.X()) < math.SmallestNonzeroFloat32 &&
-		Abs(a.Y()-b.Y()) < math.SmallestNonzeroFloat32 &&
-		Abs(a.Z()-b.Z()) < math.SmallestNonzeroFloat32
+	// Allow rounding from the four terms in a unit quaternion product.
+	const tolerance = 4 * FloatEpsilon
+	return Abs(a.W()-b.W()) <= tolerance &&
+		Abs(a.X()-b.X()) <= tolerance &&
+		Abs(a.Y()-b.Y()) <= tolerance &&
+		Abs(a.Z()-b.Z()) <= tolerance
 }
 
 func QuaternionFromMat4(m Mat4) Quaternion {
@@ -181,7 +183,7 @@ func QuaternionLerp(from, to Quaternion, factor Float) Quaternion {
 }
 
 func QuaternionSlerp(from, to Quaternion, factor Float) Quaternion {
-	if factor <= math.SmallestNonzeroFloat32 {
+	if factor <= FloatSmallestNonzero {
 		return from
 	} else if factor >= 1.0 {
 		return to
@@ -209,7 +211,7 @@ func QuaternionSlerp(from, to Quaternion, factor Float) Quaternion {
 			return r
 		}
 		sqrSinHalfTheta := 1.0 - cosHalfTheta*cosHalfTheta
-		if sqrSinHalfTheta <= math.SmallestNonzeroFloat32 {
+		if sqrSinHalfTheta <= FloatSmallestNonzero {
 			s := 1.0 - factor
 			r[Qw] = s*w + factor*r.W()
 			r[Qx] = s*x + factor*r.X()
@@ -330,7 +332,7 @@ func QuaternionLookAt(from, to Vec3) Quaternion {
 }
 
 func (q Quaternion) IsZero() bool {
-	return QuaternionApprox(q, Quaternion{})
+	return q == Quaternion{}
 }
 
 // Rotate transforms a vector by this quaternion.

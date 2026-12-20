@@ -166,9 +166,9 @@ func modulePathFromInfo(info editor_plugin.PluginInfo) (string, error) {
 
 func pluginBuildTags() []string {
 	if build.Debug {
-		return []string{"debug", "editor", "filedrop"}
+		return gobuild.WithPrecision([]string{"debug", "editor", "filedrop"})
 	}
-	return []string{"editor", "filedrop"}
+	return gobuild.WithPrecision([]string{"editor", "filedrop"})
 }
 
 // Editing an embedded file does not touch the Go source that embeds it.

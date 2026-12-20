@@ -33,5 +33,5 @@ type ShaderDataEdFrustumWire struct {
 func (ShaderDataEdFrustumWire) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataEdFrustumWire{}.Color) +
-		unsafe.Sizeof(ShaderDataEdFrustumWire{}.FrustumProjection))
+		unsafe.Sizeof([16]float32{}))
 }

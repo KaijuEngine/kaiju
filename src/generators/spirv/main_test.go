@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/shaderbuild"
@@ -128,6 +127,24 @@ func TestEmbeddedRecipes(t *testing.T) {
 	}
 }
 
+// The host packs F64 fields as shader floats, skipping implicit alignment
+// gaps. Count the shader words independently of the runtime packer.
+func uniformSize(typ reflect.Type) uintptr {
+	switch typ.Kind() {
+	case reflect.Float64:
+		return 4
+	case reflect.Array:
+		return uintptr(typ.Len()) * uniformSize(typ.Elem())
+	case reflect.Struct:
+		var n uintptr
+		for i := range typ.NumField() {
+			n += uniformSize(typ.Field(i).Type)
+		}
+		return n
+	}
+	return typ.Size()
+}
+
 // Use declaration order because optimized modules do not keep member names.
 // Compare each stock stage independently, including stages using inc_vertex.inl.
 func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
@@ -136,24 +153,27 @@ func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
 	// GLSL declares the cluster, reflection, atmosphere and camera fields
 	// inline. Flatten those Go records, keeping arrays as single members.
 	var offsets []uintptr
+	var size uintptr
+	field := func(f reflect.StructField) {
+		offsets = append(offsets, size)
+		size += uniformSize(f.Type)
+	}
 	host := reflect.TypeOf(g)
 	for i := range host.NumField() {
 		f := host.Field(i)
 		if f.Type.Kind() == reflect.Struct {
 			for j := range f.Type.NumField() {
-				offsets = append(offsets, f.Offset+f.Type.Field(j).Offset)
+				field(f.Type.Field(j))
 			}
 		} else {
-			offsets = append(offsets, f.Offset)
+			field(f)
 		}
 	}
-	size := unsafe.Sizeof(g)
 	if name == "viewport_combine Fragment" || name == "viewport_combine_distortion Fragment" {
 		extra := reflect.TypeFor[rendering.ViewportUniforms]()
 		for i := range extra.NumField() {
-			offsets = append(offsets, size+extra.Field(i).Offset)
+			field(extra.Field(i))
 		}
-		size += extra.Size()
 	}
 	if block.End != uint64(size) || len(block.Type.Members) != len(offsets) {
 		t.Fatalf("%s: global layout spans %d bytes and %d members, expected %d and %d",
@@ -165,7 +185,7 @@ func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
 		}
 	}
 	lights, infos := block.Type.Members[11].Type, block.Type.Members[12].Type
-	if uintptr(lights.ArrayStride) != unsafe.Sizeof(g.VertLights[0]) || uintptr(infos.ArrayStride) != unsafe.Sizeof(g.LightInfos[0]) {
+	if uintptr(lights.ArrayStride) != uniformSize(reflect.TypeOf(g.VertLights[0])) || uintptr(infos.ArrayStride) != uniformSize(reflect.TypeOf(g.LightInfos[0])) {
 		t.Errorf("%s: incompatible light strides %d, %d", name, lights.ArrayStride, infos.ArrayStride)
 	}
 }

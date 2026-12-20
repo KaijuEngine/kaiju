@@ -43,7 +43,7 @@ void main() {
 	var areas [4]matrix.Float
 	words := make([]uint32, n*4)
 	for i := range words {
-		words[i] = math.Float32bits(matrix.Float(i/4) / (n - 1))
+		words[i] = math.Float32bits(float32(matrix.Float(i/4) / (n - 1)))
 	}
 	if err := offscreen.Run(module, words, uint32(len(words)/64), 1); err != nil {
 		t.Fatal(err)
@@ -55,12 +55,12 @@ void main() {
 		r := radius * radius
 		k := [...]matrix.Float{4.8, 0, 0, 3.8}[shape]
 		edge := [...]matrix.Float{.45, .74, .02, .5}[shape]
-		x := max(0, (r-edge)/(1-edge))
-		mask := matrix.Pow(matrix.Float(math.E), -k*r) * (1 - x*x*(3-2*x))
+		x := max(0, (matrix.Float(r)-edge)/(1-edge))
+		mask := matrix.Pow(matrix.Float(math.E), -k*matrix.Float(r)) * (1 - x*x*(3-2*x))
 		if !(radius >= 0 && radius <= 1 && alpha*mask < .001) {
 			t.Fatalf("shape %d alpha %g: radius %g clips alpha %g", shape, alpha, radius, alpha*mask)
 		}
-		areas[shape] += 1 - r
+		areas[shape] += matrix.Float(1 - r)
 	}
 	for i, minSaving := range [...]matrix.Float{.12, .008, .03, .08} {
 		if got := areas[i] / n; got < minSaving {

@@ -164,17 +164,17 @@ func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *Sta
 			continue
 		}
 		screen, ok := matrix.Mat4ToScreenSpace(e.Transform.WorldPosition(), view, proj, viewport)
-		if !ok || screen.Z() < 0 || screen.Z() > bestZ {
+		if !ok || screen.Z() < 0 || screen.Z() > matrix.Float(bestZ) {
 			continue
 		}
 		offset := point.Subtract(screen.AsVec2())
-		if matrix.Abs(offset.X()) > d.Size*.675 || matrix.Abs(offset.Y()) > d.Size*.675 {
+		if matrix.Abs(offset.X()) > matrix.Float(d.Size)*matrix.Float(.675) || matrix.Abs(offset.Y()) > matrix.Float(d.Size)*matrix.Float(.675) {
 			continue
 		}
 		for _, icon := range icons {
 			if markers.Enabled(icon.kind, d) && markers.HitSelected(icon.kind, offset, d.Size, m.IsSelected(e)) {
-				if nearest == nil || screen.Z() < bestZ || e.PickID < nearest.PickID {
-					nearest, bestZ = e, screen.Z()
+				if nearest == nil || screen.Z() < matrix.Float(bestZ) || e.PickID < nearest.PickID {
+					nearest, bestZ = e, float32(screen.Z())
 				}
 				break
 			}
@@ -186,8 +186,8 @@ func (m *StageManager) MarkerAtPoint(cam cameras.Camera, point matrix.Vec2) *Sta
 		if !cam.IsOrthographic() {
 			point[1] = viewport.W() - point.Y()
 		}
-		if _, hit, ok := m.worldBVH.RayIntersect(cam.RayCast(point), cam.FarPlane()); ok {
-			if front, ok := matrix.Mat4ToScreenSpace(hit, view, proj, viewport); ok && front.Z() < bestZ {
+		if _, hit, ok := m.worldBVH.RayIntersect(cam.RayCast(point), matrix.Float(cam.FarPlane())); ok {
+			if front, ok := matrix.Mat4ToScreenSpace(hit, view, proj, viewport); ok && front.Z() < matrix.Float(bestZ) {
 				return nil
 			}
 		}

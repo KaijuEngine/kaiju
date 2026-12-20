@@ -65,7 +65,7 @@ func nesApplyAction(host *engine.Host, doc *document.Document, a nescase.Action)
 	switch a.Op {
 	case "hover", "down", "up":
 		p := e.UI.PaintModel()
-		nesMouseTransition(&host.Window.Mouse, a, float32(host.Window.Width())/2+p[12], float32(host.Window.Height())/2-p[13], float32(host.Window.Width()), float32(host.Window.Height()))
+		nesMouseTransition(&host.Window.Mouse, a, float32(host.Window.Width())/2+float32(p[12]), float32(host.Window.Height())/2-float32(p[13]), float32(host.Window.Width()), float32(host.Window.Height()))
 		return nil
 	case "focus":
 		doc.FocusElement(e)

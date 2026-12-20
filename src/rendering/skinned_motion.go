@@ -87,9 +87,9 @@ func (m *skinnedMotionFrame) capture(key rigidMotionKey, state *DrawInstanceView
 		m.pending.poses = make(map[rigidMotionKey][]matrix.Mat4, n)
 	}
 	payload := data[n*jointHeaderSize:]
-	joints := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(unsafe.SliceData(payload))), len(payload)/mat4Size)
+	joints := unsafe.Slice((*gpuMat4)(unsafe.Pointer(unsafe.SliceData(payload))), len(payload)/mat4Size)
 	start := len(m.pending.joints)
-	m.pending.joints = append(m.pending.joints, joints...)
+	m.pending.joints = appendMatrices(m.pending.joints, joints)
 	for i, instance := range state.visible[:n] {
 		count := int(binary.NativeEndian.Uint32(data[i*jointHeaderSize+4:]))
 		key.instance = instance.Base()

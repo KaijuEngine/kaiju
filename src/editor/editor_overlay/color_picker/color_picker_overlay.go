@@ -118,9 +118,9 @@ func (p *ColorPicker) rgbFromInputs() matrix.Color8 {
 func hueColor(degrees float32) matrix.Color {
 	h := degrees / 60
 	return matrix.NewColor(
-		matrix.Clamp(matrix.Abs(h-3)-1, 0, 1),
-		matrix.Clamp(2-matrix.Abs(h-2), 0, 1),
-		matrix.Clamp(2-matrix.Abs(h-4), 0, 1), 1)
+		float32(matrix.Clamp(matrix.Abs(h-3)-1, 0, 1)),
+		float32(matrix.Clamp(2-matrix.Abs(h-2), 0, 1)),
+		float32(matrix.Clamp(2-matrix.Abs(h-4), 0, 1)), 1)
 }
 
 func (p *ColorPicker) setPreviewsToColor(color matrix.Color) {
@@ -136,21 +136,21 @@ func (p *ColorPicker) setPreviewsToColor(color matrix.Color) {
 }
 
 func markerOffset(fraction, length, size float32) float32 {
-	return matrix.Clamp(fraction*length-size/2, 0, max(0, length-size))
+	return float32(matrix.Clamp(fraction*length-size/2, 0, max(0, length-size)))
 }
 
 func (p *ColorPicker) updatePreview() {
 	hue := hueColor(p.selection.h)
 	strip := p.colorHue.UI.Layout().PixelSize()
 	handle := p.hueCursor.UI.Layout().PixelSize()
-	p.hueCursor.UI.Layout().SetOffsetX(markerOffset(p.selection.h/360, strip.X(), handle.X()))
+	p.hueCursor.UI.Layout().SetOffsetX(markerOffset(p.selection.h/360, float32(strip.X()), float32(handle.X())))
 	p.hueCursor.UIPanel.SetColor(hue)
 
 	field := p.colorValue.UI.Layout().PixelSize()
 	marker := p.valueCursor.UI.Layout().PixelSize()
 	p.valueCursor.UI.Layout().SetOffset(
-		markerOffset(1-p.selection.s, field.X(), marker.X()),
-		markerOffset(1-p.selection.v, field.Y(), marker.Y()))
+		markerOffset(1-p.selection.s, float32(field.X()), float32(marker.X())),
+		markerOffset(1-p.selection.v, float32(field.Y()), float32(marker.Y())))
 	p.colorValue.UIPanel.SetColor(hue)
 	p.valueCursor.UIPanel.SetColor(p.value.AsColor())
 	p.previewPanel.UIPanel.SetColor(p.value.AsColor())
@@ -199,11 +199,11 @@ func (p *ColorPicker) pickColor(e *document.Element) {
 		return
 	}
 	if e == p.colorHue {
-		p.selection.h = matrix.Clamp(pos.X(), 0, 1) * 360
+		p.selection.h = float32(matrix.Clamp(pos.X(), 0, 1) * 360)
 	} else {
 		// The value shader fades from full saturation to white, then down to black.
-		p.selection.s = matrix.Clamp(1-pos.X(), 0, 1)
-		p.selection.v = matrix.Clamp(1-pos.Y(), 0, 1)
+		p.selection.s = float32(matrix.Clamp(1-pos.X(), 0, 1))
+		p.selection.v = float32(matrix.Clamp(1-pos.Y(), 0, 1))
 	}
 	color := matrix.ColorMix(matrix.ColorWhite(), hueColor(p.selection.h), p.selection.s)
 	p.value = matrix.ColorMix(matrix.ColorBlack(), color, p.selection.v).AsColor8()

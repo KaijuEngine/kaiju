@@ -47,7 +47,22 @@ type SpriteBatch struct {
 	Additive bool
 }
 
-func (*SpriteBatch) Size() int { return int(unsafe.Sizeof(vfx.Sprite{})) }
+// packedSprite matches the four vec4 input attributes in vfx.vert.
+type packedSprite [16]float32
+
+func packSprite(s *vfx.Sprite) packedSprite {
+	return packedSprite{
+		float32(s.Position[0]), float32(s.Position[1]), float32(s.Position[2]), float32(s.Phase),
+		s.Color[0], s.Color[1], s.Color[2], s.Color[3],
+		float32(s.Width), float32(s.Height), float32(s.Age), float32(s.Shape),
+		float32(s.Velocity[0]), float32(s.Velocity[1]), float32(s.Velocity[2]), float32(s.Spin),
+	}
+}
+
+const spriteStride = int(unsafe.Sizeof(packedSprite{}))
+const blockSpriteCount = 256
+
+func (*SpriteBatch) Size() int { return spriteStride }
 
 func spriteFrustum(camera any) (geometry.Frustum, bool) {
 	// The usual snapshot path must avoid allocating interface assertion caches.
@@ -106,12 +121,11 @@ func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera 
 		return
 	}
 	f := &state.frameData
-	size := int(unsafe.Sizeof(vfx.Sprite{}))
+	const size = spriteStride
 	if cap(f.raw) < d.spriteCapacity*size {
 		f.raw = make([]byte, 0, d.spriteCapacity*size)
 	}
-	// The instance stream and VFX vertex input share the same packed layout.
-	dst := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(unsafe.SliceData(f.raw))), d.spriteCapacity)
+	dst := unsafe.Slice((*packedSprite)(unsafe.Pointer(unsafe.SliceData(f.raw))), d.spriteCapacity)
 	var planes []geometry.Plane
 	if frustum, cull := spriteFrustum(camera); cull {
 		planes = frustum.Planes[:]
@@ -131,10 +145,10 @@ func (d *DrawInstanceGroup) captureSprites(state *DrawInstanceViewState, camera 
 		if !b.IsInView() || len(b.Sprites) == 0 {
 			continue
 		}
-		const blockSize = 256
+		const blockSize = blockSpriteCount
 		for start := 0; start < len(b.Sprites); start += blockSize {
 			block := b.Sprites[start:min(start+blockSize, len(b.Sprites))]
-			visible += captureSpriteBlock(dst[visible:], block, planes)
+			visible += packSpriteBlock(dst[visible:], block, planes)
 		}
 	}
 	clear(d.Instances[count:])
@@ -199,6 +213,19 @@ func outsideSpriteFrustum(s *vfx.Sprite, planes []geometry.Plane) bool {
 
 // Neighboring particles usually share the same emitter and age. Classify a
 // small block at a time, then only test planes that actually cut its bounds.
+func packSpriteBlock(dst []packedSprite, src []vfx.Sprite, planes []geometry.Plane) int {
+	if unsafe.Sizeof(vfx.Sprite{}) == unsafe.Sizeof(packedSprite{}) {
+		// In the default build the simulation and shader layouts already agree.
+		return captureSpriteBlock(unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(unsafe.SliceData(dst))), len(dst)), src, planes)
+	}
+	var culled [blockSpriteCount]vfx.Sprite
+	n := captureSpriteBlock(culled[:], src, planes)
+	for i := range n {
+		dst[i] = packSprite(&culled[i])
+	}
+	return n
+}
+
 func captureSpriteBlock(dst, src []vfx.Sprite, planes []geometry.Plane) int {
 	var crossing [6]geometry.Plane
 	if len(src) >= 32 {

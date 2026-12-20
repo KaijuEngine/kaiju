@@ -28,14 +28,14 @@ func (w *Workspace) fitEffect(cam *cameras.TurntableCamera) {
 	center[0] /= b.fx
 	center[1] /= b.fy
 	half := b.hi.Subtract(b.lo).Scale(.5)
-	zoom := max(half.X()-center.Z(), half.Y()-center.Z(), half.Z()+2*cam.NearPlane())
+	zoom := max(half.X()-center.Z(), half.Y()-center.Z(), half.Z()+matrix.Float(2*cam.NearPlane()))
 	b.view.Inverse()
 	target := b.view.TransformPoint(center)
 	if target.IsNaN() || target.IsInf(0) || !(zoom > 0 && zoom <= 1e6) {
 		return
 	}
-	if zoom+half.Z() >= cam.FarPlane() {
-		cam.SetFarPlane((zoom + half.Z()) * 1.1)
+	if zoom+half.Z() >= matrix.Float(cam.FarPlane()) {
+		cam.SetFarPlane(float32((zoom + half.Z()) * 1.1))
 	}
 	cam.SetLookAt(target)
 	cam.SetZoom(zoom)

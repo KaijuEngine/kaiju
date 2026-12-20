@@ -41,7 +41,7 @@
 /* OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                              */
 /******************************************************************************/
 
-//go:build arm64
+//go:build arm64 && !F64 && !purego
 
 #include "textflag.h"
 
@@ -54,14 +54,13 @@
     WORD $0x4e2ad56d  \  // fadd.4s v13, v11, v10
     WORD $0x4e2cd5ae     // fadd.4s v14, v13, v12
 
-#define MULROWWISE(inOff, outOff) \
-    FMOVQ a_rI+inOff(FP), F4      \
+#define MULROWWISE(row)          \
+    FMOVQ row, F4                \
     VDUP V4.S[1], V5.S4           \
     VDUP V4.S[2], V6.S4           \
     VDUP V4.S[3], V7.S4           \
     VDUP V4.S[0], V4.S4           \
-    MULSUM4ROWS()                 \
-    FMOVQ F14, ret_rI+outOff(FP)        
+    MULSUM4ROWS()
 
 // func Mat4Multiply(a, b Mat4) Mat4
 TEXT   ·Mat4Multiply(SB),NOSPLIT,$0-192
@@ -69,10 +68,14 @@ TEXT   ·Mat4Multiply(SB),NOSPLIT,$0-192
     FMOVQ b_4+80(FP), F1
     FMOVQ b_8+96(FP), F2
     FMOVQ b_12+112(FP), F3
-    MULROWWISE(0, 128)
-    MULROWWISE(16, 144)
-    MULROWWISE(32, 160)
-    MULROWWISE(48, 176)
+    MULROWWISE(a_0+0(FP))
+    FMOVQ F14, ret_0+128(FP)
+    MULROWWISE(a_4+16(FP))
+    FMOVQ F14, ret_4+144(FP)
+    MULROWWISE(a_8+32(FP))
+    FMOVQ F14, ret_8+160(FP)
+    MULROWWISE(a_12+48(FP))
+    FMOVQ F14, ret_12+176(FP)
     RET
 
 // func Mat4MultiplyVec4(a Mat4, b Vec4) Vec4

@@ -17,9 +17,9 @@ import (
 
 func testFrame(t *testing.T, ortho bool, size matrix.Vec2, pivot matrix.Vec3) gizmoFrame {
 	t.Helper()
-	cam := cameras.NewStandardCamera(size.X(), size.Y(), size.X(), size.Y(), matrix.Vec3{0, 0, 10})
+	cam := cameras.NewStandardCamera(float32(size.X()), float32(size.Y()), float32(size.X()), float32(size.Y()), matrix.Vec3{0, 0, 10})
 	if ortho {
-		cam = cameras.NewStandardCameraOrthographic(8, 6, size.X(), size.Y(), matrix.Vec3{0, 0, 10})
+		cam = cameras.NewStandardCameraOrthographic(8, 6, float32(size.X()), float32(size.Y()), matrix.Vec3{0, 0, 10})
 	}
 	cam.SetLookAt(matrix.Vec3Zero())
 	var f gizmoFrame

@@ -521,7 +521,7 @@ func (w *UIWorkspace) present(pixels []byte, width, height int) error {
 		view.UIPanel.SetBackground(tex)
 	}
 	uvH := float32(height) / float32(th)
-	view.UI.ShaderData().UVs = matrix.Vec4{0, 1 - uvH, float32(width) / float32(tw), uvH}
+	view.UI.ShaderData().UVs = matrix.Vec4{0, matrix.Float(1 - uvH), matrix.Float(float32(width) / float32(tw)), matrix.Float(uvH)}
 	w.texture = key
 	w.clearPreviewError()
 	return nil

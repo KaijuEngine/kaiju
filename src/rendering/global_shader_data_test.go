@@ -16,7 +16,7 @@ import (
 
 func TestSkyUniformsFollowFrameSnapshots(t *testing.T) {
 	var data GlobalShaderData
-	if unsafe.Offsetof(data.SceneSky) != 10880 || unsafe.Offsetof(data.SceneSunRadiance) != 10944 || unsafe.Offsetof(data.SceneIndirect) != 10960 {
+	if packedOffset(data, unsafe.Offsetof(data.SceneSky)) != 10880 || packedOffset(data, unsafe.Offsetof(data.SceneSunRadiance)) != 10944 || packedOffset(data, unsafe.Offsetof(data.SceneIndirect)) != 10960 {
 		t.Fatal("environment does not match the std140 offsets in kaiju.glsl")
 	}
 	v := newRenderView(RenderViewOptions{Name: DefaultRenderViewName}, 0)

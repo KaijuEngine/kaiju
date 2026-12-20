@@ -12,6 +12,9 @@ import "math"
 
 type Float = float64
 
+// FloatBits is the bit size for parsing and formatting Float values.
+const FloatBits = 64
+
 const FloatSmallestNonzero = Float(math.SmallestNonzeroFloat64)
 const FloatMax = Float(math.MaxFloat64)
 

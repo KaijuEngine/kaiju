@@ -128,9 +128,9 @@ func (d TweenTransformEntityData) Init(e *engine.Entity, host *engine.Host) {
 		if se == nil {
 			return
 		}
-		p := matrix.Vec3Lerp(tween.originalPosition, tween.targetPosition, tween.t)
-		r := matrix.Vec3Lerp(tween.originalRotation, tween.targetRotation, tween.t)
-		s := matrix.Vec3Lerp(tween.originalScale, tween.targetScale, tween.t)
+		p := matrix.Vec3Lerp(tween.originalPosition, tween.targetPosition, matrix.Float(tween.t))
+		r := matrix.Vec3Lerp(tween.originalRotation, tween.targetRotation, matrix.Float(tween.t))
+		s := matrix.Vec3Lerp(tween.originalScale, tween.targetScale, matrix.Float(tween.t))
 		se.Transform.SetWorldPosition(p)
 		se.Transform.SetWorldRotation(r)
 		se.Transform.SetWorldScale(s)

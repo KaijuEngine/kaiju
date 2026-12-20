@@ -41,13 +41,13 @@ func (l *linearVerticalLayout) SetCount(n int) { l.model.setCount(n) }
 func (l *linearVerticalLayout) Count() int { return l.model.count() }
 
 func (l *linearVerticalLayout) ContentSize(viewport matrix.Vec2) matrix.Vec2 {
-	return matrix.Vec2{l.contentWidth(viewport), l.model.total()}
+	return matrix.NewVec2(l.contentWidth(viewport), l.model.total())
 }
 
 func (l *linearVerticalLayout) VisibleAt(scroll, viewport matrix.Vec2, overscan int, visit VirtualVisitor) {
 	// Reuse the exact, already-tested window computation so the visible set is
 	// identical to the pre-seam reflow.
-	first, last := virtualWindow(l.model, l.model.count(), overscan, viewport.Y(), scroll.Y())
+	first, last := virtualWindow(l.model, l.model.count(), overscan, float32(viewport.Y()), float32(scroll.Y()))
 	for i := first; i <= last; i++ {
 		visit(i)
 	}
@@ -105,8 +105,8 @@ func (l *linearVerticalLayout) setMinContentW(w float32) { l.minContentW = w }
 // minContentW when a larger one was requested (horizontal scroll of long rows).
 func (l *linearVerticalLayout) contentWidth(viewport matrix.Vec2) float32 {
 	w := max(viewport.X(), 1)
-	if l.minContentW > w {
-		w = l.minContentW
+	if matrix.Float(l.minContentW) > w {
+		w = matrix.Float(l.minContentW)
 	}
-	return w
+	return float32(w)
 }

@@ -368,23 +368,23 @@ func labelHitLines(instances []*glyphBox) []labelHitLine {
 	for i, inst := range instances {
 		cx := inst.Model[12]
 		cy := inst.Model[13]
-		hw := labelAbsF32(inst.Model[0]) * 0.5
-		hh := labelAbsF32(inst.Model[5]) * 0.5
+		hw := labelAbsF32(float32(inst.Model[0])) * 0.5
+		hh := labelAbsF32(float32(inst.Model[5])) * 0.5
 		if n := len(lines); n > 0 &&
-			labelAbsF32(cy-lines[n-1].centerY) <= hh+lines[n-1].halfHeight {
+			labelAbsF32(float32(cy-matrix.Float(lines[n-1].centerY))) <= hh+lines[n-1].halfHeight {
 			l := &lines[n-1]
 			l.end = i + 1
-			l.top = max(l.top, cy+hh)
-			l.bottom = min(l.bottom, cy-hh)
-			l.left = min(l.left, cx-hw)
-			l.right = max(l.right, cx+hw)
+			l.top = max(l.top, float32(cy+matrix.Float(hh)))
+			l.bottom = min(l.bottom, float32(cy-matrix.Float(hh)))
+			l.left = min(l.left, float32(cx-matrix.Float(hw)))
+			l.right = max(l.right, float32(cx+matrix.Float(hw)))
 			continue
 		}
 		lines = append(lines, labelHitLine{
 			start: i, end: i + 1,
-			centerY: cy, halfHeight: hh,
-			top: cy + hh, bottom: cy - hh,
-			left: cx - hw, right: cx + hw,
+			centerY: float32(cy), halfHeight: hh,
+			top: float32(cy + matrix.Float(hh)), bottom: float32(cy - matrix.Float(hh)),
+			left: float32(cx - matrix.Float(hw)), right: float32(cx + matrix.Float(hw)),
 		})
 	}
 	return lines
@@ -406,18 +406,18 @@ func labelSelectionIndex(text string, instances []*glyphBox, point matrix.Vec2) 
 	bestDist := matrix.FloatMax
 	for li := range lines {
 		l := &lines[li]
-		d := float32(0)
-		if point.Y() > l.top {
-			d = point.Y() - l.top
-		} else if point.Y() < l.bottom {
-			d = l.bottom - point.Y()
+		d := matrix.Float(0)
+		if point.Y() > matrix.Float(l.top) {
+			d = point.Y() - matrix.Float(l.top)
+		} else if point.Y() < matrix.Float(l.bottom) {
+			d = matrix.Float(l.bottom) - point.Y()
 		}
 		if d < bestDist {
 			bestDist = d
 			line = l
 		}
 	}
-	if point.X() <= line.left {
+	if point.X() <= matrix.Float(line.left) {
 		return labelRuneIndexOfInstance(text, line.start)
 	}
 	for i := line.start; i < line.end; i++ {
@@ -502,7 +502,7 @@ func labelSelectionRects(instances []*glyphBox, instStart, instEnd int) []matrix
 	}
 	maxH := float32(0)
 	for _, inst := range instances {
-		maxH = max(maxH, labelAbsF32(inst.Model[5]))
+		maxH = max(maxH, labelAbsF32(float32(inst.Model[5])))
 	}
 	if maxH <= 0 {
 		maxH = 1
@@ -515,8 +515,8 @@ func labelSelectionRects(instances []*glyphBox, instStart, instEnd int) []matrix
 		}
 		first := instances[s]
 		last := instances[e-1]
-		x0 := first.Model[12] - labelAbsF32(first.Model[0])*0.5
-		x1 := last.Model[12] + labelAbsF32(last.Model[0])*0.5
+		x0 := first.Model[12] - matrix.Float(labelAbsF32(float32(first.Model[0]))*0.5)
+		x1 := last.Model[12] + matrix.Float(labelAbsF32(float32(last.Model[0]))*0.5)
 		rects = append(rects, matrix.NewVec4(
 			x0, line.centerY-maxH*0.5, x1, line.centerY+maxH*0.5))
 	}

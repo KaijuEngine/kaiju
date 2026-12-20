@@ -19,6 +19,7 @@ type deformUpload struct {
 // of the swapchain. Never overwrite vertices from the host while an older
 // submission can still read them for the opaque or motion pass.
 type deformUploadQueue struct {
+	packed  []gpuVertex // scratch for narrowing CPU vertices before vkCmdUpdateBuffer
 	pending []deformUpload
 	slots   [maxFramesInFlight]CommandRecorder
 	next    int
@@ -73,9 +74,10 @@ func (q *deformUploadQueue) submit(g *GPUDevice, updates []deformUpload) {
 		// vkCmdUpdateBuffer copies the source during recording, in 4-byte
 		// units with a maximum of 64 KiB per command.
 		const chunk = 64 << 10
-		size := len(u.verts) * geometryStride
+		verts := q.packVertices(u.verts)
+		size := len(verts) * geometryStride
 		for off := 0; off < size; off += chunk {
-			src := (*uint32)(unsafe.Add(unsafe.Pointer(&u.verts[0]), off))
+			src := (*uint32)(unsafe.Add(unsafe.Pointer(&verts[0]), off))
 			vk.CmdUpdateBuffer(cmd.buffer, dst, vk.DeviceSize(off), vk.DeviceSize(min(chunk, size-off)), src)
 		}
 	}

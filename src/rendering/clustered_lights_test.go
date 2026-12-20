@@ -10,9 +10,9 @@ import (
 
 func TestClusteredLightLayout(t *testing.T) {
 	var data GlobalShaderData
-	if unsafe.Offsetof(data.ClusterParams) != 10976 || unsafe.Offsetof(data.ClusterMasks) != 10992 ||
-		unsafe.Sizeof(data.ClusteredLights) != 144 || unsafe.Offsetof(data.LightInfos[0].ClusterRange) != 100 ||
-		unsafe.Sizeof(data) > 16*1024 {
+	if packedOffset(data, unsafe.Offsetof(data.ClusterParams)) != 10976 || packedOffset(data, unsafe.Offsetof(data.ClusterMasks)) != 10992 ||
+		packedSize(data.ClusteredLights) != 144 || packedOffset(data.LightInfos[0], unsafe.Offsetof(data.LightInfos[0].ClusterRange)) != 100 ||
+		packedSize(data) > 16*1024 {
 		t.Fatal("clustered lighting must match kaiju.glsl and fit the minimum Vulkan UBO capacity")
 	}
 }

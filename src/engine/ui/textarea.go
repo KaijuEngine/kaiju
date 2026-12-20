@@ -324,7 +324,7 @@ func (textarea *TextArea) singleLineHeight() float32 {
 	sz := host.FontCache().MeasureStringWithinWithLetterSpacing(
 		data.fontFace, "Xg", data.effectiveFontSize(), 0, data.lineHeight, data.letterSpacing)
 	if sz.Y() > 0 {
-		return sz.Y()
+		return float32(sz.Y())
 	}
 	return textarea.resolvedLineHeight()
 }
@@ -343,13 +343,13 @@ func (textarea *TextArea) measureLineHeight(index int) float32 {
 	sz := host.FontCache().MeasureStringWithinWithLetterSpacing(
 		data.fontFace, text, data.effectiveFontSize(),
 		textarea.textContentWidth(), data.lineHeight, data.letterSpacing)
-	return max(sz.Y(), lh)
+	return float32(max(sz.Y(), matrix.Float(lh)))
 }
 
 // --- geometry ---------------------------------------------------------------
 
 func (textarea *TextArea) textContentWidth() float32 {
-	return max(textarea.Data().list.layout.PixelSize().Width(), 1)
+	return float32(max(textarea.Data().list.layout.PixelSize().Width(), 1))
 }
 
 func (textarea *TextArea) lineRects(line int) []matrix.Vec4 {
@@ -392,9 +392,9 @@ func textareaCaretFromRuneRects(text string, rects []matrix.Vec4, offset int, fa
 		if len(rects) > 0 {
 			return textareaCaretGeometry{
 				line:   textareaLineIndex(rects, 0),
-				x:      rects[0].X(),
-				y:      rects[0].Y(),
-				height: rects[0].W(),
+				x:      float32(rects[0].X()),
+				y:      float32(rects[0].Y()),
+				height: float32(rects[0].W()),
 			}
 		}
 		return textareaCaretGeometry{height: fallbackHeight}
@@ -407,24 +407,24 @@ func textareaCaretFromRuneRects(text string, rects []matrix.Vec4, offset int, fa
 		return textareaCaretGeometry{
 			line:   textareaLineIndex(rects, prevIndex) + 1,
 			x:      0,
-			y:      prev.Y() + prev.W(),
-			height: prev.W(),
+			y:      float32(prev.Y() + prev.W()),
+			height: float32(prev.W()),
 		}
 	}
 	if offset < len(rects) && rects[offset].Y() != prev.Y() {
 		next := rects[offset]
 		return textareaCaretGeometry{
 			line:   textareaLineIndex(rects, offset),
-			x:      next.X(),
-			y:      next.Y(),
-			height: next.W(),
+			x:      float32(next.X()),
+			y:      float32(next.Y()),
+			height: float32(next.W()),
 		}
 	}
 	return textareaCaretGeometry{
 		line:   textareaLineIndex(rects, prevIndex),
-		x:      prev.X() + prev.Z(),
-		y:      prev.Y(),
-		height: prev.W(),
+		x:      float32(prev.X() + prev.Z()),
+		y:      float32(prev.Y()),
+		height: float32(prev.W()),
 	}
 }
 
@@ -466,8 +466,8 @@ func textareaLineRanges(text string, rects []matrix.Vec4, fallbackHeight float32
 			ranges = append(ranges, textareaLineRange{
 				start:  start,
 				end:    end,
-				y:      y,
-				height: height,
+				y:      float32(y),
+				height: float32(height),
 			})
 			if i < len(rects) {
 				start = i
@@ -481,8 +481,8 @@ func textareaLineRanges(text string, rects []matrix.Vec4, fallbackHeight float32
 		ranges = append(ranges, textareaLineRange{
 			start:  count,
 			end:    count,
-			y:      last.Y() + last.W(),
-			height: last.W(),
+			y:      float32(last.Y() + last.W()),
+			height: float32(last.W()),
 		})
 	}
 	return ranges
@@ -501,7 +501,7 @@ func textareaLineOffsetForX(ranges []textareaLineRange, rects []matrix.Vec4, lin
 	r := ranges[line]
 	for i := r.start; i < r.end && i < len(rects); i++ {
 		rect := rects[i]
-		if x < rect.X()+rect.Z()*0.5 {
+		if matrix.Float(x) < rect.X()+rect.Z()*0.5 {
 			return i
 		}
 	}
@@ -543,7 +543,7 @@ func textareaSelectedText(text string, start, end int) string {
 func textareaSelectionLineEndX(line textareaLineRange, rects []matrix.Vec4, contentWidth float32) float32 {
 	if line.end > line.start && line.end-1 < len(rects) {
 		rect := rects[line.end-1]
-		return rect.X() + rect.Z()
+		return float32(rect.X() + rect.Z())
 	}
 	return contentWidth
 }
@@ -583,7 +583,7 @@ func textareaSelectionPanelRects(text string, rects []matrix.Vec4, start, end in
 		} else if line.end > line.start {
 			endX = textareaSelectionLineEndX(line, rects, contentWidth)
 		}
-		out = append(out, matrix.Vec4{startX, line.y, max(float32(0.001), endX-startX), line.height})
+		out = append(out, matrix.NewVec4(startX, line.y, max(float32(0.001), endX-startX), line.height))
 	}
 	return out
 }
@@ -684,15 +684,15 @@ func (textarea *TextArea) onLayoutUpdating() {
 		}
 		if data.resizeGrip != nil {
 			ps := textarea.layout.PixelSize()
-			data.resizeGrip.layout.SetOffset(max(0, ps.X()-textarea.layout.Border().Horizontal()-12), max(0, ps.Y()-textarea.layout.Border().Vertical()-12))
+			data.resizeGrip.layout.SetOffset(float32(max(0, ps.X()-textarea.layout.Border().Horizontal()-12)), float32(max(0, ps.Y()-textarea.layout.Border().Vertical()-12)))
 		}
 	}
 	pad, content := textarea.layout.Padding(), textarea.layout.ContentSize()
-	data.list.Base().layout.SetOffset(pad.Left(), pad.Top())
+	data.list.Base().layout.SetOffset(float32(pad.Left()), float32(pad.Top()))
 	// Wrapping and caret positions use the list width after CSS padding and
 	// borders. Recompute row offsets when that width actually changes.
 	oldWidth := textarea.textContentWidth()
-	data.list.Base().layout.Scale(max(content.Width(), 1), max(content.Height(), 1))
+	data.list.Base().layout.Scale(float32(max(content.Width(), 1)), float32(max(content.Height(), 1)))
 	if data.wrap && textarea.textContentWidth() != oldWidth {
 		data.list.ReloadData()
 	}
@@ -704,7 +704,7 @@ func (textarea *TextArea) onLayoutUpdating() {
 	// cursor uses (otherwise they sit against a zero-size box and don't show).
 	csz := data.list.Content().layout.PixelSize()
 	data.selectionContainer.layout.SetOffset(0, 0)
-	data.selectionContainer.layout.Scale(max(csz.X(), 1), max(csz.Y(), 1))
+	data.selectionContainer.layout.Scale(float32(max(csz.X(), 1)), float32(max(csz.Y(), 1)))
 	textarea.updateCurrentLine()
 	textarea.updateSelectionPanels()
 	textarea.updateCursorPosition()
@@ -738,7 +738,7 @@ func (textarea *TextArea) update(deltaTime float64) {
 			data.resizing = false
 		} else if cursor.Held() {
 			y := textarea.Base().cursorPos(cursor).Y()
-			data.resizeHeight = max(textarea.resolvedLineHeight()+textarea.layout.Padding().Vertical()+textarea.layout.Border().Vertical(), data.resizeStart+data.resizeY-y)
+			data.resizeHeight = max(textarea.resolvedLineHeight()+float32(textarea.layout.Padding().Vertical())+float32(textarea.layout.Border().Vertical()), data.resizeStart+data.resizeY-float32(y))
 			textarea.layout.ScaleHeight(data.resizeHeight)
 		}
 	}
@@ -877,13 +877,13 @@ func (textarea *TextArea) updateSelectionPanels() {
 		}
 		for _, r := range prs {
 			w := r.Z()
-			if fullLine && r.X()+r.Z() >= contentW-1 {
-				w = max(w, contentW-r.X())
+			if fullLine && r.X()+r.Z() >= matrix.Float(contentW)-1 {
+				w = max(w, matrix.Float(contentW-float32(r.X())))
 			}
 			panel := textarea.ensureSelectionPanelIndex(pi)
 			pi++
-			panel.layout.SetOffset(r.X(), rowY+r.Y())
-			panel.layout.Scale(max(0.001, w), r.W())
+			panel.layout.SetOffset(float32(r.X()), rowY+float32(r.Y()))
+			panel.layout.Scale(float32(max(0.001, w)), float32(r.W()))
 			panel.entity.SetActive(true)
 		}
 	}
@@ -934,8 +934,8 @@ func (textarea *TextArea) ensureCursorVisible() {
 			scrollX := p.ScrollX()
 			if caret.x < scrollX {
 				p.SetScrollX(caret.x)
-			} else if caret.x+cursorWidth > scrollX+vw {
-				p.SetScrollX(caret.x + cursorWidth - vw)
+			} else if caret.x+cursorWidth > scrollX+float32(vw) {
+				p.SetScrollX(caret.x + cursorWidth - float32(vw))
 			}
 		}
 	}
@@ -961,9 +961,9 @@ func (textarea *TextArea) pointerPosWithin() textPos {
 	if docY < 0 {
 		docY = 0
 	}
-	line := data.list.RowAt(docY)
+	line := data.list.RowAt(float32(docY))
 	rects := textarea.lineRects(line)
-	localY := docY - data.list.RowOffset(line)
+	localY := docY - matrix.Float(data.list.RowOffset(line))
 	col := textareaRuneOffsetFromPoint(data.doc.line(line), rects, matrix.Vec2{docX, localY})
 	return data.doc.clampPos(textPos{line, col})
 }
@@ -1504,7 +1504,7 @@ func (textarea *TextArea) SetScrollY(y float32) { (*Panel)(textarea.Data().list)
 
 // MaxScrollY is the maximum vertical scroll offset.
 func (textarea *TextArea) MaxScrollY() float32 {
-	return (*Panel)(textarea.Data().list).MaxScroll().Y()
+	return float32((*Panel)(textarea.Data().list).MaxScroll().Y())
 }
 
 // ViewportHeight is the visible height of the scrolling text area (excluding the
@@ -1780,8 +1780,8 @@ func (t *TextArea) SetVerticalResize(on bool) {
 		g.layout.SetPositioning(PositioningAbsolute)
 		g.layout.Scale(12, 12)
 		g.Base().AddEvent(EventTypeDown, func() {
-			d.resizeY = t.Base().cursorPos(&t.Base().Host().Window.Cursor).Y()
-			d.resizeStart = t.layout.PixelSize().Y()
+			d.resizeY = float32(t.Base().cursorPos(&t.Base().Host().Window.Cursor).Y())
+			d.resizeStart = float32(t.layout.PixelSize().Y())
 			d.resizing = true
 			// The text area follows the cursor until the button comes up,
 			// wherever the cursor goes (see TextArea.update).

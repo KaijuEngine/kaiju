@@ -9,6 +9,7 @@ package ui
 import (
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/paneldata"
+	"kaijuengine.com/matrix"
 )
 
 type ShaderData paneldata.ShaderData
@@ -16,13 +17,13 @@ type ShaderData paneldata.ShaderData
 func (ShaderData) Size() int { return paneldata.ShaderData{}.Size() }
 
 func (s *ShaderData) setUVSize(width, height float32) {
-	s.UVs.SetZ(width)
-	s.UVs.SetW(height)
+	s.UVs.SetZ(matrix.Float(width))
+	s.UVs.SetW(matrix.Float(height))
 }
 
 func (s *ShaderData) setUVXY(x, pixelY, texSizeY float32) {
-	s.UVs.SetX(x)
-	s.UVs.SetY((texSizeY-pixelY)/texSizeY - s.UVs.W())
+	s.UVs.SetX(matrix.Float(x))
+	s.UVs.SetY(matrix.Float((texSizeY-pixelY)/texSizeY) - s.UVs.W())
 }
 
 func (s *ShaderData) resetSize2D(ui *UI) {
@@ -32,7 +33,7 @@ func (s *ShaderData) resetSize2D(ui *UI) {
 	s.Size2D[2] = ui.textureSize.X()
 	s.Size2D[3] = ui.textureSize.Y()
 	if s.BgAtlas {
-		s.recomputeBgUVs(ws.X(), ws.Y(), ui.textureSize.X(), ui.textureSize.Y())
+		s.recomputeBgUVs(float32(ws.X()), float32(ws.Y()), float32(ui.textureSize.X()), float32(ui.textureSize.Y()))
 	}
 }
 
@@ -41,7 +42,7 @@ func (s *ShaderData) setSize2d(ui *UI) {
 	s.Size2D[0] = ws.X()
 	s.Size2D[1] = ws.Y()
 	if s.BgAtlas {
-		s.recomputeBgUVs(ws.X(), ws.Y(), ui.textureSize.X(), ui.textureSize.Y())
+		s.recomputeBgUVs(float32(ws.X()), float32(ws.Y()), float32(ui.textureSize.X()), float32(ui.textureSize.Y()))
 	}
 }
 
@@ -105,10 +106,10 @@ func (s *ShaderData) recomputeBgUVs(w, h, texW, texH float32) {
 	}
 	ox := resolveBGOffset(s.BgPos[0], w, bw)
 	oy := resolveBGOffset(s.BgPos[1], h, bh)
-	s.UVs.SetX(-ox / bw)
-	s.UVs.SetZ(w / bw)
-	s.UVs.SetY(1 - (h-oy)/bh)
-	s.UVs.SetW(h / bh)
+	s.UVs.SetX(matrix.Float(-ox / bw))
+	s.UVs.SetZ(matrix.Float(w / bw))
+	s.UVs.SetY(matrix.Float(1 - (h-oy)/bh))
+	s.UVs.SetW(matrix.Float(h / bh))
 }
 
 // resolveBGSize computes the scaled background image size (bw, bh) in pixels.

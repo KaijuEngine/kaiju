@@ -113,7 +113,7 @@ func (c *PreviewCapture) SetView(yaw, pitch, span *matrix.Float, center *matrix.
 		m := cam.Projection()
 		// Center-cropping to the cell preserves the shorter viewport axis.
 		focal := max(matrix.Abs(m[0])*max(1, aspect), matrix.Abs(m[5])*max(1, 1/aspect))
-		z = max(*span*.5*matrix.Sqrt(1+focal*focal), *span*.5+cam.NearPlane())
+		z = max(*span*.5*matrix.Sqrt(1+focal*focal), *span*.5+matrix.Float(cam.NearPlane()))
 	}
 	cam.SetYawPitchZoom(y, p, z)
 	cam.SetLookAt(target)

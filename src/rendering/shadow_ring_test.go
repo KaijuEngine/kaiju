@@ -11,7 +11,7 @@ func TestShadowRingAddressing(t *testing.T) {
 	const n = lightDepthMapWidth / shadowPageSize
 	var globals GlobalShaderData
 	if n != 32 || lightDepthMapHeight != lightDepthMapWidth || MaxCascades != 3 ||
-		unsafe.Offsetof(globals.ShadowOrigins) != 300 || unsafe.Offsetof(globals.CascadePlaneDistances) != 304 {
+		packedOffset(globals, unsafe.Offsetof(globals.ShadowOrigins)) != 300 || packedOffset(globals, unsafe.Offsetof(globals.CascadePlaneDistances)) != 304 {
 		t.Fatal("shadow origin packing disagrees with kaiju.glsl")
 	}
 	for i := range n * n {

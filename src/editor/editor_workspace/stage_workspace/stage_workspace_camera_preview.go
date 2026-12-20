@@ -84,10 +84,10 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 	}
 	size := matrix.NewVec2(width, width/aspect)
 	applyStageWorkspaceUIBounds(p.image.Base(), stageWorkspaceUIBounds{
-		left:   area.left + area.width - inset - size.X(),
-		top:    area.top + area.height - inset - size.Y(),
-		width:  size.X(),
-		height: size.Y(),
+		left:   float32(matrix.Float(area.left+area.width-inset) - size.X()),
+		top:    float32(matrix.Float(area.top+area.height-inset) - size.Y()),
+		width:  float32(size.X()),
+		height: float32(size.Y()),
 	}, 3)
 	if p.image.Base().IsActive() {
 		p.image.Base().Clean()
@@ -105,9 +105,9 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 		}
 		p.label.SetFontSize(13 * w.Host.UIScale())
 		header := stageWorkspaceUIBounds{
-			left:  area.left + area.width - inset - size.X(),
-			top:   area.top + area.height - inset - size.Y() - captionHeight,
-			width: size.X(), height: captionHeight,
+			left:  float32(matrix.Float(area.left+area.width-inset) - size.X()),
+			top:   float32(matrix.Float(area.top+area.height-inset) - size.Y() - matrix.Float(captionHeight)),
+			width: float32(size.X()), height: captionHeight,
 		}
 		applyStageWorkspaceUIBounds(p.caption.Base(), header, 4)
 		p.caption.Base().Show()

@@ -123,11 +123,11 @@ type TextShaderData struct {
 
 func (s TextShaderData) Size() int {
 	return int(ShaderBaseDataSize +
-		unsafe.Sizeof(TextShaderData{}.UVs) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(TextShaderData{}.FgColor) +
 		unsafe.Sizeof(TextShaderData{}.BgColor) +
-		unsafe.Sizeof(TextShaderData{}.Scissor) +
-		unsafe.Sizeof(TextShaderData{}.PxRange))
+		unsafe.Sizeof([4]float32{}) +
+		unsafe.Sizeof([2]float32{}))
 }
 
 func msdfAtlasPxRange() matrix.Vec2 {
@@ -588,7 +588,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 		// Neither the requested face nor a fallback is drawable.
 		return
 	}
-	es := rootScale
+	es := matrix.Vec2T[float32]{float32(rootScale[0]), float32(rootScale[1])}
 	left := -es.X() * 0.5
 	inverseWidth := 1.0 / es.X()
 	inverseHeight := 1.0 / es.Y()
@@ -671,7 +671,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 		if onGrid {
 			// Align the line once, including MSDF fallback glyphs. Retain
 			// fractional advances and avoid accumulating rounding over lines.
-			penY := center.Y() - (cy+yOffset)*es.Y()
+			penY := float32(center.Y()) - (cy+yOffset)*es.Y()
 			yOffset += (penY - matrix.Round(penY)) * inverseHeight
 		}
 		justifySpaceAdvance := float32(0)
@@ -699,7 +699,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				snap := float32(0)
 				if strike != nil {
 					if phases, ok := strike.glyphs[c]; ok {
-						pen := center.X() + (cx+xOffset)*es.X()
+						pen := float32(center.X()) + (cx+xOffset)*es.X()
 						quarters := matrix.Round(4 * pen)
 						snap = quarters*.25 - pen
 						record := phases[int(quarters)&3]
@@ -729,8 +729,8 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 					zPos -= 0.0001
 				}
 				if mask != nil {
-					g.Model.Scale(matrix.Vec3{w, -h, 1})
-					g.Model.Translate(matrix.Vec3{xPos, yPos + h, zPos})
+					g.Model.Scale(matrix.NewVec3(w, -h, 1))
+					g.Model.Translate(matrix.NewVec3(xPos, yPos+h, zPos))
 					g.UVs = mask.uv
 					g.UVs[1] = 1 - g.UVs[1] - g.UVs[3]
 					g.Mesh = clm.mesh
@@ -747,7 +747,7 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 				} else {
 					// TODO:  Scale and place the mesh based on justify, baseline, etc.
 					g.Model.MultiplyAssign(clm.transformation)
-					g.Model.Scale(matrix.Vec3{scale * inverseWidth, scale * inverseHeight, 1.0})
+					g.Model.Scale(matrix.NewVec3(scale*inverseWidth, scale*inverseHeight, 1.0))
 					g.Model.Translate(matrix.NewVec3(xPos, (yPos + h), zPos))
 					g.UVs = clm.uvs
 					g.Mesh = clm.mesh

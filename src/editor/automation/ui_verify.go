@@ -229,7 +229,7 @@ func RunStudioScenario(ctx context.Context, root, html string, actions []string,
 				minimum = float32(*q.Min)
 			}
 			i := scenario.Safe
-			shot.HUD = &ui.HUDCheck{Width: w, Height: h, MinContrast: minimum, Safe: matrix.Vec4{float32(i.Left * v.DPR), float32(i.Top * v.DPR), float32(i.Right * v.DPR), float32(i.Bottom * v.DPR)}}
+			shot.HUD = &ui.HUDCheck{Width: w, Height: h, MinContrast: minimum, Safe: matrix.Vec4{matrix.Float(i.Left * v.DPR), matrix.Float(i.Top * v.DPR), matrix.Float(i.Right * v.DPR), matrix.Float(i.Bottom * v.DPR)}}
 		}
 	}
 	result, err := runProduction(ctx, productionRequest{Root: root, Width: w, Height: h, UI: shot})

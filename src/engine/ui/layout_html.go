@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -34,26 +35,26 @@ func (p *Panel) SetCSSDisplay(display CSSDisplay) {
 }
 func (p *Panel) SetCSSWidth(width float32) {
 	if !p.GetUsesBorderBox() {
-		width += p.layout.padding.Horizontal() + p.layout.border.Horizontal()
+		width += float32(p.layout.padding.Horizontal() + p.layout.border.Horizontal())
 	}
 	if p.CSSDisplay() == CSSDisplayTableCell {
 		// Resolve cell widths to CSS layout units before allocating tracks
 		// so the table and its first row use the same edges.
 		width = matrix.Floor(width*64) / 64
 	}
-	p.PanelData().cssPreferredSize.SetX(max(1, width))
+	p.PanelData().cssPreferredSize.SetX(matrix.Float(max(1, width)))
 	if used := p.cssUsedSize().X(); used > 0 {
-		width = used
+		width = float32(used)
 	}
 	p.layout.ScaleWidth(max(1, width))
 }
 func (p *Panel) SetCSSHeight(height float32) {
 	if !p.GetUsesBorderBox() {
-		height += p.layout.padding.Vertical() + p.layout.border.Vertical()
+		height += float32(p.layout.padding.Vertical() + p.layout.border.Vertical())
 	}
-	p.PanelData().cssPreferredSize.SetY(max(1, height))
+	p.PanelData().cssPreferredSize.SetY(matrix.Float(max(1, height)))
 	if used := p.cssUsedSize().Y(); used > 0 {
-		height = used
+		height = float32(used)
 	}
 	p.layout.ScaleHeight(max(1, height))
 }
@@ -85,14 +86,14 @@ func (p *Panel) cssUsedSize() matrix.Vec2 {
 		// boxes stretch into the space remaining between the item margins.
 		var used matrix.Vec2
 		if size.X() > 0 && p.FittingContentWidth() {
-			used.SetX(clampFlexItemSize(p.Base(), true, max(1, size.X()-p.layout.margin.Horizontal())))
+			used.SetX(matrix.Float(clampFlexItemSize(p.Base(), true, float32(max(1, size.X()-p.layout.margin.Horizontal())))))
 		}
 		align := p.layout.AlignSelf()
 		if align == FlexAlignAuto {
 			align = parent.PanelData().flexAlignItems
 		}
 		if size.Y() > 0 && p.FittingContentHeight() && align == FlexAlignStretch {
-			used.SetY(clampFlexItemSize(p.Base(), false, max(1, size.Y()-p.layout.margin.Vertical())))
+			used.SetY(matrix.Float(clampFlexItemSize(p.Base(), false, float32(max(1, size.Y()-p.layout.margin.Vertical())))))
 		}
 		return used
 	}
@@ -113,7 +114,7 @@ func (p *Panel) CSSContainingSize() matrix.Vec2 {
 		block := p.CSSAbsoluteContainingBlock()
 		if block != nil {
 			box := block.layout.PixelSize()
-			return matrix.Vec2{box.X() - block.layout.border.Horizontal() - block.PanelData().cssGutter, box.Y() - block.layout.border.Vertical()}
+			return matrix.Vec2{box.X() - block.layout.border.Horizontal() - matrix.Float(block.PanelData().cssGutter), box.Y() - block.layout.border.Vertical()}
 		}
 	}
 	size := parent.Layout().ContentSize()
@@ -208,7 +209,7 @@ func (p *Panel) htmlAutoBlockWidth() (float32, bool) {
 	if parent.FittingContentWidth() && parent.cssUsedSize().X() == 0 && (parent.usedCSSDisplay() != CSSDisplayBlock || !parent.htmlDefiniteWidth()) {
 		return 0, false
 	}
-	return max(1, pu.Layout().ContentSize().X()-p.layout.margin.Horizontal()), true
+	return float32(max(1, pu.Layout().ContentSize().X()-p.layout.margin.Horizontal())), true
 }
 
 // An auto block fills a definite ancestor. Inside a shrink-to-fit inline
@@ -244,21 +245,21 @@ func (p *Panel) SetDialogStaticPosition(active bool) {
 func inlineBaseline(u *UI, parentDescent float32) (float32, string) {
 	h := u.layout.PixelSize().Y()
 	if u.IsType(ElementTypeLabel) {
-		return h - parentDescent, "baseline"
+		return float32(h - matrix.Float(parentDescent)), "baseline"
 	}
 	if s := u.ToPanel().paintState(false); s != nil {
 		// Single-line controls align their text with the surrounding line.
 		// Their internal editor and caption do not generate DOM line boxes.
 		if (u.IsType(ElementTypeSelect) || u.IsType(ElementTypeInput)) && s.lineHeight > 0 {
 			insets := u.layout.Padding().Add(u.layout.Border())
-			return insets.Top() + (h-insets.Vertical()+s.lineHeight)/2 - s.descent, s.verticalAlign
+			return float32(insets.Top() + (h-insets.Vertical()+matrix.Float(s.lineHeight))/2 - matrix.Float(s.descent)), s.verticalAlign
 		}
 		if s.lastBaseline > 0 && u.ToPanel().Overflow() == OverflowVisible {
 			return s.lastBaseline, s.verticalAlign
 		}
-		return h + u.layout.margin.Bottom(), s.verticalAlign
+		return float32(h + u.layout.margin.Bottom()), s.verticalAlign
 	}
-	return h, "baseline"
+	return float32(h), "baseline"
 }
 func (p *Panel) htmlDefiniteWidth() bool {
 	for q := p; q != nil; {
@@ -292,11 +293,11 @@ func (p *Panel) htmlAvailableWidth() float32 {
 	width := p.layout.ContentSize().X()
 	if p.entity.Parent == nil && p.layout.Positioning() != PositioningStatic && p.FittingContentWidth() {
 		if h := p.Base().Host(); h != nil && h.Window != nil {
-			return max(1, float32(h.Window.Width())-p.layout.Padding().Horizontal()-p.layout.Border().Horizontal())
+			return max(1, float32(h.Window.Width())-float32(p.layout.Padding().Horizontal())-float32(p.layout.Border().Horizontal()))
 		}
 	}
 	if p.htmlDefiniteWidth() {
-		return max(1, width)
+		return float32(max(1, width))
 	}
 	for parent := p.entity.Parent; parent != nil; parent = parent.Parent {
 		u := FirstOnEntity(parent)
@@ -305,13 +306,13 @@ func (p *Panel) htmlAvailableWidth() float32 {
 		}
 		pp := u.ToPanel()
 		if parent.Parent == nil && !pp.htmlDefiniteWidth() && pp.Base().Host() != nil {
-			return max(1, pp.htmlAvailableWidth()-p.layout.padding.Horizontal()-p.layout.border.Horizontal()-p.layout.margin.Horizontal())
+			return max(1, pp.htmlAvailableWidth()-float32(p.layout.padding.Horizontal()+p.layout.border.Horizontal()+p.layout.margin.Horizontal()))
 		}
 		if pp.htmlDefiniteWidth() {
-			return max(1, u.Layout().ContentSize().X()-p.layout.padding.Horizontal()-p.layout.border.Horizontal()-p.layout.margin.Horizontal())
+			return float32(max(1, u.Layout().ContentSize().X()-p.layout.padding.Horizontal()-p.layout.border.Horizontal()-p.layout.margin.Horizontal()))
 		}
 	}
-	return max(1, width)
+	return float32(max(1, width))
 }
 
 func collapsedMargin(a, b float32) float32 {
@@ -460,7 +461,7 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 		lineWidth, lineHeight = markerAdvance, own.lineHeight
 	}
 	flush := func() {
-		x := left + markerAdvance
+		x := left + matrix.Float(markerAdvance)
 		state := p.paintState(false)
 		if state != nil {
 			// Align in this block's allocated content box. The wider space
@@ -468,9 +469,9 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			lineArea := p.layout.ContentSize().X()
 			switch state.textAlign {
 			case "right", "end":
-				x += lineArea - lineWidth
+				x += lineArea - matrix.Float(lineWidth)
 			case "center":
-				freeUnits := matrix.Round((lineArea - lineWidth) * 64)
+				freeUnits := matrix.Round((lineArea - matrix.Float(lineWidth)) * 64)
 				x += matrix.Floor(freeUnits/2) / 64
 			}
 		}
@@ -484,11 +485,11 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 				case "top", "bottom", "middle", "text-top", "text-bottom":
 					continue
 				}
-				ascent = max(ascent, b+m.Top())
-				descent = max(descent, u.layout.PixelSize().Y()+m.Bottom()-b)
+				ascent = max(ascent, b+float32(m.Top()))
+				descent = max(descent, float32(u.layout.PixelSize().Y()+m.Bottom()-matrix.Float(b)))
 			}
 			lineHeight = max(lineHeight, ascent+descent)
-			state.lastBaseline = y - offset.Y() + ascent
+			state.lastBaseline = float32(y - offset.Y() + matrix.Float(ascent))
 		}
 		for _, u := range line {
 			m := u.layout.margin
@@ -498,18 +499,18 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 				switch align {
 				case "top", "text-top":
 				case "middle":
-					dy += (lineHeight - u.layout.PixelSize().Y() - m.Vertical()) / 2
+					dy += (matrix.Float(lineHeight) - u.layout.PixelSize().Y() - m.Vertical()) / 2
 				case "bottom", "text-bottom":
-					dy = lineHeight - u.layout.PixelSize().Y() - m.Bottom()
+					dy = matrix.Float(lineHeight) - u.layout.PixelSize().Y() - m.Bottom()
 				default:
-					dy = ascent - b
+					dy = matrix.Float(ascent - b)
 				}
 			}
 			u.layout.SetRowLayoutOffset(matrix.Vec2{x + m.Left(), y + dy})
 			x += u.layout.PixelSize().X() + m.Horizontal()
 		}
 		maxWidth = max(maxWidth, lineWidth)
-		y += lineHeight
+		y += matrix.Float(lineHeight)
 		line = line[:0]
 		pendingSpace = nil
 		lineWidth = 0
@@ -533,19 +534,19 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			label := u.ToLabel()
 			width := area + fractionOfPixel
 			if !label.LabelData().wordWrap {
-				width = matrix.FloatMax
+				width = math.MaxFloat32
 			}
 			measured := label.measure(width)
 			if label.LabelData().textOverflowEllipsis && !label.LabelData().wordWrap {
-				measured[0] = min(measured.X(), area)
+				measured[0] = min(measured.X(), matrix.Float(area))
 			}
-			u.layout.Scale(max(1, measured.X()), max(1, measured.Y()))
+			u.layout.Scale(float32(max(1, measured.X())), float32(max(1, measured.Y())))
 		}
 		if pos := u.layout.Positioning(); pos == PositioningAbsolute || pos == PositioningFixed {
 			if !u.IsType(ElementTypeLabel) {
 				if state := u.ToPanel().paintState(false); state != nil && state.staticDialogPosition {
-					x := left + (area-u.layout.PixelSize().X())/2
-					u.layout.SetRowLayoutOffset(matrix.Vec2{x - p.layout.Border().Left(), y + lineHeight - p.layout.Border().Top()})
+					x := left + (matrix.Float(area)-u.layout.PixelSize().X())/2
+					u.layout.SetRowLayoutOffset(matrix.Vec2{x - p.layout.Border().Left(), y + matrix.Float(lineHeight) - p.layout.Border().Top()})
 				}
 			}
 			continue
@@ -561,36 +562,36 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 		if block {
 			collapse := u.ToPanel().CSSDisplay() == CSSDisplayBlock && !u.ToPanel().IsFlex() && !u.ToPanel().IsGrid()
 			if child := u.ToPanel().paintState(false); collapse && child != nil {
-				m[1] = collapsedMargin(m.Top(), child.adjoiningTop)
-				m[3] = collapsedMargin(m.Bottom(), child.adjoiningBottom)
+				m[1] = matrix.Float(collapsedMargin(float32(m.Top()), child.adjoiningTop))
+				m[3] = matrix.Float(collapsedMargin(float32(m.Bottom()), child.adjoiningBottom))
 			}
 			if !hasFlow && collapse && adjoins && p.layout.border.Top()+p.layout.padding.Top() == 0 {
-				own.adjoiningTop = m.Top()
+				own.adjoiningTop = float32(m.Top())
 				m[1] = 0
 			}
 			if previousBlock && collapse {
-				y += collapsedMargin(previousBottom, m.Top()) - previousBottom - m.Top()
+				y += matrix.Float(collapsedMargin(previousBottom, float32(m.Top())) - previousBottom - float32(m.Top()))
 			}
 			previousBlock = collapse
-			previousBottom = m.Bottom()
+			previousBottom = float32(m.Bottom())
 			flush()
 			if w, ok := u.ToPanel().htmlAutoBlockWidth(); ok {
 				u.layout.ScaleWidth(w)
 			}
 			x := left + m.Left()
-			extra := max(0, area-u.layout.PixelSize().X()-m.Horizontal())
+			extra := max(0, area-float32(u.layout.PixelSize().X())-float32(m.Horizontal()))
 			auto := u.ToPanel().PanelData().cssMarginAuto
 			if auto[0] {
 				if auto[2] {
-					x += extra * .5
+					x += matrix.Float(extra * .5)
 				} else {
-					x += extra
+					x += matrix.Float(extra)
 				}
 			}
 			u.layout.SetRowLayoutOffset(matrix.Vec2{x, y + m.Top()})
 			if own := p.paintState(false); own != nil {
 				if child := u.ToPanel().paintState(false); child != nil && child.lastBaseline > 0 {
-					own.lastBaseline = y + m.Top() - offset.Y() + child.lastBaseline
+					own.lastBaseline = float32(y + m.Top() - offset.Y() + matrix.Float(child.lastBaseline))
 				}
 			}
 			size := u.layout.PixelSize()
@@ -598,7 +599,7 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			if preferred := u.ToPanel().PanelData().cssPreferredSize.X(); p.FittingContentWidth() && !p.htmlDefiniteWidth() && u.ToPanel().FittingContentWidth() && preferred > 0 {
 				width = preferred
 			}
-			maxWidth = max(maxWidth, width+m.Horizontal())
+			maxWidth = max(maxWidth, float32(width+m.Horizontal()))
 			y += size.Y() + m.Vertical()
 			hasFlow = true
 		} else {
@@ -608,9 +609,9 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			w := size.X() + m.Horizontal()
 			spaceWidth := float32(0)
 			if pendingSpace != nil {
-				spaceWidth = pendingSpace.layout.PixelSize().X()
+				spaceWidth = float32(pendingSpace.layout.PixelSize().X())
 			}
-			if len(line) > 0 && lineWidth+spaceWidth+w > area+fractionOfPixel {
+			if len(line) > 0 && lineWidth+spaceWidth+float32(w) > area+fractionOfPixel {
 				flush()
 				spaceWidth = 0
 			}
@@ -620,14 +621,14 @@ func (p *Panel) layoutHTMLChildren(offset matrix.Vec2) matrix.Vec2 {
 			}
 			pendingSpace = nil
 			line = append(line, u)
-			lineWidth += w
-			lineHeight = max(lineHeight, size.Y()+m.Vertical())
+			lineWidth += float32(w)
+			lineHeight = max(lineHeight, float32(size.Y()+m.Vertical()))
 		}
 	}
 	flush()
 	if previousBlock && adjoins && p.FittingContentHeight() && p.layout.padding.Bottom()+p.layout.border.Bottom() == 0 {
 		own.adjoiningBottom = previousBottom
-		y -= previousBottom
+		y -= matrix.Float(previousBottom)
 	}
-	return matrix.Vec2{maxWidth, y - offset.Y()}
+	return matrix.NewVec2(maxWidth, y-offset.Y())
 }

@@ -250,7 +250,7 @@ func (w *Workspace) motionPanel(r controls) {
 	row := r.root.Children[len(r.root.Children)-1]
 	if duration > 0 {
 		m.slider = func(t float64) {
-			row.Children[0].UI.ToSlider().SetValueWithoutEvent(matrix.Float(t / duration))
+			row.Children[0].UI.ToSlider().SetValueWithoutEvent(float32(t / duration))
 			if input := row.Children[1].UI.ToInput(); !input.IsFocused() {
 				input.SetTextWithoutEvent(fmt.Sprintf("%.3f", t))
 			}
@@ -292,7 +292,7 @@ func (w *Workspace) studyFrame(s ms.State, width, height int) (automation.Studio
 	}
 	if p.camera != nil {
 		f.Eye, f.At, f.Up = p.camera.Position(), p.camera.LookAt(), p.camera.Up()
-		f.Near, f.Far = p.camera.NearPlane(), p.camera.FarPlane()
+		f.Near, f.Far = matrix.Float(p.camera.NearPlane()), matrix.Float(p.camera.FarPlane())
 	}
 	if !w.exploration.frozen && w.exploration.tool != "Quality" {
 		f.Time = matrix.Float(w.Host.Runtime())

@@ -4,7 +4,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/build"
-	"kaijuengine.com/matrix"
 )
 
 func (drawing *Drawing) bindPicking() {
@@ -101,6 +100,6 @@ func (p *materialPickingInstance) DataPointer() unsafe.Pointer {
 	const first = int(ShaderBaseDataSize) / 4
 	copy(p.record[first:], p.surface.record[first:])
 	ptr := unsafe.Pointer(&p.record[0])
-	*(*matrix.Mat4)(ptr) = p.model
+	*(*gpuMat4)(ptr) = packMat4(p.model)
 	return ptr
 }

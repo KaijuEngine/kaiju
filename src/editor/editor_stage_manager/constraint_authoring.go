@@ -104,7 +104,7 @@ func newConstraintChainBinding(kind ConstraintChainKind, source, target *StageEn
 		length := max(source.Transform.WorldPosition().Distance(target.Transform.WorldPosition()), 0.005)
 		d := engine_entity_data_physics.Box3DDistanceJoint{
 			ConnectedEntityId:      targetId,
-			Length:                 length,
+			Length:                 float32(length),
 			ConstraintHertz:        60,
 			ConstraintDampingRatio: 2,
 			ForceThreshold:         math.MaxFloat32,
@@ -113,7 +113,7 @@ func newConstraintChainBinding(kind ConstraintChainKind, source, target *StageEn
 		if kind == ConstraintChainRope {
 			d.EnableSpring = true
 			d.EnableLimit = true
-			d.MaxLength = length
+			d.MaxLength = float32(length)
 		}
 		return bindingEntryForEntityData(&d)
 	case ConstraintChainHinge:

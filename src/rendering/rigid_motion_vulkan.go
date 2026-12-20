@@ -11,7 +11,7 @@ import (
 )
 
 type rigidMotionInstance struct {
-	model, previousMVP matrix.Mat4
+	model, previousMVP gpuMat4
 }
 
 // Keep each upload alive until its frame fence signals. Views share the
@@ -48,9 +48,9 @@ func (t *gpuTemporal) uploadRigidMotion(g *GPUDevice) *geometryBlock {
 	dst := unsafe.Slice((*rigidMotionInstance)(unsafe.Pointer(&slot.mapped[0])), len(draws))
 	for i := range draws {
 		d := &draws[i]
-		dst[i] = rigidMotionInstance{model: d.current}
+		dst[i] = rigidMotionInstance{model: packMat4(d.current)}
 		if !d.fresh {
-			dst[i].previousMVP = matrix.Mat4Multiply(d.previous, t.push.previous)
+			dst[i].previousMVP = packMat4(matrix.Mat4Multiply(d.previous, t.push.previous))
 		}
 	}
 	return slot
@@ -159,7 +159,7 @@ func (t *gpuTemporal) recordRigidMotion(g *GPUDevice, view RenderViewFrame, u *G
 		if mat == skin {
 			vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointGraphics, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &t.skin.set, 0, nil)
 		}
-		push := [2]matrix.Mat4{u.View, u.Projection}
+		push := [2]gpuMat4{packMat4(u.View), packMat4(u.Projection)}
 		vk.CmdPushConstants(cmd, vk.PipelineLayout(id.pipelineLayout.Handle), vk.ShaderStageFlags(vc.ShaderStageVertexBit), 0, uint32(unsafe.Sizeof(push)), unsafe.Pointer(&push))
 		for i := 0; i < n; {
 			m := meshAt(i)

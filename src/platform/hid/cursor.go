@@ -74,9 +74,9 @@ func (c *Cursor) UIPosition(uiSize, windowSize matrix.Vec2) matrix.Vec2 {
 	var pos matrix.Vec2
 	if len(c.touch.Pointers) == 1 {
 		p := c.touch.Pointer(0)
-		pos = matrix.Vec2{p.X * wRatio, p.SY * hRatio}
+		pos = matrix.Vec2{matrix.Float(p.X) * wRatio, matrix.Float(p.SY) * hRatio}
 	} else if c.stylus.IsActive() {
-		pos = matrix.Vec2{c.stylus.X * wRatio, c.stylus.SY * hRatio}
+		pos = matrix.Vec2{matrix.Float(c.stylus.X) * wRatio, matrix.Float(c.stylus.SY) * hRatio}
 	} else {
 		pos = c.mouse.ScreenPosition()
 	}

@@ -40,12 +40,12 @@ func (l *Label) prepareDecoration(man *Manager) {
 	}
 	thickness := max(float32(1), matrix.Round(d.fontSize/16))
 	for _, rect := range labelSelectionRects(d.runeInstances, 0, len(d.runeInstances)) {
-		y := rect.Y() + thickness
+		y := rect.Y() + matrix.Float(thickness)
 		switch style.line {
 		case "line-through":
 			y = (rect.W() + rect.Y()) / 2
 		case "overline":
-			y = rect.W() - thickness
+			y = rect.W() - matrix.Float(thickness)
 		}
 		step := rect.Z() - rect.X()
 		if step <= 0 {
@@ -53,13 +53,13 @@ func (l *Label) prepareDecoration(man *Manager) {
 		}
 		width := step
 		if style.style == "dotted" {
-			width = thickness
-			step = 2 * thickness
+			width = matrix.Float(thickness)
+			step = matrix.Float(2 * thickness)
 		}
 		for x := rect.X(); x < rect.Z(); x += step {
 			w := min(width, rect.Z()-x)
 			m := matrix.Mat4Identity()
-			m.Scale(matrix.Vec3{w, thickness, 1})
+			m.Scale(matrix.NewVec3(w, thickness, 1))
 			m.Translate(matrix.Vec3{x + w/2, y, l.entity.Transform.WorldPosition().Z()})
 			l.Base().paintQuad(man, nil, m, color)
 		}

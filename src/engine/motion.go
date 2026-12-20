@@ -202,7 +202,7 @@ func (p *MotionPlayer) update(dt float64) {
 		if dt < remaining {
 			p.elapsed += dt
 			if m.sample != nil {
-				m.sample(t, p.start, m.ease.Apply(float32(p.elapsed/m.seconds)))
+				m.sample(t, p.start, matrix.Float(m.ease.Apply(float32(p.elapsed/m.seconds))))
 			}
 			return
 		}

@@ -92,13 +92,14 @@ func testAnimationWorkspace(host *engine.Host) {
 		view := el("tlCanvas").UI
 		center := moveToPaintedCenter(host, view)
 		size := view.Layout().PixelSize()
+		w, h := float32(size.X()), float32(size.Y())
 		row := float32(int(host.Window.ScalePixels(23)))
-		left := min(float32(int(size[0])/3), 10*row)
-		x := float32(center.X) - size[0]/2 + left + fraction*(size[0]-row/2-left)
+		left := min(float32(int(w)/3), 10*row)
+		x := float32(center.X) - w/2 + left + fraction*(w-row/2-left)
 		if fraction < 0 {
-			x = float32(center.X) - size[0]/2 + row
+			x = float32(center.X) - w/2 + row
 		}
-		y := float32(center.Y) - size[1]/2 + (1.5+lane)*row
+		y := float32(center.Y) - h/2 + (1.5+lane)*row
 		host.Window.Mouse.SetPosition(x, y, float32(host.Window.Width()), float32(host.Window.Height()))
 	}
 	host.RunAfterFrames(6, func() {
@@ -260,23 +261,23 @@ func testAnimationWorkspace(host *engine.Host) {
 	})
 	// Grab the apex onion skin by its tracked point from the rest pose.
 	// Project the offset from the actual camera to support window scaling.
-	var grab matrix.Vec2
+	var grabX, grabY float32
 	host.RunAfterFrames(122, func() {
 		_, _, width, height := ed.StageView().ViewportRect()
 		cam := ed.StageView().Camera().Camera()
 		proj := cam.Projection()
-		screen, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{.75, 1, 0}, cam.View(), proj, matrix.Vec4{0, 0, width, height})
+		screen, ok := matrix.Mat4ToScreenSpace(matrix.Vec3{.75, 1, 0}, cam.View(), proj, matrix.NewVec4(0, 0, width, height))
 		if !ok {
 			must(fmt.Errorf("apex is behind camera"))
 		}
 		if proj[matrix.Mat4x1y1] > 0 {
-			screen[1] = height - screen[1]
+			screen[1] = matrix.Float(height) - screen[1]
 		}
-		grab = matrix.Vec2{screen[0] - width*.5, screen[1] - height*.5}
-		move(grab[0], grab[1])
+		grabX, grabY = float32(screen[0])-width*.5, float32(screen[1])-height*.5
+		move(grabX, grabY)
 	})
 	host.RunAfterFrames(125, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
-	host.RunAfterFrames(128, func() { move(grab[0]+90, grab[1]) })
+	host.RunAfterFrames(128, func() { move(grabX+90, grabY) })
 	host.RunAfterFrames(131, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
 	host.RunAfterFrames(137, func() {
 		capture("path-drag")

@@ -30,7 +30,7 @@ type postGPU struct {
 	lastTime           matrix.Float
 	push               struct {
 		start, meter     uint32
-		blend, threshold matrix.Float
+		blend, threshold float32
 	}
 	set     vk.DescriptorSet
 	images  [1]vk.DescriptorImageInfo
@@ -213,14 +213,14 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		vk.CmdPipelineBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), 0, 1, &p.barrier, 0, nil, 0, nil)
 		p.push.start = uint32(prefix)
 		p.push.meter = 0
-		p.push.threshold = u.Post.Lens[1]
+		p.push.threshold = float32(u.Post.Lens[1])
 		p.push.blend = 1
 		u.Post.Runtime[2] = matrix.Float(prefix)
 		if r.meter {
 			p.push.meter = 1
 			u.Post.Runtime[0] = max(1, -u.Post.Runtime[0])
 			if valid {
-				p.push.blend = matrix.Clamp(3*(u.Time-p.lastTime), 0, 1)
+				p.push.blend = float32(matrix.Clamp(3*(matrix.Float(u.Time)-p.lastTime), 0, 1))
 			}
 		}
 		gx, gy := 1, 1
@@ -245,7 +245,7 @@ func (g *GPUDevice) recordPost(cmd vk.CommandBuffer, view *RenderView, inputs []
 		g.releaseCameraPrograms(p)
 	}
 	p.recorded = true
-	p.lastTime = u.Time
+	p.lastTime = matrix.Float(u.Time)
 	p.last = r
 	p.last.meter = u.Post.Runtime[0] > 0
 }

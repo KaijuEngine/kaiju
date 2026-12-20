@@ -110,7 +110,7 @@ func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
 	x := (2.0*cursorPosition.X())/c.viewport.Z() - 1.0
 	y := 1.0 - (2.0*cursorPosition.Y())/c.viewport.W()
 	if c.orthographic {
-		origin := c.position.Add(c.Right().Scale(x * c.width / 2.0)).Add(c.Up().Scale(y * c.height / 2.0))
+		origin := c.position.Add(c.Right().Scale(x * matrix.Float(c.width) / 2.0)).Add(c.Up().Scale(y * matrix.Float(c.height) / 2.0))
 		return geometry.Ray{Origin: origin, Direction: c.Forward()}
 	}
 	rayNds := matrix.Vec3{x, y, 1}

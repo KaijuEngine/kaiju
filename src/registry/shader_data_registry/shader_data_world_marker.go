@@ -25,5 +25,5 @@ type ShaderDataWorldMarker struct {
 
 func (ShaderDataWorldMarker) Size() int {
 	return int(rendering.ShaderBaseDataSize + unsafe.Sizeof(matrix.Color{}) +
-		unsafe.Sizeof(matrix.Vec4{}) + unsafe.Sizeof(uint32(0)))
+		unsafe.Sizeof([4]float32{}) + unsafe.Sizeof(uint32(0)))
 }

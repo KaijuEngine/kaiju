@@ -135,7 +135,7 @@ func TestTemporalPauseRetainsStorageAndRestartsHistory(t *testing.T) {
 
 func TestTemporalSubmissionAndReset(t *testing.T) {
 	taa := gpuTemporal{width: 1280, height: 720}
-	if unsafe.Offsetof(taa.push.depth) != 64 || unsafe.Offsetof(taa.push.jitter) != 80 || unsafe.Offsetof(taa.push.valid) != 96 || unsafe.Offsetof(taa.push.raster)+4 != temporalPushBytes {
+	if packedOffset(taa.push, unsafe.Offsetof(taa.push.depth)) != 64 || packedOffset(taa.push, unsafe.Offsetof(taa.push.jitter)) != 80 || packedOffset(taa.push, unsafe.Offsetof(taa.push.valid)) != 96 || packedOffset(taa.push, unsafe.Offsetof(taa.push.raster))+4 != temporalPushBytes {
 		t.Fatal("temporal push layout differs from temporal.comp")
 	}
 	view := newRenderView(RenderViewOptions{TemporalAA: true}, 0)

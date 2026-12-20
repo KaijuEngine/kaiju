@@ -121,7 +121,7 @@ func (o *motionOutput) init() {
 func (e *Element) motionContext() (style.LengthContext, [2]float32) {
 	c := e.fontContext(e.CSSFontSize(), e.CSSRootFontSize())
 	size := e.UI.Layout().PixelSize()
-	return c, [2]float32(size)
+	return c, [2]float32{float32(size[0]), float32(size[1])}
 }
 
 // snapshotMotion keeps a computed value beyond the current frame. A painted

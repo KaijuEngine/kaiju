@@ -34,15 +34,15 @@ type ShaderData struct {
 
 func (ShaderData) Size() int {
 	return int(rendering.ShaderBaseDataSize +
-		unsafe.Sizeof(ShaderData{}.UVs) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderData{}.FgColor) +
 		unsafe.Sizeof(ShaderData{}.BgColor) +
-		unsafe.Sizeof(ShaderData{}.Scissor) +
-		unsafe.Sizeof(ShaderData{}.Size2D) +
-		unsafe.Sizeof(ShaderData{}.BorderRadius) +
-		unsafe.Sizeof(ShaderData{}.BorderSize) +
+		unsafe.Sizeof([4]float32{}) +
+		unsafe.Sizeof([4]float32{}) +
+		unsafe.Sizeof([4]float32{}) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderData{}.BorderColor) +
-		unsafe.Sizeof(ShaderData{}.BorderLen) +
+		unsafe.Sizeof([2]float32{}) +
 		unsafe.Sizeof(ShaderData{}.OutlineColor) +
-		unsafe.Sizeof(ShaderData{}.OutlineSize))
+		unsafe.Sizeof([2]float32{}))
 }

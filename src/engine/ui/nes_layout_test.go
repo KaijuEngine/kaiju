@@ -182,7 +182,7 @@ func TestNESTitleMargins(t *testing.T) {
 	title.SetCSSMarginAuto(0, true)
 	title.SetCSSMarginAuto(2, true)
 	parent.panelPostLayoutUpdate()
-	if got := title.Base().Layout().CalcOffset(); !matrix.Vec2Approx(got, matrix.Vec2{160, -28.8}) {
+	if got := title.Base().Layout().CalcOffset(); !matrix.Vec2Approx(got, matrix.NewVec2(160, float32(-28.8))) {
 		t.Fatalf("centered negative-margin title=%v want [160 -28.8]", got)
 	}
 	title.SetCSSMarginAuto(2, false)
@@ -206,7 +206,7 @@ func TestNESBlockMarginCollapse(t *testing.T) {
 		a.Base().Layout().SetMargin(0, 0, 0, tt.a)
 		b.Base().Layout().SetMargin(0, tt.b, 0, 0)
 		parent.panelPostLayoutUpdate()
-		if got := b.Base().Layout().CalcOffset().Y(); !matrix.ApproxTo(got, tt.want, 0.00001) {
+		if got := b.Base().Layout().CalcOffset().Y(); !matrix.ApproxTo(got, matrix.Float(tt.want), 0.00001) {
 			t.Fatalf("adjacent margins (%g,%g) put second y=%g, want %g", tt.a, tt.b, got, tt.want)
 		}
 	}
@@ -224,10 +224,10 @@ func TestNESBorderBoxMetrics(t *testing.T) {
 			wantOuter = 200
 			wantContent = 160
 		}
-		if got := p.Base().Layout().PixelSize().X(); got != wantOuter {
+		if got := p.Base().Layout().PixelSize().X(); got != matrix.Float(wantOuter) {
 			t.Fatalf("border-box=%v outer=%g want %g", borderBox, got, wantOuter)
 		}
-		if got := p.Base().Layout().ContentSize().X(); got != wantContent {
+		if got := p.Base().Layout().ContentSize().X(); got != matrix.Float(wantContent) {
 			t.Fatalf("border-box=%v content=%g want %g", borderBox, got, wantContent)
 		}
 	}
@@ -293,7 +293,7 @@ func TestNESInlineBlockShrinkToFit(t *testing.T) {
 	}
 	for i, b := range buttons {
 		want := float32(i%3)*144 + 4
-		if got := b.Layout().CalcOffset().X(); got != want {
+		if got := b.Layout().CalcOffset().X(); got != matrix.Float(want) {
 			t.Fatalf("button %d x=%g, want inline %g", i, got, want)
 		}
 	}

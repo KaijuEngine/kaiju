@@ -38,24 +38,24 @@ func skinnedMotionSize(draws []skinnedMotionDraw, positions int, limit uint32) i
 func packSkinnedMotion(dst []byte, draws []skinnedMotionDraw, previousVP matrix.Mat4, deform *deformMotionFrame) {
 	headers := len(draws) * jointHeaderSize
 	points := len(dst) - deform.count*jointHeaderSize
-	matrices := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(&dst[headers])), (points-headers)/mat4Size)
+	matrices := unsafe.Slice((*gpuMat4)(unsafe.Pointer(&dst[headers])), (points-headers)/mat4Size)
 	at := len(draws)
 	for i := range draws {
 		d := &draws[i]
-		matrices[i] = previousVP
+		matrices[i] = packMat4(previousVP)
 		if d.fresh {
-			matrices[i] = matrix.Mat4{}
+			matrices[i] = gpuMat4{}
 		}
 		count := uint32(len(d.current))
 		if d.unskinned {
 			count = math.MaxUint32
 		}
 		current := uint32((headers + at*mat4Size) / jointHeaderSize)
-		at += copy(matrices[at:], d.current)
+		at += packMatrices(matrices[at:], d.current)
 		var previous, position uint32
 		if !d.fresh {
 			previous = uint32((headers + at*mat4Size) / jointHeaderSize)
-			at += copy(matrices[at:], d.previous)
+			at += packMatrices(matrices[at:], d.previous)
 			if d.positionOffset != 0 {
 				position = uint32(points/jointHeaderSize + d.positionOffset - 1)
 			}
@@ -67,9 +67,9 @@ func packSkinnedMotion(dst []byte, draws []skinnedMotionDraw, previousVP matrix.
 		binary.NativeEndian.PutUint32(header[12:], position)
 	}
 	for _, mesh := range deform.upload {
-		vertices := unsafe.Slice((*matrix.Vec4)(unsafe.Pointer(&dst[points])), len(mesh))
+		vertices := unsafe.Slice((*[4]float32)(unsafe.Pointer(&dst[points])), len(mesh))
 		for i, p := range mesh {
-			vertices[i] = matrix.Vec4{p[0], p[1], p[2], 1}
+			vertices[i] = [4]float32{float32(p[0]), float32(p[1]), float32(p[2]), 1}
 		}
 		points += len(mesh) * jointHeaderSize
 	}

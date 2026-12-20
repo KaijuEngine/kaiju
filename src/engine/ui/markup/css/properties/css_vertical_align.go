@@ -62,7 +62,7 @@ func labelVerticalAlignOffset(label *ui.Label) float32 {
 	if available <= 0 {
 		return 0
 	}
-	return -label.Base().Layout().InnerOffset().Top() / available
+	return float32(-label.Base().Layout().InnerOffset().Top() / available)
 }
 
 func setLabelVerticalAlign(label *ui.Label, align float32, shifted bool, value string) {
@@ -73,7 +73,7 @@ func setLabelVerticalAlign(label *ui.Label, align float32, shifted bool, value s
 		contentHeight := parentLayout.ContentSize().Y()
 		labelHeight := label.Measure().Y()
 		if contentHeight > labelHeight {
-			alignOffset = (contentHeight - labelHeight) * align
+			alignOffset = float32(contentHeight-labelHeight) * align
 		}
 	}
 	layout := label.Base().Layout()
@@ -86,7 +86,7 @@ func setLabelVerticalAlign(label *ui.Label, align float32, shifted bool, value s
 			offset = -offset
 		}
 	}
-	layout.SetLocalInnerOffset(local.Left(), offset, local.Right(), local.Bottom())
+	layout.SetLocalInnerOffset(float32(local.Left()), offset, float32(local.Right()), float32(local.Bottom()))
 }
 
 // auto|baseline|bottom|middle|sub|super|text-bottom|text-top|top|initial|inherit

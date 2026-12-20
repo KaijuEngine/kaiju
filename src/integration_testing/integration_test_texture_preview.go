@@ -3,11 +3,11 @@
 package integration_testing
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
 	"image/png"
-	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -90,7 +90,7 @@ func makePortraitTestPNG() []byte {
 	for y := range h {
 		for x := range w {
 			border := x < 8 || y < 8 || x >= w-8 || y >= h-8
-			stripe := ((x + y) / 28) % 2 == 0
+			stripe := ((x+y)/28)%2 == 0
 			var c color.NRGBA
 			switch {
 			case border:
@@ -256,7 +256,7 @@ func testStageTexturePreview(host *engine.Host) {
 		}
 		ps := modal.UI.Layout().PixelSize()
 		winW, winH := float32(host.Window.Width()), float32(host.Window.Height())
-		if !approx(ps.X()/winW, 0.90, 0.03) || !approx(ps.Y()/winH, 0.90, 0.03) {
+		if !approx(float32(ps.X())/winW, 0.90, 0.03) || !approx(float32(ps.Y())/winH, 0.90, 0.03) {
 			fail(fmt.Sprintf("modal size (%v,%v) is not ~90%% of window (%v,%v)", ps.X(), ps.Y(), winW, winH))
 		}
 	}

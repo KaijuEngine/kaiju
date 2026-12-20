@@ -20,7 +20,7 @@ func testClusteredLights(host *engine.Host) {
 	host.Drawings.AddDrawing(draw)
 	view, _ := host.RenderViews.Default()
 	view.SetClusteredLighting(false)
-	add := func(z, intensity matrix.Float) *rendering.Light {
+	add := func(z matrix.Float, intensity float32) *rendering.Light {
 		entity := engine.NewEntity(host.WorkGroup())
 		position := matrix.Vec3{0, 0, z}
 		entity.Transform.SetPosition(position)

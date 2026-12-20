@@ -1,6 +1,9 @@
 package ui
 
-import "kaijuengine.com/matrix"
+import (
+	"kaijuengine.com/matrix"
+	"math"
+)
 
 // Table tracks belong to the formatting context. Rows, groups and cells keep
 // their pooled UI boxes for styling, paint order, event handling and clipping.
@@ -19,10 +22,12 @@ func (p *Panel) tableState() *tableLayoutState {
 	}
 	return pd.cssTable
 }
-func (p *Panel) SetTableFixed(v bool)         { p.tableState().fixed = v }
-func (p *Panel) SetTableCollapse(v bool)      { p.tableState().collapse = v }
-func (p *Panel) SetCaptionBottom(v bool)      { p.tableState().captionBottom = v }
-func (p *Panel) SetTableSpacing(x, y float32) { p.tableState().spacing = matrix.Vec2{x, y} }
+func (p *Panel) SetTableFixed(v bool)    { p.tableState().fixed = v }
+func (p *Panel) SetTableCollapse(v bool) { p.tableState().collapse = v }
+func (p *Panel) SetCaptionBottom(v bool) { p.tableState().captionBottom = v }
+func (p *Panel) SetTableSpacing(x, y float32) {
+	p.tableState().spacing = matrix.NewVec2(x, y)
+}
 
 func eachTableChild(p *Panel, visit func(*Panel)) {
 	for _, ent := range p.entity.Children {
@@ -41,12 +46,12 @@ func cellIntrinsicWidth(p *Panel) float32 {
 			continue
 		}
 		if u.IsType(ElementTypeLabel) {
-			width += u.ToLabel().measure(matrix.FloatMax).X()
+			width += float32(u.ToLabel().measure(math.MaxFloat32).X())
 		} else {
-			width += u.layout.PixelSize().X() + u.layout.margin.Horizontal()
+			width += float32(u.layout.PixelSize().X() + u.layout.margin.Horizontal())
 		}
 	}
-	return width + p.layout.padding.Horizontal() + p.layout.border.Horizontal()
+	return width + float32(p.layout.padding.Horizontal()) + float32(p.layout.border.Horizontal())
 }
 
 // In fixed layout the first row's specified cell widths establish the tracks.
@@ -123,24 +128,24 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 			if !fixed {
 				t.columns[col] = max(t.columns[col], cellIntrinsicWidth(cell))
 			} else if r == 0 && !cell.FittingContentWidth() {
-				t.columns[col] = cell.PanelData().cssPreferredSize.X()
+				t.columns[col] = float32(cell.PanelData().cssPreferredSize.X())
 			}
 			col++
 		})
 	}
-	width := gap.X() * float32(len(t.columns)+1)
+	width := gap.X() * matrix.Float(len(t.columns)+1)
 	for _, column := range t.columns {
-		width += column
+		width += matrix.Float(column)
 	}
 	if !p.FittingContentWidth() && len(t.columns) > 0 {
 		available := p.layout.ContentSize().X()
 		if fixed {
-			spacing := gap.X() * float32(len(t.columns)+1)
-			width = spacing + distributeFixedColumns(t.columns, available-spacing)
+			spacing := gap.X() * matrix.Float(len(t.columns)+1)
+			width = spacing + matrix.Float(distributeFixedColumns(t.columns, float32(available-spacing)))
 		} else if available > width {
-			extra := (available - width) / float32(len(t.columns))
+			extra := (available - width) / matrix.Float(len(t.columns))
 			for i := range t.columns {
-				t.columns[i] += extra
+				t.columns[i] += float32(extra)
 			}
 			width = available
 		}
@@ -156,11 +161,11 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 				continue
 			}
 			c.DontFitContentWidth()
-			c.layout.ScaleWidth(max(1, width+p.layout.border.Horizontal()+p.layout.padding.Horizontal()))
+			c.layout.ScaleWidth(float32(max(1, width+p.layout.border.Horizontal()+p.layout.padding.Horizontal())))
 			c.layout.SetRowLayoutOffset(matrix.Vec2{offset.X(), y})
 			y += c.layout.PixelSize().Y()
 		}
-		return y - start
+		return float32(y - start)
 	}
 	t.captionTop = positionCaptions(false)
 	y += p.layout.border.Top() + p.layout.padding.Top() + gap.Y()
@@ -168,7 +173,7 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 	var groupStart float32
 	finishGroup := func() {
 		if group != nil {
-			group.layout.Scale(rowWidth, max(1, y-groupStart-gap.Y()))
+			group.layout.Scale(float32(rowWidth), float32(max(1, y-matrix.Float(groupStart)-gap.Y())))
 		}
 	}
 	for _, row := range t.rows {
@@ -179,14 +184,14 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 		if parent != group {
 			finishGroup()
 			group = parent
-			groupStart = y
+			groupStart = float32(y)
 			if group != nil {
 				group.layout.SetRowLayoutOffset(matrix.Vec2{rowLeft, y})
 			}
 		}
 		pos := matrix.Vec2{rowLeft, y}
 		if group != nil {
-			pos = matrix.Vec2{0, y - groupStart}
+			pos = matrix.Vec2{0, y - matrix.Float(groupStart)}
 		}
 		row.layout.SetRowLayoutOffset(pos)
 		x, h, col := float32(0), float32(1), 0
@@ -195,15 +200,15 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 				return
 			}
 			w := t.columns[col]
-			cell.PanelData().cssAllocatedSize.SetX(max(1, w))
+			cell.PanelData().cssAllocatedSize.SetX(matrix.Float(max(1, w)))
 			cell.layout.ScaleWidth(max(1, w))
-			cell.layout.SetRowLayoutOffset(matrix.Vec2{x, 0})
-			h = max(h, cell.layout.PixelSize().Y())
-			x += w + gap.X()
+			cell.layout.SetRowLayoutOffset(matrix.NewVec2(x, 0))
+			h = max(h, float32(cell.layout.PixelSize().Y()))
+			x += w + float32(gap.X())
 			col++
 		})
-		row.layout.Scale(rowWidth, h)
-		y += h + gap.Y()
+		row.layout.Scale(float32(rowWidth), h)
+		y += matrix.Float(h + float32(gap.Y()))
 	}
 	finishGroup()
 	bottom := p.layout.border.Bottom() + p.layout.padding.Bottom()
@@ -217,12 +222,12 @@ func (p *Panel) layoutTable(offset matrix.Vec2) matrix.Vec2 {
 // only around its grid, while HTML metrics and pointer events use the wrapper.
 func (p *Panel) paintSizeAndCenter() (matrix.Vec2, matrix.Vec3) {
 	size, center := p.layout.PixelSize(), p.entity.Transform.WorldPosition()
-	height, offset := p.inlinePaintBounds(size.Y())
-	size.SetY(height)
-	center[1] += offset
+	height, offset := p.inlinePaintBounds(float32(size.Y()))
+	size.SetY(matrix.Float(height))
+	center[1] += matrix.Float(offset)
 	if t := p.PanelData().cssTable; t != nil && len(t.captions) > 0 {
-		size.SetY(max(1, size.Y()-t.captionTop-t.captionAfter))
-		center.SetY(center.Y() + (t.captionAfter-t.captionTop)*.5)
+		size.SetY(max(1, size.Y()-matrix.Float(t.captionTop)-matrix.Float(t.captionAfter)))
+		center.SetY(center.Y() + matrix.Float((t.captionAfter-t.captionTop)*.5))
 	}
 	return size, center
 }

@@ -9,7 +9,7 @@ import (
 
 func (Transform) Process(panel *ui.Panel, e *document.Element, v style.Values, h *engine.Host) error {
 	size := panel.Base().Layout().PixelSize()
-	t, err := v.Transform(cssLengthContext(e, h, 0), [2]float32{size.X(), size.Y()})
+	t, err := v.Transform(cssLengthContext(e, h, 0), [2]float32{float32(size.X()), float32(size.Y())})
 	if err != nil {
 		return err
 	}

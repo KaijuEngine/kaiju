@@ -4,7 +4,6 @@ import (
 	"math/bits"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
@@ -75,7 +74,7 @@ func TestVFXDensityReadback(t *testing.T) {
 				t.Fatal("overran output")
 			}
 		}
-		return unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), int(out[1]))
+		return decodeVFXOutput(out, int(out[1]))
 	}
 	for range 60 {
 		player.Step(vfx.Tick, matrix.Vec3Zero())

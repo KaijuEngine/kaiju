@@ -41,7 +41,7 @@ type ShaderDataPBR struct {
 func (ShaderDataPBR) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataPBR{}.VertColors) +
-		unsafe.Sizeof(ShaderDataPBR{}.MeRoEmAo) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderDataPBR{}.Flags) +
 		unsafe.Sizeof(ShaderDataPBR{}.LightIds))
 }

@@ -7,10 +7,10 @@ import "kaijuengine.com/matrix"
 // supplies a conservative maximum radius.
 func (idx *Index) VisitBox(lo, hi matrix.Vec3, minRadius float32, visit func(matrix.Vec3, matrix.Vec3)) {
 	for _, p := range idx.prototypes {
-		idx.visitBox(p.root, lo, hi, minRadius*minRadius, visit)
+		idx.visitBox(p.root, lo, hi, matrix.Float(minRadius)*matrix.Float(minRadius), visit)
 	}
 }
-func (idx *Index) visitBox(id uint32, lo, hi matrix.Vec3, minSq float32, visit func(matrix.Vec3, matrix.Vec3)) {
+func (idx *Index) visitBox(id uint32, lo, hi matrix.Vec3, minSq matrix.Float, visit func(matrix.Vec3, matrix.Vec3)) {
 	n := &idx.nodes[id]
 	for i := range 3 {
 		if n.box[0][i] > hi[i] || n.box[1][i] < lo[i] {

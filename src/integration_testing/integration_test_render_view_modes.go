@@ -94,8 +94,8 @@ func createRenderViewModeImage(uiMan *ui.Manager, texture *rendering.Texture, re
 	img.Base().ToPanel().AllowClickThrough()
 	layout := img.Base().Layout()
 	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetOffset(rect.Left(), rect.Top())
-	layout.Scale(rect.Right()-rect.Left(), rect.Bottom()-rect.Top())
+	layout.SetOffset(float32(rect.Left()), float32(rect.Top()))
+	layout.Scale(float32(rect.Right()-rect.Left()), float32(rect.Bottom()-rect.Top()))
 	layout.SetZ(2)
 	return img.Base()
 }

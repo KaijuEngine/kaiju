@@ -28,7 +28,7 @@ func (p AspectRatio) Process(panel *ui.Panel, elm *document.Element, values styl
 	enableAspectRatio(panel, ratio)
 
 	layout := panel.Base().Layout()
-	width := applyWidthConstraints(panel, layout.PixelSize().Width())
+	width := applyWidthConstraints(panel, float32(layout.PixelSize().Width()))
 	height := applyHeightConstraints(panel, width/ratio)
 	layout.Scale(width, height)
 	return nil

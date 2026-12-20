@@ -76,7 +76,7 @@ func newGeometryOverlay(w *StageWorkspace, kind editor_stage_view.StageViewportK
 	o.image.Base().AddEvent(ui.EventTypeRender, func() {
 		img := o.image.Base()
 		clip := &img.ShaderData().Scissor
-		clip.SetZ(clip.X() + img.Layout().PixelSize().X()*o.fraction)
+		clip.SetZ(clip.X() + img.Layout().PixelSize().X()*matrix.Float(o.fraction))
 	})
 	o.divider = panel(editor_theme.Text)
 	o.handle = button("< >")
@@ -235,7 +235,7 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 				o.freeze.Label().SetText("Freeze")
 			}
 			pos := w.Host.Window.Mouse.ScreenPosition()
-			if pos.X() >= b.left && pos.X() < b.left+b.width && pos.Y() >= b.top+b.height-32*scale && pos.Y() < b.top+b.height {
+			if pos.X() >= matrix.Float(b.left) && pos.X() < matrix.Float(b.left)+matrix.Float(b.width) && pos.Y() >= matrix.Float(b.top+b.height-32*scale) && pos.Y() < matrix.Float(b.top)+matrix.Float(b.height) {
 				handled = true
 			}
 		}
@@ -345,19 +345,19 @@ func (o *geometryOverlay) updateComparison(w *StageWorkspace, view *rendering.Re
 	}
 	mouse := &w.Host.Window.Mouse
 	p := mouse.ScreenPosition()
-	x, y := p.X()-b.left, p.Y()-b.top
+	x, y := p.X()-matrix.Float(b.left), p.Y()-matrix.Float(b.top)
 	h := b.height
 	if o.showStats {
 		h -= 32 * scale
 	}
-	over := w.viewMenu.page == nil && y >= 0 && y < h && matrix.Abs(x-b.width*o.fraction) < 14*scale
+	over := w.viewMenu.page == nil && y >= 0 && y < matrix.Float(h) && matrix.Abs(x-matrix.Float(b.width*o.fraction)) < 14*matrix.Float(scale)
 	if over && mouse.Pressed(hid.MouseButtonLeft) {
 		o.dragging = true
 	}
 	consume := over || o.dragging
 	if o.dragging {
-		if fraction := max(.05, min(.95, x/b.width)); fraction != o.fraction {
-			o.fraction = fraction
+		if fraction := max(.05, min(.95, x/matrix.Float(b.width))); fraction != matrix.Float(o.fraction) {
+			o.fraction = float32(fraction)
 			o.image.Base().SetDirty(ui.DirtyTypeScissor)
 		}
 		if !mouse.Held(hid.MouseButtonLeft) && !mouse.Pressed(hid.MouseButtonLeft) {

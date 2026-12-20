@@ -24,26 +24,38 @@ func TestRegisteredShaderHostRecords(t *testing.T) {
 			// GPU field with the start of the actual upload, not the struct.
 			v := reflect.ValueOf(instance).Elem()
 			base := uintptr(instance.DataPointer()) - v.Addr().Pointer()
+			offset := rendering.ShaderBaseDataSize
 			next := 4 // the matrix occupies the first four attributes
 			for i := 0; i < v.NumField(); i++ {
 				f := v.Type().Field(i)
 				if f.Anonymous {
 					continue
 				}
-				end := f.Offset + f.Type.Size()
-				for pos := f.Offset; pos < end; {
+				if unsafe.Sizeof(instance.Base().Model()) == rendering.ShaderBaseDataSize && base+offset != f.Offset {
+					t.Fatalf("%s is not contiguous with the model", f.Name)
+				}
+				width := f.Type.Size()
+				elem := f.Type
+				for elem.Kind() == reflect.Array {
+					elem = elem.Elem()
+				}
+				if elem.Kind() == reflect.Float64 {
+					width /= 2
+				}
+				end := offset + width
+				for offset < end {
 					if next >= len(host.Attributes) {
 						t.Fatalf("missing host slot for %s", f.Name)
 					}
 					a := host.Attributes[next]
-					if base+uintptr(a.Offset) != pos {
-						t.Fatalf("%s offset %d, want %d", f.Name, a.Offset, pos-base)
+					if uintptr(a.Offset) != offset {
+						t.Fatalf("%s offset %d, want %d", f.Name, a.Offset, offset)
 					}
 					size := map[string]uintptr{"vec4": 16, "ivec4": 16, "uint": 4, "int": 4}[a.Type]
-					if size == 0 || pos+size > end {
+					if size == 0 || offset+size > end {
 						t.Fatalf("invalid slot %+v for %s", a, f.Name)
 					}
-					pos += size
+					offset += size
 					next++
 				}
 			}
@@ -52,7 +64,7 @@ func TestRegisteredShaderHostRecords(t *testing.T) {
 			}
 			if h := instance.SkinningHeader(); h != nil {
 				h.CreateBones(make([]int32, 128))
-				if h.SkinNamedDataInstanceSize() != int(128*unsafe.Sizeof(instance.Base().Model())) {
+				if h.SkinNamedDataInstanceSize() != int(128*rendering.ShaderBaseDataSize) {
 					t.Fatal("incorrect skinned payload size")
 				}
 				clone := rendering.ReflectDuplicateDrawInstance(instance)

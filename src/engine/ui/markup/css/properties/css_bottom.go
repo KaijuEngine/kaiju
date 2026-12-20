@@ -8,6 +8,7 @@ package properties
 
 import (
 	"errors"
+	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -26,7 +27,7 @@ func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values style.Val
 	height := float32(host.Window.Height())
 	if parent != nil && parent.UI != nil {
 		parentLayout := parent.UI.Layout()
-		height = parentLayout.PixelSize().Y() - parentLayout.Border().Vertical()
+		height = float32(parentLayout.PixelSize().Y() - parentLayout.Border().Vertical())
 	}
 
 	s := values[0].Str
@@ -43,11 +44,11 @@ func (p Bottom) Process(panel *ui.Panel, elm *document.Element, values style.Val
 		if err != nil {
 			return err
 		}
-		offset = v
+		offset = matrix.Float(v)
 	}
 
 	selfHeight := layout.PixelSize().Y()
-	layout.SetInnerOffsetTop(-height + selfHeight + offset)
+	layout.SetInnerOffsetTop(-height + float32(selfHeight) + float32(offset))
 
 	return nil
 }

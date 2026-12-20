@@ -98,8 +98,8 @@ func Show(host *engine.Host, options []ContextMenuOption, screenPos matrix.Vec2,
 		}
 		return fmt.Sprintf("%gpx", max(0, min(cursor, limit))/scale)
 	}
-	o.doc.SetElementStylePropertyWithoutApply(win, "left", offset(screenPos.X(), ps.Width(), host.Window.Width()))
-	o.doc.SetElementStyleProperty(win, "top", offset(screenPos.Y(), ps.Height(), host.Window.Height()))
+	o.doc.SetElementStylePropertyWithoutApply(win, "left", offset(float32(screenPos.X()), float32(ps.Width()), host.Window.Width()))
+	o.doc.SetElementStyleProperty(win, "top", offset(float32(screenPos.Y()), float32(ps.Height()), host.Window.Height()))
 	o.doc.Clean()
 	existing = o
 	return o, nil

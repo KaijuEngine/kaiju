@@ -38,7 +38,7 @@ type StandardCamera struct {
 	frameDirty       bool
 	csmNumCascades   uint8
 	shadowDistance   float32
-	csmSplits        []matrix.Float
+	csmSplits        []float32
 	csmDirty         bool
 	csmProjections   []matrix.Mat4
 }
@@ -360,12 +360,7 @@ func (c *StandardCamera) setProjection(width, height float32) {
 
 func (c *StandardCamera) internalUpdateProjection() {
 	defer tracing.NewRegion("StandardCamera.internalUpdateProjection").End()
-	if !c.isOrthographic {
-		c.projection.Perspective(matrix.Deg2Rad(c.fieldOfView),
-			c.width/c.height, c.nearPlane, c.farPlane)
-	} else {
-		c.projection.Orthographic(-c.width*0.5, c.width*0.5, -c.height*0.5, c.height*0.5, c.nearPlane, c.farPlane)
-	}
+	c.projection = c.createProjection(c.nearPlane, c.farPlane)
 	c.iProjection = c.projection
 	c.iProjection.Inverse()
 	c.updateFrustum()
@@ -376,9 +371,10 @@ func (c *StandardCamera) createProjection(near, far float32) matrix.Mat4 {
 	proj := matrix.Mat4Identity()
 	if !c.isOrthographic {
 		proj.Perspective(matrix.Deg2Rad(c.fieldOfView),
-			c.width/c.height, near, far)
+			matrix.Float(c.width)/matrix.Float(c.height), matrix.Float(near), matrix.Float(far))
 	} else {
-		proj.Orthographic(-c.width*0.5, c.width*0.5, -c.height*0.5, c.height*0.5, near, far)
+		w, h := matrix.Float(c.width)*0.5, matrix.Float(c.height)*0.5
+		proj.Orthographic(-w, w, -h, h, matrix.Float(near), matrix.Float(far))
 	}
 	return proj
 }
@@ -399,8 +395,8 @@ func (c *StandardCamera) updateFrustum() {
 
 func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.Vec3) geometry.Ray {
 	defer tracing.NewRegion("StandardCamera.internalRayCast").End()
-	x := (2.0*cursorPosition.X())/c.viewWidth - 1.0
-	y := 1.0 - (2.0*cursorPosition.Y())/c.viewHeight
+	x := (2.0*cursorPosition.X())/matrix.Float(c.viewWidth) - 1.0
+	y := 1.0 - (2.0*cursorPosition.Y())/matrix.Float(c.viewHeight)
 	var origin, direction matrix.Vec3
 	if !c.isOrthographic {
 		origin = pos
@@ -416,8 +412,8 @@ func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.
 	} else {
 		up := c.Up()
 		forward := c.Forward()
-		worldX := x * c.width / 2.0
-		worldY := y * c.height / 2.0
+		worldX := x * matrix.Float(c.width) / 2.0
+		worldY := y * matrix.Float(c.height) / 2.0
 		right := c.Right()
 		origin = c.position.Add(right.Scale(worldX)).Add(up.Scale(worldY))
 		direction = forward

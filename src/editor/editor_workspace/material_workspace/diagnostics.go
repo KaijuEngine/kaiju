@@ -43,7 +43,7 @@ func (w *Workspace) DiagnosticSnapshot() (automation.StudioFrame, error) {
 	return automation.StudioFrame{
 		Revision: ms.Revision(w.previewSource()), Mesh: mesh, Model: p.live.data.Base().Model(),
 		Eye: p.camera.Position(), At: p.camera.LookAt(), Up: p.camera.Up(), FOV: 40,
-		Near: p.camera.NearPlane(), Far: p.camera.FarPlane(), Time: clock,
+		Near: matrix.Float(p.camera.NearPlane()), Far: matrix.Float(p.camera.FarPlane()), Time: clock,
 		Width: int(size[0]), Height: int(size[1]), Lighting: o.Lighting, Sky: o.Sky, Palette: p.motion.palette, Playing: p.motion.playing && !w.surfaceTool(), Board: !p.hideGround, Frozen: o.OverrideShaderTime,
 	}, nil
 }

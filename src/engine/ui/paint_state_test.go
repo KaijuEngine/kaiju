@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"kaijuengine.com/matrix"
 	"testing"
 	"unsafe"
 )
@@ -13,7 +14,12 @@ func TestNESPaintStatePreservesUIStride(t *testing.T) {
 	// the layout's cached pixel size, which keeps layout off world matrices.
 	// Event handlers live in a table allocated on first use (see UI.Event).
 	// The embedded engine.Entity holds a components pointer (8 bytes).
-	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > 912 {
+	limit := uintptr(912)
+	// Transform matrices and layout vectors grow with matrix.Float.
+	if unsafe.Sizeof(matrix.Float(0)) == 8 {
+		limit = 1288
+	}
+	if unsafe.Sizeof(uintptr(0)) == 8 && unsafe.Sizeof(UI{}) > limit {
 		t.Fatal("paint enlarged pooled UI")
 	}
 }

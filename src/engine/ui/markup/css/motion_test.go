@@ -30,9 +30,9 @@ func motionDocument(t testing.TB, html, css string) *document.Document {
 	return d
 }
 
-func closeMotion(t *testing.T, got, want float32) {
+func closeMotion[T ~float32 | ~float64](t *testing.T, got T, want float32) {
 	t.Helper()
-	if math.Abs(float64(got-want)) > .002 {
+	if math.Abs(float64(got)-float64(want)) > .002 {
 		t.Fatalf("got %g, want %g", got, want)
 	}
 }

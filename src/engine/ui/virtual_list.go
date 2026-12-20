@@ -358,9 +358,9 @@ func (vl *VirtualList) ScrollToIndex(index int, align VirtualAlign) {
 	horizontal := data.layout.Axis() == VirtualAxisHorizontal
 	var top, size, vpMain, cur float32
 	if horizontal {
-		top, size, vpMain, cur = rect.X, rect.W, vp.X(), p.ScrollX()
+		top, size, vpMain, cur = rect.X, rect.W, float32(vp.X()), p.ScrollX()
 	} else {
-		top, size, vpMain, cur = rect.Y, rect.H, vp.Y(), p.ScrollY()
+		top, size, vpMain, cur = rect.Y, rect.H, float32(vp.Y()), p.ScrollY()
 	}
 	target := top
 	switch align {
@@ -415,19 +415,19 @@ func (vl *VirtualList) rowCount() int {
 }
 
 func (vl *VirtualList) viewportHeight() float32 {
-	return max(vl.layout.PixelSize().Y(), 0)
+	return float32(max(vl.layout.PixelSize().Y(), 0))
 }
 
 // viewport is the visible content size of the list (both axes, clamped to >= 0).
 func (vl *VirtualList) viewport() matrix.Vec2 {
 	ps := vl.layout.PixelSize()
-	return matrix.Vec2{max(ps.X()-vl.Data().scrollGutter, 0), max(ps.Y(), 0)}
+	return matrix.Vec2{max(ps.X()-matrix.Float(vl.Data().scrollGutter), 0), max(ps.Y(), 0)}
 }
 
 // scroll is the current scroll offset in content space (both axes, positive).
 func (vl *VirtualList) scroll() matrix.Vec2 {
 	p := (*Panel)(vl)
-	return matrix.Vec2{p.ScrollX(), p.ScrollY()}
+	return matrix.NewVec2(p.ScrollX(), p.ScrollY())
 }
 
 func (vl *VirtualList) invalidateWindow() { vl.Data().haveLast = false }
@@ -541,7 +541,7 @@ func (vl *VirtualList) reflow(force bool) {
 	n := vl.rowCount()
 	data.layout.SetCount(n)
 	vp := vl.viewport()
-	scroll := matrix.Vec2{p.ScrollX(), p.ScrollY()}
+	scroll := matrix.NewVec2(p.ScrollX(), p.ScrollY())
 	content := data.layout.ContentSize(vp)
 	total := content.Y()
 	if data.layout.Axis() == VirtualAxisHorizontal {
@@ -557,15 +557,15 @@ func (vl *VirtualList) reflow(force bool) {
 	// scroll/viewport/total so it works for any 2-D strategy. The post-reflow hook
 	// still runs below even when gated, so animations keep ticking.
 	gated := !force && !data.needsFill && data.haveLast &&
-		approxEqf(scroll.X(), data.lastScrollX) && approxEqf(scroll.Y(), data.lastScrollY) &&
-		approxEqf(vp.X(), data.lastViewportW) && approxEqf(vp.Y(), data.lastViewportH) &&
-		approxEqf(total, data.lastTotal)
+		approxEqf(float32(scroll.X()), data.lastScrollX) && approxEqf(float32(scroll.Y()), data.lastScrollY) &&
+		approxEqf(float32(vp.X()), data.lastViewportW) && approxEqf(float32(vp.Y()), data.lastViewportH) &&
+		approxEqf(float32(total), data.lastTotal)
 
 	if !gated {
 		// Size the content panel to the full scroll extent so the panel's own
 		// post-layout step computes both-axis maxScroll and the scrollbars
 		// correctly.
-		data.content.layout.Scale(max(content.X(), 1), max(content.Y(), 1))
+		data.content.layout.Scale(float32(max(content.X(), 1)), float32(max(content.Y(), 1)))
 
 		// Enumerate the visible set with zero allocation: clear the reused
 		// membership set + index list, then collect via the strategy's visitor.
@@ -629,9 +629,9 @@ func (vl *VirtualList) reflow(force bool) {
 			row.SetDirty(DirtyTypeGenerated)
 		}
 
-		data.lastScrollX, data.lastScrollY = scroll.X(), scroll.Y()
-		data.lastViewportW, data.lastViewportH = vp.X(), vp.Y()
-		data.lastTotal = total
+		data.lastScrollX, data.lastScrollY = float32(scroll.X()), float32(scroll.Y())
+		data.lastViewportW, data.lastViewportH = float32(vp.X()), float32(vp.Y())
+		data.lastTotal = float32(total)
 		data.lastWindowSize = len(data.visibleIdx)
 		data.haveLast = true
 

@@ -15,8 +15,8 @@ func TestVFXComputeLayout(t *testing.T) {
 	var h vfxLayerHeader
 	if unsafe.Offsetof(h.sampling) != 92 || unsafe.Offsetof(h.planes) != 96 || unsafe.Offsetof(h.curve) != 192 ||
 		unsafe.Offsetof(h.motion) != 8384 || unsafe.Sizeof(h) != 9152 ||
-		unsafe.Sizeof(vfx.GPUStyle{}) != 32 || unsafe.Sizeof(vfx.GPUMotion{}) != 48 ||
-		unsafe.Sizeof(vfx.GPUTick{}) != 32 || unsafe.Sizeof(vfx.Sprite{}) != 64 ||
+		unsafe.Sizeof(gpuStyle{}) != 32 || unsafe.Sizeof(gpuMotion{}) != 48 ||
+		unsafe.Sizeof(gpuTick{}) != 32 || unsafe.Sizeof(packedSprite{}) != 64 ||
 		vfxStateStride != 48 || vfxSpriteOffset != 32 || vfxWorkgroupSize != 128 {
 		t.Fatal("GPU VFX layout no longer matches vfx.comp")
 	}

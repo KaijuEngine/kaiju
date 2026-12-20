@@ -63,8 +63,8 @@ func TestLinearVerticalGoldenFixed(t *testing.T) {
 
 	vp := matrix.Vec2{300, 200}
 	cs := l.ContentSize(vp)
-	assertEqualF(t, cs.X(), 300, "contentW")
-	assertEqualF(t, cs.Y(), ref.total(), "contentH")
+	assertEqualF(t, float32(cs.X()), 300, "contentW")
+	assertEqualF(t, float32(cs.Y()), ref.total(), "contentH")
 
 	for _, i := range []int{0, 1, 7, 499, 999} {
 		r := l.RectOf(i, vp)
@@ -82,8 +82,8 @@ func TestLinearVerticalGoldenFixed(t *testing.T) {
 		{0, 0}, {0, 2}, {1000, 2}, {ref.total() - 200, 2}, {123.5, 4},
 	}
 	for _, c := range cases {
-		got := collectVisible(l, matrix.Vec2{0, c.scrollY}, vp, c.overscan)
-		want := windowSlice(ref, n, c.overscan, vp.Y(), c.scrollY)
+		got := collectVisible(l, matrix.NewVec2(0, c.scrollY), vp, c.overscan)
+		want := windowSlice(ref, n, c.overscan, float32(vp.Y()), c.scrollY)
 		assertIntSlice(t, got, want, "visible(fixed)")
 	}
 }
@@ -104,7 +104,7 @@ func TestLinearVerticalGoldenVariable(t *testing.T) {
 	l.Remeasure()
 
 	vp := matrix.Vec2{260, 180}
-	assertEqualF(t, l.ContentSize(vp).Y(), ref.total(), "contentH")
+	assertEqualF(t, float32(l.ContentSize(vp).Y()), ref.total(), "contentH")
 
 	for _, i := range []int{0, 3, 4, 5, 250, 499} {
 		r := l.RectOf(i, vp)
@@ -114,8 +114,8 @@ func TestLinearVerticalGoldenVariable(t *testing.T) {
 	}
 
 	for _, scrollY := range []float32{0, 200, 1500, ref.total() - 180} {
-		got := collectVisible(l, matrix.Vec2{0, scrollY}, vp, 2)
-		want := windowSlice(ref, n, 2, vp.Y(), scrollY)
+		got := collectVisible(l, matrix.NewVec2(0, scrollY), vp, 2)
+		want := windowSlice(ref, n, 2, float32(vp.Y()), scrollY)
 		assertIntSlice(t, got, want, "visible(variable)")
 	}
 
@@ -130,16 +130,16 @@ func TestLinearVerticalMinContentWidth(t *testing.T) {
 	l.SetCount(10)
 
 	vp := matrix.Vec2{300, 200}
-	assertEqualF(t, l.ContentSize(vp).X(), 300, "contentW default")
+	assertEqualF(t, float32(l.ContentSize(vp).X()), 300, "contentW default")
 	assertEqualF(t, l.RectOf(0, vp).W, 300, "rectW default")
 
 	l.setMinContentW(500)
-	assertEqualF(t, l.ContentSize(vp).X(), 500, "contentW widened")
+	assertEqualF(t, float32(l.ContentSize(vp).X()), 500, "contentW widened")
 	assertEqualF(t, l.RectOf(0, vp).W, 500, "rectW widened")
 
 	// A wider viewport than minContentW tracks the viewport.
 	wide := matrix.Vec2{800, 200}
-	assertEqualF(t, l.ContentSize(wide).X(), 800, "contentW tracks wide viewport")
+	assertEqualF(t, float32(l.ContentSize(wide).X()), 800, "contentW tracks wide viewport")
 }
 
 func TestLinearVerticalEmpty(t *testing.T) {
@@ -147,7 +147,7 @@ func TestLinearVerticalEmpty(t *testing.T) {
 	l.setFixed(20)
 	l.SetCount(0)
 	vp := matrix.Vec2{300, 200}
-	assertEqualF(t, l.ContentSize(vp).Y(), 0, "empty contentH")
+	assertEqualF(t, float32(l.ContentSize(vp).Y()), 0, "empty contentH")
 	got := collectVisible(l, matrix.Vec2{0, 0}, vp, 2)
 	if len(got) != 0 {
 		t.Fatalf("empty visible = %v, want none", got)

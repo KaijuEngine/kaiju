@@ -30,12 +30,12 @@ func (h *vfxLayerHeader) packCollision(c vfx.Collision) {
 	if c.Response == "bounce" {
 		bounce = 1
 	}
-	h.curve[1].Reserved = [2]matrix.Float{kind, bounce}
-	h.curve[2].Reserved = [2]matrix.Float{c.Restitution, 1 - c.Friction}
-	h.curve[3].Reserved = [2]matrix.Float{c.Center[0], c.Center[1]}
-	h.curve[4].Reserved = [2]matrix.Float{c.Center[2], c.Radius}
-	h.curve[5].Reserved = [2]matrix.Float{a[0], a[1]}
-	h.curve[6].Reserved = [2]matrix.Float{a[2], 0}
+	h.curve[1].Reserved = [2]float32{float32(kind), float32(bounce)}
+	h.curve[2].Reserved = [2]float32{float32(c.Restitution), float32(1 - c.Friction)}
+	h.curve[3].Reserved = [2]float32{float32(c.Center[0]), float32(c.Center[1])}
+	h.curve[4].Reserved = [2]float32{float32(c.Center[2]), float32(c.Radius)}
+	h.curve[5].Reserved = [2]float32{float32(a[0]), float32(a[1])}
+	h.curve[6].Reserved = [2]float32{float32(a[2]), 0}
 }
 
 func (g *GPUDevice) vfxDepthTexture() *Texture {
@@ -63,7 +63,7 @@ func (c *vfxCompute) bindVFXDepth(g *GPUDevice, view RenderViewFrame, set vk.Des
 	vp := matrix.Mat4Multiply(globals.View, globals.Projection)
 	h := (*vfxLayerHeader)(unsafe.Pointer(unsafe.SliceData(words)))
 	for i := range 8 {
-		h.curve[7+i].Reserved = [2]matrix.Float{vp[2*i], vp[2*i+1]}
+		h.curve[7+i].Reserved = [2]float32{float32(vp[2*i]), float32(vp[2*i+1])}
 	}
 	// Match the viewport used to rasterize this projection. A pane's
 	// display size can differ from both the attachment and raster sizes.
@@ -71,7 +71,7 @@ func (c *vfxCompute) bindVFXDepth(g *GPUDevice, view RenderViewFrame, set vk.Des
 	if u.temporal.upscaling() {
 		w, height = u.temporal.rasterSize()
 	}
-	h.curve[15].Reserved = [2]matrix.Float{matrix.Float(w), matrix.Float(height)}
+	h.curve[15].Reserved = [2]float32{float32(w), float32(height)}
 	batch := &g.Painter.drawScratch.descriptors
 	batch.addImages(set, 3, vc.DescriptorTypeCombinedImageSampler, 1)[0] =
 		imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))

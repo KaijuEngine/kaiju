@@ -70,7 +70,7 @@ func (w *UIWorkspace) beginScrub(name string) {
 		w.status("Set a single number with units before dragging.")
 		return
 	}
-	w.design.scrub = &designScrub{name: name, original: value, value: value, start: w.Host.Window.Mouse.ScreenPosition().X(), doc: w.draft}
+	w.design.scrub = &designScrub{name: name, original: value, value: value, start: float32(w.Host.Window.Mouse.ScreenPosition().X()), doc: w.draft}
 }
 
 func (w *UIWorkspace) updateScrub(dt float64) {
@@ -84,7 +84,7 @@ func (w *UIWorkspace) updateScrub(dt float64) {
 		}
 		return
 	}
-	delta := int((m.ScreenPosition().X() - g.start) / w.Host.UIScale())
+	delta := int((float32(m.ScreenPosition().X()) - g.start) / w.Host.UIScale())
 	if k.HasShift() {
 		delta *= 10
 	}

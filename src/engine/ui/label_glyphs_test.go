@@ -35,7 +35,7 @@ func newGlyphTestLabel(t *testing.T) *Label {
 // testGlyph returns a glyph drawn with material and mesh, x pixels right.
 func testGlyph(material *rendering.Material, mesh *rendering.Mesh, x float32) rendering.TextGlyph {
 	g := rendering.TextGlyph{Material: material, Mesh: mesh, Model: matrix.Mat4Identity(), FgColor: matrix.ColorWhite()}
-	g.Model.Translate(matrix.Vec3{x, 0, 0})
+	g.Model.Translate(matrix.NewVec3(x, 0, 0))
 	return g
 }
 

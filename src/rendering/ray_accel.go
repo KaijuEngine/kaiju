@@ -262,7 +262,7 @@ const (
 	rayWrite         vk.AccessFlags        = vc.AccessAccelerationStructureWriteBitKHR
 	rayInput         vk.BufferUsageFlags   = vc.BufferUsageAccelerationStructureBuildInputReadOnlyBitKHR
 	rayScratchUsage  vk.BufferUsageFlags   = vk.BufferUsageFlags(vc.BufferUsageStorageBufferBit)
-	rayVertexSize                          = vk.DeviceSize(unsafe.Sizeof(Vertex{}))
+	rayVertexSize                          = vk.DeviceSize(unsafe.Sizeof(gpuVertex{}))
 	rayInstanceSize                        = vk.DeviceSize(unsafe.Sizeof(vk.AccelerationStructureInstanceKHR{}))
 )
 
@@ -303,7 +303,7 @@ func (b *rayBuild) info(address vk.DeviceAddress, geometry *vk.AccelerationStruc
 		VertexFormat: vc.FormatR32g32b32Sfloat, VertexStride: rayVertexSize, MaxVertex: b.mesh.vertexCount - 1,
 		IndexType: vc.IndexTypeUint32,
 	}
-	triangles.VertexData.DeviceAddress = address + uint64(unsafe.Offsetof(Vertex{}.Position))
+	triangles.VertexData.DeviceAddress = address + uint64(unsafe.Offsetof(gpuVertex{}.Position))
 	triangles.IndexData.DeviceAddress = address + uint64(b.vertexBytes())
 	*geometry = vk.AccelerationStructureGeometryKHR{
 		SType: vc.StructureTypeAccelerationStructureGeometryKHR, GeometryType: vc.GeometryTypeTrianglesKHR,

@@ -104,8 +104,8 @@ func numbers(s string, n int) ([]matrix.Float, error) {
 	}
 	v := make([]matrix.Float, n)
 	for i, p := range parts {
-		x, err := strconv.ParseFloat(p, 32)
-		if err != nil || matrix.IsNaN(matrix.Float(x)) || matrix.IsInf(float32(x), 0) {
+		x, err := strconv.ParseFloat(p, matrix.FloatBits)
+		if err != nil || matrix.IsNaN(x) || matrix.IsInf(float32(x), 0) {
 			return nil, fmt.Errorf("Invalid number %q", p)
 		}
 		v[i] = matrix.Float(x)
@@ -115,7 +115,7 @@ func numbers(s string, n int) ([]matrix.Float, error) {
 func format(v ...matrix.Float) string {
 	ss := make([]string, len(v))
 	for i, x := range v {
-		ss[i] = strconv.FormatFloat(float64(x), 'g', -1, 32)
+		ss[i] = strconv.FormatFloat(float64(x), 'g', -1, matrix.FloatBits)
 	}
 	return strings.Join(ss, " ")
 }
@@ -198,7 +198,7 @@ func (r controls) slider(help string, v, lo, hi matrix.Float, whole bool, fn fun
 	s := track.UI.ToSlider()
 	editor_theme.StyleSlider(s)
 	if hi > lo {
-		s.SetValueWithoutEvent((v - lo) / (hi - lo))
+		s.SetValueWithoutEvent(float32((v - lo) / (hi - lo)))
 	}
 	submit(input, format(v), func(text string) {
 		vals, err := numbers(text, 1)
@@ -214,7 +214,7 @@ func (r controls) slider(help string, v, lo, hi matrix.Float, whole bool, fn fun
 		fn(matrix.Clamp(x, lo, hi), false)
 	})
 	track.UI.AddEvent(ui.EventTypeChange, func() {
-		x := lo + (hi-lo)*s.Value()
+		x := lo + (hi-lo)*matrix.Float(s.Value())
 		if whole {
 			x = matrix.Round(x)
 		}
@@ -229,14 +229,14 @@ func (r controls) color(help string, vals []matrix.Float, fn func([]matrix.Float
 	}
 	row := r.row("color", help)
 	chip := row.Children[0]
-	c := matrix.NewColor(vals[0], vals[1], vals[2], 1)
+	c := matrix.NewColor(float32(vals[0]), float32(vals[1]), float32(vals[2]), 1)
 	chip.EnforceColor(c)
 	click(chip, func() {
 		w := r.w
 		w.ed.BlurInterface()
 		_, err := color_picker.Show(w.Host, color_picker.Config{Color: c, OnAccept: func(col matrix.Color) {
 			w.ed.FocusInterface()
-			fn([]matrix.Float{col[0], col[1], col[2]})
+			fn([]matrix.Float{matrix.Float(col[0]), matrix.Float(col[1]), matrix.Float(col[2])})
 		}, OnCancel: w.ed.FocusInterface})
 		if err != nil {
 			w.ed.FocusInterface()
@@ -244,7 +244,7 @@ func (r controls) color(help string, vals []matrix.Float, fn func([]matrix.Float
 		}
 	})
 	r.components(row.Children[1], vals, func(v []matrix.Float) {
-		c = matrix.NewColor(v[0], v[1], v[2], 1)
+		c = matrix.NewColor(float32(v[0]), float32(v[1]), float32(v[2]), 1)
 		chip.EnforceColor(c)
 		fn(v)
 	})

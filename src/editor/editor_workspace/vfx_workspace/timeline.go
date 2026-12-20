@@ -106,7 +106,7 @@ func (w *Workspace) moveLayer(delta int) {
 
 func (w *Workspace) updatePlayhead() {
 	t := matrix.Float(w.player.seconds() / w.player.duration)
-	w.element("scrub").UI.ToSlider().SetValueWithoutEvent(t)
+	w.element("scrub").UI.ToSlider().SetValueWithoutEvent(float32(t))
 	width := w.element("guideBox").UI.Layout().PixelSize().Width()
 	w.element("playhead").UIPanel.SetPaintTranslation(matrix.Vec2{t * width, 0})
 	if rail := w.shift; rail != nil && rail.UI.IsDown() {

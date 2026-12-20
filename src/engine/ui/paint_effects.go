@@ -49,7 +49,7 @@ func (p *Panel) queueShadow(man *Manager, inset bool) {
 				resolved[i].Color = foreground
 			}
 		}
-		raster, err := p.man.Value().paint.rasters.Shadows(resolved, size.X(), size.Y(), border, inset)
+		raster, err := p.man.Value().paint.rasters.Shadows(resolved, float32(size.X()), float32(size.Y()), border, inset)
 		if err != nil {
 			e.failed = true
 			slog.Error("CSS shadow raster failed", "error", err)
@@ -78,7 +78,7 @@ func (p *Panel) queueBorderImage(man *Manager) {
 	border := p.layout.Border()
 	if e.texture == nil && !e.failed || e.size != size || e.border != border {
 		*e = paintEffect{size: size, border: border}
-		raster, err := paint.RasterBorderImage(*s.borderImage, size.X(), size.Y(), border)
+		raster, err := paint.RasterBorderImage(*s.borderImage, float32(size.X()), float32(size.Y()), border)
 		if err != nil {
 			e.failed = true
 			slog.Error("CSS border image failed", "error", err)
@@ -120,7 +120,7 @@ func (p *Panel) queuePaintEffect(man *Manager, e *paintEffect) {
 	r := e.bounds
 	model := matrix.Mat4Identity()
 	model.Scale(matrix.NewVec3(float32(r.Dx()), float32(r.Dy()), 1))
-	model.Translate(matrix.NewVec3(wp.X()-size.X()/2+float32(r.Min.X+r.Max.X)/2, wp.Y()+size.Y()/2-float32(r.Min.Y+r.Max.Y)/2, wp.Z()))
+	model.Translate(matrix.NewVec3(wp.X()-size.X()/2+matrix.Float(r.Min.X+r.Max.X)/2, wp.Y()+size.Y()/2-matrix.Float(r.Min.Y+r.Max.Y)/2, wp.Z()))
 	p.Base().paintQuad(man, e.texture, model, matrix.ColorWhite())
 }
 

@@ -7,6 +7,7 @@
 package ui
 
 import (
+	"math"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -236,7 +237,7 @@ func (label *Label) labelPostLayoutUpdate() {
 	if l.wordWrap && l.overrideMaxWidth <= 0 {
 		maxWidth = label.nonOverrideMaxWidth()
 	} else if !l.wordWrap {
-		maxWidth = matrix.FloatMax
+		maxWidth = math.MaxFloat32
 	}
 	label.updateHeight(maxWidth)
 }
@@ -259,7 +260,7 @@ func (label *Label) updateHeight(maxWidth float32) {
 		return
 	}
 	m := label.measure(maxWidth)
-	label.layout.ScaleHeight(m.Y())
+	label.layout.ScaleHeight(float32(m.Y()))
 }
 
 func (label *Label) layoutFontFace() rendering.FontFace {
@@ -322,7 +323,7 @@ func (label *Label) renderText() {
 		if inlineParent != nil {
 			// Scale() accepts subpixel differences. Allow that same tolerance
 			// when fitting (or ellipsizing) text in the measured inline box.
-			maxWidth = label.layout.PixelSize().X() + fractionOfPixel
+			maxWidth = float32(label.layout.PixelSize().X() + fractionOfPixel)
 			if ld.wordWrap {
 				// Use the same line breaks as layoutHTMLChildren, including
 				// when an unbreakable word overflows the available width.
@@ -355,21 +356,21 @@ func (label *Label) renderText() {
 					// be emitted ~(newW-oldW)/2 px left of the box and the
 					// parent scissor would clip the start of the text. Re-anchor
 					// for the new width before the meshes are generated.
-					if label.layout.ScaleWidth(contentWidth) {
+					if label.layout.ScaleWidth(float32(contentWidth)) {
 						layoutFloating(&label.layout)
 					}
 				}
-				if ld.overrideMaxWidth <= 0 || maxWidth > contentWidth {
-					maxWidth = contentWidth
+				if ld.overrideMaxWidth <= 0 || maxWidth > float32(contentWidth) {
+					maxWidth = float32(contentWidth)
 				}
 			}
 		}
 		renderMaxWidth := maxWidth
 		if inlineParent == nil && !ld.wordWrap {
-			renderMaxWidth = matrix.FloatMax
+			renderMaxWidth = math.MaxFloat32
 		}
 		if inlineParent == nil && !label.layout.stylizerControlsHeight() {
-			label.layout.ScaleHeight(label.measure(renderMaxWidth).Height())
+			label.layout.ScaleHeight(float32(label.measure(renderMaxWidth).Height()))
 		}
 
 		renderText := label.displayText()
@@ -412,8 +413,8 @@ func (label *Label) ellipsized(text string, maxWidth float32) string {
 func (label *Label) fitWithEllipsis(key labelEllipsisKey) string {
 	fonts := label.Base().Host().FontCache()
 	fits := func(text string) bool {
-		m := fonts.MeasureStringWithinWithLetterSpacing(key.face, text, key.fontSize, matrix.FloatMax, key.lineHeight, key.letterSpacing)
-		return m.Width() <= key.maxWidth
+		m := fonts.MeasureStringWithinWithLetterSpacing(key.face, text, key.fontSize, math.MaxFloat32, key.lineHeight, key.letterSpacing)
+		return m.Width() <= matrix.Float(key.maxWidth)
 	}
 	if fits(key.text) {
 		return key.text
@@ -557,7 +558,7 @@ func (label *Label) pixelGridOrigin() (origin matrix.Vec2, snapped bool) {
 		!matrix.ApproxTo(m[0], size.X(), fractionOfPixel) || !matrix.ApproxTo(m[5], size.Y(), fractionOfPixel) {
 		return matrix.Vec2{}, false
 	}
-	return matrix.Vec2{float32(host.Window.Width())/2 + m[12], float32(host.Window.Height())/2 - m[13]}, true
+	return matrix.Vec2{matrix.Float(host.Window.Width())/2 + m[12], matrix.Float(host.Window.Height())/2 - m[13]}, true
 }
 
 // pixelGridChanged reports whether the label's glyphs would now snap to the
@@ -870,11 +871,11 @@ func (label *Label) SetMaxWidth(maxWidth float32) {
 func (label *Label) nonOverrideMaxWidth() float32 {
 	if label.entity.IsRoot() {
 		// TODO:  Return a the window width?
-		return matrix.FloatMax
+		return math.MaxFloat32
 	} else if label.LabelData().wordWrap {
 		return label.CalculateMaxWidth()
 	} else {
-		return label.layout.PixelSize().X()
+		return float32(label.layout.PixelSize().X())
 	}
 }
 
@@ -891,7 +892,7 @@ func (label *Label) SetWidthAutoHeight(width float32) {
 	ld := label.LabelData()
 	textSize := label.Base().Host().FontCache().MeasureWrappedString(
 		ld.fontFace, ld.text, ld.fontSize, width, ld.lineHeight, ld.letterSpacing, ld.wordWrap && ld.breakWords)
-	label.layout.Scale(width, textSize.Y())
+	label.layout.Scale(width, float32(textSize.Y()))
 }
 
 func (label *Label) findColorRange(start, end int) *colorRange {
@@ -1028,21 +1029,21 @@ func (label *Label) CalculateMaxWidth() float32 {
 		o := panel.layout.Padding()
 		w := panel.layout.PixelSize().X()
 		if panel.FittingContentWidth() {
-			w = label.measure(matrix.FloatMax).X() + o.X() + o.Z() + 1
+			w = label.measure(math.MaxFloat32).X() + o.X() + o.Z() + 1
 		} else {
 			o = o.Add(panel.layout.Border())
 			w -= o.X() + o.Z()
 		}
 		maxWidth = w
 	}
-	return maxWidth
+	return float32(maxWidth)
 }
 
 func (label *Label) Measure() matrix.Vec2 {
 	if label.LabelData().wordWrap {
 		return label.measure(label.MaxWidth())
 	} else {
-		return label.measure(matrix.FloatMax)
+		return label.measure(math.MaxFloat32)
 	}
 }
 

@@ -218,7 +218,7 @@ func (t *uiFrameCost) pointAtRow(dx float32) {
 	w := t.host.Window
 	width, height := float32(w.Width()), float32(w.Height())
 	pos := t.row.UI.Entity().Transform.WorldPosition()
-	w.Mouse.SetPosition(width/2+pos.X()+dx, height/2-pos.Y(), width, height)
+	w.Mouse.SetPosition(width/2+float32(pos.X())+dx, height/2-float32(pos.Y()), width, height)
 }
 
 // now returns how long ago the clock started.

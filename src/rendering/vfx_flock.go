@@ -41,7 +41,7 @@ func (f *vfxFlock) capture(s *vfx.GPUStream) {
 func (v *vfxView) proceduralPasses(emit func(groups, control uint32)) {
 	if f := v.flock; f != nil {
 		h := (*vfxLayerHeader)(unsafe.Pointer(unsafe.SliceData(v.words)))
-		ticks := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&v.words[vfxLayerWords])), int(h.historyLength))
+		ticks := unsafe.Slice((*gpuTick)(unsafe.Pointer(&v.words[vfxLayerWords])), int(h.historyLength))
 		gap := f.tick - f.lastTick
 		cold := f.lastGeneration != f.generation || gap > uint64(len(ticks))
 		if cold {

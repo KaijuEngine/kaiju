@@ -10,8 +10,8 @@ import (
 
 func TestPostUniforms(t *testing.T) {
 	var u GlobalShaderData
-	if unsafe.Sizeof(u) > 16384 || unsafe.Offsetof(u.Post) != 15296 || unsafe.Offsetof(u.Post.Cube) != 64 || unsafe.Sizeof(u.Post.Cube) != 54*16 {
-		t.Fatalf("check std140 global layout: %d bytes, post offset %d", unsafe.Sizeof(u), unsafe.Offsetof(u.Post))
+	if packedSize(u) > 16384 || packedOffset(u, unsafe.Offsetof(u.Post)) != 15296 || packedOffset(u.Post, unsafe.Offsetof(u.Post.Cube)) != 64 || packedSize(u.Post.Cube) != 54*16 {
+		t.Fatalf("check std140 global layout: %d bytes, post offset %d", packedSize(u), packedOffset(u, unsafe.Offsetof(u.Post)))
 	}
 	var cache gradeCache
 	p, _ := lighting.Preset("ultra")

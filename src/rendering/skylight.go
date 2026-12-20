@@ -67,7 +67,7 @@ func (o *skyObject) raster(v *lighting.Volume, opacity uint32) {
 		return
 	}
 	surf := o.mesh.sky
-	if surf == nil || o.box.Extent.Length() <= v.Cell*.6 {
+	if surf == nil || o.box.Extent.Length() <= matrix.Float(v.Cell)*.6 {
 		v.Box(lo, hi, opacity)
 		return
 	}
@@ -84,7 +84,7 @@ func (o *skyObject) raster(v *lighting.Volume, opacity uint32) {
 			if !v.Inside(lo, hi) {
 				continue
 			}
-			if radius.Length() < v.Cell*.5 {
+			if radius.Length() < matrix.Float(v.Cell)*.5 {
 				v.Box(lo, hi, opacity)
 				continue
 			}
@@ -240,10 +240,10 @@ func (w *skyWorld) patchObjects(v, base *lighting.Volume, d skyDamage) {
 	}
 	var a, b [3]int
 	for k := range 3 {
-		a[k] = max(0, int((d.lo[k]-v.Origin[k])/v.Cell))
-		b[k] = min(v.N-1, int((d.hi[k]-v.Origin[k])/v.Cell))
-		d.lo[k] = v.Origin[k] + float32(a[k])*v.Cell
-		d.hi[k] = v.Origin[k] + float32(b[k]+1)*v.Cell
+		a[k] = max(0, int((d.lo[k]-v.Origin[k])/matrix.Float(v.Cell)))
+		b[k] = min(v.N-1, int((d.hi[k]-v.Origin[k])/matrix.Float(v.Cell)))
+		d.lo[k] = v.Origin[k] + matrix.Float(a[k])*matrix.Float(v.Cell)
+		d.hi[k] = v.Origin[k] + matrix.Float(b[k]+1)*matrix.Float(v.Cell)
 	}
 	for z := a[2]; z <= b[2]; z++ {
 		for y := a[1]; y <= b[1]; y++ {

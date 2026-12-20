@@ -49,10 +49,10 @@ func (c cssSizingConstraints) UsesBorderBox() bool {
 
 func currentSizingConstraints(panel *ui.Panel) cssSizingConstraints {
 	return cssSizingConstraints{
-		MinWidth:      panel.GetMinSize().X(),
-		MaxWidth:      panel.GetMaxSize().X(),
-		MinHeight:     panel.GetMinSize().Y(),
-		MaxHeight:     panel.GetMaxSize().Y(),
+		MinWidth:      float32(panel.GetMinSize().X()),
+		MaxWidth:      float32(panel.GetMaxSize().X()),
+		MinHeight:     float32(panel.GetMinSize().Y()),
+		MaxHeight:     float32(panel.GetMaxSize().Y()),
 		AspectRatio:   panel.GetAspectRatio(),
 		UsesBoxSizing: panel.GetUsesBorderBox(),
 	}

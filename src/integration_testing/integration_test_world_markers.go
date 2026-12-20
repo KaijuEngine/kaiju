@@ -127,7 +127,7 @@ func testWorldMarkers(host *engine.Host) {
 			// Runtime markers still render with editor helpers off.
 			for i := range 4096 {
 				e := host.NewEntity()
-				e.Transform.SetPosition(matrix.Vec3{float32(i%96-48) * .135, float32(i/96-21) * .135, 0})
+				e.Transform.SetPosition(matrix.Vec3{matrix.Float(i%96-48) * .135, matrix.Float(i/96-21) * .135, 0})
 				_, err := markers.Attach(host, e, markers.Kind(i%6))
 				must(err)
 			}

@@ -374,7 +374,7 @@ func (sc *pointerScene) record() {
 func over(name string, dx, dy float32) pointerStep {
 	return func(sc *pointerScene) {
 		pos := sc.elems[name].entity.Transform.WorldPosition()
-		overWindow(pos.X()+dx+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()-dy)(sc)
+		overWindow(float32(pos.X())+dx+uiPerfWindowWidth/2, uiPerfWindowHeight/2-float32(pos.Y())-dy)(sc)
 	}
 }
 
@@ -384,7 +384,7 @@ func overScrollBar(dy float32) pointerStep {
 	return func(sc *pointerScene) {
 		bar := sc.elems["list"].ToPanel().PanelData().scrollBarY.Base()
 		pos := bar.entity.Transform.WorldPosition()
-		overWindow(pos.X()+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()+dy)(sc)
+		overWindow(float32(pos.X()+uiPerfWindowWidth/2), uiPerfWindowHeight/2-float32(pos.Y())+dy)(sc)
 	}
 }
 

@@ -20,7 +20,7 @@ func TestRayQueryPrerequisites(t *testing.T) {
 	for _, name := range rayQueryExtensions {
 		gpu.Extensions = append(gpu.Extensions, GPUPhysicalDeviceExtension{Name: name})
 	}
-	if unsafe.Sizeof(Vertex{}.Position) != 12 || unsafe.Sizeof(uintptr(0)) != 8 {
+	if unsafe.Sizeof(gpuVertex{}.Position) != 12 || unsafe.Sizeof(uintptr(0)) != 8 {
 		if gpu.supportsRayQueryExtensions() {
 			t.Fatal("accepted incompatible vertex or address layout")
 		}
@@ -242,7 +242,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 		t.Fatal(err)
 	}
 	defer indices.free(dev)
-	*(*[3]Vertex)(verts.mapped) = [3]Vertex{{}, {Position: matrix.Vec3{1, 0, 0}}, {Position: matrix.Vec3{0, 1, 0}}}
+	*(*[3]gpuVertex)(verts.mapped) = [3]gpuVertex{{}, {Position: [3]float32{1, 0, 0}}, {Position: [3]float32{0, 1, 0}}}
 	*(*[3]uint32)(indices.mapped) = [3]uint32{0, 1, 2}
 	mesh := &Mesh{MeshId: MeshId{vertexCount: 3, indexCount: 3}}
 	mesh.MeshId.vertexBuffer.Handle = unsafe.Pointer(verts.handle)
@@ -326,7 +326,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 
 	// A vertex edit while away must invalidate both opacity classes even
 	// when the original mesh and backing Vulkan buffers are reused.
-	vertices := (*[3]Vertex)(verts.mapped)
+	vertices := (*[3]gpuVertex)(verts.mapped)
 	vertices[1].Position[0] = 1.5
 	mesh.geometryRevision++
 	record(scene, 2, 1)
@@ -395,13 +395,13 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 			t.Fatal(err)
 		}
 		defer idx.free(dev)
-		points := unsafe.Slice((*Vertex)(v.mapped), 3*n)
+		points := unsafe.Slice((*gpuVertex)(v.mapped), 3*n)
 		order := unsafe.Slice((*uint32)(idx.mapped), 3*n)
 		for i := range n {
-			x, y := matrix.Float(i%64), matrix.Float(i/64)
-			points[i*3].Position = matrix.Vec3{x, y, 0}
-			points[i*3+1].Position = matrix.Vec3{x + .75, y, 0}
-			points[i*3+2].Position = matrix.Vec3{x, y + .75, 0}
+			x, y := float32(i%64), float32(i/64)
+			points[i*3].Position = [3]float32{x, y, 0}
+			points[i*3+1].Position = [3]float32{x + .75, y, 0}
+			points[i*3+2].Position = [3]float32{x, y + .75, 0}
 			for j := range 3 {
 				order[i*3+j] = uint32(i*3 + j)
 			}
@@ -489,7 +489,7 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	vertices[1].Position[0] = 2
 	mesh.geometryRevision++
 	record(scene, 0, 1)
-	if accel.stats.BLASRefits != 1 || (*[3]Vertex)(f.staging.mapped)[1].Position[0] != 2 {
+	if accel.stats.BLASRefits != 1 || (*[3]gpuVertex)(f.staging.mapped)[1].Position[0] != 2 {
 		t.Fatal("dynamic BLAS did not refit with new vertex data")
 	}
 	record(scene, 0, 0)
@@ -509,13 +509,13 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	mesh.dynamic = false
 	for i := range vertices {
 		vertices[i].JointIds = matrix.Vec4i{0, 1, -1, 2}
-		vertices[i].JointWeights = matrix.Vec4{.5, .25, .125, .125}
+		vertices[i].JointWeights = [4]float32{.5, .25, .125, .125}
 	}
 	pose := &rayPose{world: []matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}}
 	pose.world[0][12], pose.world[1][13] = 8, 4
 	scene[0].pose = pose
 	record(scene, 1, 1)
-	if got := (*[3]Vertex)(f.staging.mapped)[1].Position; got != (matrix.Vec3{6, 1, 0}) {
+	if got := (*[3]gpuVertex)(f.staging.mapped)[1].Position; got != ([3]float32{6, 1, 0}) {
 		t.Fatalf("GPU world pose %v", got)
 	}
 	record(scene, 0, 0)
@@ -525,10 +525,10 @@ func testRayQueryBuilds(t *testing.T, g *GPUDevice, family uint32) {
 	pose.world[1][14] = 12
 	pose.revision++
 	record(scene, 0, 1)
-	if got := (*[3]Vertex)(f.staging.mapped)[1].Position; got != (matrix.Vec3{6, 1, 3}) || accel.stats.BLASRefits != 1 {
+	if got := (*[3]gpuVertex)(f.staging.mapped)[1].Position; got != ([3]float32{6, 1, 3}) || accel.stats.BLASRefits != 1 {
 		t.Fatalf("GPU pose refit %v, %+v", got, accel.stats)
 	}
-	if vertices[1].Position != (matrix.Vec3{2, 0, 0}) {
+	if vertices[1].Position != ([3]float32{2, 0, 0}) {
 		t.Fatal("skinning modified raster vertex data")
 	}
 	record(nil, 0, 0)

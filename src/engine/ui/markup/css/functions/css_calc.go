@@ -52,11 +52,11 @@ func (f Calc) Process(panel *ui.Panel, elm *document.Element, value rules.Proper
 				case "width":
 					pl := elm.Parent.Value().UI.Layout()
 					p := pl.Padding()
-					v *= pl.PixelSize().Width() - p.X() - p.Z()
+					v *= float32(pl.PixelSize().Width() - p.X() - p.Z())
 				case "height":
 					pl := elm.Parent.Value().UI.Layout()
 					p := pl.Padding()
-					v *= pl.PixelSize().Height() - p.Y() - p.W()
+					v *= float32(pl.PixelSize().Height() - p.Y() - p.W())
 				}
 			}
 			entries[i].value = v

@@ -8,6 +8,18 @@ import (
 	"kaijuengine.com/vfx"
 )
 
+func TestInspectorNumberRoundTrip(t *testing.T) {
+	for id, value := range map[string]matrix.Float{
+		"CurveTime": 0.5 + matrix.FloatEpsilon,
+		"Rate":      (1 + matrix.FloatEpsilon) * (1 << 20),
+	} {
+		text := inspectorText(id, &value)
+		if got, err := inspectorNumber(text); err != nil || got != value {
+			t.Fatalf("%s = %g formatted as %q and parsed as %g: %v", id, value, text, got, err)
+		}
+	}
+}
+
 func TestInspectorCurveControls(t *testing.T) {
 	w := headlessWorkspace(t)
 	w.selected = len(w.model.Effect().Layers) - 1

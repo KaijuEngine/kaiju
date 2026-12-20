@@ -209,10 +209,10 @@ func (input *Input) onLayoutUpdating() {
 	// Absolute children already start inside the border. Apply the content
 	// padding once for both text states and the editing decorations.
 	pad := input.layout.Padding()
-	data.label.layout.SetOffset(pad.Left()+data.labelShift, pad.Top())
-	data.placeholder.layout.SetOffset(pad.Left(), pad.Top())
+	data.label.layout.SetOffset(float32(pad.Left()+matrix.Float(data.labelShift)), float32(pad.Top()))
+	data.placeholder.layout.SetOffset(float32(pad.Left()), float32(pad.Top()))
 	input.layoutHighlight()
-	h := min(data.label.FontSize(), max(1, input.layout.ContentSize().Height()))
+	h := min(data.label.FontSize(), float32(max(1, input.layout.ContentSize().Height())))
 	data.cursor.layout.Scale(cursorWidth, h)
 	data.cursor.layout.SetOffsetY(input.centeredContentY(h))
 	if data.isActive {
@@ -232,7 +232,7 @@ func (input *Input) contentBounds() matrix.Vec4 {
 }
 
 func (input *Input) centeredContentY(height float32) float32 {
-	return input.layout.Padding().Top() + (input.layout.ContentSize().Height()-height)*0.5
+	return float32(input.layout.Padding().Top() + (input.layout.ContentSize().Height()-matrix.Float(height))*0.5)
 }
 
 func (input *Input) layoutHighlight() {
@@ -241,7 +241,7 @@ func (input *Input) layoutHighlight() {
 		return
 	}
 	start, end := input.charX(data.selectStart), input.charX(data.selectEnd)
-	h := min(data.label.FontSize()+4, max(1, input.layout.ContentSize().Height()))
+	h := min(data.label.FontSize()+4, float32(max(1, input.layout.ContentSize().Height())))
 	data.highlight.layout.Scale(end-start, h)
 	data.highlight.layout.SetOffset(start+data.labelShift, input.centeredContentY(h))
 }
@@ -310,7 +310,7 @@ func (input *Input) charX(index int) float32 {
 		host := input.Base().Host()
 		strWidth = host.FontCache().MeasureString(data.label.LabelData().fontFace, tmp, data.label.LabelData().fontSize)
 	}
-	return left + strWidth
+	return float32(left + matrix.Float(strWidth))
 }
 
 func (input *Input) setSelect(start, end int) {
@@ -333,7 +333,7 @@ func (input *Input) setText(text string, skipEvent bool) {
 	// back into view after editing a horizontally scrolled string.
 	if !data.isActive && data.labelShift != 0 {
 		data.labelShift = 0
-		data.label.layout.SetOffsetX(input.layout.Padding().Left())
+		data.label.layout.SetOffsetX(float32(input.layout.Padding().Left()))
 	}
 	data.text = input.sanitizeText(text)
 	data.label.SetText(input.displayText(data.text))
@@ -477,7 +477,7 @@ func (input *Input) pointerPosWithin() int {
 	} else {
 		host := input.Base().Host()
 		pos := (*UI)(input).cursorPos(&host.Window.Cursor)
-		pos[matrix.Vx] -= data.labelShift
+		pos[matrix.Vx] -= matrix.Float(data.labelShift)
 		wp := input.entity.Transform.WorldPosition()
 		ws := input.layout.PixelSize()
 		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - input.layout.Border().Left() - input.layout.Padding().Left())
@@ -540,13 +540,13 @@ func (input *Input) updateCursorPosition() {
 	data := input.InputData()
 	x := input.charX(data.cursorOffset) + data.labelShift
 	left := input.layout.Padding().Left()
-	right := left + input.layout.ContentSize().Width() - cursorWidth
+	right := left + input.layout.ContentSize().Width() - matrix.Float(cursorWidth)
 	if right > left {
-		if visible := matrix.Clamp(x, left, right); visible != x {
-			data.labelShift += visible - x
-			data.label.layout.SetOffsetX(left + data.labelShift)
+		if visible := matrix.Clamp(x, float32(left), float32(right)); visible != matrix.Float(x) {
+			data.labelShift += float32(visible - matrix.Float(x))
+			data.label.layout.SetOffsetX(float32(left + matrix.Float(data.labelShift)))
 			input.layoutHighlight()
-			x = visible
+			x = float32(visible)
 		}
 	}
 	data.cursor.layout.SetOffsetX(x)

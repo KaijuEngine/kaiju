@@ -91,7 +91,8 @@ type hitItem struct {
 type hitRect struct{ minX, minY, maxX, maxY float32 }
 
 func (r hitRect) contains(p matrix.Vec2) bool {
-	return p.X() >= r.minX && p.X() <= r.maxX && p.Y() >= r.minY && p.Y() <= r.maxY
+	x, y := float32(p.X()), float32(p.Y())
+	return x >= r.minX && x <= r.maxX && y >= r.minY && y <= r.maxY
 }
 
 func (r hitRect) overlaps(o hitRect) bool {
@@ -99,7 +100,7 @@ func (r hitRect) overlaps(o hitRect) bool {
 }
 
 func (r hitRect) moved(by matrix.Vec2) hitRect {
-	return hitRect{r.minX + by.X(), r.minY + by.Y(), r.maxX + by.X(), r.maxY + by.Y()}
+	return hitRect{r.minX + float32(by.X()), r.minY + float32(by.Y()), r.maxX + float32(by.X()), r.maxY + float32(by.Y())}
 }
 
 // windowRect is the window's area in UI space.
@@ -119,16 +120,16 @@ func (ui *UI) hitRect() (hitRect, bool) {
 		m := ui.paintBoxModel()
 		hx := (matrix.Abs(m[0])+matrix.Abs(m[4]))*0.5 + pad
 		hy := (matrix.Abs(m[1])+matrix.Abs(m[5]))*0.5 + pad
-		return hitRect{m[12] - hx, m[13] - hy, m[12] + hx, m[13] + hy}, true
+		return hitRect{float32(m[12] - hx), float32(m[13] - hy), float32(m[12] + hx), float32(m[13] + hy)}, true
 	}
 	pos := ui.entity.Transform.WorldPosition()
 	size := ui.layout.PixelSize()
 	hx, hy := matrix.Abs(size.X())*0.5+pad, matrix.Abs(size.Y())*0.5+pad
-	r := hitRect{pos.X() - hx, pos.Y() - hy, pos.X() + hx, pos.Y() + hy}
+	r := hitRect{float32(pos.X() - hx), float32(pos.Y() - hy), float32(pos.X() + hx), float32(pos.Y() + hy)}
 	if ui.hasScissor() {
 		s := ui.shaderData.Scissor
-		r = hitRect{max(r.minX, s.X()-pad), max(r.minY, s.Y()-pad),
-			min(r.maxX, s.Z()+pad), min(r.maxY, s.W()+pad)}
+		r = hitRect{max(r.minX, float32(s.X()-pad)), max(r.minY, float32(s.Y()-pad)),
+			min(r.maxX, float32(s.Z()+pad)), min(r.maxY, float32(s.W()+pad))}
 	}
 	return r, r.minX <= r.maxX && r.minY <= r.maxY
 }
@@ -392,7 +393,7 @@ func (h *hitIndex) appendAt(p matrix.Vec2, targets []*UI) []*UI {
 		if s.cols == 0 || !s.area.contains(q) {
 			continue
 		}
-		col, row := s.cellAt(q.X(), q.Y())
+		col, row := s.cellAt(float32(q.X()), float32(q.Y()))
 		cell := row*s.cols + col
 		for _, i := range s.cellItems[s.cellStart[cell]:s.cellStart[cell+1]] {
 			// The current rect of a moved element is in extra.

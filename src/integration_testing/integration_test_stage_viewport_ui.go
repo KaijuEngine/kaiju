@@ -71,7 +71,7 @@ func IntegrationTestStageViewportUI(host *engine.Host) {
 	host.RunAfterFrames(2, func() {
 		size := viewport.Layout().PixelSize()
 		target = createStageViewportIntegrationTarget(host, int(size.X()), int(size.Y()))
-		host.PrimaryCamera().ViewportChanged(size.X(), size.Y())
+		host.PrimaryCamera().ViewportChanged(float32(size.X()), float32(size.Y()))
 	})
 	host.RunAfterFrames(4, func() {
 		if target == nil {

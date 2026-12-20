@@ -6,7 +6,6 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
-	"kaijuengine.com/vfx"
 )
 
 // VFXResolution controls the viewport of the opt-in weighted particle pass.
@@ -118,18 +117,18 @@ func (proj *vfxProjection) estimatedArea(state *DrawInstanceViewState) matrix.Fl
 				entry := (*vfxLease)(unsafe.Pointer(&gpu.words[at+row*vfxLeaseWords]))
 				at, length = at+int(entry.start)*4, int(entry.historyLength)
 			}
-			history := unsafe.Slice((*vfx.GPUTick)(unsafe.Pointer(&gpu.words[at])), length)
-			total += proj.area(history[i*len(history)/count].Origin, key.Width, key.Height)
+			history := unsafe.Slice((*gpuTick)(unsafe.Pointer(&gpu.words[at])), length)
+			total += proj.area(matrix.Vec3FromArray(history[i*len(history)/count].Origin), matrix.Float(key.Width), matrix.Float(key.Height))
 		}
 	} else {
 		raw := state.frameData.raw
-		sprites := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(unsafe.SliceData(raw))), len(raw)/int(unsafe.Sizeof(vfx.Sprite{})))
+		sprites := unsafe.Slice((*packedSprite)(unsafe.Pointer(unsafe.SliceData(raw))), len(raw)/spriteStride)
 		if len(sprites) == 0 {
 			return 0
 		}
 		for i := range count {
 			s := &sprites[i*len(sprites)/count]
-			total += proj.area(s.Position, s.Width, s.Height)
+			total += proj.area(matrix.NewVec3(s[0], s[1], s[2]), matrix.Float(s[8]), matrix.Float(s[9]))
 		}
 	}
 	return total * matrix.Float(n) / matrix.Float(count)

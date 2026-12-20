@@ -219,9 +219,9 @@ func liveBounds(area stageWorkspaceUIBounds, width, height int, scale float32, o
 	// The camera preview is anchored at bottom right. Pick the larger
 	// aspect-preserving fit beside it or above it, including the gap.
 	if occupied != (matrix.Vec2{}) {
-		beside := occupied.X() - area.left - 2*inset
-		above := (occupied.Y() - top - inset) * ratio
-		size = min(size, max(beside, above))
+		beside := occupied.X() - matrix.Float(area.left) - matrix.Float(2*inset)
+		above := (occupied.Y() - matrix.Float(top) - matrix.Float(inset)) * matrix.Float(ratio)
+		size = min(size, float32(max(beside, above)))
 	}
 	return stageWorkspaceUIBounds{area.left + inset, top, size, size / ratio}
 }
@@ -276,7 +276,7 @@ func (w *StageWorkspace) presentLiveGame(f gameFrame) error {
 	}
 	p.caption.SetText(fmt.Sprintf("LIVE GAME    %d × %d", f.width, f.height))
 	v := float32(height) / liveEdge
-	p.image.Base().ShaderData().UVs = matrix.Vec4{0, 1 - v, float32(width) / liveEdge, v}
+	p.image.Base().ShaderData().UVs = matrix.Vec4{0, matrix.Float(1 - v), matrix.Float(float32(width) / liveEdge), matrix.Float(v)}
 	return nil
 }
 
@@ -298,7 +298,7 @@ func (c liveCamera) settings() (camera.CameraEntityData, matrix.Vec3, error) {
 		if focal < matrix.Tiny {
 			return cfg, matrix.Vec3{}, errors.New("invalid perspective projection")
 		}
-		cfg.FOV = matrix.Rad2Deg(2 * matrix.Atan(1/focal))
+		cfg.FOV = float32(matrix.Rad2Deg(2 * matrix.Atan(1/focal)))
 	}
 	rot := matrix.Vec3{matrix.Rad2Deg(matrix.Atan2(-dir[1], dir[2])), matrix.Rad2Deg(matrix.Atan2(dir[0], matrix.Sqrt(dir[1]*dir[1]+dir[2]*dir[2]))), 0}
 	return cfg, rot, nil

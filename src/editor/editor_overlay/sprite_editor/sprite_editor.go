@@ -922,7 +922,7 @@ func (o *SpriteEditorOverlay) editSelectedSprite(*document.Element) {
 	px, errX := strconv.ParseFloat(strings.TrimSpace(o.el("spPivotX").UI.ToInput().Text()), 32)
 	py, errY := strconv.ParseFloat(strings.TrimSpace(o.el("spPivotY").UI.ToInput().Text()), 32)
 	if errX == nil && errY == nil {
-		p := [2]float32{matrix.Clamp(float32(px), 0, 1), matrix.Clamp(float32(py), 0, 1)}
+		p := [2]float32{float32(matrix.Clamp(float32(px), 0, 1)), float32(matrix.Clamp(float32(py), 0, 1))}
 		sp.Pivot = &p
 	}
 	o.rebuildSpriteList()

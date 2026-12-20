@@ -40,7 +40,7 @@ func TestCanvasBatchBoundaryAndHide(t *testing.T) {
 	var c gizmoCanvas
 	c.begin(matrix.Vec2{800, 600})
 	for i := range canvasBatchSize + 1 {
-		c.triangle(matrix.Vec2{float32(i), 0}, matrix.Vec2{100, 10}, matrix.Vec2{10, 100}, matrix.ColorBlue())
+		c.triangle(matrix.Vec2{matrix.Float(i), 0}, matrix.Vec2{100, 10}, matrix.Vec2{10, 100}, matrix.ColorBlue())
 	}
 	if len(c.batches) != 2 || c.batches[1].vertices[0].Position.X() != canvasBatchSize {
 		t.Fatal("a primitive was split or dropped at the end of a batch")
@@ -88,10 +88,10 @@ func TestCanvasLabelsStaySeparateAtSplitPaneEdge(t *testing.T) {
 	previous.Size2D = matrix.Vec4{180, 26}
 	for _, y := range []float32{17, 163} {
 		m := matrix.Mat4Identity()
-		m.Translate(c.offset.Add(matrix.Vec2{150, y}).AsVec3())
+		m.Translate(c.offset.Add(matrix.Vec2{150, matrix.Float(y)}).AsVec3())
 		previous.SetModel(m)
-		next := c.placeLabel(matrix.Vec2{150, y}, matrix.Vec2{100, 26})
-		if matrix.Abs(next.Y()-y) < 30 || next.Y() < 17 || next.Y() > 163 {
+		next := c.placeLabel(matrix.Vec2{150, matrix.Float(y)}, matrix.Vec2{100, 26})
+		if matrix.Abs(next.Y()-matrix.Float(y)) < 30 || next.Y() < 17 || next.Y() > 163 {
 			t.Fatalf("labels at y=%v overlap or leave pane at %v", y, next)
 		}
 	}

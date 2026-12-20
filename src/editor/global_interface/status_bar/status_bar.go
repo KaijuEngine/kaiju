@@ -138,7 +138,7 @@ func (b *StatusBar) openLogWindow(*document.Element) {
 	b.logEntryTemplate.UI.Hide()
 	pnl := b.logEntryTemplate.Parent.Value().UIPanel
 	b.uiMan.Host.RunAfterFrames(2, func() {
-		pnl.SetScrollY(pnl.MaxScroll().Y())
+		pnl.SetScrollY(float32(pnl.MaxScroll().Y()))
 	})
 	b.outerInterface.BlurInterface()
 }

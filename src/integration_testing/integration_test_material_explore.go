@@ -94,7 +94,7 @@ func testSurfaceTools(h *engine.Host, name string) {
 		win := h.Window
 		center := el("preview").UI.Entity().Transform.WorldPosition()
 		width, height := float32(win.Width()), float32(win.Height())
-		mouse.SetPosition(width/2+center[0]+dx, height/2-center[1], width, height)
+		mouse.SetPosition(width/2+float32(center[0])+dx, height/2-float32(center[1]), width, height)
 	}
 	var start = time.Now()
 	frame := 0

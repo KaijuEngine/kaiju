@@ -139,7 +139,8 @@ func LinkDrawInstanceLifecycle(owner, follower DrawInstance) {
 	owner.addShadow(follower)
 }
 
-const ShaderBaseDataSize = unsafe.Sizeof(ShaderDataBase{}.model)
+// ShaderBaseDataSize is the packed mat4 prefix, independent of CPU precision.
+const ShaderBaseDataSize = uintptr(mat4Size)
 
 type ShaderDataBase struct {
 	aabb            geometry.AABB
@@ -385,6 +386,7 @@ func InstanceCopyDataNew(padding int) InstanceCopyData {
 }
 
 type DrawInstanceViewState struct {
+	packer instancePacker
 	InstanceDriverData
 	vfx               *vfxView
 	litSurface        *VFXSurface
@@ -771,7 +773,7 @@ func (d *DrawInstanceGroup) UpdateDataForView(device *GPUDevice, frame int, ligh
 			}
 		}
 		to := unsafe.Pointer(uintptr(base) + offset)
-		klib.Memcpy(to, instance.DataPointer(), uint64(d.instanceSize))
+		klib.Memcpy(to, state.packer.pointer(instance, d.instanceSize), uint64(d.instanceSize))
 		offset += uintptr(d.instanceSize + state.rawData.padding)
 		state.visibleCount++
 		instanceIndex++
@@ -892,7 +894,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 		start := state.visibleCount * size
 		dst := state.frameData.raw[start : start+size]
 		base := instance.Base()
-		src := unsafe.Slice((*byte)(instance.DataPointer()), size)
+		src := unsafe.Slice((*byte)(state.packer.pointer(instance, size)), size)
 		// Past the previous capture, the bytes are left from an older one.
 		if start >= len(previous) || !bytes.Equal(dst, src) {
 			if track {

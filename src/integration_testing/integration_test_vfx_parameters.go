@@ -42,8 +42,8 @@ func vfxParameters(host *engine.Host) {
 	host.AddAnimationUpdate(func(float64) {
 		phase := matrix.Float(tick%90) / 90
 		if !left.SetFloat("charge", .45+.25*phase) || !right.SetFloat("charge", .95+.5*phase) ||
-			!left.SetColor("tint", matrix.Color{.1, .28 + .25*phase, 1, 1}) ||
-			!right.SetColor("tint", matrix.Color{1, .12 + .14*phase, .035, 1}) ||
+			!left.SetColor("tint", matrix.Color{.1, float32(.28 + .25*phase), 1, 1}) ||
+			!right.SetColor("tint", matrix.Color{1, float32(.12 + .14*phase), .035, 1}) ||
 			!left.SetVector("drift", matrix.Vec3{-phase, 0, 0}) ||
 			!right.SetVector("drift", matrix.Vec3{phase, 0, 0}) {
 			panic("failed to update Arcane Charge")

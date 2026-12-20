@@ -374,8 +374,8 @@ func (w *StageWorkspace) overViewControl(el *document.Element) bool {
 	win := w.Host.Window
 	p := win.Mouse.ScreenPosition()
 	pos, size := el.UI.Entity().Transform.WorldPosition(), el.UI.Layout().PixelSize()
-	return matrix.Abs(p.X()-float32(win.Width())/2-pos.X()) <= size.X()/2 &&
-		matrix.Abs(p.Y()-float32(win.Height())/2+pos.Y()) <= size.Y()/2
+	return matrix.Abs(p.X()-matrix.Float(win.Width())/2-pos.X()) <= size.X()/2 &&
+		matrix.Abs(p.Y()-matrix.Float(win.Height())/2+pos.Y()) <= size.Y()/2
 }
 
 func (w *StageWorkspace) handleViewInput() bool {

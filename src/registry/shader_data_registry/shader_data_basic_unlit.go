@@ -33,6 +33,6 @@ type ShaderDataUnlit struct {
 func (ShaderDataUnlit) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataUnlit{}.Color) +
-		unsafe.Sizeof(ShaderDataUnlit{}.UVs) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderDataUnlit{}.Flags))
 }

@@ -82,7 +82,7 @@ type uiSegment struct {
 	bounds matrix.Vec4
 	// slack is how far bounds was from the covers it moved past, or
 	// matrix.FloatMax when it moved past none.
-	slack float32
+	slack matrix.Float
 	run   uint32
 	// barrier is set for an instance of unknown bounds, or one marked
 	// moving, which the runs never reorder.
@@ -121,7 +121,7 @@ func (c *uiRunCover) add(b matrix.Vec4) {
 
 // separation returns how far b is from everything the cover holds, zero or
 // less when they overlap.
-func (c *uiRunCover) separation(b matrix.Vec4) float32 {
+func (c *uiRunCover) separation(b matrix.Vec4) matrix.Float {
 	if s := uiSeparation(c.all, b); s > 0 {
 		return s
 	}
@@ -138,7 +138,7 @@ func (c *uiRunCover) separation(b matrix.Vec4) float32 {
 // uiSeparation returns how far apart a and b are along the axis that
 // separates them most: positive when they are apart, zero when they touch
 // and negative when they overlap. Neither may hold NaN.
-func uiSeparation(a, b matrix.Vec4) float32 {
+func uiSeparation(a, b matrix.Vec4) matrix.Float {
 	s := b[0] - a[2]
 	if d := a[0] - b[2]; d > s {
 		s = d
@@ -487,7 +487,7 @@ func (p *orderedUIPass) place(s int, first, count uint32, at *UIPaintPlacement, 
 
 // clearAfter reports whether a segment of node with bounds b can move past
 // every run after run r, and how far it stays from them.
-func (p *orderedUIPass) clearAfter(r int, node uint32, b matrix.Vec4) (float32, bool) {
+func (p *orderedUIPass) clearAfter(r int, node uint32, b matrix.Vec4) (matrix.Float, bool) {
 	newest := len(p.runs) - 1
 	if newest-r > uiBatchLookback {
 		return 0, false

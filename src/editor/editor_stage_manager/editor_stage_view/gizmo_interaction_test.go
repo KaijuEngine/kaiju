@@ -31,7 +31,7 @@ func gizmoTestView(mode ToolState) (*StageView, *editor_stage_manager.StageEntit
 
 func gizmoInput(v *StageView, x, y matrix.Float, button int, keys ...int) {
 	w := v.host.Window
-	w.Mouse.MoveTo(x, y, 800, 600)
+	w.Mouse.MoveTo(float32(x), float32(y), 800, 600)
 	switch button {
 	case hid.MousePress:
 		w.Mouse.SetDown(hid.MouseButtonLeft)

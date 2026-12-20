@@ -1,8 +1,6 @@
 package rendering
 
 import (
-	"unsafe"
-
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 )
@@ -125,8 +123,7 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	}
 	for i, instance := range state.visible[:state.visibleCount] {
 		key.instance = instance.Base()
-		var model matrix.Mat4
-		copy(unsafe.Slice((*byte)(unsafe.Pointer(&model)), ShaderBaseDataSize), raw[i*stride:])
+		model := readMat4(raw[i*stride:])
 		m.pending[key] = model
 		if !hasHistory {
 			// Seed the new history without allocating a draw for every instance.

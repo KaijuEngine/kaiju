@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/internal/gobuild"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
 	"kaijuengine.com/platform/filesystem"
@@ -186,6 +187,7 @@ func (p *Project) buildKaijuAndroidLibrary(env, tags []string) error {
 		"build",
 		"-buildmode=c-shared",
 	}
+	tags = gobuild.WithPrecision(tags)
 	if len(tags) > 0 {
 		args = append(args, fmt.Sprintf("-tags=%s", strings.Join(tags, ",")))
 	}

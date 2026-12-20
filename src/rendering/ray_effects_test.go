@@ -31,7 +31,7 @@ func checkRayEffectsLayout(t *testing.T, code []byte) {
 	}
 	block := stage.PushConstants[0].Block
 	var p rayEffectPush
-	offsets := [...]uintptr{unsafe.Offsetof(p.sunlight), unsafe.Offsetof(p.ao), unsafe.Offsetof(p.camera), unsafe.Offsetof(p.shadows), unsafe.Offsetof(p.filter)}
+	offsets := [...]uintptr{packedOffset(p, unsafe.Offsetof(p.sunlight)), packedOffset(p, unsafe.Offsetof(p.ao)), packedOffset(p, unsafe.Offsetof(p.camera)), packedOffset(p, unsafe.Offsetof(p.shadows)), packedOffset(p, unsafe.Offsetof(p.filter))}
 	if block == nil || block.Start != 0 || block.End != uint64(rayPushBytes) || len(block.Type.Members) != len(offsets) {
 		t.Fatalf("unexpected push constant block %+v", block)
 	}
@@ -69,20 +69,20 @@ func checkRayEffectsLayout(t *testing.T, code []byte) {
 	}
 	lighting := stage.Descriptors[6].Block
 	var data rayLighting
-	if lighting == nil || lighting.End != uint64(unsafe.Sizeof(data)) || len(lighting.Type.Members) != 5 {
+	if lighting == nil || lighting.End != uint64(packedSize(data)) || len(lighting.Type.Members) != 5 {
 		t.Fatalf("wrong lighting block %+v", lighting)
 	}
-	for i, offset := range []uintptr{unsafe.Offsetof(data.previous), unsafe.Offsetof(data.depth), unsafe.Offsetof(data.lights), unsafe.Offsetof(data.raster), unsafe.Offsetof(data.jitter)} {
+	for i, offset := range []uintptr{packedOffset(data, unsafe.Offsetof(data.previous)), packedOffset(data, unsafe.Offsetof(data.depth)), packedOffset(data, unsafe.Offsetof(data.lights)), packedOffset(data, unsafe.Offsetof(data.raster)), packedOffset(data, unsafe.Offsetof(data.jitter))} {
 		if field := lighting.Type.Members[i]; field.Offset == nil || uintptr(*field.Offset) != offset {
 			t.Fatalf("lighting member %d must start at %d", i, offset)
 		}
 	}
 	array := lighting.Type.Members[2].Type
 	var light rayLocalLight
-	if array.Length.Value != MaxLocalLights || uintptr(array.ArrayStride) != unsafe.Sizeof(light) || len(array.Element.Members) != 4 {
+	if array.Length.Value != MaxLocalLights || uintptr(array.ArrayStride) != packedSize(light) || len(array.Element.Members) != 4 {
 		t.Fatalf("wrong local light stride or count %+v", array)
 	}
-	for i, offset := range []uintptr{unsafe.Offsetof(light.position), unsafe.Offsetof(light.radiation), unsafe.Offsetof(light.falloff), unsafe.Offsetof(light.cone)} {
+	for i, offset := range []uintptr{packedOffset(light, unsafe.Offsetof(light.position)), packedOffset(light, unsafe.Offsetof(light.radiation)), packedOffset(light, unsafe.Offsetof(light.falloff)), packedOffset(light, unsafe.Offsetof(light.cone))} {
 		if field := array.Element.Members[i]; field.Offset == nil || uintptr(*field.Offset) != offset {
 			t.Fatalf("light member %d must start at %d", i, offset)
 		}
@@ -243,7 +243,7 @@ func TestRayShadowLightSelection(t *testing.T) {
 	for i := range lights.count {
 		want := before.LightInfos[i]
 		if i == 0 || i == 4 || i == 5 {
-			want.FarPlane = -s.MaxDistance
+			want.FarPlane = -float32(s.MaxDistance)
 		}
 		if got := u.LightInfos[i]; got != want {
 			t.Errorf("light %d: got %+v, want %+v", i, got, want)
@@ -251,7 +251,7 @@ func TestRayShadowLightSelection(t *testing.T) {
 	}
 	point, spot := data.lights[0], data.lights[1]
 	if point.position != (matrix.Vec4{4, 0, 2, 14}) || point.cone != (matrix.Vec4{}) || point.radiation != (matrix.Vec4{1.5, .75, 3, 1}) ||
-		spot.position != (matrix.Vec4{5, 0, 2, 14}) || spot.cone != (matrix.Vec4{0, 0, -1, 1}) || spot.falloff != (matrix.Vec4{.1, .02, .9, .8}) {
+		spot.position != (matrix.Vec4{5, 0, 2, 14}) || spot.cone != (matrix.Vec4{0, 0, -1, 1}) || spot.falloff != (matrix.Vec4FromArray([4]float32{.1, .02, .9, .8})) {
 		t.Fatalf("incorrect local light packing: %+v %+v", point, spot)
 	}
 	u = before

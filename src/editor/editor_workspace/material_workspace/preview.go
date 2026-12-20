@@ -286,15 +286,15 @@ func (p *studioPreview) position() {
 	aspect := p.camera.Width() / max(1, p.camera.Height())
 	size := min(1, aspect)
 	if p.pinned == nil {
-		p.place(p.live, matrix.Vec3Zero(), size)
+		p.place(p.live, matrix.Vec3Zero(), matrix.Float(size))
 		return
 	}
 	// Keep the two objects side by side even as the camera orbits.
 	size = min(1, aspect*.53)
 	right := p.camera.Position().Subtract(p.camera.LookAt()).Cross(matrix.Vec3Up()).Normal().Negative()
-	offset := right.Scale(size * 1.16)
-	p.place(p.live, offset, size)
-	p.place(p.pinned, offset.Negative(), size)
+	offset := right.Scale(matrix.Float(size * 1.16))
+	p.place(p.live, offset, matrix.Float(size))
+	p.place(p.pinned, offset.Negative(), matrix.Float(size))
 }
 
 func (p *studioPreview) lighting(rig int, exposure matrix.Float) {
@@ -337,8 +337,8 @@ func (p *studioPreview) update(dt float64, allowCamera bool) {
 		view.SetLayerMask(rendering.RenderLayerMaterialPreview)
 	}
 	size := p.panel.Layout().PixelSize()
-	if size[0] > 0 && size[1] > 0 && (p.camera.Width() != size[0] || p.camera.Height() != size[1]) {
-		p.camera.ViewportChanged(size[0], size[1])
+	if size[0] > 0 && size[1] > 0 && (matrix.Float(p.camera.Width()) != size[0] || matrix.Float(p.camera.Height()) != size[1]) {
+		p.camera.ViewportChanged(float32(size[0]), float32(size[1]))
 	}
 	mouse := &p.ed.Host().Window.Mouse
 	_, hover := stage.HoveredViewportKind()
@@ -389,14 +389,14 @@ func (p *studioPreview) control(m *hid.Mouse, hover bool, dt matrix.Float) {
 			yaw += dt * 25
 		}
 		if p.dragging && hover && m.Held(hid.MouseButtonLeft) {
-			yaw -= m.DX * .4
-			pitch = max(-86, min(pitch+m.DY*.4, 86))
+			yaw -= matrix.Float(m.DX * .4)
+			pitch = max(-86, min(pitch+matrix.Float(m.DY*.4), 86))
 		}
 		c.SetYawAndPitch(yaw, pitch)
 		c.SetLookAt(matrix.Vec3Zero())
 	}
 	if hover && m.ScrollY != 0 {
-		c.SetZoom(max(1.25, min(c.Zoom()*(1-.1*m.ScrollY), 18)))
+		c.SetZoom(max(1.25, min(c.Zoom()*matrix.Float((1-.1*m.ScrollY)), 18)))
 	}
 }
 

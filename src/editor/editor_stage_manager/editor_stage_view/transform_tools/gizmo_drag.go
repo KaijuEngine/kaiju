@@ -218,17 +218,17 @@ func (d *gizmoDrag) preview(f *gizmoFrame, kb *hid.Keyboard, scroll matrix.Float
 	if kb.HasCtrlOrMeta() {
 		switch h.kind {
 		case ToolStateMove:
-			step = settings.TranslateIncrement
+			step = matrix.Float(settings.TranslateIncrement)
 			if step <= 0 {
 				step = 1
 			}
 		case ToolStateRotate:
-			step = settings.RotateIncrement
+			step = matrix.Float(settings.RotateIncrement)
 			if step <= 0 {
 				step = 15
 			}
 		case ToolStateScale:
-			step = settings.ScaleIncrement
+			step = matrix.Float(settings.ScaleIncrement)
 			if step <= 0 {
 				step = .1
 			}

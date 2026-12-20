@@ -51,7 +51,7 @@ func (s *SelectTool) Update() bool {
 		u := s.panel.Base()
 		u.Show()
 		l := u.Layout()
-		l.SetOffset(s.start.X(), s.start.Y())
+		l.SetOffset(float32(s.start.X()), float32(s.start.Y()))
 		l.Scale(0.0001, 0.0001)
 		u.Clean()
 	} else if c.Released() {
@@ -70,8 +70,8 @@ func (s *SelectTool) Update() bool {
 		w, h := box.Right()-x, box.Bottom()-y
 		u := s.panel.Base()
 		l := u.Layout()
-		l.SetOffset(x, y)
-		l.Scale(w, h)
+		l.SetOffset(float32(x), float32(y))
+		l.Scale(float32(w), float32(h))
 		u.Clean()
 	}
 	return false

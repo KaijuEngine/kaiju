@@ -29,7 +29,7 @@ func (s StretchWidthStylizer) ProcessStyle(layout *Layout) []error {
 	sw -= pPad.X() + pPad.Z() + pBorder.X() + pBorder.Z()
 	p := layout.Padding()
 	w := sw - p.X() - p.Z()
-	layout.ScaleWidth(w)
+	layout.ScaleWidth(float32(w))
 	return []error{}
 }
 
@@ -44,7 +44,7 @@ func (s StretchHeightStylizer) ProcessStyle(layout *Layout) []error {
 	sh -= pPad.Y() + pPad.W() + pBorder.Y() + pBorder.W()
 	p := layout.Padding()
 	h := sh - p.Y() - p.W()
-	layout.ScaleHeight(h)
+	layout.ScaleHeight(float32(h))
 	return []error{}
 }
 
@@ -72,10 +72,10 @@ func (s RightStylizer) ProcessStyle(layout *Layout) []error {
 	width := float32(layout.ui.Host().Window.Width())
 	parent := s.Parent.Value()
 	if parent != nil {
-		width = parent.Layout().PixelSize().X()
+		width = float32(parent.Layout().PixelSize().X())
 	}
 	selfWidth := layout.PixelSize().X()
-	layout.SetInnerOffsetLeft(width - selfWidth)
+	layout.SetInnerOffsetLeft(width - float32(selfWidth))
 	return nil
 }
 
@@ -83,9 +83,9 @@ func (s LeftStylizer) ProcessStyle(layout *Layout) []error {
 	height := float32(layout.ui.Host().Window.Height())
 	parent := s.Parent.Value()
 	if parent != nil {
-		height = parent.Layout().PixelSize().Y()
+		height = float32(parent.Layout().PixelSize().Y())
 	}
 	selfHeight := layout.PixelSize().Y()
-	layout.SetInnerOffsetTop(-height*0.5 + selfHeight*0.5)
+	layout.SetInnerOffsetTop(-height*0.5 + float32(selfHeight*0.5))
 	return nil
 }

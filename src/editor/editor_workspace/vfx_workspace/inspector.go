@@ -195,9 +195,9 @@ func inspectorText(id string, field any) string {
 		}
 		// Show high rates in the same decimal notation as capacity and bursts.
 		if (id == "Rate" || id == "RatePerUnit") && *p >= 1_000_000 {
-			return strconv.FormatFloat(float64(*p), 'f', -1, 32)
+			return strconv.FormatFloat(float64(*p), 'f', -1, matrix.FloatBits)
 		}
-		return strconv.FormatFloat(float64(*p), 'g', -1, 32)
+		return strconv.FormatFloat(float64(*p), 'g', -1, matrix.FloatBits)
 	case *uint32:
 		return strconv.FormatUint(uint64(*p), 10)
 	case *int:
@@ -555,8 +555,9 @@ func setShape(l *vfx.Layer, shape string) {
 }
 
 func inspectorNumber(text string) (matrix.Float, error) {
-	f, err := strconv.ParseFloat(text, 32)
-	if err != nil || matrix.IsNaN(f) || matrix.IsInf(f, 0) {
+	f, err := strconv.ParseFloat(text, matrix.FloatBits)
+	// Preserve authored precision, but reject overflow in GPU parameters.
+	if err != nil || matrix.IsNaN(f) || matrix.IsInf(float32(f), 0) {
 		return 0, fmt.Errorf("enter a finite number")
 	}
 	return matrix.Float(f), nil

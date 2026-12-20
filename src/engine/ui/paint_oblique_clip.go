@@ -30,7 +30,7 @@ func (u *UI) obliqueAncestorClip() *paintClip {
 		c.Parent = nil
 		c.Count = 0
 		det := m[0]*m[5] - m[1]*m[4]
-		add := func(x, y float32) { c.Axes[c.Count] = matrix.Vec4{x, y, -x*m[12] - y*m[13], .5}; c.Count++ }
+		add := func(x, y matrix.Float) { c.Axes[c.Count] = matrix.Vec4{x, y, -x*m[12] - y*m[13], .5}; c.Count++ }
 		if matrix.Abs(det) < 1e-8 {
 			c.Axes[0] = matrix.Vec4{0, 0, 1, 0}
 			c.Count = 1

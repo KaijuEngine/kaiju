@@ -8,7 +8,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
-	"kaijuengine.com/klib"
+
 	"kaijuengine.com/rendering/gpu_types"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
@@ -55,7 +55,7 @@ func prepareGeometryMesh(key string, vertices []Vertex, indices []uint32, h *vg.
 		a.pages[i].first = uint32(len(roots.indices))
 		start := len(roots.vertices)
 		roots.appendGroup(a, i)
-		a.pages[i].size = (len(roots.vertices)-start)*int(unsafe.Sizeof(Vertex{})) + (len(roots.indices)-int(a.pages[i].first))*4
+		a.pages[i].size = (len(roots.vertices)-start)*int(unsafe.Sizeof(gpuVertex{})) + (len(roots.indices)-int(a.pages[i].first))*4
 	}
 	m.pendingVerts = roots.vertices
 	m.pendingIndexes = roots.indices
@@ -83,7 +83,7 @@ func (m *MeshCache) ArchivedGeometry(key string, source func() ([]Vertex, []uint
 			return nil, err
 		}
 		a.pages[i].first = uint32(len(mesh.pendingIndexes))
-		a.pages[i].size = len(vertices)*int(unsafe.Sizeof(Vertex{})) + len(indices)*4
+		a.pages[i].size = len(vertices)*int(unsafe.Sizeof(gpuVertex{})) + len(indices)*4
 		offset := uint32(len(mesh.pendingVerts))
 		mesh.pendingVerts = append(mesh.pendingVerts, vertices...)
 		for _, index := range indices {
@@ -187,7 +187,7 @@ type geometryBlock struct {
 // Both bindings start at the beginning of the block. Place every page on
 // a vertex boundary and rebase indices once on upload, so adjacent pages
 // can be submitted in one multi-draw without rebinding either buffer.
-const geometryStride = int(unsafe.Sizeof(Vertex{}))
+const geometryStride = int(unsafe.Sizeof(gpuVertex{}))
 
 func geometryPageSize(vertices, indices int) int {
 	return (vertices + (4*indices+geometryStride-1)/geometryStride) * geometryStride
@@ -199,14 +199,14 @@ func (b *geometryBlock) upload(offset int, vertices []Vertex, indices []uint32) 
 
 // Address indices relative to the final block, even when writing to staging.
 func writeGeometryPage(dst []byte, offset int, vertices []Vertex, indices []uint32) uint32 {
-	v := klib.StructSliceToByteArray(vertices)
-	copy(dst, v)
-	out := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[len(v)])), len(indices))
+	copyGPUVertices(unsafe.Slice((*gpuVertex)(unsafe.Pointer(unsafe.SliceData(dst))), len(vertices)), vertices)
+	vertexBytes := len(vertices) * geometryStride
+	out := unsafe.Slice((*uint32)(unsafe.Pointer(&dst[vertexBytes])), len(indices))
 	base := uint32(offset / geometryStride)
 	for i, idx := range indices {
 		out[i] = base + idx
 	}
-	return uint32((offset + len(v)) / 4)
+	return uint32((offset + vertexBytes) / 4)
 }
 
 func (b *geometryBlock) allocate(size int) (int, bool) {

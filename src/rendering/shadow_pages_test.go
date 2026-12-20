@@ -273,7 +273,7 @@ func TestShadowGridCoverageAndLOD(t *testing.T) {
 					crossings++
 				}
 			}
-			for _, z := range []matrix.Float{near, splits[i]} {
+			for _, z := range []matrix.Float{matrix.Float(near), matrix.Float(splits[i])} {
 				for _, x := range []matrix.Float{-1, 1} {
 					for _, y := range []matrix.Float{-1, 1} {
 						pos := inv.TransformPoint(matrix.Vec3{x * z / p[0], y * z / p[5], -z})

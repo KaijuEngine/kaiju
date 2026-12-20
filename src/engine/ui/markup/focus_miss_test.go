@@ -127,7 +127,7 @@ func TestPressElsewhereEndsClickFocus(t *testing.T) {
 		pos := e.UI.Entity().Transform.WorldPosition()
 		for _, change := range []func(m *hid.Mouse){nil, button} {
 			w.Mouse.EndUpdate()
-			w.Mouse.SetPosition(pos.X()+stylePerfWindowWidth/2, stylePerfWindowHeight/2-pos.Y(),
+			w.Mouse.SetPosition(float32(pos.X()+stylePerfWindowWidth/2), float32(stylePerfWindowHeight/2-pos.Y()),
 				stylePerfWindowWidth, stylePerfWindowHeight)
 			if change != nil {
 				change(&w.Mouse)

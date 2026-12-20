@@ -29,14 +29,14 @@ func raySource(mat *Material, item DrawInstance) rayMaterialSource {
 		const start = int(ShaderBaseDataSize / 4)
 		if len(s.record) >= start+8 {
 			for i := range 4 {
-				tint[i] = matrix.Float(math.Float32frombits(s.record[start+i]))
+				tint[i] = math.Float32frombits(s.record[start+i])
 				factors[i] = matrix.Float(math.Float32frombits(s.record[start+4+i]))
 			}
 		}
 	}
 	var rgba uint32
 	for i, c := range tint {
-		rgba |= uint32(min(matrix.Float(1), max(matrix.Float(0), c))*255+0.5) << (8 * i)
+		rgba |= uint32(min(1, max(0, c))*255+0.5) << (8 * i)
 	}
 	return rayMaterialSource{mat, rgba, math.Float32bits(float32(factors[0])), math.Float32bits(float32(factors[1])), math.Float32bits(float32(factors[2]))}
 }

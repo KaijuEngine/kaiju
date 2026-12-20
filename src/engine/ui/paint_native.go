@@ -306,8 +306,8 @@ func (man *Manager) compositeLayer(u *UI, layer *isolationLayer, opacity float32
 	layer.texture = tex
 	width, height := float32(man.Host.Window.Width()), float32(man.Host.Window.Height())
 	m := matrix.Mat4Identity()
-	m.Scale(matrix.Vec3{width, height, 1})
-	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: matrix.Color{1, 1, 1, opacity}, Size2D: matrix.Vec4{width, height, -width, height}, Scissor: matrix.Vec4{-width, -height, width, height}}
+	m.Scale(matrix.NewVec3(width, height, 1))
+	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: matrix.Color{1, 1, 1, opacity}, Size2D: matrix.NewVec4(width, height, -width, height), Scissor: matrix.NewVec4(-width, -height, width, height)}
 	// The composite belongs to the layer, not to u's record, so it takes its
 	// paint order here rather than from a slot. It covers the window, where
 	// no scroll moves it; the layer's content scrolls inside the texture.
@@ -463,7 +463,7 @@ func (p *Panel) paintPanel(man *Manager) {
 		} else if s != nil && !pd.customMaterial {
 			x, y := resolveCSSRadii(data.BorderRadius, s.cornerRadii, originalSize, size)
 			data.BorderRadius = x
-			data.BgColor = matrix.Color(y.Subtract(x))
+			data.BgColor = matrix.ColorFromVec4(y.Subtract(x))
 		}
 		var custom *rendering.Material
 		if pd.customMaterial {
@@ -601,6 +601,6 @@ func (u *UI) paintQuad(man *Manager, tex *rendering.Texture, model matrix.Mat4, 
 	if tex == nil {
 		return
 	}
-	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: color, Size2D: matrix.Vec4{matrix.Abs(model[0]), matrix.Abs(model[5]), float32(tex.Width), float32(tex.Height)}, Scissor: man.native.space.clip}
+	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: color, Size2D: matrix.NewVec4(matrix.Abs(model[0]), matrix.Abs(model[5]), tex.Width, tex.Height), Scissor: man.native.space.clip}
 	u.submitPanel(man, tex, &data, u.applyPaintTransform(model), nil)
 }

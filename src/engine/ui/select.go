@@ -76,7 +76,7 @@ func (s SelectTextStylizer) ProcessStyle(layout *Layout) []error {
 		if parent.IsType(ElementTypeSelect) && !parent.ToSelect().SelectData().chevron.flags.cssDisplayHidden() {
 			width -= selectIconSize + 6
 		}
-		layoutSelectLabel(layout, padding.Left(), padding.Top(), width, size.Y())
+		layoutSelectLabel(layout, float32(padding.Left()), float32(padding.Top()), float32(width), float32(size.Y()))
 	}
 	return nil
 }
@@ -84,7 +84,7 @@ func (s SelectTextStylizer) ProcessStyle(layout *Layout) []error {
 func (s SelectOptionStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		sel := parent.ToSelect()
-		layout.Scale(max(1, sel.OptionsPanel().layout.ContentSize().X()), sel.rowHeight())
+		layout.Scale(float32(max(1, sel.OptionsPanel().layout.ContentSize().X())), sel.rowHeight())
 	}
 	return nil
 }
@@ -92,7 +92,7 @@ func (s SelectOptionStylizer) ProcessStyle(layout *Layout) []error {
 func (s SelectCheckStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		layout.Scale(selectIconSize, selectIconSize)
-		layout.SetOffset(7, (parent.layout.PixelSize().Y()-selectIconSize)*0.5)
+		layout.SetOffset(7, float32((parent.layout.PixelSize().Y()-selectIconSize)*0.5))
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (s SelectCheckStylizer) ProcessStyle(layout *Layout) []error {
 func (s SelectOptionTextStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		size := parent.layout.ContentSize()
-		layoutSelectLabel(layout, selectOptionTextInset, 0, size.X()-selectOptionTextInset-12, size.Y())
+		layoutSelectLabel(layout, selectOptionTextInset, 0, float32(size.X()-selectOptionTextInset-12), float32(size.Y()))
 	}
 	return nil
 }
@@ -109,9 +109,9 @@ func (s SelectChevronStylizer) ProcessStyle(layout *Layout) []error {
 	if parent := s.Parent.Value(); parent != nil && parent.IsValid() {
 		size := parent.layout.ContentSize()
 		padding := parent.layout.Padding()
-		side := min(float32(selectIconSize), max(1, size.Y()+padding.Vertical()))
+		side := min(float32(selectIconSize), float32(max(1, size.Y()+padding.Vertical())))
 		layout.Scale(side, side)
-		layout.SetOffset(max(0, padding.Left()+size.X()-side), (size.Y()+padding.Vertical()-side)*0.5)
+		layout.SetOffset(float32(max(0, padding.Left()+size.X()-matrix.Float(side))), float32((size.Y()+padding.Vertical()-matrix.Float(side))*0.5))
 	}
 	return nil
 }
@@ -528,7 +528,7 @@ func (s *Select) expand() {
 	data.list.Base().Clean()
 	row := s.rowHeight()
 	visible := data.list.layout.ContentSize().Y()
-	first := max(0, data.selected-int(visible/row)/2)
+	first := max(0, data.selected-int(visible/matrix.Float(row))/2)
 	data.rows.SetScrollY(float32(first) * row)
 }
 
@@ -569,7 +569,7 @@ func (s *Select) expandedListZ() float32 {
 	// window paints at shellSortKey+100) would otherwise cover the expanded
 	// list — the list must paint above its OWN control too, not just above
 	// the sort-key-0 draws a markup page uses.
-	return max(selectPopupZ, pos.Z()+s.layout.Z()+1, s.Base().ToPanel().SortKey()+1)
+	return float32(max(selectPopupZ, pos.Z()+matrix.Float(s.layout.Z())+1, matrix.Float(s.Base().ToPanel().SortKey()+1)))
 }
 
 // expandedListWorldZ returns the WORLD-space z the expanded list floats at:
@@ -579,11 +579,11 @@ func (s *Select) expandedListZ() float32 {
 // why the sort-key lift must not leak into this value.
 func (s *Select) expandedListWorldZ() float32 {
 	pos := s.entity.Transform.WorldPosition()
-	return max(selectPopupZ, pos.Z()+s.layout.Z()+1)
+	return float32(max(selectPopupZ, pos.Z()+matrix.Float(s.layout.Z())+1))
 }
 
 func (s *Select) rowHeight() float32 {
-	return max(26, s.Caption().FontSize()+12, s.layout.PixelSize().Y())
+	return max(26, s.Caption().FontSize()+12, float32(s.layout.PixelSize().Y()))
 }
 
 // Position the popup against the field, flipping above it when necessary.
@@ -616,7 +616,7 @@ func (ui *UI) ScreenBounds() (x, y, width, height float32) {
 		cx, cy = m[12], m[13]
 		size = matrix.Vec2{matrix.Abs(m[0]) + matrix.Abs(m[4]), matrix.Abs(m[1]) + matrix.Abs(m[5])}
 	}
-	return cx + (w-size.X())*0.5, (h-size.Y())*0.5 - cy, size.X(), size.Y()
+	return float32(cx + (matrix.Float(w)-size.X())*0.5), float32((matrix.Float(h)-size.Y())*0.5 - cy), float32(size.X()), float32(size.Y())
 }
 
 func (s *Select) updateExpandedTransform() {
@@ -626,7 +626,7 @@ func (s *Select) updateExpandedTransform() {
 	w, h := float32(win.Width()), float32(win.Height())
 	sx, sy, sw, sh := s.Base().ScreenBounds()
 	menuHeight := s.rowHeight()*float32(min(len(data.options), selectMaxVisibleRows)) +
-		layout.Padding().Vertical() + layout.Border().Vertical()
+		float32(layout.Padding().Vertical()) + float32(layout.Border().Vertical())
 	x, y, width, height := selectPopupBounds(sx, sy, sw, sh, menuHeight, w, h)
 	layout.SetOffset(x, y)
 	layout.Scale(width, height)

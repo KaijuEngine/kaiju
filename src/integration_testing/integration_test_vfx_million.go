@@ -172,7 +172,7 @@ func vfxField(host *engine.Host, leases, defaultCount int) {
 		if controlled {
 			wave := matrix.Sin(matrix.Float(i) * .05)
 			if !field.SetFloat("gain", 1+wave*.15) ||
-				!field.SetColor("tint", matrix.Color{1, .8 + wave*.2, 1, 1}) ||
+				!field.SetColor("tint", matrix.Color{1, float32(.8 + wave*.2), 1, 1}) ||
 				!field.SetVector("drift", matrix.Vec3{wave * .08, 0, 0}) {
 				panic("invalid million-spark parameter update")
 			}

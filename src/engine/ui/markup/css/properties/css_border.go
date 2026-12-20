@@ -8,6 +8,7 @@ package properties
 
 import (
 	"fmt"
+	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -80,7 +81,7 @@ func setBorderWidth(panel *ui.Panel, elm *document.Element, v style.Values, side
 	case "initial", "unset":
 	case "inherit":
 		if parent := elm.Parent.Value(); parent != nil && parent.UI != nil {
-			width = parent.UI.Layout().Border()[side]
+			width = float32(parent.UI.Layout().Border()[side])
 		}
 	default:
 		width = borderSize(v[0], elm, host, -1)
@@ -89,9 +90,9 @@ func setBorderWidth(panel *ui.Panel, elm *document.Element, v style.Values, side
 		}
 	}
 	sides := panel.BorderSize()
-	if sides[side] != width {
-		sides[side] = width
-		panel.SetBorderSize(sides[0], sides[1], sides[2], sides[3])
+	if sides[side] != matrix.Float(width) {
+		sides[side] = matrix.Float(width)
+		panel.SetBorderSize(float32(sides[0]), float32(sides[1]), float32(sides[2]), float32(sides[3]))
 	}
 	return nil
 }

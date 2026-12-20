@@ -95,6 +95,7 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (subm
 		slog.Error("queued command batch has no fence", "context", options.errorContext)
 		return false
 	}
+	s.device.flushUniforms()
 	return s.submitBatch(options)
 }
 

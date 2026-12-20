@@ -10,7 +10,7 @@ func TestGlyphOutsideClip(t *testing.T) {
 	clip := matrix.Vec4{0, 0, 10, 10}
 	for _, tc := range []struct {
 		name             string
-		x, y, a, b, c, d float32
+		x, y, a, b, c, d matrix.Float
 		outside          bool
 	}{
 		{"above", 1, 11, 5, 0, 0, 5, true},

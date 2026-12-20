@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"slices"
-	"unsafe"
 
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
@@ -70,7 +69,7 @@ func (t *gpuTemporal) prepareShaderMotion(g *GPUDevice, view RenderViewFrame, pa
 			d.sets, d.pool, d.layout = sets, pool, slices.Clone(layout)
 		}
 		set := vk.DescriptorSet(d.sets[frame].Handle)
-		gpu.writes.addBuffer(set, 0, vc.DescriptorTypeUniformBuffer, bufferInfo(vk.Buffer(global.Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{}))))
+		gpu.writes.addBuffer(set, 0, vc.DescriptorTypeUniformBuffer, bufferInfo(vk.Buffer(global.Handle), vk.DeviceSize(globalUniformBytes)))
 		gpu.writes.addBuffer(set, jointBinding, vc.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(block.buffer.Handle), vk.DeviceSize(size)))
 		if len(batch.images) != 0 {
 			images := gpu.writes.addImages(set, 1, vc.DescriptorTypeCombinedImageSampler, len(batch.images))

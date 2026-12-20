@@ -140,14 +140,14 @@ func MeshNineSliceData(opts NineSliceMeshOptions) ([]Vertex, []uint32) {
 			idx := row*4 + col
 			var pos matrix.Vec3
 			if opts.PlaneXZ {
-				pos = matrix.Vec3{xs[col], 0, zs[row]}
+				pos = matrix.NewVec3(xs[col], 0, zs[row])
 			} else {
-				pos = matrix.Vec3{xs[col], ys[row], 0}
+				pos = matrix.NewVec3(xs[col], ys[row], 0)
 			}
 			verts[idx] = Vertex{
 				Position: pos,
 				Normal:   normal,
-				UV0:      matrix.Vec2{us[col], vs[row]},
+				UV0:      matrix.NewVec2(us[col], vs[row]),
 				Color:    matrix.ColorWhite(),
 			}
 		}
@@ -193,19 +193,19 @@ func MeshSpriteQuadData(width, height float32, pivot [2]float32, u0, v0, u1, v1 
 		topZ := -pivot[1] * height
 		botZ := topZ + height
 		n := matrix.Vec3{0, 1, 0}
-		verts[0] = Vertex{Position: matrix.Vec3{left, 0, botZ}, Normal: n, UV0: matrix.Vec2{u0, v1}, Color: matrix.ColorWhite()}
-		verts[1] = Vertex{Position: matrix.Vec3{left, 0, topZ}, Normal: n, UV0: matrix.Vec2{u0, v0}, Color: matrix.ColorWhite()}
-		verts[2] = Vertex{Position: matrix.Vec3{right, 0, topZ}, Normal: n, UV0: matrix.Vec2{u1, v0}, Color: matrix.ColorWhite()}
-		verts[3] = Vertex{Position: matrix.Vec3{right, 0, botZ}, Normal: n, UV0: matrix.Vec2{u1, v1}, Color: matrix.ColorWhite()}
+		verts[0] = Vertex{Position: matrix.NewVec3(left, 0, botZ), Normal: n, UV0: matrix.NewVec2(u0, v1), Color: matrix.ColorWhite()}
+		verts[1] = Vertex{Position: matrix.NewVec3(left, 0, topZ), Normal: n, UV0: matrix.NewVec2(u0, v0), Color: matrix.ColorWhite()}
+		verts[2] = Vertex{Position: matrix.NewVec3(right, 0, topZ), Normal: n, UV0: matrix.NewVec2(u1, v0), Color: matrix.ColorWhite()}
+		verts[3] = Vertex{Position: matrix.NewVec3(right, 0, botZ), Normal: n, UV0: matrix.NewVec2(u1, v1), Color: matrix.ColorWhite()}
 		return verts, []uint32{0, 2, 1, 0, 3, 2}
 	}
 	topY := pivot[1] * height
 	botY := topY - height
-	n := matrix.Vec3{0, 0, 1}
-	verts[0] = Vertex{Position: matrix.Vec3{left, botY, 0}, Normal: n, UV0: matrix.Vec2{u0, v1}, Color: matrix.ColorWhite()}
-	verts[1] = Vertex{Position: matrix.Vec3{left, topY, 0}, Normal: n, UV0: matrix.Vec2{u0, v0}, Color: matrix.ColorWhite()}
-	verts[2] = Vertex{Position: matrix.Vec3{right, topY, 0}, Normal: n, UV0: matrix.Vec2{u1, v0}, Color: matrix.ColorWhite()}
-	verts[3] = Vertex{Position: matrix.Vec3{right, botY, 0}, Normal: n, UV0: matrix.Vec2{u1, v1}, Color: matrix.ColorWhite()}
+	n := matrix.NewVec3(0, 0, 1)
+	verts[0] = Vertex{Position: matrix.NewVec3(left, botY, 0), Normal: n, UV0: matrix.NewVec2(u0, v1), Color: matrix.ColorWhite()}
+	verts[1] = Vertex{Position: matrix.NewVec3(left, topY, 0), Normal: n, UV0: matrix.NewVec2(u0, v0), Color: matrix.ColorWhite()}
+	verts[2] = Vertex{Position: matrix.NewVec3(right, topY, 0), Normal: n, UV0: matrix.NewVec2(u1, v0), Color: matrix.ColorWhite()}
+	verts[3] = Vertex{Position: matrix.NewVec3(right, botY, 0), Normal: n, UV0: matrix.NewVec2(u1, v1), Color: matrix.ColorWhite()}
 	return verts, []uint32{0, 2, 1, 0, 3, 2}
 }
 

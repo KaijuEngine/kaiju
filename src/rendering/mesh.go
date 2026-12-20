@@ -822,12 +822,12 @@ func NewMeshCapsule(cache *MeshCache, radius, height float32, segments, rings in
 			phi := float32(j) * 2.0 * math.Pi / float32(segments)
 			sinPhi := matrix.Sin(phi)
 			cosPhi := matrix.Cos(phi)
-			verts[vIndex].Position = matrix.Vec3{
-				ringRadius * cosPhi,
+			verts[vIndex].Position = matrix.NewVec3(
+				ringRadius*cosPhi,
 				y,
-				ringRadius * sinPhi,
-			}
-			normal := matrix.Vec3{cosPhi * normalRadius, normalY, sinPhi * normalRadius}
+				ringRadius*sinPhi,
+			)
+			normal := matrix.NewVec3(cosPhi*normalRadius, normalY, sinPhi*normalRadius)
 			verts[vIndex].Normal = normal.Normal()
 			verts[vIndex].UV0 = matrix.NewVec2(
 				float32(j)/float32(segments),
@@ -884,10 +884,10 @@ func NewMeshSphere(cache *MeshCache, radius float32, latitudeBands, longitudeBan
 			x := radius * sinTheta * cosPhi
 			y := radius * cosTheta
 			z := radius * sinTheta * sinPhi
-			verts[vIdx].Position = matrix.Vec3{x, y, z}
+			verts[vIdx].Position = matrix.NewVec3(x, y, z)
 			if radius != 0 {
 				invR := 1.0 / radius
-				verts[vIdx].Normal = matrix.Vec3{x * invR, y * invR, z * invR}
+				verts[vIdx].Normal = matrix.NewVec3(x*invR, y*invR, z*invR)
 			} else {
 				verts[vIdx].Normal = matrix.Vec3{0, 0, 0}
 			}
@@ -942,11 +942,11 @@ func NewMeshWireSphere(cache *MeshCache, radius float32, latitudeBands, longitud
 			phi := float32(lon) * 2.0 * math.Pi / float32(longitudeBands)
 			sinPhi := matrix.Sin(phi)
 			cosPhi := matrix.Cos(phi)
-			verts[vIdx].Position = matrix.Vec3{
-				radius * cosPhi * sinTheta,
-				radius * cosTheta,
-				radius * sinPhi * sinTheta,
-			}
+			verts[vIdx].Position = matrix.NewVec3(
+				radius*cosPhi*sinTheta,
+				radius*cosTheta,
+				radius*sinPhi*sinTheta,
+			)
 			verts[vIdx].Normal = matrix.Vec3{0.0, 0.0, 1.0}
 			verts[vIdx].UV0 = matrix.Vec2{0.0, 0.0}
 			verts[vIdx].Color = matrix.ColorWhite()
@@ -995,11 +995,11 @@ func NewMeshWireCylinder(cache *MeshCache, radius, height float32, segments, hei
 			phi := float32(s) * 2.0 * math.Pi / float32(segments)
 			cosPhi := matrix.Cos(phi)
 			sinPhi := matrix.Sin(phi)
-			verts[vIdx].Position = matrix.Vec3{
-				radius * cosPhi,
+			verts[vIdx].Position = matrix.NewVec3(
+				radius*cosPhi,
 				y,
-				radius * sinPhi,
-			}
+				radius*sinPhi,
+			)
 			verts[vIdx].Normal = matrix.Vec3{0.0, 0.0, 1.0} // not used for wireframe
 			verts[vIdx].UV0 = matrix.Vec2{0.0, 0.0}
 			verts[vIdx].Color = matrix.ColorWhite()
@@ -1056,11 +1056,11 @@ func NewMeshWireCone(cache *MeshCache, radius, height float32, segments, heightS
 			cosPhi := matrix.Cos(phi)
 			sinPhi := matrix.Sin(phi)
 
-			verts[vIdx].Position = matrix.Vec3{
-				currentRadius * cosPhi,
+			verts[vIdx].Position = matrix.NewVec3(
+				currentRadius*cosPhi,
 				y,
-				currentRadius * sinPhi,
-			}
+				currentRadius*sinPhi,
+			)
 			verts[vIdx].Normal = matrix.Vec3{0.0, 0.0, 1.0}
 			verts[vIdx].UV0 = matrix.Vec2{0.0, 0.0}
 			verts[vIdx].Color = matrix.ColorWhite()
@@ -1116,16 +1116,16 @@ func NewMeshCircleWire(cache *MeshCache, radius float32, segments int) *Mesh {
 		phi := float32(i) * 2.0 * math.Pi / float32(segments)
 		cosPhi := matrix.Cos(phi)
 		sinPhi := matrix.Sin(phi)
-		verts[i].Position = matrix.Vec3{
-			radius * cosPhi,
+		verts[i].Position = matrix.NewVec3(
+			radius*cosPhi,
 			0.0,
-			radius * sinPhi,
-		}
-		verts[i].Normal = matrix.Vec3{0.0, 0.0, 1.0}
-		verts[i].UV0 = matrix.Vec2{
-			0.5 + 0.5*cosPhi,
-			0.5 + 0.5*sinPhi,
-		}
+			radius*sinPhi,
+		)
+		verts[i].Normal = matrix.NewVec3(0.0, 0.0, 1.0)
+		verts[i].UV0 = matrix.NewVec2(
+			0.5+0.5*cosPhi,
+			0.5+0.5*sinPhi,
+		)
 		verts[i].Color = matrix.ColorWhite()
 	}
 	// Line‑loop indices: each vertex connects to the next, wrapping at the end.
@@ -1150,7 +1150,7 @@ func NewMeshCylinder(cache *MeshCache, height, radius float32, segments int, cap
 	}
 	verts, indices := meshCylinder(height, radius, segments, capped)
 	for i := range verts {
-		verts[i].Position[matrix.Vy] += height * 0.5
+		verts[i].Position[matrix.Vy] += matrix.Float(height) * 0.5
 	}
 	return cache.Mesh(key, verts, indices)
 }
@@ -1180,10 +1180,10 @@ func NewMeshArrowWithTransform(cache *MeshCache, shaftLength, shaftRadius, tipHe
 	shaftVerts, shaftIndices := meshCylinder(shaftLength, shaftRadius, segments, true)
 	tipVerts, tipIndices := meshCone(tipHeight, tipRadius, segments, true)
 	for i := range shaftVerts {
-		shaftVerts[i].Position[matrix.Vy] += shaftLength * 0.5
+		shaftVerts[i].Position[matrix.Vy] += matrix.Float(shaftLength) * 0.5
 	}
 	for i := range tipVerts {
-		tipVerts[i].Position[matrix.Vy] += shaftLength
+		tipVerts[i].Position[matrix.Vy] += matrix.Float(shaftLength)
 	}
 	verts := append(shaftVerts, tipVerts...)
 
@@ -1227,8 +1227,8 @@ func meshCylinder(height, radius float32, segments int, capped bool) ([]Vertex, 
 			phi := float32(j) * 2.0 * math.Pi / float32(segments)
 			cosPhi := matrix.Cos(phi)
 			sinPhi := matrix.Sin(phi)
-			verts[vIndex].Position = matrix.Vec3{radius * cosPhi, y, radius * sinPhi}
-			verts[vIndex].Normal = matrix.Vec3{cosPhi, 0.0, sinPhi} // Side normal
+			verts[vIndex].Position = matrix.NewVec3(radius*cosPhi, y, radius*sinPhi)
+			verts[vIndex].Normal = matrix.NewVec3(cosPhi, 0.0, sinPhi) // Side normal
 			verts[vIndex].UV0 = matrix.NewVec2(float32(j)/float32(segments), float32(i))
 			verts[vIndex].Color = matrix.ColorWhite()
 			vIndex++
@@ -1312,12 +1312,12 @@ func meshCone(height, radius float32, segments int, capped bool) ([]Vertex, []ui
 		phi := float32(j) * 2.0 * math.Pi / float32(segments)
 		cosPhi := matrix.Cos(phi)
 		sinPhi := matrix.Sin(phi)
-		verts[vIndex].Position = matrix.Vec3{radius * cosPhi, 0.0, radius * sinPhi}
+		verts[vIndex].Position = matrix.NewVec3(radius*cosPhi, 0.0, radius*sinPhi)
 		// Normal for side: slant
 		slantLength := matrix.Sqrt(radius*radius + height*height)
 		normalXz := radius / slantLength
 		normalY := height / slantLength
-		verts[vIndex].Normal = matrix.Vec3{normalXz * cosPhi, normalY, normalXz * sinPhi}
+		verts[vIndex].Normal = matrix.NewVec3(normalXz*cosPhi, normalY, normalXz*sinPhi)
 		verts[vIndex].UV0 = matrix.NewVec2(float32(j)/float32(segments), 0.0)
 		verts[vIndex].Color = matrix.ColorWhite()
 		vIndex++

@@ -275,42 +275,42 @@ func (panel *Panel) Init(texture *rendering.Texture, elmType ElementType) {
 }
 
 func (p *Panel) MaxScroll() matrix.Vec2  { return p.PanelData().maxScroll }
-func (p *Panel) ScrollX() float32        { return p.PanelData().scroll.X() }
-func (p *Panel) ScrollY() float32        { return -p.PanelData().scroll.Y() }
+func (p *Panel) ScrollX() float32        { return float32(p.PanelData().scroll.X()) }
+func (p *Panel) ScrollY() float32        { return float32(-p.PanelData().scroll.Y()) }
 func (p *Panel) EnableDragScroll()       { p.PanelData().flags.setAllowDragScroll() }
 func (p *Panel) DisableDragScroll()      { p.PanelData().flags.resetAllowDragScroll() }
 func (p *Panel) GetMinSize() matrix.Vec2 { return p.PanelData().minSize }
 func (p *Panel) GetMaxSize() matrix.Vec2 { return p.PanelData().maxSize }
 func (p *Panel) SetMinWidth(w float32) {
 	pd := p.PanelData()
-	if matrix.Approx(pd.minSize.X(), w) {
+	if matrix.Approx(pd.minSize.X(), matrix.Float(w)) {
 		return
 	}
-	pd.minSize.SetX(w)
+	pd.minSize.SetX(matrix.Float(w))
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 func (p *Panel) SetMaxWidth(w float32) {
 	pd := p.PanelData()
-	if matrix.Approx(pd.maxSize.X(), w) {
+	if matrix.Approx(pd.maxSize.X(), matrix.Float(w)) {
 		return
 	}
-	pd.maxSize.SetX(w)
+	pd.maxSize.SetX(matrix.Float(w))
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 func (p *Panel) SetMinHeight(h float32) {
 	pd := p.PanelData()
-	if matrix.Approx(pd.minSize.Y(), h) {
+	if matrix.Approx(pd.minSize.Y(), matrix.Float(h)) {
 		return
 	}
-	pd.minSize.SetY(h)
+	pd.minSize.SetY(matrix.Float(h))
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 func (p *Panel) SetMaxHeight(h float32) {
 	pd := p.PanelData()
-	if matrix.Approx(pd.maxSize.Y(), h) {
+	if matrix.Approx(pd.maxSize.Y(), matrix.Float(h)) {
 		return
 	}
-	pd.maxSize.SetY(h)
+	pd.maxSize.SetY(matrix.Float(h))
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 func (p *Panel) GetAspectRatio() float32 { return p.PanelData().aspectRatio }
@@ -450,7 +450,7 @@ func (p *Panel) onScroll() {
 		delta[matrix.Vy] *= -1.0
 	} else {
 		pd.offset = pd.scroll
-		delta.ScaleAssign(UIScrollSpeed)
+		delta.ScaleAssign(matrix.Float(UIScrollSpeed))
 	}
 	// If the panel can only scroll horizontally, use the Y scroll if there is no X
 	if pd.scrollDirection == PanelScrollDirectionHorizontal {
@@ -548,7 +548,7 @@ func legacyFlowChild(kid *engine.Entity) *UI {
 func (r *flowRow) add(areaWidth float32, index int, e *UI) bool {
 	eSize := e.Layout().PixelSize()
 	w := eSize.Width() + e.layout.margin.Horizontal()
-	if r.count > 0 && r.x+w > areaWidth {
+	if r.count > 0 && r.x+float32(w) > areaWidth {
 		return false
 	}
 	if r.count == 0 {
@@ -556,10 +556,10 @@ func (r *flowRow) add(areaWidth float32, index int, e *UI) bool {
 	}
 	r.end = index + 1
 	r.count++
-	r.maxMarginTop = max(r.maxMarginTop, e.layout.margin.Y())
-	r.maxMarginBottom = max(r.maxMarginBottom, e.layout.margin.W())
-	r.x += w
-	r.height = max(r.height, eSize.Height())
+	r.maxMarginTop = max(r.maxMarginTop, float32(e.layout.margin.Y()))
+	r.maxMarginBottom = max(r.maxMarginBottom, float32(e.layout.margin.W()))
+	r.x += float32(w)
+	r.height = max(r.height, float32(eSize.Height()))
 	return true
 }
 
@@ -577,11 +577,11 @@ func (r *flowRow) place(children []*engine.Entity, offsetX, offsetY float32) {
 		layout := e.Layout()
 		x := offsetX
 		if layout.Positioning() == PositioningRelative {
-			x += layout.InnerOffset().Left()
+			x += float32(layout.InnerOffset().Left())
 		}
-		x += layout.margin.X()
-		layout.SetRowLayoutOffset(matrix.Vec2{x, offsetY + r.maxMarginTop})
-		offsetX += layout.PixelSize().Width() + layout.margin.X() + layout.margin.Z()
+		x += float32(layout.margin.X())
+		layout.SetRowLayoutOffset(matrix.NewVec2(x, offsetY+r.maxMarginTop))
+		offsetX += float32(layout.PixelSize().Width() + layout.margin.X() + layout.margin.Z())
 	}
 }
 
@@ -656,12 +656,12 @@ func (p *Panel) usesNativeFlow() bool {
 
 func (pd *panelData) resolveScroll() {
 	if pd.requestScrollX.requested {
-		x := matrix.Clamp(pd.requestScrollX.to, 0, pd.maxScroll.X())
+		x := matrix.Clamp(pd.requestScrollX.to, 0, float32(pd.maxScroll.X()))
 		pd.scroll.SetX(x)
 		pd.requestScrollX.requested = false
 	}
 	if pd.requestScrollY.requested {
-		y := matrix.Clamp(-pd.requestScrollY.to, -pd.maxScroll.Y(), 0)
+		y := matrix.Clamp(-pd.requestScrollY.to, float32(-pd.maxScroll.Y()), 0)
 		pd.scroll.SetY(y)
 		pd.requestScrollY.requested = false
 	}
@@ -670,7 +670,7 @@ func (pd *panelData) resolveScroll() {
 // layoutFlowRows places in-flow children left to right, wrapping into rows
 // that fit areaWidth. It returns the content height (in maxSize.Y) and the
 // widest row.
-func (p *Panel) layoutFlowRows(offsetStart matrix.Vec2, areaWidth float32) (maxSize matrix.Vec2, maxRowsX float32) {
+func (p *Panel) layoutFlowRows(offsetStart matrix.Vec2, areaWidth float32) (maxSize matrix.Vec2, maxRowsX matrix.Float) {
 	x := offsetStart.X() + p.layout.padding.Left() + p.layout.border.Left()
 	top := p.layout.padding.Top() + p.layout.border.Top()
 	y := offsetStart.Y() + top
@@ -678,10 +678,10 @@ func (p *Panel) layoutFlowRows(offsetStart matrix.Vec2, areaWidth float32) (maxS
 	children := p.entity.Children
 	var row flowRow
 	closeRow := func() {
-		row.place(children, x, y)
-		y += row.Height()
-		maxSize[matrix.Vy] += row.Height()
-		maxRowsX = max(maxRowsX, row.x)
+		row.place(children, float32(x), float32(y))
+		y += matrix.Float(row.Height())
+		maxSize[matrix.Vy] += matrix.Float(row.Height())
+		maxRowsX = max(maxRowsX, matrix.Float(row.x))
 		row = flowRow{}
 	}
 	for i, kid := range children {
@@ -739,7 +739,7 @@ func (p *Panel) panelPostLayoutUpdate() {
 		maxSize = p.layoutHTMLChildren(offsetStart)
 		maxRowsX = maxSize.X()
 	} else {
-		maxSize, maxRowsX = p.layoutFlowRows(offsetStart, ps.X())
+		maxSize, maxRowsX = p.layoutFlowRows(offsetStart, float32(ps.X()))
 	}
 	bounds := matrix.Vec2{maxSize.X(), maxSize.Y()}
 	if p.FittingContent() {
@@ -752,12 +752,12 @@ func (p *Panel) panelPostLayoutUpdate() {
 			// Flex lines already include both container insets.
 			w, h = bounds.X(), bounds.Y()
 			if preferredColumnHeight > 0 {
-				h = preferredColumnHeight
+				h = matrix.Float(preferredColumnHeight)
 			}
 		}
 		intrinsicWidth := w
 		if blockWidth, ok := p.htmlAutoBlockWidth(); ok {
-			w = blockWidth
+			w = matrix.Float(blockWidth)
 		}
 		if pd.HasMinWidth() && w < pd.minSize.X() {
 			w = pd.minSize.X()
@@ -828,11 +828,11 @@ func (p *Panel) panelPostLayoutUpdate() {
 		}
 		switch pd.fitContent {
 		case ContentFitWidth:
-			p.layout.ScaleWidth(max(1, w))
+			p.layout.ScaleWidth(float32(max(1, w)))
 		case ContentFitHeight:
-			p.layout.ScaleHeight(max(1, h))
+			p.layout.ScaleHeight(float32(max(1, h)))
 		case ContentFitBoth:
-			p.layout.Scale(max(1, w), max(1, h))
+			p.layout.Scale(float32(max(1, w)), float32(max(1, h)))
 		}
 	} else {
 		bounds.SetX(maxRowsX)
@@ -1047,9 +1047,9 @@ func (p *Panel) ScrollToChild(child *UI) {
 	top := pps.Y()*0.5 - cps.Y()*0.5 - y
 	bottom := -(pps.Y()*0.5 - cps.Y()*0.5) - y
 	if top < 0 {
-		p.SetScrollY(p.ScrollY() + top)
+		p.SetScrollY(p.ScrollY() + float32(top))
 	} else if bottom >= 0 {
-		p.SetScrollY(p.ScrollY() + bottom)
+		p.SetScrollY(p.ScrollY() + float32(bottom))
 	}
 }
 
@@ -1277,7 +1277,7 @@ func (p *Panel) GridGap() matrix.Vec2 { return p.PanelData().gridGap }
 func (p *Panel) GridCellWidth() float32 {
 	pd := p.PanelData()
 	if !p.IsGrid() || pd.gridColumns <= 0 {
-		return p.layout.PixelSize().X()
+		return float32(p.layout.PixelSize().X())
 	}
 	ps := p.layout.PixelSize()
 	innerW := ps.X() - p.layout.padding.Horizontal() - p.layout.border.Horizontal()
@@ -1285,9 +1285,9 @@ func (p *Panel) GridCellWidth() float32 {
 	if gapX < 0 {
 		gapX = 0
 	}
-	colW := (innerW - float32(pd.gridColumns-1)*gapX) / float32(pd.gridColumns)
+	colW := float32(innerW-matrix.Float(pd.gridColumns-1)*gapX) / float32(pd.gridColumns)
 	if len(pd.gridTemplateColumns) == pd.gridColumns {
-		widths := p.computeGridColumnWidths(innerW, gapX)
+		widths := p.computeGridColumnWidths(float32(innerW), float32(gapX))
 		if len(widths) > 0 {
 			sum := float32(0)
 			for i := range widths {
@@ -1401,11 +1401,11 @@ func (p *Panel) SetGridAutoRows(height float32) {
 
 func (p *Panel) SetGridGap(x, y float32) {
 	pd := p.PanelData()
-	if matrix.Approx(pd.gridGap.X(), x) && matrix.Approx(pd.gridGap.Y(), y) {
+	if matrix.Approx(pd.gridGap.X(), matrix.Float(x)) && matrix.Approx(pd.gridGap.Y(), matrix.Float(y)) {
 		return
 	}
-	pd.gridGap.SetX(x)
-	pd.gridGap.SetY(y)
+	pd.gridGap.SetX(matrix.Float(x))
+	pd.gridGap.SetY(matrix.Float(y))
 	p.Base().SetDirty(DirtyTypeLayout)
 }
 
@@ -1512,43 +1512,43 @@ func flexItemSize(kui *UI) matrix.Vec2 {
 
 func flexMainSize(size matrix.Vec2, row bool) float32 {
 	if row {
-		return size.X()
+		return float32(size.X())
 	}
-	return size.Y()
+	return float32(size.Y())
 }
 
 func flexCrossSize(size matrix.Vec2, row bool) float32 {
 	if row {
-		return size.Y()
+		return float32(size.Y())
 	}
-	return size.X()
+	return float32(size.X())
 }
 
 func flexMainMargin(margin matrix.Vec4, row bool) float32 {
 	if row {
-		return margin.Horizontal()
+		return float32(margin.Horizontal())
 	}
-	return margin.Vertical()
+	return float32(margin.Vertical())
 }
 
 func flexCrossMargin(margin matrix.Vec4, row bool) float32 {
 	if row {
-		return margin.Vertical()
+		return float32(margin.Vertical())
 	}
-	return margin.Horizontal()
+	return float32(margin.Horizontal())
 }
 
 func flexSetMainSize(kui *UI, row bool, size float32) {
 	if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
 		s := kui.Layout().PixelSize()
 		if row {
-			s.SetX(max(1, size))
+			s.SetX(matrix.Float(max(1, size)))
 			kui.ToPanel().PanelData().cssAllocatedSize.SetX(s.X())
 		} else {
-			s.SetY(max(1, size))
+			s.SetY(matrix.Float(max(1, size)))
 			kui.ToPanel().PanelData().cssAllocatedSize.SetY(s.Y())
 		}
-		kui.Layout().Scale(s.X(), s.Y())
+		kui.Layout().Scale(float32(s.X()), float32(s.Y()))
 		return
 	}
 	if size < 1 {
@@ -1565,13 +1565,13 @@ func flexSetCrossSize(kui *UI, row bool, size float32) {
 	if !kui.IsType(ElementTypeLabel) && kui.ToPanel().CSSDisplay() != CSSDisplayLegacy {
 		s := kui.Layout().PixelSize()
 		if row {
-			s.SetY(max(1, size))
+			s.SetY(matrix.Float(max(1, size)))
 			kui.ToPanel().PanelData().cssAllocatedSize.SetY(s.Y())
 		} else {
-			s.SetX(max(1, size))
+			s.SetX(matrix.Float(max(1, size)))
 			kui.ToPanel().PanelData().cssAllocatedSize.SetX(s.X())
 		}
-		kui.Layout().Scale(s.X(), s.Y())
+		kui.Layout().Scale(float32(s.X()), float32(s.Y()))
 		return
 	}
 	if size < 1 {
@@ -1591,18 +1591,18 @@ func clampFlexItemSize(kui *UI, row bool, size float32) float32 {
 	p := kui.ToPanel()
 	pd := p.PanelData()
 	if row {
-		if pd.HasMinWidth() && size < pd.minSize.X() {
-			size = pd.minSize.X()
+		if pd.HasMinWidth() && matrix.Float(size) < pd.minSize.X() {
+			size = float32(pd.minSize.X())
 		}
-		if pd.HasMaxWidth() && size > pd.maxSize.X() {
-			size = pd.maxSize.X()
+		if pd.HasMaxWidth() && matrix.Float(size) > pd.maxSize.X() {
+			size = float32(pd.maxSize.X())
 		}
 	} else {
-		if pd.HasMinHeight() && size < pd.minSize.Y() {
-			size = pd.minSize.Y()
+		if pd.HasMinHeight() && matrix.Float(size) < pd.minSize.Y() {
+			size = float32(pd.minSize.Y())
 		}
-		if pd.HasMaxHeight() && size > pd.maxSize.Y() {
-			size = pd.maxSize.Y()
+		if pd.HasMaxHeight() && matrix.Float(size) > pd.maxSize.Y() {
+			size = float32(pd.maxSize.Y())
 		}
 	}
 	return size
@@ -1852,19 +1852,19 @@ func flexItemCrossOffset(lineCross, itemCross float32, margin matrix.Vec4, row b
 	switch align {
 	case FlexAlignEnd:
 		if row {
-			return lineCross - outerCross + margin.Top()
+			return lineCross - outerCross + float32(margin.Top())
 		}
-		return lineCross - outerCross + margin.Left()
+		return lineCross - outerCross + float32(margin.Left())
 	case FlexAlignCenter:
 		if row {
-			return (lineCross-outerCross)*0.5 + margin.Top()
+			return (lineCross-outerCross)*0.5 + float32(margin.Top())
 		}
-		return (lineCross-outerCross)*0.5 + margin.Left()
+		return (lineCross-outerCross)*0.5 + float32(margin.Left())
 	default:
 		if row {
-			return margin.Top()
+			return float32(margin.Top())
 		}
-		return margin.Left()
+		return float32(margin.Left())
 	}
 }
 
@@ -1902,7 +1902,7 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	}
 	scratch := flexScratches.get()
 	defer scratch.release()
-	items := p.collectFlexItems(scratch, pd, row, containerMain)
+	items := p.collectFlexItems(scratch, pd, row, float32(containerMain))
 	if len(items) == 0 {
 		return matrix.NewVec2(innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
 			innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), 0
@@ -1913,19 +1913,19 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	if intrinsicMain {
 		// An indefinite main axis is content-sized. Last frame's height
 		// or width must not shrink the children used to determine it.
-		containerMain = float32(len(items)-1) * gapMain
+		containerMain = matrix.Float(len(items)-1) * gapMain
 		for _, item := range items {
-			containerMain += item.baseMain + flexMainMargin(item.margin, row)
+			containerMain += matrix.Float(item.baseMain + flexMainMargin(item.margin, row))
 		}
 	}
-	lines := buildFlexLines(scratch, items, row, wrap, containerMain, gapMain)
+	lines := buildFlexLines(scratch, items, row, wrap, float32(containerMain), float32(gapMain))
 	var preferredHeight float32
 	for i := range lines {
-		baseMain := p.distributeFlexLine(&lines[i], row, containerMain, gapMain)
+		baseMain := p.distributeFlexLine(&lines[i], row, float32(containerMain), float32(gapMain))
 		// An auto-height column can itself be a flex item. Its parent needs
 		// the children's unflexed height even after allocating it a shorter box.
 		if !row && !wrap && pd.cssDisplay != CSSDisplayLegacy && p.FittingContentHeight() {
-			preferredHeight = baseMain + p.layout.padding.Vertical() + p.layout.border.Vertical()
+			preferredHeight = baseMain + float32(p.layout.padding.Vertical()) + float32(p.layout.border.Vertical())
 		}
 	}
 	if pd.flexWrap == FlexWrapWrapReverse {
@@ -1938,11 +1938,11 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		totalCross += lines[i].cross
 	}
 	if len(lines) > 1 {
-		totalCross += float32(len(lines)-1) * gapCross
+		totalCross += float32(len(lines)-1) * float32(gapCross)
 	}
 	fittingCrossContent := (row && p.FittingContentHeight()) || (!row && p.FittingContentWidth())
 	if fittingCrossContent {
-		containerCross = totalCross
+		containerCross = matrix.Float(totalCross)
 		if pd.cssDisplay != CSSDisplayLegacy {
 			// The parent may stretch an auto-sized item. Min/max sizes can
 			// also make the space for alignment differ from the natural lines.
@@ -1954,27 +1954,27 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			if used == 0 {
 				used = totalCross + insets
 			}
-			containerCross = max(0, clampFlexItemSize(p.Base(), !row, used)-insets)
+			containerCross = matrix.Float(max(0, clampFlexItemSize(p.Base(), !row, used)-insets))
 		}
 	}
-	extraCross := containerCross - totalCross
+	extraCross := containerCross - matrix.Float(totalCross)
 	if extraCross < 0 {
 		extraCross = 0
 	}
 	if !wrap && pd.cssDisplay != CSSDisplayLegacy {
 		// align-content only distributes multiple flex lines. A nowrap
 		// line occupies the full inner cross size, even if an item overflows.
-		lines[0].cross = containerCross
+		lines[0].cross = float32(containerCross)
 		extraCross = 0
 	}
 	if pd.flexAlignContent == FlexAlignContentStretch && len(lines) > 0 {
-		add := extraCross / float32(len(lines))
+		add := extraCross / matrix.Float(len(lines))
 		for i := range lines {
-			lines[i].cross += add
+			lines[i].cross += float32(add)
 		}
 		extraCross = 0
 	}
-	lineStart, lineExtraGap := flexAlignContentStart(extraCross, len(lines), pd.flexAlignContent)
+	lineStart, lineExtraGap := flexAlignContentStart(float32(extraCross), len(lines), pd.flexAlignContent)
 	maxMainUsed := float32(0)
 	maxCrossUsed := float32(0)
 	crossPos := lineStart
@@ -1984,7 +1984,7 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	}
 	for lineIdx := range lines {
 		line := &lines[lineIdx]
-		mainFree := containerMain - line.main
+		mainFree := containerMain - matrix.Float(line.main)
 		// Auto margins absorb remaining space after flexing, before
 		// justification. Only change the used margins for this layout pass.
 		if mainFree > 0 && pd.cssDisplay != CSSDisplayLegacy {
@@ -2000,15 +2000,15 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 				for _, item := range line.items {
 					for side := mainSide; side < 4; side += 2 {
 						if item.auto[side] {
-							item.margin[side] = mainFree / float32(count)
+							item.margin[side] = mainFree / matrix.Float(count)
 						}
 					}
 				}
-				line.main = containerMain
+				line.main = float32(containerMain)
 				mainFree = 0
 			}
 		}
-		mainStart, extraMainGap := flexDistributedStart(mainFree, len(line.items), pd.flexJustify)
+		mainStart, extraMainGap := flexDistributedStart(float32(mainFree), len(line.items), pd.flexJustify)
 		mainPos := mainStart
 		for itemIdx := range line.items {
 			item := line.items[itemIdx]
@@ -2024,7 +2024,7 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 					if item.auto[crossSide+2] {
 						space *= 0.5
 					}
-					item.margin[crossSide] = space
+					item.margin[crossSide] = matrix.Float(space)
 				}
 			}
 			stretch := align == FlexAlignStretch
@@ -2043,22 +2043,22 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			if reverse {
 				// Form lines in order-modified document order. Only the
 				// physical origin changes when main-start is right/bottom.
-				physicalMain = containerMain - mainPos - outerMain
+				physicalMain = float32(containerMain - matrix.Float(mainPos) - matrix.Float(outerMain))
 			}
 			if row {
-				x := startX + physicalMain + item.margin.Left()
-				y := startY + crossPos + crossOffset
+				x := startX + matrix.Float(physicalMain) + item.margin.Left()
+				y := startY + matrix.Float(crossPos) + matrix.Float(crossOffset)
 				item.ui.Layout().SetRowLayoutOffset(matrix.NewVec2(x, y))
 			} else {
-				x := startX + crossPos + crossOffset
-				y := startY + physicalMain + item.margin.Top()
+				x := startX + matrix.Float(crossPos) + matrix.Float(crossOffset)
+				y := startY + matrix.Float(physicalMain) + item.margin.Top()
 				item.ui.Layout().SetRowLayoutOffset(matrix.NewVec2(x, y))
 			}
-			mainPos += outerMain + gapMain + extraMainGap
+			mainPos += outerMain + float32(gapMain) + extraMainGap
 		}
 		maxMainUsed = max(maxMainUsed, line.main)
 		maxCrossUsed = max(maxCrossUsed, crossPos+line.cross)
-		crossPos += line.cross + gapCross + lineExtraGap
+		crossPos += line.cross + float32(gapCross) + lineExtraGap
 	}
 	if fittingCrossContent && pd.cssDisplay != CSSDisplayLegacy {
 		// Report the intrinsic contribution to the parent independently of
@@ -2066,11 +2066,11 @@ func (p *Panel) layoutFlexChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		maxCrossUsed = totalCross
 	}
 	if row {
-		return matrix.NewVec2(maxMainUsed+innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
-			maxCrossUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), 0
+		return matrix.NewVec2(maxMainUsed+float32(innerLeft+p.layout.padding.Right()+p.layout.border.Right()),
+			maxCrossUsed+float32(innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom())), 0
 	}
-	return matrix.NewVec2(maxCrossUsed+innerLeft+p.layout.padding.Right()+p.layout.border.Right(),
-		maxMainUsed+innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom()), preferredHeight
+	return matrix.NewVec2(maxCrossUsed+float32(innerLeft+p.layout.padding.Right()+p.layout.border.Right()),
+		maxMainUsed+float32(innerTop+p.layout.padding.Bottom()+p.layout.border.Bottom())), preferredHeight
 }
 
 // gridScratch is the reusable working memory for laying out one grid
@@ -2300,7 +2300,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		gapY = 0
 	}
 	if pd.gridAutoFillMin > 0 {
-		pd.gridColumns = max(1, min(4096, int((innerWidth+gapX)/(pd.gridAutoFillMin+gapX))))
+		pd.gridColumns = max(1, min(4096, int((innerWidth+gapX)/(matrix.Float(pd.gridAutoFillMin)+gapX))))
 	}
 	effectiveColumns := pd.gridColumns
 	for _, kid := range p.entity.Children {
@@ -2323,7 +2323,7 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	}
 	s := gridScratches.get()
 	defer s.release()
-	s.columns = p.gridColumnWidths(s.columns, innerWidth, gapX, effectiveColumns)
+	s.columns = p.gridColumnWidths(s.columns, float32(innerWidth), float32(gapX), effectiveColumns)
 	s.occupied.reset(effectiveColumns)
 	cursorRow := 0
 	cursorCol := 0
@@ -2394,11 +2394,11 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	})
 	for _, i := range s.spanning {
 		tracks := rowHeights[items[i].row : items[i].row+items[i].rowSpan]
-		have := gapY * float32(len(tracks)-1)
+		have := gapY * matrix.Float(len(tracks)-1)
 		for _, h := range tracks {
-			have += h
+			have += matrix.Float(h)
 		}
-		if missing := gridItemHeight(pd, items[i].ui) - have; missing > 0 {
+		if missing := gridItemHeight(pd, items[i].ui) - float32(have); missing > 0 {
 			share := missing / float32(len(tracks))
 			for t := range tracks {
 				tracks[t] += share
@@ -2407,8 +2407,8 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 	}
 	// Include the end grid line so spans can use a pair of offsets, also
 	// avoiding a walk over every preceding column for every item.
-	colOffsets := gridLineOffsets(s.columns, startX, gapX)
-	rowOffsets := gridLineOffsets(rowHeights, startY, gapY)
+	colOffsets := gridLineOffsets(s.columns, float32(startX), float32(gapX))
+	rowOffsets := gridLineOffsets(rowHeights, float32(startY), float32(gapY))
 	contentSize := matrix.Vec2{innerWidth, innerTop}
 	for i := range items {
 		kui := items[i].ui
@@ -2419,8 +2419,8 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 		if pd.cssDisplay != CSSDisplayLegacy && !kui.IsType(ElementTypeLabel) {
 			child := kui.ToPanel()
 			area := matrix.Vec2{
-				colOffsets[items[i].col+items[i].colSpan] - gapX - cellX,
-				rowOffsets[items[i].row+items[i].rowSpan] - gapY - cellY,
+				matrix.Float(colOffsets[items[i].col+items[i].colSpan] - float32(gapX) - cellX),
+				matrix.Float(rowOffsets[items[i].row+items[i].rowSpan] - float32(gapY) - cellY),
 			}
 			childData := child.PanelData()
 			if !matrix.Vec2ApproxTo(childData.cssAllocatedSize, area, fractionOfPixel) {
@@ -2429,19 +2429,19 @@ func (p *Panel) layoutGridChildren(pd *panelData, offsetStart matrix.Vec2, ps ma
 			}
 			used := child.cssUsedSize()
 			if used.X() > 0 {
-				kLayout.ScaleWidth(used.X())
+				kLayout.ScaleWidth(float32(used.X()))
 			}
 			if used.Y() > 0 {
-				kLayout.ScaleHeight(used.Y())
+				kLayout.ScaleHeight(float32(used.Y()))
 			}
 			kSize = kLayout.PixelSize()
 		}
-		x := cellX + margin.X() // left aligned like CSS start
-		itemY := cellY + margin.Y()
+		x := cellX + float32(margin.X()) // left aligned like CSS start
+		itemY := cellY + float32(margin.Y())
 		kLayout.SetRowLayoutOffset(matrix.NewVec2(x, itemY))
-		right := (x - startX) + kSize.X() + margin.Z()
+		right := matrix.Float(x) - startX + kSize.X() + margin.Z()
 		contentSize.SetX(max(contentSize.X(), right))
-		bottom := itemY - offsetStart.Y() + kSize.Y() + margin.W()
+		bottom := matrix.Float(itemY) - offsetStart.Y() + kSize.Y() + margin.W()
 		contentSize.SetY(max(contentSize.Y(), bottom))
 	}
 	contentSize.SetY(contentSize.Y() + p.layout.padding.Bottom() + p.layout.border.Bottom())
@@ -2469,10 +2469,10 @@ func (p *Panel) createScrollBar() *Panel {
 		cp := p.Base().Host().Window.Cursor.Position()
 		switch sb {
 		case pd.scrollBarX:
-			pd.scrollBarStart = sb.layout.offset.X()
+			pd.scrollBarStart = float32(sb.layout.offset.X())
 			pd.scrollBarDrag.SetX(cp.X())
 		case pd.scrollBarY:
-			pd.scrollBarStart = sb.layout.offset.Y()
+			pd.scrollBarStart = float32(sb.layout.offset.Y())
 			pd.scrollBarDrag.SetY(cp.Y())
 		}
 		// The panel ends the drag when the button comes up, wherever the
@@ -2520,39 +2520,39 @@ func (p *Panel) updateScrollBars() {
 			barW := max(1, panelW*(panelW/(panelW+maxX)))
 			if !matrix.Approx(pd.scrollBarDrag.X(), 0) && panelW > barW {
 				dx := p.Base().Host().Window.Cursor.Position().X() - pd.scrollBarDrag.X()
-				x := matrix.Clamp((pd.scrollBarStart+dx)/(panelW-barW), 0, 1) * maxX
+				x := matrix.Clamp((matrix.Float(pd.scrollBarStart)+dx)/(panelW-barW), 0, 1) * maxX
 				if x != pd.scroll.X() {
 					pd.scroll.SetX(x)
 					p.invalidateScroll()
 				}
 			}
 			offsetX := (pd.scroll.X() / maxX) * (panelW - barW)
-			pd.scrollBarX.layout.Scale(barW, 12)
-			p.positionScrollBar(pd.scrollBarX, offsetX, y)
+			pd.scrollBarX.layout.Scale(float32(barW), 12)
+			p.positionScrollBar(pd.scrollBarX, float32(offsetX), float32(y))
 			pd.scrollBarX.Base().Show()
 		} else {
 			pd.scrollBarX.Base().Hide()
 		}
 	}
 	if pd.scrollBarY != nil && (p.flags.hovering() || pd.cssViewport) {
-		x := panelW - max(scrollBarWidth, pd.scrollGutter)
+		x := panelW - matrix.Float(max(scrollBarWidth, pd.scrollGutter))
 		if pd.cssViewport {
-			x = panelW - pd.cssGutter + 2
+			x = panelW - matrix.Float(pd.cssGutter) + 2
 		}
 		maxY := pd.maxScroll.Y()
 		if maxY > 0 {
 			barH := max(1, panelH*(panelH/(panelH+maxY)))
 			if !matrix.Approx(pd.scrollBarDrag.Y(), 0) && panelH > barH {
 				dy := pd.scrollBarDrag.Y() - p.Base().Host().Window.Cursor.Position().Y()
-				y := -matrix.Clamp((pd.scrollBarStart+dy)/(panelH-barH), 0, 1) * maxY
+				y := -matrix.Clamp((matrix.Float(pd.scrollBarStart)+dy)/(panelH-barH), 0, 1) * maxY
 				if y != pd.scroll.Y() {
 					pd.scroll.SetY(y)
 					p.invalidateScroll()
 				}
 			}
 			offsetY := (-pd.scroll.Y() / maxY) * (panelH - barH)
-			pd.scrollBarY.layout.Scale(scrollThumbThickness, barH)
-			p.positionScrollBar(pd.scrollBarY, x, offsetY)
+			pd.scrollBarY.layout.Scale(scrollThumbThickness, float32(barH))
+			p.positionScrollBar(pd.scrollBarY, float32(x), float32(offsetY))
 			pd.scrollBarY.Base().Show()
 		} else {
 			pd.scrollBarY.Base().Hide()
@@ -2586,7 +2586,7 @@ func (p *Panel) BorderColor() [4]matrix.Color {
 
 func (p *Panel) OutlineOutset() float32 {
 	used := p.usedOutlineSize()
-	return max(0, used.X()+used.Y())
+	return float32(max(0, used.X()+used.Y()))
 }
 
 func (p *Panel) SetBorderRadius(topLeft, topRight, bottomRight, bottomLeft float32) {
@@ -2626,9 +2626,9 @@ func (p *Panel) SetBorderColor(left, top, right, bottom matrix.Color) {
 
 func (p *Panel) OutlineColor() matrix.Color { return p.shaderData.OutlineColor }
 
-func (p *Panel) OutlineWidth() float32 { return p.shaderData.OutlineSize.X() }
+func (p *Panel) OutlineWidth() float32 { return float32(p.shaderData.OutlineSize.X()) }
 
-func (p *Panel) OutlineOffset() float32 { return p.shaderData.OutlineSize.Y() }
+func (p *Panel) OutlineOffset() float32 { return float32(p.shaderData.OutlineSize.Y()) }
 
 func (p *Panel) SetOutline(width, offset float32, color matrix.Color) {
 	if width < 0 {
@@ -2745,7 +2745,7 @@ func gridItemHeight(pd *panelData, kui *UI) float32 {
 			height = preferred
 		}
 	}
-	return height + kLayout.Margin().Vertical()
+	return float32(height + kLayout.Margin().Vertical())
 }
 
 // gridLineOffsets turns track sizes into the offsets of their start lines in
@@ -2765,8 +2765,8 @@ func (p *Panel) usedOutlineSize() matrix.Vec2 {
 		if s := p.paintState(false); s != nil && s.autoOutline {
 			// The desktop focus indicator lies inside the control border. Keep
 			// the computed width and offset for longhands and restyling.
-			width := min(float32(2), size.X())
-			return matrix.Vec2{width, size.Y() - width}
+			width := min(float32(2), float32(size.X()))
+			return matrix.NewVec2(width, size.Y()-matrix.Float(width))
 		}
 	}
 	return size
@@ -2785,7 +2785,7 @@ func (p *Panel) SetCSSCornerRadius(corner BoxCorner, pixels, fractions matrix.Ve
 		p.shaderData.BorderRadius[corner] += fractions.X() * p.layout.PixelSize().X()
 		return
 	}
-	r := cornerRadius{pixels.Y() - pixels.X(), fractions}
+	r := cornerRadius{float32(pixels.Y() - pixels.X()), fractions}
 	if s.cornerRadii == nil {
 		if r == (cornerRadius{}) {
 			return
@@ -2799,7 +2799,7 @@ func resolveCSSRadii(rx matrix.Vec4, corners *[4]cornerRadius, borderBox, paintB
 	ry := rx
 	if corners != nil {
 		for i, r := range corners {
-			ry[i] = max(0, ry[i]+r.verticalExtra+r.fractions.Y()*borderBox.Y())
+			ry[i] = max(0, ry[i]+matrix.Float(r.verticalExtra)+r.fractions.Y()*borderBox.Y())
 			rx[i] = max(0, rx[i]+r.fractions.X()*borderBox.X())
 		}
 	}
@@ -2807,16 +2807,16 @@ func resolveCSSRadii(rx matrix.Vec4, corners *[4]cornerRadius, borderBox, paintB
 	// neighboring corners would overlap on the snapped paint box.
 	scale := float32(1)
 	if width := max(rx[0]+rx[1], rx[2]+rx[3]); width > paintBox.X() && width > 0 {
-		scale = paintBox.X() / width
+		scale = float32(paintBox.X() / width)
 	}
 	if height := max(ry[0]+ry[3], ry[1]+ry[2]); height > paintBox.Y() && height > 0 {
-		scale = min(scale, paintBox.Y()/height)
+		scale = min(scale, float32(paintBox.Y()/height))
 	}
-	return rx.Scale(scale), ry.Scale(scale)
+	return rx.Scale(matrix.Float(scale)), ry.Scale(matrix.Float(scale))
 }
 
 func (p *Panel) setCircularCorner(corner BoxCorner, radius float32) {
-	p.shaderData.BorderRadius[corner] = radius
+	p.shaderData.BorderRadius[corner] = matrix.Float(radius)
 	p.Base().paintChanged()
 	if s := p.paintState(false); s != nil && s.cornerRadii != nil {
 		s.cornerRadii[corner] = cornerRadius{}

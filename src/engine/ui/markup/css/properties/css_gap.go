@@ -8,6 +8,7 @@ package properties
 
 import (
 	"fmt"
+	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
@@ -24,18 +25,18 @@ func setGap(panel *ui.Panel, elm *document.Element, values style.Values, host *e
 	case "normal", "initial", "unset":
 	case "inherit":
 		if parent := elm.Parent.Value(); parent != nil && parent.UIPanel != nil {
-			gap = parent.UIPanel.GridGap()[axis]
+			gap = float32(parent.UIPanel.GridGap()[axis])
 		}
 	default:
-		n, err := values[0].ResolveLength(cssLengthContext(elm, host, panel.Base().Layout().ContentSize()[axis]))
+		n, err := values[0].ResolveLength(cssLengthContext(elm, host, float32(panel.Base().Layout().ContentSize()[axis])))
 		if err != nil {
 			return err
 		}
 		gap = max(0, n)
 	}
 	current := panel.GridGap()
-	current[axis] = gap
-	panel.SetGridGap(current.X(), current.Y())
+	current[axis] = matrix.Float(gap)
+	panel.SetGridGap(float32(current.X()), float32(current.Y()))
 	return nil
 }
 

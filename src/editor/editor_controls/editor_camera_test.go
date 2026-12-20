@@ -40,7 +40,7 @@ func TestEditorCameraOrthographicViewportResize(t *testing.T) {
 			pos, center, height := c.Position(), c.LookAt(), c.Height()
 			for _, size := range []matrix.Vec2{{400, 600}, {900, 300}, {1200, 600}} {
 				w, h := size.X(), size.Y()
-				e.SetViewportBounds(100, 50, w, h)
+				e.SetViewportBounds(100, 50, float32(w), float32(h))
 				if c.Height() != height || c.Position() != pos || c.LookAt() != center {
 					t.Fatalf("resizing to %v changed the camera pose or zoom", size)
 				}
@@ -274,13 +274,13 @@ func TestEditorCameraPanMovesFixedOrthographicCamera(t *testing.T) {
 			beforeLookAt := camera.LookAt()
 			beforeForward := camera.Forward()
 			beforeUp := camera.Up()
-			dx := (from.X() - to.X()) * camera.Width() / 800
-			dy := (from.Y() - to.Y()) * camera.Height() / 600
+			dx := (from.X() - to.X()) * matrix.Float(camera.Width()) / 800
+			dy := (from.Y() - to.Y()) * matrix.Float(camera.Height()) / 600
 			wantDelta := camera.Right().Scale(dx).Add(camera.Up().Scale(dy))
 
 			mouse := hid.NewMouse()
-			mouse.TeleportTo(from.X(), 600-from.Y(), 800, 600)
-			mouse.MoveTo(to.X(), 600-to.Y(), 800, 600)
+			mouse.TeleportTo(float32(from.X()), float32(600-from.Y()), 800, 600)
+			mouse.MoveTo(float32(to.X()), float32(600-to.Y()), 800, 600)
 			editorCamera.panFixedOrthographic(camera, &mouse, nil)
 
 			if !matrix.Vec3ApproxTo(camera.LookAt(), beforeLookAt.Add(wantDelta), 0.0001) {

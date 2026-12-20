@@ -34,7 +34,7 @@ func (c *EffectCache) Shadows(s []Shadow, w, h float32, b matrix.Vec4, inset boo
 		}
 		hash.Write(data[:len(values)*4])
 	}
-	write(w, h, b[0], b[1], b[2], b[3])
+	write(w, h, float32(b[0]), float32(b[1]), float32(b[2]), float32(b[3]))
 	if inset {
 		hash.Write([]byte{1})
 	} else {

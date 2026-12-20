@@ -60,7 +60,7 @@ func (p *Panel) queueListMarker(man *Manager, s *paintState) {
 	e := &s.marker
 	diameter := listMarkerDiameter(s, shape)
 	fg := p.ForegroundColor()
-	cacheKey := matrix.Vec2{float32(diameter), 0}
+	cacheKey := matrix.NewVec2(diameter, 0)
 	switch shape {
 	case "circle":
 		cacheKey[1] = 1
@@ -104,7 +104,7 @@ func (p *Panel) queueListMarker(man *Manager, s *paintState) {
 		y += int(p.layout.padding.Top() + p.layout.border.Top())
 	}
 	if shape == "disclosure-open" || shape == "disclosure-closed" {
-		y = int(matrix.Round(p.layout.padding.Top()+p.layout.border.Top()+s.lineHeight-s.descent)) - diameter
+		y = int(matrix.Round(p.layout.padding.Top()+p.layout.border.Top()+matrix.Float(s.lineHeight)-matrix.Float(s.descent))) - diameter
 	}
 	e.bounds = image.Rect(x, y, x+diameter, y+diameter)
 	p.queuePaintEffect(man, e)

@@ -64,15 +64,15 @@ func (b *ProgressBar) onLayoutUpdating() {
 	wh := b.Base().layout.ContentSize()
 	fg := &data.fgPanel.layout
 	if data.track == nil && !b.Base().ToPanel().UsesCSSPaint() {
-		fg.Scale(max(.001, wh.Width()*data.value+1), wh.Height())
+		fg.Scale(float32(max(.001, wh.Width()*matrix.Float(data.value)+1)), float32(wh.Height()))
 		return
 	}
 	if data.track != nil {
-		data.track.layout.Scale(max(.001, wh.X()), max(.001, wh.Y()))
-		data.track.layout.SetOffset(b.layout.Padding().Left(), b.layout.Padding().Top())
+		data.track.layout.Scale(float32(max(.001, wh.X())), float32(max(.001, wh.Y())))
+		data.track.layout.SetOffset(float32(b.layout.Padding().Left()), float32(b.layout.Padding().Top()))
 	}
-	fg.SetOffset(b.layout.Padding().Left(), b.layout.Padding().Top())
-	fg.Scale(max(.001, wh.Width()*data.value), max(.001, wh.Height()))
+	fg.SetOffset(float32(b.layout.Padding().Left()), float32(b.layout.Padding().Top()))
+	fg.Scale(float32(max(.001, wh.Width()*matrix.Float(data.value))), float32(max(.001, wh.Height())))
 	data.fgPanel.Base().SetCSSDisplayVisible(data.value > 0)
 }
 
@@ -93,7 +93,7 @@ func (b *ProgressBar) CSSParts() (track, fill *Panel) {
 
 func (b *ProgressBar) SetValue(value float32) {
 	data := b.data()
-	data.value = matrix.Clamp(value, 0, 1)
+	data.value = float32(matrix.Clamp(value, 0, 1))
 	b.onLayoutUpdating()
 }
 

@@ -141,8 +141,8 @@ func TestDeformMotionUpload(t *testing.T) {
 			t.Fatalf("incorrect model flag or position offset for draw %d", i)
 		}
 	}
-	for i, want := range []matrix.Vec4{{1, 2, 3, 1}, {4, 0, 0, 1}, {5, 0, 0, 1}} {
-		if *(*matrix.Vec4)(unsafe.Pointer(&dst[base+i*16])) != want {
+	for i, want := range [][4]float32{{1, 2, 3, 1}, {4, 0, 0, 1}, {5, 0, 0, 1}} {
+		if *(*[4]float32)(unsafe.Pointer(&dst[base+i*16])) != want {
 			t.Fatalf("incorrect homogeneous position %d", i)
 		}
 	}

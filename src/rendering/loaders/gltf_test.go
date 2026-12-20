@@ -130,7 +130,7 @@ func TestGLTFAccessorsAndPrimitiveData(t *testing.T) {
 	if got, want := res.Meshes[1].Verts[2].UV0, (matrix.Vec2{11, 42.75}); got != want {
 		t.Fatalf("tiled UV = %#v, want %#v", got, want)
 	}
-	if got, want := res.Meshes[1].Verts[2].MorphTarget, (matrix.Vec3{0.3, 0.4, 0.5}); got != want {
+	if got, want := res.Meshes[1].Verts[2].MorphTarget, matrix.NewVec3(float32(0.3), float32(0.4), float32(0.5)); got != want {
 		t.Fatalf("morph target = %#v, want %#v", got, want)
 	}
 	if got, want := res.Meshes[0].Textures["baseColor"], "embedded_0_baseColor"; got != want {
@@ -195,7 +195,7 @@ func TestGLTFNormalizedUnsignedByteVertexColors(t *testing.T) {
 		t.Fatalf("GLTF returned error: %v", err)
 	}
 	got := result.Meshes[0].Verts[0].Color
-	want := matrix.NewColor(1, matrix.Float(128)/255, 0, matrix.Float(64)/255)
+	want := matrix.NewColor(1, float32(128)/255, 0, float32(64)/255)
 	for i := range 4 {
 		if !matrix.ApproxTo(got[i], want[i], matrix.Roughly) {
 			t.Fatalf("normalized color = %v, want %v", got, want)

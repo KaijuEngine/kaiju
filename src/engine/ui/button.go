@@ -53,7 +53,7 @@ func (b *Button) Init(texture *rendering.Texture, text string) {
 	p.SetColor(matrix.ColorWhite())
 	b.setupEvents()
 	ps := p.layout.PixelSize()
-	p.layout.Scale(ps.Width(), ps.Height()+1)
+	p.layout.Scale(float32(ps.Width()), float32(ps.Height()+1))
 
 	// Create the label for the button
 	lbl := b.man.Value().Add().ToLabel()

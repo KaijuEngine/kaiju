@@ -67,9 +67,10 @@ type globalUniformBufferSet struct {
 }
 
 type viewUniforms struct {
-	mapped  [maxFramesInFlight]unsafe.Pointer
-	buffers [maxFramesInFlight]gpu_types.Buffer
-	memory  [maxFramesInFlight]gpu_types.DeviceMemory
+	deviceMapped [maxFramesInFlight]unsafe.Pointer
+	mapped       [maxFramesInFlight]unsafe.Pointer
+	buffers      [maxFramesInFlight]gpu_types.Buffer
+	memory       [maxFramesInFlight]gpu_types.DeviceMemory
 }
 
 func (g *GPUDevice) QueueCompute(buffer *ComputeShaderBuffer) {
@@ -225,9 +226,9 @@ func (g *GPUDevice) createGlobalUniformBufferSet() (*globalUniformBufferSet, err
 func (g *GPUDevice) allocateViewUniforms(state *viewUniforms) error {
 	// The editor composite reads a 64-byte extension. The regular scene
 	// shaders and the game upload only the original GlobalShaderData prefix.
-	bufferSize := unsafe.Sizeof(GlobalShaderData{})
+	bufferSize := globalUniformBytes
 	if build.Editor {
-		bufferSize = unsafe.Sizeof(viewportShaderData{})
+		bufferSize = viewportUniformBytes
 	}
 	for i := range g.LogicalDevice.SwapChain.Images {
 		b, m, err := g.CreateBuffer(bufferSize, gpu_types.BufferUsageUniformBufferBit|gpu_types.BufferUsageStorageBufferBit,
@@ -242,6 +243,7 @@ func (g *GPUDevice) allocateViewUniforms(state *viewUniforms) error {
 			g.destroyViewUniforms(state)
 			return err
 		}
+		state.stageUniforms(i)
 	}
 	return nil
 }
@@ -293,6 +295,7 @@ func (g *GPUDevice) destroyViewUniforms(state *viewUniforms) {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
 			state.mapped[i] = nil
+			state.deviceMapped[i] = nil
 		}
 		if state.buffers[i].IsValid() {
 			g.DestroyBuffer(state.buffers[i])
@@ -332,6 +335,7 @@ func (g *GPUDevice) retireViewUniforms(state *viewUniforms) {
 		if state.mapped[i] != nil {
 			g.UnmapMemory(state.memory[i])
 			state.mapped[i] = nil
+			state.deviceMapped[i] = nil
 		}
 		pd.buffers[i] = state.buffers[i]
 		pd.memories[i] = state.memory[i]
@@ -476,7 +480,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		state.lights.sunOverride = profile.Sun()
 	}
 	lights = view.Options.localLights(lights)
-	state.lights.atmosphere.prepare(profile, runtime, lights, &state.lights.sunOverride)
+	state.lights.atmosphere.prepare(profile, matrix.Float(runtime), lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
 	if view.Options.OverrideShaderTime {
@@ -551,7 +555,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		}
 		uniforms := display.uniforms
 		if bg := view.Options.WorldBackground; bg[3] > 0 && uniforms.Background[3] >= 0 {
-			copy(uniforms.Background[:3], bg[:3])
+			for i := range 3 {
+				uniforms.Background[i] = matrix.Float(bg[i])
+			}
 		}
 		background = uniforms.Background
 		(*viewportShaderData)(state.mapped[frame]).display = uniforms

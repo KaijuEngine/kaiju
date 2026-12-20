@@ -70,7 +70,7 @@ func (s Skylight) Validate() error {
 		v, lo, hi float32
 	}{
 		{"distance", s.Distance, 2, 128}, {"intensity", s.Intensity, 0, 16}, {"strength", s.Strength, 0, 1}, {"indoor", s.Indoor, 0, 2}, {"outdoor", s.Outdoor, 0, 2}, {"transmission", s.Transmission, 0, 1}, {"screenRadius", s.ScreenRadius, 0, 10}, {"screenStrength", s.ScreenStrength, 0, 2},
-		{"red", s.Color[0], 0, 4}, {"green", s.Color[1], 0, 4}, {"blue", s.Color[2], 0, 4},
+		{"red", float32(s.Color[0]), 0, 4}, {"green", float32(s.Color[1]), 0, 4}, {"blue", float32(s.Color[2]), 0, 4},
 	} {
 		if !(x.v >= x.lo && x.v <= x.hi) {
 			return fmt.Errorf("%s must be %g to %g", x.key, x.lo, x.hi)
@@ -136,8 +136,10 @@ func (s Skylight) Grid(center matrix.Vec3, level int) Grid {
 	}
 	g := Grid{N: s.Resolution, Cell: cell}
 	for i, v := range center {
-		g.Origin[i] = (float32(math.Floor(float64(v/cell/4+.5)))*4 - float32(g.N)/2) * cell
+		g.Origin[i] = (matrix.Float(math.Floor(float64(v/matrix.Float(cell)/4+.5)))*4 - matrix.Float(g.N)/2) * matrix.Float(cell)
 	}
 	return g
 }
-func (g Grid) End() matrix.Vec3 { return g.Origin.Add(matrix.Vec3One().Scale(g.Cell * float32(g.N))) }
+func (g Grid) End() matrix.Vec3 {
+	return g.Origin.Add(matrix.Vec3One().Scale(matrix.Float(g.Cell) * matrix.Float(g.N)))
+}

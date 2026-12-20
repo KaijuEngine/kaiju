@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"kaijuengine.com/build"
-	"kaijuengine.com/matrix"
 )
 
 func TestMaterialSlotReplacement(t *testing.T) {
@@ -78,8 +77,8 @@ func TestMaterialReplacementQueue(t *testing.T) {
 	if first.Size() == before || first.Size() != second.Size() || mat.Shader != next.Shader || first.IsDestroyed() {
 		t.Fatal("invalid surface migration")
 	}
-	expectParameter(t, first, "charge", matrix.Float(.65))
-	expectParameter(t, second, "charge", matrix.Float(.5))
+	expectParameter(t, first, "charge", float32(.65))
+	expectParameter(t, second, "charge", float32(.5))
 	pass, ok := queue.findRenderPassGroup(next.renderPass)
 	if !ok || len(pass.draws) != 1 || len(pass.draws[0].instanceGroups) != 2 {
 		t.Fatal("did not preserve skip shadows")

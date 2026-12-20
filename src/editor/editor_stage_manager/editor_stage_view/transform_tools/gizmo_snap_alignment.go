@@ -27,7 +27,7 @@ func (s *gizmoSnap) align(f *gizmoFrame, proposed matrix.Vec3) (matrix.Vec3, mat
 	// Resolve the local mesh feature once for all constrained components.
 	// Require proximity in 3D so a distant backdrop never pulls the pivot.
 	var feature snapGuide
-	if _, tri, hit := s.cast(f.ray(f.project(proposed)), f.cam.FarPlane(), false); hit != nil {
+	if _, tri, hit := s.cast(f.ray(f.project(proposed)), matrix.Float(f.cam.FarPlane()), false); hit != nil {
 		best := snapPreviewPixels * f.unit
 		for _, p := range tri {
 			if d := proposed.Distance(p); d < best {

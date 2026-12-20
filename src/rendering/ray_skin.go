@@ -19,10 +19,10 @@ type rayPose struct {
 	used     bool
 }
 
-// Compare the exact bytes sent to the GPU. A paused skeleton otherwise
+// Compare the CPU pose before packing it. A paused skeleton otherwise
 // requires sixteen floating-point comparisons for every joint every frame.
 func rayPaletteBytes(world []matrix.Mat4) []byte {
-	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(world))), len(world)*mat4Size)
+	return unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(world))), len(world)*int(unsafe.Sizeof(matrix.Mat4{})))
 }
 
 func (s *rayScene) capturePose(skin *SkinnedShaderDataHeader) *rayPose {
@@ -96,11 +96,11 @@ func (s *rayAccel) prepareSkin(g *GPUDevice, f *rayFrame) error {
 	}
 	// A zero-length palette is valid. Invalid joints use the identity,
 	// including the case where no bones have been bound yet.
-	const stride = vk.DeviceSize(unsafe.Sizeof(matrix.Mat4{}))
+	const stride = vk.DeviceSize(mat4Size)
 	if err := f.palette.ensure(g, vk.DeviceSize(max(1, joints))*stride, rayScratchUsage, true); err != nil {
 		return err
 	}
-	dst := unsafe.Slice((*matrix.Mat4)(f.palette.mapped), joints)
+	dst := unsafe.Slice((*gpuMat4)(f.palette.mapped), joints)
 	offset := 0
 	for i := range s.pending {
 		b := &s.pending[i]
@@ -110,9 +110,9 @@ func (s *rayAccel) prepareSkin(g *GPUDevice, f *rayFrame) error {
 		b.push = raySkinPush{
 			vertices: f.staging.address, palette: f.palette.address + uint64(offset)*uint64(stride),
 			count: b.mesh.vertexCount, stride: uint32(rayVertexSize / 4),
-			ids: uint32(unsafe.Offsetof(Vertex{}.JointIds) / 4), paletteSize: uint32(len(b.pose.world)),
+			ids: uint32(unsafe.Offsetof(gpuVertex{}.JointIds) / 4), paletteSize: uint32(len(b.pose.world)),
 		}
-		offset += copy(dst[offset:], b.pose.world)
+		offset += packMatrices(dst[offset:], b.pose.world)
 	}
 	return nil
 }

@@ -3,7 +3,6 @@ package rendering
 import (
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
@@ -197,7 +196,7 @@ func TestVFXPhaseReadback(t *testing.T) {
 	if out[1] != uint32(l.Capacity) {
 		t.Fatal("missing phase particles")
 	}
-	for _, b := range unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), s.Live) {
+	for _, b := range decodeVFXOutput(out, s.Live) {
 		op := s.Plan.Motion[0]
 		d := op.Axis.Scale(op.Gain * matrix.Cos(.5*op.Frequency+b.Phase*6.28318530718))
 		target := points[int(b.Phase*matrix.Float(len(points)))]

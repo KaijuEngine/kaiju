@@ -46,11 +46,11 @@ func (ShaderDataOcean) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataOcean{}.ShallowColor) +
 		unsafe.Sizeof(ShaderDataOcean{}.DeepColor) +
-		unsafe.Sizeof(ShaderDataOcean{}.WaveParams) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderDataOcean{}.Flags) +
 		unsafe.Sizeof(ShaderDataOcean{}.LightIds) +
-		unsafe.Sizeof(ShaderDataOcean{}.BrushCenterRadius) +
-		unsafe.Sizeof(ShaderDataOcean{}.BrushParams) +
+		unsafe.Sizeof([4]float32{}) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderDataOcean{}.BrushColor))
 }
 

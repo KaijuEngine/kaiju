@@ -259,11 +259,11 @@ func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_da
 	if data == nil {
 		return c
 	}
-	c.Width = cameraPreviewFieldFloat(data, "Width", 0)
-	c.Height = cameraPreviewFieldFloat(data, "Height", 0)
-	c.FOV = cameraPreviewFieldFloat(data, "FOV", 60)
-	c.NearPlane = cameraPreviewFieldFloat(data, "NearPlane", .01)
-	c.FarPlane = cameraPreviewFieldFloat(data, "FarPlane", 500)
+	c.Width = float32(cameraPreviewFieldFloat(data, "Width", 0))
+	c.Height = float32(cameraPreviewFieldFloat(data, "Height", 0))
+	c.FOV = float32(cameraPreviewFieldFloat(data, "FOV", 60))
+	c.NearPlane = float32(cameraPreviewFieldFloat(data, "NearPlane", .01))
+	c.FarPlane = float32(cameraPreviewFieldFloat(data, "FarPlane", 500))
 	c.Type = engine_entity_data_camera.CameraType(cameraPreviewFieldInt(data, "Type", 0))
 	c.FitViewport, _ = data.FieldValueByName("FitViewport").(bool)
 	return c

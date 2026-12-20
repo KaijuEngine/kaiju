@@ -130,7 +130,7 @@ func setupStudioReplay(h *engine.Host, cam *cameras.StandardCamera, r *studioRep
 	if f.Width < 64 || f.Height < 64 || f.Width > 4096 || f.Height > 4096 || (r.Diagnostic != nil && f.Width*f.Height > 4200000) {
 		return errors.New("invalid probe surface dimensions")
 	}
-	cam.SetProperties(f.FOV, f.Near, f.Far, float32(f.Width), float32(f.Height))
+	cam.SetProperties(float32(f.FOV), float32(f.Near), float32(f.Far), float32(f.Width), float32(f.Height))
 	cam.SetPositionAndLookAtWithUp(f.Eye, f.At, f.Up)
 	mesh, _, err := authoring.StudioMesh(h, f.Mesh)
 	if err != nil {

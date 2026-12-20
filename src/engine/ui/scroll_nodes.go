@@ -264,13 +264,13 @@ func paintBounds(model *matrix.Mat4, mesh *rendering.Mesh, scissor matrix.Vec4, 
 	c, e := local.Center, local.Extent
 	x := model[0]*c.X() + model[4]*c.Y() + model[8]*c.Z() + model[12]
 	y := model[1]*c.X() + model[5]*c.Y() + model[9]*c.Z() + model[13]
-	hx := matrix.Abs(model[0])*e.X() + matrix.Abs(model[4])*e.Y() + matrix.Abs(model[8])*e.Z() + outset
-	hy := matrix.Abs(model[1])*e.X() + matrix.Abs(model[5])*e.Y() + matrix.Abs(model[9])*e.Z() + outset
+	hx := matrix.Abs(model[0])*e.X() + matrix.Abs(model[4])*e.Y() + matrix.Abs(model[8])*e.Z() + matrix.Float(outset)
+	hy := matrix.Abs(model[1])*e.X() + matrix.Abs(model[5])*e.Y() + matrix.Abs(model[9])*e.Z() + matrix.Float(outset)
 	b := intersectClips(matrix.Vec4{x - hx, y - hy, x + hx, y + hy}, scissor)
-	b[0] -= paintBoundsMargin(b[0])
-	b[1] -= paintBoundsMargin(b[1])
-	b[2] += paintBoundsMargin(b[2])
-	b[3] += paintBoundsMargin(b[3])
+	b[0] -= matrix.Float(paintBoundsMargin(float32(b[0])))
+	b[1] -= matrix.Float(paintBoundsMargin(float32(b[1])))
+	b[2] += matrix.Float(paintBoundsMargin(float32(b[2])))
+	b[3] += matrix.Float(paintBoundsMargin(float32(b[3])))
 	for _, v := range b {
 		if !(matrix.Abs(v) <= matrix.FloatMax) { // NaN or infinite
 			return matrix.Vec4{}

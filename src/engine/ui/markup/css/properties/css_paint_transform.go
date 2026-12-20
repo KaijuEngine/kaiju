@@ -11,7 +11,7 @@ import (
 func applyIndividualTransform(component ui.TransformComponent, property string, panel *ui.Panel, e *document.Element, v style.Values, h *engine.Host) error {
 	values := v.TransformFunctions(property)
 	size := panel.Base().Layout().PixelSize()
-	t, err := values.Transform(cssLengthContext(e, h, 0), [2]float32(size))
+	t, err := values.Transform(cssLengthContext(e, h, 0), [2]float32{float32(size[0]), float32(size[1])})
 	if err != nil {
 		return err
 	}
@@ -30,7 +30,7 @@ func (Transform) Reset(panel *ui.Panel, _ *document.Element, _ *engine.Host) err
 func processPaintOrigin(panel *ui.Panel, values style.Values, ctx style.LengthContext) error {
 	origin, offset, err := values.TransformOriginComponents(ctx)
 	if err == nil {
-		panel.SetCSSOrigin(matrix.Vec2(origin), matrix.Vec2(offset))
+		panel.SetCSSOrigin(matrix.Vec2FromArray(origin), matrix.Vec2FromArray(offset))
 	}
 	return err
 }

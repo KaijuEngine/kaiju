@@ -5,6 +5,7 @@ import (
 	"slices"
 	"unsafe"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	vc "kaijuengine.com/rendering/vulkan_const"
@@ -112,9 +113,9 @@ func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 		}
 		m.patches = append(m.patches, rayVertexPatch{int(offset), first})
 	}
-	var joints []uint32
+	var joints []matrix.Mat4
 	if item.pose != nil && len(item.pose.world) > 0 {
-		joints = unsafe.Slice((*uint32)(unsafe.Pointer(&item.pose.world[0])), len(item.pose.world)*16)
+		joints = item.pose.world
 	}
 	var emissive uint32
 	if s.emissive != 0 {
@@ -129,8 +130,12 @@ func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 		uint32(data.vertices), uint32(data.vertices>>32), uint32(data.indices), uint32(data.indices>>32),
 		id.vertexCount, id.indexCount/3,
 		m.tile(s.material, 0), m.tile(s.material, 1), m.tile(s.material, 2), emissive,
-		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)/16), linearDiffuse)
-	m.records = append(m.records, joints...)
+		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)), linearDiffuse)
+	if len(joints) != 0 {
+		at := len(m.records)
+		m.records = slices.Grow(m.records, len(joints)*16)[:at+len(joints)*16]
+		copyStaticModels(m.records[at:], joints)
+	}
 	m.count++
 	return offset
 }
@@ -192,9 +197,9 @@ func (m *rayMaterials) snapshotVertices(g *GPUDevice, f *rayMaterialSlot) error 
 	if err := f.vertices.ensure(g, size, rayScratchUsage, true); err != nil {
 		return err
 	}
-	dst := unsafe.Slice((*Vertex)(f.vertices.mapped), m.vertexCount)
+	dst := unsafe.Slice((*gpuVertex)(f.vertices.mapped), m.vertexCount)
 	for data, first := range m.dynamic {
-		copy(dst[first:], data.dynamic)
+		copyGPUVertices(dst[first:], data.dynamic)
 	}
 	for _, p := range m.patches {
 		address := f.vertices.address + vk.DeviceAddress(vk.DeviceSize(p.first)*rayVertexSize)

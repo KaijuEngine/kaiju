@@ -39,16 +39,16 @@ func (f *gizmoFrame) setup(cam cameras.Camera, mode editor_controls.EditorCamera
 		return false
 	}
 	f.cam, f.size, f.pivot = cam, size, pivot
-	f.length = min(max(settings.Size, 60), 220)
-	f.width = min(max(settings.Thickness, 1), 8)
-	f.tolerance = min(max(settings.HitRadius, 4), 20)
-	f.opacity = min(max(settings.Opacity, 0.2), 1)
-	f.animation = min(max(settings.Animation, 0), 1)
+	f.length = matrix.Float(min(max(settings.Size, 60), 220))
+	f.width = matrix.Float(min(max(settings.Thickness, 1), 8))
+	f.tolerance = matrix.Float(min(max(settings.HitRadius, 4), 20))
+	f.opacity = matrix.Float(min(max(settings.Opacity, 0.2), 1))
+	f.animation = matrix.Float(min(max(settings.Animation, 0), 1))
 	f.scale = matrix.Vec3One()
 	depth := matrix.Float(1)
 	if !cam.IsOrthographic() {
 		depth = -matrix.Mat4MultiplyVec4(cam.View(), pivot.AsVec4()).Z()
-		if depth <= cam.NearPlane() {
+		if depth <= matrix.Float(cam.NearPlane()) {
 			return false
 		}
 	}

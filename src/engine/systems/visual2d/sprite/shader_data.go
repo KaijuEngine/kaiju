@@ -21,6 +21,6 @@ type ShaderData struct {
 
 func (ShaderData) Size() int {
 	return int(rendering.ShaderBaseDataSize +
-		unsafe.Sizeof(ShaderData{}.UVs) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderData{}.FgColor))
 }

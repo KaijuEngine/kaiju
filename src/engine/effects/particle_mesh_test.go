@@ -96,7 +96,7 @@ func TestParticleMeshFitsSpriteBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, v := range verts {
-		if !matrix.Approx(v.Position.Length(), .5) || v.Normal != (matrix.Vec3{0, 0, 1}) {
+		if !matrix.ApproxTo(v.Position.Length(), .5, matrix.FloatEpsilon) || v.Normal != (matrix.Vec3{0, 0, 1}) {
 			t.Fatalf("vertex %d: position %v normal %v", i, v.Position, v.Normal)
 		}
 	}

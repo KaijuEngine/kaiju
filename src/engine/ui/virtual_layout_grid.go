@@ -67,24 +67,24 @@ func (l *FixedGridLayout) ContentSize(viewport matrix.Vec2) matrix.Vec2 {
 	if l.count <= 0 {
 		return matrix.Vec2{}
 	}
-	cols := l.columns(viewport.X())
-	rows := l.rows(viewport.X())
-	return matrix.Vec2{
-		float32(cols)*l.cellW + float32(cols-1)*l.gapX,
-		float32(rows)*l.cellH + float32(rows-1)*l.gapY,
-	}
+	cols := l.columns(float32(viewport.X()))
+	rows := l.rows(float32(viewport.X()))
+	return matrix.NewVec2(
+		float32(cols)*l.cellW+float32(cols-1)*l.gapX,
+		float32(rows)*l.cellH+float32(rows-1)*l.gapY,
+	)
 }
 
 func (l *FixedGridLayout) VisibleAt(scroll, viewport matrix.Vec2, overscan int, visit VirtualVisitor) {
 	if l.count <= 0 || l.cellH <= 0 {
 		return
 	}
-	cols := l.columns(viewport.X())
+	cols := l.columns(float32(viewport.X()))
 	stride := l.cellH + l.gapY
 	// The window is the rows containing the viewport's top and bottom edges,
 	// inclusive (the same boundary convention as virtualWindow).
-	firstRow := int(scroll.Y() / stride)
-	lastRow := int((scroll.Y() + viewport.Y()) / stride)
+	firstRow := int(scroll.Y() / matrix.Float(stride))
+	lastRow := int((scroll.Y() + viewport.Y()) / matrix.Float(stride))
 	// Overscan is expressed in items by the VirtualList contract; expand the
 	// window by that many whole cells, rounded up to rows.
 	if overscan > 0 {
@@ -95,7 +95,7 @@ func (l *FixedGridLayout) VisibleAt(scroll, viewport matrix.Vec2, overscan int, 
 	if firstRow < 0 {
 		firstRow = 0
 	}
-	if rows := l.rows(viewport.X()); lastRow >= rows {
+	if rows := l.rows(float32(viewport.X())); lastRow >= rows {
 		lastRow = rows - 1
 	}
 	for row := firstRow; row <= lastRow; row++ {
@@ -111,7 +111,7 @@ func (l *FixedGridLayout) VisibleAt(scroll, viewport matrix.Vec2, overscan int, 
 }
 
 func (l *FixedGridLayout) RectOf(index int, viewport matrix.Vec2) VirtualRect {
-	cols := l.columns(viewport.X())
+	cols := l.columns(float32(viewport.X()))
 	return VirtualRect{
 		X: float32(index%cols) * (l.cellW + l.gapX),
 		Y: float32(index/cols) * (l.cellH + l.gapY),

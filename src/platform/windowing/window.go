@@ -877,7 +877,7 @@ func (w *Window) processMouseScrollEvent(evt *MouseScrollWindowEvent) {
 	}
 	defer tracing.NewRegion("Window.processMouseScrollEvent").End()
 	s := w.Mouse.Scroll()
-	w.Mouse.SetScroll(s.X()+float32(evt.deltaX), s.Y()+float32(evt.deltaY))
+	w.Mouse.SetScroll(float32(s.X())+float32(evt.deltaX), float32(s.Y())+float32(evt.deltaY))
 }
 
 func (w *Window) processKeyboardButtonEvent(evt *KeyboardButtonWindowEvent) {

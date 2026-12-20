@@ -3,6 +3,7 @@ package rendering
 import (
 	"bytes"
 	"encoding/binary"
+	"reflect"
 	"slices"
 	"unsafe"
 
@@ -160,12 +161,14 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 
 // Set 0 binding 4 starts with previous VP and camera/time. Each draw
 // indexes two uvec4 headers by gl_InstanceIndex before the packed records.
+var motionLightsPlan = newGPUPackPlan(reflect.TypeFor[[MaxLocalLights]GPULightInfo]())
+
 const shaderMotionPrefix = mat4Size + jointHeaderSize
 
 func (m *shaderMotionFrame) uploadSize(limit uint32) int {
 	size := uint64(shaderMotionPrefix) + uint64(len(m.draws))*2*jointHeaderSize
 	if m.uploadLights {
-		size += uint64(unsafe.Sizeof(m.lights[0]))
+		size += uint64(motionLightsPlan.size)
 	}
 	for i := range m.draws {
 		d := &m.draws[i]
@@ -178,8 +181,10 @@ func (m *shaderMotionFrame) uploadSize(limit uint32) int {
 }
 
 func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
-	*(*matrix.Mat4)(unsafe.Pointer(&dst[0])) = previousVP
-	*(*matrix.Vec4)(unsafe.Pointer(&dst[mat4Size])) = m.previous.camera
+	*(*gpuMat4)(unsafe.Pointer(&dst[0])) = packMat4(previousVP)
+	for i, x := range m.previous.camera {
+		(*[4]float32)(unsafe.Pointer(&dst[mat4Size]))[i] = float32(x)
+	}
 	at := shaderMotionPrefix + len(m.draws)*2*jointHeaderSize
 	write := func(data []byte) uint32 {
 		if len(data) == 0 {
@@ -192,7 +197,9 @@ func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
 	var lightOffset uint32
 	if m.uploadLights {
 		lights := &m.lights[m.previous.lightSlot]
-		lightOffset = write(unsafe.Slice((*byte)(unsafe.Pointer(lights)), int(unsafe.Sizeof(*lights))))
+		lightOffset = uint32(at / jointHeaderSize)
+		motionLightsPlan.pack(unsafe.Pointer(&dst[at]), unsafe.Pointer(lights))
+		at += motionLightsPlan.size
 	}
 	for i := range m.draws {
 		d := &m.draws[i]

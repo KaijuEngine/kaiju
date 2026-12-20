@@ -81,7 +81,7 @@ func checkBakedFormats(host *engine.Host) {
 				}
 				got := g.TextureReadPixel(s.texture, width-1, height-1)
 				for i, x := range s.expected {
-					if got[i] != matrix.Float(x) {
+					if got[i] != x {
 						panic(fmt.Sprintf("%s got %v expected %v", s.format, got, s.expected))
 					}
 				}

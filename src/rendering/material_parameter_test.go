@@ -212,19 +212,19 @@ func TestMaterialSkinnedRecord(t *testing.T) {
 	}
 	h := d.SkinningHeader()
 	h.CreateBones([]int32{7})
-	joints := unsafe.Slice((*matrix.Mat4)(d.BoundDataPointer()), 1)
-	if joints[0] != matrix.Mat4Identity() {
+	joints := func() []gpuMat4 { return unsafe.Slice((*gpuMat4)(d.BoundDataPointer()), 1) }
+	if joints()[0] != packMat4(matrix.Mat4Identity()) {
 		t.Fatal("uninitialized skin should render at rest")
 	}
 	bone := h.FindBone(7)
 	bone.Transform.SetupRawTransform()
 	bone.Transform.SetPosition(matrix.Vec3{1, 2, 3})
 	bone.Skin = matrix.Mat4Identity()
-	if !d.UpdateBoundData() || joints[0] != bone.Transform.WorldMatrix() {
+	if !d.UpdateBoundData() || joints()[0] != packMat4(bone.Transform.WorldMatrix()) {
 		t.Fatal("joint pose was not uploaded")
 	}
 	copy := ReflectDuplicateDrawInstance(d).(*PropertyDrawInstance)
-	if copy.BoundDataPointer() == d.BoundDataPointer() || !slices.Equal(copy.SkinningHeader().jointTransforms, joints) || d.NewChild().SkinningHeader() == h {
+	if copy.BoundDataPointer() == d.BoundDataPointer() || !slices.Equal(copy.SkinningHeader().jointTransforms, h.jointTransforms) || d.NewChild().SkinningHeader() == h {
 		t.Fatal("unexpectedly shared skeleton or lost pose")
 	}
 	ids := make([]int32, 513)
@@ -237,7 +237,7 @@ func TestMaterialSkinnedRecord(t *testing.T) {
 	last.Transform.SetPosition(matrix.Vec3{4, 5, 6})
 	last.Skin = matrix.Mat4Identity()
 	if !d.UpdateBoundData() || d.InstanceBoundDataSize() != len(ids)*mat4Size ||
-		unsafe.Slice((*matrix.Mat4)(d.BoundDataPointer()), len(ids))[512] != last.Transform.WorldMatrix() {
+		unsafe.Slice((*gpuMat4)(d.BoundDataPointer()), len(ids))[512] != packMat4(last.Transform.WorldMatrix()) {
 		t.Fatal("last joint pose missing from the GPU record")
 	}
 }

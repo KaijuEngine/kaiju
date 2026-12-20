@@ -184,7 +184,8 @@ func (w *Workspace) editSky() {
 	stage, platform := w.scope()
 	p := w.config.Resolve(stage, platform)
 	s := &p.Skylight
-	values := []*float32{&s.Intensity, &s.Strength, &s.Distance, &s.Indoor, &s.Outdoor, &s.Transmission, &s.Color[0], &s.Color[1], &s.Color[2], nil, &s.ScreenRadius, &s.ScreenStrength}
+	rgb := [3]float32{float32(s.Color[0]), float32(s.Color[1]), float32(s.Color[2])}
+	values := []*float32{&s.Intensity, &s.Strength, &s.Distance, &s.Indoor, &s.Outdoor, &s.Transmission, &rgb[0], &rgb[1], &rgb[2], nil, &s.ScreenRadius, &s.ScreenStrength}
 	for i, f := range skyNumbers {
 		text := w.el(f.ID).UI.ToInput().Text()
 		if f.ID == "skyInterval" {
@@ -203,6 +204,7 @@ func (w *Workspace) editSky() {
 		}
 		*values[i] = float32(x)
 	}
+	s.Color = matrix.Vec3FromArray(rgb)
 	s.Resolution, _ = strconv.Atoi(w.el("skyResolution").UI.ToSelect().Value())
 	s.Mode = w.el("skyMode").UI.ToSelect().Value()
 	s.Debug = w.el("skyDebug").UI.ToSelect().Value()
@@ -222,7 +224,7 @@ func (w *Workspace) refreshSky(s lighting.Skylight) {
 	w.el("skyMode").UI.ToSelect().PickOptionWithoutEvent(slices.Index(skyModes, s.Mode))
 	w.el("skyDebug").UI.ToSelect().PickOptionWithoutEvent(slices.Index(skyDebugModes, s.Debug))
 	w.el("skyResolution").UI.ToSelect().PickOptionWithoutEvent(s.Resolution/8 - 2)
-	for i, x := range []float32{s.Intensity, s.Strength, s.Distance, s.Indoor, s.Outdoor, s.Transmission, s.Color[0], s.Color[1], s.Color[2], float32(s.Interval), s.ScreenRadius, s.ScreenStrength} {
+	for i, x := range []float32{s.Intensity, s.Strength, s.Distance, s.Indoor, s.Outdoor, s.Transmission, float32(s.Color[0]), float32(s.Color[1]), float32(s.Color[2]), float32(s.Interval), s.ScreenRadius, s.ScreenStrength} {
 		w.el(skyNumbers[i].ID).UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(x), 'f', -1, 32))
 	}
 	msg := fmt.Sprintf("%d KiB per frame slot", s.SlotBytes()/1024)

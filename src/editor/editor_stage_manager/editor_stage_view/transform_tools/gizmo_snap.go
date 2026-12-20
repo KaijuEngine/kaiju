@@ -105,7 +105,7 @@ func (s *gizmoSnap) loadTargets() {
 
 func (s *gizmoSnap) overSelection(stage StageInterface, f *gizmoFrame) bool {
 	manager := stage.Manager()
-	_, e := RaycastStageSurface(manager, f.ray(f.cursor), f.cam.FarPlane())
+	_, e := RaycastStageSurface(manager, f.ray(f.cursor), matrix.Float(f.cam.FarPlane()))
 	return e != nil && inSnapSelection(e, manager)
 }
 
@@ -215,7 +215,7 @@ func (s *gizmoSnap) adjust(f *gizmoFrame, proposed matrix.Vec3, surface, pivotEd
 		return s.align(f, proposed)
 	}
 	ray := f.ray(f.cursor)
-	point, tri, hit := s.cast(ray, f.cam.FarPlane(), pivotEdit)
+	point, tri, hit := s.cast(ray, matrix.Float(f.cam.FarPlane()), pivotEdit)
 	if pivotEdit {
 		if target, label := s.pivotFeature(f, point, tri, hit != nil); label != "" {
 			s.guides[0] = snapGuide{label: label, from: s.pivot, to: target, snapped: true}
@@ -243,7 +243,7 @@ func (s *gizmoSnap) pivotFeature(f *gizmoFrame, point matrix.Vec3, tri [3]matrix
 	var target matrix.Vec3
 	offer := func(p matrix.Vec3, name string) {
 		z := p.Subtract(ray.Origin).Dot(ray.Direction)
-		if z < 0 || z > f.cam.FarPlane() {
+		if z < 0 || z > matrix.Float(f.cam.FarPlane()) {
 			return
 		}
 		d := f.project(p).Distance(f.cursor)

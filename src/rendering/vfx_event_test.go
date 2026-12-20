@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
@@ -24,7 +23,7 @@ func TestVFXEventReadback(t *testing.T) {
 		if out[1] != uint32(g.Live) || out[len(out)-1] != 0xfeedface {
 			t.Fatalf("drew %d, expected %d and guard intact", out[1], g.Live)
 		}
-		return unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), g.Live)
+		return decodeVFXOutput(out, g.Live)
 	}
 	for _, on := range []string{"birth", "death"} {
 		t.Run(on, func(t *testing.T) {
@@ -171,7 +170,7 @@ func checkVFXEventGraph(t *testing.T, stateful bool) {
 	if out[1] != uint32(len(want)) || out[len(out)-1] != 0xfeedface {
 		t.Fatalf("incorrect count %d or corrupted guard", out[1])
 	}
-	got := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), len(want))
+	got := decodeVFXOutput(out, len(want))
 	for _, expected := range want {
 		found := false
 		for j, actual := range got {

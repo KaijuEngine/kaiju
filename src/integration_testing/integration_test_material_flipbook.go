@@ -125,7 +125,7 @@ func testStudioFlipbook(h *engine.Host) {
 			play(false)
 		case 10:
 			p := element("properties").UIPanel
-			p.SetScrollY(max(0, p.MaxScroll().Y()-115*h.UIScale()))
+			p.SetScrollY(max(0, float32(p.MaxScroll().Y())-115*h.UIScale()))
 		case 11:
 			img, err := captureScreenshotImage(h)
 			check(err)

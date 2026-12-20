@@ -60,7 +60,7 @@ func (q uiQuery) snapshot(h *engine.Host) session.Args {
 				break
 			}
 			m := e.UI.PaintModel()
-			x, y := float32(h.Window.Width())*.5+m[12], float32(h.Window.Height())*.5-m[13]
+			x, y := float32(h.Window.Width())*.5+float32(m[12]), float32(h.Window.Height())*.5-float32(m[13])
 			controls = append(controls, session.Args{"asset": screen.Asset, "instance": screen.Instance, "path": path, "tag": e.Data, "focused": e.UI == doc.FocusedUI(), "active": e.UI.IsActive(), "disabled": e.UI.IsDisabled(), "x": x, "y": y})
 		}
 		if truncated {

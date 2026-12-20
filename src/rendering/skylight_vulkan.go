@@ -136,7 +136,7 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 		}
 	}
 	for level, grid := range slot.grids {
-		ubo.SkyGrids[level] = grid.Origin.AsVec4WithW(1 / grid.Cell)
+		ubo.SkyGrids[level] = grid.Origin.AsVec4WithW(1 / matrix.Float(grid.Cell))
 	}
 	debug := float32(0)
 	switch s.Debug {
@@ -147,10 +147,10 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 	case "occlusion":
 		debug = 3
 	}
-	ubo.SkyParams = matrix.Vec4{float32(s.Resolution), s.Strength, s.Indoor, s.Outdoor}
-	ubo.SkyTint = s.Color.Scale(s.Intensity).AsVec4WithW(debug)
-	ubo.SceneIndirect[0] = s.ScreenRadius
-	ubo.SceneIndirect[1] = s.ScreenStrength
+	ubo.SkyParams = matrix.NewVec4(float32(s.Resolution), s.Strength, s.Indoor, s.Outdoor)
+	ubo.SkyTint = s.Color.Scale(matrix.Float(s.Intensity)).AsVec4WithW(matrix.Float(debug))
+	ubo.SceneIndirect[0] = matrix.Float(s.ScreenRadius)
+	ubo.SceneIndirect[1] = matrix.Float(s.ScreenStrength)
 	v.mutex.Lock()
 	v.skyStats = stats
 	if t := g.timing.Load(); t != nil && t.active != nil {

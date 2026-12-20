@@ -19,8 +19,8 @@ func TestJungleShadowDiagonal(t *testing.T) {
 	cam.SetProperties(22.895193, .1, 1000, 1280, 720)
 	cam.SetShadowDistance(128)
 	proj := cam.LightFrustumCSMProjections()[0]
-	split := cam.CSMCascadeDistances()[0]
-	extent := matrix.Vec3{split / proj[0], split / proj[5], (split - cam.NearPlane()) / 2}
+	split := matrix.Float(cam.CSMCascadeDistances()[0])
+	extent := matrix.Vec3{split / proj[0], split / proj[5], (split - matrix.Float(cam.NearPlane())) / 2}
 	page := 2 * extent.Length() * 128 / (4096 - 128 - 4)
 	offset := jungleShadowDiagonal(sun, split)
 	light := matrix.Mat4LookAt(matrix.Vec3Zero(), sun, matrix.Vec3Up())

@@ -45,10 +45,10 @@ func TestFixedTableFirstRowSizesEachColumn(t *testing.T) {
 		for _, rowCells := range cells {
 			x := float32(0)
 			for j, cell := range rowCells {
-				if got := cell.layout.PixelSize().X(); !matrix.Approx(got, wantWidths[j]) {
+				if got := cell.layout.PixelSize().X(); !matrix.Approx(got, matrix.Float(wantWidths[j])) {
 					t.Fatalf("table %g, column %d width %g, want %g", tableWidth, j, got, wantWidths[j])
 				}
-				if got := cell.layout.CalcOffset().X(); !matrix.Approx(got, x) {
+				if got := cell.layout.CalcOffset().X(); !matrix.Approx(got, matrix.Float(x)) {
 					t.Fatalf("table %g, column %d x %g, want %g", tableWidth, j, got, x)
 				}
 				x += wantWidths[j] + 2
@@ -57,7 +57,7 @@ func TestFixedTableFirstRowSizesEachColumn(t *testing.T) {
 		if got := group.layout.CalcOffset(); !matrix.Vec2Approx(got, matrix.Vec2{2, 2}) {
 			t.Fatalf("row group starts at %v", got)
 		}
-		if got := group.layout.PixelSize(); !matrix.Vec2Approx(got, matrix.Vec2{tableWidth - 4, 42}) {
+		if got := group.layout.PixelSize(); !matrix.Vec2Approx(got, matrix.NewVec2(tableWidth-4, 42)) {
 			t.Fatalf("row group size %v includes outer border spacing", got)
 		}
 	}

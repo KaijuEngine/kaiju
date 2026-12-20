@@ -42,7 +42,7 @@ func (p *StagePhysics) QueryVisibility3D(scratch *box3d.RayCastScratch, view vis
 		delta := dir.Scale(view.Range)
 		hit := scratch.CastRayClosest(p.world, start, PhysicsVector(delta), filter)
 		if hit.Hit {
-			delta = delta.Scale(hit.Fraction)
+			delta = delta.Scale(matrix.Float(hit.Fraction))
 		}
 		dst[i] = view.Origin.Add(delta)
 	}

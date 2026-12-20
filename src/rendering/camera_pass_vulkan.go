@@ -167,7 +167,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	if c == nil || !c.sets[frame].IsValid() {
 		return
 	}
-	delta := u.Time - p.lastTime
+	delta := matrix.Float(u.Time) - p.lastTime
 	// c.valid records submission of the previous camera stack. post.ready
 	// has already been consumed by exposure and bloom for this frame.
 	valid := c.valid && p.last.revision == state.request.revision && c.active == state.camera.active && c.width == width && c.height == height && delta >= 0
@@ -192,7 +192,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	if len(inputs) >= 4 {
 		state.camera.steps[0].distortion = 1
 	}
-	c.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
+	c.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(globalUniformBytes))
 	c.writes[0] = prepareSetWriteBuffer(set, c.buffers[:1], 0, vc.DescriptorTypeUniformBuffer)
 	c.writes[1] = prepareSetWriteImage(set, c.images[:], 1, false)
 	for i, b := range [2]*geometryBlock{post, c.scratch} {
@@ -222,7 +222,7 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 				vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 			}
 		}
-		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, uint32(unsafe.Sizeof(*step)), unsafe.Pointer(step))
+		vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, uint32(cameraPushLayout.size), (&pushWords{}).data(&cameraPushLayout, unsafe.Pointer(step)))
 		vk.CmdDispatch(cmd, uint32((width+7)/8), uint32((height+7)/8), 1)
 		source = vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit)
 	}
@@ -230,5 +230,5 @@ func (g *GPUDevice) recordCamera(cmd vk.CommandBuffer, state *globalUniformBuffe
 	vk.CmdPipelineBarrier(cmd, source, vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &c.barrier, 0, nil, 0, nil)
 	c.recorded = true
 	// combine.frag uses the integer slot and a binary-exact sample count.
-	u.Post.Lens[3] = matrix.Float(1 + final) + matrix.Float(c.samples)/16
+	u.Post.Lens[3] = matrix.Float(1+final) + matrix.Float(c.samples)/16
 }

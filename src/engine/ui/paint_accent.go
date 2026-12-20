@@ -127,7 +127,7 @@ func (cb *Checkbox) paintAccent(man *Manager, data *ShaderData, model matrix.Mat
 	if cb.CheckboxData().radio {
 		fill.UVs[1] = 0
 	}
-	fill.Size2D[2], fill.Size2D[3] = float32(masks.Width), float32(masks.Height)
+	fill.Size2D[2], fill.Size2D[3] = matrix.Float(masks.Width), matrix.Float(masks.Height)
 	fill.FgColor = color
 	if !cb.Base().submitPanel(man, masks, &fill, model, nil) {
 		return false

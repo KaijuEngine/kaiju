@@ -38,7 +38,7 @@ func TestPixelGridUsesStrikesAndAlignsFallback(t *testing.T) {
 	if len(g) != 2 || g[0].PxRange != (matrix.Vec2{}) || g[0].Material.Textures[0] != strike.texture || g[1].PxRange != msdfAtlasPxRange() {
 		t.Fatalf("expected a mask and a fallback glyph, got %+v", g)
 	}
-	pixel := func(v float32) bool { return matrix.Abs(v-matrix.Round(v)) < 0.0001 }
+	pixel := func(v matrix.Float) bool { return matrix.Abs(v-matrix.Round(v)) < 0.0001 }
 	a, b := g[0].Model.ExtractPosition(), g[1].Model.ExtractPosition()
 	baseline := center.Y() - a.Y()*20
 	if !pixel(center.X()+a.X()*100) || !pixel(baseline) || matrix.Abs((b.Y()-a.Y())*20-14*0.75) > 0.0001 {

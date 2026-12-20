@@ -5,8 +5,6 @@ import (
 	"slices"
 	"sync/atomic"
 	"unsafe"
-
-	"kaijuengine.com/matrix"
 )
 
 // A shader publishes a new immutable schema only after its replacement
@@ -163,7 +161,7 @@ func (d *PropertyDrawInstance) DataPointer() unsafe.Pointer {
 	// Culling and transform updates use ShaderDataBase directly. Synchronize
 	// its current model at capture time, including model changes via ModelPtr.
 	ptr := unsafe.Pointer(&d.record[0])
-	*(*matrix.Mat4)(ptr) = d.model
+	*(*gpuMat4)(ptr) = packMat4(d.model)
 	return ptr
 }
 

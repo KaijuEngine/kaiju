@@ -167,7 +167,7 @@ func (m *Marker) SetColor(color matrix.Color) {
 // SetSize takes physical pixels, independent of camera zoom.
 func (m *Marker) SetSize(pixels float32) {
 	if m != nil && pixels > 0 && pixels <= 4096 {
-		m.draw.Style[1] = pixels
+		m.draw.Style[1] = matrix.Float(pixels)
 		m.refresh()
 	}
 }
@@ -228,7 +228,7 @@ func HitSelected(kind Kind, offset matrix.Vec2, size float32, selected bool) boo
 	if size <= 0 || int(kind) >= icons.Count {
 		return false
 	}
-	if selected && matrix.Abs(offset.Length()-size*.55) <= max(.8, size*.035) {
+	if selected && matrix.Abs(offset.Length()-matrix.Float(size*.55)) <= matrix.Float(max(.8, size*.035)) {
 		return true
 	}
 	scale := float64(size) / 24

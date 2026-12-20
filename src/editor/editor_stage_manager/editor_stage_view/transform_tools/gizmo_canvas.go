@@ -103,7 +103,7 @@ func (c *gizmoCanvas) begin(size matrix.Vec2) {
 		}); ok {
 			left, top, _, _ = viewport.ViewportRect()
 		}
-		c.offset = matrix.Vec2{left - float32(c.host.Window.Width())*.5, float32(c.host.Window.Height())*.5 - top - size.Y()}
+		c.offset = matrix.Vec2{matrix.Float(left - float32(c.host.Window.Width())*.5), matrix.Float(c.host.Window.Height())*.5 - matrix.Float(top) - size.Y()}
 	}
 	c.clip = matrix.Vec4{c.offset.X(), c.offset.Y(), c.offset.X() + size.X(), c.offset.Y() + size.Y()}
 }
@@ -226,7 +226,7 @@ func (c *gizmoCanvas) curveSegment(points []matrix.Vec2, index int, width matrix
 func (c *gizmoCanvas) stroke(a, b, na, nb matrix.Vec2, width matrix.Float, color matrix.Color) {
 	outer, inner := (width+1)*.5, max(0, (width-1)*.5)
 	ao, ai, bo, bi := na.Scale(outer), na.Scale(inner), nb.Scale(outer), nb.Scale(inner)
-	color[3] *= min(1, width)
+	color[3] *= float32(min(1, width))
 	fade := color
 	fade[3] = 0
 	c.strip([8]matrix.Vec2{
@@ -269,9 +269,9 @@ func (c *gizmoCanvas) label(at matrix.Vec2, text string, color matrix.Color) {
 	scale := c.host.UIScale()
 	fontSize := 14 * scale
 	lineHeight := 18 * scale
-	maxWidth := max(2*fontSize, c.size.X()-18*scale-8)
+	maxWidth := max(2*fontSize, float32(c.size.X()-matrix.Float(18*scale)-8))
 	metrics := font.MeasureWrappedString(face, text, fontSize, maxWidth, lineHeight, 0, true)
-	size := matrix.Vec2{matrix.Ceil(metrics.X()) + 18*scale, metrics.Y() + 8*scale}
+	size := matrix.Vec2{matrix.Ceil(metrics.X()) + matrix.Float(18*scale), metrics.Y() + matrix.Float(8*scale)}
 	at = c.placeLabel(at, size).Add(c.offset)
 	if c.labels == len(c.backgrounds) {
 		panel := &canvasPanel{order: 1<<32 + uint64(c.labels)}
@@ -286,13 +286,13 @@ func (c *gizmoCanvas) label(at matrix.Vec2, text string, color matrix.Color) {
 	panel.SetModel(model)
 	panel.FgColor = matrix.Color{.028, .035, .05, .96}
 	panel.Size2D = matrix.Vec4{size.X(), size.Y(), 1, 1}
-	panel.BorderRadius = matrix.Vec4{5, 5, 5, 5}.Scale(scale)
+	panel.BorderRadius = matrix.Vec4{5, 5, 5, 5}.Scale(matrix.Float(scale))
 	panel.Scissor = c.clip
 	panel.MarkDataChanged()
 	panel.Activate()
 	// The font's hinting origin is measured from the top left of the window.
-	origin := matrix.Vec2{at.X() + float32(c.host.Window.Width())*.5, float32(c.host.Window.Height())*.5 - at.Y()}
-	font.EachWrappedGlyph(c.host, text, 0, (metrics.Y()-1)*.5, 0, fontSize, maxWidth, color, matrix.ColorTransparent(), rendering.FontJustifyCenter, rendering.FontBaselineLineBox,
+	origin := matrix.Vec2{at.X() + matrix.Float(c.host.Window.Width())*.5, matrix.Float(c.host.Window.Height())*.5 - at.Y()}
+	font.EachWrappedGlyph(c.host, text, 0, float32((metrics.Y()-1)*.5), 0, fontSize, maxWidth, color, matrix.ColorTransparent(), rendering.FontJustifyCenter, rendering.FontBaselineLineBox,
 		matrix.Vec3One(), true, false, face, lineHeight, 0, &origin, true, func(g rendering.TextGlyph) {
 			tex := g.Material.Textures[0]
 			if c.letters == len(c.glyphs) {

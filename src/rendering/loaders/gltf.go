@@ -862,10 +862,10 @@ func gltfReadMeshVerts(mesh *gltf.Mesh, doc *fullGLTF, primitive int, workers in
 					alpha = col0.normalizedFloat(i, 3)
 				}
 				vertData[i].Color = matrix.Color{
-					col0.normalizedFloat(i, 0),
-					col0.normalizedFloat(i, 1),
-					col0.normalizedFloat(i, 2),
-					alpha,
+					float32(col0.normalizedFloat(i, 0)),
+					float32(col0.normalizedFloat(i, 1)),
+					float32(col0.normalizedFloat(i, 2)),
+					float32(alpha),
 				}
 			}
 		}

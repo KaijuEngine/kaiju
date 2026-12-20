@@ -234,11 +234,11 @@ func TestHierarchyPointerDrag(t *testing.T) {
 			target = entryHeader(to)
 		}
 		end := target.UI.Entity().Transform.WorldPosition()
-		mouse.SetPosition(640+start.X(), 360-start.Y(), 1280, 720)
+		mouse.SetPosition(float32(640+start.X()), float32(360-start.Y()), 1280, 720)
 		frame()
 		mouse.SetDown(hid.MouseButtonLeft)
 		frame()
-		mouse.SetPosition(646+start.X(), 360-start.Y(), 1280, 720)
+		mouse.SetPosition(float32(646+start.X()), float32(360-start.Y()), 1280, 720)
 		frame()
 		data, ok := windowing.DragData().(HierarchyEntityDragData)
 		if !ok || !slices.Contains(data.ids, from.Attribute("id")) {
@@ -246,7 +246,7 @@ func TestHierarchyPointerDrag(t *testing.T) {
 		}
 		// Target the center of the top or bottom 20% regardless of row density.
 		dy := target.UI.Layout().PixelSize().Y() * rowOffset
-		mouse.SetPosition(640+end.X(), 360-end.Y()+dy, 1280, 720)
+		mouse.SetPosition(float32(640+end.X()), float32(360-end.Y()+dy), 1280, 720)
 		data.DragUpdate()
 		frame()
 		mouse.SetUp(hid.MouseButtonLeft)

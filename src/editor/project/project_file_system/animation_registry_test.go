@@ -4,9 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/internal/gobuild"
 )
 
 // Exercise the archived SDK, generated registry and typed callbacks in a
@@ -143,7 +145,8 @@ func TestBindings(t *testing.T) {
 	if err = p.WriteFile("src/animation_test.go", []byte(test), 0644); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "go", "test", ".")
+	tags := strings.Join(gobuild.WithPrecision(nil), ",")
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-tags="+tags, ".")
 	cmd.Dir = filepath.Join(p.Name(), ProjectCodeFolder)
 	cmd.Env = env
 	if out, err := cmd.CombinedOutput(); err != nil {

@@ -12,7 +12,7 @@ import (
 func TestReflectionUniforms(t *testing.T) {
 	var u GlobalShaderData
 	r := &u.reflectionUniforms
-	if unsafe.Sizeof(*r) != 2912 || unsafe.Offsetof(r.texels) != 96 || unsafe.Offsetof(r.brdf) != 2400 || unsafe.Offsetof(u.reflectionUniforms)%16 != 0 {
+	if packedSize(*r) != 2912 || packedOffset(*r, unsafe.Offsetof(r.texels)) != 96 || packedOffset(*r, unsafe.Offsetof(r.brdf)) != 2400 || packedOffset(u, unsafe.Offsetof(u.reflectionUniforms))%16 != 0 {
 		t.Fatal("reflection data no longer matches std140 layout")
 	}
 	p := lighting.ReflectionPreset("balanced")

@@ -49,7 +49,7 @@ func (t *Tooltip) Show(text string, maxWidth float32) {
 	win := panel.Host().Window
 	px, py := win.ScalePixels(8), win.ScalePixels(4)
 	layout.SetPadding(px, py, px, py)
-	width := float32(win.Width()) - layout.Padding().Horizontal() - layout.Border().Horizontal()
+	width := float32(win.Width()) - float32(layout.Padding().Horizontal()) - float32(layout.Border().Horizontal())
 	if maxWidth > 0 {
 		width = min(width, win.ScalePixels(maxWidth))
 	}

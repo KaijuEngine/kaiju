@@ -3,6 +3,7 @@ package ui
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"kaijuengine.com/matrix"
@@ -83,24 +84,24 @@ func (c *HUDCheck) Add(path string, l *Label) {
 	var x, y float32
 	switch l.Justify() {
 	case rendering.FontJustifyLeft:
-		x = (w - 1) * .5
+		x = float32((w - 1) * .5)
 	case rendering.FontJustifyRight:
-		x = (1 - w) * .5
+		x = float32((1 - w) * .5)
 	}
 	switch l.LabelData().baseline {
 	case rendering.FontBaselineTop:
-		y = (1 - h) * .5
+		y = float32((1 - h) * .5)
 	case rendering.FontBaselineBottom:
-		y = (h - 1) * .5
+		y = float32((h - 1) * .5)
 	}
-	box := hudBox{path, matrix.FloatMax, matrix.FloatMax, -matrix.FloatMax, -matrix.FloatMax}
+	box := hudBox{path, math.MaxFloat32, math.MaxFloat32, -math.MaxFloat32, -math.MaxFloat32}
 	corners := [4]matrix.Vec2{}
 	for i := range corners {
-		u, v := x+(float32(i%2)-.5)*w, y+(float32(i/2)-.5)*h
-		p := matrix.Vec2{m[12] + m[0]*u + m[4]*v, m[13] + m[1]*u + m[5]*v}
+		u, v := x+(float32(i%2)-.5)*float32(w), y+(float32(i/2)-.5)*float32(h)
+		p := matrix.Vec2{m[12] + m[0]*matrix.Float(u) + m[4]*matrix.Float(v), m[13] + m[1]*matrix.Float(u) + m[5]*matrix.Float(v)}
 		corners[i] = p
-		box.minX, box.maxX = min(box.minX, p[0]), max(box.maxX, p[0])
-		box.minY, box.maxY = min(box.minY, p[1]), max(box.maxY, p[1])
+		box.minX, box.maxX = min(box.minX, float32(p[0])), max(box.maxX, float32(p[0]))
+		box.minY, box.maxY = min(box.minY, float32(p[1])), max(box.maxY, float32(p[1]))
 	}
 	c.addBox(box)
 	ld := l.LabelData()
@@ -164,7 +165,7 @@ func (c *HUDCheck) addBox(b hudBox) {
 		return
 	}
 	w, h := float32(c.Width)*.5, float32(c.Height)*.5
-	if b.minX < -w+c.Safe[0]-.001 || b.maxX > w-c.Safe[2]+.001 || b.minY < -h+c.Safe[3]-.001 || b.maxY > h-c.Safe[1]+.001 {
+	if b.minX < -w+float32(c.Safe[0])-.001 || b.maxX > w-float32(c.Safe[2])+.001 || b.minY < -h+float32(c.Safe[3])-.001 || b.maxY > h-float32(c.Safe[1])+.001 {
 		c.fail("safe", b.path, "text extends outside the safe viewport")
 	}
 	for _, prev := range c.boxes[:len(c.boxes)-1] {

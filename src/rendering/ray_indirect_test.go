@@ -3,7 +3,6 @@ package rendering
 import (
 	"os"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/spirv"
@@ -70,7 +69,7 @@ func checkRayIndirectLayout(t *testing.T, code []byte, model spirv.ExecutionMode
 		if d.Set != 0 || d.Binding != b.Binding || d.Count != b.DescriptorCount || d.Kind != want || b.StageFlags != stages {
 			t.Fatalf("descriptor %d mismatched: %+v %+v", i, d, b)
 		}
-		if d.Binding == 6 && (d.Block == nil || d.Block.End != uint64(unsafe.Sizeof(rayLighting{}))) {
+		if d.Binding == 6 && (d.Block == nil || d.Block.End != uint64(packedSize(rayLighting{}))) {
 			t.Fatal("incorrect lighting block")
 		}
 		if d.Binding >= 7 && (d.Block == nil || d.Block.RuntimeStride != 4 || !d.NonWritable || d.NonReadable) {
@@ -154,7 +153,7 @@ func TestRayIndirectLighting(t *testing.T) {
 	if u != before || p.camera != (matrix.Vec4{1, 2, 3, 32}) || p.filter[0] != 2 || p.sunlight != (matrix.Vec4{1, .5, .5, 12}) || p.ao != (matrix.Vec4{11, .8, .6, 4}) || p.shadows != (matrix.Vec4{0, 0, 3, 0}) {
 		t.Fatalf("reflection-only push %+v", p)
 	}
-	if data.lights[0] != (rayLocalLight{matrix.Vec4{2, 3, 4, 7}, matrix.Vec4{1, 2, .5, 1}, matrix.Vec4{.2, .1, .9, .7}, matrix.Vec4{0, 0, -1, 1}}) || data.lights[1].position != (matrix.Vec4{0, 1, 0, -1}) {
+	if data.lights[0] != (rayLocalLight{matrix.Vec4{2, 3, 4, 7}, matrix.Vec4{1, 2, .5, 1}, matrix.Vec4FromArray([4]float32{.2, .1, .9, .7}), matrix.Vec4{0, 0, -1, 1}}) || data.lights[1].position != (matrix.Vec4{0, 1, 0, -1}) {
 		t.Fatal(data)
 	}
 	s.Reflections, s.GlobalIllumination = false, true

@@ -25,18 +25,18 @@ func TestCaptureReusesAlignedInstanceUploads(t *testing.T) {
 	state.generatedSets = true
 	state.instanceCapacity.Commit(2)
 	state.instanceBuffer.size = uintptr(2 * size)
-	var memory [maxFramesInFlight][4]matrix.Mat4
+	var memory [maxFramesInFlight][4]gpuMat4
 	for i := range memory {
 		state.rawData.byteMapping[i] = unsafe.Pointer(&memory[i][0])
 	}
 	upload := func(i int) { group.UpdateDataForView(nil, i, LightsForRender{}, view.Key()) }
 	for i := range memory {
 		upload(i)
-		if memory[i][0] != a.Model() || memory[i][2] != b.Model() || memory[i][1] != (matrix.Mat4{}) {
+		if memory[i][0] != packMat4(a.Model()) || memory[i][2] != packMat4(b.Model()) || memory[i][1] != (gpuMat4{}) {
 			t.Fatalf("first upload to slot %d ignored the GPU stride", i)
 		}
 		// A sentinel establishes that unchanged bytes aren't written again.
-		memory[i][2] = matrix.Mat4{}
+		memory[i][2] = gpuMat4{}
 	}
 	if n := testing.AllocsPerRun(500, func() {
 		capture()
@@ -47,7 +47,7 @@ func TestCaptureReusesAlignedInstanceUploads(t *testing.T) {
 		t.Fatalf("idle capture and submission allocated %g times", n)
 	}
 	for i := range memory {
-		if memory[i][2] != (matrix.Mat4{}) {
+		if memory[i][2] != (gpuMat4{}) {
 			t.Fatalf("unchanged slot %d overwritten", i)
 		}
 	}
@@ -55,14 +55,14 @@ func TestCaptureReusesAlignedInstanceUploads(t *testing.T) {
 	for i := range memory {
 		capture()
 		upload(i)
-		if memory[i][2] != b.Model() {
+		if memory[i][2] != packMat4(b.Model()) {
 			t.Fatalf("slot %d did not get updated after direct model write", i)
 		}
 	}
 	a.Deactivate()
 	capture()
 	upload(0)
-	if state.visibleCount != 1 || memory[0][0] != b.Model() {
+	if state.visibleCount != 1 || memory[0][0] != packMat4(b.Model()) {
 		t.Fatal("visibility compaction did not invalidate the upload")
 	}
 }

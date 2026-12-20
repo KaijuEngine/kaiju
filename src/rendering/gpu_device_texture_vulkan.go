@@ -585,12 +585,12 @@ func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Colo
 			if texture.grayView {
 				p[1], p[2] = p[0], p[0]
 			}
-			return matrix.Color{matrix.Float(p[0]), matrix.Float(p[1]), matrix.Float(p[2]), matrix.Float(p[3])}
+			return matrix.Color{float32(p[0]), float32(p[1]), float32(p[2]), float32(p[3])}
 		}
 	}
 	var pixel matrix.Color
 	for i := range min(len(raw), 4) {
-		pixel[i] = matrix.Float(raw[i]) / 255
+		pixel[i] = float32(raw[i]) / 255
 	}
 	return pixel
 }

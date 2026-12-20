@@ -27,6 +27,6 @@ func (MarginBottom) Process(panel *ui.Panel, elm *document.Element, values style
 	if err != nil {
 		return err
 	}
-	panel.Base().Layout().SetMargin(current.X(), current.Y(), current.Z(), size)
+	panel.Base().Layout().SetMargin(float32(current.X()), float32(current.Y()), float32(current.Z()), size)
 	return nil
 }

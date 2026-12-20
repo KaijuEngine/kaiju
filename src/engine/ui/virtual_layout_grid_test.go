@@ -30,8 +30,8 @@ func TestFixedGridLayoutGeometry(t *testing.T) {
 	// 34 rows: 3*88 + 2*8 = 280 wide, 34*106 + 33*8 = 3868 tall.
 	vp := matrix.Vec2{300, 400}
 	cs := l.ContentSize(vp)
-	assertEqualF(t, cs.X(), 280, "contentW")
-	assertEqualF(t, cs.Y(), 3868, "contentH")
+	assertEqualF(t, float32(cs.X()), 280, "contentW")
+	assertEqualF(t, float32(cs.Y()), 3868, "contentH")
 
 	// Cells sit on the col*(cellW+gapX) / row*(cellH+gapY) lattice; the last
 	// row holds only the remainder items.
@@ -89,7 +89,7 @@ func TestFixedGridLayoutEdgeCases(t *testing.T) {
 	// reaches the last item.
 	l.SetCount(5)
 	narrow := matrix.Vec2{50, 400}
-	assertEqualF(t, l.ContentSize(narrow).X(), 88, "single column width")
+	assertEqualF(t, float32(l.ContentSize(narrow).X()), 88, "single column width")
 	got := collectVisible(l, matrix.Vec2{0, 0}, narrow, 0)
 	assertIntSlice(t, got, []int{0, 1, 2, 3}, "single column visible")
 	got = collectVisible(l, matrix.Vec2{0, 114}, matrix.Vec2{50, 400}, 0)
@@ -105,8 +105,8 @@ func TestFixedGridLayoutEdgeCases(t *testing.T) {
 	// Zero count: empty content, no visits.
 	l.SetCount(0)
 	cs := l.ContentSize(matrix.Vec2{300, 400})
-	assertEqualF(t, cs.X(), 0, "empty contentW")
-	assertEqualF(t, cs.Y(), 0, "empty contentH")
+	assertEqualF(t, float32(cs.X()), 0, "empty contentW")
+	assertEqualF(t, float32(cs.Y()), 0, "empty contentH")
 	if got := collectVisible(l, matrix.Vec2{0, 0}, matrix.Vec2{300, 400}, 4); len(got) != 0 {
 		t.Fatalf("empty visible = %v, want none", got)
 	}

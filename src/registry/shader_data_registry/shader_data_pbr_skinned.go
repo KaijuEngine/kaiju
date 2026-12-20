@@ -37,7 +37,7 @@ type ShaderDataPbrSkinned struct {
 func (ShaderDataPbrSkinned) Size() int {
 	return int(rendering.ShaderBaseDataSize +
 		unsafe.Sizeof(ShaderDataPbrSkinned{}.VertColors) +
-		unsafe.Sizeof(ShaderDataPbrSkinned{}.MeRoEmAo) +
+		unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(ShaderDataPbrSkinned{}.Flags) +
 		unsafe.Sizeof(ShaderDataPbrSkinned{}.LightIds))
 }

@@ -31,7 +31,7 @@ func (p Top) Process(panel *ui.Panel, elm *document.Element, values style.Values
 	}
 	if values.Keyword() == "inherit" {
 		if p := elm.Parent.Value(); p != nil && p.UI != nil {
-			panel.Base().Layout().SetInnerOffsetTop(p.UI.Layout().InnerOffset().Top())
+			panel.Base().Layout().SetInnerOffsetTop(float32(p.UI.Layout().InnerOffset().Top()))
 		}
 		return nil
 	}

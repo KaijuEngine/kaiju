@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 )
 
 func init() { tests["stage-zoom"] = testStageZoom }
@@ -34,7 +35,7 @@ func testStageZoom(host *engine.Host) {
 		window.Mouse.SetPosition(width*horizontalFraction, height*0.35, width, height)
 	}
 	var overlay *document.Document
-	var initial, closer, farther float32
+	var initial, closer, farther matrix.Float
 	host.RunAfterFrames(10, func() { move(0.5) })
 	host.RunAfterFrames(15, func() {
 		initial = camera.Zoom()

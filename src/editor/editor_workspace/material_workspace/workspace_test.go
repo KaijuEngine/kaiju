@@ -91,12 +91,16 @@ func TestComponentEditsAndVectorPaste(t *testing.T) {
 }
 
 func TestStudioNumbersAndBounds(t *testing.T) {
+	values := []matrix.Float{1 + matrix.FloatEpsilon, -0.2, 3}
+	if got, err := numbers(format(values...), len(values)); err != nil || !slices.Equal(got, values) {
+		t.Fatalf("formatted controls lost precision: got %v, want %v, err %v", got, values, err)
+	}
 	for _, v := range []string{"1 2 3", "1, 2, 3", "1e0 2.0 3"} {
 		if got, err := numbers(v, 3); err != nil || !slices.Equal(got, []matrix.Float{1, 2, 3}) {
 			t.Fatal(v, got, err)
 		}
 	}
-	for _, s := range []string{"", "1 2", "x", "NaN", "+Inf", "1e400"} {
+	for _, s := range []string{"", "1 2", "x", "NaN", "+Inf", "1e70", "1e400"} {
 		if _, err := numbers(s, 1); err == nil {
 			t.Fatal("invalid scalar", s)
 		}

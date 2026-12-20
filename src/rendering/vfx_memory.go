@@ -27,7 +27,14 @@ type vfxStorage struct {
 func (v *vfxView) tableUpdates(write func(offset int, data []uint32)) {
 	const limit = (64 << 10) / 4
 	if !v.initialized {
-		points := unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(v.points))), len(v.points)*4)
+		var points []uint32
+		if narrowGPUFloats {
+			points = make([]uint32, vfxPointWords(len(v.points)))
+			packVFXPoints(points, v.points)
+			points = points[:len(v.points)*4]
+		} else {
+			points = unsafe.Slice((*uint32)(unsafe.Pointer(unsafe.SliceData(v.points))), len(v.points)*4)
+		}
 		for i := 0; i < len(points); i += limit {
 			write(cap(v.words)+i, points[i:min(i+limit, len(points))])
 		}

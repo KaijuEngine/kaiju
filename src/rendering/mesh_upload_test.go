@@ -25,13 +25,16 @@ func TestMeshStagingSize(t *testing.T) {
 func TestMeshStagingOffsetsIncludePackedShadowTail(t *testing.T) {
 	stream := shadowStream{vertices: []shadowVertex{{alpha: 1}, {alpha: 0.5}}, indices: []uint32{1, 0, 1}}
 	layout := stream.layout(3)
-	vertices := bytes.Repeat([]byte{0xab}, 3*geometryStride)
+	verts := make([]Vertex, 3)
+	verts[0].Position[0], verts[1].JointIds[2], verts[2].MorphTarget[2] = .125, -1, -10
+	packed := new(deformUploadQueue).packVertices(verts)
+	vertices := unsafe.Slice((*byte)(unsafe.Pointer(&packed[0])), len(packed)*geometryStride)
 	indices := []byte{2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}
 	data := make([]byte, len(vertices)+int(layout.bytes)+2*len(indices))
 	b := meshUploadBatch{staging: &geometryBlock{mapped: data, capacity: len(data)}}
-	first := b.stage(indices, shadowStream{}, shadowLayout{})
-	second := b.stage(vertices, stream, layout)
-	third := b.stage(indices, shadowStream{}, shadowLayout{})
+	first := b.stage(indices, nil, shadowStream{}, shadowLayout{})
+	second := b.stage(nil, verts, stream, layout)
+	third := b.stage(indices, nil, shadowStream{}, shadowLayout{})
 	if first.SrcOffset != 0 || first.Size != second.SrcOffset || second.SrcOffset+second.Size != third.SrcOffset ||
 		third.SrcOffset%4 != 0 || int(third.SrcOffset+third.Size) != len(data) || b.used != len(data) {
 		t.Fatalf("incorrect copy ranges: %+v %+v %+v", first, second, third)

@@ -46,7 +46,7 @@ func showsIn(p *UIPaintPlacement, node UINode) bool {
 		}
 	}
 	o, c := node.Offset, node.Clip
-	overlap := func(lo, hi, clipLo, clipHi float32) bool { return max(lo, clipLo) <= min(hi, clipHi) }
+	overlap := func(lo, hi, clipLo, clipHi matrix.Float) bool { return max(lo, clipLo) <= min(hi, clipHi) }
 	return overlap(b[0]+o.X(), b[2]+o.X(), c[0], c[2]) && overlap(b[1]+o.Y(), b[3]+o.Y(), c[1], c[3])
 }
 
@@ -93,7 +93,7 @@ func (b *batchTest) expectShown(name string, nodes []UINode) (shown, drawn int) 
 // listNode returns a node of nodes whose clip is a 400 x 400 view at the
 // top left, scrolled down by y.
 func listNode(y float32) UINode {
-	return UINode{Offset: matrix.Vec2{0, -y}, Clip: matrix.Vec4{0, 0, 400, 400}}
+	return UINode{Offset: matrix.NewVec2(0, -y), Clip: matrix.NewVec4(0, 0, 400, 400)}
 }
 
 // spanSlack is the most instances that do not show that a run drawing
@@ -227,10 +227,10 @@ func TestUIVisibleSpansOfNestedNodes(t *testing.T) {
 	b.inNode(from, inner)
 	place := func(outerY, innerY float32) {
 		o := listNode(outerY)
-		top := 2000 - outerY
+		top := 2000 - matrix.Float(outerY)
 		clip := matrix.Vec4{0, max(top, o.Clip[1]), 400, min(top+200, o.Clip[3])}
 		nodes.Set(outer, o)
-		nodes.Set(inner, UINode{Offset: matrix.Vec2{0, top - innerY}, Clip: clip})
+		nodes.Set(inner, UINode{Offset: matrix.Vec2{0, top - matrix.Float(innerY)}, Clip: clip})
 	}
 	cases := []struct{ outerY, innerY float32 }{
 		{0, 0},       // the inner node is below the view
@@ -353,7 +353,7 @@ func TestUIVisibleSpansFollowMovesAndRebuilds(t *testing.T) {
 	b.frameIn(&nodes)
 	glyph := b.instances[110*15+4] // a label glyph of row 110, touching the view's bottom
 	for _, dy := range []float32{1, -1, 0.5} {
-		glyph.placement.Bounds = glyph.placement.Bounds.Add(matrix.Vec4{0, dy, 0, dy})
+		glyph.placement.Bounds = glyph.placement.Bounds.Add(matrix.NewVec4(0, dy, 0, dy))
 		glyph.MarkDataChanged()
 		if b.frameIn(&nodes) {
 			t.Fatalf("a nudge by %v built the runs again", dy)
@@ -393,18 +393,18 @@ func TestUIVisibleSpansOfRandomScenes(t *testing.T) {
 			case 0:
 				inst.placement.Bounds = matrix.Vec4{}
 			case 1:
-				inst.placement.Bounds = matrix.Vec4{x, y + 10, x + 5, y}
+				inst.placement.Bounds = matrix.NewVec4(x, y+10, x+5, y)
 			}
 		}
 		for frame := range 6 {
 			for _, id := range ids[1:] {
 				y, h := float32(rng.Intn(4000)), float32(rng.Intn(500))
-				nodes.Set(id, UINode{Offset: matrix.Vec2{0, -y}, Clip: matrix.Vec4{50, 0, 350, h}})
+				nodes.Set(id, UINode{Offset: matrix.NewVec2(0, -y), Clip: matrix.NewVec4(50, 0, 350, h)})
 			}
 			for range 8 {
 				inst := b.instances[rng.Intn(len(b.instances))]
 				d := float32(rng.Intn(80)) - 40
-				inst.placement.Bounds = inst.placement.Bounds.Add(matrix.Vec4{0, d, 0, d})
+				inst.placement.Bounds = inst.placement.Bounds.Add(matrix.NewVec4(0, d, 0, d))
 				inst.MarkDataChanged()
 			}
 			b.frameIn(&nodes)
@@ -444,7 +444,7 @@ func TestUIVisibleSpansAllocateNothing(t *testing.T) {
 	glyph := b.instances[100*15+4]
 	nudge := func() {
 		for _, dx := range []float32{0.5, -0.5} {
-			glyph.placement.Bounds = glyph.placement.Bounds.Add(matrix.Vec4{dx, 0, dx, 0})
+			glyph.placement.Bounds = glyph.placement.Bounds.Add(matrix.NewVec4(dx, 0, dx, 0))
 			glyph.MarkDataChanged()
 			b.frameIn(&nodes)
 		}

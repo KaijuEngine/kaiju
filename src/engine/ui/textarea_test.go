@@ -60,7 +60,7 @@ func TestTextAreaScrollClipStaysInsidePadding(t *testing.T) {
 	}
 	pos := area.entity.Transform.WorldPosition()
 	want := matrix.Vec4{pos.X() - 120 + 10, pos.Y() - 40 + 9, pos.X() + 120 - 15, pos.Y() + 40 - 9}
-	if got := sc.man.paintSpace(area.Data().cursor.Base()).clip; !matrix.Vec4Approx(got, want) {
+	if got := sc.man.paintSpace(area.Data().cursor.Base()).clip; !matrix.Vec4ApproxTo(got, want, 1e-5) {
 		t.Errorf("scrolled content clip = %v, want %v", got, want)
 	}
 }
@@ -256,7 +256,7 @@ func TestTextAreaSelectionPanelRectsExplicitNewlines(t *testing.T) {
 
 	got = textareaSelectionPanelRects("ab\ncd", rects, 2, 3, 40, 20)
 	want = []matrix.Vec4{
-		{20, 0, 0.001, 20},
+		{20, 0, matrix.Float(float32(.001)), 20},
 	}
 	assertVec4s(t, got, want)
 }

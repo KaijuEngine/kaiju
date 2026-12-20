@@ -7,6 +7,7 @@
 package console
 
 import (
+	"math"
 	"strings"
 	"weak"
 
@@ -223,7 +224,7 @@ func (c *Console) submit(input *ui.Input) {
 	} else {
 		lbl.SetText(lbl.Text() + "\n" + cmdStr)
 	}
-	lblParent.UIPanel.SetScrollY(matrix.FloatMax)
+	lblParent.UIPanel.SetScrollY(math.MaxFloat32)
 }
 
 func (c *Console) update(deltaTime float64) {
@@ -240,7 +241,7 @@ func (c *Console) update(deltaTime float64) {
 
 	lblParent, ok := c.doc.GetElementById("consoleContent")
 	if ok && matrix.Abs(matrix.Float(lblParent.UIPanel.ScrollY())-lblParent.UIPanel.MaxScroll()[1]) < 50 {
-		lblParent.UIPanel.SetScrollY(matrix.FloatMax)
+		lblParent.UIPanel.SetScrollY(math.MaxFloat32)
 	}
 
 	if kb.KeyDown(hid.KeyboardKeyUp) {

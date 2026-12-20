@@ -16,7 +16,7 @@ import (
 
 func TestShaderDataOceanLayoutAndDefaults(t *testing.T) {
 	data := Create("ocean").(*ShaderDataOcean)
-	wantSize := int(rendering.ShaderBaseDataSize + 6*unsafe.Sizeof(matrix.Vec4{}) +
+	wantSize := int(rendering.ShaderBaseDataSize + 6*unsafe.Sizeof([4]float32{}) +
 		unsafe.Sizeof(StandardShaderDataFlags(0)) + unsafe.Sizeof([4]int32{}))
 	if data.Size() != wantSize {
 		t.Fatalf("ocean shader data size = %d, want %d", data.Size(), wantSize)

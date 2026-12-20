@@ -45,7 +45,7 @@ func TestRayTriangleGeometry(t *testing.T) {
 	tri := info.PGeometries.Geometry.Triangles
 	if info.Type != vc.AccelerationStructureTypeBottomLevelKHR || info.GeometryCount != 1 ||
 		info.PGeometries.GeometryType != vc.GeometryTypeTrianglesKHR || info.PGeometries.Flags != vc.GeometryOpaqueBitKHR ||
-		tri.VertexStride != vk.DeviceSize(unsafe.Sizeof(Vertex{})) || tri.VertexFormat != vc.FormatR32g32b32Sfloat ||
+		tri.VertexStride != vk.DeviceSize(unsafe.Sizeof(gpuVertex{})) || tri.VertexFormat != vc.FormatR32g32b32Sfloat ||
 		tri.VertexData.DeviceAddress != 0x100000000 || tri.MaxVertex != 7 || tri.IndexType != vc.IndexTypeUint32 ||
 		tri.IndexData.DeviceAddress != 0x100000000+8*uint64(tri.VertexStride) || b.inputBytes() != 8*tri.VertexStride+36*4 {
 		t.Fatalf("incorrect BLAS inputs %+v, %d bytes", tri, b.inputBytes())

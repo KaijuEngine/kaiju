@@ -218,19 +218,19 @@ func (v *RenderView) SetViewportDisplay(d ViewportDisplay, plane GridPlane, snap
 	next := viewportState{environment: d.Environment, hideHelpers: !d.Helpers}
 	g, u := d.Grid, &next.uniforms
 	if g.Visible {
-		u.Grid = matrix.Vec4{matrix.Float(plane), g.Opacity, g.Thickness, 0}
+		u.Grid = matrix.NewVec4(matrix.Float(plane), g.Opacity, g.Thickness, 0)
 		if g.Axes {
-			u.Grid[3] = g.AxisOpacity
+			u.Grid[3] = matrix.Float(g.AxisOpacity)
 		}
 	}
 	u.Scale[1] = matrix.Float(g.MajorDivisions)
 	switch g.Scale {
 	case "fixed":
-		u.Scale[0] = g.Spacing
+		u.Scale[0] = matrix.Float(g.Spacing)
 	case "snap":
-		u.Scale[0] = g.Spacing
+		u.Scale[0] = matrix.Float(g.Spacing)
 		if snap > 0 && snap <= math.MaxFloat32 {
-			u.Scale[0] = snap
+			u.Scale[0] = matrix.Float(snap)
 		}
 	}
 	switch g.Contrast {
@@ -247,7 +247,7 @@ func (v *RenderView) SetViewportDisplay(d ViewportDisplay, plane GridPlane, snap
 	u.Color = g.Color.AsVec4WithW(0)
 	switch e := d.Environment; e.Background {
 	case "sky":
-		u.Background = matrix.Vec4{.32, .32, .32, e.Brightness}
+		u.Background = matrix.NewVec4(.32, .32, .32, e.Brightness)
 	case "neutral":
 		u.Background = matrix.Vec4{.32, .32, .32, -1}
 	case "custom":

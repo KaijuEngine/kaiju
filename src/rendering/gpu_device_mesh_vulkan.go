@@ -88,8 +88,8 @@ func (b *meshUploadBatch) reserve(size int) error {
 	return nil
 }
 
-func (b *meshUploadBatch) upload(src []byte, shadow shadowStream, layout shadowLayout, usage gpu_types.BufferUsageFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
-	size := len(src) + int(layout.bytes)
+func (b *meshUploadBatch) upload(indices []byte, vertices []Vertex, shadow shadowStream, layout shadowLayout, usage gpu_types.BufferUsageFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	size := len(indices) + len(vertices)*geometryStride + int(layout.bytes)
 	if err := b.reserve(size); err != nil {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
 	}
@@ -98,7 +98,7 @@ func (b *meshUploadBatch) upload(src []byte, shadow shadowStream, layout shadowL
 	if err != nil {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
 	}
-	region := b.stage(src, shadow, layout)
+	region := b.stage(indices, vertices, shadow, layout)
 	if b.cmd == nil {
 		b.cmd = b.device.beginSingleTimeCommands()
 	}
@@ -108,10 +108,14 @@ func (b *meshUploadBatch) upload(src []byte, shadow shadowStream, layout shadowL
 
 // Vertex records, packed shadow streams and uint32 indices are all
 // four-byte aligned. Each destination buffer begins at offset zero.
-func (b *meshUploadBatch) stage(src []byte, shadow shadowStream, layout shadowLayout) vk.BufferCopy {
-	size := len(src) + int(layout.bytes)
+func (b *meshUploadBatch) stage(indices []byte, vertices []Vertex, shadow shadowStream, layout shadowLayout) vk.BufferCopy {
+	size := len(indices) + len(vertices)*geometryStride + int(layout.bytes)
 	data := b.staging.mapped[b.used : b.used+size]
-	copy(data, src)
+	if len(vertices) != 0 {
+		copyGPUVertices(unsafe.Slice((*gpuVertex)(unsafe.Pointer(&data[0])), len(vertices)), vertices)
+	} else {
+		copy(data, indices)
+	}
 	shadow.write(unsafe.Pointer(&data[0]), layout)
 	region := vk.BufferCopy{SrcOffset: vk.DeviceSize(b.used), Size: vk.DeviceSize(size)}
 	b.used += size
@@ -127,22 +131,21 @@ func (b *meshUploadBatch) vertices(verts []Vertex, shadow shadowStream) (gpu_typ
 	if layout.index != 0 {
 		usage |= gpu_types.BufferUsageIndexBufferBit
 	}
-	return b.upload(klib.StructSliceToByteArray(verts), shadow, layout, usage)
+	return b.upload(nil, verts, shadow, layout, usage)
 }
 
 func (b *meshUploadBatch) indices(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	if len(indices) == 0 {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("empty index buffer")
 	}
-	return b.upload(klib.StructSliceToByteArray(indices), shadowStream{}, shadowLayout{}, gpu_types.BufferUsageIndexBufferBit)
+	return b.upload(klib.StructSliceToByteArray(indices), nil, shadowStream{}, shadowLayout{}, gpu_types.BufferUsageIndexBufferBit)
 }
 
 func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex) error {
-	vertBuff := klib.StructSliceToByteArray(verts)
-	if len(vertBuff) <= 0 {
+	if len(verts) == 0 {
 		return errors.New("buffer size is 0")
 	}
-	bufferSize := uintptr(len(vertBuff))
+	bufferSize := uintptr(len(verts) * geometryStride)
 	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(
 		bufferSize, gpu_types.BufferUsageTransferSrcBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -152,7 +155,7 @@ func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex)
 	}
 	var data unsafe.Pointer
 	if err = g.MapMemory(stagingBufferMemory, 0, bufferSize, 0, &data); err == nil {
-		g.Memcopy(data, vertBuff)
+		copyGPUVertices(unsafe.Slice((*gpuVertex)(data), len(verts)), verts)
 		g.UnmapMemory(stagingBufferMemory)
 		g.CopyBuffer(stagingBuffer, dst, bufferSize)
 	}
@@ -164,11 +167,10 @@ func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex)
 }
 
 func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
-	vertBuff := klib.StructSliceToByteArray(verts)
-	if len(vertBuff) <= 0 {
+	if len(verts) == 0 {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("buffer size is 0")
 	}
-	bufferSize := uintptr(len(vertBuff))
+	bufferSize := uintptr(len(verts) * geometryStride)
 	buffer, memory, err := g.CreateBuffer(
 		bufferSize, gpu_types.BufferUsageTransferSrcBit|gpu_types.BufferUsageTransferDstBit|gpu_types.BufferUsageVertexBufferBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
@@ -177,27 +179,32 @@ func (g *GPUDevice) createDynamicVertexBufferImpl(verts []Vertex) (gpu_types.Buf
 		return buffer, memory, err
 	}
 	var data unsafe.Pointer
-	g.MapMemory(memory, 0, bufferSize, 0, &data)
-	g.Memcopy(data, vertBuff)
+	if err := g.MapMemory(memory, 0, bufferSize, 0, &data); err != nil {
+		g.DestroyBuffer(buffer)
+		g.LogicalDevice.dbg.remove(buffer.Handle)
+		g.FreeMemory(memory)
+		g.LogicalDevice.dbg.remove(memory.Handle)
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
+	}
+	copyGPUVertices(unsafe.Slice((*gpuVertex)(data), len(verts)), verts)
 	g.UnmapMemory(memory)
 	return buffer, memory, nil
 }
 
 func (g *GPUDevice) updateDynamicVertexBufferImpl(memory gpu_types.DeviceMemory, verts []Vertex) error {
-	vertBuff := klib.StructSliceToByteArray(verts)
-	bufferSize := uintptr(len(vertBuff))
+	bufferSize := uintptr(len(verts) * geometryStride)
 	var data unsafe.Pointer
 	if err := g.MapMemory(memory, 0, bufferSize, 0, &data); err != nil {
 		return err
 	}
-	g.Memcopy(data, vertBuff)
+	copyGPUVertices(unsafe.Slice((*gpuVertex)(data), len(verts)), verts)
 	g.UnmapMemory(memory)
 	return nil
 }
 
 func (g *GPUDevice) meshReadImpl(id MeshId) ([]Vertex, []uint32, error) {
 	defer tracing.NewRegion("GPUDevice.meshReadImpl").End()
-	verts := make([]Vertex, int(id.vertexCount))
+	verts := make([]gpuVertex, int(id.vertexCount))
 	indexes := make([]uint32, int(id.indexCount))
 	if err := readBufferToSlice(g, id.vertexBuffer, verts); err != nil {
 		return nil, nil, fmt.Errorf("failed to read mesh vertices: %w", err)
@@ -205,7 +212,7 @@ func (g *GPUDevice) meshReadImpl(id MeshId) ([]Vertex, []uint32, error) {
 	if err := readBufferToSlice(g, id.indexBuffer, indexes); err != nil {
 		return nil, nil, fmt.Errorf("failed to read mesh indexes: %w", err)
 	}
-	return verts, indexes, nil
+	return cpuVertices(verts), indexes, nil
 }
 
 func readBufferToSlice[T any](g *GPUDevice, src gpu_types.Buffer, dst []T) error {

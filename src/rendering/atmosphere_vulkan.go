@@ -94,7 +94,7 @@ func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBuffe
 		tex := &c.shadows[min(i, int(ubo.CascadeCount)-1)]
 		s.images[i+1] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
 	}
-	s.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(unsafe.Sizeof(GlobalShaderData{})))
+	s.buffers[0] = bufferInfo(vk.Buffer(state.postUniforms().buffers[frame].Handle), vk.DeviceSize(globalUniformBytes))
 	s.writes[0] = prepareSetWriteBuffer(s.set, s.buffers[0:1], 0, vc.DescriptorTypeUniformBuffer)
 	s.writes[1] = prepareSetWriteImage(s.set, s.images[:], 1, false)
 	w, h := (pos.Width+3)/4, (pos.Height+3)/4
@@ -117,7 +117,7 @@ func (g *GPUDevice) recordShafts(cmd vk.CommandBuffer, state *globalUniformBuffe
 	layout := vk.PipelineLayout(id.pipelineLayout.Handle)
 	vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
 	vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &s.set, 0, nil)
-	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, shaftPushBytes, unsafe.Pointer(&s.push))
+	vk.CmdPushConstants(cmd, layout, vk.ShaderStageFlags(vc.ShaderStageComputeBit), 0, shaftPushBytes, (&pushWords{}).data(&shaftPushLayout, unsafe.Pointer(&s.push)))
 	vk.CmdDispatch(cmd, uint32((w+7)/8), uint32((h+7)/8), 1)
 	s.push.previous = matrix.Mat4Multiply(ubo.View, ubo.Projection)
 	s.push.phase = (s.push.phase + 1) % 16

@@ -130,18 +130,18 @@ func (b stageViewportBounds) ContainsScreenPosition(pos matrix.Vec2) bool {
 	if !b.Valid() {
 		return false
 	}
-	return pos.X() >= b.Left &&
-		pos.X() <= b.Left+b.Width &&
-		pos.Y() >= b.Top &&
-		pos.Y() <= b.Top+b.Height
+	return pos.X() >= matrix.Float(b.Left) &&
+		pos.X() <= matrix.Float(b.Left)+matrix.Float(b.Width) &&
+		pos.Y() >= matrix.Float(b.Top) &&
+		pos.Y() <= matrix.Float(b.Top)+matrix.Float(b.Height)
 }
 
 func (b stageViewportBounds) LocalTopFromScreen(pos matrix.Vec2) matrix.Vec2 {
-	return matrix.NewVec2(pos.X()-b.Left, pos.Y()-b.Top)
+	return matrix.NewVec2(pos.X()-matrix.Float(b.Left), pos.Y()-matrix.Float(b.Top))
 }
 
 func (b stageViewportBounds) LocalBottomFromScreen(pos matrix.Vec2) matrix.Vec2 {
-	return matrix.NewVec2(pos.X()-b.Left, b.Height-(pos.Y()-b.Top))
+	return matrix.NewVec2(pos.X()-matrix.Float(b.Left), matrix.Float(b.Height)-(pos.Y()-matrix.Float(b.Top)))
 }
 
 func (b stageViewportBounds) LocalBottomAreaFromScreenArea(area matrix.Vec4) matrix.Vec4 {
@@ -552,10 +552,10 @@ func (v *StageView) currentViewportBoundsFor(viewport *stageRenderViewport) stag
 	windowWidth := float32(v.host.Window.Width())
 	windowHeight := float32(v.host.Window.Height())
 	return stageViewportBounds{
-		Left:   windowWidth*0.5 + pos.X() - size.X()*0.5,
-		Top:    windowHeight*0.5 - pos.Y() - size.Y()*0.5,
-		Width:  size.X(),
-		Height: size.Y(),
+		Left:   float32(matrix.Float(windowWidth*0.5) + pos.X() - size.X()*0.5),
+		Top:    float32(matrix.Float(windowHeight*0.5) - pos.Y() - size.Y()*0.5),
+		Width:  float32(size.X()),
+		Height: float32(size.Y()),
 	}
 }
 

@@ -37,7 +37,7 @@ func intersect(a, b rect) rect {
 // This rectangular zero-blur path intentionally does not approximate blur.
 func RasterShadows(shadows []Shadow, width, height float32, border matrix.Vec4, inset bool) (*image.NRGBA, error) {
 	box := rect{0, 0, float64(width), float64(height)}
-	padding := rect{float64(border.Left()), float64(border.Top()), float64(width - border.Right()), float64(height - border.Bottom())}
+	padding := rect{float64(border.Left()), float64(border.Top()), float64(width - float32(border.Right())), float64(height - float32(border.Bottom()))}
 	bounds := image.Rectangle{}
 	for _, s := range shadows {
 		if s.Inset != inset {

@@ -13,6 +13,7 @@ import (
 )
 
 type SkinnedShaderDataHeader struct {
+	packed          skinUpload
 	bones           []BoneTransform
 	boneMap         map[int32]*BoneTransform
 	jointTransforms []matrix.Mat4
@@ -88,7 +89,7 @@ func (h *SkinnedShaderDataHeader) SkinNamedDataInstanceSize() int {
 }
 
 func (h *SkinnedShaderDataHeader) SkinNamedDataPointer() unsafe.Pointer {
-	return unsafe.Pointer(unsafe.SliceData(h.jointTransforms))
+	return h.packed.pointer(h.jointTransforms)
 }
 
 func (h *SkinnedShaderDataHeader) SkinUpdateNamedData() bool {

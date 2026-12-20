@@ -661,11 +661,11 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 				width = fonts.CSSInputWidth(family, size, cols)
 			}
 			elm.UIPanel.DontFitContentWidth()
-			layout.ScaleWidth(width + layout.Padding().Horizontal() + layout.Border().Horizontal())
+			layout.ScaleWidth(width + float32(layout.Padding().Horizontal()) + float32(layout.Border().Horizontal()))
 		}
 	}
 	if (elm.UI.IsType(ui.ElementTypeInput) || elm.UI.IsType(ui.ElementTypeSelect)) && !s.HasRule("height") {
-		layout.ScaleHeight(max(1, elm.CSSLineHeight()+layout.Padding().Vertical()+layout.Border().Vertical()))
+		layout.ScaleHeight(max(1, elm.CSSLineHeight()+float32(layout.Padding().Vertical())+float32(layout.Border().Vertical())))
 	}
 	if elm.UI.IsType(ui.ElementTypeTextArea) && !s.HasRule("height") {
 		rows, _ := strconv.Atoi(elm.Attribute("rows"))
@@ -675,7 +675,7 @@ func (s *ElementLayoutStylizer) processRuleList(layout *ui.Layout, all []style.R
 		if height := elm.UI.ToTextArea().UserResizeHeight(); height > 0 {
 			layout.ScaleHeight(height)
 		} else {
-			layout.ScaleHeight(float32(rows)*elm.CSSLineHeight() + layout.Padding().Vertical() + layout.Border().Vertical())
+			layout.ScaleHeight(float32(rows)*elm.CSSLineHeight() + float32(layout.Padding().Vertical()) + float32(layout.Border().Vertical()))
 		}
 	}
 	if m := s.motion; m != nil {

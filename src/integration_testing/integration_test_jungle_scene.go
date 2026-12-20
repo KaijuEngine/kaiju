@@ -347,7 +347,7 @@ func testJungleScene(host *engine.Host, traversal bool) {
 		panic(err)
 	}
 	r.CameraSHA256 = fmt.Sprintf("%x", sha256.Sum256(camera))
-	cam.SetProperties(c.VerticalFOV, c.Near, c.Far, float32(c.Width), float32(c.Height))
+	cam.SetProperties(float32(c.VerticalFOV), float32(c.Near), float32(c.Far), float32(c.Width), float32(c.Height))
 	cam.SetShadowDistance(128)
 	light := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(), host.AssetDatabase(), host.MaterialCache(), rendering.LightTypeDirectional)
 	world, err := s.SkyLight()

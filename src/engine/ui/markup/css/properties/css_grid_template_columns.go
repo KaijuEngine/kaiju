@@ -34,7 +34,7 @@ func (p GridTemplateColumns) Process(panel *ui.Panel, elm *document.Element, val
 	if err != nil {
 		return err
 	}
-	ctx := cssLengthContext(elm, host, panel.Base().Layout().ContentSize().X())
+	ctx := cssLengthContext(elm, host, float32(panel.Base().Layout().ContentSize().X()))
 	if len(tracks.AutoFillMin) != 0 {
 		minimum, err := tracks.AutoFillMin[0].ResolveLength(ctx)
 		if err != nil || minimum < 0 {

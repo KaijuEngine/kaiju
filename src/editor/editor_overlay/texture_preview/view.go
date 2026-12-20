@@ -73,7 +73,7 @@ func (v *viewState) SetViewport(w, h, padding float32) bool {
 		v.atFit = true
 		return true
 	}
-	v.zoom = matrix.Clamp(v.zoom, v.minZoom(), v.maxZoom())
+	v.zoom = float32(matrix.Clamp(v.zoom, v.minZoom(), v.maxZoom()))
 	v.pan = v.clampPan(v.pan, v.zoom)
 	v.atFit = matrix.Abs(v.zoom-v.fitZoom) <= fitEpsilon && v.pan.X() == 0 && v.pan.Y() == 0
 	return true
@@ -101,8 +101,8 @@ func (v *viewState) Fit() {
 func (v *viewState) ImageRect() (x, y, w, h float32) {
 	w = v.texW * v.zoom
 	h = v.texH * v.zoom
-	x = (v.viewportW-w)*0.5 + v.pan.X()
-	y = (v.viewportH-h)*0.5 + v.pan.Y()
+	x = float32(matrix.Float((v.viewportW-w)*0.5) + v.pan.X())
+	y = float32(matrix.Float((v.viewportH-h)*0.5) + v.pan.Y())
 	return x, y, w, h
 }
 
@@ -112,8 +112,8 @@ func (v *viewState) clampPan(pan matrix.Vec2, zoom float32) matrix.Vec2 {
 	maxX := max(float32(0), (w-v.viewportW)*0.5)
 	maxY := max(float32(0), (h-v.viewportH)*0.5)
 	return matrix.NewVec2(
-		matrix.Clamp(pan.X(), -maxX, maxX),
-		matrix.Clamp(pan.Y(), -maxY, maxY),
+		matrix.Clamp(pan.X(), matrix.Float(-maxX), matrix.Float(maxX)),
+		matrix.Clamp(pan.Y(), matrix.Float(-maxY), matrix.Float(maxY)),
 	)
 }
 
@@ -132,20 +132,20 @@ func (v *viewState) ZoomAt(newZoom float32, anchor matrix.Vec2) bool {
 	}
 	clamped := matrix.Clamp(newZoom, v.minZoom(), v.maxZoom())
 	oldX, oldY, _, _ := v.ImageRect()
-	u := (anchor.X() - oldX) / v.zoom
-	vv := (anchor.Y() - oldY) / v.zoom
+	u := (anchor.X() - matrix.Float(oldX)) / matrix.Float(v.zoom)
+	vv := (anchor.Y() - matrix.Float(oldY)) / matrix.Float(v.zoom)
 
-	newW := v.texW * clamped
-	newH := v.texH * clamped
+	newW := matrix.Float(v.texW) * clamped
+	newH := matrix.Float(v.texH) * clamped
 	newX := anchor.X() - u*clamped
 	newY := anchor.Y() - vv*clamped
 	rawPan := matrix.NewVec2(
-		newX-(v.viewportW-newW)*0.5,
-		newY-(v.viewportH-newH)*0.5,
+		newX-(matrix.Float(v.viewportW)-newW)*0.5,
+		newY-(matrix.Float(v.viewportH)-newH)*0.5,
 	)
-	newPan := v.clampPan(rawPan, clamped)
-	changed := clamped != v.zoom || newPan != v.pan
-	v.zoom = clamped
+	newPan := v.clampPan(rawPan, float32(clamped))
+	changed := clamped != matrix.Float(v.zoom) || newPan != v.pan
+	v.zoom = float32(clamped)
 	v.pan = newPan
 	v.atFit = matrix.Abs(v.zoom-v.fitZoom) <= fitEpsilon && v.pan.X() == 0 && v.pan.Y() == 0
 	return changed

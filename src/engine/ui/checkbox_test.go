@@ -18,7 +18,7 @@ func TestCheckboxAppearance(t *testing.T) {
 	assertTile := func(step string, column, row int) {
 		t.Helper()
 		// Shader UVs start at the bottom left, atlas rows at the top left.
-		want := matrix.Vec4{float32(column) / 4, float32(3-row) / 4, 0.25, 0.25}
+		want := matrix.Vec4{matrix.Float(column) / 4, matrix.Float(3-row) / 4, 0.25, 0.25}
 		if got := cb.shaderData.UVs; got != want {
 			t.Fatalf("%s: UVs %v, want %v", step, got, want)
 		}

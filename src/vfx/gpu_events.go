@@ -266,11 +266,25 @@ func (s *GPUStream) EventTicks() int {
 // PackEvents snapshots the route table and the required windows from the
 // lease's birth rings. Offsets are relative to the start of this table.
 func (s *GPUStream) PackEvents(dst []GPUTick) int {
+	return s.WriteEventTicks(func(at int, src []GPUTick) {
+		copy(dst[at:], src)
+	}, func(at int, seed, offset, count uint32) {
+		dst[at].First = seed
+		dst[at+1].First, dst[at+1].Count = offset, count
+	})
+}
+
+// WriteEventTicks streams the event table to a renderer without requiring
+// a temporary CPU copy when simulation and shader floats differ in width.
+// The ticks passed to write are read-only and valid only during the call.
+// patch updates the seed and history range of an already written header.
+func (s *GPUStream) WriteEventTicks(write func(at int, ticks []GPUTick), patch func(at int, seed, offset, count uint32)) int {
 	if s.Parent == nil {
 		return 0
 	}
 	graph := s.Parent.graph
-	at := copy(dst, graph.header)
+	write(0, graph.header)
+	at := len(graph.header)
 	nodes := graph.nodes
 	if s.Plan.Analytical {
 		nodes = nodes[1:]
@@ -278,14 +292,15 @@ func (s *GPUStream) PackEvents(dst []GPUTick) int {
 	for _, node := range nodes {
 		src := &s.Parent.owner.streams[node.index]
 		trace := src.events.trace
-		h := dst[node.at:]
-		h[0].First = src.gpu.Seed
 		n := min(uint64(node.ticks), s.Tick+1)
-		h[1].First, h[1].Count = uint32(at), uint32(n)
+		patch(node.at, src.gpu.Seed, uint32(at), uint32(n))
 		start := (s.Tick + 1 - n) % uint64(len(trace))
-		end := at + int(n)
-		at += copy(dst[at:end], trace[start:])
-		at += copy(dst[at:end], trace)
+		first := min(int(n), len(trace)-int(start))
+		write(at, trace[start:int(start)+first])
+		if int(n) > first {
+			write(at+first, trace[:int(n)-first])
+		}
+		at += int(n)
 	}
 	return at
 }

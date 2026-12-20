@@ -1,6 +1,7 @@
 package css
 
 import (
+	"kaijuengine.com/matrix"
 	"testing"
 
 	"kaijuengine.com/engine"
@@ -27,7 +28,7 @@ func TestScopedVariablesThroughDocument(t *testing.T) {
 	child, _ := doc.GetElementById("child")
 	outside, _ := doc.GetElementById("outside")
 	parent, _ := doc.GetElementById("parent")
-	check := func(want float32) {
+	check := func(want matrix.Float) {
 		t.Helper()
 		for _, e := range []*document.Element{child, outside, child.Generated[1]} {
 			if e == nil {

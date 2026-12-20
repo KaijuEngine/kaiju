@@ -89,7 +89,7 @@ func (w *Workspace) responsePanel(r controls) {
 			if discrete {
 				value = matrix.Round(value)
 			}
-			row.Children[0].UI.ToSlider().SetValueWithoutEvent((value - lo) / (hi - lo))
+			row.Children[0].UI.ToSlider().SetValueWithoutEvent(float32((value - lo) / (hi - lo)))
 			row.Children[1].UI.ToInput().SetTextWithoutEvent(format(value))
 		}
 		r.pair("Loop through the input range or pause at the current value. Restore clears the preview overrides and shows the working material.", map[bool]string{true: "Pause", false: "Loop"}[x.playing], func() { x.playing = !x.playing; w.refresh() }, "Restore", func() { w.clearAudition(); w.requestPreview(); w.refresh() })

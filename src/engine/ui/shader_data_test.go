@@ -8,6 +8,7 @@ package ui
 
 import (
 	"fmt"
+	"kaijuengine.com/matrix"
 	"math"
 	"testing"
 )
@@ -18,11 +19,11 @@ func nearlyEqual(a, b float32) bool {
 	return math.Abs(float64(a-b)) < 1e-5
 }
 
-func uvRectNearlyEqual(a, b [4]float32) string {
+func uvRectNearlyEqual(a matrix.Vec4, b [4]float32) string {
 	// The native UI vertex shader converts the stored lower-left origin to atlas rows.
 	a[1] = 1 - a[1] - a[3]
 	for i := range a {
-		if !nearlyEqual(a[i], b[i]) {
+		if !nearlyEqual(float32(a[i]), b[i]) {
 			return fmt.Sprintf("%v vs %v", a, b)
 		}
 	}
@@ -50,7 +51,7 @@ func TestRecomputeBgUVs_SpriteTile(t *testing.T) {
 		[2]BGDim{{Kind: BGDimLength, Value: -128}, {Kind: BGDimLength, Value: -64}},
 		[2]BGDim{{Kind: BGDimAuto}, {Kind: BGDimAuto}})
 	want := [4]float32{0.5, 0.25, 0.125, 0.125}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("sprite tile UVs = %s", diff)
 	}
 }
@@ -62,7 +63,7 @@ func TestRecomputeBgUVs_DefaultNatural(t *testing.T) {
 	sd := recomputeFor(128, 128,
 		[2]BGDim{}, [2]BGDim{})
 	want := [4]float32{0, 0, 0.5, 0.5}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("natural default UVs = %s", diff)
 	}
 }
@@ -75,7 +76,7 @@ func TestRecomputeBgUVs_ScaledAtlas(t *testing.T) {
 		[2]BGDim{{Kind: BGDimLength, Value: -32}, {Kind: BGDimLength, Value: -32}},
 		[2]BGDim{{Kind: BGDimLength, Value: 128}, {Kind: BGDimLength, Value: 128}})
 	want := [4]float32{0.25, 0.25, 0.25, 0.25}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("scaled atlas UVs = %s", diff)
 	}
 }
@@ -87,7 +88,7 @@ func TestRecomputeBgUVs_StretchFull(t *testing.T) {
 		[2]BGDim{},
 		[2]BGDim{{Kind: BGDimLength, Value: 64}, {Kind: BGDimLength, Value: 64}})
 	want := [4]float32{0, 0, 1, 1}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("full image UVs = %s", diff)
 	}
 }
@@ -101,7 +102,7 @@ func TestRecomputeBgUVs_PercentAndKeywords(t *testing.T) {
 		[2]BGDim{{Kind: BGDimPercent, Value: 1}, {Kind: BGDimPercent, Value: 1}},
 		[2]BGDim{{Kind: BGDimAuto}, {Kind: BGDimAuto}})
 	want := [4]float32{0.875, 0.875, 0.125, 0.125}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("percent position UVs = %s", diff)
 	}
 }
@@ -115,7 +116,7 @@ func TestRecomputeBgUVs_ContainCover(t *testing.T) {
 		[2]BGDim{{Kind: BGDimPercent, Value: 0.5}, {Kind: BGDimPercent, Value: 0.5}},
 		[2]BGDim{{Kind: BGDimContain}, {Kind: BGDimContain}})
 	want := [4]float32{-0.5, 0, 2, 1}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("contain UVs = %s", diff)
 	}
 	// cover: scale 100/256 -> image 100x100, vertical crop of 50px
@@ -124,7 +125,7 @@ func TestRecomputeBgUVs_ContainCover(t *testing.T) {
 		[2]BGDim{{Kind: BGDimPercent, Value: 0.5}, {Kind: BGDimPercent, Value: 0.5}},
 		[2]BGDim{{Kind: BGDimCover}, {Kind: BGDimCover}})
 	want2 := [4]float32{0, 0.25, 1, 0.5}
-	if diff := uvRectNearlyEqual([4]float32{sd2.UVs.X(), sd2.UVs.Y(), sd2.UVs.Z(), sd2.UVs.W()}, want2); diff != "" {
+	if diff := uvRectNearlyEqual(sd2.UVs, want2); diff != "" {
 		t.Fatalf("cover UVs = %s", diff)
 	}
 }
@@ -139,7 +140,7 @@ func TestRecomputeBgUVs_NonSquareTexture(t *testing.T) {
 	sd.BgSize = [2]BGDim{{Kind: BGDimAuto}, {Kind: BGDimAuto}}
 	sd.recomputeBgUVs(32, 32, 64, 128)
 	want := [4]float32{0, 0.75, 0.5, 0.25}
-	if diff := uvRectNearlyEqual([4]float32{sd.UVs.X(), sd.UVs.Y(), sd.UVs.Z(), sd.UVs.W()}, want); diff != "" {
+	if diff := uvRectNearlyEqual(sd.UVs, want); diff != "" {
 		t.Fatalf("non-square texture UVs = %s", diff)
 	}
 }

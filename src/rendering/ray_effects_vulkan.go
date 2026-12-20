@@ -19,7 +19,7 @@ type rayEffectPush struct {
 	sunlight, ao, camera, shadows, filter matrix.Vec4
 }
 
-const rayPushBytes = uint32(unsafe.Sizeof(rayEffectPush{}))
+const rayPushBytes = 5 * 16 // five shader vec4 values
 
 // Only these native materials write the packed ray receiver energy.
 func rayShadowVariant(fragment string) string {
@@ -204,7 +204,7 @@ func (e *rayEffects) init(g *GPUDevice, size int, module string, bindings []vk.D
 		return errors.New("allocating ray query output")
 	}
 	for i := range count {
-		e.uniforms[i] = allocateGeometryBlock(g, int(unsafe.Sizeof(rayLighting{})), gpu_types.BufferUsageUniformBufferBit,
+		e.uniforms[i] = allocateGeometryBlock(g, rayLightingLayout.size, gpu_types.BufferUsageUniformBufferBit,
 			gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 		if e.uniforms[i] == nil {
 			return errors.New("allocating ray query light uniforms")
@@ -314,7 +314,7 @@ func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, sett
 	e.directional = e.push.shadows[0] > .001
 	e.lightCount = 0
 	if e.directional {
-		u.LightInfos[int(u.SceneSunRadiance[3])-1].FarPlane = -settings.MaxDistance
+		u.LightInfos[int(u.SceneSunRadiance[3])-1].FarPlane = -float32(settings.MaxDistance)
 	}
 	if settings.LocalShadows {
 		for i := range lights.count {
@@ -328,17 +328,17 @@ func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, sett
 			}
 			radius := matrix.Float(0)
 			if u.ClusterParams[0] > 0 {
-				radius = l.ClusterRange
+				radius = matrix.Float(l.ClusterRange)
 			}
 			dst := &data.lights[e.lightCount]
 			dst.position = l.Position.AsVec4WithW(radius)
-			dst.radiation = l.Diffuse.Scale(l.Intensity).AsVec4WithW(l.Constant)
-			dst.falloff = matrix.Vec4{l.Linear, l.Quadratic, l.Cutoff, l.OuterCutoff}
+			dst.radiation = l.Diffuse.Scale(matrix.Float(l.Intensity)).AsVec4WithW(matrix.Float(l.Constant))
+			dst.falloff = matrix.NewVec4(l.Linear, l.Quadratic, l.Cutoff, l.OuterCutoff)
 			dst.cone = matrix.Vec4{}
 			if l.Type == int32(LightTypeSpot) && l.Direction.Length() > 0 {
 				dst.cone = l.Direction.Normal().AsVec4WithW(1)
 			}
-			l.FarPlane = -settings.MaxDistance
+			l.FarPlane = -float32(settings.MaxDistance)
 			e.lightCount++
 		}
 	}
@@ -415,7 +415,12 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	}
 	// Only after all fallible setup, replace screen-space terms to avoid
 	// double darkening. The host-coherent view slot has not yet been submitted.
-	data := (*rayLighting)(unsafe.Pointer(&e.uniforms[slot].mapped[0]))
+	lightingDst := unsafe.Pointer(&e.uniforms[slot].mapped[0])
+	var cpuLights rayLighting
+	data := &cpuLights
+	if !narrowGPUFloats {
+		data = (*rayLighting)(lightingDst)
+	}
 	if indirect != nil {
 		e.push = indirectPush(u, &state.lights, settings, data, phase)
 		prepareIndirectReceiver(u, settings)
@@ -446,6 +451,9 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		e.ready, e.recorded = false, true
 	}
 	e.motionReprojection = e.filtered && e.push.filter[1] > 0 && data.raster[3] != 0
+	if narrowGPUFloats {
+		rayLightingLayout.pack(lightingDst, unsafe.Pointer(data))
+	}
 	set := e.sets[slot]
 	for i, tex := range [...]*Texture{textures[0], textures[1], textures[2], motion} {
 		e.images[i] = imageInfoVk(vk.ImageView(tex.View.Handle), vk.Sampler(tex.Sampler.Handle))
@@ -496,7 +504,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		vk.CmdBindPipeline(cmd, vc.PipelineBindPointCompute, vk.Pipeline(e.id.computePipeline.Handle))
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointCompute, layout, 0, 1, &e.sets[slot], 0, nil)
 	}
-	vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, unsafe.Pointer(&e.push))
+	vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, (&pushWords{}).data(&rayPushLayout, unsafe.Pointer(&e.push)))
 	if trace != compute {
 		vk.CmdBindPipeline(cmd, vc.PipelineBindPointRayTracingKHR, indirect.pipeline.handle)
 		vk.CmdBindDescriptorSets(cmd, vc.PipelineBindPointRayTracingKHR, layout, 0, 1, &e.sets[slot], 0, nil)
@@ -508,7 +516,7 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 		e.barrier.SrcAccessMask = vk.AccessFlags(vc.AccessShaderWriteBit)
 		vk.CmdPipelineBarrier(cmd, trace, compute, 0, 1, &e.barrier, 0, nil, 0, nil)
 		e.push.filter[2] = 2
-		vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, unsafe.Pointer(&e.push))
+		vk.CmdPushConstants(cmd, layout, stages, 0, rayPushBytes, (&pushWords{}).data(&rayPushLayout, unsafe.Pointer(&e.push)))
 		vk.CmdDispatch(cmd, (w+7)/8, (h+7)/8, 1)
 	}
 

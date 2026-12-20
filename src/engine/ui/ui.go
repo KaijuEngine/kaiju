@@ -835,15 +835,15 @@ func (top *UI) layoutElements(scratch *cleanScratch, force bool) {
 				// new one.
 				stabilized = false
 			}
-			if d := after.X() - before.X(); d > maxDelta {
-				maxDelta = d
-			} else if -d > maxDelta {
-				maxDelta = -d
+			if d := after.X() - before.X(); d > matrix.Float(maxDelta) {
+				maxDelta = float32(d)
+			} else if -d > matrix.Float(maxDelta) {
+				maxDelta = float32(-d)
 			}
-			if d := after.Y() - before.Y(); d > maxDelta {
-				maxDelta = d
-			} else if -d > maxDelta {
-				maxDelta = -d
+			if d := after.Y() - before.Y(); d > matrix.Float(maxDelta) {
+				maxDelta = float32(d)
+			} else if -d > matrix.Float(maxDelta) {
+				maxDelta = float32(-d)
 			}
 			stabilized = stabilized && tree[i].dirty() == DirtyTypeNone
 		}
@@ -1184,10 +1184,10 @@ func (ui *UI) GenerateScissor() {
 	}
 	if !ui.IsType(ElementTypeLabel) {
 		outset := ui.ToPanel().OutlineOutset()
-		bounds.SetX(bounds.X() - outset)
-		bounds.SetY(bounds.Y() - outset)
-		bounds.SetZ(bounds.Z() + outset)
-		bounds.SetW(bounds.W() + outset)
+		bounds.SetX(bounds.X() - matrix.Float(outset))
+		bounds.SetY(bounds.Y() - matrix.Float(outset))
+		bounds.SetZ(bounds.Z() + matrix.Float(outset))
+		bounds.SetW(bounds.W() + matrix.Float(outset))
 	}
 	// Clip to the nearest ancestor that clips, or else to the top of the UI
 	// tree. A UI tree attached to a non-UI entity has nothing above it.
@@ -1263,7 +1263,7 @@ func (ui *UI) eventUpdates() {
 			return
 		}
 		if ui.flags.isDown() && !ui.flags.drag() {
-			if ui.downPos.Distance(pos) > dragThreshold(host.Window) {
+			if ui.downPos.Distance(pos) > matrix.Float(dragThreshold(host.Window)) {
 				ui.dragStartPos = ui.entity.Transform.WorldPosition()
 				ui.flags.setDrag()
 				ui.requestEvent(EventTypeDragStart)

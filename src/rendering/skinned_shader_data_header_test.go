@@ -55,7 +55,7 @@ func TestSkinnedShaderDataHeaderNamedData(t *testing.T) {
 	if header.SkinNamedDataInstanceSize() != 3*mat4Size {
 		t.Fatalf("SkinNamedDataInstanceSize = %d", header.SkinNamedDataInstanceSize())
 	}
-	if header.SkinNamedDataPointer() != unsafe.Pointer(&header.jointTransforms[0]) {
+	if !narrowGPUFloats && header.SkinNamedDataPointer() != unsafe.Pointer(&header.jointTransforms[0]) {
 		t.Fatalf("SkinNamedDataPointer should point at jointTransforms")
 	}
 }

@@ -143,7 +143,7 @@ func (v *viewLights) captureGrid(camera cameras.Camera, src LightsForRender, pag
 				// interface assertion per cascade can allocate when the Go
 				// runtime populates its type assertion cache during idle.
 				v.receiverProjection, v.receiverViewport = camera.Projection(), camera.Viewport()
-				v.shadowGrid.move(camera.Position(), key.splits[0], !v.camera.paged)
+				v.shadowGrid.move(camera.Position(), matrix.Float(key.splits[0]), !v.camera.paged)
 			}
 			haveCamera = true
 		}

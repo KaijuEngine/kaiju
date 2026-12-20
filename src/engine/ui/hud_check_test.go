@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"math"
 	"testing"
 
 	"kaijuengine.com/matrix"
@@ -33,7 +34,7 @@ func TestHUDChecksNativeLabel(t *testing.T) {
 	l.SetText("Secret")
 	// Stub only the missing font metrics on this headless test host.
 	ld := l.LabelData()
-	ld.measureKey = l.currentMeasureKey(matrix.FloatMax)
+	ld.measureKey = l.currentMeasureKey(math.MaxFloat32)
 	ld.measured = matrix.Vec2{70, 16}
 	ld.measureValid = true
 	check := func() HUDReport {

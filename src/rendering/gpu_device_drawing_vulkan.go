@@ -260,7 +260,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		}
 		if renderPass.construction.Name == reducedPass {
 			scratch.descriptors.addImages(set, 2, vulkan_const.DescriptorTypeCombinedImageSampler, 1)[0] = renderPass.drawInputs[0]
-			writePushConstants(s.shader, cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), unsafe.Pointer(&renderPass.reduction.push))
+			writePushConstants(s.shader, cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), (&pushWords{}).data(&vfxReductionLayout, unsafe.Pointer(&renderPass.reduction.push)))
 		}
 		scratch.descriptors.submit(vk.Device(g.LogicalDevice.Handle))
 		scratch.bindSet(cmd.buffer, vk.PipelineLayout(s.shader.RenderId.pipelineLayout.Handle), set)
@@ -610,9 +610,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			batch.addBuffer(ds, skyProbeBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(skyBuffer.Handle), vk.DeviceSize(skySize)))
 		}
 		if hasGlobal {
-			size := unsafe.Sizeof(GlobalShaderData{})
+			size := globalUniformBytes
 			if view.Options.viewportDisplay() != nil {
-				size = unsafe.Sizeof(viewportShaderData{})
+				size = viewportUniformBytes
 			}
 			batch.addBuffer(ds, 0, vulkan_const.DescriptorTypeUniformBuffer, bufferInfo(
 				vk.Buffer(globalBuffer.Handle), vk.DeviceSize(size)))
@@ -801,7 +801,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				// The shared raster attachment can be larger than the editor pane.
 				extent := s.renderPass.Value().beginInfo.RenderArea.Extent
 				u := (*GlobalShaderData)(g.globalUniformsForView(view.Key()).mapped[frame])
-				toWorld := geometryRasterToWorld(u.View, u.Projection, matrix.Float(extent.Width), matrix.Float(extent.Height))
+				toWorld := packMat4(geometryRasterToWorld(u.View, u.Projection, matrix.Float(extent.Width), matrix.Float(extent.Height)))
 				vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit),
 					geometryColorBytes, geometryMatrixBytes, unsafe.Pointer(&toWorld))
 			} else {
@@ -827,14 +827,16 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				surface = &r.surface
 			}
 			data := unsafe.Pointer(surface)
+			pushLayout := &vfxSurfaceLayout
 			t := g.globalUniformsForView(view.Key()).temporal
 			if s.data.Vertex == "vfx_motion.vert.spv" {
 				t.motion.push.VFXSurface = *surface
 				data = unsafe.Pointer(&t.motion.push)
+				pushLayout = &vfxMotionLayout
 			} else if group.spriteMotion != nil && t != nil && t.active && !t.recorded && t.push.valid != 0 {
 				t.motion.groups = append(t.motion.groups, groups[i:i+1])
 			}
-			writePushConstants(s, cmd, vk.PipelineLayout(groupLayout.Handle), data)
+			writePushConstants(s, cmd, vk.PipelineLayout(groupLayout.Handle), (&pushWords{}).data(pushLayout, data))
 		}
 		if group.gpuSprites {
 			mesh := &group.Mesh.MeshId

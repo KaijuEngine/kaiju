@@ -33,7 +33,7 @@ func (w *Workspace) layout() {
 	width := int(matrix.Round(float32(win.Width()) / scale))
 	mouse := &win.Mouse
 	if !w.IsBlurred && (mouse.Held(hid.MouseButtonLeft) || mouse.Pressed(hid.MouseButtonLeft)) {
-		x := int(mouse.ScreenPosition().X() / scale)
+		x := int(mouse.ScreenPosition().X() / matrix.Float(scale))
 		switch p.drag {
 		case "leftGrip":
 			if p.inspectorLeft {

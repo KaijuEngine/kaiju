@@ -51,7 +51,7 @@ func (ubo *GlobalShaderData) buildLightClusters(camera cameras.Camera, lights Li
 	if camera == nil {
 		return
 	}
-	near, far := camera.NearPlane(), camera.FarPlane()
+	near, far := matrix.Float(camera.NearPlane()), matrix.Float(camera.FarPlane())
 	ortho := camera.IsOrthographic()
 	if !(far > near) || (!ortho && near <= 0) {
 		return
@@ -71,7 +71,7 @@ func (ubo *GlobalShaderData) buildLightClusters(camera cameras.Camera, lights Li
 			continue
 		}
 		center := matrix.Mat4MultiplyVec4(ubo.View, info.Position.AsVec4WithW(1))
-		depth, radius := -center[2], info.ClusterRange
+		depth, radius := -center[2], matrix.Float(info.ClusterRange)
 		if depth+radius < near || depth-radius > far {
 			continue
 		}

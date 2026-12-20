@@ -388,6 +388,7 @@ func (p *Project) prepareBindings(tags, env []string) ([]codegen.GeneratedType, 
 
 func (p *Project) compileTo(output, revision string, tags ...string) error {
 	defer tracing.NewRegion("Project.CompileWithTags").End()
+	tags = gobuild.WithPrecision(tags)
 	args := []string{"build", "-o", output}
 	if len(tags) > 0 {
 		tagList := strings.Join(tags, ",")

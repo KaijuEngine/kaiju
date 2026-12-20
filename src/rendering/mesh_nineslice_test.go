@@ -2,12 +2,14 @@ package rendering
 
 import (
 	"math"
+
+	"kaijuengine.com/matrix"
 	"testing"
 
 	"kaijuengine.com/rendering/textures"
 )
 
-func approxF32(a, b float32) bool {
+func approxFloat(a, b matrix.Float) bool {
 	return math.Abs(float64(a-b)) < 1e-4
 }
 
@@ -29,10 +31,10 @@ func TestMeshNineSliceDataPreservesCornersAndOmitCenter(t *testing.T) {
 		t.Fatalf("expected 54 indices (9 quads), got %d", len(idx))
 	}
 	// Left corner width should be 0.25u regardless of 4.0u total width.
-	if !approxF32(verts[0].Position.X(), -2.0) || !approxF32(verts[1].Position.X(), -1.75) {
+	if !approxFloat(verts[0].Position.X(), -2.0) || !approxFloat(verts[1].Position.X(), -1.75) {
 		t.Fatalf("unexpected left border positions: %v -> %v", verts[0].Position.X(), verts[1].Position.X())
 	}
-	if !approxF32(verts[1].UV0.X(), 8.0/64.0) || !approxF32(verts[4].UV0.Y(), 16.0/64.0) {
+	if !approxFloat(verts[1].UV0.X(), 8.0/64.0) || !approxFloat(verts[4].UV0.Y(), 16.0/64.0) {
 		t.Fatalf("unexpected inner UV stops: u=%v v=%v", verts[1].UV0.X(), verts[4].UV0.Y())
 	}
 
@@ -58,13 +60,13 @@ func TestMeshNineSliceDataClampsBordersAndSupportsSubRectXZ(t *testing.T) {
 	}
 	verts, _ := MeshNineSliceData(opts)
 	// Clamped borders should meet cleanly at x=0 without crossing.
-	if !approxF32(verts[1].Position.X(), 0) || !approxF32(verts[2].Position.X(), 0) {
+	if !approxFloat(verts[1].Position.X(), 0) || !approxFloat(verts[2].Position.X(), 0) {
 		t.Fatalf("expected clamped border meet at x=0, got %v and %v", verts[1].Position.X(), verts[2].Position.X())
 	}
 	if verts[0].Normal.Y() != 1 {
 		t.Fatalf("expected +Y normal for XZ plane, got %v", verts[0].Normal)
 	}
-	if !approxF32(verts[0].UV0.X(), 0.5) || !approxF32(verts[3].UV0.X(), 1.0) {
+	if !approxFloat(verts[0].UV0.X(), 0.5) || !approxFloat(verts[3].UV0.X(), 1.0) {
 		t.Fatalf("expected sub-rect UVs [0.5, 1.0], got [%v, %v]", verts[0].UV0.X(), verts[3].UV0.X())
 	}
 }

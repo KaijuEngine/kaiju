@@ -191,7 +191,13 @@ func TestGridLayoutPlacement(t *testing.T) {
 		}
 		for i, kid := range kids {
 			got := gridTestPlacement{kid.Layout().CalcOffset(), kid.Layout().PixelSize()}
-			if got != expect.kids[i] {
+			// The expected coordinates were recorded as float32 CSS pixels.
+			child := expect.kids[i]
+			for axis := range child.offset {
+				child.offset[axis] = matrix.Float(float32(child.offset[axis]))
+				child.size[axis] = matrix.Float(float32(child.size[axis]))
+			}
+			if got != child {
 				t.Errorf("%s: child %d at %v size %v, want %v size %v", tc.name, i,
 					got.offset, got.size, expect.kids[i].offset, expect.kids[i].size)
 			}

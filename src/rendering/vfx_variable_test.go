@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/vfx"
@@ -55,7 +54,7 @@ func TestVFXVariableReadback(t *testing.T) {
 				if out[1] != uint32(n) || out[len(out)-1] != 0xdeadbeef {
 					t.Fatalf("tick %d: drew %d, expected %d with guard intact", g.Tick, out[1], n)
 				}
-				got := unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), n)
+				got := decodeVFXOutput(out, n)
 				slices.SortFunc(got, func(a, b vfx.Sprite) int {
 					return cmp.Or(cmp.Compare(a.Position[0], b.Position[0]), cmp.Compare(a.Age, b.Age), cmp.Compare(a.Phase, b.Phase))
 				})
@@ -151,7 +150,7 @@ func TestVFXVariableSampling(t *testing.T) {
 			t.Fatalf("invalid visible count %d", out[1])
 		}
 		sampled := map[matrix.Vec3]bool{}
-		for _, s := range unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), int(out[1])) {
+		for _, s := range decodeVFXOutput(out, int(out[1])) {
 			sampled[s.Position] = true
 		}
 		return sampled

@@ -117,7 +117,7 @@ func (s *previewScene) collect(ctx context.Context, d *Document, entities []stag
 					var rgba matrix.Color
 					raw, _ := json.Marshal(f.Value)
 					if json.Unmarshal(raw, &rgba) == nil {
-						copy(obj.color[:], rgba[:3])
+						obj.color = matrix.NewVec3(rgba[0], rgba[1], rgba[2])
 					}
 				}
 			}

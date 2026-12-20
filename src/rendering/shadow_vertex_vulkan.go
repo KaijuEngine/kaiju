@@ -5,7 +5,6 @@ import (
 	"runtime"
 	"unsafe"
 
-	"kaijuengine.com/matrix"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -14,9 +13,9 @@ import (
 // Keep the original precision, triangles and winding. The tail shares
 // the normal vertex allocation and its staging copy and lifetime.
 type shadowVertex struct {
-	position matrix.Vec3
-	alpha    matrix.Float
-	uv       matrix.Vec2
+	position [3]float32
+	alpha    float32
+	uv       [2]float32
 }
 
 type shadowStream struct {
@@ -38,7 +37,7 @@ func buildShadowStream(verts []Vertex, indices []uint32) shadowStream {
 	const stride = unsafe.Sizeof(shadowVertex{})
 	vertex := func(i uint32) shadowVertex {
 		v := &verts[i]
-		return shadowVertex{v.Position, matrix.Float(v.Color[3]), v.UV0}
+		return shadowVertex{[3]float32{float32(v.Position[0]), float32(v.Position[1]), float32(v.Position[2])}, v.Color[3], [2]float32{float32(v.UV0[0]), float32(v.UV0[1])}}
 	}
 	out := make([]shadowVertex, 0, len(verts))
 	budget := uintptr(len(verts)) * stride
@@ -138,7 +137,7 @@ func (s shadowStream) layout(count int) shadowLayout {
 		return shadowLayout{}
 	}
 	l := shadowLayout{
-		offset: uintptr(count) * unsafe.Sizeof(Vertex{}),
+		offset: uintptr(count) * unsafe.Sizeof(gpuVertex{}),
 		bytes:  uintptr(len(s.vertices)) * unsafe.Sizeof(shadowVertex{}),
 	}
 	if len(s.indices) > 0 {

@@ -42,7 +42,7 @@ func testColorPicker(host *engine.Host) {
 		el, _ := doc.GetElementById(id)
 		m := el.UI.PaintModel()
 		size := el.UI.Layout().PixelSize()
-		return w/2 + m[12] + (x-0.5)*size.X(), h/2 - m[13] + (y-0.5)*size.Y()
+		return w/2 + float32(m[12]) + (x-0.5)*float32(size.X()), h/2 - float32(m[13]) + (y-0.5)*float32(size.Y())
 	}
 	move := func(frame int, id string, x, y float32) {
 		host.RunAfterFrames(frame, func() {

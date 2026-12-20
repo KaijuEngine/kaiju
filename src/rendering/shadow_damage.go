@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"bytes"
-	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/matrix"
@@ -41,8 +40,7 @@ func (d *shadowDamage) include(local geometry.AABB, record []byte) bool {
 	if len(record) < int(ShaderBaseDataSize) {
 		return false
 	}
-	var model matrix.Mat4
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(&model)), ShaderBaseDataSize), record)
+	model := readMat4(record)
 	if model[3] != 0 || model[7] != 0 || model[11] != 0 || model[15] != 1 {
 		return false
 	}

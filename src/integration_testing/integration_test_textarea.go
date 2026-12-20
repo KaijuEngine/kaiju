@@ -121,7 +121,7 @@ func IntegrationTestTextAreaDefault(host *engine.Host) {
 	})
 }
 
-func assertTextAreaDefaultStable(textarea *ui.TextArea, initialHeight float32) error {
+func assertTextAreaDefaultStable(textarea *ui.TextArea, initialHeight matrix.Float) error {
 	size := textarea.Base().Layout().PixelSize()
 	if size.X() < 300 || size.Y() < 90 {
 		return fmt.Errorf("expected default textarea size around 320x96, got %.2fx%.2f", size.X(), size.Y())

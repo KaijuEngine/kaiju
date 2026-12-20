@@ -170,8 +170,8 @@ func (p *Panel) contains(e *document.Element) bool {
 	win := p.ed.Host().Window
 	pos, size := e.UI.Entity().Transform.WorldPosition(), e.UI.Layout().PixelSize()
 	cursor := win.Mouse.ScreenPosition()
-	return matrix.Abs(cursor.X()-float32(win.Width())*.5-pos.X()) <= size.X()*.5 &&
-		matrix.Abs(cursor.Y()-float32(win.Height())*.5+pos.Y()) <= size.Y()*.5
+	return matrix.Abs(cursor.X()-matrix.Float(win.Width())*.5-pos.X()) <= size.X()*.5 &&
+		matrix.Abs(cursor.Y()-matrix.Float(win.Height())*.5+pos.Y()) <= size.Y()*.5
 }
 
 // Consume dismissal presses before a click can select geometry behind the panel.
@@ -208,7 +208,7 @@ func (p *Panel) pickColor(el *document.Element) {
 		OnAccept: func(c matrix.Color) {
 			p.ed.FocusInterface()
 			d := p.ed.StageView().ViewportDisplay()
-			rgb := matrix.Vec3{c.R(), c.G(), c.B()}
+			rgb := matrix.Vec3{matrix.Float(c.R()), matrix.Float(c.G()), matrix.Float(c.B())}
 			if grid {
 				d.Grid.Contrast, d.Grid.Color = "custom", rgb
 			} else {
@@ -280,9 +280,9 @@ func (p *Panel) refresh() {
 	p.el("scale").UI.ToSelect().PickOptionWithoutEvent(slices.Index(scales, g.Scale))
 	p.el("gridSwatch").UIPanel.SetColor(matrix.ColorFromVec3(g.Color))
 	for i := range 3 {
-		num("gridColor"+strconv.Itoa(i), g.Color[i])
+		num("gridColor"+strconv.Itoa(i), float32(g.Color[i]))
 		if !p.lighting {
-			num("skyColor"+strconv.Itoa(i), e.Color[i])
+			num("skyColor"+strconv.Itoa(i), float32(e.Color[i]))
 		}
 	}
 	if !p.lighting {
@@ -334,9 +334,9 @@ func (p *Panel) edit() {
 	g.Opacity, g.AxisOpacity = number("opacity"), number("axisOpacity")
 	g.Spacing, g.Thickness = number("spacing"), number("thickness")
 	for i := range 3 {
-		g.Color[i] = number("gridColor" + strconv.Itoa(i))
+		g.Color[i] = matrix.Float(number("gridColor" + strconv.Itoa(i)))
 		if !p.lighting {
-			e.Color[i] = number("skyColor" + strconv.Itoa(i))
+			e.Color[i] = matrix.Float(number("skyColor" + strconv.Itoa(i)))
 		}
 	}
 	if !p.lighting {

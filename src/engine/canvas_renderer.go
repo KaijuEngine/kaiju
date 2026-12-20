@@ -206,7 +206,7 @@ func (r *primitiveRenderer) text(h *Host, label canvasLabel, screen bool) {
 	font := h.FontCache()
 	face := font.CSSFace(rendering.FontRegular)
 	origin := matrix.Vec2{p[0] + w*.5, height*.5 - p[1]}
-	font.EachWrappedGlyph(h, label.text, 0, 0, 0, label.size, 0, label.color, matrix.ColorTransparent(), rendering.FontJustifyCenter, rendering.FontBaselineCenter, matrix.Vec3One(), true, false, face, 0, 0, &origin, false, func(g rendering.TextGlyph) {
+	font.EachWrappedGlyph(h, label.text, 0, 0, 0, float32(label.size), 0, label.color, matrix.ColorTransparent(), rendering.FontJustifyCenter, rendering.FontBaselineCenter, matrix.Vec3One(), true, false, face, 0, 0, &origin, false, func(g rendering.TextGlyph) {
 		tex := g.Material.Textures[0]
 		if r.letters == len(r.glyphs) {
 			r.glyphs = append(r.glyphs, nil)

@@ -31,11 +31,11 @@ func (t *audioRadiusTool) cancel() {
 }
 
 func (t *audioRadiusTool) drag(cursor matrix.Vec2, released bool) {
-	radius := t.startRadius * cursor.Distance(t.center) / t.startDistance
+	radius := matrix.Float(t.startRadius) * cursor.Distance(t.center) / matrix.Float(t.startDistance)
 	t.data.SetFieldByName("Radius", radius)
 	if released {
-		if radius != t.startRadius {
-			t.OnEdit(t.data, t.startRadius, radius)
+		if radius != matrix.Float(t.startRadius) {
+			t.OnEdit(t.data, t.startRadius, float32(radius))
 		}
 		t.entity, t.data = nil, nil
 	}
@@ -58,7 +58,7 @@ func radiusWireHit(cam cameras.Camera, lines []matrix.Vec3, cursor matrix.Vec2, 
 			continue
 		}
 		u := max(0, min(1, (ac[0]*ab[0]+ac[1]*ab[1])/length2))
-		if ac.Distance(ab.Scale(u)) <= threshold {
+		if ac.Distance(ab.Scale(u)) <= matrix.Float(threshold) {
 			return true
 		}
 	}
@@ -100,14 +100,14 @@ func (v *StageView) updateAudioRadius() bool {
 		}
 		cam := v.activeCamera().Camera()
 		center, ok := matrix.Mat4ToScreenSpace(e.Transform.WorldPosition(), cam.View(), cam.Projection(), cam.Viewport())
-		if !ok || cursor.Distance(center.AsVec2()) < win.ScalePixels(16) || !radiusWireHit(cam, data_binding_renderer.SoundRadiusLines(d), cursor, win.ScalePixels(4)) {
+		if !ok || cursor.Distance(center.AsVec2()) < matrix.Float(win.ScalePixels(16)) || !radiusWireHit(cam, data_binding_renderer.SoundRadiusLines(d), cursor, win.ScalePixels(4)) {
 			continue
 		}
 		if mouse.Pressed(hid.MouseButtonLeft) {
 			t.entity, t.data = e, d
 			t.startRadius = radius
 			t.center = center.AsVec2()
-			t.startDistance = cursor.Distance(t.center)
+			t.startDistance = float32(cursor.Distance(t.center))
 			v.hideMarkerHover()
 			return true
 		}

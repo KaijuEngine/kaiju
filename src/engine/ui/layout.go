@@ -69,14 +69,14 @@ type Layout struct {
 // leave descendants mirrored even after the box is laid out again.
 func (l *Layout) adjustBoxSize(dx, dy float32) {
 	ps := l.PixelSize()
-	l.Scale(max(1, ps.Width()+dx), max(1, ps.Height()+dy))
+	l.Scale(float32(max(1, ps.Width()+matrix.Float(dx))), float32(max(1, ps.Height()+matrix.Float(dy))))
 }
 
 func (l *Layout) ClearStyles() {
 	if l.padding.Horizontal() != 0 || l.padding.Vertical() != 0 ||
 		l.border.Horizontal() != 0 || l.border.Vertical() != 0 {
 		insets := l.padding.Add(l.border)
-		l.adjustBoxSize(-insets.Horizontal(), -insets.Vertical())
+		l.adjustBoxSize(float32(-insets.Horizontal()), float32(-insets.Vertical()))
 	}
 	l.offset = matrix.Vec2{}
 	l.rowLayoutOffset = matrix.Vec2{}
@@ -114,27 +114,27 @@ func (l *Layout) CalcOffset() matrix.Vec2 {
 // Its descendants move with it, and nothing else is laid out again (see
 // UI.offsetChanged).
 func (l *Layout) SetOffset(x, y float32) {
-	if matrix.Vec2ApproxTo(l.offset, matrix.Vec2{x, y}, fractionOfPixel) {
+	if matrix.Vec2ApproxTo(l.offset, matrix.NewVec2(x, y), fractionOfPixel) {
 		return
 	}
-	l.offset.SetX(x)
-	l.offset.SetY(y)
+	l.offset.SetX(matrix.Float(x))
+	l.offset.SetY(matrix.Float(y))
 	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetX(x float32) {
-	if matrix.ApproxTo(l.offset.X(), x, fractionOfPixel) {
+	if matrix.ApproxTo(l.offset.X(), matrix.Float(x), fractionOfPixel) {
 		return
 	}
-	l.offset.SetX(x)
+	l.offset.SetX(matrix.Float(x))
 	l.ui.offsetChanged()
 }
 
 func (l *Layout) SetOffsetY(y float32) {
-	if matrix.ApproxTo(l.offset.Y(), y, fractionOfPixel) {
+	if matrix.ApproxTo(l.offset.Y(), matrix.Float(y), fractionOfPixel) {
 		return
 	}
-	l.offset.SetY(y)
+	l.offset.SetY(matrix.Float(y))
 	l.ui.offsetChanged()
 }
 
@@ -148,34 +148,34 @@ func (l *Layout) SetInnerOffset(left, top, right, bottom float32) {
 }
 
 func (l *Layout) SetInnerOffsetLeft(offset float32) {
-	if matrix.Approx(l.innerOffset.X(), offset) {
+	if matrix.Approx(l.innerOffset.X(), matrix.Float(offset)) {
 		return
 	}
-	l.innerOffset.SetX(offset)
+	l.innerOffset.SetX(matrix.Float(offset))
 	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
 func (l *Layout) SetInnerOffsetTop(offset float32) {
-	if matrix.Approx(l.innerOffset[matrix.Vy], offset) {
+	if matrix.Approx(l.innerOffset[matrix.Vy], matrix.Float(offset)) {
 		return
 	}
-	l.innerOffset.SetY(offset)
+	l.innerOffset.SetY(matrix.Float(offset))
 	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
 func (l *Layout) SetInnerOffsetRight(offset float32) {
-	if matrix.Approx(l.innerOffset.Right(), offset) {
+	if matrix.Approx(l.innerOffset.Right(), matrix.Float(offset)) {
 		return
 	}
-	l.innerOffset.SetRight(offset)
+	l.innerOffset.SetRight(matrix.Float(offset))
 	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
 func (l *Layout) SetInnerOffsetBottom(offset float32) {
-	if matrix.Approx(l.innerOffset.Bottom(), offset) {
+	if matrix.Approx(l.innerOffset.Bottom(), matrix.Float(offset)) {
 		return
 	}
-	l.innerOffset.SetBottom(offset)
+	l.innerOffset.SetBottom(matrix.Float(offset))
 	l.ui.layoutChanged(DirtyTypeLayout)
 }
 
@@ -217,13 +217,13 @@ func (l *Layout) Scale(width, height float32) bool {
 
 func (l *Layout) ScaleWidth(width float32) bool {
 	ps := l.PixelSize()
-	if matrix.ApproxTo(ps[matrix.Vx], width, fractionOfPixel) {
+	if matrix.ApproxTo(ps[matrix.Vx], matrix.Float(width), fractionOfPixel) {
 		return false
 	}
 	if matrix.Approx(width, 0) {
 		return false
 	}
-	if !l.setPixelSize(width, ps.Height()) {
+	if !l.setPixelSize(width, float32(ps.Height())) {
 		return false
 	}
 	l.prepare()
@@ -233,13 +233,13 @@ func (l *Layout) ScaleWidth(width float32) bool {
 
 func (l *Layout) ScaleHeight(height float32) bool {
 	ps := l.PixelSize()
-	if matrix.ApproxTo(ps.Y(), height, fractionOfPixel) {
+	if matrix.ApproxTo(ps.Y(), matrix.Float(height), fractionOfPixel) {
 		return false
 	}
 	if matrix.Approx(height, 0) {
 		return false
 	}
-	if !l.setPixelSize(ps.Width(), height) {
+	if !l.setPixelSize(float32(ps.Width()), height) {
 		return false
 	}
 	l.prepare()
@@ -264,7 +264,7 @@ func (l *Layout) setPixelSize(width, height float32) bool {
 	}
 	// Children keep their world scale, so their pixel sizes stay valid.
 	entity.Transform.ScaleWithoutChildren(size)
-	l.pixelSize = matrix.Vec2{width, height}
+	l.pixelSize = matrix.NewVec2(width, height)
 	return true
 }
 
@@ -411,7 +411,7 @@ func (l *Layout) SetBorder(left, top, right, bottom float32) {
 	}
 	old := l.border
 	l.border = b
-	l.adjustBoxSize(b.Horizontal()-old.Horizontal(), b.Vertical()-old.Vertical())
+	l.adjustBoxSize(float32(b.Horizontal()-old.Horizontal()), float32(b.Vertical()-old.Vertical()))
 	l.ui.layoutChanged(DirtyTypeResize)
 }
 
@@ -422,7 +422,7 @@ func (l *Layout) SetPadding(left, top, right, bottom float32) {
 	}
 	old := l.padding
 	l.padding = newPadding
-	l.adjustBoxSize(newPadding.Horizontal()-old.Horizontal(), newPadding.Vertical()-old.Vertical())
+	l.adjustBoxSize(float32(newPadding.Horizontal()-old.Horizontal()), float32(newPadding.Vertical()-old.Vertical()))
 	l.ui.layoutChanged(DirtyTypeResize)
 }
 
@@ -458,7 +458,7 @@ func (l *Layout) ContentSize() matrix.Vec2 {
 	if l.ui != nil && l.ui.elmData != nil && !l.ui.IsType(ElementTypeLabel) {
 		gutter = l.ui.ToPanel().PanelData().cssGutter
 	}
-	return matrix.NewVec2(ps.X()-l.padding.Horizontal()-l.border.Horizontal()-gutter,
+	return matrix.NewVec2(ps.X()-l.padding.Horizontal()-l.border.Horizontal()-matrix.Float(gutter),
 		ps.Y()-l.padding.Vertical()-l.border.Vertical())
 }
 
@@ -497,12 +497,12 @@ func (l *Layout) totalOffsetBounds() matrix.Vec4 {
 	}
 }
 
-func al(edges matrix.Vec4, w float32, size matrix.Vec2) float32 {
-	return -w*0.5 + size.X()*0.5 + edges.Left()
+func al(edges matrix.Vec4, w float32, size matrix.Vec2) matrix.Float {
+	return -matrix.Float(w)*0.5 + size.X()*0.5 + edges.Left()
 }
 
-func at(edges matrix.Vec4, h float32, size matrix.Vec2) float32 {
-	return h*0.5 - size.Y()*0.5 - edges.Top()
+func at(edges matrix.Vec4, h float32, size matrix.Vec2) matrix.Float {
+	return matrix.Float(h)*0.5 - size.Y()*0.5 - edges.Top()
 }
 
 func anchorTopLeft(self *Layout, w, h float32, size matrix.Vec2) matrix.Vec4 {
@@ -515,8 +515,8 @@ func layoutFloating(self *Layout) {
 	t := &self.ui.Entity().Transform
 	s := self.PixelSize()
 	bounds := self.bounds()
-	pos := anchorTopLeft(self, bounds.X(), bounds.Y(), s)
-	pos.SetZ(self.z + 0.01)
+	pos := anchorTopLeft(self, float32(bounds.X()), float32(bounds.Y()), s)
+	pos.SetZ(matrix.Float(self.z + 0.01))
 	t.SetPosition(pos.AsVec3())
 }
 

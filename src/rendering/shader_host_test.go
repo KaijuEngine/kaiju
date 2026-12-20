@@ -173,7 +173,7 @@ func TestSkinnedStorageUpload(t *testing.T) {
 			if int(binary.NativeEndian.Uint32(header))*16 != offset || int(binary.NativeEndian.Uint32(header[4:])) != len(want) {
 				t.Fatalf("instance %d header %v", i, header[:jointHeaderSize])
 			}
-			got := unsafe.Slice((*matrix.Mat4)(unsafe.Pointer(&joints[offset])), len(want))
+			got := appendMatrices(nil, unsafe.Slice((*gpuMat4)(unsafe.Pointer(&joints[offset])), len(want)))
 			if instances[i].updates != step || !slices.Equal(got, want) {
 				t.Fatalf("upload step %d instance %d, update count %d", step, i, instances[i].updates)
 			}

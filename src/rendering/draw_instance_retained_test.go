@@ -153,7 +153,11 @@ func (r *retainedTestGroup) expectSlot(t *testing.T, slot int, written ...int) {
 }
 
 func instanceBytes(inst *testOrderedInstance) []byte {
-	return unsafe.Slice((*byte)(inst.DataPointer()), inst.Size())
+	record := struct {
+		model gpuMat4
+		color matrix.Color
+	}{packMat4(inst.Model()), inst.color}
+	return unsafe.Slice((*byte)(unsafe.Pointer(&record)), inst.Size())
 }
 
 func TestRetainedCaptureCopiesNothingWhenUnchanged(t *testing.T) {

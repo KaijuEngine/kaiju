@@ -18,5 +18,5 @@ func cssLengthContext(elm *document.Element, host *engine.Host, basis float32) s
 }
 func cssContainingSize(panel *ui.Panel) (float32, float32) {
 	s := panel.CSSContainingSize()
-	return s.X(), s.Y()
+	return float32(s.X()), float32(s.Y())
 }

@@ -42,7 +42,7 @@ func vertexGetBindingDescription(shader *Shader) []vk.VertexInputBindingDescript
 	desc := []vk.VertexInputBindingDescription{
 		{
 			Binding:   0,
-			Stride:    uint32(unsafe.Sizeof(*(*Vertex)(nil))),
+			Stride:    uint32(unsafe.Sizeof(gpuVertex{})),
 			InputRate: vulkan_const.VertexInputRateVertex,
 		},
 	}
@@ -62,10 +62,10 @@ func vertexGetAttributeDescription(shader *Shader) []vk.VertexInputAttributeDesc
 	// Preserve the eight mesh slots even for optimized shaders. Static,
 	// paged and packed shadow paths rewrite them by location.
 	offsets := [baseVertexAttributeCount]uintptr{
-		unsafe.Offsetof(Vertex{}.Position), unsafe.Offsetof(Vertex{}.Normal),
-		unsafe.Offsetof(Vertex{}.Tangent), unsafe.Offsetof(Vertex{}.UV0),
-		unsafe.Offsetof(Vertex{}.Color), unsafe.Offsetof(Vertex{}.JointIds),
-		unsafe.Offsetof(Vertex{}.JointWeights), unsafe.Offsetof(Vertex{}.MorphTarget),
+		unsafe.Offsetof(gpuVertex{}.Position), unsafe.Offsetof(gpuVertex{}.Normal),
+		unsafe.Offsetof(gpuVertex{}.Tangent), unsafe.Offsetof(gpuVertex{}.UV0),
+		unsafe.Offsetof(gpuVertex{}.Color), unsafe.Offsetof(gpuVertex{}.JointIds),
+		unsafe.Offsetof(gpuVertex{}.JointWeights), unsafe.Offsetof(gpuVertex{}.MorphTarget),
 	}
 	instance := shader.DriverData.AttributeDescriptions
 	attrs := make([]vk.VertexInputAttributeDescription, baseVertexAttributeCount, baseVertexAttributeCount+len(instance))

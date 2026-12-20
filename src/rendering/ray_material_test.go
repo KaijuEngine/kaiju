@@ -12,11 +12,11 @@ import (
 )
 
 func TestRayMaterialLayout(t *testing.T) {
-	v := Vertex{}
+	v := gpuVertex{}
 	if unsafe.Sizeof(v) != 27*4 || unsafe.Offsetof(v.Position) != 0 || unsafe.Offsetof(v.Normal) != 3*4 ||
 		unsafe.Offsetof(v.UV0) != 10*4 || unsafe.Offsetof(v.Color) != 12*4 ||
 		unsafe.Offsetof(v.JointIds) != 16*4 || unsafe.Offsetof(v.JointWeights) != 20*4 ||
-		unsafe.Sizeof(matrix.Mat4{}) != 16*4 {
+		unsafe.Sizeof(gpuMat4{}) != 16*4 {
 		t.Fatal("ray_material.glsl physical vertex or palette layout changed")
 	}
 	for _, usage := range []gpu_types.BufferUsageFlags{gpu_types.BufferUsageVertexBufferBit, gpu_types.BufferUsageIndexBufferBit} {
@@ -219,7 +219,7 @@ func TestRayMaterialDynamicVertexSlots(t *testing.T) {
 	g.PhysicalDevice.Properties.Limits.MaxStorageBufferRange = 2048
 	g.rays.accel.stats.Instances = 4
 	m := &g.rays.materials
-	var streams [2][8]Vertex
+	var streams [2][8]gpuVertex
 	for i := range streams {
 		f := &m.slots[i]
 		f.records = &geometryBlock{capacity: 2048, mapped: make([]byte, 2048)}
@@ -247,7 +247,7 @@ func TestRayMaterialDynamicVertexSlots(t *testing.T) {
 	}
 	for i := range streams {
 		f := &m.slots[i]
-		if streams[i][0].Normal[0] != matrix.Float(i+1) || streams[i][4].Normal[0] != -1 {
+		if streams[i][0].Normal[0] != float32(i+1) || streams[i][4].Normal[0] != -1 {
 			t.Fatal("overwrote in-flight vertices", i)
 		}
 		records := unsafe.Slice((*uint32)(unsafe.Pointer(&f.records.mapped[0])), len(m.records))

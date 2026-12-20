@@ -243,7 +243,7 @@ func BenchmarkCSSFontReflow(b *testing.B) {
 			}
 			b.StopTimer()
 			want := (16 + float32(b.N%128)/8) * 3
-			if got := child.UI.Layout().PixelSize()[0]; math.Abs(float64(got-want)) > .002 {
+			if got := child.UI.Layout().PixelSize()[0]; math.Abs(float64(got)-float64(want)) > .002 {
 				b.Fatalf("child width %g, want %g", got, want)
 			}
 		})

@@ -28,7 +28,7 @@ func (b *batch) inspectHUD(raw []byte) (any, error) {
 	return dispatch(b.ctx, h, func(ch chan session.Args) {
 		w, height := h.Window.Width(), h.Window.Height()
 		m := q.Margin
-		c := ui.HUDCheck{Width: w, Height: height, MinContrast: q.MinContrast, Safe: matrix.Vec4{m, m, m, m}}
+		c := ui.HUDCheck{Width: w, Height: height, MinContrast: q.MinContrast, Safe: matrix.NewVec4(m, m, m, m)}
 		c.AddManagers(h)
 		r := c.Report()
 		ch <- session.Args{"passed": r.Passed, "checked": r.Checked, "failures": r.Failures, "warnings": r.Warnings, "width": w, "height": height, "frame": h.Frame()}

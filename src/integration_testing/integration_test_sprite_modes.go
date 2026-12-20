@@ -28,7 +28,7 @@ func testSpriteModes(host *engine.Host) {
 	front := host.NewEntity()
 	cases := []struct {
 		mode      sprite.RenderMode
-		alpha     matrix.Float
+		alpha     float32
 		red, blue bool
 	}{
 		{"", 1, true, false},

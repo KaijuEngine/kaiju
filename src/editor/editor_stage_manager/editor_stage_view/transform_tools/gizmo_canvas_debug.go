@@ -21,7 +21,7 @@ func PreviewGizmos(host *engine.Host) {
 		bg := matrix.Color{.105, .125, .16, 1}
 		canvas.triangle(matrix.Vec2{}, matrix.Vec2{size.X(), 0}, size, bg)
 		canvas.triangle(matrix.Vec2{}, matrix.Vec2{0, size.Y()}, size, bg)
-		cam := cameras.NewStandardCamera(size.X(), size.Y(), size.X(), size.Y(), matrix.Vec3{6, 4, 8})
+		cam := cameras.NewStandardCamera(float32(size.X()), float32(size.Y()), float32(size.X()), float32(size.Y()), matrix.Vec3{6, 4, 8})
 		cam.SetLookAt(matrix.Vec3Zero())
 		for i, mode := range []ToolState{ToolStateMove, ToolStateRotate, ToolStateScale, ToolStateMove, ToolStateRotate, ToolStateUnified} {
 			if i == 3 {
@@ -31,7 +31,7 @@ func PreviewGizmos(host *engine.Host) {
 			}
 			f := gizmoFrame{mode: mode}
 			f.setup(cam, editor_controls.EditorCameraMode3d, size, matrix.Vec3Zero(), editor_settings.DefaultGizmoSettings())
-			f.center = matrix.Vec2{(float32(i%3) + .5) * size.X() / 3, (1.5 - float32(i/3)) * size.Y() / 2}
+			f.center = matrix.Vec2{matrix.Float((float32(i%3) + .5)) * size.X() / 3, matrix.Float((1.5 - float32(i/3))) * size.Y() / 2}
 			if drag {
 				switch i {
 				case 2:

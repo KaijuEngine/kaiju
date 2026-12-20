@@ -40,7 +40,7 @@ func gridAutoTrackSize(property string, values style.Values, elm *document.Eleme
 	if property == "grid-auto-rows" {
 		basis = area.Y()
 	}
-	size, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
+	size, err := values[0].ResolveLength(cssLengthContext(elm, host, float32(basis)))
 	if err != nil {
 		return 0, err
 	}

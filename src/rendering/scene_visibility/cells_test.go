@@ -212,7 +212,7 @@ func TestCompactDrawsVulkan(t *testing.T) {
 	}
 	src, idx, poses := fixture(t)
 	poses[0] = geometry.Frustum{} // Include fully visible leaves.
-	poses[1].Planes[0].Normal = [3]float32{}
+	poses[1].Planes[0].Normal = matrix.Vec3{}
 	poses[1].Planes[0].Dot = -1 // All hidden.
 	view := idx.NewView()
 	scratch := make([]uint32, len(src))

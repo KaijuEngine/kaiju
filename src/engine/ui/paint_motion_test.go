@@ -24,7 +24,7 @@ func TestRotatedOverflowHitMatchesClipPlanes(t *testing.T) {
 		t.Fatal("missing two rotated clip axes")
 	}
 	for _, tc := range []struct {
-		x, y float32
+		x, y matrix.Float
 		hit  bool
 	}{{0, 0, true}, {.49, .49, true}, {.51, .1, false}, {0, .8, false}} {
 		p := matrix.Vec2{m[12] + tc.x*m[0] + tc.y*m[4], m[13] + tc.x*m[1] + tc.y*m[5]}

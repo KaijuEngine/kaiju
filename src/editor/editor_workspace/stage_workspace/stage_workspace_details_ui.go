@@ -352,11 +352,11 @@ func (dui *WorkspaceDetailsUI) applyTransform(kind transformKind, axis int, v fl
 		tformHistory.prevValues = append(tformHistory.prevValues, cur)
 		switch axis {
 		case 0:
-			cur.SetX(v)
+			cur.SetX(matrix.Float(v))
 		case 1:
-			cur.SetY(v)
+			cur.SetY(matrix.Float(v))
 		case 2:
-			cur.SetZ(v)
+			cur.SetZ(matrix.Float(v))
 		}
 		switch kind {
 		case transformPos:

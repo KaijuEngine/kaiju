@@ -67,7 +67,7 @@ func TestSkyPatchAndRecenter(t *testing.T) {
 	var cache skyCache
 	scene := skyScene{}
 	object := func(x float32) skyObject {
-		return skyObject{mesh: &Mesh{}, box: geometry.AABB{Center: matrix.Vec3{x, 2, 0}, Extent: matrix.Vec3One()}}
+		return skyObject{mesh: &Mesh{}, box: geometry.AABB{Center: matrix.NewVec3(x, 2, 0), Extent: matrix.Vec3One()}}
 	}
 	scene.objects = append(scene.objects, object(0), object(.5))
 	scene.objects[1].thin = true

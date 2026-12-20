@@ -13,7 +13,7 @@ func TestAudioMarkerHitAndVisibility(t *testing.T) {
 	d := rendering.DefaultViewportDisplay().Markers
 	for _, kind := range []Kind{Sound, Music} {
 		for _, size := range []float32{12, 24, 48, 96} {
-			if !Hit(kind, matrix.Vec2Zero(), size) || Hit(kind, matrix.Vec2{size * .49, size * .49}, size) {
+			if !Hit(kind, matrix.Vec2Zero(), size) || Hit(kind, matrix.NewVec2(size*.49, size*.49), size) {
 				t.Fatalf("bad audio marker hit test for %d at size %v", kind, size)
 			}
 		}
@@ -48,7 +48,7 @@ func TestAnchorAndDisplayVisibility(t *testing.T) {
 	m.SetHovered(false)
 	m.SetSize(36)
 	m.SetOcclusion("occluded")
-	if m.draw.Style != [4]float32{0, 36, 2, 1} {
+	if m.draw.Style != (matrix.Vec4{0, 36, 2, 1}) {
 		t.Fatal(m.draw.Style)
 	}
 	m.SetPickID(0)

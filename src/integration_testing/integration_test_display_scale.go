@@ -61,7 +61,7 @@ func testDisplayScale(host *engine.Host) {
 			panic(fmt.Sprintf("window %dx%d want %dx%d", win.Width(), win.Height(), wantW, wantH))
 		}
 		for _, vp := range []matrix.Vec4{host.Cameras.Primary.Camera.Viewport(), host.Cameras.UI.Camera.Viewport()} {
-			if vp[2] != float32(wantW) || vp[3] != float32(wantH) {
+			if vp[2] != matrix.Float(wantW) || vp[3] != matrix.Float(wantH) {
 				panic(fmt.Sprintf("camera %v", vp))
 			}
 		}
@@ -70,9 +70,9 @@ func testDisplayScale(host *engine.Host) {
 				panic(fmt.Sprintf("%s at scale %g got %g want %g", name, scale, got, want))
 			}
 		}
-		check("panel", panel.UI.Layout().PixelSize().X(), 400*scale)
-		check("percentage", track.UI.Layout().PixelSize().X(), 200*scale)
-		check("calc", action.UI.Layout().PixelSize().X(), 180*scale)
+		check("panel", float32(panel.UI.Layout().PixelSize().X()), 400*scale)
+		check("percentage", float32(track.UI.Layout().PixelSize().X()), 200*scale)
+		check("calc", float32(action.UI.Layout().PixelSize().X()), 180*scale)
 		check("font", action.CSSFontSize(), 18*scale)
 		check("default font", defaultLabel.FontSize(), 14*scale)
 		check("explicit font", fixed.FontSize(), 14)

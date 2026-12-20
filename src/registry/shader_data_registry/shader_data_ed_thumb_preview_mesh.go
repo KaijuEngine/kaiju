@@ -35,6 +35,6 @@ func (s *ShaderDataEdThumbPreviewMesh) SetCamera(view, projection matrix.Mat4) {
 
 func (ShaderDataEdThumbPreviewMesh) Size() int {
 	return int(rendering.ShaderBaseDataSize +
-		unsafe.Sizeof(ShaderDataEdThumbPreviewMesh{}.View) +
-		unsafe.Sizeof(ShaderDataEdThumbPreviewMesh{}.Projection))
+		unsafe.Sizeof([16]float32{}) +
+		unsafe.Sizeof([16]float32{}))
 }

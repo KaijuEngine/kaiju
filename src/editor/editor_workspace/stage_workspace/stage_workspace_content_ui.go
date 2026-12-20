@@ -71,7 +71,7 @@ func (d StageDragContent) DragUpdate() {
 	m := &w.Host.Window.Mouse
 	mp := m.ScreenPosition()
 	ps := d.cui.dragPreview.UI.Layout().PixelSize()
-	d.cui.dragPreview.UI.Layout().SetOffset(mp.X()-ps.X()*0.5, mp.Y()-ps.Y()*0.5)
+	d.cui.dragPreview.UI.Layout().SetOffset(float32(mp.X()-ps.X()*0.5), float32(mp.Y()-ps.Y()*0.5))
 }
 
 func (cui *WorkspaceContentUI) setupFuncs() map[string]func(*document.Element) {

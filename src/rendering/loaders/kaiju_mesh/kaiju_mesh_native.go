@@ -29,8 +29,9 @@ type nativeMeshWriter struct {
 }
 
 type nativeMeshReader struct {
-	data []byte
-	pos  int
+	data     []byte
+	pos      int
+	legacy32 bool
 }
 
 func isNativeMesh(data []byte) bool {
@@ -74,21 +75,26 @@ func deserializeNative(data []byte) (KaijuMesh, error) {
 	if err != nil {
 		return KaijuMesh{}, err
 	}
-	if floatSize != uint8(unsafe.Sizeof(matrix.Float(0))) {
+	r.legacy32 = floatSize == 4 && unsafe.Sizeof(matrix.Float(0)) == 8
+	if !r.legacy32 && floatSize != uint8(unsafe.Sizeof(matrix.Float(0))) {
 		return KaijuMesh{}, fmt.Errorf("kaiju mesh float size mismatch: file=%d runtime=%d", floatSize, unsafe.Sizeof(matrix.Float(0)))
 	}
 	vertexSize, err := r.u32()
 	if err != nil {
 		return KaijuMesh{}, err
 	}
-	if vertexSize != uint32(unsafe.Sizeof(rendering.Vertex{})) {
-		return KaijuMesh{}, fmt.Errorf("kaiju mesh vertex size mismatch: file=%d runtime=%d", vertexSize, unsafe.Sizeof(rendering.Vertex{}))
+	wantVertexSize := uint32(unsafe.Sizeof(rendering.Vertex{}))
+	if r.legacy32 {
+		wantVertexSize = 27 * 4
+	}
+	if vertexSize != wantVertexSize {
+		return KaijuMesh{}, fmt.Errorf("kaiju mesh vertex size mismatch: file=%d runtime=%d", vertexSize, wantVertexSize)
 	}
 	name, err := r.string()
 	if err != nil {
 		return KaijuMesh{}, err
 	}
-	verts, err := readRawSlice[rendering.Vertex](&r)
+	verts, err := r.vertices()
 	if err != nil {
 		return KaijuMesh{}, err
 	}
@@ -360,6 +366,9 @@ func (r *nativeMeshReader) string() (string, error) {
 }
 
 func readRaw[T any](r *nativeMeshReader, v *T) error {
+	if r.legacy32 {
+		return r.readLegacyRecord(v)
+	}
 	size := int(unsafe.Sizeof(*v))
 	b, err := r.bytes(size)
 	if err != nil {
@@ -381,12 +390,12 @@ func readRawSlice[T any](r *nativeMeshReader) ([]T, error) {
 	if uint64(count) > uint64(maxInt()/size) {
 		return nil, errors.New("slice is too large for this platform")
 	}
-	values := make([]T, int(count))
 	bytesCount := int(count) * size
 	b, err := r.bytes(bytesCount)
 	if err != nil {
 		return nil, err
 	}
+	values := make([]T, int(count))
 	copy(unsafe.Slice((*byte)(unsafe.Pointer(&values[0])), bytesCount), b)
 	return values, nil
 }
@@ -522,4 +531,73 @@ func (r *nativeMeshReader) meshAnimations(version uint16) ([]KaijuMeshAnimation,
 
 func maxInt() int {
 	return int(^uint(0) >> 1)
+}
+
+// Legacy native archives from the default build use 27 four-byte words
+// per vertex. Convert attributes separately to preserve signed joint IDs.
+func (r *nativeMeshReader) vertices() ([]rendering.Vertex, error) {
+	if !r.legacy32 {
+		return readRawSlice[rendering.Vertex](r)
+	}
+	type vertex32 struct {
+		Position, Normal [3]float32
+		Tangent          [4]float32
+		UV               [2]float32
+		Color            matrix.Color
+		IDs              matrix.Vec4i
+		Weights          [4]float32
+		Morph            [3]float32
+	}
+	raw, err := readRawSlice[vertex32](r)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]rendering.Vertex, len(raw))
+	for i, v := range raw {
+		out[i] = rendering.Vertex{
+			Position: matrix.Vec3FromArray(v.Position), Normal: matrix.Vec3FromArray(v.Normal),
+			Tangent: matrix.Vec4FromArray(v.Tangent), UV0: matrix.Vec2FromArray(v.UV),
+			Color: v.Color, JointIds: v.IDs, JointWeights: matrix.Vec4FromArray(v.Weights), MorphTarget: matrix.Vec3FromArray(v.Morph),
+		}
+	}
+	return out, nil
+}
+
+// Native v1 and v2 write the remaining math records in declaration order.
+// The AABB ends with an eight-bit shape tag padded to a full word.
+func (r *nativeMeshReader) readLegacyRecord(v any) error {
+	var fields [][]matrix.Float
+	switch x := v.(type) {
+	case *geometry.AABB:
+		fields = [][]matrix.Float{x.Center[:], unsafe.Slice(&x.Radius, 1), x.Extent[:], x.Orientation[:], unsafe.Slice(&x.Height, 1), x.Direction[:]}
+	case *geometry.DetailedTriangle:
+		fields = [][]matrix.Float{x.Points[0][:], x.Points[1][:], x.Points[2][:], x.Normal[:], x.Centroid[:], unsafe.Slice(&x.Radius, 1)}
+	case *matrix.Mat4:
+		fields = [][]matrix.Float{x[:]}
+	case *matrix.Vec3:
+		fields = [][]matrix.Float{x[:]}
+	case *[4]matrix.Float:
+		fields = [][]matrix.Float{x[:]}
+	case *AnimTangents:
+		fields = [][]matrix.Float{x.In[:], x.Out[:]}
+	default:
+		return fmt.Errorf("unknown native float32 record %T", v)
+	}
+	for _, f := range fields {
+		for i := range f {
+			n, err := r.f32()
+			if err != nil {
+				return err
+			}
+			f[i] = matrix.Float(n)
+		}
+	}
+	if b, ok := v.(*geometry.AABB); ok {
+		tag, err := r.u32()
+		if err != nil {
+			return err
+		}
+		b.Type = geometry.ShapeType(tag)
+	}
+	return nil
 }

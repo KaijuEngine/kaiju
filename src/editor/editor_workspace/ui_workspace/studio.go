@@ -158,7 +158,7 @@ func (w *UIWorkspace) resizeDock() {
 		return
 	}
 	scale := w.Host.UIScale()
-	total, x := int(float32(win.Width())/scale), int(win.Mouse.ScreenPosition().X()/scale)
+	total, x := int(float32(win.Width())/scale), int(float32(win.Mouse.ScreenPosition().X())/scale)
 	i := w.shell.split - 1
 	if i == 1 {
 		x = total - x

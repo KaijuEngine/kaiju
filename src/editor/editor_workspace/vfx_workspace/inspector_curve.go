@@ -178,7 +178,7 @@ func (s *inspectorState) resizeCurve(l *vfx.Layer, add bool) {
 		if add {
 			a, _ := matrix.ColorFromHexString(keys[lo])
 			b, _ := matrix.ColorFromHexString(keys[hi])
-			keys = slices.Insert(keys, index, matrix.ColorMix(a, b, blend).Hex()[:7])
+			keys = slices.Insert(keys, index, matrix.ColorMix(a, b, float32(blend)).Hex()[:7])
 		} else {
 			keys = slices.Delete(keys, s.key, s.key+1)
 		}
@@ -260,7 +260,7 @@ func (w *Workspace) drawCurve(l *vfx.Layer) {
 		color := editor_theme.Red
 		height := matrix.Float(1)
 		if colorChannel {
-			color = matrix.ColorMix(colors[left], colors[right], f)
+			color = matrix.ColorMix(colors[left], colors[right], float32(f))
 		} else {
 			height = max(.025, matrix.Lerp(keys[left], keys[right], f)/s.peak)
 		}
@@ -321,9 +321,9 @@ func (w *Workspace) graphMove(e *document.Element) {
 		}
 		if n := s.keyCount(s.drag); s.key > 0 && s.key < n-1 {
 			keys := s.editableTiming(s.drag)
-			lo := math.Nextafter32(keys[s.key-1].Time, 1)
-			hi := math.Nextafter32(keys[s.key+1].Time, 0)
-			keys[s.key].Time = matrix.Clamp(p[0], lo, hi)
+			lo := math.Nextafter32(float32(keys[s.key-1].Time), 1)
+			hi := math.Nextafter32(float32(keys[s.key+1].Time), 0)
+			keys[s.key].Time = matrix.Clamp(p[0], matrix.Float(lo), matrix.Float(hi))
 		}
 		w.drawCurve(s.drag)
 	}

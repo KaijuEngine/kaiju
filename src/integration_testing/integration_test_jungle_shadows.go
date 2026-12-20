@@ -165,7 +165,7 @@ func jungleShadowDiagonal(sun matrix.Vec3, firstSplit matrix.Float) matrix.Vec3 
 func checkJungleShadows(host *engine.Host, view *rendering.RenderView, path []jungle.Pose, sun matrix.Vec3, output string, warmup int) {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	opening := path[0]
-	diagonal := jungleShadowDiagonal(sun, cam.CSMCascadeDistances()[0])
+	diagonal := jungleShadowDiagonal(sun, matrix.Float(cam.CSMCascadeDistances()[0]))
 	dirty := geometry.AABBFromWidth(opening.Eye.Add(opening.Forward.Scale(8)), 1)
 	const pathStart = 3
 	var current jungle.Pose

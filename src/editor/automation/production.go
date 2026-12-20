@@ -277,9 +277,9 @@ func RunProductionWorker() error {
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	far := max(1000, r.Profile.Distance*2)
 	if r.Display != nil {
-		far = r.Display.ViewDistance
+		far = matrix.Float(r.Display.ViewDistance)
 	}
-	cam.SetProperties(r.FOV, .05, far, float32(r.Width), float32(r.Height))
+	cam.SetProperties(float32(r.FOV), .05, float32(far), float32(r.Width), float32(r.Height))
 	cam.SetPositionAndLookAtWithUp(r.Eye, r.At, r.Up)
 	if r.Studio != nil && r.Studio.Replay != nil {
 		if err := setupStudioReplay(host, cam, r.Studio.Replay); err != nil {
@@ -418,7 +418,7 @@ func RunProductionWorker() error {
 				if c := stageCameras[shot.Camera]; c != nil {
 					host.Cameras.Primary.ChangeCamera(c)
 				} else {
-					cam.SetProperties(shot.FOV, .05, max(1000, r.Profile.Distance*2), float32(r.Width), float32(r.Height))
+					cam.SetProperties(float32(shot.FOV), .05, float32(max(1000, r.Profile.Distance*2)), float32(r.Width), float32(r.Height))
 					cam.SetPositionAndLookAtWithUp(shot.Eye, shot.At, shot.Up)
 					host.Cameras.Primary.ChangeCamera(cam)
 				}

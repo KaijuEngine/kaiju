@@ -88,7 +88,7 @@ type uiDrawRun struct {
 	spansStale bool
 	// gap is how close a segment that moved past the run came to it, or
 	// matrix.FloatMax when none did (see orderedUIPass.reach).
-	gap float32
+	gap matrix.Float
 }
 
 // orderedUIPassFor returns the pass kept for view, creating it if needed.
@@ -184,7 +184,7 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		next := newUIPaintConstants(capturedUINode(g.uiNodes, run.node), &run.axes)
 		if pushed := &scratch.uiConstants; !bind.pushed || *pushed != next {
 			*pushed = next
-			writePushConstants(shader, cmd, layout, unsafe.Pointer(pushed))
+			writePushConstants(shader, cmd, layout, (&pushWords{}).data(&uiPushLayout, unsafe.Pointer(pushed)))
 			bind.pushed = true
 		}
 	}

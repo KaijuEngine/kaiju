@@ -97,12 +97,10 @@ func TestRaySkinLiveBones(t *testing.T) {
 }
 
 func TestRaySkinPacking(t *testing.T) {
-	if unsafe.Sizeof(matrix.Float(0)) != 4 {
-		t.Skip("ray query devices require 32-bit vertices")
-	}
-	if unsafe.Sizeof(raySkinPush{}) != 32 || unsafe.Offsetof(Vertex{}.Position) != 0 ||
-		unsafe.Offsetof(Vertex{}.JointWeights) != unsafe.Offsetof(Vertex{}.JointIds)+16 ||
-		unsafe.Sizeof(matrix.Mat4{}) != 64 || rayVertexSize%4 != 0 {
+
+	if unsafe.Sizeof(raySkinPush{}) != 32 || unsafe.Offsetof(gpuVertex{}.Position) != 0 ||
+		unsafe.Offsetof(gpuVertex{}.JointWeights) != unsafe.Offsetof(gpuVertex{}.JointIds)+16 ||
+		unsafe.Sizeof(gpuMat4{}) != 64 || rayVertexSize%4 != 0 {
 		t.Fatal("skin shader vertex or push layout changed")
 	}
 	pose1 := &rayPose{world: []matrix.Mat4{matrix.Mat4Identity(), {}}}
@@ -116,13 +114,13 @@ func TestRaySkinPacking(t *testing.T) {
 		t.Fatal("accepted dispatch beyond Vulkan limits")
 	}
 	g.PhysicalDevice.Properties.Limits.MaxComputeWorkGroupCount[0] = 2
-	var mapped [3]matrix.Mat4
+	var mapped [3]gpuMat4
 	f.palette = rayBuffer{address: 4096, mapped: unsafe.Pointer(&mapped), size: 192}
 	f.staging.address = 2048
 	if err := s.prepareSkin(g, &f); err != nil {
 		t.Fatal(err)
 	}
-	if mapped[0] != pose1.world[0] || mapped[1] != pose1.world[1] || mapped[2] != pose2.world[0] ||
+	if mapped[0] != packMat4(pose1.world[0]) || mapped[1] != packMat4(pose1.world[1]) || mapped[2] != packMat4(pose2.world[0]) ||
 		s.pending[0].push.palette != 4096 || s.pending[2].push.palette != 4096+128 ||
 		s.pending[0].push.paletteSize != 2 || s.pending[2].push.paletteSize != 1 || s.pending[2].push.vertices != 2048 {
 		t.Fatal("mixed skin palettes crossed instance boundaries")

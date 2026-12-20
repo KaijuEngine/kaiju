@@ -34,7 +34,7 @@ func TestShadowTriangleInputs(t *testing.T) {
 		var f face
 		for j := range f {
 			p := v[idx[i+j]]
-			f[j] = shadowVertex{p.Position, matrix.Float(p.Color[3]), p.UV0}
+			f[j] = shadowVertex{[3]float32{float32(p.Position[0]), float32(p.Position[1]), float32(p.Position[2])}, p.Color[3], [2]float32{float32(p.UV0[0]), float32(p.UV0[1])}}
 		}
 		want[f]++
 	}
@@ -119,11 +119,11 @@ func TestShadowStreamFallbacks(t *testing.T) {
 	for _, n := range []int{3, len(v)} {
 		s := buildShadowStream(v[:n], idx[:n])
 		l := s.layout(n)
-		if len(s.vertices) != n || len(s.indices) != 0 || l.index != 0 || l.offset != uintptr(n)*unsafe.Sizeof(Vertex{}) {
+		if len(s.vertices) != n || len(s.indices) != 0 || l.index != 0 || l.offset != uintptr(n)*unsafe.Sizeof(gpuVertex{}) {
 			t.Fatal(l)
 		}
 		for i, p := range s.vertices {
-			if p.position != v[i].Position {
+			if matrix.Vec3FromArray(p.position) != v[i].Position {
 				t.Fatal("camera index mismatch")
 			}
 		}

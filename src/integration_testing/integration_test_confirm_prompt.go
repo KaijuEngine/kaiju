@@ -42,11 +42,11 @@ func testConfirmPromptLong(host *engine.Host) {
 	host.RunAfterFrames(8, func() {
 		takeScreenshotToFile(host, "integration_test_confirm_prompt_long.png")
 		title := doc.GetElementsByClass("modalTitle")[0].InnerLabel()
-		if title.Base().Layout().PixelSize().Y() < 1.6*title.FontSize() || fields.MaxScroll().Y() <= 0 {
+		if float32(title.Base().Layout().PixelSize().Y()) < 1.6*title.FontSize() || fields.MaxScroll().Y() <= 0 {
 			panic("expected a wrapped title and a scrollable description")
 		}
 		moveToPaintedCenter(host, confirm)
-		fields.SetScrollY(fields.MaxScroll().Y())
+		fields.SetScrollY(float32(fields.MaxScroll().Y()))
 	})
 	host.RunAfterFrames(14, func() {
 		if fields.ScrollY() <= 0 {

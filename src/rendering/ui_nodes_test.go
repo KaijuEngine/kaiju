@@ -93,7 +93,7 @@ func TestOrderedUIPassSkipsRunsItsNodeClipsAway(t *testing.T) {
 	node := table.Allocate()
 	for i, inst := range r.instances {
 		inst.placement.Node = node
-		inst.placement.Bounds = matrix.Vec4{0, float32(i) * 100, 10, float32(i)*100 + 10}
+		inst.placement.Bounds = matrix.NewVec4(0, float32(i)*100, 10, float32(i)*100+10)
 		inst.MarkDataChanged()
 	}
 	r.capture()

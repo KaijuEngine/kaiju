@@ -127,7 +127,15 @@ func TestStudioPoseStageAndReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	preview.SkinUpdateNamedData()
-	gpu := (*matrix.Mat4)(preview.SkinNamedDataPointer())
+	// The skin shader consumes packed float32 matrices in both precision modes.
+	const jointBytes = int(unsafe.Sizeof([16]float32{}))
+	if got := preview.SkinNamedDataInstanceSize(); got != len(stagePose)*jointBytes {
+		t.Fatalf("skin palette has %d bytes for %d joints", got, len(stagePose))
+	}
+	var gpu matrix.Mat4
+	for i, value := range (*[16]float32)(preview.SkinNamedDataPointer()) {
+		gpu[i] = matrix.Float(value)
+	}
 	for i, joint := range stagePose {
 		if !matrix.Mat4ApproxTo(joint, clipPose[i], 1e-4) {
 			t.Errorf("joint %d: live %v, clip %v", i, joint, clipPose[i])
@@ -142,7 +150,7 @@ func TestStudioPoseStageAndReplay(t *testing.T) {
 	if _, err := rig.Stage(&stage, matrix.Mat4Zero()); err == nil {
 		t.Fatal("singular model")
 	}
-	if err := StudioBindPose(&preview, clipPose[:1], model); err != nil || preview.SkinNamedDataInstanceSize() != int(unsafe.Sizeof(*gpu)) {
+	if err := StudioBindPose(&preview, clipPose[:1], model); err != nil || preview.SkinNamedDataInstanceSize() != jointBytes {
 		t.Fatal("stale palette", err)
 	}
 }

@@ -15,7 +15,7 @@ func TestMotionInstanceStride(t *testing.T) {
 	device.Properties.Limits.MinUniformBufferOffsetAlignment = 256
 	for name, size := range map[string]uintptr{
 		"rigid_motion":   unsafe.Sizeof(rigidMotionInstance{}),
-		"skinned_motion": unsafe.Sizeof(matrix.Mat4{}),
+		"skinned_motion": unsafe.Sizeof(gpuMat4{}),
 	} {
 		d := ShaderData{Name: name, Vertex: name + ".vert", VertexSpv: name + ".vert.spv"}
 		if err := ReflectShader(&d, map[string][]byte{
@@ -61,7 +61,7 @@ func TestSkinnedMotionUpload(t *testing.T) {
 	}
 	for i, v := range []matrix.Mat4{vp, {}, {}, {1}, {2}, {3}, {4}, {5}} {
 		at := 3*jointHeaderSize + i*mat4Size
-		if got := *(*matrix.Mat4)(unsafe.Pointer(&dst[at])); got != v {
+		if got := readMat4(dst[at:]); got != v {
 			t.Fatalf("motion matrix %d = %v, want %v", i, got, v)
 		}
 	}

@@ -105,7 +105,7 @@ func (p *Project) discoveryKey() []byte {
 	}
 	h := sha256.New()
 	// Bump when discovery or the serialized layout changes.
-	fmt.Fprintln(h, "debug-components-v2", runtime.Version(), runtime.GOOS, runtime.GOARCH, cfg.Version)
+	fmt.Fprintln(h, "debug-components-v2", gobuild.WithPrecision(nil), runtime.Version(), runtime.GOOS, runtime.GOARCH, cfg.Version)
 	if !hashDiscoveryEnvironment(h) || !hashDiscoveryWorkspace(h, root, sdk) {
 		return nil
 	}

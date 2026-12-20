@@ -66,7 +66,7 @@ func expectReapplied(t *testing.T, box *document.Element, scale float32) {
 	if got := box.UIPanel.Color(); !got.Equals(matrix.NewColor(0, 0, 1, 1)) {
 		t.Errorf("background color = %v, want it re-applied", got)
 	}
-	if got := box.UI.Layout().Padding(); got != matrix.NewVec4(2, 2, 2, 2).Scale(scale) {
+	if got := box.UI.Layout().Padding(); got != matrix.NewVec4(2, 2, 2, 2).Scale(matrix.Float(scale)) {
 		t.Errorf("padding = %v, want it re-applied at scale %g", got, scale)
 	}
 }
@@ -91,7 +91,7 @@ func TestSettledDeclarationsReappliedAfterUIScaleChange(t *testing.T) {
 	probe(box)
 	s.relayout(box)
 	expectReapplied(t, box, 2*scale)
-	if got := box.UIPanel.BorderSize(); got != matrix.NewVec4(2, 2, 2, 2).Scale(scale) {
+	if got := box.UIPanel.BorderSize(); got != matrix.NewVec4(2, 2, 2, 2).Scale(matrix.Float(scale)) {
 		t.Errorf("border width = %v, want it resolved at the new scale", got)
 	}
 }

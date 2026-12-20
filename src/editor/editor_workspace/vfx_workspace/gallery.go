@@ -606,7 +606,7 @@ func (w *Workspace) updateGallery(dt float64) bool {
 		play = "Pause"
 	}
 	w.element("galleryPlay").InnerLabel().SetText(play)
-	w.element("galleryScrub").UI.ToSlider().SetValueWithoutEvent(matrix.Float(p.seconds() / p.duration))
+	w.element("galleryScrub").UI.ToSlider().SetValueWithoutEvent(float32(p.seconds() / p.duration))
 	w.element("galleryTime").InnerLabel().SetText(fmt.Sprintf("%.2f / %.2f s", p.seconds(), p.duration))
 	live, dropped := p.stats(-1)
 	w.element("galleryLive").InnerLabel().SetText(strconv.Itoa(live) + " live · " + strconv.FormatUint(dropped, 10) + " dropped")

@@ -52,13 +52,13 @@ func TestDirectionalShadowLightIndex(t *testing.T) {
 
 func TestGPULightInfoStd140Layout(t *testing.T) {
 	var info GPULightInfo
-	if got := unsafe.Offsetof(info.Type); got != 92 {
+	if got := packedOffset(info, unsafe.Offsetof(info.Type)); got != 92 {
 		t.Fatalf("Type offset = %d, want 92", got)
 	}
-	if got := unsafe.Offsetof(info.ShadowIndex); got != 96 {
+	if got := packedOffset(info, unsafe.Offsetof(info.ShadowIndex)); got != 96 {
 		t.Fatalf("ShadowIndex offset = %d, want 96", got)
 	}
-	if got := unsafe.Sizeof(info); got != 112 {
+	if got := packedSize(info); got != 112 {
 		t.Fatalf("GPULightInfo size = %d, want std140 array stride 112", got)
 	}
 }
@@ -205,7 +205,7 @@ func TestDirectionalCascadesCoverSliceAndOrderDepth(t *testing.T) {
 			for _, depth := range []float32{near, splits[i]} {
 				for _, x := range []float32{-1, 1} {
 					for _, y := range []float32{-1, 1} {
-						pos := inv.TransformPoint(matrix.Vec3{x * depth / p[0], y * depth / p[5], -depth})
+						pos := inv.TransformPoint(matrix.Vec3{matrix.Float(x*depth) / p[0], matrix.Float(y*depth) / p[5], -matrix.Float(depth)})
 						clip := m.TransformPoint(pos)
 						if !(matrix.Abs(clip.X()) < 1 && matrix.Abs(clip.Y()) < 1 && clip.Z() >= 0 && clip.Z() <= 1) {
 							t.Fatalf("cascade %d clipped slice corner %v at %v", i, pos, clip)
@@ -376,7 +376,7 @@ func TestMaskedShadowRetainsPlacementAndTexture(t *testing.T) {
 			s.SelectLights(LightsForRender{})
 			if len(depth.Material.Textures) != 1 || depth.Material.Textures[0] != texture ||
 				s.Opacity != 0.65 || s.Model() != world || depth.Static != drawing.Static ||
-				s.Size() != 72 || unsafe.Pointer(&s.Opacity) != unsafe.Add(s.DataPointer(), 68) {
+				s.Size() != 72 || *(*float32)(unsafe.Add(new(instancePacker).pointer(s, s.Size()), 68)) != s.Opacity {
 				t.Fatalf("incorrect masked depth data for cascade %d", i)
 			}
 		}

@@ -149,7 +149,7 @@ func rigidBodyWireframe(host *engine.Host, g rigidBodyGizmo, transform *matrix.T
 	case engine_entity_data_physics.ShapeCylinder:
 		rad := max(g.Extent.X(), g.Extent.Z())
 		height := 2 * g.Extent.Y()
-		wireframe = rendering.NewMeshWireCylinder(host.MeshCache(), rad, height, 5, 1)
+		wireframe = rendering.NewMeshWireCylinder(host.MeshCache(), float32(rad), float32(height), 5, 1)
 	case engine_entity_data_physics.ShapeCone:
 		wireframe = rendering.NewMeshWireCone(host.MeshCache(), g.Radius, g.Height, 5, 1)
 	case engine_entity_data_physics.ShapeMesh:

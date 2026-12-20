@@ -2,7 +2,6 @@ package rendering
 
 import (
 	"testing"
-	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/offscreen"
@@ -117,7 +116,7 @@ func testVFXPoolReadback(t *testing.T, name string, variable bool) {
 			if int(out[1]) != total || out[len(out)-1] != 0xbaad || out[0] != 36 {
 				t.Fatalf("indirect draw %v, want %d", out[:5], total)
 			}
-			for _, sprite := range unsafe.Slice((*vfx.Sprite)(unsafe.Pointer(&out[vfxSpriteOffset/4])), total) {
+			for _, sprite := range decodeVFXOutput(out, total) {
 				k := int(sprite.Position[0])
 				if k < 0 || k >= len(want) || int(sprite.Shape)&15 != 12 || sprite.Position[1] < 0 || sprite.Position[1] > .25 {
 					t.Fatalf("bad sprite %+v", sprite)

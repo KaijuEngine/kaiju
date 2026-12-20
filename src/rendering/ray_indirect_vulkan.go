@@ -114,7 +114,7 @@ func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings,
 				continue
 			}
 			dst.position = l.Direction.Negative().Normal().AsVec4WithW(-1)
-			ambient = ambient.Add(l.Ambient.Scale(l.Intensity))
+			ambient = ambient.Add(l.Ambient.Scale(matrix.Float(l.Intensity)))
 		case int32(LightTypePoint), int32(LightTypeSpot):
 			if locals >= s.MaxLights {
 				continue
@@ -122,17 +122,17 @@ func indirectPush(u *GlobalShaderData, lights *viewLights, s RayTracingSettings,
 			locals++
 			var radius matrix.Float
 			if u.ClusterParams[0] > 0 {
-				radius = max(0, l.ClusterRange)
+				radius = max(0, matrix.Float(l.ClusterRange))
 			}
 			dst.position = l.Position.AsVec4WithW(radius)
-			dst.falloff = matrix.Vec4{l.Linear, l.Quadratic, l.Cutoff, l.OuterCutoff}
+			dst.falloff = matrix.NewVec4(l.Linear, l.Quadratic, l.Cutoff, l.OuterCutoff)
 			if l.Type == int32(LightTypeSpot) && l.Direction.Length() > 0 {
 				dst.cone = l.Direction.Normal().AsVec4WithW(0)
 			}
 		default:
 			continue
 		}
-		dst.radiation = l.Diffuse.Scale(l.Intensity).AsVec4WithW(l.Constant)
+		dst.radiation = l.Diffuse.Scale(matrix.Float(l.Intensity)).AsVec4WithW(matrix.Float(l.Constant))
 		if lights.values[i].CastsShadows() {
 			dst.cone[3] = 1
 		}

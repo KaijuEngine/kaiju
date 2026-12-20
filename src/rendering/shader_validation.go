@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"unsafe"
 
 	"kaijuengine.com/rendering/spirv"
 )
@@ -102,9 +101,9 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 			return nil
 		}
 	case spirv.UniformBuffer:
-		size := unsafe.Sizeof(GlobalShaderData{})
+		size := globalUniformBytes
 		if stage == "Fragment" && (drawType == "viewport_combine" || drawType == "viewport_combine_distortion") {
-			size = unsafe.Sizeof(viewportShaderData{})
+			size = viewportUniformBytes
 		}
 		if l.Binding == 0 && l.Count == 1 && l.Block != nil && l.Block.End <= uint64(size) {
 			return nil

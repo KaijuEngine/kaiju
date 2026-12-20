@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -286,9 +287,9 @@ func (man *Manager) walkNeeded() bool {
 // rootPaintZ returns the root Z that root's tree paints at.
 func (man *Manager) rootPaintZ(root *UI) float32 {
 	if root == man.modal || root == man.backdrop {
-		return matrix.FloatMax
+		return math.MaxFloat32
 	}
-	return root.entity.Transform.WorldPosition().Z()
+	return float32(root.entity.Transform.WorldPosition().Z())
 }
 
 // repaint paints each element of dirty again in place. It reports false,
@@ -400,14 +401,16 @@ func (man *Manager) sweepPaint() {
 	}
 }
 
-// panelBytes and glyphBytes return the bytes of d that the renderer copies
-// (see ShaderData.Size and TextShaderData.Size).
+// Compare all CPU-side instance fields from the model through the last
+// shader attribute. F64 builds pack these to a smaller GPU stride later.
 func panelBytes(d *ShaderData) []byte {
-	return unsafe.Slice((*byte)(d.DataPointer()), d.Size())
+	const size = unsafe.Sizeof(matrix.Mat4{}) + unsafe.Offsetof(d.BgAtlas) - unsafe.Offsetof(d.UVs)
+	return unsafe.Slice((*byte)(d.DataPointer()), size)
 }
 
 func glyphBytes(d *rendering.TextShaderData) []byte {
-	return unsafe.Slice((*byte)(d.DataPointer()), d.Size())
+	const size = unsafe.Sizeof(matrix.Mat4{}) + unsafe.Offsetof(d.PxRange) + unsafe.Sizeof(d.PxRange) - unsafe.Offsetof(d.UVs)
+	return unsafe.Slice((*byte)(d.DataPointer()), size)
 }
 
 // writePanel stores data, model and the current placement in inst, which
@@ -431,7 +434,7 @@ func (man *Manager) writePanel(u *UI, inst *orderedPanel, mesh *rendering.Mesh, 
 	at, extra := u.placement(man, customShader)
 	if !customShader {
 		// A custom vertex shader can draw anywhere: its bounds stay unknown.
-		at.Bounds = paintBounds(&model, mesh, next.Scissor, max(0, next.OutlineSize.X()+next.OutlineSize.Y()))
+		at.Bounds = paintBounds(&model, mesh, next.Scissor, float32(max(0, next.OutlineSize.X()+next.OutlineSize.Y())))
 	}
 	place(&inst.placement, at, extra, changed, inst.Base())
 }

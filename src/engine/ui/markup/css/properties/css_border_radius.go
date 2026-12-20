@@ -35,7 +35,8 @@ func applyCornerRadius(panel *ui.Panel, elm *document.Element, values style.Valu
 		if err != nil {
 			return err
 		}
-		pixels[axis], fractions[axis], err = length.ResolveWithPercentage(ctx)
+		px, fraction, err := length.ResolveWithPercentage(ctx)
+		pixels[axis], fractions[axis] = matrix.Float(px), matrix.Float(fraction)
 		if err != nil {
 			return err
 		}

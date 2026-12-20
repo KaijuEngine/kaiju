@@ -13,21 +13,19 @@ import (
 	"strings"
 	"unsafe"
 
-	"kaijuengine.com/matrix"
-
 	"kaijuengine.com/rendering/spirv"
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
 const (
-	mat4Size       = int(unsafe.Sizeof(matrix.Mat4{}))
-	mat3Size       = int(unsafe.Sizeof(matrix.Mat3{}))
-	QuaternionSize = int(unsafe.Sizeof(matrix.Quaternion{}))
-	vec2Size       = int(unsafe.Sizeof(matrix.Vec2{}))
-	vec3Size       = int(unsafe.Sizeof(matrix.Vec3{}))
-	vec4Size       = int(unsafe.Sizeof(matrix.Vec4{}))
+	mat4Size       = 16 * floatSize
+	mat3Size       = 9 * floatSize
+	QuaternionSize = vec4Size
+	vec2Size       = 2 * floatSize
+	vec3Size       = 3 * floatSize
+	vec4Size       = 4 * floatSize
 	int32Size      = int(unsafe.Sizeof(int32(0)))
-	floatSize      = int(unsafe.Sizeof(matrix.Float(0.0)))
+	floatSize      = int(unsafe.Sizeof(float32(0)))
 	uint32Size     = int(unsafe.Sizeof(uint32(0)))
 )
 

@@ -147,7 +147,7 @@ func (s *paintScene) rewriteGlyphs(l *Label, before []rendering.Drawing, offset 
 func placeGlyph(sd *rendering.TextShaderData, i int, offset float32) {
 	sd.InitModel = matrix.Mat4Identity()
 	sd.InitModel.Scale(matrix.Vec3{6.0 / 100, 10.0 / 20, 1})
-	sd.InitModel.Translate(matrix.Vec3{(float32(i)*7 - 20 + offset) / 100, -5.0 / 20, 0})
+	sd.InitModel.Translate(matrix.Vec3{matrix.Float((float32(i)*7 - 20 + offset) / 100), -5.0 / 20, 0})
 	sd.FgColor = matrix.ColorWhite()
 }
 
@@ -324,18 +324,19 @@ func samePaintData(a, b []byte) bool {
 	if len(a) != len(b) {
 		return false
 	}
-	floats := len(a) / 4
-	fa := unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(a))), floats)
-	fb := unsafe.Slice((*float32)(unsafe.Pointer(unsafe.SliceData(b))), floats)
-	for i := range fa {
-		// Both layouts start with the model, then UVs and two colors, then
-		// the scissor.
-		position := i == 12 || i == 13 || (i >= 28 && i < 32)
-		if fa[i] != fb[i] && (!position || matrix.Abs(fa[i]-fb[i]) > paintPositionTolerance) {
+	// Both layouts start with the model, UVs and two always-FP32 colors,
+	// then the scissor. Use CPU offsets before conversion to GPU data.
+	const width = int(unsafe.Sizeof(matrix.Float(0)))
+	const scissor = 20*width + 2*int(unsafe.Sizeof(matrix.Color{}))
+	for _, pos := range [...]int{12 * width, 13 * width, scissor, scissor + width, scissor + 2*width, scissor + 3*width} {
+		x, y := *(*matrix.Float)(unsafe.Pointer(&a[pos])), *(*matrix.Float)(unsafe.Pointer(&b[pos]))
+		if x != y && !matrix.ApproxTo(x, y, paintPositionTolerance) {
 			return false
 		}
 	}
-	return bytes.Equal(a[floats*4:], b[floats*4:])
+	return bytes.Equal(a[:12*width], b[:12*width]) &&
+		bytes.Equal(a[14*width:scissor], b[14*width:scissor]) &&
+		bytes.Equal(a[scissor+4*width:], b[scissor+4*width:])
 }
 
 // samePlace reports whether a and b are the same placement but for order,
@@ -486,8 +487,8 @@ func TestRetainedPaintMatchesFullWalk(t *testing.T) {
 // translation, scale and color all animate, as CSS motion samples do.
 func (s *paintScene) transition(t float32) {
 	row := s.rows[9]
-	row.SetPaintTranslation(matrix.Vec2{10 * t, 0})
-	row.SetPaintScale(matrix.Vec2{1 + t/2, 1 + t/2})
+	row.SetPaintTranslation(matrix.NewVec2(10*t, 0))
+	row.SetPaintScale(matrix.NewVec2(1+t/2, 1+t/2))
 	row.SetColor(matrix.ColorMix(matrix.ColorRGBInt(40, 40, 40), matrix.ColorRGBInt(200, 40, 40), t))
 }
 
@@ -873,7 +874,7 @@ func TestScrollInPlaceUnderAStillCursorUpdatesHover(t *testing.T) {
 		t.Fatal("the row under the cursor is not hovered")
 	}
 	rowStep := later.Base().entity.Transform.WorldPosition().Y() - first.Base().entity.Transform.WorldPosition().Y()
-	s.list.SetScrollY(matrix.Abs(rowStep))
+	s.list.SetScrollY(float32(matrix.Abs(rowStep)))
 	s.frame()
 	s.man.Group.lateUpdate()
 	if first.Base().flags.hovering() || !later.Base().flags.hovering() {
@@ -1071,7 +1072,7 @@ func TestWheelAndClickOverAScrollNode(t *testing.T) {
 	pos := s.rows[3].entity.Transform.WorldPosition()
 	cursor := matrix.Vec2{pos.X(), pos.Y() + 5}
 	step(func() {
-		w.Mouse.SetPosition(cursor.X()+uiPerfWindowWidth/2, uiPerfWindowHeight/2-cursor.Y(),
+		w.Mouse.SetPosition(float32(cursor.X()+uiPerfWindowWidth/2), float32(uiPerfWindowHeight/2-cursor.Y()),
 			uiPerfWindowWidth, uiPerfWindowHeight)
 	})
 	step(nil)

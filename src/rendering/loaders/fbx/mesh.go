@@ -470,10 +470,10 @@ func readLayerElementColor(node *Node, elementName, valueName, indexName string)
 	values := make([]matrix.Color, len(raw)/4)
 	for i := range values {
 		values[i] = matrix.NewColor(
-			matrix.Float(raw[i*4+0]),
-			matrix.Float(raw[i*4+1]),
-			matrix.Float(raw[i*4+2]),
-			matrix.Float(raw[i*4+3]),
+			float32(raw[i*4+0]),
+			float32(raw[i*4+1]),
+			float32(raw[i*4+2]),
+			float32(raw[i*4+3]),
 		)
 	}
 	indices, _ := childInt32Array(layerNode, indexName)

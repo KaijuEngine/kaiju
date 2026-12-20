@@ -122,7 +122,7 @@ func (w *Workspace) syncViewport() bool {
 	pos := p.image.Entity().Transform.WorldPosition()
 	left := (matrix.Float(win.Width())-size.X())*.5 + pos.X()
 	top := (matrix.Float(win.Height())-size.Y())*.5 - pos.Y()
-	p.camera.SetViewportBounds(left, top, size.X(), size.Y())
+	p.camera.SetViewportBounds(float32(left), float32(top), float32(size.X()), float32(size.Y()))
 	mouse := win.Mouse.ScreenPosition()
 	p.hovered = matrix.Vec4{left, top, size.X(), size.Y()}.BoxContains(mouse.X(), mouse.Y())
 	target := p.view.Target()

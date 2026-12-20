@@ -59,7 +59,7 @@ func (b *batchTest) add(g int, bounds matrix.Vec4) *testOrderedInstance {
 }
 
 // rect returns bounds x, y, w, h.
-func rect(x, y, w, h float32) matrix.Vec4 { return matrix.Vec4{x, y, x + w, y + h} }
+func rect(x, y, w, h float32) matrix.Vec4 { return matrix.NewVec4(x, y, x+w, y+h) }
 
 // capture runs one frame's capture round for every group.
 func (b *batchTest) capture() {
@@ -247,7 +247,7 @@ func TestUIBatchRespectsRunKeysAndBarriers(t *testing.T) {
 		{"unknown bounds", func(a, between, c *testOrderedInstance) { c.placement.Bounds = matrix.Vec4{} }, 3},
 		{"empty bounds", func(a, between, c *testOrderedInstance) { c.placement.Bounds = matrix.Vec4{10, 0, 5, 10} }, 3},
 		{"infinite bounds", func(a, between, c *testOrderedInstance) {
-			c.placement.Bounds[2] = float32(matrix.Inf(1))
+			c.placement.Bounds[2] = matrix.Inf(1)
 		}, 3},
 	}
 	for _, tc := range cases {
@@ -339,7 +339,7 @@ func TestUIBatchRandomScenesStayCorrect(t *testing.T) {
 			if rng.Intn(2) == 0 {
 				d /= 16
 			}
-			inst.placement.Bounds = inst.placement.Bounds.Add(matrix.Vec4{d, d, d, d})
+			inst.placement.Bounds = inst.placement.Bounds.Add(matrix.NewVec4(d, d, d, d))
 			inst.MarkDataChanged()
 		}
 		b.frame()

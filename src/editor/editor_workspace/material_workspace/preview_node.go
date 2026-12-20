@@ -10,6 +10,7 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
+	"kaijuengine.com/matrix"
 )
 
 // previewScopes identifies concrete invocations by the same paths as the IR.
@@ -156,7 +157,7 @@ func previewNode(doc m.Document, scope, id string) (m.Document, error) {
 	}
 	out.Parameters = slices.Clone(doc.Parameters)
 	op := func(name string, args ...string) string { return add(m.Apply("", name, args...)) }
-	val := func(x float32) string { return add(m.Constant("", m.Float, x)) }
+	val := func(x matrix.Float) string { return add(m.Constant("", m.Float, x)) }
 	switch typ := root.graph.Types[id]; typ {
 	case m.Surface:
 		out.Outputs["surface"] = src

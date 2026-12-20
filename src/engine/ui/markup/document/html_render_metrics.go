@@ -89,7 +89,7 @@ func (e *Element) RenderMetrics(w, h int) map[string]any {
 	scale := e.UIScale()
 	m := e.UI.PaintModel()
 	width, height := matrix.Abs(m[0])+matrix.Abs(m[4]), matrix.Abs(m[1])+matrix.Abs(m[5])
-	rect := map[string]float32{"x": float32(w)/2 + m[12] - width/2, "y": float32(h)/2 - m[13] - height/2, "width": width, "height": height}
+	rect := map[string]float32{"x": float32(matrix.Float(w)/2 + m[12] - width/2), "y": float32(matrix.Float(h)/2 - m[13] - height/2), "width": float32(width), "height": float32(height)}
 	for k, v := range rect {
 		rect[k] = v / scale
 	}

@@ -27,7 +27,7 @@ func (s *uiPerfScene) pointAt(elm *UI, dx, dy float32) {
 	pos := elm.entity.Transform.WorldPosition()
 	w := s.host.Window
 	w.Mouse.EndUpdate()
-	w.Mouse.SetPosition(pos.X()+dx+uiPerfWindowWidth/2, uiPerfWindowHeight/2-pos.Y()-dy,
+	w.Mouse.SetPosition(float32(pos.X())+dx+uiPerfWindowWidth/2, uiPerfWindowHeight/2-float32(pos.Y())-dy,
 		uiPerfWindowWidth, uiPerfWindowHeight)
 	w.Cursor.Poll()
 }
@@ -178,7 +178,7 @@ func requireHitIndexComplete(t *testing.T, s *uiPerfScene) {
 	s.man.pools.Each(func(elm *UI) { elems = append(elems, elm) })
 	for x := float32(0); x <= uiPerfWindowWidth; x += 17 {
 		for y := float32(0); y <= uiPerfWindowHeight; y += 13 {
-			p := matrix.Vec2{x - uiPerfWindowWidth/2, y - uiPerfWindowHeight/2}
+			p := matrix.NewVec2(x-uiPerfWindowWidth/2, y-uiPerfWindowHeight/2)
 			found := s.man.hits.appendAt(p, nil)
 			for _, elm := range found {
 				elm.flags &^= uiBitsTargeted

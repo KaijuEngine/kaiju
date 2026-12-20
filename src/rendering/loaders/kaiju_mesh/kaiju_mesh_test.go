@@ -363,6 +363,10 @@ func TestKaijuMeshSerializeRoundTripSkinAnimation(t *testing.T) {
 		}
 		for j := range wantFrame.Bones {
 			gotBone, wantBone := gotFrame.Bones[j], wantFrame.Bones[j]
+			// GLB animation accessors store IEEE binary32 components.
+			for k, x := range wantBone.Data {
+				wantBone.Data[k] = matrix.Float(float32(x))
+			}
 			if gotBone.NodeIndex != wantBone.NodeIndex ||
 				gotBone.PathType != wantBone.PathType ||
 				gotBone.Interpolation != wantBone.Interpolation ||
@@ -492,4 +496,71 @@ func benchmarkMesh() KaijuMesh {
 		km.Indexes[i] = uint32(i % vertexCount)
 	}
 	return km
+}
+
+func TestDeserializeNativeFloat32(t *testing.T) {
+	// Construct the legacy archive explicitly to exercise both CPU widths.
+	var w nativeMeshWriter
+	w.bytes(nativeMeshMagic[:])
+	w.u16(nativeMeshVersion)
+	w.u8(4)
+	w.u32(27 * 4)
+	w.string("legacy")
+	w.u32(1)
+	for i := range 27 {
+		if i >= 16 && i < 20 {
+			w.i32(-1)
+		} else {
+			w.f32(float32(i) + 0.25)
+		}
+	}
+	w.u32(0) // indices
+	w.bool(true)
+	for i := range 20 {
+		w.f32(float32(i))
+	}
+	w.u32(1) // AABB
+	w.bool(true)
+	for i := range 16 {
+		w.f32(float32(i))
+	}
+	w.bool(false)
+	w.bool(false)
+	w.u32(1) // joints
+	w.i32(7)
+	w.i32(-1)
+	for i := range 25 {
+		w.f32(float32(i))
+	}
+	w.u32(1) // animations
+	w.string("clip")
+	w.u32(1)
+	w.f32(0)
+	w.u32(1)
+	w.i32(7)
+	w.i32(0)
+	w.i32(int32(AnimInterpolateCubicSpline))
+	for i := range 12 {
+		w.f32(float32(i))
+	}
+	mesh, err := Deserialize(w.data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := mesh.Verts[0]
+	if v.Position[0] != .25 || v.JointIds[1] != -1 || v.MorphTarget[2] != 26.25 {
+		t.Fatalf("vertex %+v", v)
+	}
+	if mesh.BVH.Bounds.Type != 1 || mesh.BVH.Bounds.Direction[2] != 19 || mesh.BVH.Triangle.Radius != 15 {
+		t.Fatalf("BVH %+v", mesh.BVH)
+	}
+	if j := mesh.Joints[0]; j.Parent != -1 || j.Skin[14] != 14 || j.Scale[2] != 24 {
+		t.Fatalf("joint %+v", j)
+	}
+	if bone := mesh.Animations[0].Frames[0].Bones[0]; bone.Data[3] != 3 || bone.Tangents.Out[3] != 11 {
+		t.Fatalf("bone %+v", bone)
+	}
+	if _, err := Deserialize(w.data[:len(w.data)-1]); err == nil {
+		t.Fatal("accepted truncated archive")
+	}
 }
