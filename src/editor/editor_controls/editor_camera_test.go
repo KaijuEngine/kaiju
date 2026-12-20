@@ -29,6 +29,49 @@ func TestEditorCameraDistanceAcrossModes(t *testing.T) {
 	}
 }
 
+func TestEditorCameraOrthographicViewportResize(t *testing.T) {
+	for _, mode := range []EditorCameraMode{EditorCameraMode2d, EditorCameraModeTop, EditorCameraModeFront, EditorCameraModeSide} {
+		t.Run(cameraModeStrings[mode], func(t *testing.T) {
+			var e EditorCamera
+			e.SetViewportBounds(0, 0, 1200, 600)
+			e.SetModeForRenderView(mode, nil)
+			c := e.Camera()
+			e.Focus(geometry.NewAABB(matrix.Vec3{3, 4, 5}, matrix.Vec3One()))
+			pos, center, height := c.Position(), c.LookAt(), c.Height()
+			for _, size := range []matrix.Vec2{{400, 600}, {900, 300}, {1200, 600}} {
+				w, h := size.X(), size.Y()
+				e.SetViewportBounds(100, 50, w, h)
+				if c.Height() != height || c.Position() != pos || c.LookAt() != center {
+					t.Fatalf("resizing to %v changed the camera pose or zoom", size)
+				}
+				if v := c.Viewport(); v.Width() != w || v.Height() != h {
+					t.Errorf("camera viewport = %v, want size %v", v, size)
+				}
+				p := c.Projection()
+				if matrix.Abs(matrix.Abs(p[0])*w-matrix.Abs(p[5])*h) > 0.001 {
+					t.Errorf("unequal pixel scale at %v with world size %v x %v", size, c.Width(), c.Height())
+				}
+			}
+		})
+	}
+}
+
+func TestEditorCamera2DFocusInPortraitViewport(t *testing.T) {
+	var e EditorCamera
+	e.SetViewportBounds(0, 0, 400, 800)
+	e.SetModeForRenderView(EditorCameraMode3d, nil)
+	// The host may have already applied the window size to the primary camera.
+	e.Camera().ViewportChanged(1200, 800)
+	e.SetModeForRenderView(EditorCameraMode2d, nil)
+	if c := e.Camera(); c.Width() != 5 || c.Height() != 10 {
+		t.Fatalf("2D mode used the window aspect instead of the pane: %v x %v", c.Width(), c.Height())
+	}
+	e.Focus(geometry.NewAABB(matrix.Vec3Zero(), matrix.Vec3One()))
+	if c := e.Camera(); c.Width()*2 != c.Height() {
+		t.Fatalf("portrait focus produced world size %v x %v", c.Width(), c.Height())
+	}
+}
+
 func TestEditorCameraFlyUsesFrameDelta(t *testing.T) {
 	win := &windowing.Window{Mouse: hid.NewMouse(), Keyboard: hid.NewKeyboard()}
 	host := &engine.Host{Window: win}

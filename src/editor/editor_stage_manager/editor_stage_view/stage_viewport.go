@@ -331,11 +331,8 @@ func (v *StageView) syncStageViewport() {
 		}
 		viewport.bounds = bounds
 		viewport.camera.SetViewportBounds(bounds.Left, bounds.Top, bounds.Width, bounds.Height)
-		if cam := viewport.camera.Camera(); cam != nil {
-			cam.ViewportChanged(bounds.Width, bounds.Height)
-			if viewport.renderView != nil {
-				viewport.renderView.SetCamera(cam)
-			}
+		if cam := viewport.camera.Camera(); cam != nil && viewport.renderView != nil {
+			viewport.renderView.SetCamera(cam)
 		}
 		v.ensureStageRenderTarget(viewport)
 		v.applyViewportDisplay(viewport)
@@ -393,9 +390,6 @@ func (v *StageView) syncFullWindowViewport() {
 	viewport.bounds = bounds
 	if bounds.Valid() {
 		viewport.camera.SetViewportBounds(bounds.Left, bounds.Top, bounds.Width, bounds.Height)
-		if cam := viewport.camera.Camera(); cam != nil {
-			cam.ViewportChanged(bounds.Width, bounds.Height)
-		}
 	}
 	v.viewport = bounds
 	v.routeStageViewportInput()

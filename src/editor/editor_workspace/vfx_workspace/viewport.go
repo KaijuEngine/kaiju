@@ -125,9 +125,6 @@ func (w *Workspace) syncViewport() bool {
 	p.camera.SetViewportBounds(left, top, size.X(), size.Y())
 	mouse := win.Mouse.ScreenPosition()
 	p.hovered = matrix.Vec4{left, top, size.X(), size.Y()}.BoxContains(mouse.X(), mouse.Y())
-	if cam := p.camera.Camera(); cam.Width() != size.X() || cam.Height() != size.Y() {
-		cam.ViewportChanged(size.X(), size.Y())
-	}
 	target := p.view.Target()
 	target.Resize(previewTargetSize(size))
 	// The render thread retires the old color attachment during resize.

@@ -71,7 +71,6 @@ type EditorCamera struct {
 	yawScale         matrix.Float
 	dragging         bool
 	mode             EditorCameraMode
-	resizeId         events.Id
 	flySpeedModifier float32
 	isMovingCamera   bool
 	flyDrag          *windowing.CursorDrag
@@ -129,6 +128,21 @@ func (e *EditorCamera) SetViewportBounds(left, top, width, height float32) {
 		Width:   width,
 		Height:  height,
 		Enabled: true,
+	}
+	c := e.camera
+	if c == nil {
+		return
+	}
+	// A workspace can change the pane without resizing the window. The host
+	// can also resize the primary camera before the pane layout is updated.
+	if v := c.Viewport(); v.Width() != width || v.Height() != height {
+		c.ViewportChanged(width, height)
+	}
+	if c.IsOrthographic() {
+		// Keep the vertical zoom and match the horizontal scale to the pane.
+		if w := c.Height() * (width / height); c.Width() != w {
+			c.SetWidth(w)
+		}
 	}
 }
 
@@ -228,22 +242,10 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 		tc.SetZoom(15)
 		e.camera = tc
 	case EditorCameraMode2d:
-		prev := e.camera
-		if prev == nil && host != nil {
-			prev = host.Cameras.Primary.Camera
-		}
-		cw := prev.Width()
-		ch := prev.Height()
 		vw, vh := e.viewportSize(host)
-		ratio := cw / ch
-		w := (cw / cw) * ratio * 10
-		h := (ch / cw) * ratio * 10
-		oc := cameras.NewStandardCameraOrthographic(w, h, vw, vh, matrix.NewVec3(0, 0, 100))
-		e.camera = oc
-		if host != nil && host.Window != nil {
-			host.Window.OnResize.Remove(e.resizeId)
-			e.resizeId = host.Window.OnResize.Add(e.OnWindowResize)
-		}
+		vw, vh = max(1, vw), max(1, vh)
+		const height = 10
+		e.camera = cameras.NewStandardCameraOrthographic(height*(vw/vh), height, vw, vh, matrix.NewVec3(0, 0, 100))
 	case EditorCameraModeTop, EditorCameraModeFront, EditorCameraModeSide,
 		EditorCameraModeLeft, EditorCameraModeRight:
 		vw, vh := e.viewportSize(host)
@@ -256,11 +258,6 @@ func (e *EditorCamera) setMode(mode EditorCameraMode, host *engine.Host, bindPri
 		e.UseAsPrimary(host)
 	}
 	e.OnModeChange.Execute(e.mode)
-}
-
-func (e *EditorCamera) OnWindowResize() {
-	defer tracing.NewRegion("EditorCamera.OnWindowResize").End()
-	klib.NotYetImplemented(309)
 }
 
 func (e *EditorCamera) Update(host *engine.Host, delta float64) (changed bool) {
@@ -331,7 +328,7 @@ func (e *EditorCamera) Focus(bounds geometry.AABB) {
 		if c.Width() > c.Height() {
 			c.Resize(z*r, z)
 		} else {
-			c.Resize(z, z*r)
+			c.Resize(z, z/r)
 		}
 	} else {
 		c := e.camera.(*cameras.TurntableCamera)
