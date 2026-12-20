@@ -27,7 +27,8 @@ func run(ctx context.Context, args []string) error {
 	var opt materialbuild.Options
 	flags.StringVar(&opt.ID, "id", "", "stable project material identifier")
 	flags.StringVar(&opt.IncludeDir, "include", "editor/editor_embedded_content/editor_content/renderer/src", "Kaiju shader include directory")
-	flags.StringVar(&opt.Blend, "blend", "opaque", "opaque, masked or transparent")
+	flags.StringVar(&opt.Blend, "blend", "opaque", "opaque, masked, transparent or additive")
+	flags.BoolVar(&opt.TwoSided, "two-sided", false, "draw both faces of the mesh")
 	flags.BoolVar(&opt.PBR, "pbr", false, "apply engine PBR lighting")
 	flags.BoolVar(&opt.ReceiverPlane, "receiver-plane", false, "correct shadow depth at each filter tap (opaque PBR only)")
 	flags.BoolVar(&opt.CastShadows, "shadows", false, "build directional shadow variant")

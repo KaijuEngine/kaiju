@@ -178,7 +178,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 			return nil, err
 		}
 		// Stage reads one ID buffer. Share its depth test with native meshes and markers.
-		pick := MaterialData{RenderPass: "editor_pick.renderpass", ShaderPipeline: "editor_pick.shaderpipeline"}
+		pick := MaterialData{TwoSided: d.TwoSided, RenderPass: "editor_pick.renderpass", ShaderPipeline: "editor_pick.shaderpipeline"}
 		root.pickingVariant, err = pick.CompileShader(db, device, sd, copyShader)
 		if err != nil {
 			return nil, err
@@ -186,7 +186,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		root.pickingVariant.Id = sd.Name
 		// Reuse the cooked coverage shader (including deformation and cutouts)
 		// with the selection group in place of the object ID.
-		selection := MaterialData{RenderPass: "editor_selection.renderpass", ShaderPipeline: "editor_selection.shaderpipeline"}
+		selection := MaterialData{TwoSided: d.TwoSided, RenderPass: "editor_selection.renderpass", ShaderPipeline: "editor_selection.shaderpipeline"}
 		root.selectionVariant, err = selection.CompileShader(db, device, sd, copyShader)
 		if err != nil {
 			return nil, err
@@ -197,7 +197,7 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 		return root, nil
 	}
 	for i, pass := range materialShadowPasses {
-		depth := MaterialData{RenderPass: pass, ShaderPipeline: "light_depth_masked.shaderpipeline"}
+		depth := MaterialData{TwoSided: d.TwoSided, RenderPass: pass, ShaderPipeline: "light_depth_masked.shaderpipeline"}
 		variant, err := depth.CompileShader(db, device, shadow, copyShader)
 		if err != nil {
 			return nil, fmt.Errorf("shadow cascade %d: %w", i, err)

@@ -23,6 +23,6 @@ if (skyParams.x > 0.0) {
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
 vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission);
-#ifndef OIT
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE)
 outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);
 #endif

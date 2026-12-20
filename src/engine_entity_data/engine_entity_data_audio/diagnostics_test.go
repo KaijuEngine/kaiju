@@ -38,6 +38,9 @@ func TestAudioTracePlayback(t *testing.T) {
 		t.Fatal(status)
 	}
 	s, events, cursor := GameInspection(h)
+	if _, _, direct := a.DirectInspection(); direct != 0 {
+		t.Fatal("Stage playback also traced as direct")
+	}
 	if len(s) != 1 || cursor != 2 || events[0].Event != "requested" || events[1].Event != "started" || events[1].Trigger != "loot" || events[1].Name != "Token" {
 		t.Fatal(events)
 	}

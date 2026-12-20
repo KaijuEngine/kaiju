@@ -285,7 +285,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		return result, err
 	}
 	opt := authoring.StudioOptions(s, "replay")
-	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
+	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && !m.IsBlended(opt.Blend)
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {
 		return result, err
@@ -395,7 +395,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 	if j.Differences && slices.ContainsFunc(result.Probes, func(p ms.ProbeResult) bool { return p.Hit }) {
 		replay.Diagnostic = nil
 		opt.Diagnostic = nil
-		opt.CastShadows = f.Lighting.Enabled && opt.Blend != "transparent"
+		opt.CastShadows = f.Lighting.Enabled && !m.IsBlended(opt.Blend)
 		for _, l := range s.ProfileLayers() {
 			path := "nodes/" + l.ID
 			// A completely folded layer still has an editable graph path.
@@ -471,7 +471,7 @@ func StudioFrameThumbnail(ctx context.Context, root string, s ms.State, f Studio
 		return nil, err
 	}
 	opt := authoring.StudioOptions(s, "thumbnail")
-	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && opt.Blend != "transparent"
+	opt.Picking, opt.Skinned, opt.CastShadows = false, f.Palette != nil, f.Lighting.Enabled && !m.IsBlended(opt.Blend)
 	data, err := authoring.BuildStudio(ctx, s.Doc, opt)
 	if err != nil {
 		return nil, err

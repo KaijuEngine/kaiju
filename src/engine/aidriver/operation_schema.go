@@ -22,7 +22,8 @@ func describeOperation(op session.Operation) session.Schema {
 		}
 		d.ResultFields = []session.Field{frame, req("paused", "boolean"), req("step", "number"), req("seconds", "number")}
 	case "game.audio":
-		d.Parameters = []session.Field{opt("after", "integer"), opt("id", "string"), opt("trigger", "string"), opt("limit", "integer")}
+		d.Parameters = []session.Field{opt("after", "integer"), opt("directAfter", "integer"), opt("id", "string"), opt("trigger", "string"), opt("limit", "integer")}
+		d.ResultFields = []session.Field{req("backend", "string"), opt("mixer", "table"), req("sources", "table[]"), req("events", "table[]"), req("cursor", "integer"), req("historyLost", "boolean"), req("truncated", "boolean"), req("direct", "table")}
 	case "game.audio_mix":
 		d.Parameters = []session.Field{opt("music", "number"), opt("sound", "number"), opt("master", "number"), opt("reset", "boolean")}
 		d.Example = "return kaiju.game.audio_mix{reset=true}"

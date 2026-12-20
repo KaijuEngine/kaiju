@@ -156,7 +156,7 @@ func (w *Workspace) items() []paletteItem {
 	return items
 }
 
-var valueTypes = []m.Type{m.Float, m.Color, m.Vec2, m.Vec3, m.Vec4, m.Bool, m.Int, m.Mat3, m.Mat4, m.UV, m.WorldNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}
+var valueTypes = []m.Type{m.Float, m.Color, m.Vec2, m.Vec3, m.Vec4, m.Bool, m.Int, m.Mat3, m.Mat4, m.UV, m.WorldNormal, m.ObjectNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}
 
 func width(t m.Type) int {
 	switch t {

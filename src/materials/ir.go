@@ -18,6 +18,7 @@ const (
 	Color          Type = "color" // linear RGB
 	UV             Type = "uv"
 	WorldNormal    Type = "normal.world"
+	ObjectNormal   Type = "normal.object"
 	TangentNormal  Type = "normal.tangent"
 	WorldPosition  Type = "position.world"
 	ObjectPosition Type = "position.object"

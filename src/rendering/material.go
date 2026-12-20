@@ -55,13 +55,14 @@ type Material struct {
 // keep every old copy of the inline shader modules alive after hot reload.
 type materialProgramConfig struct {
 	pass, pipeline, prepass string
+	twoSided                bool
 	textures                []MaterialTextureData
 	overrides               map[string]string
 }
 
 func (m *Material) matchesProgram(d MaterialData) bool {
 	c := m.programConfig
-	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline &&
+	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
 		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
 		maps.Equal(c.overrides, d.ViewModeOverrides)
 }
@@ -108,6 +109,7 @@ type MaterialData struct {
 	MotionShader      string                  `options:"" json:",omitempty" label:"Motion Shader"`
 	RenderPass        string                  `options:""`                  // Blank = fallback
 	ShaderPipeline    string                  `options:"" label:"Pipeline"` // Blank = fallback
+	TwoSided          bool                    `visible:"false" json:",omitempty"`
 	Textures          []MaterialTextureData
 	PrepassMaterial   string
 	ViewModeOverrides map[string]string
@@ -233,7 +235,7 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		}
 		if d.Program != nil {
 			m.programConfig = &materialProgramConfig{
-				pass: d.RenderPass, pipeline: d.ShaderPipeline, prepass: d.PrepassMaterial,
+				pass: d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
 				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
 			}
 		}
@@ -264,6 +266,9 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 	}
 	if err := unmarshallJsonFile(assets, d.ShaderPipeline, &sp); err != nil {
 		return c, err
+	}
+	if d.TwoSided {
+		sp.Rasterization.CullMode = "None"
 	}
 	c.shaderInfo = sd.Compile()
 	if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {

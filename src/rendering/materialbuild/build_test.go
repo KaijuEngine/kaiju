@@ -82,14 +82,14 @@ func TestCookedMotion(t *testing.T) {
 		materials.Apply("shift", "xyz", "illumination"), materials.Apply("byLight", "add", "displace", "shift"),
 	)
 	doc.Outputs["position"] = "byLight"
-	for _, blend := range []string{"opaque", "masked", "transparent"} {
+	for _, blend := range []string{"opaque", "masked", "transparent", "additive"} {
 		opt := Options{ID: "fabric", IncludeDir: renderer + "/src", Blend: blend, PBR: true, Skinned: blend == "masked", Picking: true}
 		data, err := Build(t.Context(), doc, opt)
 		if err != nil {
 			t.Fatal(err)
 		}
 		p := data.Program
-		if blend == "transparent" {
+		if materials.IsBlended(blend) {
 			if p.Motion != nil || p.MotionTime || p.MotionView || p.MotionLight {
 				t.Fatal("transparent surface acquired a motion pass")
 			}
@@ -136,14 +136,14 @@ func TestCookedMeshVariants(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")
 	}
-	for _, blend := range []string{"opaque", "masked", "transparent"} {
+	for _, blend := range []string{"opaque", "masked", "transparent", "additive"} {
 		for _, skinned := range []bool{false, true} {
 			name := blend
 			if skinned {
 				name += "/skin"
 			}
 			t.Run(name, func(t *testing.T) {
-				opt := Options{ID: "cloth", IncludeDir: renderer + "/src", Blend: blend, Skinned: skinned, PBR: true, Picking: true, CastShadows: blend != "transparent",
+				opt := Options{ID: "cloth", IncludeDir: renderer + "/src", Blend: blend, Skinned: skinned, PBR: true, Picking: true, CastShadows: !materials.IsBlended(blend), TwoSided: skinned,
 					Textures: map[string]string{"albedo": "fabric.png"}, Filters: map[string]string{"filter": "Nearest"}}
 				d, err := Build(t.Context(), testSurface(), opt)
 				if err != nil {
@@ -162,6 +162,12 @@ func TestCookedMeshVariants(t *testing.T) {
 				}
 				if got := saved.Textures; len(got) != 1 || got[0].Texture != "fabric.png" || got[0].Filter != "Nearest" || got[0].Label != "albedo" {
 					t.Fatalf("texture slots %+v", got)
+				}
+				if saved.TwoSided != opt.TwoSided {
+					t.Fatal("lost back-face setting")
+				}
+				if blend == "additive" && (saved.RenderPass != "vfx_additive.renderpass" || saved.ShaderPipeline != "vfx_additive.shaderpipeline") {
+					t.Fatal("additive requires direct One, One blending")
 				}
 				m := saved.Program.Surface
 				if saved.Program.Motion != nil {
@@ -255,7 +261,7 @@ func TestCookToonGlass(t *testing.T) {
 }
 
 func TestRejectInvalidBuild(t *testing.T) {
-	for _, opt := range []Options{{}, {ID: "a", IncludeDir: ".", Blend: "transparent", CastShadows: true}, {ID: "a", IncludeDir: ".", Textures: map[string]string{"albedo": ""}}, {ID: "a", IncludeDir: ".", Filters: map[string]string{"filter": "typo"}}} {
+	for _, opt := range []Options{{}, {ID: "a", IncludeDir: ".", Blend: "transparent", CastShadows: true}, {ID: "a", IncludeDir: ".", Blend: "additive", CastShadows: true}, {ID: "a", IncludeDir: ".", Textures: map[string]string{"albedo": ""}}, {ID: "a", IncludeDir: ".", Filters: map[string]string{"filter": "typo"}}} {
 		if d, err := Build(t.Context(), testSurface(), opt); err == nil || d.Program != nil {
 			t.Fatalf("unexpected partial program: %+v, %v", opt, err)
 		}

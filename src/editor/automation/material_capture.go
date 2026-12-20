@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -154,7 +155,7 @@ func (s *studioFrameSource) render(ctx context.Context, a Args, inputs map[strin
 			return empty, err
 		}
 		state.Skinned = f.Palette != nil
-		state.Shadows = f.Lighting.Enabled && state.Blend != "transparent"
+		state.Shadows = f.Lighting.Enabled && !materials.IsBlended(state.Blend)
 		s.cooked, err = cookMaterial(ctx, d, state)
 		if err != nil {
 			return empty, err

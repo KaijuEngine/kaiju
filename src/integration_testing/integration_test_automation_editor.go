@@ -109,7 +109,9 @@ func integrationAutomationEditor(host *engine.Host) {
 			check(run(`local matches=kaiju.components.list{query="Spinner"}
    assert(#matches==1)
    local spinner=kaiju.components.describe{id=matches[1].id}
-   assert(spinner.name=="Spinner" and spinner.fields[1].name=="Speed")`))
+   assert(spinner.name=="Spinner" and spinner.fields[1].name=="Speed")
+   local rows=kaiju.stage.components{query="Spinner"}
+   assert(#rows==1 and rows[1].name==spinner.id and rows[1].fields.Speed==0)`))
 			check(run(`local s=kaiju.stage.current()
    s:create('cube',{name='Block',shader={Color={1,0.2,0.1,1}}})
    local b=s:create('sphere',{name='Ball',position=vec3(2,0,0)})

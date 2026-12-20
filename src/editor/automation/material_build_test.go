@@ -82,6 +82,34 @@ func TestStudioBuildSavedMotion(t *testing.T) {
  assert(m.profile{}.cost.cookedBytes.motion>0)`)
 }
 
+func TestStudioBlendRoundTrip(t *testing.T) {
+	studioSDK(t)
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `local m=kaiju.material
+ m.create{preset="unlit"}
+ m.patch{edits={{op="settings",settings={blend="additive",twoSided=true}}}}
+ assert(m.validate().valid)
+ m.save{path="Content/Glow.material"}`)
+	const open = `local m=kaiju.material
+ local s=m.open{path="Content/Glow.material"}.source
+ `
+	const check = `assert(s.blend=="additive" and s.twoSided)
+ assert(string.find(m.compile{}.stages.fragment.code,"KAIJU_ADDITIVE"))
+ `
+	run(t, h, open+check+`
+ m.patch{edits={{op="settings",settings={blend="transparent",twoSided=false}}}}
+ m.save{}`)
+	run(t, h, open+`
+ assert(s.blend=="transparent" and not s.twoSided)
+ assert(string.find(m.compile{}.stages.fragment.code,"#define OIT"))
+ m.patch{edits={{op="settings",settings={blend="additive",twoSided=true,shadows=true}}}}
+ assert(not m.validate().valid)
+ m.patch{edits={{op="settings",settings={shadows=false}}}}
+ m.save{}`)
+	run(t, h, open+check)
+}
+
 func TestStudioBuildDiagnosticOrigins(t *testing.T) {
 	_, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()

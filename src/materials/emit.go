@@ -35,13 +35,14 @@ func (WGSL) Emit(p Program) ([]Source, error) { return emitModules(p, true) }
 type emitter struct {
 	Module
 	Reflection
-	wgsl        bool
-	vertexColor bool
-	code        strings.Builder
-	lines       map[int][]string
-	line        int
-	values      []string
-	params      map[string]string
+	wgsl         bool
+	vertexColor  bool
+	objectNormal bool // transport the original mesh normal to the fragment shader
+	code         strings.Builder
+	lines        map[int][]string
+	line         int
+	values       []string
+	params       map[string]string
 }
 
 func emitModules(p Program, wgsl bool) ([]Source, error) {
@@ -50,8 +51,9 @@ func emitModules(p Program, wgsl bool) ([]Source, error) {
 	}
 	sources := make([]Source, 0, len(p.Modules))
 	vertexColor := p.UsesVertexColor()
+	objectNormal := p.fragmentObjectNormal()
 	for _, m := range p.Modules {
-		e := emitter{Module: m, Reflection: p.Reflection, wgsl: wgsl, vertexColor: vertexColor,
+		e := emitter{Module: m, Reflection: p.Reflection, wgsl: wgsl, vertexColor: vertexColor, objectNormal: objectNormal,
 			lines: make(map[int][]string), params: make(map[string]string)}
 		if err := e.module(); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Stage, err)
@@ -59,6 +61,19 @@ func emitModules(p Program, wgsl bool) ([]Source, error) {
 		sources = append(sources, Source{Stage: m.Stage, Code: e.code.String(), Lines: e.lines})
 	}
 	return sources, nil
+}
+
+func (p Program) fragmentObjectNormal() bool {
+	for _, m := range p.Modules {
+		if m.Stage == Fragment {
+			for _, ins := range m.Instructions {
+				if ins.Op == "object_normal" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // UsesVertexColor reports whether the graph requires the optional per-vertex
@@ -97,7 +112,7 @@ func (e *emitter) typ(t Type) string {
 		return "bool"
 	case Vec2, UV:
 		return e.syntax("vec2", "vec2f")
-	case Vec3, Color, WorldNormal, TangentNormal, WorldPosition, ObjectPosition, WorldDirection:
+	case Vec3, Color, WorldNormal, ObjectNormal, TangentNormal, WorldPosition, ObjectPosition, WorldDirection:
 		return e.syntax("vec3", "vec3f")
 	case Vec4, Surface:
 		return e.syntax("vec4", "vec4f")
@@ -259,8 +274,13 @@ func (e *emitter) interfaceDecl() {
 	for _, v := range e.Varyings {
 		declare(v.Location, "io"+strconv.Itoa(v.Location), v.Type)
 	}
+	next := 3 + len(e.Varyings)
 	if e.vertexColor {
-		declare(3+len(e.Varyings), "meshTint", Vec4)
+		declare(next, "meshTint", Vec4)
+		next++
+	}
+	if e.objectNormal {
+		declare(next, "objNormal", ObjectNormal)
 	}
 	if e.wgsl {
 		e.write("}")
@@ -380,6 +400,9 @@ func (e *emitter) emitOutputs() error {
 		pos := e.output("position", "meshPosition")
 		e.write("    %sobjPos = %s;", prefix, pos)
 		e.write("    %sworldNormal = normalize(frame.normalMatrix * meshNormal);", prefix)
+		if e.objectNormal {
+			e.write("    %sobjNormal = meshNormal;", prefix)
+		}
 		e.write("    %suv0 = %s;", prefix, e.output("uv", "meshUV"))
 		e.write("    %s = frame.viewProjection * frame.model * %s(%s, 1.0);", e.syntax("gl_Position", "vout.clip"), e.typ(Vec4), pos)
 		if err := e.emitVaryings(prefix); err != nil {

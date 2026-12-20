@@ -19,6 +19,7 @@ import (
 type State struct {
 	Doc         materials.Document `json:"document"`
 	Blend       string             `json:"blend"`
+	TwoSided    bool               `json:"twoSided,omitempty"`
 	PBR         bool               `json:"pbr,omitempty"`
 	Skinned     bool               `json:"skinned,omitempty"`
 	Shadows     bool               `json:"shadows,omitempty"`

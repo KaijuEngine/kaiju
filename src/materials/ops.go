@@ -152,6 +152,7 @@ func buildOperations() map[string]Operation {
 	define("vertex_color", "Geometry", "Mesh vertex tint and opacity.", "", sig(Vec4)).stages(Vertex, Fragment)
 	define("srgb_to_linear", "Color", "Convert sRGB channels from a raw texture to linear RGB.", "rgb", sig(Color, Color))
 	define("normal", "Geometry", "World-space surface normal.", "", sig(WorldNormal)).stages(Vertex, Fragment)
+	define("object_normal", "Geometry", "Unit mesh normal before skinning and world transforms. Multiply by a distance to offset position.", "", sig(ObjectNormal)).stages(Vertex, Fragment).aliases("local normal", "extrude")
 	define("view", "Camera", "World-space direction toward the viewer.", "", sig(WorldDirection)).stages(Vertex, Fragment)
 	define("position", "Geometry", "Object-space mesh position.", "", sig(ObjectPosition)).stages(Vertex, Fragment)
 	define("time", "Time", "Elapsed time in seconds.", "", sig(Float))
@@ -186,6 +187,7 @@ func buildOperations() map[string]Operation {
 		quot = append(quot, sig(t, t, Float))
 	}
 	prod = append(prod, sig(Int, Int, Int), sig(Mat3, Mat3, Mat3), sig(Mat4, Mat4, Mat4), sig(Vec3, Mat3, Vec3), sig(Vec4, Mat4, Vec4))
+	prod = append(prod, sig(Vec3, ObjectNormal, Float), sig(Vec3, Float, ObjectNormal))
 	define("mul", "Math", "Multiply components, scale a vector or apply a matrix.", "a b", prod...).aliases("*", "multiply", "scale")
 	define("div", "Math", "Divide by nonzero components or by a scalar.", "numerator denominator", quot...).aliases("/", "divide")
 	define("pow", "Math", "Raise each nonnegative base to its exponent.", "base exponent", binary...).aliases("power")
@@ -196,6 +198,7 @@ func buildOperations() map[string]Operation {
 	define("one_minus", "Math", "Subtract each component from one.", "value", unary...).aliases("invert")
 	define("sin", "Trigonometry", "Sine of angles in radians.", "radians", unary...)
 	define("cos", "Trigonometry", "Cosine of angles in radians.", "radians", unary...)
+	define("atan2", "Trigonometry", "Signed angle from the positive X axis in radians. Returns zero at the origin.", "y x", sig(Float, Float, Float)).aliases("polar", "arctangent")
 	define("abs", "Math", "Component-wise absolute value.", "value", unary...)
 	define("floor", "Math", "Round down to integral values.", "value", unary...)
 	define("fract", "Math", "Distance above the next lower or equal integer.", "value", unary...).aliases("fraction")
@@ -218,7 +221,7 @@ func buildOperations() map[string]Operation {
 	define("or", "Logic", "True when at least one input is true.", "a b", sig(Bool, Bool, Bool))
 	define("not", "Logic", "Reverse a boolean.", "value", sig(Bool, Bool))
 	var alternatives []Signature
-	for _, t := range []Type{Float, Int, Bool, Vec2, Vec3, Vec4, UV, Color, WorldDirection, WorldNormal, TangentNormal, ObjectPosition, WorldPosition} {
+	for _, t := range []Type{Float, Int, Bool, Vec2, Vec3, Vec4, UV, Color, WorldDirection, WorldNormal, ObjectNormal, TangentNormal, ObjectPosition, WorldPosition} {
 		alternatives = append(alternatives, sig(t, Bool, t, t))
 	}
 	define("select", "Logic", "Choose between two evaluated values of the same type.", "condition ifTrue ifFalse", alternatives...).aliases("if", "branch")
@@ -233,7 +236,7 @@ func buildOperations() map[string]Operation {
 			refract = append(refract, sig(t, t, t, Float))
 		}
 	}
-	dot = append(dot, sig(Float, WorldNormal, WorldDirection), sig(Float, WorldDirection, WorldNormal), sig(Float, WorldNormal, WorldNormal), sig(Float, TangentNormal, TangentNormal))
+	dot = append(dot, sig(Float, WorldNormal, WorldDirection), sig(Float, WorldDirection, WorldNormal), sig(Float, WorldNormal, WorldNormal), sig(Float, TangentNormal, TangentNormal), sig(Float, ObjectNormal, ObjectNormal))
 	define("dot", "Vector", "Inner product of vectors in matching spaces.", "a b", dot...)
 	define("normalize", "Vector", "Unit vector along a nonzero direction.", "vector", homogeneous(1, vectors...)...)
 	define("length", "Vector", "Euclidean vector length.", "vector", length...)
@@ -247,14 +250,14 @@ func buildOperations() map[string]Operation {
 	define("make_uv", "UV", "Make texture coordinates from two scalars.", "u v", sig(UV, Float, Float))
 	define("rgb", "Color", "Interpret the first three components as linear RGB.", "value", sig(Color, Vec3), sig(Color, Vec4))
 	var xyz []Signature
-	for _, t := range []Type{Vec4, Color, WorldDirection, WorldNormal, TangentNormal, ObjectPosition, WorldPosition} {
+	for _, t := range []Type{Vec4, Color, WorldDirection, WorldNormal, ObjectNormal, TangentNormal, ObjectPosition, WorldPosition} {
 		xyz = append(xyz, sig(Vec3, t))
 	}
 	define("xyz", "Vector", "Extract the first three raw components, dropping semantic information.", "value", xyz...)
 	for i, name := range []string{"x", "y", "z", "w"} {
 		inputs := []Signature{sig(Float, Vec4)}
 		if i < 3 {
-			for _, t := range []Type{Vec3, Color, WorldDirection, WorldNormal, TangentNormal, ObjectPosition, WorldPosition} {
+			for _, t := range []Type{Vec3, Color, WorldDirection, WorldNormal, ObjectNormal, TangentNormal, ObjectPosition, WorldPosition} {
 				inputs = append(inputs, sig(Float, t))
 			}
 		}
@@ -265,6 +268,7 @@ func buildOperations() map[string]Operation {
 	}
 	define("luminance", "Color", "Rec. 709 luminance of a linear color.", "color", sig(Float, Color))
 	define("rotate_uv", "UV", "Rotate coordinates around (0.5, 0.5).", "uv radians", sig(UV, UV, Float)).defaultAt(1, 0)
+	define("polar_uv", "UV", "Around (0.5, 0.5), U is the angle in turns plus 0.5 and V is the distance from the center.", "uv", sig(UV, UV)).aliases("radial")
 	define("gradient", "Gradients", "Horizontal gradient clamped to zero through one.", "uv", sig(Float, UV))
 	define("noise", "Noise", "Smooth two-dimensional lattice value noise.", "uv", sig(Float, UV))
 	define("checker", "Patterns", "Alternating unit squares of zero and one.", "uv", sig(Float, UV)).aliases("checkerboard")
@@ -273,6 +277,7 @@ func buildOperations() map[string]Operation {
 	define("project", "Coordinates", "Transform a world position to homogeneous clip space.", "viewProjection position", sig(Vec4, Mat4, WorldPosition))
 	define("transform_normal", "Coordinates", "Apply a tangent-to-world basis and normalize.", "basis normal", sig(WorldNormal, Mat3, TangentNormal)).aliases("TBN")
 	define("decode_normal", "Texture", "Decode a tangent-space normal from a data texture sample.", "sample", sig(TangentNormal, Vec4)).aliases("normal map")
+	define("decode_object_normal", "Texture", "Decode an object-space normal from a data texture sample.", "sample", sig(ObjectNormal, Vec4))
 	define("light_direction", "Lighting", "World-space direction toward the light.", "light", sig(WorldDirection, Light))
 	define("light_intensity", "Lighting", "Linear RGB light intensity.", "light", sig(Color, Light))
 	define("fresnel", "Reflection", "View-dependent rim mask with an adjustable exponent.", "normal view power", sig(Float, WorldNormal, WorldDirection, Float)).defaultAt(2, 5).aliases("rim")

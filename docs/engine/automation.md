@@ -184,7 +184,7 @@ return s:find("Block_*")
 - Set `e.parent` to another handle or `nil`. Use `e.locked` to protect an object. Create a primitive, an empty `entity`, a built-in component or a `template` with `{template=id}`.
 - Find project content with `kaiju.assets.list("Stone*")` and `kaiju.assets.get(id)`. Assign mesh, material and texture references to existing assets.
 - New primitives use `pbr_opaque.material` and cast and receive shadows. Set their tint with `VertColors`. Older scripts can still set `Color` on this material. Use `material="basic.material"` to create a primitive with the previous shader.
-- Query `kaiju.stage.components()` for built-in field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, effects (`s:create("effect",{fields={Id=effectId}})`), music, sound, skin animation and transform tweens. Custom game bindings are preserved.
+- Query `kaiju.stage.components()` for built-in and project field names and defaults. Use `e.components={light={Intensity=2}}` or `s:create("camera",{fields={FOV=60}})`. Other bindings include rigid bodies, joints, effects (`s:create("effect",{fields={Id=effectId}})`), music, sound, skin animation and transform tweens. Attach project components by stable ID with `e.components={["motion.Spinner"]={speed=30}}`.
 - [Sound and music](../editor/stage.md#sound-and-music) covers asset references, audition actions, event triggers, looping and spatial sound.
 - In the editor, use `kaiju.viewport.selection()`, `kaiju.viewport.pick(x,y)` and `kaiju.viewport.frame_all()`. Run `kaiju.viewport.mode("wireframe")` separately. Other modes are `normal`, `unlit` and `profile`.
 - `actions.definitions()`, `actions.list("spawn")`, `actions.can_run(id,params)` and `actions.run(id,params)` expose editor actions. A permitted run queues one action in its own script. Check the response's `action` field. Discovery can include actions excluded from remote use, including the unrestricted plugin script runner.
@@ -494,10 +494,18 @@ end
 The list contains `id`, `name`, `language` and `version` in ID order. The optional
 `query` matches a case-insensitive substring or glob on the ID or name.
 Use the exact returned ID for `describe` to get the ordered [fields and their
-metadata](../editor/programming/data_binding.md#component-schemas). For the
-writable built-in aliases and their initial values, keep using `kaiju.stage.components()`.
+metadata](../editor/programming/data_binding.md#component-schemas).
 Unsigned values above Lua's signed integer range arrive in Lua as decimal
 strings. Direct MCP `inspect` results keep the original JSON numbers.
+
+In the editor and headless sessions, `kaiju.stage.components{query="Spinner"}`
+searches aliases, IDs and inspector names using the same substring or glob
+matching. It returns built-in aliases first, then project components in ID
+order. The optional `limit` applies to the combined results. Each row gives
+the component key in `name`, initial values in `fields`, and the full
+`schema`. Use `row.name` as the key in `e.components` for both built-ins
+and scripts. Only built-in aliases can also be used as component kinds in
+`s:create`.
 
 ```powershell
 & $kaiju inspect components.list --project $project --params '{"query":"Camera*"}'
@@ -513,7 +521,9 @@ strings. Direct MCP `inspect` results keep the original JSON numbers.
 For headless Go projects, keep the project's `go.work`, engine sources, a
 compatible local Go toolchain and cached dependencies available. Discovery
 uses CGO-disabled desktop settings and never launches the game. If a scan
-fails, fix the reported diagnostic and retry. Other stage operations still work.
+fails, `stage.components` still returns matching built-ins. A search without a
+built-in match reports the source error. Use `components.list` for the full
+diagnostic, then fix the source and retry.
 
 ## Sprite render modes
 

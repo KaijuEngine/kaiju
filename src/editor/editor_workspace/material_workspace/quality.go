@@ -366,7 +366,7 @@ func (w *Workspace) qualityPanel(r controls) {
 				case m.Float:
 					axes = append(axes, id)
 					fallthrough
-				case m.Color, m.Vec2, m.UV, m.Vec3, m.Vec4, m.ObjectPosition, m.WorldNormal:
+				case m.Color, m.Vec2, m.UV, m.Vec3, m.Vec4, m.ObjectPosition, m.WorldNormal, m.ObjectNormal:
 					nodes = append(nodes, id)
 				}
 			}

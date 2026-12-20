@@ -12,6 +12,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -184,8 +185,8 @@ func (w *Workspace) motionPanel(r controls) {
 	if p.shadows {
 		if rigs[p.rig] == "Stage" {
 			r.hint("Stage uses its own lights. Choose a local rig for isolated shadows.")
-		} else if w.state.Blend == "transparent" {
-			r.hint("Weighted glass can receive PBR shadows but cannot cast a solid silhouette.")
+		} else if materials.IsBlended(w.state.Blend) {
+			r.hint("Transparent and additive materials can receive PBR shadows but cannot cast a solid silhouette.")
 		} else {
 			r.hint("Preview only. Enable Cast shadows on the material to publish this behavior.")
 		}

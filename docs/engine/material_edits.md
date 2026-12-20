@@ -68,7 +68,33 @@ the displayed values without changing the protected source.
 | `parameter.add`, `parameter.replace` | Complete `parameter` with `id`, `type` and optional `default` array, `asset`, `label`, `group`, `description`, `range={min,max}`. |
 | `parameter.remove` | `id`. Remove references in the same batch. |
 | `parameter.move` | `id` and one-based `index` in the control list. |
-| `settings` | A `settings` table with any of `name`, `domain`, `blend`, `pbr`, `shadows`, `skinned`, `cutoff`. |
+| `settings` | A `settings` table with any of `name`, `domain`, `blend`, `twoSided`, `pbr`, `shadows`, `skinned`, `cutoff`. |
+
+In Material Studio, open **Settings → Runtime** to change **Blend** and
+**Two-sided**. Enable both faces on a thin sheet to see it from either
+side. PBR lighting flips the shading normal on the back. Masked materials
+already draw both faces. Each visible face contributes separately, so
+enabling this on a closed glowing mesh can make it brighter.
+
+| Blend | How the renderer combines the surface with the scene |
+| --- | --- |
+| `opaque` | Writes color and depth. |
+| `masked` | Rejects pixels below the opacity cutoff and writes depth for the rest. |
+| `transparent` | Uses weighted order-independent transparency. Supports scene color and depth reads. |
+| `additive` | Adds the shader's RGB directly to scene RGB with factors One, One. Preserves destination alpha. Multiply RGB by a mask or intensity in the graph to fade the effect. |
+
+Transparent and additive surfaces test opaque depth without writing depth,
+casting solid shadows or writing motion vectors. For an additive sheet,
+start with an unlit graph and change the settings together.
+
+```lua
+local m = kaiju.material
+local d = m.create{preset="unlit", name="Glow"}
+m.patch{revision=d.revision, edits={
+    {op="settings", settings={blend="additive", twoSided=true, shadows=false}}
+}}
+return m.validate{}
+```
 
 ## Layers and functions
 

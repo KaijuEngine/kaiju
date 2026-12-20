@@ -41,9 +41,13 @@ func meshChannels(fields []m.Field, width, height int) [][]float32 {
 
 // Keep static inputs compact even when the shader clock drives a flipbook.
 func bakeGeometry(ctx context.Context, verts []rendering.Vertex, idx []uint32, r ms.BakeRecipe, fields []m.Field) ([][]float32, []byte, error) {
+	return bakePose(ctx, verts, verts, idx, r, fields)
+}
+
+func bakePose(ctx context.Context, verts, posed []rendering.Vertex, idx []uint32, r ms.BakeRecipe, fields []m.Field) ([][]float32, []byte, error) {
 	channels := meshChannels(fields, r.Width, r.Height)
 	covered, err := rasterBakeUV(ctx, verts, idx, r, func(i, t int, weights matrix.Vec3) error {
-		return interpolateBake(channels, fields, i, verts, idx[t:], weights)
+		return interpolateBake(channels, fields, i, verts, posed, idx[t:], weights)
 	})
 	return channels, covered, err
 }
@@ -74,7 +78,7 @@ func bakeClip(ctx context.Context, verts []rendering.Vertex, idx []uint32, rig *
 		return nil, nil, err
 	}
 	if frames == 1 {
-		return bakeGeometry(ctx, posed, idx, r, fields)
+		return bakePose(ctx, verts, posed, idx, r, fields)
 	}
 	type surfacePoint struct {
 		triangle uint32
@@ -110,7 +114,7 @@ func bakeClip(ctx context.Context, verts []rendering.Vertex, idx []uint32, rig *
 				continue
 			}
 			dst := offset + (i/r.Width)*w + i%r.Width
-			if err := interpolateBake(channels, fields, dst, posed, idx[p.triangle:], p.weights); err != nil {
+			if err := interpolateBake(channels, fields, dst, verts, posed, idx[p.triangle:], p.weights); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -118,16 +122,21 @@ func bakeClip(ctx context.Context, verts []rendering.Vertex, idx []uint32, rig *
 	return channels, covered, nil
 }
 
-func interpolateBake(channels [][]float32, fields []m.Field, dst int, verts []rendering.Vertex, triangle []uint32, weights matrix.Vec3) error {
-	a, b, c := &verts[triangle[0]], &verts[triangle[1]], &verts[triangle[2]]
+func interpolateBake(channels [][]float32, fields []m.Field, dst int, verts, posed []rendering.Vertex, triangle []uint32, weights matrix.Vec3) error {
 	f, g, k := weights[0], weights[1], weights[2]
 	for j, field := range fields {
+		// Object-space extrusion reads the original normal before skinning.
+		source := posed
+		if field.Type == m.ObjectNormal {
+			source = verts
+		}
+		a, b, c := &source[triangle[0]], &source[triangle[1]], &source[triangle[2]]
 		var value matrix.Vec4
 		switch field.Type {
 		case m.ObjectPosition:
 			pos := a.Position.Scale(f).Add(b.Position.Scale(g)).Add(c.Position.Scale(k))
 			copy(value[:], pos[:])
-		case m.WorldNormal:
+		case m.WorldNormal, m.ObjectNormal:
 			n := a.Normal.Scale(f).Add(b.Normal.Scale(g)).Add(c.Normal.Scale(k))
 			if n.Dot(n) < 1e-16 {
 				n = b.Position.Subtract(a.Position).Cross(c.Position.Subtract(a.Position))

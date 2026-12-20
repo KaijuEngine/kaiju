@@ -56,6 +56,9 @@ func TestComponentSchemaInspection(t *testing.T) {
 	if got := inspect(`{"query":"components.list","params":{"query":"unknown"}}`); got != "[]" {
 		t.Fatal(got)
 	}
+	if got := inspect(`{"query":"stage.components","filter":"MOTION.*","limit":1}`); !strings.Contains(got, `"name":"motion.Spinner"`) || !strings.Contains(got, `"Mask":18446744073709551615`) {
+		t.Fatal(got)
+	}
 	var c component_schema.Component
 	raw := inspect(`{"query":"components.describe","params":{"id":"motion.Spinner"}}`)
 	if err := json.Unmarshal([]byte(raw), &c); err != nil || c.ID != g.RegisterKey || len(c.Fields) != 4 ||
@@ -74,7 +77,12 @@ func TestComponentSchemaInspection(t *testing.T) {
 		assert(fields[4].default == "18446744073709551615")
 		fields[3].enum.Playing = 8
 		assert(c.describe{id=rows[1].id}.fields[3].enum.Playing == 1)
-		assert(#kaiju.stage.components() > 0)
+		local stage = kaiju.stage.components()
+		assert(stage[#stage-1].name == "alpha.Other")
+		local spec = stage[#stage]
+		assert(spec.name == "motion.Spinner" and spec.schema.id == spec.name)
+		assert(spec.fields.Mask == fields[4].default and spec.fields.Enabled == false)
+		assert(spec.schema.fields[3].enum.Playing == 1)
 	`)
 	if before != o.Current {
 		t.Fatal("inspection committed a stage edit")
@@ -84,6 +92,7 @@ func TestComponentSchemaInspection(t *testing.T) {
 		`{"query":"components.describe"}`, `{"query":"components.describe","id":"Spinner"}`,
 		`{"query":"components.list","limit":0}`, `{"query":"components.list","params":{"limit":1.5}}`,
 		`{"query":"components.list","params":{"query":true}}`, `{"query":"components.list","filter":"["}`,
+		`{"query":"stage.components","params":{"query":true}}`, `{"query":"stage.components","filter":"["}`,
 	} {
 		if _, err := h(t.Context(), "inspect", json.RawMessage(req)); err == nil {
 			t.Errorf("accepted %s", req)
@@ -116,13 +125,22 @@ func (*Spinner) Init(*engine.Entity,*engine.Host){}
 func init(){ panic("headless inspection ran project code") }`
 	write(file, src)
 	write("src/motion/actor.component.lua", `return {
-		id = "turntable", name = "Turntable", version = 2,
+		id = "turntable", name = "Rotating Display", version = 2,
 		migrations = {{from=1,rename={rpm="speed"}}},
 		fields = {speed={type="float",default=90}, enabled={type="bool",default=true}},
 		update = function(self,dt) error("editor executed gameplay") end
 	}`)
 	h := Session("headless", offline, Permissions{}).Handler()
 	run(t, h, `
+		local specs = kaiju.stage.components{query="DISPLAY"}
+		assert(#specs == 1 and specs[1].name == "turntable")
+		assert(specs[1].schema.language == "lua" and specs[1].schema.version == 2)
+		assert(specs[1].fields.speed == 90 and specs[1].fields.enabled == true)
+		local spinner = kaiju.stage.components{query="MOTION.*"}[1]
+		assert(spinner.name == "motion.Spinner" and spinner.fields.Target == "")
+		local cameras = kaiju.stage.components{query="CameraEntityData"}
+		assert(#cameras == 1 and cameras[1].name == "camera")
+		assert(kaiju.stage.components{query=cameras[1].schema.id}[1].name == "camera")
 		local api = kaiju.components
 		local match = api.list{query="motion."}
 		assert(#match == 1 and match[1].id == "motion.Spinner")
@@ -144,12 +162,25 @@ func init(){ panic("headless inspection ran project code") }`
 		target:delete()
 	`)
 	write(file, strings.ReplaceAll(src, "Spinner", "Mover"))
-	run(t, h, `assert(kaiju.components.describe{id="motion.Mover"}.name == "Mover")`)
+	run(t, h, `
+		local movers = kaiju.stage.components{query="MOVER"}
+		assert(#movers == 2 and movers[1].name == "Box3DMoverJoint" and movers[2].name == "motion.Mover")
+		assert(#kaiju.stage.components{query="MOVER",limit=1} == 1)
+		assert(#kaiju.stage.components{query="Spinner"} == 0)
+		assert(kaiju.components.describe{id="motion.Mover"}.name == "Mover")
+	`)
 	write(file, "package motion\ntype Bad struct {")
 	if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"components.list"}`)); err == nil || !strings.Contains(err.Error(), "spinner.go") {
 		t.Fatalf("expected source diagnostic, got %v", err)
 	}
-	run(t, h, `assert(kaiju.stage.current():summary().count == 0)`)
+	if _, err := h(t.Context(), "inspect", json.RawMessage(`{"query":"stage.components","filter":"motion.Mover"}`)); err == nil || !strings.Contains(err.Error(), "spinner.go") {
+		t.Fatalf("expected source diagnostic, got %v", err)
+	}
+	run(t, h, `
+		assert(#kaiju.stage.components() > 0)
+		assert(kaiju.stage.components{query="sound"}[1].fields.Volume == 1)
+		assert(kaiju.stage.current():summary().count == 0)
+	`)
 }
 
 func TestLiveScriptComponentEditing(t *testing.T) {
@@ -162,8 +193,13 @@ func TestLiveScriptComponentEditing(t *testing.T) {
 	o.Current.Bindings = project.ComponentBindings{g}
 	h := Session("editor", o, Permissions{}).Handler()
 	run(t, h, `
+		local byID=kaiju.stage.components{query="PLAYER-*"}
+		assert(#byID==1 and byID[1].name=="player-controller")
+		local row=kaiju.stage.components{query="Controller"}[1]
+		assert(row.name==byID[1].name and row.schema.name=="Controller")
+		assert(row.fields.speed==20 and row.fields.Speed==nil)
 		local e=kaiju.stage.current():create("cube",{name="Player"})
-		e.components={["player-controller"]={}}
+		e.components={[row.name]=row.fields}
 		assert(e:describe().components["player-controller"].speed==20)
 	`)
 	b := &o.Current.Stage.Entities[0].DataBinding[0]

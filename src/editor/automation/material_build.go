@@ -175,14 +175,14 @@ func studioPasses(s ms.State, p m.Program) []string {
 	if s.Shadows {
 		passes = append(passes, "shadow")
 	}
-	if ok, _, _ := p.VertexMotion(); ok && s.Blend != "transparent" {
+	if ok, _, _ := p.VertexMotion(); ok && !m.IsBlended(s.Blend) {
 		passes = append(passes, "motion")
 	}
 	return passes
 }
 
 func studioTarget(s ms.State, pass string) m.RendererGLSL {
-	return m.RendererGLSL{Skinned: s.Skinned, Blend: s.Blend, PBR: s.PBR, AlphaCutoff: s.Cutoff, Picking: pass == "picking", Shadow: pass == "shadow", Motion: pass == "motion"}
+	return m.RendererGLSL{Skinned: s.Skinned, Blend: s.Blend, TwoSided: s.TwoSided, PBR: s.PBR, AlphaCutoff: s.Cutoff, Picking: pass == "picking", Shadow: pass == "shadow", Motion: pass == "motion"}
 }
 
 func validateStudio(doc *Document, s ms.State, p m.Program) error {
@@ -193,8 +193,8 @@ func validateStudio(doc *Document, s ms.State, p m.Program) error {
 		_, err := p.Emit(m.CameraGLSL{})
 		return err
 	}
-	if s.Shadows && s.Blend == "transparent" {
-		return &m.Diagnostic{Path: "shadows", Message: "Transparent materials cannot cast solid shadows. Disable shadows or use masked coverage."}
+	if s.Shadows && m.IsBlended(s.Blend) {
+		return &m.Diagnostic{Path: "shadows", Message: "Transparent and additive materials cannot cast solid shadows. Disable shadows or use masked coverage."}
 	}
 	layout, err := p.RendererLayout()
 	if err != nil {

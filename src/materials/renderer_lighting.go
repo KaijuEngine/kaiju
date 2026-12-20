@@ -54,11 +54,13 @@ const meshLighting = `    if (reflectionSettings.y > 0.0) {
         float a = roughness * roughness;
         roughness = sqrt(sqrt(min(1.0, a*a + min(0.18, variance * reflectionSettings.y))));
     }
-#ifdef MASKED
+#if defined(MASKED) || defined(KAIJU_TWO_SIDED)
     if (!gl_FrontFacing) N = -N;
 #endif
     vec3 albedo = clamp(materialValue.rgb, 0.0, 1.0);
     vec3 V = pbrSafeNormalize(cameraPosition.xyz - fragPos, N);
+#ifndef KAIJU_ADDITIVE
     processGBuffer(N);
+#endif
     #include "pbr_shade.glsl"
     materialValue.rgb = color;`

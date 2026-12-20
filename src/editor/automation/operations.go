@@ -109,7 +109,7 @@ func inspectReferences(b *batch, _ string, _ Args) (any, error) {
 }
 
 func (b *batch) loadSchemas() error {
-	if b.schemas == nil {
+	if b.schemas == nil && b.schemaErr == nil {
 		b.schemas, b.schemaErr = b.doc.ComponentBindings(b.ctx)
 	}
 	return b.schemaErr
@@ -275,8 +275,18 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 	var v any
 	var err error
 	if m.run == nil {
-		if m.Effect == session.Edit && b.doc.Bindings == nil && authoring.NeedsComponentBindings(a) {
+		projectEdit := m.Effect == session.Edit && authoring.NeedsComponentBindings(a)
+		if b.doc.Bindings == nil && (name == "stage.components" || projectEdit) {
 			if err := b.loadSchemas(); err != nil {
+				// Keep built-ins discoverable with broken project sources. For
+				// project-only queries, report the scan failure instead of [].
+				if name == "stage.components" && b.ctx.Err() == nil {
+					result, callErr := b.doc.Call(name, a)
+					rows, _ := result.([]Args)
+					if callErr != nil || len(rows) > 0 {
+						return rows, callErr
+					}
+				}
 				return nil, err
 			}
 			// Never persist a headless schema snapshot in history.

@@ -89,18 +89,26 @@ func describeBinding(data engine.EntityData) (stages.EntityDataBinding, componen
 	if err != nil {
 		return stages.EntityDataBinding{}, schema, err
 	}
-	// Keep concrete reference and enum types for the stage without registering
-	// a temporary layout in the runtime POD registry.
-	instance := reflect.New(t).Elem()
+	fields, err := bindingDefaults(schema, t)
+	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, schema, err
+}
+
+// Keep concrete reference and enum types for the stage without registering
+// a temporary layout in the runtime POD registry.
+func bindingDefaults(schema component_schema.Component, t reflect.Type) (args, error) {
+	instance, err := go_binding.DefaultsFor(schema, t)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", schema.ID, err)
+	}
 	fields := make(args, len(schema.Fields))
 	for _, field := range schema.Fields {
 		dst := go_binding.FieldValue(instance, field.Name)
-		if err := go_binding.ApplyDefault(dst, field); err != nil {
-			return stages.EntityDataBinding{}, schema, fmt.Errorf("%s.%s: %w", schema.ID, field.Name, err)
+		if !dst.IsValid() {
+			return nil, fmt.Errorf("%s: missing field %q", schema.ID, field.Name)
 		}
 		fields[field.Name] = dst.Interface()
 	}
-	return stages.EntityDataBinding{RegistraionKey: schema.ID, Fields: fields}, schema, nil
+	return fields, nil
 }
 
 // NeedsComponentBindings keeps ordinary built-in edits available even if a
@@ -187,10 +195,13 @@ func StageKindSpec(name string) (args, error) {
 	return spec, nil
 }
 
-func componentSpecs(query string, limit int) ([]args, error) {
+func (d *Document) componentSpecs(query string, limit int) ([]args, error) {
+	// Preserve alias order and precedence for existing scripts using a limit.
+	// The same engine types are present in the discovery snapshot by ID.
 	out := make([]args, 0, len(componentTypes))
 	for _, name := range slices.Sorted(maps.Keys(componentTypes)) {
-		if !matches(query, name) {
+		typ := componentTypes[name]
+		if !matches(query, name) && !matches(query, reflect.TypeOf(typ).Name()) && !matches(query, pod.QualifiedNameForLayout(typ)) {
 			continue
 		}
 		spec, err := StageKindSpec(name)
@@ -198,6 +209,39 @@ func componentSpecs(query string, limit int) ([]args, error) {
 			return nil, err
 		}
 		out = append(out, spec)
+		if len(out) == limit {
+			return out, nil
+		}
+	}
+	var projectTypes project.ComponentBindings
+	layouts := make(map[string]reflect.Type)
+	for _, g := range d.Bindings {
+		id := g.RegisterKey
+		if componentNames[id] != "" || componentTypes[id] != nil {
+			continue
+		}
+		projectTypes = append(projectTypes, g)
+		layouts[id] = g.Type
+	}
+	// Match the public schema name, including Lua declarations whose
+	// generated Go wrapper names differ from the inspector label.
+	schemas, err := projectTypes.ComponentSchemas()
+	if err != nil {
+		return nil, err
+	}
+	for _, schema := range schemas {
+		if !matches(query, schema.ID) && !matches(query, schema.Name) {
+			continue
+		}
+		typ := layouts[schema.ID]
+		if typ == nil || typ.Kind() != reflect.Struct {
+			return nil, fmt.Errorf("missing layout for component %q", schema.ID)
+		}
+		fields, err := bindingDefaults(schema, typ)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, args{"name": schema.ID, "schema": schema, "fields": fields})
 		if len(out) == limit {
 			break
 		}

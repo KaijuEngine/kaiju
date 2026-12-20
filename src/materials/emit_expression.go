@@ -113,6 +113,11 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 			return "normalize(frame.normalMatrix * meshNormal)", nil
 		}
 		return "normalize(" + prefix + "worldNormal)", nil
+	case "object_normal":
+		if e.Stage == Vertex {
+			return "normalize(meshNormal)", nil
+		}
+		return "normalize(" + prefix + "objNormal)", nil
 	case "view", "position":
 		pos := prefix + "objPos"
 		if e.Stage == Vertex {
@@ -128,6 +133,8 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 		return "KaijuLight(normalize(frame.lightDirection.xyz), frame.lightIntensity.xyz)", nil
 	case "index":
 		return e.syntax("float(gl_GlobalInvocationID.x)", "f32(gid.x)"), nil
+	case "atan2":
+		return e.atan2(a[0], a[1]), nil
 	case "pow", "sin", "cos", "abs", "floor", "fract", "sqrt", "exp", "log", "min", "max", "clamp", "mix", "step", "smoothstep",
 		"dot", "normalize", "cross", "length", "reflect", "refract", "fwidth":
 		return callExpr(ins.Op, a...), nil
@@ -175,12 +182,16 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 		return val, nil
 	case "transform_normal":
 		return "normalize(" + a[0] + " * " + a[1] + ")", nil
-	case "decode_normal":
+	case "decode_normal", "decode_object_normal":
 		return "normalize(" + a[0] + ".xyz * 2.0 - " + typ + "(1.0))", nil
 	case "checker":
 		return "fract(0.5 * (floor(" + a[0] + ".x) + floor(" + a[0] + ".y))) * 2.0", nil
 	case "noise":
 		return callExpr("kaijuNoise", a[0]), nil
+	case "polar_uv":
+		offset := "(" + a[0] + " - " + typ + "(0.5))"
+		angle := e.atan2(offset+".y", offset+".x")
+		return callExpr(typ, "("+angle+") / 6.283185307179586 + 0.5", callExpr("length", offset)), nil
 	case "rotate_uv":
 		c, s := "cos("+a[1]+")", "sin("+a[1]+")"
 		rot := callExpr(e.syntax("mat2", "mat2x2f"), callExpr(typ, c, s), callExpr(typ, "-"+s, c))
@@ -191,6 +202,18 @@ func (e *emitter) expression(ins Instruction, a []string) (string, error) {
 		return callExpr("dot", a[0], e.typ(Vec3)+"(0.2126, 0.7152, 0.0722)"), nil
 	}
 	return "", fmt.Errorf("unsupported operation")
+}
+
+// GLSL leaves atan(y, 0) undefined. Handle the vertical axis and the
+// polar origin consistently, including a zero angle at the UV center.
+func (e *emitter) atan2(y, x string) string {
+	axis := "sign(" + y + ") * 1.5707963267948966"
+	vertical := x + " == 0.0"
+	if e.wgsl {
+		safeX := callExpr("select", x, "1.0", vertical)
+		return callExpr("select", callExpr("atan2", y, safeX), axis, vertical)
+	}
+	return vertical + " ? " + axis + " : " + callExpr("atan", y, x)
 }
 
 // Kaiju stores the native color and alpha map in a single UNORM image.

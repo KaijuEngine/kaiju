@@ -102,7 +102,7 @@ func TestPatchRejectsInvalidBatches(t *testing.T) {
 	s := studioPreset(t, "glass")
 	before := Revision(s)
 	for _, e := range []Edit{
-		{Op: "bogus"}, {Op: "settings", Settings: &SettingsEdit{Blend: new("additive")}},
+		{Op: "bogus"}, {Op: "settings", Settings: &SettingsEdit{Blend: new("multiply")}},
 		{Op: "set", ID: "tint", Value: []matrix.Float{1}}, {Op: "set", ID: "missing", Value: []matrix.Float{1}},
 		{Op: "parameter.remove", ID: "tint"}, {Op: "parameter.move", ID: "tint", Index: 0},
 		{Op: "node.add", Node: &m.Node{ID: "tint", Op: "uv"}}, {Op: "node.add", Node: &m.Node{ID: "sum", Op: "add"}},

@@ -341,6 +341,9 @@ func (r *review) merge(a, b State) State {
 	if r.choose("blend", a.Blend, b.Blend) {
 		a.Blend = b.Blend
 	}
+	if r.choose("twoSided", a.TwoSided, b.TwoSided) {
+		a.TwoSided = b.TwoSided
+	}
 	if r.choose("pbr", a.PBR, b.PBR) {
 		a.PBR = b.PBR
 	}

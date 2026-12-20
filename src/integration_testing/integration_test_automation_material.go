@@ -132,6 +132,27 @@ func integrationAutomationMaterial(host *engine.Host) {
 				m.apply{entity="Gem",id=s.id,revision=s.revision}`))
 			check(run(`local e=kaiju.stage.current():get("Gem"):describe()
 				assert(e.material==m.current().id and #e.shaderProperties>0)`))
+			// Change both the pipeline and the vertex graph on the bound asset.
+			check(run(`m.current()
+				m.patch{edits={
+					{op="settings",settings={blend="additive",twoSided=true}},
+					{op="node.add",node={id="pos",op="position"}},
+					{op="node.add",node={id="axis",op="object_normal"}},
+					{op="node.add",node={id="coords",op="uv"}},
+					{op="node.add",node={id="polar",op="polar_uv",args={"coords"}}},
+					{op="node.add",node={id="radius",op="y",args={"polar"}}},
+					{op="node.add",node={id="offset",op="mul",args={"axis","radius"}}},
+					{op="node.add",node={id="moved",op="add",args={"pos","offset"}}},
+					{op="connect",target="@output",pin="position",source="moved"}
+				}}
+				assert(m.validate().valid)
+				m.preview{mesh="sphere",rig="night"}`))
+			shot(true, false)
+			check(run(`m.current();m.save{}`))
+			check(run(`local d=m.open{path="Content/Sapphire.material"}
+				assert(d.source.blend=="additive" and d.source.twoSided)
+				assert(d.source.document.outputs.position=="moved" and m.validate().valid)
+				assert(kaiju.stage.current():get("Gem"):describe().material==d.id)`))
 			host.RunOnMainThread(func() {
 				cleanup()
 				os.RemoveAll(root)

@@ -206,7 +206,7 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 		return empty, "", err
 	}
 	typ := root.Types[r.Node]
-	components := map[m.Type]int{m.Float: 1, m.Vec2: 2, m.UV: 2, m.Vec3: 3, m.Color: 3, m.ObjectPosition: 3, m.WorldNormal: 3, m.Vec4: 4}[typ]
+	components := map[m.Type]int{m.Float: 1, m.Vec2: 2, m.UV: 2, m.Vec3: 3, m.Color: 3, m.ObjectPosition: 3, m.WorldNormal: 3, m.ObjectNormal: 3, m.Vec4: 4}[typ]
 	if components == 0 {
 		return empty, "", errors.New("bake a scalar, UV, color, vector, position or normal wire")
 	}
@@ -308,12 +308,12 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 			}
 			timeSeen = true
 			out = clock
-		case "position", "normal", "vertex_color":
+		case "position", "normal", "object_normal", "vertex_color":
 			if r.Mesh == "" {
 				return "", fmt.Errorf("%s: select a mesh to bake %s", id, n.Op)
 			}
 			meshSeen = true
-			t := map[string]m.Type{"position": m.ObjectPosition, "normal": m.WorldNormal, "vertex_color": m.Vec4}[n.Op]
+			t := map[string]m.Type{"position": m.ObjectPosition, "normal": m.WorldNormal, "object_normal": m.ObjectNormal, "vertex_color": m.Vec4}[n.Op]
 			out = bind(m.Parameter{ID: "mesh." + n.Op, Type: t})
 		case "uv":
 			if lut {
@@ -400,7 +400,7 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 		value = op("vec4", op("x", value), op("y", value), zero, one)
 	case m.Color, m.Vec3, m.ObjectPosition:
 		value = op("vec4", op("x", value), op("y", value), op("z", value), one)
-	case m.WorldNormal:
+	case m.WorldNormal, m.ObjectNormal:
 		pack := func(axis string) string { return op("mul", op("add", op(axis, value), one), half) }
 		value = op("vec4", pack("x"), pack("y"), pack("z"), one)
 	}
@@ -409,7 +409,7 @@ func BakeCompute(s State, r BakeRecipe) (m.Program, m.Type, error) {
 	if err == nil && r.Clip != "" && !slices.ContainsFunc(p.Reflection.Fields, func(f m.Field) bool {
 		return f.Type == m.ObjectPosition || f.Type == m.WorldNormal
 	}) {
-		return empty, "", errors.New("a clip bake requires a position or normal input")
+		return empty, "", errors.New("a clip bake requires a position or world normal input")
 	}
 	return p, typ, err
 }
@@ -470,7 +470,7 @@ func (r BakeRecipe) atlasFunction(typ m.Type) m.Function {
 	lookup := op("make_uv", u, v)
 	sampled := op("sample_level", tex, sampler, lookup, zero)
 	fallback := m.Constant("", m.Vec4, 0, 0, 0, 0)
-	if typ == m.WorldNormal {
+	if typ == m.WorldNormal || typ == m.ObjectNormal {
 		fallback = m.Constant("", m.Vec4, .5, .5, 1, 0)
 	}
 	fn.Result = op("select", op("or", outX, outY), add(fallback), sampled)
@@ -602,6 +602,8 @@ func InsertBake(s *State, r BakeRecipe, asset string, typ m.Type) error {
 		n.Op, n.Args = "add", conversion
 	case m.WorldNormal:
 		n.Op, n.Args = "transform_normal", conversion
+	case m.ObjectNormal:
+		n.Op = "decode_object_normal"
 	case m.Vec4:
 		last := d.Nodes[len(d.Nodes)-1]
 		n.Op, n.Ref = last.Op, last.Ref

@@ -159,8 +159,10 @@ to monitor the game in Stage. Keep preview actions on the editor connection.
 Check `kaiju.stage.references{}` in the authoring session before launch.
 
 If the game advertises `game.audio`, read `kaiju.game.audio{}` before sending
-input. Query `kaiju.game.audio{after=before.cursor}` afterward. Filter by
-`trigger` when the project defines a named cue.
+input. Query `kaiju.game.audio{after=before.cursor,directAfter=before.direct.cursor}`
+afterward on SDKs with `before.direct`. Check `direct.voices`, `direct.events`
+and `direct.historyLost` for direct mixer calls. On older SDKs use
+`kaiju.game.audio{after=before.cursor}`. Filter by `trigger` for Stage cues only.
 Check historyLost, playback events, errors and stream time. A started voice alone
 cannot establish audible output. Preserve `before.mixer.trim` and restore it via
 `kaiju.game.audio_mix(before.mixer.trim)` after temporary attenuation. The attached

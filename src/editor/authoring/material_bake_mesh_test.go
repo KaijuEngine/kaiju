@@ -13,6 +13,66 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+func TestBakeObjectNormal(t *testing.T) {
+	s := animationFixture()
+	s.Doc.Nodes = append(s.Doc.Nodes,
+		m.Apply("p", "position"), m.Apply("n", "object_normal"), m.Apply("offset", "mul", "n", "u"),
+		m.Apply("extruded", "add", "p", "offset"), m.Apply("x", "x", "n"), m.Apply("y", "y", "n"),
+		m.Apply("angle", "atan2", "y", "x"))
+	s.Doc.Outputs["position"], s.Doc.Outputs["opacity"] = "extruded", "angle"
+	r := ms.BakeRecipe{Kind: "uv", Mesh: "unit", Width: 8, Height: 8, Format: "rgba16f"}
+	for _, node := range []string{"angle", "n"} {
+		r.Node = node
+		p, _, err := ms.BakeCompute(s, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Reflection.Fields) != 1 || p.Reflection.Fields[0].Type != m.ObjectNormal {
+			t.Fatalf("unexpected mesh channels: %v", p.Reflection.Fields)
+		}
+		if _, err := p.Emit(m.BakeGLSL{Width: 8, Height: 8, AtlasWidth: 8}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := ms.InsertBake(&s, r, "normals", m.ObjectNormal); err != nil {
+		t.Fatal(err)
+	}
+	d, err := m.Encode(s.Doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := m.Decode(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := m.Compile(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mod := range p.Modules {
+		if !slices.ContainsFunc(mod.Instructions, func(i m.Instruction) bool { return i.Op == "decode_object_normal" && i.Type == m.ObjectNormal }) {
+			t.Fatalf("lost typed normal after bake in %s", mod.Stage)
+		}
+	}
+}
+
+func TestBakeRetainsUnskinnedNormal(t *testing.T) {
+	verts, idx := rendering.MeshQuadData()
+	posed := slices.Clone(verts)
+	for i := range verts {
+		verts[i].Normal = matrix.Vec3Right()
+		posed[i].Normal = matrix.Vec3Up()
+	}
+	fields := []m.Field{{Type: m.ObjectNormal}, {Type: m.WorldNormal}}
+	channels := meshChannels(fields, 1, 1)
+	if err := interpolateBake(channels, fields, 0, verts, posed, idx, matrix.Vec3{.25, .5, .25}); err != nil {
+		t.Fatal(err)
+	}
+	if channels[0][0] != 1 || channels[1][1] != 1 {
+		t.Fatalf("unexpected object and world normals: %v", channels)
+	}
+}
+
 func TestBakeClipMatchesAudition(t *testing.T) {
 	mesh := studioRigFixture()
 	mesh.Verts, mesh.Indexes = rendering.MeshQuadData()

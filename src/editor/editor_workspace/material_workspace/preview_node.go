@@ -177,7 +177,7 @@ func previewNode(doc m.Document, scope, id string) (m.Document, error) {
 		src = op("color", op("x", src), op("y", src), val(0))
 	case m.Vec3, m.Vec4:
 		src = op("rgb", src)
-	case m.WorldNormal, m.TangentNormal, m.WorldDirection, m.WorldPosition, m.ObjectPosition:
+	case m.WorldNormal, m.ObjectNormal, m.TangentNormal, m.WorldDirection, m.WorldPosition, m.ObjectPosition:
 		src = op("xyz", src)
 		half := add(m.Constant("", m.Vec3, .5, .5, .5))
 		src = op("rgb", op("add", op("mul", src, half), half))

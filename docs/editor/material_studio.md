@@ -307,10 +307,11 @@ leave the node preview.
 | --- | --- |
 | Domain | Choose **surface** for PBR, **unlit** for a final color, or **lighting** for a custom lighting response. |
 | PBR lighting | Enable for a surface with separate **color** and optional roughness, metallic, normal and emission outputs. Leave it off when the graph shades its own final color. |
-| Blend | Use **opaque** for solid surfaces, **masked** for cutouts and **transparent** for partial opacity. Scene color and depth reads require transparent blending. |
+| Blend | Use **opaque** for solid surfaces, **masked** for cutouts, **transparent** for partial opacity and **additive** for glowing effects. Additive adds RGB directly, so fade it by scaling the color. Scene color and depth reads require transparent blending. |
+| Two-sided | Show the back faces of a thin mesh. PBR flips the lighting normal on the back. Masked surfaces already draw both faces. |
 | Alpha cutoff | In masked mode, pixels below the cutoff disappear. Start at 0.5. |
 | Skinned | Build for meshes animated with bones. |
-| Cast shadows | Include a shadow pass for opaque or masked geometry. Transparent materials cannot cast solid shadows. |
+| Cast shadows | Include a shadow pass for opaque or masked geometry. Transparent and additive materials cannot cast solid shadows. |
 
 A combined **surface** output replaces separate color, opacity and lighting
 channels. The **position** output can still drive vertex deformation.

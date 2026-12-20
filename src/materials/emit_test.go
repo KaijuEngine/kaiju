@@ -103,7 +103,7 @@ func TestEmitOperationLibrary(t *testing.T) {
 			m.Instructions = append(m.Instructions, ins)
 			return len(m.Instructions) - 1
 		}
-		for _, typ := range []Type{Float, Bool, Int, Vec2, Vec3, Vec4, UV, Mat3, Mat4, Color, WorldNormal, TangentNormal, WorldDirection, ObjectPosition, WorldPosition, Sampler, Texture2D, ColorTexture} {
+		for _, typ := range []Type{Float, Bool, Int, Vec2, Vec3, Vec4, UV, Mat3, Mat4, Color, WorldNormal, ObjectNormal, TangentNormal, WorldDirection, ObjectPosition, WorldPosition, Sampler, Texture2D, ColorTexture} {
 			name := "01.invalid-id." + string(typ)
 			if resourceType(typ) {
 				r.Resources = append(r.Resources, Resource{Type: typ, Name: name, Binding: r.UniformBinding + 1 + len(r.Resources)})

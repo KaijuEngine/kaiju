@@ -26,6 +26,7 @@ go run ./tools/materialc -id glass -blend transparent -picking -out Glass.materi
 go run ./tools/materialc -id leaf -blend masked -cutoff 0.45 -shadows -picking -out Leaf.material stock-pbr
 go run ./tools/materialc -id hero -skinned -shadows -out Hero.material stock-pbr
 go run ./tools/materialc -id sign -out Sign.material stock-unlit
+go run ./tools/materialc -id glow -blend additive -two-sided -out Glow.material stock-unlit
 ```
 
 Import the output as a Material or place it in the game asset database.

@@ -12,6 +12,7 @@ import (
 	"math"
 	"runtime"
 
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/klib"
 )
@@ -72,6 +73,8 @@ type AudioClip struct {
 // owning game or editor thread. Device mixing runs on a separate thread.
 type Audio struct {
 	mix              *DiagnosticMix
+	direct           *directHistory
+	diagnosticTick   uint64
 	cleanup          runtime.Cleanup
 	musicGains       map[VoiceHandle]float32
 	soundGains       map[VoiceHandle]float32 // relative levels of live attenuated one-shots
@@ -136,6 +139,7 @@ func (a *Audio) Close() {
 	a.cleanup.Stop()
 	a.platform.close()
 	a.platform = nil
+	a.direct = nil
 	clear(a.sfx)
 	clear(a.bgm)
 	clear(a.musicGains)
@@ -184,7 +188,7 @@ func (a *Audio) UnloadClip(clip *AudioClip) {
 	if clip == nil || a.platform == nil {
 		return
 	}
-	a.platform.stopSource(clip)
+	a.StopSource(clip)
 	if cache := a.cache(clip.isSFX); cache[clip.key] == clip {
 		delete(cache, clip.key)
 	}
@@ -280,7 +284,18 @@ func (a *Audio) Play(clip *AudioClip) VoiceHandle {
 // PlayWithGain applies a per-voice multiplier without changing the cached clip.
 // Start even silent loops so the playhead advances while muted or out of range.
 func (a *Audio) PlayWithGain(clip *AudioClip, gain float32) VoiceHandle {
+	return a.ForSource("", "").PlayWithGain(clip, gain)
+}
+
+// PlayWithGain starts a clip associated with this source.
+func (p Playback) PlayWithGain(clip *AudioClip, gain float32) VoiceHandle {
+	a := p.device
 	if a == nil || a.platform == nil || clip == nil {
+		p.failure(clip, "missing clip or audio device")
+		return InvalidVoiceHandle
+	}
+	if math.IsNaN(float64(gain)) {
+		p.failure(clip, "invalid gain")
 		return InvalidVoiceHandle
 	}
 	gain = klib.Clamp(gain, 0, 1)
@@ -290,6 +305,9 @@ func (a *Audio) PlayWithGain(clip *AudioClip, gain float32) VoiceHandle {
 	}
 	h := a.platform.play(clip, gain*a.BusGain(clip.isSFX))
 	a.trackGain(gains, h, gain)
+	if build.Ai_driver {
+		p.started(clip, h, DirectVoice{Volume: gain})
+	}
 	return h
 }
 
@@ -304,6 +322,9 @@ func (a *Audio) trackGain(gains *map[VoiceHandle]float32, h VoiceHandle, gain fl
 	}
 	for old := range *gains {
 		if !a.platform.isValidVoiceHandle(old) {
+			if build.Ai_driver {
+				a.finishDirect(old)
+			}
 			delete(*gains, old)
 		}
 	}
@@ -314,6 +335,9 @@ func (a *Audio) Stop(handle VoiceHandle) {
 	if a.platform == nil {
 		return
 	}
+	if build.Ai_driver {
+		a.stopDirect(handle)
+	}
 	a.platform.stop(handle)
 	delete(a.soundGains, handle)
 	delete(a.musicGains, handle)
@@ -321,6 +345,13 @@ func (a *Audio) Stop(handle VoiceHandle) {
 
 func (a *Audio) StopSource(clip *AudioClip) {
 	if clip != nil && a.platform != nil {
+		if build.Ai_driver && a.direct != nil {
+			for h, v := range a.direct.live {
+				if v.clip == clip {
+					a.stopDirect(h)
+				}
+			}
+		}
 		a.platform.stopSource(clip)
 	}
 }
@@ -338,6 +369,7 @@ func (a *Audio) PlaySound(key string) (*AudioClip, VoiceHandle) {
 	if sfx, ok := a.sfx[key]; ok {
 		return sfx, a.Play(sfx)
 	}
+	a.missingClip(key, true)
 	return nil, 0
 }
 
@@ -345,7 +377,11 @@ func (a *Audio) PlaySound(key string) (*AudioClip, VoiceHandle) {
 // slider. Set the initial voice level before playback to avoid a loud attack.
 func (a *Audio) PlaySoundWithGain(key string, gain float32) VoiceHandle {
 	clip := a.sfx[key]
-	if clip == nil || !(gain > 0) || a.sfxVolume == 0 {
+	if clip == nil {
+		a.missingClip(key, true)
+		return InvalidVoiceHandle
+	}
+	if !(gain > 0) || a.sfxVolume == 0 {
 		return InvalidVoiceHandle
 	}
 	return a.PlayWithGain(clip, gain)
@@ -353,16 +389,20 @@ func (a *Audio) PlaySoundWithGain(key string, gain float32) VoiceHandle {
 
 func (a *Audio) PlayMusic(key string) (*AudioClip, VoiceHandle) {
 	if bgm, ok := a.bgm[key]; ok {
-		handle := a.Play(bgm)
-		a.platform.setLooping(handle, true)
-		return bgm, handle
+		return bgm, a.PlayMusicVoice(bgm, 1)
 	}
+	a.missingClip(key, false)
 	return nil, 0
 }
 
 func (a *Audio) SetLooping(handle VoiceHandle, looping bool) {
 	if a.platform != nil {
 		a.platform.setLooping(handle, looping)
+		if build.Ai_driver && a.direct != nil {
+			if v := a.direct.live[handle]; v != nil {
+				v.Loop = looping
+			}
+		}
 	}
 }
 
@@ -403,6 +443,9 @@ func (a *Audio) SetSoundVolume(volume float32) {
 		if a.platform.isValidVoiceHandle(h) {
 			a.platform.setVolume(h, gain*level)
 		} else {
+			if build.Ai_driver {
+				a.finishDirect(h)
+			}
 			delete(a.soundGains, h)
 		}
 	}
@@ -415,6 +458,9 @@ func (a *Audio) SetMusicVolume(volume float32) {
 		if a.platform.isValidVoiceHandle(handle) {
 			a.platform.setVolume(handle, gain*level)
 		} else {
+			if build.Ai_driver {
+				a.finishDirect(handle)
+			}
 			delete(a.musicGains, handle)
 		}
 	}

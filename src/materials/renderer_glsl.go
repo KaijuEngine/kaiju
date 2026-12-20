@@ -16,7 +16,8 @@ import (
 // produces an opaque, rigid mesh with author-supplied final color.
 type RendererGLSL struct {
 	Skinned          bool
-	Blend            string       // opaque (default), masked or transparent (weighted OIT)
+	Blend            string // opaque (default), masked, transparent (weighted OIT) or additive (One, One)
+	TwoSided         bool
 	PBR              bool         // apply stock lighting to a surface document's linear base color
 	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
 	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
@@ -25,6 +26,11 @@ type RendererGLSL struct {
 	Picking          bool         // camera coverage with uint editor object ID appended to the host record
 	Motion           bool         // camera coverage with current and previous displaced positions
 	DiagnosticOutput *DiagnosticOutput
+}
+
+// IsBlended reports whether a surface uses a depth-tested, non-depth-writing pass.
+func IsBlended(blend string) bool {
+	return blend == "transparent" || blend == "additive"
 }
 
 func (b RendererGLSL) coverageOnly() bool { return b.DepthOnly || b.Shadow || b.Picking || b.Motion }
@@ -50,14 +56,14 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	if b.Picking && (b.Shadow || b.DepthOnly) {
 		return nil, problem("material", "editor picking and depth-only variants are mutually exclusive")
 	}
-	if b.Motion && (b.Picking || b.Shadow || b.DepthOnly || b.Blend == "transparent") {
+	if b.Motion && (b.Picking || b.Shadow || b.DepthOnly || IsBlended(b.Blend)) {
 		return nil, problem("material", "motion requires an opaque or masked surface")
 	}
 	switch b.Blend {
 	case "", "opaque", "masked":
-	case "transparent":
+	case "transparent", "additive":
 		if b.DepthOnly || b.Shadow {
-			return nil, problem("material", "transparent materials cannot write depth")
+			return nil, problem("material", "%s materials cannot write depth", b.Blend)
 		}
 	default:
 		return nil, problem("material", "unsupported blend %q", b.Blend)
@@ -107,7 +113,7 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	_, normalMap := fragment.Outputs["normal_map"]
 	active := meshInterface{
 		fields: map[string]bool{},
-		world:  !b.coverageOnly() && (b.Blend != "transparent" || b.PBR || b.DiagnosticOutput != nil),
+		world:  !b.coverageOnly() && (!IsBlended(b.Blend) || b.PBR || b.DiagnosticOutput != nil),
 		normal: !b.coverageOnly(),
 		uv:     normalMap || b.DiagnosticOutput != nil,
 	}
@@ -127,13 +133,14 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	}
 	var sources []Source
 	vertexColor := p.UsesVertexColor()
+	objectNormal := p.fragmentObjectNormal()
 	slots := make(map[[2]string]int, len(layout.Samplers))
 	for i, s := range layout.Samplers {
 		slots[[2]string{s.Texture.Name, s.Sampler.Name}] = i
 	}
 	for _, m := range p.Modules {
 		e := rendererEmitter{RendererGLSL: b, RendererLayout: layout, slots: slots, emitter: emitter{
-			Module: m, Reflection: p.Reflection, vertexColor: vertexColor, params: make(map[string]string), lines: make(map[int][]string),
+			Module: m, Reflection: p.Reflection, vertexColor: vertexColor, objectNormal: objectNormal, params: make(map[string]string), lines: make(map[int][]string),
 		}}
 		if err := e.stage(active); err != nil {
 			return nil, fmt.Errorf("%s: %w", m.Stage, err)
@@ -228,7 +235,14 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("#define FRAG_INOUT in")
 	default:
 		e.write("#define FRAGMENT_SHADER")
-		e.write("#define HAS_GBUFFER")
+		if e.Blend == "additive" && e.DiagnosticOutput == nil {
+			e.write("#define KAIJU_ADDITIVE")
+		} else {
+			e.write("#define HAS_GBUFFER")
+		}
+		if e.TwoSided {
+			e.write("#define KAIJU_TWO_SIDED")
+		}
 		e.write("#define fragFlags 0u")
 		if e.Blend == "transparent" && e.DiagnosticOutput == nil {
 			e.write("#define OIT")
@@ -298,6 +312,10 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	}
 	if e.vertexColor {
 		e.write("layout(location = %d) FRAG_INOUT vec4 meshTint;", location)
+		location++
+	}
+	if e.objectNormal {
+		e.write("layout(location = %d) FRAG_INOUT vec3 objNormal;", location)
 		location++
 	}
 	if active.object {
@@ -431,6 +449,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		if active.object {
 			e.write("    objPos = %s;", pos)
 		}
+		if e.objectNormal {
+			e.write("    objNormal = Normal;")
+		}
 		if active.uv {
 			e.write("    uv0 = %s;", e.output("uv", "meshUV"))
 		}
@@ -467,6 +488,11 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 	switch ins.Op {
 	case "normal":
 		return "normalize(worldNormal)", nil
+	case "object_normal":
+		if e.Stage == Vertex {
+			return "normalize(Normal)", nil
+		}
+		return "normalize(objNormal)", nil
 	case "view":
 		if e.Motion {
 			return "normalize(eyeTime.xyz - " + pos + ")", nil
@@ -549,7 +575,10 @@ func (e *rendererEmitter) fragment() error {
 		e.write("    float transmission = clamp(%s, 0.0, 1.0);", e.output("transmission", "0.0"))
 		e.write("    vec3 emission = %s;", e.output("emission", "vec3(0.0)"))
 		e.block(meshLighting)
-	} else {
+	} else if e.Blend != "additive" || e.DiagnosticOutput != nil {
+		if e.TwoSided {
+			e.write("    if (!gl_FrontFacing) N = -N;")
+		}
 		e.write("    processGBuffer(N);")
 	}
 	if e.DiagnosticOutput != nil {

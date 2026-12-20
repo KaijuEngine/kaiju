@@ -1,10 +1,12 @@
 package editor
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"kaijuengine.com/automation/mcp"
@@ -22,10 +24,11 @@ type audioSnapshot struct {
 		MusicVoices, SoundVoices int
 		Trim                     audio.DiagnosticMix
 	}
-	Sources   []stageaudio.SourceStatus
-	Events    []stageaudio.AudioEvent
-	Cursor    uint64
-	Truncated bool
+	Sources     []stageaudio.SourceStatus
+	Events      []stageaudio.AudioEvent
+	Cursor      uint64
+	Truncated   bool
+	directCount int
 }
 
 type gameAudioMonitor struct {
@@ -196,7 +199,17 @@ func (m *gameAudioMonitor) fetch(levels map[string]any) {
 }
 
 func readGameAudio(ctx context.Context, call mcp.Handler, levels map[string]any) (audioSnapshot, error) {
-	var response struct{ Result audioSnapshot }
+	var response struct {
+		Result struct {
+			audioSnapshot
+			Direct struct {
+				Voices    []audio.DirectVoice
+				Events    []audio.DirectEvent
+				Cursor    uint64
+				Truncated bool
+			}
+		}
+	}
 	if levels != nil {
 		raw, err := json.Marshal(map[string]any{"script": "return kaiju.game.audio_mix(kaiju.params())", "params": levels})
 		if err != nil {
@@ -220,7 +233,34 @@ func readGameAudio(ctx context.Context, call mcp.Handler, levels map[string]any)
 	if response.Result.Backend == "" {
 		return audioSnapshot{}, errors.New("missing game.audio response")
 	}
-	return response.Result, nil
+	// Merge only for display. Keep each stream in sequence order at a
+	// shared tick, since the two cursors have no relative ordering.
+	d, direct := response.Result.audioSnapshot, response.Result.Direct
+	d.directCount = len(direct.Voices)
+	d.Cursor += direct.Cursor
+	d.Truncated = d.Truncated || direct.Truncated
+	for _, v := range direct.Voices {
+		d.Sources = append(d.Sources, monitorDirect(v))
+	}
+	for _, e := range direct.Events {
+		s := monitorDirect(e.DirectVoice)
+		s.Error = e.Error
+		if s.Error != "" && s.Clip != "" {
+			s.Name += "  /  " + s.Clip
+		}
+		d.Events = append(d.Events, stageaudio.AudioEvent{Tick: e.Tick, Event: e.Event, SourceStatus: s})
+	}
+	if len(direct.Events) != 0 {
+		slices.SortStableFunc(d.Events, func(a, b stageaudio.AudioEvent) int { return cmp.Compare(a.Tick, b.Tick) })
+	}
+	return d, nil
+}
+
+func monitorDirect(v audio.DirectVoice) stageaudio.SourceStatus {
+	return stageaudio.SourceStatus{
+		Name: cmp.Or(v.Name, v.ID, "Mixer"), Trigger: "direct " + v.Kind, Clip: v.Clip,
+		Kind: v.Kind, Voice: v.Voice, StreamTime: v.StreamTime, Gain: v.Gain, EntityActive: true, Playing: true,
+	}
 }
 
 func monitorRow(s stageaudio.SourceStatus, event string) (state, name, level string) {
@@ -269,7 +309,10 @@ func (m *gameAudioMonitor) draw() {
 		m.text(name, label)
 	}
 	n := len(d.Sources)
-	summary := fmt.Sprintf("%d Stage sources", n)
+	summary := fmt.Sprintf("%d Stage sources", n-d.directCount)
+	if d.directCount > 0 {
+		summary += fmt.Sprintf(", %d direct voices", d.directCount)
+	}
 	if d.Truncated {
 		summary += " (more via game.audio filter)"
 	}

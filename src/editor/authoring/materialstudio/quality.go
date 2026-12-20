@@ -150,7 +150,7 @@ func CheckQuality(base, candidate State, locks []Lock) error {
 	if err := ValidateSource(candidate); err != nil {
 		return err
 	}
-	if base.Blend != candidate.Blend || base.Cutoff != candidate.Cutoff || base.Skinned != candidate.Skinned || base.Shadows != candidate.Shadows || base.PBR != candidate.PBR || base.Doc.Domain != candidate.Doc.Domain || !reflect.DeepEqual(base.Responses, candidate.Responses) {
+	if base.Blend != candidate.Blend || base.TwoSided != candidate.TwoSided || base.Cutoff != candidate.Cutoff || base.Skinned != candidate.Skinned || base.Shadows != candidate.Shadows || base.PBR != candidate.PBR || base.Doc.Domain != candidate.Doc.Domain || !reflect.DeepEqual(base.Responses, candidate.Responses) {
 		return errors.New("quality alternative changed the renderer or gameplay contract")
 	}
 	if err := CheckLocks(base, candidate, locks); err != nil {

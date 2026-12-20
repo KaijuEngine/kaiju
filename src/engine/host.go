@@ -624,6 +624,9 @@ func (host *Host) updateSimulation(deltaTime float64) {
 		host.spatialAudioPending = false
 	}
 	host.simulationFrame++
+	if build.Ai_driver && host.audio != nil {
+		host.audio.PollDirectVoices(host.simulationFrame)
+	}
 	host.simulationTime += deltaTime
 }
 

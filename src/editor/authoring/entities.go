@@ -244,7 +244,7 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 	if key == "" && (name == "stage.get" || name == "assets.get") {
 		key, _ = a["name"].(string)
 	}
-	query, _ := a["query"].(string)
+	query, validQuery := a["query"].(string)
 	kind, _ := a["kind"].(string)
 	limit := 0
 	if a["limit"] != nil {
@@ -256,7 +256,15 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 	}
 	switch name {
 	case "stage.components":
-		return componentSpecs(query, limit)
+		if a["query"] != nil && !validQuery {
+			return nil, errors.New("query must be a string")
+		}
+		if strings.ContainsAny(query, "*?[") {
+			if _, err := path.Match(query, ""); err != nil {
+				return nil, fmt.Errorf("invalid component query: %w", err)
+			}
+		}
+		return d.componentSpecs(query, limit)
 	case "stage.summary":
 		count := 0
 		kinds := map[string]int{}

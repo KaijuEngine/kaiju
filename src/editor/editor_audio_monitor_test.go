@@ -96,3 +96,22 @@ func TestGameAudioMonitor(t *testing.T) {
 		t.Fatal(state, label)
 	}
 }
+
+func TestMonitorIncludesDirectAudio(t *testing.T) {
+	call := func(context.Context, string, json.RawMessage) (mcp.Result, error) {
+		return mcp.Result{Data: json.RawMessage(`{"result":{
+			"backend":"capture","cursor":1,"events":[{"event":"started","tick":5,"voice":1}],
+			"direct":{"cursor":2,"voices":[{"kind":"sound","voice":2,"clip":"coin","gain":0.5}],
+				"events":[{"event":"failed","clip":"bad","error":"missing","tick":4},{"event":"started","tick":7,"voice":2}]}
+		}}`)}, nil
+	}
+	s, err := readGameAudio(t.Context(), call, nil)
+	if err != nil || s.directCount != 1 || len(s.Sources) != 1 || s.Cursor != 3 || len(s.Events) != 3 ||
+		s.Events[0].Error != "missing" || s.Events[1].Voice != 1 || s.Events[2].Voice != 2 {
+		t.Fatal(s, err)
+	}
+	state, label, _ := monitorRow(s.Sources[0], "")
+	if state != "Playing" || !strings.Contains(label, "direct sound") || !strings.Contains(label, "coin") {
+		t.Fatal(state, label)
+	}
+}

@@ -52,6 +52,7 @@ func TestNodePreviewTypedOutputs(t *testing.T) {
 	d := materials.StockUnlit()
 	d.Nodes = append(d.Nodes,
 		materials.Apply("incident", "light"), materials.Apply("n", "normal"), materials.Apply("view", "view"), materials.Apply("object", "position"),
+		materials.Apply("local", "object_normal"), materials.Apply("angle", "atan2", "opacity", "meshA"), materials.Apply("polar", "polar_uv", "uv"),
 		materials.Apply("surface", "surface", "baseColor", "opacity"), materials.Apply("cmp", "less", "opacity", "meshA"), materials.Constant("i", materials.Int, 3))
 	for _, node := range d.Nodes {
 		if node.Op == "param" && node.Ref == "linear" {

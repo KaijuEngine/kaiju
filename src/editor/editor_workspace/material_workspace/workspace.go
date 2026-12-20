@@ -217,7 +217,7 @@ func (w *Workspace) requestPreview() {
 	if w.soloID != "" && w.state.Doc.Domain != materials.DomainCamera {
 		node, err := previewNode(w.state.Doc, w.soloScope, w.soloID)
 		if err == nil {
-			w.preview.request(node, materialbuild.Options{Blend: "transparent", Skinned: w.preview.motion.palette != nil})
+			w.preview.request(node, materialbuild.Options{Blend: "transparent", TwoSided: w.state.TwoSided || w.state.Blend == "masked", Skinned: w.preview.motion.palette != nil})
 			w.status("Solo preview · " + w.soloID + " · Appearance restores the full material")
 			return
 		}
@@ -226,7 +226,7 @@ func (w *Workspace) requestPreview() {
 	s := w.previewSource()
 	opt := authoring.StudioOptions(s, "studio")
 	opt.Skinned = w.preview.motion.palette != nil
-	opt.CastShadows = w.preview.shadows && opt.Blend != "transparent"
+	opt.CastShadows = w.preview.shadows && !materials.IsBlended(opt.Blend)
 	w.preview.request(s.Doc, opt, w.exploration.painter.Updates()...)
 }
 func (w *Workspace) changed() {
@@ -517,7 +517,7 @@ func (w *Workspace) code() {
 	if camera {
 		backend = materials.CameraGLSL{}
 	} else if b == "Mesh GLSL" {
-		backend = materials.RendererGLSL{Blend: s.Blend, PBR: s.PBR, Skinned: s.Skinned, AlphaCutoff: s.Cutoff}
+		backend = materials.RendererGLSL{Blend: s.Blend, TwoSided: s.TwoSided, PBR: s.PBR, Skinned: s.Skinned, AlphaCutoff: s.Cutoff}
 	} else if b == "WGSL" {
 		backend = materials.WGSL{}
 	}

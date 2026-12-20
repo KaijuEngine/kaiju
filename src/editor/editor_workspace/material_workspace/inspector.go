@@ -249,10 +249,10 @@ func (w *Workspace) settings(r controls) {
 	r.choose("Domain", "Sets which shader outputs the graph accepts. Surface supports PBR outputs. Unlit and Lighting use the graph's own shading.", []string{"surface", "unlit", "lighting"}, string(s.Doc.Domain), func(v string) {
 		w.edit(func(s *ms.State) error { s.Doc.Domain = m.Domain(v); return nil })
 	})
-	r.choose("Blend", "Opaque fills the surface. Masked discards pixels below the alpha cutoff. Transparent blends by opacity and disables shadow casting.", []string{"opaque", "masked", "transparent"}, s.Blend, func(v string) {
+	r.choose("Blend", "Opaque fills the surface. Masked discards pixels below the alpha cutoff. Transparent blends by opacity. Additive adds RGB directly. Both disable shadow casting.", []string{"opaque", "masked", "transparent", "additive"}, s.Blend, func(v string) {
 		w.edit(func(s *ms.State) error {
 			s.Blend = v
-			if v == "transparent" {
+			if m.IsBlended(v) {
 				s.Shadows = false
 			}
 			return nil
@@ -267,9 +267,17 @@ func (w *Workspace) settings(r controls) {
 			w.gesture(key, func(s *ms.State) error { s.Cutoff = v; return nil })
 		})
 	}
+	if s.Blend == "additive" {
+		r.hint("Additive ignores opacity. Multiply color by a mask or intensity to fade the effect.")
+	}
+	if s.Blend == "masked" {
+		r.hint("Masked materials draw both faces.")
+	} else {
+		r.check("Two-sided", "Draw both faces and flip the lighting normal for back faces.", s.TwoSided, func(b bool) { w.edit(func(s *ms.State) error { s.TwoSided = b; return nil }) })
+	}
 	r.check("PBR lighting", "Use physically based shading for a Surface graph. Scene lights and reflections respond to inputs such as roughness, metallic and normal.", s.PBR, func(b bool) { w.edit(func(s *ms.State) error { s.PBR = b; return nil }) })
 	r.check("Skinned", "Build a shader that deforms vertices using joint indices, weights and bone transforms for animated meshes.", s.Skinned, func(b bool) { w.edit(func(s *ms.State) error { s.Skinned = b; return nil }) })
-	if s.Blend != "transparent" {
+	if !m.IsBlended(s.Blend) {
 		r.check("Cast shadows", "Build a shadow pass for the material. Masked surfaces use the alpha cutoff to shape their shadow.", s.Shadows, func(b bool) { w.edit(func(s *ms.State) error { s.Shadows = b; return nil }) })
 	}
 	r.heading("Preview exposure")

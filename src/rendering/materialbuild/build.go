@@ -18,8 +18,9 @@ import (
 // identifier, independent of the display name or document contents.
 type Options struct {
 	ID, IncludeDir            string
-	Blend                     string // opaque (default), masked, transparent
+	Blend                     string // opaque (default), masked, transparent, additive
 	Skinned, PBR, CastShadows bool
+	TwoSided                  bool
 	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
 	Picking                   bool                        // include a coverage-aware editor selection pass
 	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
@@ -39,8 +40,8 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if opt.Blend == "" {
 		opt.Blend = "opaque"
 	}
-	if opt.CastShadows && opt.Blend == "transparent" {
-		return empty, fmt.Errorf("weighted transparency cannot cast solid shadows, use masked coverage")
+	if opt.CastShadows && materials.IsBlended(opt.Blend) {
+		return empty, fmt.Errorf("%s materials cannot cast solid shadows, use masked coverage", opt.Blend)
 	}
 	program, err := materials.Compile(doc)
 	if err != nil {
@@ -52,13 +53,18 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	}
 	data := rendering.MaterialData{
 		RenderPass: "opaque.renderpass", ShaderPipeline: "basic.shaderpipeline",
-		IsLit: opt.PBR || doc.Domain == materials.DomainLighting, ReceivesShadows: opt.PBR, CastsShadows: opt.CastShadows,
+		TwoSided: opt.TwoSided,
+		IsLit:    opt.PBR || doc.Domain == materials.DomainLighting, ReceivesShadows: opt.PBR, CastsShadows: opt.CastShadows,
 	}
 	switch opt.Blend {
 	case "opaque":
 		if opt.ReceiverPlane {
 			data.ShaderPipeline = "pbr_opaque.shaderpipeline"
 		}
+	case "additive":
+		// The existing HDR additive pass loads scene color and tests opaque depth.
+		data.RenderPass = "vfx_additive.renderpass"
+		data.ShaderPipeline = "vfx_additive.shaderpipeline"
 	case "transparent":
 		data.RenderPass = "transparent.renderpass"
 		data.ShaderPipeline = "basic_transparent.shaderpipeline"
@@ -72,6 +78,9 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		name += "static/"
 	}
 	name += opt.Blend
+	if opt.TwoSided {
+		name += "/two-sided"
+	}
 	if opt.PBR {
 		name += "/pbr"
 	}
@@ -126,7 +135,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 		sd.SamplerLabels = append(sd.SamplerLabels, slot)
 		data.Textures = append(data.Textures, rendering.MaterialTextureData{Label: slot, Texture: asset, Filter: filter})
 	}
-	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
+	target := materials.RendererGLSL{Skinned: opt.Skinned, Blend: opt.Blend, TwoSided: opt.TwoSided, PBR: opt.PBR, AlphaCutoff: opt.AlphaCutoff, ReceiverPlane: opt.ReceiverPlane}
 	if opt.Diagnostic != nil {
 		if opt.CastShadows || opt.Picking {
 			return empty, fmt.Errorf("diagnostic builds cannot include production variants")
@@ -139,7 +148,7 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
-	if opt.Diagnostic == nil && opt.Blend != "transparent" {
+	if opt.Diagnostic == nil && !materials.IsBlended(opt.Blend) {
 		if ok, usesTime, usesView, usesLight := program.VertexMotionInputs(); ok {
 			motion, motionData := target, sd
 			motion.Motion = true

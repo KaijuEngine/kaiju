@@ -212,7 +212,7 @@ func (g *Graph) InputTypes(id string, pin int) []m.Type {
 	case "output":
 		return []m.Type{g.outputs[pin].Type}
 	case "interpolate":
-		return []m.Type{m.Float, m.Vec2, m.Vec3, m.Vec4, m.Color, m.Bool, m.Int, m.UV, m.WorldNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}
+		return []m.Type{m.Float, m.Vec2, m.Vec3, m.Vec4, m.Color, m.Bool, m.Int, m.UV, m.WorldNormal, m.ObjectNormal, m.TangentNormal, m.WorldPosition, m.ObjectPosition, m.WorldDirection}
 	}
 	var types []m.Type
 	for _, sig := range graphOps[n.Op].Signatures {

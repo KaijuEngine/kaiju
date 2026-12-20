@@ -53,13 +53,14 @@ type Edit struct {
 // Use pointers for optional properties so zero, false and the empty mask
 // are distinguishable from properties that must retain their current value.
 type SettingsEdit struct {
-	Name    *string       `json:"name,omitempty"`
-	Domain  *m.Domain     `json:"domain,omitempty"`
-	Blend   *string       `json:"blend,omitempty"`
-	PBR     *bool         `json:"pbr,omitempty"`
-	Shadows *bool         `json:"shadows,omitempty"`
-	Skinned *bool         `json:"skinned,omitempty"`
-	Cutoff  *matrix.Float `json:"cutoff,omitempty"`
+	Name     *string       `json:"name,omitempty"`
+	Domain   *m.Domain     `json:"domain,omitempty"`
+	Blend    *string       `json:"blend,omitempty"`
+	TwoSided *bool         `json:"twoSided,omitempty"`
+	PBR      *bool         `json:"pbr,omitempty"`
+	Shadows  *bool         `json:"shadows,omitempty"`
+	Skinned  *bool         `json:"skinned,omitempty"`
+	Cutoff   *matrix.Float `json:"cutoff,omitempty"`
 }
 
 type LayerEdit struct {
@@ -110,7 +111,7 @@ func ValidateSource(next State) error {
 
 // ValidateMetadata checks editor-only fields after the graph has compiled.
 func ValidateMetadata(next State) error {
-	if next.Doc.Domain == m.DomainCamera && (next.Blend != "opaque" || next.PBR || next.Skinned || next.Shadows || len(next.Responses)+len(next.Masks)+len(next.Lighting) > 0 || next.Quality != nil) {
+	if next.Doc.Domain == m.DomainCamera && (next.Blend != "opaque" || next.TwoSided || next.PBR || next.Skinned || next.Shadows || len(next.Responses)+len(next.Masks)+len(next.Lighting) > 0 || next.Quality != nil) {
 		return errors.New("camera effects require an opaque display output without mesh settings, paint, responses or quality variants")
 	}
 	if err := validateExploration(next); err != nil {
@@ -119,7 +120,7 @@ func ValidateMetadata(next State) error {
 	if err := ValidateName(next.Doc.Name); err != nil {
 		return err
 	}
-	if next.Blend != "opaque" && next.Blend != "masked" && next.Blend != "transparent" {
+	if next.Blend != "opaque" && next.Blend != "masked" && !m.IsBlended(next.Blend) {
 		return fmt.Errorf("invalid blend %q", next.Blend)
 	}
 	if next.Cutoff < 0 || next.Cutoff > 1 {
@@ -160,6 +161,7 @@ func (e Edit) apply(s *State, resolve func(string) (State, error)) error {
 		assign(&d.Name, p.Name)
 		assign(&d.Domain, p.Domain)
 		assign(&s.Blend, p.Blend)
+		assign(&s.TwoSided, p.TwoSided)
 		assign(&s.PBR, p.PBR)
 		assign(&s.Shadows, p.Shadows)
 		assign(&s.Skinned, p.Skinned)

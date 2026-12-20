@@ -76,7 +76,7 @@ func (e *rendererEmitter) emitDiagnostic() error {
 			value = "vec4(float(" + v + "))"
 		case Vec2, UV:
 			value = "vec4(" + v + ",0.0,0.0)"
-		case Color, Vec3, WorldDirection, WorldNormal, WorldPosition, ObjectPosition, TangentNormal:
+		case Color, Vec3, WorldDirection, WorldNormal, ObjectNormal, WorldPosition, ObjectPosition, TangentNormal:
 			value = "vec4(" + v + ",0.0)"
 		case Surface, Vec4:
 			value = v

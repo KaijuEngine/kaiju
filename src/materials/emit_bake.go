@@ -55,7 +55,7 @@ func (b BakeGLSL) Emit(p Program) ([]Source, error) {
 	e.write("layout(std430, binding=0) writeonly buffer Results { vec4 data[]; } results;")
 	binding := 1
 	for _, f := range e.Fields {
-		if f.Type != ObjectPosition && f.Type != WorldNormal && f.Type != Vec4 {
+		if f.Type != ObjectPosition && f.Type != WorldNormal && f.Type != ObjectNormal && f.Type != Vec4 {
 			return nil, fmt.Errorf("unexpected bake input %q", f.Name)
 		}
 		e.write("layout(std430, binding=%d) readonly buffer Field%d { vec4 data[]; } field%d;", binding, binding, binding)

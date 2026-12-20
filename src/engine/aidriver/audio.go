@@ -14,6 +14,7 @@ import (
 type audioQuery struct {
 	ID, Trigger string
 	After       uint64
+	DirectAfter uint64
 	Limit       int
 }
 
@@ -103,6 +104,7 @@ func (q audioQuery) snapshot(h *engine.Host) session.Args {
 		"sources": sources, "events": events, "cursor": cursor, "truncated": truncated,
 		"historyLost": q.After > cursor || q.After < cursor-uint64(len(history)),
 		"backend":     "unavailable",
+		"direct":      q.directSnapshot(h.Audio()),
 	}
 	if a := h.Audio(); a != nil && a.BackendName() != "" {
 		result["backend"] = a.BackendName()
@@ -110,4 +112,35 @@ func (q audioQuery) snapshot(h *engine.Host) session.Args {
 		result["mixer"] = session.Args{"music": a.MusicVolume(), "sound": a.SoundVolume(), "musicVoices": music, "soundVoices": sound, "trim": a.DiagnosticMix()}
 	}
 	return result
+}
+
+// Keep direct and Stage cursors independent so a burst of one-shots cannot
+// evict Stage transitions or change an existing playtest's event sequence.
+func (q audioQuery) directSnapshot(a *audio.Audio) session.Args {
+	all, history, cursor := a.DirectInspection()
+	matches := func(v audio.DirectVoice) bool {
+		return q.Trigger == "" && (q.ID == "" || q.ID == v.ID || q.ID == v.Name)
+	}
+	voices := []audio.DirectVoice{}
+	events := []audio.DirectEvent{}
+	truncated := false
+	for _, v := range all {
+		if !matches(v) {
+			continue
+		}
+		if len(voices) == q.Limit {
+			truncated = true
+			break
+		}
+		voices = append(voices, v)
+	}
+	for _, e := range history {
+		if e.Sequence > q.DirectAfter && matches(e.DirectVoice) {
+			events = append(events, e)
+		}
+	}
+	return session.Args{
+		"voices": voices, "events": events, "cursor": cursor, "truncated": truncated,
+		"historyLost": q.DirectAfter > cursor || q.DirectAfter < cursor-uint64(len(history)),
+	}
 }

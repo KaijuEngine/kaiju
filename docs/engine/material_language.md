@@ -85,6 +85,32 @@ are part of the type. For example, convert a decoded tangent normal to world spa
 `transform_normal` and the tangent-to-world basis before using it for reflection.
 The caller supplies unit normals and valid mathematical inputs.
 
+### Extrusion and polar coordinates
+
+`object_normal` returns the unit mesh normal (`normal.object`) before skinning
+and world transforms. To extrude a mesh, connect
+`add(position(), mul(object_normal(), distance))` to the **position** output.
+The distance is a float in mesh units. For a texture-driven distance, use
+`x(sample_level(heightMap, sampler, uv(), 0))` in the vertex stage.
+`sample` needs fragment derivatives. The **normal** output takes a world-space
+normal, available from `normal()`.
+
+In a fragment, `object_normal` normalizes the interpolated mesh normal.
+Studio mesh bakes preserve this original direction during animation and
+use `decode_object_normal` to unpack the resulting data texture.
+
+`atan2(y, x)` returns a signed angle in radians from the positive X axis,
+in the range −π to π. It returns zero at the origin. For a circular pattern
+centered on UV (0.5, 0.5), subtract 0.5 from each coordinate and connect
+the resulting V to **y** and U to **x**. Divide the angle by 2π and add
+0.5 to map it to a texture coordinate. This operation is available in
+vertex, fragment and compute graphs, including camera effects.
+
+`polar_uv(uv)` performs that conversion in one node. Its U coordinate is
+the mapped angle, with the seam on the negative X axis. V is the radius in
+UV units. The center maps to (0.5, 0), the midpoint of the right edge to
+(0.5, 0.5), and the point (0.5, 1) to (0.75, 0.5).
+
 ## Outputs and stages
 
 | Domain | Required outputs | Optional outputs |
@@ -143,7 +169,8 @@ normal Mat3 (128), world eye XYZ and elapsed seconds (176), direction towards th
 0, 1 and 2 carry object position, object normal and UV. When `Program.UsesVertexColor()`
 is true, `vertex_color` adds a Vec4 mesh input at 3. The first three interstage
 locations carry displaced object position, world normal and UV. Custom varying
-locations begin at 3. Vertex tint follows any custom varyings.
+locations begin at 3. Vertex tint follows any custom varyings. Fragment
+graphs that read `object_normal` use the next available location.
 Integers and booleans use flat interpolation.
 
 ## Kaiju mesh shaders
@@ -173,21 +200,23 @@ and `ormMap` (R occlusion, G roughness, B metallic). Its numeric multipliers
 are `emissive`, `occlusion`, `roughness` and `metallic`. The shared sampler
 parameter is `linear`.
 
-Choose `Blend` from `opaque` (default), `masked` (default cutoff 0.5) and
-`transparent` (weighted order-independent transparency). The transparent
+Choose `Blend` from `opaque` (default), `masked` (default cutoff 0.5),
+`additive` (One, One RGB) and `transparent` (weighted order-independent
+transparency). Set `TwoSided` to draw both faces. See
+[mesh settings](material_edits.md#controls-and-renderer). Only the transparent
 pass may sample opaque scene color and depth at the UV supplied to
 `scene_color` and `scene_depth`. These reads require renderer-owned 2D
-samplers at set 0, bindings 10 and 11. Opaque and masked passes reject them
+samplers at set 0, bindings 10 and 11. The other passes reject them
 to prevent reading the current attachments while writing them. `Shadow`
 selects directional cascade depth with a cascade index push constant.
 `DepthOnly` uses camera depth. Both variants retain vertex deformation
-and masked coverage. Transparent surfaces cannot write depth.
+and masked coverage. Transparent and additive surfaces cannot write depth.
 
 For editor selection, set `Picking` on the mesh variant. This pass appends
 a uint object ID to the draw record at vertex location
 `12 + len(layout.Attributes)`, including any columns omitted by optimization.
 It preserves skinning, vertex deformation and masked alpha rejection, then
-writes the flat ID to uint output 0. Transparent surfaces remain selectable
+writes the flat ID to uint output 0. Transparent and additive surfaces remain selectable
 across their full geometry and require no scene textures for selection.
 Use a separate pass for `Shadow` or `DepthOnly`.
 

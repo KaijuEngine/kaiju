@@ -160,7 +160,8 @@ func thumbnailMaterial(host *engine.Host, data rendering.MaterialData) (*renderi
 	if data.Camera != nil {
 		return cache.Material(assets.MaterialDefinitionPBROpaque)
 	}
-	if data.RenderPass != "opaque.renderpass" && data.RenderPass != "transparent.renderpass" {
+	if data.RenderPass != "opaque.renderpass" && data.RenderPass != "transparent.renderpass" &&
+		!(data.Program != nil && data.RenderPass == "vfx_additive.renderpass") {
 		return nil, errors.New("expected a surface material")
 	}
 	data.MotionShader = ""

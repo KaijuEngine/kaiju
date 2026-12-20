@@ -326,6 +326,7 @@ func materialCall(b *batch, name string, a Args) (any, error) {
 	case "material.style":
 		delete(info, "source")
 		info["domain"], info["blend"], info["controls"] = d.State.Doc.Domain, d.State.Blend, d.State.Doc.Parameters
+		info["twoSided"] = d.State.TwoSided
 		palette := Args{}
 		for _, p := range d.State.Doc.Parameters {
 			if p.Type == materials.Color {
@@ -403,7 +404,7 @@ var materialEditGuide = Args{
 	"lighting.set":                      "lighting={layer,axis,stops}",
 	"mask.set":                          "mask={layer,resolution=512,origin={0,0},tiles={2,1},strokes={{points={{0.9,0.5},{1.1,0.5}},pressure={0.5,1},radius=0.05,hardness=0.7,strength=1,spacing=0.2}}}",
 	"response.set":                      "response={id,tracks}",
-	"settings":                          "settings={name,domain,blend,pbr,shadows,skinned,cutoff} (partial)",
+	"settings":                          "settings={name,domain,blend,twoSided,pbr,shadows,skinned,cutoff} (partial). Choose opaque, masked, transparent or additive. Set twoSided=true to draw back faces.",
 	"set":                               "id, value=number or array, or asset for a texture",
 	"parameter.add / parameter.replace": "parameter={id,type,default,asset,label,group,description,range}",
 	"parameter.remove / layer.remove / layer.local / function.remove / node.remove / expose": "id",

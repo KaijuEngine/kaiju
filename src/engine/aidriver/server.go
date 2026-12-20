@@ -93,7 +93,7 @@ func NewSession(host *engine.Host) session.Session {
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.audio")
 		s.Operations = append(s.Operations,
-			session.Operation{Name: "game.audio", Effect: session.Read, Bind: true, Usage: "kaiju.game.audio{after=0} returns sources, events, cursor, historyLost and mixer. Optional id (entity ID or name), trigger and limit (1..500 sources). Events are the newest 128 Stage playback transitions."},
+			session.Operation{Name: "game.audio", Effect: session.Read, Bind: true, Usage: "kaiju.game.audio{after=0,directAfter=0} returns Stage sources, events, cursor, historyLost, mixer and direct={voices,events,cursor,historyLost,truncated} for direct mixer calls. Poll with after=result.cursor and directAfter=result.direct.cursor. Each history holds 128 transitions. Optional id (entity ID or name), trigger (Stage only) and limit (1..500 per list)."},
 			session.Operation{Name: "game.audio_mix", Effect: session.Command, Bind: true, Usage: "kaiju.game.audio_mix{music=0, sound=1, master=1} attenuates live game audio only. Optional linear levels 0..1. Use {reset=true} to clear diagnostic attenuation."})
 		s.Capabilities = append(s.Capabilities, "game.ui", "game.hud")
 		s.Operations = append(s.Operations, session.Operation{Name: "game.hud", Effect: session.Read, Bind: true, Usage: "kaiju.game.hud{minContrast=4.5,margin=0} checks settled native UI labels including Go-built HUDs. Returns passed, checked, failures and warnings. Contrast is a layout estimate, not a pixel comparison. Optional margin uses window pixels."})

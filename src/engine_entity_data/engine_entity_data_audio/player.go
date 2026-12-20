@@ -142,12 +142,12 @@ func (p *Player) tick(a *audio.Audio, e *engine.Entity, dt float32) {
 		position := e.Transform.WorldPosition()
 		inner := min(1, p.radius*0.1)
 		if start {
-			p.Handle = a.Play3D(p.Clip, position, inner, p.radius, gain, p.loop)
+			p.Handle = a.StagePlayback().Play3D(p.Clip, position, inner, p.radius, gain, p.loop)
 		} else {
 			a.Move3D(p.Handle, position, inner, p.radius, gain)
 		}
 	} else if start {
-		p.Handle = a.PlayWithGain(p.Clip, gain)
+		p.Handle = a.StagePlayback().PlayWithGain(p.Clip, gain)
 		if p.Handle != 0 && p.loop {
 			a.SetLooping(p.Handle, true)
 		}

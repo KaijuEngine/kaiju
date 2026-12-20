@@ -129,6 +129,76 @@ func TestStudioProbeVulkan(t *testing.T) {
 	}
 }
 
+func TestStudioExtrudedBackFaceVulkan(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1")
+	}
+	studioSDK(t)
+	root, _ := contentProject(t)
+	s := ms.State{Blend: "transparent", TwoSided: true, Doc: m.New("Sheet", m.DomainUnlit)}
+	s.Doc.Nodes = []m.Node{
+		m.Apply("pos", "position"), m.Apply("axis", "object_normal"), m.Constant("amount", m.Float, .25),
+		m.Apply("offset", "mul", "axis", "amount"), m.Apply("moved", "add", "pos", "offset"),
+		m.Apply("uv", "uv"), m.Apply("polar", "polar_uv", "uv"),
+		m.Apply("u", "x", "polar"), m.Apply("v", "y", "polar"),
+		m.Apply("z", "z", "axis"), m.Apply("x", "x", "axis"), m.Apply("angle", "atan2", "z", "x"),
+		m.Apply("channels", "vec3", "u", "v", "angle"), m.Apply("color", "rgb", "channels"),
+	}
+	s.Doc.Outputs = map[string]string{"position": "moved", "color": "color", "opacity": "amount"}
+	f, err := studioFrame(Args{"width": 128, "height": 128, "mesh": "plane", "eye": []int{0, 0, -3}}, ms.Revision(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	points := []image.Point{{X: 56, Y: 56}, {X: 72, Y: 72}}
+	r, err := RunStudioJob(t.Context(), root, s, StudioJob{Frame: f, Points: points})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range r.Probes {
+		delta := p.UV.Subtract(matrix.Vec2{.5, .5})
+		turn := matrix.Atan2(delta[1], delta[0])/6.28318530718 + .5
+		if !p.Hit || matrix.Abs(p.Position[2]-.25) > .0001 || p.Normal[2] > -.99 ||
+			matrix.Abs(p.HDR[0]-turn) > .0001 || matrix.Abs(p.HDR[1]-delta.Length()) > .0001 ||
+			matrix.Abs(p.HDR[2]-1.57079632679) > .0001 {
+			t.Fatalf("wrong displacement, back-face lighting normal or polar coordinates: %+v", p)
+		}
+	}
+}
+
+func TestStudioAdditiveFacesVulkan(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
+		t.Skip("set KAIJU_TEST_VULKAN=1")
+	}
+	studioSDK(t)
+	root, _ := contentProject(t)
+	// A closed sphere covers the center twice with culling disabled.
+	// Zero opacity distinguishes One, One from alpha-weighted accumulation.
+	s := ms.State{Blend: "additive", Doc: m.New("Glow", m.DomainUnlit)}
+	s.Doc.Nodes = []m.Node{m.Constant("ink", m.Color, .15, 0, 0), m.Constant("zero", m.Float, 0)}
+	s.Doc.Outputs = map[string]string{"color": "ink", "opacity": "zero"}
+	render := func(twoSided bool) matrix.Vec4 {
+		t.Helper()
+		s.TwoSided = twoSided
+		f, err := studioFrame(Args{"width": 128, "height": 128, "mesh": "sphere"}, ms.Revision(s))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := RunStudioJob(t.Context(), root, s, StudioJob{Frame: f, Points: []image.Point{{X: 64, Y: 64}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := result.Probes[0]
+		if !p.Hit || p.HDR[0] != .15 || p.HDR[3] != 0 {
+			t.Fatalf("lost additive fragment: %+v", p)
+		}
+		return p.Display
+	}
+	front, both := render(false), render(true)
+	if both[0] <= front[0] || both[3] != front[3] {
+		t.Fatalf("expected more red with both faces, got %v then %v", front, both)
+	}
+}
+
 func TestStudioProbeProductionPresets(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")

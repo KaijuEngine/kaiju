@@ -145,7 +145,7 @@ func numericWidth(t Type) int {
 		return 1
 	case Vec2, UV:
 		return 2
-	case Vec3, Color, WorldNormal, TangentNormal, WorldPosition, ObjectPosition, WorldDirection:
+	case Vec3, Color, WorldNormal, ObjectNormal, TangentNormal, WorldPosition, ObjectPosition, WorldDirection:
 		return 3
 	case Vec4:
 		return 4

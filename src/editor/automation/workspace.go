@@ -62,7 +62,7 @@ var workspaceOperations = []session.Operation{
 }
 
 var handleOperations = []session.Operation{
-	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components{query='sound',limit=1} returns aliases, field defaults and schemas. Omit options for all. Use e.components={light={Intensity=2},['my-script-id']={speed=30}} or false to detach a component. Search help for 'components' for project scripts."},
+	{Name: "stage.components", Effect: session.Read, Usage: "kaiju.stage.components{query='sound',limit=1} searches built-in aliases, component IDs and type names. Omit options for all. Each row has fields (defaults), schema and name (built-in alias or project ID). Use e.components={light={Intensity=2},['my-script-id']={speed=30}} or false to detach a component."},
 	{Name: "stage.summary", Effect: session.Read, Usage: "local s=kaiju.stage.current(); return s:summary() -- For scenery generated in Go, export named mesh assets and create editable entities with assets.place_model."},
 	{Name: "stage.list", Effect: session.Read, Usage: "s:find('Tree_*'), s:find_in_radius(vec3(0,0,0),20), s:query{kind='cube',limit=100}"},
 	{Name: "stage.get", Effect: session.Read, Usage: "s:get(id_or_name) returns an entity handle. e:describe() refreshes values and lists editable shaderProperties. New primitives use pbr_opaque.material. Stock PBR exposes VertColors and MeRoEmAo. Use stage.bounds to measure the object."},
