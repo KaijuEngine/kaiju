@@ -6,6 +6,8 @@ https://github.com/user-attachments/assets/6e30fd8a-aad2-4a20-9493-c4695eea6119
 
 Kaiju was traditionally coded over the past 10 years to create 2D/3D games, I now build on my design and learnings with AI acceleration. My goal, someone who dabbles in art as a hobby, is to create an engine that gives control for artists, and AI acceleration to developers.
 
+**[Documentation](https://kaijuengine.com/)**
+
 ## Art + AI Development
 
 **Why waste your tokens building engines, when you can build games?**
