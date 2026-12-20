@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/encoding/pod"
+	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine/systems/visual2d/sprite"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
@@ -52,6 +53,10 @@ type SpriteEntityData struct {
 }
 
 type SpriteController struct {
+	// OnDrawingAdded runs on the main thread for the initial drawing and
+	// each replacement, including animated nine-slice meshes.
+	OnDrawingAdded events.EventWithArg[rendering.Drawing]
+
 	config    SpriteEntityData
 	host      weak.Pointer[engine.Host]
 	entity    weak.Pointer[engine.Entity]
@@ -281,6 +286,7 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 		})
 		if s.hasDraw && s.drawing.ShaderData == sd {
 			host.Drawings.AddDrawing(s.drawing)
+			s.OnDrawingAdded.Execute(s.drawing)
 		}
 	})
 }

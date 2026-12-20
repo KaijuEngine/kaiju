@@ -13,12 +13,18 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"weak"
 
+	"kaijuengine.com/editor/codegen"
+	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -27,6 +33,7 @@ const gpuPickingRenderName = "integration-gpu-picking"
 
 func init() {
 	tests["gpu-picking-visible-pixels"] = IntegrationTestGPUPickingVisiblePixels
+	tests["gpu-picking-sprites"] = testGPUPickingSprites
 }
 
 func IntegrationTestGPUPickingVisiblePixels(host *engine.Host) {
@@ -90,6 +97,73 @@ func IntegrationTestGPUPickingVisiblePixels(host *engine.Host) {
 		if manager.IsSelected(back) {
 			gpuPickingIntegrationFail("occluded entity selected", nil)
 		}
+		os.Exit(0)
+	})
+}
+
+func testGPUPickingSprites(host *engine.Host) {
+	ed, err := newWorkspaceTestEditorWithStageView(host)
+	if err != nil {
+		gpuPickingIntegrationFail("create sprite test editor", err)
+	}
+	view := ed.StageView()
+	view.OpenStage()
+	view.Camera().SetMode(editor_controls.EditorCameraMode2d, host)
+	win := host.Window
+	host.Updater.AddUpdate(func(dt float64) {
+		// Keep native cursor motion from turning the click into a box select.
+		w, h := float32(win.Width()), float32(win.Height())
+		win.Mouse.SetPosition(w/2, h/2, w, h)
+		view.Update(dt, ed.Project())
+	})
+	manager := view.Manager()
+	wh := weak.Make(host)
+	g := codegen.GeneratedTypeFromValue(sprite.BindingKey(), sprite.SpriteEntityData{})
+	back := manager.AddEntity("background", matrix.Vec3{0, 0, -1})
+	front := manager.AddEntity("foreground", matrix.Vec3{0.75, 0, 0})
+	for _, e := range []*editor_stage_manager.StageEntity{back, front} {
+		entry := manager.AttachEntityData(e, g)
+		if err := entry.LoadSaved(g, 1, map[string]any{
+			"TextureId": assets.TextureSquare, "Width": 2.0, "Height": 2.0,
+		}, false); err != nil {
+			gpuPickingIntegrationFail("load sprite binding", err)
+		}
+		data_binding_renderer.Attached(entry, wh, manager, e)
+	}
+	entry := front.DataBindings()[0]
+	// Click through StageView so the test exercises the on-demand picking pass.
+	frame := 8
+	then := func(f func()) {
+		host.RunAfterFrames(frame, f)
+		frame += 4
+	}
+	click := func(name string, want *editor_stage_manager.StageEntity) {
+		then(func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
+		then(func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+		then(func() {
+			assertSelectionOrder(manager, []*editor_stage_manager.StageEntity{want}, name)
+			manager.ClearSelection()
+		})
+	}
+	click("overlap", front)
+	then(front.Deactivate)
+	click("deactivate", back)
+	then(front.Activate)
+	click("reactivate", front)
+	then(func() {
+		entry.SetFieldByName("Width", float32(1))
+		data_binding_renderer.Updated(entry, wh, front)
+	})
+	click("resize", back)
+	then(func() {
+		front.Transform.SetPosition(matrix.Vec3Zero())
+		data_binding_renderer.ReloadSprites(host, manager, assets.TextureSquare)
+	})
+	click("move and reload", front)
+	then(func() { data_binding_renderer.Detatched(entry, wh, manager, front) })
+	click("detach", back)
+	then(func() {
+		ed.cleanup()
 		os.Exit(0)
 	})
 }

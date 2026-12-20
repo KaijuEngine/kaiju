@@ -7,18 +7,23 @@
 package data_binding_renderer
 
 import (
+	"log/slog"
+
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering"
 )
 
 type spritePreview struct {
 	manager *editor_stage_manager.StageManager
 	cfg     engine_entity_data_sprite.SpriteEntityData
 	ctrl    *engine_entity_data_sprite.SpriteController
+	surface rendering.DrawInstance
 }
 
 type spriteRenderer struct {
@@ -40,9 +45,7 @@ func (r *spriteRenderer) Attached(host *engine.Host, m *editor_stage_manager.Sta
 
 func (r *spriteRenderer) Detatched(host *engine.Host, _ *editor_stage_manager.StageManager, e *editor_stage_manager.StageEntity, _ *entity_data_binding.EntityDataEntry) {
 	if p := r.previews[e]; p != nil {
-		if p.ctrl != nil {
-			p.ctrl.Destroy(host)
-		}
+		p.clear(host, e)
 		delete(r.previews, e)
 	}
 }
@@ -84,14 +87,47 @@ func (r *spriteRenderer) Update(host *engine.Host, e *editor_stage_manager.Stage
 	if p.ctrl != nil && p.cfg == cfg {
 		return
 	}
+	p.cfg = cfg
+	p.rebuild(host, e)
+}
+
+func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEntity) {
 	if p.ctrl != nil {
 		p.ctrl.Destroy(host)
 		p.ctrl = nil
 	}
-	p.cfg = cfg
-	if cfg.TextureId != "" {
-		p.ctrl = engine_entity_data_sprite.NewSpriteController(&e.Entity, host, cfg)
+	p.setSurface(e, nil)
+}
+
+func (p *spritePreview) setSurface(e *editor_stage_manager.StageEntity, surface rendering.DrawInstance) {
+	if p.surface != nil {
+		e.RemoveNamedData("ShaderData", p.surface)
 	}
+	p.surface = surface
+	e.StoreShaderData(surface)
+}
+
+func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.StageEntity) {
+	p.clear(host, e)
+	p.ctrl = engine_entity_data_sprite.NewSpriteController(&e.Entity, host, p.cfg)
+	if p.ctrl == nil {
+		return
+	}
+	p.ctrl.OnDrawingAdded.Add(func(sprite rendering.Drawing) {
+		p.setSurface(e, sprite.ShaderData)
+		material, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)
+		if err != nil {
+			slog.Warn("failed to load sprite picking material", "error", err)
+			return
+		}
+		// Pick the whole sprite geometry, including transparent areas. Keep
+		// this pass independent of any mesh already attached to the entity.
+		draw, sd, ok := p.manager.NewPickingDrawing(e, material, sprite.Mesh, sprite.Transform)
+		if ok {
+			rendering.LinkDrawInstanceLifecycle(sprite.ShaderData, sd)
+			host.Drawings.AddDrawing(draw)
+		}
+	})
 }
 
 // ReloadSprites rebuilds all Stage sprite previews referencing the given texture
@@ -104,10 +140,6 @@ func ReloadSprites(host *engine.Host, m *editor_stage_manager.StageManager, id c
 		if p.manager != m || p.cfg.TextureId != id {
 			continue
 		}
-		if p.ctrl != nil {
-			p.ctrl.Destroy(host)
-			p.ctrl = nil
-		}
-		p.ctrl = engine_entity_data_sprite.NewSpriteController(&e.Entity, host, p.cfg)
+		p.rebuild(host, e)
 	}
 }
