@@ -13,21 +13,27 @@ nav:
     - With editor: getting_started/start_with_editor.md
     - Without editor: getting_started/start_without_editor.md
   - Kaiju Editor:
-    - Stage: editor/stage.md
-    - Animation: editor/animation.md
-    - Motion paths and onion skins: editor/animation_paths.md
-    - Content:
+    - Stage workspace:
+      - Stage: editor/stage.md
+    - Content workspace:
       - Content workspace: editor/content/workspace.md
       - Reference viewer: editor/content/reference_viewer.md
       - Table of contents: editor/content/table_of_contents.md
-    - Shading: editor/shading.md
-    - VFX (particles): editor/vfx.md
-    - Material Studio: editor/material_studio.md
-    - Visual authoring and exploration: editor/material_exploration.md
-    - Sculpting and masks: editor/material_sculpting.md
-    - UI Studio: editor/ui.md
-    - Scenarios and review: editor/ui_scenarios.md
-    - Settings: editor/settings.md
+    - Animation workspace:
+      - Animation: editor/animation.md
+      - Motion paths and onion skins: editor/animation_paths.md
+    - VFX (particles) workspace:
+      - VFX: editor/vfx.md
+    - UI Studio workspace:
+      - UI Studio: editor/ui.md
+      - Scenarios and review: editor/ui_scenarios.md
+    - Material workspace:
+      - Material Studio: editor/material_studio.md
+      - Visual authoring and exploration: editor/material_exploration.md
+      - Sculpting and masks: editor/material_sculpting.md
+      - Shading: editor/shading.md
+    - Settings workspace:
+      - Settings: editor/settings.md
     - Programming:
       - Data Binding: editor/programming/data_binding.md
     - Plugins: editor/plugins.md
