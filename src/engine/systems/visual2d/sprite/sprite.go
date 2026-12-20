@@ -46,7 +46,7 @@ type Sprite struct {
 	baseScale       matrix.Vec3
 	paused          bool
 	autoScaleZ      bool
-	enforcedBlended bool
+	renderMode      RenderMode
 	flipHorizontal  bool
 }
 
@@ -206,7 +206,7 @@ func (s *Sprite) SetFrame(frame int) {
 
 func (s *Sprite) SetTexture(texture *rendering.Texture) {
 	if s.drawings[0].IsValid() {
-		s.recreateDrawing(0, s.drawings[0].Material.IsTransparent())
+		s.recreateDrawing(0)
 		s.drawings[0].Material = s.drawings[0].Material.SelectRoot().CreateInstance([]*rendering.Texture{texture})
 		host := s.host.Value()
 		debug.EnsureNotNil(host)
@@ -224,6 +224,10 @@ func (s *Sprite) SetFlipBookAnimation(inFPS float32, textures []*rendering.Textu
 	debug.EnsureNotNil(host)
 	for i := range count {
 		s.drawings[i], _ = s.buildDrawing(host, matrix.ColorWhite(), textures[i])
+		if i > 0 {
+			s.drawings[i].ShaderData.Deactivate()
+		}
+		host.Drawings.AddDrawing(s.drawings[i])
 	}
 	s.frameCount = count
 	s.fps = inFPS
@@ -236,7 +240,9 @@ func (s *Sprite) SetColor(color matrix.Color) {
 	for i := range s.drawings {
 		s.drawings[i].ShaderData.(*shader_data_registry.ShaderDataUnlit).Color = color
 	}
-	s.setBlendingInternal(s.enforcedBlended || color.A() < 1)
+	if s.renderMode == "" {
+		s.setRenderMode("", color.A() < 1)
+	}
 }
 
 func (s *Sprite) SetSheetClip(name string) bool {
@@ -267,13 +273,17 @@ func (s *Sprite) Deactivate() {
 }
 
 func (s *Sprite) SetBlended() {
-	s.enforcedBlended = true
-	s.setBlendingInternal(true)
+	s.SetRenderMode(Transparent)
 }
 
 func (s *Sprite) SetUnBlended() {
-	s.enforcedBlended = false
-	s.setBlendingInternal(false)
+	s.setRenderMode("", false)
+}
+
+// SetRenderMode pins coverage across tint, texture and animation changes.
+// SetUnBlended restores the legacy alpha-dependent SetColor behavior.
+func (s *Sprite) SetRenderMode(mode RenderMode) {
+	s.setRenderMode(mode, false)
 }
 
 func (s *Sprite) SwapMaterial(mat *rendering.Material) {
@@ -281,7 +291,7 @@ func (s *Sprite) SwapMaterial(mat *rendering.Material) {
 	debug.EnsureNotNil(host)
 	for i := range s.drawings {
 		s.drawings[i].Material = mat
-		s.recreateDrawing(i, mat.IsTransparent())
+		s.recreateDrawing(i)
 		host.Drawings.AddDrawing(s.drawings[i])
 	}
 }
@@ -304,24 +314,12 @@ func (s *Sprite) isFlipBook() bool    { return len(s.drawings) > 1 }
 func (s *Sprite) isSpriteSheet() bool { return len(s.spriteSheet.Clips) > 0 }
 func (s *Sprite) isUVAnimated() bool  { return len(s.uvAnimation) > 0 }
 
-func (s *Sprite) recreateDrawing(drawingIndex int, blended bool) {
+func (s *Sprite) recreateDrawing(drawingIndex int) {
 	d := &s.drawings[drawingIndex]
 	sd := s.ShaderData(drawingIndex)
 	proxy := *sd
 	sd.Destroy()
-	sd = &shader_data_registry.ShaderDataUnlit{}
-	*sd = proxy
-	d.ShaderData = sd
-	if d.Material.IsTransparent() != blended {
-		host := s.host.Value()
-		debug.EnsureNotNil(host)
-		mat, err := host.MaterialCache().Material(assets.MaterialDefinitionUnlitTransparent)
-		if err == nil {
-			d.Material = mat.CreateInstance(d.Material.Textures)
-		} else {
-			slog.Error("failed to convert sprite to transparent material", "error", err)
-		}
-	}
+	d.ShaderData = &proxy
 }
 
 func (s *Sprite) resetDelay() {
@@ -390,10 +388,7 @@ func (s *Sprite) baseInit(x, y, width, height float32, host *engine.Host) {
 }
 
 func (s *Sprite) buildDrawing(host *engine.Host, color matrix.Color, texture *rendering.Texture) (rendering.Drawing, error) {
-	matDef := assets.MaterialDefinitionUnlit
-	if s.enforcedBlended || color.A() < 1 {
-		matDef = assets.MaterialDefinitionUnlitTransparent
-	}
+	matDef := s.renderMode.materialForTint(color.A() < 1)
 	mat, err := host.MaterialCache().Material(matDef)
 	if err != nil {
 		slog.Error("failed to create the sprite material", "material", matDef, "error", err)
@@ -403,6 +398,7 @@ func (s *Sprite) buildDrawing(host *engine.Host, color matrix.Color, texture *re
 	mesh := rendering.NewMeshQuad(host.MeshCache())
 	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName()).(*shader_data_registry.ShaderDataUnlit)
 	sd.Color = color
+	s.renderMode.Apply(sd)
 	sd.UVs = matrix.NewVec4(0, 0, 1, 1)
 	d := rendering.Drawing{
 		Material:   mat,
@@ -414,13 +410,30 @@ func (s *Sprite) buildDrawing(host *engine.Host, color matrix.Color, texture *re
 	return d, err
 }
 
-func (s *Sprite) setBlendingInternal(blended bool) {
-	host := s.host.Value()
-	debug.EnsureNotNil(host)
+func (s *Sprite) setRenderMode(mode RenderMode, faded bool) {
+	key := mode.materialForTint(faded)
+	blended := key == assets.MaterialDefinitionUnlitTransparent
+	var mat *rendering.Material
 	for i := range s.drawings {
-		if s.drawings[i].Material.IsTransparent() != blended {
-			s.recreateDrawing(i, blended)
-			host.Drawings.AddDrawing(s.drawings[i])
+		d := &s.drawings[i]
+		if d.Material.IsTransparent() == blended {
+			mode.Apply(s.ShaderData(i))
+			continue
 		}
+		host := s.host.Value()
+		debug.EnsureNotNil(host)
+		if mat == nil {
+			var err error
+			mat, err = host.MaterialCache().Material(key)
+			if err != nil {
+				slog.Error("failed to change sprite material", "error", err)
+				return
+			}
+		}
+		s.recreateDrawing(i)
+		d.Material = mat.CreateInstance(d.Material.Textures)
+		mode.Apply(s.ShaderData(i))
+		host.Drawings.AddDrawing(*d)
 	}
+	s.renderMode = mode
 }

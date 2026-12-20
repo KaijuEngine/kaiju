@@ -66,6 +66,7 @@ func readSpriteConfig(d *entity_data_binding.EntityDataEntry) engine_entity_data
 	cfg.PlaneXZ, _ = d.FieldValueByName("PlaneXZ").(bool)
 	cfg.FlipX, _ = d.FieldValueByName("FlipX").(bool)
 	cfg.FlipY, _ = d.FieldValueByName("FlipY").(bool)
+	cfg.RenderMode, _ = d.FieldValueByName("RenderMode").(string)
 	if col, ok := d.FieldValueByName("Color").(matrix.Color); ok {
 		cfg.Color = col
 	} else {

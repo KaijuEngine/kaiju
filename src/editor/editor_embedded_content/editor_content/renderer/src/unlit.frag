@@ -17,5 +17,16 @@ void main() {
         texColor.rgb = pbrSrgbToLinear(texColor.rgb);
     }
     vec4 unWeightedColor = texColor * fragColor;
+#ifndef OIT
+    // Sprite render modes (see visual2d/sprite). With neither bit set the
+    // standard opaque cutoff also serves as unlit_transparent's prepass.
+    const uint spriteOpaque = 1u << 2;
+    const uint spriteCutout = 1u << 3;
+    if ((fragFlags & spriteOpaque) != 0u) {
+        unWeightedColor.a = 1.0;
+    } else if ((fragFlags & spriteCutout) != 0u) {
+        unWeightedColor.a = step(0.5, unWeightedColor.a);
+    }
+#endif
     processFinalColor(unWeightedColor);
 }

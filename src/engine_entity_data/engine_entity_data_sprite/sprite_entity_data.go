@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/encoding/pod"
+	"kaijuengine.com/engine/systems/visual2d/sprite"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -34,19 +35,20 @@ func BindingKey() string {
 }
 
 type SpriteEntityData struct {
-	TextureId content_id.Texture `tip:"Texture asset or sprite atlas used to render this sprite."`
-	SpriteKey string             `options:"sprites" tip:"Named sprite region inside the texture. Leave empty to use the entire texture."`
-	ClipName  string             `options:"spriteClips" tip:"Optional sprite animation clip defined on this texture."`
-	FPS       float32            `default:"0" tip:"Playback frame rate override. Set 0 to use the clip's authored FPS."`
-	Loop      string             `default:"inherit" options:"inherit,loop,once,pingpong" tip:"Loop mode override for the selected animation clip."`
-	AutoPlay  bool               `default:"true" tip:"Start playing the selected animation clip automatically."`
-	NineSlice bool               `default:"false" tip:"Render using the texture or sprite nine-slice borders."`
-	Width     float32            `default:"0" tip:"World width override (0 auto-sizes from pixels per unit)."`
-	Height    float32            `default:"0" tip:"World height override (0 auto-sizes from pixels per unit)."`
-	PlaneXZ   bool               `default:"false" tip:"Lay flat on the 3D XZ ground plane instead of an upright XY quad."`
-	FlipX     bool               `default:"false" tip:"Flip the sprite horizontally."`
-	FlipY     bool               `default:"false" tip:"Flip the sprite vertically."`
-	Color     matrix.Color       `default:"1,1,1,1" tip:"Tint color multiplied with the sprite texture."`
+	TextureId  content_id.Texture `tip:"Texture asset or sprite atlas used to render this sprite."`
+	SpriteKey  string             `options:"sprites" tip:"Named sprite region inside the texture. Leave empty to use the entire texture."`
+	ClipName   string             `options:"spriteClips" tip:"Optional sprite animation clip defined on this texture."`
+	FPS        float32            `default:"0" tip:"Playback frame rate override. Set 0 to use the clip's authored FPS."`
+	Loop       string             `default:"inherit" options:"inherit,loop,once,pingpong" tip:"Loop mode override for the selected animation clip."`
+	AutoPlay   bool               `default:"true" tip:"Start playing the selected animation clip automatically."`
+	NineSlice  bool               `default:"false" tip:"Render using the texture or sprite nine-slice borders."`
+	Width      float32            `default:"0" tip:"World width override (0 auto-sizes from pixels per unit)."`
+	Height     float32            `default:"0" tip:"World height override (0 auto-sizes from pixels per unit)."`
+	PlaneXZ    bool               `default:"false" tip:"Lay flat on the 3D XZ ground plane instead of an upright XY quad."`
+	FlipX      bool               `default:"false" tip:"Flip the sprite horizontally."`
+	FlipY      bool               `default:"false" tip:"Flip the sprite vertically."`
+	Color      matrix.Color       `default:"1,1,1,1" tip:"Tint color multiplied with the sprite texture."`
+	RenderMode string             `default:"transparent" options:"opaque,alpha-cutout,transparent" tip:"Opaque ignores alpha. Alpha-cutout keeps pixels at or above 50% alpha. Transparent blends partial alpha. Solid pixels write depth in all modes."`
 }
 
 type SpriteController struct {
@@ -253,7 +255,8 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 		s.drawing.ShaderData = nil
 		s.hasDraw = false
 	}
-	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionUnlitTransparent)
+	mode := sprite.RenderMode(s.config.RenderMode)
+	mat, err := host.MaterialCache().Material(mode.Material())
 	if err != nil {
 		slog.Error("failed to load sprite material", "error", err)
 		return
@@ -262,6 +265,7 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 	mesh, uvs := s.buildMeshAndUVs(host)
 	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName()).(*shader_data_registry.ShaderDataUnlit)
 	sd.Color = s.config.Color
+	mode.Apply(sd)
 	sd.UVs = uvs
 	s.drawing = rendering.Drawing{
 		Material:   mat,
@@ -275,7 +279,7 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 		host.RunOnRenderThread(func(device *rendering.GPUDevice) {
 			s.texture.DelayedCreate(device)
 		})
-		if s.hasDraw && s.drawing.ShaderData != nil {
+		if s.hasDraw && s.drawing.ShaderData == sd {
 			host.Drawings.AddDrawing(s.drawing)
 		}
 	})

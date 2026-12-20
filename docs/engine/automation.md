@@ -515,6 +515,32 @@ compatible local Go toolchain and cached dependencies available. Discovery
 uses CGO-disabled desktop settings and never launches the game. If a scan
 fails, fix the reported diagnostic and retry. Other stage operations still work.
 
+## Sprite render modes
+
+Select **Render Mode** on the Sprite component in Stage. The setting applies
+to the whole sprite, including nine-slice meshes and every animation frame.
+
+| `RenderMode` | Coverage |
+| --- | --- |
+| `opaque` | Draw the entire quad and write depth, ignoring texture and tint alpha. |
+| `alpha-cutout` | Discard pixels where texture alpha times tint alpha is below 0.5. Surviving pixels are solid and write depth. |
+| `transparent` | Write solid pixels first, then blend partially transparent pixels with weighted transparency. This is the default for new and existing Stage sprites. |
+
+Give overlapping sprites distinct depths when their order matters. A rounded
+outline needs transparent pixels outside the border for the background to show.
+
+```lua
+local panel = kaiju.stage.current():get("Panel")
+panel.components = {sprite={RenderMode="alpha-cutout"}}
+```
+
+In Go, use `SetRenderMode(sprite.Opaque)`, `sprite.AlphaCutout` or
+`sprite.Transparent` on a `visual2d/sprite.Sprite`. An explicit mode survives
+tint changes. Existing Go sprites without an explicit mode keep their
+tint-dependent material selection. Direct draws with the stock
+`unlit_transparent.material` also use the solid pixel pass, which costs
+an additional draw even when every pixel is translucent.
+
 ## Attach Go and Lua components
 
 In the editor or a headless authoring session, use a component's exact ID as

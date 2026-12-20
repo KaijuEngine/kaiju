@@ -43,6 +43,34 @@ func writeSpriteSheetFixture(t *testing.T, root string) string {
 	return "Content/hero.png"
 }
 
+func TestSpriteRenderModeRoundTrip(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `
+		local s = kaiju.stage.current()
+		s:create("entity", {name="Panel", components={sprite={Width=2}}})
+		assert(s:get("Panel").components.sprite.RenderMode == "transparent")
+		s:save("Modes")
+	`)
+	for _, mode := range []string{"opaque", "alpha-cutout", "transparent"} {
+		run(t, h, `
+			local s = kaiju.stage.current()
+			s:get("Panel").components = {sprite={RenderMode="`+mode+`"}}
+			s:save()
+		`)
+		doc, err := authoring.Open(root, "Modes")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(doc.Close)
+		h = Session("headless", &Offline{Current: doc}, Permissions{Save: true}).Handler()
+		run(t, h, `
+			local cfg = kaiju.stage.current():get("Panel").components.sprite
+			assert(cfg.RenderMode == "`+mode+`" and cfg.Width == 2)
+		`)
+	}
+}
+
 func TestTextureSpriteAutomationAndValidation(t *testing.T) {
 	root, o := contentProject(t)
 	texPath := writeSpriteSheetFixture(t, root)
