@@ -10,8 +10,16 @@
 				color: var(--subtle); background-color: var(--base);
 			}
 			.msg {
-				display: flex; align-items: center; font-size: 11px; padding: 0 10px; gap: 5px;
+				display: flex; align-items: center; font-size: 11px; padding: 0 10px; gap: 10px;
 				width: 100%; height: 100%; border-top: 1px solid var(--line);
+			}
+			.logCount { display: flex; align-items: center; gap: 4px; flex-shrink: 0; height: 100%; cursor: pointer; }
+			.logCount .icon { font-size: 14px; }
+			.logCount.infoStatus { color: var(--text); }
+			.logCount:hover { background-color: var(--hover); }
+			#log {
+				flex: 1; min-width: 0; border-left: 1px solid var(--edge); padding-left: 10px;
+				white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
 			}
 			#logPopup {
 				position: absolute; bottom: var(--ed-status-bar-height); left: 0;
@@ -32,7 +40,16 @@
 	<body>
 		<div id="bar">
 			<div class="msg">
-				<span class="icon">&#xE5CC;</span><span id="log" onclick="openLogWindow">No logs</span>
+				<div class="logCount" title="Errors this session" onclick="openLogWindow">
+					<span class="icon">&#xE000;</span><span id="errorCount">0</span>
+				</div>
+				<div class="logCount" title="Warnings this session" onclick="openLogWindow">
+					<span class="icon">&#xE002;</span><span id="warnCount">0</span>
+				</div>
+				<div class="logCount" title="Logs this session" onclick="openLogWindow">
+					<span class="icon">&#xE88E;</span><span id="infoCount">0</span>
+				</div>
+				<span id="log" onclick="openLogWindow">No logs</span>
 			</div>
 		</div>
 		<div id="logPopup" onclick="closePopup" onmiss="closePopup">

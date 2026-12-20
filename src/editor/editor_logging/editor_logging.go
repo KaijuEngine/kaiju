@@ -88,6 +88,17 @@ func (l *Logging) Infos() []Message    { return l.filter("info") }
 func (l *Logging) Warnings() []Message { return l.filter("warn") }
 func (l *Logging) Errors() []Message   { return l.filter("error") }
 
+// Bind replays startup messages and installs the same handler for new ones.
+// Like OnNewLog, the handler runs under the log lock and must only queue work.
+func (l *Logging) Bind(handler func(Message)) {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	l.OnNewLog = handler
+	for _, msg := range l.all {
+		handler(msg)
+	}
+}
+
 func (l *Logging) add(msg string, trace []string) {
 	defer tracing.NewRegion("Logging.add").End()
 	l.mutex.Lock()

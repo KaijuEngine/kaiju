@@ -3,15 +3,19 @@
 package integration_testing
 
 import (
+	"fmt"
 	"os"
+	"strings"
 
 	"kaijuengine.com/editor/editor_logging"
 	"kaijuengine.com/editor/editor_overlay/reference_viewer"
 	"kaijuengine.com/editor/global_interface/status_bar"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/platform/hid"
 )
 
 func init() { tests["editor-popups"] = testEditorPopups }
@@ -42,15 +46,34 @@ func testEditorPopups(host *engine.Host) {
 	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
 	var bar status_bar.StatusBar
 	var logs editor_logging.Logging
+	var stream logging.LogStream
+	logs.Initialize(host, &stream)
+	stream.OnInfo.Execute(`time=2026-01-01T12:00:01Z level=INFO msg="Opened stage Forest"`)
 	must(bar.Initialize(host, &logs, ed))
-	logs.OnNewLog(editor_logging.Message{Time: "12:00:01", Category: "info", Message: "Opened stage Forest"})
+	checkCounts := func(errors, warnings, infos string) {
+		for id, want := range map[string]string{"errorCount": errors, "warnCount": warnings, "infoCount": infos} {
+			el, _ := doc.GetElementById(id)
+			if got := el.InnerLabel().Text(); got != want {
+				panic(fmt.Sprintf("%s = %s, want %s", id, got, want))
+			}
+		}
+	}
 	logs.OnNewLog(editor_logging.Message{Time: "12:00:02", Category: "warn", Message: "Terrain layer texture is missing, using fallback."})
-	host.RunAfterFrames(6, func() {
-		log, _ := doc.GetElementById("log")
-		log.UI.ExecuteEvent(ui.EventTypeClick)
+	host.RunAfterFrames(4, func() {
+		checkCounts("0", "1", "1")
+		warn, _ := doc.GetElementById("warnCount")
+		moveToPaintedCenter(host, warn.UI)
+	})
+	host.RunAfterFrames(6, func() { host.Window.Mouse.SetDown(hid.MouseButtonLeft) })
+	host.RunAfterFrames(8, func() { host.Window.Mouse.SetUp(hid.MouseButtonLeft) })
+	host.RunAfterFrames(11, func() {
+		if popup, _ := doc.GetElementById("logPopup"); !popup.UI.IsActive() {
+			panic("clicking the warning count did not open the log")
+		}
 		logs.OnNewLog(editor_logging.Message{Time: "12:00:03", Category: "error", Message: "Unable to load material"})
 	})
-	host.RunAfterFrames(14, func() {
+	host.RunAfterFrames(16, func() {
+		checkCounts("1", "1", "1")
 		takeScreenshotToFile(host, "integration_test_editor_log.png")
 		list, _ := doc.GetElementById("logList")
 		if len(list.Children) != 4 || !list.Children[3].UI.IsActive() || list.Children[0].UI.IsActive() {
@@ -62,6 +85,16 @@ func testEditorPopups(host *engine.Host) {
 		if popup, _ := doc.GetElementById("logPopup"); popup.UI.IsActive() {
 			panic("editor log did not close")
 		}
+		for range 100 {
+			logs.OnNewLog(editor_logging.Message{Category: "debug", Message: "Loading assets"})
+		}
+	})
+	host.RunAfterFrames(23, func() {
+		logs.OnNewLog(editor_logging.Message{Category: "warn", Message: strings.Repeat("Missing texture ", 30)})
+	})
+	host.RunAfterFrames(28, func() {
+		checkCounts("1", "2", "101")
+		takeScreenshotToFile(host, "integration_test_editor_counts.png")
 		_, err := reference_viewer.Show(host, ed.Project(), "oak-tree")
 		must(err)
 		markup.InspectDocument = previous

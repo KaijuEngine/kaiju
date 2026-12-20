@@ -8,6 +8,7 @@ package status_bar
 
 import (
 	"log/slog"
+	"strconv"
 	"weak"
 
 	"kaijuengine.com/editor/common_interfaces"
@@ -27,6 +28,7 @@ const maxLogEntries = 100
 type StatusBar struct {
 	doc              *document.Document
 	log              *document.Element
+	logCounts        map[string]int
 	logPopup         *document.Element
 	logEntryTemplate *document.Element
 	uiMan            ui.Manager
@@ -68,6 +70,7 @@ func (b *StatusBar) IsFocusedOnInput() bool {
 func (b *StatusBar) setupUIReferences() {
 	defer tracing.NewRegion("StatusBar.setupUIReferences").End()
 	b.log, _ = b.doc.GetElementById("log")
+	b.logCounts = make(map[string]int, 3)
 	b.logPopup, _ = b.doc.GetElementById("logPopup")
 	b.logEntryTemplate, _ = b.doc.GetElementById("logEntryTemplate")
 	b.logPopup.UI.Hide()
@@ -76,28 +79,42 @@ func (b *StatusBar) setupUIReferences() {
 func (b *StatusBar) bindToSlog() {
 	defer tracing.NewRegion("StatusBar.bindToSlog").End()
 	wb := weak.Make(b)
-	b.logging.OnNewLog = func(msg editor_logging.Message) {
+	b.logging.Bind(func(msg editor_logging.Message) {
 		bar := wb.Value()
 		if bar == nil {
 			return
 		}
-		b.uiMan.Host.RunOnMainThread(func() {
+		bar.uiMan.Host.RunOnMainThread(func() {
+			bar.countLog(msg.Category)
 			bar.doc.SetElementClassesWithoutApply(bar.log, msg.Category+"Status")
 			bar.doc.ApplySubtreeStyles(bar.log)
 			bar.setLog(msg.Message)
-			elm := b.doc.DuplicateElement(b.logEntryTemplate)
+			elm := bar.doc.DuplicateElement(bar.logEntryTemplate)
 			elm.Children[0].UI.ToLabel().SetText(msg.ToString())
-			b.doc.SetElementClassesWithoutApply(elm, "logLine", msg.Category)
-			b.doc.ApplySubtreeStyles(elm)
+			bar.doc.SetElementClassesWithoutApply(elm, "logLine", msg.Category)
+			bar.doc.ApplySubtreeStyles(elm)
 			parent := elm.Parent.Value()
 			if len(parent.Children) > maxLogEntries {
 				// +1 because template is 0
 				for i := 1; i <= len(parent.Children)-maxLogEntries; i++ {
-					b.doc.RemoveElement(parent.Children[i])
+					bar.doc.RemoveElement(parent.Children[i])
 				}
 			}
 		})
+	})
+}
+
+func (b *StatusBar) countLog(category string) {
+	// The info stream also carries debug messages.
+	if category != "error" && category != "warn" {
+		category = "info"
 	}
+	b.logCounts[category]++
+	count, _ := b.doc.GetElementById(category + "Count")
+	if b.logCounts[category] == 1 {
+		b.doc.SetElementClasses(count.Parent.Value(), "logCount", category+"Status")
+	}
+	count.InnerLabel().SetText(strconv.Itoa(b.logCounts[category]))
 }
 
 func (b *StatusBar) setLog(msg string) {
