@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/lighting"
 	"kaijuengine.com/engine/markers"
+	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -24,17 +25,25 @@ import (
 
 func init() {
 	AddRenderer(engine_entity_data_light.BindingKey(), &LightEntityDataRenderer{
-		Lights: make(map[*editor_stage_manager.StageEntity]lightEntityDataDrawing),
+		Lights: make(map[*editor_stage_manager.StageEntity]*lightEntityDataDrawing),
 	})
 }
 
 type LightEntityDataRenderer struct {
-	Lights map[*editor_stage_manager.StageEntity]lightEntityDataDrawing
+	Lights map[*editor_stage_manager.StageEntity]*lightEntityDataDrawing
 }
 
 type lightEntityDataDrawing struct {
-	lines rendering.DrawInstance
-	light *lighting.LightEntry
+	lines                         rendering.DrawInstance
+	light                         *lighting.LightEntry
+	activate, deactivate, destroy events.Id
+}
+
+func (d *lightEntityDataDrawing) removeLight(host *engine.Host) {
+	if d.light != nil {
+		host.Lighting().Lights.Remove(d.light)
+		d.light = nil
+	}
 }
 
 func (c *LightEntityDataRenderer) Attached(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
@@ -44,43 +53,26 @@ func (c *LightEntityDataRenderer) Attached(host *engine.Host, manager *editor_st
 	}
 	manager.AttachMarker(target, markers.Light)
 	normalizeLegacyLightColors(data)
-	lightType := bindingLightType(data)
-	l := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(),
-		host.AssetDatabase(), host.MaterialCache(), lightType)
-	l.SetPosition(target.Transform.WorldPosition())
-	l.SetDirection(target.Transform.Up().Negative())
-	l.SetAmbient(data.FieldValueByName("Ambient").(matrix.Vec3))
-	l.SetDiffuse(data.FieldValueByName("Diffuse").(matrix.Vec3))
-	l.SetSpecular(data.FieldValueByName("Specular").(matrix.Vec3))
-	l.SetIntensity(data.FieldValueByName("Intensity").(float32))
-	l.SetConstant(data.FieldValueByName("Constant").(float32))
-	l.SetLinear(data.FieldValueByName("Linear").(float32))
-	l.SetQuadratic(data.FieldValueByName("Quadratic").(float32))
-	l.SetCutoff(data.FieldValueByName("Cutoff").(float32))
-	l.SetOuterCutoff(data.FieldValueByName("OuterCutoff").(float32))
-	l.SetCastsShadows(data.FieldValueByName("CastsShadows").(bool))
-	lines := c.createLines(host, &target.Transform)
-	lines.Deactivate()
-	c.Lights[target] = lightEntityDataDrawing{
-		lines: lines,
-		light: host.Lighting().Lights.Add(&target.Transform, l),
+	d := &lightEntityDataDrawing{lines: c.createLines(host, &target.Transform)}
+	d.lines.Deactivate()
+	c.Lights[target] = d
+	activate := func() {
+		if d.light != nil {
+			return
+		}
+		l := rendering.NewLight(host.Window.GpuInstance.PrimaryDevice(),
+			host.AssetDatabase(), host.MaterialCache(), bindingLightType(data))
+		d.light = host.Lighting().Lights.Add(&target.Transform, l)
+		c.Update(host, target, data)
 	}
-	target.OnActivate.Add(func() {
-		if d, ok := c.Lights[target]; ok {
-			d.light = host.Lighting().Lights.Add(&target.Transform, l)
-			c.Lights[target] = d
-		}
+	d.activate = target.OnActivate.Add(activate)
+	d.deactivate = target.OnDeactivate.Add(func() { d.removeLight(host) })
+	d.destroy = target.OnDestroy.Add(func() {
+		c.release(host, manager, target)
 	})
-	target.OnDeactivate.Add(func() {
-		if d, ok := c.Lights[target]; ok {
-			host.Lighting().Lights.Remove(d.light)
-			d.light = nil
-			c.Lights[target] = d
-		}
-	})
-	target.OnDestroy.Add(func() {
-		c.Detatched(host, manager, target, data)
-	})
+	if target.IsActive() {
+		activate()
+	}
 }
 
 // Reflected engine bindings retain their named enum. Generated stage
@@ -113,9 +105,18 @@ func normalizeLegacyLightColors(data *entity_data_binding.EntityDataEntry) {
 func (c *LightEntityDataRenderer) Detatched(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry) {
 	defer tracing.NewRegion("LightEntityDataRenderer.Detatched").End()
 	if d, ok := c.Lights[target]; ok {
-		if d.light != nil {
-			host.Lighting().Lights.Remove(d.light)
-		}
+		// Binding replacement reuses the entity, including its event lists.
+		target.OnActivate.Remove(d.activate)
+		target.OnDeactivate.Remove(d.deactivate)
+		target.OnDestroy.Remove(d.destroy)
+		c.release(host, manager, target)
+	}
+}
+
+// Entity destruction is already dispatching OnDestroy. Leave its listeners intact.
+func (c *LightEntityDataRenderer) release(host *engine.Host, manager *editor_stage_manager.StageManager, target *editor_stage_manager.StageEntity) {
+	if d, ok := c.Lights[target]; ok {
+		d.removeLight(host)
 		manager.DetachMarker(target, markers.Light)
 		d.lines.Destroy()
 		delete(c.Lights, target)
