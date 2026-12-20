@@ -6,9 +6,17 @@ import (
 	"fmt"
 	"reflect"
 
+	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/stages"
 )
+
+// BindingReplacement reports a whole binding list published by ApplyStage
+// or its history. Renderers need the old entries to retire their previews.
+type BindingReplacement struct {
+	Entity   *StageEntity
+	Previous []*entity_data_binding.EntityDataEntry
+}
 
 // Snapshot uses the exact same description that SaveStage serializes. The
 // caller must clone before passing this data to another goroutine.
@@ -56,6 +64,10 @@ func (m *StageManager) ApplyStageContext(ctx context.Context, p *project.Project
 				}
 				if hadMesh && e.StageData.Mesh == nil {
 					return fmt.Errorf("mesh unavailable for %s", e.Name())
+				}
+				// OnEntitySpawn runs before the bindings and transform are ready.
+				if len(e.dataBindings) > 0 {
+					m.OnBindingsReplaced.Execute(BindingReplacement{Entity: e})
 				}
 			} else {
 				prev := e.StageData.Description
@@ -113,9 +125,6 @@ func (c *descriptionChange) Redo()   { c.set(c.next, c.nextParent, new(StageImpo
 func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity, models *StageImport) error {
 	e, m := c.e, c.m
 	from := e.StageData.Description
-	if !reflect.DeepEqual(from.DataBinding, d.DataBinding) {
-		e.loadDataBindings(c.project, d.DataBinding)
-	}
 	if EntityToStageEntity(e.Parent) != parent {
 		if parent == nil {
 			e.SetParent(nil)
@@ -128,6 +137,11 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity,
 	e.Transform.SetRotation(d.Rotation)
 	e.Transform.SetScale(d.Scale)
 	e.StageData.Description = d
+	if !reflect.DeepEqual(from.DataBinding, d.DataBinding) {
+		previous := e.dataBindings
+		e.loadDataBindings(c.project, d.DataBinding)
+		m.OnBindingsReplaced.Execute(BindingReplacement{Entity: e, Previous: previous})
+	}
 	m.SetEntityLocked(e, d.Locked)
 	if from.Mesh != d.Mesh || from.Material != d.Material || !reflect.DeepEqual(from.Textures, d.Textures) {
 		m.RemoveEntityBVH(e)

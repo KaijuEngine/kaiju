@@ -174,6 +174,13 @@ func (v *StageView) Initialize(host *engine.Host, ed EditorStageViewWorkspaceInt
 	// Data binding visualizers
 	weakHost := weak.Make(host)
 	v.manager.OnTransformsChanged.Add(v.resetSceneHistory)
+	v.manager.OnBindingsReplaced.Add(func(change editor_stage_manager.BindingReplacement) {
+		for _, old := range change.Previous {
+			data_binding_renderer.Detatched(old, weakHost, &v.manager, change.Entity)
+		}
+		v.attachBindings(change.Entity)
+		v.resetSceneHistory()
+	})
 	v.manager.OnEntitySelected.Add(func(e *editor_stage_manager.StageEntity) {
 		v.resetSceneHistory()
 		data_binding_renderer.Show(weakHost, e)
@@ -389,16 +396,20 @@ func (v *StageView) PasteSelection(text string, proj *project.Project) ([]*edito
 	return pasted, nil
 }
 
-func (v *StageView) attachSelectionBindings() {
+func (v *StageView) attachBindings(e *editor_stage_manager.StageEntity) {
 	weakHost := weak.Make(v.host)
+	for _, de := range e.DataBindings() {
+		data_binding_renderer.Attached(de, weakHost, &v.manager, e)
+		if v.manager.IsSelected(e) {
+			data_binding_renderer.ShowSpecific(de, weakHost, e)
+		}
+	}
+}
+
+func (v *StageView) attachSelectionBindings() {
 	var callAttachments func(e *editor_stage_manager.StageEntity)
 	callAttachments = func(e *editor_stage_manager.StageEntity) {
-		for _, de := range e.DataBindings() {
-			data_binding_renderer.Attached(de, weakHost, &v.manager, e)
-			if v.manager.IsSelected(e) {
-				data_binding_renderer.ShowSpecific(de, weakHost, e)
-			}
-		}
+		v.attachBindings(e)
 		for _, c := range e.Children {
 			callAttachments(editor_stage_manager.EntityToStageEntity(c))
 		}

@@ -63,6 +63,7 @@ type SpriteController struct {
 	meta      *textures.TextureMeta
 	texture   *rendering.Texture
 	drawing   rendering.Drawing
+	surface   rendering.DrawInstance
 	hasDraw   bool
 	updateId  engine.UpdateId
 	clip      textures.SpriteAnimation
@@ -122,6 +123,9 @@ func NewSpriteController(e *engine.Entity, host *engine.Host, cfg SpriteEntityDa
 }
 
 func (s *SpriteController) Destroy(host *engine.Host) {
+	if e := s.entity.Value(); e != nil {
+		s.setSurface(e, nil)
+	}
 	if host != nil && s.updateId != 0 {
 		host.Updater.RemoveUpdate(&s.updateId)
 		s.updateId = 0
@@ -131,6 +135,16 @@ func (s *SpriteController) Destroy(host *engine.Host) {
 		s.drawing.ShaderData = nil
 		s.hasDraw = false
 	}
+}
+
+// Keep only the published sprite draw on the entity, even when a clip
+// replaces its geometry. StoreShaderData also applies inherited visibility.
+func (s *SpriteController) setSurface(e *engine.Entity, surface rendering.DrawInstance) {
+	if s.surface != nil {
+		e.RemoveNamedData("ShaderData", s.surface)
+	}
+	s.surface = surface
+	e.StoreShaderData(surface)
 }
 
 func (s *SpriteController) Play()  { s.paused = false }
@@ -285,6 +299,7 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 			s.texture.DelayedCreate(device)
 		})
 		if s.hasDraw && s.drawing.ShaderData == sd {
+			s.setSurface(e, sd)
 			host.Drawings.AddDrawing(s.drawing)
 			s.OnDrawingAdded.Execute(s.drawing)
 		}

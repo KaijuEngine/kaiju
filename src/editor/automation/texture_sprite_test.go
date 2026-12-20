@@ -43,12 +43,37 @@ func writeSpriteSheetFixture(t *testing.T, root string) string {
 	return "Content/hero.png"
 }
 
+func TestStageSpriteBounds(t *testing.T) {
+	for _, mode := range []string{"headless", "editor"} {
+		t.Run(mode, func(t *testing.T) {
+			o, _ := testSession()
+			h := Session(mode, o, Permissions{}).Handler()
+			run(t, h, `
+				local s = kaiju.stage.current()
+				local group = s:create("cube", {name="Group",position=vec3(3,2,1),rotation=vec3(0,0,90)})
+				local card = s:create("entity", {parent=group,position=vec3(4,0,0),scale=vec3(2,1,1),
+					components={sprite={Width=3,Height=2,FlipX=true}}})
+				local box = kaiju.stage.bounds{id=card.id}
+				assert(math.abs(box.min[1]-6)<.001 and math.abs(box.max[1]-8)<.001)
+				assert(math.abs(box.min[2]+1)<.001 and math.abs(box.max[2]-5)<.001)
+				assert(box.center[3]==1 and box.size[3]==0)
+				local both = kaiju.stage.bounds{id=group.id}
+				assert(math.abs(both.min[1]-2.5)<.001 and math.abs(both.max[1]-8)<.001)
+				assert(math.abs(kaiju.stage.bounds{id=group.id,descendants=false}.max[1]-3.5)<.001)
+				local floor = s:create("entity",{components={sprite={Width=4,Height=3,PlaneXZ=true}}})
+				local flat = kaiju.stage.bounds{id=floor.id}
+				assert(flat.size[1]==4 and flat.size[2]==0 and flat.size[3]==3)
+			`)
+		})
+	}
+}
+
 func TestSpriteRenderModeRoundTrip(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()
 	run(t, h, `
 		local s = kaiju.stage.current()
-		s:create("entity", {name="Panel", components={sprite={Width=2}}})
+		s:create("entity", {name="Panel", components={sprite={Width=2,Height=3}}})
 		assert(s:get("Panel").components.sprite.RenderMode == "transparent")
 		s:save("Modes")
 	`)
@@ -67,6 +92,8 @@ func TestSpriteRenderModeRoundTrip(t *testing.T) {
 		run(t, h, `
 			local cfg = kaiju.stage.current():get("Panel").components.sprite
 			assert(cfg.RenderMode == "`+mode+`" and cfg.Width == 2)
+			local box = kaiju.stage.bounds{id="Panel"}
+			assert(box.size[1]==2 and box.size[2]==3 and box.size[3]==0)
 		`)
 	}
 }
@@ -139,6 +166,14 @@ func TestTextureSpriteAutomationAndValidation(t *testing.T) {
 	run(t, editHandler, `
 		local s = kaiju.stage.current()
 		s:create("entity", {name="Hero", components={sprite={TextureId="`+texID+`", SpriteKey="manual", ClipName="walk", NineSlice=true}}})
+		local frame = kaiju.stage.bounds{id="Hero"}
+		assert(frame.size[1]==26/32 and frame.size[2]==12/32)
+		local sheet = s:create("entity",{components={sprite={TextureId="`+texID+`",Height=2}}})
+		local b = kaiju.stage.bounds{id=sheet.id}
+		assert(b.size[1]==3 and b.size[2]==2)
+		sheet.components={sprite={SpriteKey="manual",Width=3,Height=4}}
+		local rect = kaiju.stage.bounds{id=sheet.id}
+		assert(rect.min[2]==0 and rect.max[2]==4)
 	`)
 	report, err := offlineReopened.Current.ValidateProject(t.Context())
 	if err != nil {

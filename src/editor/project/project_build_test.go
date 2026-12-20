@@ -149,11 +149,24 @@ func (Extra) Init(*engine.Entity, *engine.Host) {}
 			t.Fatal("missing component", id)
 		}
 	}
+	// A source edit made through an attached session need not move window
+	// focus. Building should publish the new inspector fields on its own.
+	const extra = "src/motion/extra.go"
+	src, err := root.ReadFile(extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile(extra, bytes.Replace(src, []byte("struct{}"), []byte("struct{ Range int }"), 1), 0644); err != nil {
+		t.Fatal(err)
+	}
 	started := false
 	var binary string
 	err = p.BuildDesktop(nil, func(path string) error { started = true; binary = path; return nil }, "debug")
 	if err != nil || !started {
 		t.Fatalf("debug launch: %v, started = %v", err, started)
+	}
+	if current, err := p.ComponentSchema("motion.Extra"); err != nil || len(current.Fields) != 1 || current.Fields[0].Name != "Range" {
+		t.Fatalf("stale inspector after debug build: %+v, error = %v", current, err)
 	}
 	generated, err := root.ReadFile(pfs.EntityDataBindingInit)
 	if err != nil {

@@ -116,13 +116,17 @@ func (d *Document) TextureMeta(a args) (args, error) {
 	if err != nil {
 		return nil, err
 	}
-	w, h := 0, 0
+	w, h := d.textureDimensions(cc)
+	return textureMetaResponse(cc, w, h, cc.Config.Texture), nil
+}
+
+func (d *Document) textureDimensions(cc db.CachedContent) (int, int) {
 	if raw, err := d.Files.ReadFile(cc.ContentPath()); err == nil {
 		if cfg, _, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil {
-			w, h = cfg.Width, cfg.Height
+			return cfg.Width, cfg.Height
 		}
 	}
-	return textureMetaResponse(cc, w, h, cc.Config.Texture), nil
+	return 0, 0
 }
 
 func parseDetectOptions(a args, defaultPrefix string) (textures.DetectOptions, error) {

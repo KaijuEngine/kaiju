@@ -30,7 +30,7 @@ var documentMethods = []method{
 	}),
 	table("sdk.search", session.Read, "kaiju.sdk.search{query='dynamic mesh',limit=10} ranks exported Go declarations by symbol, import path, signature and Go documentation in the project's active SDK. Use a returned symbol with sdk.describe.", sdkLookup),
 	table("sdk.describe", session.Read, "kaiju.sdk.describe{symbol='rendering.MeshCache.DynamicMesh'} returns the game SDK signature, Go comment including documented examples, members and module-relative source location. Qualify ambiguous names with the import path.", sdkLookup),
-	table("stage.bounds", session.Read, "kaiju.stage.bounds{id='Arch'} measures world-space min, max, center and size for layout review. Includes child meshes unless descendants=false. Use the center as capture lookAt.", func(b *batch, _ string, a Args) (any, error) {
+	table("stage.bounds", session.Read, "kaiju.stage.bounds{id='Arch'} measures world-space min, max, center and size for layout review. Includes meshes and sprite quads, including children unless descendants=false. Use the center as capture lookAt.", func(b *batch, _ string, a Args) (any, error) {
 		return b.doc.StageBounds(a)
 	}),
 	table("stage.plan_collision", session.Read, "kaiju.stage.plan_collision{id='Counter'} previews local mesh bounds as a box collider. Returns components, existing and locked. Optional padding per side, descendants (default true for empty nodes).", collisionBounds),

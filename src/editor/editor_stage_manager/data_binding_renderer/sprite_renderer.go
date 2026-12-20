@@ -25,7 +25,6 @@ type spritePreview struct {
 	manager   *editor_stage_manager.StageManager
 	cfg       engine_entity_data_sprite.SpriteEntityData
 	ctrl      *engine_entity_data_sprite.SpriteController
-	surface   rendering.DrawInstance
 	outlineID events.Id
 }
 
@@ -99,16 +98,14 @@ func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEn
 		p.ctrl.Destroy(host)
 		p.ctrl = nil
 	}
-	p.setSurface(e, nil)
+	p.clearOutline(e)
 }
 
-func (p *spritePreview) setSurface(e *editor_stage_manager.StageEntity, surface rendering.DrawInstance) {
-	if p.surface != nil {
+func (p *spritePreview) clearOutline(e *editor_stage_manager.StageEntity) {
+	if p.outlineID != 0 {
 		e.OnSelectionOutline.Remove(p.outlineID)
-		e.RemoveNamedData("ShaderData", p.surface)
+		p.outlineID = 0
 	}
-	p.surface = surface
-	e.StoreShaderData(surface)
 }
 
 func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.StageEntity) {
@@ -118,7 +115,7 @@ func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.Stage
 		return
 	}
 	p.ctrl.OnDrawingAdded.Add(func(sprite rendering.Drawing) {
-		p.setSurface(e, sprite.ShaderData)
+		p.clearOutline(e)
 		p.outlineID = e.OnSelectionOutline.Add(spriteOutline(host, sprite))
 		p.manager.RefreshSelectionOutline(e)
 		material, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)

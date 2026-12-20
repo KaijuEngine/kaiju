@@ -320,6 +320,20 @@ func (p *Project) BuildDesktopResult(reader content_archive.FileReader, start fu
 // component catalog. The editor snapshot may be stale or debug-only.
 func (p *Project) BuildStageResult(reader content_archive.FileReader, stage string, start func(string) error, tags ...string) (BuildResult, error) {
 	crashreport.Breadcrumb("Building desktop game")
+	// Only plain desktop debug uses the inspector's exact build tags.
+	// Serialize publication with focus scans, and notify after releasing
+	// buildMu just as ReadSourceCode does.
+	refresh := len(tags) == 1 && tags[0] == "debug"
+	var updated []codegen.GeneratedType
+	if refresh {
+		p.readCodeMu.Lock()
+		defer p.readCodeMu.Unlock()
+		defer func() {
+			if updated != nil {
+				p.OnEntityDataUpdated.Execute(updated)
+			}
+		}()
+	}
 	p.buildMu.Lock()
 	defer p.buildMu.Unlock()
 	if err := p.cacheDatabase.CheckConversions(); err != nil {
@@ -334,7 +348,11 @@ func (p *Project) BuildStageResult(reader content_archive.FileReader, stage stri
 			return BuildResult{}, err
 		}
 	}
-	return p.buildOutputs(reader, &bindings, start, tags...)
+	result, err := p.buildOutputs(reader, &bindings, start, tags...)
+	if err == nil && refresh {
+		updated = p.replaceBindings(bindings)
+	}
+	return result, err
 }
 
 // Discover again for the exact target before both packaging and compilation.

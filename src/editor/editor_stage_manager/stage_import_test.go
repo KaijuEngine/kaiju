@@ -12,8 +12,60 @@ import (
 	"kaijuengine.com/engine/assets"
 
 	"kaijuengine.com/engine/stages"
+	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 )
+
+func TestStageImportPublishesSpriteBindingsForPreview(t *testing.T) {
+	m, p := undiscoveredStage(t)
+	p.LoadBuiltInBindings()
+	var changes []string
+	m.OnBindingsReplaced.Add(func(change BindingReplacement) {
+		for _, old := range change.Previous {
+			changes = append(changes, fmt.Sprint("-", old.FieldValueByName("TextureId")))
+		}
+		e := change.Entity
+		if e.Parent == nil || e.Transform.Position() != matrix.Vec3One() {
+			t.Fatal("sprite published before hierarchy and transform")
+		}
+		for _, entry := range e.DataBindings() {
+			changes = append(changes, fmt.Sprint("+", entry.FieldValueByName("TextureId")))
+		}
+	})
+	m.AddEntity("Parent", matrix.Vec3One())
+	stage := m.Snapshot()
+	stage.Entities[0].Children = []stages.EntityDescription{{
+		Id: "child", Position: matrix.Vec3One(), Scale: matrix.Vec3One(),
+		DataBinding: []stages.EntityDataBinding{{
+			RegistraionKey: sprite.BindingKey(), Fields: map[string]any{"TextureId": "first"},
+		}},
+	}}
+	apply := func() {
+		t.Helper()
+		// Refresh live descriptions independently of the edited snapshot.
+		m.Snapshot()
+		m.history.BeginTransaction()
+		if err := m.ApplyStage(p, stage); err != nil {
+			t.Fatal(err)
+		}
+		m.history.CommitTransaction()
+		stage = m.Snapshot()
+	}
+	apply()
+	stage.Entities[0].Children[0].Name = "Renamed"
+	apply() // No binding change.
+	stage.Entities[0].Children[0].DataBinding[0].Fields = map[string]any{"TextureId": "second"}
+	apply()
+	m.history.Undo()
+	m.history.Redo()
+	stage = m.Snapshot()
+	stage.Entities[0].Children[0].DataBinding = nil
+	apply()
+	want := []string{"+first", "-first", "+second", "-second", "+first", "-first", "+second", "-second"}
+	if !reflect.DeepEqual(changes, want) {
+		t.Fatalf("preview lifecycle = %v, want %v", changes, want)
+	}
+}
 
 func TestStageImportCancellationRestoresExistingStage(t *testing.T) {
 	m, p := bindingTestStage(t)

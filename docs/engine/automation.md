@@ -643,7 +643,9 @@ Use `e:set{shader={VertColors={1,0.5,0.25,1}}}` to tint one instance.
 Unlit materials expose `Color` and `UVs`.
 
 Bounds report the world-space minimum, maximum, center and size of indexed
-vertices. Pass `descendants=false` to measure only the selected mesh. Use
+meshes and sprite quads. Sprites use their authored dimensions or the texture's
+pixels per unit and the first frame's pivot. Pass `descendants=false` to measure
+only the selected entity. Use
 the center as the capture target (`lookAt`). In the editor, check
 `actions.can_run` and call `actions.run("stage.selectById",{id=id})`, then
 `actions.run("stage.focusSelection")` in a separate script. Capture `viewport`
