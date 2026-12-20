@@ -189,11 +189,36 @@ func (cache *FontCache) requireFace(face FontFace) fontBin {
 	defer tracing.NewRegion("FontCache.requireFace").End()
 	cache.FaceMutex.Lock()
 	defer cache.FaceMutex.Unlock()
-	if bin, ok = cache.fontFaces[key]; !ok && cache.assetDb != nil {
-		cache.initFont(face, cache.assetDb)
-		bin = cache.fontFaces[key]
+	if bin, ok = cache.loadFaceLocked(face); ok {
+		return bin
 	}
-	return bin
+
+	// Styling can request a weight the family doesn't ship. Try the base
+	// metrics for a CSS variant, then the family's regular or unsuffixed
+	// face before leaving the family. Share the loaded atlas and meshes.
+	plain := FontFace(strings.TrimSuffix(key, ".css"))
+	candidates := [...]FontFace{plain, plain.AsRegular(), plain.Base(), FontRegular}
+	for i, fallback := range candidates {
+		if fallback == face || fallback == "" || slices.Contains(candidates[:i], fallback) {
+			continue
+		}
+		if bin, ok = cache.loadFaceLocked(fallback); ok {
+			cache.fontFaces[key] = bin
+			return bin
+		}
+	}
+	return fontBin{}
+}
+
+// loadFaceLocked looks up one exact face without re-entering FaceMutex.
+func (cache *FontCache) loadFaceLocked(face FontFace) (fontBin, bool) {
+	if bin, ok := cache.fontFaces[face.string()]; ok {
+		return bin, true
+	}
+	if cache.assetDb == nil || !cache.initFont(face, cache.assetDb) {
+		return fontBin{}, false
+	}
+	return cache.fontFaces[face.string()], true
 }
 
 func (cache *FontCache) PreloadFace(face FontFace) {
@@ -349,19 +374,22 @@ func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 	defer tracing.NewRegion("FontCache.initFont").End()
 	bin := fontBin{}
 	renders := cache.renderCaches != nil
-	if renders {
-		bin.texture = cache.loadAtlas(face)
-	}
-	bin.cachedLetters = make(map[rune]*cachedLetterMesh)
-	bin.cachedOrthoLetters = make(map[rune]*cachedLetterMesh)
 	out, _ := adb.Read(face.string() + ".bin")
-	if (renders && bin.texture == nil) || out == nil || len(out) == 0 {
+	if len(out) == 0 {
 		return false
 	}
 	if err := parseFontBin(out, &bin); err != nil {
 		slog.Error("invalid font metrics", "face", face, "error", err)
 		return false
 	}
+	if renders {
+		bin.texture = cache.loadAtlas(face)
+		if bin.texture == nil {
+			return false
+		}
+	}
+	bin.cachedLetters = make(map[rune]*cachedLetterMesh)
+	bin.cachedOrthoLetters = make(map[rune]*cachedLetterMesh)
 	// The CSS variant changes layout metrics. Its hinted masks can also
 	// paint the base face, using the base face's own advances and breaks.
 	for _, suffix := range []string{".strikes.zip", ".css.strikes.zip"} {
@@ -556,6 +584,10 @@ func (cache *FontCache) EachWrappedGlyph(caches RenderCaches,
 		return
 	}
 	fontFace := cache.requireFace(face)
+	if fontFace.texture == nil {
+		// Neither the requested face nor a fallback is drawable.
+		return
+	}
 	es := rootScale
 	left := -es.X() * 0.5
 	inverseWidth := 1.0 / es.X()
@@ -888,10 +920,7 @@ func (cache *FontCache) LineCountWithin(face FontFace, text string, scale, maxWi
 }
 
 func (cache *FontCache) MeasureCharacter(face string, r rune, pixelSize float32) matrix.Vec2 {
-	cache.FaceMutex.RLock()
-	bin := cache.fontFaces[face]
-	cache.FaceMutex.RUnlock()
-	ch := findBinChar(bin, r)
+	ch := findBinChar(cache.requireFace(FontFace(face)), r)
 	return matrix.NewVec2(ch.Width()*pixelSize, ch.Height()*pixelSize)
 }
 

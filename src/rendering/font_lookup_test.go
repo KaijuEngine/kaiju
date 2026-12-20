@@ -69,6 +69,70 @@ func TestFontCacheMeasuresWithoutRenderer(t *testing.T) {
 	}
 }
 
+func TestFontCacheMissingStyles(t *testing.T) {
+	cache := NewFontCache(nil, assets.NewMockDB(map[string][]byte{
+		"Plain.bin":            testFontBin(t, map[rune]float32{'a': 0.25}),
+		"Styled-Regular.bin":   testFontBin(t, map[rune]float32{'a': 0.5}),
+		"Styled-Bold.bin":      testFontBin(t, map[rune]float32{'a': 0.75}),
+		"OpenSans-Regular.bin": testFontBin(t, map[rune]float32{'a': 1}),
+	}))
+	for _, tc := range []struct {
+		face FontFace
+		want float32
+	}{
+		{FontFace("Plain").AsRegular(), 1},
+		{FontFace("Plain").AsBold(), 1},
+		{"Styled-BoldItalic", 2},
+		{"Styled-Bold", 3},
+		{"Missing-Bold", 4},
+	} {
+		if got := cache.MeasureString(tc.face, "a", 4); got != tc.want {
+			t.Errorf("%s width = %v, want %v", tc.face, got, tc.want)
+		}
+	}
+	if cache.HasFace("Plain-Bold") {
+		t.Error("a fallback must not advertise a missing face to CSS")
+	}
+}
+
+type fontTestRenderCaches struct {
+	stubRenderCaches
+	textures *TextureCache
+	meshes   *MeshCache
+}
+
+func (c fontTestRenderCaches) TextureCache() *TextureCache { return c.textures }
+func (c fontTestRenderCaches) MeshCache() *MeshCache       { return c.meshes }
+
+func TestFontCacheDrawMissingStyle(t *testing.T) {
+	// The requested variant has metrics but no atlas. Only the unsuffixed
+	// family in the glyph test cache has a drawable face.
+	cache := newGlyphTestCache()
+	face := glyphTestFace.AsBold()
+	cache.assetDb = assets.NewMockDB(map[string][]byte{
+		string(face) + ".bin": testFontBin(t, map[rune]float32{'a': 1}),
+	})
+	textures := NewTextureCache(nil, cache.assetDb)
+	meshes := NewMeshCache(nil, cache.assetDb)
+	cache.renderCaches = fontTestRenderCaches{textures: &textures, meshes: &meshes}
+	draw := func(face FontFace) []TextGlyph {
+		var glyphs []TextGlyph
+		cache.EachWrappedGlyph(cache.renderCaches, "a", 0, 0, 0, 14, 100,
+			matrix.ColorWhite(), matrix.ColorBlack(), FontJustifyLeft, FontBaselineTop,
+			matrix.Vec3{100, 20, 1}, true, false, face, 0, 0, nil, false,
+			func(g TextGlyph) { glyphs = append(glyphs, g) })
+		return glyphs
+	}
+	base := cache.fontFaces[string(glyphTestFace)]
+	if got := draw(face); len(got) != 1 || got[0].Mesh != base.cachedOrthoLetters['a'].mesh ||
+		got[0].Material.Textures[0] != base.texture {
+		t.Fatal("missing style did not draw with the family's mesh and atlas")
+	}
+	if got := draw("Missing"); len(got) != 0 {
+		t.Fatalf("drew %d glyphs with no usable font", len(got))
+	}
+}
+
 // TestFontCacheLookupsAllocationFree guards that the face lookups layout
 // makes on every pass, and measuring wrapped text, allocate nothing once
 // the faces are loaded.
@@ -83,6 +147,7 @@ func TestFontCacheLookupsAllocationFree(t *testing.T) {
 			cache.CSSFace("Styled")
 		},
 		"requireFace":    func() { cache.requireFace("Styled.css") },
+		"fallback":       func() { cache.requireFace("Plain-Bold") },
 		"CSSLineMetrics": func() { cache.CSSLineMetrics("Styled", 14, 20) },
 		"MeasureWrappedString": func() {
 			cache.MeasureWrappedString("Plain", "ab ab ab ab-ab\nab", 14, 30, 0, 0.5, true)
