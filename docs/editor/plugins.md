@@ -175,7 +175,7 @@ Each local native plugin lives in its own folder under the **plugins** directory
 * `plugin.go` – the Go entry point that implements the `editor_plugin.EditorPlugin` interface.
 * `go.mod` – the module declaration.
 
-**Create plugin project** generates these files and a local `go.work` that connects the plugin to the editor's Go module. The generated `.gitignore` excludes `go.work` and `go.work.sum` because the editor path is specific to your machine.
+Click on the gorilla icon in the top left, then select **Create plugin project** to generate these files and a local `go.work` that connects the plugin to the editor's Go module. The generated `.gitignore` excludes `go.work` and `go.work.sum` because the editor path is specific to your machine.
 
 The remaining sections describe native Go plugins.
 
