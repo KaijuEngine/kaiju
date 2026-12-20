@@ -647,7 +647,7 @@ func formatToGpu(val string, device *GPUDevice) gpu_types.Format {
 		return device.PhysicalDevice.FindSupportedFormat(
 			depthFormatCandidates(), gpu_types.ImageTilingOptimal, gpu_types.FormatFeatureDepthStencilAttachmentBit)
 	} else if val == swapChainFormatKey {
-		return device.LogicalDevice.SwapChain.Images[0].Format
+		return device.LogicalDevice.SwapChain.attachmentFormat()
 	} else if res, ok := StringVkFormat[val]; ok {
 		var fmt gpu_types.Format
 		fmt.FromVulkan(res)

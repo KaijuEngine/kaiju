@@ -4,6 +4,7 @@ import (
 	"runtime"
 	"testing"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -47,5 +48,26 @@ func TestSwapChainPreTransform(t *testing.T) {
 	}
 	if got := swapChainPreTransform(c); got != want {
 		t.Fatalf("swap chain transform %v, want %v", got, want)
+	}
+}
+
+func TestMaterialFormatDuringWindowReplacement(t *testing.T) {
+	d := new(GPUDevice)
+	sc := &d.LogicalDevice.SwapChain
+	size := matrix.Vec2i{1812, 2176}
+	sc.Extent = size
+	sc.Images = []TextureId{{Format: gpu_types.FormatB8g8r8a8Unorm}}
+	old := sc.CopyAndReset()
+	old.Images[0] = TextureId{}
+	if sc.IsValid() || len(sc.Images) != 0 || sc.Extent != size {
+		t.Fatal("detached surface retained images or lost its dimensions")
+	}
+	desc := RenderPassAttachmentDescription{Format: swapChainFormatKey}
+	if got := desc.FormatToGpu(d); got != gpu_types.FormatB8g8r8a8Unorm {
+		t.Fatalf("material format during suspension = %v", got)
+	}
+	sc.Images = []TextureId{{Format: gpu_types.FormatR8g8b8a8Unorm}}
+	if got := desc.FormatToGpu(d); got != gpu_types.FormatR8g8b8a8Unorm {
+		t.Fatalf("stale format after resume = %v", got)
 	}
 }

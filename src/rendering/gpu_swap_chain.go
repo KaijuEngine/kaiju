@@ -20,6 +20,7 @@ import (
 type GPUSwapChain struct {
 	gpu_types.GpuHandle
 	Images                   []TextureId
+	lastFormat               gpu_types.Format
 	Extent                   matrix.Vec2i
 	Depth                    TextureId
 	Color                    TextureId
@@ -32,9 +33,21 @@ type GPUSwapChain struct {
 	renderFences             [maxFramesInFlight]gpu_types.Fence
 }
 
+// UI materials can load between Android's TERM_WINDOW and INIT_WINDOW.
+// Attachment creation needs the last drawable format and dimensions even
+// after the surface images themselves have been released.
+func (g *GPUSwapChain) attachmentFormat() gpu_types.Format {
+	if len(g.Images) > 0 {
+		return g.Images[0].Format
+	}
+	return g.lastFormat
+}
+
 func (g *GPUSwapChain) CopyAndReset() GPUSwapChain {
 	cpy := *g
 	*g = GPUSwapChain{
+		Extent:                cpy.Extent,
+		lastFormat:            cpy.attachmentFormat(),
 		clearColorOverride:    cpy.clearColorOverride,
 		hasClearColorOverride: cpy.hasClearColorOverride,
 		renderPass:            cpy.renderPass,

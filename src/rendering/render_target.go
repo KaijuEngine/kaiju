@@ -245,8 +245,8 @@ func newRenderTargetColorTexture(device *GPUDevice, options RenderTargetOptions,
 	format := options.ColorFormat
 	if format == gpu_types.FormatUndefined {
 		format = gpu_types.FormatR8g8b8a8Unorm
-		if len(device.LogicalDevice.SwapChain.Images) > 0 {
-			format = device.LogicalDevice.SwapChain.Images[0].Format
+		if f := device.LogicalDevice.SwapChain.attachmentFormat(); f != gpu_types.FormatUndefined {
+			format = f
 		}
 	}
 	tex := &Texture{

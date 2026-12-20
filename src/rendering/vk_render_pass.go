@@ -116,7 +116,7 @@ func (r *RenderPass) ExecuteSecondaryCommands() {
 
 func (r *RenderPass) SelectOutputAttachment(device *GPUDevice) *Texture {
 	sc := &device.LogicalDevice.SwapChain
-	targetFormat := sc.Images[0].Format
+	targetFormat := sc.attachmentFormat()
 	var fallback *Texture
 	for i := range r.construction.AttachmentDescriptions {
 		a := &r.construction.AttachmentDescriptions[i]
