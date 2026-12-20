@@ -20,6 +20,10 @@ The Stage Workspace consists of several integrated panels and tools that work to
 ## Stage View
 The Stage View is the heart of the Stage Workspace, displaying your scene in either 3D or 2D mode. You can toggle between camera modes using the dimension toggle button.
 
+Use **Create → Light** to place a light in Stage. Switch to the
+[Lighting workspace](lighting/index.md) to preview shadows, fog, reflections
+and camera effects from the same viewpoint.
+
 ### Camera Modes
 - **3D Mode**: Full 3D perspective view with turntable-style and fly camera controls
 - **2D Mode**: Orthographic X/Y view for 2D game development

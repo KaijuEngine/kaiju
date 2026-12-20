@@ -1,5 +1,10 @@
 # Lighting, atmosphere and camera
 
+For a walkthrough of the editor controls, start with the
+[Lighting workspace](../editor/lighting/index.md). For scripting and profiling,
+see [Preview and automate](#preview-and-automate) and
+[Lighting diagnostics](#lighting-diagnostics).
+
 Games can opt into [hardware ray tracing](ray_tracing.md) for shadows, ambient occlusion, reflections and one bounce of diffuse light at startup.
 
 Open **Lighting** in the editor with a stage loaded. The workspace shares the stage camera. Select **Shadows** to adjust the sun. Use a PBR surface and a directional light with **Casts Shadows** enabled. The first eligible light owns the maps. Changing the sun angles requires **Override stage sun**. It changes the light direction for the view without rewriting the stage entity.

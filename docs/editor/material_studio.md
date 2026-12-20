@@ -35,7 +35,7 @@ a metal reference surface and the selected lighting rig. **Compare** toggles
 the entire pass off. Click **Show effect** to restore it. Orbit the view to see how the effect responds to motion.
 
 Save the graph as a project `.material` and click **Add to Camera**. In
-[Lighting → Camera](../engine/lighting.md#full-screen-camera-passes), check
+[Lighting → Camera](lighting/camera.md#full-screen-camera-passes), check
 the scope, reorder the pass and adjust **Mix**. Save Lighting separately.
 To reuse a saved graph, choose **Camera Effect** in Lighting and click
 **Add**. The graph's numeric controls are compiled when saved. Editing the

@@ -15,6 +15,15 @@ nav:
   - Kaiju Editor:
     - Stage workspace:
       - Stage: editor/stage.md
+    - Lighting workspace:
+      - Overview: editor/lighting/index.md
+      - Profiles and overrides: editor/lighting/profiles.md
+      - Sky & AO: editor/lighting/sky_and_ao.md
+      - Shadows and sun: editor/lighting/shadows.md
+      - Air & fog: editor/lighting/air_and_fog.md
+      - Materials and reflections: editor/lighting/materials.md
+      - Camera and effects: editor/lighting/camera.md
+      - Rays (ray tracing): editor/lighting/rays.md
     - Content workspace:
       - Content workspace: editor/content/workspace.md
       - Reference viewer: editor/content/reference_viewer.md
