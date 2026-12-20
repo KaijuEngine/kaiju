@@ -31,17 +31,18 @@ func (w *UIWorkspace) initStudio() {
 	w.selected = []string{"panel"}
 	w.shell.stale = true
 	for id, fn := range map[string]func(){
-		"leftToggle":  func() { w.toggleDock(0) },
-		"rightToggle": func() { w.toggleDock(1) },
-		"back":        w.leaveComponent,
-		"blank":       func() { w.newDocument(kui.Blank) },
-		"preset":      w.cycleViewport,
-		"swap":        func() { w.size(w.input("height"), w.input("width")) },
-		"playMode":    w.togglePlay,
-		"codeMode":    func() { w.codeView(!w.shell.code) },
-		"designMode":  func() { w.codeView(false) },
-		"applyCode":   func() { w.codeView(false) },
-		"acceptText":  w.commitText, "cancelText": w.closeText,
+		"leftToggle":   func() { w.toggleDock(0) },
+		"rightToggle":  func() { w.toggleDock(1) },
+		"back":         w.leaveComponent,
+		"blank":        func() { w.newDocument(kui.Blank) },
+		"preset":       w.cycleViewport,
+		"swap":         func() { w.size(w.input("height"), w.input("width")) },
+		"playMode":     w.togglePlay,
+		"codeMode":     func() { w.codeView(!w.shell.code) },
+		"designMode":   func() { w.codeView(false) },
+		"applyCode":    func() { w.codeView(false) },
+		"dismissError": w.clearPreviewError,
+		"acceptText":   w.commitText, "cancelText": w.closeText,
 		"zen": w.zen,
 	} {
 		w.element(id).UI.AddEvent(ui.EventTypeClick, fn)
@@ -54,6 +55,7 @@ func (w *UIWorkspace) initStudio() {
 	}
 	w.element("quickText").UI.AddEvent(ui.EventTypeSubmit, w.commitText)
 	w.display("quickEdit", "none")
+	w.clearPreviewError()
 	w.display("back", "none")
 	w.docks()
 	w.initCanvas()
@@ -122,14 +124,12 @@ func (w *UIWorkspace) codeView(code bool) {
 		w.stopPlayback()
 	}
 	w.UiMan.Group.ClearFocus()
-	if !code && w.shell.code {
-		w.render()
-		if w.ready == nil {
-			return
-		}
-	}
+	preview := !code && w.shell.code
 	w.shell.code = code
 	w.docks()
+	if preview {
+		w.render()
+	}
 }
 func (w *UIWorkspace) toggleDock(i int) {
 	if w.shell.code {
@@ -292,7 +292,7 @@ func (w *UIWorkspace) applyVisual(edits []authoring.StudioEdit, selection []stri
 		c, err = s.Compile(w.project(), snap.Data)
 	}
 	if err != nil {
-		w.status(err.Error())
+		w.previewError(err.Error())
 		return false
 	}
 	if !audition {

@@ -10,7 +10,6 @@ import (
 	"golang.org/x/image/draw"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
-	"kaijuengine.com/engine/ui/kui"
 )
 
 // Use the saved screen and its component and stylesheet snapshot, independent
@@ -30,7 +29,7 @@ func (p *ContentPreviewer) cacheUIPreview(id string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	data, err := uiThumbnailData(project, screen)
+	data, err := automation.StudioSampleData(project, screen)
 	if err != nil {
 		return nil, err
 	}
@@ -89,39 +88,4 @@ func uiPreviewCurrent(project *authoring.Document, ids []string, cached time.Tim
 		}
 	}
 	return true
-}
-
-// Prefer authored defaults. For required inputs use the first saved Studio
-// sample if present, otherwise match Studio's scalar component placeholders.
-func uiThumbnailData(project *authoring.Document, screen *authoring.StudioDocument) (map[string]any, error) {
-	doc, err := kui.Parse(screen.Source())
-	if err != nil {
-		return nil, err
-	}
-	var data map[string]any
-	for _, prop := range doc.Props {
-		if prop.Default != nil {
-			continue
-		}
-		if data == nil {
-			suite, err := automation.LoadStudioSuite(project.Files, screen.ID())
-			if err == nil && len(suite.Scenarios) > 0 {
-				return suite.Scenarios[0].Data, nil
-			}
-			data = make(map[string]any)
-		}
-		switch prop.Type {
-		case "string":
-			data[prop.Name] = prop.Name
-		case "enum":
-			data[prop.Name] = prop.Values[0]
-		case "number", "integer":
-			data[prop.Name] = 0
-		case "bool":
-			data[prop.Name] = false
-		case "list":
-			data[prop.Name] = []any{}
-		}
-	}
-	return data, nil
 }

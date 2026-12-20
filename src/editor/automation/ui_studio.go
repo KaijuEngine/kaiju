@@ -210,6 +210,11 @@ func studioUI(b *batch, name string, a Args) (any, error) {
 				return nil, errors.New("UI data must be an object")
 			}
 			u.data = data
+		} else if name == "ui.preview" && u.data == nil {
+			u.data, err = StudioSampleData(b.doc, s)
+			if err != nil {
+				return nil, err
+			}
 		}
 		compiled, e := s.Compile(b.doc, u.data)
 		if e != nil {
@@ -341,6 +346,11 @@ func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 	}
 	if opts.Data != nil {
 		u.data = opts.Data
+	} else if opts.Path != "" {
+		u.data, err = StudioSampleData(project, u.doc)
+		if err != nil {
+			return empty, err
+		}
 	}
 	result, e := u.doc.Compile(project, u.data)
 	if e != nil {

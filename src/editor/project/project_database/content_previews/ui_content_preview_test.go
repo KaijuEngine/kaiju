@@ -34,7 +34,7 @@ func TestUIThumbnailInputs(t *testing.T) {
 	}
 	check := func(want string) {
 		t.Helper()
-		data, err := uiThumbnailData(project, screen)
+		data, err := automation.StudioSampleData(project, screen)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -46,7 +46,7 @@ func TestUIThumbnailInputs(t *testing.T) {
 	check("North 0")
 	suite := automation.StudioSuite{Scenarios: []automation.StudioScenario{{
 		Name: "Arrival", View: automation.StudioView{Width: 1280, Height: 720, DPR: 1},
-		Data: automation.Args{"platform": 9},
+		Data: automation.Args{"platform": 9, "station": "Override"},
 	}}}
 	if _, err := automation.SaveStudioSuite(&files, item.Id(), suite); err != nil {
 		t.Fatal(err)

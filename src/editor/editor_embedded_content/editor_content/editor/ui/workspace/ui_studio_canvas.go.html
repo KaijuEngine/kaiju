@@ -30,4 +30,10 @@
     <div class="cvBox" id="sliceSource"></div>
     {{range $i := count 4}}<div class="cvBox cvGuide" id="sliceLine{{$i}}"></div>{{end}}
     <div id="canvasReadout">Select an element</div>
+    <div id="previewError">
+        <div class="line"><span id="previewErrorTitle">Preview error</span><span class="grow"></span>
+            <button id="dismissError" title="Hide this message and keep the current preview">Dismiss</button>
+        </div>
+        <div id="previewErrorText">Preview details</div>
+    </div>
 </div>

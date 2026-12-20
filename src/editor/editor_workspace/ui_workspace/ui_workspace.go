@@ -151,6 +151,17 @@ func (w *UIWorkspace) input(id string) string {
 	return strings.TrimSpace(w.element(id).UI.ToInput().Text())
 }
 func (w *UIWorkspace) status(msg string) { w.element("status").InnerLabel().SetText(msg) }
+
+func (w *UIWorkspace) previewError(msg string) {
+	w.status(msg)
+	w.label("previewErrorText", msg)
+	w.element("previewError").UI.Show()
+}
+
+func (w *UIWorkspace) clearPreviewError() {
+	w.element("previewError").UI.Hide()
+}
+
 func (w *UIWorkspace) Open() {
 	w.CommonOpen()
 	if w.draft == nil && w.source.Text() == starter {
@@ -192,7 +203,8 @@ func (w *UIWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
 	if s := w.draft; s != nil && (s.ID() == c.From || len(c.Affected) > 0) {
 		if err := s.Clone().Check(w.project()); err != nil {
 			w.stop()
-			w.status(err.Error())
+			w.shell.stale = true
+			w.previewError(err.Error())
 		}
 	}
 }
@@ -213,7 +225,12 @@ func (w *UIWorkspace) replace(s *authoring.StudioDocument) {
 		return
 	}
 	apply := func() {
-		w.activate(s, "{}", nil)
+		sample, err := w.openSample(s)
+		if err != nil {
+			w.previewError(err.Error())
+			return
+		}
+		w.activate(s, sample, nil)
 	}
 	if !w.unsaved() {
 		apply()
@@ -272,7 +289,9 @@ func (w *UIWorkspace) newDocument(source string) {
 func (w *UIWorkspace) load(key string) {
 	s, err := authoring.OpenStudio(w.project(), key)
 	if err != nil {
-		w.status(err.Error())
+		// A pending starter frame must not erase the open error.
+		w.stop()
+		w.previewError("Could not open " + key + ". " + err.Error())
 		return
 	}
 	w.replace(s)
@@ -355,7 +374,7 @@ func (w *UIWorkspace) syncSource() (*kui.Result, error) {
 func (w *UIWorkspace) save() {
 	_, err := w.syncSource()
 	if err != nil {
-		w.status(err.Error())
+		w.previewError(err.Error())
 		return
 	}
 	s := w.draft
@@ -423,7 +442,7 @@ func (w *UIWorkspace) render() {
 	compiled, err := w.syncSource()
 	if err != nil {
 		w.shell.stale = true
-		w.status("Preview out of date. " + err.Error())
+		w.previewError(err.Error())
 		return
 	}
 	w.launchPreview(compiled, false)
@@ -437,7 +456,7 @@ func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 	dpr, e3 := strconv.ParseFloat(w.input("dpr"), 64)
 	seconds, e4 := strconv.ParseFloat(w.input("seconds"), 64)
 	if errors.Join(e1, e2, e3, e4) != nil {
-		w.status("Enter numeric dimensions, scale and time.")
+		w.previewError("Enter numeric dimensions, scale and time.")
 		return
 	}
 	root := w.ed.ProjectFileSystem().Root.Name()
@@ -460,7 +479,7 @@ func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 		if meta, ok := result.Data.(automation.Args); ok {
 			out.metrics, _ = meta["metrics"].(map[string]any)
 			if issues, ok := meta["diagnostics"].([]any); ok && len(issues) > 0 {
-				out.diagnostic = fmt.Sprintf("    %d style issue(s)    %v", len(issues), issues[0])
+				out.diagnostic = fmt.Sprintf("Style issues (%d)    %v", len(issues), issues[0])
 			}
 		}
 		ch <- out
@@ -504,6 +523,7 @@ func (w *UIWorkspace) present(pixels []byte, width, height int) error {
 	uvH := float32(height) / float32(th)
 	view.UI.ShaderData().UVs = matrix.Vec4{0, 1 - uvH, float32(width) / float32(tw), uvH}
 	w.texture = key
+	w.clearPreviewError()
 	return nil
 }
 func (w *UIWorkspace) Update(dt float64) {
@@ -519,15 +539,15 @@ func (w *UIWorkspace) Update(dt float64) {
 	case f := <-w.ready:
 		w.stop()
 		if f.err != nil {
-			w.status("Preview out of date. " + f.err.Error())
+			w.previewError(f.err.Error())
 			return
 		}
 		if err := w.draft.Check(w.project()); err != nil {
-			w.status(err.Error())
+			w.previewError(err.Error())
 			return
 		}
 		if err := w.present(f.pixels.Pix, f.pixels.Rect.Dx(), f.pixels.Rect.Dy()); err != nil {
-			w.status(err.Error())
+			w.previewError(err.Error())
 			return
 		}
 		w.viewport = [2]int{f.width, f.height}
@@ -537,11 +557,15 @@ func (w *UIWorkspace) Update(dt float64) {
 		w.frameCanvas()
 		w.scenarioTarget()
 		w.refreshDesign()
+		if f.diagnostic != "" {
+			w.previewError(f.diagnostic)
+			return
+		}
 		if f.audition {
 			w.status("Preview only. Apply to keep or move away to restore.")
 			return
 		}
-		w.status(fmt.Sprintf("Vulkan    %d x %d    %s", f.width, f.height, w.draft.Revision()[:10]) + f.diagnostic)
+		w.status(fmt.Sprintf("Vulkan    %d x %d    %s", f.width, f.height, w.draft.Revision()[:10]))
 	default:
 	}
 }

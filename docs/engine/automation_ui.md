@@ -36,6 +36,8 @@ return report
 
 Each script starts with a fresh Lua VM. A successful preview or save keeps the latest native draft, history and sample data in the persistent session. A one-shot CLI process loses them on exit. Call `u.resume()` in a later script to clone the snapshot for editing. If a post-commit capture fails, inspect `ui.context` before retrying.
 
+When no data is set, `ui.preview{}` and captures of a saved screen by path use [Studio's sample values](../editor/ui.md#editing-and-recovery) for required properties. Explicit data replaces the whole sample. Use `ui.validate` with your game's inputs to check for missing required values.
+
 ## Edit unsaved work
 
 In the editor, open UI Studio. With an attached session, start the script above with `local d = u.current()` instead of `u.open`, and use keys from the active document. Keep the artist's sample data for an apply. You can audition other data with the capture request. After reviewing the preview, run a separate script.

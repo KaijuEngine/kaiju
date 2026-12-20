@@ -31,6 +31,16 @@
     height: 21px; background-color: var(--header); color: var(--text);
     border-radius: var(--radius); font-size: 12px; white-space: nowrap; pointer-events: none;
 }
+#previewError {
+    position: absolute; z-index: 30; left: 4%; width: 92%; top: 24px;
+    background-color: var(--panel); border: 1px solid var(--red);
+    border-radius: var(--radius); padding: 8px 12px;
+}
+#previewErrorTitle { color: var(--text); font-weight: bold; }
+#previewErrorText {
+    width: 100%; max-height: 112px; overflow-y: auto; padding: 4px 0;
+    color: var(--text); user-select: text; overflow-wrap: anywhere;
+}
 @media (max-width: 1050px) {
     #studio #canvasTools button { font-size: 11px; padding: 0 3px; }
     #canvasTools { gap: 1px; }

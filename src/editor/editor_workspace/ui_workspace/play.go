@@ -52,7 +52,7 @@ func (w *UIWorkspace) togglePlay() {
 	if w.play.cancel == nil {
 		compiled, err := w.syncSource()
 		if err != nil {
-			w.status(err.Error())
+			w.previewError(err.Error())
 			return
 		}
 		root := w.project().Files.Root.Name()
@@ -172,14 +172,14 @@ func (w *UIWorkspace) updatePlayback(dt float64) {
 		if f.Err != nil {
 			w.stopPlayback()
 			w.shell.stale = true
-			w.status("Play stopped. " + f.Err.Error())
+			w.previewError("Play stopped. " + f.Err.Error())
 			return
 		}
 		if f.Changed {
 			p.pixels = f.Pixels
 			if err := w.present(f.Pixels, f.Width, f.Height); err != nil {
 				w.stopPlayback()
-				w.status(err.Error())
+				w.previewError(err.Error())
 				return
 			}
 		}

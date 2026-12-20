@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
 	"kaijuengine.com/engine/ui/kui"
 )
 
@@ -36,6 +37,17 @@ func (w *UIWorkspace) activate(s *authoring.StudioDocument, sample string, keys 
 	w.render()
 }
 
+// Generate once on open. Editing, undo and returning from a component must
+// retain the artist's exact JSON, even if it is intentionally empty.
+func (w *UIWorkspace) openSample(s *authoring.StudioDocument) (string, error) {
+	data, err := automation.StudioSampleData(w.project(), s)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.MarshalIndent(data, "", "  ")
+	return string(raw), err
+}
+
 func (w *UIWorkspace) restoreDocument(s *authoring.StudioDocument, sample string, keys []string) {
 	w.stop()
 	w.closeText()
@@ -46,6 +58,8 @@ func (w *UIWorkspace) restoreDocument(s *authoring.StudioDocument, sample string
 	w.resetScenarios()
 	w.designDocChanged()
 	w.metrics, w.nodes = nil, nil
+	w.texture = ""
+	w.clearPreviewError()
 	w.canvas.png = nil
 	w.canvas.occurrence = ""
 	w.frameCanvas()
@@ -89,7 +103,7 @@ func (w *UIWorkspace) enterComponent(id string) {
 		w.status(err.Error())
 		return
 	}
-	sample := "{}"
+	var sample string
 	selected, instance := w.canvasPath(), ""
 	for _, node := range w.nodes {
 		if node.Source != "" || instance != "" && node.Path != selected {
@@ -116,6 +130,12 @@ func (w *UIWorkspace) enterComponent(id string) {
 			return
 		}
 		sample = string(raw)
+	} else {
+		sample, err = w.openSample(doc)
+		if err != nil {
+			w.previewError(err.Error())
+			return
+		}
 	}
 	if _, err = parent.Resolve(id); err != nil {
 		w.load(id)

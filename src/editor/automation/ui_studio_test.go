@@ -29,6 +29,19 @@ func TestUIStudioLayerSession(t *testing.T) {
     assert(ui.undo{revision=updated.revision}.revision==d.revision)`)
 }
 
+func TestUIStudioPreviewSamples(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, studioCreate+`ui.preview{}`)
+	run(t, h, `local u=kaiju.ui; u.resume(); assert(u.validate().valid)`)
+	for _, call := range []string{`ui.validate{}`, `ui.preview{data={other="explicit"}}`} {
+		raw, _ := json.Marshal(Args{"script": studioCreate + call})
+		if _, err := h(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), "missing property") {
+			t.Fatalf("%s should require the missing input, got %v", call, err)
+		}
+	}
+}
+
 func TestUIStudioSession(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{}).Handler()

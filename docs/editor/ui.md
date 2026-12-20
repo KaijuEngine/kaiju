@@ -36,7 +36,11 @@ To check a HUD over gameplay, import a screenshot as a project texture and Alt-c
 
 ## Editing and recovery
 
-Source and sample data can be incomplete while typing. Render or Save checks both, displays errors in the footer, and retains the previous image when an edit fails. Use text undo for unsubmitted typing. The toolbar history covers up to 64 document transactions, including edits accepted from automation. Switching workspaces keeps the document in memory. Save before closing the editor.
+When you open a screen, Studio fills **Source → Sample data (JSON)** for required properties. Fields with defaults stay out of the JSON so edits to their defaults take effect immediately on render. A required field uses its value from the first pinned scenario when available. Otherwise Studio uses example text, zero, true, the first enum option or a project texture. It infers object fields and a single list row from the screen's bindings. Opening a rendered component uses that instance's data.
+
+Edit the JSON to try different values or supply data Studio couldn't infer. Choose **Apply and preview**. Studio keeps your edits through subsequent renders. Generated examples are local to the editor. Games still need to supply all required properties.
+
+Source and sample data can be incomplete while typing. Render or Save checks both. A failed preview shows the error on the canvas and in the footer, keeping the last successful image for that document. **Dismiss** hides the message. A successful render clears it automatically. Use text undo for unsubmitted typing. The toolbar history covers up to 64 document transactions, including edits accepted from automation. Switching workspaces keeps the document in memory. Save before closing the editor.
 
 Source files, linked components, CSS and referenced textures are checked for external changes. If a conflict occurs, copy any unsaved source you want to keep, reopen the latest asset and reapply your changes. Studio won't overwrite a file that changed on disk.
 

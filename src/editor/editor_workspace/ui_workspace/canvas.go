@@ -425,7 +425,7 @@ func (w *UIWorkspace) canvasPlace(id string, r canvasRect, show bool) {
 func (w *UIWorkspace) paintCanvas() {
 	c := &w.canvas
 	view := c.screen(canvasRect{size: c.viewport})
-	w.canvasPlace("frame", view, true)
+	w.canvasPlace("frame", view, w.texture != "")
 	w.label("canvasZoom", fmt.Sprintf("%.0f%%", 100*c.scale/c.dpi))
 	w.canvasPlace("viewportGrip", c.grip(), !w.playing)
 	w.drawRulers()
