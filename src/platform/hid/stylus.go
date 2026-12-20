@@ -21,12 +21,17 @@ const (
 )
 
 type Stylus struct {
-	X           float32
-	Y           float32
-	SX          float32
-	SY          float32
-	Pressure    float32
-	Distance    float32
+	X        float32
+	Y        float32
+	SX       float32
+	SY       float32
+	Pressure float32
+	Distance float32
+	// Eraser and PrimaryButton describe the tool and barrel button at
+	// contact start. Both stay latched through the release frame.
+	Eraser, PrimaryButton bool
+	// Cancelled signals lost capture for one update without a release.
+	Cancelled   bool
 	actionState StylusActionState
 }
 
@@ -69,13 +74,23 @@ func (s *Stylus) Set(x, y, pressure, distance, windowHeight float32) {
 	s.Distance = distance
 }
 
+// Cancel retires the tip without generating a click at its last position.
+func (s *Stylus) Cancel() {
+	s.Cancelled = s.Cancelled || s.Held() || s.Pressed()
+	s.actionState = StylusActionNone
+	s.Eraser, s.PrimaryButton = false, false
+	s.Pressure, s.Distance = 0, 0
+}
+
 func (s *Stylus) EndUpdate() {
+	s.Cancelled = false
 	switch s.actionState {
 	case StylusActionDown:
 		fallthrough
 	case StylusActionMove:
 		s.actionState = StylusActionHeld
 	case StylusActionUp:
+		s.Eraser, s.PrimaryButton = false, false
 		s.actionState = StylusActionNone
 	case StylusActionHoverEnter:
 		fallthrough

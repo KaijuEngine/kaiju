@@ -47,6 +47,7 @@ func (w *Window) createWindow(_ string, _, _ int, platformState any) {
 	windowLookup.Store(w.lookupId, w)
 	C.window_main(w.handle, C.uint64_t(w.lookupId))
 	w.instance = unsafe.Pointer(C.pull_android_window(w.handle))
+	w.updateAndroidScale()
 	klib.OpenWebsiteAndroidFunc = w.openWebsite
 }
 
@@ -64,6 +65,7 @@ func (w *Window) pollGamepad() {
 func (w *Window) pollEvents() {
 	defer tracing.NewRegion("Window.pollEvents").End()
 	C.window_poll(w.handle)
+	w.androidMotion.flush(w)
 }
 
 func (w *Window) poll() {

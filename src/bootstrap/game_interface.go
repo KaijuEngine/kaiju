@@ -42,8 +42,8 @@ type WindowGeometryProvider interface {
 	WindowGeometry() (width, height, x, y int)
 }
 
-// WindowScalingProvider opts into logical initial dimensions and desktop UI
-// scaling on supported platforms. Positions and Window.SetSize remain pixels.
+// WindowScalingProvider opts into desktop window scaling and Android
+// density-aware UI. Positions, input and Window.SetSize remain in pixels.
 type WindowScalingProvider interface {
 	AutomaticWindowScaling() bool
 }

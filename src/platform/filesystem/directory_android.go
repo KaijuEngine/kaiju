@@ -8,11 +8,15 @@
 
 package filesystem
 
+// #include <android_native_app_glue.h>
+import "C"
+
 import (
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"unsafe"
 
 	"kaijuengine.com/klib"
 )
@@ -32,14 +36,24 @@ func imageDirectory() (string, error) {
 	return filepath.Join(userFolder, "Pictures"), nil
 }
 
+var internalDataPath string
+
+// InitializePlatform copies NativeActivity's app-private directory before
+// logging starts. No native handle is retained after initialization.
+func InitializePlatform(state any) {
+	internalDataPath = ""
+	ptr, _ := state.(unsafe.Pointer)
+	app := (*C.struct_android_app)(ptr)
+	if app != nil && app.activity != nil && app.activity.internalDataPath != nil {
+		internalDataPath = C.GoString(app.activity.internalDataPath)
+	}
+}
+
 func gameDirectory() (string, error) {
-	klib.NotYetImplemented(318)
-	return "", errors.New("not yet implemented")
-	//appdata, err := os.UserConfigDir()
-	//if err != nil {
-	//	return "", err
-	//}
-	//return filepath.Join(appdata, "../Local", build.CompanyDirName, build.Title.String()), nil
+	if internalDataPath == "" {
+		return "", errors.New("Android app data directory unavailable")
+	}
+	return internalDataPath, nil
 }
 
 func openFileInTextEditor(path string) *exec.Cmd {

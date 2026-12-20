@@ -36,19 +36,22 @@ var (
 )
 
 type Window struct {
-	cssCursors               map[string]uintptr
-	lookupId                 uint64
-	nativeSurfaceRevision    uint64
-	handle                   unsafe.Pointer
-	instance                 unsafe.Pointer
-	Mouse                    hid.Mouse
-	Keyboard                 hid.Keyboard
-	Touch                    hid.Touch
-	Stylus                   hid.Stylus
-	Gamepad                  hid.Gamepad
-	Cursor                   hid.Cursor
-	GpuHost                  rendering.GPUApplication
-	GpuInstance              *rendering.GPUApplicationInstance
+	cssCursors            map[string]uintptr
+	lookupId              uint64
+	nativeSurfaceRevision uint64
+	handle                unsafe.Pointer
+	instance              unsafe.Pointer
+	Mouse                 hid.Mouse
+	Keyboard              hid.Keyboard
+	Touch                 hid.Touch
+	Stylus                hid.Stylus
+	Gamepad               hid.Gamepad
+	Cursor                hid.Cursor
+	GpuHost               rendering.GPUApplication
+	GpuInstance           *rendering.GPUApplicationInstance
+	// OnSaveState runs synchronously before Android acknowledges a save-state request.
+	OnSaveState              events.Event
+	androidMotion            androidMotion
 	OnResize                 events.Event
 	OnDisplayScaleChanged    events.Event
 	OnMove                   events.Event
@@ -150,7 +153,7 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		title:      windowName,
 		windowSync: make(chan struct{}),
 
-		automaticScaling: options.AutomaticScaling && (runtime.GOOS == "linux" || runtime.GOOS == "windows"),
+		automaticScaling: options.AutomaticScaling && (runtime.GOOS == "android" || runtime.GOOS == "linux" || runtime.GOOS == "windows"),
 		hidden:           options.Hidden,
 		rawMouseEnabled:  true,
 	}

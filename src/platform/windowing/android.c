@@ -84,97 +84,10 @@ static inline bool local_wait_for_window_init(struct android_app* state) {
 	return true;
 }
 
-static void local_set_touch(AInputEvent* event, SharedMem* sm) {
-	//for (int i = 0; i < count; i++) {
-	//	touch_set_pressure(touch, i, AMotionEvent_getPressure(event, i));
-	//	touch_set_position(touch, i, AMotionEvent_getX(event, i),
-	//		AMotionEvent_getY(event, i),
-	//		(float)win->width, (float)win->height);
-	//	//AMotionEvent_getRawX(event, i),
-	//	//AMotionEvent_getRawY(event, i));
-	//}
-	int32_t action = AMotionEvent_getAction(event);
-	int32_t actionType = action & AMOTION_EVENT_ACTION_MASK;
-	//int32_t pointerIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-	if (actionType == AMOTION_EVENT_ACTION_CANCEL) {
-		shared_mem_add_event(sm, (WindowEvent) {
-			.type = WINDOW_EVENT_TYPE_TOUCH_STATE,
-			.touchState = {
-				.index = 0,
-				.actionState = TOUCH_ACTION_STATE_TYPE_CANCEL,
-			}
-		});
-	} else {
-		float w = (float)sm->windowWidth;
-		float h = (float)sm->windowHeight;
-		int apc = (int)AMotionEvent_getPointerCount(event);
-		int count = apc < MAX_TOUCH_POINTERS_AVAILABLE ? apc : MAX_TOUCH_POINTERS_AVAILABLE;
-		if (actionType == AMOTION_EVENT_ACTION_UP && count == 1) {
-			float x = AMotionEvent_getX(event, 0);
-			float y = AMotionEvent_getY(event, 0);
-			shared_mem_add_event(sm, (WindowEvent) {
-				.type = WINDOW_EVENT_TYPE_TOUCH_STATE,
-				.touchState = {
-					.index = 0,
-					.x = x,
-					.y = y,
-					.pressure = 0,
-					.actionState = TOUCH_ACTION_STATE_TYPE_UP,
-				}
-			});
-		} else {
-			for (int i = 0; i < count; i++) {
-				shared_mem_add_event(sm, (WindowEvent) {
-					.type = WINDOW_EVENT_TYPE_TOUCH_STATE,
-					.touchState = {
-						.index = i,
-						.x = AMotionEvent_getX(event, i),
-						.y = AMotionEvent_getY(event, i),
-						.pressure = AMotionEvent_getPressure(event, i),
-						.actionState = TOUCH_ACTION_STATE_TYPE_MOVE,
-					}
-				});
-			}
-		}
-	}
-}
-
-static void local_set_stylus(AInputEvent* event, SharedMem* sm) {
-	StylusActionStateType s = STYLUS_ACTION_STATE_TYPE_NONE;
-	switch (AMotionEvent_getAction(event)) {
-		// case AMOTION_EVENT_ACTION_IDLE:
-		// 	s = STYLUS_ACTION_STATE_TYPE_NONE;
-		// 	break;
-		case AMOTION_EVENT_ACTION_HOVER_ENTER:
-			s = STYLUS_ACTION_STATE_TYPE_HOVER_ENTER;
-			break;
-		case AMOTION_EVENT_ACTION_HOVER_MOVE:
-			s = STYLUS_ACTION_STATE_TYPE_HOVER_MOVE;
-			break;
-		case AMOTION_EVENT_ACTION_HOVER_EXIT:
-			s = STYLUS_ACTION_STATE_TYPE_HOVER_EXIT;
-			break;
-		case AMOTION_EVENT_ACTION_DOWN:
-			s = STYLUS_ACTION_STATE_TYPE_DOWN;
-			break;
-		case AMOTION_EVENT_ACTION_MOVE:
-			s = STYLUS_ACTION_STATE_TYPE_MOVE;
-			break;
-		case AMOTION_EVENT_ACTION_UP:
-			s = STYLUS_ACTION_STATE_TYPE_UP;
-			break;
-	}
-	shared_mem_add_event(sm, (WindowEvent) {
-		.type = WINDOW_EVENT_TYPE_STYLUS_STATE,
-		.stylusState = {
-			.x = AMotionEvent_getX(event, 0),
-			.y = AMotionEvent_getY(event, 0),
-			.pressure = AMotionEvent_getPressure(event, 0),
-			.distance = AMotionEvent_getAxisValue(event, AMOTION_EVENT_AXIS_DISTANCE, 0),
-			.actionState = s,
-		}
-	});
-}
+// Go copies pointer IDs, tool types and coordinates before the NDK
+// releases the event. Only the window lookup key crosses the boundary.
+extern int32_t goAndroidMotion(uint64_t window, AInputEvent* event);
+extern void goAndroidCommand(uint64_t window, int32_t cmd);
 
 static void local_set_mouse(AInputEvent* event, SharedMem* sm) {
 	double x = AMotionEvent_getRawX(event, 0);
@@ -223,35 +136,13 @@ static int32_t local_input_handle(struct android_app* app, AInputEvent* event) {
 	SharedMem* sm = local_shared_memory(app);
 	int32_t evtType = AInputEvent_getType(event);
 	if (evtType == AINPUT_EVENT_TYPE_MOTION) {
-		int32_t action = AMotionEvent_getAction(event);
-		int idx = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
-		int32_t toolType = AMotionEvent_getToolType(event, idx);
-		switch (toolType) {
-			case AMOTION_EVENT_TOOL_TYPE_FINGER:
-			{
-				//if (action >= ANDROID_MOUSE_EVENT_BEGIN
-				//	|| (eng->host->window->mouse.button_held(MouseButton::LEFT)
-				//		&& action != AMOTION_EVENT_ACTION_UP)) {
-				//	goto android_input_mouse_tool_type_switch;
-				//} else {
-					local_set_touch(event, sm);
-					return 1;
-				//}
-			}
-			case AMOTION_EVENT_TOOL_TYPE_STYLUS:
-			{
-				local_set_stylus(event, sm);
-				// TODO:  Do any stylus event processing
-				return 1;
-			}
-			case AMOTION_EVENT_TOOL_TYPE_MOUSE:
-			android_input_mouse_tool_type_switch:
-			{
-				local_set_mouse(event, sm);
-				// TODO:  Do any mouse event processing
-				return 1;
-			}
+		if (!sm || !sm->goWindow) return 0;
+		if (AMotionEvent_getPointerCount(event) > 0 &&
+				AMotionEvent_getToolType(event, 0) == AMOTION_EVENT_TOOL_TYPE_MOUSE) {
+			local_set_mouse(event, sm);
+			return 1;
 		}
+		return goAndroidMotion((uint64_t)sm->goWindow, event);
 	} else if (evtType == AINPUT_EVENT_TYPE_KEY) {
 		//int32_t action = AKeyEvent_getAction(event);
 		//int32_t keyCode = AKeyEvent_getKeyCode(event);
@@ -298,12 +189,8 @@ static void local_send_surface(struct android_app* app, SharedMem* sm, ANativeWi
 
 static void local_handle_cmd(struct android_app* app, int32_t cmd) {
 	SharedMem* sm = local_shared_memory(app);
+	if (sm && sm->goWindow) goAndroidCommand((uint64_t)sm->goWindow, cmd);
 	switch (cmd) {
-		case APP_CMD_SAVE_STATE:
-			log_info("Application save state requested");
-			// TODO:  Save the state of the game
-			//app->savedState
-			break;
 		case APP_CMD_INIT_WINDOW:
 		{
 			log_info("Window initialize requested");
