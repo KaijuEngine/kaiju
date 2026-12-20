@@ -128,6 +128,10 @@ func testGPUPickingSprites(host *engine.Host) {
 		}, false); err != nil {
 			gpuPickingIntegrationFail("load sprite binding", err)
 		}
+		if e == front {
+			// No opaque pixels in the foreground can supply an outline.
+			entry.SetFieldByName("Color", matrix.Color{1, 1, 1, .4})
+		}
 		data_binding_renderer.Attached(entry, wh, manager, e)
 	}
 	entry := front.DataBindings()[0]
@@ -137,13 +141,26 @@ func testGPUPickingSprites(host *engine.Host) {
 		host.RunAfterFrames(frame, f)
 		frame += 4
 	}
+	checkOutline := func(name string, visible bool) int {
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			gpuPickingIntegrationFail(name, err)
+		}
+		pixels := countOutlinePixels(img, img.Bounds())
+		if visible && pixels < 100 || !visible && pixels != 0 {
+			gpuPickingIntegrationFail(name, fmt.Errorf("got %d outline pixels, want visible=%t", pixels, visible))
+		}
+		return pixels
+	}
 	click := func(name string, want *editor_stage_manager.StageEntity) {
 		then(func() { win.Mouse.SetDown(hid.MouseButtonLeft) })
 		then(func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 		then(func() {
 			assertSelectionOrder(manager, []*editor_stage_manager.StageEntity{want}, name)
+			checkOutline(name, true)
 			manager.ClearSelection()
 		})
+		then(func() { checkOutline(name+" deselected", false) })
 	}
 	click("overlap", front)
 	then(front.Deactivate)
@@ -160,7 +177,33 @@ func testGPUPickingSprites(host *engine.Host) {
 		data_binding_renderer.ReloadSprites(host, manager, assets.TextureSquare)
 	})
 	click("move and reload", front)
+	then(func() { manager.SelectEntity(front) })
+	then(func() { data_binding_renderer.ReloadSprites(host, manager, assets.TextureSquare) })
+	then(func() { checkOutline("reload while selected", true) })
+	// An opaque sprite over the selected background must not add an inner
+	// outline around itself. Compare the same selection with it hidden.
+	then(func() {
+		entry.SetFieldByName("Height", float32(1))
+		entry.SetFieldByName("Color", matrix.ColorWhite())
+		data_binding_renderer.Updated(entry, wh, front)
+		manager.ClearSelection()
+		manager.SelectEntity(back)
+	})
+	var covered int
+	then(func() {
+		covered = checkOutline("covered background", true)
+		front.Deactivate()
+	})
+	then(func() {
+		if uncovered := checkOutline("uncovered background", true); uncovered != covered {
+			gpuPickingIntegrationFail("foreground changed background outline", fmt.Errorf("%d vs %d pixels", covered, uncovered))
+		}
+		front.Activate()
+		manager.ClearSelection()
+		manager.SelectEntity(front)
+	})
 	then(func() { data_binding_renderer.Detatched(entry, wh, manager, front) })
+	then(func() { checkOutline("detach while selected", false) })
 	click("detach", back)
 	then(func() {
 		ed.cleanup()

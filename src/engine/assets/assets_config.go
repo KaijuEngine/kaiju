@@ -62,6 +62,7 @@ const (
 	MaterialDefinitionEdFrustumWire   = "ed_frustum_wire.material"
 	MaterialDefinitionWorldMarker     = "world_marker.material"
 	MaterialDefinitionEditorPicking   = "editor_pick.material"
+	MaterialDefinitionSpriteSelection = "editor_sprite_selection.material"
 	MaterialDefinitionSkinnedPicking  = "editor_pick_skinned.material"
 	MaterialDefinitionMarkerPick      = "world_marker_pick.material"
 )

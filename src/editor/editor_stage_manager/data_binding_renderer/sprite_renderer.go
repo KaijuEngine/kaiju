@@ -13,17 +13,20 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
 type spritePreview struct {
-	manager *editor_stage_manager.StageManager
-	cfg     engine_entity_data_sprite.SpriteEntityData
-	ctrl    *engine_entity_data_sprite.SpriteController
-	surface rendering.DrawInstance
+	manager   *editor_stage_manager.StageManager
+	cfg       engine_entity_data_sprite.SpriteEntityData
+	ctrl      *engine_entity_data_sprite.SpriteController
+	surface   rendering.DrawInstance
+	outlineID events.Id
 }
 
 type spriteRenderer struct {
@@ -101,6 +104,7 @@ func (p *spritePreview) clear(host *engine.Host, e *editor_stage_manager.StageEn
 
 func (p *spritePreview) setSurface(e *editor_stage_manager.StageEntity, surface rendering.DrawInstance) {
 	if p.surface != nil {
+		e.OnSelectionOutline.Remove(p.outlineID)
 		e.RemoveNamedData("ShaderData", p.surface)
 	}
 	p.surface = surface
@@ -115,6 +119,8 @@ func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.Stage
 	}
 	p.ctrl.OnDrawingAdded.Add(func(sprite rendering.Drawing) {
 		p.setSurface(e, sprite.ShaderData)
+		p.outlineID = e.OnSelectionOutline.Add(spriteOutline(host, sprite))
+		p.manager.RefreshSelectionOutline(e)
 		material, err := host.MaterialCache().Material(assets.MaterialDefinitionEditorPicking)
 		if err != nil {
 			slog.Warn("failed to load sprite picking material", "error", err)
@@ -128,6 +134,36 @@ func (p *spritePreview) rebuild(host *engine.Host, e *editor_stage_manager.Stage
 			host.Drawings.AddDrawing(draw)
 		}
 	})
+}
+
+// Outline the full pickable sprite, including transparent areas. The mask
+// skips depth testing so foreground objects don't cut holes in the outline.
+func spriteOutline(host *engine.Host, sprite rendering.Drawing) func(uint32) {
+	var mask *shader_data_registry.ShaderDataEditorPicking
+	return func(flags uint32) {
+		if flags == 0 {
+			if mask != nil {
+				mask.Deactivate()
+			}
+			return
+		}
+		if mask == nil {
+			mat, err := host.MaterialCache().Material(assets.MaterialDefinitionSpriteSelection)
+			if err != nil {
+				slog.Warn("failed to load sprite selection material", "error", err)
+				return
+			}
+			mask = shader_data_registry.Create("editor_pick").(*shader_data_registry.ShaderDataEditorPicking)
+			rendering.LinkDrawInstanceLifecycle(sprite.ShaderData, mask)
+			host.Drawings.AddDrawing(rendering.Drawing{
+				Material: mat, Mesh: sprite.Mesh, ShaderData: mask, Transform: sprite.Transform,
+				ViewCuller: sprite.ViewCuller, Layer: rendering.RenderLayerEditor,
+			})
+		}
+		mask.PickID = flags
+		mask.MarkDataChanged()
+		mask.Activate()
+	}
 }
 
 // ReloadSprites rebuilds all Stage sprite previews referencing the given texture

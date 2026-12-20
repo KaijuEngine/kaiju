@@ -17,6 +17,7 @@ import (
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/stages"
+	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
@@ -29,6 +30,10 @@ type StageEntity struct {
 	pendingBindings []stages.EntityDataBinding
 	isDeleted       bool
 	isLocked        bool
+
+	// Component previews share the mesh's selection flags, including the
+	// group of a selected ancestor. Zero turns the outline off.
+	OnSelectionOutline events.EventWithArg[uint32]
 }
 
 func EntityToStageEntity(e *engine.Entity) *StageEntity {

@@ -319,12 +319,13 @@ func (m *StageManager) RefreshSelectionOutline(e *StageEntity) {
 }
 
 func (m *StageManager) setOutlineGroup(e *StageEntity, group uint32) {
+	flags := uint32(0)
+	if group != 0 {
+		flags = shader_data_registry.ShaderDataStandardFlagEnable | shader_data_registry.ShaderDataStandardFlagOutline |
+			(group << shader_data_registry.ShaderDataStandardOutlineGroupShift & shader_data_registry.ShaderDataStandardOutlineGroupMask)
+	}
+	e.OnSelectionOutline.Execute(flags)
 	if surface, ok := e.StageData.ShaderData.(*rendering.PropertyDrawInstance); ok {
-		flags := uint32(0)
-		if group != 0 {
-			flags = shader_data_registry.ShaderDataStandardFlagEnable | shader_data_registry.ShaderDataStandardFlagOutline |
-				(group << shader_data_registry.ShaderDataStandardOutlineGroupShift & shader_data_registry.ShaderDataStandardOutlineGroupMask)
-		}
 		if mat, data := surface.SetSelectionOutline(flags); mat != nil {
 			m.host.Drawings.AddDrawing(rendering.Drawing{
 				Material: mat, Mesh: e.StageData.Mesh, ShaderData: data, Transform: &e.Transform,

@@ -1,0 +1,1 @@
+{"Name":"editor_sprite_selection","Shader":"editor_pick.shader","RenderPass":"editor_selection.renderpass","ShaderPipeline":"editor_sprite_selection.shaderpipeline","Textures":[]}
