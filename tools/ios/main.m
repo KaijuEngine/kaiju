@@ -104,10 +104,11 @@
     if (size.width < 1 || size.height < 1) return;
     if (!self.started) {
         self.started = YES;
+        CGFloat scale = layer.contentsScale;
         // The Go host owns its render thread. Keep UIKit free to service Metal.
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
             @autoreleasepool {
-                KaijuStart((__bridge void *)layer, size.width, size.height);
+                KaijuStart((__bridge void *)layer, size.width, size.height, scale);
             }
         });
     }

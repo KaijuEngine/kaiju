@@ -1,0 +1,57 @@
+//go:build ios
+
+package main
+
+/*
+typedef enum {
+    KaijuCancel, KaijuDown, KaijuMove, KaijuUp,
+    KaijuHoverEnter, KaijuHoverMove, KaijuHoverExit
+} KaijuPhase;
+*/
+import "C"
+import (
+	"fmt"
+	"os"
+	"unsafe"
+
+	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
+)
+
+//export KaijuStart
+func KaijuStart(layer unsafe.Pointer, width, height C.int, scale C.float) {
+	// Use UIKit points for controls and breakpoints. The drawable and
+	// pointer coordinates stay in physical pixels.
+	if !rendering.HasUIScaleOverride() && scale > 0 {
+		rendering.UIScale = float32(scale)
+	}
+	if err := _main(windowing.IOSWindow{Layer: layer, Width: int(width), Height: int(height)}); err != nil {
+		fmt.Fprintln(os.Stderr, "Kaiju startup:", err)
+	}
+}
+
+//export KaijuFrame
+func KaijuFrame(width, height C.int) {
+	windowing.IOSDisplayFrame(int(width), int(height))
+}
+
+var actions = [...]hid.StylusActionState{
+	C.KaijuCancel:     hid.StylusActionNone,
+	C.KaijuDown:       hid.StylusActionDown,
+	C.KaijuMove:       hid.StylusActionMove,
+	C.KaijuUp:         hid.StylusActionUp,
+	C.KaijuHoverEnter: hid.StylusActionHoverEnter,
+	C.KaijuHoverMove:  hid.StylusActionHoverMove,
+	C.KaijuHoverExit:  hid.StylusActionHoverExit,
+}
+
+//export KaijuPointer
+func KaijuPointer(id C.longlong, phase C.KaijuPhase, pencil C.int, x, y, pressure, distance C.float) {
+	windowing.IOSPointer(int64(id), actions[phase], pencil != 0, float32(x), float32(y), float32(pressure), float32(distance))
+}
+
+//export KaijuCancelInput
+func KaijuCancelInput() { windowing.IOSCancelInput() }
+
+func main() {}
