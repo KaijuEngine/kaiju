@@ -1,3 +1,24 @@
+#include "reflection_sampling.glsl"
+
+vec3 backdropPixel(int x, int y) {
+	int i = clamp(y, 0, 15) * 16 + (x & 15);
+	int slot = (i >> 2) & 31;
+	vec4 words = i < 128 ? atmoRayleigh[slot] : atmoMie[slot];
+	return unpackReflection(floatBitsToUint(words[i & 3]));
+}
+
+vec3 worldBackdrop(vec3 ray) {
+	if ((int(atmoControls.w) & 4) == 0)
+		return reflectionLevel(0, 10, reflectionUV(ray, reflectionMap));
+	vec2 v = mat2(reflectionMap.z, -reflectionMap.y, reflectionMap.y, reflectionMap.z) * ray.xz;
+	float longitude = dot(v,v) > 1e-12 ? atan(v.x,-v.y) : 0.0;
+	vec2 p = vec2(longitude * (0.5/PI) + 0.5, acos(clamp(ray.y,-1.0,1.0)) / PI) * 16.0 - 0.5;
+	ivec2 a = ivec2(floor(p));
+	vec2 f = fract(p);
+	return mix(mix(backdropPixel(a.x,a.y), backdropPixel(a.x+1,a.y), f.x),
+		mix(backdropPixel(a.x,a.y+1), backdropPixel(a.x+1,a.y+1), f.x), f.y);
+}
+
 // View-elevation LUT plus normalized Rayleigh and Henyey-Greenstein phase
 // functions. Sun radiance is also used by the shadowed directional light.
 float atmospherePhase(float mu) {
@@ -75,9 +96,18 @@ vec3 atmosphereScene(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
 		if (hit) d = max(0.0,dot(position.xyz-eye,ray));
 	}
 	float mu = clamp(dot(ray,sceneSun.xyz), -1.0,1.0);
-	vec3 sky = atmosphereSky(ray,mu);
-	vec3 disc = sceneSunRadiance.rgb * (16.0*smoothstep(0.999983,0.999994,mu));
-	float tau = atmosphereHeight(eye.y,ray.y,d);
+	bool mapped = (int(atmoControls.w) & 2) != 0 && reflectionMap.w > 0.0;
+	vec3 sky = vec3(0.0), disc = vec3(0.0);
+	if (mapped) {
+		if (!hit || scene.a < 1.0)
+			sky = reflectionMap.x * worldBackdrop(ray);
+	} else {
+		sky = atmosphereSky(ray,mu);
+		disc = sceneSunRadiance.rgb * (16.0*smoothstep(0.999983,0.999994,mu));
+	}
+	// A skybox is already a distant environment. Only local media cover it.
+	float tau = mapped && !hit ? 0.0 : atmosphereHeight(eye.y,ray.y,d);
+	if ((int(atmoControls.w) & 1) != 0) tau *= tau;
 	vec3 radiance = atmoColor.rgb*tau;
 	for (int i=0; i<int(atmoControls.z); ++i) {
 		float weight = atmoMedia[i].a*atmosphereChord(eye,ray,d,atmoSpheres[i]);

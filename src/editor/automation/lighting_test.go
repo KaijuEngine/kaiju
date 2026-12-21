@@ -40,11 +40,12 @@ func TestLightingEnvironmentAuthoring(t *testing.T) {
 	run(t, h, `kaiju.stage.current():save("TestLighting")`)
 	run(t, h, `
 kaiju.render.configure{stage=true,
-  atmosphere={clock=true, hour=18, samples=12, volumes={{density=.01},{center={1,2,3},radius=10}}},
+  atmosphere={clock=true, hour=18, samples=12, stageSun=true, worldSky=true, fogSquared=true, volumes={{density=.01},{center={1,2,3},radius=10}}},
   reflections={normalFilter=.6, probes={{radius=7},{radius=5,rotation=50}}},
   post={toneMap="neutral", tint={.9,.97,1}, volumes={{exposure=1.5,radius=4}}}}
 kaiju.render.environment{stage=true,path="Content/sky.hdr"}
 kaiju.render.environment{stage=true,probe=2,path="Content/sky.hdr"}
+kaiju.render.environment{stage=true,probe=8,path="Content/sky.hdr"}
 kaiju.render.lut{stage=true,path="Content/grade.cube"}
 kaiju.render.configure{stage=true,
   atmosphere={volumes={{radius=20}}},reflections={probes={{rotation=90}}},post={bloom=.2}}
@@ -71,7 +72,7 @@ kaiju.render.save{}`)
 		`kaiju.render.configure{shadows={post={bloom=1}}}`,
 		`kaiju.render.configure{post={toneMap="unknown"}}`,
 		`kaiju.render.configure{post={lut="bad"}}`,
-		`kaiju.render.environment{probe=3,path="Content/sky.hdr"}`,
+		`kaiju.render.environment{probe=9,path="Content/sky.hdr"}`,
 		`kaiju.render.environment{path="Content/../sky.hdr"}`,
 		`kaiju.render.lut{path="Content/bad.cube"}`,
 		`kaiju.render.lut{stage=true,remove=true} kaiju.render.save{}`,
@@ -85,6 +86,7 @@ kaiju.render.save{}`)
 	run(t, h, `
 local p=kaiju.render.settings().effective
 assert(p.atmosphere.hour==18 and p.post.toneMap=="neutral")
+assert(p.atmosphere.stageSun and p.atmosphere.worldSky and p.atmosphere.fogSquared and p.reflections.probes[8].map)
 assert(p.reflections.map and p.reflections.probes[2].map and p.post.lut)
 kaiju.render.environment{stage=true,probe=2,remove=true}
 kaiju.render.lut{stage=true,remove=true}

@@ -18,6 +18,16 @@ import (
 // of RGBE scratch. Integrating the entire grid retains small bright sources
 // that random importance sampling can miss.
 func BakeHDR(src io.Reader) (string, error) {
+	return bakeHDR(src, false)
+}
+
+// BakeWorldHDR also keeps a small latitude-longitude backdrop. Sampling the
+// GGX lobes directly would blur the horizon differently at each longitude.
+func BakeWorldHDR(src io.Reader) (string, error) {
+	return bakeHDR(src, true)
+}
+
+func bakeHDR(src io.Reader, backdrop bool) (string, error) {
 	in := bufio.NewReader(src)
 	line := func() (string, error) {
 		b, err := in.ReadSlice('\n')
@@ -117,7 +127,26 @@ func BakeHDR(src io.Reader) (string, error) {
 			}
 		}
 	}
-	return base64.StdEncoding.EncodeToString(raw[:]), nil
+	encoded := base64.StdEncoding.EncodeToString(raw[:])
+	if backdrop {
+		var sky [BackdropWords * 4]byte
+		const dx, dy = cols / backdropSide, rows / backdropSide
+		for y := range backdropSide {
+			for x := range backdropSide {
+				var sum matrix.Vec3
+				for j := range dy {
+					for i := range dx {
+						sum.AddAssign(samples[(y*dy+j)*cols+x*dx+i].radiance)
+					}
+				}
+				binary.LittleEndian.PutUint32(sky[4*(y*backdropSide+x):], packRGB9E5(sum.Shrink(dx*dy)))
+			}
+		}
+		// The original map is a multiple of three bytes, so its base64
+		// prefix remains byte-for-byte identical including on older imports.
+		encoded += base64.StdEncoding.EncodeToString(sky[:])
+	}
+	return encoded, nil
 }
 
 // Radiance stores short rows as interleaved RGBE, and compressed rows

@@ -25,6 +25,7 @@ type gradeCache struct {
 
 func (c *gradeCache) apply(u *GlobalShaderData, p lighting.Profile) {
 	if p.Reflections.Enabled {
+		p.Reflections = u.viewReflections(p.Reflections)
 		if c.reflections != p.Reflections {
 			u.setReflections(p.Reflections)
 			c.maps = u.reflectionUniforms

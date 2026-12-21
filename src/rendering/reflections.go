@@ -19,6 +19,34 @@ type reflectionUniforms struct {
 	brdf                  [128]uint32
 }
 
+// Pick the two most relevant spheres per view without growing the uniform
+// block beyond Vulkan's minimum limit. Favor the nearest part of the view
+// ray, including for cameras looking down from above the probe volumes.
+func (u *GlobalShaderData) viewReflections(r lighting.Reflections) lighting.Reflections {
+	eye := u.CameraPosition.AsVec3()
+	forward := u.View.ColumnVector(2).AsVec3().Negative()
+	var selected [2]lighting.ReflectionProbe
+	var scores [2]matrix.Float
+	for _, p := range r.Probes {
+		if p.Radius <= 0 || p.Map == "" {
+			continue
+		}
+		delta := p.Center.Subtract(eye)
+		depth := max(0, delta.Dot(forward))
+		off := delta.Subtract(forward.Scale(depth))
+		score := (off.LengthSquared() + 0.25*depth*depth) / (p.Radius * p.Radius)
+		if selected[0].Map == "" || score < scores[0] {
+			selected[1], scores[1] = selected[0], scores[0]
+			selected[0], scores[0] = p, score
+		} else if selected[1].Map == "" || score < scores[1] {
+			selected[1], scores[1] = p, score
+		}
+	}
+	clear(r.Probes[:])
+	copy(r.Probes[:], selected[:])
+	return r
+}
+
 func (u *GlobalShaderData) setReflections(r lighting.Reflections) {
 	dst := &u.reflectionUniforms
 	*dst = reflectionUniforms{}
@@ -28,7 +56,7 @@ func (u *GlobalShaderData) setReflections(r lighting.Reflections) {
 	dst.settings = matrix.Vec4{1, r.NormalFilter, r.Foliage, 0}
 	dst.brdf = environmentBRDF
 	dst.environment = dst.load(0, r.Map, r.Intensity, r.Rotation)
-	for _, probe := range r.Probes {
+	for _, probe := range r.Probes[:len(dst.probes)] {
 		if probe.Radius <= 0 || probe.Map == "" {
 			continue
 		}

@@ -17,7 +17,7 @@ type Reflections struct {
 	NormalFilter matrix.Float       `json:"normalFilter"`
 	Foliage      matrix.Float       `json:"foliage"`
 	Map          string             `json:"map,omitempty"`
-	Probes       [2]ReflectionProbe `json:"probes"`
+	Probes       [8]ReflectionProbe `json:"probes"`
 }
 
 // ReflectionProbe is a spherical local override. Its intensity is relative
@@ -41,6 +41,10 @@ func ReflectionPreset(name string) Reflections {
 // Three octahedral GGX maps per environment (10², 8², 5²) plus padding
 // to a 16-byte boundary. The roughest lobe also supplies diffuse irradiance.
 const ReflectionWords = 192
+
+const backdropSide = 16
+const BackdropWords = backdropSide * backdropSide
+const reflectionChars = ReflectionWords * 4 / 3 * 4
 
 func (r Reflections) Validate() error {
 	if !(r.NormalFilter >= 0 && r.NormalFilter <= 1 && r.Foliage >= 0 && r.Foliage <= 1) {
@@ -76,11 +80,27 @@ func validateReflection(intensity, rotation matrix.Float, encoded string) error 
 // DecodeReflection checks the byte count before decoding into a caller-owned
 // buffer so malformed or oversized maps cannot overflow the destination.
 func DecodeReflection(encoded string, raw *[ReflectionWords * 4]byte) error {
-	if len(encoded) == base64.StdEncoding.EncodedLen(len(raw)) {
+	if len(encoded) > reflectionChars {
+		var sky [BackdropWords * 4]byte
+		if !DecodeBackdrop(encoded, &sky) {
+			return fmt.Errorf("invalid world HDR backdrop")
+		}
+		encoded = encoded[:reflectionChars]
+	}
+	if len(encoded) == reflectionChars {
 		n, err := base64.StdEncoding.Decode(raw[:], []byte(encoded))
 		if err == nil && n == len(raw) {
 			return nil
 		}
 	}
 	return fmt.Errorf("invalid reflection map, import a Radiance HDR panorama")
+}
+
+// DecodeBackdrop returns false for legacy maps and probe-only imports.
+func DecodeBackdrop(encoded string, raw *[BackdropWords * 4]byte) bool {
+	if len(encoded) != reflectionChars+base64.StdEncoding.EncodedLen(len(raw)) {
+		return false
+	}
+	n, err := base64.StdEncoding.Decode(raw[:], []byte(encoded[reflectionChars:]))
+	return err == nil && n == len(raw)
 }

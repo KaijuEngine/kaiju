@@ -19,6 +19,9 @@ type FogVolume struct {
 // volume colors tint the ambient in-scattering in linear space.
 type Atmosphere struct {
 	Enabled    bool         `json:"enabled"`
+	StageSun   bool         `json:"stageSun"`
+	WorldSky   bool         `json:"worldSky"`
+	FogSquared bool         `json:"fogSquared"`
 	Clock      bool         `json:"clock"`
 	Hour       matrix.Float `json:"hour"`
 	DaySeconds matrix.Float `json:"daySeconds"`

@@ -46,6 +46,30 @@ func TestAtmosphereLUT(t *testing.T) {
 	}
 }
 
+func TestAtmosphereWorldSkyAndStageSun(t *testing.T) {
+	p, _ := lighting.Preset("balanced")
+	p.Atmosphere.StageSun, p.Atmosphere.WorldSky, p.Atmosphere.FogSquared = true, true, true
+	var c atmosphereCache
+	var u GlobalShaderData
+	var dir matrix.Vec3
+	c.prepare(p, 0, LightsForRender{}, &dir)
+	if c.uniforms.Controls[3] != 1 {
+		t.Fatal("missing world map should fall back to procedural sky")
+	}
+	p.Reflections.Map = "present"
+	c.prepare(p, 0, LightsForRender{}, &dir)
+	c.light = 0
+	color := matrix.Vec3{.25, .5, .75}
+	u.LightInfos[0].Diffuse, u.LightInfos[0].Intensity = color, 2
+	c.apply(&u)
+	if u.SceneSun[3] != 0 || u.Atmosphere.Controls[3] != 3 || u.Atmosphere.Color.AsVec3() != p.Atmosphere.FogColor {
+		t.Fatal("mapped backdrop must not add procedural haze or tint fog")
+	}
+	if u.LightInfos[0].Diffuse != color || u.LightInfos[0].Intensity != 2 || u.SceneSunRadiance.AsVec3() != color.Scale(2) {
+		t.Fatal("stage sun lost its color or intensity")
+	}
+}
+
 func TestAtmosphereTracksShadowLight(t *testing.T) {
 	var u GlobalShaderData
 	g := GPUDevice{shadowCapacity: 3, globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: {}}}

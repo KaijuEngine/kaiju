@@ -32,9 +32,8 @@ float sunlight(vec3 p, float z) {
 	return step(projected.z - 1.5/65535.0,blocker);
 }
 
-float density(vec3 p, float d) {
+float density(vec3 p) {
 	float medium = sceneSun.w;
-	if (d > atmoColor.a) medium += atmoFog.x * exp(-max(0.0,p.y-atmoFog.y)*atmoFog.z);
 	for (int i=0; i<int(atmoControls.z); ++i) {
 		vec3 v = (p-atmoSpheres[i].xyz)/atmoSpheres[i].w;
 		medium += atmoMedia[i].a*max(0.0,1.0-dot(v,v));
@@ -62,12 +61,19 @@ void main() {
 	// Quadratic stratification gives more samples to near-camera shafts.
 	int steps = int(atmoControls.y);
 	float a = 0.0;
+	float fogDepth = 0.0;
 	for (int i=0; i<steps; ++i) {
 		float t = float(i+1)/float(steps);
 		float b = end*t*t;
 		float z = mix(a,b,jitter);
 		vec3 p = cameraPosition.xyz + ray*z;
-		float optical = density(p,z*distanceScale)*(b-a)*distanceScale;
+		float optical = density(p)*(b-a)*distanceScale;
+		if ((hit || (int(atmoControls.w) & 2) == 0) && z*distanceScale > atmoColor.a) {
+			float stepDepth = atmoFog.x * exp(-max(0.0,p.y-atmoFog.y)*atmoFog.z)*(b-a)*distanceScale;
+			// Difference of consecutive squared optical depths.
+			optical += (int(atmoControls.w) & 1) != 0 ? stepDepth*(2.0*fogDepth+stepDepth) : stepDepth;
+			fogDepth += stepDepth;
+		}
 		float lost = transmission*(1.0-exp(-optical));
 		scatter += lost*sunlight(p,z);
 		transmission -= lost;

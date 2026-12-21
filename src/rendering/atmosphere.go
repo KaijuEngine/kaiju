@@ -1,6 +1,7 @@
 package rendering
 
 import (
+	"encoding/binary"
 	"math"
 
 	"kaijuengine.com/matrix"
@@ -18,9 +19,13 @@ type atmosphereUniforms struct {
 }
 
 type atmosphereCache struct {
-	active bool
-	light  int32
-	key    struct {
+	active    bool
+	stageSun  bool
+	backdrop  string
+	pixels    [lighting.BackdropWords / 4]matrix.Vec4
+	hasPixels bool
+	light     int32
+	key       struct {
 		air, haze, strength, sunY matrix.Float
 	}
 	sky      SkyEnvironment
@@ -64,14 +69,40 @@ func (c *atmosphereCache) prepare(p lighting.Profile, runtime matrix.Float, ligh
 		c.integrate(a, sun)
 	}
 	c.sky.SunDirection = sun
+	c.stageSun = a.StageSun
 	c.active = true
 	u := &c.uniforms
 	// Tint from the cosine-weighted sky. Normalize around a clear daylight
 	// sky of 1/π radiance so artist colors fade naturally into twilight.
 	fogLight := c.sky.Zenith.Scale(2).Add(c.sky.Horizon).Scale(math.Pi / 3)
+	// A mapped backdrop has no connection to the procedural sky integral.
+	// In this mode the authored fog colors are absolute linear radiance.
+	worldSky := a.WorldSky && p.Reflections.Enabled && p.Reflections.Map != ""
+	if worldSky {
+		fogLight = matrix.Vec3One()
+	}
 	u.Fog = matrix.Vec4{a.FogDensity, a.FogHeight, a.FogFalloff, 1}
 	u.Color = a.FogColor.Multiply(fogLight).AsVec4WithW(a.FogStart)
 	u.Controls = matrix.Vec4{a.Shafts, matrix.Float(a.Samples), 0, 0}
+	if a.FogSquared {
+		u.Controls[3] = 1
+	}
+	if worldSky {
+		u.Controls[3] += 2
+		if c.backdrop != p.Reflections.Map {
+			c.backdrop = p.Reflections.Map
+			var raw [lighting.BackdropWords * 4]byte
+			c.hasPixels = lighting.DecodeBackdrop(c.backdrop, &raw)
+			if c.hasPixels {
+				for i := range lighting.BackdropWords {
+					c.pixels[i/4][i%4] = matrix.Float(math.Float32frombits(binary.LittleEndian.Uint32(raw[i*4:])))
+				}
+			}
+		}
+		if c.hasPixels {
+			u.Controls[3] += 4
+		}
+	}
 	n := 0
 	for _, v := range a.Volumes {
 		if v.Density <= 0 || v.Radius <= 0 {
@@ -94,11 +125,30 @@ func (c *atmosphereCache) apply(ubo *GlobalShaderData) {
 		env.Exposure = 1
 	}
 	env.Transmission = ubo.SceneGround[3]
+	if c.uniforms.Controls[3] >= 2 {
+		env.AerialDensity = 0
+	}
+	if c.stageSun {
+		env.SunRadiance = matrix.Vec3{}
+		if c.light >= 0 {
+			l := &ubo.LightInfos[c.light]
+			env.SunRadiance = l.Diffuse.Scale(l.Intensity)
+		}
+	}
 	ubo.setSky(env)
 	ubo.Atmosphere = c.uniforms
+	// The procedural LUTs are unused for a mapped sky. Reuse their space
+	// in the uploaded copy so toggling the sky preserves the cached LUTs.
+	if c.uniforms.Controls[3] >= 4 {
+		copy(ubo.Atmosphere.Rayleigh[:], c.pixels[:atmosphereBins])
+		copy(ubo.Atmosphere.Mie[:], c.pixels[atmosphereBins:])
+	}
 	if c.light >= 0 {
 		l := &ubo.LightInfos[c.light]
-		l.Direction, l.Diffuse, l.Intensity = env.SunDirection.Negative(), env.SunRadiance, 1
+		l.Direction = env.SunDirection.Negative()
+		if !c.stageSun {
+			l.Diffuse, l.Intensity = env.SunRadiance, 1
+		}
 	}
 }
 

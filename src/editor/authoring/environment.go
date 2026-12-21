@@ -25,10 +25,11 @@ func (d *Document) ImportLighting(p lighting.Profile, asset LightingAsset, lut b
 	if asset.Remove == (asset.Path != "") {
 		return p, fmt.Errorf("supply either path or remove=true")
 	}
-	ext, bake, target := ".hdr", lighting.BakeHDR, &p.Reflections.Map
+	ext, bake, target := ".hdr", lighting.BakeWorldHDR, &p.Reflections.Map
 	if lut {
 		ext, bake, target = ".cube", lighting.BakeCube, &p.Post.LUT
 	} else if asset.Probe != 0 {
+		bake = lighting.BakeHDR
 		target = &p.Reflections.Probes[asset.Probe-1].Map
 	}
 	if asset.Remove {

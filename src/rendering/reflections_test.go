@@ -9,6 +9,30 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
+func TestProbeSelectionFollowsCamera(t *testing.T) {
+	var u GlobalShaderData
+	var cache gradeCache
+	p, _ := lighting.Preset("balanced")
+	var raw [lighting.ReflectionWords * 4]byte
+	for i := range p.Reflections.Probes {
+		raw[0] = byte(i + 1)
+		p.Reflections.Probes[i] = lighting.ReflectionProbe{
+			Center: matrix.Vec3{matrix.Float(i*10), 0, 0}, Radius: 9,
+			Map: base64.StdEncoding.EncodeToString(raw[:]),
+		}
+	}
+	for _, i := range []int{0, 7, 0} {
+		center := p.Reflections.Probes[i].Center
+		eye := center.Add(matrix.Vec3{0, 12, 5})
+		u.CameraPosition = eye.AsVec4WithW(0)
+		u.View = matrix.Mat4LookAt(eye, center, matrix.Vec3Up())
+		cache.apply(&u, p)
+		if u.settings[3] != 2 || u.probes[0].AsVec3() != center || u.texels[1][0] != uint32(i+1) {
+			t.Fatalf("stale or wrong probe for camera over %v", center)
+		}
+	}
+}
+
 func TestReflectionUniforms(t *testing.T) {
 	var u GlobalShaderData
 	r := &u.reflectionUniforms
