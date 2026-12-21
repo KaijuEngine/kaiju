@@ -1,0 +1,209 @@
+package gilab
+
+import (
+	"image"
+	"image/color"
+	"image/draw"
+
+	"golang.org/x/image/font"
+	"golang.org/x/image/font/gofont/gobold"
+	"golang.org/x/image/font/gofont/goregular"
+	"golang.org/x/image/font/opentype"
+	"golang.org/x/image/math/fixed"
+	"kaijuengine.com/matrix"
+)
+
+type typefaces map[int]font.Face
+
+func loadFonts() typefaces {
+	faces := typefaces{}
+	for _, size := range []int{13, 14, 15, 17, 23} {
+		data := goregular.TTF
+		if size == 17 || size == 23 {
+			data = gobold.TTF
+		}
+		parsed, err := opentype.Parse(data)
+		if err != nil {
+			panic(err)
+		}
+		f, err := opentype.NewFace(parsed, &opentype.FaceOptions{Size: float64(size), DPI: 72, Hinting: font.HintingFull})
+		if err != nil {
+			panic(err)
+		}
+		faces[size] = f
+	}
+	return faces
+}
+
+type button struct {
+	rect  image.Rectangle
+	click func()
+}
+type canvas struct {
+	*image.RGBA
+	*Lab
+}
+
+func rgb(c uint32) color.RGBA { return color.RGBA{byte(c >> 16), byte(c >> 8), byte(c), 255} }
+
+var (
+	bg     = rgb(0x10151c)
+	panel  = rgb(0x19222d)
+	raised = rgb(0x273443)
+	text   = rgb(0xeaf0f5)
+	muted  = rgb(0xa9bacb)
+	mint   = rgb(0x73e6c2)
+	amber  = rgb(0xffbd70)
+	sky    = rgb(0x78cfff)
+)
+
+func (c canvas) rect(x, y, w, h int, col color.RGBA) {
+	draw.Draw(c.RGBA, image.Rect(x, y, x+w, y+h), image.NewUniform(col), image.Point{}, draw.Src)
+}
+func (c canvas) label(x, y, size int, col color.RGBA, s string) {
+	d := font.Drawer{Dst: c.RGBA, Src: image.NewUniform(col), Face: c.fonts[size], Dot: fixed.P(x, y)}
+	d.DrawString(s)
+}
+func (c canvas) button(x, y, w int, label, help string, active bool, fn func()) {
+	fill, ink := raised, text
+	if active {
+		fill, ink = mint, bg
+	}
+	c.rect(x, y+2, w, 26, fill)
+	c.rect(x+2, y, w-4, 30, fill)
+	c.rect(x+1, y+1, w-2, 28, fill)
+	width := font.MeasureString(c.fonts[14], label).Round()
+	c.label(x+(w-width)/2, y+20, 14, ink, label)
+	c.control(image.Rect(x, y, x+w, y+30), label, help, fn)
+}
+
+func (c canvas) control(rect image.Rectangle, title, help string, fn func()) {
+	c.buttons = append(c.buttons, button{rect, fn})
+	c.tip(rect, title, help)
+}
+
+func (c canvas) point(p vec) image.Point {
+	x, y := c.project(p)
+	return image.Pt(vx+int(x*vw), vy+int(y*vh))
+}
+func (c canvas) stroke(p, q image.Point, col color.RGBA, width, alpha scalar) {
+	dx, dy := q.X-p.X, q.Y-p.Y
+	count := max(matrix.Abs(dx), matrix.Abs(dy), 1)
+	radius := int(width + 1)
+	// Walk the major axis and blend the cross section into the diagram.
+	for i := 0; i <= count; i++ {
+		t := scalar(i) / scalar(count)
+		x, y := scalar(p.X)+t*scalar(dx), scalar(p.Y)+t*scalar(dy)
+		for j := -radius; j <= radius; j++ {
+			a, b := int(x+.5), int(y+.5)
+			if matrix.Abs(dx) > matrix.Abs(dy) {
+				b += j
+			} else {
+				a += j
+			}
+			if a < vx || b < vy || a >= vx+vw || b >= vy+vh {
+				continue
+			}
+			d := max(matrix.Abs(scalar(a)-x), matrix.Abs(scalar(b)-y))
+			f := alpha * min(1, max(0, width+.5-d))
+			base := c.RGBAAt(a, b)
+			blend := func(u, v byte) byte { return byte(scalar(u)*(1-f) + scalar(v)*f) }
+			c.SetRGBA(a, b, color.RGBA{blend(base.R, col.R), blend(base.G, col.G), blend(base.B, col.B), 255})
+		}
+	}
+}
+func (c canvas) dot(p image.Point, r int, col color.RGBA) {
+	for y := -r; y <= r; y++ {
+		for x := -r; x <= r; x++ {
+			i, j := p.X+x, p.Y+y
+			if i >= vx && j >= vy && i < vx+vw && j < vy+vh && x*x+y*y <= r*r {
+				c.SetRGBA(i, j, col)
+			}
+		}
+	}
+}
+
+func (c canvas) overlayPaths(list []link) {
+	h := c.origins[c.picked]
+	p := c.point(h.pos)
+	switch c.overlay {
+	case chain:
+		points := c.lightPath(c.picked, c.bounce)
+		for i := 1; i < len(points); i++ {
+			a, b := c.point(points[i-1]), c.point(points[i])
+			ink := mint
+			if i == 1 {
+				ink = amber
+			}
+			c.stroke(a, b, bg, 2.6, .8)
+			c.stroke(a, b, ink, 1.3, 1)
+		}
+		for i, pos := range points {
+			q := c.point(pos)
+			q.X = min(vx+vw-13, max(q.X, vx+13))
+			q.Y = min(vy+vh-13, max(q.Y, vy+13))
+			ink := mint
+			if i <= 1 {
+				ink = amber
+			}
+			c.dot(q, 12, bg)
+			c.dot(q, 10, ink)
+			c.label(q.X-4, q.Y+5, 14, bg, string("L012345"[i]))
+		}
+		if len(points) > 0 {
+			return
+		}
+	case rays, single:
+		if c.covered[c.picked] {
+			break
+		}
+		n := min(c.opts.samples, 48)
+		for i := range n {
+			k := i * c.opts.samples / n
+			if c.overlay == single {
+				k = c.rayIndex
+			}
+			_, q := c.ray(c.picked, k)
+			end := c.point(q.pos)
+			col := sky
+			if q.face < 0 {
+				col = amber
+			}
+			width, alpha := scalar(.85), scalar(.68)
+			if c.overlay == single {
+				width, alpha = 2, 1
+			}
+			c.stroke(p, end, col, width, alpha)
+			c.dot(end, 3, col)
+			if c.overlay == single {
+				break
+			}
+		}
+	case connections:
+		for i := min(12, len(list)) - 1; i >= 0; i-- {
+			e := list[i]
+			if e.energy <= 0 {
+				continue
+			}
+			q := c.point(c.origins[e.id].pos)
+			c.stroke(q, p, mint, .6+2*e.energy/list[0].energy, .85)
+			c.dot(q, 5, bg)
+			c.dot(q, 3, mint)
+		}
+	}
+	f := c.faces[h.face]
+	corners := [4]image.Point{}
+	for i, uv := range [][2]scalar{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}} {
+		v := h.pos
+		v[f.u] += f.du * uv[0] / 2
+		v[f.v] += f.dv * uv[1] / 2
+		corners[i] = c.point(v)
+	}
+	for i, a := range corners {
+		b := corners[(i+1)%4]
+		c.stroke(a, b, bg, 2.4, 1)
+		c.stroke(a, b, amber, 1.2, 1)
+	}
+	c.dot(p, 4, bg)
+	c.dot(p, 2, amber)
+}
