@@ -54,7 +54,7 @@ type Window struct {
 	GpuInstance           *rendering.GPUApplicationInstance
 	// OnSaveState runs synchronously before Android acknowledges a save-state request.
 	OnSaveState              events.Event
-	androidMotion            androidMotion
+	mobileMotion             mobileMotion
 	OnResize                 events.Event
 	OnDisplayScaleChanged    events.Event
 	OnMove                   events.Event

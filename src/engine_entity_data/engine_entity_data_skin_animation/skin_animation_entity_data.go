@@ -20,18 +20,13 @@ import (
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 )
 
-var bindingKey = ""
+var bindingKey = pod.QualifiedNameForLayout(SkinAnimationEntityData{})
 
 func init() {
 	engine.RegisterEntityData(SkinAnimationEntityData{})
 }
 
-func BindingKey() string {
-	if bindingKey == "" {
-		bindingKey = pod.QualifiedNameForLayout(SkinAnimationEntityData{})
-	}
-	return bindingKey
-}
+func BindingKey() string { return bindingKey }
 
 type SkinAnimationEntityData struct {
 	MeshId   content_id.Mesh `tip:"Choose the mesh asset that supplies the skeleton and animation clips."`

@@ -149,6 +149,7 @@ func createRedSphere(host *engine.Host) *engine.Entity {
 	sphere := rendering.NewMeshSphere(host.MeshCache(), 1, 32, 32)
 	sd := shader_data_registry.Create("basic")
 	ball := engine.NewEntity(host.WorkGroup())
+	ball.StoreShaderData(sd)
 	sd.(*shader_data_registry.ShaderDataStandard).Color = matrix.ColorRed()
 	mat, err := host.MaterialCache().Material(assets.MaterialDefinitionBasic)
 	if err != nil {

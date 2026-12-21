@@ -373,12 +373,42 @@ func (w *ContentWorkspace) focusContent(id string) {
 	if !w.Doc.IsActive() {
 		return
 	}
-	elm, ok := w.Doc.GetElementById(id)
+	ref := kaiju_mesh.ParseMeshRef(id)
+	elm, ok := w.Doc.GetElementById(ref.Asset)
 	if !ok {
 		slog.Warn("could not locate the content in the content workspace", "id", id)
 		return
 	}
-	w.clickEntry(elm)
+	// Reveal assets hidden by the current folder, type/tag filters, or search query.
+	if cc, err := w.cache.Read(ref.Asset); err == nil {
+		prefix := w.cache.Destination() + "/"
+		if !strings.HasPrefix(cc.Path, prefix) {
+			w.useFolder(filepath.ToSlash(filepath.Dir(cc.Path)))
+		}
+	}
+	if !elm.UI.IsActive() {
+		w.resetFilters(nil)
+	}
+	if ref.Key != "" && elm.Attribute("data-has-submeshes") == "true" {
+		if elm.Attribute("data-expanded") != "true" {
+			ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, elm, w.setupSubmeshEntry)
+			elm.SetAttribute("data-expanded", "true")
+			if len(elm.Children) > 3 {
+				elm.Children[3].InnerLabel().SetText("-")
+			}
+			w.runFilter()
+		}
+		if sub, ok := w.Doc.GetElementById(contentWorkspaceSubmeshElementId(ref.Asset, ref.Key)); ok {
+			elm = sub
+		}
+	}
+	w.clearSelection()
+	w.appendSelected(elm)
+	w.showRightPanel()
+	w.Doc.Clean()
+	if parent := elm.Parent.Value(); parent != nil {
+		parent.UI.ToPanel().ScrollToChild(elm.UI)
+	}
 }
 
 func (w *ContentWorkspace) contentPreviewGenerated(id string) {

@@ -1254,6 +1254,13 @@ func (ui *UI) eventUpdates() {
 	host := ui.Host()
 	cursor := &host.Window.Cursor
 	mouse := &host.Window.Mouse
+	// Resizing for a software keyboard can cancel the initiating contact.
+	// Clear capture before the cursor moves back to its idle position.
+	if cursor.Cancelled() {
+		ui.flags.resetIsDown()
+		ui.flags.resetDrag()
+		ui.flags.resetCantMiss()
+	}
 	// Layout can move elements under a still cursor, so hover is also
 	// re-checked on frames where the manager saw a layout change.
 	pos := ui.cursorPos(cursor)

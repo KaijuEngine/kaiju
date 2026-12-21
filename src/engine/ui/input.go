@@ -55,6 +55,7 @@ type inputData struct {
 	dragStartClick, cursorBlink       float32
 	selectStart, selectEnd, dragStart int
 	inputType                         InputType
+	inputMode                         string
 	required                          bool
 	isActive                          bool
 	submitOnBlur                      bool
@@ -176,6 +177,7 @@ func (input *Input) Init(placeholderText string) {
 	input.SetBGColor(matrix.ColorWhite())
 	id := host.Window.Keyboard.AddKeyCallback(input.keyPressed)
 	base.AddEvent(EventTypeDestroy, func() {
+		base.hideKeyboard()
 		host.Window.Keyboard.RemoveKeyCallback(id)
 	})
 	input.entity.OnDeactivate.Add(input.deactivated)
@@ -487,18 +489,6 @@ func (input *Input) pointerPosWithin() int {
 	}
 }
 
-//#ifdef ANDROID
-//static void handle_dialog_result(ValkHost* host, void* state, const char* text, bool //success) {
-//	ValkUIInput* input = state;
-//	ui_input_deselect(input);
-//	if (success) {
-//		ui_input_set_text(input, text);
-//		local_submit(input);
-//	}
-//	input.dialogShowing = false;
-//}
-//#endif
-
 func (input *Input) update(deltaTime float64) {
 	defer tracing.NewFineRegion("Input.update").End()
 	input.Base().ToPanel().update(deltaTime)
@@ -563,6 +553,7 @@ func (input *Input) onDown() {
 	// Hit-test the visible text before focus can scroll to the old caret.
 	offset := input.pointerPosWithin()
 	if input.IsFocused() {
+		input.Base().showKeyboard()
 		input.resetSelect()
 		input.showCursorAtOffset(offset)
 	} else {
@@ -883,10 +874,12 @@ func (input *Input) Focus() {
 			man.Group.setFocus((*UI)(input))
 		}
 		input.focus()
+		input.Base().showKeyboard()
 	}
 }
 
 func (input *Input) removeFocusWithoutEvents() {
+	input.Base().hideKeyboard()
 	data := input.InputData()
 	if !data.isActive {
 		input.resetSelect()
@@ -916,6 +909,7 @@ func (input *Input) SetSubmitOnBlur(enabled bool) {
 func (input *Input) RemoveFocus() {
 	data := input.InputData()
 	if data.isActive {
+		input.Base().hideKeyboard()
 		data.isActive = false
 		input.resetSelect()
 		input.hideCursor()

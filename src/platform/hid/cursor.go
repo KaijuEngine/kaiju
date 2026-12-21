@@ -45,6 +45,11 @@ func (c *Cursor) Released() bool {
 	return c.mouse.Released(MouseButtonLeft) || c.touch.Released() || c.stylus.Released()
 }
 
+// Cancelled ends a touch or pen gesture without activating its target.
+func (c *Cursor) Cancelled() bool {
+	return c.touch.Cancelled() || c.stylus.Cancelled
+}
+
 func (c *Cursor) Poll() {
 	defer tracing.NewRegion("Cursor.Poll").End()
 	c.lastPos = c.pos

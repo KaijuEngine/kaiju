@@ -1,4 +1,4 @@
-//go:build !windows && !linux && !darwin && !android
+//go:build !windows && !linux && !darwin && !android || ios
 
 /******************************************************************************/
 /* query_unsupported.go                                                       */

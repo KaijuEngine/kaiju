@@ -34,8 +34,9 @@ func (h *EntityDataDetachHistory) Redo() {
 
 func (h *EntityDataDetachHistory) Undo() {
 	defer tracing.NewRegion("EntityDataDetachHistory.Undo").End()
-	h.Entity.InsertDataBinding(h.index, h.Data)
 	w := h.DetailsWorkspace.workspace.Value()
+	h.Data.Refresh(w.ed.Project().EntityDataBinding)
+	h.Entity.InsertDataBinding(h.index, h.Data)
 	data_binding_renderer.Attached(h.Data, weak.Make(w.Host), w.stageView.Manager(), h.Entity)
 	h.DetailsWorkspace.entitySelected(h.Entity)
 }

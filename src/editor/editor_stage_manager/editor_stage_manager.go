@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"maps"
 	"slices"
 	"uuid"
 	"weak"
@@ -562,18 +561,14 @@ func (h stageHierarchy) description(parent *StageEntity, compare bool) stages.En
 			desc.DataBinding = append(desc.DataBinding, stages.EntityDataBinding{
 				RegistraionKey: d.UnresolvedKey,
 				Version:        d.Version,
-				Fields:         maps.Clone(d.UnresolvedFields),
+				Fields:         d.SavedFields(),
 			})
 			continue
 		}
 		db := stages.EntityDataBinding{
 			RegistraionKey: d.Gen.RegisterKey,
 			Version:        d.Version,
-			Fields:         make(map[string]any),
-		}
-		maps.Copy(db.Fields, d.UnresolvedFields)
-		for _, field := range d.Fields {
-			db.Fields[field.Name] = d.FieldValue(field.Idx)
+			Fields:         d.SavedFields(),
 		}
 		desc.DataBinding = append(desc.DataBinding, db)
 		if !compare {

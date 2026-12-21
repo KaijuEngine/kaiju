@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"reflect"
 	"strconv"
 
@@ -60,6 +61,39 @@ func (f *EntityDataField) IsContentId() bool { return f.Schema.Kind == component
 func (f *EntityDataField) IsEntityId() bool  { return f.Schema.Kind == component_schema.Entity }
 
 var ErrUnknownField = errors.New("unknown entity data field")
+
+// SavedFields returns the same live values for Stage saves and schema refresh.
+// A copy of the last disk description would discard unsaved inspector edits.
+func (de *EntityDataEntry) SavedFields() map[string]any {
+	if de.BoundData == nil {
+		return maps.Clone(de.UnresolvedFields)
+	}
+	fields := make(map[string]any, len(de.Fields)+len(de.UnresolvedFields))
+	maps.Copy(fields, de.UnresolvedFields)
+	for _, f := range de.Fields {
+		fields[f.Name] = de.FieldValue(f.Idx)
+	}
+	return fields
+}
+
+// Refresh preserves the entry held by inspectors and undo records. LoadSaved
+// only replaces its contents once migrations and all assignments succeed.
+func (de *EntityDataEntry) Refresh(lookup func(string) (codegen.GeneratedType, bool)) bool {
+	key := de.Gen.RegisterKey
+	if de.BoundData == nil {
+		key = de.UnresolvedKey
+	}
+	g, ok := lookup(key)
+	if !ok || (de.BoundData != nil && de.Gen.Type == g.Type && de.Gen.Name == g.Name &&
+		de.Gen.Metadata == g.Metadata && reflect.DeepEqual(de.Gen.FieldGens, g.FieldGens)) {
+		return false
+	}
+	if err := de.LoadSaved(g, de.Version, de.SavedFields(), true); err != nil {
+		slog.Warn("preserving previous component after schema refresh failed", "key", key, "error", err)
+		return false
+	}
+	return true
+}
 
 // TrySetFieldByName is the checked path for fields from a saved stage.
 // A removed field can coexist with editable fields. An incompatible value

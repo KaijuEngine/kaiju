@@ -437,10 +437,41 @@ func (n *StageNavigation) moved(agent agents.Agent) {
 	}
 	t := &a.entity.Transform
 	t.SetWorldPosition(nav.ToVec3(agent.Position).Subtract(a.offset))
-	rot := t.WorldRotation()
-	rot[1] = matrix.Float(agent.Yaw)
-	t.SetWorldRotation(rot)
+	setNavigationHeading(t, matrix.Float(agent.Yaw))
 }
+
+// Navigation measures heading from +Z about world Y. Replacing just the Y
+// component of WorldRotation reuses the alternate Euler X/Z angles beyond
+// 90 degrees. Turn the entire orientation instead, preserving pitch and bank.
+func setNavigationHeading(t *matrix.Transform, yaw matrix.Float) {
+	local := t.Rotation()
+	if t.Parent() == nil && local[0] == 0 && local[2] == 0 {
+		t.SetRotation(matrix.Vec3{0, yaw, 0})
+		return
+	}
+	world := matrix.QuaternionFromEuler(local)
+	parent := matrix.QuaternionIdentity()
+	if p := t.Parent(); p != nil {
+		parent = p.WorldMatrix().ExtractRotation()
+		world = parent.Multiply(world)
+	}
+	basis := world.ToMat4()
+	f := basis.Forward()
+	heading := matrix.Atan2(f[0], f[2])
+	if f[0]*f[0]+f[2]*f[2] < 1e-10 {
+		// A vertical forward axis has no horizontal heading. Use +X.
+		right := basis.Right()
+		heading = matrix.Atan2(-right[2], right[0])
+	}
+	delta := matrix.Deg2Rad(yaw) - heading
+	if angle := matrix.Abs(delta); angle < 1e-6 || angle > matrix.Deg2Rad(360)-1e-6 {
+		return // Avoid accumulating roundoff while travelling straight.
+	}
+	turn := matrix.QuaternionAxisAngle(matrix.Vec3Up(), delta)
+	parent.Inverse()
+	t.SetRotation(parent.Multiply(turn.Multiply(world)).ToEuler())
+}
+
 func (n *StageNavigation) MoveTo(id EntityId, goal matrix.Vec3, profile string) error {
 	if err := n.Error(); err != nil {
 		return err

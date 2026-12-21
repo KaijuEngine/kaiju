@@ -1,0 +1,186 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		100000000000000000000015 /* main.m in Sources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000006 /* main.m */; };
+		100000000000000000000016 /* build/$(PLATFORM_NAME)/game_content in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000007 /* build/$(PLATFORM_NAME)/game_content */; };
+		100000000000000000000017 /* build/$(PLATFORM_NAME)/MoltenVK.framework in Embed MoltenVK */ = {isa = PBXBuildFile; fileRef = 100000000000000000000008 /* build/$(PLATFORM_NAME)/MoltenVK.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		100000000000000000000013 /* Embed MoltenVK */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				100000000000000000000017 /* build/$(PLATFORM_NAME)/MoltenVK.framework in Embed MoltenVK */,
+			);
+			name = "Embed MoltenVK";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		100000000000000000000006 /* main.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+		100000000000000000000007 /* build/$(PLATFORM_NAME)/game_content */ = {isa = PBXFileReference; lastKnownFileType = folder; path = "build/$(PLATFORM_NAME)/game_content"; sourceTree = SOURCE_ROOT; };
+		100000000000000000000008 /* build/$(PLATFORM_NAME)/MoltenVK.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; path = "build/$(PLATFORM_NAME)/MoltenVK.framework"; sourceTree = SOURCE_ROOT; };
+		100000000000000000000009 /* KaijuSphere.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; path = KaijuSphere.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		100000000000000000000018 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = SOURCE_ROOT; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		100000000000000000000003 = {
+			isa = PBXGroup;
+			children = (
+				100000000000000000000018 /* Signing.xcconfig */,
+				100000000000000000000006 /* main.m */,
+				100000000000000000000007 /* build/$(PLATFORM_NAME)/game_content */,
+				100000000000000000000008 /* build/$(PLATFORM_NAME)/MoltenVK.framework */,
+				100000000000000000000009 /* KaijuSphere.app */,
+			);
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		100000000000000000000004 /* KaijuSphere */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 100000000000000000000010 /* Build configuration list for PBXNativeTarget "KaijuSphere" */;
+			buildPhases = (
+				100000000000000000000011 /* Sources */,
+				100000000000000000000012 /* Resources */,
+				100000000000000000000013 /* Embed MoltenVK */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KaijuSphere;
+			productName = KaijuSphere;
+			productReference = 100000000000000000000009 /* KaijuSphere.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		100000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+			};
+			buildConfigurationList = 100000000000000000000002 /* Build configuration list for PBXProject "KaijuSphere" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 100000000000000000000003;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				100000000000000000000004 /* KaijuSphere */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		100000000000000000000012 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000016 /* build/$(PLATFORM_NAME)/game_content in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		100000000000000000000011 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				100000000000000000000015 /* main.m in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		100000000000000000000005 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
+				SDKROOT = iphoneos;
+			};
+			name = Debug;
+		};
+		100000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 100000000000000000000018 /* Signing.xcconfig */;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = "\"$(SRCROOT)/build/$(PLATFORM_NAME)\"";
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortraitUpsideDown";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/Frameworks";
+				MARKETING_VERSION = 1.0;
+				OTHER_LDFLAGS = (
+					"$(SRCROOT)/build/$(PLATFORM_NAME)/Kaiju.a",
+					"-framework",
+					UIKit,
+					"-framework",
+					UniformTypeIdentifiers,
+					"-framework",
+					QuartzCore,
+					"-framework",
+					CoreGraphics,
+					"-framework",
+					Foundation,
+					"-framework",
+					Security,
+					"-framework",
+					CoreFoundation,
+					"-framework",
+					Metal,
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.kaijuengine.SphereTest;
+				PRODUCT_NAME = KaijuSphere;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		100000000000000000000002 /* Build configuration list for PBXProject "KaijuSphere" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000005 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		100000000000000000000010 /* Build configuration list for PBXNativeTarget "KaijuSphere" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				100000000000000000000014 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 100000000000000000000001 /* Project object */;
+}

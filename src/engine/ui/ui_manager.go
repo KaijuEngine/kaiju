@@ -235,11 +235,13 @@ func (man *Manager) readPointerInput() pointerInput {
 		return pointerInput{}
 	}
 	cursor, mouse := &w.Cursor, &w.Mouse
+	// Cancellation must also wake holders and release capture. Only a
+	// real release may dispatch a click in eventUpdates.
 	return pointerInput{
 		moved:         cursor.Moved(),
 		pressed:       cursor.Pressed(),
 		held:          cursor.Held(),
-		released:      cursor.Released(),
+		released:      cursor.Released() || cursor.Cancelled(),
 		rightPressed:  mouse.Pressed(hid.MouseButtonRight),
 		rightReleased: mouse.Released(hid.MouseButtonRight),
 		scrolled:      mouse.Scrolled(),

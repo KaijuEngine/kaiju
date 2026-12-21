@@ -4,9 +4,9 @@ import (
 	"kaijuengine.com/platform/hid"
 )
 
-// Android can deliver a complete tap in one poll. Retain the down position
+// Mobile platforms can deliver a complete tap in one poll. Retain the down position
 // for a frame before forwarding motion or release, including on UI buttons.
-type androidMotion struct {
+type mobileMotion struct {
 	queue []motionPoint
 }
 
@@ -15,18 +15,19 @@ type motionPoint struct {
 	state                             int
 	x, y, pressure, distance          float32
 	pen, eraser, primary, rejectTouch bool
+	cancelContact                     bool
 }
 
-func (m *androidMotion) enqueue(s motionPoint) {
+func (m *mobileMotion) enqueue(s motionPoint) {
 	m.queue = append(m.queue, s)
 }
 
-func (m *androidMotion) cancel() {
+func (m *mobileMotion) cancel() {
 	m.queue = m.queue[:0]
 	m.enqueue(motionPoint{state: hid.StylusActionNone})
 }
 
-func (m *androidMotion) flush(w *Window) {
+func (m *mobileMotion) flush(w *Window) {
 	if w.scriptedInput {
 		m.queue = m.queue[:0]
 		return
@@ -44,6 +45,14 @@ func (m *androidMotion) flush(w *Window) {
 func (s motionPoint) apply(w *Window) bool {
 	t, pen := &w.Touch, &w.Stylus
 	height := float32(w.Height())
+	if s.cancelContact {
+		if s.pen {
+			pen.Cancel()
+		} else {
+			t.CancelPointer(s.id)
+		}
+		return true
+	}
 	if s.state == hid.StylusActionNone {
 		if len(t.Pointers) != 0 {
 			t.Cancel()
@@ -93,13 +102,13 @@ func (s motionPoint) apply(w *Window) bool {
 		}
 	}
 	if s.state == hid.StylusActionDown {
-		if t.Released() || pointer != nil && pointer.State == hid.TouchActionUp {
+		if t.Released() || pointer != nil && (pointer.State == hid.TouchActionUp || pointer.State == hid.TouchActionCancel) {
 			return false
 		}
 		if pointer == nil {
 			t.SetDown(s.id, s.x, s.y, height)
 		}
-	} else if pointer == nil {
+	} else if pointer == nil || pointer.State == hid.TouchActionCancel || pointer.State == hid.TouchActionUp {
 		// Ignore the tail of a palm or canceled gesture. SetMoved would
 		// otherwise synthesize a new press from an unknown contact.
 		return true

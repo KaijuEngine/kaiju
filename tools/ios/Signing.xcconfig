@@ -1,0 +1,2 @@
+// Keep personal signing choices out of the shared project.
+#include? "Signing.local.xcconfig"

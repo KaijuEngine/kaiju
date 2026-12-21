@@ -4,7 +4,7 @@
 /* MIT License, Copyright (c) 2015-present Brent Farris, (John 4:13-14)       */
 /******************************************************************************/
 
-//go:build linux || android
+//go:build linux || android || ios
 
 package localization
 

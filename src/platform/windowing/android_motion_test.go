@@ -14,7 +14,7 @@ func motionWindow() *Window {
 
 func TestAndroidFingerIDsAndRapidTap(t *testing.T) {
 	w := motionWindow()
-	m := androidMotion{queue: []motionPoint{
+	m := mobileMotion{queue: []motionPoint{
 		{id: 7, state: hid.StylusActionDown, x: 15},
 		{id: 2, state: hid.StylusActionDown, x: 55},
 		{id: 7, state: hid.StylusActionUp, x: 25},
@@ -42,7 +42,7 @@ func TestAndroidFingerIDsAndRapidTap(t *testing.T) {
 
 func TestAndroidPenAndPalm(t *testing.T) {
 	w := motionWindow()
-	m := androidMotion{queue: []motionPoint{
+	m := mobileMotion{queue: []motionPoint{
 		{id: 1, state: hid.StylusActionDown},
 		{id: 9, state: hid.StylusActionDown, pen: true, eraser: true, x: 41},
 		{id: 1, state: hid.StylusActionMove, x: 200},
@@ -94,7 +94,7 @@ func TestAndroidPenAndPalm(t *testing.T) {
 
 func TestAndroidPenButtonAndCancellation(t *testing.T) {
 	w := motionWindow()
-	m := &w.androidMotion
+	m := &w.mobileMotion
 	m.enqueue(motionPoint{pen: true, primary: true, state: hid.StylusActionDown})
 	m.enqueue(motionPoint{pen: true, state: hid.StylusActionUp})
 	m.flush(w)

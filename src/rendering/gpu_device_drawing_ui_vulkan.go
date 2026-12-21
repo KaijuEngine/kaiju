@@ -8,6 +8,7 @@ package rendering
 
 import (
 	"math"
+	"runtime"
 	"unsafe"
 
 	"kaijuengine.com/matrix"
@@ -188,12 +189,8 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		scratch.bindSet(cmd, layout, set)
 		bind.set = set
 	}
-	offset := state.instanceOffset(frame)
-	if instance := vk.Buffer(state.instanceBuffer.buffers[frame].Handle); instance != bind.instance || offset != bind.instanceOffset {
-		scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, offset)
-		bind.instance = instance
-		bind.instanceOffset = offset
-	}
+	base := state.instanceOffset(frame)
+	instance := vk.Buffer(state.instanceBuffer.buffers[frame].Handle)
 	meshId := group.Mesh.MeshId
 	if state.geometry.original != nil {
 		meshId = state.geometry.original.MeshId
@@ -207,7 +204,18 @@ func (g *GPUDevice) recordUIRun(cmd vk.CommandBuffer, bind *uiBindState, shader 
 		bind.index = index
 	}
 	for _, span := range run.drawnSpans() {
-		vk.CmdDrawIndexed(cmd, meshId.indexCount, span.count, 0, 0, span.first)
+		offset, first := base, span.first
+		// Simulator Metal rejects nonzero base instances. UI instances
+		// come from vertex attributes, so move the binding to the span.
+		if runtime.GOOS == "ios" && !g.PhysicalDevice.Features.DrawIndirectFirstInstance {
+			offset += vk.DeviceSize(first) * vk.DeviceSize(state.instanceBuffer.size)
+			first = 0
+		}
+		if instance != bind.instance || offset != bind.instanceOffset {
+			scratch.bindVertex(cmd, uint32(state.instanceBuffer.bindingId), instance, offset)
+			bind.instance, bind.instanceOffset = instance, offset
+		}
+		vk.CmdDrawIndexed(cmd, meshId.indexCount, span.count, 0, 0, first)
 	}
 }
 
