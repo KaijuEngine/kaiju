@@ -192,6 +192,36 @@ func TestStageNavigationDoorRouteAndGameplay(t *testing.T) {
 		t.Fatal("empty Stage inherited old runtime")
 	}
 }
+
+func TestStageNavigationParentedHeading(t *testing.T) {
+	h, loaded := navigationStage(t, 0)
+	actor := h.EntityById("actor")
+	actor.SetParent(h.EntityById("route"))
+	// Follow a diagonal towards -Z. The second tick used to reuse the
+	// alternate X/Z angles from the first tick's Euler representation.
+	if err := loaded.Navigation.MoveTo("actor", matrix.Vec3{1.6, 0, .9}, ""); err != nil {
+		t.Fatal(err)
+	}
+	moving := 0
+	for tick := range 60 {
+		before := actor.Transform.WorldPosition()
+		h.AdvanceSimulation(1. / 60)
+		delta := actor.Transform.WorldPosition().Subtract(before)
+		delta[1] = 0
+		if delta.Length() < .001 {
+			continue
+		}
+		moving++
+		facing := actor.Transform.WorldMatrix().Forward().Normal()
+		if facing.Dot(delta.Normal()) < .999 {
+			t.Fatalf("tick %d: facing %v, moving %v", tick, facing, delta.Normal())
+		}
+	}
+	if moving < 5 {
+		t.Fatalf("only %d moving ticks", moving)
+	}
+}
+
 func TestStageNavigationSilhouetteLayers(t *testing.T) {
 	h, _ := navigationStage(t, 0)
 	cfg := data.DefaultSettings()
