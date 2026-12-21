@@ -34,7 +34,7 @@ func scalarCall(obj uintptr, slot int, args ...uintptr) uintptr {
 	return result
 }
 
-func method(obj uintptr, slot int) uintptr {
+func desktopMethod(obj uintptr, slot int) uintptr {
 	object := *(*unsafe.Pointer)(unsafe.Pointer(&obj))
 	table := *(*unsafe.Pointer)(object)
 	fn := *(*uintptr)(unsafe.Add(table, uintptr(slot)*unsafe.Sizeof(obj)))
@@ -89,7 +89,7 @@ func (d *Device) descriptorHeap(kind, count, flags uint32) (uintptr, error) {
 // following 'this', even for a struct containing only one pointer.
 func cpuStart(heap uintptr) uintptr {
 	var handle uintptr
-	syscall.SyscallN(method(heap, 9), heap, uintptr(unsafe.Pointer(&handle)))
+	syscall.SyscallN(method(heap, cpuHeapSlot), heap, uintptr(unsafe.Pointer(&handle)))
 	return handle
 }
 

@@ -179,7 +179,7 @@ func (d *Device) graphicsSignature(bindings []binding, paged bool) (uintptr, err
 	return d.createSignature(rootDescription{count: uint32(len(params)), params: &params[0], flags: 1}) // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
 }
 
-func (d *Device) createSignature(desc rootDescription) (uintptr, error) {
+func (d *Device) createDesktopSignature(desc rootDescription) (uintptr, error) {
 	serialize, err := d.d3d12.Lookup("D3D12SerializeRootSignature")
 	if err != nil {
 		return 0, err

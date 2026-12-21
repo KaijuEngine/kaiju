@@ -36,7 +36,9 @@ func TestContentInDebugAndPackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Settings.EntryPointStage = "test"
-	guidAsset(t, p, "Stage", "test", `{"Id":"test"}`, "")
+	guidAsset(t, p, "Sound", "impact-a", "a", "")
+	guidAsset(t, p, "Sound", "impact-b", "b", "")
+	guidAsset(t, p, "Stage", "test", `{"Id":"test","sounds":"impact-a,impact-b"}`, "")
 	if err := p.PackageDebug(); err != nil {
 		t.Fatal(err)
 	}
@@ -60,6 +62,9 @@ func TestContentInDebugAndPackage(t *testing.T) {
 				t.Fatalf("%T %q = %q, %v", reader, key, data, err)
 			}
 		}
+	}
+	if !archive.Exists("impact-a") || !archive.Exists("impact-b") {
+		t.Fatal("comma-separated asset references missing from archive")
 	}
 	if archive.Exists("Other/Grass.png") {
 		t.Fatal("unused file packaged")

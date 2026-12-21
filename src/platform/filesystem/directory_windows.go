@@ -14,8 +14,6 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"kaijuengine.com/build"
-
 	"golang.org/x/sys/windows"
 )
 
@@ -55,14 +53,6 @@ func imageDirectory() (string, error) {
 		return "", err
 	}
 	return filepath.Join(userFolder, "Pictures"), nil
-}
-
-func gameDirectory() (string, error) {
-	appdata, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(appdata, "../Local", build.CompanyDirName, build.Title.AsFilePathString()), nil
 }
 
 func openFileInTextEditor(path string) *exec.Cmd {

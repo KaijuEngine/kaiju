@@ -123,7 +123,7 @@ func (d *Device) DrawGeometry(p *Program, g *GeometryDraw, instances []byte, str
 	return d.DrawProgram(p, g.first, instances, stride, b)
 }
 
-func (d *Device) executeGeometry(g *GeometryDraw) error {
+func (d *Device) executeIndirectGeometry(g *GeometryDraw) error {
 	const stride = unsafe.Sizeof(geometryCommand{})
 	sig := &d.graphics.geometrySignature
 	if *sig == 0 {

@@ -86,7 +86,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 				refs[id] = true
 				continue
 			}
-			if strings.ContainsAny(value, "()#=: ") {
+			if strings.ContainsAny(value, "()#=: ,") {
 				for _, word := range bareTokens.FindAllString(value, -1) {
 					if id := ids[word]; id != "" {
 						refs[id] = true

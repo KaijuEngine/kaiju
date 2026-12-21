@@ -89,7 +89,7 @@ func validSize(width, height int) bool {
 	return width > 0 && height > 0 && width <= 16384 && height <= 16384
 }
 
-func (d *Device) initialize(hwnd uintptr, width, height int, warp bool) error {
+func (d *Device) initializeDesktop(hwnd uintptr, width, height int, warp bool) error {
 	var err error
 	if d.dxgi, err = dynlib.OpenSystem("dxgi.dll"); err != nil {
 		return err
@@ -386,6 +386,7 @@ func (d *Device) End() error {
 
 // Close also handles partial initialization and repeated teardown.
 func (d *Device) Close() {
+	d.detachDisplay()
 	d.recording = false
 	if d.fence != 0 {
 		_ = d.wait()
@@ -421,5 +422,6 @@ func (d *Device) Close() {
 	if d.dxgi != 0 {
 		d.dxgi.Close()
 	}
+	d.releaseDisplay()
 	*d = Device{}
 }
