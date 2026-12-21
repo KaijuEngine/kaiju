@@ -157,6 +157,12 @@ Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in the ignored
 Repeat the build script after changing Go code, assets or the runtime. Keep
 `build/` out of version control. The script regenerates the Xcode project.
 
+For a Home Screen icon, add an Xcode asset catalog at
+`ios/Assets.xcassets` in your application project. Create an iOS App Icon
+set named `AppIcon` with an opaque 1024×1024 PNG in the single-size slot.
+Keep the catalog in version control. Re-run the build script to link it
+into the generated target. Xcode produces the device-specific icons.
+
 The script packages `game.dat` with the desktop editor, compiles the project's
 arm64 Go archive with CGO and the selected SDK, and stages the dynamic
 MoltenVK framework. The [UIKit host](../../tools/ios/main.m) drives frames,

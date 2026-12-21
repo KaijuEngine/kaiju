@@ -59,6 +59,24 @@ if [[ $package == . ]]; then
     sed -e "s/KaijuSphere/$name/g" -e "s/com.kaijuengine.SphereTest/$bundle/g" \
         -e 's/game_content/game.dat/g' -e 's/lastKnownFileType = folder;/lastKnownFileType = file;/' \
         "$template/KaijuSphere.xcodeproj/project.pbxproj" > "$xcode/project.pbxproj"
+    # Reference the project's source catalog from build/ios so restaging never
+    # overwrites icon edits. The sphere and apps without icons need no catalog.
+    if [[ -d "$project/ios/Assets.xcassets/AppIcon.appiconset" ]]; then
+        sed -i '' '
+            /Begin PBXBuildFile section/a\
+                100000000000000000000019 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 100000000000000000000020; };
+            /Begin PBXFileReference section/a\
+                100000000000000000000020 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = "../../ios/Assets.xcassets"; sourceTree = SOURCE_ROOT; };
+            /children = (/a\
+                100000000000000000000020 /* Assets.xcassets */,
+            /Begin PBXResourcesBuildPhase section/,/End PBXResourcesBuildPhase section/ {
+                /files = (/a\
+                100000000000000000000019 /* Assets.xcassets in Resources */,
+            }
+            /CODE_SIGN_STYLE = Automatic;/a\
+                ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+        ' "$xcode/project.pbxproj"
+    fi
     echo "Staged $xcode"
     exit 0
 fi
