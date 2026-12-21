@@ -23,10 +23,17 @@ func (l *Lab) Draw() *image.RGBA {
 		})
 		x += width + 6
 	}
-	c.button(1090, 16, 166, "Camera: "+[]string{"Right", "Left", "Center"}[l.cameraIndex], "See the same patch from another angle. The selection and its connections stay fixed as you change viewpoints.", false, func() {
-		l.cameraIndex = (l.cameraIndex + 1) % 3
-		l.cameraView()
+	cameraLabel := "View: " + []string{"Right", "Left", "Center"}[l.cameraIndex]
+	if l.free {
+		cameraLabel = "Reset (R)"
+	}
+	c.button(1090, 16, 100, cameraLabel, "Hold the right mouse button over the room to look around. Use WASD to fly, Q and E to descend and climb, Shift for speed and Ctrl for precision. Press R to return, or click to cycle preset views.", false, func() {
+		if !l.free {
+			l.cameraIndex = (l.cameraIndex + 1) % 3
+		}
+		l.ResetCamera()
 	})
+	c.button(1196, 16, 60, "Focus", "Move in front of the selected patch, even if it is hidden. Press F to focus, then use the wheel to move closer or farther away.", false, l.Focus)
 	x = vx
 	for i, name := range []string{"Lighting", "Paint", "Normals", "Path trace", "Error"} {
 		w := []int{88, 63, 82, 97, 61}[i]
@@ -69,7 +76,7 @@ func (c canvas) sceneControls() {
 		}
 		c.label(24, 587, 15, mint, tip)
 	case none:
-		tip := "Click a surface to inspect a patch. Use the arrow keys to step through light bounces."
+		tip := "Click a patch to inspect it. Hold right mouse to look and fly with WASD. Wheel moves closer. F focuses."
 		if l.grid {
 			tip = "Each tile shares a lighting sample. Turn off Patches to restore smooth shading."
 		}
@@ -156,6 +163,10 @@ func (c canvas) sceneControls() {
 			note = "Tracing continuous paths... showing the patch estimate until the first four samples arrive."
 		}
 	}
+	if l.preview {
+		note = "Flight preview    /    WASD move     Q down     E up     Shift fast     Ctrl slow     F focus     R reset"
+		ink = mint
+	}
 	c.label(24, 701, 14, ink, note)
 }
 
@@ -169,11 +180,13 @@ func (c canvas) inspector(list []link, misses int) {
 	// A donor can be on the far side of a wall. Keep the selection pinned
 	// through camera changes without implying it belongs to the nearer face.
 	u, v := l.project(h.pos)
-	if l.pick(u, v).face != h.face {
+	if u < 0 || u > 1 || v < 0 || v > 1 {
+		title += "    /    OFF VIEW"
+	} else if l.pick(u, v).face != h.face {
 		title += "    /    HIDDEN"
 	}
 	c.label(x, 94, 13, amber, title)
-	c.tip(image.Rect(x-6, 78, x+282, 151), "Selected patch", "Click a surface to inspect its tile. XYZ locates its center in meters. Hidden means another surface blocks your view of the center. Try changing the camera.")
+	c.tip(image.Rect(x-6, 78, x+282, 151), "Selected patch", "XYZ locates the tile center in meters. Hidden means another surface blocks it. Off view means it is outside the picture. Press F to bring it into view.")
 	c.label(x, 121, 23, text, f.name)
 	c.label(x, 145, 14, muted, fmt.Sprintf("X %.2f     Y %.2f     Z %.2f m", h.pos[0], h.pos[1], h.pos[2]))
 	c.label(x, 175, 17, text, "Light per bounce")

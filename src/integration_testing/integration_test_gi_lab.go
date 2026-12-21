@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/integration_testing/gilab"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
@@ -45,7 +46,10 @@ func giLaboratory(host *engine.Host) {
 	fit()
 	captureDir := os.Getenv("KAIJU_GI_LAB_CAPTURE")
 	previewTip := false
-	host.Updater.AddUpdate(func(float64) {
+	var drag *windowing.CursorDrag
+	var flying bool
+	var lastMove time.Time
+	host.Updater.AddUpdate(func(dt float64) {
 		if width != win.Width() || height != win.Height() {
 			fit()
 		}
@@ -55,7 +59,57 @@ func giLaboratory(host *engine.Host) {
 			p := win.Mouse.ScreenPosition()
 			x, y = int((float32(p.X())-left)/scale), int((float32(p.Y())-top)/scale)
 		}
-		pressed := win.Mouse.Pressed(hid.MouseButtonLeft)
+		overView := gilab.InViewport(x, y)
+		mouse, kb := &win.Mouse, &win.Keyboard
+		if win.IsFocused() && overView && mouse.Pressed(hid.MouseButtonRight) {
+			drag = win.BeginCursorDrag(hid.MouseButtonRight)
+			flying = true
+			mouse.ClearMotion()
+		}
+		if flying && (!win.IsFocused() || (!mouse.Held(hid.MouseButtonRight) && !mouse.Pressed(hid.MouseButtonRight)) || drag != nil && !drag.Active()) {
+			drag.End()
+			flying = false
+		}
+		var move matrix.Vec3
+		var turn matrix.Vec2
+		if flying {
+			turn = mouse.Delta()
+			if drag.Active() {
+				turn = mouse.RelativeMotion()
+			}
+			turn = turn.Scale(.003)
+			axis := func(positive, negative hid.KeyboardKey) matrix.Float {
+				var v matrix.Float
+				if kb.KeyHeld(positive) {
+					v++
+				}
+				if kb.KeyHeld(negative) {
+					v--
+				}
+				return v
+			}
+			move = matrix.Vec3{axis(hid.KeyboardKeyD, hid.KeyboardKeyA), axis(hid.KeyboardKeyE, hid.KeyboardKeyQ), axis(hid.KeyboardKeyW, hid.KeyboardKeyS)}
+			speed := matrix.Float(3)
+			if kb.HasShift() {
+				speed *= 3
+			} else if kb.HasCtrl() {
+				speed *= .2
+			}
+			if move != (matrix.Vec3{}) {
+				move = move.Normal().Scale(speed * matrix.Float(min(dt, .075)))
+			}
+		}
+		if win.IsFocused() && (overView || flying) && mouse.ScrollY != 0 {
+			move[2] += matrix.Float(max(-4, min(4, mouse.ScrollY))) * .25
+		}
+		if move != (matrix.Vec3{}) || turn != (matrix.Vec2{}) {
+			lab.Fly(move, turn)
+			lastMove = time.Now()
+			redraw = true
+		} else if time.Since(lastMove) > 120*time.Millisecond {
+			redraw = lab.Settle() || redraw
+		}
+		pressed := !flying && win.Mouse.Pressed(hid.MouseButtonLeft)
 		if pressed {
 			redraw = lab.Click(x, y) || redraw
 		}
@@ -67,7 +121,16 @@ func giLaboratory(host *engine.Host) {
 			case hid.KeyboardKeyRight:
 				lab.Step(1)
 				redraw = true
+			case hid.KeyboardKeyR:
+				lab.ResetCamera()
+				redraw = true
+			case hid.KeyboardKeyF:
+				lab.Focus()
+				redraw = true
 			case hid.KeyboardKeyS:
+				if flying {
+					continue
+				}
 				path := "gi-lab-" + time.Now().Format("20060102-150405.000") + ".png"
 				if err := writeScreenshotImage(frame, path); err != nil {
 					fmt.Println(err)
@@ -75,13 +138,18 @@ func giLaboratory(host *engine.Host) {
 					fmt.Println("GI lab saved", path)
 				}
 			case hid.KeyboardKeyEscape:
-				host.Close()
+				if flying {
+					drag.End()
+					flying = false
+				} else {
+					host.Close()
+				}
 			}
 		}
 		if redraw {
 			frame = lab.Draw()
 		}
-		if !previewTip && (!win.IsFocused() || captureDir != "") {
+		if flying || !previewTip && (!win.IsFocused() || captureDir != "") {
 			x, y = -1, -1
 		}
 		if !lab.Hover(x, y, pressed, time.Now()) && !redraw {
@@ -101,7 +169,7 @@ func giLaboratory(host *engine.Host) {
 			x, y int
 		}{
 			{"lighting", 500, 80}, {"patches", 476, 285}, {"picked", 570, 80}, {"rays", 752, 80},
-			{"connections", 650, 80}, {"ray", 1150, 399}, {"isolated", 1050, 258}, {"bounce2", 870, 80},
+			{"connections", 1220, 30}, {"focus", 470, 280}, {"flight", 1140, 30}, {"reset", 650, 80}, {"ray", 1150, 399}, {"isolated", 1050, 258}, {"bounce2", 870, 80},
 			{"chain", 870, 80}, {"plain", 500, 80}, {"smooth", 1000, 399}, {"sum", 1050, 357},
 			{"all", 317, 80}, {"wait", 317, 80}, {"reference", 400, 80}, {"error", 56, 80},
 			{"restore", 390, 30}, {"cornell", 493, 30}, {"flashlight", 600, 30},
@@ -132,6 +200,24 @@ func giLaboratory(host *engine.Host) {
 				os.Exit(0)
 			}
 			win.Mouse.SetPosition(left+float32(step.x)*scale, top+float32(step.y)*scale, float32(width), float32(height))
+			if step.name == "focus" {
+				win.Mouse.SetDown(hid.MouseButtonRight)
+				host.RunAfterFrames(1, func() {
+					win.Mouse.SetMoveDelta(160, -60)
+					win.Keyboard.SetKeyDown(hid.KeyboardKeyD)
+				})
+				host.RunAfterFrames(7, func() {
+					win.Keyboard.SetKeyUp(hid.KeyboardKeyD)
+					win.Mouse.SetUp(hid.MouseButtonRight)
+					host.RunAfterTime(450*time.Millisecond, func() {
+						if win.IsCursorLocked() {
+							panic("GI lab flight did not release cursor")
+						}
+						capture(i + 1)
+					})
+				})
+				return
+			}
 			if route[i+1].name == "tooltip" {
 				previewTip = true
 				host.RunAfterTime(600*time.Millisecond, func() { capture(i + 1) })

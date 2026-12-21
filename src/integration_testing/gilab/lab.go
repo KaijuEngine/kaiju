@@ -52,6 +52,7 @@ type Lab struct {
 	viewTime                                  time.Duration
 	meanError                                 scalar
 	cameraIndex                               int
+	free, preview                             bool
 }
 
 func New() *Lab {
@@ -71,12 +72,15 @@ func (l *Lab) configure(o settings) {
 	l.reused = false
 	reset := l.solution == nil || o.scene != l.opts.scene
 	if reset {
+		l.free = false
 		l.cameraIndex = 2
 		if o.scene == 0 || o.scene == 6 {
 			l.cameraIndex = 0
 		}
 	}
+	var saved camera
 	if !reset {
+		saved = l.camera
 		prev := l.opts
 		prev.paint = o.paint
 		if o.scene != 5 {
@@ -99,19 +103,24 @@ func (l *Lab) configure(o settings) {
 			l.picked = l.patch(old)
 		}
 	}
-	l.cameraView()
+	if reset {
+		saved = preset(l.cameraIndex)
+	}
+	l.setCamera(saved, false)
 }
 
-func (l *Lab) cameraView() {
+func (l *Lab) cameraView(preview bool) {
 	if l.cancel != nil {
 		l.cancel()
 	}
 	l.ref = reference{}
 	l.results = nil
-	// Keep previously started reference jobs on their immutable camera.
-	w := *l.world
-	w.camera[0] = []scalar{6.6, 1.4, 4}[l.cameraIndex]
-	l.world = &w
+	l.preview = preview
+	if preview {
+		// Draw the moving view directly from the existing patch graph. The
+		// previous full-resolution hits may still be read by a cancelled job.
+		return
+	}
 	start := time.Now()
 	l.hits = make([]hit, vw*vh)
 	l.directLight = make([]vec, vw*vh)
@@ -129,7 +138,7 @@ func (l *Lab) cameraView() {
 	l.ensureReference()
 }
 func (l *Lab) ensureReference() {
-	if l.view < referenceView || l.results != nil {
+	if l.preview || l.view < referenceView || l.results != nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -149,8 +158,8 @@ func (l *Lab) Poll() bool {
 func (l *Lab) ReferenceReady() bool { return l.ref.samples == 256 }
 
 func (l *Lab) Click(x, y int) bool {
-	if x >= vx && x < vx+vw && y >= vy && y < vy+vh {
-		h := l.hits[(y-vy)*vw+x-vx]
+	if InViewport(x, y) {
+		h := l.pick((scalar(x-vx)+.5)/vw, (scalar(y-vy)+.5)/vh)
 		if h.face < 0 {
 			return false
 		}
@@ -217,10 +226,10 @@ func (l *Lab) estimate(i int, h hit) vec {
 	}
 	// Keep high frequency direct shadows out of the patch approximation.
 	var c vec
-	if !l.only || l.bounce == 0 {
+	if !l.preview && (!l.only || l.bounce == 0) {
 		c = l.directLight[i]
 	}
-	if l.bounce == 0 {
+	if !l.preview && l.bounce == 0 {
 		return c
 	}
 	f := l.faces[h.face]
@@ -228,14 +237,17 @@ func (l *Lab) estimate(i int, h hit) vec {
 	u, v = u-.5, v-.5
 	x, y := int(matrix.Floor(u)), int(matrix.Floor(v))
 	a, b := u-scalar(x), v-scalar(y)
-	indirect := func(x, y int) vec {
+	sample := func(x, y int) vec {
 		layers := l.values[f.index(x, y)]
 		if l.only {
 			return layers[l.bounce]
 		}
+		if l.preview {
+			return layers.sum(l.bounce, false)
+		}
 		return layers.sum(l.bounce, false).Subtract(layers[0])
 	}
-	row := func(y int) vec { return indirect(x, y).Scale(1 - a).Add(indirect(x+1, y).Scale(a)) }
+	row := func(y int) vec { return sample(x, y).Scale(1 - a).Add(sample(x+1, y).Scale(a)) }
 	return c.Add(row(y).Scale(1 - b)).Add(row(y + 1).Scale(b))
 }
 
@@ -252,10 +264,18 @@ var gains = []scalar{1, 4, 16, 64, 256}
 func (l *Lab) render(dst *image.RGBA) {
 	var rows [vh]scalar
 	var counts [vh]int
-	parallel(vh, func(y int) {
-		for x := range vw {
+	step := 1
+	if l.preview {
+		step = 2
+	}
+	parallel(vh/step, func(row int) {
+		y := row * step
+		for x := 0; x < vw; x += step {
 			i := y*vw + x
 			h := l.hits[i]
+			if l.preview {
+				h = l.pick(scalar(x+1)/vw, scalar(y+1)/vh)
+			}
 			if h.face < 0 {
 				continue
 			}
@@ -293,6 +313,11 @@ func (l *Lab) render(dst *image.RGBA) {
 				}
 			}
 			dst.SetRGBA(x+vx, y+vy, pixel)
+			if step == 2 {
+				dst.SetRGBA(x+vx+1, y+vy, pixel)
+				dst.SetRGBA(x+vx, y+vy+1, pixel)
+				dst.SetRGBA(x+vx+1, y+vy+1, pixel)
+			}
 		}
 	})
 	var count int

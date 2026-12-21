@@ -21,7 +21,25 @@ Pop-Location
 
 On Linux and macOS, omit `.exe` and launch `./kaijuengine.com -integrationtest=gi-lab`.
 Press **S** to save the complete 1280 × 720 lab frame to a timestamped PNG
-in the working directory. **Esc** closes the window.
+in the working directory outside flight. **Esc** releases flight or closes
+the window when the cursor is free.
+
+## Fly around the room
+
+Hold the right mouse button over the scene and move the mouse to look
+around. While holding it, use **WASD** to fly, **Q** to descend and **E**
+to climb. Hold **Shift** for speed or **Ctrl** for fine adjustments.
+The wheel moves forward or back. Release the button to pick another patch.
+
+Press **F** or click **Focus** to face the selected patch up close.
+**R** or **Reset** returns to the last preset view. The camera can pass
+through walls and objects, so you can also inspect the room from outside.
+Use reset if you fly out of sight of the room.
+
+During motion the lab previews the patch solution at half resolution on
+each axis. It restores full resolution and per-pixel direct shadows after
+you stop. The path tracer restarts for the new viewpoint when needed.
+Camera changes leave the patch selection, sampled rays and lighting intact.
 
 ## First experiment
 
@@ -54,7 +72,7 @@ click to dismiss it. Saved frames taken with **S** omit the tooltip.
 
 | Control | What to look for |
 | --- | --- |
-| Camera | Cycle through right, left and center viewpoints. The selected patch and the light transport graph stay fixed. |
+| View / Reset | Cycle through right, left and center cutaways or return from free flight to the last preset. |
 | Patches | Shows the grid. In Lighting it replaces smooth reconstruction and per-pixel direct shadows with the patch values. Toggle off to compare. |
 | Rays | Shows a subset of 48 actual hemisphere samples. Blue ends at geometry. Gold escapes the front opening. |
 | One ray | Use the arrow keys or inspector arrows to step through every sample. **Follow hit** selects the patch it landed on, including a patch hidden from the camera. |
@@ -68,7 +86,8 @@ click to dismiss it. Saved frames taken with **S** omit the tooltip.
 The four path overlays are mutually exclusive. Click the active one again to
 hide it. They draw through geometry so that hidden paths remain inspectable.
 **HIDDEN** means another surface obscures the selected patch center from this
-camera. Change the camera to see the selection from another angle.
+camera. **OFF VIEW** means the patch center is outside the picture. Press
+**F** to find it again.
 Connection and light path lines join patch centers. **One ray** shows the
 exact intersection. The inspector and overlays always describe the patch
 solver, even when viewing the reference.

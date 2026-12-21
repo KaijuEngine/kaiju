@@ -82,9 +82,20 @@ func (c canvas) control(rect image.Rectangle, title, help string, fn func()) {
 	c.tip(rect, title, help)
 }
 
-func (c canvas) point(p vec) image.Point {
+func viewportPoint(x, y scalar) image.Point {
+	return image.Pt(vx+min(vw-1, max(0, int(x*vw))), vy+min(vh-1, max(0, int(y*vh))))
+}
+
+func (c canvas) point(p vec) (image.Point, bool) {
 	x, y := c.project(p)
-	return image.Pt(vx+int(x*vw), vy+int(y*vh))
+	return viewportPoint(x, y), x >= 0 && x <= 1 && y >= 0 && y <= 1
+}
+func (c canvas) segment(a, b vec, col color.RGBA, width, alpha scalar) {
+	p, q, ok := c.camera.clip(a, b)
+	if !ok {
+		return
+	}
+	c.stroke(viewportPoint(c.camera.uv(p)), viewportPoint(c.camera.uv(q)), col, width, alpha)
 }
 func (c canvas) stroke(p, q image.Point, col color.RGBA, width, alpha scalar) {
 	dx, dy := q.X-p.X, q.Y-p.Y
@@ -125,21 +136,23 @@ func (c canvas) dot(p image.Point, r int, col color.RGBA) {
 
 func (c canvas) overlayPaths(list []link) {
 	h := c.origins[c.picked]
-	p := c.point(h.pos)
 	switch c.overlay {
 	case chain:
 		points := c.lightPath(c.picked, c.bounce)
 		for i := 1; i < len(points); i++ {
-			a, b := c.point(points[i-1]), c.point(points[i])
+			a, b := points[i-1], points[i]
 			ink := mint
 			if i == 1 {
 				ink = amber
 			}
-			c.stroke(a, b, bg, 2.6, .8)
-			c.stroke(a, b, ink, 1.3, 1)
+			c.segment(a, b, bg, 2.6, .8)
+			c.segment(a, b, ink, 1.3, 1)
 		}
 		for i, pos := range points {
-			q := c.point(pos)
+			q, visible := c.point(pos)
+			if !visible {
+				continue
+			}
 			q.X = min(vx+vw-13, max(q.X, vx+13))
 			q.Y = min(vy+vh-13, max(q.Y, vy+13))
 			ink := mint
@@ -164,7 +177,6 @@ func (c canvas) overlayPaths(list []link) {
 				k = c.rayIndex
 			}
 			_, q := c.ray(c.picked, k)
-			end := c.point(q.pos)
 			col := sky
 			if q.face < 0 {
 				col = amber
@@ -173,8 +185,10 @@ func (c canvas) overlayPaths(list []link) {
 			if c.overlay == single {
 				width, alpha = 2, 1
 			}
-			c.stroke(p, end, col, width, alpha)
-			c.dot(end, 3, col)
+			c.segment(h.pos, q.pos, col, width, alpha)
+			if end, ok := c.point(q.pos); ok {
+				c.dot(end, 3, col)
+			}
 			if c.overlay == single {
 				break
 			}
@@ -185,25 +199,29 @@ func (c canvas) overlayPaths(list []link) {
 			if e.energy <= 0 {
 				continue
 			}
-			q := c.point(c.origins[e.id].pos)
-			c.stroke(q, p, mint, .6+2*e.energy/list[0].energy, .85)
-			c.dot(q, 5, bg)
-			c.dot(q, 3, mint)
+			source := c.origins[e.id].pos
+			c.segment(source, h.pos, mint, .6+2*e.energy/list[0].energy, .85)
+			if q, ok := c.point(source); ok {
+				c.dot(q, 5, bg)
+				c.dot(q, 3, mint)
+			}
 		}
 	}
 	f := c.faces[h.face]
-	corners := [4]image.Point{}
+	corners := [4]vec{}
 	for i, uv := range [][2]scalar{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}} {
 		v := h.pos
 		v[f.u] += f.du * uv[0] / 2
 		v[f.v] += f.dv * uv[1] / 2
-		corners[i] = c.point(v)
+		corners[i] = v
 	}
 	for i, a := range corners {
 		b := corners[(i+1)%4]
-		c.stroke(a, b, bg, 2.4, 1)
-		c.stroke(a, b, amber, 1.2, 1)
+		c.segment(a, b, bg, 2.4, 1)
+		c.segment(a, b, amber, 1.2, 1)
 	}
-	c.dot(p, 4, bg)
-	c.dot(p, 2, amber)
+	if p, ok := c.point(h.pos); ok {
+		c.dot(p, 4, bg)
+		c.dot(p, 2, amber)
+	}
 }

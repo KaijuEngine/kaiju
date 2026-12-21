@@ -64,7 +64,7 @@ type world struct {
 	solids       [][2]vec
 	count        int
 	light        emitter
-	camera       vec
+	camera       camera
 	partitionEnd scalar
 	doorStart    int
 }
@@ -72,7 +72,7 @@ type world struct {
 func fixture(s settings) *world {
 	paint := colors[s.paint]
 	x := scalar(s.step) * .5
-	w := &world{camera: vec{4.8, 2.65, -6.5}, doorStart: -1}
+	w := &world{camera: preset(2), doorStart: -1}
 	wall := func(name string, lo, hi vec, axis int, sign scalar, rho vec) {
 		u, v := (axis+1)%3, (axis+2)%3
 		a, b := hi[u]-lo[u], hi[v]-lo[v]
@@ -106,7 +106,7 @@ func fixture(s settings) *world {
 	wall("Right wall", vec{8, 0, 0}, vec{8, 4, 4}, 0, -1, right)
 	w.light = emitter{vec{4 + x, 3.999, 1.45}, vec{0, -1, 0}, vec{14, 13.3, 12.6}, 0, 2, 1.8, 1.2, false}
 	if s.scene == 0 || s.scene == 6 {
-		w.camera[0] = 6.6
+		w.camera = preset(0)
 		w.light.center = vec{1.6 + x*.35, 3.999, 1}
 		t := scalar(.2)
 		if s.scene == 6 {
@@ -200,18 +200,6 @@ func (w *world) trace(p, d vec, limit scalar) hit {
 		pos[f.u], pos[f.v], pos[f.axis] = u, v, f.origin[f.axis]
 	}
 	return hit{id, pos}
-}
-func (w *world) pick(x, y scalar) hit {
-	p := vec{x * 8, 4 - y*4, 0}
-	if p[0] >= 3.2 && p[0] < w.partitionEnd {
-		return hit{face: -1}
-	}
-	return w.trace(p, p.Subtract(w.camera), 10)
-}
-func (w *world) project(p vec) (scalar, scalar) {
-	k := -w.camera[2] / (p[2] - w.camera[2])
-	q := w.camera.Add(p.Subtract(w.camera).Scale(k))
-	return q[0] / 8, 1 - q[1]/4
 }
 func (w *world) patch(h hit) int {
 	if h.face < 0 {
