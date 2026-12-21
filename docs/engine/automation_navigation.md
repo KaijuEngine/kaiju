@@ -1,10 +1,45 @@
 # Navigation in Lua and MCP
 
-Use `kaiju.navigation` to bake world-space geometry, test paths, simulate agents, change obstacles and inspect the resulting polygons. Each headless or attached editor session has one independent in-memory simulation. It never modifies Stage entities, the project, or a running game. No save, build or launch permission is needed.
+Use `kaiju.stage` to author navigation, `kaiju.navigation` to bake and probe a private preview and `kaiju.game` to control the actual agents in Play. Each headless or attached editor session has one independent in-memory simulation.
 
 Start with MCP `inspect` and `{"query":"session"}`. Look for the `navigation` capability, then use `help` with `{"query":"navigation."}` or an exact name such as `navigation.bake`. Exact help and `kaiju.describe("navigation.bake")` include accepted parameters. Commands run through `execute`. Read operations also support `inspect`.
 
-Run [navigation.lua](../examples/automation/navigation.lua) with a project open. It tests a permanent wall and a moving door, then walks an agent through the opening.
+## Author and preview a Stage
+
+In a session with `navigation.stage`, inspect `navigation.stage` for the current authored settings and cache status. Use `help` with `stage.create.navigation` for all nine component kinds, or `stage.create.NavigationSilhouette` for the exact owner schema. The [Stage example](../examples/automation/navigation_stage.lua) creates an editable deck, wall, door, walker and route on an empty Stage. It previews path changes and leaves the gate closed in the authored scene. To persist the example in a disposable project with save permission, supply `{"save":true}` in execute parameters or use this CLI command.
+
+```sh
+kaiju run docs/examples/automation/navigation_stage.lua --project DIR --allow-save --params '{"save":true}'
+```
+
+Use one `NavigationSettings` entity. Attach `NavigationSurface` to each participating mesh or static collider. A `NavigationCut` permanently excludes its transformed unit box. A `NavigationSilhouette` uses the same dimensions and can optionally follow an owner entity. Supply typed owner, link target and route references using the corresponding entity's `.id`. Define a `NavigationRoute` with child entities as ordered stops. `NavigationAgent.Route` can start it automatically.
+
+```lua
+local n, s = kaiju.navigation, kaiju.stage.current()
+local gate = s:get("Gate")
+local path = {start={12,0,2}, goal={20,0,2}}
+local preview = n.bake_stage()
+n.set_silhouette{id=gate.id, enabled=false}
+return {stage=n.probe_stage(path), preview=n.probe(path), tiles=preview.tiles}
+```
+
+`probe_stage` reads the current Stage and includes unsaved edits, even in the same script. It leaves your independent preview untouched. `bake_stage` replaces the preview with the current Stage snapshot. Pass `sectors={{x=0,z=0}}` to limit detail on a streamed Stage. After editing the Stage, call `bake_stage` again to refresh this snapshot. Preview profiles default to the Stage's configured name.
+
+To change the actual gate, use `gate.components={NavigationSilhouette={Owner=s:get("Door").id,Disabled=true}}`. Normal Stage edits support undo and validation. With save permission, `s:save()` cooks the Stage-owned asset separately from the preview. Reopen and check `navigation.stage().cache` for `current`. The static cache stays current when only a dynamic door changes. Use `project.validate` to check the complete bake, including reachability of route stops.
+
+## Verify movement in Play
+
+Attach to an instrumented game, verify `mode=game` and capability `game.navigation`, then inspect `game.navigation`. It reports agents, profiles, routes, silhouette bindings, pending layers and currently loaded sectors. [The game example](../examples/automation/navigation_game.lua) drives the saved Stage above. It pauses the game, verifies that a closed gate blocks movement, opens the gate, tests cancellation and then follows the authored route. It leaves the game paused for inspection.
+
+```sh
+kaiju run docs/examples/automation/navigation_game.lua --attach --port 7777
+```
+
+Use `game.nav_probe{start=a,goal=b}` for a path query on an isolated copy of the live planner. Inspect resident surfaces using `game.nav_polygons{limit=64}`. Give `game.nav_stream{sectors={{x=0,z=0},{x=1,z=0}}}` the complete next set of resident sectors. Movement, route, silhouette and streaming commands participate in `game.record` and `game.replay`. Commands run immediately on the simulation thread. Restore the original pause state after a test on an existing game.
+
+## Test independent geometry
+
+Run [navigation.lua](../examples/automation/navigation.lua) with a project open. It tests a permanent wall and a moving door, then walks an agent through the opening. This example requires no save, build or launch permission.
 
 ```sh
 kaiju run docs/examples/automation/navigation.lua --project DIR
@@ -30,6 +65,7 @@ return {mesh=mesh,request=r.request,route=n.result(r)}
 
 - Coordinates are metres, Y points up, rotations use degrees. Routes and agents use feet positions. `floor` is a shortcut for a rectangle given by minimum X, minimum Z, maximum X, maximum Z and Y.
 - Use `faces={{points={a,b,c},area="walk"}}` for triangles. Supply three world coordinates per vertex. Walkable triangles face up. Use `"solid"` for obstacles or `"swim"` with `depth={d1,d2,d3}` for per-vertex water depth. Add `current={x,z}` for a uniform current in metres per second. The movement motor samples the first covering water triangle.
+- To bridge a gap, supply `links={{start=a,["end"]=b,radius=.5,bidirectional=true}}`. Endpoints must attach in the same or neighboring tiles. A route's `links` list reports zero-based destination indices of off-mesh segments. Add one for Lua array indexing.
 - Profiles use a maximum rise/run grade, step height, radius, total height, speed and optional swim speed. Zero swim speed selects a walker. The default profile is `human`, shown by `help navigation.bake`. With custom profiles, omitting `profile` selects the first name in sorted order.
 - `bake` replaces the full input and reuses matching tiles from the previous bake. `open()` restarts the current bake. Both clear dynamic state and the stored checkpoint. `reset()` also drops the bake.
 - `probe{start=a,goal=b}` runs a temporary request and returns its route. `request` returns a persistent handle. Pass it to `result`, `cancel`, or `set_position{request=r.request,position=p}` for replanning after a cut. Each `step` shares its search budget among active queries.

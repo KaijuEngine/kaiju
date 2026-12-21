@@ -328,6 +328,9 @@ func (l *ComponentLoad) Finish(h *Host) {
 func (h *Host) initializeComponents(items []componentInit) {
 	slices.SortStableFunc(items, func(a, b componentInit) int { return cmp.Compare(a.phase, b.phase) })
 	for _, item := range items {
+		if item.phase >= EntityDataPhaseNavigationAgent {
+			h.flushNavigationBindings()
+		}
 		if item.entity.isDestroyed {
 			continue
 		}
@@ -342,6 +345,7 @@ func (h *Host) initializeComponents(items []componentInit) {
 			}
 		}
 	}
+	h.flushNavigationBindings()
 	if h.components != nil {
 		h.components.flush()
 	}

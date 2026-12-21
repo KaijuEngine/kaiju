@@ -10,6 +10,30 @@ func describeOperation(op session.Operation) session.Schema {
 	width, height := req("width", "integer"), req("height", "integer")
 	frame := req("frame", "integer")
 	switch op.Name {
+	case "game.navigation":
+		d.ResultFields = []session.Field{req("enabled", "boolean"), opt("agents", "string[]"), opt("routes", "string[]"), opt("profiles", "table[]"), opt("defaultProfile", "string"), opt("silhouettes", "table"), opt("bindings", "table"), opt("streaming", "boolean"), opt("sectors", "table[]"), opt("pendingLayers", "integer"), opt("runtimeBytes", "integer"), opt("error", "string")}
+	case "game.nav_status", "game.cancel_move", "game.move_to", "game.set_silhouette", "game.follow_route":
+		d.Parameters = []session.Field{id}
+		d.Example = "return kaiju." + op.Name + `{id="Walker"}`
+		switch op.Name {
+		case "game.move_to":
+			d.Parameters = append(d.Parameters, req("goal", "number[]"), opt("profile", "string"))
+			d.Example = `return kaiju.game.move_to{id="Walker",goal={5,0,2}}`
+		case "game.set_silhouette":
+			d.Parameters = append(d.Parameters, req("enabled", "boolean"))
+			d.Example = `return kaiju.game.set_silhouette{id="Gate",enabled=false}`
+		case "game.follow_route":
+			d.Parameters = append(d.Parameters, req("route", "string"))
+			d.Example = `return kaiju.game.follow_route{id="Walker",route="Patrol"}`
+		}
+	case "game.nav_probe":
+		d.Parameters = []session.Field{req("start", "number[]"), req("goal", "number[]"), opt("profile", "string"), opt("budget", "integer")}
+		d.Example = `return kaiju.game.nav_probe{start={1,0,2},goal={5,0,2}}`
+	case "game.nav_polygons":
+		d.Parameters = []session.Field{opt("profile", "string"), opt("min", "number[]"), opt("max", "number[]"), opt("offset", "integer"), opt("limit", "integer")}
+	case "game.nav_stream":
+		d.Parameters = []session.Field{req("sectors", "table[]")}
+		d.Example = `return kaiju.game.nav_stream{sectors={{x=0,z=0}}}`
 	case "game.state":
 		d.ResultFields = []session.Field{frame, req("window", "table"), req("framebuffer", "table"), req("scale", "table"), req("focused", "boolean"), req("runtime", "number"), req("physics", "boolean"), req("coordinate_space", "string"), req("simulation", "table"), opt("camera", "table"), opt("gameplay", "table")}
 	case "game.actions":

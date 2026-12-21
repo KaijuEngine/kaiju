@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"slices"
+
 	nav "kaijuengine.com/engine/systems/navigation"
 	"kaijuengine.com/matrix"
 )
@@ -76,6 +78,31 @@ func (w *World) followRoute(entry *nearbyAgent, r nav.Route, dt float32, ticks u
 	for remaining > 1e-6 {
 		target := r.Points[a.Waypoint]
 		dir := target.Subtract(pos)
+		// Explicit links can cross gaps or change floor. Follow their 3D
+		// segment without projecting onto the terrain underneath it.
+		if slices.Contains(r.Links, a.Waypoint) {
+			length := dir.Length()
+			if length <= .001 {
+				if a.Waypoint == len(r.Points)-1 {
+					if r.Status == nav.Ready {
+						a.Status = nav.Arrived
+					}
+					a.Velocity = nav.Position{}
+					break
+				}
+				a.Waypoint++
+				continue
+			}
+			step := min(1, p.Speed*remaining/length)
+			next := pos.Add(dir.Scale(step))
+			if !w.active(next) || !w.mesh.SegmentClear(a.Profile, pos, next) {
+				a.Status, a.Velocity = nav.Blocked, nav.Position{}
+				break
+			}
+			a.Velocity = next.Subtract(pos).Scale(1 / remaining)
+			facing, pos = a.Velocity, next
+			break
+		}
 		dir[1] = 0
 		distance := dir.Length()
 		if distance <= tolerance {
@@ -231,7 +258,7 @@ func (w *World) canNavigate(profile string, from, to nav.Position) bool {
 
 func (w *World) walkAgent(entry *nearbyAgent, pos, delta nav.Position, dt, speed float32, swim bool) (nav.Position, bool) {
 	n, p := w, entry.shape
-	if w.options.Collision == nil {
+	if w.options.Collision == nil || w.options.UseCollision != nil && !w.options.UseCollision(entry.motion.ID) {
 		moved := pos.Add(delta)
 		if q, ok := w.mesh.(nav.Projector); ok {
 			projected, found := q.Project(p.Name, moved)

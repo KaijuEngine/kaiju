@@ -95,7 +95,7 @@ func validateGeometry(name string, a args) error {
 	if box, ok := a["box"].(args); ok && !checkBox(box) {
 		return fmt.Errorf("expected box center, half and optional rotation vectors")
 	}
-	for _, key := range []string{"cuts", "colliders", "stops", "observers", "faces"} {
+	for _, key := range []string{"cuts", "colliders", "stops", "observers", "faces", "links"} {
 		items, _ := a[key].([]any)
 		for i, value := range items {
 			object, _ := value.(args)
@@ -103,6 +103,8 @@ func validateGeometry(name string, a args) error {
 			switch key {
 			case "cuts", "colliders":
 				valid = checkBox(object)
+			case "links":
+				valid = vector(object["start"], 3) && vector(object["end"], 3)
 			case "stops":
 				valid = vector(object["position"], 3)
 			case "observers":
@@ -211,7 +213,7 @@ func (s *Simulation) Call(ctx context.Context, draft **Simulation, name string, 
 		return next.summary(), nil
 	}
 	if o.Profile == "" {
-		o.Profile = s.mesh.Profiles[0].Name
+		o.Profile = s.defaultProfile()
 	}
 	if _, ok := s.world.Runtime().Profile(o.Profile); !ok {
 		return nil, fmt.Errorf("unknown profile %q", o.Profile)
@@ -257,7 +259,7 @@ func (s *Simulation) detail() *nav.WorldMesh {
 }
 
 func route(r nav.Route) args {
-	return args{"version": r.Version, "status": r.Status, "points": slices.Clone(r.Points)}
+	return args{"version": r.Version, "status": r.Status, "points": slices.Clone(r.Points), "links": slices.Clone(r.Links)}
 }
 
 func (s *Simulation) run(ctx context.Context, key string, o options) (any, error) {
@@ -312,6 +314,9 @@ func (s *Simulation) run(ctx context.Context, key string, o options) (any, error
 			path, err := s.detail().BakePath(o.Profile, nav.Itinerary{Loop: o.Loop, Stops: o.Stops})
 			if err != nil {
 				return nil, err
+			}
+			if s.size == 0 {
+				return args{"path": path, "sectors": []coord{}}, nil
 			}
 			sectors, err := path.Sectors(s.size)
 			return args{"path": path, "sectors": sectors}, err

@@ -83,7 +83,7 @@ func CookRegionGraph(mesh *Mesh, size int) (*RegionGraph, error) {
 			base := group.nav.GetPolyRefBase(t)
 			for j := range t.Polys {
 				r := base | detour.PolyRef(j)
-				if t.Polys[j].Flags&flags == 0 || piece[r] != 0 {
+				if t.Polys[j].Flags&flags == 0 || piece[r] != 0 || t.Polys[j].GetType() == detour.PolyTypeOffMeshConnection {
 					continue
 				}
 				n := len(regions) + 1
@@ -107,7 +107,7 @@ func CookRegionGraph(mesh *Mesh, size int) (*RegionGraph, error) {
 					for l := p.FirstLink; l != detour.NullLink; l = tile.Links[l].Next {
 						dest := tile.Links[l].Ref
 						d, q := group.nav.GetTileAndPolyByRefUnsafe(dest)
-						if q.Flags&flags == 0 {
+						if q.Flags&flags == 0 || q.GetType() == detour.PolyTypeOffMeshConnection {
 							continue
 						}
 						if g.Sector(Position{float32(d.Header.X * TileSize), 0, float32(d.Header.Y * TileSize)}) != sector {
@@ -132,6 +132,29 @@ func CookRegionGraph(mesh *Mesh, size int) (*RegionGraph, error) {
 			t, p = group.nav.GetTileAndPolyByRefUnsafe(edge[0])
 			approach := detour.CalcPolyCenter(p.Verts[:p.VertCount], t.Verts)
 			r.Exits = append(r.Exits, Crossing{to, Position(center), Position(approach)})
+		}
+		// Links are directed crossings even within one sector. Using the
+		// midpoint of the gap as a streaming target would strand the agent.
+		for i := range group.nav.Tiles {
+			t := &group.nav.Tiles[i]
+			for _, con := range t.OffMeshCons {
+				var ends [2]int
+				for j := t.Polys[con.Poly].FirstLink; j != detour.NullLink; j = t.Links[j].Next {
+					l := t.Links[j]
+					if l.Edge < 2 {
+						ends[l.Edge] = piece[l.Ref]
+					}
+				}
+				a, b := ends[0]-1, ends[1]-1
+				if a < 0 || b < 0 || a == b {
+					continue
+				}
+				link := linkFrom(con)
+				regions[a].Exits = append(regions[a].Exits, Crossing{b, link.End, link.Start})
+				if link.Bidirectional {
+					regions[b].Exits = append(regions[b].Exits, Crossing{a, link.Start, link.End})
+				}
+			}
 		}
 		for i := range regions {
 			slices.SortFunc(regions[i].Exits, func(a, b Crossing) int { return cmp.Compare(a.Region, b.Region) })

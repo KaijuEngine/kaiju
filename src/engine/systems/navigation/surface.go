@@ -124,6 +124,7 @@ func (b orientedBox) intersects(a, c Position, p Profile) bool {
 type Geometry struct {
 	Faces []Face
 	Cuts  []Box
+	Links []Link
 }
 type GeometrySource interface{ NavigationGeometry() (Geometry, error) }
 type Baker interface {
@@ -188,6 +189,8 @@ type Route struct {
 	Version uint64
 	Status  PathStatus
 	Points  []Position
+	// Links lists the destination waypoint indices of off-mesh segments.
+	Links []int `json:",omitempty"`
 }
 type Planner interface {
 	Request(start, goal Position, profile string) (RequestID, error)

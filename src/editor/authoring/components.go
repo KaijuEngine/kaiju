@@ -25,6 +25,7 @@ import (
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	sprite "kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
@@ -54,6 +55,9 @@ var componentTypes = map[string]engine.EntityData{
 var componentNames = map[string]string{}
 
 func init() {
+	for _, binding := range navdata.Bindings() {
+		componentTypes[reflect.TypeOf(binding).Name()] = binding.(engine.EntityData)
+	}
 	for _, joint := range physics.JointBindings() {
 		componentTypes[reflect.TypeOf(joint).Name()] = joint
 	}

@@ -16,6 +16,25 @@ func (g *runtimeGroup) indexComponents(flags uint16) {
 		return
 	}
 	labels := map[detour.PolyRef]int{}
+	// The fast rejection index uses weak connectivity. Otherwise visiting
+	// the landing side of a one-way link first assigns it a separate label
+	// and rejects a valid forward request before Detour sees it.
+	incoming := map[detour.PolyRef][]detour.PolyRef{}
+	for i := range g.nav.Tiles {
+		t := &g.nav.Tiles[i]
+		for _, con := range t.OffMeshCons {
+			if con.Flags&detour.OffMeshConBidir != 0 {
+				continue
+			}
+			ref := g.nav.GetPolyRefBase(t) | detour.PolyRef(con.Poly)
+			for j := t.Polys[con.Poly].FirstLink; j != detour.NullLink; j = t.Links[j].Next {
+				l := t.Links[j]
+				if l.Edge == 1 {
+					incoming[l.Ref] = append(incoming[l.Ref], ref)
+				}
+			}
+		}
+	}
 	var queue []detour.PolyRef
 	id := 0
 	for i := range g.nav.Tiles {
@@ -33,6 +52,12 @@ func (g *runtimeGroup) indexComponents(flags uint16) {
 			labels[ref] = id
 			queue = append(queue[:0], ref)
 			for n := 0; n < len(queue); n++ {
+				for _, r := range incoming[queue[n]] {
+					if labels[r] == 0 {
+						labels[r] = id
+						queue = append(queue, r)
+					}
+				}
 				t, p := g.nav.GetTileAndPolyByRefUnsafe(queue[n])
 				for l := p.FirstLink; l != detour.NullLink; l = t.Links[l].Next {
 					r := t.Links[l].Ref

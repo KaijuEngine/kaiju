@@ -87,7 +87,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		caps = append(caps, "launch")
 	}
 	ops := slices.Clone(workspaceOperations)
-	caps = append(caps, "navigation")
+	caps = append(caps, "navigation", "navigation.stage")
 	ops = append(ops, navlab.Operations()...)
 	methods := make(map[string]method)
 	register := func(m method) {
@@ -277,6 +277,12 @@ func (b *batch) Call(name string, a Args) (any, error) {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
 	}
 	if strings.HasPrefix(name, "navigation.") {
+		if name == "navigation.stage" || name == "navigation.bake_stage" || name == "navigation.probe_stage" {
+			if err := b.load(); err != nil {
+				return nil, err
+			}
+			return b.navigation.Stage(b.ctx, &b.navDraft, b.doc, name, a)
+		}
 		return b.navigation.Call(b.ctx, &b.navDraft, name, a)
 	}
 	switch name {

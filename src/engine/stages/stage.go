@@ -21,6 +21,7 @@ import (
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/systems/crashreport"
+	_ "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/registry/shader_data_registry"
@@ -37,6 +38,7 @@ type Stage struct {
 }
 
 type LoadResult struct {
+	Navigation   *engine.StageNavigation
 	Roots        []*engine.Entity
 	Entities     []*engine.Entity
 	EntitiesById map[engine.EntityId]*engine.Entity
@@ -279,7 +281,16 @@ func EntityDescriptionArchiveDeserializer(rawData []byte) (EntityDescription, er
 }
 
 func (s *Stage) Load(host *engine.Host) LoadResult {
+	return s.LoadUnder(host, nil)
+}
+
+// LoadUnder sets template parenting before any component captures world poses.
+// Templates have no stage ID and share the current stage navigation service.
+func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResult {
 	crashreport.Breadcrumb("Loading stage")
+	if s.Id != "" {
+		host.BeginNavigationStage(s.Id)
+	}
 	host.ApplyStageLighting(s.Id)
 	res := LoadResult{
 		EntitiesById: make(map[engine.EntityId]*engine.Entity),
@@ -307,6 +318,9 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 			e.SetParent(parent)
 		} else {
 			res.Roots = append(res.Roots, e)
+			if rootParent != nil {
+				e.SetParent(rootParent)
+			}
 		}
 		e.SetName(se.Name)
 		e.Transform.SetPosition(se.Position)
@@ -384,6 +398,7 @@ func (s *Stage) Load(host *engine.Host) LoadResult {
 		proc(&s.Entities[i], nil)
 	}
 	bindings.Finish(host)
+	res.Navigation = host.Navigation()
 	return res
 }
 

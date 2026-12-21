@@ -134,6 +134,9 @@ type Host struct {
 	LateUpdater                 Updater
 	assetDatabase               assets.Database
 	physics                     StagePhysics
+	navigation                  *StageNavigation
+	navigationStage             string
+	NavigationWindow            NavigationWindow
 	OnClose                     events.Event
 	CloseSignal                 chan struct{}
 	frameRateLimit              *time.Ticker
@@ -757,6 +760,7 @@ func (host *Host) Teardown() {
 	host.closeComponents()
 	host.processDestroyedEntities()
 	host.physics.Destroy()
+	host.navigation = nil
 	host.UIUpdater.Destroy()
 	host.UILateUpdater.Destroy()
 	host.Updater.Destroy()

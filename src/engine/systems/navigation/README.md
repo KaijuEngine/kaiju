@@ -5,6 +5,79 @@ and water routing. The grid and A* helpers remain independent. For raw Recast,
 Detour, Crowd, TileCache and DebugUtils APIs, see the
 [port notes](../../../recastnavigation/PORTING.md).
 
+## Use Stage navigation
+
+Place one **NavigationSettings** on a named entity. Set its search budget,
+layer mask and default profile. With no **NavigationProfile** components,
+the Stage uses `walker`, a 1 m tall agent with 0.2 m radius, 0.11 m step,
+1.1 grade and 2 m/s speed. When customizing, give every profile a unique
+name and include the default among them.
+
+* Add **NavigationSurface** to geometry to mark it `walkable` or an
+  `obstacle`. Choose `mesh`, `collision` for Box3D, or a named `provider`.
+  Use **NavigationCut** for a permanent oriented exclusion box.
+* **NavigationWater** is a horizontal unit XZ plane scaled by the entity,
+  with depth in metres and world XZ current. Give swimmers positive SwimSpeed.
+* **NavigationLink** connects its entity to Target. Set Radius to the
+  endpoint search distance and disable Bidirectional for a one-way link.
+* Place **NavigationSilhouette** on a transformed unit box. Disabled opens
+  the passage initially. Set Owner to follow another entity's movement and
+  active state. A standalone box follows its own entity. Owner references
+  inside a template are remapped for each spawn.
+* Attach **NavigationAgent** to the moving entity. FeetOffset is added to
+  the world pivot. Collision opts into Box3D sweeps when physics is active.
+  Use a kinematic body when the agent should also drive a collider.
+  Silhouettes change navigation only. Toggle physical obstructions separately.
+* Put waypoints under a **NavigationRoute** as immediate children in travel
+  order. Set Loop for a circuit. Set the agent's Route link to start on load,
+  or call FollowRoute. The route profile defaults to the Stage default.
+
+Save and build the Stage to generate its navigation products. Static inputs
+including surfaces, water, cuts and links require a new bake after edits.
+Runtime template spawns can add agents, routes and silhouettes. Place static
+geometry instances in the Stage before baking.
+
+After Stage load, `loaded.Navigation` and `host.Navigation()` expose the same
+service. It is nil on a Stage without settings. Check `Error()` for asset
+load or runtime failures. Use stable `engine.EntityId` values from entities
+or typed Stage links. Call on the simulation thread when a goal changes.
+
+```go
+n := host.Navigation()
+if err := n.Error(); err != nil {
+    return err
+}
+n.SetSilhouette(gate.Id(), false)
+return n.MoveTo(actor.Id(), target.Transform.WorldPosition(), "")
+```
+
+The empty profile selects the agent's profile, then the Stage default.
+Use `NavStatus(id)`, `CancelMove(id)` and `FollowRoute(id, routeID)`.
+The host runs the planner and motor automatically after gameplay fixed
+updates and before physics. For a one-off query use `n.Runtime().Request`,
+read `Result` on subsequent ticks, then `Cancel`. Avoid stepping the planner
+twice. `n.World().Agent(string(id))` reads current motion state.
+
+Lua gameplay components use the same entity commands. Movement commands
+return success and an error message on failure.
+
+```lua
+local actor = self.entity
+local gate = actor:find(self.gateID)
+assert(gate:setSilhouette(false))
+assert(actor:moveTo(8, 0, 3, "walker"))
+local status = actor:navStatus()
+actor:cancelMove()
+assert(actor:followRoute(self.routeID))
+```
+
+For streaming, set SectorSize to a positive multiple of 16. By default all
+sectors are resident. Before loading, optionally set `host.NavigationWindow`
+to a function taking `*nav.RegionGraph` and returning `[]worldstream.Coord`
+for the first window. Call `n.SetDetail(sectors)` when the window changes.
+Nil requests all sectors. A failed replacement keeps the old world.
+Reacquire `World()` and `Runtime()` after a successful swap.
+
 ## Bake and query
 
 Supply an immutable snapshot of world-space collision triangles through
@@ -13,6 +86,17 @@ for height, metres for distances and degrees for box rotations. Walkable
 triangles must face up. Use `nav.Solid` for obstructions, `nav.Walk` for ground,
 and `nav.Swim` for water surfaces with per-vertex depths. Static oriented
 `Cuts` remove clearance from the bake.
+
+For a gap, ladder, or drop add a `nav.Link` to `Source.Links`. Place
+`Start` and `End` at foot height on the two surfaces, in the same tile
+or neighboring tiles. `Radius` is the horizontal endpoint search radius.
+Set `Bidirectional` for two-way travel. `ValidateLinks` on the opened mesh
+checks that each link is attached for at least one clearance group.
+The agent motor follows each explicit link in a straight line at walking
+speed, bypassing floor projection and physical collision on that segment.
+For custom movement, `Route.Links` contains the destination waypoint index
+of each link. For an index `i`, the crossing runs from `Points[i-1]` to
+`Points[i]`. A vertical link may have identical XZ coordinates at both ends.
 
 Each named profile describes radius, total height, maximum step, grade
 (rise divided by run), and walking and swimming speeds in metres per second.

@@ -31,9 +31,12 @@ type Water struct {
 // movement, for instance to synchronize the agent's collider. Callbacks
 // must not add, remove or retarget agents while Step is running.
 type Options struct {
-	Steering        nav.Steering
-	Avoidance       nav.Avoidance
-	Collision       func(id string, feet nav.Position, reach float32) Collision
+	Steering  nav.Steering
+	Avoidance nav.Avoidance
+	Collision func(id string, feet nav.Position, reach float32) Collision
+	// UseCollision optionally selects which agents use Collision. Returning
+	// false projects movement on the navmesh instead of running physics.
+	UseCollision    func(id string) bool
 	Moved           func(Agent)
 	Water           func(x, z float32) (Water, bool)
 	IntersectsWater func(from, to nav.Position) bool

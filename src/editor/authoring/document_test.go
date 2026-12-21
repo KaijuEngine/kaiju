@@ -228,6 +228,19 @@ func TestComponentsAndAppearance(t *testing.T) {
 		if !reflect.DeepEqual(result["fields"], spec["fields"]) {
 			t.Fatalf("defaults mismatch for %s", kind)
 		}
+		// Supply geometry and endpoints required by the save-time navigation cook
+		// after checking the unconfigured component defaults.
+		switch kind {
+		case "NavigationSurface":
+			call(t, d, "stage.set", args{"id": result["id"], "fields": args{"Role": "ignore"}})
+			call(t, d, "stage.create", args{"kind": "cube", "position": []any{6, -.5, 4}, "scale": []any{8, 1, 6},
+				"components": args{"NavigationSurface": args{}}})
+		case "NavigationLink":
+			target := call(t, d, "stage.create", args{"kind": "entity", "position": []any{8, 0, 4}}).(args)
+			call(t, d, "stage.set", args{"id": result["id"], "position": []any{4, 0, 4}, "fields": args{"Target": target["id"]}})
+		case "NavigationRoute":
+			call(t, d, "stage.create", args{"kind": "entity", "position": []any{6, 0, 4}, "parent": result["id"]})
+		}
 	}
 	obj := call(t, d, "stage.create", args{
 		"name": "Dynamic", "kind": "cube", "material": "basic.material",

@@ -5,9 +5,55 @@ Pass the result to an independent planner per simulation. The optional
 `navigation/agents` package follows routes and handles steering, movement,
 obstacles and replay. The existing grid and A* APIs remain available.
 
-For a runnable experiment with no project edits, use [navigation with Lua and MCP](automation_navigation.md).
-The runtime takes geometry from the caller. It does not scan Stage meshes or
-save a navigation file automatically.
+## Author navigation in Stage
+
+Start with [navigation with Lua and MCP](automation_navigation.md) for a
+complete Stage and Play example. Stages opt in through components. Place
+one **NavigationSettings** on a named entity and add **NavigationSurface**
+to each participating mesh. Use the inspector to set the following values.
+
+| Component | Authoring controls |
+| --- | --- |
+| NavigationSettings | Default profile, layer mask, node budget per tick and sector size |
+| NavigationProfile | Unique name, radius, height, step, grade, speed and swim speed. Without profiles the Stage uses the built-in walker. |
+| NavigationSurface | Choose walkable, obstacle or ignore. Use mesh, static non-sensor Box3D collision or a named procedural provider as the source. |
+| NavigationWater | Scale a horizontal XZ plane and set depth and current. Enable swimming on the profile. |
+| NavigationCut | Transform a unit box to remove the area permanently. |
+| NavigationSilhouette | Transform a unit box, optionally assign a moving owner and check Disabled for an initially open passage. |
+| NavigationAgent | Choose a profile, feet offset, optional Box3D collision and optional starting route. |
+| NavigationRoute | Add immediate children as ordered stops. Choose a profile and optionally loop. |
+| NavigationLink | Place both endpoints at foot height, reference the target entity, set search radius and choose one-way or bidirectional traversal. |
+
+Keep navigation geometry static. Represent moving obstacles with silhouettes
+and change physical collision separately. Static template instances contribute
+at bake time. Spawned templates can add dynamic agents, routes and silhouettes.
+The baker approximates spheres and capsule caps with triangles. An editor
+extension can use `navcook.RegisterProvider` to supply world-space triangles
+and cuts. Register it in every process that cooks the project.
+
+Save the Stage to bake. Kaiju writes editable components to the Stage, a
+versioned index to `.kaiju/navigation/<stage-id>.knav` and compressed tiles
+to separate sector files. Keep the Stage and source assets in version control.
+Debug packaging rebuilds missing or damaged products. Release packaging
+includes navigation for reachable Stages in the game archive. A mesh reimport
+or a static edit invalidates affected tiles. Runtime door changes leave the
+authored cache untouched. Check `navigation.stage` for cache status and
+`project.validate` for bake errors, including disconnected route stops.
+
+After loading the Stage, check `loaded.Navigation.Error()` and use
+`host.Navigation().MoveTo(id, goal, "")` with an agent's entity ID and
+a world-space destination. The host ticks movement automatically.
+`NavStatus(id)`, `CancelMove(id)`, `FollowRoute(id, routeID)` and
+`SetSilhouette(ownerOrBoxID, enabled)` use that same service. A closed
+door can unblock a waiting agent when opened. Explicit links cross in a
+straight line without floor projection or Box3D sweeps. Their endpoints
+must be in the same or adjacent 16 m tiles.
+
+Set SectorSize to a positive multiple of 16 to bake a regional graph.
+All sectors load by default. For a smaller initial window, set
+`host.NavigationWindow` before loading. Pass the complete next window
+to `host.Navigation().SetDetail(sectors)` and reacquire the planner after
+each successful swap. Use zero SectorSize for a single unstreamed mesh.
 
 ## Walk through a gate
 

@@ -64,6 +64,7 @@ func GeometryDigest(g Geometry, profiles []Profile) [32]byte {
 	for _, c := range g.Cuts {
 		binary.Write(h, binary.LittleEndian, c)
 	}
+	writeLinks(h, g.Links)
 	var out [32]byte
 	copy(out[:], h.Sum(nil))
 	return out

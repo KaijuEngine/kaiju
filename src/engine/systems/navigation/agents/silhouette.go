@@ -26,7 +26,8 @@ func (p Pose) compose(local Pose) Pose {
 	}
 }
 
-func (p Pose) relative(child Pose) (Pose, error) {
+// Relative expresses a world-space pose in the owner's local coordinates.
+func (p Pose) Relative(child Pose) (Pose, error) {
 	for _, s := range p.Scale {
 		if matrix.Abs(s) < 1e-8 {
 			return Pose{}, fmt.Errorf("silhouette owner has zero scale")
@@ -152,7 +153,7 @@ func (w *World) BindSilhouette(id, ownerID string, box nav.Box, enabled bool) er
 			return fmt.Errorf("unknown silhouette owner %q", ownerID)
 		}
 		var err error
-		local, err = o.Pose.relative(local)
+		local, err = o.Pose.Relative(local)
 		if err != nil {
 			return err
 		}

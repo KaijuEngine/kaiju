@@ -286,6 +286,7 @@ func (w *WorldMesh) Result(id RequestID) Route {
 	t.result.Version = j.version
 	t.result.Status = j.status
 	t.result.Points = t.result.Points[:0]
+	t.result.Links = t.result.Links[:0]
 	if t.traceAreas != nil {
 		t.traceAreas = t.traceAreas[:0]
 	}
@@ -311,7 +312,7 @@ func (w *WorldMesh) Result(id RequestID) Route {
 		// Retain terrain height changes inside a single walking or swimming area.
 		crossings = detour.StraightPathAllCrossings
 	}
-	count, err := j.group.project.FindStraightPath(t.from, end, j.path, len(j.path), points, flags, refs, n, crossings)
+	count, err := j.straightPath(t.from, end, points, flags, refs, crossings)
 	if err != nil {
 		t.result.Status = Unreachable
 		return t.result
@@ -331,6 +332,9 @@ func (w *WorldMesh) Result(id RequestID) Route {
 			if !w.SegmentClear(t.profile, last, pt) {
 				t.result.Status = Blocked
 				break
+			}
+			if err == nil && poly.GetType() == detour.PolyTypeOffMeshConnection {
+				t.result.Links = append(t.result.Links, i)
 			}
 			if err == nil && j.filter.TravelCost != nil && math.IsInf(float64(j.filter.TravelCost(last, pt, poly.GetArea())), 1) {
 				t.result.Status = Unreachable

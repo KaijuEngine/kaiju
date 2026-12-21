@@ -21,6 +21,7 @@ type TerrainBaker struct{}
 type tileInput struct {
 	faces []int
 	cuts  []int
+	links []Link
 }
 
 const width = TileSize * 8
@@ -141,6 +142,15 @@ func BakeTiles(ctx context.Context, source GeometrySource, profiles []Profile, o
 			})
 		}
 	}
+	for _, link := range geo.Links {
+		if err := link.Validate(); err != nil {
+			return nil, err
+		}
+		k := TileCoord{coord(link.Start[0]), coord(link.Start[2])}
+		if t := bins[k]; t != nil {
+			t.links = append(t.links, link)
+		}
+	}
 	keys := make([]TileCoord, 0, len(bins))
 	for k := range bins {
 		keys = append(keys, k)
@@ -170,6 +180,7 @@ func BakeTiles(ctx context.Context, source GeometrySource, profiles []Profile, o
 			for _, i := range v.cuts {
 				_ = binary.Write(h, binary.LittleEndian, geo.Cuts[i])
 			}
+			writeLinks(h, v.links)
 			t := BakedTile{TileCoord: k}
 			copy(t.Fingerprint[:], h.Sum(nil))
 			if prev := cached[k]; prev != nil && prev.Fingerprint == t.Fingerprint && validLayerDigests(prev.Layers) {
@@ -264,7 +275,7 @@ func bakeTile(ctx context.Context, k TileCoord, input *tileInput, g Geometry, p 
 	out := make([]BakedLayer, 0, len(layers.Layers))
 	for j, l := range layers.Layers {
 		b := BakedLayer{Origin: l.Bmin, Limit: l.Bmax, Layer: int32(j)}
-		poly, err := buildLayer(k, b, l.Heights, l.Areas, l.Cons, p)
+		poly, err := buildLayer(k, b, l.Heights, l.Areas, l.Cons, p, input.links)
 		if err != nil {
 			return nil, err
 		}
@@ -331,7 +342,7 @@ type layerAlloc struct{}
 func (layerAlloc) Reset()             {}
 func (layerAlloc) Alloc(n int) []byte { return make([]byte, n) }
 func (layerAlloc) Free([]byte)        {}
-func buildLayer(k TileCoord, b BakedLayer, heights, areas, cons []byte, p Profile) ([]byte, error) {
+func buildLayer(k TileCoord, b BakedLayer, heights, areas, cons []byte, p Profile, links []Link) ([]byte, error) {
 	l := tc.TileCacheLayer{Header: &tc.TileCacheLayerHeader{Width: width, Height: width, Bmin: b.Origin, Bmax: b.Limit}, Heights: heights, Areas: areas, Cons: cons, Regs: make([]byte, layerCells)}
 	a := layerAlloc{}
 	climb := voxelClimb(p)
@@ -353,7 +364,11 @@ func buildLayer(k TileCoord, b BakedLayer, heights, areas, cons []byte, p Profil
 	if mesh.NPolys == 0 {
 		return nil, nil
 	}
-	data, _, ok := detour.CreateNavMeshData(&detour.NavMeshCreateParams{Verts: mesh.Verts, VertCount: mesh.NVerts, Polys: mesh.Polys, PolyCount: mesh.NPolys, PolyAreas: mesh.Areas, PolyFlags: mesh.Flags, Nvp: mesh.Nvp, TileX: k.X, TileY: k.Z, TileLayer: b.Layer, Bmin: b.Origin, Bmax: b.Limit, Cs: cellSize, Ch: cellHeight, WalkableHeight: p.Height, WalkableRadius: p.Radius, WalkableClimb: float32(voxelClimb(p)) * cellHeight, BuildBvTree: true})
+	params := detour.NavMeshCreateParams{Verts: mesh.Verts, VertCount: mesh.NVerts, Polys: mesh.Polys, PolyCount: mesh.NPolys, PolyAreas: mesh.Areas, PolyFlags: mesh.Flags, Nvp: mesh.Nvp, TileX: k.X, TileY: k.Z, TileLayer: b.Layer, Bmin: b.Origin, Bmax: b.Limit, Cs: cellSize, Ch: cellHeight, WalkableHeight: p.Height, WalkableRadius: p.Radius, WalkableClimb: float32(voxelClimb(p)) * cellHeight, BuildBvTree: true}
+	for _, link := range links {
+		link.add(&params)
+	}
+	data, _, ok := detour.CreateNavMeshData(&params)
 	if !ok {
 		return nil, fmt.Errorf("could not encode navigation polygons")
 	}

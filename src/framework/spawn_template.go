@@ -25,6 +25,10 @@ import (
 // entity is initialized via `stages.SetupEntityFromDescription` and returned,
 // or an error is returned if the asset cannot be read or deserialized.
 func SpawnTemplate(id string, host *engine.Host, parent *engine.Entity) (*engine.Entity, error) {
+	return spawnTemplate(id, host, parent, nil)
+}
+
+func spawnTemplate(id string, host *engine.Host, parent *engine.Entity, override func(*stages.EntityDescription)) (*engine.Entity, error) {
 	data, err := host.AssetDatabase().Read(id)
 	if err != nil {
 		return nil, err
@@ -40,15 +44,14 @@ func SpawnTemplate(id string, host *engine.Host, parent *engine.Entity) (*engine
 		return nil, err
 	}
 	stages.RegenerateEntityIdsAndRewriteReferences(&desc)
+	if override != nil {
+		override(&desc)
+	}
 	return spawnTemplateEntities(host, parent, &desc)
 }
 
 // SpawnTemplateWithTransform loads an entity template asset identified by
-// `id`, creates a new entity from that template (optionally parented to
-// `parent`), then sets the entity's transform to the provided position,
-// rotation and scale. It is a thin wrapper around `SpawnTemplate` that
-// applies the transform before returning the created entity or any
-// encountered error.
+// `id` and applies the parent and local transform before binding components.
 //
 // Parameters:
 //   - id: template asset id to load from the host's asset database
@@ -59,25 +62,16 @@ func SpawnTemplate(id string, host *engine.Host, parent *engine.Entity) (*engine
 // Returns the newly created entity or a non-nil error if the template
 // could not be read or deserialized.
 func SpawnTemplateWithTransform(id string, host *engine.Host, parent *engine.Entity, pos, rot, scale matrix.Vec3) (*engine.Entity, error) {
-	e, err := SpawnTemplate(id, host, parent)
-	if err != nil {
-		return e, err
-	}
-	e.Transform.SetPosition(pos)
-	e.Transform.SetRotation(rot)
-	e.Transform.SetScale(scale)
-	return e, nil
+	return spawnTemplate(id, host, parent, func(d *stages.EntityDescription) {
+		d.Position, d.Rotation, d.Scale = pos, rot, scale
+	})
 }
 
 func spawnTemplateEntities(host *engine.Host, parent *engine.Entity, desc *stages.EntityDescription) (*engine.Entity, error) {
 	stage := stages.Stage{Entities: []stages.EntityDescription{*desc}}
-	res := stage.Load(host)
+	res := stage.LoadUnder(host, parent)
 	if len(res.Roots) == 0 {
 		return nil, nil
 	}
-	root := res.Roots[0]
-	if parent != nil {
-		root.SetParent(parent)
-	}
-	return root, nil
+	return res.Roots[0], nil
 }

@@ -50,9 +50,9 @@ func (bindings stageBindings) serializeHierarchy(reader content_archive.FileRead
 	var ss stages.StageJson
 	var s stages.Stage
 	if template {
-		// Preserve existing template products unless they need animation
-		// links. SpawnTemplate remaps the packed EntityId on each instance.
-		if !hasAnimationBindings(rawData) {
+		// Both animation and navigation templates carry typed references.
+		// SpawnTemplate remaps packed EntityIds on each instance.
+		if !hasAnimationBindings(rawData) && !bytes.Contains(rawData, []byte("engine_entity_data_navigation")) {
 			return rawData, nil
 		}
 		var root stages.EntityDescription

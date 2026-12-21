@@ -324,7 +324,14 @@ func rebuildLayer(g *runtimeGroup, l *layerState) error {
 				}
 			}
 		}
-		poly, err = buildLayer(l.key, bounds, h, a, c, g.profile)
+		// Restore authored links from the rest mesh even when this layer was
+		// completely removed by a previous cut.
+		base := g.base.Nav.GetTileAt(l.key.X, l.key.Z, l.baked.Layer)
+		var links []Link
+		for _, con := range base.OffMeshCons {
+			links = append(links, linkFrom(con))
+		}
+		poly, err = buildLayer(l.key, bounds, h, a, c, g.profile, links)
 		if err != nil {
 			return err
 		}

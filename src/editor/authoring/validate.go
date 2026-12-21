@@ -11,6 +11,7 @@ import (
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/editor/project/navcook"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets"
@@ -133,7 +134,9 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 		if active == "" {
 			active = "(unsaved Stage)"
 		}
-		v.hierarchy(ValidationIssue{Path: active, Asset: d.Stage.Id}, d.Stage, true)
+		loc := ValidationIssue{Path: active, Asset: d.Stage.Id}
+		v.hierarchy(loc, d.Stage, true)
+		v.navigation(ctx, loc, d.Stage)
 	}
 	for _, cc := range saved {
 		if err := ctx.Err(); err != nil {
@@ -160,6 +163,7 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 			continue
 		}
 		v.hierarchy(loc, stage, true)
+		v.navigation(ctx, loc, stage)
 	}
 	slices.Sort(r.RoundTrips)
 	slices.SortFunc(r.Issues, func(a, b ValidationIssue) int {
@@ -167,6 +171,12 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 	})
 	r.Valid = len(r.Issues) == 0
 	return *r, ctx.Err()
+}
+
+func (v *projectCheck) navigation(ctx context.Context, loc ValidationIssue, s stages.Stage) {
+	if _, _, err := navcook.Bake(ctx, s, v.doc.NavigationReader(), nil); err != nil {
+		v.issue(loc, "navigation.invalid", "%v", err)
+	}
 }
 
 func (v *projectCheck) asset(loc ValidationIssue, id, kind string) {

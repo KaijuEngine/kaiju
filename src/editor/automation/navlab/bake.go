@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"kaijuengine.com/editor/project/navcook"
 	nav "kaijuengine.com/engine/systems/navigation"
 	"kaijuengine.com/engine/systems/navigation/agents"
 )
@@ -15,6 +16,7 @@ type geometry struct {
 	Floor      []float32
 	Faces      json.RawMessage
 	Cuts       []nav.Box
+	Links      []nav.Link
 	Profiles   []nav.Profile
 	Current    nav.Vec2
 	SectorSize int
@@ -22,6 +24,8 @@ type geometry struct {
 }
 
 type bake struct {
+	stageID           string
+	input             *navcook.Input
 	mesh              *nav.Mesh
 	graph             *nav.RegionGraph
 	size              int
@@ -39,7 +43,7 @@ func (s *Simulation) build(ctx context.Context, o options) (*Simulation, error) 
 		o.Profiles = []nav.Profile{{Name: "human", Radius: .2, Height: 1, Step: .11, Grade: 1.1, Speed: 2, SwimSpeed: 1.4}}
 	}
 	asset := &bake{size: o.SectorSize, current: o.Current}
-	src := nav.Source{Cuts: o.Cuts}
+	src := nav.Source{Cuts: o.Cuts, Links: o.Links}
 	if v := o.Floor; v != nil {
 		if !(v[0] < v[2] && v[1] < v[3]) {
 			return nil, fmt.Errorf("invalid floor bounds")
@@ -106,6 +110,20 @@ func (s *Simulation) build(ctx context.Context, o options) (*Simulation, error) 
 	if err != nil {
 		return nil, err
 	}
+	if len(o.Links) > 0 {
+		r, err := nav.Open(mesh, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err = r.ValidateLinks(o.Links); err != nil {
+			return nil, err
+		}
+	}
+	return asset.install(mesh, o.Sectors)
+}
+
+func (asset *bake) install(mesh *nav.Mesh, sectors []coord) (*Simulation, error) {
+	var err error
 	asset.mesh = mesh
 	asset.resident, asset.scratch, err = mesh.ContentCost()
 	if err != nil {
@@ -117,7 +135,7 @@ func (s *Simulation) build(ctx context.Context, o options) (*Simulation, error) 
 			asset.layers += len(t.Layers)
 		}
 	}
-	return asset.open(o.Sectors)
+	return asset.open(sectors)
 }
 
 func (b *bake) local(sectors []coord) (*nav.WorldMesh, error) {
@@ -126,7 +144,9 @@ func (b *bake) local(sectors []coord) (*nav.WorldMesh, error) {
 		mesh = mesh.Detail(b.graph, sectors)
 	}
 	var flow nav.CurrentSampler
-	if b.current != (nav.Vec2{}) {
+	if b.input != nil {
+		flow = b.input.Water.Flow
+	} else if b.current != (nav.Vec2{}) {
 		flow = func(x, z float32) nav.Vec2 { return b.current }
 	}
 	return nav.Open(mesh, flow)
@@ -150,14 +170,22 @@ func (b bake) open(sectors []coord) (*Simulation, error) {
 		runtime = nav.OpenStream(local, b.graph, sectors)
 	}
 	var opts agents.Options
-	if len(b.water) > 0 {
+	if b.input != nil {
+		opts.Water = b.input.Water.Sample
+	} else if len(b.water) > 0 {
 		opts.Water = b.sample
 	}
 	w, err := agents.New(runtime, opts)
 	if err != nil {
 		return nil, err
 	}
-	return &Simulation{bake: &b, sectors: sectors, world: w, ids: ids{map[nav.RequestID]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}}, nil
+	s := &Simulation{bake: &b, sectors: sectors, world: w, ids: ids{map[nav.RequestID]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}}
+	if b.input != nil {
+		if err := s.bindStage(); err != nil {
+			return nil, err
+		}
+	}
+	return s, nil
 }
 
 // Sample the same water triangles used for the bake, interpolating surface
@@ -194,6 +222,9 @@ func (s *Simulation) summary() args {
 	if stream, ok := w.(*nav.StreamRuntime); ok {
 		r["sectors"] = s.sectors
 		r["needed"] = stream.NearbyDetail(func(k coord) bool { return slices.Contains(s.sectors, k) })
+	}
+	if s.input != nil {
+		r["stage"], r["defaultProfile"] = s.stageID, s.input.DefaultProfile
 	}
 	return r
 }

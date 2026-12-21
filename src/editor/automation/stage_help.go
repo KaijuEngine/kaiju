@@ -14,7 +14,8 @@ func stageHelp(query string) []Args {
 	var topics []Args
 	for _, kind := range authoring.StageKinds() {
 		audio := kind == "sound" || kind == "music"
-		if !strings.EqualFold(query, kind) && !(audio && query == "audio") {
+		navigation := strings.HasPrefix(kind, "Navigation") && query == "navigation"
+		if !strings.EqualFold(query, kind) && !(audio && query == "audio") && !navigation {
 			continue
 		}
 		spec, err := authoring.StageKindSpec(kind)
@@ -25,6 +26,27 @@ func stageHelp(query string) []Args {
 		const stage = "local s=kaiju.stage.current() "
 		example := fmt.Sprintf("return s:create(%q)", kind)
 		switch kind {
+		case "NavigationSettings":
+			example = "return s:create('NavigationSettings',{name='Navigation',fields={DefaultProfile='walker',SectorSize=0,Budget=128}})"
+			spec["notes"] = "Create exactly one settings component in a Stage with navigation. SectorSize zero disables streaming. Use a positive multiple of 16 to stream."
+		case "NavigationProfile":
+			example = "return s:create('NavigationProfile',{name='Walker profile',fields={Name='walker',Radius=.2,Height=1,Grade=1.1,Step=.11,Speed=2}})"
+		case "NavigationSurface":
+			example = "return s:create('cube',{scale={10,1,10},components={NavigationSurface={Role='walkable',Source='mesh'}}})"
+			spec["notes"] = "Attach to a mesh or a static collider. Use navigation.bake_stage() to preview changes."
+		case "NavigationCut", "NavigationSilhouette":
+			example = fmt.Sprintf("return s:create(%q,{position={4,.5,2},scale={.4,2,4}})", kind)
+			spec["notes"] = "The entity's world scale is the full box size. A static cut is permanent. Dynamic silhouettes accept fields.Owner as an entity ID and fields.Disabled to start open."
+		case "NavigationLink":
+			example = "local e=s:create('entity',{position={6,0,2}}) return s:create('NavigationLink',{position={4,0,2},fields={Target=e.id,Radius=.5,Bidirectional=true}})"
+		case "NavigationAgent":
+			example = "return s:create('NavigationAgent',{name='Walker',position={2,0,2},fields={Profile='walker'}})"
+			spec["notes"] = "Use fields.Route for automatic movement or send game.move_to in Play."
+		case "NavigationRoute":
+			example = "local r=s:create('NavigationRoute',{name='Patrol'}) s:create('entity',{parent=r.id,position={1,0,2}}) s:create('entity',{parent=r.id,position={5,0,2}}) return r.id"
+			spec["notes"] = "Child entities define stops in order."
+		case "NavigationWater":
+			example = "return s:create('NavigationWater',{scale={8,1,4},fields={Depth=2,Current={.1,0}}})"
 		case "animationPlayer":
 			example = "return s:create('animationPlayer',{fields={Default='Open'},components={animationClip={Name='Open',Clip=kaiju.params().asset}}})"
 			spec["notes"] = "Assign .kanim clips and target slots on this entity or descendants. Nested players have their own scope. Self is implicit."
