@@ -170,6 +170,22 @@ hardware. The simulator has additional graphics limits. See the
 [simulator application check](../../tools/ios/README.md#testing-an-application-in-the-simulator)
 for an isolated test using simplified stock shaders.
 
+### Text entry on iOS
+
+Focusing a Kaiju input or editable text area opens the system keyboard.
+The UIKit host resizes the drawable above a docked keyboard, so use
+responsive layouts and test short windows in landscape. Re-run the build
+script to update the UIKit host when upgrading an existing app.
+
+Use `inputmode="numeric"` for a digit keyboard on a text field, or call
+`input.SetInputMode("numeric")` before focusing it. This hint leaves
+validation unchanged. Other hints include `decimal`, `tel`, `email`, `url`
+and `none`. Without a hint, Kaiju uses the field type.
+
+Return submits a single-line field and inserts a newline in a text area.
+Done finishes editing. The control handles selection, deletion and change
+events. Applications don't need to convert individual key codes into text.
+
 ### Files and sharing on iOS
 
 Use `windowing.NewDocumentPicker(host.Window)` and follow the
