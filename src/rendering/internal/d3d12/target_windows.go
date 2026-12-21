@@ -21,7 +21,7 @@ type Target struct {
 
 func (t *Target) Close() {
 	if t != nil {
-		release(t.views)
+		t.owner.retire(t.views)
 		t.Texture.Close()
 		*t = Target{}
 	}
@@ -57,7 +57,7 @@ func (d *Device) newTarget(w, h int, depth bool, format uint32) (*Target, error)
 	if err != nil {
 		return nil, err
 	}
-	t := &Target{Texture: Texture{image: image, depthSRV: depth, linear: !depth, width: w, height: h, format: desc.format}}
+	t := &Target{Texture: Texture{owner: d, image: image, depthSRV: depth, linear: !depth, width: w, height: h, format: desc.format}}
 	if t.views, err = d.descriptorHeap(kind, 1, 0); err != nil {
 		t.Close()
 		return nil, err
@@ -130,7 +130,7 @@ func (d *Device) beginTarget(color, depth *Target, clear [4]float32, rect *[4]in
 
 func (d *Device) EndTarget(color, depth *Target) error {
 	err := d.ResolveOIT()
-	d.bindSurface(d.width, d.height, d.renderTarget(d.index), cpuStart(d.dsv))
+	d.bindSurface(d.width, d.height, cpuStart(d.frameColor.views), cpuStart(d.dsv))
 	d.activeColor, d.activeDepth = nil, nil
 	if color != nil {
 		color.active = false

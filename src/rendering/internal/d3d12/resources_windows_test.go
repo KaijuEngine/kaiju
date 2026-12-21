@@ -20,7 +20,7 @@ func TestResourceLayout(t *testing.T) {
 		t.Fatal("resource structures do not match the Windows x64 ABI")
 	}
 	for width, want := range map[int]int{1: 256, 63: 256, 64: 256, 65: 512} {
-		if got := rgbaPitch(width); got != want {
+		if got := int(footprint(0, RGBA8UNorm, width, 1).rowPitch); got != want {
 			t.Errorf("pitch(%d) = %d, want %d", width, got, want)
 		}
 	}
@@ -41,7 +41,7 @@ func TestInvalidUpload(t *testing.T) {
 
 // warpWindow uses DXGI with a hidden built-in Win32 window. No
 // engine bootstrap, Vulkan loader, discrete GPU, or shader compiler required.
-func warpWindow(t *testing.T, width, height int) (*Device, uintptr) {
+func warpWindow(t testing.TB, width, height int) (*Device, uintptr) {
 	t.Helper()
 	if os.Getenv("KAIJU_TEST_D3D12") != "1" {
 		t.Skip("set KAIJU_TEST_D3D12=1 to test D3D12 on WARP")
@@ -156,7 +156,7 @@ func TestWARPResources(t *testing.T) {
 	// is safe even after cache eviction.
 	front.Close()
 	point.Close()
-	if front.buffer != 0 || point.heap != 0 || point.image != 0 {
+	if front.buffer != 0 || point.image != 0 {
 		t.Fatal("stale handles after resource release")
 	}
 }

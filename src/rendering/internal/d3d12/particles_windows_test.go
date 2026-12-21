@@ -16,6 +16,11 @@ import (
 // Check actual scheduler and draw arguments for the joined leaf. Only one
 // tick of particles is needed to exercise both routes to the hidden root.
 func TestWARPEventGraph(t *testing.T) {
+	for _, kernel := range []string{"vfx_event.comp.spv", "vfx_event_cull.comp.spv"} {
+		t.Run(kernel, func(t *testing.T) { testEventGraph(t, kernel) })
+	}
+}
+func testEventGraph(t *testing.T, kernel string) {
 	d, _ := warpWindow(t, 64, 64)
 	raw, err := os.ReadFile("../../../../docs/examples/vfx/echo-crown.vfx")
 	if err != nil {
@@ -82,18 +87,25 @@ func TestWARPEventGraph(t *testing.T) {
 		if err := d.Begin(64, 64, [4]float32{}); err != nil {
 			t.Fatal(err)
 		}
-		if err := d.SimulateParticles(buf, "vfx_event.comp.spv", 6, updates, []ParticleStep{{X: 1, Y: 1}}, nil); err != nil {
+		step := ParticleStep{X: 1, Y: 1}
+		if kernel == CulledEventModule {
+			step.Camera = new(ParticleCamera)
+		}
+		if err := d.SimulateParticles(buf, kernel, 6, updates, []ParticleStep{step}, nil); err != nil {
 			t.Fatal(err)
 		}
 		for _, src := range []struct {
-			resource, offset uintptr
-			state            uint32
-		}{{buf.input, 0, computeRead}, {buf.output, 32, indirectRead}} {
+			resource, offset, first, size uintptr
+			state                         uint32
+		}{{buf.input, 0, 0, 32, computeRead}, {buf.output, 32, 0, 20, indirectRead}, {buf.dispatch, 52, dispatchOffset, 12, indirectArgument}} {
 			d.transition(src.resource, src.state, resourceCopySource)
-			call(d.list, 15, readback, src.offset, src.resource, 0, 32)
+			call(d.list, 15, readback, src.offset, src.resource, src.first, src.size)
 			d.transition(src.resource, resourceCopySource, src.state)
 		}
 		if err := d.End(); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WaitIdle(); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := mapBuffer(readback, 64, true)
@@ -105,6 +117,60 @@ func TestWARPEventGraph(t *testing.T) {
 		if got[0] != births || got[4] != uint32(before) || got[5] != uint32(before>>32) || got[6] != uint32(before%uint64(layer[1])) ||
 			got[8] != 6 || got[9] != births || got[13] != (births+127)/128 || got[14] != 1 || got[15] != 1 {
 			t.Fatalf("frame %d expected first serial %d, %d births, got header %v and indirect arguments %v", frame, before, births, got[:8], got[8:])
+		}
+	}
+}
+
+// One birth, no inherited velocity or motion. Verify compaction against
+// actual pixel centers, including odd dimensions and translated views.
+func TestWARPEventSampleCull(t *testing.T) {
+	d, _ := warpWindow(t, 64, 64)
+	const header = 48 + 256*8 + 16*12
+	var layer = [header + 24]uint32{0: 1, 1: 1, 2: 1, 7: 1, 8: 1, 14: math.Float32bits(1), 15: math.Float32bits(3),
+		51: math.Float32bits(1), 52: math.Float32bits(.002), 53: math.Float32bits(.002),
+		header + 4: math.Float32bits(1), header + 7: 1}
+	buf, err := d.NewParticles(len(layer)*4, 96, 48, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer buf.Close()
+	readback, err := d.buffer(4, heapReadback, resourceCopyDest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release(readback)
+	for _, tc := range []struct {
+		width, shift float32
+		want         uint32
+	}{
+		{64, 0, 0}, {64, 1.0 / 64, 1}, {65, 0, 1}, {65, 1.0 / 65, 0},
+	} {
+		matrices := [32]float32{0: 1, 5: 1, 10: 1, 15: 1, 12: tc.shift, 13: tc.shift, 16: 1, 21: 1, 26: 1, 31: 1}
+		camera := ParticleCamera{Extent: [2]float32{tc.width, tc.width}}
+		copy(camera.Matrices[:], unsafe.Slice((*byte)(unsafe.Pointer(&matrices)), 128))
+		if err := d.Begin(64, 64, [4]float32{}); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.SimulateParticles(buf, CulledEventModule, 6, []ParticleUpdate{{Words: layer[:]}}, []ParticleStep{{X: 1, Y: 1, Camera: &camera}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		d.transition(buf.output, indirectRead, resourceCopySource)
+		scalarCall(d.list, 15, readback, 0, buf.output, 4, 4)
+		d.transition(buf.output, resourceCopySource, indirectRead)
+		if err := d.End(); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.WaitIdle(); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := mapBuffer(readback, 4, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := *(*uint32)(unsafe.Pointer(&raw[0]))
+		scalarCall(readback, 9, 0, 0)
+		if got != tc.want {
+			t.Fatalf("extent %.0f translation %.5f: got %d instances, want %d", tc.width, tc.shift, got, tc.want)
 		}
 	}
 }
@@ -150,7 +216,7 @@ func TestWARPParticles(t *testing.T) {
 	bindings := Bindings{Globals: unsafe.Slice((*byte)(unsafe.Pointer(&globals)), unsafe.Sizeof(globals)), Textures: map[uint32][]*Texture{1: {tex}, 2: {tex}}}
 	// A third frame runs the scheduler. Its one-node program emits
 	// one particle at each tick, using the 12-byte dispatch arguments
-	// written by the GPU at byte 20 of the output.
+	// written by the GPU in the dedicated dispatch buffer.
 	scheduled, err := d.NewParticles(len(layer)*4+64, 96, 48, true)
 	if err != nil {
 		t.Fatal(err)
@@ -191,5 +257,77 @@ func TestWARPParticles(t *testing.T) {
 		if frame != 1 && raw[at] < 80 || frame == 1 && raw[at+2] != 255 {
 			t.Fatalf("frame %d unexpected particle: %v", frame, raw[at:at+4])
 		}
+	}
+}
+
+func TestWARPParticleBatch(t *testing.T) {
+	d, _ := warpWindow(t, 64, 64)
+	// Independent direct and scheduled emitters use the same scratch slices.
+	// Verify the exact indirect arguments after repeated reuse of the batch.
+	const layerWords = 48 + 256*8 + 16*12
+	layer := [layerWords + 8]uint32{0: 1, 1: 1, 2: 1, 7: 1, 8: 1, 14: math.Float32bits(10), 48: math.Float32bits(1), 51: math.Float32bits(1), 52: math.Float32bits(1), 53: math.Float32bits(1), layerWords + 2: math.Float32bits(.5), layerWords + 7: 1}
+	schedule := [16]uint32{0: 1, 5: 2, 6: 1, 9: 1}
+	var batch ParticleBatch
+	var emitters [3]*Particles
+	for i := range emitters {
+		p, err := d.NewParticles(len(layer)*4+64, 96, 48, i != 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer p.Close()
+		emitters[i] = p
+	}
+	const bytes = 8 * len(emitters)
+	rb, err := d.buffer(bytes, heapReadback, resourceCopyDest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release(rb)
+	if err := d.Begin(64, 64, [4]float32{}); err != nil {
+		t.Fatal(err)
+	}
+	record := func() {
+		updates := [2]ParticleUpdate{{Words: layer[:]}, {Offset: len(layer), Words: schedule[:]}}
+		steps := [1]ParticleStep{{X: 1, Y: 1}}
+		for i, p := range emitters {
+			layer[0], layer[6] = 1, 2
+			if i == 1 {
+				layer[6] = 0
+			} else if i == 2 {
+				layer[0] = 0
+			}
+			if err := d.QueueParticles(&batch, p, "vfx.comp.spv", uint32(i+3), updates[:], steps[:], nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		layer[0] = 0
+		clear(updates[:])
+		clear(steps[:])
+		if err := d.FlushParticles(&batch); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if allocs := testing.AllocsPerRun(5, record); allocs != 0 {
+		t.Errorf("warm particle batch allocated %v times", allocs)
+	}
+	for i, p := range emitters {
+		d.transition(p.output, indirectRead, resourceCopySource)
+		call(d.list, 15, rb, uintptr(i*8), p.output, 0, 8)
+		d.transition(p.output, resourceCopySource, indirectRead)
+	}
+	if err := d.End(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.WaitIdle(); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := mapBuffer(rb, bytes, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := *(*[6]uint32)(unsafe.Pointer(&raw[0]))
+	call(rb, 9, 0, 0)
+	if got != [6]uint32{3, 1, 4, 1, 5, 0} {
+		t.Fatalf("batched indirect arguments %v", got)
 	}
 }

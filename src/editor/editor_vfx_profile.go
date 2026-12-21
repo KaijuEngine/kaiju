@@ -64,7 +64,7 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 		warmup := 4
 		for polls := 0; len(samples) < int(n); polls++ {
 			if polls > int(n)*4+60 {
-				return nil, errors.New("no fresh Vulkan timestamps, check graphics queue support")
+				return nil, errors.New("no fresh GPU timestamps, check graphics queue support")
 			}
 			if _, err = l.main(ctx, func() (any, error) {
 				if _, ok := l.ed.currentWorkspace.(*vfx_workspace.Workspace); vfx && !ok {
@@ -125,14 +125,14 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 		report[key] = summarize(samples)
 	}
 	result := session.Args{"frame": summarize(frames), "passes": report, "skippedFrames": skipped, "droppedPasses": dropped,
-		"measurement": "Completed Vulkan timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
+		"measurement": "Completed GPU timestamps across editor views. Passes may overlap. Shared transparency includes non-VFX draws."}
 	if !vfx {
 		for k, v := range diagnostics {
 			result[k] = v
 		}
 		result["capabilities"] = gpu.RayTracingCapabilities()
 		result["rayTracing"] = automation.RayTracingReport(gpu)
-		result["measurement"] = "Completed Vulkan timestamps across editor views. Shadow counters are totals for sampled frames."
+		result["measurement"] = "Completed GPU timestamps across editor views. Shadow counters are totals for sampled frames."
 		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = probes, upload, skyBytes
 		result["pages"], result["fullCascades"], result["cachedCascades"], result["deferredCascades"] = pages, full, cached, deferred
 	} else if statsFrames != 0 {

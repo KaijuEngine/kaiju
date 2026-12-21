@@ -34,6 +34,17 @@ func TestStock(t *testing.T) {
 			t.Errorf("missing or stale %s, run go generate ./rendering/dxil", name)
 		}
 	}
+	variants := []string{"vfx_event_cull.comp.spv"}
+	for shape := range 4 {
+		stem := fmt.Sprintf("vfx_billboard_%d.", shape)
+		variants = append(variants, stem+"vert.spv", stem+"frag.spv")
+	}
+	for _, name := range variants {
+		if !bytes.HasPrefix(LookupName(name), []byte("DXBC")) {
+			t.Fatalf("missing particle variant %s", name)
+		}
+		expected++
+	}
 	if len(openStock().names) != expected || Lookup(nil) != nil || LookupName("unknown") != nil {
 		t.Fatal("invalid stock index")
 	}
@@ -66,6 +77,19 @@ func signature(t *testing.T, name, tag string) map[string]slot {
 }
 
 func TestLinkedSignatures(t *testing.T) {
+	check := func(vertex, fragment string) {
+		t.Helper()
+		vs := signature(t, vertex, "OSG1")
+		for k, input := range signature(t, fragment, "ISG1") {
+			if (strings.HasPrefix(k, "TEXCOORD") || k == "SV_Position0") && vs[k] != input {
+				t.Errorf("%s/%s: %s output %v, input %v", vertex, fragment, k, vs[k], input)
+			}
+		}
+	}
+	for shape := range 4 {
+		stem := fmt.Sprintf("vfx_billboard_%d.", shape)
+		check(stem+"vert.spv", stem+"frag.spv")
+	}
 	files, err := filepath.Glob(renderer + "/shaders/*.shader")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("cannot enumerate shader definitions: %v", err)
@@ -82,11 +106,6 @@ func TestLinkedSignatures(t *testing.T) {
 		if s.GeometrySpv != "" || s.VertexSpv == "" || s.FragmentSpv == "" || strings.HasPrefix(s.FragmentSpv, "ray_") {
 			continue
 		}
-		vs := signature(t, s.VertexSpv, "OSG1")
-		for k, input := range signature(t, s.FragmentSpv, "ISG1") {
-			if (strings.HasPrefix(k, "TEXCOORD") || k == "SV_Position0") && vs[k] != input {
-				t.Errorf("%s: %s output %v, input %v", path, k, vs[k], input)
-			}
-		}
+		check(s.VertexSpv, s.FragmentSpv)
 	}
 }

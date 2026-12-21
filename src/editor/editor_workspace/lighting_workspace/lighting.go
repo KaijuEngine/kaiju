@@ -477,7 +477,7 @@ func (w *Workspace) Update(dt float64) {
 			deferred += int(c.Deferred)
 		}
 		if !t.Supported || t.Sequence == 0 || t.Duration == 0 {
-			w.el("timing").InnerLabel().SetText("Waiting for Vulkan timestamps")
+			w.el("timing").InnerLabel().SetText("Waiting for GPU timestamps")
 			return
 		}
 		if w.el("postTab").HasClass("active") {

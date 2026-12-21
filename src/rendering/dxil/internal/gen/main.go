@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"kaijuengine.com/rendering/dxil"
@@ -24,6 +26,36 @@ func main() {
 	if err := bake(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// Compile D3D12-only specializations in memory. The standard SPIR-V and
+// reflection remain the shared Vulkan and D3D12 material contract.
+func particleVariants() (map[string][]byte, error) {
+	variants := make(map[string][]byte)
+	compile := func(name, source, define string) error {
+		cmd := exec.Command("glslc", "--target-env=vulkan1.1", "-O", "-D"+define, source, "-o", "-")
+		cmd.Dir = filepath.Join(renderer, "src")
+		var diag bytes.Buffer
+		cmd.Stderr = &diag
+		spv, err := cmd.Output()
+		if err != nil {
+			return fmt.Errorf("glslc %s: %w: %s", source, err, diag.String())
+		}
+		variants[name] = spv
+		return nil
+	}
+	for shape := range 4 {
+		for _, stage := range []string{"vert", "frag"} {
+			name := fmt.Sprintf("vfx_billboard_%d.%s.spv", shape, stage)
+			if err := compile(name, "vfx."+stage, fmt.Sprintf("VFX_BILLBOARD=%d", shape)); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if err := compile("vfx_event_cull.comp.spv", "vfx_event.comp", "VFX_SAMPLE_CULL"); err != nil {
+		return nil, err
+	}
+	return variants, nil
 }
 
 func bake() error {
@@ -50,6 +82,25 @@ func bake() error {
 	if err != nil || len(paths) == 0 {
 		return fmt.Errorf("cannot enumerate SPIR-V under %s", renderer)
 	}
+	variants, err := particleVariants()
+	if err != nil {
+		return err
+	}
+	var extra []string
+	for name := range variants {
+		extra = append(extra, name)
+		if strings.HasSuffix(name, ".frag.spv") {
+			owners[name] = strings.TrimSuffix(name, ".frag.spv") + ".vert.spv"
+		}
+	}
+	slices.Sort(extra)
+	paths = append(paths, extra...)
+	read := func(name string) ([]byte, error) {
+		if spv := variants[name]; spv != nil {
+			return spv, nil
+		}
+		return os.ReadFile(filepath.Join(renderer, "spv", name))
+	}
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	seen := make(map[[32]byte]bool)
@@ -59,7 +110,7 @@ func bake() error {
 		if strings.HasPrefix(name, "ray_") || name == "depth_cube.geom.spv" {
 			continue // DXR and layered geometry are outside the D3D12 raster path.
 		}
-		spv, err := os.ReadFile(path)
+		spv, err := read(name)
 		if err != nil {
 			return err
 		}
@@ -71,7 +122,7 @@ func bake() error {
 		seen[id] = true
 		var code []byte
 		if vs := owners[name]; vs != "" {
-			vertex, err := os.ReadFile(filepath.Join(renderer, "spv", vs))
+			vertex, err := read(vs)
 			if err != nil {
 				return err
 			}

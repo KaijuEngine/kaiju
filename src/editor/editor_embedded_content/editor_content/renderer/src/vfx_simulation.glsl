@@ -247,6 +247,47 @@ void advanceFlock(uint id, out Particle p, out uint key) {
 #include "vfx_variable.glsl"
 #endif
 
+#ifdef VFX_SAMPLE_CULL
+// A single-sampled billboard contributes only inside the UV disk. Project
+// its enclosing circle and test the nearest pixel centre before reserving a
+// sprite. The projected ellipse fits inside these screen-space radii for
+// any in-plane rotation. Fall back for oblique or near-eye projections.
+layout(push_constant) uniform SampleView {
+    mat4 view;
+    mat4 projection;
+    vec2 extent;
+} camera;
+bool coversSample(vec3 position, vec3 velocity, vec2 size) {
+    mat4 proj = camera.projection;
+    if (proj[0].w != 0. || proj[1].w != 0. || proj[0].y != 0. || proj[1].x != 0.) return true;
+    vec4 clip = proj * (camera.view * vec4(position,1.));
+    if (clip.w <= .001) return true;
+    vec2 scale = abs(vec2(proj[0].x,proj[1].y)) * camera.extent / (2.*clip.w);
+    vec2 radius = .5*max(size.x,size.y)*scale;
+    if (.5*min(size.x,size.y)*min(scale.x,scale.y) >= .71) return true;
+    vec2 center = (.5*clip.xy/clip.w + .5)*camera.extent;
+    // Allow for raster subpixel snapping and floating-point error when
+    // transforming distant world coordinates. Expand on both axes.
+    vec2 guard = vec2(.012) + 2.e-6*(camera.extent + scale*length(position));
+    vec2 delta = max(abs(fract(center)-.5)-guard,vec2(0.));
+    vec2 uv = delta/max(radius,vec2(.0001));
+    if (dot(uv,uv) > 1.) return false;
+    // Sparks and flames align with velocity. The axis-aligned bounds of
+    // the rotated ellipse reject more empty pixels on long thin streaks.
+    // At the vertex shader's orientation threshold keep the circle bound.
+    if (layer.shape == 3. || layer.shape == 1.) {
+        vec2 v = (mat3(camera.view) * velocity).xy;
+        float speed2 = dot(v,v);
+        if (abs(speed2-.0001) < .000001) return true;
+        vec2 axis = speed2 > .0001 ? normalize(v) : vec2(0.,1.);
+        vec2 square = size*size;
+        vec2 halfBox = .5*scale*sqrt(square.x*axis.yx*axis.yx + square.y*axis*axis);
+        return all(lessThanEqual(delta,halfBox));
+    }
+    return true;
+}
+#endif
+
 bool makeSprite(Particle p, uint key, float age, out Sprite result) {
     Style style = layer.curve[uint(age*255.)];
     vec2 size = style.size.xy;
@@ -255,6 +296,9 @@ bool makeSprite(Particle p, uint key, float age, out Sprite result) {
     for (uint i=0u; i<layer.planeCount; ++i) {
         if (dot(layer.planes[i],vec4(p.position,1.)) < -r) return false;
     }
+#ifdef VFX_SAMPLE_CULL
+    if (!coversSample(p.position,p.velocity,size)) return false;
+#endif
     result.positionPhase = vec4(p.position,random01(key,0u));
     result.color = style.color;
     result.sizeAgeShape = vec4(size,age,layer.shape);

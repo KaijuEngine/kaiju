@@ -11,10 +11,8 @@ import (
 	"slices"
 	"unsafe"
 
-	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/internal/d3d12"
-	"kaijuengine.com/rendering/scene_visibility"
 	"kaijuengine.com/rendering/spirv"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -31,23 +29,31 @@ func (s *Shader) setFrameProgram(v, f []byte) error {
 }
 
 type direct3D struct {
+	vertexScratch   []d3d12.Vertex
+	texturesBatch   directTextureBatch
+	timer           *d3d12.Timer
+	timing          *gpuTimer
 	writes          directTextureWrites
 	textureSlots    [32][32]*d3d12.Texture
 	pushData        []byte
 	uiActive        []bool
 	uiPush          []byte
+	particleCamera  d3d12.ParticleCamera
+	billboards      billboardPrograms
+	particleBatch   d3d12.ParticleBatch
 	particleUpdates []d3d12.ParticleUpdate
 	particleSteps   []d3d12.ParticleStep
 	*d3d12.Device
-	shadows      [MaxCascades]*d3d12.Target
-	globals      []byte
-	motionData   []byte
-	spriteMotion []directSpriteMotion
-	detail       directGeometry
-	histories    map[*gpuTemporal]*d3d12.History
-	cameras      map[*globalUniformBufferSet]*directCamera
-	skylight     directSkylight
-	temporal     *gpuTemporal
+	shadows          [MaxCascades]*d3d12.Target
+	shadowProjection geometryProjection
+	globals          []byte
+	motionData       []byte
+	spriteMotion     []directSpriteMotion
+	detail           directGeometry
+	histories        map[*gpuTemporal]*d3d12.History
+	cameras          map[*globalUniformBufferSet]*directCamera
+	skylight         directSkylight
+	temporal         *gpuTemporal
 }
 
 func newD3D12(window RenderingContainer, w, h int32, warp bool) (frameBackend, error) {
@@ -61,17 +67,41 @@ func newD3D12(window RenderingContainer, w, h int32, warp bool) (frameBackend, e
 type directMesh struct {
 	*d3d12.Mesh
 	// A queued vertex-only refresh reuses the original topology.
-	indices []uint32
+	indices  []uint32
+	unitQuad bool
+}
+
+func unitSpriteQuad(vertices []Vertex) bool {
+	if len(vertices) != len(meshQuadCenter) {
+		return false
+	}
+	for i := range vertices {
+		if vertices[i].Position != meshQuadCenter[i] || vertices[i].UV0 != meshQuadUvs[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (b *direct3D) uploadMesh(m *Mesh, verts []Vertex, indices []uint32) error {
-	vertices := directVertices(verts)
 	old, _ := m.MeshId.native.(*directMesh)
 	if old != nil && len(indices) == 0 {
+		if len(verts) == int(m.MeshId.vertexCount) {
+			// Staging copies these bytes immediately, even when the upload
+			// is submitted later alongside other meshes.
+			b.vertexScratch = packDirectVertices(b.vertexScratch, verts)
+			if err := b.UpdateVertices(old.Mesh, b.vertexScratch); err != nil {
+				return err
+			}
+			old.unitQuad = unitSpriteQuad(verts)
+			m.captureVertexUpdate(verts)
+			return nil
+		}
 		indices = old.indices
 	} else {
 		indices = slices.Clone(indices)
 	}
+	vertices := directVertices(verts)
 	mesh, err := b.NewMesh(vertices, indices)
 	if err != nil {
 		return err
@@ -79,7 +109,7 @@ func (b *direct3D) uploadMesh(m *Mesh, verts []Vertex, indices []uint32) error {
 	if old != nil {
 		old.Close()
 	}
-	m.MeshId = MeshId{native: &directMesh{mesh, indices}, vertexCount: uint32(len(vertices)), indexCount: uint32(len(indices))}
+	m.MeshId = MeshId{native: &directMesh{Mesh: mesh, indices: indices, unitQuad: unitSpriteQuad(verts)}, vertexCount: uint32(len(vertices)), indexCount: uint32(len(indices))}
 	if old == nil {
 		m.resetVertexHistory()
 	} else {
@@ -89,7 +119,10 @@ func (b *direct3D) uploadMesh(m *Mesh, verts []Vertex, indices []uint32) error {
 }
 
 func directVertices(verts []Vertex) []d3d12.Vertex {
-	vertices := make([]d3d12.Vertex, len(verts))
+	return packDirectVertices(nil, verts)
+}
+func packDirectVertices(dst []d3d12.Vertex, verts []Vertex) []d3d12.Vertex {
+	vertices := slices.Grow(dst[:0], len(verts))[:len(verts)]
 	for i, v := range verts {
 		vertices[i] = d3d12.Vertex{
 			Normal:       [3]float32{float32(v.Normal[0]), float32(v.Normal[1]), float32(v.Normal[2])},
@@ -106,6 +139,8 @@ func directVertices(verts []Vertex) []d3d12.Vertex {
 }
 
 func (b *direct3D) Close() {
+	b.WaitIdle()
+	b.timer.Close()
 	for _, s := range b.skylight.views {
 		s.field.Close()
 	}
@@ -147,6 +182,9 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		// Select the raster resolve until a compute camera chain has produced
 		// its display buffer. Never sample a previous frame's post output.
 		globals := (*GlobalShaderData)(state.mapped[0])
+		if view.hasSky() {
+			b.markPass("sky")
+		}
 		if err := b.prepareSkyField(view, globals); err != nil {
 			return err
 		}
@@ -215,6 +253,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				continue
 			}
 			if pass.renderPass.construction.Name == "studio-probe" {
+				b.markPass(pass.renderPass.construction.Name)
 				if err := b.drawStudioProbe(pass, view, shadows); err != nil {
 					return err
 				}
@@ -227,6 +266,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 					}
 					world = true
 				}
+				b.markPass(name)
 				if err := b.drawEditorPass(pass, view); err != nil {
 					return err
 				}
@@ -245,11 +285,16 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				world = true
 			}
 			if pass.renderPass.construction.Name == "ui_css" {
+				b.markPass("ui_css")
 				if err := b.drawUI(device, pass, view); err != nil && first == nil {
 					first = err
 				}
 				continue
 			}
+			if err := b.prepareParticles(pass, view); err != nil {
+				return err
+			}
+			b.markPass(pass.renderPass.construction.Name)
 			if err := b.drawPass(pass, view, shadows, -1); err != nil && first == nil {
 				first = err
 			}
@@ -261,6 +306,11 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		}
 		if v := view.Key(); v != nil {
 			stats := b.detail.stats
+			if b.timing != nil {
+				b.timing.active.full += stats.FullCascades
+				b.timing.active.pages += stats.ShadowPagesUpdated
+				b.timing.active.dispatches += stats.ShadowStaticDispatches
+			}
 			stats.PoolBytes = b.detail.used
 			stats.UploadedBytes = (b.detail.settings.UploadBudgetMiB << 20) - b.detail.remaining
 			stats.Evictions = b.detail.evictions
@@ -285,12 +335,21 @@ type directDraw struct {
 	state        *DrawInstanceViewState
 	start, count int
 	push         []byte
+	batch        *directTextureBatch
 }
 
 func (b *direct3D) drawPass(pass *RenderPassGroup, view RenderViewFrame, shadows [MaxCascades]*d3d12.Texture, cascade int) error {
 	var first error
 	for i := range pass.draws {
 		groups := pass.draws[i].instanceGroups
+		if len(groups) > 1 && cascade < 0 && pass.renderPass.construction.Name == "opaque" && view.ViewMode() == RenderViewModeNormal && (b.temporal == nil || !b.temporal.active) {
+			if call, ok := b.texturesBatch.collect(groups, view); ok {
+				if err := b.draw(call, view, shadows, cascade); err != nil && first == nil {
+					first = fmt.Errorf("%s: %w", call.group.MaterialInstance.Id, err)
+				}
+				continue
+			}
+		}
 		for j := range groups {
 			group := &groups[j]
 			if group.destroyed || !group.MatchesLayer(view.LayerMask()) {
@@ -487,7 +546,13 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 	t := b.temporal
 	motion := group.spriteMotion != nil && group.spriteSurface != nil && cascade < 0 && t != nil && t.active && !t.recorded && t.push.valid != 0
 	if group.gpuSprites {
-		if err := b.drawParticles(draw, &p, bindings, mesh); err != nil {
+		v := draw.state.vfx
+		if v == nil || v.vfxStorage == nil {
+			return errors.New("missing particle simulation")
+		}
+		particles, _ := v.native.(*d3d12.Particles)
+		b.billboards.specialize(&p, v)
+		if err := b.DrawParticles(&p, mesh.Mesh, particles, uint32(spriteStride), bindings); err != nil {
 			return err
 		}
 		if motion {
@@ -496,6 +561,13 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 		return nil
 	}
 	stride := group.instanceSize
+	if draw.batch != nil {
+		if draw.batch.geometry.Len() > 0 {
+			return b.DrawGeometry(&p, &draw.batch.geometry, draw.batch.data, uint32(stride), bindings)
+		}
+		bindings.Textured = draw.batch.ranges
+		return b.DrawProgram(&p, mesh.Mesh, draw.batch.data, uint32(stride), bindings)
+	}
 	if stride <= 0 || (draw.start+draw.count)*stride > len(f.raw) {
 		return errors.New("incomplete captured instance stream")
 	}
@@ -505,56 +577,12 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 	}
 	if field := group.static; field != nil {
 		bindings.FirstIndex, bindings.IndexCount = field.firstIndex, field.indexCount
-		if cascade < 0 && field.index != nil && field.affine && group.Mesh.MeshId.indexCount != 0 && stride >= mat4Size && stride%4 == 0 && !p.Blend && !p.OIT && len(f.bound) == 0 {
-			if drawn, err := b.drawStatic(draw, view, &p, mesh, bindings, data[:stride]); drawn || err != nil {
-				return err
-			}
-		}
-		data = directPlacements(field, view, cascade, data[:stride])
-		if len(data) == 0 {
-			return nil
-		}
+		return b.drawStatic(draw, view, &p, mesh, bindings, data[:stride])
 	}
 	if a := group.Mesh.virtual; a != nil && cascade < 0 && group.static == nil && stride >= mat4Size && len(f.bound) == 0 {
 		return b.drawDetail(a, mesh.Mesh, view, &p, data, stride, bindings)
 	}
 	return b.DrawProgram(&p, mesh.Mesh, data, uint32(stride), bindings)
-}
-
-func directPlacements(field *StaticInstances, view RenderViewFrame, cascade int, prototype []byte) []byte {
-	var dst []byte
-	add := func(model matrix.Mat4) {
-		start := len(dst)
-		dst = append(dst, prototype...)
-		m := packMat4(model)
-		copy(dst[start:], unsafe.Slice((*byte)(unsafe.Pointer(&m)), mat4Size))
-	}
-	if field.index == nil {
-		for _, m := range field.models {
-			add(m)
-		}
-	} else {
-		ids := field.index.PlacementIDs()
-		projection := view.geometryProjection()
-		band := scene_visibility.DetailBand{Eye: projection.eye, PixelScale: projection.pixelScale, MinPixels: field.minPixels, MaxPixels: field.maxPixels}
-		if cascade >= 0 {
-			for i, id := range ids {
-				if field.index.InBand(uint32(i), band) {
-					add(field.models[id])
-				}
-			}
-			return dst
-		}
-		result := field.index.NewView().Cull(projection.frustum)
-		for _, r := range result.Ranges {
-			for j := r.First; j < r.First+r.Count; j++ {
-				if field.index.InBand(j, band) {
-					add(field.models[ids[j]])
-				}
-			}
-		}
-	}
-	return dst
 }
 
 func (b *direct3D) retireHistories(device *GPUDevice) {

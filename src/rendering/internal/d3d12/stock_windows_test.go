@@ -95,7 +95,7 @@ func TestWARPStockGraphicsPipelines(t *testing.T) {
 					}
 				}
 			}
-			k, err := keyFor(&p, b)
+			k, err := d.graphics.keyFor(&p, b)
 			if err != nil {
 				t.Fatal(err)
 			}

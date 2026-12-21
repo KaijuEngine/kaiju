@@ -118,6 +118,7 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 		return errors.Join(err, b.EndWorld(b.globals))
 	}
 	if u.SkyTint[3] > 0 {
+		b.markPass("combine")
 		return b.EndWorld(b.globals)
 	}
 	air := &state.lights.atmosphere
@@ -133,6 +134,7 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	// display step even when all eight samples have identical radiance.
 	display := u.SceneSky[3] > 0 && u.SceneIndirect[3] >= 0
 	if !display && !request.meter && !request.bloom && !request.shafts {
+		b.markPass("combine")
 		return b.EndWorld(b.globals)
 	}
 	c, err := b.prepareCamera(device, state, request, display)
@@ -195,6 +197,10 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	packed := c.packed
 	viewport := viewportShaderData{GlobalShaderData: u, display: (*viewportShaderData)(state.mapped[0]).display}
 	viewportUniformLayout.pack(unsafe.Pointer(&packed[0]), unsafe.Pointer(&viewport))
+	if b.timing != nil {
+		b.markPass("camera passes")
+		frame.MarkPass = b.markPass
+	}
 	if err := b.EndWorldCamera(packed, &frame); err != nil {
 		return err
 	}

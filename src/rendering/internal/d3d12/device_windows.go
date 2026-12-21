@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"syscall"
 	"unsafe"
 
@@ -18,31 +19,41 @@ import (
 )
 
 const (
-	bufferCount = 2
-	formatDepth = 40 // DXGI_FORMAT_D32_FLOAT
-	depthWrite  = 0x10
-	present     = 0
+	bufferCount         = 2
+	formatDepth         = 40 // DXGI_FORMAT_D32_FLOAT
+	depthWrite          = 0x10
+	present             = 0
+	swapAllowTearing    = 0x800 // DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING
+	presentAllowTearing = 0x200 // DXGI_PRESENT_ALLOW_TEARING
 )
 
-// Device uses one direct command list and one frame in flight. Waiting on
-// submission lets uploads, rendering and readback safely share the allocator.
+// A single ordered direct queue owns the render targets. Each in-flight
+// frame has its own allocator and shader-visible descriptor and upload pages.
 type Device struct {
-	distortion                     screenPass
-	adapterName                    string
-	dxgi, d3d12                    dynlib.Library
-	device, queue, allocator, list uintptr
-	fence, serial                  uintptr
-	swap, rtv, dsv                 uintptr
-	back                           [bufferCount]uintptr
-	depth                          uintptr
-	width, height, index           int
-	recording                      bool
+	distortion              screenPass
+	adapterName             string
+	dxgi, d3d12             dynlib.Library
+	device, queue, list     uintptr
+	slots                   [2]frameSlot
+	current, next           int
+	preparing               bool
+	uploadBytes             int
+	fence, serial           uintptr
+	swap, dsv               uintptr
+	swapFlags, presentFlags uintptr
+	back                    [bufferCount]uintptr
+	depth                   uintptr
+	frameColor              *Target
+	presented               bool
+	width, height, index    int
+	recording               bool
 	resources
 	pipeline
 	graphics                  graphicsCache
 	colorRTV, depthDSV        uintptr
 	targetWidth, targetHeight int
 	mipmap                    screenPass
+	mipRTV                    uintptr
 	oit, world, velocity      screenPass
 	reveal, rigid             *Texture
 	particleVelocity          screenPass
@@ -128,9 +139,6 @@ func (d *Device) initialize(hwnd uintptr, width, height int, warp bool) error {
 	if err := d.createSwapChain(factory, hwnd, width, height); err != nil {
 		return err
 	}
-	if d.rtv, err = d.descriptorHeap(2, bufferCount, 0); err != nil {
-		return err
-	}
 	if d.dsv, err = d.descriptorHeap(3, 1, 0); err != nil {
 		return err
 	}
@@ -143,11 +151,13 @@ func (d *Device) createCommands() error {
 	if err := check(hr, "CreateCommandQueue"); err != nil {
 		return err
 	}
-	hr = call(d.device, 9, 0, uintptr(unsafe.Pointer(iidAllocator)), uintptr(unsafe.Pointer(&d.allocator)))
-	if err := check(hr, "CreateCommandAllocator"); err != nil {
-		return err
+	for i := range d.slots {
+		hr = call(d.device, 9, 0, uintptr(unsafe.Pointer(iidAllocator)), uintptr(unsafe.Pointer(&d.slots[i].allocator)))
+		if err := check(hr, "CreateCommandAllocator"); err != nil {
+			return err
+		}
 	}
-	hr = call(d.device, 12, 0, 0, d.allocator, 0, uintptr(unsafe.Pointer(iidGraphicsCommandList)), uintptr(unsafe.Pointer(&d.list)))
+	hr = call(d.device, 12, 0, 0, d.slots[d.current].allocator, 0, uintptr(unsafe.Pointer(iidGraphicsCommandList)), uintptr(unsafe.Pointer(&d.list)))
 	if err := check(hr, "CreateCommandList"); err != nil {
 		return err
 	}
@@ -159,7 +169,29 @@ func (d *Device) createCommands() error {
 	return check(hr, "CreateFence")
 }
 
+// The swap chain stays windowed, including borderless fullscreen. On
+// supported systems this lets Present(0) run independently of the display.
+// Disable with KAIJU_D3D12_TEARING=0 to keep tear-free presentation.
+func supportsTearing(factory uintptr) bool {
+	if os.Getenv("KAIJU_D3D12_TEARING") == "0" {
+		return false
+	}
+	iid := guid("7632e1f5-ee65-4dca-87fd-84cd75f8838d") // IDXGIFactory5
+	var factory5 uintptr
+	if int32(call(factory, 0, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&factory5)))) < 0 {
+		return false
+	}
+	defer release(factory5)
+	var supported uint32
+	// CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING, BOOL*, sizeof(BOOL))
+	hr := call(factory5, 28, 0, uintptr(unsafe.Pointer(&supported)), unsafe.Sizeof(supported))
+	return int32(hr) >= 0 && supported != 0
+}
+
 func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error {
+	if supportsTearing(factory) {
+		d.swapFlags, d.presentFlags = swapAllowTearing, presentAllowTearing
+	}
 	// DXGI_SWAP_CHAIN_DESC1. Single-sample flip discard, no fullscreen switch.
 	desc := struct {
 		width, height, format, stereo            uint32
@@ -167,7 +199,7 @@ func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error
 		scaling, swapEffect, alpha, flags        uint32
 	}{
 		width: uint32(width), height: uint32(height), format: formatRGBA8UNorm,
-		sampleCount: 1, usage: 0x20, count: bufferCount, swapEffect: 4,
+		sampleCount: 1, usage: 0x20, count: bufferCount, swapEffect: 4, flags: uint32(d.swapFlags),
 	}
 	var swap1 uintptr
 	hr := call(factory, 15, d.queue, hwnd, uintptr(unsafe.Pointer(&desc)), 0, 0, uintptr(unsafe.Pointer(&swap1)))
@@ -182,18 +214,19 @@ func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error
 	return check(hr, "QueryInterface(IDXGISwapChain3)")
 }
 
-func (d *Device) renderTarget(index int) uintptr {
-	increment := scalarCall(d.device, 15, 2) // GetDescriptorHandleIncrementSize(RTV)
-	return cpuStart(d.rtv) + uintptr(index)*increment
-}
-
 func (d *Device) createTargets(width, height int) error {
 	for i := range d.back {
 		hr := call(d.swap, 9, uintptr(i), uintptr(unsafe.Pointer(iidResource)), uintptr(unsafe.Pointer(&d.back[i])))
 		if err := check(hr, "SwapChain.GetBuffer"); err != nil {
 			return err
 		}
-		scalarCall(d.device, 20, d.back[i], 0, d.renderTarget(i)) // CreateRenderTargetView
+	}
+	// A flip-discard buffer belongs to DXGI after Present. Keep a GPU-local
+	// final target so screenshots requested between frames can read it.
+	var err error
+	d.frameColor, err = d.NewTarget(width, height, false)
+	if err != nil {
+		return err
 	}
 	desc := resourceDesc{
 		dimension: 3, width: uint64(width), height: uint32(height),
@@ -216,6 +249,9 @@ func (d *Device) releaseTargets() {
 		release(d.back[i])
 		d.back[i] = 0
 	}
+	d.frameColor.Close()
+	d.frameColor = nil
+	d.presented = false
 	release(d.depth)
 	d.depth, d.width, d.height = 0, 0, 0
 }
@@ -226,7 +262,7 @@ func (d *Device) resize(width, height int) error {
 	}
 	d.releaseTargets()
 	d.destroyResources()
-	hr := scalarCall(d.swap, 13, bufferCount, uintptr(width), uintptr(height), formatRGBA8UNorm, 0)
+	hr := scalarCall(d.swap, 13, bufferCount, uintptr(width), uintptr(height), formatRGBA8UNorm, d.swapFlags)
 	if err := check(hr, "ResizeBuffers"); err != nil {
 		return err
 	}
@@ -237,33 +273,20 @@ func (d *Device) reset() error {
 	if d.recording || d.device == 0 {
 		return errors.New("d3d12: command list is unavailable")
 	}
-	if err := check(scalarCall(d.allocator, 8), "CommandAllocator.Reset"); err != nil {
+	// Append an explicit readback or standalone dispatch to any uploads
+	// instead of draining the queue twice.
+	if d.preparing {
+		d.preparing = false
+		return nil
+	}
+	slot := &d.slots[d.current]
+	if err := d.reclaim(slot); err != nil {
 		return err
 	}
-	return check(scalarCall(d.list, 10, d.allocator, 0), "CommandList.Reset")
-}
-
-func (d *Device) wait() error {
-	d.serial++
-	if err := check(scalarCall(d.queue, 14, d.fence, d.serial), "Queue.Signal"); err != nil {
+	if err := check(scalarCall(slot.allocator, 8), "CommandAllocator.Reset"); err != nil {
 		return err
 	}
-	// A null event waits synchronously for the fence on this thread.
-	if err := check(scalarCall(d.fence, 9, d.serial, 0), "Fence.SetEventOnCompletion"); err != nil {
-		return err
-	}
-	if scalarCall(d.fence, 8) == ^uintptr(0) {
-		return check(scalarCall(d.device, 37), "GetDeviceRemovedReason")
-	}
-	return nil
-}
-
-func (d *Device) submit() error {
-	if err := check(scalarCall(d.list, 9), "CommandList.Close"); err != nil {
-		return err
-	}
-	syscall.SyscallN(method(d.queue, 10), d.queue, 1, uintptr(unsafe.Pointer(&d.list))) // ExecuteCommandLists
-	return d.wait()
+	return check(scalarCall(d.list, 10, slot.allocator, 0), "CommandList.Reset")
 }
 
 func (d *Device) transition(resource uintptr, before, after uint32) {
@@ -279,7 +302,7 @@ func (d *Device) transitionLevel(resource uintptr, level, before, after uint32) 
 	syscall.SyscallN(method(d.list, 26), d.list, 1, uintptr(unsafe.Pointer(&barrier))) // ResourceBarrier
 }
 
-// Begin binds the current back buffer and its matching depth target.
+// Begin binds the final color and depth targets after reclaiming this slot.
 func (d *Device) Begin(width, height int, clear [4]float32) error {
 	if d.device == 0 || d.recording || !validSize(width, height) {
 		return errors.New("d3d12: invalid frame state or drawable size")
@@ -289,11 +312,12 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 			return err
 		}
 	}
-	if err := d.reset(); err != nil {
+	if err := d.prepareFrame(); err != nil {
 		return err
 	}
+	d.preparing = false
 	d.recording = true
-	d.graphics.reset()
+	d.next = (d.current + 1) % len(d.slots)
 	d.oit.reset()
 	d.distortion.reset()
 	d.world.reset()
@@ -301,12 +325,12 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	d.particleVelocity.reset()
 	d.resetScenes()
 	d.index = int(scalarCall(d.swap, 36)) // GetCurrentBackBufferIndex
-	d.transition(d.back[d.index], present, resourceRenderTarget)
+	d.transition(d.frameColor.image, targetRead, resourceRenderTarget)
 	viewport := [6]float32{0, 0, float32(width), float32(height), 0, 1}
 	scissor := [4]int32{0, 0, int32(width), int32(height)}
 	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport))) // RSSetViewports
 	syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(&scissor)))  // RSSetScissorRects
-	rtv, dsv := d.renderTarget(d.index), cpuStart(d.dsv)
+	rtv, dsv := cpuStart(d.frameColor.views), cpuStart(d.dsv)
 	d.colorRTV, d.depthDSV, d.targetWidth, d.targetHeight = rtv, dsv, width, height
 	syscall.SyscallN(method(d.list, 46), d.list, 1, uintptr(unsafe.Pointer(&rtv)), 0, uintptr(unsafe.Pointer(&dsv))) // OMSetRenderTargets
 	scalarCall(d.list, 47, dsv, 1, uintptr(math.Float32bits(1)), 0, 0, 0)                                            // ClearDepthStencilView
@@ -314,47 +338,65 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	return nil
 }
 
-// End completes the frame before DXGI assumes ownership of the back buffer.
+// End submits the frame without waiting for the GPU or the next vblank.
+// Queue order protects the retained output while the next frame records.
 func (d *Device) End() error {
 	if !d.recording {
 		return errors.New("d3d12: no frame in progress")
 	}
+	d.presented = false
 	if err := d.ResolveOIT(); err != nil {
+		// The list may also contain successful asset uploads. Finish those
+		// commands without presenting a partially resolved frame.
 		d.recording = false
-		scalarCall(d.list, 9)
-		return err
+		d.transition(d.frameColor.image, resourceRenderTarget, targetRead)
+		return errors.Join(err, d.submit())
 	}
 	d.recording = false
 	back := d.back[d.index]
-	if err := d.copyFrame(back); err != nil {
-		scalarCall(d.list, 9)
+	d.transition(d.frameColor.image, resourceRenderTarget, resourceCopySource)
+	d.transition(back, present, resourceCopyDest)
+	scalarCall(d.list, 17, back, d.frameColor.image) // CopyResource
+	d.transition(back, resourceCopyDest, present)
+	d.transition(d.frameColor.image, resourceCopySource, targetRead)
+	if err := d.execute(); err != nil {
 		return err
 	}
-	d.transition(back, resourceCopySource, present)
-	if err := d.submit(); err != nil {
+	if err := d.signal(); err != nil {
 		return err
 	}
-	return check(scalarCall(d.swap, 8, 1, 0), "SwapChain.Present")
+	d.slots[d.current].serial = d.serial
+	if err := check(scalarCall(d.swap, 8, 0, d.presentFlags), "SwapChain.Present"); err != nil {
+		return err
+	}
+	d.presented = true
+	return nil
 }
 
 // Close also handles partial initialization and repeated teardown.
 func (d *Device) Close() {
+	d.recording = false
 	if d.fence != 0 {
 		_ = d.wait()
 	}
 	release(d.list)
-	release(d.allocator)
+	for i := range d.slots {
+		slot := &d.slots[i]
+		release(slot.allocator)
+		slot.release()
+		slot.framePages.close()
+	}
 	d.pipeline.close()
 	d.graphics.close()
 	d.oit.close()
 	d.distortion.close()
 	d.world.close()
 	d.mipmap.close()
+	release(d.mipRTV)
 	d.velocity.close()
 	d.particleVelocity.close()
 	d.destroyResources()
 	d.releaseTargets()
-	release(d.rtv)
 	release(d.dsv)
 	release(d.swap)
 	release(d.fence)

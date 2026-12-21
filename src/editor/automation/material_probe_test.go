@@ -139,6 +139,9 @@ func testStudioProbe(t *testing.T, renderer string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if renderer == "D3D12" && !r.Profile.Supported {
+		t.Fatalf("missing WARP timestamps: %+v", r.Profile)
+	}
 	if r.Profile.Supported && (r.Profile.Frames < 1 || r.Profile.P95MS < r.Profile.MedianMS) {
 		t.Fatal(r.Profile)
 	}

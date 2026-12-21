@@ -18,6 +18,7 @@ func (b *direct3D) shadowSignature(sig DescriptorWriteSignature, group *DrawInst
 		return sig, false
 	}
 	sig.AddPointer(unsafe.Pointer(mesh))
+	sig.AddUint64(uint64(group.Mesh.geometryRevision))
 	sig.AddPointer(unsafe.Pointer(mat.Shader.frameProgram))
 	for _, tex := range mat.Textures {
 		image := directTextureResource(tex)
@@ -55,6 +56,14 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 	}
 	var changes shadowChanges
 	key, ok := g.staticShadowKey(view, pass, lights, lights.directionalShadowLightIndex(), cascade, &changes)
+	// Static casters outside the camera may still cast into the view. Cull
+	// against the light volume and keep radial LOD aligned with its cache key.
+	b.shadowProjection = view.geometryProjection()
+	b.shadowProjection.eye = g.shadowDetailEye(b.shadowProjection.eye)
+	b.shadowProjection.casterFrusta = casterFrusta{}
+	if light := lights.directionalShadowLightIndex(); light >= 0 {
+		b.shadowProjection.shadowFrusta(lights.Lights[light].lightSpaceMatrix[cascade], shadowUpdate{})
+	}
 	g.passes.shadowEyeOverride = false
 	stats := &b.detail.stats
 	var rect *[4]int32
@@ -62,6 +71,9 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 		hit, u := cache.updateWithDamage(key, b.detail.frame, changes)
 		if hit {
 			stats.CachedCascades++
+			if b.timing != nil {
+				b.timing.active.shadowCache[cascade].Cached++
+			}
 			stats.ShadowPagesReused += shadowPages
 			return nil
 		}
@@ -70,6 +82,9 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 		if u.w > 0 && u.dx == 0 && u.dy == 0 && rp.Width == lightDepthMapWidth && rp.Height == lightDepthMapHeight {
 			rect = &[4]int32{int32(u.x), int32(u.y), int32(u.x + u.w), int32(u.y + u.h)}
 			stats.LocalCascades++
+			if b.timing != nil {
+				b.timing.active.shadowCache[cascade].Partial++
+			}
 			stats.ShadowPatches++
 			stats.ShadowPagesUpdated += u.pages()
 			stats.ShadowPagesReused += shadowPages - u.pages()
@@ -79,8 +94,12 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 	}
 	if rect == nil {
 		stats.FullCascades++
+		if b.timing != nil {
+			b.timing.active.shadowCache[cascade].Full++
+		}
 		stats.ShadowPagesUpdated += shadowPages
 	}
+	b.markPass(rp.Name)
 	err := b.BeginShadow(t, rect)
 	if err == nil {
 		err = errors.Join(b.drawPass(pass, view, [MaxCascades]*d3d12.Texture{}, cascade), b.EndTarget(nil, t))

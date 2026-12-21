@@ -1,4 +1,4 @@
-# Inspect a material in Vulkan
+# Inspect a material on the GPU
 
 Open **Materials → Explore → Inspect**. Choose Studio, Daylight or Night,
 then click the mesh. The preview freezes shader time independently of the
@@ -90,7 +90,7 @@ return {trace=paths, pixel=p, timing=cost, coverage=coverage}
 Use **Explore → Performance** or `material.gpu_profile` to measure a
 production preview without diagnostic attachments. An isolated worker
 warms up for 12 frames and reports the median and 95th percentile of
-distinct completed Vulkan timestamps in milliseconds. Compare like
+distinct completed GPU timestamps in milliseconds. Compare like
 resolutions, geometry, camera, rig, shader time and frame counts on the
 same GPU. Frame times include the whole preview. Per-pass timestamps can
 overlap. Check `supported`, `reason`, `frames`, `skipped` and

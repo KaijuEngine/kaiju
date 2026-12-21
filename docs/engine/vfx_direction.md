@@ -120,7 +120,7 @@ kaiju.render.capture{
 ```
 
 Read each frame's `gpu.frame` and `gpu.passes` p50 and p95 in nanoseconds.
-These are completed Vulkan timestamps for the entire editor with the pose
+These are completed GPU timestamps for the entire editor with the pose
 held still. Solo changes visibility. Shared passes, other views and the
 editor UI still contribute. Use 1–120 samples per cell on timestamp-capable
 devices. Measure animated gameplay separately for simulation cost.

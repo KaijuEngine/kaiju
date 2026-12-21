@@ -17,6 +17,7 @@ import (
 // Camera images share one larger UAV; the common camera planner assigns the
 // scratch and history ranges for each dispatch.
 type CameraChain struct {
+	owner         *Device
 	width, height int
 	meter, bloom  bool
 	post          [2]cameraBuffer
@@ -38,13 +39,13 @@ func (c *CameraChain) Close() {
 		return
 	}
 	for _, buf := range c.post {
-		release(buf.resource)
+		c.owner.retire(buf.resource)
 	}
-	release(c.scratch.resource)
-	c.exposure.close()
-	c.shafts.close()
+	c.owner.retire(c.scratch.resource)
+	c.owner.retirePipeline(c.exposure)
+	c.owner.retirePipeline(c.shafts)
 	for _, p := range c.steps {
-		p.close()
+		c.owner.retirePipeline(p)
 	}
 	*c = CameraChain{}
 }
@@ -56,7 +57,7 @@ func (d *Device) NewCameraChain(meter, bloom, shafts, history, accumulate bool, 
 	if !d.recording || !validSize(w, h) || len(codes) == 0 && !meter && !bloom && !shafts {
 		return nil, errors.New("invalid D3D12 camera configuration")
 	}
-	c := &CameraChain{width: w, height: h, meter: meter, bloom: bloom}
+	c := &CameraChain{owner: d, width: w, height: h, meter: meter, bloom: bloom}
 	// Scattering and depth precede the single exposure word and optional bloom.
 	quarter := ((w + 3) / 4) * ((h + 3) / 4)
 	postSize := 4
@@ -160,6 +161,7 @@ func (d *Device) cameraKernel(code []byte, first, count uint32) (pipeline, error
 // Post dispatch settings are frozen before recording, including the frame's
 // shared UBO, alternating history slot and packed CameraPass push constants.
 type CameraFrame struct {
+	MarkPass         func(string)
 	Chain            *CameraChain
 	Slot             int
 	Threshold, Blend float32
@@ -190,7 +192,7 @@ func (d *Device) dispatchCamera(textures []*Texture, globals []byte, f *CameraFr
 	if err != nil {
 		return nil, err
 	}
-	srvStep, smpStep := scalarCall(d.device, 15, 0), scalarCall(d.device, 15, 1)
+	srvStep, smpStep := page.step[0], page.step[1]
 	offset := uintptr(page.used)
 	page.used += count
 	for i := range uintptr(count) {
@@ -206,12 +208,13 @@ func (d *Device) dispatchCamera(textures []*Texture, globals []byte, f *CameraFr
 			desc.format = 41
 			sampler.filter = 0
 		}
-		syscall.SyscallN(method(d.device, 18), d.device, tex.image, uintptr(unsafe.Pointer(&desc)), cpuStart(page.heaps[0])+(offset+i)*srvStep)
-		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuStart(page.heaps[1])+(offset+i)*smpStep)
+		syscall.SyscallN(method(d.device, 18), d.device, tex.image, uintptr(unsafe.Pointer(&desc)), page.cpu[0]+(offset+i)*srvStep)
+		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), page.cpu[1]+(offset+i)*smpStep)
 	}
+	d.graphics.unbind()
 	syscall.SyscallN(method(d.list, 28), d.list, 2, uintptr(unsafe.Pointer(&page.heaps[0])))
-	srv := gpuStart(page.heaps[0]) + offset*srvStep
-	smp := gpuStart(page.heaps[1]) + offset*smpStep
+	srv := page.gpu[0] + offset*srvStep
+	smp := page.gpu[1] + offset*smpStep
 	dispatch := func(p pipeline, push CameraPush, src, dst uintptr, x, y int) error {
 		constants, err := d.stage(unsafe.Slice((*byte)(unsafe.Pointer(&push)), unsafe.Sizeof(push)))
 		if err != nil {

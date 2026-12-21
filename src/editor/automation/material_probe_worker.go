@@ -204,7 +204,7 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 	report.Frames = len(times)
 	report.Supported = len(times) > 0
 	if !report.Supported {
-		report.Reason = "No completed Vulkan timestamp samples on this device"
+		report.Reason = "No completed GPU timestamp samples on this device"
 		return report
 	}
 	median := func(t []float64) float64 {
@@ -233,9 +233,6 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 func finishStudioReplay(h *engine.Host, r *studioReplay, samples []rendering.GPUFrameTiming, out Args, buf *bytes.Buffer) error {
 	if r.Diagnostic == nil {
 		report := summarizeGPU(samples)
-		if !report.Supported && h.Window.GpuInstance.PrimaryDevice().Backend() == rendering.BackendD3D12 {
-			report.Reason = "D3D12 GPU timestamps are unavailable"
-		}
 		props := &h.Window.GpuInstance.PrimaryDevice().PhysicalDevice.Properties
 		report.Device, report.Driver = props.DeviceName, props.DriverVersion
 		report.Mesh, report.Time = r.Frame.Mesh, r.Frame.Time

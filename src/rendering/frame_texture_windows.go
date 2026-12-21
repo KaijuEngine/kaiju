@@ -123,11 +123,16 @@ type directTextureWrites struct {
 	queued, batch []directTextureWrite
 }
 
-func (b *direct3D) Begin(width, height int, clear [4]float32) error {
+func (b *direct3D) Begin(width, height int, clear [4]float32, timer *gpuTimer) error {
+	between := timer.checkpoint()
 	if err := b.flushWrites(); err != nil {
 		return err
 	}
-	return b.Device.Begin(width, height, clear)
+	if err := b.Device.Begin(width, height, clear); err != nil {
+		return err
+	}
+	b.beginTiming(timer, between)
+	return nil
 }
 
 func (b *direct3D) flushWrites() error {

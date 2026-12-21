@@ -54,8 +54,10 @@ func (g *GPULogicalDevice) Setup(inst *GPUApplicationInstance, physicalDevice *G
 }
 
 func (g *GPULogicalDevice) WaitIdle() {
-	// The initial D3D12 implementation drains submissions before returning.
 	if g.backend != nil {
+		if err := g.backend.WaitIdle(); err != nil {
+			slog.Error("Failed to wait for GPU", "error", err)
+		}
 		return
 	}
 	defer tracing.NewRegion("GPULogicalDevice.WaitIdle").End()

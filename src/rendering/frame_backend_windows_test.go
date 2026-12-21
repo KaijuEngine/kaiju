@@ -45,7 +45,8 @@ func TestDirectPlacementsPreservePrototype(t *testing.T) {
 	models := []matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}
 	models[1][12] = 7
 	prototype := bytes.Repeat([]byte{0x5a}, mat4Size+vec4Size)
-	got := directPlacements(&StaticInstances{models: models}, RenderViewFrame{}, -1, prototype)
+	cache := directStatic{field: &StaticInstances{models: models}, stride: len(prototype)}
+	got := cache.placements(directVisibilityKey{}, prototype)
 	if len(got) != 2*len(prototype) {
 		t.Fatalf("placement bytes %d", len(got))
 	}

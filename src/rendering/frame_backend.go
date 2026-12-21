@@ -22,7 +22,8 @@ type frameBackend interface {
 	shadowSignature(DescriptorWriteSignature, *DrawInstanceGroup) (DescriptorWriteSignature, bool)
 	PrepareParticles(string) error
 	AdapterName() string
-	Begin(width, height int, clear [4]float32) error
+	Begin(width, height int, clear [4]float32, timer *gpuTimer) error
+	WaitIdle() error
 	render(*Drawings, *GPUDevice, []RenderViewFrame) error
 	newTarget(width, height int, depth bool) (backendResource, error)
 	End() error

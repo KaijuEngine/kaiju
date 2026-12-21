@@ -17,7 +17,8 @@ var iidCommandSignature = guid("c36a797c-ec80-4f0a-8985-a7b2475082d1")
 func (t *Texture) Dimensions() (int, int) { return t.width, t.height }
 
 const (
-	spriteOffset     = 32 // draw indexed arguments, then dispatch arguments
+	spriteOffset     = 32 // draw indexed arguments, then padding
+	dispatchOffset   = 20 // scheduler writes XYZ after five reserved words
 	indirectArgument = 0x200
 	indirectRead     = indirectArgument | 1
 	uavState         = 8
@@ -29,6 +30,7 @@ const (
 type indirectCache struct {
 	draw, dispatch uintptr
 	states         map[string]pipeline
+	single         ParticleBatch
 }
 
 func (c *indirectCache) close() {
@@ -113,16 +115,18 @@ func (d *Device) prepareIndirect(name string) error {
 }
 
 type Particles struct {
-	input, output, state, dispatch uintptr
-	inputBytes, size               uint32
-	ready                          bool
+	owner                                      *Device
+	input, output, state, dispatch             uintptr
+	inputBytes, size                           uint32
+	inputGPU, outputGPU, stateGPU, dispatchGPU uintptr
+	ready, queued                              bool
 }
 
 func (p *Particles) Close() {
-	release(p.input)
-	release(p.output)
-	release(p.state)
-	release(p.dispatch)
+	p.owner.retire(p.input)
+	p.owner.retire(p.output)
+	p.owner.retire(p.state)
+	p.owner.retire(p.dispatch)
 	*p = Particles{}
 }
 
@@ -130,11 +134,11 @@ func (d *Device) NewParticles(input, output, state int, scheduled bool) (*Partic
 	if input <= 0 || output <= spriteOffset || state <= 0 || max(input, output, state) > 1<<29 {
 		return nil, errors.New("invalid particle storage size")
 	}
-	p := &Particles{inputBytes: uint32(input), size: uint32(output)}
+	p := &Particles{owner: d, inputBytes: uint32(input), size: uint32(output)}
 	for _, r := range []struct {
 		buffer *uintptr
 		bytes  int
-	}{{&p.input, input}, {&p.output, output}, {&p.state, state}, {&p.dispatch, 12}} {
+	}{{&p.input, input}, {&p.output, output}, {&p.state, state}, {&p.dispatch, spriteOffset}} {
 		if r.buffer == &p.dispatch && !scheduled {
 			continue
 		}
@@ -147,6 +151,10 @@ func (d *Device) NewParticles(input, output, state int, scheduled bool) (*Partic
 			return nil, err
 		}
 	}
+	p.inputGPU, p.outputGPU, p.stateGPU = scalarCall(p.input, 11), scalarCall(p.output, 11), scalarCall(p.state, 11)
+	if scheduled {
+		p.dispatchGPU = scalarCall(p.dispatch, 11)
+	}
 	return p, nil
 }
 
@@ -155,49 +163,112 @@ type ParticleUpdate struct {
 	Words  []uint32
 }
 
+const CulledEventModule = "vfx_event_cull.comp.spv"
+
+// ParticleCamera is the packed view and projection followed by raster size.
+type ParticleCamera struct {
+	Matrices [128]byte
+	Extent   [2]float32
+}
+
 type ParticleStep struct {
 	X, Y, Control uint32
+	Camera        *ParticleCamera
 }
 
 func (d *Device) particleBarrier(buffer uintptr) {
-	barrier := struct {
-		kind, flags uint32
-		resource    uintptr
-		_           [2]uintptr
-	}{kind: 2, resource: buffer}
+	barrier := particleTransition{kind: 2, resource: buffer}
 	syscall.SyscallN(method(d.list, 26), d.list, 1, uintptr(unsafe.Pointer(&barrier)))
 }
 
-func (d *Device) particleDepth(depth *Texture) error {
+// ParticleBatch groups independent emitters within a pass. QueueParticles
+// snapshots updates and steps immediately. Flush before drawing the results
+// or closing any of the queued particle buffers.
+type ParticleBatch struct {
+	jobs     []particleJob
+	copies   []particleCopy
+	steps    []particleDispatch
+	barriers []particleTransition
+}
+type particleJob struct {
+	p          *Particles
+	kernel     pipeline
+	first, end int
+	depth      particleDepth
+}
+type particleCopy struct {
+	dst, dstOffset, src, srcOffset, bytes uintptr
+}
+type particleDispatch struct {
+	ParticleStep
+	controlGPU uintptr
+}
+type particleDepth struct {
+	image        uintptr
+	heaps        [2]uintptr
+	srv, sampler uintptr
+}
+
+// D3D12_RESOURCE_BARRIER with either the transition or UAV union member.
+type particleTransition struct {
+	kind, flags                uint32
+	resource                   uintptr
+	subresource, before, after uint32
+}
+
+func (b *ParticleBatch) transition(resource uintptr, before, after uint32) {
+	b.barriers = append(b.barriers, particleTransition{resource: resource, subresource: ^uint32(0), before: before, after: after})
+}
+func (b *ParticleBatch) synchronize(resource uintptr) {
+	b.barriers = append(b.barriers, particleTransition{kind: 2, resource: resource})
+}
+
+func (b *ParticleBatch) apply(list uintptr) {
+	if len(b.barriers) > 0 {
+		syscall.SyscallN(method(list, 26), list, uintptr(len(b.barriers)), uintptr(unsafe.Pointer(&b.barriers[0])))
+		b.barriers = b.barriers[:0]
+	}
+}
+
+func (d *Device) particleDepth(depth *Texture) (particleDepth, error) {
 	if depth == nil || depth.image == 0 {
-		return errors.New("D3D12 missing opaque depth snapshot")
+		return particleDepth{}, errors.New("D3D12 missing opaque depth snapshot")
 	}
 	page, err := d.tablesFor(1)
 	if err != nil {
-		return err
+		return particleDepth{}, err
 	}
 	i := uintptr(page.used)
 	page.used++
 	view := shaderView{format: 41, dimension: view2D, mapping: 5768, data: [6]uint32{0, 1}}
 	sam := samplerDescription{u: 3, v: 3, w: 3, anisotropy: 1, compare: 8}
-	texOff, samOff := i*scalarCall(d.device, 15, 0), i*scalarCall(d.device, 15, 1)
-	syscall.SyscallN(method(d.device, 18), d.device, depth.image, uintptr(unsafe.Pointer(&view)), cpuStart(page.heaps[0])+texOff)
-	syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sam)), cpuStart(page.heaps[1])+samOff)
-	syscall.SyscallN(method(d.list, 28), d.list, 2, uintptr(unsafe.Pointer(&page.heaps[0])))
-	scalarCall(d.list, 31, 4, gpuStart(page.heaps[0])+texOff)
-	scalarCall(d.list, 31, 5, gpuStart(page.heaps[1])+samOff)
-	return nil
+	texOff, samOff := i*page.step[0], i*page.step[1]
+	syscall.SyscallN(method(d.device, 18), d.device, depth.image, uintptr(unsafe.Pointer(&view)), page.cpu[0]+texOff)
+	syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sam)), page.cpu[1]+samOff)
+	return particleDepth{depth.image, page.heaps, page.gpu[0] + texOff, page.gpu[1] + samOff}, nil
 }
 
-// SimulateParticles records compute, optional scheduling and the transitions
-// into a shared indirect argument and vertex buffer on the graphics queue.
+// SimulateParticles records a single emitter without a surrounding batch.
 func (d *Device) SimulateParticles(p *Particles, kernel string, indices uint32, updates []ParticleUpdate, steps []ParticleStep, depth *Texture) error {
-	if !d.recording || p == nil || p.output == 0 || indices == 0 || len(steps) == 0 {
+	batch := &d.graphics.indirect.single
+	if err := d.QueueParticles(batch, p, kernel, indices, updates, steps, depth); err != nil {
+		return err
+	}
+	return d.FlushParticles(batch)
+}
+
+func (d *Device) QueueParticles(batch *ParticleBatch, p *Particles, kernel string, indices uint32, updates []ParticleUpdate, steps []ParticleStep, depth *Texture) error {
+	if !d.recording || batch == nil || p == nil || p.owner != d || p.output == 0 || p.queued || indices == 0 || len(steps) == 0 || (len(batch.jobs) > 0 && batch.jobs[0].p.owner != d) {
 		return errors.New("invalid particle dispatch")
 	}
 	for _, s := range steps {
-		if s.X == 0 || s.Y == 0 || s.X > 65535 || s.Y > 65535 {
+		if (kernel == CulledEventModule) != (s.Camera != nil) || s.X == 0 || s.Y == 0 || s.X > 65535 || s.Y > 65535 {
 			return errors.New("invalid particle group count")
+		}
+	}
+	for _, u := range updates {
+		if u.Offset < 0 || len(u.Words) == 0 || u.Offset > int(p.inputBytes/4)-len(u.Words) {
+			return errors.New("invalid VFX input upload")
 		}
 	}
 	if err := d.PrepareParticles(kernel); err != nil {
@@ -208,87 +279,176 @@ func (d *Device) SimulateParticles(p *Particles, kernel string, indices uint32, 
 			return err
 		}
 	}
+	job := particleJob{p: p, kernel: d.graphics.indirect.states[kernel], first: len(batch.steps), end: len(batch.steps) + len(steps)}
+	if kernel == depthModule {
+		if n := len(batch.jobs); n > 0 && depth != nil && depth.image != 0 && batch.jobs[n-1].depth.image == depth.image {
+			job.depth = batch.jobs[n-1].depth
+		} else {
+			var err error
+			if job.depth, err = d.particleDepth(depth); err != nil {
+				return err
+			}
+		}
+	}
 	header := [8]uint32{indices}
-	headPage, headOffset, err := d.stageRange(unsafe.Slice((*byte)(unsafe.Pointer(&header)), spriteOffset))
+	page, offset, err := d.stageRange(unsafe.Slice((*byte)(unsafe.Pointer(&header)), spriteOffset))
 	if err != nil {
 		return err
 	}
-	if p.ready {
-		d.transition(p.input, computeRead, resourceCopyDest)
-		d.transition(p.output, indirectRead, resourceCopyDest)
-		d.particleBarrier(p.state)
-		if p.dispatch != 0 {
-			d.transition(p.dispatch, indirectArgument, resourceCopyDest)
-		}
-	} else {
-		// A fresh committed resource is zero-filled by D3D12.
-		d.transition(p.state, resourceCopyDest, uavState)
-	}
-	scalarCall(d.list, 15, p.output, 0, headPage.resource, uintptr(headOffset), spriteOffset)
+	copies := append(batch.copies, particleCopy{p.output, 0, page.resource, uintptr(offset), spriteOffset})
 	for _, u := range updates {
-		if u.Offset < 0 || len(u.Words) == 0 || u.Offset > int(p.inputBytes/4)-len(u.Words) {
-			return errors.New("invalid VFX input upload")
-		}
 		src := unsafe.Slice((*byte)(unsafe.Pointer(&u.Words[0])), len(u.Words)*4)
 		page, offset, err := d.stageRange(src)
 		if err != nil {
 			return err
 		}
-		scalarCall(d.list, 15, p.input, uintptr(u.Offset*4), page.resource, uintptr(offset), uintptr(len(src)))
+		copies = append(copies, particleCopy{p.input, uintptr(u.Offset * 4), page.resource, uintptr(offset), uintptr(len(src))})
 	}
-	d.transition(p.output, resourceCopyDest, uavState)
-	c := &d.graphics.indirect
-	if p.dispatch != 0 {
-		s := c.states[scheduleModule]
-		d.transition(p.input, resourceCopyDest, uavState)
-		scalarCall(d.list, 25, s.state)
-		scalarCall(d.list, 29, s.signature)
-		scalarCall(d.list, 41, 0, scalarCall(p.input, 11))
-		scalarCall(d.list, 41, 1, scalarCall(p.output, 11))
-		scalarCall(d.list, 14, 1, 1, 1)
-		// D3D12 cannot read indirect arguments from a UAV being written
-		// by the same dispatch. Copy only the 12-byte scheduler command.
-		d.transition(p.input, uavState, computeRead)
-		d.transition(p.output, uavState, resourceCopySource)
-		scalarCall(d.list, 15, p.dispatch, 0, p.output, 20, 12)
-		d.transition(p.dispatch, resourceCopyDest, indirectArgument)
-		d.transition(p.output, resourceCopySource, uavState)
-	} else {
-		d.transition(p.input, resourceCopyDest, computeRead)
-	}
-	s := c.states[kernel]
-	scalarCall(d.list, 25, s.state)
-	scalarCall(d.list, 29, s.signature)
-	scalarCall(d.list, 39, 0, scalarCall(p.input, 11))
-	scalarCall(d.list, 41, 1, scalarCall(p.output, 11))
-	scalarCall(d.list, 41, 2, scalarCall(p.state, 11))
-	if kernel == depthModule {
-		if err := d.particleDepth(depth); err != nil {
-			return err
-		}
-	}
-	for i, step := range steps {
-		if i > 0 {
-			d.particleBarrier(0)
-		}
-		control, err := d.stage(unsafe.Slice((*byte)(unsafe.Pointer(&step.Control)), 4))
-		if err != nil {
-			return err
-		}
-		scalarCall(d.list, 37, 3, control)
-		if p.dispatch != 0 {
-			scalarCall(d.list, 59, c.dispatch, 1, p.dispatch, 0, 0, 0)
+	dispatches := batch.steps
+	for _, step := range steps {
+		var control uintptr
+		if step.Camera != nil {
+			control, err = d.stage(unsafe.Slice((*byte)(unsafe.Pointer(step.Camera)), unsafe.Sizeof(*step.Camera)))
+			if err != nil {
+				return err
+			}
+		} else if n := len(dispatches); n > 0 && dispatches[n-1].Camera == nil && dispatches[n-1].Control == step.Control {
+			control = dispatches[n-1].controlGPU
 		} else {
-			scalarCall(d.list, 14, uintptr(step.X), uintptr(step.Y), 1)
+			control, err = d.stage(unsafe.Slice((*byte)(unsafe.Pointer(&step.Control)), 4))
+			if err != nil {
+				return err
+			}
 		}
+		dispatches = append(dispatches, particleDispatch{step, control})
 	}
-	d.transition(p.output, uavState, indirectRead)
-	p.ready = true
+	batch.copies, batch.steps = copies, dispatches
+	batch.jobs = append(batch.jobs, job)
+	p.queued = true
 	return nil
 }
 
+// FlushParticles batches barriers at producer/consumer boundaries, so the GPU
+// can run independent workgroups across emitters without per-emitter stalls.
+func (d *Device) FlushParticles(b *ParticleBatch) error {
+	if b == nil {
+		return errors.New("invalid particle batch")
+	}
+	if len(b.jobs) == 0 {
+		return nil
+	}
+	if !d.recording || b.jobs[0].p.owner != d {
+		return errors.New("invalid particle batch owner")
+	}
+	d.graphics.unbind()
+	d.uploadParticles(b)
+	d.dispatchParticles(b)
+	for _, j := range b.jobs {
+		b.transition(j.p.output, uavState, indirectRead)
+		j.p.queued = false
+		j.p.ready = true
+	}
+	b.apply(d.list)
+	clear(b.jobs)
+	b.jobs, b.copies, b.steps = b.jobs[:0], b.copies[:0], b.steps[:0]
+	return nil
+}
+
+func (d *Device) uploadParticles(b *ParticleBatch) {
+	for _, j := range b.jobs {
+		p := j.p
+		if p.ready {
+			b.transition(p.input, computeRead, resourceCopyDest)
+			b.transition(p.output, indirectRead, resourceCopyDest)
+		}
+	}
+	b.apply(d.list)
+	for _, region := range b.copies {
+		scalarCall(d.list, 15, region.dst, region.dstOffset, region.src, region.srcOffset, region.bytes)
+	}
+	scheduled := false
+	for _, j := range b.jobs {
+		p := j.p
+		b.transition(p.output, resourceCopyDest, uavState)
+		if p.ready {
+			b.synchronize(p.state)
+		} else {
+			b.transition(p.state, resourceCopyDest, uavState)
+		}
+		if p.dispatch != 0 {
+			scheduled = true
+			b.transition(p.input, resourceCopyDest, uavState)
+			if p.ready {
+				b.transition(p.dispatch, indirectArgument, uavState)
+			} else {
+				b.transition(p.dispatch, resourceCopyDest, uavState)
+			}
+		} else {
+			b.transition(p.input, resourceCopyDest, computeRead)
+		}
+	}
+	b.apply(d.list)
+	if scheduled {
+		s := d.graphics.indirect.states[scheduleModule]
+		scalarCall(d.list, 25, s.state)
+		scalarCall(d.list, 29, s.signature)
+		for _, j := range b.jobs {
+			p := j.p
+			if p.dispatch == 0 {
+				continue
+			}
+			// The scheduler only writes bytes 20..31 of its second UAV.
+			// Bind a dedicated command buffer so the simulation can write
+			// sprite data while ExecuteIndirect reads the launch dimensions.
+			scalarCall(d.list, 41, 0, p.inputGPU)
+			scalarCall(d.list, 41, 1, p.dispatchGPU)
+			scalarCall(d.list, 14, 1, 1, 1)
+			b.transition(p.input, uavState, computeRead)
+			b.transition(p.dispatch, uavState, indirectArgument)
+		}
+		b.apply(d.list)
+	}
+}
+
+func (d *Device) dispatchParticles(b *ParticleBatch) {
+	var current pipeline
+	var depth particleDepth
+	for _, j := range b.jobs {
+		p := j.p
+		if current != j.kernel {
+			current = j.kernel
+			scalarCall(d.list, 25, current.state)
+			scalarCall(d.list, 29, current.signature)
+			depth = particleDepth{}
+		}
+		scalarCall(d.list, 39, 0, p.inputGPU)
+		scalarCall(d.list, 41, 1, p.outputGPU)
+		scalarCall(d.list, 41, 2, p.stateGPU)
+		if j.depth.image != 0 && depth != j.depth {
+			depth = j.depth
+			syscall.SyscallN(method(d.list, 28), d.list, 2, uintptr(unsafe.Pointer(&depth.heaps[0])))
+			scalarCall(d.list, 31, 4, depth.srv)
+			scalarCall(d.list, 31, 5, depth.sampler)
+		}
+		for i, step := range b.steps[j.first:j.end] {
+			if i > 0 {
+				// Only steps within this emitter depend on one another.
+				b.synchronize(p.output)
+				b.synchronize(p.state)
+				b.apply(d.list)
+			}
+			scalarCall(d.list, 37, 3, step.controlGPU)
+			if p.dispatch != 0 {
+				scalarCall(d.list, 59, d.graphics.indirect.dispatch, 1, p.dispatch, dispatchOffset, 0, 0)
+			} else {
+				scalarCall(d.list, 14, uintptr(step.X), uintptr(step.Y), 1)
+			}
+		}
+	}
+}
+
 func (d *Device) DrawParticles(program *Program, mesh *Mesh, particles *Particles, stride uint32, b Bindings) error {
-	if mesh == nil || mesh.indexCount == 0 || particles == nil || !particles.ready {
+	if mesh == nil || mesh.indexCount == 0 || particles == nil || !particles.ready || particles.queued {
 		return errors.New("invalid indirect particle draw")
 	}
 	stream := indirectDraw{buffer: particles.output, instances: spriteOffset, size: particles.size - spriteOffset}

@@ -16,12 +16,13 @@ const visibilityModule = "scene_cells.comp.spv"
 // Visibility keeps one single-prototype batch resident on the GPU.
 // Subsequent dispatches upload just the camera, command and material tail.
 type Visibility struct {
+	owner *Device
 	indirectDraw
 	ready bool
 }
 
 func (v *Visibility) Close() {
-	release(v.buffer)
+	v.owner.retire(v.buffer)
 	*v = Visibility{}
 }
 
@@ -40,7 +41,7 @@ func (d *Device) NewVisibility(b scene_visibility.CellBatch) (*Visibility, error
 	if err != nil {
 		return nil, err
 	}
-	return &Visibility{indirectDraw: indirectDraw{
+	return &Visibility{owner: d, indirectDraw: indirectDraw{
 		buffer: buf, command: b.CommandOffset(0) * 4, instances: b.InstanceOffset(0) * 4, size: (b.InstanceOffset(1) - b.InstanceOffset(0)) * 4,
 	}}, nil
 }
@@ -73,6 +74,7 @@ func (d *Device) DrawVisible(v *Visibility, b scene_visibility.CellBatch, progra
 		scalarCall(d.list, 15, v.buffer, 0, page.resource, uintptr(off), uintptr(len(src)))
 		d.transition(v.buffer, resourceCopyDest, uavState)
 		p := d.graphics.indirect.states[visibilityModule]
+		d.graphics.unbind()
 		scalarCall(d.list, 25, p.state)
 		scalarCall(d.list, 29, p.signature)
 		scalarCall(d.list, 41, 0, scalarCall(v.buffer, 11))

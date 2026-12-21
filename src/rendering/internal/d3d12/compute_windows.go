@@ -87,6 +87,7 @@ func (d *Device) Dispatch(code, data []byte, groups [3]uint32) error {
 	const unorderedAccess = 8
 	scalarCall(d.list, 15, buf, 0, upload, 256, uintptr(len(data)))
 	d.transition(buf, resourceCopyDest, unorderedAccess)
+	d.graphics.unbind()
 	scalarCall(d.list, 25, state)
 	scalarCall(d.list, 29, root)
 	syscall.SyscallN(method(d.list, 28), d.list, 1, uintptr(unsafe.Pointer(&heap)))

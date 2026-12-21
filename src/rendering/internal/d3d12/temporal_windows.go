@@ -15,6 +15,7 @@ import (
 // Per-view history contains tightly packed FP16 RGBA followed by tagged depth.
 // Keep the same layout and jitter contract as temporal.comp on Vulkan.
 type History struct {
+	owner         *Device
 	kernel        pipeline
 	slots         [2]cameraBuffer
 	padded        uintptr
@@ -22,16 +23,17 @@ type History struct {
 }
 
 func (h *History) Close() {
-	h.kernel.close()
+	h.owner.retirePipeline(h.kernel)
 	for _, slot := range h.slots {
-		release(slot.resource)
+		h.owner.retire(slot.resource)
 	}
-	release(h.padded)
+	h.owner.retire(h.padded)
 	*h = History{}
 }
 
 func (d *Device) initHistory(h *History, w, height int) error {
 	h.Close()
+	h.owner = d
 	p, err := d.cameraKernel(dxil.LookupName("temporal.comp.spv"), 0, 5)
 	if err != nil {
 		return err
@@ -87,7 +89,7 @@ func (d *Device) Temporal(h *History, slot int, push []byte, historyOnly bool) e
 	d.transition(color, resourceRenderTarget, targetRead)
 	d.transition(pos, resourceRenderTarget, targetRead)
 	d.transition(out, targetRead, 8)
-	srvStep, smpStep := scalarCall(d.device, 15, 0), scalarCall(d.device, 15, 1)
+	srvStep, smpStep := page.step[0], page.step[1]
 	for i := range uintptr(5) {
 		tex := &t.images[min(i, 1)]
 		if i == 2 && d.particleMotion != nil {
@@ -101,17 +103,18 @@ func (d *Device) Temporal(h *History, slot int, push []byte, historyOnly bool) e
 		}
 		desc := shaderView{format: tex.format, dimension: view2D, mapping: 5768, data: [6]uint32{0, 1}}
 		sampler := samplerDescription{u: 3, v: 3, w: 3, anisotropy: 1, compare: 8}
-		syscall.SyscallN(method(d.device, 18), d.device, tex.image, uintptr(unsafe.Pointer(&desc)), cpuStart(page.heaps[0])+(offset+i)*srvStep)
-		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), cpuStart(page.heaps[1])+(offset+i)*smpStep)
+		syscall.SyscallN(method(d.device, 18), d.device, tex.image, uintptr(unsafe.Pointer(&desc)), page.cpu[0]+(offset+i)*srvStep)
+		syscall.SyscallN(method(d.device, 22), d.device, uintptr(unsafe.Pointer(&sampler)), page.cpu[1]+(offset+i)*smpStep)
 	}
+	d.graphics.unbind()
 	syscall.SyscallN(method(d.list, 28), d.list, 2, uintptr(unsafe.Pointer(&page.heaps[0])))
 	scalarCall(d.list, 25, h.kernel.state)
 	scalarCall(d.list, 29, h.kernel.signature)
 	scalarCall(d.list, 37, 1, constants)
 	scalarCall(d.list, 39, 2, scalarCall(prev, 11))
 	scalarCall(d.list, 41, 3, scalarCall(out, 11))
-	scalarCall(d.list, 31, 4, gpuStart(page.heaps[0])+offset*srvStep)
-	scalarCall(d.list, 31, 5, gpuStart(page.heaps[1])+offset*smpStep)
+	scalarCall(d.list, 31, 4, page.gpu[0]+offset*srvStep)
+	scalarCall(d.list, 31, 5, page.gpu[1]+offset*smpStep)
 	scalarCall(d.list, 14, uintptr((w+7)/8), uintptr((height+7)/8), 1)
 	if historyOnly {
 		// The stationary camera pass integrates the current sample at its

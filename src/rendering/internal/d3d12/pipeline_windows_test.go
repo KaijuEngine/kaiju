@@ -64,7 +64,7 @@ func (d *Device) Draw(mesh *Mesh, tex *Texture, mvp [16]float32, tint, uvs [4]fl
 	if !d.recording {
 		return errors.New("D3D12 draw outside frame")
 	}
-	if mesh == nil || mesh.buffer == 0 || tex == nil || tex.heap == 0 || tex.image == 0 {
+	if mesh == nil || mesh.buffer == 0 || tex == nil || tex.image == 0 {
 		return errors.New("D3D12 draw requires a mesh and texture")
 	}
 	if d.pipeline.state == 0 {
@@ -80,10 +80,19 @@ func (d *Device) Draw(mesh *Mesh, tex *Texture, mvp [16]float32, tint, uvs [4]fl
 	if !tex.linear {
 		constants.nearest = 1
 	}
+	d.graphics.unbind()
 	call(d.list, 25, d.pipeline.state)     // SetPipelineState
 	call(d.list, 30, d.pipeline.signature) // SetGraphicsRootSignature
 	call(d.list, 36, 0, unsafe.Sizeof(constants)/4, uintptr(unsafe.Pointer(&constants)), 0)
-	tex.bind(d.list, 1)
+	page, err := d.tablesFor(1)
+	if err != nil {
+		return err
+	}
+	offset := uintptr(page.used) * page.step[0]
+	page.used++
+	scalarCall(d.device, 18, tex.image, 0, page.cpu[0]+offset)
+	call(d.list, 28, 1, uintptr(unsafe.Pointer(&page.heaps[0])))
+	scalarCall(d.list, 32, 1, page.gpu[0]+offset)
 	call(d.list, 20, 4) // IASetPrimitiveTopology(TRIANGLELIST)
 	if count := mesh.bind(d.list); count != 0 {
 		call(d.list, 13, uintptr(count), 1, 0, 0, 0) // DrawIndexedInstanced

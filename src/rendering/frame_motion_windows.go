@@ -28,6 +28,7 @@ func (b *direct3D) beginScene() error {
 func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shadows [MaxCascades]*d3d12.Texture) error {
 	t := state.temporal
 	if t != nil && t.active && !t.recorded {
+		b.markPass("temporal")
 		if err := b.ResolveOIT(); err != nil {
 			return errors.Join(err, b.EndWorld(b.globals))
 		}

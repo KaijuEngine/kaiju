@@ -105,7 +105,7 @@ func (d *Device) WriteTexture(t *Texture, updates []Update) error {
 	if len(updates) == 0 {
 		return nil
 	}
-	if t == nil || t.depthSRV {
+	if d.recording || t == nil || t.depthSRV {
 		return errors.New("invalid D3D12 texture write target")
 	}
 	bpp := texelSize(t.format)
@@ -120,7 +120,7 @@ func (d *Device) WriteTexture(t *Texture, updates []Update) error {
 		n = int(fp.offset) + int(fp.rowPitch)*u.Height
 		locations[i] = fp
 	}
-	buf, err := d.upload(n, func(dst []byte) {
+	buf, offset, err := d.stageUpload(n, func(dst []byte) {
 		for i, u := range updates {
 			fp := locations[i]
 			row := u.Width * bpp
@@ -132,20 +132,14 @@ func (d *Device) WriteTexture(t *Texture, updates []Update) error {
 	if err != nil {
 		return err
 	}
-	defer release(buf)
-	if err = d.reset(); err != nil {
-		return err
-	}
 	dst := copyLocation{resource: t.image}
 	d.transition(t.image, targetRead, resourceCopyDest)
 	for i, u := range updates {
 		src := locations[i]
 		src.resource = buf
+		src.offset += uint64(offset)
 		syscall.SyscallN(method(d.list, 16), d.list, uintptr(unsafe.Pointer(&dst)), uintptr(u.X), uintptr(u.Y), 0, uintptr(unsafe.Pointer(&src)), 0)
 	}
 	d.transition(t.image, resourceCopyDest, targetRead)
-	if err = d.submit(); err != nil {
-		return err
-	}
 	return d.GenerateMips(t)
 }

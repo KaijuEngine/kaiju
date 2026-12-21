@@ -93,7 +93,7 @@ func (d *Device) beginPrivateDepth(s *sceneImages) (uintptr, error) {
 	return dsv, nil
 }
 
-// Release obsolete sizes only after the fence protecting the previous frame.
+// An unused size was last referenced at least two frames ago.
 func (d *Device) resetScenes() {
 	for key, s := range d.scenes {
 		if !s.used {
@@ -134,7 +134,7 @@ func (d *Device) SceneInput(depth bool) (*Texture, error) {
 	s := d.sceneForView()
 	index := 0
 	t := &s.color
-	src := d.back[d.index]
+	src := d.frameColor.image
 	format, state := uint32(formatRGBA8UNorm), uint32(resourceRenderTarget)
 	if depth {
 		index, t, src, format, state = 1, &s.depth, d.depth, 39, depthWrite
@@ -158,7 +158,7 @@ func (d *Device) SceneInput(depth bool) (*Texture, error) {
 		if err != nil {
 			return nil, err
 		}
-		*t = Texture{image: image, width: d.targetWidth, height: d.targetHeight, format: format, depthSRV: depth, linear: !depth}
+		*t = Texture{owner: d, image: image, width: d.targetWidth, height: d.targetHeight, format: format, depthSRV: depth, linear: !depth}
 	}
 	if t.format != format {
 		return nil, errors.New("incompatible D3D12 scene snapshot format")

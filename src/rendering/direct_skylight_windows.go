@@ -106,6 +106,9 @@ func (b *direct3D) prepareSkyField(view RenderViewFrame, u *GlobalShaderData) er
 	s.current = sky.field
 	v.mutex.Lock()
 	v.skyStats = stats
+	if b.timing != nil {
+		b.timing.active.sky = stats
+	}
 	v.mutex.Unlock()
 	return nil
 }

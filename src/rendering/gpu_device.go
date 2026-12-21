@@ -474,7 +474,7 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 		}
 		c := g.SwapChainClearColor()
 		g.executeFrameCompute()
-		if err := b.Begin(int(w), int(h), [4]float32{float32(c[0]), float32(c[1]), float32(c[2]), float32(c[3])}); err != nil {
+		if err := b.Begin(int(w), int(h), [4]float32{float32(c[0]), float32(c[1]), float32(c[2]), float32(c[3])}, g.timing.Load()); err != nil {
 			slog.Error("Failed to begin frame", "error", err)
 			return false
 		}

@@ -15,11 +15,12 @@ import (
 // Cache attachments by view size. Transparent draws may temporarily replace
 // the world attachments before resolving back into the HDR scene.
 type screenPass struct {
-	viewport bool
-	targets  map[[2]int]*screenTargets
-	active   *screenTargets
-	triangle Mesh
-	resolve  Program
+	viewport   bool
+	viewportPS []byte
+	targets    map[[2]int]*screenTargets
+	active     *screenTargets
+	triangle   Mesh
+	resolve    Program
 }
 
 type screenTargets struct {
@@ -44,7 +45,8 @@ func (o *screenPass) close() {
 	*o = screenPass{}
 }
 
-// Discard obsolete sizes only after the previous list's fence has completed.
+// If a size was unused last frame, its last possible use was two frames
+// ago. Begin has already waited for that frame's slot to retire.
 func (o *screenPass) reset() {
 	for size, t := range o.targets {
 		if !t.used {
@@ -72,7 +74,7 @@ func (d *Device) initScreenPass(o *screenPass, name string, vertices [3]Vertex, 
 	}
 	copy(dst, unsafe.Slice((*byte)(unsafe.Pointer(&vertices)), size))
 	scalarCall(buffer, 9, 0, 0)
-	o.triangle = Mesh{buffer: buffer, vertexCount: 3}
+	o.triangle = Mesh{owner: d, buffer: buffer, address: scalarCall(buffer, 11), vertexCount: 3}
 	o.resolve = Program{VS: vs, PS: ps, Inputs: inputs, Blend: true, NoDepthTest: true}
 	o.targets = make(map[[2]int]*screenTargets)
 	return nil
@@ -133,7 +135,7 @@ func (d *Device) beginAttachments(o *screenPass, formats []uint32, clears [][4]f
 				t.close()
 				return err
 			}
-			t.images[i] = Texture{image: image, format: format, width: size[0], height: size[1]}
+			t.images[i] = Texture{owner: d, image: image, format: format, width: size[0], height: size[1]}
 			t.rtvs[i] = cpuStart(heap) + uintptr(i)*scalarCall(d.device, 15, 2)
 			scalarCall(d.device, 20, image, 0, t.rtvs[i])
 		}
@@ -257,11 +259,16 @@ func (d *Device) EndWorldCamera(globals []byte, frame *CameraFrame) error {
 		textures = append(textures, &offset.images[0])
 	}
 	if o.viewport {
+		// LookupName inflates a new slice from the stock archive. Keep the
+		// editor variant alongside each pass's regular compositor.
+		pass, name := o, "viewport_combine.frag.spv"
 		if len(textures) == 4 {
-			resolve.PS = dxil.LookupName("viewport_combine_distortion.frag.spv")
-		} else {
-			resolve.PS = dxil.LookupName("viewport_combine.frag.spv")
+			pass, name = &d.distortion, "viewport_combine_distortion.frag.spv"
 		}
+		if pass.viewportPS == nil {
+			pass.viewportPS = dxil.LookupName(name)
+		}
+		resolve.PS = pass.viewportPS
 	}
 	d.finishAttachments(o)
 	if err != nil {
@@ -272,6 +279,9 @@ func (d *Device) EndWorldCamera(globals []byte, frame *CameraFrame) error {
 		b.post, err = d.dispatchCamera(textures, globals, frame)
 		if err != nil {
 			return err
+		}
+		if frame.MarkPass != nil {
+			frame.MarkPass("combine")
 		}
 	}
 	// The alpha sentinel selects resolveCamera in combine.frag.

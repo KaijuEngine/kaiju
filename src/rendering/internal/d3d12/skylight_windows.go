@@ -12,18 +12,19 @@ import (
 )
 
 type SkyField struct {
+	owner *Device
 	data  cameraBuffer
 	solve pipeline
 }
 
 func (s *SkyField) Close() {
-	release(s.data.resource)
-	s.solve.close()
+	s.owner.retire(s.data.resource)
+	s.owner.retirePipeline(s.solve)
 	*s = SkyField{}
 }
 
 func (d *Device) NewSkyField(size int, baked bool) (*SkyField, error) {
-	s := &SkyField{}
+	s := &SkyField{owner: d}
 	if err := d.cameraStorage(&s.data, size); err != nil {
 		return nil, err
 	}
@@ -73,6 +74,7 @@ func (d *Device) UpdateSky(s *SkyField, src []byte, groups int) error {
 		scalarCall(d.list, 15, r, 0, page.resource, uintptr(offset), 64)
 		scalarCall(d.list, 15, r, uintptr(len(src)-len(input)+64), page.resource, uintptr(offset+64), uintptr(len(input)-64))
 		d.transition(r, resourceCopyDest, uavState)
+		d.graphics.unbind()
 		scalarCall(d.list, 25, s.solve.state)
 		scalarCall(d.list, 29, s.solve.signature)
 		scalarCall(d.list, 41, 0, scalarCall(r, 11))

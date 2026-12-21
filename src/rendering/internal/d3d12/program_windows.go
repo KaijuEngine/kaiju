@@ -5,7 +5,6 @@
 package d3d12
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -26,7 +25,7 @@ type Program struct {
 	Lines, Wireframe                                 bool
 	DepthCompare                                     uint32
 	Distortion, Motion                               bool
-	VS, PS                                           []byte
+	VS, PS                                           []byte // immutable for the lifetime of the program
 	Inputs                                           []Input
 	Blend, NoDepthWrite, NoDepthTest, Cull, FrontCCW bool
 	OIT, DepthOnly, Integer, Selection, Additive     bool
@@ -35,6 +34,8 @@ type Program struct {
 // Bindings are keyed by the original descriptor binding numbers, before the
 // shader compiler maps arrays to disjoint HLSL register ranges in space zero.
 type Bindings struct {
+	Textured               []TexturedRange
+	geometry               *GeometryDraw
 	InstanceCapacity       int // reserved bytes for variable-length instance streams
 	FirstIndex, IndexCount uint32
 	InstanceCount          uint32 // storage-only draws without a slot-one vertex stream
@@ -74,12 +75,12 @@ type pipelineKey struct {
 	inputCount, bindingCount                            int
 }
 
-func keyFor(p *Program, b Bindings) (pipelineKey, error) {
+func (g *graphicsCache) keyFor(p *Program, b Bindings) (pipelineKey, error) {
 	var k pipelineKey
 	if p == nil || len(p.VS) == 0 || len(p.PS) == 0 && !p.DepthOnly || p.DepthOnly && p.OIT || len(p.Inputs) > len(k.inputs) {
 		return k, errors.New("invalid D3D12 shader program")
 	}
-	k.vs, k.ps = sha256.Sum256(p.VS), sha256.Sum256(p.PS)
+	k.vs, k.ps = g.digest(p.VS), g.digest(p.PS)
 	k.oit, k.depthOnly, k.integer = p.OIT, p.DepthOnly, p.Integer
 	k.lines, k.wireframe, k.depthCompare = p.Lines, p.Wireframe, p.DepthCompare
 	k.mipFormat = p.mipFormat

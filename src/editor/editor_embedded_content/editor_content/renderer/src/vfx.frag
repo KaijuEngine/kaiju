@@ -230,23 +230,35 @@ void shadeParticle(inout vec3 rgb, inout float alpha) {
     int shape = int(effect.x);
 #else
 void main() {
+#ifdef VFX_BILLBOARD
+    const int shape = VFX_BILLBOARD;
+#else
     int shape = int(effect.x);
+#endif
     vec3 rgb = fragColor.rgb;
     float alpha = fragColor.a;
 #endif
+#ifdef VFX_BILLBOARD
+    const vec4 atlas = vec4(0.);
+#else
     vec4 atlas = sheet;
+#endif
     vec2 coords = fragTexCoords;
     // The outer envelope of these masks is zero outside the disk. Skip
     // depth, procedural noise and blending there. Keep texture derivatives
     // and derivative-based shapes out of divergent discard paths.
+#ifndef VFX_BILLBOARD
     if (shape <= 3 && sheet.x == 0.
 #ifdef VFX_CINEMATIC
         && pc.controls.z == 0. && !sixWay() && pc.optics.y == 0.
 #endif
-    ) {
+    )
+#endif
+    {
         vec2 q = coords * 2. - 1.;
         if (dot(q,q) >= 1.) discard;
     }
+#ifndef VFX_BILLBOARD
 #ifndef VFX_CINEMATIC
     if (shape == 13) {
         coords = decalUV(alpha);
@@ -268,6 +280,7 @@ void main() {
         coords.y = clamp(mix(sheet.x,sheet.y,coords.y+.5),0.,1.);
         atlas = unpackAtlas(sheet.w);
     }
+#endif
 #endif
     vec2 p = coords * 2.0 - 1.0;
     float r = dot(p,p);

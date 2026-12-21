@@ -51,6 +51,9 @@ func TestWARPSkyField(t *testing.T) {
 		if err := d.End(); err != nil {
 			t.Fatal(err)
 		}
+		if err := d.WaitIdle(); err != nil {
+			t.Fatal(err)
+		}
 		data, err := mapBuffer(readback, 4, true)
 		if err != nil {
 			t.Fatal(err)

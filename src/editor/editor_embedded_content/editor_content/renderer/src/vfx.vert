@@ -46,7 +46,12 @@ void projectDecal(vec3 center, vec2 dimensions) {
 void main() {
     // Four vec4 lanes of vfx.Sprite. The mode is an exactly representable
     // integer, packed once per layer by Appearance.renderMode.
+#ifdef VFX_BILLBOARD
+    // A whole GPU layer shares one untextured, hard-depth billboard mode.
+    const uint mode = uint(VFX_BILLBOARD);
+#else
     uint mode = uint(model[2].w);
+#endif
     uint shape = mode & 15u;
     uint fade = (mode >> 5u) & 511u;
     float age = model[2].z;

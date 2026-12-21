@@ -21,7 +21,8 @@ func TestProgramLayout(t *testing.T) {
 	}
 	program := Program{VS: []byte{1}, PS: []byte{2}}
 	b := Bindings{Textures: map[uint32][]*Texture{2: make([]*Texture, 20), 1: make([]*Texture, 4)}, Cubes: map[uint32]int{3: 20}, Buffers: map[uint32][]byte{8: nil}}
-	k, err := keyFor(&program, b)
+	var cache graphicsCache
+	k, err := cache.keyFor(&program, b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,16 +30,16 @@ func TestProgramLayout(t *testing.T) {
 		t.Fatal("bindings not sorted")
 	}
 	b.Textures[2][0] = &Texture{}
-	if other, err := keyFor(&program, b); err != nil || k != other {
+	if other, err := cache.keyFor(&program, b); err != nil || k != other {
 		t.Fatal("resource content affected pipeline cache key")
 	}
 	b.Buffers[1] = nil
-	if _, err := keyFor(&program, b); err == nil {
+	if _, err := cache.keyFor(&program, b); err == nil {
 		t.Fatal("conflicting register accepted")
 	}
 }
 
-func unlitTriangle(t *testing.T, d *Device) (*Mesh, Program, Bindings) {
+func unlitTriangle(t testing.TB, d *Device) (*Mesh, Program, Bindings) {
 	t.Helper()
 	white := [4]float32{1, 1, 1, 1}
 	mesh, err := d.NewMesh([]Vertex{

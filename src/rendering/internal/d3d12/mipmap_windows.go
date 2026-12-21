@@ -31,15 +31,18 @@ func (d *Device) GenerateMips(t *Texture) error {
 		m.resolve.PS = dxil.LookupName("mipmap.frag.spv")
 		m.resolve.Blend = false
 	}
-	views, err := d.descriptorHeap(2, t.levels-1, 0)
-	if err != nil {
+	// OMSetRenderTargets consumes CPU-only RTV descriptors at record
+	// time. One descriptor can serve each successive mip and texture.
+	if d.mipRTV == 0 {
+		views, err := d.descriptorHeap(2, 1, 0)
+		if err != nil {
+			return err
+		}
+		d.mipRTV = views
+	}
+	if err := d.prepareFrame(); err != nil {
 		return err
 	}
-	defer release(views)
-	if err := d.reset(); err != nil {
-		return err
-	}
-	d.graphics.reset()
 	d.recording = true
 	defer func() { d.recording = false }()
 	p := m.resolve
@@ -47,11 +50,10 @@ func (d *Device) GenerateMips(t *Texture) error {
 	src := *t
 	src.levels, src.grayView = 1, false
 	w, h := t.width, t.height
-	step := scalarCall(d.device, 15, 2)
+	rtv := cpuStart(d.mipRTV)
 	for level := uint32(1); level < t.levels; level++ {
 		w, h = max(1, w/2), max(1, h/2)
 		src.firstMip = level - 1
-		rtv := cpuStart(views) + uintptr(level-1)*step
 		view := [6]uint32{t.format, 4, level} // D3D12_RTV_DIMENSION_TEXTURE2D
 		syscall.SyscallN(method(d.device, 20), d.device, t.image, uintptr(unsafe.Pointer(&view)), rtv)
 		d.transitionLevel(t.image, level, targetRead, resourceRenderTarget)
@@ -59,12 +61,12 @@ func (d *Device) GenerateMips(t *Texture) error {
 		d.RasterSize(w, h)
 		inverse := [2]float32{1 / float32(w), 1 / float32(h)}
 		bind := Bindings{Push: unsafe.Slice((*byte)(unsafe.Pointer(&inverse)), 8), Textures: map[uint32][]*Texture{0: {&src}}}
-		if err := d.DrawProgram(&p, &m.triangle, []byte{0, 0, 0, 0}, 4, bind); err != nil {
-			scalarCall(d.list, 9)
-			return err
-		}
+		err := d.DrawProgram(&p, &m.triangle, []byte{0, 0, 0, 0}, 4, bind)
 		scalarCall(d.list, 46, 0, 0, 0, 0)
 		d.transitionLevel(t.image, level, resourceRenderTarget, targetRead)
+		if err != nil {
+			return err
+		}
 	}
-	return d.submit()
+	return nil
 }
