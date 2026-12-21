@@ -59,8 +59,12 @@ func (l *Lab) Draw() *image.RGBA {
 	c.rect(vx, vy, vw, vh, rgb(0x05080a))
 	l.render(c.RGBA)
 	list, misses := l.donors()
-	c.overlayPaths(list)
-	c.inspector(list, misses)
+	var path []vertex
+	if l.overlay == chain {
+		path = l.lightPath(l.picked, l.bounce)
+	}
+	c.overlayPaths(list, path)
+	c.inspector(list, misses, path)
 	c.sceneControls()
 	return c.RGBA
 }
@@ -70,7 +74,7 @@ func (c canvas) sceneControls() {
 	o := l.opts
 	switch l.overlay {
 	case chain:
-		tip := "One route through patch centers. L is the lamp, 0 is directly lit. Use arrows to change bounce depth."
+		tip := "L is the lamp. Select a numbered stop in the inspector to follow this path. Arrows choose a new depth."
 		if luminance(l.values[l.picked][l.bounce]) == 0 {
 			tip = "No light reaches this patch at this depth. Select another patch or a different bounce."
 		}
@@ -90,12 +94,21 @@ func (c canvas) sceneControls() {
 	case rays:
 		c.label(24, 587, 15, sky, "Blue hits a surface")
 		c.label(175, 587, 15, amber, "Gold escapes")
-		c.label(300, 587, 15, muted, "48 sampled directions from this patch, drawn through walls.")
+		if o.stale {
+			c.label(300, 587, 15, coral, "Red continues past a blocker that the stored ray missed.")
+		} else {
+			c.label(300, 587, 15, muted, "48 sampled directions from this patch, drawn through walls.")
+		}
 	case connections:
 		c.label(24, 587, 15, mint, "Strongest donors")
 		c.label(172, 587, 15, muted, "Up to 12 patch links. Thicker lines carry more indirect light to the selection.")
 	case single:
-		c.label(24, 587, 15, muted, "One sampled direction. Use the arrow keys to step through rays or follow a hit in the inspector.")
+		p, q := l.ray(l.picked, l.rayIndex)
+		if stop, blocked := l.blocker(p, q); blocked && !l.covered[l.picked] {
+			c.label(24, 587, 15, coral, fmt.Sprintf("Blocked by %s after %.2f m. The red section shows where the old ray went.", l.faces[stop.face].name, stop.pos.Subtract(p).Length()))
+		} else {
+			c.label(24, 587, 15, muted, "One sampled direction. Use the arrow keys to step through rays or follow a hit in the inspector.")
+		}
 	}
 	c.button(24, 604, 126, "Paint: "+paints[o.paint], "Cycle the paint color. Watch the reflected light tint nearby surfaces. The lab can reuse the same connections because nothing moved.", false, func() { o.paint = (o.paint + 1) % len(paints); l.configure(o) })
 	if o.scene == 0 || o.scene == 6 {
@@ -133,7 +146,12 @@ func (c canvas) sceneControls() {
 		l.configure(o)
 	})
 	c.rect(24, 652, 896, 1, raised)
-	c.tip(image.Rect(24, 654, 920, 685), "CPU timings", "Trace finds connections. Relight calculates the light they carry. Camera + shadows times the view and direct shadows. These are milliseconds for the last update.")
+	if l.guide > 0 {
+		c.lessonControls()
+		return
+	}
+	c.button(799, 667, 121, "Start guide", "Explore light transport step by step in Two rooms. This resets the experiment. You can stop at any step and keep exploring.", false, func() { l.lesson(1) })
+	c.tip(image.Rect(24, 654, 790, 685), "CPU timings", "Trace finds connections. Relight calculates the light they carry. Camera + shadows times the view and direct shadows. These are milliseconds for the last update.")
 	status := fmt.Sprintf("Trace %.1f ms", float64(l.buildTime.Microseconds())/1000)
 	if l.reused {
 		status = "Links reused"
@@ -154,7 +172,7 @@ func (c canvas) sceneControls() {
 		ink = amber
 	}
 	if l.view >= referenceView {
-		c.tip(image.Rect(24, 685, 920, 712), "Reference progress", "The path tracer adds samples in batches up to 256 paths per pixel. Some noise remains. Error averages the absolute differences across all pixels and color channels before exposure.")
+		c.tip(image.Rect(24, 685, 790, 712), "Reference progress", "The path tracer adds samples in batches up to 256 paths per pixel. Some noise remains. Error averages the absolute differences across all pixels and color channels before exposure.")
 		note = fmt.Sprintf("Reference: %d / 256 paths per pixel. The inspector always describes the patch solver.", l.ref.samples)
 		if l.view == difference {
 			note = fmt.Sprintf("%d / 256 paths per pixel. Mean absolute RGB error %.5f in linear light. Darker pixels agree more closely.", l.ref.samples, l.meanError)
@@ -170,7 +188,7 @@ func (c canvas) sceneControls() {
 	c.label(24, 701, 14, ink, note)
 }
 
-func (c canvas) inspector(list []link, misses int) {
+func (c canvas) inspector(list []link, misses int, path []vertex) {
 	l := c.Lab
 	h := l.origins[l.picked]
 	f := l.faces[h.face]
@@ -251,6 +269,10 @@ func (c canvas) inspector(list []link, misses int) {
 	c.label(x+135, 470, 15, text, fmt.Sprintf("%.0fx", gains[l.exposure]))
 	c.button(x+197, 450, 36, "+", exposureTip, false, func() { l.exposure = min(len(gains)-1, l.exposure+1) })
 	c.rect(x, 494, 274, 1, raised)
+	if len(path) != 0 {
+		c.pathControls(path)
+		return
+	}
 	c.label(x, 520, 17, text, "Visibility")
 	c.tip(image.Rect(x-6, 500, x+282, 552), "Visibility", "Hits are rays that reach a surface. Escapes leave the open front. Donors are the distinct patches hit, since several rays can land on the same tile.")
 	if l.covered[l.picked] {

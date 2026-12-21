@@ -170,9 +170,13 @@ func giLaboratory(host *engine.Host) {
 		}{
 			{"lighting", 500, 80}, {"patches", 476, 285}, {"picked", 570, 80}, {"rays", 752, 80},
 			{"connections", 1220, 30}, {"focus", 470, 280}, {"flight", 1140, 30}, {"reset", 650, 80}, {"ray", 1150, 399}, {"isolated", 1050, 258}, {"bounce2", 870, 80},
-			{"chain", 870, 80}, {"plain", 500, 80}, {"smooth", 1000, 399}, {"sum", 1050, 357},
+			{"chain", 1055, 545}, {"hop", 870, 80}, {"plain", 500, 80}, {"smooth", 1000, 399}, {"sum", 1050, 357},
 			{"all", 317, 80}, {"wait", 317, 80}, {"reference", 400, 80}, {"error", 56, 80},
-			{"restore", 390, 30}, {"cornell", 493, 30}, {"flashlight", 600, 30},
+			{"restore", 850, 680}, {"guide-direct", 800, 680}, {"guide-first", 800, 680},
+			{"guide-all", 800, 680}, {"guide-grid", 800, 680}, {"guide-rays", 800, 680},
+			{"guide-sample", 800, 680}, {"guide-links", 800, 680}, {"guide-path", 800, 680},
+			{"guide-layer", 800, 680}, {"guide-blocked", 800, 680}, {"guide-fixed", 390, 30},
+			{"cornell", 493, 30}, {"flashlight", 600, 30},
 			{"emitter", 765, 30}, {"sun", 900, 30}, {"figure", 1030, 30}, {"thin", 385, 620}, {"leak", 1180, 30}, {"left", 752, 80}, {"tooltip", 0, 0},
 		}
 		deadline := time.Now().Add(5 * time.Minute)

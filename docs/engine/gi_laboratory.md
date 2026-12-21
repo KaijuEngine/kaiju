@@ -8,18 +8,19 @@ stages or material assets. Running the lab leaves game lighting unchanged.
 
 ## Launch
 
-On Windows, double-click `tools\gi-lab.cmd` to build and launch. To run
-manually from the checkout root, build the debug executable once. Use
-the last command alone to reopen the lab.
+On Windows, double-click `tools\gi-lab.cmd` to build and launch. The
+launcher uses a separate executable so it leaves your editor build intact.
+To run manually from the checkout root, build the debug executable once.
+Use the last command alone to reopen the lab.
 
 ```powershell
 Push-Location src
-go build -tags="debug,editor,filedrop,rawsrc" -o ../kaijuengine.com.exe ./
+go build -tags="debug,editor,filedrop,rawsrc" -o ../kaiju-gi-lab.exe ./
 Pop-Location
-.\kaijuengine.com.exe -integrationtest=gi-lab
+.\kaiju-gi-lab.exe -integrationtest=gi-lab
 ```
 
-On Linux and macOS, omit `.exe` and launch `./kaijuengine.com -integrationtest=gi-lab`.
+On Linux and macOS, omit `.exe` and launch `./kaiju-gi-lab -integrationtest=gi-lab`.
 Press **S** to save the complete 1280 × 720 lab frame to a timestamped PNG
 in the working directory outside flight. **Esc** releases flight or closes
 the window when the cursor is free.
@@ -42,6 +43,24 @@ you stop. The path tracer restarts for the new viewpoint when needed.
 Camera changes leave the patch selection, sampled rays and lighting intact.
 
 ## First experiment
+
+Click **Start guide** below the scene for an 11-step walkthrough. It resets
+the experiment to **Two rooms** and tracks one tile on the far wall from
+direct illumination through five bounces. Use **Next** and **Back** to
+compare the same tile across steps. **Exit** leaves the controls at the
+current step. Picking a new tile, flying or changing the experiment also
+leaves the guide.
+
+At step 8, click **0**, **1** and **2** in **Follow one light path**.
+The highlighted line shows light arriving at the white ring. The other
+segments fade so you can follow one fixed route. Changing the depth with
+the arrow keys can choose an entirely different route.
+
+At steps 10 and 11, watch where the same ray ends. The red dot marks
+the closed door. The red extension shows the obsolete part of the cached
+ray. The corrected ray ends at the door, and the right room goes dark.
+
+## Explore freely
 
 Hover over a control or inspector value for a short explanation. Move away or
 click to dismiss it. Saved frames taken with **S** omit the tooltip.
@@ -74,9 +93,10 @@ click to dismiss it. Saved frames taken with **S** omit the tooltip.
 | --- | --- |
 | View / Reset | Cycle through right, left and center cutaways or return from free flight to the last preset. |
 | Patches | Shows the grid. In Lighting it replaces smooth reconstruction and per-pixel direct shadows with the patch values. Toggle off to compare. |
-| Rays | Shows a subset of 48 actual hemisphere samples. Blue ends at geometry. Gold escapes the front opening. |
+| Rays | Shows up to 48 actual hemisphere samples. Blue ends at geometry. Gold escapes the front opening. Red shows the part of a stale sample beyond its current blocker. |
 | One ray | Use the arrow keys or inspector arrows to step through every sample. **Follow hit** selects the patch it landed on, including a patch hidden from the camera. |
 | Connections | Up to twelve other patches that send the most light to the selection. Thickness represents their relative contribution. Click a donor in the inspector to select it. |
+| Light path | **All** shows the full route. A numbered stop reveals its paint, the incoming sample and its share of the layer. At reflected stops, **Inspect this ray** jumps to that tile and replays its sample in isolation at the matching bounce depth. |
 | Light per bounce | Each bar shows one bounce's outgoing luminance at the patch center. The longest bar sets the scale for this patch. Click any bar to change depth. |
 | Paint and Normals | Inspect surface color without illumination or the XYZ direction of each surface mapped to RGB. |
 | Path trace and Error | Compare continuous light paths with the patch estimate. Error displays absolute per-channel differences. Mean error is measured before exposure, tone mapping and overlays. |
@@ -91,6 +111,15 @@ camera. **OFF VIEW** means the patch center is outside the picture. Press
 Connection and light path lines join patch centers. **One ray** shows the
 exact intersection. The inspector and overlays always describe the patch
 solver, even when viewing the reference.
+
+### What does a sample's percentage mean?
+
+Suppose stop 1 says that ray 30 supplies 2% of the layer. At this tile,
+the solver adds light arriving from every sampled direction, multiplies by
+the tile's paint color and divides by the number of rays. Ray 30 accounts
+for 2% of that first bounce's brightness here. At stop 0 the samples come
+from the lamp instead. Each stop has its own total. The bars above always
+refer to the last patch in the route.
 
 ## Other experiments
 
@@ -135,7 +164,7 @@ with a fresh output directory. Leave the window alone until it exits.
 ```powershell
 $env:KAIJU_GI_LAB_CAPTURE = Join-Path $env:TEMP ("kaiju-gi-" + [guid]::NewGuid())
 try {
-    .\kaijuengine.com.exe -integrationtest=gi-lab
+    .\kaiju-gi-lab.exe -integrationtest=gi-lab
     Write-Output $env:KAIJU_GI_LAB_CAPTURE
 } finally {
     Remove-Item Env:KAIJU_GI_LAB_CAPTURE

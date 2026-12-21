@@ -101,6 +101,7 @@ func (l *Lab) setCamera(c camera, preview bool) {
 }
 
 func (l *Lab) ResetCamera() {
+	l.guide = 0
 	l.free = false
 	l.setCamera(preset(l.cameraIndex), false)
 }
@@ -108,6 +109,7 @@ func (l *Lab) ResetCamera() {
 // Fly takes camera-relative strafe and forward distances, world vertical
 // distance (metres), and yaw and pitch increments (radians).
 func (l *Lab) Fly(move vec, turn matrix.Vec2) {
+	l.guide = 0
 	c := l.camera
 	// Keep a cutaway's off-axis lens for straight dolly moves. Switching to
 	// a wider lens on the first wheel tick would make zoom-in go backwards.
@@ -133,6 +135,7 @@ func (l *Lab) Settle() bool {
 // Focus from the lit side of the selected patch. Shorten the approach in
 // narrow gaps so the camera doesn't land behind an opposing wall.
 func (l *Lab) Focus() {
+	l.guide = 0
 	h := l.origins[l.picked]
 	f := l.faces[h.face]
 	var n vec

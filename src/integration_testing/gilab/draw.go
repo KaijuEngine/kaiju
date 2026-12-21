@@ -55,6 +55,7 @@ var (
 	mint   = rgb(0x73e6c2)
 	amber  = rgb(0xffbd70)
 	sky    = rgb(0x78cfff)
+	coral  = rgb(0xff7068)
 )
 
 func (c canvas) rect(x, y, w, h int, col color.RGBA) {
@@ -134,13 +135,16 @@ func (c canvas) dot(p image.Point, r int, col color.RGBA) {
 	}
 }
 
-func (c canvas) overlayPaths(list []link) {
+func (c canvas) overlayPaths(list []link, points []vertex) {
 	h := c.origins[c.picked]
 	switch c.overlay {
 	case chain:
-		points := c.lightPath(c.picked, c.bounce)
 		for i := 1; i < len(points); i++ {
-			a, b := points[i-1], points[i]
+			a, b := points[i-1].pos, points[i].pos
+			if c.hop != 0 && i != c.hop {
+				c.segment(a, b, text, .8, .28)
+				continue
+			}
 			ink := mint
 			if i == 1 {
 				ink = amber
@@ -148,8 +152,8 @@ func (c canvas) overlayPaths(list []link) {
 			c.segment(a, b, bg, 2.6, .8)
 			c.segment(a, b, ink, 1.3, 1)
 		}
-		for i, pos := range points {
-			q, visible := c.point(pos)
+		for i, vertex := range points {
+			q, visible := c.point(vertex.pos)
 			if !visible {
 				continue
 			}
@@ -158,6 +162,12 @@ func (c canvas) overlayPaths(list []link) {
 			ink := mint
 			if i <= 1 {
 				ink = amber
+			}
+			if c.hop != 0 && i != c.hop && i != c.hop-1 {
+				ink = muted
+			}
+			if i == c.hop && c.hop != 0 {
+				c.dot(q, 15, text)
 			}
 			c.dot(q, 12, bg)
 			c.dot(q, 10, ink)
@@ -176,7 +186,7 @@ func (c canvas) overlayPaths(list []link) {
 			if c.overlay == single {
 				k = c.rayIndex
 			}
-			_, q := c.ray(c.picked, k)
+			p, q := c.ray(c.picked, k)
 			col := sky
 			if q.face < 0 {
 				col = amber
@@ -185,7 +195,17 @@ func (c canvas) overlayPaths(list []link) {
 			if c.overlay == single {
 				width, alpha = 2, 1
 			}
-			c.segment(h.pos, q.pos, col, width, alpha)
+			if stop, blocked := c.blocker(p, q); blocked {
+				c.segment(p, stop.pos, sky, width, alpha)
+				col = coral
+				c.segment(stop.pos, q.pos, col, width, 1)
+				if pt, ok := c.point(stop.pos); ok {
+					c.dot(pt, 5, bg)
+					c.dot(pt, 3, coral)
+				}
+			} else {
+				c.segment(p, q.pos, col, width, alpha)
+			}
 			if end, ok := c.point(q.pos); ok {
 				c.dot(end, 3, col)
 			}

@@ -53,6 +53,7 @@ type Lab struct {
 	meanError                                 scalar
 	cameraIndex                               int
 	free, preview                             bool
+	guide, hop                                int
 }
 
 func New() *Lab {
@@ -164,12 +165,20 @@ func (l *Lab) Click(x, y int) bool {
 			return false
 		}
 		l.picked = l.patch(h)
+		l.hop, l.guide = 0, 0
 		l.rayIndex = 0
 		return true
 	}
 	for _, b := range l.buttons {
 		if image.Pt(x, y).In(b.rect) {
+			// Exploring a control dismisses the walkthrough unless its
+			// handler explicitly selects a lesson.
+			l.guide = 0
+			old, mode, depth, selected := l.opts, l.overlay, l.bounce, l.picked
 			b.click()
+			if old != l.opts || mode != l.overlay || depth != l.bounce || selected != l.picked {
+				l.hop = 0
+			}
 			return true
 		}
 	}
@@ -177,6 +186,7 @@ func (l *Lab) Click(x, y int) bool {
 }
 
 func (l *Lab) Step(delta int) {
+	l.guide, l.hop = 0, 0
 	if l.overlay == single {
 		l.rayIndex = (l.rayIndex + delta + l.opts.samples) % l.opts.samples
 	} else {

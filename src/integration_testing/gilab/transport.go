@@ -104,15 +104,20 @@ type solution struct {
 	buildTime, solveTime time.Duration
 }
 
-func (s *solution) ray(i, k int) (vec, hit) {
+func (s *solution) directionSample(i, k int) (vec, vec) {
 	h := s.origins[i]
 	f := s.faces[h.face]
 	p := f.offset(h.pos)
 	// A rotated golden-angle spiral. Replay exactly the same sample for inspection.
 	rot := scalar(uint32(i)*2654435769) / 4294967296
 	d := hemisphere(f, (scalar(k)+.5)/scalar(s.opts.samples), rot+scalar(k)*.61803399)
+	return p, d
+}
+
+func (s *solution) ray(i, k int) (vec, hit) {
+	p, d := s.directionSample(i, k)
 	end := s.world
-	if s.doorStart >= 0 && h.face < s.doorStart {
+	if s.doorStart >= 0 && s.origins[i].face < s.doorStart {
 		end = s.transport
 	}
 	q := end.trace(p, d, 100)
@@ -198,38 +203,63 @@ func (s *solution) relight(w *world) {
 	s.solveTime = time.Since(start)
 }
 
+// A path starts at the lamp (patch -1). Each subsequent vertex records
+// which sample at this receiver found the previous vertex. Its share is
+// relative to all samples for this receiver at this depth, in linear light.
+type vertex struct {
+	pos           vec
+	patch, sample int
+	share         scalar
+}
+
 // lightPath walks genuine graph edges, choosing one bright incoming
 // sample at each depth. The complete solution sums all routes.
-func (s *solution) lightPath(id, n int) []vec {
+func (s *solution) lightPath(id, n int) []vertex {
 	if luminance(s.values[id][n]) == 0 {
 		return nil
 	}
-	points := make([]vec, n+2)
+	points := make([]vertex, n+2)
 	for k := n; k >= 0; k-- {
 		h := s.origins[id]
-		points[k+1] = h.pos
+		stop := &points[k+1]
+		stop.patch, stop.pos = id, h.pos
+		total := luminance(s.values[id][k])
 		var best scalar
 		if k == 0 {
 			for i := range 64 {
 				u, v := areaUV(i, 64, .5, .5)
 				if e := luminance(s.direct(h, u, v)); e > best {
 					best = e
-					points[0] = s.light.sample(u, v)
+					stop.sample = i
+					points[0] = vertex{pos: s.light.sample(u, v), patch: -1}
 				}
 			}
+			stop.share = best / (64 * total)
 			break
 		}
-		for _, j := range s.links(id) {
+		for sample, j := range s.links(id) {
 			if j < 0 {
 				continue
 			}
 			if e := luminance(s.faces[h.face].rho.Multiply(s.values[j][k-1])); e > best {
 				best = e
+				stop.sample = sample
 				id = int(j)
 			}
 		}
+		stop.share = best / (scalar(s.opts.samples) * total)
 	}
 	return points
+}
+
+// Check the sampled segment, not the line joining tile centers. A cached
+// hit behind a newly closed door is no longer reachable.
+func (s *solution) blocker(p vec, q hit) (hit, bool) {
+	if !s.opts.stale {
+		return hit{}, false
+	}
+	h := s.trace(p, q.pos.Subtract(p), .99999)
+	return h, h.face >= 0
 }
 
 // The reference shares geometry and emitter evaluation only. It traces

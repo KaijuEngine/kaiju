@@ -60,7 +60,7 @@ func TestSampleReplayAndContribution(t *testing.T) {
 			}
 		}
 		path := s.lightPath(l.picked, b)
-		if len(path) != b+2 || path[b+1] != s.origins[l.picked].pos {
+		if len(path) != b+2 || path[b+1].pos != s.origins[l.picked].pos {
 			t.Fatalf("missing light path for bounce %d", b)
 		}
 	}
