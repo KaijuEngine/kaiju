@@ -482,19 +482,14 @@ func (t *Transform) SetWorldScale(scale Vec3) {
 	rotMat := Mat4Identity()
 	rotMat.Rotate(t.rotation)
 	parentWM := t.parent.WorldMatrix()
-	temp := Mat4Multiply(rotMat, parentWM)
+	// Use the same signed scale as WorldTransform so a reflected parent
+	// can be cancelled when preserving a child's world transform.
+	inherited := Mat4Multiply(rotMat, parentWM).ExtractScale()
 	localScale := Vec3Zero()
-	denomX := temp.Right().Length()
-	if Abs(denomX) > FloatSmallestNonzero {
-		localScale.SetX(scale.X() / denomX)
-	}
-	denomY := temp.Up().Length()
-	if Abs(denomY) > FloatSmallestNonzero {
-		localScale.SetY(scale.Y() / denomY)
-	}
-	denomZ := temp.Forward().Length()
-	if Abs(denomZ) > FloatSmallestNonzero {
-		localScale.SetZ(scale.Z() / denomZ)
+	for axis, factor := range inherited {
+		if Abs(factor) > FloatSmallestNonzero {
+			localScale[axis] = scale[axis] / factor
+		}
 	}
 	t.SetScale(localScale)
 }

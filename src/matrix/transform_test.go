@@ -39,6 +39,19 @@ func TestTransformSetWorldScaleRotatedChild(t *testing.T) {
 	}
 }
 
+func TestTransformParentMirroredScale(t *testing.T) {
+	for _, scale := range []Vec3{{-4, 2, 1}, {2, -4, 1}, {2, 1, -4}, {-1, 2, 4}} {
+		var parent, child Transform
+		parent.Initialize(nil)
+		child.Initialize(nil)
+		parent.SetScale(scale)
+		child.SetParent(&parent)
+		if got := child.WorldMatrix(); !Mat4ApproxTo(got, Mat4Identity(), Tiny) {
+			t.Errorf("parenting to scale %v changed the child's world matrix to %v", scale, got)
+		}
+	}
+}
+
 func TestTransformMirroredBounds(t *testing.T) {
 	var tr Transform
 	tr.Initialize(nil)
