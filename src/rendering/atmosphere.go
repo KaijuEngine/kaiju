@@ -132,7 +132,7 @@ func (c *atmosphereCache) apply(ubo *GlobalShaderData) {
 		env.SunRadiance = matrix.Vec3{}
 		if c.light >= 0 {
 			l := &ubo.LightInfos[c.light]
-			env.SunRadiance = l.Diffuse.Scale(l.Intensity)
+			env.SunRadiance = l.Diffuse.Scale(matrix.Float(l.Intensity))
 		}
 	}
 	ubo.setSky(env)
