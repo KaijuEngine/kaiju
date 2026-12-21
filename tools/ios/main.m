@@ -85,11 +85,25 @@
 @end
 
 @interface KaijuController : UIViewController
+@property(nonatomic, strong) KaijuView *surface;
 @property(nonatomic, strong) CADisplayLink *displayLink;
 @property(nonatomic) BOOL started;
 @end
 @implementation KaijuController
-- (void)loadView { self.view = [[KaijuView alloc] initWithFrame:CGRectZero]; }
+- (void)loadView {
+    self.view = [UIView new];
+    self.surface = [KaijuView new];
+    self.surface.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:self.surface];
+    UIKeyboardLayoutGuide *keyboard = self.view.keyboardLayoutGuide;
+    if (@available(iOS 17.0, *)) keyboard.usesBottomSafeArea = NO;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.surface.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [self.surface.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [self.surface.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [self.surface.bottomAnchor constraintEqualToAnchor:keyboard.topAnchor],
+    ]];
+}
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
@@ -99,15 +113,16 @@
 }
 - (void)frame:(CADisplayLink *)link {
     if (UIApplication.sharedApplication.applicationState != UIApplicationStateActive) return;
-    CAMetalLayer *layer = (CAMetalLayer *)self.view.layer;
+    CAMetalLayer *layer = (CAMetalLayer *)self.surface.layer;
     CGSize size = layer.drawableSize;
     if (size.width < 1 || size.height < 1) return;
     if (!self.started) {
         self.started = YES;
+        CGFloat scale = layer.contentsScale;
         // The Go host owns its render thread. Keep UIKit free to service Metal.
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
             @autoreleasepool {
-                KaijuStart((__bridge void *)layer, size.width, size.height);
+                KaijuStart((__bridge void *)layer, size.width, size.height, scale);
             }
         });
     }

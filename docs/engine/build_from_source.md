@@ -103,6 +103,114 @@ the normal library search paths. The editor uses AppKit on the process main thre
 Use Cmd for keyboard shortcuts. Set `KAIJU_VULKAN_USE_LOADER=1` to try the Vulkan
 loader before MoltenVK.
 
+## iOS and iPadOS development
+
+The experimental iOS target uses UIKit, Go and Vulkan through MoltenVK.
+Start on an Apple silicon Mac with full Xcode, the iPhoneOS SDK, Go 1.27+,
+`glslc` on PATH and the Vulkan SDK's dynamic MoltenVK XCFramework. From
+the repository root, verify the tools and build the reference app.
+
+```sh
+xcodebuild -version
+xcrun --sdk iphoneos --show-sdk-version
+tools/ios/build.sh iphoneos
+open tools/ios/KaijuSphere.xcodeproj
+```
+
+Sign in to Xcode, pair the device and enable Developer Mode. Select a team
+under Signing & Capabilities, use a unique bundle identifier and choose
+the iPad as the run destination. Press Run. For the arm64 simulator, stage
+with `tools/ios/build.sh iphonesimulator` and choose an iPad simulator.
+Repeat staging after changing Go or shader sources. See the
+[test app guide](../../tools/ios/README.md) for local signing overrides,
+input checks and shader limits.
+
+### Building an application
+
+Build the desktop editor above so `kaijuengine.com` sits in the repository
+root. Use a [project runtime](project_engines.md) that includes iOS support.
+To switch an existing project to this editor's managed SDK, run the following
+from the repository root. This updates the project's `engine.json` pin.
+
+```sh
+project="$HOME/Documents/MyApp"
+./kaijuengine.com -engineproject="$project" -enginemode=managed
+```
+
+For a project with Kaiju's standard `_main(platformState any) error` startup,
+copy the [iOS bridge](../../tools/ios/main.ios.go.txt) into the main package
+once. If the project has its own iOS entry point, merge the callbacks there.
+Use `//go:build darwin && !ios` for the AppKit entry point. Go also selects
+Darwin sources when targeting iOS.
+
+```sh
+cp -n tools/ios/main.ios.go.txt "$project/src/main.ios.go"
+./kaijuengine.com validate --project "$project"
+tools/ios/build.sh iphoneos "$project" MyApp com.example.myapp
+open "$project/build/ios/MyApp.xcodeproj"
+```
+
+Replace `MyApp` and `com.example.myapp` with a target name and a unique bundle
+identifier. Use the same identifier on subsequent installs to retain app data.
+Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in the ignored
+`tools/ios/Signing.local.xcconfig`. Select your device in Xcode and press Run.
+Repeat the build script after changing Go code, assets or the runtime. Keep
+`build/` out of version control. The script regenerates the Xcode project.
+
+For a Home Screen icon, add an Xcode asset catalog at
+`ios/Assets.xcassets` in your application project. Create an iOS App Icon
+set named `AppIcon` with an opaque 1024×1024 PNG in the single-size slot.
+Keep the catalog in version control. Re-run the build script to link it
+into the generated target. Xcode produces the device-specific icons.
+
+The script packages `game.dat` with the desktop editor, compiles the project's
+arm64 Go archive with CGO and the selected SDK, and stages the dynamic
+MoltenVK framework. The [UIKit host](../../tools/ios/main.m) drives frames,
+touches and Apple Pencil events. The bridge uses the screen scale for UI
+layout at startup, so a 2× display uses two pixels per UI point. Keep the
+drawable and pointer coordinates in physical pixels. Use
+`filesystem.GameDirectory()` for saves. Bundled resources are read-only.
+
+Test rotation, touch targets, Pencil pressure and reopening saved files on
+hardware. The simulator has additional graphics limits. See the
+[simulator application check](../../tools/ios/README.md#testing-an-application-in-the-simulator)
+for an isolated test using simplified stock shaders.
+
+### Text entry on iOS
+
+Focusing a Kaiju input or editable text area opens the system keyboard.
+The UIKit host resizes the drawable above a docked keyboard, so use
+responsive layouts and test short windows in landscape. Re-run the build
+script to update the UIKit host when upgrading an existing app.
+
+Use `inputmode="numeric"` for a digit keyboard on a text field, or call
+`input.SetInputMode("numeric")` before focusing it. This hint leaves
+validation unchanged. Other hints include `decimal`, `tel`, `email`, `url`
+and `none`. Without a hint, Kaiju uses the field type.
+
+Return submits a single-line field and inserts a newline in a text area.
+Done finishes editing. The control handles selection, deletion and change
+events. Applications don't need to convert individual key codes into text.
+
+### Files and sharing on iOS
+
+Use `windowing.NewDocumentPicker(host.Window)` and follow the
+[mobile picker example](#android-document-picker-and-sharing). Keep the
+frame loop running while Files is open. A canceled request completes with
+`context.Canceled`. The desktop `OpenDialog` API is unavailable on iOS.
+
+Create an empty staging file under `filesystem.GameDirectory()` or the
+app's temporary directory. Pass its absolute path, a MIME type and a byte
+limit to `Open`. Use `image/png` for PNGs, `image/*` for images or `*/*` for
+unknown document types. Kaiju coordinates the read with the file provider,
+copies the data on a worker thread and releases access. Validate the bytes
+before use. Remove the staging file after processing, including on failure.
+
+`Create` exports a copy through Files. `Share` presents the iOS share sheet.
+Supply a filename without directories and keep the private source until
+`Poll` returns completion. Re-stage older Xcode projects with the current
+build script to link the UniformTypeIdentifiers framework.
+
 ## Native bindings and upgrades
 
 When changing Go versions, run the driver tests from `src` on each desktop.

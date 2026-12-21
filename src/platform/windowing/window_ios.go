@@ -60,6 +60,7 @@ func (w *Window) poll() {
 		w.processWindowResizeEvent(&WindowResizeEvent{width: x, height: y, right: x, bottom: y})
 		w.resizedFromNativeAPI = true
 	}
+	iosKeys.drain()
 	iosContacts.drain(w)
 }
 

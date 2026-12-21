@@ -20,7 +20,7 @@ import (
 )
 
 //export KaijuStart
-func KaijuStart(layer unsafe.Pointer, width, height C.int) {
+func KaijuStart(layer unsafe.Pointer, width, height C.int, scale C.float) {
 	engine.LaunchParams.IntegrationTest = "ios-sphere"
 	game, err := integration_testing.IntegrationTestGame(engine.LaunchParams.IntegrationTest)
 	if err == nil {

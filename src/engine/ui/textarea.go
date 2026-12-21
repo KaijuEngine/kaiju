@@ -216,6 +216,7 @@ func (textarea *TextArea) Init(placeholderText string) {
 	base.AddEvent(EventTypeRebuild, textarea.onRebuild)
 	id := host.Window.Keyboard.AddKeyCallback(textarea.keyPressed)
 	base.AddEvent(EventTypeDestroy, func() {
+		base.hideKeyboard()
 		host.Window.Keyboard.RemoveKeyCallback(id)
 	})
 	textarea.entity.OnDeactivate.Add(textarea.deactivated)
@@ -734,7 +735,7 @@ func (textarea *TextArea) update(deltaTime float64) {
 	data := textarea.Data()
 	if data.resizing {
 		cursor := &textarea.Base().Host().Window.Cursor
-		if cursor.Released() {
+		if cursor.Released() || cursor.Cancelled() {
 			data.resizing = false
 		} else if cursor.Held() {
 			y := textarea.Base().cursorPos(cursor).Y()
@@ -1248,6 +1249,7 @@ func (textarea *TextArea) Focus() {
 	}
 	data := textarea.Data()
 	if data.isActive {
+		textarea.Base().showKeyboard()
 		return
 	}
 	data.isActive = true
@@ -1259,11 +1261,13 @@ func (textarea *TextArea) Focus() {
 		man.Group.setFocus(textarea.Base())
 	}
 	textarea.focus()
+	textarea.Base().showKeyboard()
 }
 
 func (textarea *TextArea) resetSelect() { textarea.Data().doc.clearSelection() }
 
 func (textarea *TextArea) removeFocusWithoutEvents() {
+	textarea.Base().hideKeyboard()
 	data := textarea.Data()
 	if !data.isActive {
 		textarea.resetSelect()
@@ -1289,6 +1293,7 @@ func (textarea *TextArea) RemoveFocus() {
 	if !data.isActive {
 		return
 	}
+	textarea.Base().hideKeyboard()
 	data.isActive = false
 	textarea.resetSelect()
 	textarea.hideCursor()
@@ -1387,6 +1392,13 @@ func (textarea *TextArea) IsReadOnly() bool { return textarea.Data().readOnly }
 
 func (textarea *TextArea) SetReadOnly(readOnly bool) {
 	textarea.Data().readOnly = readOnly
+	if textarea.IsFocused() {
+		if readOnly {
+			textarea.Base().hideKeyboard()
+		} else {
+			textarea.Base().showKeyboard()
+		}
+	}
 }
 
 // --- cursor offset (compat + line,col) ---------------------------------------

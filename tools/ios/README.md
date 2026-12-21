@@ -1,5 +1,8 @@
 # Kaiju iOS sphere test
 
+For a game or application, follow the
+[iOS application build guide](../../docs/engine/build_from_source.md#building-an-application).
+
 This standalone integration target runs Kaiju's Go host on a UIKit view through
 MoltenVK. It uses the shared red sphere mesh, camera and drawing code. There
 is no game project or Stage to export. The app keeps displaying the sphere
@@ -44,6 +47,44 @@ xcrun simctl launch --terminate-running-process booted com.kaijuengine.SphereTes
 Look for a shaded red sphere centered on dark gray, with a brighter upper
 right. The console prints `Kaiju sphere verified` after a framebuffer check.
 For a fresh visual check use `xcrun simctl io booted screenshot build/ipad.png`.
+
+## Testing an application in the simulator
+
+For projects with compatible shaders, use `iphonesimulator` in place of
+`iphoneos` when staging the app. If MoltenVK reports unsupported sampler
+arrays in Basic or Combine, use the sphere's simplified shaders in a
+disposable copy. This example assumes the standard project directories,
+the iOS bridge and a locally built Kaiju editor. Run from the engine root.
+
+```sh
+project="$HOME/Documents/MyApp"
+scratch=$(mktemp -d)
+scratch=$(cd "$scratch" && pwd -P)
+cp -R "$project/Content" "$project/database" "$project/src" "$scratch/"
+./kaijuengine.com -engineproject="$scratch" -enginemode=custom -enginepath="$PWD"
+(cd src && CGO_ENABLED=0 go run ./integration_testing/ios/shaders "$scratch/database/stock")
+tools/ios/build.sh iphonesimulator "$scratch" MyApp com.example.myapp
+open "$scratch/build/ios/MyApp.xcodeproj"
+```
+
+Choose an arm64 iPad simulator and press Run. This copy uses the local
+engine's UI drawing fallback for simulator Metal. It leaves your project's
+SDK pin, shaders and device build intact. Check the full shaders on hardware.
+
+## Document transfer checks
+
+With an arm64 simulator booted, run the native transfer tests from the
+repository root. These exercise the picker delegate, byte limit, private
+export copies and cancellation without presenting a system dialog.
+
+```sh
+out=$(mktemp -d)
+xcrun --sdk iphonesimulator clang -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios16.0-simulator -fobjc-arc -Wall -Werror \
+  -framework UIKit -framework Foundation -framework CoreGraphics -framework UniformTypeIdentifiers \
+  tools/ios/tests/documents.m -o "$out/documents"
+xcrun simctl spawn booted "$out/documents"
+```
 
 ## Finger and Apple Pencil checks
 
