@@ -12,6 +12,118 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestCopiedAndDeletedSilhouetteOwner(t *testing.T) {
+	for _, mode := range []string{"duplicate", "drag", "clipboard"} {
+		t.Run(mode, func(t *testing.T) {
+			m, p := newClipboardTestManager(t)
+			p.PublishInspector(nil)
+			key := pod.QualifiedNameForLayout(data.NavigationSilhouette{})
+			door := m.AddEntityWithId("door", "Door", matrix.Vec3Zero())
+			gate := m.AddEntityWithId("gate", "Gate", matrix.Vec3Zero())
+			gate.loadDataBindings(p, []stages.EntityDataBinding{{
+				RegistraionKey: key, Fields: map[string]any{"Owner": "door"},
+			}})
+			check := func(e *StageEntity, want string) {
+				t.Helper()
+				entries := e.DataBindingsByKey(key)
+				if len(entries) != 1 || entries[0].FieldString(0) != want {
+					t.Fatalf("gate %s should follow %q, got %v", e.StageData.Description.Id, want, m.entityToDescription(e).DataBinding)
+				}
+			}
+			// Copy the reference before its target, across separate hierarchies.
+			m.SelectEntity(gate)
+			m.SelectEntity(door)
+			var copies []*StageEntity
+			switch mode {
+			case "duplicate":
+				m.DuplicateSelected(p)
+				copies = m.Selection()
+			case "drag":
+				copies = m.DuplicateSelectionInPlace(p)
+			case "clipboard":
+				text, err := m.SerializeSelection()
+				if err != nil {
+					t.Fatal(err)
+				}
+				copies, err = m.PasteFromClipboardText(text, p)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(copies) != 2 {
+				t.Fatalf("copied %d roots", len(copies))
+			}
+			newGate, newDoor := copies[0], copies[1]
+			id := newDoor.StageData.Description.Id
+			check(newGate, id)
+			check(gate, "door")
+			m.ClearSelection()
+			m.SelectEntity(newDoor)
+			newGate.Lock()
+			if err := m.DestroySelected(); err == nil || newDoor.IsDeleted() || !m.IsSelected(newDoor) {
+				t.Fatal("deleting an owner should respect a locked silhouette")
+			}
+			check(newGate, id)
+			newGate.Unlock()
+			if err := m.DestroySelected(); err != nil {
+				t.Fatal(err)
+			}
+			check(newGate, "")
+			check(gate, "door")
+			m.history.Undo()
+			check(newGate, id)
+			m.history.Redo()
+			check(newGate, "")
+			check(gate, "door")
+		})
+	}
+}
+
+func TestRefreshTemplateSilhouettesRemainIndependent(t *testing.T) {
+	m, p := undiscoveredStage(t)
+	p.PublishInspector(nil)
+	*p.CacheDatabase() = db.New()
+	key := pod.QualifiedNameForLayout(data.NavigationSilhouette{})
+	raw, err := json.Marshal(stages.EntityDescription{
+		Id: "door", Name: "Door", Scale: matrix.Vec3One(),
+		Children: []stages.EntityDescription{{
+			Id: "gate", Name: "Gate", Scale: matrix.Vec3One(),
+			DataBinding: []stages.EntityDataBinding{{RegistraionKey: key, Fields: map[string]any{"Owner": "door"}}},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc, err := db.SaveDocument("Door", "", raw, db.Template{}, p.FileSystem(), p.CacheDatabase())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"east", "west"} {
+		door := m.AddEntityWithId(id, "Door", matrix.Vec3Zero())
+		door.StageData.Description.TemplateId = cc.Id()
+	}
+	if err := m.updateExistingTemplateInstances(nil, m.host, p, cc.Id()); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	for _, door := range m.List() {
+		if door.StageData.Description.TemplateId != cc.Id() {
+			continue
+		}
+		if id := door.StageData.Description.Id; door.IsDestroyed() || id != "east" && id != "west" {
+			t.Fatalf("lost external reference to %s", id)
+		}
+		count++
+		child := EntityToStageEntity(door.Children[0])
+		if owner := child.DataBindingsByKey(key)[0].FieldString(0); owner != door.StageData.Description.Id {
+			t.Fatalf("gate follows %q instead of its instance %q", owner, door.StageData.Description.Id)
+		}
+	}
+	if count != 2 {
+		t.Fatalf("found %d door instances", count)
+	}
+}
+
 func TestNavigationInspectorCookRoundTrip(t *testing.T) {
 	m, p := undiscoveredStage(t)
 	p.PublishInspector(nil)

@@ -309,7 +309,9 @@ func (l *ComponentLoad) Bind(h *Host, e *Entity, raw any) bool {
 }
 
 // Finish preserves synchronous stage initialization outside simulation.
-// Nested stage loads during callbacks join the next admission cycle.
+// Nested gameplay components join the next admission cycle. The game
+// bootstrap itself runs in Updater, so the Stage's navigation service
+// must be bound before Load returns to MainLoaded, even during simulation.
 func (l *ComponentLoad) Finish(h *Host) {
 	items := l.items
 	l.items = nil
@@ -317,6 +319,21 @@ func (l *ComponentLoad) Finish(h *Host) {
 		return
 	}
 	if h.inSimulation {
+		var navigation []componentInit
+		items = slices.DeleteFunc(items, func(item componentInit) bool {
+			if _, ok := item.legacy.(interface{ StageNavigationBinding() }); ok {
+				navigation = append(navigation, item)
+				return true
+			}
+			return false
+		})
+		if len(navigation) > 0 {
+			// Do not flush or activate unrelated gameplay components mid-update.
+			h.initBindings(navigation)
+		}
+		if len(items) == 0 {
+			return
+		}
 		m := h.componentManager()
 		m.pending = append(m.pending, items...)
 		return
@@ -326,6 +343,13 @@ func (l *ComponentLoad) Finish(h *Host) {
 	h.inSimulation = false
 }
 func (h *Host) initializeComponents(items []componentInit) {
+	h.initBindings(items)
+	if h.components != nil {
+		h.components.flush()
+	}
+}
+
+func (h *Host) initBindings(items []componentInit) {
 	slices.SortStableFunc(items, func(a, b componentInit) int { return cmp.Compare(a.phase, b.phase) })
 	for _, item := range items {
 		if item.phase >= EntityDataPhaseNavigationAgent {
@@ -346,9 +370,6 @@ func (h *Host) initializeComponents(items []componentInit) {
 		}
 	}
 	h.flushNavigationBindings()
-	if h.components != nil {
-		h.components.flush()
-	}
 }
 
 func (h *Host) beginComponents() {

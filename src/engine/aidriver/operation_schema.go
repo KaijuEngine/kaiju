@@ -18,7 +18,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []session.Field{req("visible", "boolean"), req("options", "table"), opt("primitives", "integer"), opt("truncated", "boolean"), opt("metrics", "table"), opt("probe", "table"), opt("error", "string")}
 	case "game.navigation":
 		d.ResultFields = []session.Field{req("enabled", "boolean"), opt("agents", "string[]"), opt("routes", "string[]"), opt("profiles", "table[]"), opt("defaultProfile", "string"), opt("silhouettes", "table"), opt("bindings", "table"), opt("streaming", "boolean"), opt("sectors", "table[]"), opt("pendingLayers", "integer"), opt("runtimeBytes", "integer"), opt("error", "string")}
-		d.ResultFields = append(d.ResultFields, opt("budget", "integer"), opt("sectorSize", "integer"), opt("metrics", "table"))
+		d.ResultFields = append(d.ResultFields, opt("budget", "integer"), opt("sectorSize", "integer"), opt("needed", "table[]"), opt("metrics", "table"))
 	case "game.nav_status", "game.cancel_move", "game.move_to", "game.set_silhouette", "game.follow_route":
 		d.Parameters = []session.Field{id}
 		d.Example = "return kaiju." + op.Name + `{id="Walker"}`

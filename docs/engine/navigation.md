@@ -19,7 +19,7 @@ to each participating mesh. Use the inspector to set the following values.
 | NavigationSurface | Choose walkable, obstacle or ignore. Use mesh, static non-sensor Box3D collision or a named procedural provider as the source. |
 | NavigationWater | Scale a horizontal XZ plane and set depth and current. Enable swimming on the profile. |
 | NavigationCut | Transform a unit box to remove the area permanently. |
-| NavigationSilhouette | Transform a unit box, optionally assign a moving owner and check Disabled for an initially open passage. |
+| NavigationSilhouette | Transform a unit box, optionally assign a moving owner and check Disabled for an initially open passage. Layer must overlap the Stage layer mask. Zero uses layer 1. |
 | NavigationAgent | Choose a profile, feet offset, optional Box3D collision and optional starting route. |
 | NavigationRoute | Add immediate children as ordered stops. Choose a profile and optionally loop. |
 | NavigationLink | Place both endpoints at foot height, reference the target entity, set search radius and choose one-way or bidirectional traversal. |
@@ -155,3 +155,12 @@ Call `Capture` on the agent world, or on the planner if using it directly.
 Call `Restored` against the same bake and resident sectors. Keep the returned
 world only after related game and physics state validates. The game supplies
 the matching external simulation state and callback implementations.
+
+For a loaded Stage, call `host.Navigation().Capture()` at a fixed tick
+boundary. This also saves agent transforms, progress along authored routes
+and silhouette switches. Call `commit, err := host.Navigation().DecodeCheckpoint(data)`
+against the same Stage, bindings, bake and resident sectors. Check the error,
+validate the rest of the game checkpoint, then call `commit()` once before
+the next tick. Reacquire the world and planner after committing. Restore
+entity lifetimes, activation, non-agent transforms and physics state through
+the game's own checkpoint.

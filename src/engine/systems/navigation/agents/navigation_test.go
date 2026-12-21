@@ -178,9 +178,18 @@ func TestBoundDoorPoseAndLifetime(t *testing.T) {
 	if clear(12) {
 		t.Fatal("reactivated owner lost cut")
 	}
+	if w.ForgetOwner("door") {
+		t.Fatal("forgot an owner with an active binding")
+	}
 	w.RemoveSilhouette("door/box")
 	if !clear(12) {
 		t.Fatal("removed box retained cut")
+	}
+	if !w.ForgetOwner("door") {
+		t.Fatal("failed to unregister destroyed owner")
+	}
+	if _, _, ok := w.Owner("door"); ok || len(w.attached) != 0 {
+		t.Fatal("retained destroyed owner state")
 	}
 }
 

@@ -242,6 +242,9 @@ func (x *snapshot) append(n *node, c any, profiles map[string]bool) error {
 		}
 		x.Source.Cuts = append(x.Source.Cuts, n.box())
 	case data.NavigationSilhouette:
+		if !v.Included(mask) {
+			return nil
+		}
 		if !n.box().Valid() || len(id) > 128 {
 			return fmt.Errorf("invalid silhouette box or id")
 		}

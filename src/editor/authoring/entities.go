@@ -337,8 +337,15 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		}
 		switch name {
 		case "stage.delete":
-			if !visit(&e.Children, l, func(child *location) bool { return !child.get().Locked }) {
+			removed := map[string]bool{e.Id: true}
+			if !visit(&e.Children, l, func(child *location) bool {
+				removed[child.id()] = true
+				return !child.get().Locked
+			}) {
 				return nil, errors.New("cannot delete a locked descendant")
+			}
+			if err := d.detachSilhouettes(removed); err != nil {
+				return nil, err
 			}
 			*l.siblings = slices.Delete(*l.siblings, l.index, l.index+1)
 			d.index = nil

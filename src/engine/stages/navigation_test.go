@@ -34,6 +34,10 @@ func navigationEntity(id string, pos matrix.Vec3, binding any) EntityDescription
 }
 
 func navigationStage(t *testing.T, size int) (*engine.Host, LoadResult) {
+	return loadNavigationStage(t, size, false)
+}
+
+func loadNavigationStage(t *testing.T, size int, duringLaunch bool) (*engine.Host, LoadResult) {
 	t.Helper()
 	cfg := data.DefaultSettings()
 	cfg.SectorSize = size
@@ -75,11 +79,41 @@ func navigationStage(t *testing.T, size int) (*engine.Host, LoadResult) {
 	if size > 0 {
 		h.NavigationWindow = func(*nav.RegionGraph) []worldstream.Coord { return []worldstream.Coord{{}} }
 	}
-	loaded := s.Load(h)
+	var loaded LoadResult
+	if duringLaunch {
+		// Bootstrap calls Game.Launch from the first manual updater callback.
+		var update engine.UpdateId
+		update = h.Updater.AddUpdate(func(float64) {
+			h.Updater.RemoveUpdate(&update)
+			loaded = s.Load(h)
+			if err := loaded.Navigation.FollowRoute("actor", "route"); err != nil {
+				t.Errorf("MainLoaded route: %v", err)
+			}
+		})
+		h.AdvanceSimulation(0)
+	} else {
+		loaded = s.Load(h)
+	}
 	if err := loaded.Navigation.Error(); err != nil {
 		t.Fatal(err)
 	}
 	return h, loaded
+}
+
+func TestNavigationAvailableDuringGameLaunch(t *testing.T) {
+	for _, size := range []int{0, 16} {
+		h, loaded := loadNavigationStage(t, size, true)
+		n := loaded.Navigation
+		if !n.Silhouettes()["cut"] || len(n.AgentIDs()) != 1 {
+			t.Fatal("incomplete launch bindings")
+		}
+		for range 160 {
+			h.AdvanceSimulation(1. / 60)
+		}
+		if h.Navigation() != n || len(n.AgentIDs()) != 1 || n.NavStatus("actor") != nav.Blocked {
+			t.Fatalf("launch route did not survive first admission: %s", n.NavStatus("actor"))
+		}
+	}
 }
 
 func TestStageNavigationDoorRouteAndGameplay(t *testing.T) {
@@ -121,6 +155,11 @@ func TestStageNavigationDoorRouteAndGameplay(t *testing.T) {
 	}
 	n.SetSilhouette("gate", true)
 	gate := h.EntityById("gate")
+	gate.Transform.SetPosition(matrix.Vec3{1e7, 0, 2})
+	h.AdvanceSimulation(1. / 60)
+	if box, ok := n.World().Silhouette("cut"); !ok || !box.Blocking || box.Box.Center[0] != 8 || n.Error() != nil {
+		t.Fatalf("invalid animation lost last valid cut or halted navigation: %+v %v", box, n.Error())
+	}
 	gate.Transform.SetPosition(matrix.Vec3{18, 0, 2})
 	h.AdvanceSimulation(1. / 60)
 	if box, ok := n.World().Silhouette("cut"); !ok || !box.Blocking || box.Box.Center[0] != 18 {
@@ -137,6 +176,12 @@ func TestStageNavigationDoorRouteAndGameplay(t *testing.T) {
 	if _, ok := n.World().Silhouette("cut"); ok || n.Error() != nil {
 		t.Fatalf("destroyed gate still registered or halted navigation: %v", n.Error())
 	}
+	if len(n.Silhouettes()) != 0 || n.SetSilhouette("gate", true) || n.SetSilhouette("cut", true) {
+		t.Fatal("destroyed gate still listed or accepts commands")
+	}
+	if _, _, ok := n.World().Owner("gate"); ok {
+		t.Fatal("destroyed owner retained in checkpoint")
+	}
 	h.DestroyEntity(actor)
 	h.AdvanceSimulation(1. / 60)
 	if len(n.AgentIDs()) != 0 {
@@ -147,6 +192,24 @@ func TestStageNavigationDoorRouteAndGameplay(t *testing.T) {
 		t.Fatal("empty Stage inherited old runtime")
 	}
 }
+func TestStageNavigationSilhouetteLayers(t *testing.T) {
+	h, _ := navigationStage(t, 0)
+	cfg := data.DefaultSettings()
+	cfg.LayerMask = 2
+	s := Stage{Id: "test", Entities: []EntityDescription{
+		navigationEntity("configuration", matrix.Vec3{}, cfg),
+		navigationEntity("excluded", matrix.Vec3{6, .5, 2}, data.NavigationSilhouette{}),
+		navigationEntity("included", matrix.Vec3{10, .5, 2}, data.NavigationSilhouette{Layer: 2}),
+	}}
+	n := s.Load(h).Navigation
+	if err := n.Error(); err != nil {
+		t.Fatal(err)
+	}
+	if len(n.Silhouettes()) != 1 || !n.Silhouettes()["included"] || n.SetSilhouette("excluded", true) {
+		t.Fatalf("wrong active volumes %v", n.Silhouettes())
+	}
+}
+
 func TestStageNavigationStream(t *testing.T) {
 	h, loaded := navigationStage(t, 16)
 	n := loaded.Navigation
@@ -169,6 +232,82 @@ func TestStageNavigationStream(t *testing.T) {
 		t.Fatalf("stream lost route: %s %v", st, n.Error())
 	}
 }
+
+func TestStageNavigationCheckpoint(t *testing.T) {
+	for _, size := range []int{0, 16} {
+		h, loaded := navigationStage(t, size)
+		n := loaded.Navigation
+		advance := func(ticks int) {
+			for range ticks {
+				h.AdvanceSimulation(1. / 60)
+			}
+		}
+		snapshot := func() []byte {
+			t.Helper()
+			b, err := n.Capture()
+			if err != nil {
+				t.Fatal(err)
+			}
+			return b
+		}
+		if err := n.FollowRoute("actor", "route"); err != nil {
+			t.Fatal(err)
+		}
+		advance(30)
+		actor := h.EntityById("actor")
+		pos := actor.Transform.WorldPosition()
+		before := snapshot()
+		advance(120)
+		if n.NavStatus("actor") != nav.Blocked || !n.SetSilhouette("gate", false) {
+			t.Fatal("expected to wait at second stop")
+		}
+		pending := snapshot()
+		advance(300)
+		if n.NavStatus("actor") != nav.Arrived {
+			t.Fatal("did not reach second stop")
+		}
+		end := snapshot()
+		for _, corrupt := range [][]byte{before[:2], before[:15], before[:len(before)-1]} {
+			if apply, err := n.DecodeCheckpoint(corrupt); err == nil || apply != nil {
+				t.Fatal("accepted damaged checkpoint")
+			}
+		}
+		apply, err := n.DecodeCheckpoint(before)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(snapshot(), end) {
+			t.Fatal("decoding modified the current world")
+		}
+		apply()
+		if !actor.Transform.WorldPosition().Equals(pos) || !n.Silhouettes()["cut"] {
+			t.Fatal("agent pose or silhouette not restored")
+		}
+		advance(120)
+		n.SetSilhouette("gate", false)
+		if !bytes.Equal(snapshot(), pending) {
+			t.Fatalf("route replay diverged for sector size %d", size)
+		}
+		apply, err = n.DecodeCheckpoint(pending)
+		if err != nil {
+			t.Fatal(err)
+		}
+		apply()
+		advance(300)
+		if !bytes.Equal(snapshot(), end) {
+			t.Fatalf("gate replay diverged for sector size %d", size)
+		}
+		if size > 0 {
+			if err = n.SetDetail(nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := n.DecodeCheckpoint(before); err == nil {
+				t.Fatal("restored checkpoint against a different streaming window")
+			}
+		}
+	}
+}
+
 func TestStageNavigationMissingProduct(t *testing.T) {
 	h := engine.NewHost("missing", nil, assets.NewMockDB(nil))
 	s := Stage{Id: "missing", Entities: []EntityDescription{navigationEntity("cfg", matrix.Vec3{}, data.DefaultSettings())}}

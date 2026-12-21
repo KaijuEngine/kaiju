@@ -59,6 +59,7 @@ func integrationNavigationPlay(host *engine.Host) {
 				return a["data"].(args)
 			}
 			call(ed, "inspect", args{"query": "session"})
+			run(ed, "local report=kaiju.project.validate(); assert(report.valid and report.editableMaterials==report.materials)")
 			run(ed, "assert(kaiju.stage.current():get('Walker')); kaiju.viewport.frame_all()")
 			const request = "('editor.runCurrentStage',{aiDriver=true,startPaused=true})"
 			run(ed, "assert(actions.can_run"+request+".ok)")
@@ -114,19 +115,29 @@ func integrationNavigationPlay(host *engine.Host) {
 			capture(game, "game", "off")
 			run(ed, "kaiju.navigation.overlay{panel=true,clearance=true,avoidance=true,xRay=true,start={12,0,2},goal={20,0,2}}")
 			action("stage.playNavigation")
-			probe := func(want string) {
+			probe := func(want, name string) {
 				wait(func(r args) bool {
 					stats, _ := r["navigationStats"].(args)
 					p, _ := stats["probe"].(args)
 					n, _ := stats["primitives"].(float64)
 					return n > 0 && p["status"] == want
 				})
-				capture(game, "game", want)
+				capture(game, "game", name)
 			}
-			probe("blocked")
+			probe("blocked", "blocked")
 			run(game, "local g=kaiju.game; g.move_to{id='Walker',goal={20,0,2}}; g.step(4); assert(g.nav_status{id='Walker'}.status=='blocked'); g.set_silhouette{id='Door',enabled=false}; g.step(60); assert(g.find('Walker').position[1]>12)")
-			probe("ready")
+			probe("ready", "ready")
 			capture(ed, "editor", "inset")
+			run(game, `
+				local g=kaiju.game
+				g.step(240)
+				local walker=g.nav_status{id="Walker"}
+				assert(walker.status=="arrived" and walker.position[1]>19)
+				g.set_silhouette{id="Door",enabled=true}
+				g.step(4)
+				assert(g.nav_probe{start={2,0,2},goal={12,0,2}}.status=="unreachable")
+			`)
+			probe("blocked", "closed_again")
 			action("stage.playNavigation")
 			wait(func(r args) bool { return r["navigation"] == false && r["navigationStats"] == nil })
 			run(game, "assert(not kaiju.game.nav_overlay_status().visible)")

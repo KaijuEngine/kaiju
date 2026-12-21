@@ -41,7 +41,14 @@ type NavigationWater struct {
 type NavigationSilhouette struct {
 	Owner    engine.EntityId `tip:"Optional moving owner. Bind the volume relative to its initial pose."`
 	Disabled bool            `tip:"Start with the passage open."`
+	Layer    uint32          `default:"1" tip:"Navigation layer bits. Zero uses the default layer 1."`
 }
+
+// Included preserves the default layer for previously authored and zero-value Go bindings.
+func (p NavigationSilhouette) Included(mask uint32) bool {
+	return max(p.Layer, 1)&mask != 0
+}
+
 type NavigationAgent struct {
 	Profile    string          `tip:"Profile name, or blank to inherit the Stage default."`
 	FeetOffset matrix.Vec3     `tip:"World-space offset from the entity origin to the agent's feet."`
@@ -68,6 +75,13 @@ func DefaultProfile() NavigationProfile {
 func (p NavigationProfile) Profile() nav.Profile {
 	return nav.Profile{Name: p.Name, Radius: p.Radius, Height: p.Height, Grade: p.Grade, Step: p.Step, Speed: p.Speed, SwimSpeed: p.SwimSpeed}
 }
+
+// These Init-only bindings construct the service returned by Stage.Load.
+func (NavigationSettings) StageNavigationBinding()   {}
+func (NavigationWater) StageNavigationBinding()      {}
+func (NavigationRoute) StageNavigationBinding()      {}
+func (NavigationSilhouette) StageNavigationBinding() {}
+func (NavigationAgent) StageNavigationBinding()      {}
 
 // Load the baked asset and dynamic bindings before gameplay initialization.
 func (NavigationSettings) EntityDataInitPhase() engine.EntityDataPhase   { return -400 }
@@ -104,7 +118,7 @@ func (p NavigationRoute) Init(e *engine.Entity, h *engine.Host) {
 	}
 }
 func (p NavigationSilhouette) Init(e *engine.Entity, h *engine.Host) {
-	if n := h.Navigation(); n != nil {
+	if n := h.Navigation(); n != nil && p.Included(n.LayerMask()) {
 		n.AddSilhouette(e, p.Owner, !p.Disabled)
 	}
 }

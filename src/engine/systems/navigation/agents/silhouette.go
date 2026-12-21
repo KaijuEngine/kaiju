@@ -77,6 +77,16 @@ func (w *World) Owner(id string) (pose Pose, active, found bool) {
 	return o.Pose, o.Active, ok
 }
 
+// ForgetOwner releases a destroyed owner's pose once its last silhouette
+// has been removed. Keep dormant owners registered for sector reloads.
+func (w *World) ForgetOwner(id string) bool {
+	if _, ok := w.owners[id]; !ok || len(w.attached[id]) != 0 {
+		return false
+	}
+	delete(w.owners, id)
+	return true
+}
+
 // Keep each owner's cuts ordered by ID to give layer rebuilds and replay
 // the same ordering, even when bindings were loaded from a map.
 func (w *World) indexBinding(id, ownerID string) {
@@ -94,7 +104,11 @@ func (w *World) unindexBinding(id string) {
 	ownerID := w.bindings[id].Owner
 	ids := w.attached[ownerID]
 	if i, ok := slices.BinarySearch(ids, id); ok {
-		w.attached[ownerID] = slices.Delete(ids, i, i+1)
+		if len(ids) == 1 {
+			delete(w.attached, ownerID)
+		} else {
+			w.attached[ownerID] = slices.Delete(ids, i, i+1)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@
 package stage_workspace
 
 import (
+	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -273,7 +274,9 @@ func (hui *WorkspaceHierarchyUI) deleteContextEntity(entity *editor_stage_manage
 	if !man.IsSelected(entity) {
 		man.SelectEntityById(entity.StageData.Description.Id)
 	}
-	man.DestroySelected()
+	if err := man.DestroySelected(); err != nil {
+		slog.Error("failed to delete selected entities", "error", err)
+	}
 }
 
 func (hui *WorkspaceHierarchyUI) removeEntityFromParent(entity *editor_stage_manager.StageEntity) {

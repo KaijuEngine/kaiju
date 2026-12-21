@@ -201,13 +201,6 @@ func (m *StageManager) AttachEntityData(e *StageEntity, g codegen.GeneratedType)
 	return de
 }
 
-func (m *StageManager) duplicateEntity(target *StageEntity, proj *project.Project) (*StageEntity, error) {
-	defer tracing.NewRegion("StageManager.duplicateEntity").End()
-	desc := m.entityToDescription(target)
-	regenerateEntityIdsAndRewriteReferences(&desc, proj)
-	return m.importEntityByDescription(m.host, proj, EntityToStageEntity(target.Parent), &desc)
-}
-
 // AddEntityWithId will create an entity for the stage with a specified Id
 // rather than generating one. This entity will have a #StageEntityData
 // automatically added to it as named data named "stage".
@@ -281,25 +274,29 @@ func (m *StageManager) publishEntity(e *StageEntity) {
 	m.OnEntitySpawn.Execute(e)
 }
 
-func (m *StageManager) DestroySelected() {
+func (m *StageManager) DestroySelected() error {
 	defer tracing.NewRegion("StageManager.DestroySelected").End()
 	if len(m.selected) == 0 {
-		return
+		return nil
 	}
-	m.history.BeginTransaction()
-	defer m.history.CommitTransaction()
 	sel := []*StageEntity{}
 	for _, e := range m.selected {
 		sel = klib.AppendUnique(sel, explodeEntityHierarchy(e)...)
 	}
-	m.ClearSelection()
 	h := &objectDeleteHistory{
 		m:        m,
 		entities: sel,
 	}
+	if err := h.planSilhouettes(); err != nil {
+		return err
+	}
+	m.history.BeginTransaction()
+	defer m.history.CommitTransaction()
+	m.ClearSelection()
 	m.history.Add(h)
 	// Being lazy (smart?), just calling Redo here to do the action
 	h.Redo()
+	return nil
 }
 
 func (m *StageManager) DuplicateSelected(proj *project.Project) {
@@ -307,40 +304,21 @@ func (m *StageManager) DuplicateSelected(proj *project.Project) {
 	if m.CheckStageReady() != nil {
 		return
 	}
-	sel := slices.Clone(m.Selection())
+	entries := m.selectionEntries()
 	m.history.BeginTransaction()
 	defer m.history.CommitTransaction()
 	m.ClearSelection()
-	for _, e := range sel {
-		dup, err := m.duplicateEntity(e, proj)
-		if err != nil {
-			slog.Error("failed to duplicate entity", "error", err)
-			continue
-		}
-		m.history.Add(&objectSpawnHistory{
-			m: m,
-			e: dup,
-		})
+	for _, dup := range m.importSelection(entries, proj) {
 		m.SelectEntity(dup)
 	}
 }
 
 func (m *StageManager) DuplicateSelectionInPlace(proj *project.Project) []*StageEntity {
 	defer tracing.NewRegion("StageManager.DuplicateSelectionInPlace").End()
-	if proj == nil {
+	if proj == nil || m.CheckStageReady() != nil {
 		return nil
 	}
-	sel := slices.Clone(m.Selection())
-	duplicates := make([]*StageEntity, 0, len(sel))
-	for _, e := range sel {
-		dup, err := m.duplicateEntity(e, proj)
-		if err != nil {
-			slog.Error("failed to duplicate entity in place", "error", err)
-			continue
-		}
-		duplicates = append(duplicates, dup)
-	}
-	return duplicates
+	return m.importSelection(m.selectionEntries(), proj)
 }
 
 func (m *StageManager) LastSelected() *StageEntity {
@@ -946,25 +924,33 @@ func (m *StageManager) updateExistingTemplateInstances(skip *StageEntity, host *
 		slog.Error("failed to read the template file", "error", err)
 		return err
 	}
+	template := authoring.Document{Stage: stages.Stage{Entities: []stages.EntityDescription{tpl}}}
 	m.ClearSelection()
-	for i := range m.entities {
-		if m.entities[i].StageData.Description.TemplateId != templateId {
+	for _, instance := range m.List() {
+		if instance == skip || instance.IsDestroyed() || instance.StageData.Description.TemplateId != templateId {
 			continue
 		}
-		if m.entities[i] == skip {
-			continue
+		// Rewriting IDs mutates child descriptions and binding maps. Each
+		// instance needs a fresh copy, retaining its root ID for external links.
+		cpy := template.Clone().Stage.Entities[0]
+		ids := stages.RegenerateEntityIds(&cpy)
+		cpy.Id = instance.StageData.Description.Id
+		if tpl.Id != "" {
+			ids[engine.EntityId(tpl.Id)] = engine.EntityId(cpy.Id)
 		}
-		cpy := tpl
-		regenerateEntityIdsAndRewriteReferences(&cpy, proj)
-		t := m.entities[i].Transform
-		m.OnEntityDestroy.Execute(m.entities[i])
-		m.host.DestroyEntity(&m.entities[i].Entity)
-		e, err := m.importEntityByDescription(host, proj, nil, &cpy)
+		stages.RewriteEntityIdReferences(&cpy, ids)
+		rewriteProjectEntityIdReferences(&cpy, proj, ids)
+		parent := EntityToStageEntity(instance.Parent)
+		cpy.Position, cpy.Rotation, cpy.Scale = instance.Transform.Position(), instance.Transform.Rotation(), instance.Transform.Scale()
+		m.OnEntityDestroy.Execute(instance)
+		m.host.DestroyEntity(&instance.Entity)
+		_, err := m.importEntityByDescription(host, proj, parent, &cpy)
 		if err != nil {
 			return err
 		}
-		e.Transform.Copy(t)
 	}
+	// Host cleanup is deferred. Keep the replaced IDs out of snapshots now.
+	m.entities = slices.DeleteFunc(m.entities, func(e *StageEntity) bool { return e.IsDestroyed() })
 	m.RefitWorldBVH()
 	m.history.Clear()
 	return nil

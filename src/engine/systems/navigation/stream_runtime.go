@@ -151,7 +151,10 @@ func (w *StreamRuntime) plan(t *streamTicket) error {
 		return nil
 	}
 	path, ok := w.corridor(t)
-	if !ok {
+	// The baked graph cannot represent temporary walkways. When both
+	// endpoints are resident, let the detail mesh decide connectivity
+	// and retain the request so later walkway edits can wake it.
+	if !ok && !w.sectors[w.graph.Sector(t.Goal)] {
 		t.Status = Unreachable
 		return nil
 	}

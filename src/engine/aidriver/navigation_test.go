@@ -99,6 +99,10 @@ func TestLiveNavigation(t *testing.T) {
   assert(g.nav_overlay_status().metrics.budget==128)
   assert(not g.nav_overlay{visible=false}.visible)
   assert(g.nav_polygons{limit=1}.total>1)
+  g.nav_stream{sectors={{x=0,z=0}}}
+  g.move_to{id="Walker",goal={20,0,2}}
+  assert(#g.navigation().needed==1)
+  g.cancel_move{id="Walker"}
   local tape=g.record(function()
       g.nav_stream{sectors={{x=0,z=0}}}
       g.nav_stream{sectors={{x=0,z=0},{x=1,z=0}}}
@@ -120,5 +124,49 @@ func TestLiveNavigation(t *testing.T) {
 			h.Update(1.0 / 60)
 			runtime.Gosched()
 		}
+	}
+}
+
+func TestNavigationOverlayAdvancesPrivateProbe(t *testing.T) {
+	a, b, c, d := nav.Position{}, nav.Position{128, 0, 0}, nav.Position{128, 0, 4}, nav.Position{0, 0, 4}
+	src := nav.Source{Faces: []nav.Face{{Area: nav.Walk, Points: [3]nav.Position{a, c, b}}, {Area: nav.Walk, Points: [3]nav.Position{a, d, c}}}}
+	m, err := (nav.TerrainBaker{}).Bake(t.Context(), src, []nav.Profile{{Name: "walker", Radius: .2, Height: 1, Step: .11, Grade: 1.1, Speed: 2}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := navasset.Encode("stage", m, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := engine.NewHost("navigation", nil, assets.NewMockDB(files))
+	defer h.OnClose.Execute()
+	h.BeginNavigationStage("stage")
+	h.StartNavigation(h.NewEntity(), "walker", 1, 128)
+	s := h.Navigation()
+	if err := s.Error(); err != nil {
+		t.Fatal(err)
+	}
+	q := navigationRequest{Profile: "walker", Start: nav.Position{2, 0, 2}, Goal: nav.Position{126, 0, 2}, Budget: 1}
+	p, err := q.probe(s.Runtime())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.pending {
+		t.Fatalf("expected unfinished probe: %+v", p.route)
+	}
+	initial := p.route.Points
+	dvr := driver{host: h}
+	dvr.overlay = navigationOverlay{stage: s, options: navdebug.Options{Visible: true}, query: q, probe: p, probeWorld: s.Runtime()}
+	for range 128 {
+		dvr.drawNavigation()
+		if !p.pending {
+			break
+		}
+	}
+	if p.route.Status != nav.Ready || p.search != nil || liveMetrics(s.Runtime()).Charged != 0 || liveMetrics(s.Runtime()).Requests != 0 {
+		t.Fatal(p.route, liveMetrics(s.Runtime()))
+	}
+	if len(initial) > 0 && initial[len(initial)-1] == p.route.Points[len(p.route.Points)-1] {
+		t.Fatal("overwrote the previous partial result")
 	}
 }

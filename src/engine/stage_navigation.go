@@ -63,7 +63,8 @@ func (n *StageNavigation) SectorSize() int {
 	return 0
 }
 
-func (n *StageNavigation) Budget() int { return n.budget }
+func (n *StageNavigation) Budget() int       { return n.budget }
+func (n *StageNavigation) LayerMask() uint32 { return n.mask }
 
 // InspectAgent includes idle agents, which have no active planner request.
 func (n *StageNavigation) InspectAgent(id EntityId) (agents.Agent, bool) {
@@ -106,10 +107,11 @@ type navigationRoute struct {
 	profile string
 }
 type navigationCut struct {
-	entity, owner   *Entity
-	ownerID         EntityId
-	pose            agents.Pose
-	enabled, active bool
+	entity, owner    *Entity
+	ownerID          EntityId
+	pose             agents.Pose
+	enabled, active  bool
+	invalidOwnerPose bool
 }
 
 // Navigation is nil in a Stage without NavigationSettings. Check Error before
@@ -304,23 +306,37 @@ func (n *StageNavigation) AddSilhouette(e *Entity, ownerID EntityId, enabled boo
 	n.dirty = true
 	e.OnDestroy.Add(func() {
 		if n.cuts[id] == c {
-			n.world.RemoveSilhouette(string(id))
-			delete(n.cuts, id)
-			n.cutOrder = slices.DeleteFunc(n.cutOrder, func(k EntityId) bool { return k == id })
+			n.removeCut(id, c)
 		}
 	})
 }
+
+func (n *StageNavigation) removeCut(id EntityId, c *navigationCut) {
+	n.world.RemoveSilhouette(string(id))
+	if c.ownerID != "" {
+		n.world.ForgetOwner(string(c.ownerID))
+	}
+	delete(n.cuts, id)
+	n.cutOrder = slices.DeleteFunc(n.cutOrder, func(k EntityId) bool { return k == id })
+}
+
 func (n *StageNavigation) syncCut(id EntityId, c *navigationCut, initial bool) error {
 	var owner string
 	active := c.entity.IsActive() && !c.entity.IsDestroyed()
 	if e := c.owner; e != nil {
 		owner = string(c.ownerID)
-		if !initial && (e.IsDestroyed() || n.host.EntityById(c.ownerID) != e) {
-			n.world.RemoveSilhouette(string(id))
-			return nil
-		}
 		if err := n.world.SetOwner(owner, navigationPose(e), e.IsActive()); err != nil {
-			return err
+			if initial {
+				return err
+			}
+			// A transient animation or script error must not stop every agent.
+			// SetOwner validates all attached volumes before changing any cut.
+			if !c.invalidOwnerPose {
+				slog.Warn("Keeping previous navigation silhouette pose", "owner", owner, "cut", id, "error", err)
+			}
+			c.invalidOwnerPose = true
+		} else {
+			c.invalidOwnerPose = false
 		}
 	}
 	// With a separate owner the world keeps the bind pose. Standalone volumes
@@ -476,10 +492,17 @@ func (n *StageNavigation) startStop(id, route EntityId, i int) error {
 	return nil
 }
 func (n *StageNavigation) step(dt float32) error {
-	for _, id := range n.cutOrder {
-		if err := n.syncCut(id, n.cuts[id], false); err != nil {
+	for i := 0; i < len(n.cutOrder); {
+		id := n.cutOrder[i]
+		c := n.cuts[id]
+		if c.entity.IsDestroyed() || c.owner != nil && (c.owner.IsDestroyed() || n.host.EntityById(c.ownerID) != c.owner) {
+			n.removeCut(id, c)
+			continue
+		}
+		if err := n.syncCut(id, c, false); err != nil {
 			return err
 		}
+		i++
 	}
 	for _, id := range n.order {
 		a := n.actors[id]

@@ -124,11 +124,15 @@ func TestProviderWaterAndFilters(t *testing.T) {
 	p := entity("terrain", matrix.Vec3{}, binding(data.NavigationSurface{}, map[string]any{"Source": "provider", "Provider": key}))
 	water := entity("water", matrix.Vec3{2, 3, 4}, binding(data.NavigationWater{}, map[string]any{"Current": matrix.Vec2{0, 1}}))
 	ignored := entity("skip", matrix.Vec3{}, binding(data.NavigationSurface{}, map[string]any{"Layer": float64(2)}))
-	s := navStage(p, water, ignored)
+	gate := entity("gate", matrix.Vec3{}, binding(data.NavigationSilhouette{}, map[string]any{"Layer": float64(2)}))
+	s := navStage(p, water, ignored, gate)
 	s.Entities[0].DataBinding[0].Fields = map[string]any{"LayerMask": float64(1)}
 	in, err := Extract(s, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(in.Silhouettes) != 0 {
+		t.Fatal("excluded silhouette still participates in preview")
 	}
 	faces[0].Area = nav.Walk
 	if len(in.Source.Faces) != 3 || in.Source.Faces[0].Area != nav.Solid || in.Source.Faces[1].Area != nav.Swim || in.Water.Flow(2, 4)[1] != 1 {

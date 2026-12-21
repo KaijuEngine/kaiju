@@ -53,6 +53,31 @@ func TestNavigationStageAutomation(t *testing.T) {
 	}
 }
 
+func TestNavigationDeleteOwnerSubtree(t *testing.T) {
+	_, h := testSession()
+	run(t, h, `
+    local s=kaiju.stage.current()
+    s:create("NavigationSettings")
+    s:create("cube",{position={3,-.5,2},scale={6,1,4},components={NavigationSurface={}}})
+    local group=s:create("entity",{name="Group"})
+    local door=s:create("entity",{parent=group.id})
+    s:create("NavigationSilhouette",{name="Gate",position={3,.5,2},scale={.5,2,6},fields={Owner=door.id}})
+    s:create("NavigationSilhouette",{name="Other",fields={Owner=door.id},locked=true})
+  `)
+	if _, err := h(t.Context(), "execute", json.RawMessage(`{"script":"kaiju.stage.current():get('Group'):delete()"}`)); err == nil {
+		t.Fatal("deleted the owner of a locked silhouette")
+	}
+	run(t, h, `
+    local n,s=kaiju.navigation,kaiju.stage.current()
+    local gate=s:get("Gate")
+    assert(n.stage().silhouettes[gate.id].owner~="")
+    s:get("Other").locked=false
+    s:get("Group"):delete()
+    assert(n.stage().silhouettes[gate.id].owner=="")
+    assert(n.probe_stage{start={1,0,2},goal={5,0,2}}.status=="blocked")
+  `)
+}
+
 func TestNavigationStageRoundTrip(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()

@@ -47,22 +47,9 @@ func (m *StageManager) SerializeSelection() (string, error) {
 		return "", err
 	}
 	payload := stageClipboardPayload{
-		Kind:    stageClipboardKind,
-		Version: stageClipboardVersion,
-	}
-	for _, e := range m.HierarchyRespectiveSelection() {
-		if e == nil || e.IsDeleted() {
-			continue
-		}
-		desc := m.entityToDescription(e)
-		// RawDataBinding holds live bound Go objects; the saved
-		// DataBinding entries carry everything import needs.
-		stripClipboardRawData(&desc)
-		entry := stageClipboardEntry{Description: desc}
-		if parent := EntityToStageEntity(e.Parent); parent != nil {
-			entry.ParentID = parent.StageData.Description.Id
-		}
-		payload.Entities = append(payload.Entities, entry)
+		Kind:     stageClipboardKind,
+		Version:  stageClipboardVersion,
+		Entities: m.selectionEntries(),
 	}
 	if len(payload.Entities) == 0 {
 		return "", errors.New("nothing is selected")
@@ -98,29 +85,59 @@ func (m *StageManager) PasteFromClipboardText(text string, proj *project.Project
 	m.history.BeginTransaction()
 	defer m.history.CommitTransaction()
 	m.ClearSelection()
-	pasted := make([]*StageEntity, 0, len(payload.Entities))
-	for i := range payload.Entities {
-		entry := &payload.Entities[i]
-		desc := entry.Description
-		regenerateEntityIdsAndRewriteReferences(&desc, proj)
+	pasted := m.importSelection(payload.Entities, proj)
+	for _, e := range pasted {
+		m.SelectEntity(e)
+	}
+	if len(pasted) == 0 {
+		return nil, errors.New("clipboard contained no pasteable stage entities")
+	}
+	return pasted, nil
+}
+
+func (m *StageManager) selectionEntries() []stageClipboardEntry {
+	h := m.hierarchy()
+	var entries []stageClipboardEntry
+	for _, e := range m.HierarchyRespectiveSelection() {
+		if e == nil || e.IsDeleted() {
+			continue
+		}
+		// Detached snapshots omit live binding pointers. Rewriting an ID in
+		// a copied subtree must never modify the original component.
+		entry := stageClipboardEntry{Description: h.description(e, true)}
+		if parent := EntityToStageEntity(e.Parent); parent != nil {
+			entry.ParentID = parent.StageData.Description.Id
+		}
+		entries = append(entries, entry)
+	}
+	return entries
+}
+
+func (m *StageManager) importSelection(entries []stageClipboardEntry, proj *project.Project) []*StageEntity {
+	// Treat the selection as one forest so links between roots (such as a
+	// silhouette and its owner) are remapped regardless of selection order.
+	forest := stages.EntityDescription{Children: make([]stages.EntityDescription, len(entries))}
+	for i := range entries {
+		forest.Children[i] = entries[i].Description
+	}
+	regenerateEntityIdsAndRewriteReferences(&forest, proj)
+	pasted := make([]*StageEntity, 0, len(entries))
+	for i := range entries {
+		entry := &entries[i]
 		var parent *StageEntity
 		if entry.ParentID != "" {
 			if p, ok := m.EntityById(entry.ParentID); ok && !p.IsDeleted() {
 				parent = p
 			}
 		}
-		e, err := m.importEntityByDescription(m.host, proj, parent, &desc)
+		e, err := m.importEntityByDescription(m.host, proj, parent, &forest.Children[i])
 		if err != nil {
-			slog.Error("failed to paste stage entity", "error", err)
+			slog.Error("failed to copy stage entity", "error", err)
 			continue
 		}
-		m.SelectEntity(e)
 		pasted = append(pasted, e)
 	}
-	if len(pasted) == 0 {
-		return nil, errors.New("clipboard contained no pasteable stage entities")
-	}
-	return pasted, nil
+	return pasted
 }
 
 // HasStageClipboardPayload reports whether text is a valid stage-selection
@@ -147,11 +164,4 @@ func decodeStageClipboard(text string) (stageClipboardPayload, error) {
 		}
 	}
 	return payload, nil
-}
-
-func stripClipboardRawData(desc *stages.EntityDescription) {
-	desc.RawDataBinding = nil
-	for i := range desc.Children {
-		stripClipboardRawData(&desc.Children[i])
-	}
 }

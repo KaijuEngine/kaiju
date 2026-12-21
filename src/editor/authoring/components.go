@@ -146,6 +146,44 @@ func (d *Document) componentLayout(name string) (component_schema.Component, ref
 	return c, nil, fmt.Errorf("missing layout for component %q", name)
 }
 
+// A silhouette survives the deletion of its optional owner as a standalone
+// box. Check all locks before changing any bindings in the document.
+func (d *Document) detachSilhouettes(removed map[string]bool) error {
+	var detach []args
+	var locked string
+	visit(&d.Stage.Entities, nil, func(l *location) bool {
+		e := l.get()
+		if removed[e.Id] {
+			return true
+		}
+		for _, b := range e.DataBinding {
+			if componentNames[b.RegistraionKey] != "NavigationSilhouette" {
+				continue
+			}
+			id, ok := b.Fields["Owner"].(string)
+			if !ok {
+				owner, _ := b.Fields["Owner"].(engine.EntityId)
+				id = string(owner)
+			}
+			if removed[id] {
+				if e.Locked {
+					locked = e.Id
+					return false
+				}
+				detach = append(detach, b.Fields)
+			}
+		}
+		return true
+	})
+	if locked != "" {
+		return fmt.Errorf("cannot detach locked navigation silhouette %q", locked)
+	}
+	for _, fields := range detach {
+		fields["Owner"] = engine.EntityId("")
+	}
+	return nil
+}
+
 // Saved references arrive as JSON strings. A non-debug authoring host lacks
 // the game's debug type registry, but still has the inspector field schemas.
 func (d *Document) regenerateIDs(root *entity) {

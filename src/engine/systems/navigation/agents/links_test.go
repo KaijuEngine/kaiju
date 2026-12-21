@@ -23,3 +23,20 @@ func TestAgentTraversesLink(t *testing.T) {
 		t.Fatalf("agent failed to cross link: %+v", a)
 	}
 }
+
+func TestAgentReplansWhileCrossingLink(t *testing.T) {
+	src := nav.Source{
+		Faces: append(floor(0, 0, 5, 5, 0, 0), floor(9, 0, 15, 5, 2, 2)...),
+		Links: []nav.Link{{Start: nav.Position{4, 0, 2}, End: nav.Position{10, 2, 2}, Radius: .5}},
+	}
+	w := testWorld(t, src, Options{})
+	move(t, w, nav.Position{1, 0, 2}, nav.Position{14, 2, 2})
+	a := step(t, w, 160)
+	if a.Position[0] <= 5 || a.Position[0] >= 9 {
+		t.Fatalf("expected to be above gap: %+v", a)
+	}
+	bind(t, w, "unrelated", "", nav.Box{Center: nav.Position{12, 2.5, 4}, Half: nav.Position{.25, .5, .25}}, true)
+	if a := step(t, w, 400); a.Status != nav.Arrived {
+		t.Fatalf("unrelated tile rebuild stranded agent: %+v", a)
+	}
+}

@@ -178,6 +178,11 @@ func (d *driver) drawNavigation() {
 		return
 	}
 	o.refreshProbe(s.Runtime())
+	if o.probe != nil && o.probe.pending {
+		if err := o.probe.advance(o.query); err != nil {
+			o.probe, o.probeErr = nil, err
+		}
+	}
 	nav.SetDebugSearch(s.Runtime(), o.options.Nodes)
 	if !d.host.HasRenderer() {
 		return

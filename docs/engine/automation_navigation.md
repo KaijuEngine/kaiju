@@ -48,7 +48,7 @@ For a larger example, run [navigation_course.lua](../examples/automation/navigat
 
 ## Verify movement in Play
 
-Attach to an instrumented game, verify `mode=game` and capability `game.navigation`, then inspect `game.navigation`. It reports agents, profiles, routes, silhouette bindings, pending layers and currently loaded sectors. [The game example](../examples/automation/navigation_game.lua) drives the saved Stage above. It pauses the game, verifies that a closed gate blocks movement, opens the gate, tests cancellation and then follows the authored route. It leaves the game paused for inspection.
+Attach to an instrumented game, verify `mode=game` and capability `game.navigation`, then inspect `game.navigation`. It reports agents, profiles, routes, silhouette bindings, pending layers and currently loaded sectors. On streamed Stages, `needed` lists the adjacent sectors requested by agents approaching a crossing. [The game example](../examples/automation/navigation_game.lua) drives the saved Stage above. It pauses the game, verifies that a closed gate blocks movement, opens the gate, tests cancellation and then follows the authored route. It leaves the game paused for inspection.
 
 ```sh
 kaiju run docs/examples/automation/navigation_game.lua --attach --port 7777
@@ -71,7 +71,7 @@ g.nav_overlay{visible=true, xRay=true, clearance=true, avoidance=true,
 return g.nav_overlay_status()
 ```
 
-Capture target `game` after a render. Inspect `game.nav_overlay_status` for `primitives`, `truncated`, `error`, `options` and the probe path. If the primitive limit truncates the drawing, turn off layers or narrow the `minY` and `maxY` floor range. A probe runs on a private copy with pending cuts applied. It refreshes when an obstacle changes or a new detail window loads. Its optional `budget` defaults to 4096. Patch individual options with `game.nav_overlay{tiles=true}`, clear the probe with `game.nav_overlay{clearProbe=true}`, and remove the overlay with `game.nav_overlay{visible=false}`. Debug controls stay out of input recordings.
+Capture target `game` after a render. Inspect `game.nav_overlay_status` for `primitives`, `truncated`, `error`, `options` and the probe path. If the primitive limit truncates the drawing, turn off layers or narrow the `minY` and `maxY` floor range. A probe runs on a private copy with pending cuts applied. It refreshes when an obstacle changes or a new detail window loads. The overlay advances an unfinished search on each draw, including in paused Play. Its optional `budget` defaults to 4096 expansions per draw. Patch individual options with `game.nav_overlay{tiles=true}`, clear the probe with `game.nav_overlay{clearProbe=true}`, and remove the overlay with `game.nav_overlay{visible=false}`. Debug controls stay out of input recordings.
 
 Inspect `game.nav_status{id="Walker"}` for the remaining path, desired steering, velocity chosen by obstacle avoidance, neighbor count and actual velocity. Inspect `game.navigation` for the configured `budget` and `metrics`. The latter tracks the current detail mesh's request count, queued searches, charged search budget, replanned requests, edit count, pending layers, and last and total tile rebuild times in nanoseconds. Replacing the detail window starts a fresh set of counters.
 

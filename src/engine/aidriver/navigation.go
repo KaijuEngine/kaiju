@@ -125,7 +125,14 @@ func (q navigationRequest) apply(h *engine.Host, name string) (session.Args, err
 		}); ok {
 			out["pendingLayers"], out["runtimeBytes"] = stats.PendingLayers(), stats.ContentBytes()
 		}
-		_, out["streaming"] = s.Runtime().(*nav.StreamRuntime)
+		stream, streaming := s.Runtime().(*nav.StreamRuntime)
+		out["streaming"] = streaming
+		if streaming {
+			resident := s.Sectors()
+			out["needed"] = stream.NearbyDetail(func(k worldstream.Coord) bool {
+				return slices.Contains(resident, k)
+			})
+		}
 		return out, nil
 	}
 	if s == nil || s.Runtime() == nil {
@@ -235,21 +242,35 @@ func (q navigationRequest) probe(live nav.Runtime) (*probeResult, error) {
 	if err != nil {
 		return nil, err
 	}
-	r.Step(q.Budget)
-	if source, ok := r.(interface{ Error() error }); ok && source.Error() != nil {
-		return nil, source.Error()
-	}
-	route := r.Result(req)
-	route.Points, route.Links = slices.Clone(route.Points), slices.Clone(route.Links)
-	p := &probeResult{route: route, clear: r.SegmentClear(q.Profile, q.Start, q.Goal), traversable: r.ConstrainStep(q.Profile, q.Start, q.Goal)}
-	if q.nodes {
-		p.search = r
+	p := &probeResult{search: r, request: req, clear: r.SegmentClear(q.Profile, q.Start, q.Goal), traversable: r.ConstrainStep(q.Profile, q.Start, q.Goal)}
+	if err := p.advance(q); err != nil {
+		return nil, err
 	}
 	return p, nil
 }
 
+// Keep a budgeted overlay search alive across draws, even in paused Play.
+// A streamed prefix can be partial with no further work in resident detail.
+func (p *probeResult) advance(q navigationRequest) error {
+	r := p.search
+	r.Step(q.Budget)
+	if source, ok := r.(interface{ Error() error }); ok && source.Error() != nil {
+		return source.Error()
+	}
+	route := r.Result(p.request)
+	route.Points, route.Links = slices.Clone(route.Points), slices.Clone(route.Links)
+	p.route = route
+	p.pending = (route.Status == nav.Pending || route.Status == nav.Partial) && liveMetrics(r).Queued > 0
+	if !p.pending && !q.nodes {
+		p.search = nil
+	}
+	return nil
+}
+
 type probeResult struct {
 	search             nav.Runtime
+	request            nav.RequestID
+	pending            bool
 	route              nav.Route
 	clear, traversable bool
 }

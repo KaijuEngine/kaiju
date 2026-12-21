@@ -187,7 +187,14 @@ func (w *World) followRoute(entry *nearbyAgent, r nav.Route, dt float32, ticks u
 		return
 	}
 	a.Position = pos
-	w.mesh.SetPosition(a.Request, pos)
+	// A point in the middle of a link has no supporting polygon. Replan
+	// from its departure until we land, even if another cut rebuilds the
+	// tile mid-crossing. advanceAgent resumes at the closest route segment.
+	anchor := pos
+	if slices.Contains(r.Links, a.Waypoint) && pos.Subtract(r.Points[a.Waypoint]).Length() > .001 {
+		anchor = r.Points[a.Waypoint-1]
+	}
+	w.mesh.SetPosition(a.Request, anchor)
 	a.Yaw = matrix.Atan2(facing[0], facing[2]) * float32(matrix.RadToDegVal)
 	if w.options.Moved != nil {
 		w.options.Moved(a.Agent)
