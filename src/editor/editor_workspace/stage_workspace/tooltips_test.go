@@ -75,8 +75,12 @@ func TestStageComponentHelpUsesSchema(t *testing.T) {
 		t.Fatalf("missing Material right-click help: %q", got)
 	}
 	meshField := component_schema.Field{Name: "Mesh", Kind: component_schema.Content, ContentType: "Mesh"}
-	if got := componentHelp(g, meshField); strings.Contains(got, "Material Studio") {
-		t.Fatalf("unexpected Material Studio help on Mesh field: %q", got)
+	if got := componentHelp(g, meshField); strings.Contains(got, "Material Studio") || !strings.Contains(got, "Right-click the field to open it in the Content browser.") {
+		t.Fatalf("unexpected Mesh right-click help: %q", got)
+	}
+	texField := component_schema.Field{Name: "Texture", Kind: component_schema.Content, ContentType: "Texture"}
+	if got := componentHelp(g, texField); strings.Contains(got, "Content browser") || strings.Contains(got, "Material Studio") {
+		t.Fatalf("unexpected right-click help on Texture field: %q", got)
 	}
 }
 

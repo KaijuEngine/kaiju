@@ -77,8 +77,13 @@ func componentHelp(g *entity_data_binding.EntityDataEntry, field component_schem
 	}
 	if field.Kind == component_schema.Entity {
 		help += " Right-click the field to select the linked entity."
-	} else if field.Kind == component_schema.Content && field.ContentType == (content_database.Material{}).TypeName() {
-		help += " Right-click the field to open it in Material Studio."
+	} else if field.Kind == component_schema.Content {
+		switch field.ContentType {
+		case (content_database.Material{}).TypeName():
+			help += " Right-click the field to open it in Material Studio."
+		case (content_database.Mesh{}).TypeName():
+			help += " Right-click the field to open it in the Content browser."
+		}
 	}
 	if len(field.Min) > 0 && len(field.Max) > 0 {
 		help = strings.TrimSuffix(help, ".") + fmt.Sprintf(". Range %s to %s.", field.Min, field.Max)

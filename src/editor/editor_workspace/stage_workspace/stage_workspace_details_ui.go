@@ -177,11 +177,13 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"showColorPicker":         dui.showColorPicker,
 		"changeShaderData":        dui.changeShaderData,
 		"clickSelectMesh":         dui.clickSelectMesh,
+		"openMesh":                dui.openMesh,
 		"meshIdDrop":              dui.meshIdDrop,
 		"meshIdDragEnter":         dui.meshIdDragEnter,
 		"meshIdDragExit":          dui.meshIdDragExit,
 		"clickSelectMaterial":     dui.clickSelectMaterial,
 		"openMaterial":            dui.openMaterial,
+		"openContent":             dui.openContent,
 		"materialIdDrop":          dui.materialIdDrop,
 		"materialIdDragEnter":     dui.materialIdDragEnter,
 		"materialIdDragExit":      dui.materialIdDragExit,
@@ -791,6 +793,36 @@ func (dui *WorkspaceDetailsUI) clickSelectMesh(e *document.Element) {
 	}, w.ed.FocusInterface)
 }
 
+func (dui *WorkspaceDetailsUI) openMesh(e *document.Element) {
+	defer tracing.NewRegion("WorkspaceDetailsUI.openMesh").End()
+	if e.Attribute("data-type") != (content_database.Mesh{}).TypeName() {
+		return
+	}
+	id := e.Attribute("data-contentid")
+	if id == "" {
+		return
+	}
+	ref := kaiju_mesh.ParseMeshRef(id)
+	w := dui.workspace.Value()
+	if _, err := w.ed.Cache().Read(ref.Asset); err != nil {
+		return
+	}
+	if err := w.ed.SelectWorkspace("content"); err != nil {
+		return
+	}
+	w.ed.Events().OnFocusContent.Execute(id)
+}
+
+func (dui *WorkspaceDetailsUI) openContent(e *document.Element) {
+	defer tracing.NewRegion("WorkspaceDetailsUI.openContent").End()
+	switch e.Attribute("data-type") {
+	case (content_database.Material{}).TypeName():
+		dui.openMaterial(e)
+	case (content_database.Mesh{}).TypeName():
+		dui.openMesh(e)
+	}
+}
+
 func (dui *WorkspaceDetailsUI) clickSelectMaterial(e *document.Element) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.clickSelectMaterial").End()
 	w := dui.workspace.Value()
@@ -934,6 +966,7 @@ func (dui *WorkspaceDetailsUI) setEntityIdInputValue(e *document.Element, id eng
 }
 
 func (dui *WorkspaceDetailsUI) setMeshInputValue(meshId string) {
+	dui.detailsMesh.SetAttribute("data-contentid", meshId)
 	if meshId == "" {
 		dui.detailsMesh.InnerLabel().SetText("empty (Mesh)")
 		return

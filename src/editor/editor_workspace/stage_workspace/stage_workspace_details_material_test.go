@@ -143,7 +143,7 @@ func TestStageDetailsTemplateIncludesMaterialRightClick(t *testing.T) {
 	html := string(bin)
 	for _, needle := range []string{
 		`id="detailsMaterial" class="edInput dataContentId" data-type="Material" data-contentid="" onclick="clickSelectMaterial" onrightclick="openMaterial"`,
-		`class="edInput dataContentId" data-type="" data-contentid="" onclick="clickSelectContentId" onrightclick="openMaterial"`,
+		`class="edInput dataContentId" data-type="" data-contentid="" onclick="clickSelectContentId" onrightclick="openContent"`,
 		`Right-click the field to open it in Material Studio.`,
 	} {
 		if !strings.Contains(html, needle) {
