@@ -84,7 +84,7 @@ func compareCpp(t *testing.T, instances bool) {
 			rays[i].Mask = uint64(1 + i%3)
 		}
 	}
-	for builder := SAH; builder <= Presplit; builder++ {
+	for builder := SAH; builder < builderCount; builder++ {
 		mesh, err := New(verts, indices, Options{Builder: builder})
 		if err != nil {
 			t.Fatal(err)

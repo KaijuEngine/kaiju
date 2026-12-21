@@ -13,6 +13,9 @@ type Ray struct {
 	Origin, Direction matrix.Vec3
 	Limit             matrix.Float
 	Mask              uint64
+	// Instance is set by traversal for custom callbacks. Input is ignored.
+	// Direct bottom-level queries pass NoInstance.
+	Instance uint32
 }
 
 const (
@@ -36,6 +39,7 @@ func (b *BVH) Intersect(ray Ray) (Hit, bool) {
 	if !ray.valid() {
 		return Hit{}, false
 	}
+	ray.Instance = NoInstance
 	q := query{ray: ray}
 	b.trace(&q)
 	return q.hit, q.found
@@ -46,6 +50,7 @@ func (b *BVH) IsOccluded(ray Ray) bool {
 	if !ray.valid() {
 		return false
 	}
+	ray.Instance = NoInstance
 	return b.trace(&query{ray: ray, any: true})
 }
 
@@ -104,9 +109,18 @@ func (b *BVH) pair(first uint32, q *query) (matrix.Float, bool, matrix.Float, bo
 	return near[0], mask&1 != 0, near[1], mask&2 != 0
 }
 
+// TinyBVH tests bounds when descending from a parent. A root leaf has
+// no parent, so a callback or instance there is dispatched directly.
+func (b *BVH) dispatchRoot() bool {
+	return b.nodes[0].Count != 0 && (b.kind == kindCustom || b.kind == kindInstances)
+}
+
 func (b *BVH) trace(q *query) bool {
 	if b == nil || len(b.nodes) == 0 {
 		return false
+	}
+	if b.dispatchRoot() {
+		return b.leaf(0, q) || q.found
 	}
 	near, ok := entry(b.nodes[0].Bounds(), q.ray)
 	if !ok {
@@ -160,21 +174,8 @@ func (b *BVH) trace(q *query) bool {
 }
 
 func triangleHit(r Ray, a, b, c matrix.Vec3) (t, u, v matrix.Float, ok bool) {
-	e1, e2 := b.Subtract(a), c.Subtract(a)
-	h := r.Direction.Cross(e2)
-	det := e1.Dot(h)
-	if det == 0 {
-		return
-	}
-	inv := 1 / det
-	s := r.Origin.Subtract(a)
-	q := s.Cross(e1)
-	u, v = s.Dot(h)*inv, r.Direction.Dot(q)*inv
-	if !(u >= 0 && v >= 0 && u+v <= 1) {
-		return
-	}
-	t = e2.Dot(q) * inv
-	return t, u, v, t >= 0 && t < r.Limit
+	ray := simd.Ray{Origin: r.Origin, Direction: r.Direction, Limit: r.Limit}
+	return simd.Intersect(ray, a, b.Subtract(a), c.Subtract(a))
 }
 
 func (b *BVH) leaf(id uint32, q *query) bool {
@@ -189,9 +190,6 @@ func (b *BVH) leaf(id uint32, q *query) bool {
 		case kindBoxes:
 			h.T, ok = entry(b.boxes[prim], q.ray)
 		case kindCustom:
-			if _, inside := entry(b.boxes[prim], q.ray); !inside {
-				continue
-			}
 			if q.any && b.custom.IsOccluded != nil {
 				if b.custom.IsOccluded(prim, q.ray) {
 					return true
@@ -208,6 +206,7 @@ func (b *BVH) leaf(id uint32, q *query) bool {
 			}
 			r.Origin = inst.inverse.TransformPoint(r.Origin)
 			r.Direction = matrix.Mat4MultiplyVec4(inst.inverse, r.Direction.AsVec4WithW(0)).AsVec3()
+			r.Instance = prim
 			local := query{ray: r, any: q.any}
 			ok = inst.BLAS.trace(&local)
 			h = local.hit

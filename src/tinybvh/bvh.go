@@ -25,6 +25,8 @@ const (
 	BonsaiHQ                 // Bonsai with spatial partitions
 	HPLOC                    // hierarchical parallel locally ordered clustering
 	Presplit                 // pre-split triangles on a dyadic grid before binning
+	Quick                    // partition at the midpoint without evaluating SAH
+	builderCount
 )
 
 func (b Builder) spatial() bool { return b == Spatial || b == BonsaiHQ || b == Presplit }
@@ -65,7 +67,7 @@ func (o Options) normalize() (Options, error) {
 	if o.TraversalCost == 0 {
 		o.TraversalCost = 1
 	}
-	if o.Layout > Wide8 || o.Builder > Presplit || o.Workers < 1 || o.Workers > 1<<16 ||
+	if o.Layout > Wide8 || o.Builder >= builderCount || o.Workers < 1 || o.Workers > 1<<16 ||
 		o.LeafSize < 1 || o.LeafSize > 64 || o.Bins < 2 || o.Bins > 64 ||
 		!(o.TraversalCost > 0 && o.TraversalCost <= matrix.FloatMax && o.IntersectionCost > 0 && o.IntersectionCost <= matrix.FloatMax) {
 		return o, errors.New("tinybvh: invalid build options")
@@ -118,10 +120,11 @@ type BVH struct {
 	ranges    []leafRange
 }
 
-// Custom supplies exact tests for primitive bounds. Intersect receives an
-// original input index and a ray clipped to the current closest hit. Return
-// t in [0, ray.Limit). IsOccluded is optional. Callbacks must be safe for
-// concurrent queries. Spatially split trees may visit a primitive twice.
+// Custom supplies exact tests for primitives in a candidate leaf. Callbacks
+// receive the original primitive index and a local ray with the current
+// instance, mask and closest distance limit. Test the primitive even when
+// the leaf holds just one item. Return hits only in [0, ray.Limit).
+// IsOccluded is optional. Callbacks must be safe for concurrent queries.
 type Custom struct {
 	Intersect  func(uint32, Ray) (t, u, v matrix.Float, ok bool)
 	IsOccluded func(uint32, Ray) bool

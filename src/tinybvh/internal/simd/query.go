@@ -95,13 +95,14 @@ func dot(a, b [3]Float) Float {
 	return Float(a[0]*b[0]) + Float(a[1]*b[1]) + Float(a[2]*b[2])
 }
 
-// Two-sided Möller–Trumbore. Do not normalize directions after the inverse
-// instance transform. The caller's limit stays in the original ray units.
-func intersect(r Ray, a, e1, e2 [3]Float, h *Hits, i int) bool {
+// Intersect uses the same two-sided Möller–Trumbore arithmetic for binary
+// leaves and scalar packet lanes. Keep directions unnormalized after an
+// inverse instance transform so the limit stays in the original ray units.
+func Intersect(r Ray, a, e1, e2 [3]Float) (t, u, v Float, ok bool) {
 	p := cross(r.Direction, e2)
 	det := dot(e1, p)
 	if det == 0 {
-		return false
+		return
 	}
 	delta := r.Origin
 	for k := range 3 {
@@ -109,8 +110,16 @@ func intersect(r Ray, a, e1, e2 [3]Float, h *Hits, i int) bool {
 	}
 	q := cross(delta, e1)
 	inv := 1 / det
-	u, v, t := Float(dot(delta, p)*inv), Float(dot(r.Direction, q)*inv), Float(dot(e2, q)*inv)
-	if u >= 0 && v >= 0 && u+v <= 1 && t >= 0 && t < r.Limit {
+	u, v = Float(dot(delta, p)*inv), Float(dot(r.Direction, q)*inv)
+	if !(u >= 0 && v >= 0 && u+v <= 1) {
+		return
+	}
+	t = Float(dot(e2, q) * inv)
+	return t, u, v, t >= 0 && t < r.Limit
+}
+
+func intersect(r Ray, a, e1, e2 [3]Float, h *Hits, i int) bool {
+	if t, u, v, ok := Intersect(r, a, e1, e2); ok {
 		h.T[i], h.U[i], h.V[i] = t, u, v
 		return true
 	}

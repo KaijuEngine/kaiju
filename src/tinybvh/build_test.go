@@ -13,7 +13,36 @@ var builderCases = []struct {
 	builder Builder
 }{
 	{"SAH", SAH}, {"FullSweep", FullSweep}, {"Spatial", Spatial}, {"Bonsai", Bonsai}, {"BonsaiHQ", BonsaiHQ}, {"HPLOC", HPLOC},
-	{"Presplit", Presplit},
+	{"Presplit", Presplit}, {"Quick", Quick},
+}
+
+func TestQuickMidpoint(t *testing.T) {
+	// Y and Z tie for longest extent. TinyBVH falls back to X, with
+	// centers exactly on the midpoint going to the right child.
+	boxes := []Bounds{
+		{matrix.Vec3{1, 0, 0}, matrix.Vec3{1, 1, 1}},
+		{matrix.Vec3{0, 3, 3}, matrix.Vec3{0, 4, 4}},
+		{matrix.Vec3{2, 3, 3}, matrix.Vec3{2, 4, 4}},
+	}
+	b, err := NewAABB(boxes, Options{Builder: Quick})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBuiltTree(t, b)
+	if len(b.nodes) != 5 || b.nodes[1].Count != 1 || b.prim[0] != 1 || b.nodes[2].Min[0] != 1 {
+		t.Fatalf("unexpected split: %+v, indices %v", b.nodes, b.prim)
+	}
+	for i := range boxes {
+		boxes[i] = boxes[0]
+	}
+	b, err = NewAABB(boxes, Options{Builder: Quick, LeafSize: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkBuiltTree(t, b)
+	if len(b.nodes) != 1 || b.nodes[0].Count != 3 {
+		t.Fatalf("coincident centroids should stay in one leaf: %+v", b.nodes)
+	}
 }
 
 func buildFixture(n int) []matrix.Vec3 {
@@ -212,7 +241,7 @@ func FuzzBuildTree(f *testing.F) {
 				v[i][k] = matrix.Float(data[i*3+k] & 7)
 			}
 		}
-		o := Options{Builder: Builder(data[0] % 7), LeafSize: 1, Bins: 2 + int(data[1])%63, Workers: 1}
+		o := Options{Builder: Builder(data[0] % byte(builderCount)), LeafSize: 1, Bins: 2 + int(data[1])%63, Workers: 1}
 		tree, err := New(v, nil, o)
 		if err != nil {
 			t.Fatal(err)

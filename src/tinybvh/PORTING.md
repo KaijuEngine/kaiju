@@ -37,15 +37,19 @@ again. Use one tree per mesh and share it between placements.
   process groups of eight rays with an arbitrary final tail. Supply an
   output element per ray. A miss has `Prim == NoPrimitive` in a hit bundle.
 * `NewAABB` copies solid boxes. `NewCustom` takes conservative boxes and
-  application callbacks. The optional occlusion callback must respect
-  the same ray interval as the closest-hit callback. `IntersectSphere`
+  application callbacks. Traversal can call the exact test for any item
+  in a candidate leaf, including a root leaf outside the ray interval.
+  Both callbacks must check the primitive and respect the current limit.
+  Omitting the occlusion callback uses the closest-hit test. `IntersectSphere`
   supports local triangles and boxes, including tangency.
 * `NewTLAS` snapshots instances. Each instance references a nonempty BLAS,
   an invertible affine `matrix.Mat4` and a uint64 mask. Use
   `matrix.Mat4Identity()` for an untransformed placement. A zero mask on
   either side matches everything. Otherwise at least one bit must match.
-  `Hit.Instance` indexes the original placements. Direct BLAS queries
-  return `NoInstance`. Nested TLASes are unsupported.
+  `Hit.Instance` indexes the original placements. Custom callbacks receive
+  a local ray with the original mask, current limit and placement index in
+  `Ray.Instance`. Traversal ignores any caller-supplied index. Direct BLAS
+  queries use `NoInstance`. Nested TLASes are unsupported.
 * Queries can run concurrently with independent outputs and thread-safe
   callbacks. Changes require exclusive access to the tree and its users.
   After modifying a BLAS, update all referencing TLASes. Keep BLASes
@@ -62,10 +66,14 @@ again. Use one tree per mesh and share it between placements.
 | BonsaiHQ | Spatial partitions before mini-tree construction | Triangles |
 | HPLOC | Morton ordering and hierarchical local clustering | All |
 | Presplit | Dyadic cuts before binning with a 30% extra reference budget | Triangles |
+| Quick | In-place midpoint split along the longest axis | All |
 
 The zero options use eight bins, a four-primitive leaf target, unit costs,
 binary traversal and up to GOMAXPROCS workers. Bins range from 2 to 64.
 Leaf targets range from 1 to 64. HPLOC creates single-primitive leaves.
+Quick ignores the target and stops when a midpoint split produces an
+empty side or the depth limit is reached.
+
 Use one `BuildScratch` per concurrent builder to reuse work buffers across
 calls to `scratch.Build(&tree, verts, indices, opts)`. The completed tree
 owns its nodes and references. Workers use disjoint ranges of temporary
@@ -134,12 +142,40 @@ execute all three packages on an ARM64 host or under emulation. The
 benchmarks report time per ray for individual traversal and time per
 eight rays for Bundle. Compare the same precision, input and layout.
 
+### Upstream test coverage
+
+The Go suite covers the five programs registered by CTest at the pinned
+revision and the applicable cases in the separate C test program. Run
+`go test -count=1 -run '^TestUpstream' ./tinybvh` in both the default
+and `-tags F64` configurations. The latter includes the C suite's
+million-unit instance translations. The `-short` flag skips the
+120,000-triangle threaded build and refit case.
+
+| Upstream source | Go test | Coverage |
+| --- | --- | --- |
+| `tiny_bvh_minimal.cpp` | `TestUpstreamMinimal` | 8,192 triangles, deterministic Go random stream and a linear hit check |
+| `tiny_bvh_axis_ray_test.cpp` | `TestUpstreamAxisRays` | Signed zero, parallel slabs, rotated instances and shortened shadow rays |
+| `tiny_bvh_double_test.cpp` | `TestUpstreamDouble*` | Sphere callbacks and indexed geometry against unindexed triangles |
+| `tiny_bvh_tlas_state_test.cpp` | `TestUpstreamTLASState` | Mask, instance and distance limit in both callbacks, also tested in bundles |
+| `tiny_bvh_simd_reference_test.cpp` | `TestUpstreamSIMDReference` | Wide layouts, instances, scalar build and traversal comparisons, plus the upstream disabled packet case |
+| `test_tiny_bvh_c.c` | `TestUpstreamC` | Brute-force comparisons, layouts, rebuilds, refits, TLAS, bundles, custom primitives, errors, snapshots, scratch reuse and threaded builds |
+
+The C tests use Go slices, in-memory snapshots and worker settings.
+Go supports Quick and bundles on both wide layouts. C-specific checks
+for raw pointer alignment and stride, handle state and precision, error
+callbacks, allocator failures, thread hooks and file I/O have no direct
+counterpart. Cases requiring unsupported layouts or opacity micromaps
+are excluded. The SIMD reference uses scalar traversal and a separate
+binning implementation. It shares spatial clipping with the Go builder.
+
+### C++ reference fixtures
+
 The two reference fixtures use the pinned C++ scalar implementation and
 1,024 deterministic rays each. The first tests unindexed geometry. The
 second tests reversed indices and a masked TLAS with shared, rotated,
 translated, mirrored and nonuniformly scaled geometry. Each line records
 one hit. Absence means a miss. The generator checks occlusion as well.
-The Go tests compare all seven builders and three layouts against these
+The Go tests compare all eight builders and three layouts against these
 results with absolute tolerance 0.00002 for t, u and v.
 
 To regenerate from `src/tinybvh` with a local checkout of the pinned

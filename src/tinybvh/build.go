@@ -103,6 +103,8 @@ func buildTree(b *BVH, bounds []Bounds, opts Options, scratch *BuildScratch) err
 	var root uint32
 	if opts.Builder == HPLOC {
 		root = t.hploc()
+	} else if opts.Builder == Quick {
+		t.quick(buildRange{count: size, capacity: size}, rootBox, 0)
 	} else {
 		t.scratch = resized(t.scratch, size)
 		t.ids = resized(t.ids, size)
@@ -123,6 +125,43 @@ func buildTree(b *BVH, bounds []Bounds, opts Options, scratch *BuildScratch) err
 	t.verts, t.indices = nil, nil
 	t.emit(b, root)
 	return nil
+}
+
+// BuildQuick partitions in place with no bin or sorting scratch. As in
+// TinyBVH, equal longest extents fall back to X and an empty side ends
+// subdivision. A leaf can therefore exceed the SAH builder's target.
+func (t *builder) quick(s buildRange, box Bounds, depth int) {
+	n := &t.nodes[s.node]
+	*n = buildNode{Bounds: box, left: uint32(s.first), count: uint32(s.count)}
+	if s.count <= 1 || depth >= 95 {
+		return
+	}
+	d := box.Max.Subtract(box.Min)
+	axis := 0
+	if d[1] > d[0] && d[1] > d[2] {
+		axis = 1
+	}
+	if d[2] > d[0] && d[2] > d[1] {
+		axis = 2
+	}
+	mid := box.Min[axis]*.5 + box.Max[axis]*.5
+	items := t.fragments[s.first : s.first+s.count]
+	i, j := 0, len(items)
+	for i < j {
+		if items[i].Min[axis]*.5+items[i].Max[axis]*.5 < mid {
+			i++
+		} else {
+			j--
+			items[i], items[j] = items[j], items[i]
+		}
+	}
+	if i == 0 || i == len(items) {
+		return
+	}
+	l, r := s.children(i, len(items)-i)
+	n.left, n.right, n.count = uint32(l.node), uint32(r.node), 0
+	t.quick(l, fragBox(buildsimd.Bounds(items[:i])), depth+1)
+	t.quick(r, fragBox(buildsimd.Bounds(items[i:])), depth+1)
 }
 
 // Emit the binary sibling-pair layout, and linearize each subtree's

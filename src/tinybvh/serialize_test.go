@@ -27,7 +27,7 @@ func roundTrip(t *testing.T, src *BVH) *BVH {
 
 func TestSerialization(t *testing.T) {
 	verts, rays := referenceScene()
-	for builder := SAH; builder <= Presplit; builder++ {
+	for builder := SAH; builder < builderCount; builder++ {
 		b, err := New(verts, nil, Options{Builder: builder, Layout: Wide8})
 		if err != nil {
 			t.Fatal(err)

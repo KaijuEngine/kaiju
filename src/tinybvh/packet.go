@@ -73,9 +73,12 @@ func (b *BVH) packet(rays []Ray, out *[8]Hit, anyHit bool) uint32 {
 		v := stack[at]
 		stack = stack[:at]
 		n := &b.nodes[v.id]
-		var near [8]matrix.Float
-		bounds := [2][3]matrix.Float{n.Min, n.Max}
-		lanes := active & v.mask & simd.PacketBox(&p, &bounds, &near)
+		lanes := active & v.mask
+		if v.id != 0 || !b.dispatchRoot() {
+			var near [8]matrix.Float
+			bounds := [2][3]matrix.Float{n.Min, n.Max}
+			lanes &= simd.PacketBox(&p, &bounds, &near)
+		}
 		if lanes == 0 {
 			continue
 		}
@@ -87,6 +90,7 @@ func (b *BVH) packet(rays []Ray, out *[8]Hit, anyHit bool) uint32 {
 			for m := lanes; m != 0; m &= m - 1 {
 				i := bits.TrailingZeros32(m)
 				q := query{ray: rays[i], any: anyHit}
+				q.ray.Instance = NoInstance
 				q.ray.Limit = p.Limit[i]
 				if b.leaf(v.id, &q) || q.found {
 					result |= 1 << i

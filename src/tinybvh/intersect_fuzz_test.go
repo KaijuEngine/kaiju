@@ -32,7 +32,7 @@ func FuzzTraversal(f *testing.F) {
 				best, want = dist, true
 			}
 		}
-		b, err := New(verts, nil, Options{Builder: Builder(data[0] % byte(Presplit+1)), Layout: Layout(data[1] % 3), LeafSize: int(data[2]%8) + 1})
+		b, err := New(verts, nil, Options{Builder: Builder(data[0] % byte(builderCount)), Layout: Layout(data[1] % 3), LeafSize: int(data[2]%8) + 1})
 		if err != nil {
 			t.Fatal(err)
 		}
