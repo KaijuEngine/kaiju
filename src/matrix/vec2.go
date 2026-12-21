@@ -193,7 +193,7 @@ func (v Vec2T[T]) String() string {
 }
 
 func (v Vec2T[T]) Angle(other Vec2T[T]) T {
-	return Acos(Vec2Dot(v, other) / (v.Length() * other.Length()))
+	return vectorAngle(Vec2Dot(v, other), Vec2Dot(v, v), Vec2Dot(other, other))
 }
 
 func (v Vec2T[T]) Equals(other Vec2T[T]) bool {

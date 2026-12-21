@@ -714,17 +714,24 @@ func TestVec3FromString(t *testing.T) {
 // ---- Angle ----
 
 func TestVec3Angle(t *testing.T) {
-	a := Vec3{3, 4, 0}
-	b := Vec3{5, 12, 0}
-	dot := Vec3Dot(a, b) / (a.Length() * b.Length())
-	// cos(0) = 1 for same direction
-	if Abs(dot-1) < Tiny {
-		// same direction, angle should be 0
+	a, b := Vec3Right().Scale(1e-6), Vec3Up().Scale(1e-6)
+	for _, angle := range []Float{a.Angle(b), a.SignedAngle(b, Vec3Backward())} {
+		if !ApproxTo(angle, Deg2Rad(90), Tiny) {
+			t.Errorf("angle between small perpendicular vectors = %v, want pi/2", angle)
+		}
 	}
-	if a.Equals(b) {
-		angle := a.Angle(b)
-		if angle != 0 {
-			t.Errorf("Expected angle of equal vectors = 0, got %f", angle)
+}
+
+func TestVectorAnglesAtHalfTurn(t *testing.T) {
+	for _, y := range []Float{1, 2, 3, 4, 5, 6, 7, 8} {
+		v2 := Vec2{1, y}
+		v3 := Vec3{1, y, 0}
+		v4 := Vec4{1, y, 0, 0}
+		angles := []Float{v2.Angle(v2.Scale(-1)), v3.Angle(v3.Scale(-1)), v4.Angle(v4.Scale(-1))}
+		for i, angle := range angles {
+			if !ApproxTo(angle, Deg2Rad(180), Tiny) {
+				t.Errorf("Vec%d angle from %v to its opposite = %v, want pi", i+2, v2, angle)
+			}
 		}
 	}
 }

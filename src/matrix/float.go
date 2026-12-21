@@ -11,6 +11,17 @@ import "math"
 const Tiny = 0.0001
 const Roughly = 0.001
 
+// Avoid rounding equal lengths twice at a half turn, and clamp any remaining
+// roundoff to the domain of acos.
+func vectorAngle[T tNumber](dot, lengthSquaredA, lengthSquaredB T) T {
+	lengthProduct := float64(lengthSquaredA)
+	if lengthSquaredA != lengthSquaredB {
+		lengthProduct = math.Sqrt(float64(lengthSquaredA)) * math.Sqrt(float64(lengthSquaredB))
+	}
+	cosine := float64(dot) / lengthProduct
+	return T(math.Acos(max(-1, min(1, cosine))))
+}
+
 func Acos[T tNumber](x T) T {
 	return T(math.Acos(float64(x)))
 }

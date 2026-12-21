@@ -452,16 +452,11 @@ func TestQuaternionMultiplyNotCommutative(t *testing.T) {
 // ---- MultiplyAssign ----
 
 func TestQuaternionMultiplyAssign(t *testing.T) {
-	// MultiplyAssign modifies in-place and has a read-after-write effect,
-	// so it doesn't exactly match Multiply. Test it independently.
-	// Test with identity to verify it preserves the quaternion
 	q := quatForTest()
 	orig := q
 	q.MultiplyAssign(QuaternionIdentity())
-	// For identity multiplication, even with read-after-write, W stays the same
-	// because the result uses the new W multiplied by 1 (identity W) minus zeros
-	if !approxEqual(q.Z(), orig.Z()) {
-		t.Errorf("MultiplyAssign with identity should preserve Z, got %f vs %f", q.Z(), orig.Z())
+	if q != orig {
+		t.Errorf("multiplication by identity gave %v, want %v", q, orig)
 	}
 }
 
@@ -620,47 +615,45 @@ func TestQuaternionIsZeroFalse(t *testing.T) {
 // ---- Rotate ----
 
 func TestQuaternionRotateIdentity(t *testing.T) {
-	// Note: The Rotate method uses a non-standard formula that doesn't
-	// correctly handle identity quaternions. For identity (w=1, x=y=z=0),
-	// it returns 2*v instead of v. This is a known engine behavior.
-	q := QuaternionIdentity()
 	v := Vec3{3, 4, 5}
-	result := q.Rotate(v)
-	// The engine's Rotate formula gives 2*v for identity
-	if !Vec3Approx(result, v.Scale(2)) {
-		t.Errorf("Expected %v for identity Rotate, got (%f, %f, %f)", v.Scale(2), result.X(), result.Y(), result.Z())
+	if got := QuaternionIdentity().Rotate(v); got != v {
+		t.Errorf("identity rotated %v to %v", v, got)
 	}
 }
 
 func TestQuaternionRotate90Degrees(t *testing.T) {
-	// 90 degree rotation around Z axis
-	// QuaternionAxisAngle uses radians
-	q := QuaternionAxisAngle(Vec3Backward(), Float(math.Pi/2))
-	v := Vec3{1, 0, 0}
-	result := q.Rotate(v)
-	// The Rotate method's formula differs from MultiplyVec3,
-	// so we just verify it produces a valid result (length preserved approximately)
-	// For a proper rotation, length should be preserved
-	if result.Length() < 0.5 || result.Length() > 2.0 {
-		t.Errorf("Rotate should produce reasonable result, got (%f, %f, %f)", result.X(), result.Y(), result.Z())
+	q := QuaternionAxisAngle(Vec3Backward(), math.Pi/2)
+	if got := q.Rotate(Vec3Right()); !Vec3Approx(got, Vec3Up()) {
+		t.Errorf("positive Z quarter turn sent +X to %v, want +Y", got)
 	}
 }
 
-func TestQuaternionRotateConsistency(t *testing.T) {
-	// Rotate and MultiplyVec3 use different formulas in the engine.
-	// They may not produce identical results, and Rotate doesn't preserve
-	// length perfectly. Just verify they produce non-zero, reasonable results.
-	q := QuaternionAxisAngle(Vec3Up(), Float(math.Pi/4))
-	v := Vec3{1, 0, 0}
-	rRotate := q.Rotate(v)
-	rMultiplyVec3 := q.MultiplyVec3(v)
-	// Both should produce non-zero vectors with finite values
-	if rRotate.IsZero() || rMultiplyVec3.IsZero() {
-		t.Errorf("Rotation should not produce zero vectors")
+func TestQuaternionMultiplyAssignRotation(t *testing.T) {
+	a := QuaternionFromEuler(Vec3{30, -45, 10})
+	b := QuaternionFromEuler(Vec3{-10, 20, 5})
+	want := a.Multiply(b)
+	a.MultiplyAssign(b)
+	if !QuaternionApprox(a, want) {
+		t.Errorf("in-place product = %v, want %v", a, want)
 	}
-	// Verify neither produces NaN
-	if rRotate.IsNaN() || rMultiplyVec3.IsNaN() {
-		t.Errorf("Rotation should not produce NaN vectors")
+}
+
+func TestQuaternionLerpOppositeSigns(t *testing.T) {
+	q := QuaternionFromEuler(Vec3{-30, 15, 45})
+	got := QuaternionLerp(q, q.scale(-1), 0.5)
+	if !QuaternionApprox(got, q) {
+		t.Errorf("interpolating equivalent rotations gave %v, want %v", got, q)
+	}
+}
+
+func TestQuatAngleBetweenObliqueOpposites(t *testing.T) {
+	for _, a := range []Vec3{{1, 1, 0}, {1, -1, 1}, {-2, 3, 4}} {
+		for _, b := range []Vec3{a.Negative(), a.Scale(-2).Add(Vec3{0, 0, 0.0002})} {
+			got := QuatAngleBetween(a, b).MultiplyVec3(a.Normal())
+			if !Vec3ApproxTo(got, b.Normal(), 1e-5) {
+				t.Errorf("rotating %v toward %v gave %v, want %v", a, b, got, b.Normal())
+			}
+		}
 	}
 }
 

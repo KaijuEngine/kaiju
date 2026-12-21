@@ -172,6 +172,10 @@ func (q *Quaternion) Normalize() {
 }
 
 func QuaternionLerp(from, to Quaternion, factor Float) Quaternion {
+	// q and -q represent the same rotation. Interpolate on the same hemisphere.
+	if quaternionDot(from, to) < 0 {
+		to = to.scale(-1)
+	}
 	var r Quaternion
 	t := 1.0 - factor
 	r[Qx] = t*from.X() + factor*to.X()
@@ -261,10 +265,7 @@ func (q Quaternion) Multiply(rhs Quaternion) Quaternion {
 }
 
 func (q *Quaternion) MultiplyAssign(rhs Quaternion) {
-	q[Qw] = q.W()*rhs.W() - q.X()*rhs.X() - q.Y()*rhs.Y() - q.Z()*rhs.Z()
-	q[Qx] = q.W()*rhs.X() + q.X()*rhs.W() + q.Y()*rhs.Z() - q.Z()*rhs.Y()
-	q[Qy] = q.W()*rhs.Y() - q.X()*rhs.Z() + q.Y()*rhs.W() + q.Z()*rhs.X()
-	q[Qz] = q.W()*rhs.Z() + q.X()*rhs.Y() - q.Y()*rhs.X() + q.Z()*rhs.W()
+	*q = q.Multiply(rhs)
 }
 
 func (q Quaternion) MultiplyVec3(rhs Vec3) Vec3 {
@@ -295,22 +296,26 @@ func (q *Quaternion) AddAssign(rhs Quaternion) {
 	q[Qz] = q.Z() + rhs.Z()
 }
 
+// QuatAngleBetween returns the shortest rotation between two nonzero directions.
 func QuatAngleBetween(lhs, rhs Vec3) Quaternion {
-	// It is important that the inputs are of equal length when
-	// calculating the half-way vector.
-	kCosTheta := Vec3Dot(lhs, rhs)
-	k := Sqrt(Pow(lhs.Length(), 2) * Pow(rhs.Length(), 2))
-	// TODO:  Approx here
-	if kCosTheta/k == -1.0 {
-		// 180 degree rotation around any orthogonal vector
-		o := lhs.Orthogonal()
-		oNorm := o.Normal()
-		return Quaternion{0, oNorm.X(), oNorm.Y(), oNorm.Z()}
+	dot := lhs.Dot(rhs)
+	cross := lhs.Cross(rhs)
+	if dot < 0 {
+		// Near a half turn, cancellation in the cross product can tilt
+		// the axis toward lhs. Remove that component before normalizing.
+		cross.SubtractAssign(lhs.Scale(cross.Dot(lhs) / lhs.LengthSquared()))
 	}
-	c := Vec3Cross(lhs, rhs)
-	q := Quaternion{kCosTheta + k, c.X(), c.Y(), c.Z()}
-	q.Normalize()
-	return q
+	sin := cross.Length()
+	if sin == 0 {
+		if dot < 0 {
+			axis := lhs.Orthogonal().Normal()
+			return Quaternion{0, axis.X(), axis.Y(), axis.Z()}
+		}
+		return QuaternionIdentity()
+	}
+	// atan2 retains the small deviation from a half turn when the cosine
+	// rounds to -1 and adding the length product to dot would cancel.
+	return QuaternionAxisAngle(cross.Shrink(sin), Atan2(sin, dot))
 }
 
 // QuaternionLookAt rotates local +Z toward to - from. The direction must
@@ -337,7 +342,5 @@ func (q Quaternion) IsZero() bool {
 
 // Rotate transforms a vector by this quaternion.
 func (q Quaternion) Rotate(v Vec3) Vec3 {
-	uv := Vec3{q.Y()*v.Z() - q.Z()*v.Y(), q.Z()*v.X() - q.X()*v.Z(), q.X()*v.Y() - q.Y()*v.X()}
-	uuv := Vec3{q.Y()*uv.Z() - q.Z()*uv.Y(), q.Z()*uv.X() - q.X()*uv.Z(), q.X()*uv.Y() - q.Y()*uv.X()}
-	return v.Scale(2.0).Add(uv.Scale(q.W()).Add(uuv))
+	return q.MultiplyVec3(v)
 }

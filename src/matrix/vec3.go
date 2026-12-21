@@ -291,10 +291,10 @@ func (v Vec3T[T]) String() string {
 }
 
 func (v Vec3T[T]) Angle(other Vec3T[T]) T {
-	if v.Equals(other) {
+	if v == other {
 		return 0
 	}
-	return Acos(Vec3Dot(v, other) / (v.Length() * other.Length()))
+	return vectorAngle(v.Dot(other), v.LengthSquared(), other.LengthSquared())
 }
 
 // SignedAngle returns the signed angle (in radians) from v to other around the
@@ -303,7 +303,7 @@ func (v Vec3T[T]) Angle(other Vec3T[T]) T {
 // is zero-length or they are equal. For best precision, normalize v, other, and
 // axis before calling if they aren't already.
 func (v Vec3T[T]) SignedAngle(other Vec3T[T], axis Vec3T[T]) T {
-	if v.Equals(other) {
+	if v == other {
 		return 0
 	}
 	lenV := v.Length()

@@ -231,7 +231,7 @@ func (v Vec4T[T]) String() string {
 }
 
 func (v Vec4T[T]) Angle(other Vec4T[T]) T {
-	return Acos(Vec4Dot(v, other) / (v.Length() * other.Length()))
+	return vectorAngle(Vec4Dot(v, other), Vec4Dot(v, v), Vec4Dot(other, other))
 }
 
 func (v Vec4T[T]) Equals(other Vec4T[T]) bool {
