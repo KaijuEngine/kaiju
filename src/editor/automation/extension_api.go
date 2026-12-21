@@ -81,6 +81,23 @@ func extensionClasses() map[string][]luaField {
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
 	classes := map[string][]luaField{
+		"KaijuMotionCanvas":   {field("width", "integer"), field("height", "integer"), opt("background", "string|KaijuMotionGradient"), field("shapes", "KaijuMotionShape[]")},
+		"KaijuMotionGradient": {opt("linear", "string[]"), opt("radial", "string[]")},
+		"KaijuMotionShadow":   {field("color", "string"), field("blur", "number"), opt("x", "number"), opt("y", "number")},
+		"KaijuMotionGlyph":    {field("index", "integer"), opt("offset", "number[]"), opt("rotation", "number"), opt("scale", "number[]"), opt("opacity", "number")},
+		"KaijuMotionText":     {field("text", "string"), field("size", "number"), opt("font", "string"), opt("bold", "boolean"), opt("align", "'left'|'center'|'right'"), opt("tracking", "number"), opt("glyphs", "KaijuMotionGlyph[]")},
+		"KaijuMotionSample":   {field("commands", "table[]"), field("t", "number")},
+		"KaijuMotionShape": {
+			field("type", "'rect'|'ellipse'|'circle'|'arc'|'line'|'path'|'image'|'text'|'group'"),
+			opt("x", "number"), opt("y", "number"), opt("width", "number"), opt("height", "number"), opt("radius", "number"),
+			opt("x2", "number"), opt("y2", "number"), opt("rx", "number"), opt("ry", "number"), opt("start", "number"), opt("sweep", "number"),
+			opt("commands", "table[]"), opt("trim", "number[]"), opt("roundCaps", "boolean"), opt("roundJoins", "boolean"),
+			opt("fill", "string|KaijuMotionGradient"), opt("stroke", "string|KaijuMotionGradient"), opt("strokeWidth", "number"),
+			opt("shadow", "KaijuMotionShadow"), opt("glow", "KaijuMotionShadow"), opt("blend", "'normal'|'additive'|'multiply'"),
+			opt("text", "string"), opt("size", "number"), opt("font", "string"), opt("bold", "boolean"), opt("align", "'left'|'center'|'right'"), opt("tracking", "number"), opt("glyphs", "KaijuMotionGlyph[]"),
+			opt("key", "string"), opt("uv", "number[]"), opt("opacity", "number"), opt("rotation", "number"), opt("pivot", "number[]"), opt("scale", "number[]"),
+			opt("clip", "number[]"), opt("order", "integer"), opt("children", "KaijuMotionShape[]"),
+		},
 		"KaijuDisplayOptions":      {opt("viewDistance", "number"), opt("grid", "KaijuViewportGrid"), opt("markers", "KaijuViewportMarkers"), opt("environment", "KaijuViewportEnvironment"), opt("helpers", "boolean")},
 		"KaijuViewportMarkers":     {opt("enabled", "boolean"), opt("size", "number"), opt("occlusion", "'ghost'|'visible'|'occluded'"), opt("lights", "boolean"), opt("cameras", "boolean"), opt("effects", "boolean"), opt("audio", "boolean")},
 		"KaijuViewportGrid":        {opt("visible", "boolean"), opt("contrast", "'auto'|'light'|'dark'|'custom'"), opt("color", "number[]"), opt("opacity", "number"), opt("scale", "'adaptive'|'fixed'|'snap'"), opt("spacing", "number"), opt("majorDivisions", "integer"), opt("thickness", "number"), opt("axes", "boolean"), opt("axisOpacity", "number")},
@@ -208,6 +225,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuPlaytestJob", "table", false
 		case "sdk.search":
 			options, result, optional = "KaijuSDKSearch", "table", false
+		case "motion.draw":
+			options, result, optional = "KaijuMotionCanvas", "table", false
+		case "motion.measure":
+			options, result, optional = "KaijuMotionText", "table", false
+		case "motion.path":
+			options, result, optional = "KaijuMotionSample", "table", false
+		case "motion.inspect":
+			return []luaFunction{fn("kaiju.motion.inspect", "table")}
 		case "sdk.describe":
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":

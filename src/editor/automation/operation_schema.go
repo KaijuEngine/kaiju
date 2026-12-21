@@ -41,6 +41,18 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "motion.draw":
+		d.Example = `return kaiju.motion.draw{width=640,height=360,shapes={{type="circle",radius=40,x=320,y=180}}}`
+		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string")}
+	case "motion.inspect":
+		d.Example = "return kaiju.motion.inspect()"
+		d.ResultFields = []luaField{field("ready", "boolean"), opt("drawing", "KaijuMotionCanvas")}
+	case "motion.path":
+		d.Example = `return kaiju.motion.path{commands={{"M",0,0},{"L",30,40}},t=.5}`
+		d.ResultFields = []luaField{field("length", "number"), field("point", "number[]"), field("tangent", "number[]")}
+	case "motion.measure":
+		d.Example = `return kaiju.motion.measure{text="Hello",size=24}`
+		d.ResultFields = []luaField{field("width", "number"), field("height", "number")}
 	case "sdk.search":
 		d.Example = `return kaiju.sdk.search{query="dynamic mesh",limit=5}`
 		d.Defaults = session.Args{"limit": 10}

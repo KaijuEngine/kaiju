@@ -1,5 +1,8 @@
 # Runtime drawing
 
+For layered screen graphics, see [Motion](motion.md). It adds logical
+resolution, Bézier paths, gradients, groups, text layout and MCP capture.
+
 Use `host.WorldDraw(y)` to place a colored shape at height **y**. A
 `matrix.Vec2{x, z}` is a point on that horizontal plane. The transparent
 world pass tests scene depth, so give ground markers a small lift. For an

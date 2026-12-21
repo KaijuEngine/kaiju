@@ -256,7 +256,7 @@ func (b *batch) documentCall(name string, a Args) (any, error) {
 		return nil, errors.New("save permission required")
 	}
 	// Project reads and effect edits don't need to clone the Stage.
-	if strings.HasPrefix(name, "sdk.") {
+	if strings.HasPrefix(name, "sdk.") || strings.HasPrefix(name, "motion.") {
 		return m.run(b, name, a)
 	}
 	if strings.HasPrefix(name, "vfx.") {

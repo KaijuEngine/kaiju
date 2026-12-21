@@ -102,7 +102,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk")
+	caps = append(caps, "render.regression", "sdk", "motion")
+	for _, m := range motionMethods {
+		register(m)
+	}
 	for _, m := range documentMethods {
 		register(m)
 	}
@@ -182,6 +185,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " Target motion captures the private motion.draw canvas at optional width and height, up to 4096 per axis."
 				s.Operations[i].Usage += " Target animation renders a sampled .kanim preview at time in seconds using owner (Stage entity), optional path or id and isolated=true to show only its hierarchy. Use times and columns for a contact sheet or against for paired frames. Named variations prefer private, then shared. Use shared=true or false to force a scope and againstShared to override it for the candidate."
 				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
@@ -191,6 +195,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "motion" {
+				return w.captureMotion(ctx, a)
+			}
 			if a["target"] == "navigation" && !w.live {
 				return w.captureNavigation(ctx, a)
 			}
@@ -217,6 +224,7 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	motionPreview     *motionPreview
 	overlay           navpreview.State
 	navigation        navlab.Simulation
 	sdkCache          sdkdoc.Cache
@@ -235,6 +243,7 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
+	motionDraft *motionPreview
 	navDraft *navlab.Simulation
 	sdk      *sdkdoc.Index
 	material materialDraft
@@ -436,6 +445,9 @@ func (b *batch) Commit() error {
 	}
 	if b.navDraft != nil {
 		b.navigation = *b.navDraft
+	}
+	if b.motionDraft != nil {
+		b.motionPreview = b.motionDraft
 	}
 	return nil
 }
