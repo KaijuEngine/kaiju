@@ -265,3 +265,16 @@ func TestAttachRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestCaptureTimeItems(t *testing.T) {
+	for _, tool := range tools {
+		if tool.Name == "capture" {
+			p := tool.InputSchema.Properties["times"]
+			if p.Type != "array" || p.Items == nil || p.Items.Type != "number" {
+				t.Fatal("times must describe numeric samples", p)
+			}
+			return
+		}
+	}
+	t.Fatal("capture missing")
+}

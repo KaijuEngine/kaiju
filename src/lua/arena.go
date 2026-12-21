@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"os"
 	"runtime/debug"
+	syncatomic "sync/atomic"
 	"unsafe"
 )
 
@@ -94,9 +95,43 @@ type arenaChunk struct {
 	offset int // next free byte offset within base
 }
 
+// ArenaCache retains at most one cleared chunk for a series of short-lived
+// states. Only backing bytes are reused, never Lua objects or allocator state.
+// Concurrent users always have independent storage and budgets.
+type ArenaCache struct {
+	spare syncatomic.Pointer[arenaChunk]
+}
+
+// NewLimitedArena borrows backing memory only after the budget permits
+// allocating the first chunk. Use Close on this cache to return it.
+func (cache *ArenaCache) NewLimitedArena(bytes uintptr, poll func()) *Arena {
+	a := NewLimitedArena(bytes, poll)
+	a.cache = cache
+	return a
+}
+
+// Close runs normal state teardown before clearing all previously allocated
+// bytes, including holes and free-list pointers. A failed close never recycles.
+func (cache *ArenaCache) Close(L *State) {
+	a, _ := G(L).Ud.(*Arena)
+	L.Close()
+	if a != nil && a.cache == cache && len(a.chunks) != 0 {
+		c := a.chunks[0]
+		if len(c.base) == ArenaChunkSize {
+			// Detach the backing storage and stale free lists. Preserve the
+			// budget error for callers checking Exhausted after teardown.
+			*a = Arena{exhausted: a.exhausted}
+			clear(c.base[:c.offset])
+			c.offset = 0
+			cache.spare.CompareAndSwap(nil, c)
+		}
+	}
+}
+
 // Arena is the stable memory pool backing a Lua state.
 type Arena struct {
 	chunks []*arenaChunk
+	cache  *ArenaCache
 	// Optional per-VM budgets used by embedded scripts. The Go-side arena
 	// roots the callback and its captures for the lifetime of the state.
 	limit, reserved uintptr
@@ -334,7 +369,13 @@ func (a *Arena) addChunk() *arenaChunk {
 	if !a.reserve(ArenaChunkSize) {
 		return nil
 	}
-	c := &arenaChunk{base: make([]byte, ArenaChunkSize)}
+	var c *arenaChunk
+	if a.cache != nil && len(a.chunks) == 0 {
+		c = a.cache.spare.Swap(nil)
+	}
+	if c == nil {
+		c = &arenaChunk{base: make([]byte, ArenaChunkSize)}
+	}
 	a.chunks = append(a.chunks, c)
 	return c
 }

@@ -41,6 +41,15 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "motion.list":
+		d.Example = "return kaiju.motion.list()"
+		d.ResultFields = []luaField{field("items", "table[]"), field("total", "integer")}
+	case "motion.probe":
+		d.Example = "return kaiju.motion.probe{name='Intro.mp4'}"
+		d.ResultFields = []luaField{field("name", "string"), field("path", "string"), field("codec", "string"), field("width", "integer"), field("height", "integer"), field("fps", "number"), field("frames", "integer"), field("duration", "number"), field("bytes", "integer")}
+	case "motion.status", "motion.cancel":
+		d.Example = "return kaiju." + op.Name + "{jobId='...'}"
+		d.ResultFields = []luaField{field("jobId", "string"), field("path", "string"), field("state", "string"), field("completed", "integer"), field("frames", "integer"), opt("error", "string")}
 	case "motion.open":
 		d.Example = `return kaiju.motion.open{name="Intro"}`
 		d.ResultFields = []luaField{revision, field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}

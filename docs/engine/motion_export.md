@@ -79,3 +79,8 @@ A sequence or video accepts 1–36,000 frames at 1–240 fps and at most
 2³³ output pixels in total. Split longer jobs at frame boundaries.
 The exporter streams one raster at a time. Use a context with a deadline
 to bound the run, including FFmpeg.
+
+`WriteWithProgress` accepts a function that receives the number of PNGs
+written or video frames sent to FFmpeg. Wait for a successful return before
+consuming the result. See [background jobs](motion_automation.md#monitor-an-export)
+and [reviewing encoded frames](motion_review.md) for MCP sessions.

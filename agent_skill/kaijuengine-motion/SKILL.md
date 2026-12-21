@@ -20,7 +20,7 @@ export includes just the canvas. Capture the running renderer for a composite.
 ## Compose and check
 
 With MCP inspect `{"query":"session"}` first. Check the project and the
-capabilities `motion`, `motion.animation` and `motion.production`. Search
+capabilities `motion`, `motion.animation`, `motion.production`, `motion.jobs` and `motion.review`. Search
 `help` for the needed operation. Send Lua through `execute`. For example:
 
 ```lua
@@ -50,6 +50,12 @@ Inspect the actual output at transitions, maximum text extents and the final
 visible frame. Compare a full-size capture at a single `time` for small labels,
 alpha and clipping. Omit the background to preserve transparency in PNGs.
 
+Use numeric seconds in `times`. An explicit time in sample, capture,
+validation or export is absolute, even beyond the clip duration. For a
+clamped pose seek first, then capture without a time. Inspect animated
+`trimStart` and `trimEnd` and request `m.sample{time=t,glyphs=true}` for
+logical glyph bounds before clipping.
+
 ## Revise and deliver
 
 - Read `m.inspect().drawing` before revising a composition. Use `m.set`
@@ -64,6 +70,15 @@ alpha and clipping. Omit the background to preserve transparency in PNGs.
   samples 0 through 59/30 seconds. Omit the extension for numbered PNGs.
   A still uses `m.export{name="Pose.png",time=1}`. Check the returned
   `action.path` under the project and verify the encoded frames and timing.
+- For a long export set `async=true` in a persistent session. Poll
+  `motion.status` using `params.jobId` from `action.jobId` until the job succeeds, fails or is cancelled.
+  Read `completed`, `frames` and `error`. Keep the connection open and use
+  `m.cancel{jobId=id}` to cancel. One job can run per session.
+- Find saved compositions and outputs with `m.list()`. Probe encoded frames
+  with `m.probe{name="Intro.mp4"}`. Review the file with
+  `{"target":"motion_review","name":"Intro.mp4","times":[0,0.5,1,1.9],"columns":2,"width":1280,"height":720}`.
+  Times start at zero in the exported video. The last valid frame starts at
+  `(frames-1)/fps`. These checks require FFprobe and FFmpeg.
 
 In the checkout see the [drawing guide](../../docs/engine/motion.md),
 [automation guide](../../docs/engine/motion_automation.md) and

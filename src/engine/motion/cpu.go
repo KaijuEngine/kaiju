@@ -64,9 +64,18 @@ func rasterRows(ctx context.Context, dst *image.RGBA, tris []triangle, workers i
 	work.Store(maxRasterWork)
 	render := func(i int) error {
 		start, end := i*height/workers, (i+1)*height/workers
+		lo, hi := matrix.Float(start), matrix.Float(end)
 		for j := range tris {
 			if err := ctx.Err(); err != nil {
 				return err
+			}
+			// Dense strokes mostly live in a single stripe. Reject empty
+			// stripes before setting up fixed-point edges. The first and
+			// last workers still check vertices outside the image bounds.
+			v := &tris[j].v
+			if start > 0 && v[0].pos[1] < lo && v[1].pos[1] < lo && v[2].pos[1] < lo ||
+				end < height && v[0].pos[1] >= hi && v[1].pos[1] >= hi && v[2].pos[1] >= hi {
+				continue
 			}
 			if err := rasterTriangle(ctx, dst, &tris[j], start, end, &work); err != nil {
 				return err
@@ -156,6 +165,15 @@ func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, start, en
 			glyphRange = max(1, .5*(p.half[0]/(matrix.Float(r.Dx())*max(fw[0], 1e-6))+p.half[1]/(matrix.Float(r.Dy())*max(fw[1], 1e-6))))
 		}
 	}
+	// A rounded box's signed distance changes by at most the length
+	// of the local displacement. Beyond the radius and both derivative
+	// steps, filled pixels are guaranteed full coverage, even under shear.
+	fillRect := p.kind == iRect && p.stroke == 0 && p.blur == 0
+	var interior matrix.Vec2
+	if fillRect {
+		margin := p.radius + max(1e-6, dx.Length()+dy.Length())
+		interior = p.half.Subtract(matrix.Vec2{margin, margin})
+	}
 	for y := y0; y < y1; y++ {
 		if y%16 == 0 {
 			if err := ctx.Err(); err != nil {
@@ -170,9 +188,16 @@ func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, start, en
 				continue
 			}
 			u, v := matrix.Float(w1)*inv, matrix.Float(w2)*inv
-			uv := v0.uv.Add(du.Scale(u)).Add(dv.Scale(v))
-			grad := v0.grad.Add(gu.Scale(u)).Add(gv.Scale(v))
+			uv := matrix.Vec2{v0.uv[0] + du[0]*u + dv[0]*v, v0.uv[1] + du[1]*u + dv[1]*v}
+			grad := matrix.Vec2{v0.grad[0] + gu[0]*u + gv[0]*v, v0.grad[1] + gu[1]*u + gv[1]*v}
 			coverage := v0.coverage + u*(v1.coverage-v0.coverage) + v*(v2.coverage-v0.coverage)
+			offset := y*dst.Stride + x*4
+			if p.kind == iMesh || fillRect && matrix.Abs(uv[0]) <= interior[0] && matrix.Abs(uv[1]) <= interior[1] {
+				src := paintColor(p, grad)
+				src[3] *= float32(coverage)
+				over(dst.Pix[offset:offset+4], src, p.blend)
+				continue
+			}
 			// dFdx/dFdy compare adjacent fragments in a 2x2 quad. Odd
 			// pixels use the preceding neighbor for distance derivatives.
 			sx, sy := dx, dy
@@ -184,7 +209,6 @@ func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, start, en
 			}
 			src := shade(p, uv, grad, sx, sy, glyphRange)
 			src[3] *= float32(coverage)
-			offset := y*dst.Stride + x*4
 			over(dst.Pix[offset:offset+4], src, p.blend)
 		}
 	}
@@ -204,9 +228,7 @@ func shapeDistance(p *ink, uv matrix.Vec2) matrix.Float {
 	return (matrix.Vec2{max(q[0], 0), max(q[1], 0)}).Length() + min(max(q[0], q[1]), 0) - p.radius
 }
 
-// Keep the distance fields, gradients and MSDF coverage in step with
-// renderer/src/motion.frag. dx and dy are one screen pixel in local units.
-func shade(p *ink, uv, grad, dx, dy matrix.Vec2, glyphRange matrix.Float) matrix.Color {
+func paintColor(p *ink, grad matrix.Vec2) matrix.Color {
 	c := p.a
 	if p.gradient != 0 {
 		t := grad[0]
@@ -215,6 +237,13 @@ func shade(p *ink, uv, grad, dx, dy matrix.Vec2, glyphRange matrix.Float) matrix
 		}
 		c = mixRGBA(c, p.b, float32(matrix.Clamp(t, 0, 1)))
 	}
+	return c
+}
+
+// Keep the distance fields, gradients and MSDF coverage in step with
+// renderer/src/motion.frag. dx and dy are one screen pixel in local units.
+func shade(p *ink, uv, grad, dx, dy matrix.Vec2, glyphRange matrix.Float) matrix.Color {
+	c := paintColor(p, grad)
 	switch p.kind {
 	case iRect, iEllipse:
 		d := shapeDistance(p, uv)
@@ -283,6 +312,13 @@ func bilinear(img image.Image, uv matrix.Vec2) matrix.Color {
 func over(dst []byte, c matrix.Color, mode Blend) {
 	alpha := min(1, max(0, c[3]))
 	if alpha == 0 {
+		return
+	}
+	if alpha == 1 && mode == Normal {
+		for i := range 3 {
+			dst[i] = byte(min(255, max(0, c[i]*255+.5)))
+		}
+		dst[3] = 255
 		return
 	}
 	for i := range 3 {

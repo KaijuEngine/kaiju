@@ -23,7 +23,7 @@ func (d *diagnostics) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-func (o Options) video(ctx context.Context, c *motion.Canvas, file *os.File, ext string) error {
+func (o Options) video(ctx context.Context, c *motion.Canvas, file *os.File, ext string, progress func(int)) error {
 	exe := os.Getenv("KAIJU_FFMPEG")
 	if exe == "" {
 		exe = "ffmpeg"
@@ -35,10 +35,10 @@ func (o Options) video(ctx context.Context, c *motion.Canvas, file *os.File, ext
 		return errors.Join(ctx.Err(), fmt.Errorf("motion export: check FFmpeg (set KAIJU_FFMPEG or PATH): %w", err))
 	}
 	_, outputs, _ := strings.Cut(protocols.String(), "Output:")
-	return o.encode(ctx, c, file, ext, exe, slices.Contains(strings.Fields(outputs), "fd"))
+	return o.encode(ctx, c, file, ext, exe, slices.Contains(strings.Fields(outputs), "fd"), progress)
 }
 
-func (o Options) encode(ctx context.Context, c *motion.Canvas, file *os.File, ext, exe string, seekable bool) error {
+func (o Options) encode(ctx context.Context, c *motion.Canvas, file *os.File, ext, exe string, seekable bool, progress func(int)) error {
 	args := []string{"-hide_banner", "-loglevel", "error", "-nostdin",
 		"-f", "rawvideo", "-pixel_format", "rgba", "-video_size", fmt.Sprintf("%dx%d", o.Width, o.Height),
 		"-framerate", strconv.Itoa(o.FPS), "-i", "pipe:0", "-an", "-pix_fmt", "yuv420p"}
@@ -85,6 +85,7 @@ func (o Options) encode(ctx context.Context, c *motion.Canvas, file *os.File, ex
 		if _, err = in.Write(img.Pix); err != nil {
 			break
 		}
+		progress(i + 1)
 	}
 	err = errors.Join(err, in.Close(), cmd.Wait())
 	if ctx.Err() != nil {

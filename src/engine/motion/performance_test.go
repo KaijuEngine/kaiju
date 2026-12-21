@@ -183,3 +183,80 @@ func BenchmarkAnimatedGrid4096(b *testing.B) {
 		frame++
 	}
 }
+
+// Match the long gradient polylines of a procedural canvas without including
+// the scripting VM or rasterization. Moving paths invalidate the packed batches.
+func BenchmarkDenseStrokes(b *testing.B) {
+	c := New(1280, 720)
+	for j := range 26 {
+		p := new(Path)
+		for i := range 241 {
+			a := matrix.Deg2Rad(matrix.Float(i) * 1.5)
+			r := matrix.Float(175+j*2) + 60*matrix.Cos(a*3)
+			p.LineTo(620+r*matrix.Cos(2*a), 350+r*matrix.Sin(2*a))
+		}
+		c.Path(p).StrokePaint(Linear("#FB6623", "#ABCDEF"), 1.5).RoundCaps()
+	}
+	if err := c.compile(nil, 1280, 720); err != nil {
+		b.Fatal(err)
+	}
+	batches := make([]gpuBatch, (len(c.tris)+batchTriangles-1)/batchTriangles)
+	for i := range batches {
+		batches[i].vertices = make([]rendering.Vertex, 3*batchTriangles)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, s := range c.root.children {
+			s.x = 1 - s.x
+		}
+		if err := c.compile(nil, 1280, 720); err != nil {
+			b.Fatal(err)
+		}
+		for i := range batches {
+			batches[i].write(c.tris[i*batchTriangles : min(len(c.tris), (i+1)*batchTriangles)])
+		}
+	}
+	b.ReportMetric(float64(len(c.tris)), "triangles/frame")
+}
+
+// A snug clip forces per-triangle clipping for the same fully visible path.
+// Compare the complete triangle stream so gradients, coverage, winding and
+// translucent painter order remain identical for the two submission paths.
+func TestStrokeSpanMatchesClipped(t *testing.T) {
+	p := new(Path).MoveTo(0, 10).LineTo(10, 10).LineTo(20, 11).LineTo(22, 19).LineTo(15, 30).LineTo(0, 10).Close()
+	p.MoveTo(0, 13).LineTo(5, 8).LineTo(13, 8).LineTo(30, 10)
+	for _, width := range []matrix.Float{.5, 1, 1.6, 3} {
+		c := New(160, 160)
+		s := c.Path(p).StrokePaint(Radial("#99663388", "#3344BB55"), width).RoundCaps().RoundJoins().At(105, 50).Rotate(21).Scale(-1, 1)
+		if err := c.compile(nil, 160, 160); err != nil {
+			t.Fatal(err)
+		}
+		before := append([]triangle(nil), c.tris...)
+		s.Clip(-4, 4, 38, 30)
+		if err := c.compile(nil, 160, 160); err != nil {
+			t.Fatal(err)
+		}
+		if len(c.tris) != len(before) || len(c.tris) == 0 {
+			t.Fatalf("width %v emitted %d triangles before and %d after", width, len(before), len(c.tris))
+		}
+		for i := range before {
+			if before[i] != c.tris[i] {
+				t.Fatalf("width %v triangle %d changed", width, i)
+			}
+		}
+	}
+}
+
+func TestStrokeJoinTolerance(t *testing.T) {
+	triangles := func(step, width matrix.Float) int {
+		p := new(Path).MoveTo(0, 0).LineTo(step, 0).LineTo(2*step, step*.1)
+		n := 0
+		p.StrokeMesh(width, 1, false, false, func(_, _, _ PathVertex) { n++ })
+		return n
+	}
+	// Two spans of six triangles and two caps of two triangles. The
+	// bevel adds three triangles when the corner cannot be shared.
+	if triangles(10, 2) != 16 || triangles(.01, 2) != 19 || triangles(100, 32) != 19 {
+		t.Fatal("unexpected smooth, short, or thick segment join")
+	}
+}

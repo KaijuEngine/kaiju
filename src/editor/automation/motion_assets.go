@@ -12,11 +12,10 @@ import (
 	"kaijuengine.com/editor/authoring/motiondoc"
 	"kaijuengine.com/editor/editor_embedded_content"
 	pfs "kaijuengine.com/editor/project/project_file_system"
-	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/textures"
 )
 
-// A capture owns this read-only view. Never pass an arbitrary key through to
+// Each canvas owns its read-only view. Never pass an arbitrary key through to
 // EditorContent, whose general-purpose API also accepts workstation paths.
 type motionMedia struct {
 	editor_embedded_content.EditorContent
@@ -24,8 +23,10 @@ type motionMedia struct {
 	pixelsLeft int
 }
 
-func motionAssets(doc *Document) (assets.Database, func(string) bool) {
-	m := &motionMedia{doc: doc, pixelsLeft: 16 << 20}
+const motionPixelBudget = 16 << 20
+
+func motionAssets(doc *Document) (*motionMedia, func(string) bool) {
+	m := &motionMedia{doc: doc, pixelsLeft: motionPixelBudget}
 	return m, m.imageKey
 }
 

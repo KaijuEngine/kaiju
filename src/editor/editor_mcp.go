@@ -29,12 +29,13 @@ import (
 )
 
 type editorMCP struct {
-	tools  session.Toolbox
-	server *http.Server
-	config editor_settings.MCPSettings
-	cancel context.CancelFunc
-	local  mcp.Handler
-	unlock func()
+	tools    session.Toolbox
+	server   *http.Server
+	config   editor_settings.MCPSettings
+	cancel   context.CancelFunc
+	local    mcp.Handler
+	shutdown func()
+	unlock   func()
 }
 
 func (ed *Editor) initializeMCP() {
@@ -56,6 +57,10 @@ func (state *editorMCP) stop() {
 	if state.server != nil {
 		state.server.Close()
 		state.server = nil
+	}
+	if state.shutdown != nil {
+		state.shutdown()
+		state.shutdown = nil
 	}
 	state.local = nil
 }
@@ -91,7 +96,8 @@ func (ed *Editor) updateMCP() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	state.cancel = cancel
-	state.local = ed.automationSession().Handler()
+	s := ed.automationSession()
+	state.shutdown, state.local = s.Shutdown, s.Handler()
 	srv, err := session.Listen(ctx, int(cfg.Port), cfg.APIKey, state.local)
 	if err != nil {
 		cancel()
@@ -134,7 +140,8 @@ func (ed *Editor) RunAutomationScript(script string, done func(any, error)) func
 		ed.initializeMCP()
 	}
 	if ed.mcpServer.local == nil {
-		ed.mcpServer.local = ed.automationSession().Handler()
+		s := ed.automationSession()
+		ed.mcpServer.shutdown, ed.mcpServer.local = s.Shutdown, s.Handler()
 	}
 	h := ed.mcpServer.local
 	ctx, cancel := context.WithCancel(context.Background())

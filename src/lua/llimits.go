@@ -52,14 +52,16 @@ var LuaTestAsserts = false
 
 func lua_assert(c bool) {
 	if LuaTestAsserts && !c {
-		// include the failing site for diagnostics
-		pc, file, line, ok := runtime.Caller(1)
-		_ = pc
-		if ok {
-			panic(fmt.Sprintf("lua_assert failed at %s:%d", file, line))
-		}
-		panic("lua_assert failed")
+		assertFailed()
 	}
+}
+
+// Keep diagnostics out of the interpreter's inline assertion checks.
+func assertFailed() {
+	if _, file, line, ok := runtime.Caller(2); ok {
+		panic(fmt.Sprintf("lua_assert failed at %s:%d", file, line))
+	}
+	panic("lua_assert failed")
 }
 
 // check_exp evaluates e, asserting c.
@@ -76,12 +78,12 @@ func l_likely(x bool) bool   { return x }
 func l_unlikely(x bool) bool { return x }
 
 // Cast helpers (casts are macros in C; functions here keep arithmetic safe).
-func castInt(i int64) int          { return int(i) }
-func castUint(i uint64) uint32     { return uint32(i) }
-func castByte(i int) lu_byte       { return lu_byte(i) }
-func castNumber(f float64) Number  { return Number(f) }
-func castInteger(i int64) Integer  { return Integer(i) }
-func castSizet(i uint64) uint64    { return uint64(i) }
+func castInt(i int64) int           { return int(i) }
+func castUint(i uint64) uint32      { return uint32(i) }
+func castByte(i int) lu_byte        { return lu_byte(i) }
+func castNumber(f float64) Number   { return Number(f) }
+func castInteger(i int64) Integer   { return Integer(i) }
+func castSizet(i uint64) uint64     { return uint64(i) }
 func castLuaS2U(i Integer) Unsigned { return Unsigned(i) }
 func castLuaU2S(i Unsigned) Integer { return Integer(i) }
 func castInst(i uint64) Instruction { return Instruction(i) }

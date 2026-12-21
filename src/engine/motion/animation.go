@@ -207,6 +207,7 @@ func (c *Canvas) Snapshot() map[string]any {
 		case iMesh:
 			if s.path != nil {
 				v["pathLength"] = s.path.Length()
+				v["trimStart"], v["trimEnd"] = s.path.trimRange()
 			}
 		case iText:
 			v["text"], v["size"], v["tracking"] = s.text.value, s.text.size, s.text.tracking
@@ -222,4 +223,45 @@ func (c *Canvas) Snapshot() map[string]any {
 		result[s.id] = v
 	}
 	return result
+}
+
+// SnapshotWithGlyphs includes each named text shape's glyph quads as
+// axis-aligned logical canvas bounds before clipping. Call on a sampled
+// canvas with CPU assets. Opacity includes parent and per-glyph animation.
+func (c *Canvas) SnapshotWithGlyphs() (map[string]any, error) {
+	result := c.Snapshot()
+	var visit func(*Shape, basis, matrix.Float) error
+	visit = func(s *Shape, parent basis, alpha matrix.Float) error {
+		m := parent.local(s)
+		alpha *= s.opacity
+		if s.kind == iText && s.id != "" {
+			local := *s
+			local.x, local.y = 0, 0
+			quads, err := c.media.layout(nil, &local)
+			if err != nil {
+				return err
+			}
+			glyphs := make([]map[string]any, len(quads))
+			for i, q := range quads {
+				lo := m.point(q.pos[0])
+				hi := lo
+				for _, corner := range q.pos[1:] {
+					p := m.point(corner)
+					for axis := range 2 {
+						lo[axis] = min(lo[axis], p[axis])
+						hi[axis] = max(hi[axis], p[axis])
+					}
+				}
+				glyphs[i] = map[string]any{"x": lo[0], "y": lo[1], "width": hi[0] - lo[0], "height": hi[1] - lo[1], "opacity": alpha * q.opacity}
+			}
+			result[s.id].(map[string]any)["glyphs"] = glyphs
+		}
+		for _, child := range s.children {
+			if err := visit(child, m, alpha); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return result, visit(&c.root, basis{x: matrix.Vec2{1, 0}, y: matrix.Vec2{0, 1}}, 1)
 }

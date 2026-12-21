@@ -95,11 +95,13 @@ func extensionClasses() map[string][]luaField {
 		"KaijuMotionKey":        {field("time", "number"), field("value", "number|string|table"), opt("ease", "string")},
 		"KaijuMotionParameters": {field("parameters", "table<string, number>")},
 		"KaijuMotionSeek":       {field("time", "number")},
-		"KaijuMotionFrame":      {opt("time", "number")},
+		"KaijuMotionFrame":      {opt("time", "number"), opt("glyphs", "boolean")},
 		"KaijuMotionOpen":       {field("name", "string")},
 		"KaijuMotionSave":       {field("name", "string"), opt("revision", "string")},
 		"KaijuMotionValidate":   {opt("times", "number[]"), opt("width", "integer"), opt("height", "integer")},
-		"KaijuMotionExport":     {field("name", "string"), opt("width", "integer"), opt("height", "integer"), opt("time", "number"), opt("fps", "integer"), opt("frames", "integer")},
+		"KaijuMotionList":       {opt("offset", "integer"), opt("limit", "integer")},
+		"KaijuMotionJob":        {field("jobId", "string")},
+		"KaijuMotionExport":     {field("name", "string"), opt("async", "boolean"), opt("width", "integer"), opt("height", "integer"), opt("time", "number"), opt("fps", "integer"), opt("frames", "integer")},
 		"KaijuMotionPlay":       {opt("speed", "number"), opt("loop", "boolean"), opt("pingPong", "boolean")},
 		"KaijuMotionGradient":   {opt("linear", "string[]"), opt("radial", "string[]")},
 		"KaijuMotionShadow":     {field("color", "string"), field("blur", "number"), opt("x", "number"), opt("y", "number")},
@@ -246,7 +248,11 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSearch", "table", false
 		case "motion.draw":
 			options, result, optional = "KaijuMotionCanvas", "table", false
-		case "motion.open":
+		case "motion.list":
+			options, result, optional = "KaijuMotionList", "table", true
+		case "motion.status", "motion.cancel":
+			options, result, optional = "KaijuMotionJob", "table", false
+		case "motion.open", "motion.probe":
 			options, result, optional = "KaijuMotionOpen", "table", false
 		case "motion.save":
 			options, result, optional = "KaijuMotionSave", "table", false

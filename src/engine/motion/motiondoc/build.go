@@ -231,8 +231,8 @@ func (o *object) geometry(s *motion.Shape, kind string) {
 
 func (b *builder) path(o *object, p *motion.Path) *motion.Path {
 	if p == nil {
-		p = new(motion.Path)
 		commands := o.list("commands", maxPoints-b.commands)
+		p = motion.NewPath(len(commands))
 		b.commands += len(commands)
 		arities := map[string]int{"M": 2, "L": 2, "Q": 4, "C": 6, "Z": 0}
 		for i, v := range commands {
@@ -283,7 +283,9 @@ func (b *builder) path(o *object, p *motion.Path) *motion.Path {
 		if t[0] > t[1] {
 			o.fail("trim start exceeds end")
 		}
-		p = p.Trim(t[0], t[1])
+		if t[0] != 0 || t[1] != 1 {
+			p = p.Trim(t[0], t[1])
+		}
 	}
 	return p
 }

@@ -26,6 +26,8 @@ type Batch interface {
 	Commit() error
 }
 type Session struct {
+	// Shutdown cancels pending background work and waits for cleanup, if supplied.
+	Shutdown func()
 	// Metadata snapshots project identity on demand, inside the request gate.
 	// Only direct session inspection can request host filesystem paths.
 	Metadata     func(ctx context.Context, includePaths bool) (Args, error)

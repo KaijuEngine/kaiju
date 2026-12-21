@@ -44,16 +44,14 @@ func (i *gpuInstance) UIPaintPlacement() rendering.UIPaintPlacement { return i.p
 
 // Keep this packing in sync with motion.vert. The standard mesh attributes
 // carry per-primitive data so unlike shapes and gradients can share a batch.
-func packVertex(v vertex, p *ink) rendering.Vertex {
-	return rendering.Vertex{
-		Position:     matrix.Vec3{v.pos[0], v.pos[1], v.coverage},
-		Normal:       matrix.Vec3{matrix.Float(p.kind), matrix.Float(p.gradient), matrix.Float(p.blend)},
-		Tangent:      matrix.Vec4{matrix.Float(p.b[0]), matrix.Float(p.b[1]), matrix.Float(p.b[2]), matrix.Float(p.b[3])},
-		UV0:          v.uv,
-		Color:        p.a,
-		JointWeights: matrix.Vec4{p.half[0], p.half[1], p.radius, p.stroke},
-		MorphTarget:  matrix.Vec3{v.grad[0], v.grad[1], p.blur},
-	}
+func packVertex(dst *rendering.Vertex, v vertex, p *ink) {
+	dst.Position = matrix.Vec3{v.pos[0], v.pos[1], v.coverage}
+	dst.Normal = matrix.Vec3{matrix.Float(p.kind), matrix.Float(p.gradient), matrix.Float(p.blend)}
+	dst.Tangent = matrix.Vec4{matrix.Float(p.b[0]), matrix.Float(p.b[1]), matrix.Float(p.b[2]), matrix.Float(p.b[3])}
+	dst.UV0 = v.uv
+	dst.Color = p.a
+	dst.JointWeights = matrix.Vec4{p.half[0], p.half[1], p.radius, p.stroke}
+	dst.MorphTarget = matrix.Vec3{v.grad[0], v.grad[1], p.blur}
 }
 
 func batchLength(tris []triangle) int {
@@ -72,13 +70,16 @@ func (b *gpuBatch) write(tris []triangle) bool {
 	dirty := n != b.used
 	for j := range tris {
 		t := &tris[j]
-		for k, v := range t.v {
-			at := j*3 + k
-			next := packVertex(v, &t.ink)
-			// A dirty batch already needs a full upload.
-			if dirty || b.vertices[at] != next {
-				b.vertices[at] = next
-				dirty = true
+		for k := range t.v {
+			dst := &b.vertices[j*3+k]
+			if dirty {
+				packVertex(dst, t.v[k], &t.ink)
+			} else {
+				var next rendering.Vertex
+				packVertex(&next, t.v[k], &t.ink)
+				if *dst != next {
+					*dst, dirty = next, true
+				}
 			}
 		}
 	}

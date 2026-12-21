@@ -16,15 +16,23 @@ const (
 // same segments, so a marker and a stroke reveal agree even on tight curves.
 // The zero value is ready for use. Finish construction before sharing a path.
 type Path struct {
-	points    []pathPoint
-	start     int
-	truncated bool
+	points             []pathPoint
+	start              int
+	truncated          bool
+	trimmed            bool
+	trimStart, trimEnd matrix.Float
 }
 
 type pathPoint struct {
 	at          matrix.Vec2
 	distance    matrix.Float
 	move, close bool
+}
+
+// NewPath reserves room for the expected number of flattened vertices.
+// The capacity hint never changes the path's vertex limit.
+func NewPath(capacity int) *Path {
+	return &Path{points: make([]pathPoint, 0, min(pathLimit, max(0, capacity)))}
 }
 
 // Len counts flattened vertices, including moves and closing endpoints.
@@ -181,9 +189,27 @@ func (p *Path) TangentAt(t matrix.Float) matrix.Vec2 {
 	return dir
 }
 
+// Retain the composed interval for inspection when a reveal animates
+// a path that already has an authored trim.
+func (p *Path) trimRange() (matrix.Float, matrix.Float) {
+	if p.trimmed {
+		return p.trimStart, p.trimEnd
+	}
+	return 0, 1
+}
+
 // Trim returns an independent path between two length fractions. An empty
 // or backwards interval draws nothing. Whole contours retain their closure.
 func (p *Path) Trim(from, to matrix.Float) *Path {
+	out := p.trim(from, to)
+	lo, hi := p.trimRange()
+	out.trimmed = true
+	out.trimStart = lo + (hi-lo)*matrix.Clamp(from, 0, 1)
+	out.trimEnd = lo + (hi-lo)*matrix.Clamp(to, 0, 1)
+	return out
+}
+
+func (p *Path) trim(from, to matrix.Float) *Path {
 	start, end := max(0, from)*p.Length(), min(1, to)*p.Length()
 	if !(end > start) {
 		return &Path{}
@@ -191,7 +217,9 @@ func (p *Path) Trim(from, to matrix.Float) *Path {
 	if start == 0 && end == p.Length() {
 		return &Path{points: slices.Clone(p.points), start: p.start, truncated: p.truncated}
 	}
-	out := &Path{}
+	first := sort.Search(p.Len(), func(i int) bool { return p.points[i].distance > start })
+	last := sort.Search(p.Len(), func(i int) bool { return p.points[i].distance >= end })
+	out := NewPath(last - first + 2)
 	var contourStart matrix.Float
 	for i, b := range p.points {
 		if b.move {

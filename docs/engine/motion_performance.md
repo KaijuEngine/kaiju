@@ -29,19 +29,26 @@ From `src`, run the following commands in PowerShell.
 ```powershell
 $env:CGO_ENABLED = "0"
 go test -count=2 -cpu 1,4,24 ./engine/motion
-go test -run '^$' -bench 'AnimatedGrid|PreviewAt|PreviewInto|GPUPack' -benchmem -benchtime=2s ./engine/motion
+go test -run '^$' -bench . -benchmem -benchtime=1s -count=3 ./engine/motion/...
 ```
 
 Example run on Windows amd64, Ryzen 9 7900X, Go 1.27, 24 logical CPUs.
-Each row measures the indicated step after warm-up. GPU submission,
+Each row shows the median of three runs after warm-up. GPU submission,
 encoding and disk writes are outside the measurements.
 
 | Work per iteration | Time | Allocated bytes |
 | --- | ---: | ---: |
-| Sample and compile 4,096 animated circles | 1.87 ms | 0 |
-| Pack a changing 2,048-triangle GPU batch | 126 µs | 0 |
-| Render a 1280 × 720 chart with `PreviewAt` | 17.7 ms | 3,693,562 |
-| Render the same chart with `PreviewInto` | 16.8 ms | 4,815 |
+| Sample and compile 4,096 animated circles | 1.28 ms | 0 |
+| Pack a changing 2,048-triangle GPU batch | 56.5 us | 0 |
+| Compile and pack 6,240 moving stroke segments | 3.79 ms | 0 |
+| Render a 1280 x 720 chart with `PreviewAt` | 6.81 ms | 3,690,136 |
+| Render the same chart with `PreviewInto` | 6.68 ms | 3,520 |
+
+The [procedural benchmarks](../../src/engine/motion/motiondoc/script_test.go)
+time absolute sampling and Lua shape conversion separately. The wireframe
+example took 5.99 ms and allocated about 1.12 MB per sample. The automation
+runner retains at most one cleared 16 MiB backing chunk between scripts.
+Each script still starts with an isolated Lua state and fresh resource limits.
 
 The [benchmarks and stress tests](../../src/engine/motion/performance_test.go)
 exercise a gradient chart, staggered bars, a curve reveal and a glowing

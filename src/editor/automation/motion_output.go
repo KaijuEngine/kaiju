@@ -41,9 +41,7 @@ func (p *motionPreview) validate(ctx context.Context, a Args) (Args, error) {
 	if len(opts.Times) < 1 || len(opts.Times) > 16 {
 		return nil, errors.New("motion.validate requires 1..16 sample times")
 	}
-	db, _ := motionAssets(p.doc)
-	p.canvas.SetAssets(db)
-	defer p.canvas.SetAssets(nil)
+	p.refreshMedia()
 	dst := image.NewRGBA(image.Rect(0, 0, opts.Width, opts.Height))
 	var frames []Args
 	valid := true
@@ -106,7 +104,8 @@ func (p *motionPreview) queueOutput(b *batch, op string, a Args) (Args, error) {
 		}
 	} else {
 		var opts struct {
-			Name string
+			Name  string
+			Async bool
 			motionexport.Options
 		}
 		opts.Width, opts.Height = p.outputSize()
@@ -117,11 +116,21 @@ func (p *motionPreview) queueOutput(b *batch, op string, a Args) (Args, error) {
 			return nil, err
 		}
 		path = authoring.MotionDir + "/" + opts.Name
+		if opts.Async {
+			if o, ok := b.a.(*Offline); ok && o.OneShot {
+				return nil, errors.New("async export requires a persistent MCP session")
+			}
+			b.publish = func() (any, error) {
+				if err := check(); err != nil {
+					return nil, err
+				}
+				return b.jobs.start(b.ctx, b.a, p, opts.Name, opts.Options)
+			}
+			return Args{"path": path}, nil
+		}
 		b.longCommit = opts.Frames > 1
 		write = func(root *os.Root) (Args, error) {
-			db, _ := motionAssets(p.doc)
-			p.canvas.SetAssets(db)
-			defer p.canvas.SetAssets(nil)
+			p.refreshMedia()
 			result, err := motionexport.WriteWithCommit(b.ctx, p.canvas, root, opts.Name, opts.Options, commit)
 			if err != nil {
 				return nil, err

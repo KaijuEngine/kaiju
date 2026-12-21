@@ -75,6 +75,15 @@ func Write(ctx context.Context, c *motion.Canvas, root *os.Root, name string, op
 // commit, cancellation or render error removes the new files. Callers must
 // authorize the initial write before calling this function.
 func WriteWithCommit(ctx context.Context, c *motion.Canvas, root *os.Root, name string, opts Options, beforeCommit func() error) (Result, error) {
+	return WriteWithProgress(ctx, c, root, name, opts, nil, beforeCommit)
+}
+
+// WriteWithProgress reports completed PNG files or frames supplied to FFmpeg.
+// Only successful return guarantees a finalized and committed output.
+func WriteWithProgress(ctx context.Context, c *motion.Canvas, root *os.Root, name string, opts Options, progress func(int), beforeCommit func() error) (Result, error) {
+	if progress == nil {
+		progress = func(int) {}
+	}
 	if err := Validate(name, opts); err != nil {
 		return Result{}, err
 	}
@@ -97,10 +106,10 @@ func WriteWithCommit(ctx context.Context, c *motion.Canvas, root *os.Root, name 
 		}
 		dir, err = root.OpenRoot(name)
 		if err == nil {
-			written, err = opts.writePNGs(ctx, c, dir, "")
+			written, err = opts.writePNGs(ctx, c, dir, "", progress)
 		}
 	} else if ext == ".png" {
-		written, err = opts.writePNGs(ctx, c, root, name)
+		written, err = opts.writePNGs(ctx, c, root, name, progress)
 		if written == 0 {
 			return Result{}, err
 		}
@@ -109,7 +118,7 @@ func WriteWithCommit(ctx context.Context, c *motion.Canvas, root *os.Root, name 
 		if e != nil {
 			return Result{}, e
 		}
-		err = errors.Join(opts.video(ctx, c, file, ext), file.Close())
+		err = errors.Join(opts.video(ctx, c, file, ext, progress), file.Close())
 	}
 	if err == nil {
 		err = ctx.Err()
@@ -155,7 +164,7 @@ type pngBuffer struct{ buf *png.EncoderBuffer }
 func (b *pngBuffer) Get() *png.EncoderBuffer    { return b.buf }
 func (b *pngBuffer) Put(buf *png.EncoderBuffer) { b.buf = buf }
 
-func (o Options) writePNGs(ctx context.Context, c *motion.Canvas, root *os.Root, still string) (int, error) {
+func (o Options) writePNGs(ctx context.Context, c *motion.Canvas, root *os.Root, still string, progress func(int)) (int, error) {
 	enc := png.Encoder{BufferPool: &pngBuffer{}}
 	img := image.NewRGBA(image.Rect(0, 0, o.Width, o.Height))
 	for i := range o.Frames {
@@ -175,6 +184,7 @@ func (o Options) writePNGs(ctx context.Context, c *motion.Canvas, root *os.Root,
 		if err = errors.Join(err, file.Close()); err != nil {
 			return i + 1, fmt.Errorf("motion PNG frame %d at %gs: %w", i, t, err)
 		}
+		progress(i + 1)
 	}
 	return o.Frames, nil
 }

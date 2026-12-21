@@ -162,7 +162,7 @@ func TestFFmpeg(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := errors.Join(o.encode(t.Context(), c, f, ext, "ffmpeg", false), f.Close()); err != nil {
+				if err := errors.Join(o.encode(t.Context(), c, f, ext, "ffmpeg", false, func(int) {}), f.Close()); err != nil {
 					t.Fatal(err)
 				}
 			} else if _, err := Write(t.Context(), c, root, name, o); err != nil {

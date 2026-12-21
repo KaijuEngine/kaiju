@@ -46,7 +46,7 @@ finally { Remove-Item Env:KAIJU_MOTION_VIDEO }
 
 See [production through MCP](motion_automation.md) for saving, validation
 and export, [Go export](motion_export.md) for PNG sequences and FFmpeg,
-and [performance](motion_performance.md) for buffer reuse and benchmarks.
+[encoded video review](motion_review.md) and [performance](motion_performance.md) for buffer reuse and benchmarks.
 
 ## Draw from Go
 
@@ -338,7 +338,8 @@ kaiju.render.capture{target="motion"}
   session clock. Read or capture to evaluate the current frame. There is
   no background render loop. `motion.pause()` freezes playback.
   `motion.seek{time=1}` pauses at an exact time. `motion.sample{time=1}`
-  and MCP capture with `{"target":"motion","time":1}` leave playback intact.
+  and MCP capture with `{"target":"motion","time":1}` evaluate absolute seconds
+  even past the clip duration and leave playback intact.
 - `motion.inspect()` gives the playback state and original `drawing`
   including the script and tracks. Resubmit the drawing with `motion.draw`
   to start again. The document stores playback defaults, while the current

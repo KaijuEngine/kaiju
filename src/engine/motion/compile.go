@@ -13,7 +13,12 @@ import (
 // nonuniform scales and rotations, including reflected clip rectangles.
 type basis struct{ origin, x, y matrix.Vec2 }
 
-func (m basis) point(p matrix.Vec2) matrix.Vec2  { return m.origin.Add(m.vector(p)) }
+func (m basis) point(p matrix.Vec2) matrix.Vec2 {
+	return matrix.Vec2{
+		m.origin[0] + (m.x[0]*p[0] + m.y[0]*p[1]),
+		m.origin[1] + (m.x[1]*p[0] + m.y[1]*p[1]),
+	}
+}
 func (m basis) vector(p matrix.Vec2) matrix.Vec2 { return m.x.Scale(p[0]).Add(m.y.Scale(p[1])) }
 func (m basis) local(s *Shape) basis {
 	if s.rotation == 0 && s.pivot == (matrix.Vec2{}) {
@@ -165,7 +170,7 @@ func (s *Shape) ink(p Paint, opacity matrix.Float) ink {
 	b[3] *= float32(opacity)
 	return ink{kind: s.kind, gradient: p.kind, a: a, b: b, blend: s.blend}
 }
-func (p ink) vertex(m basis, at, uv, lo, hi matrix.Vec2, coverage matrix.Float) vertex {
+func (p *ink) vertex(m basis, at, uv, lo, hi matrix.Vec2, coverage matrix.Float) vertex {
 	v := vertex{pos: m.point(at), uv: uv, coverage: coverage}
 	if p.gradient != 0 {
 		for i := range 2 {
@@ -179,6 +184,21 @@ func (p ink) vertex(m basis, at, uv, lo, hi matrix.Vec2, coverage matrix.Float) 
 	}
 	return v
 }
+
+// A convex clip contains the entire transformed path if all four
+// corners of its padded local bounding box are inside every plane.
+func (f *frame) contains(m basis, lo, hi matrix.Vec2, pad matrix.Float) bool {
+	for _, v := range mediaCorners(matrix.Vec4{lo[0] - pad, lo[1] - pad, hi[0] + pad, hi[1] + pad}) {
+		at := vertex{pos: m.point(v)}
+		for _, pl := range f.planes {
+			if !(pl.distance(at) >= 0) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (f *frame) geometry(s *Shape, m basis, opacity matrix.Float, paint Paint, width, blur matrix.Float) {
 	p := s.ink(paint, opacity)
 	pixel := 1 / min(m.x.Length(), m.y.Length())
@@ -195,7 +215,28 @@ func (f *frame) geometry(s *Shape, m basis, opacity matrix.Float, paint Paint, w
 		if blur > pixel/2 {
 			f.pathGlow(s.path, m, p, width, blur)
 		} else if width > 0 {
-			s.path.StrokeMesh(width, pixel, s.roundCaps, s.roundJoins, emit)
+			// The stroke can extend beyond its path bounds by up to
+			// sqrt(32) outer radii at a miter (see pathMiter).
+			if s.path.Len() > 4 && f.contains(m, lo, hi, 6*max(pixel, (width+pixel)/2)) {
+				// Each edge is shared by several triangles. Transform its
+				// four vertices just once and keep the same painter order.
+				s.path.strokeMesh(width, pixel, s.roundCaps, s.roundJoins, func(a, b, c PathVertex) {
+					f.emit(p, convert(a), convert(b), convert(c))
+				}, func(a, b strokeSection) {
+					al, ar, bl, br := convert(a.left), convert(a.right), convert(b.left), convert(b.right)
+					if width > pixel {
+						f.emit(p, al, bl, br)
+						f.emit(p, br, ar, al)
+					}
+					la, ra, lb, rb := convert(a.edgeL), convert(a.edgeR), convert(b.edgeL), convert(b.edgeR)
+					f.emit(p, la, lb, bl)
+					f.emit(p, bl, al, la)
+					f.emit(p, ar, br, rb)
+					f.emit(p, rb, ra, ar)
+				})
+			} else {
+				s.path.StrokeMesh(width, pixel, s.roundCaps, s.roundJoins, emit)
+			}
 		}
 		return
 	}
@@ -346,6 +387,9 @@ func (f *frame) triangle(p ink, a, b, c vertex) {
 	f.emit(p, a, b, c)
 }
 func (f *frame) emit(p ink, a, b, c vertex) {
+	if f.err != nil {
+		return
+	}
 	if len(f.canvas.tris) >= maxRasterTriangles {
 		f.err = errors.New("motion: triangle budget exceeded")
 		return

@@ -61,9 +61,17 @@ duration and track count. This checks the selected frames only.
 Use `motion.sample{time=1}` to inspect named objects. Request a PNG through
 the `capture` tool with `{"target":"motion","time":1}`, or a contact sheet
 with `{"target":"motion","times":[0,0.5,1,1.5],"columns":2,"width":1280,"height":720}`.
-Sheet dimensions apply to the whole image. Capture uses the player’s
-clamped time. Validation and export evaluate absolute seconds directly.
-None of these operations moves the playhead.
+Sheet dimensions apply to the whole image. Use JSON numbers in `times`.
+Explicit times in `motion.sample`, capture, validation and export are
+absolute seconds. They can extend beyond the duration. Loop and ping-pong
+affect playback only. Omitting the time in sample or capture uses the current
+playhead. Only `motion.seek` changes the playhead to a clamped time.
+
+Sampled paths report `trimStart` and `trimEnd` as fractions of the original
+path, including any authored trim. Use `motion.sample{time=1,glyphs=true}`
+for the `glyphs` array on each named text shape. Each entry contains `x`, `y`,
+`width`, `height` and `opacity`. Bounds include group and glyph transforms
+in logical canvas units before clipping. Review a capture for visible ink.
 
 ## Export
 
@@ -90,10 +98,33 @@ scaled down to fit 4096 pixels per edge. Video needs even dimensions and
 FFmpeg on PATH or in `KAIJU_FFMPEG`. Transparency composites over black
 in video. See [Go export](motion_export.md) for budgets and format details.
 
-Multi-frame export runs synchronously on the session worker for up to
+By default multi-frame export runs synchronously on the session worker for up to
 30 minutes, subject to the client’s own timeout. The editor can continue
 rendering. Wait for `action.path`, `action.width`, `action.height`,
 `action.frames`, `action.fps` and `action.time` before consuming the output.
 In-progress files can be visible. A failed or cancelled export attempts to
 remove only the newly created output. A script error before commit writes
 nothing. Keep the session connected until the result arrives.
+
+## Monitor an export
+
+In a persistent MCP session with `motion.jobs`, set `async=true` in the
+export options. The committed reply contains `action.jobId`. The worker
+owns a separate canvas compiled from the submitted drawing. Project images
+remain asset references. Keep the session open and avoid changing those
+assets or switching projects while it renders.
+
+Inspect `motion.status` with `params.jobId` from a later request. Read
+`completed` and `frames` for progress. A completed frame has been written
+to a PNG or sent to the video encoder. Wait for `state="succeeded"` before
+consuming the file. The other states are `running`, `cancelling`,
+`finalizing`, `cancelled` and `failed`. Check `error` for diagnostics.
+
+Use `kaiju.motion.cancel{jobId=id}` last in a separate script to cancel
+while running. Cancellation needs save permission. Closing the session
+cancels active jobs and waits for cleanup. A finalizing job has already
+passed its commit check. Each session runs one export job at a time, keeps
+the last 32 job records and limits each worker to 30 minutes.
+
+With `motion.review`, [discover outputs and review the encoded video](motion_review.md)
+using `motion.list`, `motion.probe` and the `motion_review` capture target.
