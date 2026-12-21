@@ -120,9 +120,10 @@ func (m *Mat4) Zero() {
 }
 
 func (m Mat4) Mat4ProjToVulkan() Mat4 {
-	res := m
-	res[x1y1] *= -1.0
-	return res
+	for row := range 4 {
+		m[row*4+1] *= -1
+	}
+	return m
 }
 
 func (m Mat4) At(rowIndex, colIndex int) Float {
@@ -138,14 +139,7 @@ func (m Mat4) ColumnVector(col int) Vec4 {
 }
 
 func (m Mat4) Mat4Project(pos Vec3, viewport Vec4) Vec3 {
-	pos4 := Vec4{pos.X(), pos.Y(), pos.Z(), 1.0}
-	pos4 = Mat4MultiplyVec4(m, pos4)
-	z := pos4.Z()
-	pos4.Shrink(pos4.W())
-	pos4.Scale(0.5)
-	pos4.Add(Vec4{0.5, 0.5, 0.5, 0.5})
-	return Vec3{pos4.X()*viewport.Z() + viewport.X(),
-		pos4.Y()*viewport.W() + viewport.Y(), z}
+	return clipToScreen(Mat4MultiplyVec4(m, pos.AsVec4()), viewport)
 }
 
 func Mat4ToScreenSpace(pos Vec3, view, projection Mat4, viewport Vec4) (Vec3, bool) {
@@ -153,24 +147,28 @@ func Mat4ToScreenSpace(pos Vec3, view, projection Mat4, viewport Vec4) (Vec3, bo
 	if clip.W() <= 0.0001 {
 		return Vec3{}, false
 	}
+	return clipToScreen(clip, viewport), true
+}
+
+func clipToScreen(clip, viewport Vec4) Vec3 {
 	invW := 1.0 / clip.W()
 	ndcX := clip.X() * invW
 	ndcY := clip.Y() * invW
 	ndcZ := clip.Z() * invW
 	screenX := (ndcX+1.0)*0.5*viewport.Z() + viewport.X()
 	screenY := (ndcY+1.0)*0.5*viewport.W() + viewport.Y()
-	return Vec3{screenX, screenY, ndcZ}, true
+	return Vec3{screenX, screenY, ndcZ}
 }
 
 func (m Mat4) Mat4UnProject(p Vec3, invViewProj Mat4, viewport Vec4) Vec3 {
 	var v Vec4
 	v.SetX((p.X()-viewport.X())/viewport.Z()*2.0 - 1.0)
-	v.SetY(-(p.Y()-viewport.Y())/viewport.W()*2.0 + 1.0)
+	v.SetY((p.Y()-viewport.Y())/viewport.W()*2.0 - 1.0)
 	v.SetZ(p.Z())
 	v.SetW(1.0)
 	v = Mat4MultiplyVec4(invViewProj, v)
 	if v.W() != 0 {
-		v.Scale(1.0 / v.W())
+		v.ShrinkAssign(v.W())
 	}
 	return Vec3{v.X(), v.Y(), v.Z()}
 }
@@ -263,12 +261,11 @@ func (a *Mat4) MultiplyAssign(b Mat4) {
 func (m *Mat4) Orthographic(left, right, bottom, top, near, far Float) {
 	m.Zero()
 	m[x0y0] = 2.0 / (right - left)
-	// Vulkan inverts x1y1 (see mat4_projection_gl2vulkan)
-	//m[x1y1] = -2.0 / (top - bottom)
+	// Vulkan flips both the vertical scale and the offset.
 	m[x1y1] = mat4X1Y1(2.0 / (top - bottom))
 	m[x2y2] = -1.0 / (far - near)
 	m[x0y3] = -(right + left) / (right - left)
-	m[x1y3] = -(top + bottom) / (top - bottom)
+	m[x1y3] = mat4X1Y1(-(top + bottom) / (top - bottom))
 	m[x2y3] = -near / (far - near)
 	m[x3y3] = 1.0
 }
@@ -472,24 +469,8 @@ func (m Mat4) ToQuaternion() Quaternion {
 }
 
 func (m Mat4) Inverted() Mat4 {
-	res := Mat4{}
-	res[x0y0] = m[x0y0]
-	res[x1y0] = m[x0y1]
-	res[x2y0] = m[x0y2]
-	res[x3y0] = -(m[x3y0]*m[x0y0] + m[x3y1]*m[x0y1] + m[x3y2]*m[x0y2])
-	res[x0y1] = m[x1y0]
-	res[x1y1] = m[x1y1]
-	res[x2y1] = m[x1y2]
-	res[x3y1] = -(m[x3y0]*m[x1y0] + m[x3y1]*m[x1y1] + m[x3y2]*m[x1y2])
-	res[x0y2] = m[x2y0]
-	res[x1y2] = m[x2y1]
-	res[x2y2] = m[x2y2]
-	res[x3y2] = -(m[x3y0]*m[x2y0] + m[x3y1]*m[x2y1] + m[x3y2]*m[x2y2])
-	res[x0y3] = 0.0
-	res[x1y3] = 0.0
-	res[x2y3] = 0.0
-	res[x3y3] = 1.0
-	return res
+	m.Inverse()
+	return m
 }
 
 func (m Mat4) IsIdentity() bool {

@@ -608,8 +608,8 @@ func TestInverseSingularity(t *testing.T) {
 }
 
 func TestInverseRoundTrip(t *testing.T) {
-	// Use a diagonal matrix for round-trip test (M * M^-1 should equal identity)
-	m := Mat3{2, 0, 0, 0, 3, 0, 0, 0, 5}
+	// Off-diagonal entries distinguish the inverse from its transpose.
+	m := Mat3{2, -1, 4, 0, 3, 2, 0, 0, -5}
 	inv := m.Inverted()
 	product := Mat3Multiply(m, inv)
 	if !Mat3ApproxTo(product, Mat3Identity(), Roughly) {

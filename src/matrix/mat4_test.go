@@ -692,14 +692,12 @@ func TestMat4InverseRoundTrip(t *testing.T) {
 }
 
 func TestMat4InvertedTranslation(t *testing.T) {
-	// Inverted() is an affine inverse that expects translation in the bottom row.
-	// For identity matrix, Inverted should return identity.
 	m := Mat4Identity()
-	inv := m.Inverted()
-
-	// Inverted of identity should be identity
-	if !Mat4Approx(inv, Mat4Identity()) {
-		t.Errorf("Inverted(identity) = %v, want identity", inv)
+	m.Scale(Vec3{-2, 3, 1})
+	m.Rotate(Vec3{10, 40, -30})
+	m.Translate(Vec3{2, -5, 1})
+	if got := Mat4Multiply(m, m.Inverted()); !Mat4ApproxTo(got, Mat4Identity(), Tiny) {
+		t.Errorf("matrix times its inverse = %v, want identity", got)
 	}
 }
 
@@ -760,11 +758,13 @@ func TestMat4ProjToVulkan(t *testing.T) {
 	}
 	vulkan := m.Mat4ProjToVulkan()
 
-	if vulkan[x1y1] != -6 {
-		t.Errorf("Mat4ProjToVulkan x1y1 = %v, want -6", vulkan[x1y1])
-	}
-	if vulkan[x0y0] != 1 || vulkan[x2y2] != 11 || vulkan[x3y3] != 16 {
-		t.Errorf("Mat4ProjToVulkan changed elements besides x1y1: %v", vulkan)
+	for i, want := range m {
+		if i%4 == 1 {
+			want = -want
+		}
+		if vulkan[i] != want {
+			t.Errorf("Mat4ProjToVulkan[%d] = %v, want %v", i, vulkan[i], want)
+		}
 	}
 }
 
@@ -773,19 +773,20 @@ func TestMat4ProjToVulkan(t *testing.T) {
 // -----------------------------------------------------------------------
 
 func TestMat4Project(t *testing.T) {
-	// Note: Mat4Project uses value receivers for Shrink/Scale/Add,
-	// so the intermediate transformations are lost. The engine has this quirk.
-	// With identity matrix and origin, pos4 stays as (0,0,0,1).
-	// result.X = 0 * viewport.Z + viewport.X = 0
-	// result.Y = 0 * viewport.W + viewport.Y = 0
-	proj := Mat4Identity()
-	viewport := Vec4{0, 0, 100, 100}
-
-	p := Vec3{0, 0, 0}
-	result := proj.Mat4Project(p, viewport)
-
-	if Abs(result.X()) > approxDelta || Abs(result.Y()) > approxDelta || Abs(result.Z()) > approxDelta {
-		t.Errorf("Mat4Project with identity/origin = (%v, %v, %v), want ~(0,0,0)", result.X(), result.Y(), result.Z())
+	viewport := Vec4{10, 20, 800, 600}
+	var proj Mat4
+	proj.Perspective(Deg2Rad(60), 4.0/3.0, 0.1, 100)
+	inv := proj
+	inv.Inverse()
+	for _, p := range []Vec3{{0, 0, -1}, {1, -1, -4}, {-2, 1, -5}} {
+		screen := proj.Mat4Project(p, viewport)
+		want, ok := Mat4ToScreenSpace(p, Mat4Identity(), proj, viewport)
+		if !ok || !Vec3Approx(screen, want) {
+			t.Errorf("projecting %v gave %v, want %v", p, screen, want)
+		}
+		if got := proj.Mat4UnProject(want, inv, viewport); !Vec3Approx(got, p) {
+			t.Errorf("unprojecting %v gave %v, want %v", want, got, p)
+		}
 	}
 }
 
@@ -936,6 +937,9 @@ func TestMat4MultiplyNonCommutative(t *testing.T) {
 func TestMat4OrthographicAsymmetric(t *testing.T) {
 	var m Mat4
 	m.Orthographic(0, 800, 0, 600, 1, 1000)
+	if got := m.TransformPoint(Vec3{400, 300, -1}); !Vec3Approx(got, Vec3Zero()) {
+		t.Errorf("orthographic center on the near plane mapped to %v, want origin", got)
+	}
 
 	if Abs(m[x0y0]-0.0025) > approxDelta {
 		t.Errorf("Orthographic asymmetric x0y0 = %v, want 0.0025", m[x0y0])

@@ -248,7 +248,7 @@ func (m *Mat3) Inverse() {
 		return
 	}
 	invDet := 1.0 / det
-	res := Mat3{
+	cofactors := Mat3{
 		(m[x1y1_3]*m[x2y2_3] - m[x1y2_3]*m[x2y1_3]) * invDet,
 		(m[x0y2_3]*m[x2y1_3] - m[x0y1_3]*m[x2y2_3]) * invDet,
 		(m[x0y1_3]*m[x1y2_3] - m[x0y2_3]*m[x1y1_3]) * invDet,
@@ -261,7 +261,7 @@ func (m *Mat3) Inverse() {
 		(m[x0y1_3]*m[x2y0_3] - m[x0y0_3]*m[x2y1_3]) * invDet,
 		(m[x0y0_3]*m[x1y1_3] - m[x0y1_3]*m[x1y0_3]) * invDet,
 	}
-	*m = res
+	*m = cofactors.Transpose()
 }
 
 func (m Mat3) Inverted() Mat3 {
