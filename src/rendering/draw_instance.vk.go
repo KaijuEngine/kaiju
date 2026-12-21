@@ -27,9 +27,12 @@ type ShaderBuffer struct {
 
 type ComputeShaderBuffer struct {
 	ShaderBuffer
-	Shader *Shader
-	sets   [maxFramesInFlight]gpu_types.DescriptorSet
-	pool   gpu_types.DescriptorPool
+	Shader     *Shader
+	sets       [maxFramesInFlight]gpu_types.DescriptorSet
+	pool       gpu_types.DescriptorPool
+	host       *computeHost
+	properties gpu_types.MemoryPropertyFlags
+	lastFrame  int
 }
 
 type InstanceDriverData struct {
@@ -66,6 +69,10 @@ func (ld *GPULogicalDevice) retireInstanceStream(state *DrawInstanceViewState) {
 }
 
 func (b *ComputeShaderBuffer) Initialize(device *GPUDevice, size uintptr, usage gpu_types.BufferUsageFlags, properties gpu_types.MemoryPropertyFlags) error {
+	if device.LogicalDevice.backend != nil {
+		return b.initFrameCompute(size)
+	}
+	b.size, b.properties = size, properties
 	var err error
 	for i := range b.buffers {
 		b.buffers[i], b.memories[i], err = device.CreateBuffer(size, usage, properties)
@@ -81,6 +88,9 @@ func (b *ComputeShaderBuffer) Initialize(device *GPUDevice, size uintptr, usage 
 }
 
 func (b *ComputeShaderBuffer) WriteDescriptors(device *GPUDevice) {
+	if device.LogicalDevice.backend != nil {
+		return // Direct3D binds its UAV when dispatching the captured job.
+	}
 	bufferInfo := vk.DescriptorBufferInfo{
 		Buffer: vk.Buffer(b.buffers[device.Painter.currentFrame].Handle),
 		Offset: 0,

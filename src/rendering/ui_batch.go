@@ -190,6 +190,18 @@ func containsUIBounds(outer, inner matrix.Vec4) bool {
 		inner[2] <= outer[2] && inner[3] <= outer[3])
 }
 
+// planUI applies the same ordering, scroll visibility and clip constraints
+// to every backend. Individual recorders translate runs into native draws.
+func (g *GPUDevice) planUI(draws []ShaderDraw, active []bool, view *RenderView, mask RenderLayerMask, width, height uint32) []uiDrawRun {
+	extent := vk.Extent2D{Width: width, Height: height}
+	pass := g.orderedUIPassFor(view)
+	if !pass.current(draws, active, view, mask, extent) || !pass.refreshBounds() {
+		pass.rebuild(draws, active, view, mask, extent)
+	}
+	pass.show(g.uiNodes)
+	return pass.runs
+}
+
 // current reports whether the runs were built from the orders the groups
 // hold now.
 func (p *orderedUIPass) current(draws []ShaderDraw, active []bool, view *RenderView, mask RenderLayerMask, extent vk.Extent2D) bool {

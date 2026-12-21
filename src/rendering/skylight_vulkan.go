@@ -135,6 +135,16 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 			sky.solve(g, frame, &stats)
 		}
 	}
+	slot.applySkylight(ubo, s)
+	v.mutex.Lock()
+	v.skyStats = stats
+	if t := g.timing.Load(); t != nil && t.active != nil {
+		t.active.sky = stats
+	}
+	v.mutex.Unlock()
+}
+
+func (slot *skySlot) applySkylight(ubo *GlobalShaderData, s lighting.Skylight) {
 	for level, grid := range slot.grids {
 		ubo.SkyGrids[level] = grid.Origin.AsVec4WithW(1 / matrix.Float(grid.Cell))
 	}
@@ -151,25 +161,43 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 	ubo.SkyTint = s.Color.Scale(matrix.Float(s.Intensity)).AsVec4WithW(matrix.Float(debug))
 	ubo.SceneIndirect[0] = matrix.Float(s.ScreenRadius)
 	ubo.SceneIndirect[1] = matrix.Float(s.ScreenStrength)
-	v.mutex.Lock()
-	v.skyStats = stats
-	if t := g.timing.Load(); t != nil && t.active != nil {
-		t.active.sky = stats
-	}
-	v.mutex.Unlock()
 }
 
 // Each in-flight slot owns a coherent field. On a changed grid dispatch just
 // the receiver prism below changed voxels. The other probes stay resident.
 func (s *skyGPU) solve(g *GPUDevice, frame int, stats *SkylightStats) {
 	f := &s.slots[frame]
-	n := s.world.config.Resolution
-	cells := n * n * n
 	words := unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), f.block.capacity/4)
+	groups := s.world.packSkyUpdate(f, words, stats)
+	if groups > 0 {
+		cmd, err := g.Painter.nextTargetBlitCommand(g)
+		if err != nil {
+			slog.Error("recording skylight", "error", err)
+			f.grids = [2]lighting.Grid{}
+			return
+		}
+		t := g.beginGPUTiming(cmd.buffer, "sky_visibility")
+		id := g.skyShader.RenderId
+		s.set = vk.DescriptorSet(s.sets[frame].Handle)
+		vk.CmdBindPipeline(cmd.buffer, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
+		vk.CmdBindDescriptorSets(cmd.buffer, vc.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &s.set, 0, nil)
+		vk.CmdDispatch(cmd.buffer, uint32(groups), 2, 1)
+		s.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
+		vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &s.barrier, 0, nil, 0, nil)
+		t.end()
+		cmd.End()
+		g.Painter.forceQueueCommand(*cmd, true)
+	}
+	f.revision = s.world.revision
+}
+
+func (s *skyCache) packSkyUpdate(f *skySlot, words []uint32, stats *SkylightStats) int {
+	n := s.config.Resolution
+	cells := n * n * n
 	words[0] = uint32(n)
 	groups := 0
 	for l := range 2 {
-		volume := &s.world.combined[l]
+		volume := &s.combined[l]
 		start := l * cells
 		mirror := f.density[start : start+cells]
 		dst := words[16+2*cells+start:]
@@ -219,23 +247,6 @@ func (s *skyGPU) solve(g *GPUDevice, frame int, stats *SkylightStats) {
 	}
 	if groups > 0 {
 		stats.UploadedBytes += 64
-		cmd, err := g.Painter.nextTargetBlitCommand(g)
-		if err != nil {
-			slog.Error("recording skylight", "error", err)
-			f.grids = [2]lighting.Grid{}
-			return
-		}
-		t := g.beginGPUTiming(cmd.buffer, "sky_visibility")
-		id := g.skyShader.RenderId
-		s.set = vk.DescriptorSet(s.sets[frame].Handle)
-		vk.CmdBindPipeline(cmd.buffer, vc.PipelineBindPointCompute, vk.Pipeline(id.computePipeline.Handle))
-		vk.CmdBindDescriptorSets(cmd.buffer, vc.PipelineBindPointCompute, vk.PipelineLayout(id.pipelineLayout.Handle), 0, 1, &s.set, 0, nil)
-		vk.CmdDispatch(cmd.buffer, uint32(groups), 2, 1)
-		s.barrier = vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: vk.AccessFlags(vc.AccessShaderWriteBit), DstAccessMask: vk.AccessFlags(vc.AccessShaderReadBit)}
-		vk.CmdPipelineBarrier(cmd.buffer, vk.PipelineStageFlags(vc.PipelineStageComputeShaderBit), vk.PipelineStageFlags(vc.PipelineStageFragmentShaderBit), 0, 1, &s.barrier, 0, nil, 0, nil)
-		t.end()
-		cmd.End()
-		g.Painter.forceQueueCommand(*cmd, true)
 	}
-	f.revision = s.world.revision
+	return groups
 }

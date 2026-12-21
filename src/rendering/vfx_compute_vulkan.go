@@ -108,6 +108,21 @@ func vfxFitsDevice(limits GPUPhysicalDeviceLimits, p *vfx.Plan, count, minCapaci
 // SupportsGPUVFXPlan checks the buffers and dispatches of the selected layers
 // before reserving a GPU pool. A zero draw limit means full capacity.
 func (g *GPUDevice) SupportsGPUVFXPlan(p *vfx.Plan, count, minCapacity, maxDrawPerLayer int) bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		limits := GPUPhysicalDeviceLimits{MaxStorageBufferRange: 1 << 29, MaxComputeWorkGroupCount: [3]uint32{65535, 65535, 65535}}
+		if !vfxFitsDevice(limits, p, count, minCapacity, maxDrawPerLayer) {
+			return false
+		}
+		for _, req := range p.GPULayers(count, minCapacity) {
+			if req.ScheduleWords > 0 && b.PrepareParticles(vfxModules[vfxSchedule]) != nil {
+				return false
+			}
+			if b.PrepareParticles(vfxModules[vfxKernelFor(req)]) != nil {
+				return false
+			}
+		}
+		return true
+	}
 	if !vfxFitsDevice(g.PhysicalDevice.Properties.Limits, p, count, minCapacity, maxDrawPerLayer) || !g.SupportsGPUVFX() {
 		return false
 	}
@@ -196,6 +211,9 @@ func (g *GPUDevice) vfxPipeline(k vfxKernel) *Shader {
 // SupportsGPUVFX lazily prepares the pipeline on the render thread before
 // the host chooses its pool layout. Missing assets or hardware use CPU pools.
 func (g *GPUDevice) SupportsGPUVFX() bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		return b.PrepareParticles(vfxModules[vfxBase]) == nil
+	}
 	limits := g.PhysicalDevice.Properties.Limits
 	return g.PhysicalDevice.FindGraphicsFamiliy().IsCompute &&
 		limits.MaxComputeWorkGroupSize[0] >= vfxWorkgroupSize && limits.MaxComputeWorkGroupInvocations >= vfxWorkgroupSize &&
@@ -285,6 +303,10 @@ func (v *vfxView) destroy(ld *GPULogicalDevice) {
 	}
 	v.refs--
 	if v.refs == 0 {
+		if v.native != nil {
+			v.native.Close()
+			v.native = nil
+		}
 		ld.retireVFX(v.output)
 		ld.retireVFX(v.state)
 		ld.retireGeometryBlock(v.table)

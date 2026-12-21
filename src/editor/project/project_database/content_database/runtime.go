@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -62,6 +63,12 @@ func (c *Cache) restoreProducts(root *pfs.FileSystem) error {
 }
 
 func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
+	return c.WriteDebugIndexWithProducts(root, entryKey, stage, nil)
+}
+
+// WriteDebugIndexWithProducts publishes target-specific, content-addressed
+// products before replacing the index consumed by a debug game.
+func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stage string, products map[string][]byte) error {
 	lights, err := lighting.ReadProject(root)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", lighting.ProjectPath, err)
@@ -106,6 +113,15 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 	paths[vg.SettingsKey] = pfs.DebugFolder + "/" + vg.SettingsKey
 	if err := writeJSON(root, paths[vg.SettingsKey], geometrySettings(root)); err != nil {
 		return err
+	}
+	for key, data := range products {
+		if !fs.ValidPath(key) || !strings.HasPrefix(key, "#dxil/") || strings.Contains(key, "\\") {
+			return fmt.Errorf("invalid debug product key %q", key)
+		}
+		paths[key] = pfs.DebugFolder + "/" + key
+		if err := atomicWrite(root, paths[key], data); err != nil {
+			return err
+		}
 	}
 	return writeJSON(root, pfs.DebugFolder+"/paths.json", paths)
 }

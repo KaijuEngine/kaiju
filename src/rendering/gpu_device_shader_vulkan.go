@@ -59,7 +59,7 @@ func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) 
 
 func (g *GPUDevice) CreateShader(shader *Shader, assetDB assets.Database) error {
 	if g != nil && g.LogicalDevice.backend != nil {
-		return errors.New("D3D12 only supports the built-in opaque unlit pipeline")
+		return shader.loadFrameProgram(assetDB)
 	}
 	defer tracing.NewRegion("GPUDevice.CreateShader").End()
 	if err := shader.data.validateInterface(); err != nil {

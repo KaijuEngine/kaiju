@@ -39,31 +39,38 @@ func TestInvalidUpload(t *testing.T) {
 	}
 }
 
-// TestWARPResources uses DXGI with a hidden built-in Win32 window. No
+// warpWindow uses DXGI with a hidden built-in Win32 window. No
 // engine bootstrap, Vulkan loader, discrete GPU, or shader compiler required.
-func TestWARPResources(t *testing.T) {
+func warpWindow(t *testing.T, width, height int) (*Device, uintptr) {
+	t.Helper()
 	if os.Getenv("KAIJU_TEST_D3D12") != "1" {
 		t.Skip("set KAIJU_TEST_D3D12=1 to test D3D12 on WARP")
 	}
 	runtime.LockOSThread()
-	defer runtime.UnlockOSThread()
-	const width, height = 79, 67
+	t.Cleanup(runtime.UnlockOSThread)
 	user32 := windows.NewLazySystemDLL("user32.dll")
 	class, err := windows.UTF16PtrFromString("STATIC")
 	if err != nil {
 		t.Fatal(err)
 	}
 	const popup = 0x80000000
-	hwnd, _, err := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(class)), 0, popup, 0, 0, width, height, 0, 0, 0, 0)
+	hwnd, _, err := user32.NewProc("CreateWindowExW").Call(0, uintptr(unsafe.Pointer(class)), 0, popup, 0, 0, uintptr(width), uintptr(height), 0, 0, 0, 0)
 	if hwnd == 0 {
 		t.Fatal("CreateWindowExW:", err)
 	}
-	defer user32.NewProc("DestroyWindow").Call(hwnd)
+	t.Cleanup(func() { user32.NewProc("DestroyWindow").Call(hwnd) })
 	d, err := New(hwnd, width, height, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer d.Close()
+	t.Cleanup(d.Close)
+	return d, hwnd
+}
+
+func TestWARPResources(t *testing.T) {
+	const width, height = 79, 67
+	d, hwnd := warpWindow(t, width, height)
+	user32 := windows.NewLazySystemDLL("user32.dll")
 	if _, _, _, err := d.ScreenshotRGBA(); err == nil {
 		t.Fatal("expected no capture before the first frame")
 	}

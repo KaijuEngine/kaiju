@@ -215,6 +215,10 @@ func (c *staticInstanceCompute) dispatch(cmd vk.CommandBuffer, jobs []*staticIns
 }
 
 func (v *staticInstanceView) destroy(ld *GPULogicalDevice) {
+	if v.native != nil {
+		v.native.Close()
+		v.native = nil
+	}
 	for i := range v.chunks {
 		ch := &v.chunks[i]
 		if b := ch.cascades; b != nil {
@@ -283,6 +287,14 @@ func (s *StaticInstances) packStaticSource() error {
 
 func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int) error {
 	g.static.init(g)
+	return v.packBatches(src, stride, func(b scene_visibility.CellBatch, source []uint32) error {
+		return v.addChunk(g, b, source)
+	})
+}
+
+// Both graphics APIs consume the same packed cells, matrices and material
+// template. Each backend decides how much of the input stays resident.
+func (v *staticInstanceView) packBatches(src *StaticInstances, stride int, add func(scene_visibility.CellBatch, []uint32) error) error {
 	if len(src.packed) > 0 && stride <= streamedRecordWords {
 		for _, b := range src.packed {
 			header := b.Words[1]
@@ -291,7 +303,7 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 			if !v.split {
 				b.Words[9], b.Words[10] = uint32(stride), uint32(stride-16)
 			}
-			if err := v.addChunk(g, b, source); err != nil {
+			if err := add(b, source); err != nil {
 				return err
 			}
 		}
@@ -313,7 +325,7 @@ func (v *staticInstanceView) init(g *GPUDevice, src *StaticInstances, stride int
 			copyStaticModels(records[i*16:], src.models[id:id+1])
 		}
 		t := scene_visibility.CellBatch{GroupsX: b.GroupsX, GroupsY: 1, Words: slices.Clone(b.Words[:b.InstanceOffset(0)])}
-		if err := v.addChunk(g, t, nil); err != nil {
+		if err := add(t, nil); err != nil {
 			return err
 		}
 	}

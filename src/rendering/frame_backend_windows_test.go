@@ -1,0 +1,84 @@
+//go:build windows && amd64
+
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package rendering
+
+import (
+	"bytes"
+	"slices"
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/internal/d3d12"
+)
+
+func TestDirectProgramKeepsOptimizedInstanceOffsets(t *testing.T) {
+	// A removed model and color must not shift the remaining attribute.
+	shader := Shader{data: ShaderDataCompiled{
+		Vertex: "test.vert.spv", Fragment: "test.frag.spv",
+		InstanceLayout: modelRecord("vec4", "float"),
+		LayoutGroups: []ShaderLayoutGroup{{Type: "Vertex", Layouts: []ShaderLayout{
+			{Location: 5, Type: "ivec4", Source: "in", Count: 1},
+			{Location: 13, Type: "float", Source: "in", Count: 1},
+		}}},
+	}}
+	if err := shader.setFrameProgram([]byte{1}, []byte{2}); err != nil {
+		t.Fatal(err)
+	}
+	want := []d3d12.Input{
+		{Location: 5, Format: 4, Offset: uint32(unsafe.Offsetof(d3d12.Vertex{}.JointIds))},
+		{Location: 13, Format: 41, Offset: 80, Slot: 1},
+	}
+	if got := shader.frameProgram.inputs; !slices.Equal(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	old := shader.frameProgram
+	shader.data.LayoutGroups = nil
+	if err := shader.setFrameProgram([]byte{3}, []byte{4}); err == nil || old != shader.frameProgram {
+		t.Fatal("invalid layout replaced the last working shader")
+	}
+}
+
+func TestDirectPlacementsPreservePrototype(t *testing.T) {
+	models := []matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}
+	models[1][12] = 7
+	prototype := bytes.Repeat([]byte{0x5a}, mat4Size+vec4Size)
+	got := directPlacements(&StaticInstances{models: models}, RenderViewFrame{}, -1, prototype)
+	if len(got) != 2*len(prototype) {
+		t.Fatalf("placement bytes %d", len(got))
+	}
+	for i, want := range models {
+		record := got[i*len(prototype) : (i+1)*len(prototype)]
+		if readMat4(record) != want || !bytes.Equal(record[mat4Size:], prototype[mat4Size:]) {
+			t.Fatalf("incorrect instance %d", i)
+		}
+	}
+	if prototype[0] != 0x5a {
+		t.Fatal("modified shared instance template")
+	}
+}
+
+func TestDirectTextureWritesOwnPatchesUntilSubmission(t *testing.T) {
+	b := new(direct3D)
+	tex := &Texture{TextureId: TextureId{native: new(d3d12.Texture)}}
+	pixels := []byte{1, 2, 3, 4}
+	req := GPUImageWriteRequest{Region: matrix.Vec4i{0, 0, 1, 1}, Pixels: pixels}
+	if err := b.writeTexture(tex, []GPUImageWriteRequest{req}); err != nil {
+		t.Fatal(err)
+	}
+	pixels[0] = 77
+	if got := b.writes.queued[0].patches[0].Pixels[0]; got != 1 {
+		t.Fatalf("queued patch borrowed caller memory: %d", got)
+	}
+	// Replacing the resource cancels the pending write. This must never
+	// submit the stale patch to the old or the replacement device image.
+	tex.native = new(d3d12.Texture)
+	if err := b.flushWrites(); err != nil {
+		t.Fatal(err)
+	}
+	if tex.contentRevision != 0 || len(b.writes.queued) != 0 || len(b.writes.batch) != 0 {
+		t.Fatal("stale texture edit survived replacement")
+	}
+}

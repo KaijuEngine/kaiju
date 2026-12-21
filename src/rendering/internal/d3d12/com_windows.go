@@ -18,11 +18,27 @@ import (
 //
 //go:uintptrescapes
 func call(obj uintptr, slot int, args ...uintptr) uintptr {
+	return scalarCall(obj, slot, args...)
+}
+
+// scalarCall accepts only integer values and native addresses. For Go pointers
+// use call or convert directly in syscall.SyscallN at the command site.
+func scalarCall(obj uintptr, slot int, args ...uintptr) uintptr {
+	// The largest method used here fits on the stack. Pointer-heavy
+	// commands in the frame loop call SyscallN directly so the compiler
+	// keeps descriptors live for the duration of the syscall only.
+	var argv [16]uintptr
+	argv[0] = obj
+	copy(argv[1:], args)
+	result, _, _ := syscall.SyscallN(method(obj, slot), argv[:1+len(args)]...)
+	return result
+}
+
+func method(obj uintptr, slot int) uintptr {
 	object := *(*unsafe.Pointer)(unsafe.Pointer(&obj))
 	table := *(*unsafe.Pointer)(object)
 	fn := *(*uintptr)(unsafe.Add(table, uintptr(slot)*unsafe.Sizeof(obj)))
-	result, _, _ := syscall.SyscallN(fn, append([]uintptr{obj}, args...)...)
-	return result
+	return fn
 }
 
 func check(hr uintptr, op string) error {
@@ -34,7 +50,7 @@ func check(hr uintptr, op string) error {
 
 func release(obj uintptr) {
 	if obj != 0 {
-		call(obj, 2) // IUnknown::Release
+		scalarCall(obj, 2) // IUnknown::Release
 	}
 }
 
@@ -73,12 +89,12 @@ func (d *Device) descriptorHeap(kind, count, flags uint32) (uintptr, error) {
 // following 'this', even for a struct containing only one pointer.
 func cpuStart(heap uintptr) uintptr {
 	var handle uintptr
-	call(heap, 9, uintptr(unsafe.Pointer(&handle)))
+	syscall.SyscallN(method(heap, 9), heap, uintptr(unsafe.Pointer(&handle)))
 	return handle
 }
 
 func gpuStart(heap uintptr) uintptr {
 	var handle uintptr
-	call(heap, 10, uintptr(unsafe.Pointer(&handle)))
+	syscall.SyscallN(method(heap, 10), heap, uintptr(unsafe.Pointer(&handle)))
 	return handle
 }

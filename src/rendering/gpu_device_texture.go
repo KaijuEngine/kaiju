@@ -7,8 +7,10 @@
 package rendering
 
 import (
+	"encoding/binary"
 	"errors"
 	"log/slog"
+	"math"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -71,15 +73,18 @@ func (g *GPUDevice) SetupTextureInBatch(texture *Texture, data *textures.Texture
 
 func (g *GPUDevice) GenerateMipMaps(texId *TextureId, imageFormat gpu_types.Format, texWidth, texHeight, mipLevels uint32, filter gpu_types.Filter) error {
 	if g.LogicalDevice.backend != nil {
-		return errors.New("D3D12 mipmap generation is unavailable")
+		return g.LogicalDevice.backend.regenerateMips(texId)
 	}
 	defer tracing.NewRegion("GPUDevice.GenerateMipMaps").End()
 	return g.generateMipMapsImpl(texId, imageFormat, texWidth, texHeight, mipLevels, filter)
 }
 
 func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
-	if g.LogicalDevice.backend != nil {
-		return nil, errors.New("D3D12 texture readback is unavailable")
+	if texture == nil {
+		return nil, errors.New("texture is nil")
+	}
+	if b := g.LogicalDevice.backend; b != nil {
+		return b.readTexture(texture, matrix.Vec4i{0, 0, int32(texture.Width), int32(texture.Height)})
 	}
 	defer tracing.NewRegion("GPUDevice.TextureRead").End()
 	if !g.FlushForReadback() {
@@ -89,12 +94,12 @@ func (g *GPUDevice) TextureRead(texture *Texture) ([]byte, error) {
 }
 
 func (g *GPUDevice) TextureReadRegion(texture *Texture, rect matrix.Vec4i) ([]byte, error) {
-	if g.LogicalDevice.backend != nil {
-		return nil, errors.New("D3D12 texture readback is unavailable")
-	}
 	defer tracing.NewRegion("GPUDevice.TextureReadRegion").End()
 	if texture == nil {
 		return []byte{}, errors.New("texture is nil")
+	}
+	if b := g.LogicalDevice.backend; b != nil {
+		return b.readTexture(texture, rect)
 	}
 	if !g.FlushForReadback() {
 		return []byte{}, errors.New("failed to flush pending GPU commands before texture region readback")
@@ -103,19 +108,26 @@ func (g *GPUDevice) TextureReadRegion(texture *Texture, rect matrix.Vec4i) ([]by
 }
 
 func (g *GPUDevice) TextureReadPixel(texture *Texture, x, y int) matrix.Color {
-	if g.LogicalDevice.backend != nil {
+	if texture == nil || x < 0 || y < 0 || x >= texture.Width || y >= texture.Height {
 		return matrix.Color{}
 	}
 	defer tracing.NewRegion("GPUDevice.TextureReadPixel").End()
-	if !g.FlushForReadback() {
+	raw, err := g.TextureReadRegion(texture, matrix.Vec4i{int32(x), int32(y), 1, 1})
+	if err != nil {
 		return matrix.Color{}
 	}
-	return g.textureReadPixelImpl(texture, x, y)
+	if texture.Format == gpu_types.FormatD32Sfloat && len(raw) == 4 {
+		depth := math.Float32frombits(binary.LittleEndian.Uint32(raw))
+		return matrix.Color{depth, depth, depth, 1}
+	}
+	return texturePixelColor(texture, raw)
 }
 
 func (g *GPUDevice) TextureWritePixels(texture *Texture, requests []GPUImageWriteRequest) {
-	if g.LogicalDevice.backend != nil {
-		slog.Error("D3D12 partial texture updates are unavailable")
+	if b := g.LogicalDevice.backend; b != nil {
+		if err := b.writeTexture(texture, requests); err != nil {
+			slog.Error("D3D12 partial texture update failed", "error", err)
+		}
 		return
 	}
 	defer tracing.NewRegion("GPUDevice.TextureWritePixels").End()

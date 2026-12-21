@@ -495,6 +495,14 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 					}
 				}
 			}
+			if backend := g.LogicalDevice.backend; backend != nil {
+				var ok bool
+				*sig, ok = backend.shadowSignature(*sig, group)
+				if !ok {
+					return staticShadowKey{}, false
+				}
+				continue
+			}
 			sig.AddHandle(group.Mesh.MeshId.vertexBuffer.GpuHandle)
 			sig.AddHandle(group.Mesh.MeshId.indexBuffer.GpuHandle)
 			sig.AddInt(int(group.Mesh.MeshId.indexCount))

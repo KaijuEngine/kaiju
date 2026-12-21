@@ -7,6 +7,8 @@ package d3d12
 import (
 	"errors"
 	"math"
+	"math/bits"
+	"syscall"
 	"unsafe"
 )
 
@@ -81,7 +83,7 @@ func (d *Device) upload(size int, write func([]byte)) (uintptr, error) {
 		return 0, err
 	}
 	write(data)
-	call(staging, 9, 0, 0) // Unmap, whole buffer written.
+	scalarCall(staging, 9, 0, 0) // Unmap, whole buffer written.
 	return staging, nil
 }
 
@@ -101,10 +103,27 @@ func (d *Device) NewMesh(vertices []Vertex, indices []uint32) (*Mesh, error) {
 			return nil, errors.New("D3D12 mesh index out of bounds")
 		}
 	}
-	staging, err := d.upload(vb+ib, func(data []byte) {
+	write := func(data []byte) {
 		copy(data, unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(vertices))), vb))
 		copy(data[vb:], unsafe.Slice((*byte)(unsafe.Pointer(unsafe.SliceData(indices))), ib))
-	})
+	}
+	// Detail pages are requested while a view is recording. Use a
+	// shader-readable upload heap without resetting the active list.
+	if d.recording {
+		gpu, err := d.buffer(vb+ib, heapUpload, resourceGenericRead)
+		if err != nil {
+			return nil, err
+		}
+		data, err := mapBuffer(gpu, vb+ib, false)
+		if err != nil {
+			release(gpu)
+			return nil, err
+		}
+		write(data)
+		scalarCall(gpu, 9, 0, 0)
+		return &Mesh{buffer: gpu, vertexCount: uint32(len(vertices)), indexCount: uint32(len(indices))}, nil
+	}
+	staging, err := d.upload(vb+ib, write)
 	if err != nil {
 		return nil, err
 	}
@@ -114,8 +133,8 @@ func (d *Device) NewMesh(vertices []Vertex, indices []uint32) (*Mesh, error) {
 		return nil, err
 	}
 	if err = d.reset(); err == nil {
-		call(d.list, 15, gpu, 0, staging, 0, uintptr(vb+ib)) // CopyBufferRegion
-		d.transition(gpu, resourceCopyDest, 0x1|0x2)         // VERTEX_AND_CONSTANT_BUFFER | INDEX_BUFFER
+		scalarCall(d.list, 15, gpu, 0, staging, 0, uintptr(vb+ib)) // CopyBufferRegion
+		d.transition(gpu, resourceCopyDest, 0x1|0x2)               // VERTEX_AND_CONSTANT_BUFFER | INDEX_BUFFER
 		err = d.submit()
 	}
 	if err != nil {
@@ -132,11 +151,11 @@ func (m *Mesh) bind(list uintptr) uint32 {
 		bytes, strideOrFormat uint32
 	}
 	const stride = uint32(unsafe.Sizeof(Vertex{}))
-	v := view{call(m.buffer, 11), m.vertexCount * stride, stride} // GetGPUVirtualAddress
-	call(list, 44, 0, 1, uintptr(unsafe.Pointer(&v)))             // IASetVertexBuffers
+	v := view{scalarCall(m.buffer, 11), m.vertexCount * stride, stride}         // GetGPUVirtualAddress
+	syscall.SyscallN(method(list, 44), list, 0, 1, uintptr(unsafe.Pointer(&v))) // IASetVertexBuffers
 	if m.indexCount != 0 {
 		i := view{v.address + uintptr(v.bytes), m.indexCount * 4, formatR32Uint}
-		call(list, 43, uintptr(unsafe.Pointer(&i))) // IASetIndexBuffer
+		syscall.SyscallN(method(list, 43), list, uintptr(unsafe.Pointer(&i))) // IASetIndexBuffer
 	}
 	return m.indexCount
 }
@@ -165,23 +184,46 @@ func placed(buffer uintptr, w, h int) copyLocation {
 }
 
 func (d *Device) copyTexture(dst, src copyLocation) {
-	call(d.list, 16, uintptr(unsafe.Pointer(&dst)), 0, 0, 0, uintptr(unsafe.Pointer(&src)), 0) // CopyTextureRegion
+	syscall.SyscallN(method(d.list, 16), d.list, uintptr(unsafe.Pointer(&dst)), 0, 0, 0, uintptr(unsafe.Pointer(&src)), 0) // CopyTextureRegion
 }
 
 type Texture struct {
-	image, heap uintptr
-	linear      bool
+	firstMip, levels uint32
+	image, heap      uintptr
+	width, height    int
+	linear           bool
+	depthSRV         bool
+	grayView         bool
+	format           uint32
 }
 
 // NewTexture uploads one tightly packed RGBA8 level before frame recording.
 func (d *Device) NewTexture(pixels []byte, w, h int, linear bool) (*Texture, error) {
-	if !validSize(w, h) || len(pixels) != w*h*4 {
-		return nil, errors.New("invalid D3D12 RGBA8 texture dimensions or data length")
+	return d.NewTexture2D(pixels, w, h, formatRGBA8UNorm, linear, false)
+}
+
+func (d *Device) NewTexture2D(pixels []byte, w, h int, format uint32, linear, gray bool) (*Texture, error) {
+	return d.NewTextureLevels(pixels, w, h, format, linear, gray, 1)
+}
+
+func (d *Device) NewTextureLevels(pixels []byte, w, h int, format uint32, linear, gray bool, levels uint32) (*Texture, error) {
+	bpp := texelSize(format)
+	if !validSize(w, h) || bpp == 0 || len(pixels) != w*h*bpp {
+		return nil, errors.New("invalid D3D12 texture format, dimensions or data length")
 	}
-	pitch := rgbaPitch(w)
+	var flags uint32
+	if levels > 1 {
+		flags = 1
+	} // ALLOW_RENDER_TARGET for per-level downsampling
+	full := uint32(bits.Len(uint(max(w, h))))
+	if levels == 0 || levels > full {
+		return nil, errors.New("invalid D3D12 mip count")
+	}
+	row := w * bpp
+	pitch := (row + 255) &^ 255
 	staging, err := d.upload(pitch*h, func(dst []byte) {
 		for y := range h {
-			copy(dst[y*pitch:], pixels[y*w*4:(y+1)*w*4])
+			copy(dst[y*pitch:], pixels[y*row:(y+1)*row])
 		}
 	})
 	if err != nil {
@@ -189,15 +231,15 @@ func (d *Device) NewTexture(pixels []byte, w, h int, linear bool) (*Texture, err
 	}
 	defer release(staging)
 	image, err := d.newResource(heapDefault, resourceDesc{
-		dimension: 3, width: uint64(w), height: uint32(h), depthOrArraySize: 1, mipLevels: 1,
-		format: formatRGBA8UNorm, sampleCount: 1,
+		dimension: 3, width: uint64(w), height: uint32(h), depthOrArraySize: 1, mipLevels: uint16(levels), flags: flags,
+		format: format, sampleCount: 1,
 	}, resourceCopyDest, 0)
 	if err != nil {
 		return nil, err
 	}
 	if err = d.reset(); err == nil {
-		d.copyTexture(copyLocation{resource: image}, placed(staging, w, h))
-		d.transition(image, resourceCopyDest, resourcePixelShader)
+		d.copyTexture(copyLocation{resource: image}, footprint(staging, format, w, h))
+		d.transition(image, resourceCopyDest, targetRead)
 		err = d.submit()
 	}
 	if err != nil {
@@ -209,13 +251,18 @@ func (d *Device) NewTexture(pixels []byte, w, h int, linear bool) (*Texture, err
 		release(image)
 		return nil, err
 	}
-	call(d.device, 18, image, 0, cpuStart(heap)) // CreateShaderResourceView, default view
-	return &Texture{image: image, heap: heap, linear: linear}, nil
+	scalarCall(d.device, 18, image, 0, cpuStart(heap)) // CreateShaderResourceView, default view
+	t := &Texture{image: image, heap: heap, linear: linear, width: w, height: h, format: format, grayView: gray, levels: levels}
+	if err := d.GenerateMips(t); err != nil {
+		t.Close()
+		return nil, err
+	}
+	return t, nil
 }
 
 func (t *Texture) bind(list uintptr, rootIndex uint32) {
-	call(list, 28, 1, uintptr(unsafe.Pointer(&t.heap)))  // SetDescriptorHeaps
-	call(list, 32, uintptr(rootIndex), gpuStart(t.heap)) // SetGraphicsRootDescriptorTable
+	syscall.SyscallN(method(list, 28), list, 1, uintptr(unsafe.Pointer(&t.heap))) // SetDescriptorHeaps
+	scalarCall(list, 32, uintptr(rootIndex), gpuStart(t.heap))                    // SetGraphicsRootDescriptorTable
 }
 
 func (t *Texture) Close() {
@@ -227,10 +274,20 @@ func (t *Texture) Close() {
 }
 
 type resources struct {
-	readback uintptr
+	readback                 uintptr
+	activeColor, activeDepth *Target
+	scenes                   map[[2]int]*sceneImages
+	scene                    *sceneImages
+	selection                screenPass
 }
 
 func (d *Device) destroyResources() {
+	for _, s := range d.scenes {
+		s.close()
+	}
+	d.scenes = nil
+	d.scene = nil
+	d.selection.close()
 	release(d.readback)
 	d.readback = 0
 }
@@ -266,6 +323,6 @@ func (d *Device) ScreenshotRGBA() ([]byte, int, int, error) {
 		copy(result[y*w*4:], data[y*pitch:y*pitch+w*4])
 	}
 	var noWrites [2]uintptr
-	call(d.readback, 9, 0, uintptr(unsafe.Pointer(&noWrites)))
+	syscall.SyscallN(method(d.readback, 9), d.readback, 0, uintptr(unsafe.Pointer(&noWrites)))
 	return result, w, h, nil
 }

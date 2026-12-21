@@ -11,6 +11,7 @@ import (
 // State tags prevent advancing the same particle twice at the same tick.
 // A different frustum still needs its own visibility compaction.
 type vfxStorage struct {
+	native                     backendResource
 	state, output              staticSlice
 	table                      *geometryBlock
 	initialized                bool

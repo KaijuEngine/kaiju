@@ -52,14 +52,15 @@ const (
 )
 
 type RenderTarget struct {
-	manager     *RenderTargetManager
-	options     RenderTargetOptions
-	width       int
-	height      int
-	resizeDirty bool
-	destroyed   bool
-	outputs     map[string]*Texture
-	mutex       sync.RWMutex
+	privateDepth backendResource
+	manager      *RenderTargetManager
+	options      RenderTargetOptions
+	width        int
+	height       int
+	resizeDirty  bool
+	destroyed    bool
+	outputs      map[string]*Texture
+	mutex        sync.RWMutex
 }
 
 func newRenderTarget(options RenderTargetOptions, manager *RenderTargetManager) *RenderTarget {
@@ -191,9 +192,6 @@ func (t *RenderTarget) ensureRealized(device *GPUDevice) error {
 	if device == nil {
 		return errors.New("cannot realize render target without a GPU device")
 	}
-	if device.LogicalDevice.backend != nil {
-		return errors.New("D3D12 only supports the window render target")
-	}
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	if t.destroyed {
@@ -212,6 +210,32 @@ func (t *RenderTarget) ensureRealized(device *GPUDevice) error {
 		}
 	}
 	t.releaseOutputsLocked(device)
+	if backend := device.LogicalDevice.backend; backend != nil {
+		if f := t.options.ColorFormat; f != gpu_types.FormatUndefined && f != gpu_types.FormatR8g8b8a8Unorm {
+			return fmt.Errorf("D3D12: unsupported target format %d", f)
+		}
+		if !t.options.Depth {
+			var err error
+			t.privateDepth, err = backend.newTarget(t.width, t.height, true)
+			if err != nil {
+				return err
+			}
+		}
+		for name := range t.outputs {
+			native, err := backend.newTarget(t.width, t.height, name == RenderTargetOutputDepth)
+			if err != nil {
+				t.releaseOutputsLocked(device)
+				return err
+			}
+			format := gpu_types.FormatR8g8b8a8Unorm
+			if name == RenderTargetOutputDepth {
+				format = gpu_types.FormatD32Sfloat
+			}
+			t.outputs[name] = &Texture{Key: renderTargetTextureKey(t.options.Name, name), Filter: textures.TextureFilterLinear, TextureId: TextureId{native: native, Width: t.width, Height: t.height, MipLevels: 1, LayerCount: 1, Format: format, Samples: gpu_types.SampleCount1Bit}}
+		}
+		t.resizeDirty = false
+		return nil
+	}
 	color, err := newRenderTargetColorTexture(device, t.options, t.width, t.height)
 	if err != nil {
 		return err
@@ -231,6 +255,10 @@ func (t *RenderTarget) ensureRealized(device *GPUDevice) error {
 }
 
 func (t *RenderTarget) releaseOutputsLocked(device *GPUDevice) {
+	if device != nil && t.privateDepth != nil {
+		t.privateDepth.Close()
+		t.privateDepth = nil
+	}
 	for name, tex := range t.outputs {
 		if tex != nil {
 			if tex.IsValid() {

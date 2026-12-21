@@ -212,9 +212,6 @@ func (d *MaterialData) Compile(assets assets.Database, device *GPUDevice) (*Mate
 
 func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, copyShader bool) (*Material, error) {
 	defer tracing.NewRegion("MaterialData.CompileExt").End()
-	if device != nil && device.LogicalDevice.backend != nil && (d.Program != nil || d.MotionShader != "" || d.Shader != "unlit.shader") {
-		return nil, fmt.Errorf("D3D12 only supports opaque unlit materials, got %q", d.Shader)
-	}
 	if d.Camera != nil {
 		return nil, fmt.Errorf("Camera Effects belong in the Lighting camera stack and cannot shade a mesh")
 	}
@@ -279,11 +276,14 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 	}
 	lp := &device.LogicalDevice
 	if lp.backend != nil {
-		if sd.Name != "unlit" || d.Shader != "unlit.shader" || d.RenderPass != "opaque.renderpass" || d.ShaderPipeline != "basic.shaderpipeline" || len(d.Textures) != 1 {
-			return nil, fmt.Errorf("unsupported D3D12 material shader %q", d.Shader)
+		if lp.renderPassCache[rp.Name] == nil {
+			lp.renderPassCache[rp.Name] = &RenderPass{construction: rp.Compile(device)}
+			if isEditorIDPass(rp.Name) {
+				extent := lp.SwapChain.Extent
+				lp.renderPassCache[rp.Name].textures = []Texture{{TextureId: TextureId{Width: int(extent[0]), Height: int(extent[1]), Format: gpu_types.FormatR32Uint}}}
+			}
 		}
-		c.renderPass = &RenderPass{construction: RenderPassDataCompiled{Name: rp.Name, Sort: rp.Sort}}
-		copyShader = true // Native PSO is owned by the backend, not the Vulkan shader cache.
+		c.renderPass = lp.renderPassCache[rp.Name]
 	} else if pass, ok := lp.renderPassCache[rp.Name]; !ok {
 		rpc := rp.Compile(device)
 		if p, err := rpc.ConstructRenderPass(device); err == nil {

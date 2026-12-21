@@ -27,6 +27,7 @@ const (
 // Device uses one direct command list and one frame in flight. Waiting on
 // submission lets uploads, rendering and readback safely share the allocator.
 type Device struct {
+	distortion                     screenPass
 	adapterName                    string
 	dxgi, d3d12                    dynlib.Library
 	device, queue, allocator, list uintptr
@@ -38,6 +39,14 @@ type Device struct {
 	recording                      bool
 	resources
 	pipeline
+	graphics                  graphicsCache
+	colorRTV, depthDSV        uintptr
+	targetWidth, targetHeight int
+	mipmap                    screenPass
+	oit, world, velocity      screenPass
+	reveal, rigid             *Texture
+	particleVelocity          screenPass
+	particleMotion            *Texture
 }
 
 func (d *Device) AdapterName() string { return d.adapterName }
@@ -125,10 +134,7 @@ func (d *Device) initialize(hwnd uintptr, width, height int, warp bool) error {
 	if d.dsv, err = d.descriptorHeap(3, 1, 0); err != nil {
 		return err
 	}
-	if err := d.createTargets(width, height); err != nil {
-		return err
-	}
-	return d.initPipeline()
+	return d.createTargets(width, height)
 }
 
 func (d *Device) createCommands() error {
@@ -146,7 +152,7 @@ func (d *Device) createCommands() error {
 		return err
 	}
 	// A new list starts open. All users start work by calling reset.
-	if err := check(call(d.list, 9), "CommandList.Close"); err != nil {
+	if err := check(scalarCall(d.list, 9), "CommandList.Close"); err != nil {
 		return err
 	}
 	hr = call(d.device, 36, 0, 0, uintptr(unsafe.Pointer(iidFence)), uintptr(unsafe.Pointer(&d.fence)))
@@ -169,7 +175,7 @@ func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error
 		return err
 	}
 	defer release(swap1)
-	if err := check(call(factory, 8, hwnd, 2), "MakeWindowAssociation"); err != nil {
+	if err := check(scalarCall(factory, 8, hwnd, 2), "MakeWindowAssociation"); err != nil {
 		return err
 	}
 	hr = call(swap1, 0, uintptr(unsafe.Pointer(iidSwapChain3)), uintptr(unsafe.Pointer(&d.swap)))
@@ -177,7 +183,7 @@ func (d *Device) createSwapChain(factory, hwnd uintptr, width, height int) error
 }
 
 func (d *Device) renderTarget(index int) uintptr {
-	increment := call(d.device, 15, 2) // GetDescriptorHandleIncrementSize(RTV)
+	increment := scalarCall(d.device, 15, 2) // GetDescriptorHandleIncrementSize(RTV)
 	return cpuStart(d.rtv) + uintptr(index)*increment
 }
 
@@ -187,7 +193,7 @@ func (d *Device) createTargets(width, height int) error {
 		if err := check(hr, "SwapChain.GetBuffer"); err != nil {
 			return err
 		}
-		call(d.device, 20, d.back[i], 0, d.renderTarget(i)) // CreateRenderTargetView
+		scalarCall(d.device, 20, d.back[i], 0, d.renderTarget(i)) // CreateRenderTargetView
 	}
 	desc := resourceDesc{
 		dimension: 3, width: uint64(width), height: uint32(height),
@@ -200,7 +206,7 @@ func (d *Device) createTargets(width, height int) error {
 		return fmt.Errorf("depth buffer: %w", err)
 	}
 	d.depth = depth
-	call(d.device, 21, depth, 0, cpuStart(d.dsv)) // CreateDepthStencilView
+	scalarCall(d.device, 21, depth, 0, cpuStart(d.dsv)) // CreateDepthStencilView
 	d.width, d.height = width, height
 	return nil
 }
@@ -220,7 +226,7 @@ func (d *Device) resize(width, height int) error {
 	}
 	d.releaseTargets()
 	d.destroyResources()
-	hr := call(d.swap, 13, bufferCount, uintptr(width), uintptr(height), formatRGBA8UNorm, 0)
+	hr := scalarCall(d.swap, 13, bufferCount, uintptr(width), uintptr(height), formatRGBA8UNorm, 0)
 	if err := check(hr, "ResizeBuffers"); err != nil {
 		return err
 	}
@@ -231,42 +237,46 @@ func (d *Device) reset() error {
 	if d.recording || d.device == 0 {
 		return errors.New("d3d12: command list is unavailable")
 	}
-	if err := check(call(d.allocator, 8), "CommandAllocator.Reset"); err != nil {
+	if err := check(scalarCall(d.allocator, 8), "CommandAllocator.Reset"); err != nil {
 		return err
 	}
-	return check(call(d.list, 10, d.allocator, 0), "CommandList.Reset")
+	return check(scalarCall(d.list, 10, d.allocator, 0), "CommandList.Reset")
 }
 
 func (d *Device) wait() error {
 	d.serial++
-	if err := check(call(d.queue, 14, d.fence, d.serial), "Queue.Signal"); err != nil {
+	if err := check(scalarCall(d.queue, 14, d.fence, d.serial), "Queue.Signal"); err != nil {
 		return err
 	}
 	// A null event waits synchronously for the fence on this thread.
-	if err := check(call(d.fence, 9, d.serial, 0), "Fence.SetEventOnCompletion"); err != nil {
+	if err := check(scalarCall(d.fence, 9, d.serial, 0), "Fence.SetEventOnCompletion"); err != nil {
 		return err
 	}
-	if call(d.fence, 8) == ^uintptr(0) {
-		return check(call(d.device, 37), "GetDeviceRemovedReason")
+	if scalarCall(d.fence, 8) == ^uintptr(0) {
+		return check(scalarCall(d.device, 37), "GetDeviceRemovedReason")
 	}
 	return nil
 }
 
 func (d *Device) submit() error {
-	if err := check(call(d.list, 9), "CommandList.Close"); err != nil {
+	if err := check(scalarCall(d.list, 9), "CommandList.Close"); err != nil {
 		return err
 	}
-	call(d.queue, 10, 1, uintptr(unsafe.Pointer(&d.list))) // ExecuteCommandLists
+	syscall.SyscallN(method(d.queue, 10), d.queue, 1, uintptr(unsafe.Pointer(&d.list))) // ExecuteCommandLists
 	return d.wait()
 }
 
 func (d *Device) transition(resource uintptr, before, after uint32) {
+	d.transitionLevel(resource, ^uint32(0), before, after)
+}
+
+func (d *Device) transitionLevel(resource uintptr, level, before, after uint32) {
 	barrier := struct {
 		kind, flags                uint32
 		resource                   uintptr
 		subresource, before, after uint32
-	}{resource: resource, subresource: ^uint32(0), before: before, after: after}
-	call(d.list, 26, 1, uintptr(unsafe.Pointer(&barrier))) // ResourceBarrier
+	}{resource: resource, subresource: level, before: before, after: after}
+	syscall.SyscallN(method(d.list, 26), d.list, 1, uintptr(unsafe.Pointer(&barrier))) // ResourceBarrier
 }
 
 // Begin binds the current back buffer and its matching depth target.
@@ -283,16 +293,24 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 		return err
 	}
 	d.recording = true
-	d.index = int(call(d.swap, 36)) // GetCurrentBackBufferIndex
+	d.graphics.reset()
+	d.oit.reset()
+	d.distortion.reset()
+	d.world.reset()
+	d.velocity.reset()
+	d.particleVelocity.reset()
+	d.resetScenes()
+	d.index = int(scalarCall(d.swap, 36)) // GetCurrentBackBufferIndex
 	d.transition(d.back[d.index], present, resourceRenderTarget)
 	viewport := [6]float32{0, 0, float32(width), float32(height), 0, 1}
 	scissor := [4]int32{0, 0, int32(width), int32(height)}
-	call(d.list, 21, 1, uintptr(unsafe.Pointer(&viewport))) // RSSetViewports
-	call(d.list, 22, 1, uintptr(unsafe.Pointer(&scissor)))  // RSSetScissorRects
+	syscall.SyscallN(method(d.list, 21), d.list, 1, uintptr(unsafe.Pointer(&viewport))) // RSSetViewports
+	syscall.SyscallN(method(d.list, 22), d.list, 1, uintptr(unsafe.Pointer(&scissor)))  // RSSetScissorRects
 	rtv, dsv := d.renderTarget(d.index), cpuStart(d.dsv)
-	call(d.list, 46, 1, uintptr(unsafe.Pointer(&rtv)), 0, uintptr(unsafe.Pointer(&dsv))) // OMSetRenderTargets
-	call(d.list, 47, dsv, 1, uintptr(math.Float32bits(1)), 0, 0, 0)                      // ClearDepthStencilView
-	call(d.list, 48, rtv, uintptr(unsafe.Pointer(&clear)), 0, 0)                         // ClearRenderTargetView
+	d.colorRTV, d.depthDSV, d.targetWidth, d.targetHeight = rtv, dsv, width, height
+	syscall.SyscallN(method(d.list, 46), d.list, 1, uintptr(unsafe.Pointer(&rtv)), 0, uintptr(unsafe.Pointer(&dsv))) // OMSetRenderTargets
+	scalarCall(d.list, 47, dsv, 1, uintptr(math.Float32bits(1)), 0, 0, 0)                                            // ClearDepthStencilView
+	syscall.SyscallN(method(d.list, 48), d.list, rtv, uintptr(unsafe.Pointer(&clear)), 0, 0)                         // ClearRenderTargetView
 	return nil
 }
 
@@ -301,17 +319,22 @@ func (d *Device) End() error {
 	if !d.recording {
 		return errors.New("d3d12: no frame in progress")
 	}
+	if err := d.ResolveOIT(); err != nil {
+		d.recording = false
+		scalarCall(d.list, 9)
+		return err
+	}
 	d.recording = false
 	back := d.back[d.index]
 	if err := d.copyFrame(back); err != nil {
-		call(d.list, 9)
+		scalarCall(d.list, 9)
 		return err
 	}
 	d.transition(back, resourceCopySource, present)
 	if err := d.submit(); err != nil {
 		return err
 	}
-	return check(call(d.swap, 8, 1, 0), "SwapChain.Present")
+	return check(scalarCall(d.swap, 8, 1, 0), "SwapChain.Present")
 }
 
 // Close also handles partial initialization and repeated teardown.
@@ -322,6 +345,13 @@ func (d *Device) Close() {
 	release(d.list)
 	release(d.allocator)
 	d.pipeline.close()
+	d.graphics.close()
+	d.oit.close()
+	d.distortion.close()
+	d.world.close()
+	d.mipmap.close()
+	d.velocity.close()
+	d.particleVelocity.close()
 	d.destroyResources()
 	d.releaseTargets()
 	release(d.rtv)

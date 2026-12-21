@@ -31,6 +31,7 @@ type GPUPainter struct {
 	fallbackShadowMap     *Texture
 	fallbackCubeShadowMap *Texture
 	computeTasks          []ComputeTask
+	frameCompute          frameComputeQueue
 	computeQueue          gpu_types.Queue
 }
 

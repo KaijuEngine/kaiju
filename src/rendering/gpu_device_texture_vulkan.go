@@ -570,15 +570,7 @@ func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSiz
 	return data, nil
 }
 
-func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Color {
-	defer tracing.NewRegion("GPUDevice.textureReadPixelImpl").End()
-	if texture == nil || x < 0 || y < 0 || x >= texture.Width || y >= texture.Height {
-		return matrix.Color{}
-	}
-	raw, err := g.textureReadRegionImpl(&texture.TextureId, matrix.Vec4i{int32(x), int32(y), 1, 1})
-	if err != nil {
-		return matrix.Color{}
-	}
+func texturePixelColor(texture *Texture, raw []byte) matrix.Color {
 	for _, f := range bakedGPUFormats {
 		if texture.Format == f.gpu {
 			p := textures.BakedPixel(f.name, raw)

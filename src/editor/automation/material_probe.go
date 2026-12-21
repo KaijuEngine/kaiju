@@ -328,7 +328,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		return result, err
 	}
 	out := capture.Data.(Args)
-	result.Statistics = Args{"renderer": "Vulkan"}
+	result.Statistics = Args{"renderer": out["renderer"]}
 	if j.Frames == 0 || j.IncludeImage {
 		img, err := png.Decode(bytes.NewReader(capture.PNG))
 		if err != nil {
@@ -354,7 +354,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 			result.Profile.Comparison = &ms.LayerProfile{WithoutLayer: j.WithoutLayer,
 				Bypassed: bypassed.Profile, Change: result.Profile.ChangeTo(bypassed.Profile)}
 		}
-		result.Statistics["measurement"] = "Isolated Vulkan view in milliseconds. Passes overlap. Layer deltas are bypassed minus original, including all downstream effects."
+		result.Statistics["measurement"] = fmt.Sprintf("Isolated %v view in milliseconds. Passes overlap. Layer deltas are bypassed minus original, including all downstream effects.", out["renderer"])
 		err = materialDecode(result.Profile, &result.Statistics)
 		return result, err
 	}

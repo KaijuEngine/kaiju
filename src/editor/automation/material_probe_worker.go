@@ -233,6 +233,9 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 func finishStudioReplay(h *engine.Host, r *studioReplay, samples []rendering.GPUFrameTiming, out Args, buf *bytes.Buffer) error {
 	if r.Diagnostic == nil {
 		report := summarizeGPU(samples)
+		if !report.Supported && h.Window.GpuInstance.PrimaryDevice().Backend() == rendering.BackendD3D12 {
+			report.Reason = "D3D12 GPU timestamps are unavailable"
+		}
 		props := &h.Window.GpuInstance.PrimaryDevice().PhysicalDevice.Properties
 		report.Device, report.Driver = props.DeviceName, props.DriverVersion
 		report.Mesh, report.Time = r.Frame.Mesh, r.Frame.Time

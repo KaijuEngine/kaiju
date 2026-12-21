@@ -247,6 +247,7 @@ type StaticInstanceStats struct {
 }
 
 type staticInstanceView struct {
+	native backendResource
 	paged  bool
 	split  bool
 	stride int // original padded instance stride in words, including material

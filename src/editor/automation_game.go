@@ -21,6 +21,7 @@ import (
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/project"
 )
 
 type automationGame struct {
@@ -70,6 +71,7 @@ func gameJobToken(editorKey, jobID string) string {
 }
 
 func startInstrumentedGame(ctx context.Context, cmd *exec.Cmd, token string) (*automationGame, error) {
+	project.ConfigureGameRenderer(cmd)
 	cmd.Env = append(cmd.Environ(), "KAIJU_MCP_TOKEN="+token, "AI_DRIVER_PORT=0")
 	if cmd.Stderr == nil {
 		cmd.Stderr = os.Stderr

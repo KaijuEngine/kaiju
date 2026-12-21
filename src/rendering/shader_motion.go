@@ -42,6 +42,7 @@ type shaderMotionBatch struct {
 	mesh         *Mesh
 	first, count int
 	images       []gpu_types.DescriptorImageInfo
+	textures     []*Texture
 }
 
 type shaderMotionFrame struct {
@@ -97,11 +98,20 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 		}
 	}
 	n := companion.Shader.data.DescriptorCount(1, vc.DescriptorTypeCombinedImageSampler)
-	if n > len(state.imageInfos) {
+	var images []gpu_types.DescriptorImageInfo
+	var textures []*Texture
+	if surface.Shader.frameProgram != nil {
+		if n > len(surface.Textures) {
+			m.invalid = true
+			return
+		}
+		textures = surface.Textures[:n]
+	} else if n > len(state.imageInfos) {
 		m.invalid = true
 		return
+	} else {
+		images = state.imageInfos[:n]
 	}
-	images := state.imageInfos[:n]
 	p := &m.pending
 	if p.poses == nil {
 		p.poses = make(map[shaderMotionKey]shaderMotionSample, state.visibleCount)
@@ -155,7 +165,10 @@ func (m *shaderMotionFrame) capture(companion *Material, group *DrawInstanceGrou
 		m.uploadLights = m.uploadLights || lightChanged
 		at := len(m.images)
 		m.images = append(m.images, images...)
-		m.batches = append(m.batches, shaderMotionBatch{companion, mesh, first, count, m.images[at:]})
+		m.batches = append(m.batches, shaderMotionBatch{
+			material: companion, mesh: mesh, first: first, count: count,
+			images: m.images[at:], textures: textures,
+		})
 	}
 }
 
@@ -166,12 +179,16 @@ var motionLightsPlan = newGPUPackPlan(reflect.TypeFor[[MaxLocalLights]GPULightIn
 const shaderMotionPrefix = mat4Size + jointHeaderSize
 
 func (m *shaderMotionFrame) uploadSize(limit uint32) int {
-	size := uint64(shaderMotionPrefix) + uint64(len(m.draws))*2*jointHeaderSize
+	return m.drawSize(m.draws, limit)
+}
+
+func (m *shaderMotionFrame) drawSize(draws []shaderMotionDraw, limit uint32) int {
+	size := uint64(shaderMotionPrefix) + uint64(len(draws))*2*jointHeaderSize
 	if m.uploadLights {
 		size += uint64(motionLightsPlan.size)
 	}
-	for i := range m.draws {
-		d := &m.draws[i]
+	for i := range draws {
+		d := &draws[i]
 		size += uint64(len(d.current.record) + len(d.previous.record) + len(d.current.joints) + len(d.previous.joints))
 	}
 	if size > uint64(limit) || size > uint64(^uint(0)>>1) {
@@ -181,11 +198,15 @@ func (m *shaderMotionFrame) uploadSize(limit uint32) int {
 }
 
 func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
+	m.packDraws(dst, previousVP, m.draws)
+}
+
+func (m *shaderMotionFrame) packDraws(dst []byte, previousVP matrix.Mat4, draws []shaderMotionDraw) {
 	*(*gpuMat4)(unsafe.Pointer(&dst[0])) = packMat4(previousVP)
 	for i, x := range m.previous.camera {
 		(*[4]float32)(unsafe.Pointer(&dst[mat4Size]))[i] = float32(x)
 	}
-	at := shaderMotionPrefix + len(m.draws)*2*jointHeaderSize
+	at := shaderMotionPrefix + len(draws)*2*jointHeaderSize
 	write := func(data []byte) uint32 {
 		if len(data) == 0 {
 			return 0
@@ -201,8 +222,8 @@ func (m *shaderMotionFrame) pack(dst []byte, previousVP matrix.Mat4) {
 		motionLightsPlan.pack(unsafe.Pointer(&dst[at]), unsafe.Pointer(lights))
 		at += motionLightsPlan.size
 	}
-	for i := range m.draws {
-		d := &m.draws[i]
+	for i := range draws {
+		d := &draws[i]
 		h := dst[shaderMotionPrefix+i*2*jointHeaderSize:][:2*jointHeaderSize]
 		clear(h)
 		binary.NativeEndian.PutUint32(h, write(d.current.record))

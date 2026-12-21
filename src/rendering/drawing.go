@@ -560,7 +560,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	d.releaseRetiredShadows(device)
-	if len(d.renderPassGroups) == 0 {
+	if len(d.renderPassGroups) == 0 && device.LogicalDevice.backend == nil {
 		return
 	}
 	device.uiNodes = d.uiNodes.captured
@@ -569,7 +569,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	views = scratch.views
 	defer clear(views)
 	if backend := device.LogicalDevice.backend; backend != nil {
-		d.renderCaptured(backend, views)
+		if err := backend.render(d, device, views); err != nil {
+			slog.Error("Rendering D3D12 views", "error", err)
+		}
 		return
 	}
 	shadows := scratch.shadows[:]
