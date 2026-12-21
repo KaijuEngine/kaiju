@@ -36,6 +36,7 @@ const (
 
 type Lab struct {
 	*solution
+	cache                                     *surfaceCache
 	hits                                      []hit
 	directLight                               []vec
 	ref                                       reference
@@ -60,6 +61,34 @@ func New() *Lab {
 	l := &Lab{bounce: bounces, exposure: 1, fonts: loadFonts()}
 	l.configure(settings{samples: 192, size: .2})
 	return l
+}
+
+// NewSurfaceLab opens the streaming solver without building the fixed graph.
+func NewSurfaceLab() *Lab {
+	l := &Lab{bounce: bounces, exposure: 1, fonts: loadFonts(), cache: &surfaceCache{rays: 4}}
+	l.configure(settings{samples: 192, size: .2})
+	return l
+}
+
+func (l *Lab) switchSolver() {
+	l.overlay, l.hop, l.rayIndex = none, 0, 0
+	// Both solvers use the same continuous camera hits and reference.
+	// Keep the reference, including a pending trace, when switching.
+	if l.preview || l.cache != nil && l.cache.sweep != 0 {
+		l.stopSweep()
+		l.Settle()
+	}
+	camera := l.camera
+	if l.cache == nil {
+		l.solution, l.cache = newSurface(l.opts, 4)
+		l.cache.discover(l.solution, l.hits, false)
+		l.cache.advance(l.solution, l.picked)
+	} else {
+		l.cache = nil
+		l.solution = solve(l.opts)
+		l.reused = false
+	}
+	l.camera = camera
 }
 func (l *Lab) Close() {
 	if l.cancel != nil {
@@ -87,7 +116,7 @@ func (l *Lab) configure(o settings) {
 		if o.scene != 5 {
 			prev.step = o.step
 		}
-		l.reused = prev == o
+		l.reused = prev == o && l.cache == nil && l.targets != nil
 	}
 	if l.reused {
 		l.opts = o
@@ -97,7 +126,12 @@ func (l *Lab) configure(o settings) {
 		if !reset {
 			old = l.origins[l.picked]
 		}
-		l.solution = solve(o)
+		if c := l.cache; c != nil {
+			l.solution, l.cache = newSurface(o, c.rays)
+			l.cache.paused, l.cache.raw, l.cache.residency = c.paused, c.raw, c.residency
+		} else {
+			l.solution = solve(o)
+		}
 		l.rayIndex = 0
 		l.picked = l.patch(l.pick(.64, .37))
 		if !reset && old.face < len(l.faces) && o.scene != 5 {
@@ -118,6 +152,9 @@ func (l *Lab) cameraView(preview bool) {
 	l.results = nil
 	l.preview = preview
 	if preview {
+		if l.cache != nil {
+			l.cache.discover(l.solution, nil, true)
+		}
 		// Draw the moving view directly from the existing patch graph. The
 		// previous full-resolution hits may still be read by a cancelled job.
 		return
@@ -130,29 +167,45 @@ func (l *Lab) cameraView(preview bool) {
 			i := y*vw + x
 			h := l.pick((scalar(x)+.5)/vw, (scalar(y)+.5)/vh)
 			l.hits[i] = h
-			if h.face >= 0 {
+			if h.face >= 0 && !l.sweeping() {
 				l.directLight[i] = l.area(h, 32, uint32(i+1))
 			}
 		}
 	})
 	l.viewTime = time.Since(start)
+	if c := l.cache; c != nil {
+		c.discover(l.solution, l.hits, false)
+		if c.frame == 0 {
+			c.advance(l.solution, l.picked)
+		}
+	}
 	l.ensureReference()
 }
 func (l *Lab) ensureReference() {
 	if l.preview || l.view < referenceView || l.results != nil {
 		return
 	}
+	l.stopSweep()
 	ctx, cancel := context.WithCancel(context.Background())
 	l.cancel = cancel
 	l.results = make(chan reference)
 	go l.world.refine(ctx, l.hits, l.results)
 }
 func (l *Lab) Poll() bool {
+	return l.Tick(1.0 / 60)
+}
+
+func (l *Lab) Tick(dt float64) bool {
+	updated := false
+	if c := l.cache; c != nil && !c.paused {
+		l.updateCache(scalar(min(dt, .075)))
+		updated = true
+	}
 	select {
 	case l.ref = <-l.results:
-		return l.view >= referenceView
+		return updated || l.view >= referenceView
 	default:
-		return false
+		return updated
 	}
 }
 
@@ -236,11 +289,15 @@ func (l *Lab) estimate(i int, h hit) vec {
 	}
 	// Keep high frequency direct shadows out of the patch approximation.
 	var c vec
-	if !l.preview && (!l.only || l.bounce == 0) {
+	patchDirect := l.preview || l.sweeping()
+	if !patchDirect && (!l.only || l.bounce == 0) {
 		c = l.directLight[i]
 	}
-	if !l.preview && l.bounce == 0 {
+	if !patchDirect && l.bounce == 0 {
 		return c
+	}
+	if l.cache != nil {
+		return c.Add(l.cache.estimate(l.solution, h))
 	}
 	f := l.faces[h.face]
 	u, v := f.coords(h.pos)
@@ -272,6 +329,9 @@ func tone(c vec, exposure scalar) color.RGBA {
 var gains = []scalar{1, 4, 16, 64, 256}
 
 func (l *Lab) render(dst *image.RGBA) {
+	if l.cache != nil {
+		l.cache.prepare(l.solution, l.bounce, l.only, l.preview || l.sweeping())
+	}
 	var rows [vh]scalar
 	var counts [vh]int
 	step := 1
@@ -299,6 +359,20 @@ func (l *Lab) render(dst *image.RGBA) {
 			case albedo:
 				pixel = color.RGBA{byte(255 * matrix.Sqrt(f.rho[0])), byte(255 * matrix.Sqrt(f.rho[1])), byte(255 * matrix.Sqrt(f.rho[2])), 255}
 			default:
+				if l.cache != nil && l.cache.residency && l.view == shaded {
+					id := l.patch(h)
+					pixel = muted
+					if l.cache.age(id) > 0 {
+						pixel = sky
+						if l.cache.seen[id] {
+							pixel = mint
+						}
+						if l.cache.age(id) == 1 {
+							pixel = amber
+						}
+					}
+					break
+				}
 				c := l.estimate(i, h)
 				if l.view >= referenceView && l.ref.samples != 0 {
 					ref := l.ref.pixels[i].sum(l.bounce, l.only)
@@ -314,7 +388,11 @@ func (l *Lab) render(dst *image.RGBA) {
 				if (!l.only || l.bounce == 0) && l.view != difference {
 					c = c.Add(l.emitted(h))
 				}
-				pixel = tone(c, gains[l.exposure])
+				if l.cache != nil {
+					pixel = cacheTone(c, gains[l.exposure])
+				} else {
+					pixel = tone(c, gains[l.exposure])
+				}
 			}
 			if l.grid {
 				u, v := f.coords(h.pos)

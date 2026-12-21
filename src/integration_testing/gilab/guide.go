@@ -31,10 +31,11 @@ func (l *Lab) lesson(index int) {
 		return
 	}
 	step := lessons[index-1]
+	l.cache = nil
 	l.view, l.bounce, l.overlay, l.hop = shaded, step.depth, step.overlay, 0
 	l.exposure, l.only, l.grid = 1, step.only, step.grid
 	o := settings{size: .2, samples: 192, closed: step.closed, stale: step.stale}
-	if l.opts != o {
+	if l.opts != o || l.targets == nil {
 		l.configure(o)
 	}
 	if l.free || l.cameraIndex != 0 || l.preview {

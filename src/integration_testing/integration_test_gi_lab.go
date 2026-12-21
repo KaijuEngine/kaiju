@@ -16,12 +16,20 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-func init() { tests["gi-lab"] = giLaboratory }
+func init() {
+	tests["gi-lab"] = func(host *engine.Host) { giLaboratory(host, false) }
+	tests["gi-surface"] = func(host *engine.Host) { giLaboratory(host, true) }
+}
 
-func giLaboratory(host *engine.Host) {
+func giLaboratory(host *engine.Host, surface bool) {
 	win := host.Window
 	win.SetTitle("Kaiju  /  GI Laboratory")
-	lab := gilab.New()
+	var lab *gilab.Lab
+	if surface {
+		lab = gilab.NewSurfaceLab()
+	} else {
+		lab = gilab.New()
+	}
 	host.OnClose.Add(lab.Close)
 	frame := lab.Draw()
 	tex, err := host.TextureCache().InsertRawTexture("gi-lab.raw", frame.Pix, gilab.Width, gilab.Height, textures.TextureFilterLinear)
@@ -53,7 +61,7 @@ func giLaboratory(host *engine.Host) {
 		if width != win.Width() || height != win.Height() {
 			fit()
 		}
-		redraw := lab.Poll()
+		redraw := lab.Tick(dt)
 		x, y := -1, -1
 		if scale > 0 {
 			p := win.Mouse.ScreenPosition()
@@ -164,10 +172,11 @@ func giLaboratory(host *engine.Host) {
 		if err := os.MkdirAll(dir, 0755); err != nil {
 			panic(err)
 		}
-		route := []struct {
+		type shot struct {
 			name string
 			x, y int
-		}{
+		}
+		route := []shot{
 			{"lighting", 500, 80}, {"patches", 476, 285}, {"picked", 570, 80}, {"rays", 752, 80},
 			{"connections", 1220, 30}, {"focus", 470, 280}, {"flight", 1140, 30}, {"reset", 650, 80}, {"ray", 1150, 399}, {"isolated", 1050, 258}, {"bounce2", 870, 80},
 			{"chain", 1055, 545}, {"hop", 870, 80}, {"plain", 500, 80}, {"smooth", 1000, 399}, {"sum", 1050, 357},
@@ -178,6 +187,17 @@ func giLaboratory(host *engine.Host) {
 			{"guide-layer", 800, 680}, {"guide-blocked", 800, 680}, {"guide-fixed", 390, 30},
 			{"cornell", 493, 30}, {"flashlight", 600, 30},
 			{"emitter", 765, 30}, {"sun", 900, 30}, {"figure", 1030, 30}, {"thin", 385, 620}, {"leak", 1180, 30}, {"left", 752, 80}, {"tooltip", 0, 0},
+		}
+		if surface {
+			route = []shot{
+				{"live", 990, 550}, {"paused", 870, 80}, {"first", 1160, 550},
+				{"second", 650, 80}, {"raw", 650, 80}, {"filtered", 560, 80},
+				{"rays", 745, 80}, {"residency", 745, 80}, {"lighting", 990, 550},
+				{"running", 395, 620}, {"sweep", 395, 620}, {"stopped", 286, 620},
+				{"closed", 192, 620}, {"open", 400, 80},
+				{"wait", 400, 80}, {"error", 60, 80}, {"restored", 60, 30},
+				{"graph", 152, 30}, {"cache", 0, 0},
+			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
 		var capture func(int)

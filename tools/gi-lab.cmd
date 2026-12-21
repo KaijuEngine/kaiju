@@ -8,7 +8,7 @@ if errorlevel 1 (
 )
 popd
 pushd "%~dp0.." || exit /b 1
-kaiju-gi-lab.exe -integrationtest=gi-lab
+kaiju-gi-lab.exe -integrationtest=gi-surface
 set "result=%errorlevel%"
 popd
 exit /b %result%

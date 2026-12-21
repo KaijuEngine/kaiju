@@ -180,6 +180,28 @@ func (c canvas) overlayPaths(list []link, points []vertex) {
 		if c.covered[c.picked] {
 			break
 		}
+		if cache := c.cache; cache != nil {
+			if cache.age(c.picked) == 0 {
+				break
+			}
+			for k := range cache.rays {
+				p, d := cache.direction(c.solution, c.picked, k)
+				q := c.transport.trace(p, d, 100)
+				col := sky
+				if q.face < 0 {
+					col = amber
+					q.pos = p.Add(d.Scale(4))
+					if d[2] < 0 {
+						q.pos = p.Add(d.Scale(-p[2] / d[2]))
+					}
+				}
+				c.segment(p, q.pos, col, 1.2, 1)
+				if end, ok := c.point(q.pos); ok {
+					c.dot(end, 4, col)
+				}
+			}
+			break
+		}
 		n := min(c.opts.samples, 48)
 		for i := range n {
 			k := i * c.opts.samples / n

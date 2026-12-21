@@ -146,10 +146,9 @@ func parallel(n int, fn func(int)) {
 	}
 	group.Wait()
 }
-func solve(o settings) *solution {
-	start := time.Now()
+func patchLayout(o settings) *solution {
 	w := fixture(o)
-	s := &solution{world: w, transport: w, opts: o, values: make([]layers, w.count), origins: make([]hit, w.count), targets: make([]int32, w.count*o.samples)}
+	s := &solution{world: w, transport: w, opts: o, values: make([]layers, w.count), origins: make([]hit, w.count)}
 	if o.stale && w.doorStart >= 0 {
 		open := o
 		open.closed = false
@@ -163,6 +162,14 @@ func solve(o settings) *solution {
 			s.covered[i] = w.covered(s.origins[i])
 		}
 	}
+	return s
+}
+
+func solve(o settings) *solution {
+	start := time.Now()
+	s := patchLayout(o)
+	w := s.world
+	s.targets = make([]int32, w.count*o.samples)
 	parallel(w.count, func(i int) {
 		if s.covered[i] {
 			for k := range s.links(i) {

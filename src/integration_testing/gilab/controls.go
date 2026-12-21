@@ -5,14 +5,22 @@ import (
 	"image"
 )
 
-// Draw produces a new immutable frame for Kaiju's render thread, only when
-// a control changes or another reference accumulation becomes available.
+// Draw produces an immutable frame for Kaiju's render thread.
 func (l *Lab) Draw() *image.RGBA {
 	l.buttons = l.buttons[:0]
 	l.tips = l.tips[:0]
 	c := canvas{image.NewRGBA(image.Rect(0, 0, Width, Height)), l}
 	c.rect(0, 0, Width, Height, bg)
-	c.label(24, 39, 23, text, "GI Laboratory")
+	c.button(24, 16, 80, "1  Graph", "Experiment 1 builds a fixed graph. Use it to inspect individual light paths.", l.cache == nil, func() {
+		if l.cache != nil {
+			l.switchSolver()
+		}
+	})
+	c.button(109, 16, 91, "2  Cache", "Experiment 2 discovers patches as it runs. Watch fresh rays refine the lighting every frame.", l.cache != nil, func() {
+		if l.cache == nil {
+			l.switchSolver()
+		}
+	})
 	x := 208
 	for i, name := range scenes {
 		width := []int{113, 119, 110, 138, 104, 139, 103}[i]
@@ -41,24 +49,32 @@ func (l *Lab) Draw() *image.RGBA {
 		x += w + 5
 	}
 	c.button(454, 67, 81, "Patches", "Each tile stores one estimate of the light on that surface. In Lighting, switch this on to see the raw tiles and off to blend them together.", l.grid, func() { l.grid = !l.grid })
-	for i, name := range []string{"Rays", "One ray", "Connections", "Light path"} {
-		x := []int{541, 609, 696, 817}[i]
-		w := []int{62, 81, 115, 103}[i]
-		mode := []int{rays, single, connections, chain}[i]
-		c.button(x, 67, w, name, overlayTips[mode], l.overlay == mode, func() {
-			if l.overlay == mode {
-				l.overlay = none
-				return
-			}
-			l.overlay = mode
-			if mode == connections && l.bounce == 0 {
-				l.bounce = 1
-			}
-		})
+	if l.cache != nil {
+		c.cacheControls()
+	} else {
+		for i, name := range []string{"Rays", "One ray", "Connections", "Light path"} {
+			x := []int{541, 609, 696, 817}[i]
+			w := []int{62, 81, 115, 103}[i]
+			mode := []int{rays, single, connections, chain}[i]
+			c.button(x, 67, w, name, overlayTips[mode], l.overlay == mode, func() {
+				if l.overlay == mode {
+					l.overlay = none
+					return
+				}
+				l.overlay = mode
+				if mode == connections && l.bounce == 0 {
+					l.bounce = 1
+				}
+			})
+		}
 	}
 	c.rect(vx, vy, vw, vh, rgb(0x05080a))
 	l.render(c.RGBA)
-	list, misses := l.donors()
+	var list []link
+	var misses int
+	if l.cache == nil {
+		list, misses = l.donors()
+	}
 	var path []vertex
 	if l.overlay == chain {
 		path = l.lightPath(l.picked, l.bounce)
@@ -72,47 +88,54 @@ func (l *Lab) Draw() *image.RGBA {
 func (c canvas) sceneControls() {
 	l := c.Lab
 	o := l.opts
-	switch l.overlay {
-	case chain:
-		tip := "L is the lamp. Select a numbered stop in the inspector to follow this path. Arrows choose a new depth."
-		if luminance(l.values[l.picked][l.bounce]) == 0 {
-			tip = "No light reaches this patch at this depth. Select another patch or a different bounce."
-		}
-		c.label(24, 587, 15, mint, tip)
-	case none:
-		tip := "Click a patch to inspect it. Hold right mouse to look and fly with WASD. Wheel moves closer. F focuses."
-		if l.grid {
-			tip = "Each tile shares a lighting sample. Turn off Patches to restore smooth shading."
-		}
-		if l.view == normals {
-			tip = "Surface orientation mapped to RGB. Red is X, green is Y and blue is Z."
-		}
-		if l.view == albedo {
-			tip = "Diffuse reflectance before lighting. Change the paint to see where the color originates."
-		}
-		c.label(24, 587, 15, muted, tip)
-	case rays:
-		c.label(24, 587, 15, sky, "Blue hits a surface")
-		c.label(175, 587, 15, amber, "Gold escapes")
-		if o.stale {
-			c.label(300, 587, 15, coral, "Red continues past a blocker that the stored ray missed.")
-		} else {
-			c.label(300, 587, 15, muted, "48 sampled directions from this patch, drawn through walls.")
-		}
-	case connections:
-		c.label(24, 587, 15, mint, "Strongest donors")
-		c.label(172, 587, 15, muted, "Up to 12 patch links. Thicker lines carry more indirect light to the selection.")
-	case single:
-		p, q := l.ray(l.picked, l.rayIndex)
-		if stop, blocked := l.blocker(p, q); blocked && !l.covered[l.picked] {
-			c.label(24, 587, 15, coral, fmt.Sprintf("Blocked by %s after %.2f m. The red section shows where the old ray went.", l.faces[stop.face].name, stop.pos.Subtract(p).Length()))
-		} else {
-			c.label(24, 587, 15, muted, "One sampled direction. Use the arrow keys to step through rays or follow a hit in the inspector.")
+	if l.cache != nil {
+		c.cacheHint()
+	} else {
+		switch l.overlay {
+		case chain:
+			tip := "L is the lamp. Select a numbered stop in the inspector to follow this path. Arrows choose a new depth."
+			if luminance(l.values[l.picked][l.bounce]) == 0 {
+				tip = "No light reaches this patch at this depth. Select another patch or a different bounce."
+			}
+			c.label(24, 587, 15, mint, tip)
+		case none:
+			tip := "Click a patch to inspect it. Hold right mouse to look and fly with WASD. Wheel moves closer. F focuses."
+			if l.grid {
+				tip = "Each tile shares a lighting sample. Turn off Patches to restore smooth shading."
+			}
+			if l.view == normals {
+				tip = "Surface orientation mapped to RGB. Red is X, green is Y and blue is Z."
+			}
+			if l.view == albedo {
+				tip = "Diffuse reflectance before lighting. Change the paint to see where the color originates."
+			}
+			c.label(24, 587, 15, muted, tip)
+		case rays:
+			c.label(24, 587, 15, sky, "Blue hits a surface")
+			c.label(175, 587, 15, amber, "Gold escapes")
+			if o.stale {
+				c.label(300, 587, 15, coral, "Red continues past a blocker that the stored ray missed.")
+			} else {
+				c.label(300, 587, 15, muted, "48 sampled directions from this patch, drawn through walls.")
+			}
+		case connections:
+			c.label(24, 587, 15, mint, "Strongest donors")
+			c.label(172, 587, 15, muted, "Up to 12 patch links. Thicker lines carry more indirect light to the selection.")
+		case single:
+			p, q := l.ray(l.picked, l.rayIndex)
+			if stop, blocked := l.blocker(p, q); blocked && !l.covered[l.picked] {
+				c.label(24, 587, 15, coral, fmt.Sprintf("Blocked by %s after %.2f m. The red section shows where the old ray went.", l.faces[stop.face].name, stop.pos.Subtract(p).Length()))
+			} else {
+				c.label(24, 587, 15, muted, "One sampled direction. Use the arrow keys to step through rays or follow a hit in the inspector.")
+			}
 		}
 	}
-	c.button(24, 604, 126, "Paint: "+paints[o.paint], "Cycle the paint color. Watch the reflected light tint nearby surfaces. The lab can reuse the same connections because nothing moved.", false, func() { o.paint = (o.paint + 1) % len(paints); l.configure(o) })
+	c.button(24, 604, 126, "Paint: "+paints[o.paint], "Cycle the paint color. Watch the reflected light tint nearby surfaces.", false, func() { o.paint = (o.paint + 1) % len(paints); l.configure(o) })
 	if o.scene == 0 || o.scene == 6 {
 		for i, name := range []string{"Open", "Closed", "Stale links"} {
+			if l.cache != nil && i == 2 {
+				break
+			}
 			c.button(164+94*i, 604, 89, name, doorTips[i], (!o.closed && i == 0) || (o.closed && !o.stale && i == 1) || o.stale && i == 2, func() {
 				o.closed, o.stale = i != 0, i == 2
 				l.configure(o)
@@ -120,7 +143,7 @@ func (c canvas) sceneControls() {
 		}
 	}
 	moving := "Light"
-	moveTip := "Move the light one step. The shadows and reflected colors change while the connections between surfaces stay the same."
+	moveTip := "Move the light one step and watch the shadows and reflected colors change."
 	if o.scene == 5 {
 		moving = "Figure"
 		moveTip = "Move the figure one step. The lab checks visibility again because the figure can block a path or reveal a new one."
@@ -137,6 +160,11 @@ func (c canvas) sceneControls() {
 		}
 		l.configure(o)
 	})
+	c.rect(24, 652, 896, 1, raised)
+	if l.cache != nil {
+		c.cacheStatus()
+		return
+	}
 	c.button(791, 604, 129, fmt.Sprintf("%d rays / patch", o.samples), "Switch between 48 and 192 directions per patch. More rays can find small bright surfaces more reliably, at a higher tracing cost.", false, func() {
 		if o.samples == 192 {
 			o.samples = 48
@@ -145,7 +173,6 @@ func (c canvas) sceneControls() {
 		}
 		l.configure(o)
 	})
-	c.rect(24, 652, 896, 1, raised)
 	if l.guide > 0 {
 		c.lessonControls()
 		return
@@ -269,6 +296,10 @@ func (c canvas) inspector(list []link, misses int, path []vertex) {
 	c.label(x+135, 470, 15, text, fmt.Sprintf("%.0fx", gains[l.exposure]))
 	c.button(x+197, 450, 36, "+", exposureTip, false, func() { l.exposure = min(len(gains)-1, l.exposure+1) })
 	c.rect(x, 494, 274, 1, raised)
+	if l.cache != nil {
+		c.cacheInspector()
+		return
+	}
 	if len(path) != 0 {
 		c.pathControls(path)
 		return

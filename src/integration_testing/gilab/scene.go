@@ -13,10 +13,11 @@ var colors = [...]vec{{.8, .075, .035}, {.04, .6, .56}, {.79, .79, .79}}
 var plaster = vec{.76, .74, .7}
 
 type settings struct {
-	scene, paint, step int
-	closed, stale      bool
-	size               scalar
-	samples            int
+	scene, paint  int
+	step          scalar
+	closed, stale bool
+	size          scalar
+	samples       int
 }
 
 // Each face owns its grid. Opposing sides of thin geometry can never
@@ -60,6 +61,7 @@ type emitter struct {
 }
 
 type world struct {
+	accel        *faceBVH
 	faces        []face
 	solids       [][2]vec
 	count        int
@@ -67,6 +69,24 @@ type world struct {
 	camera       camera
 	partitionEnd scalar
 	doorStart    int
+}
+
+func (s settings) emitter() emitter {
+	x := s.step * .5
+	light := emitter{vec{4 + x, 3.999, 1.45}, vec{0, -1, 0}, vec{14, 13.3, 12.6}, 0, 2, 1.8, 1.2, false}
+	switch s.scene {
+	case 0, 6:
+		light.center = vec{1.6 + x*.35, 3.999, 1}
+	case 2:
+		light = emitter{vec{4 + x, 2.4, 0}, vec{.14 * x, -.18, 1}.Normal(), vec{3000, 2800, 2450}, 0, 1, .16, .16, true}
+	case 3:
+		light = emitter{vec{4 + x, 2.4, 0}, vec{0, 0, 1}, vec{14, 8, 4}, 0, 1, 1.6, 1.2, false}
+	case 4:
+		light = emitter{vec{.001, 3, 2 + x*.48}, vec{1, -.5, 0}.Normal(), vec{64, 51, 33}, 2, 1, 1.2, 1.1, true}
+	case 5:
+		light.center[0] = 2
+	}
+	return light
 }
 
 func fixture(s settings) *world {
@@ -104,10 +124,9 @@ func fixture(s settings) *world {
 		right = vec{.09, .57, .22}
 	}
 	wall("Right wall", vec{8, 0, 0}, vec{8, 4, 4}, 0, -1, right)
-	w.light = emitter{vec{4 + x, 3.999, 1.45}, vec{0, -1, 0}, vec{14, 13.3, 12.6}, 0, 2, 1.8, 1.2, false}
+	w.light = s.emitter()
 	if s.scene == 0 || s.scene == 6 {
 		w.camera = preset(0)
-		w.light.center = vec{1.6 + x*.35, 3.999, 1}
 		t := scalar(.2)
 		if s.scene == 6 {
 			t = .02
@@ -133,21 +152,7 @@ func fixture(s settings) *world {
 	}
 	slab(0, 8)
 	wall("Back wall", vec{0, 0, 4}, vec{8, 4, 4}, 2, -1, plaster)
-	switch s.scene {
-	case 2, 3:
-		l := emitter{vec{4 + x, 2.4, 0}, vec{0, 0, 1}, vec{14, 8, 4}, 0, 1, 1.6, 1.2, false}
-		if s.scene == 2 {
-			l.spot = true
-			l.width, l.height = .16, .16
-			l.power = vec{3000, 2800, 2450}
-			l.normal = vec{.14 * x, -.18, 1}.Normal()
-		}
-		w.light = l
-	case 4:
-		w.light = emitter{vec{.001, 3, 2 + x*.48}, vec{1, 0, 0}, vec{64, 51, 33}, 2, 1, 1.2, 1.1, true}
-		w.light.normal = vec{1, -.5, 0}.Normal()
-	case 5:
-		w.light.center[0] = 2
+	if s.scene == 5 {
 		p := 4 + x
 		box("Head", vec{p - .25, 1.65, 1.5}, vec{p + .25, 2.15, 2}, paint)
 		box("Torso", vec{p - .4, .75, 1.5}, vec{p + .4, 1.65, 2}, plaster)
@@ -177,6 +182,9 @@ func (w *world) covered(h hit) bool {
 // Rays start inside the open cutaway. Only front-facing rectangles can be
 // first hits. A shadow segment ends at t=1. The opening leads to black.
 func (w *world) trace(p, d vec, limit scalar) hit {
+	if w.accel != nil {
+		return w.accel.trace(w.faces, p, d, limit)
+	}
 	id := -1
 	var pos vec
 	for i := range w.faces {
