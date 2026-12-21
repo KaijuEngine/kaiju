@@ -49,6 +49,10 @@ type frame struct {
 }
 
 func (c *Canvas) compile(h *engine.Host, w, height int) error {
+	return c.compileRoot(h, w, height, &c.root)
+}
+
+func (c *Canvas) compileRoot(h *engine.Host, w, height int, root *Shape) error {
 	if !(c.width > 0 && c.height > 0 && w > 0 && height > 0) {
 		return errors.New("motion: dimensions must be positive")
 	}
@@ -62,7 +66,7 @@ func (c *Canvas) compile(h *engine.Host, w, height int) error {
 	c.tris = c.tris[:0]
 	f := frame{canvas: c, host: h, in: c.clipIn, out: c.clipOut}
 	f.planes = clipRect(c.planes[:0], m, 0, 0, c.width, c.height)
-	f.visit(&c.root, m, 1)
+	f.visit(root, m, 1)
 	c.planes, c.clipIn, c.clipOut = f.planes, f.in, f.out
 	return f.err
 }

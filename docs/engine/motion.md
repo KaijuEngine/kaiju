@@ -1,4 +1,4 @@
-# Screen drawing with Motion
+# Screen drawing and animation with Motion
 
 Use `kaijuengine.com/engine/motion` for screen graphics with curves, type,
 images and effects. A canvas is an ordered drawing in logical pixels. It
@@ -49,6 +49,117 @@ Call the returned function with a fraction from 0 to 1. The curve,
 stroke and marker all use arc length. `TangentAt` returns a unit direction.
 The [full Go example](../../src/integration_testing/integration_test_motion.go)
 draws the frame budget infographic and checks the rendered pixels.
+
+## Animate a canvas
+
+Draw a route and move a dot along its tip. Both use the same easing
+and arc-length fraction. Scrub with `player.Seek(seconds)` or advance
+once per update, then draw the sampled pose on the host thread.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/motion"
+)
+
+func Transfer(h *engine.Host) (func(float64) error, func()) {
+    c := motion.New(640, 360).Timing(3, true, true)
+    route := new(motion.Path).MoveTo(60, 260).
+        CubicTo(200, 260, 300, 120, 580, 120)
+    title := c.Text("Transfer", 32).At(60, 48).Align("left").Bold()
+    title.Letters(.04).FadeIn(0, .35).MoveFrom(0, 18, 0, .55, motion.OutExpo)
+    c.Path(route).Stroke("#64F5CE", 4).Reveal(.3, 2, motion.InOutCubic)
+    c.Circle(0, 0, 8).ID("tip").Fill("#64F5CE").
+        Follow(route, .3, 2, motion.InOutCubic, false)
+    p := c.Player()
+    p.Play()
+    return func(dt float64) error {
+        p.Advance(dt)
+        return c.DrawAt(h, p.Time())
+    }, c.Close
+}
+```
+
+`Timing(duration, loop, pingPong)` sets player defaults. Omit it to play
+once through the last track including stagger. An explicit duration can
+hold the final pose or cut a shot short. Ping-pong adds a return leg.
+Set `p.Speed` negative to play backward from a later pose. `Pause` holds
+the current pose. Seeking clamps to the forward leg including its endpoint.
+Only advancing the player applies looping. A player is a value, so create
+a fresh one after changing the timeline.
+
+`DrawAt(h, t)`, `PreviewAt(ctx, w, h, t)` and `AtTime(t)` accept absolute
+seconds. The first two reuse the original canvas's renderer buffers.
+`AtTime` gives you a static canvas with independent shape handles. Inspect
+its local properties with `Snapshot()` or edit a shape with `Find(id)`.
+Plain `Draw` and `Preview` still render the authored drawing. `Reset` also
+clears playback settings and the procedural pass.
+
+### Tracks and timing
+
+Use `shape.Animate(tracks...)` for parallel tracks, `shape.Sequence(tracks...)`
+to make each start relative to the previous end, and
+`motion.Stagger(shapes, delay, tracks...)` to offset a collection.
+`FadeIn`, `MoveFrom` and `ScaleFrom` take their end values from the shape
+when called. `Count` animates integer text. Use `Words(delay)` or
+`Letters(delay)` to stagger transforms after layout.
+
+Each track takes `Property`, optional `Start` and `Ease`, and either
+`From`, `To`, `Duration` or a list of `Keyframes`. The keys start at zero
+relative to the track and increase strictly. A key's ease controls the
+segment that follows. The first and last keys hold outside the track.
+For the same property and unit the most recently started track wins.
+Distinct properties apply in declaration order, so avoid combining
+overlapping channels such as position and x. Call `ValidateAnimation()`
+after building to catch errors before playback.
+
+| Property | Values |
+| --- | --- |
+| `x`, `y`, `rotation`, `scaleX`, `scaleY`, `opacity` | Scalars, degrees for rotation and 0–1 for opacity |
+| `position`, `pivot`, `scale` | `matrix.Vec2` in Go or a pair in Lua |
+| `width`, `height`, `radius`, `strokeWidth`, `blur` | Nonnegative logical pixels. Radius on an ellipse sets both radii |
+| `fill`, `stroke` | Solid hex colors including optional alpha |
+| `size`, `tracking`, `number` | Text size, letter spacing or rounded integer content |
+| `trimStart`, `trimEnd` | Fractions of the authored path, line or arc |
+| `follow` | Fraction along a separate path in parent coordinates. Use `orient=true` to face its tangent |
+
+Choose `linear` (default) or combine `in`, `out` or `inOut` with
+`Sine`, `Quad`, `Cubic`, `Quart`, `Quint`, `Expo`, `Circ`, `Back`,
+`Elastic` or `Bounce`. For example, use `outExpo`.
+
+### Procedural frames and saved compositions
+
+For custom Go drawing, install `c.OnFrame(func(f *motion.Canvas, t float64) error { ... })`.
+It runs after tracks on a fresh frame. Use `f.Find("tip")` to edit the
+sampled pose or append new shapes. Derive the drawing from time and fixed
+inputs. Reading wall time or advancing a shared random generator breaks
+seek reproducibility.
+
+Keep serializable work in a `motiondoc.Document`. The JSON schema is the
+same table passed to `motion.draw` below. Edit the source, then rebuild.
+Go callbacks and GPU resources stay local to the application.
+
+```go
+package example
+
+import (
+    "encoding/json"
+    "kaijuengine.com/engine/motion"
+    "kaijuengine.com/engine/motion/motiondoc"
+)
+
+func Retime(data []byte) (*motion.Canvas, []byte, error) {
+    d, err := motiondoc.Decode(data)
+    if err != nil { return nil, nil, err }
+    d["duration"] = 4.0
+    c, err := d.Build()
+    if err != nil { return nil, nil, err }
+    saved, err := json.Marshal(d)
+    return c, saved, err
+}
+```
 
 ## Drawing vocabulary
 
@@ -150,3 +261,60 @@ flattened path vertices per drawing. Logical dimensions are 1–8,192.
 Both renderers limit a frame to 250,000 triangles. CPU captures support
 up to 4,096 pixels per axis with a 100 million pixel triangle bounding-box
 budget. Reduce preview size for drawings with heavy overdraw.
+
+## Control animation through MCP
+
+Check for `motion.animation` in the session capabilities. Try an
+[orbital title](../examples/automation/motion-title.lua), an
+[animated performance chart](../examples/automation/motion-chart.lua)
+or [procedural harmonics](../examples/automation/motion-harmonics.lua).
+Run each like the static example above. In a persistent session, continue
+editing or playing the shot with subsequent calls to `execute`.
+
+```lua
+local m = kaiju.motion
+m.draw{
+    width=640,height=360,background="#101B30",duration=2,
+    parameters={goal=590},
+    shapes={{id="dot",type="circle",radius=12,y=180,fill="#64F5CE"}},
+    tracks={{target="dot",property="x",from=50,to="$goal",duration=2}}
+}
+m.animate{target="dot",property="radius",keyframes={
+    {time=0,value=12,ease="outExpo"},{time=1,value=40},{time=2,value=12}
+}}
+assert(m.sample{time=1}.objects.dot.x==320)
+m.set{parameters={goal=490}}
+m.seek{time=1}
+assert(m.sample().objects.dot.x==270)
+kaiju.render.capture{target="motion"}
+```
+
+- Give each target a unique `id`, including nested groups. Use
+  `unit="glyph"` or `unit="word"` with `stagger` on text transforms or
+  opacity. Set `path` to a command array on a `follow` track.
+- `motion.play{speed=1,loop=true,pingPong=false}` advances a private
+  session clock. Read or capture to evaluate the current frame. There is
+  no background render loop. `motion.pause()` freezes playback.
+  `motion.seek{time=1}` pauses at an exact time. `motion.sample{time=1}`
+  and MCP capture with `{"target":"motion","time":1}` leave playback intact.
+- `motion.inspect()` gives the playback state and original `drawing`
+  including the script and tracks. Resubmit the drawing with `motion.draw`
+  to start again. The document stores playback defaults, while the current
+  playhead and speed belong to the session.
+- Bind numeric values or individual pair components with `"$name"`.
+  `motion.set` updates declared parameters. Lua compositions allow 32
+  numeric parameters, 1,024 tracks, 8,192 explicit keys and 32 text unit
+  tracks. Time fields are in seconds, up to 86,400.
+- A `script` is a Lua string of up to 16 KiB returning an array of extra
+  shapes. Set a positive `duration`. Each sample runs in a fresh bounded
+  VM with a 500 ms deadline, `time`, `width`, `height`, `parameters` and
+  `math.random` initialized from `seed` (default zero). Use numeric loops
+  or `ipairs`. The script has no engine calls, filesystem, reseeding or
+  unordered table iteration. Generated shapes share the drawing limits.
+  Their IDs can be inspected but only authored shapes can receive tracks.
+
+For Vulkan verification build the debug editor and run
+`./kaijuengine.com.exe -integrationtest=motion-animation` from the repository
+root. Set `KAIJU_MOTION_OUTPUT` to an existing directory for the PNGs.
+To record continuous playback instead, set `KAIJU_MOTION_VIDEO` to a local
+MP4 path and provide FFmpeg on PATH.

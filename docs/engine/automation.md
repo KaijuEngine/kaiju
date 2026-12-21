@@ -581,7 +581,7 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | --- | --- | --- |
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
 | [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
-| [Draw screen graphics](motion.md) | Compose paths, text, images and groups with `motion.draw`. | Capture target `motion` in headless or editor sessions. Retrieve the drawing with `motion.inspect()`. |
+| [Draw and animate screen graphics](motion.md) | Compose paths, text, images and groups with `motion.draw`. Add tracks with `motion.animate` and adjust parameters with `motion.set`. | Inspect poses with `motion.sample` or capture target `motion` at a given `time` in headless or editor sessions. |
 | [Animate a platform](automation_animation.md) | Add transform keyframes, sample a pose and test playback in a game. | Timelines are stage edits. Use the same undo, variations and save flow as other entity changes. |
 | [Test navigation](automation_navigation.md) | Bake, probe routes, move agents and inspect cuts. Draw the Stage with `navigation.overlay` and Play with `game.nav_overlay`. | Capture `navigation` headlessly, `viewport` in Stage or `game` in Play. The private simulation supports `navigation.capture` and `navigation.restore`. |
 

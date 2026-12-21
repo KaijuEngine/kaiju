@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/matrix"
@@ -51,10 +52,11 @@ func (s *Shape) Tracking(spacing matrix.Float) *Shape {
 }
 
 // Glyph describes one visible glyph in draw order. Index starts at zero and
-// excludes spaces, tabs and line breaks. Offset moves the glyph after scale
+// excludes spaces, tabs and line breaks. Word indexes whitespace-separated
+// words starting at zero. Offset moves the glyph after scale
 // and clockwise rotation in degrees about its original Center.
 type Glyph struct {
-	Index                 int
+	Index, Word           int
 	Rune                  rune
 	Center, Offset, Scale matrix.Vec2
 	Rotation, Opacity     matrix.Float
@@ -132,7 +134,9 @@ func (m *mediaCache) layoutText(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 	}
 	// Center the font's ascender/descender box within each line.
 	base := s.y - t.height(a)/2 + (a.LineHeight+a.Ascender+a.Descender)*t.size/2
+	word := -1
 	for line := range strings.SplitSeq(t.value, "\n") {
+		inWord := false
 		x := s.x
 		switch t.align {
 		case "left":
@@ -144,6 +148,12 @@ func (m *mediaCache) layoutText(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 			return nil, fmt.Errorf("motion: unknown text alignment %q", t.align)
 		}
 		for _, r := range line {
+			if unicode.IsSpace(r) {
+				inWord = false
+			} else if !inWord {
+				word++
+				inWord = true
+			}
 			g := a.Glyph(r)
 			if r != ' ' && r != '\t' && r != '\r' && g.Plane[2] > g.Plane[0] && g.Plane[3] > g.Plane[1] {
 				p := g.Plane.Scale(t.size)
@@ -151,7 +161,7 @@ func (m *mediaCache) layoutText(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 				q.uv = mediaCorners(g.UV)
 				q.opacity = 1
 				if t.each != nil {
-					t.applyGlyph(&q, len(m.quads), r)
+					t.applyGlyph(&q, len(m.quads), max(0, word), r)
 				}
 				m.quads = append(m.quads, q)
 			}
@@ -162,9 +172,9 @@ func (m *mediaCache) layoutText(h *engine.Host, s *Shape) ([]mediaQuad, error) {
 	return m.quads, nil
 }
 
-func (t textStyle) applyGlyph(q *mediaQuad, index int, r rune) {
+func (t textStyle) applyGlyph(q *mediaQuad, index, word int, r rune) {
 	pivot := q.pos[0].Add(q.pos[2]).Scale(.5)
-	g := Glyph{Index: index, Rune: r, Center: pivot, Scale: matrix.Vec2{1, 1}, Opacity: 1}
+	g := Glyph{Index: index, Word: word, Rune: r, Center: pivot, Scale: matrix.Vec2{1, 1}, Opacity: 1}
 	t.each(&g)
 	q.opacity = matrix.Clamp(g.Opacity, 0, 1)
 	angle := matrix.Deg2Rad(g.Rotation)

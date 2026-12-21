@@ -1,5 +1,5 @@
-// Package motiondoc converts a bounded, declarative motion.draw request into
-// the same display list used by Go. Construction does not load files or draw.
+// Package motiondoc loads serializable drawings and animated compositions.
+// Building a document does not load files, evaluate scripts or draw a frame.
 package motiondoc
 
 import (
@@ -22,6 +22,7 @@ type builder struct {
 	canvas                           *motion.Canvas
 	shapes, text, vertices, commands int
 	accept                           func(string) bool
+	ids                              map[string]*motion.Shape
 }
 
 // Path validates a command array for standalone path inspection.
@@ -58,16 +59,22 @@ func Build(a map[string]any) (*motion.Canvas, error) {
 func BuildWithImages(a map[string]any, accept func(string) bool) (*motion.Canvas, error) {
 	o := read(a)
 	w, h := matrix.Float(o.integer("width", 1, 8192)), matrix.Float(o.integer("height", 1, 8192))
-	b := builder{canvas: motion.New(w, h), accept: accept}
+	b := builder{canvas: motion.New(w, h), accept: accept, ids: make(map[string]*motion.Shape)}
 	if o.has("background") {
 		b.canvas.Rect(0, 0, w, h).FillPaint(o.paint("background")).Order(-1000001)
 	}
-	items := o.list("shapes", maxShapes)
-	if err := o.finish(); err != nil {
-		return nil, err
+	var items []any
+	if o.has("shapes") || !o.has("script") {
+		items = o.list("shapes", maxShapes)
+	}
+	if o.err != nil {
+		return nil, o.err
 	}
 	if err := b.add(items, 1, 1); err != nil {
 		return nil, fmt.Errorf("shapes%w", err)
+	}
+	if err := b.animation(o); err != nil {
+		return nil, err
 	}
 	return b.canvas, nil
 }
@@ -125,6 +132,17 @@ func (b *builder) shape(o *object, depth int, scale matrix.Float) error {
 	default:
 		o.fail("unknown shape type %q", kind)
 		return o.err
+	}
+	if o.has("id") {
+		id := o.str("id")
+		switch {
+		case len(id) > 128:
+			o.fail("id exceeds 128 bytes")
+		case b.ids[id] != nil:
+			o.fail("duplicate id %q", id)
+		default:
+			b.ids[id] = s.ID(id)
+		}
 	}
 	factor := o.pair("scale", matrix.Vec2One())
 	scale *= max(matrix.Abs(factor[0]), matrix.Abs(factor[1]))

@@ -92,6 +92,10 @@ func (o *object) flag(k string) bool {
 
 // Check the original values before conversion to the engine's precision.
 func (o *object) number(k string, raw any, lo, hi float64, integer bool) matrix.Float {
+	return matrix.Float(o.numeric(k, raw, lo, hi, integer))
+}
+
+func (o *object) numeric(k string, raw any, lo, hi float64, integer bool) float64 {
 	var v float64
 	switch n := raw.(type) {
 	case float64:
@@ -113,7 +117,7 @@ func (o *object) number(k string, raw any, lo, hi float64, integer bool) matrix.
 	if integer && matrix.Floor(v) != v {
 		o.fail("%s requires an integer", k)
 	}
-	return matrix.Float(v)
+	return v
 }
 
 func (o *object) integer(k string, lo, hi int) int {

@@ -23,6 +23,8 @@ type Canvas struct {
 	tris            []triangle
 	planes          []plane
 	clipIn, clipOut []vertex
+	timing          Player
+	onFrame         func(context.Context, *Canvas, float64) error
 }
 
 // New fits a logical canvas uniformly inside the target, centering it.
@@ -37,6 +39,7 @@ func (c *Canvas) Size() (matrix.Float, matrix.Float) { return c.width, c.height 
 
 // Reset drops all shapes and groups but retains renderer buffers.
 func (c *Canvas) Reset() {
+	c.timing, c.onFrame = Player{}, nil
 	c.root = Shape{kind: iGroup, opacity: 1, scale: matrix.Vec2{1, 1}}
 	c.current = &c.root
 }
@@ -72,6 +75,9 @@ func (c *Canvas) Preview(ctx context.Context, w, h int) (*image.RGBA, error) {
 }
 
 type Shape struct {
+	id                    string
+	tracks                []trackChannel
+	trackErr              error
 	kind                  int
 	parent                *Shape
 	children              []*Shape

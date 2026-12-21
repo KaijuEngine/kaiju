@@ -58,7 +58,7 @@ func TestBuildMatchesGo(t *testing.T) {
 	})
 	raw := map[string][]byte{}
 	for _, file := range []string{"fonts/OpenSans-Bold.bin", "fonts/OpenSans-Bold.png", "textures/kaiju-icon.png"} {
-		data, err := os.ReadFile(filepath.Join("../../editor_embedded_content/editor_content", file))
+		data, err := os.ReadFile(filepath.Join("../../../editor/editor_embedded_content/editor_content", file))
 		if err != nil {
 			t.Fatal(err)
 		}

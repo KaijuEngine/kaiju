@@ -42,11 +42,31 @@ func describeOperation(op session.Operation) session.Schema {
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
 	case "motion.draw":
-		d.Example = `return kaiju.motion.draw{width=640,height=360,shapes={{type="circle",radius=40,x=320,y=180}}}`
-		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string")}
-	case "motion.inspect":
-		d.Example = "return kaiju.motion.inspect()"
-		d.ResultFields = []luaField{field("ready", "boolean"), opt("drawing", "KaijuMotionCanvas")}
+		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
+		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
+	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample":
+		d.ResultFields = []luaField{field("time", "number"), field("duration", "number"), field("playing", "boolean"), field("speed", "number"), field("loop", "boolean"), field("pingPong", "boolean")}
+		switch op.Name {
+		case "motion.inspect":
+			d.Example = "return kaiju.motion.inspect()"
+			for i := range d.ResultFields {
+				d.ResultFields[i].Optional = true
+			}
+			d.ResultFields = append(d.ResultFields, field("ready", "boolean"), opt("drawing", "KaijuMotionCanvas"))
+		case "motion.sample":
+			d.Example = "return kaiju.motion.sample{time=.5}"
+			d.ResultFields = append(d.ResultFields, field("objects", "table<string, table>"))
+		case "motion.animate":
+			d.Example = `return kaiju.motion.animate{target="dot",property="opacity",from=0,to=1,duration=.5}`
+		case "motion.set":
+			d.Example = "return kaiju.motion.set{parameters={goal=550}}"
+		case "motion.seek":
+			d.Example = "return kaiju.motion.seek{time=.5}"
+		case "motion.play":
+			d.Example = "return kaiju.motion.play{speed=1,loop=true}"
+		case "motion.pause":
+			d.Example = "return kaiju.motion.pause()"
+		}
 	case "motion.path":
 		d.Example = `return kaiju.motion.path{commands={{"M",0,0},{"L",30,40}},t=.5}`
 		d.ResultFields = []luaField{field("length", "number"), field("point", "number[]"), field("tangent", "number[]")}

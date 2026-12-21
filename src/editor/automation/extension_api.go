@@ -81,14 +81,29 @@ func extensionClasses() map[string][]luaField {
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
 	classes := map[string][]luaField{
-		"KaijuMotionCanvas":   {field("width", "integer"), field("height", "integer"), opt("background", "string|KaijuMotionGradient"), field("shapes", "KaijuMotionShape[]")},
-		"KaijuMotionGradient": {opt("linear", "string[]"), opt("radial", "string[]")},
-		"KaijuMotionShadow":   {field("color", "string"), field("blur", "number"), opt("x", "number"), opt("y", "number")},
-		"KaijuMotionGlyph":    {field("index", "integer"), opt("offset", "number[]"), opt("rotation", "number"), opt("scale", "number[]"), opt("opacity", "number")},
-		"KaijuMotionText":     {field("text", "string"), field("size", "number"), opt("font", "string"), opt("bold", "boolean"), opt("align", "'left'|'center'|'right'"), opt("tracking", "number"), opt("glyphs", "KaijuMotionGlyph[]")},
-		"KaijuMotionSample":   {field("commands", "table[]"), field("t", "number")},
+		"KaijuMotionCanvas": {
+			field("width", "integer"), field("height", "integer"), opt("background", "string|KaijuMotionGradient"), opt("shapes", "KaijuMotionShape[]"),
+			opt("duration", "number"), opt("loop", "boolean"), opt("pingPong", "boolean"), opt("tracks", "KaijuMotionTrack[]"),
+			opt("parameters", "table<string, number>"), opt("script", "string"), opt("seed", "integer"),
+		},
+		"KaijuMotionTrack": {
+			field("target", "string"), field("property", "'x'|'y'|'position'|'scaleX'|'scaleY'|'scale'|'pivot'|'rotation'|'opacity'|'fill'|'stroke'|'strokeWidth'|'width'|'height'|'radius'|'blur'|'tracking'|'size'|'trimStart'|'trimEnd'|'follow'|'number'"),
+			opt("start", "number"), opt("duration", "number"), opt("ease", "string"), opt("keyframes", "KaijuMotionKey[]"),
+			opt("from", "number|string|table"), opt("to", "number|string|table"), opt("unit", "'word'|'glyph'"), opt("stagger", "number"),
+			opt("path", "table[]"), opt("orient", "boolean"),
+		},
+		"KaijuMotionKey":        {field("time", "number"), field("value", "number|string|table"), opt("ease", "string")},
+		"KaijuMotionParameters": {field("parameters", "table<string, number>")},
+		"KaijuMotionSeek":       {field("time", "number")},
+		"KaijuMotionFrame":      {opt("time", "number")},
+		"KaijuMotionPlay":       {opt("speed", "number"), opt("loop", "boolean"), opt("pingPong", "boolean")},
+		"KaijuMotionGradient":   {opt("linear", "string[]"), opt("radial", "string[]")},
+		"KaijuMotionShadow":     {field("color", "string"), field("blur", "number"), opt("x", "number"), opt("y", "number")},
+		"KaijuMotionGlyph":      {field("index", "integer"), opt("offset", "number[]"), opt("rotation", "number"), opt("scale", "number[]"), opt("opacity", "number")},
+		"KaijuMotionText":       {field("text", "string"), field("size", "number"), opt("font", "string"), opt("bold", "boolean"), opt("align", "'left'|'center'|'right'"), opt("tracking", "number"), opt("glyphs", "KaijuMotionGlyph[]")},
+		"KaijuMotionSample":     {field("commands", "table[]"), field("t", "number")},
 		"KaijuMotionShape": {
-			field("type", "'rect'|'ellipse'|'circle'|'arc'|'line'|'path'|'image'|'text'|'group'"),
+			field("type", "'rect'|'ellipse'|'circle'|'arc'|'line'|'path'|'image'|'text'|'group'"), opt("id", "string"),
 			opt("x", "number"), opt("y", "number"), opt("width", "number"), opt("height", "number"), opt("radius", "number"),
 			opt("x2", "number"), opt("y2", "number"), opt("rx", "number"), opt("ry", "number"), opt("start", "number"), opt("sweep", "number"),
 			opt("commands", "table[]"), opt("trim", "number[]"), opt("roundCaps", "boolean"), opt("roundJoins", "boolean"),
@@ -231,8 +246,18 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuMotionText", "table", false
 		case "motion.path":
 			options, result, optional = "KaijuMotionSample", "table", false
-		case "motion.inspect":
-			return []luaFunction{fn("kaiju.motion.inspect", "table")}
+		case "motion.inspect", "motion.pause":
+			return []luaFunction{fn("kaiju."+op.Name, "table")}
+		case "motion.animate":
+			options, result, optional = "KaijuMotionTrack", "table", false
+		case "motion.set":
+			options, result, optional = "KaijuMotionParameters", "table", false
+		case "motion.seek":
+			options, result, optional = "KaijuMotionSeek", "table", false
+		case "motion.sample":
+			options, result, optional = "KaijuMotionFrame", "table", true
+		case "motion.play":
+			options, result, optional = "KaijuMotionPlay", "table", true
 		case "sdk.describe":
 			options, result, optional = "KaijuSDKSymbol", "table", false
 		case "stage.bounds":

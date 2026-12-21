@@ -130,7 +130,7 @@ var tools = []tool{
 		"ground":         {"boolean", "Show the ground in headless studio."},
 		"shadows":        {"boolean", "Enable shadows in headless studio."},
 		"mesh":           {"string", "Offscreen studio mesh for headless or response-state views: sphere, cube, capsule, plane or project mesh ID."},
-		"time":           {"number", "Sample UI, VFX, Studio shaders or offscreen transform clips at this time in seconds."},
+		"time":           {"number", "Sample Motion, UI, VFX, Studio shaders or offscreen transform clips at this time in seconds."},
 		"dpr":            {"number", "UI pixels per logical pixel (0.5..4). Width and height are logical UI dimensions."},
 		"backdrop":       {"string", "Optional project texture ID behind a UI capture. Preview only."},
 		"scenario":       {"string", "Replay a pinned UI scenario using its saved view, data and inputs."},
