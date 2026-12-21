@@ -44,6 +44,15 @@ jobs:
         run: |
           go build -tags=debug,editor,filedrop,rawsrc,F64 -o /dev/null ./
           go test -tags=F64 ./rendering ./registry/shader_data_registry
+      - name: Check TinyBVH, mesh queries and visibility packets
+        working-directory: src
+        run: |
+          for tags in default F64 purego purego,F64; do
+            go test -tags="$tags" ./tinybvh/... ./engine/geometry ./engine/visibility/... ./rendering/loaders/kaiju_mesh
+          done
+          go vet -asmdecl ./tinybvh/... ./engine/visibility/...
+          go vet -asmdecl -tags=F64 ./tinybvh/... ./engine/visibility/...
+          go test -tags=debug,editor,filedrop,rawsrc -run 'Surface|Gizmo|ContentDrop|StackedPicking' ./editor/editor_stage_manager/... ./editor/editor_workspace/stage_workspace ./editor/navpreview
       - name: Verify Recast fixtures, navigation, and movement in both precisions
         working-directory: src
         run: |

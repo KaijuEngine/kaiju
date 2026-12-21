@@ -45,7 +45,7 @@ func (p *painter) draw(t Primitive) {
 		return
 	}
 	if min(t.A[1], t.B[1], t.C[1]) < p.lo[1] || max(t.A[1], t.B[1], t.C[1]) > p.hi[1] {
-		p.clipHeight(t)
+		ClipHeight(t, p.lo[1], p.hi[1], p.send)
 		return
 	}
 	p.send(t)
@@ -60,16 +60,16 @@ func (p *painter) send(t Primitive) {
 	p.emit(t)
 }
 
-// Trim vertical walls, sloping floors and crossing lines at both planes so
-// filtering out a deck also hides the parts of primitives that extend into it.
-func (p *painter) clipHeight(t Primitive) {
+// ClipHeight emits the portion of a line or triangle inside the closed height
+// interval. The preview overlay and its picking geometry share this cut.
+func ClipHeight(t Primitive, minY, maxY float32, emit func(Primitive)) {
 	var verts, scratch [6]pos
 	verts[0], verts[1], verts[2] = t.A, t.B, t.C
 	n := 3
 	if t.Width > 0 {
 		n = 2
 	}
-	for i, y := range []float32{p.lo[1], p.hi[1]} {
+	for i, y := range []float32{minY, maxY} {
 		inside := func(v pos) bool {
 			if i == 0 {
 				return v[1] >= y
@@ -96,11 +96,11 @@ func (p *painter) clipHeight(t Primitive) {
 		n, verts = k, scratch
 	}
 	if t.Width > 0 {
-		p.send(Primitive{verts[0], verts[1], verts[1], t.Color, t.Width})
+		emit(Primitive{verts[0], verts[1], verts[1], t.Color, t.Width})
 		return
 	}
 	for i := 2; i < n; i++ {
-		p.send(Primitive{verts[0], verts[i-1], verts[i], t.Color, 0})
+		emit(Primitive{verts[0], verts[i-1], verts[i], t.Color, 0})
 	}
 }
 func (p *painter) line(a, b pos, w float32, c color) { p.draw(Primitive{a, b, b, c, w}) }

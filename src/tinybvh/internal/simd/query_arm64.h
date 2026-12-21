@@ -194,6 +194,7 @@ TEXT ·PacketBox(SB), NOSPLIT, $0-28
     tri(4,V12) \
     tri(5,V13) \
     DOT(V11,V12,V13,V8,V9,V10,V20) \
+    STORE(V20,Hits_Det) \
     VFDIV V20.E, V1.E, V20.E \
     DELTA(tri,ray,0,V14) \
     DELTA(tri,ray,1,V15) \

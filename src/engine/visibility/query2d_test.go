@@ -120,6 +120,24 @@ func reference2D(segments []Segment, origin, d matrix.Vec2, limit matrix.Float, 
 	return limit
 }
 
+func TestPlanar2DShortDistantEdge(t *testing.T) {
+	// Both endpoints are only one float32 ULP from the center on each axis.
+	const center, offset = 10000, 1.0 / 1024
+	a := matrix.Vec2{center - offset, center + offset}
+	b := matrix.Vec2{center + offset, center - offset}
+	for _, edge := range []Segment{{A: a, B: b}, {A: b, B: a}} {
+		s := NewScene2D([]Segment{edge})
+		v := View2D{Direction: matrix.Vec2{1, 1}, FOV: 90, Range: 20000}
+		if got := s.Cast(v.Origin, v.Direction, v.Range, 0); got != center {
+			t.Fatalf("expected t=%d, got %g", center, got)
+		}
+		var dst [3]matrix.Vec2
+		if Query2D(s, v, 2, dst[:]) != 3 || dst[1].Distance(matrix.Vec2{center, center}) > .002 {
+			t.Fatalf("expected packet hit at edge midpoint, got %v", dst[1])
+		}
+	}
+}
+
 func TestPlanar2DPacketAndRefit(t *testing.T) {
 	edges := sceneSegments2D(239)
 	s := NewScene2D(edges)

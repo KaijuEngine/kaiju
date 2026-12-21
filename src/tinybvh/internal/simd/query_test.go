@@ -30,6 +30,9 @@ func compareQueries(t *testing.T, fn kernels) {
 			t.Fatalf("%s mask = %08b, want %08b", name, got, want)
 		}
 		for i := range 8 {
+			if want&(1<<i) != 0 && h.Det[i] != expected.Det[i] {
+				t.Fatalf("%s lane %d determinant %g, want %g", name, i, h.Det[i], expected.Det[i])
+			}
 			if want&(1<<i) != 0 && (h.T[i] != expected.T[i] || h.U[i] != expected.U[i] || h.V[i] != expected.V[i]) {
 				t.Fatalf("%s lane %d = (%g,%g,%g), want (%g,%g,%g)", name, i, h.T[i], h.U[i], h.V[i], expected.T[i], expected.U[i], expected.V[i])
 			}

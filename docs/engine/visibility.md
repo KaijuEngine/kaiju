@@ -96,6 +96,18 @@ These medians are from three runs on a Ryzen 9 7900X with Go 1.27.0 on Windows a
 
 With 10,000 observers looking at one point each, the serial benchmark took 1.83 ms in 3D and 1.17 ms in 2D. Both found 2,563 unobstructed views. These tests use early-out point queries. They do not generate 10,000 meshes.
 
+### Why Scene3D keeps its own tree
+
+Scene3D shares one origin across eight rays, precomputes direction reciprocals, and rejects subtrees using the combined masks of their primitives. This representation also lets `BuildInto` use caller-owned buffers for the first build. The engine's [TinyBVH](../../src/tinybvh/PORTING.md) mesh queries support independent origins, indexed triangles and instance masks.
+
+The following medians compare 1,024 cached directions on the same CPU and Go version, across three runs per case. Both paths return the first surface point or range endpoint with zero allocations. The benchmark checks distances before timing and excludes construction. The triangle case uses TinyBVH's native triangle traversal. The mixed cases use custom leaves for exact solid box and per-primitive mask tests. All three favored the specialized visibility traversal on this machine.
+
+| Geometry | Scene3D | TinyBVH bundle | Scene3D F64 | TinyBVH bundle F64 |
+| --- | ---: | ---: | ---: | ---: |
+| 512 triangles | 138.51 µs | 155.67 µs | 190.29 µs | 227.55 µs |
+| 512 triangles and 512 boxes | 166.75 µs | 210.79 µs | 254.00 µs | 332.04 µs |
+| Same mixed scene with query mask 2 | 157.35 µs | 204.33 µs | 223.34 µs | 342.45 µs |
+
 ## Verify performance
 
 From `src`, with desktop CGO disabled, run the tests and benchmarks on the target hardware.
@@ -104,6 +116,8 @@ From `src`, with desktop CGO disabled, run the tests and benchmarks on the targe
 go test -count=1 ./engine/visibility/... ./box3d ./engine
 go test -run '^$' -bench 'Visibility3D|Planar2D|Observers|Packet' -benchmem -benchtime=200ms -count=3 ./engine/visibility/... ./engine
 go test -tags purego -run '^$' -bench 'Visibility3D/Dense/Cached|Planar2D/Dense/CastDirections' -benchmem -benchtime=250ms -count=3 ./engine/visibility
+go test -bench '^BenchmarkVisibility3DTinyBVH$' -benchmem -benchtime=250ms -count=3 ./engine/visibility
+go test -tags F64 -bench '^BenchmarkVisibility3DTinyBVH$' -benchmem -benchtime=250ms -count=3 ./engine/visibility/...
 ```
 
-The float32 packet kernels test eight rays against one bounding box, dispatching to AVX2 or SSE2 on amd64 and NEON on arm64. Other architectures and the `purego` build tag use scalar packet tests. Double-precision visibility queries use scalar traversal. Benchmark the Go SIMD experiment separately on amd64 with `GOEXPERIMENT=simd` and `go test -bench ComparePacket3D -benchmem ./engine/visibility/internal/packet`. This comparison only measures the packet kernel. The scene benchmarks include tree traversal and primitive intersections.
+The packet kernels test eight rays against one bounding box, dispatching to AVX2 or SSE2 on amd64 and NEON on arm64. Other architectures and the `purego` build tag use scalar packet tests. 3D queries support both float32 and F64 packets. Benchmark the Go SIMD experiment separately on amd64 with `GOEXPERIMENT=simd` and `go test -bench ComparePacket3D -benchmem ./engine/visibility/internal/packet`. This comparison only measures the packet kernel. The scene benchmarks include tree traversal and primitive intersections.

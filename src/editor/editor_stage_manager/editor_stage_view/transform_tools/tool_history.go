@@ -32,14 +32,9 @@ func (h *toolHistory) Redo() {
 			e.Transform.SetWorldScale(h.to[i])
 		}
 	}
-	// TODO:  Use the following when the BVH.Refit function is fixed. Just
-	// so there aren't any issues right now, I'm going to use a refit on
-	// the first selected entity as it'll go to the root and refit all.
-	// goroutine - Update all the BVHs
-	//	for _, e := range t.stage.Manager().Selection() {
-	//		e.StageData.Bvh.Refit()
-	//	}
-	h.stage.Manager().RefitBVH(h.entities[0])
+	for _, e := range h.entities {
+		h.stage.Manager().RefitBVH(e)
+	}
 	h.stage.Manager().OnTransformsChanged.Execute()
 }
 
@@ -55,14 +50,9 @@ func (h *toolHistory) Undo() {
 			e.Transform.SetWorldScale(h.from[i])
 		}
 	}
-	// TODO:  Use the following when the BVH.Refit function is fixed. Just
-	// so there aren't any issues right now, I'm going to use a refit on
-	// the first selected entity as it'll go to the root and refit all.
-	// goroutine - Update all the BVHs
-	//	for _, e := range t.stage.Manager().Selection() {
-	//		e.StageData.Bvh.Refit()
-	//	}
-	h.stage.Manager().RefitBVH(h.entities[0])
+	for _, e := range h.entities {
+		h.stage.Manager().RefitBVH(e)
+	}
 	h.stage.Manager().OnTransformsChanged.Execute()
 }
 

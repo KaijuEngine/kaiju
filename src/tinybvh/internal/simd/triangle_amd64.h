@@ -41,6 +41,7 @@
     Y_BROADCAST unit<>(SB), Y15 \
     Y_ADD Y13, Y12, Y12 \
     Y_ADD Y14, Y12, Y12 \
+    Y_MOVU Y12, Hits_Det(CX) \
     Y_DIV Y12, Y15, Y12 \
     DELTA_Y(tri,ray,0,Y3) \
     DELTA_Y(tri,ray,1,Y4) \
@@ -120,6 +121,7 @@
     UNIT(X12) \
     X_ADD X14, X13 \
     X_ADD X15, X13 \
+    X_MOVU X13, Hits_Det(CX) \
     X_DIV X13, X12 \
     DELTA_X(tri,ray,0,X3) \
     DELTA_X(tri,ray,1,X4) \

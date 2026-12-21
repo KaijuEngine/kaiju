@@ -7,10 +7,9 @@
 package geometry
 
 import (
-	"sort"
-
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/tinybvh"
 )
 
 type HitObject interface {
@@ -61,35 +60,116 @@ func (item BVHItem) RayIntersect(ray Ray, length matrix.Float, transform *matrix
 	return item.HitCheck.RayIntersectTest(ray, length, item.Transform)
 }
 
+// NewBVH snapshots homogeneous DetailedTriangle values into a shared local
+// mesh. Other objects retain individually refittable world-space leaves.
 func NewBVH(entries []HitObject, transform *matrix.Transform, data any) *BVH {
 	defer tracing.NewRegion("collision.NewBVH").End()
 	if len(entries) == 0 {
 		return nil
 	}
 	if len(entries) == 1 {
-		bvh := &BVH{
-			Item: BVHItem{transform, entries[0], data},
+		return newLeaf(entries[0], transform, data)
+	}
+	if _, ok := entries[0].(DetailedTriangle); ok {
+		if mesh := triangleValues(entries); mesh != nil {
+			return meshBVH(mesh, transform, data)
 		}
-		bvh.bounds = bvh.Item.Bounds()
-		return bvh
 	}
-	bounds := computeBounds(entries)
-	axis := bounds.LongestAxis()
-	// TODO:  Sort only needs to happen at the start?
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].Bounds().Center[axis] < entries[j].Bounds().Center[axis]
+	// Keep stable handles for incremental insert/remove/refit, but let
+	// TinyBVH choose the initial topology instead of recursively sorting.
+	leaves := make([]*BVH, len(entries))
+	for i, entry := range entries {
+		leaves[i] = newLeaf(entry, transform, data)
+	}
+	return buildHierarchy(leaves, nil)
+}
+
+// BuildBVHFromLeaves assembles distinct, detached leaf handles without
+// incremental insertion. Leaves must have current bounds. Invalid bounds
+// or a non-leaf return nil without modifying any parent links.
+func BuildBVHFromLeaves(leaves []*BVH) *BVH {
+	seen := make(map[*BVH]struct{}, len(leaves))
+	for _, leaf := range leaves {
+		if leaf == nil || leaf.Parent != nil || !leaf.IsLeaf() {
+			return nil
+		}
+		if _, duplicate := seen[leaf]; duplicate {
+			return nil
+		}
+		seen[leaf] = struct{}{}
+	}
+	return buildHierarchy(leaves, nil)
+}
+
+// Rebuild refreshes the root's leaf bounds and chooses a new topology with
+// TinyBVH. Use it after bulk edits or ordered insertions. Leaf handles remain
+// valid for removal and RefitUpwards. Refit referenced subtrees first, just
+// as for Refit. Do not rebuild a subtree linked into another tree.
+func (b *BVH) Rebuild() *BVH {
+	if b == nil || b.Parent != nil {
+		return b
+	}
+	if b.IsLeaf() {
+		b.refitNode()
+		return b
+	}
+	// Walk in postorder using the existing parent links. A long chain of
+	// incremental insertions should not require an equally deep call stack.
+	var leaves, branches []*BVH
+	for n, previous := b, (*BVH)(nil); n != nil; {
+		switch {
+		case n.IsLeaf():
+			n.refitNode()
+			leaves = append(leaves, n)
+		case previous == n.Parent:
+			previous, n = n, n.Left
+			continue
+		case previous == n.Left:
+			previous, n = n, n.Right
+			continue
+		default:
+			n.refitNode()
+			branches = append(branches, n)
+		}
+		previous, n = n, n.Parent
+	}
+	if root := buildHierarchy(leaves, branches); root != nil {
+		return root
+	}
+	// Invalid input bounds must not discard existing Stage membership.
+	return b
+}
+
+func buildHierarchy(leaves, branches []*BVH) *BVH {
+	if len(leaves) == 0 {
+		return nil
+	}
+	boxes := make([]tinybvh.Bounds, len(leaves))
+	for i, leaf := range leaves {
+		boxes[i] = tinybvh.Bounds{Min: leaf.bounds.Min(), Max: leaf.bounds.Max()}
+	}
+	tree, err := tinybvh.NewAABB(boxes, tinybvh.Options{LeafSize: 1})
+	if err != nil {
+		return nil
+	}
+	return expandTree(tree, tree.NodeAt(0), func(id uint32) *BVH {
+		return leaves[id]
+	}, func(left, right *BVH) *BVH {
+		var p *BVH
+		if len(branches) > 0 {
+			p, branches = branches[0], branches[1:]
+		} else {
+			p = new(BVH)
+		}
+		*p = BVH{Left: left, Right: right, bounds: AABBUnion(left.bounds, right.bounds)}
+		left.Parent, right.Parent = p, p
+		return p
 	})
-	mid := len(entries) / 2
-	left := NewBVH(entries[:mid], transform, data)
-	right := NewBVH(entries[mid:], transform, data)
-	bvh := &BVH{
-		bounds: AABBUnion(left.bounds, right.bounds),
-		Left:   left,
-		Right:  right,
-	}
-	left.Parent = bvh
-	right.Parent = bvh
-	return bvh
+}
+
+func newLeaf(hit HitObject, transform *matrix.Transform, data any) *BVH {
+	item := BVHItem{transform, hit, data}
+	return &BVH{Item: item, bounds: item.Bounds()}
 }
 
 func CloneBVH(bvh *BVH) *BVH {
@@ -99,6 +179,9 @@ func CloneBVH(bvh *BVH) *BVH {
 	newItem := bvh.Item
 	if sub, ok := bvh.Item.Data.(*BVH); ok {
 		newItem.Data = CloneBVH(sub)
+		if bvh.Item.HitCheck == sub {
+			newItem.HitCheck = newItem.Data.(*BVH)
+		}
 	}
 	clone := &BVH{
 		bounds: bvh.bounds,
@@ -124,6 +207,9 @@ func NewTriangleBVH(bvh *BVH) *TriangleBVH {
 	if bvh == nil {
 		return nil
 	}
+	if mesh, ok := bvh.Item.HitCheck.(*triangleMesh); ok {
+		return archiveTriangles(mesh.tree, mesh.points, nil)
+	}
 	out := &TriangleBVH{
 		Bounds: bvh.bounds,
 	}
@@ -139,26 +225,31 @@ func NewTriangleBVH(bvh *BVH) *TriangleBVH {
 	return out
 }
 
+// ToBVH upgrades an archived hierarchy at the query boundary. The on-disk
+// shape remains readable even when TinyBVH's internal layout changes.
 func (b *TriangleBVH) ToBVH(transform *matrix.Transform, data any) *BVH {
+	points := make([]matrix.Vec3, 0, 3*b.triangleCount())
+	return meshBVH(b.appendPoints(points), transform, data)
+}
+
+func (b *TriangleBVH) triangleCount() int {
 	if b == nil {
-		return nil
-	}
-	out := &BVH{
-		bounds: b.Bounds,
+		return 0
 	}
 	if b.HasTriangle {
-		out.Item = BVHItem{transform, b.Triangle, data}
-		return out
+		return 1
 	}
-	out.Left = b.Left.ToBVH(transform, data)
-	out.Right = b.Right.ToBVH(transform, data)
-	if out.Left != nil {
-		out.Left.Parent = out
+	return b.Left.triangleCount() + b.Right.triangleCount()
+}
+
+func (b *TriangleBVH) appendPoints(dst []matrix.Vec3) []matrix.Vec3 {
+	if b == nil {
+		return dst
 	}
-	if out.Right != nil {
-		out.Right.Parent = out
+	if b.HasTriangle {
+		return append(dst, b.Triangle.Points[:]...)
 	}
-	return out
+	return b.Right.appendPoints(b.Left.appendPoints(dst))
 }
 
 func (b *BVH) RayIntersectTest(ray Ray, length matrix.Float, transform *matrix.Transform) (matrix.Vec3, bool) {
@@ -169,41 +260,85 @@ func (b *BVH) RayIntersectTest(ray Ray, length matrix.Float, transform *matrix.T
 
 func (b *BVH) RayIntersect(ray Ray, length matrix.Float) (any, matrix.Vec3, bool) {
 	defer tracing.NewRegion("BVH.RayIntersect").End()
-	if b == nil {
-		return nil, matrix.Vec3{}, false
-	}
-	_, hit := b.bounds.RayHit(ray)
-	if !hit {
-		return nil, matrix.Vec3{}, false
-	}
-	if b.IsLeaf() && b.Item.IsValid() {
-		if sub, ok := b.Item.Data.(*BVH); ok {
-			if _, ok := b.Item.HitCheck.(*BVH); ok {
-				return sub.RayIntersect(ray, length)
+	// HitObject lengths are distances. RayCandidates uses the original ray
+	// parameter, which is also a distance for a unit direction.
+	scale := ray.Direction.Length()
+	var target any
+	var point matrix.Vec3
+	found := false
+	if scale > 0 {
+		b.RayCandidates(ray, length/scale, func(item BVHItem, limit matrix.Float) matrix.Float {
+			if p, ok := item.RayIntersect(ray, length, item.Transform); ok {
+				if d := ray.Origin.Distance(p); d <= length {
+					length, target, point, found = d, item.Data, p, true
+					return d / scale
+				}
 			}
+			return limit
+		})
+	}
+	return target, point, found
+}
+
+// RayCandidates visits leaves whose bounds intersect Origin+t*Direction,
+// 0 <= t <= limit. For each sibling pair the nearer box is processed first.
+// Return a smaller limit to prune later candidates after an exact hit.
+// Subtrees added with AddSubBVH expose the original items, not the proxy.
+// The tree must remain unchanged while the callback runs.
+func (b *BVH) RayCandidates(ray Ray, limit matrix.Float, visit func(BVHItem, matrix.Float) matrix.Float) {
+	if b == nil || visit == nil || !(limit >= 0) || ray.Direction == (matrix.Vec3{}) {
+		return
+	}
+	if _, ok := b.bounds.rayEntry(ray, limit); ok {
+		q := tinybvh.Ray{Origin: ray.Origin, Direction: ray.Direction, Limit: limit}
+		b.visitCandidates(&q, visit)
+	}
+}
+
+func (b *BVH) visitCandidates(q *tinybvh.Ray, visit func(BVHItem, matrix.Float) matrix.Float) {
+	for b != nil {
+		if b.IsLeaf() {
+			if sub, ok := b.Item.Data.(*BVH); ok {
+				if _, proxy := b.Item.HitCheck.(*BVH); proxy {
+					b = sub
+					continue
+				}
+			}
+			if b.Item.IsValid() {
+				if t := visit(b.Item, q.Limit); t < q.Limit {
+					q.Limit = t
+				}
+			}
+			return
 		}
-		if pt, ok := b.Item.RayIntersect(ray, length, b.Item.Transform); ok {
-			return b.Item.Data, pt, true
+		a, c := b.Left, b.Right
+		if a == nil || c == nil {
+			b = a
+			if b == nil {
+				b = c
+			}
+			continue
 		}
-		return nil, matrix.Vec3{}, false
-	}
-	resL, ptL, okL := b.Left.RayIntersect(ray, length)
-	resR, ptR, okR := b.Right.RayIntersect(ray, length)
-	if okL && okR {
-		distL := ptL.Subtract(ray.Origin).LengthSquared()
-		distR := ptR.Subtract(ray.Origin).LengthSquared()
-		if distL < distR {
-			return resL, ptL, true
+		left := tinybvh.Bounds{Min: a.bounds.Min(), Max: a.bounds.Max()}
+		right := tinybvh.Bounds{Min: c.bounds.Min(), Max: c.bounds.Max()}
+		ta, hitA, tc, hitC := q.BoundsPair(left, right)
+		if hitA && hitC {
+			if ta > tc {
+				a, c, tc = c, a, ta
+			}
+			a.visitCandidates(q, visit)
+			if tc > q.Limit {
+				return
+			}
+			b = c
+		} else if hitA {
+			b = a
+		} else if hitC {
+			b = c
+		} else {
+			return
 		}
-		return resR, ptR, true
 	}
-	if okL {
-		return resL, ptL, true
-	}
-	if okR {
-		return resR, ptR, true
-	}
-	return nil, matrix.Vec3{}, false
 }
 
 func (b *BVH) Bounds() AABB {
@@ -263,8 +398,7 @@ func InsertBVH(root **BVH, hitCheck HitObject, transform *matrix.Transform, data
 	if root == nil || hitCheck == nil {
 		return nil
 	}
-	newNode := &BVH{Item: BVHItem{transform, hitCheck, data}}
-	newNode.bounds = newNode.Item.Bounds()
+	newNode := newLeaf(hitCheck, transform, data)
 	if *root == nil {
 		*root = newNode
 		return newNode
@@ -331,18 +465,6 @@ func RemoveAllLeavesMatchingTransform(world **BVH, transform *matrix.Transform) 
 		}
 		removeLeaf(world, leaf)
 	}
-}
-
-func computeBounds(entries []HitObject) AABB {
-	defer tracing.NewRegion("collision.computeBounds").End()
-	if len(entries) == 0 {
-		return AABB{}
-	}
-	b := entries[0].Bounds()
-	for i := 1; i < len(entries); i++ {
-		b = AABBUnion(b, entries[i].Bounds())
-	}
-	return b
 }
 
 func findLeafWithTransform(b *BVH, target *matrix.Transform) *BVH {

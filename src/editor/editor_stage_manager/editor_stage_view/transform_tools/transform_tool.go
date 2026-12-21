@@ -234,26 +234,16 @@ func (t *TransformTool) addHistory() {
 			to[i] = e.Transform.WorldScale()
 		}
 	}
-	{
-		// TODO:  Use the following when the BVH.Refit function is fixed. Just
-		// so there aren't any issues right now, I'm going to use a refit on
-		// the first selected entity as it'll go to the root and refit all.
-		// goroutine - Update all the BVHs
-		//	for _, e := range t.stage.Manager().Selection() {
-		//		e.StageData.Bvh.Refit()
-		//	}
-		man := t.stage.Manager()
-		man.RefitBVH(man.Selection()[0])
+	for _, e := range all {
+		t.stage.Manager().RefitBVH(e)
 	}
 	t.history.Add(&toolHistory{
 		stage:    t.stage,
-		entities: slices.Clone(t.stage.Manager().HierarchyRespectiveSelection()),
+		entities: slices.Clone(all),
 		from:     from,
 		to:       to,
 		state:    t.state,
 	})
-	// TODO:  Re-implement once the global stage BVH has been setup
-	// t.stage.BVHEntityUpdates(t.hierarchyRespectiveSelection()...)
 }
 
 func (t *TransformTool) commitChange() {

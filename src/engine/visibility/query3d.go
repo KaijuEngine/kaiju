@@ -165,31 +165,24 @@ func (s *Scene3D) castRows(origin matrix.Vec3, limit matrix.Float, mask uint64, 
 		}
 		return
 	}
-	// In double precision builds maintain precision through the whole query.
-	if matrix.FloatEpsilon < 1e-10 {
-		for i, d := range directions {
-			dst[i] = origin.Add(d.Scale(s.cast(origin, d, limit, mask, false)))
-		}
-		return
-	}
 	// Keep neighboring rays together. Packets never straddle opposite sides
 	// of an angular grid row, where traversal would diverge.
-	var rays packet.Rays3
+	var rays packet.ViewRays
 	for y := range rows {
 		row := directions[y*columns : (y+1)*columns]
 		out := dst[y*columns : (y+1)*columns]
 		for i := 0; i < columns; i += 8 {
 			dirs := row[i:min(i+8, columns)]
 			for j, d := range dirs {
-				rays.X[j], rays.Y[j], rays.Z[j] = float32(inverse3D(d[0])), float32(inverse3D(d[1])), float32(inverse3D(d[2]))
-				rays.Limit[j] = float32(limit)
+				rays.X[j], rays.Y[j], rays.Z[j] = inverse3D(d[0]), inverse3D(d[1]), inverse3D(d[2])
+				rays.Limit[j] = limit
 			}
 			for j := len(dirs); j < 8; j++ {
 				rays.Limit[j] = -1
 			}
 			s.trace8(&rays, origin, dirs, mask)
 			for j, d := range dirs {
-				out[i+j] = origin.Add(d.Scale(matrix.Float(rays.Limit[j])))
+				out[i+j] = origin.Add(d.Scale(rays.Limit[j]))
 			}
 		}
 	}

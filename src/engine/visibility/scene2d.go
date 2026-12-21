@@ -187,15 +187,19 @@ func (n *Node2D) overlaps(origin, inv matrix.Vec2, limit matrix.Float) bool {
 	return true
 }
 
-func cross2D(a, b matrix.Vec2) matrix.Float { return a[0]*b[1] - a[1]*b[0] }
+func cross2D(a, b matrix.Vec2) matrix.Float {
+	// Round both products equally so cross(v, v) stays zero on FMA targets.
+	return matrix.Float(a[0]*b[1]) - matrix.Float(a[1]*b[0])
+}
 
-// x and y are signed cross products of the ray with each endpoint.
-// A segment straddles the ray if these have opposite signs or one is zero.
-func clip2D(x, y, area, limit matrix.Float) matrix.Float {
-	if (x > 0 && y > 0) || (x < 0 && y < 0) || x == y {
+// Use the short edge vector directly. Subtracting cross products of two
+// distant endpoints loses precision when the ray nearly parallels the edge.
+// Check the segment parameter u/den in [0,1] before dividing for distance.
+func clip2D(u, den, area, limit matrix.Float) matrix.Float {
+	if den == 0 || (den > 0 && (u < 0 || u > den)) || (den < 0 && (u > 0 || u < den)) {
 		return limit
 	}
-	t := area / (y - x)
+	t := area / den
 	if t > 0 && t < limit {
 		return t
 	}
@@ -229,8 +233,8 @@ func (s *Scene2D) trace(origin, direction matrix.Vec2, limit matrix.Float, mask 
 			if e.segment.Mask&mask == 0 {
 				continue
 			}
-			a, b := e.segment.A.Subtract(origin), e.segment.B.Subtract(origin)
-			t := clip2D(cross2D(direction, a), cross2D(direction, b), cross2D(a, b), limit)
+			a, edge := e.segment.A.Subtract(origin), e.segment.B.Subtract(e.segment.A)
+			t := clip2D(cross2D(a, direction), cross2D(direction, edge), cross2D(a, edge), limit)
 			if anyHit && t < limit {
 				return t
 			}

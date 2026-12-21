@@ -45,6 +45,33 @@ func (b *BVH) Intersect(ray Ray) (Hit, bool) {
 	return q.hit, q.found
 }
 
+// IntersectFront finds the nearest front face of a triangle BLAS. Set
+// mirrored when a world-to-local transform reverses the winding. Cull
+// before shortening the ray so a back face cannot hide a farther hit.
+func (b *BVH) IntersectFront(ray Ray, mirrored bool) (Hit, bool) {
+	if b == nil || b.kind != kindTriangles || !ray.valid() {
+		return Hit{}, false
+	}
+	q := query{ray: ray, frontOnly: true, mirrored: mirrored}
+	b.trace(&q)
+	return q.hit, q.found
+}
+
+// BoundsPair tests two inclusive boxes together for incremental object
+// trees whose children aren't contiguous. Unlike triangle traversal the
+// broad phase includes contact at Limit. Inputs must be finite, with
+// ordered bounds and a nonnegative limit (or positive infinity).
+func (r Ray) BoundsPair(a, b Bounds) (matrix.Float, bool, matrix.Float, bool) {
+	nodes := [16]matrix.Float{
+		a.Min[0], a.Min[1], a.Min[2], 0, a.Max[0], a.Max[1], a.Max[2], 0,
+		b.Min[0], b.Min[1], b.Min[2], 0, b.Max[0], b.Max[1], b.Max[2], 0,
+	}
+	var near [2]matrix.Float
+	ray := simd.Ray{Origin: r.Origin, Direction: r.Direction, Limit: r.Limit}
+	mask := simd.Pair(&nodes, &ray, &near)
+	return near[0], mask&1 != 0, near[1], mask&2 != 0
+}
+
 // IsOccluded stops at the first accepted hit.
 func (b *BVH) IsOccluded(ray Ray) bool {
 	if !ray.valid() {
@@ -55,9 +82,10 @@ func (b *BVH) IsOccluded(ray Ray) bool {
 }
 
 type query struct {
-	ray        Ray
-	hit        Hit
-	found, any bool
+	ray                 Ray
+	hit                 Hit
+	found, any          bool
+	frontOnly, mirrored bool
 }
 
 func (q *query) record(h Hit) {
@@ -175,7 +203,8 @@ func (b *BVH) trace(q *query) bool {
 
 func triangleHit(r Ray, a, b, c matrix.Vec3) (t, u, v matrix.Float, ok bool) {
 	ray := simd.Ray{Origin: r.Origin, Direction: r.Direction, Limit: r.Limit}
-	return simd.Intersect(ray, a, b.Subtract(a), c.Subtract(a))
+	t, u, v, _, ok = simd.Intersect(ray, a, b.Subtract(a), c.Subtract(a))
+	return
 }
 
 func (b *BVH) leaf(id uint32, q *query) bool {
@@ -186,7 +215,11 @@ func (b *BVH) leaf(id uint32, q *query) bool {
 		switch b.kind {
 		case kindTriangles:
 			a, c, d := b.triangle(prim)
-			h.T, h.U, h.V, ok = triangleHit(q.ray, a, c, d)
+			var det matrix.Float
+			h.T, h.U, h.V, det, ok = simd.Intersect(q.packed(), a, c.Subtract(a), d.Subtract(a))
+			if q.frontOnly && (det < 0) != q.mirrored {
+				continue
+			}
 		case kindBoxes:
 			h.T, ok = entry(b.boxes[prim], q.ray)
 		case kindCustom:

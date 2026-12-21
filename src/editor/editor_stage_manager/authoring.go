@@ -165,9 +165,8 @@ func (c *descriptionChange) set(d stages.EntityDescription, parent *StageEntity,
 			return fmt.Errorf("entity %q shader data: %w", d.Name, err)
 		}
 	}
-	if e.StageData.Bvh != nil {
-		m.RefitBVH(e)
-	}
+	// A transform-only group can move every indexed descendant.
+	m.RefitBVH(e)
 	m.OnEntityChangedParent.Execute(e)
 	return nil
 }

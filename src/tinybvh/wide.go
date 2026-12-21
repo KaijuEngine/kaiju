@@ -141,7 +141,7 @@ func (b *BVH) wideLeaf(id uint32, q *query) bool {
 		}
 		for ; mask != 0; mask &= mask - 1 {
 			lane := bits.TrailingZeros32(mask)
-			if h.T[lane] < ray.Limit {
+			if h.T[lane] < ray.Limit && (!q.frontOnly || (h.Det[lane] < 0) == q.mirrored) {
 				ray.Limit = h.T[lane]
 				prim := b.prim[span.first+span.count-uint32(left)+uint32(lane)]
 				q.record(Hit{h.T[lane], h.U[lane], h.V[lane], prim, NoInstance})

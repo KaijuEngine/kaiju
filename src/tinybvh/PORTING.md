@@ -6,6 +6,9 @@ See the [MIT notice](../../licenses/third-party/TinyBVH-MIT.txt). The upstream
 entry points are in `tiny_bvh_base.h`. Kaiju builds the library with Go and
 Go assembly. The C++ file in `testdata` only regenerates test fixtures.
 
+See [mesh and scene raycasts](../../docs/engine/surface_queries.md) for
+the renderer's shared BLAS, Stage queries and legacy archives.
+
 ## Query a mesh
 
 ```go
@@ -33,6 +36,10 @@ again. Use one tree per mesh and share it between placements.
   directions, nonpositive limits and non-finite vectors miss.
 * Both windings count. For vertices A, B, C, weights are 1−U−V, U and V.
   Equal-distance hits can choose different primitives across layouts.
+  For one-sided triangle BLAS queries use `IntersectFront(ray, mirrored)`.
+  Wide kernels return the signed determinant so culling happens before
+  choosing the nearest accepted lane. `Ray.BoundsPair` exposes the
+  inclusive SIMD sibling test to editable trees with nonadjacent nodes.
 * `IsOccluded` stops at any hit. `IntersectBundle` and `IsOccludedBundle`
   process groups of eight rays with an arbitrary final tail. Supply an
   output element per ray. A miss has `Prim == NoPrimitive` in a hit bundle.

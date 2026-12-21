@@ -264,12 +264,12 @@ func (v View2D) castPacket(s *Scene2D, rays *packet.Rays2, dirs []matrix.Vec2) {
 			if e.segment.Mask&v.Mask == 0 {
 				continue
 			}
-			a, b := e.segment.A.Subtract(v.Origin), e.segment.B.Subtract(v.Origin)
-			area := cross2D(a, b)
+			a, edge := e.segment.A.Subtract(v.Origin), e.segment.B.Subtract(e.segment.A)
+			area := cross2D(a, edge)
 			for mask := active; mask != 0; mask &= mask - 1 {
 				k := bits.TrailingZeros8(mask)
 				d := dirs[k]
-				rays.Limit[k] = float32(clip2D(cross2D(d, a), cross2D(d, b), area, matrix.Float(rays.Limit[k])))
+				rays.Limit[k] = float32(clip2D(cross2D(a, d), cross2D(d, edge), area, matrix.Float(rays.Limit[k])))
 			}
 		}
 	}

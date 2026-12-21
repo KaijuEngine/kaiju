@@ -35,13 +35,27 @@ func TestStackedPickingAndMovingGate(t *testing.T) {
 	if c.state.Start[1] < 3.9 {
 		t.Fatal("expected top deck", c.state.Start)
 	}
+	top := c.surface
+	options.Walk = false
+	if err := c.Configure(options); err != nil {
+		t.Fatal(err)
+	}
+	c.BeginProbe()
+	if c.PickRay(matrix.Vec3{4, 9, 2}, matrix.Vec3Down()) {
+		t.Fatal("disabled walk surfaces still pickable")
+	}
+	options.Walk = true
 	options.MinY, options.MaxY = -1, 1
 	if err := c.Configure(options); err != nil {
 		t.Fatal(err)
 	}
 	c.BeginProbe()
 	pick(4)
+	lower := c.surface
 	pick(23)
+	if lower == top || c.surface != lower {
+		t.Fatal("expected one cached tree per surface configuration")
+	}
 	if c.state.Start[1] > 1 {
 		t.Fatal("expected lower deck", c.state.Start)
 	}
@@ -68,5 +82,14 @@ func TestStackedPickingAndMovingGate(t *testing.T) {
 		} else {
 			check("ready")
 		}
+	}
+	c.BeginProbe()
+	pick(4)
+	if c.surface == lower || c.pickKey.revision != c.runtime.Revision {
+		t.Fatal("stale pick tree after gate rebuild")
+	}
+	c.install(build(t.Context(), &in, nil))
+	if c.surface != nil {
+		t.Fatal("cached pick tree survived runtime replacement")
 	}
 }

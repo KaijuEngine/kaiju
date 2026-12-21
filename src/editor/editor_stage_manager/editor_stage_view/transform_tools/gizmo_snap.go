@@ -24,6 +24,7 @@ type snapObject struct {
 type gizmoSnap struct {
 	objects         []snapObject
 	manager         *editor_stage_manager.StageManager
+	targetsLoaded   bool
 	supportNormal   matrix.Vec3
 	supportOffset   matrix.Float
 	pivot, preview  matrix.Vec3
@@ -92,7 +93,7 @@ func (s *gizmoSnap) begin(stage StageInterface, pivot matrix.Vec3) {
 }
 
 func (s *gizmoSnap) loadTargets() {
-	if s.manager == nil {
+	if s.manager == nil || s.targetsLoaded {
 		return
 	}
 	for _, e := range s.manager.Entities() {
@@ -100,7 +101,7 @@ func (s *gizmoSnap) loadTargets() {
 			s.objects = append(s.objects, snapshotObject(e))
 		}
 	}
-	s.manager = nil
+	s.targetsLoaded = true
 }
 
 func (s *gizmoSnap) overSelection(stage StageInterface, f *gizmoFrame) bool {
@@ -112,65 +113,17 @@ func (s *gizmoSnap) overSelection(stage StageInterface, f *gizmoFrame) bool {
 // RaycastStageSurface finds the closest active mesh triangle, including the
 // current selection. Stage bounds alone also hit empty space inside a mesh.
 func RaycastStageSurface(manager *editor_stage_manager.StageManager, ray geometry.Ray, length matrix.Float) (matrix.Vec3, *editor_stage_manager.StageEntity) {
-	var candidates gizmoSnap
-	for _, e := range manager.Entities() {
-		if e == nil || e.IsDeleted() || !e.IsActive() || e.StageData.Mesh == nil {
-			continue
-		}
-		if b := e.StageData.Bvh; b != nil {
-			bounds := b.Bounds()
-			if _, ok := bounds.RayHit(ray); !ok {
-				continue
-			}
-		}
-		o := snapshotObject(e)
-		if _, ok := o.box.RayHit(ray); ok {
-			candidates.objects = append(candidates.objects, o)
-		}
-	}
-	point, _, e := candidates.cast(ray, length, true)
+	point, _, e := manager.RaycastSurface(ray, length, nil)
 	return point, e
 }
 
-func localSnapRay(ray geometry.Ray, e *editor_stage_manager.StageEntity) geometry.Ray {
-	inv := e.Transform.InverseWorldMatrix()
-	return geometry.Ray{
-		Origin:    inv.TransformPoint(ray.Origin),
-		Direction: matrix.Mat4MultiplyVec4(inv, ray.Direction.AsVec4WithW(0)).AsVec3(),
-	}
-}
-
-// Exclude the whole moving hierarchy except when editing the pivot itself.
-// The stage BVH stores only boxes. Narrow-phase against the actual triangles
-// avoids floating on a sloping roof or filling the hole in an archway.
 func (s *gizmoSnap) cast(ray geometry.Ray, length matrix.Float, pivotEdit bool) (matrix.Vec3, [3]matrix.Vec3, *editor_stage_manager.StageEntity) {
-	var hit matrix.Vec3
-	var tri [3]matrix.Vec3
-	var found *editor_stage_manager.StageEntity
-	for i := range s.objects {
-		o := &s.objects[i]
-		if o.selected && !pivotEdit {
-			continue
-		}
-		if p, ok := o.box.RayHit(ray); !ok || p.SquareDistance(ray.Origin) > length*length {
-			continue
-		}
-		mesh := o.entity.StageData.Mesh
-		if mesh == nil {
-			continue
-		}
-		point, face, ok := mesh.RaycastSurface(localSnapRay(ray, o.entity), length)
-		if !ok {
-			continue
-		}
-		hit = o.world.TransformPoint(point)
-		length = ray.Origin.Distance(hit)
-		found = o.entity
-		for j, p := range face {
-			tri[j] = o.world.TransformPoint(p)
-		}
+	if s.manager == nil {
+		return matrix.Vec3{}, [3]matrix.Vec3{}, nil
 	}
-	return hit, tri, found
+	return s.manager.RaycastSurface(ray, length, func(e *editor_stage_manager.StageEntity) bool {
+		return pivotEdit || !inSnapSelection(e, s.manager)
+	})
 }
 
 // Compute support in the rotated group's local frame, before applying the
@@ -207,7 +160,9 @@ func (s *gizmoSnap) surfacePosition(rotation matrix.Quaternion) matrix.Vec3 {
 }
 
 func (s *gizmoSnap) adjust(f *gizmoFrame, proposed matrix.Vec3, surface, pivotEdit bool) (matrix.Vec3, matrix.Vec3, bool) {
-	s.loadTargets()
+	if !surface || pivotEdit {
+		s.loadTargets()
+	}
 	s.guides = [3]snapGuide{}
 	s.normal = matrix.Vec3Zero()
 	s.aligning = !surface && !pivotEdit

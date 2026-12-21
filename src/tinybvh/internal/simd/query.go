@@ -19,7 +19,9 @@ type Ray struct {
 	Origin, Direction [3]Float
 	Limit             Float
 }
-type Hits struct{ T, U, V [8]Float }
+
+// Det carries the signed determinant for winding-sensitive mesh queries.
+type Hits struct{ T, U, V, Det [8]Float }
 
 // Each binary node holds Min.xyz and Max.xyz at four-scalar strides.
 // Skip both metadata words. They can contain arbitrary bit patterns.
@@ -98,9 +100,9 @@ func dot(a, b [3]Float) Float {
 // Intersect uses the same two-sided Möller–Trumbore arithmetic for binary
 // leaves and scalar packet lanes. Keep directions unnormalized after an
 // inverse instance transform so the limit stays in the original ray units.
-func Intersect(r Ray, a, e1, e2 [3]Float) (t, u, v Float, ok bool) {
+func Intersect(r Ray, a, e1, e2 [3]Float) (t, u, v, det Float, ok bool) {
 	p := cross(r.Direction, e2)
-	det := dot(e1, p)
+	det = dot(e1, p)
 	if det == 0 {
 		return
 	}
@@ -115,12 +117,12 @@ func Intersect(r Ray, a, e1, e2 [3]Float) (t, u, v Float, ok bool) {
 		return
 	}
 	t = Float(dot(e2, q) * inv)
-	return t, u, v, t >= 0 && t < r.Limit
+	return t, u, v, det, t >= 0 && t < r.Limit
 }
 
 func intersect(r Ray, a, e1, e2 [3]Float, h *Hits, i int) bool {
-	if t, u, v, ok := Intersect(r, a, e1, e2); ok {
-		h.T[i], h.U[i], h.V[i] = t, u, v
+	if t, u, v, det, ok := Intersect(r, a, e1, e2); ok {
+		h.T[i], h.U[i], h.V[i], h.Det[i] = t, u, v, det
 		return true
 	}
 	return false
