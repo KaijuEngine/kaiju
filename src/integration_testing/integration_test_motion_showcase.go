@@ -35,7 +35,7 @@ func showcaseKnot(h *engine.Host) *engine.Entity {
 		for j := range sides {
 			b := matrix.Deg2Rad(matrix.Float(j) * 360 / sides)
 			n := normal.Scale(matrix.Cos(b)).Add(across.Scale(matrix.Sin(b)))
-			color := matrix.Color{1, .21 + .15*center[2], .045, 1}
+			color := matrix.Color{1, float32(.21 + .15*center[2]), .045, 1}
 			if j%8 == 0 {
 				color = matrix.Color{1, .8, .36, 1}
 			}

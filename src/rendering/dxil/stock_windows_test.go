@@ -58,6 +58,9 @@ type slot struct{ register, mask, format uint32 }
 func signature(t *testing.T, name, tag string) map[string]slot {
 	t.Helper()
 	b := LookupName(name)
+	if len(b) < 32 {
+		t.Fatalf("missing or truncated DXIL for %s, run go generate ./rendering/dxil", name)
+	}
 	u32 := func(i int) uint32 { return binary.LittleEndian.Uint32(b[i:]) }
 	for i := range int(u32(28)) {
 		off := int(u32(32 + 4*i))
