@@ -1,0 +1,70 @@
+---
+name: kaijuengine-motion
+description: Create, preview and export Kaiju Motion screen graphics, animated charts, titles and presentations using Go or the Kaiju Lua and MCP APIs. For Stage object animation use kaijuengine-automation.
+---
+
+# Kaiju Motion
+
+## Choose the source
+
+For an editable, portable composition keep the table passed to
+`kaiju.motion.draw` as the source. It maps to a Go `motiondoc.Document`.
+Use a persistent session to iterate. A one-shot CLI invocation needs the
+draw or open call in the same script as the operation.
+
+For a running game use `motion.New(w,h)` and `c.DrawAt(host,t)` on the
+host thread. Keep the canvas across frames and close it on teardown.
+Go callbacks and live 3D backgrounds stay in the application. A headless
+export includes just the canvas. Capture the running renderer for a composite.
+
+## Compose and check
+
+With MCP inspect `{"query":"session"}` first. Check the project and the
+capabilities `motion`, `motion.animation` and `motion.production`. Search
+`help` for the needed operation. Send Lua through `execute`. For example:
+
+```lua
+local m = kaiju.motion
+m.draw{
+    width=960, height=540, duration=2, parameters={endX=840},
+    shapes={
+        {type="line",x=120,y=270,x2=840,y2=270,stroke="#405060",strokeWidth=4},
+        {id="tip",type="circle",x=120,y=270,radius=18,fill="#FF6030"}
+    },
+    tracks={{target="tip",property="x",from=120,to="$endX",
+             duration=2,ease="inOutCubic"}}
+}
+assert(m.sample{time=1}.objects.tip.x==480)
+return m.validate{times={0,1,2}}
+```
+
+Use logical pixels from the top left, clockwise degrees and seconds. Group
+related shapes for shared transforms. Give track targets stable unique IDs.
+Use `m.measure` for text and `m.path` for arc-length points. For procedural
+work derive shapes from absolute `time`, `parameters` and a fixed seed in
+the drawing's Lua `script`. The frame VM returns shapes and cannot call MCP.
+
+Read the validation result including any frame errors. Request a sheet with
+`capture` and `{"target":"motion","times":[0,0.5,1,1.5],"columns":2,"width":1280,"height":720}`.
+Inspect the actual output at transitions, maximum text extents and the final
+visible frame. Compare a full-size capture at a single `time` for small labels,
+alpha and clipping. Omit the background to preserve transparency in PNGs.
+
+## Revise and deliver
+
+- Read `m.inspect().drawing` before revising a composition. Use `m.set`
+  for declared numbers, `m.animate` to append a track, or edit the table
+  and resubmit with `draw`. Redrawing resets the player.
+- For authorized writes use the save grant. Queue one write last per script.
+  Use `m.save{name="Intro"}` for a new file. Reopen with
+  `local saved=m.open{name="Intro"}` and pass `revision=saved.revision`
+  to update it after editing. Reopen and compare a representative time.
+- For video use a fresh name, even dimensions and FFmpeg. For example,
+  `m.export{name="Intro.mp4",width=1280,height=720,frames=60,fps=30}`
+  samples 0 through 59/30 seconds. Omit the extension for numbered PNGs.
+  A still uses `m.export{name="Pose.png",time=1}`. Check the returned
+  `action.path` under the project and verify the encoded frames and timing.
+
+In the checkout see the [drawing guide](../../docs/engine/motion.md),
+[automation guide](../../docs/engine/motion_automation.md) and
+[six-shot example](../../docs/examples/automation/motion-showcase.lua).

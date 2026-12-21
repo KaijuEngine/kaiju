@@ -5,6 +5,9 @@ import (
 	"errors"
 	"image"
 	"math"
+	"runtime"
+	"sync"
+	"sync/atomic"
 
 	"kaijuengine.com/matrix"
 )
@@ -19,6 +22,10 @@ const (
 )
 
 func raster(ctx context.Context, width, height int, tris []triangle) (*image.RGBA, error) {
+	return rasterInto(ctx, nil, width, height, tris)
+}
+
+func rasterInto(ctx context.Context, dst *image.RGBA, width, height int, tris []triangle) (*image.RGBA, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -28,17 +35,60 @@ func raster(ctx context.Context, width, height int, tris []triangle) (*image.RGB
 	if len(tris) > maxRasterTriangles {
 		return nil, errors.New("motion: too many capture triangles")
 	}
-	dst := image.NewRGBA(image.Rect(0, 0, width, height))
-	work := maxRasterWork
-	for i := range tris {
-		if err := ctx.Err(); err != nil {
-			return nil, err
+	if dst == nil {
+		dst = image.NewRGBA(image.Rect(0, 0, width, height))
+	} else {
+		// A subimage may have a nonzero origin and share padding with its
+		// parent. Only touch the width of the requested image on each row.
+		row := width * 4
+		if dst.Stride < row || len(dst.Pix) < row || (len(dst.Pix)-row)/dst.Stride < height-1 {
+			return nil, errors.New("motion: invalid capture image buffer")
 		}
-		if err := rasterTriangle(ctx, dst, &tris[i], &work); err != nil {
-			return nil, err
+		for y := range height {
+			clear(dst.Pix[y*dst.Stride:][:row])
 		}
 	}
+	// Assign disjoint rows to workers. Each sees the same paint order and
+	// absolute pixel coordinates (including the neighbors used for AA).
+	// Avoid fan-out for thumbnails or very short captures.
+	workers := max(1, min(runtime.GOMAXPROCS(0), 16, height/32, width*height/32768))
+	if err := rasterRows(ctx, dst, tris, workers); err != nil {
+		return nil, err
+	}
 	return dst, nil
+}
+
+func rasterRows(ctx context.Context, dst *image.RGBA, tris []triangle, workers int) error {
+	height := dst.Rect.Dy()
+	var work atomic.Int64
+	work.Store(maxRasterWork)
+	render := func(i int) error {
+		start, end := i*height/workers, (i+1)*height/workers
+		for j := range tris {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if err := rasterTriangle(ctx, dst, &tris[j], start, end, &work); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if workers == 1 {
+		return render(0)
+	}
+	var group sync.WaitGroup
+	errs := make([]error, workers)
+	for i := range workers {
+		group.Go(func() { errs[i] = render(i) })
+	}
+	group.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Fixed-point edge equations and the top-left fill rule give adjacent
@@ -59,7 +109,7 @@ func edgeOf(a, b samplePoint) edgeEquation {
 
 func (e edgeEquation) at(p samplePoint) int64 { return e.dx*p.x + e.dy*p.y + e.c }
 
-func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, work *int) error {
+func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, start, end int, work *atomic.Int64) error {
 	var pts [3]samplePoint
 	for j, v := range t.v {
 		if !(matrix.Abs(v.pos[0]) <= 1e6 && matrix.Abs(v.pos[1]) <= 1e6) {
@@ -79,14 +129,13 @@ func rasterTriangle(ctx context.Context, dst *image.RGBA, t *triangle, work *int
 		area = -area
 	}
 	x0 := max(0, int(min(a.x, b.x, c.x)/subpixel))
-	y0 := max(0, int(min(a.y, b.y, c.y)/subpixel))
+	y0 := max(start, int(min(a.y, b.y, c.y)/subpixel))
 	x1 := min(dst.Rect.Dx(), int((max(a.x, b.x, c.x)+subpixel-1)/subpixel))
-	y1 := min(dst.Rect.Dy(), int((max(a.y, b.y, c.y)+subpixel-1)/subpixel))
+	y1 := min(end, int((max(a.y, b.y, c.y)+subpixel-1)/subpixel))
 	if x0 >= x1 || y0 >= y1 {
 		return nil
 	}
-	*work -= (x1 - x0) * (y1 - y0)
-	if *work < 0 {
+	if work.Add(-int64((x1-x0)*(y1-y0))) < 0 {
 		return errors.New("motion: capture overdraw budget exceeded")
 	}
 	e0, e1, e2 := edgeOf(b, c), edgeOf(c, a), edgeOf(a, b)

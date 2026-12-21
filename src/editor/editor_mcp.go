@@ -307,17 +307,32 @@ func (l *liveAdapter) CheckUIWrite(path string) error {
 	return nil
 }
 
+// Long offline renders check grants on both sides of the render without
+// running the renderer or FFmpeg on the editor thread.
+func (l *liveAdapter) CheckProjectWrite(ctx context.Context, before *authoring.Document) error {
+	_, err := l.main(ctx, func() (any, error) { return nil, l.checkProjectWrite(before) })
+	return err
+}
+
+func (l *liveAdapter) checkProjectWrite(before *authoring.Document) error {
+	ed := l.ed
+	if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+		return errors.New("save permission required")
+	}
+	if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
+		return errors.New("project changed or no editor write lock")
+	}
+	if ed.history.IsInTransaction() {
+		return errors.New("finish the current editor operation first")
+	}
+	return nil
+}
+
 func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
 	v, err := l.main(ctx, func() (any, error) {
 		ed := l.ed
-		if !l.permissions.Save || !ed.settings.MCP.AllowSave {
-			return nil, errors.New("save permission required")
-		}
-		if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
-			return nil, errors.New("project changed or no editor write lock")
-		}
-		if ed.history.IsInTransaction() {
-			return nil, errors.New("finish the current editor operation first")
+		if err := l.checkProjectWrite(before); err != nil {
+			return nil, err
 		}
 		if before.Lighting.Default.MemoryMiB != 0 && !reflect.DeepEqual(before.Lighting, ed.host.LightingProfiles) {
 			return nil, errors.New("lighting changed while script ran, inspect and retry")

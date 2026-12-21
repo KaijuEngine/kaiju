@@ -1,11 +1,9 @@
 package automation
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"image/png"
 	"maps"
 	"slices"
 	"time"
@@ -18,6 +16,10 @@ import (
 )
 
 var motionMethods = []method{
+	table("motion.open", session.Draft, "kaiju.motion.open{name='Intro'} loads Motion/Intro.motion.json into the session at time zero. Returns the revision for saving an edit.", motionCall),
+	table("motion.save", session.Save, "kaiju.motion.save{name='Intro'} queues a new Motion/Intro.motion.json. To update, pass revision from motion.open. Save last with save permission. Read action.path and action.revision after commit.", motionCall),
+	table("motion.validate", session.Read, "kaiju.motion.validate{times={0,.5,1},width=640,height=360} checks up to 16 absolute frames without moving playback. Defaults to start, midpoint and end at canvas size. Inspect valid and frames[].error.", motionCall),
+	table("motion.export", session.Save, "kaiju.motion.export{name='Intro.mp4',width=1280,height=720,time=0,fps=30,frames=120} writes a new file under Motion/ after script success. Use .mp4 or .webm for FFmpeg, omit extension for numbered PNGs, or use .png without fps and frames for a still. Default time 0. Queue last with save permission.", motionCall),
 	table("motion.draw", session.Draft, `kaiju.motion.draw{width=640,height=360,background="#101826",shapes={{type="circle",x=320,y=180,radius=80,fill={radial={"#88ffff","#0055cc"}}}}} replaces a private canvas on script success. Capture target motion. In painter order use rect(width,height,radius), ellipse(rx,ry), circle(radius), line(x2,y2), arc(radius,start,sweep), path(commands,trim), text(text,size,font,align,bold,tracking,glyphs), image(key, width,height,uv) or group(children). Common x,y,rotation,pivot,scale,clip,opacity,order. Use fill, stroke, strokeWidth, roundCaps, roundJoins, shadow or glow, blend. Paint is hex or a linear/radial pair. Image keys are imported texture IDs or bundled textures. Name shapes with id. Optional duration, loop, pingPong, parameters (numbers), tracks (see motion.animate), seed and script (bounded Lua returning extra shapes using time, parameters, width and height). Capture at time in seconds or use motion.play and motion.seek. See docs/engine/motion.md.`, motionCall),
 	table("motion.inspect", session.Read, "kaiju.motion.inspect() returns ready, the original drawing with tracks and parameters for resubmission with motion.draw, and current time, duration, playing, speed, loop and pingPong.", motionCall),
 	table("motion.animate", session.Draft, "kaiju.motion.animate{target='title',property='opacity',from=0,to=1,start=0,duration=.5,ease='outExpo'} appends a track to a shape or group by id. Use keyframes={{time=0,value=0,ease='outExpo'},{time=1,value=1}} instead of from/to/duration. Key times are relative to start in seconds. Use unit='glyph' or 'word' and stagger=.05 on text. For follow provide path commands and optional orient=true. Use '$name' to bind a numeric parameter.", motionCall),
@@ -87,18 +89,33 @@ func (p *motionPreview) seek(t float64) error {
 
 func motionCall(b *batch, name string, a Args) (any, error) {
 	switch name {
-	case "motion.draw":
+	case "motion.draw", "motion.open":
 		doc, err := b.projectSnapshot()
 		if err != nil {
 			return nil, err
 		}
 		p := &motionPreview{doc: doc}
+		var revision string
+		if name == "motion.open" {
+			var opts struct{ Name string }
+			if err := materialDecode(a, &opts); err != nil {
+				return nil, err
+			}
+			a, revision, err = doc.OpenMotion(opts.Name)
+			if err != nil {
+				return nil, err
+			}
+		}
 		if err := p.rebuild(b.ctx, a); err != nil {
 			return nil, err
 		}
 		b.motionDraft = p
 		w, h := p.canvas.Size()
-		return Args{"width": w, "height": h, "target": "motion", "duration": p.player.Duration}, nil
+		out := Args{"width": w, "height": h, "target": "motion", "duration": p.player.Duration}
+		if revision != "" {
+			out["revision"] = revision
+		}
+		return out, nil
 	case "motion.measure":
 		c := motion.New(1, 1)
 		db, _ := motionAssets(nil)
@@ -144,6 +161,10 @@ func motionCall(b *batch, name string, a Args) (any, error) {
 	}
 	p := current.at(time.Now())
 	switch name {
+	case "motion.validate":
+		return p.validate(b.ctx, a)
+	case "motion.save", "motion.export":
+		return p.queueOutput(b, name, a)
 	case "motion.inspect":
 		out := p.state()
 		out["ready"], out["drawing"] = true, p.drawing
@@ -227,13 +248,38 @@ func (w *workspace) captureMotion(ctx context.Context, a Args) (mcp.Result, erro
 		return empty, errors.New("use motion.draw before capturing motion")
 	}
 	p := w.motionPreview.at(time.Now())
-	width, height := p.canvas.Size()
-	scale := min(1, 4096/max(width, height))
+	db, _ := motionAssets(p.doc)
+	p.canvas.SetAssets(db)
+	defer p.canvas.SetAssets(nil)
+	if _, sheet := a["times"]; sheet {
+		var samples struct {
+			Target                 string
+			Width, Height, Columns int
+			Times                  []float64
+		}
+		if err := materialDecode(a, &samples); err != nil {
+			return empty, err
+		}
+		if len(samples.Times) < 1 || len(samples.Times) > 16 {
+			return empty, errors.New("motion sheet requires 1 to 16 times in seconds")
+		}
+		return renderContactSheet(ctx, "motion", a, len(samples.Times), 0, func(i int, cell Args) (mcp.Result, error) {
+			delete(cell, "times")
+			cell["time"] = samples.Times[i]
+			return p.capture(ctx, cell)
+		})
+	}
+	return p.capture(ctx, a)
+}
+
+func (p motionPreview) capture(ctx context.Context, a Args) (mcp.Result, error) {
+	var empty mcp.Result
+	width, height := p.outputSize()
 	opts := struct {
 		Target        string
 		Width, Height int
 		Time          *float64
-	}{Width: max(1, int(width*scale)), Height: max(1, int(height*scale))}
+	}{Width: width, Height: height}
 	if err := materialDecode(a, &opts); err != nil {
 		return empty, err
 	}
@@ -245,19 +291,9 @@ func (w *workspace) captureMotion(ctx context.Context, a Args) (mcp.Result, erro
 			return empty, err
 		}
 	}
-	c, err := p.canvas.AtTimeContext(ctx, p.player.Time())
+	img, err := p.canvas.PreviewAt(ctx, opts.Width, opts.Height, p.player.Time())
 	if err != nil {
 		return empty, err
 	}
-	db, _ := motionAssets(p.doc)
-	c.SetAssets(db)
-	img, err := c.Preview(ctx, opts.Width, opts.Height)
-	if err != nil {
-		return empty, err
-	}
-	var buf bytes.Buffer
-	if err = png.Encode(&buf, img); err != nil {
-		return empty, err
-	}
-	return mcp.Result{Data: Args{"target": "motion", "width": opts.Width, "height": opts.Height, "renderer": "CPU", "time": p.player.Time()}, PNG: buf.Bytes()}, nil
+	return encodeSheet(ctx, img, Args{"target": "motion", "width": opts.Width, "height": opts.Height, "renderer": "CPU", "time": p.player.Time()})
 }

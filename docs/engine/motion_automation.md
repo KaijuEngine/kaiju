@@ -1,0 +1,99 @@
+# Produce Motion graphics through MCP
+
+Use [Motion](motion.md) from a headless project or an attached editor. Inspect
+`session` first and look for `motion.production`. Search `help` for
+`motion.export` to see the exact options. Each session has one private
+composition. The same Lua runs in `execute`, `kaiju eval` and `kaiju run`.
+
+## Save and edit a composition
+
+Run this script with save permission. In a headless session that means
+`--allow-save` and an available project writer lock. If the project is
+open, attach to the editor with its save grant enabled.
+
+```lua
+local m = kaiju.motion
+m.draw{
+    width=640, height=360, duration=2, parameters={goal=560},
+    shapes={{id="dot", type="circle", radius=24, x=80, y=180, fill="#65E1BC"}},
+    tracks={{target="dot", property="x", from=80, to="$goal",
+             duration=2, ease="inOutCubic"}}
+}
+local check = m.validate{times={0, .5, 1, 1.5, 2}}
+if not check.valid then return check.frames end
+return m.save{name="Transfer"}
+```
+
+Check `action.path` and `action.revision` after commit. The project file
+`Motion/Transfer.motion.json` stores the original drawing, numeric bindings,
+tracks and procedural source. The playhead belongs to the session. Project
+textures remain references. Files under `Motion/` stay outside the Content
+importer. Use a name of 1–128 ASCII letters, digits, hyphens or underscores.
+
+Open the saved document, adjust the goal and add a caption. Use the revision
+returned by `open` for an update. A stale revision fails, preserving the
+newer file. Omit the revision and choose another name to save a copy.
+
+```lua
+local m = kaiju.motion
+local source = m.open{name="Transfer"}
+m.set{parameters={goal=480}}
+local d = m.inspect().drawing
+table.insert(d.shapes, {id="caption", type="text", text="Transfer",
+                       x=320, y=260, size=32})
+m.draw(d)
+return m.save{name="Transfer", revision=source.revision}
+```
+
+Edit, reorder or remove entries in `d.shapes`, group children or `d.tracks`
+and resubmit with `draw`. Remove references to deleted IDs too. Use `animate`
+to append a track directly. Each successful `draw` or `open` starts at zero.
+
+## Check frames
+
+`motion.validate` runs the CPU renderer at up to 16 nonnegative timestamps.
+By default it checks the first, middle and final poses, or just zero for
+a still. Supply `width` and `height` to check the planned output size.
+Inspect `valid`, `frames[].time` and any `frames[].error` for procedural,
+asset or rasterization failures. The report also includes the dimensions,
+duration and track count. This checks the selected frames only.
+
+Use `motion.sample{time=1}` to inspect named objects. Request a PNG through
+the `capture` tool with `{"target":"motion","time":1}`, or a contact sheet
+with `{"target":"motion","times":[0,0.5,1,1.5],"columns":2,"width":1280,"height":720}`.
+Sheet dimensions apply to the whole image. Capture uses the player’s
+clamped time. Validation and export evaluate absolute seconds directly.
+None of these operations moves the playhead.
+
+## Export
+
+Queue one save or export last in a successful script, separately from Stage
+edits. Use a fresh destination for every export. With a one-shot CLI command,
+open or draw the composition in that same script.
+
+```lua
+local m = kaiju.motion
+m.open{name="Transfer"}
+return m.export{name="Transfer.mp4", width=1280, height=720, fps=30, frames=60}
+```
+
+| Options | Result under `Motion/` |
+| --- | --- |
+| `{name="mid.png", time=1}` | One transparent PNG |
+| `{name="poses", fps=12, frames=24}` | Numbered PNGs starting at `poses/000000.png` |
+| `{name="clip.webm", fps=30, frames=60}` | VP9 video |
+| `{name="clip.mp4", fps=30, frames=60}` | H.264 video |
+
+Samples start at `time` (default zero) and advance by `1/fps` seconds.
+The example ends at 59/30 seconds. Dimensions default to the logical size
+scaled down to fit 4096 pixels per edge. Video needs even dimensions and
+FFmpeg on PATH or in `KAIJU_FFMPEG`. Transparency composites over black
+in video. See [Go export](motion_export.md) for budgets and format details.
+
+Multi-frame export runs synchronously on the session worker for up to
+30 minutes, subject to the client’s own timeout. The editor can continue
+rendering. Wait for `action.path`, `action.width`, `action.height`,
+`action.frames`, `action.fps` and `action.time` before consuming the output.
+In-progress files can be visible. A failed or cancelled export attempts to
+remove only the newly created output. A script error before commit writes
+nothing. Keep the session connected until the result arrives.

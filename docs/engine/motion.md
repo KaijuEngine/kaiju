@@ -6,6 +6,48 @@ fits inside the window without stretching, leaving the surrounding scene
 visible. The origin is the top left, Y points down and angles run clockwise
 in degrees. For simple world markers see [runtime drawing](runtime_drawing.md).
 
+## Anatomy of a frame
+
+The [24-second presentation](../examples/automation/motion-showcase.lua)
+follows one frame from input to display. It uses an illustrative 60 fps
+budget, then turns a parametric curve into a rotating trefoil. The drawing
+uses a single clock. Each chapter takes four seconds.
+
+![The six chapters from the opening title to the closing Kaiju wordmark](motion-showcase.png)
+
+From the repository root, set `$project` to a Kaiju project directory.
+This command captures the opening at 2.5 seconds without saving a project file.
+
+```powershell
+.\kaijuengine.com.exe run docs/examples/automation/motion-showcase.lua --project $project --target motion --out title.png
+```
+
+In a persistent MCP session, execute the example, then request the sheet
+above with the following `capture` arguments.
+
+```json
+{"target":"motion","times":[2.5,6.5,10.5,14.5,18.5,22.5],"columns":3,"width":1152,"height":432}
+```
+
+For a headless film, run the example and append
+`kaiju.motion.export{name="Anatomy.mp4",fps=30,frames=720}` in the same
+script with save permission. The wireframe chapter works without a GPU.
+For a shaded knot behind the transparent graphics, run the
+[live Go example](../../src/integration_testing/integration_test_motion_showcase.go)
+with a debug editor build. Use an existing output directory and a fresh
+video path. Without the video variable the test writes six PNGs and
+compares the opaque graphics with the CPU renderer.
+
+```powershell
+$env:KAIJU_MOTION_VIDEO = "$PWD/Anatomy-live.mp4"
+try { .\kaijuengine.com.exe -integrationtest=motion-showcase }
+finally { Remove-Item Env:KAIJU_MOTION_VIDEO }
+```
+
+See [production through MCP](motion_automation.md) for saving, validation
+and export, [Go export](motion_export.md) for PNG sequences and FFmpeg,
+and [performance](motion_performance.md) for buffer reuse and benchmarks.
+
 ## Draw from Go
 
 Build a canvas on the host thread. Keep the shape handles and call

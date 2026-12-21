@@ -4,6 +4,7 @@ import (
 	"context"
 	"image"
 	"image/color"
+	"sync/atomic"
 	"testing"
 
 	"kaijuengine.com/matrix"
@@ -102,8 +103,12 @@ func TestRasterLimits(t *testing.T) {
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	tris := sampleSquare(2, ink{})
-	work := 3
-	if err := rasterTriangle(t.Context(), dst, &tris[0], &work); err == nil {
+	var work atomic.Int64
+	work.Store(3)
+	if err := rasterTriangle(t.Context(), dst, &tris[0], 0, 1, &work); err != nil {
+		t.Fatal("charged rows outside the stripe", err)
+	}
+	if err := rasterTriangle(t.Context(), dst, &tris[0], 1, 2, &work); err == nil {
 		t.Fatal("unbounded work")
 	}
 	tris[0].v[0].pos[0] = matrix.NaN()

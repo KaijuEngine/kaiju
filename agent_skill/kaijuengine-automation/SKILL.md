@@ -8,6 +8,9 @@ description: >-
 
 # Automate a Kaiju project
 
+For screen graphics, presentations, frame sequences and video export,
+see the [Motion skill](../kaijuengine-motion/SKILL.md).
+
 For game authoring, follow the mandatory requirements in the project guide.
 Run `kaiju validate --project DIR` on the baseline and final saved project.
 Use `project.validate` through MCP for active Stage changes. Report issue

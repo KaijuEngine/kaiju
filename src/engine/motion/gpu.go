@@ -75,7 +75,8 @@ func (b *gpuBatch) write(tris []triangle) bool {
 		for k, v := range t.v {
 			at := j*3 + k
 			next := packVertex(v, &t.ink)
-			if b.vertices[at] != next {
+			// A dirty batch already needs a full upload.
+			if dirty || b.vertices[at] != next {
 				b.vertices[at] = next
 				dirty = true
 			}

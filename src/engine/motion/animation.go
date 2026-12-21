@@ -98,14 +98,18 @@ func (s *Shape) sampleChildren(src *Shape, t float64) {
 // for looping, reverse or ping-pong playback. Call DrawAt for repeated GPU draws.
 func (c *Canvas) AtTime(t float64) (*Canvas, error) { return c.AtTimeContext(context.Background(), t) }
 
-func (c *Canvas) AtTimeContext(ctx context.Context, t float64) (*Canvas, error) {
+func (c *Canvas) validateSample(ctx context.Context, t float64) error {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return err
 	}
 	if !(t >= 0) || matrix.IsInf(t, 0) {
-		return nil, errors.New("motion: expected finite nonnegative time")
+		return errors.New("motion: expected finite nonnegative time")
 	}
-	if err := c.ValidateAnimation(); err != nil {
+	return c.ValidateAnimation()
+}
+
+func (c *Canvas) AtTimeContext(ctx context.Context, t float64) (*Canvas, error) {
+	if err := c.validateSample(ctx, t); err != nil {
 		return nil, err
 	}
 	out := New(c.width, c.height)
@@ -122,16 +126,28 @@ func (c *Canvas) AtTimeContext(ctx context.Context, t float64) (*Canvas, error) 
 	return out, nil
 }
 
+// Only procedural callbacks need mutable handles to the whole sampled
+// graph. Otherwise sample tracks as we visit each shape during compilation.
+func (c *Canvas) compileAt(ctx context.Context, h *engine.Host, w, height int, t float64) error {
+	if c.onFrame == nil {
+		if err := c.validateSample(ctx, t); err != nil {
+			return err
+		}
+		return c.compileRoot(h, w, height, &c.root, &t)
+	}
+	scene, err := c.AtTimeContext(ctx, t)
+	if err != nil {
+		return err
+	}
+	return c.compileRoot(h, w, height, &scene.root, nil)
+}
+
 // DrawAt reuses the source canvas's GPU batches and compiler buffers.
 func (c *Canvas) DrawAt(h *engine.Host, t float64) error {
 	if h == nil || !h.HasRenderer() {
 		return errors.New("motion: DrawAt needs a rendering host")
 	}
-	scene, err := c.AtTime(t)
-	if err != nil {
-		return err
-	}
-	if err = c.compileRoot(h, h.Window.Width(), h.Window.Height(), &scene.root); err != nil {
+	if err := c.compileAt(context.Background(), h, h.Window.Width(), h.Window.Height(), t); err != nil {
 		return err
 	}
 	return c.gpu.draw(h, c.tris)
@@ -139,14 +155,26 @@ func (c *Canvas) DrawAt(h *engine.Host, t float64) error {
 
 // PreviewAt renders the same frame on the CPU, reusing decoded media.
 func (c *Canvas) PreviewAt(ctx context.Context, w, h int, t float64) (*image.RGBA, error) {
-	scene, err := c.AtTimeContext(ctx, t)
-	if err != nil {
-		return nil, err
-	}
-	if err = c.compileRoot(nil, w, h, &scene.root); err != nil {
+	if err := c.compileAt(ctx, nil, w, h, t); err != nil {
 		return nil, err
 	}
 	return raster(ctx, w, h, c.tris)
+}
+
+// PreviewInto renders at absolute seconds into an existing RGBA image,
+// replacing all pixels in its bounds. Reuse the destination for sequences
+// after the encoder has consumed the previous frame. On error discard the
+// partial frame. The canvas does not retain the destination.
+func (c *Canvas) PreviewInto(ctx context.Context, dst *image.RGBA, t float64) error {
+	if dst == nil {
+		return errors.New("motion: missing capture image")
+	}
+	w, h := dst.Rect.Dx(), dst.Rect.Dy()
+	if err := c.compileAt(ctx, nil, w, h, t); err != nil {
+		return err
+	}
+	_, err := rasterInto(ctx, dst, w, h, c.tris)
+	return err
 }
 
 func paintValue(p Paint) any {

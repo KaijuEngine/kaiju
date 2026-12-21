@@ -18,7 +18,7 @@ func init() { tests["motion-animation"] = integrationTestMotionAnimation }
 
 // Load the same composition tables used by the MCP session tests. Only the
 // source drawing is needed here: the test drives playback from Go.
-func motionExample(name string) *motion.Canvas {
+func motionSource(name string) motiondoc.Document {
 	data, err := os.ReadFile(filepath.Join("docs", "examples", "automation", "motion-"+name+".lua"))
 	if err != nil {
 		panic(err)
@@ -28,7 +28,11 @@ func motionExample(name string) *motion.Canvas {
 	if err != nil {
 		panic(err)
 	}
-	c, err := motiondoc.Build(src.(map[string]any))
+	return motiondoc.Document(src.(map[string]any))
+}
+
+func motionExample(name string) *motion.Canvas {
+	c, err := motionSource(name).Build()
 	if err != nil {
 		panic(err)
 	}

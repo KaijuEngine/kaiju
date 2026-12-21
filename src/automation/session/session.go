@@ -99,7 +99,8 @@ func (s Session) Handler() mcp.Handler {
 			return mcp.Result{Data: s.Help(q)}, nil
 		}
 		info := Args{"mode": s.Mode, "apiVersion": 1, "capabilities": s.Capabilities}
-		ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		request := ctx
+		ctx, cancel := context.WithTimeout(request, 30*time.Second)
 		defer cancel()
 		select {
 		case gate <- struct{}{}:
@@ -254,6 +255,18 @@ func (s Session) Handler() mcp.Handler {
 			}
 			if e = ctx.Err(); e != nil {
 				return res, e
+			}
+			// Offline rendering can outlast script execution. Only an adapter
+			// that queued a long operation may extend the commit and capture
+			// deadline. Client disconnects and request cancellation still apply.
+			if job, ok := b.(interface {
+				LongCommit() bool
+				SetCommitContext(context.Context)
+			}); ok && job.LongCommit() {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(request, 30*time.Minute)
+				defer stop()
+				job.SetCommitContext(ctx)
 			}
 			if e = b.Commit(); e != nil {
 				return res, e

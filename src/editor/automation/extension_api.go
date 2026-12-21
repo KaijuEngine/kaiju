@@ -96,6 +96,10 @@ func extensionClasses() map[string][]luaField {
 		"KaijuMotionParameters": {field("parameters", "table<string, number>")},
 		"KaijuMotionSeek":       {field("time", "number")},
 		"KaijuMotionFrame":      {opt("time", "number")},
+		"KaijuMotionOpen":       {field("name", "string")},
+		"KaijuMotionSave":       {field("name", "string"), opt("revision", "string")},
+		"KaijuMotionValidate":   {opt("times", "number[]"), opt("width", "integer"), opt("height", "integer")},
+		"KaijuMotionExport":     {field("name", "string"), opt("width", "integer"), opt("height", "integer"), opt("time", "number"), opt("fps", "integer"), opt("frames", "integer")},
 		"KaijuMotionPlay":       {opt("speed", "number"), opt("loop", "boolean"), opt("pingPong", "boolean")},
 		"KaijuMotionGradient":   {opt("linear", "string[]"), opt("radial", "string[]")},
 		"KaijuMotionShadow":     {field("color", "string"), field("blur", "number"), opt("x", "number"), opt("y", "number")},
@@ -242,6 +246,14 @@ func extensionSignatures(op session.Operation) []luaFunction {
 			options, result, optional = "KaijuSDKSearch", "table", false
 		case "motion.draw":
 			options, result, optional = "KaijuMotionCanvas", "table", false
+		case "motion.open":
+			options, result, optional = "KaijuMotionOpen", "table", false
+		case "motion.save":
+			options, result, optional = "KaijuMotionSave", "table", false
+		case "motion.validate":
+			options, result, optional = "KaijuMotionValidate", "table", true
+		case "motion.export":
+			options, result, optional = "KaijuMotionExport", "table", false
 		case "motion.measure":
 			options, result, optional = "KaijuMotionText", "table", false
 		case "motion.path":

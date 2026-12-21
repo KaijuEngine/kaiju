@@ -41,6 +41,18 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "motion.open":
+		d.Example = `return kaiju.motion.open{name="Intro"}`
+		d.ResultFields = []luaField{revision, field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
+	case "motion.save":
+		d.Example = `return kaiju.motion.save{name="Intro"}`
+		d.ResultFields = []luaField{field("path", "string")}
+	case "motion.export":
+		d.Example = `return kaiju.motion.export{name="Intro.mp4",fps=30,frames=90}`
+		d.ResultFields = []luaField{field("path", "string")}
+	case "motion.validate":
+		d.Example = `return kaiju.motion.validate{times={0,.5,1}}`
+		d.ResultFields = []luaField{field("valid", "boolean"), field("frames", "table[]"), field("tracks", "integer"), field("width", "integer"), field("height", "integer"), field("duration", "number")}
 	case "motion.draw":
 		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
 		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}

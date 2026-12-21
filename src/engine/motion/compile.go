@@ -16,6 +16,9 @@ type basis struct{ origin, x, y matrix.Vec2 }
 func (m basis) point(p matrix.Vec2) matrix.Vec2  { return m.origin.Add(m.vector(p)) }
 func (m basis) vector(p matrix.Vec2) matrix.Vec2 { return m.x.Scale(p[0]).Add(m.y.Scale(p[1])) }
 func (m basis) local(s *Shape) basis {
+	if s.rotation == 0 && s.pivot == (matrix.Vec2{}) {
+		return basis{m.point(matrix.Vec2{s.x, s.y}), m.x.Scale(s.scale[0]), m.y.Scale(s.scale[1])}
+	}
 	a := matrix.Deg2Rad(s.rotation)
 	x, y := matrix.Cos(a), matrix.Sin(a)
 	n := basis{x: m.vector(matrix.Vec2{x, y}).Scale(s.scale[0]), y: m.vector(matrix.Vec2{-y, x}).Scale(s.scale[1])}
@@ -46,13 +49,15 @@ type frame struct {
 	in, out     []vertex
 	err         error
 	glowSamples int
+	animated    bool
+	time        float64
 }
 
 func (c *Canvas) compile(h *engine.Host, w, height int) error {
-	return c.compileRoot(h, w, height, &c.root)
+	return c.compileRoot(h, w, height, &c.root, nil)
 }
 
-func (c *Canvas) compileRoot(h *engine.Host, w, height int, root *Shape) error {
+func (c *Canvas) compileRoot(h *engine.Host, w, height int, root *Shape, t *float64) error {
 	if !(c.width > 0 && c.height > 0 && w > 0 && height > 0) {
 		return errors.New("motion: dimensions must be positive")
 	}
@@ -62,16 +67,29 @@ func (c *Canvas) compileRoot(h *engine.Host, w, height int, root *Shape) error {
 	if !validPathPoint(m.origin) || k == 0 {
 		return errors.New("motion: invalid logical size")
 	}
-	clear(c.tris)
+	previous := c.tris
 	c.tris = c.tris[:0]
 	f := frame{canvas: c, host: h, in: c.clipIn, out: c.clipOut}
+	if t != nil {
+		f.animated, f.time = true, *t
+	}
 	f.planes = clipRect(c.planes[:0], m, 0, 0, c.width, c.height)
 	f.visit(root, m, 1)
+	// Emitting overwrites whole triangles. Only a shortened frame can
+	// retain old image references beyond the end of the new slice.
+	if len(c.tris) < len(previous) {
+		clear(previous[len(c.tris):])
+	}
 	c.planes, c.clipIn, c.clipOut = f.planes, f.in, f.out
 	return f.err
 }
 
 func (f *frame) visit(s *Shape, parent basis, opacity matrix.Float) {
+	if f.animated && len(s.tracks) > 0 {
+		local := *s
+		local.sampleTracks(f.time)
+		s = &local
+	}
 	opacity *= s.opacity
 	if f.err != nil || opacity <= 0 || s.scale[0] == 0 || s.scale[1] == 0 {
 		return
