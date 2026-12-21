@@ -42,7 +42,7 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		SampleRateShading:  vulkan_const.True,
 		ShaderClipDistance: vulkan_const.True,
 		GeometryShader:     vkGeometryShaderValid,
-		TessellationShader: vulkan_const.True,
+		TessellationShader: boolToVkBool(physicalDevice.Features.TessellationShader),
 		IndependentBlend:   vulkan_const.True,
 		//TextureCompressionASTC_LDR: vk.True,
 	}

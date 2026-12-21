@@ -8,8 +8,6 @@ package hid
 
 import (
 	"slices"
-
-	"kaijuengine.com/klib"
 )
 
 const (
@@ -101,12 +99,16 @@ func (t *Touch) SetDown(id int64, x, y, windowHeight float32) {
 func (t *Touch) SetUp(id int64, x, y, windowHeight float32) {
 	if p := t.point(id); p != nil {
 		p.State = TouchActionUp
+		p.Pressure = 0
 		p.setPosition(x, y, windowHeight)
 	}
 }
 
 func (t *Touch) SetMoved(id int64, x, y, windowHeight float32) {
 	if p := t.point(id); p != nil {
+		if p.State != TouchActionDown && (p.SX != x || p.SY != y) {
+			p.State = TouchActionMove
+		}
 		p.setPosition(x, y, windowHeight)
 	} else {
 		t.SetDown(id, x, y, windowHeight)
@@ -120,8 +122,17 @@ func (t *Touch) SetPressure(id int64, pressure float32) {
 }
 
 func (t *Touch) Cancel() {
-	for i := 0; i < MaxTouchPointersAvailable; i++ {
-		t.Pool[i].State = TouchActionCancel
+	for _, p := range t.Pointers {
+		p.State = TouchActionCancel
+		p.Pressure = 0
+	}
+}
+
+// CancelPointer retires one rejected contact without lifting the other fingers.
+func (t *Touch) CancelPointer(id int64) {
+	if p := t.point(id); p != nil {
+		p.State = TouchActionCancel
+		p.Pressure = 0
 	}
 }
 
@@ -161,24 +172,20 @@ func (t *Touch) EndUpdate() {
 			fallthrough
 		case TouchActionMove:
 			t.Pool[i].State = TouchActionHeld
-		case TouchActionUp:
+		case TouchActionUp, TouchActionCancel:
 			t.Pool[i].State = TouchActionNone
 			t.Pool[i].Id = -1
 			// Pool slots and active-list indices diverge after a release.
 			if j := slices.Index(t.Pointers, &t.Pool[i]); j >= 0 {
 				t.Pointers = slices.Delete(t.Pointers, j, j+1)
 			}
-		case TouchActionCancel:
-			t.Pool[i].State = TouchActionNone
-			t.Pool[i].Id = -1
-			t.Pointers = klib.WipeSlice(t.Pointers)
 		}
 	}
 }
 
 func (t *Touch) Reset() {
 	for i := 0; i < MaxTouchPointersAvailable; i++ {
-		if t.Pool[i].State == TouchActionDown || t.Pool[i].State == TouchActionHeld {
+		if t.Pool[i].State == TouchActionDown || t.Pool[i].State == TouchActionHeld || t.Pool[i].State == TouchActionMove {
 			t.Pool[i].State = TouchActionUp
 		}
 	}
