@@ -568,6 +568,10 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	scratch.views = appendDrawViews(scratch.views[:0], views)
 	views = scratch.views
 	defer clear(views)
+	if backend := device.LogicalDevice.backend; backend != nil {
+		d.renderCaptured(backend, views)
+		return
+	}
 	shadows := scratch.shadows[:]
 	// The scene key is shared across normal views. An isolated preview
 	// can also need the shadow pass when the scene has no caster.

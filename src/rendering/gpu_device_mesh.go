@@ -36,10 +36,13 @@ func (g *GPUDevice) CreateIndexBuffer(indices []uint32) (gpu_types.Buffer, gpu_t
 }
 
 func (g *GPUDevice) MeshIsReady(mesh Mesh) bool {
-	return mesh.MeshId.vertexBuffer.IsValid()
+	return mesh.MeshId.native != nil || mesh.MeshId.vertexBuffer.IsValid()
 }
 
 func (g *GPUDevice) MeshRead(id MeshId) ([]Vertex, []uint32, error) {
+	if g.LogicalDevice.backend != nil {
+		return nil, nil, errors.New("D3D12 mesh readback is unavailable")
+	}
 	defer tracing.NewRegion("GPUDevice.MeshRead").End()
 	if !id.IsValid() {
 		return nil, nil, errors.New("cannot read mesh data from invalid mesh id")
@@ -53,6 +56,10 @@ func (g *GPUDevice) MeshRead(id MeshId) ([]Vertex, []uint32, error) {
 func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 	defer tracing.NewRegion("GPUDevice.UpdateMeshVertices").End()
 	if len(verts) == 0 || uint32(len(verts)) != mesh.MeshId.vertexCount {
+		return
+	}
+	if g.LogicalDevice.backend != nil {
+		g.uploadMesh(mesh, verts, nil)
 		return
 	}
 	if mesh.trackDeformation {
@@ -85,6 +92,10 @@ func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 // CreateDynamicMesh creates a mesh with a HOST_VISIBLE vertex buffer and
 // a DEVICE_LOCAL index buffer. Tracked deformation uses ordered GPU writes.
 func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
+	if g.LogicalDevice.backend != nil {
+		g.uploadMesh(mesh, verts, indices)
+		return
+	}
 	defer tracing.NewRegion("GPUDevice.CreateDynamicMesh").End()
 	id := &mesh.MeshId
 	id.vertexCount = uint32(len(verts))
@@ -110,6 +121,10 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 // UpdateDynamicMeshVertices writes directly to host-visible memory unless
 // prior temporal draws may still be reading these vertices.
 func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
+	if g.LogicalDevice.backend != nil {
+		g.UpdateMeshVertices(mesh, verts)
+		return
+	}
 	defer tracing.NewRegion("GPUDevice.UpdateDynamicMeshVertices").End()
 	if len(verts) == 0 || uint32(len(verts)) != mesh.MeshId.vertexCount {
 		return
@@ -131,7 +146,17 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	g.createMesh(mesh, verts, indices, &uploads)
 }
 
+func (g *GPUDevice) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
+	if err := g.LogicalDevice.backend.uploadMesh(mesh, verts, indices); err != nil {
+		slog.Error("Failed to upload mesh", "mesh", mesh.key, "error", err)
+	}
+}
+
 func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, uploads *meshUploadBatch) {
+	if g.LogicalDevice.backend != nil {
+		g.uploadMesh(mesh, verts, indices)
+		return
+	}
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
 	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
 		mesh.sky.captureUV(verts)
@@ -188,6 +213,10 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 }
 
 func (g *GPUDevice) destroyMeshHandle(handle MeshId) MeshId {
+	if handle.native != nil {
+		handle.native.Close()
+		return MeshId{}
+	}
 	defer tracing.NewRegion("GPUDevice.DestroyMesh").End()
 	g.static.pages.stats.ShadowVertexBytes -= int(handle.shadow.bytes)
 	g.LogicalDevice.WaitIdle()

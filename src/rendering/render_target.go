@@ -191,6 +191,9 @@ func (t *RenderTarget) ensureRealized(device *GPUDevice) error {
 	if device == nil {
 		return errors.New("cannot realize render target without a GPU device")
 	}
+	if device.LogicalDevice.backend != nil {
+		return errors.New("D3D12 only supports the window render target")
+	}
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	if t.destroyed {

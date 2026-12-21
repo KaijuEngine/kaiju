@@ -230,7 +230,7 @@ func (m *MeshCache) ProcessPending() {
 	m.pendingFree = klib.WipeSlice(m.pendingFree)
 	uploads := meshUploadBatch{device: m.device, target: meshStagingSize(m.pendingMeshes)}
 	for _, mesh := range m.pendingMeshes {
-		if mesh.trackDeformation && mesh.IsReady() && len(mesh.pendingVerts) > 0 && len(mesh.pendingVerts) == int(mesh.MeshId.vertexCount) {
+		if mesh.trackDeformation && mesh.IsReady() && len(mesh.pendingVerts) > 0 && len(mesh.pendingVerts) == int(mesh.MeshId.vertexCount) && m.device.LogicalDevice.backend == nil {
 			q := &m.device.deformUploads
 			q.pending = append(q.pending, deformUpload{mesh, mesh.pendingVerts})
 			mesh.clearPendingVertices()

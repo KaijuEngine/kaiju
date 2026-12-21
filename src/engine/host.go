@@ -274,7 +274,9 @@ func (host *Host) InitializeRenderer() error {
 	host.applySwapChainClearColorToRenderer()
 	gpuDevice := host.Window.GpuInstance.PrimaryDevice()
 	crashreport.GPU(gpuDevice.PhysicalDevice.Properties.DeviceName)
-	host.Drawings.InitRayTracingApplication(gpuDevice, &host.Window.GpuHost)
+	if gpuDevice.Backend() == rendering.BackendVulkan {
+		host.Drawings.InitRayTracingApplication(gpuDevice, &host.Window.GpuHost)
+	}
 	host.shaderCache = rendering.NewShaderCache(gpuDevice, host.assetDatabase)
 	host.textureCache = rendering.NewTextureCache(gpuDevice, host.assetDatabase)
 	host.meshCache = rendering.NewMeshCache(gpuDevice, host.assetDatabase)
@@ -290,19 +292,25 @@ func (host *Host) InitializeRenderer() error {
 		slog.Error("failed to initialize the renderer", "error", err)
 		return err
 	}
-	if err := host.FontCache().Init(host); err != nil {
-		slog.Error("failed to initialize the font cache", "error", err)
-		return err
+	// The initial D3D12 path supports opaque unlit meshes only. Avoid
+	// loading text and shadow pipelines which require Vulkan render passes.
+	if gpuDevice.SupportsUI() {
+		if err := host.FontCache().Init(host); err != nil {
+			slog.Error("failed to initialize the font cache", "error", err)
+			return err
+		}
 	}
-	capacity := rendering.MaxCascades
-	if hasProfiles {
-		capacity = host.LightingProfiles.CapacityFor(runtime.GOOS)
-		host.RenderViews.SetShadowCapacity(capacity)
-		host.ApplyStageLighting("")
-	}
-	if err := rendering.SetupShadowCapacity(host.MaterialCache(), capacity); err != nil {
-		slog.Error("failed to setup the light materials", "error", err)
-		return err
+	if gpuDevice.Backend() == rendering.BackendVulkan {
+		capacity := rendering.MaxCascades
+		if hasProfiles {
+			capacity = host.LightingProfiles.CapacityFor(runtime.GOOS)
+			host.RenderViews.SetShadowCapacity(capacity)
+			host.ApplyStageLighting("")
+		}
+		if err := rendering.SetupShadowCapacity(host.MaterialCache(), capacity); err != nil {
+			slog.Error("failed to setup the light materials", "error", err)
+			return err
+		}
 	}
 	if runtime.GOOS == "windows" {
 		wHost := weak.Make(host)

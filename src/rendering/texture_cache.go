@@ -337,6 +337,11 @@ func (t *TextureCache) ProcessPending() {
 // This should be called when the application is shutting down or when the texture cache needs to be reset to ensure proper cleanup of resources.
 func (t *TextureCache) Destroy() {
 	defer tracing.NewRegion("TextureCache.Destroy").End()
+	for i := range t.pendingFree {
+		if id := t.pendingFree[i]; id.native != nil {
+			id.native.Close()
+		}
+	}
 	t.pendingFree = klib.WipeSlice(t.pendingFree)
 	t.pendingTextures = klib.WipeSlice(t.pendingTextures)
 	for i := range t.textures {

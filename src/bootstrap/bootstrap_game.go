@@ -72,7 +72,7 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			startAIDriver(container.Host)
 		}
 		container.Host.PrimaryCamera().SetPosition(matrix.Vec3{0, 0, 5})
-		if build.Debug {
+		if build.Debug && container.Host.Window.GpuInstance.PrimaryDevice().SupportsUI() {
 			profiler.SetupConsole(container.Host)
 			html_preview.SetupConsole(container.Host)
 		}

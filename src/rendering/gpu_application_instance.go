@@ -40,8 +40,7 @@ func (g *GPUApplicationInstance) PhysicalDevice() *GPUPhysicalDevice {
 	return &g.PrimaryDevice().PhysicalDevice
 }
 
-func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUApplication, assets assets.Database) error {
-	defer tracing.NewRegion("GPUApplicationInstance.Initialize").End()
+func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app *GPUApplication, assets assets.Database) error {
 	g.dbg = &memoryDebugger{}
 	if err := g.Setup(window, app); err != nil {
 		return err
@@ -105,6 +104,9 @@ func (g *GPUApplicationInstance) SetupCaches(caches RenderCaches, width, height 
 	defer tracing.NewRegion("GPUApplicationInstance.SetupCaches").End()
 	device := g.PrimaryDevice()
 	device.Painter.caches = caches
+	if device.LogicalDevice.backend != nil {
+		return nil
+	}
 	var err error
 	device.Painter.fallbackShadowMap, err = caches.TextureCache().Texture(assets.TextureSquare, textures.TextureFilterLinear)
 	if err != nil {
@@ -121,6 +123,14 @@ func (g *GPUApplicationInstance) SetupCaches(caches RenderCaches, width, height 
 
 func (g *GPUApplicationInstance) Destroy() {
 	defer tracing.NewRegion("GPUApplicationInstance.Destroy").End()
+	if len(g.Devices) > 0 && g.PrimaryDevice().LogicalDevice.backend != nil {
+		g.PrimaryDevice().LogicalDevice.backend.Close()
+		g.Devices = nil
+		return
+	}
+	if g.dbg == nil {
+		return
+	}
 	g.dbg.remove(g.handle)
 	for i := range g.Devices {
 		device := &g.Devices[i]

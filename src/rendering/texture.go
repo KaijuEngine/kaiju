@@ -12,6 +12,7 @@ import (
 	"image"
 	"image/draw"
 	"io"
+	"log/slog"
 	"strings"
 	"sync"
 	"uuid"
@@ -301,7 +302,9 @@ func (t *Texture) delayedCreate(device *GPUDevice, batch *TextureUploadBatch) {
 	if batch != nil {
 		device.SetupTextureInBatch(t, data, batch)
 	} else {
-		device.SetupTexture(t, data)
+		if err := device.SetupTexture(t, data); err != nil {
+			slog.Error("Failed to upload texture", "texture", t.Key, "error", err)
+		}
 	}
 }
 

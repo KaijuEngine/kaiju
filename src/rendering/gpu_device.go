@@ -141,6 +141,10 @@ func (g *GPUDevice) CopyBuffer(srcBuffer gpu_types.Buffer, dstBuffer gpu_types.B
 
 func (g *GPUDevice) Screenshot() ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.Screenshot").End()
+	if b := g.LogicalDevice.backend; b != nil {
+		pixels, _, _, err := b.ScreenshotRGBA()
+		return pixels, err
+	}
 	s := &g.LogicalDevice.SwapChain
 	if !s.IsValid() || len(s.Images) == 0 {
 		return nil, fmt.Errorf("cannot capture screenshot without a valid swap chain")
@@ -406,6 +410,13 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 }
 
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		if err := b.End(); err != nil {
+			slog.Error("Failed to present frame", "error", err)
+			return false
+		}
+		return true
+	}
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
 	if !g.LogicalDevice.SwapChain.IsValid() || len(g.Painter.writtenCommands) == 0 {
 		return false
@@ -414,6 +425,19 @@ func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationIns
 }
 
 func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		w, h := window.GetDrawableSize()
+		if w <= 0 || h <= 0 {
+			return false
+		}
+		c := g.SwapChainClearColor()
+		if err := b.Begin(int(w), int(h), [4]float32{float32(c[0]), float32(c[1]), float32(c[2]), float32(c[3])}); err != nil {
+			slog.Error("Failed to begin frame", "error", err)
+			return false
+		}
+		g.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
+		return true
+	}
 	defer tracing.NewRegion("Vulkan.ReadyFrame").End()
 	ld := &g.LogicalDevice
 	if !ld.SwapChain.IsValid() {
