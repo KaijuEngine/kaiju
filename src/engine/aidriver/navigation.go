@@ -12,6 +12,8 @@ import (
 )
 
 var navigationOperations = []session.Operation{
+	{Name: "game.nav_overlay", Effect: session.Command, Bind: true, Usage: "kaiju.game.nav_overlay{visible=true,xRay=true,clearance=true,avoidance=true,start={1,0,2},goal={5,0,2}} draws live navigation in the instrumented game, including while paused. Patch display fields individually. Supply both endpoints for a private probe, clearProbe=true to clear it, visible=false to remove the overlay. Use minY and maxY to isolate floors, both zero to clear. Capture target game."},
+	{Name: "game.nav_overlay_status", Effect: session.Read, Bind: true, Usage: "kaiju.game.nav_overlay_status() reports the current display options, optional probe, and live planner metrics. Use game.nav_status for an individual agent's path and steering."},
 	{Name: "game.navigation", Effect: session.Read, Bind: true, Usage: "kaiju.game.navigation() lists live Stage navigation profiles, agents, routes, silhouettes and pending changes. Inspect enabled and error before sending commands."},
 	{Name: "game.nav_status", Effect: session.Read, Bind: true, Usage: "kaiju.game.nav_status{id='Walker'} reads an agent's live status, transform, goal, velocity and path. Accepts a Stage ID or unique entity name."},
 	{Name: "game.nav_probe", Effect: session.Read, Bind: true, Usage: "kaiju.game.nav_probe{start={1,0,2},goal={5,0,2},profile='walker'} probes a copy of the live mesh including pending cuts. Optional search budget defaults to 4096."},
@@ -29,12 +31,13 @@ type navigationRequest struct {
 	Enabled               bool
 	Sectors               []worldstream.Coord
 	Budget, Offset, Limit int
+	nodes                 bool
 }
 
 func (b *batch) navigation(name string, a session.Args, data []byte) (any, error) {
 	schema := describeOperation(session.Operation{Name: name})
 	for k := range a {
-		if !slices.ContainsFunc(schema.Parameters, func(f session.Field) bool { return f.Name == k }) {
+		if a[k] == nil || !slices.ContainsFunc(schema.Parameters, func(f session.Field) bool { return f.Name == k }) {
 			return nil, fmt.Errorf("%s: unknown parameter %s", name, k)
 		}
 	}
@@ -50,7 +53,19 @@ func (b *batch) navigation(name string, a session.Args, data []byte) (any, error
 		}
 	}
 	q := navigationRequest{Budget: 4096, Limit: 128, Min: nav.Position{-1e6, -1e6, -1e6}, Max: nav.Position{1e6, 1e6, 1e6}}
-	if err := json.Unmarshal(data, &q); err != nil {
+	if name == "game.nav_overlay" {
+		// The overlay's sectors flag is distinct from the residency list
+		// supplied to game.nav_stream.
+		var patch struct {
+			Start, Goal nav.Position
+			Budget      int
+		}
+		patch.Budget = q.Budget
+		if err := json.Unmarshal(data, &patch); err != nil {
+			return nil, err
+		}
+		q.Start, q.Goal, q.Budget = patch.Start, patch.Goal, patch.Budget
+	} else if err := json.Unmarshal(data, &q); err != nil {
 		return nil, err
 	}
 	if q.Budget < 1 || q.Budget > 1<<20 || q.Limit < 1 || q.Limit > 1024 || q.Offset < 0 {
@@ -66,6 +81,11 @@ func (b *batch) navigation(name string, a session.Args, data []byte) (any, error
 		err  error
 	}
 	result, err := dispatch(b.ctx, b.d.host, func(ch chan snapshot) {
+		if name == "game.nav_overlay" || name == "game.nav_overlay_status" {
+			v, e := b.d.controlNavigation(name, a, data, q)
+			ch <- snapshot{v, e}
+			return
+		}
 		v, e := q.apply(b.d.host, name)
 		ch <- snapshot{v, e}
 	})
@@ -91,6 +111,7 @@ func (q navigationRequest) apply(h *engine.Host, name string) (session.Args, err
 		out["agents"], out["routes"] = s.AgentIDs(), s.RouteIDs()
 		out["profiles"], out["silhouettes"] = s.Profiles(), s.Silhouettes()
 		out["defaultProfile"], out["sectors"] = s.DefaultProfile(), s.Sectors()
+		out["budget"], out["sectorSize"], out["metrics"] = s.Budget(), s.SectorSize(), liveMetrics(s.Runtime())
 		bindings := session.Args{}
 		for id := range s.Silhouettes() {
 			if info, ok := s.World().Silhouette(string(id)); ok {
@@ -123,7 +144,11 @@ func (q navigationRequest) apply(h *engine.Host, name string) (session.Args, err
 			return nil, fmt.Errorf("unknown profile %q", q.Profile)
 		}
 		if name == "game.nav_probe" {
-			return q.probe(r)
+			p, err := q.probe(r)
+			if err != nil {
+				return nil, err
+			}
+			return p.describe(q), nil
 		}
 		polys := []session.Args{}
 		total := 0
@@ -176,16 +201,24 @@ func (q navigationRequest) apply(h *engine.Host, name string) (session.Args, err
 		}
 	}
 	out := session.Args{"id": id, "name": e.Name(), "status": s.NavStatus(id), "position": e.Transform.WorldPosition()}
-	if a, ok := s.World().Agent(string(id)); ok {
+	if a, ok := s.InspectAgent(id); ok {
 		out["feet"], out["goal"], out["velocity"], out["profile"] = a.Position, a.Goal, a.Velocity, a.Profile
+		if a.Request == 0 {
+			return out, nil
+		}
+		steering, _ := s.World().Steering(string(id))
+		out["steering"] = steering
 		path := r.Result(a.Request)
+		if a.Status != nav.Arrived && steering.Waypoint > 0 && steering.Waypoint < len(path.Points) {
+			out["remaining"] = append([]nav.Position{a.Position}, path.Points[steering.Waypoint:]...)
+		}
 		out["route"] = session.Args{"status": path.Status, "version": path.Version, "points": slices.Clone(path.Points), "links": slices.Clone(path.Links)}
 	}
 	return out, nil
 }
 
 // Probing cannot spend another actor's search budget or flush gameplay cuts.
-func (q navigationRequest) probe(live nav.Runtime) (session.Args, error) {
+func (q navigationRequest) probe(live nav.Runtime) (*probeResult, error) {
 	state, err := live.Capture()
 	if err != nil {
 		return nil, err
@@ -197,6 +230,7 @@ func (q navigationRequest) probe(live nav.Runtime) (session.Args, error) {
 	if err = r.ApplyChanges(); err != nil {
 		return nil, err
 	}
+	nav.SetDebugSearch(r, q.nodes)
 	req, err := r.Request(q.Start, q.Goal, q.Profile)
 	if err != nil {
 		return nil, err
@@ -206,5 +240,20 @@ func (q navigationRequest) probe(live nav.Runtime) (session.Args, error) {
 		return nil, source.Error()
 	}
 	route := r.Result(req)
-	return session.Args{"profile": q.Profile, "status": route.Status, "points": slices.Clone(route.Points), "links": slices.Clone(route.Links), "clear": r.SegmentClear(q.Profile, q.Start, q.Goal), "traversable": r.ConstrainStep(q.Profile, q.Start, q.Goal)}, nil
+	route.Points, route.Links = slices.Clone(route.Points), slices.Clone(route.Links)
+	p := &probeResult{route: route, clear: r.SegmentClear(q.Profile, q.Start, q.Goal), traversable: r.ConstrainStep(q.Profile, q.Start, q.Goal)}
+	if q.nodes {
+		p.search = r
+	}
+	return p, nil
+}
+
+type probeResult struct {
+	search             nav.Runtime
+	route              nav.Route
+	clear, traversable bool
+}
+
+func (p *probeResult) describe(q navigationRequest) session.Args {
+	return session.Args{"start": q.Start, "goal": q.Goal, "profile": q.Profile, "status": p.route.Status, "points": p.route.Points, "links": p.route.Links, "clear": p.clear, "traversable": p.traversable}
 }

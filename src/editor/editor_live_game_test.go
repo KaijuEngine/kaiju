@@ -53,7 +53,7 @@ func TestPreviewJobAccess(t *testing.T) {
 	if l.authorize(ActionStageRunPreview) == nil {
 		t.Fatal("UI-only launch reachable through MCP")
 	}
-	for _, action := range []editor_action.ActionID{ActionStageLivePreview, ActionStagePreviewStatus, ActionStageStopPreview, ActionStagePreviewGuides, ActionStageCopyCamera} {
+	for _, action := range []editor_action.ActionID{ActionStageLivePreview, ActionStagePreviewStatus, ActionStageStopPreview, ActionStagePreviewGuides, ActionStageCopyCamera, ActionStagePlayNavigation} {
 		if err := l.authorize(action); err != nil {
 			t.Fatal(action, err)
 		}

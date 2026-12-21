@@ -62,6 +62,8 @@ func Start(host *engine.Host) {
 // Network transport is optional, so local tests can exercise the same API.
 func NewSession(host *engine.Host) session.Session {
 	d := &driver{host: host, focused: true}
+	host.OnFrameEnd.Add(d.drawNavigation)
+	host.OnClose.Add(d.overlay.clear)
 	host.Window.OnActivate.Add(func() { d.focused = true })
 	host.Window.OnDeactivate.Add(func() { d.focused = false })
 	s := session.Session{Mode: "game", Capabilities: []string{"game", "capture", "input", "simulation", "gamepad", "timeline", "game.checkpoint"}, Operations: []session.Operation{
@@ -90,7 +92,7 @@ func NewSession(host *engine.Host) session.Session {
 	s.Operations = append(s.Operations, session.Operation{Name: "capture.targets", Effect: session.Read, Bind: true, Usage: "kaiju.capture.targets() lists game and window PNG fields. Pass target to inspect one."})
 	s.Operations = append(s.Operations, session.Operation{Name: "game.check_resolutions", Effect: session.Command, Bind: true, Usage: resolutionsHelp})
 	s.Operations = append(s.Operations, lightingOperations...)
-	s.Capabilities = append(s.Capabilities, "game.navigation")
+	s.Capabilities = append(s.Capabilities, "game.navigation", "game.nav_overlay")
 	s.Operations = append(s.Operations, navigationOperations...)
 	if build.Ai_driver {
 		s.Capabilities = append(s.Capabilities, "game.audio")
@@ -145,7 +147,7 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 		return nil, err
 	}
 	switch name {
-	case "game.navigation", "game.nav_status", "game.nav_probe", "game.nav_polygons", "game.move_to", "game.cancel_move", "game.set_silhouette", "game.follow_route", "game.nav_stream":
+	case "game.navigation", "game.nav_status", "game.nav_overlay", "game.nav_overlay_status", "game.nav_probe", "game.nav_polygons", "game.move_to", "game.cancel_move", "game.set_silhouette", "game.follow_route", "game.nav_stream":
 		return b.navigation(name, a, data)
 	case "capture.targets":
 		targets := session.Args{}

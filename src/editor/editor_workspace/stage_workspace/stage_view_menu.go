@@ -37,7 +37,8 @@ func stageViewPages() []viewMenuPage {
 		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
 		{"LiveGame", "Live game and HUD", "\uE5CC", tint, "", "Open controls for previewing the running game and its HUD in Stage."},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays", "Overlay physics collision shapes to compare them with visible meshes."},
-		{"Navigation", "Navigation", "\uE55B", tint, "", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability."},
+		{"NavigationTools", "Navigation tools", "\uE55B", tint, "", "Bake navigation, inspect cuts and probe paths across the Stage."},
+		{"Navigation", "Slope preview", "\uE3F7", tint, "", "Highlight upward-facing mesh surfaces within 45 degrees of horizontal. This slope preview does not check reachability."},
 		stats,
 		{"Reset", "Reset view", "\uE042", tint, "", "Restore shaded view and the grid, clear diagnostic overlays and comparison, unfreeze geometry and close game previews."},
 	}}
@@ -99,6 +100,7 @@ func (w *StageWorkspace) diagnosticKind() editor_stage_view.StageViewportKind {
 }
 
 func (w *StageWorkspace) toggleViewMenu() {
+	w.NavigationPanel.show(false)
 	if w.viewMenu.page != nil {
 		w.closeViewMenu()
 		return
@@ -321,7 +323,11 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		view.SetGeometryFrozen(!view.GeometryFrozen())
 	case "Collision":
 		o.collision = !o.collision
+	case "NavigationTools":
+		w.toggleNavigation()
+		return
 	case "Navigation":
+		w.hideNavigation()
 		o.navigation = !o.navigation
 	case "GameWide", "GameClassic":
 		width, height := 1280, 720
@@ -334,6 +340,7 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 		w.stageView.PinCameraPreview(width, height)
 		w.closeViewMenu()
 	case "Reset":
+		w.hideNavigation()
 		w.StopLiveGame()
 		w.stageView.PinCameraPreview(0, 0)
 		o.showStats, o.collision, o.navigation, o.compare = false, false, false, false

@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+ <link rel="stylesheet" href="kaiju:theme" />
+ <link rel="stylesheet" href="editor/ui/base.css" />
+ <link rel="stylesheet" href="editor/ui/workspace/stage_workspace_panels.css" />
+ <style>
+ #navPanel {
+   position: absolute; top: calc(var(--ed-menu-bar-height) + var(--bar) + 6px);
+   right: calc(var(--stage-details) + 6px); width: 282px;
+   height: calc(100% - var(--stage-shelf) - var(--ed-menu-bar-height) - var(--bar) - var(--ed-status-bar-height) - 12px);
+   max-height: 362px; overflow-y: auto; z-index: 16;
+   background-color: var(--panel); border: 1px solid var(--edge); border-radius: var(--radius); padding: 8px;
+ }
+ #navPanel.wide { right: 6px; }
+ #navPanel.small { height: 72px; overflow: hidden; }
+ .row { display: flex; align-items: center; width: 100%; height: 26px; gap: 4px; }
+ .title { font-size: 14px; flex: 1; font-weight: 600; }
+ .hint { width: 100%; color: var(--subtle); height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ #navPath { color: #6BD4E1; }
+ #navState { user-select: text; height: 34px; }
+ .row button { flex: 1; padding: 0 4px; }
+ .row button.icon { flex: none; }
+ .propertyRow label { width: 56px; }
+ .section { height: auto; width: 100%; }
+ .hidden { display: none; }
+ .navOption { display: flex; align-items: center; width: 126px; height: 24px; gap: 6px; }
+ .navOption label { flex: 1; font-size: 12px; }
+ .navOption:hover { background-color: var(--hover); }
+ #navRange { margin-top: 4px; }
+ #navPlay { flex: none; width: 90px; }
+ #navPlayStatus { flex: 1; font-size: 12px; }
+ </style>
+</head>
+<body>
+ <div id="navPanel">
+  <div class="row">
+   <label class="title">Navigation</label>
+   <input type="checkbox" id="navXRay" onchange="edit"/><label>X-ray</label>
+   <button class="icon" id="navMinimize" onclick="minimize" title="Collapse or expand the controls while keeping the overlay visible.">&#xE5CE;</button>
+   <button class="icon" id="navClose" onclick="close" title="Close navigation and hide the overlay.">&#xE5CD;</button>
+  </div>
+  <div id="navPath" class="hint">Probe a path on the mesh</div>
+  <div id="navBody" class="section">
+   <div class="propertyRow"><label>Profile</label><select id="navProfile" onchange="edit"></select></div>
+   <div class="row">
+    <button id="navBake" onclick="bake" title="Bake a preview from the current Stage and reuse unchanged tiles.">Bake</button>
+    <button id="navRebuild" onclick="rebuild" title="Discard cached tiles and bake a fresh preview.">Rebuild</button>
+    <button id="navClear" onclick="clear" title="Clear the preview. The saved Stage and navigation cache are unchanged.">Clear</button>
+   </div>
+   <div class="row">
+    <button class="primary" id="navProbe" onclick="probe" title="Click a start and destination in Stage. Press Esc to cancel.">Probe path</button>
+    <button id="navClearProbe" onclick="clearProbe" title="Remove the path and both endpoints.">Clear path</button>
+   </div>
+   <div class="hint" id="navState">Waiting for preview</div>
+   <div class="row">
+    {{range $i, $tab := .}}
+    <button id="navTab{{$i}}" data-page="{{$i}}" onclick="tab" title="{{$tab.Help}}">{{$tab.Name}}</button>
+    {{end}}
+   </div>
+   {{range $i, $tab := .}}
+   <div id="navPage{{$i}}" class="section{{if $i}} hidden{{end}}">
+    {{range $tab.Rows}}
+    <div class="row">
+     {{range .}}
+     <div class="navOption" title="{{.Help}}">
+      <input type="checkbox" id="nav{{.Key}}" onchange="edit"/><label>{{.Name}}</label>
+     </div>
+     {{end}}
+    </div>
+    {{end}}
+   </div>
+   {{end}}
+   <div class="propertyRow" id="navRange" title="Limit mesh display and picking to one floor in metres. Set both bounds to zero to show all floors.">
+    <label>Min Y</label><input id="navMinY" type="number" onchange="range"/>
+    <label>Max Y</label><input id="navMaxY" type="number" onchange="range"/>
+   </div>
+   <div class="row">
+    <button id="navPlay" onclick="play" title="Send display options and the current probe to an attached live game preview.">Play overlay</button>
+    <label class="hint" id="navPlayStatus">Play overlay off</label>
+   </div>
+  </div>
+ </div>
+</body>
+</html>

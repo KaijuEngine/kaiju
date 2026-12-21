@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
+	"time"
 
 	"kaijuengine.com/recastnavigation/detour"
 )
@@ -50,6 +51,8 @@ type runtimeGroup struct {
 	project    detour.NavMeshQuery
 }
 type WorldMesh struct {
+	debugSearch     *debugSearch
+	metrics         PlannerMetrics
 	topology        [32]byte
 	walkways        map[string][][3]Position
 	captureIDs      []RequestID
@@ -78,6 +81,32 @@ type WorldMesh struct {
 	straightFlags  []uint8
 	straightRefs   []detour.PolyRef
 }
+
+// PlannerMetrics is a simulation-thread snapshot for the current detail mesh.
+// Charged is the polygon budget allocated to searches in the last Step, not
+// the number of distinct nodes visited. Replans counts individual requests.
+type PlannerMetrics struct {
+	Budget         int       `json:"budget"`
+	Charged        int       `json:"charged"`
+	Requests       int       `json:"requests"`
+	Queued         int       `json:"queued"`
+	PendingLayers  int       `json:"pendingLayers"`
+	Revision       uint64    `json:"revision"`
+	Edits          uint64    `json:"edits"`
+	Replans        uint64    `json:"replans"`
+	LastRebuildNS  int64     `json:"lastRebuildNs"`
+	TotalRebuildNS int64     `json:"totalRebuildNs"`
+	LastTile       TileCoord `json:"lastTile"`
+	LastLayer      int32     `json:"lastLayer"`
+}
+
+func (w *WorldMesh) Metrics() PlannerMetrics {
+	m := w.metrics
+	m.Requests, m.Queued = len(w.requests), len(w.queue)
+	m.PendingLayers, m.Revision = len(w.pending), w.Revision
+	return m
+}
+
 type layerWork struct {
 	g *runtimeGroup
 	l *layerState
@@ -195,6 +224,7 @@ func (w *WorldMesh) SetSilhouette(id string, box Box, enabled bool) error {
 	if exists && old.Box == box {
 		return nil
 	}
+	w.metrics.Edits++
 	w.captureHeader = nil
 	if exists {
 		w.mark(id, old, false)
@@ -206,6 +236,7 @@ func (w *WorldMesh) SetSilhouette(id string, box Box, enabled bool) error {
 }
 func (w *WorldMesh) RemoveSilhouette(id string) {
 	if b, ok := w.obstacles[id]; ok {
+		w.metrics.Edits++
 		w.captureHeader = nil
 		delete(w.obstacles, id)
 		w.mark(id, b, false)
@@ -292,28 +323,7 @@ func rebuildLayer(g *runtimeGroup, l *layerState) error {
 	poly := raw[3*layerCells:]
 	if len(l.cuts) != 0 || len(l.walkways) != 0 {
 		h, a, c := raw[:layerCells], raw[layerCells:2*layerCells], raw[2*layerCells:3*layerCells]
-		l.paintWalkways(h, a, g.profile)
-		p := g.profile
-		p.Radius += cellSize * .71
-		for _, box := range l.cuts {
-			origin := l.baked.Origin
-			x0 := max(0, int((box.bounds.lo[0]-p.Radius-origin[0])/cellSize)-1)
-			x1 := min(width-1, int((box.bounds.hi[0]+p.Radius-origin[0])/cellSize)+1)
-			z0 := max(0, int((box.bounds.lo[2]-p.Radius-origin[2])/cellSize)-1)
-			z1 := min(width-1, int((box.bounds.hi[2]+p.Radius-origin[2])/cellSize)+1)
-			for z := z0; z <= z1; z++ {
-				for x := x0; x <= x1; x++ {
-					i := x + z*width
-					if a[i] == 0 {
-						continue
-					}
-					v := Position{origin[0] + (float32(x)+.5)*cellSize, origin[1] + float32(h[i])*cellHeight, origin[2] + (float32(z)+.5)*cellSize}
-					if box.intersects(v, v, p) {
-						a[i] = 0
-					}
-				}
-			}
-		}
+		paintLayer(g, l, h, a)
 		bounds := l.baked
 		// The baked swim polygon is at a swimmer's feet. Ice raises the surface
 		// beyond the original tile's vertical query bounds.
@@ -349,6 +359,31 @@ func rebuildLayer(g *runtimeGroup, l *layerState) error {
 		g.sortPortalsAround(l.key)
 	}
 	return err
+}
+
+func paintLayer(g *runtimeGroup, l *layerState, h, a []byte) {
+	l.paintWalkways(h, a, g.profile)
+	p := g.profile
+	p.Radius += cellSize * .71
+	for _, box := range l.cuts {
+		origin := l.baked.Origin
+		x0 := max(0, int((box.bounds.lo[0]-p.Radius-origin[0])/cellSize)-1)
+		x1 := min(width-1, int((box.bounds.hi[0]+p.Radius-origin[0])/cellSize)+1)
+		z0 := max(0, int((box.bounds.lo[2]-p.Radius-origin[2])/cellSize)-1)
+		z1 := min(width-1, int((box.bounds.hi[2]+p.Radius-origin[2])/cellSize)+1)
+		for z := z0; z <= z1; z++ {
+			for x := x0; x <= x1; x++ {
+				i := x + z*width
+				if a[i] == 0 {
+					continue
+				}
+				v := Position{origin[0] + (float32(x)+.5)*cellSize, origin[1] + float32(h[i])*cellHeight, origin[2] + (float32(z)+.5)*cellSize}
+				if box.intersects(v, v, p) {
+					a[i] = 0
+				}
+			}
+		}
+	}
 }
 func (w *WorldMesh) VisitPolygons(profile string, lo, hi Position, visit func([]Position, uint8)) {
 	g := w.groups[profile]
@@ -389,7 +424,11 @@ func (w *WorldMesh) applyOne() {
 	op := w.pending[0]
 	w.pending = w.pending[1:]
 	delete(w.dirty, op.l)
+	started := time.Now()
 	w.err = rebuildLayer(op.g, op.l)
+	w.metrics.LastRebuildNS = time.Since(started).Nanoseconds()
+	w.metrics.TotalRebuildNS += w.metrics.LastRebuildNS
+	w.metrics.LastTile, w.metrics.LastLayer = op.l.key, op.l.baked.Layer
 	op.l.committed = maps.Clone(op.l.cuts)
 	op.l.committedWalkways = maps.Clone(op.l.walkways)
 	w.Revision++
@@ -427,6 +466,7 @@ func (w *WorldMesh) applyOne() {
 		}
 	}
 	slices.Sort(ids)
+	w.metrics.Replans += uint64(len(ids))
 	for _, id := range ids {
 		t := w.requests[id]
 		t.start = t.latest

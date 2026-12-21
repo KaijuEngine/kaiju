@@ -203,6 +203,12 @@ func tileOverlaps(k TileCoord, b bounds, pad float32) bool {
 	return float32(k.X+1)*TileSize >= b.lo[0]-pad && float32(k.X)*TileSize <= b.hi[0]+pad && float32(k.Z+1)*TileSize >= b.lo[2]-pad && float32(k.Z)*TileSize <= b.hi[2]+pad
 }
 func bakeTile(ctx context.Context, k TileCoord, input *tileInput, g Geometry, p Profile) ([]BakedLayer, error) {
+	return buildTile(ctx, k, input, g, p, nil)
+}
+
+// A diagnostic client can stop after erosion, before the transient heightfields
+// are converted to tile-cache layers and discarded.
+func buildTile(ctx context.Context, k TileCoord, input *tileInput, g Geometry, p Profile, inspect func(*recast.Heightfield, *recast.CompactHeightfield)) ([]BakedLayer, error) {
 	border := int(math.Ceil(float64(p.Radius/cellSize))) + 3
 	loY, hiY := float32(math.MaxFloat32), float32(-math.MaxFloat32)
 	for _, i := range input.faces {
@@ -246,6 +252,9 @@ func bakeTile(ctx context.Context, k TileCoord, input *tileInput, g Geometry, p 
 		return nil, err
 	}
 	if chf.SpanCount == 0 {
+		if inspect != nil {
+			inspect(solid, chf)
+		}
 		return nil, nil
 	}
 	if hiY-loY > p.Height+cellHeight {
@@ -267,6 +276,10 @@ func bakeTile(ctx context.Context, k TileCoord, input *tileInput, g Geometry, p 
 	}
 	if err := recast.ErodeWalkableArea(ctx, int(math.Ceil(float64(p.Radius/cellSize))), chf); err != nil {
 		return nil, err
+	}
+	if inspect != nil {
+		inspect(solid, chf)
+		return nil, nil
 	}
 	var layers recast.HeightfieldLayerSet
 	if err := recast.BuildHeightfieldLayers(ctx, chf, border, height, &layers); err != nil {

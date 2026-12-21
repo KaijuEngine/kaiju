@@ -57,10 +57,30 @@ type Agent struct {
 
 type motion struct {
 	Agent
+	steering SteeringSample
 	Waypoint int
 	Version  uint64
 	Clock    simlod.State
 	phase    uint32
+}
+
+// SteeringSample is the last motor decision, before collision resolution.
+// These diagnostics are independent of the deterministic checkpoint.
+type SteeringSample struct {
+	Waypoint  int          `json:"waypoint"`
+	Desired   nav.Position `json:"desired"`
+	Avoided   nav.Position `json:"avoided"`
+	Neighbors int          `json:"neighbors"`
+}
+
+func (w *World) Steering(id string) (SteeringSample, bool) {
+	a, ok := w.agents[id]
+	if !ok {
+		return SteeringSample{}, false
+	}
+	s := a.steering
+	s.Waypoint = a.Waypoint
+	return s, true
 }
 
 type World struct {

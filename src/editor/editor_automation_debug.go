@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_plugin"
+	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
@@ -79,6 +80,25 @@ func IntegrationAutomation(host *engine.Host, root string) (mcp.Handler, func(),
 // IntegrationPlaytest enables build and launch only for the dedicated
 // playtest fixture. Other automation fixtures keep their read/save grants.
 func IntegrationPlaytest(host *engine.Host, root string) (mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationPlayEditor(host, root)
+	if err != nil {
+		return nil, nil, err
+	}
+	return ed.automationSession().Handler(), cleanup, nil
+}
+
+// IntegrationLivePreview gives only the live-preview fixture access to its
+// own instrumented child. No editor credentials are read from disk.
+func IntegrationLivePreview(host *engine.Host, root string) (mcp.Handler, func(string) (mcp.Handler, string, error), func(), error) {
+	ed, cleanup, err := integrationPlayEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	ed.settings.MCP.APIKey = editor_settings.GenerateMCPKey()
+	return ed.automationSession().Handler(), ed.liveGameClient, cleanup, nil
+}
+
+func integrationPlayEditor(host *engine.Host, root string) (*Editor, func(), error) {
 	ed, cleanup, err := integrationEditor(host, root)
 	if err != nil {
 		return nil, nil, err
@@ -92,7 +112,7 @@ func IntegrationPlaytest(host *engine.Host, root string) (mcp.Handler, func(), e
 		}
 		ed.history.Clear()
 	}
-	return ed.automationSession().Handler(), cleanup, nil
+	return ed, cleanup, nil
 }
 
 // IntegrationVFXClip exercises the CLI encoder over an authenticated MCP

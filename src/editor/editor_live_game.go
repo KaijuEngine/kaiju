@@ -33,12 +33,13 @@ func (ed *Editor) liveGameClient(jobID string) (mcp.Handler, string, error) {
 }
 
 const (
-	ActionStageLivePreview   editor_action.ActionID = "stage.liveGamePreview"
-	ActionStageStopPreview   editor_action.ActionID = "stage.stopGamePreview"
-	ActionStagePreviewStatus editor_action.ActionID = "stage.gamePreviewStatus"
-	ActionStageCopyCamera    editor_action.ActionID = "stage.copyGameCamera"
-	ActionStagePreviewGuides editor_action.ActionID = "stage.gamePreviewGuides"
-	ActionStageRunPreview    editor_action.ActionID = "stage.runLiveGame"
+	ActionStageLivePreview    editor_action.ActionID = "stage.liveGamePreview"
+	ActionStageStopPreview    editor_action.ActionID = "stage.stopGamePreview"
+	ActionStagePreviewStatus  editor_action.ActionID = "stage.gamePreviewStatus"
+	ActionStageCopyCamera     editor_action.ActionID = "stage.copyGameCamera"
+	ActionStagePreviewGuides  editor_action.ActionID = "stage.gamePreviewGuides"
+	ActionStagePlayNavigation editor_action.ActionID = "stage.playNavigation"
+	ActionStageRunPreview     editor_action.ActionID = "stage.runLiveGame"
 )
 
 type previewArgs struct {
@@ -57,6 +58,7 @@ func registerLiveGameActions(ed *Editor, register editorActionRegistrar) {
 		{ActionStageStopPreview, "Close live game preview", "Stop sampling frames. Keep the game running."},
 		{ActionStagePreviewStatus, "Live game preview status", "Return the preview job, state, frame and framebuffer dimensions."},
 		{ActionStagePreviewGuides, "Toggle live safe area", "Show the inner 90% of the game frame."},
+		{ActionStagePlayNavigation, "Toggle navigation in Play", "Mirror the Stage navigation overlay and probe in the attached instrumented game. Read stage.gamePreviewStatus for navigation and navigationStatus."},
 		{ActionStageCopyCamera, "Copy live camera to Stage", "Create a non-main camera snapshot from the last displayed game frame."},
 	} {
 		def := editor_action.Definition{ID: item.id, Label: item.label, Description: item.description, Category: "Stage", RequiredWorkspace: stage_workspace.ID, Visible: item.id != ActionStagePreviewStatus, UndoPolicy: editor_action.UndoPolicyNone, Tags: []string{"live", "game", "camera", "HUD"}}
@@ -92,6 +94,13 @@ func (ed *Editor) canLiveGame(ctx editor_action.Context, req editor_action.Reque
 	case ActionStageCopyCamera:
 		if !ed.StageWorkspace().HasLiveCamera() {
 			return editor_action.Failure("wait for a game frame with a camera")
+		}
+	case ActionStagePlayNavigation:
+		if ed.StageWorkspace().LiveGameStatus()["state"] != "live" {
+			return editor_action.Failure("attach a live game preview first")
+		}
+		if !ed.StageWorkspace().LiveNavigationEnabled() && !ed.stageView.Navigation.State().Options.Visible {
+			return editor_action.Failure("enable the Stage navigation overlay first")
 		}
 	}
 	return editor_action.Success("")
@@ -138,6 +147,8 @@ func (ed *Editor) actionLiveGame(ctx editor_action.Context, req editor_action.Re
 		return stageResult("camera snapshot created", e, ed.stageView.Manager().Selection())
 	case ActionStagePreviewGuides:
 		w.ToggleLiveGuides()
+	case ActionStagePlayNavigation:
+		w.ToggleLiveNavigation()
 	}
 	return editor_action.Result{OK: true, Data: w.LiveGameStatus()}
 }

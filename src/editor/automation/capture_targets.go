@@ -57,6 +57,7 @@ func (b *batch) captureTargets(state Args) Args {
 	add("animation", "width height camera eye lookAt time times columns variation against shared againstShared frames settle id path owner links isolated revision", true, "Use animation.preview first, or supply a .kanim path or id and a Stage owner. Use times for a sheet and against to compare. Names prefer private, then shared. Force a scope with shared=true or false. Override it for the comparison with againstShared.")
 	add("ui", "path variation scenario suiteRevision image against revision data width height dpr time backdrop settle", true, "Use ui.preview, a variation or pass a .kui path.")["hasPreview"] = b.uiPreview.doc != nil
 	if !b.live {
+		add("navigation", "width height", true, "Top-down Stage diagnostics. Configure with navigation.overlay first. Use target viewport in a live editor.")
 		for _, target := range []string{"geometry", "material", "depth", "normals", "wireframe", "object_ids", "lighting"} {
 			add(target, scene, true, "")
 		}

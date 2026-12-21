@@ -18,6 +18,7 @@ func agentBin(v nav.Position) [2]int {
 }
 func (w *World) advanceAgent(entry *nearbyAgent, dt float32, ticks uint8) {
 	a := entry.motion
+	a.steering = SteeringSample{}
 	n := w
 	if a.Status == nav.Arrived {
 		return
@@ -249,7 +250,9 @@ func (w *World) avoidNeighbors(entry *nearbyAgent, desired nav.Position, speed f
 		}
 	}
 	n.neighbors = neighbors
-	return w.options.Avoidance.Velocity(pos, a.Velocity, desired, p.Radius, max(speed, desired.Length()), neighbors)
+	v := w.options.Avoidance.Velocity(pos, a.Velocity, desired, p.Radius, max(speed, desired.Length()), neighbors)
+	a.steering = SteeringSample{Desired: desired, Avoided: v, Neighbors: len(neighbors)}
+	return v
 }
 
 func (w *World) canNavigate(profile string, from, to nav.Position) bool {

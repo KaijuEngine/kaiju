@@ -3,6 +3,7 @@
 package navdata
 
 import (
+	"kaijuengine.com/build"
 	"kaijuengine.com/engine"
 	nav "kaijuengine.com/engine/systems/navigation"
 	"kaijuengine.com/matrix"
@@ -82,8 +83,16 @@ func (p NavigationSettings) Init(e *engine.Entity, h *engine.Host) {
 }
 func (NavigationProfile) Init(*engine.Entity, *engine.Host) {}
 func (NavigationSurface) Init(*engine.Entity, *engine.Host) {}
-func (NavigationCut) Init(*engine.Entity, *engine.Host)     {}
-func (NavigationLink) Init(*engine.Entity, *engine.Host)    {}
+func (p NavigationCut) Init(e *engine.Entity, h *engine.Host) {
+	if build.Ai_driver && h.Navigation() != nil {
+		h.Navigation().RecordStaticCut(p.Layer, e)
+	}
+}
+func (p NavigationLink) Init(e *engine.Entity, h *engine.Host) {
+	if build.Ai_driver && h.Navigation() != nil {
+		h.Navigation().RecordStaticLink(p.Layer, e, p.Target, p.Radius, p.Bidirectional)
+	}
+}
 func (p NavigationWater) Init(e *engine.Entity, h *engine.Host) {
 	if n := h.Navigation(); n != nil {
 		n.AddWater(e, p.Layer, p.Depth, p.Current)

@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/navdebug"
 	nav "kaijuengine.com/engine/systems/navigation"
 	"kaijuengine.com/engine/systems/navigation/navasset"
 	"kaijuengine.com/matrix"
@@ -66,15 +67,37 @@ func TestLiveNavigation(t *testing.T) {
 	for _, bad := range []string{
 		`{"query":"game.move_to","params":{"id":"Walker","goal":[1,0,2]}}`,
 		`{"query":"game.nav_probe","params":{"start":[1,0],"goal":[5,0,2]}}`,
+		`{"query":"game.nav_overlay"}`,
+		`{"query":"game.nav_overlay_status","params":{"visible":true}}`,
 	} {
 		if _, err := handler(ctx, "inspect", json.RawMessage(bad)); err == nil {
 			t.Fatal("accepted", bad)
 		}
 	}
-	raw, _ := json.Marshal(session.Args{"script": `
+	options := navdebug.DefaultOptions()
+	options.XRay, options.Clearance, options.Avoidance = true, true, true
+	data, _ := json.Marshal(options)
+	var params session.Args
+	if err := json.Unmarshal(data, &params); err != nil {
+		t.Fatal(err)
+	}
+	delete(params, "heightfield")
+	delete(params, "compact")
+	params["start"], params["goal"] = nav.Position{12, 0, 2}, nav.Position{20, 0, 2}
+	raw, _ := json.Marshal(session.Args{"params": params, "script": `
   local g=kaiju.game
   assert(kaiju.describe("game.move_to").schema.parameters[2].name=="goal")
   assert(g.navigation().streaming)
+  assert(not g.nav_overlay_status().visible)
+  assert(g.nav_overlay(kaiju.params()).probe.status=="blocked")
+  assert(g.nav_overlay{tiles=true,xRay=true}.visible)
+  assert(g.nav_overlay{edges=false}.options.tiles)
+  assert(g.nav_overlay_status().options.xRay)
+  assert(not g.nav_overlay_status().options.edges)
+  assert(g.nav_overlay{start={12,0,2},goal={20,0,2},nodes=true}.probe.status=="blocked")
+  assert(g.nav_overlay{minY=-1,maxY=3,sectors=true}.options.sectors)
+  assert(g.nav_overlay_status().metrics.budget==128)
+  assert(not g.nav_overlay{visible=false}.visible)
   assert(g.nav_polygons{limit=1}.total>1)
   local tape=g.record(function()
       g.nav_stream{sectors={{x=0,z=0}}}

@@ -21,6 +21,7 @@ import (
 )
 
 type Input struct {
+	Agents         []agents.Agent
 	Source         nav.Source
 	Profiles       []nav.Profile
 	SectorSize     int
@@ -260,6 +261,11 @@ func (x *snapshot) append(n *node, c any, profiles map[string]bool) error {
 		}
 		x.Silhouettes[id] = agents.Silhouette{Owner: string(v.Owner), Local: local, Box: box, Enabled: !v.Disabled, Blocking: !v.Disabled}
 	case data.NavigationAgent:
+		profile := v.Profile
+		if profile == "" {
+			profile = x.DefaultProfile
+		}
+		x.Agents = append(x.Agents, agents.Agent{ID: id, Profile: profile, Position: nav.PositionFromVec3(n.position.Add(v.FeetOffset))})
 		if v.Profile != "" && !profiles[v.Profile] {
 			return fmt.Errorf("unknown agent profile %q", v.Profile)
 		}
@@ -304,17 +310,30 @@ func (x *snapshot) append(n *node, c any, profiles map[string]bool) error {
 // ValidateMesh checks routes on the rest mesh. A closed door must never make
 // an otherwise reachable authored route invalid.
 func (in *Input) ValidateMesh(m *nav.Mesh) error {
+	_, err := in.PreviewRoutes(m)
+	return err
+}
+
+// PreviewRoutes validates the same rest mesh as a save and returns the
+// projected routes per traversal profile for Stage visualization.
+func (in *Input) PreviewRoutes(m *nav.Mesh) (map[string][]nav.BakedPath, error) {
 	w, err := nav.Open(m, in.Water.Flow)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	var paths map[string][]nav.BakedPath
+	if len(in.routes) > 0 {
+		paths = make(map[string][]nav.BakedPath)
 	}
 	for _, id := range slices.Sorted(maps.Keys(in.routes)) {
 		r := in.routes[id]
-		if _, err := w.BakePath(r.profile, r.stops); err != nil {
-			return fmt.Errorf("route %s: %w", id, err)
+		path, err := w.BakePath(r.profile, r.stops)
+		if err != nil {
+			return paths, fmt.Errorf("route %s: %w", id, err)
 		}
+		paths[r.profile] = append(paths[r.profile], path)
 	}
-	return w.ValidateLinks(in.Source.Links)
+	return paths, w.ValidateLinks(in.Source.Links)
 }
 
 func (in *Input) Preview(m *nav.Mesh) (*nav.WorldMesh, error) {

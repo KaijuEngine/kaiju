@@ -582,7 +582,7 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
 | [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
 | [Animate a platform](automation_animation.md) | Add transform keyframes, sample a pose and test playback in a game. | Timelines are stage edits. Use the same undo, variations and save flow as other entity changes. |
-| [Test navigation](automation_navigation.md) | Bake triangles, probe routes, move agents, cut silhouettes and inspect polygons. | The simulation lives in the current session. Use `navigation.capture` and `navigation.restore` to replay. |
+| [Test navigation](automation_navigation.md) | Bake, probe routes, move agents and inspect cuts. Draw the Stage with `navigation.overlay` and Play with `game.nav_overlay`. | Capture `navigation` headlessly, `viewport` in Stage or `game` in Play. The private simulation supports `navigation.capture` and `navigation.restore`. |
 
 A UI save or import requires save permission. Run one content write per script, separately from stage changes and variations. The adapter checks permission again before the write. A script error discards the queued write. The stage undo stack covers stage edits only.
 

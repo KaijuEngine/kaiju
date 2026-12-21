@@ -17,21 +17,67 @@ import (
 // StageNavigation owns the current Stage's runtime. Like StagePhysics, all calls
 // belong on the simulation thread. A template joins the current Stage.
 type StageNavigation struct {
-	host     *Host
-	asset    *navasset.Asset
-	sectors  []worldstream.Coord
-	world    *agents.World
-	err      error
-	profile  string
-	mask     uint32
-	budget   int
-	water    NavigationWaterField
-	actors   map[EntityId]*navigationActor
-	order    []EntityId
-	cuts     map[EntityId]*navigationCut
-	cutOrder []EntityId
-	routes   map[EntityId]navigationRoute
-	dirty    bool
+	staticCuts []nav.Box
+	links      []nav.Link
+	host       *Host
+	asset      *navasset.Asset
+	sectors    []worldstream.Coord
+	world      *agents.World
+	err        error
+	profile    string
+	mask       uint32
+	budget     int
+	water      NavigationWaterField
+	actors     map[EntityId]*navigationActor
+	order      []EntityId
+	cuts       map[EntityId]*navigationCut
+	cutOrder   []EntityId
+	routes     map[EntityId]navigationRoute
+	dirty      bool
+}
+
+// Retain the original authored volumes in instrumented games. Static inputs
+// stay fixed even when their source entities are moved or removed at runtime.
+func (n *StageNavigation) RecordStaticCut(layer uint32, e *Entity) {
+	if layer&n.mask != 0 {
+		t := &e.Transform
+		n.staticCuts = append(n.staticCuts, nav.Box{Center: nav.PositionFromVec3(t.WorldPosition()), Rotation: nav.PositionFromVec3(t.WorldRotation()), Half: nav.PositionFromVec3(matrix.Vec3Abs(t.WorldScale()).Scale(.5))})
+	}
+}
+
+func (n *StageNavigation) RecordStaticLink(layer uint32, e *Entity, target EntityId, radius float32, both bool) {
+	if end := n.host.EntityById(target); end != nil && layer&n.mask != 0 {
+		n.links = append(n.links, nav.Link{Start: nav.PositionFromVec3(e.Transform.WorldPosition()), End: nav.PositionFromVec3(end.Transform.WorldPosition()), Radius: radius, Bidirectional: both})
+	}
+}
+
+// StaticNavigationInputs returns copies of the Stage debug shapes recorded during load.
+func (n *StageNavigation) StaticNavigationInputs() (cuts []nav.Box, links []nav.Link) {
+	return slices.Clone(n.staticCuts), slices.Clone(n.links)
+}
+
+func (n *StageNavigation) SectorSize() int {
+	if n.asset != nil && n.asset.Graph != nil {
+		return n.asset.Graph.Size
+	}
+	return 0
+}
+
+func (n *StageNavigation) Budget() int { return n.budget }
+
+// InspectAgent includes idle agents, which have no active planner request.
+func (n *StageNavigation) InspectAgent(id EntityId) (agents.Agent, bool) {
+	if n.World() == nil {
+		return agents.Agent{}, false
+	}
+	a := n.actors[id]
+	if a == nil || a.entity.IsDestroyed() || !a.entity.IsActive() {
+		return agents.Agent{}, false
+	}
+	if moving, ok := n.world.Agent(string(id)); ok {
+		return moving, true
+	}
+	return agents.Agent{ID: string(id), Profile: a.profile, Position: a.feet(), Status: "idle"}, true
 }
 
 // NavigationWindow selects initially resident sectors before reading any

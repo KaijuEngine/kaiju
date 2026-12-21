@@ -10,12 +10,21 @@ func describeOperation(op session.Operation) session.Schema {
 	width, height := req("width", "integer"), req("height", "integer")
 	frame := req("frame", "integer")
 	switch op.Name {
+	case "game.nav_overlay", "game.nav_overlay_status":
+		if op.Name == "game.nav_overlay" {
+			d.Parameters = overlayFields()
+			d.Example = `return kaiju.game.nav_overlay{visible=true,tiles=true,clearance=true,xRay=true}`
+		}
+		d.ResultFields = []session.Field{req("visible", "boolean"), req("options", "table"), opt("primitives", "integer"), opt("truncated", "boolean"), opt("metrics", "table"), opt("probe", "table"), opt("error", "string")}
 	case "game.navigation":
 		d.ResultFields = []session.Field{req("enabled", "boolean"), opt("agents", "string[]"), opt("routes", "string[]"), opt("profiles", "table[]"), opt("defaultProfile", "string"), opt("silhouettes", "table"), opt("bindings", "table"), opt("streaming", "boolean"), opt("sectors", "table[]"), opt("pendingLayers", "integer"), opt("runtimeBytes", "integer"), opt("error", "string")}
+		d.ResultFields = append(d.ResultFields, opt("budget", "integer"), opt("sectorSize", "integer"), opt("metrics", "table"))
 	case "game.nav_status", "game.cancel_move", "game.move_to", "game.set_silhouette", "game.follow_route":
 		d.Parameters = []session.Field{id}
 		d.Example = "return kaiju." + op.Name + `{id="Walker"}`
 		switch op.Name {
+		case "game.nav_status":
+			d.ResultFields = []session.Field{id, req("name", "string"), req("position", "number[]"), req("status", "string"), opt("profile", "string"), opt("goal", "number[]"), opt("velocity", "number[]"), opt("feet", "number[]"), opt("steering", "table"), opt("route", "table"), opt("remaining", "table[]")}
 		case "game.move_to":
 			d.Parameters = append(d.Parameters, req("goal", "number[]"), opt("profile", "string"))
 			d.Example = `return kaiju.game.move_to{id="Walker",goal={5,0,2}}`

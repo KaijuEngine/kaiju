@@ -18,6 +18,7 @@ type driver struct {
 	focused  bool
 	schemas  components.Source
 	lighting rendering.LightingPreview
+	overlay  navigationOverlay
 }
 
 // framebufferSize returns the swap-chain pixel dimensions (what a screenshot

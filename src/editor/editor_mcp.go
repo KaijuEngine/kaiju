@@ -473,6 +473,14 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			return job, nil
 		case "selection":
 			return stageEntityIDs(m.Selection()), nil
+		case "navigation.overlay", "navigation.overlay_status":
+			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
+				return nil, errors.New("open the Stage workspace for navigation diagnostics")
+			}
+			if name == "navigation.overlay_status" {
+				return ed.stageView.Navigation.Inspect(ed.stageView.OnNavigationPanel), nil
+			}
+			return ed.stageView.Navigation.Apply(args, ed.stageView.OnNavigationPanel)
 		case "viewport.camera_status":
 			if len(args) != 0 {
 				return nil, errors.New("viewport.camera_status takes no options")
@@ -585,7 +593,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 		return automation.Permissions{Build: true, Save: true}, true
 	case ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true
-	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:
+	case ActionStageLivePreview, ActionStageStopPreview, ActionStagePreviewStatus, ActionStageCopyCamera, ActionStagePreviewGuides, ActionStagePlayNavigation, ActionStageAudioMonitor, ActionStageCloseAudioMonitor, ActionStagePreviewTexture, ActionStageCloseTexturePreview:
 		return automation.Permissions{}, true
 	case ActionEditorUndo, ActionEditorRedo, ActionEditorOpenPalette,
 		ActionStageSpawnEntity, ActionStageSpawnLight, ActionStageSpawnCamera, ActionStageSpawnPrimitive,

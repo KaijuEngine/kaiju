@@ -49,6 +49,7 @@ func (w *WorldMesh) SetWaterWalkway(id string, faces [][3]Position) error {
 	if slices.Equal(old, faces) {
 		return nil
 	}
+	w.metrics.Edits++
 	w.captureHeader = nil
 	mark := func(f [][3]Position, add bool) {
 		if len(f) == 0 {

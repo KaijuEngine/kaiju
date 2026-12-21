@@ -167,6 +167,7 @@ func (w *WorldMesh) Cancel(id RequestID) {
 // Step budgets polygon expansions across a bounded round-robin set of active searches.
 // A long route can keep its frontier while another NPC receives a traversable prefix.
 func (w *WorldMesh) Step(budget int) {
+	w.metrics.Budget, w.metrics.Charged = budget, 0
 	if budget <= 0 || w.err != nil {
 		return
 	}
@@ -187,6 +188,7 @@ func (w *WorldMesh) Step(budget int) {
 			continue
 		}
 		work := min(16, budget)
+		w.metrics.Charged += work
 		budget -= work
 		if w.advanceSearch(j, work) {
 			w.queue = slices.Delete(w.queue, 0, 1)
@@ -238,6 +240,9 @@ func (w *WorldMesh) advanceSearch(j *search, work int) bool {
 			return false
 		}
 		j.path = append(j.path, tail[1:]...)
+	}
+	if w.debugSearch != nil {
+		*w.debugSearch = debugSearch{j, j.query}
 	}
 	j.query = nil
 	if len(j.path) > 0 && j.path[len(j.path)-1] == j.key.to {

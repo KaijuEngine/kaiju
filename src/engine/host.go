@@ -137,10 +137,13 @@ type Host struct {
 	navigation                  *StageNavigation
 	navigationStage             string
 	NavigationWindow            NavigationWindow
-	OnClose                     events.Event
-	CloseSignal                 chan struct{}
-	frameRateLimit              *time.Ticker
-	runnerMutex                 sync.Mutex
+	// OnFrameEnd runs on the main thread after simulation and before drawing,
+	// including on paused frames. Observers must not advance the simulation.
+	OnFrameEnd     events.Event
+	OnClose        events.Event
+	CloseSignal    chan struct{}
+	frameRateLimit *time.Ticker
+	runnerMutex    sync.Mutex
 	// Rendering drains its callback queues concurrently with the next host
 	// update. Keep those drains off the lock for frame counters and timers.
 	renderCallbackMutex sync.Mutex
@@ -522,6 +525,9 @@ func (host *Host) Update(deltaTime float64) {
 	host.UILateUpdater.Update(deltaTime)
 	host.flushAfterUI()
 	host.updateSimulation(deltaTime)
+	if !host.OnFrameEnd.IsEmpty() {
+		host.OnFrameEnd.Execute()
+	}
 	host.primitives.flush(host)
 	if host.Window.IsClosed() || host.Window.IsCrashed() {
 		host.Closing = true

@@ -27,6 +27,25 @@ return {stage=n.probe_stage(path), preview=n.probe(path), tiles=preview.tiles}
 
 To change the actual gate, use `gate.components={NavigationSilhouette={Owner=s:get("Door").id,Disabled=true}}`. Normal Stage edits support undo and validation. With save permission, `s:save()` cooks the Stage-owned asset separately from the preview. Reopen and check `navigation.stage().cache` for `current`. The static cache stays current when only a dynamic door changes. Use `project.validate` to check the complete bake, including reachability of route stops.
 
+## Inspect the Stage overlay
+
+The [Navigation panel](../editor/stage.md#inspect-a-navigation-mesh) and MCP share the same preview. The overlay follows the current Stage, including unsaved edits. It stays independent of the simulation created by `navigation.bake` or `navigation.bake_stage`. To reproduce the gate test above, execute this command on its own after creating the Stage.
+
+```lua
+kaiju.navigation.overlay{profile="walker",tiles=true,xRay=true,
+    start={12,0,2},goal={20,0,2}}
+```
+
+Inspect `navigation.overlay_status` in a subsequent call. In the editor, wait for `status="ready"`, check `error`, then wait for `pendingLayers=0` and a settled `pathStatus`. With the gate closed, the unreachable part of the probe is dashed red and `pathStatus` is `blocked`. Disable the silhouette on the Stage and expect `ready`, a continuous cyan path and a distance of about eight metres. Inspect `profiles`, `tiles`, `options`, `primitives` and `truncated` to check what is drawn.
+
+- In the Stage workspace, pass `panel=true` to reveal the controls and capture `editor`. Set `tab` to `surfaces`, `planner` or `baker` and `collapsed` to minimize or expand the controls. Inspect `overlay_status().panel` for the result. Use `viewport` for the world view. `action="pick"` starts mouse selection. For automation supply both endpoints in world metres instead.
+- Headlessly, capture `{"target":"navigation","width":960,"height":540}` for a top-down PNG. X increases rightward and Z downward. Dimensions accept 64–2048 pixels. Probe endpoints and layer options persist within the session. The map fits visible primitives and does not require a camera.
+- Pass `action="bake"` to refresh, `"rebuild"` for a fresh bake, `"clearProbe"` to remove the probe, or `"clear"` to discard the preview. Use `visible=false` to hide it. These commands never save a Stage.
+- Patch individual layers using `walk`, `swim`, `edges`, `tiles`, `regions`, `portals`, `cuts`, `silhouettes`, `dirty`, `paths`, `agents`, `clearance`, `avoidance`, `nodes`, `connectivity` and `sectors`. Live agent motion and avoidance require Play. Set `minY` and `maxY` to isolate a floor, or zero both to reset.
+- Inspect the bake with `heightfield`, `compact`, `contours`, `detail`, `tileCache` and `bvTree`. Put the probe start on the tile of interest to focus dense layers. If `truncated` is true, reduce the layers or displayed height range. The renderer caps a view at 65,536 primitives and the headless map at 500,000.
+
+For a larger example, run [navigation_course.lua](../examples/automation/navigation_course.lua) on a blank Stage. It creates a narrow passage, gate, steps, ramps, overlapping decks, a water channel and eight agents. It checks the gate, width and swimming in a private simulation. Compare `walker` and `wide` from `{3,0,4}` to `{19,0,4}` after disabling **Barrier** on the Stage. The example only saves when requested.
+
 ## Verify movement in Play
 
 Attach to an instrumented game, verify `mode=game` and capability `game.navigation`, then inspect `game.navigation`. It reports agents, profiles, routes, silhouette bindings, pending layers and currently loaded sectors. [The game example](../examples/automation/navigation_game.lua) drives the saved Stage above. It pauses the game, verifies that a closed gate blocks movement, opens the gate, tests cancellation and then follows the authored route. It leaves the game paused for inspection.
@@ -36,6 +55,25 @@ kaiju run docs/examples/automation/navigation_game.lua --attach --port 7777
 ```
 
 Use `game.nav_probe{start=a,goal=b}` for a path query on an isolated copy of the live planner. Inspect resident surfaces using `game.nav_polygons{limit=64}`. Give `game.nav_stream{sectors={{x=0,z=0},{x=1,z=0}}}` the complete next set of resident sectors. Movement, route, silhouette and streaming commands participate in `game.record` and `game.replay`. Commands run immediately on the simulation thread. Restore the original pause state after a test on an existing game.
+
+### Draw the live planner
+
+In Stage, choose **Run with live preview**, open **Navigation**, then turn on **Play overlay**. This mirrors the selected display layers, profile, floor range and probe endpoints in the running game's camera. The game still uses its own planner, resident sectors and moving obstacles. Heightfield and compact span inspection require the editor's source geometry. The Play status line shows the live probe status, search budget used and available in the last step, and dirty layer count.
+
+For editor MCP, attach to the instrumented launch with `actions.run("stage.liveGamePreview",{jobId=id})`. Wait until `actions.run("stage.gamePreviewStatus").data.state` is `live`. Enable `navigation.overlay{visible=true,panel=true}`, then toggle `actions.run("stage.playNavigation")` in a separate call. Read `navigation`, `navigationStatus` and `navigationStats` on the preview status data. Use capture target `editor` for the inset. Closing the preview removes a mirrored overlay.
+
+For direct game MCP, use the `game.nav_overlay` capability. This works with the simulation paused. The following example uses the saved Stage above.
+
+```lua
+local g = kaiju.game
+g.nav_overlay{visible=true, xRay=true, clearance=true, avoidance=true,
+    nodes=true, sectors=true, start={12,0,2}, goal={20,0,2}}
+return g.nav_overlay_status()
+```
+
+Capture target `game` after a render. Inspect `game.nav_overlay_status` for `primitives`, `truncated`, `error`, `options` and the probe path. If the primitive limit truncates the drawing, turn off layers or narrow the `minY` and `maxY` floor range. A probe runs on a private copy with pending cuts applied. It refreshes when an obstacle changes or a new detail window loads. Its optional `budget` defaults to 4096. Patch individual options with `game.nav_overlay{tiles=true}`, clear the probe with `game.nav_overlay{clearProbe=true}`, and remove the overlay with `game.nav_overlay{visible=false}`. Debug controls stay out of input recordings.
+
+Inspect `game.nav_status{id="Walker"}` for the remaining path, desired steering, velocity chosen by obstacle avoidance, neighbor count and actual velocity. Inspect `game.navigation` for the configured `budget` and `metrics`. The latter tracks the current detail mesh's request count, queued searches, charged search budget, replanned requests, edit count, pending layers, and last and total tile rebuild times in nanoseconds. Replacing the detail window starts a fresh set of counters.
 
 ## Test independent geometry
 

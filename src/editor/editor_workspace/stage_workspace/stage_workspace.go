@@ -60,6 +60,7 @@ type StageWorkspace struct {
 	stageViewport    stageWorkspaceStageViewport
 	viewMenu         stageViewMenu
 	DisplayPanel     viewport_display.Panel
+	NavigationPanel  navigationPanel
 	tooltips         common_workspace.RowTooltips
 	cameraPreview    stageWorkspaceCameraPreview
 	texturePreview   *texture_preview.Overlay
@@ -88,6 +89,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		"stopViewportTool": func(*document.Element) { w.stageView.StopInteractiveTool() },
 		"toggleViewMenu":   func(*document.Element) { w.DisplayPanel.Close(); w.toggleViewMenu() },
 		"toggleDisplay":    func(*document.Element) { w.toggleDisplay() },
+		"toggleNavigation": func(*document.Element) { w.toggleNavigation() },
 		"toggleCompare":    func(*document.Element) { w.toggleCompare() },
 		"viewAction":       w.viewAction,
 		"previewView":      w.previewView,
@@ -122,6 +124,12 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.CommonShutdown()
 		return err
 	}
+	if err := w.NavigationPanel.init(w); err != nil {
+		w.DisplayPanel.Destroy()
+		w.destroyPanelDocuments()
+		w.CommonShutdown()
+		return err
+	}
 	w.initTooltips()
 	w.initViewMenu()
 	w.stageViewport.init(w)
@@ -141,6 +149,9 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 		w.refreshModel(id)
 		w.refreshEffect(id)
 		w.refreshSprite(id)
+		if w.isOpen && w.stageView.Navigation.State().Options.Visible {
+			w.stageView.Navigation.Bake(false)
+		}
 	})
 	w.loadLastOpenStage()
 	return nil
@@ -236,6 +247,7 @@ func (w *StageWorkspace) Shutdown() {
 	}
 	w.destroyPanelDocuments()
 	w.DisplayPanel.Destroy()
+	w.NavigationPanel.destroy()
 	w.CommonShutdown()
 }
 
@@ -267,6 +279,7 @@ func (w *StageWorkspace) Open() {
 	w.layoutPanels()
 	w.stageView.OpenStage()
 	w.stageView.OnOpenDisplay = w.toggleDisplay
+	w.stageView.OnNavigationPanel = w.NavigationPanel.control
 	w.stageView.OnPickAudio = w.chooseAudioSource
 	w.stageView.AudioMarkerLabel = w.audioMarkerLabel
 	w.stageView.AudioRadius.OnEdit = w.recordSoundRadius
@@ -296,6 +309,7 @@ func (w *StageWorkspace) Close() {
 	w.DisplayPanel.Close()
 	w.detailsUI.closeEntityDataSelector(nil)
 	w.stageView.Close()
+	w.stageView.OnNavigationPanel = nil
 	w.hideManualRenderTargetUI()
 	w.deactivatePanelDocuments()
 	w.CommonClose()
@@ -334,6 +348,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 		w.cameraPreview.updatePlacement(w)
 	}
 	w.UpdateLiveGame()
+	w.NavigationPanel.update()
 	if w.UiMan.IsUpdateDisabled() || windowing.HasDragData() || w.IsBlurred {
 		w.tooltips.Hide()
 		return
@@ -363,7 +378,7 @@ func (w *StageWorkspace) Update(deltaTime float64) {
 	if w.DisplayPanel.Update() {
 		return
 	}
-	if w.updateDiagnostics(deltaTime) {
+	if w.updateDiagnostics(deltaTime) || w.NavigationPanel.intercepts() {
 		return
 	}
 	if w.IsFocusedOnInput() && w.stageView.IsCameraDragStarting() {
@@ -465,6 +480,7 @@ func (w *StageWorkspace) setGridVisible(visible bool) {
 
 func (w *StageWorkspace) toggleDisplay() {
 	w.closeViewMenu()
+	w.NavigationPanel.show(false)
 	w.DisplayPanel.Toggle(w.hideDetails || w.maximized)
 }
 
@@ -541,6 +557,7 @@ func (w *StageWorkspace) updateToolbar() {
 	split, _ := w.Doc.GetElementById("stageSplit")
 	expand, _ := w.Doc.GetElementById("stageExpand")
 	setActive(grid, w.stageView.IsGridVisible())
+	setActive(w.viewElement("stageNavigation"), w.NavigationPanel.open || w.stageView.Navigation.State().Options.Visible)
 	d := w.stageView.ViewportDisplay()
 	display := w.viewElement("stageDisplay")
 	overridden := d.Environment != rendering.DefaultViewportDisplay().Environment || !d.Helpers
