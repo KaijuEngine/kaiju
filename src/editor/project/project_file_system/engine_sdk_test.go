@@ -35,6 +35,8 @@ func TestManagedSDKRuntimeExport(t *testing.T) {
 		"go.mod", "engine/entity.go", "build/raw_game.go", "main.go", "main.std.go", "main.darwin.go", "main.android.go",
 		"platform/dynlib/pthread_linux.go", "platform/dynlib/threads_linux_arm64.s", "platform/dynlib/abi_darwin_amd64.s",
 		"platform/windowing/android.h", "platform/windowing/document_picker_ios.m",
+		"tinybvh/bvh.go", "tinybvh/internal/simd/triangle_amd64.h", "tinybvh/internal/simd/query_arm64.h",
+		"tinybvh/internal/buildsimd/build_arm64.s", "engine/visibility/internal/packet/view64_amd64.s",
 		"automation/session/api.lua", "file_templates/entity_data_file_template.go.txt",
 		"rendering/dxil/stock.dxilpack", "rendering/internal/d3d12/textured.vs.dxil", "rendering/internal/d3d12/textured.ps.dxil",
 	}

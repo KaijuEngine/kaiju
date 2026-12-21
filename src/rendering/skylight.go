@@ -15,6 +15,7 @@ import (
 const skyClusterIndices = 3 * 48
 
 type skySurface struct {
+	picking  surfaceCache
 	rayUV    []matrix.Vec2
 	points   []matrix.Vec3
 	indices  []uint32
@@ -22,6 +23,7 @@ type skySurface struct {
 }
 
 func (m *Mesh) setVisibilityGeometry(verts []Vertex, indices []uint32) {
+	m.sky = nil
 	if len(indices) == 0 || len(indices)%3 != 0 {
 		return
 	}

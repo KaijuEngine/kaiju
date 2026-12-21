@@ -14,12 +14,12 @@ import (
 
 	"kaijuengine.com/editor/project/navcook"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/engine/navdebug"
 	"kaijuengine.com/engine/stages"
 	nav "kaijuengine.com/engine/systems/navigation"
 	"kaijuengine.com/engine/systems/worldstream"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh"
 )
 
 type State struct {
@@ -53,12 +53,23 @@ type Controller struct {
 	state    State
 	renderer navdebug.Renderer
 	product
-	ticket nav.RequestID
-	done   chan product
-	cancel context.CancelFunc
-	check  time.Time
-	digest [32]byte
-	stage  string
+	ticket  nav.RequestID
+	done    chan product
+	cancel  context.CancelFunc
+	check   time.Time
+	digest  [32]byte
+	stage   string
+	pickKey surfaceKey
+	surface *tinybvh.BVH
+}
+
+// WorldMesh increments Revision as each edited layer becomes visible. Avoid
+// rebuilding for unrelated overlay changes, probe endpoints or path updates.
+type surfaceKey struct {
+	revision   uint64
+	profile    string
+	walk, swim bool
+	minY, maxY float32
 }
 
 func (c *Controller) State() State {
@@ -71,6 +82,7 @@ func (c *Controller) State() State {
 }
 
 func (c *Controller) stop() {
+	c.surface = nil
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
@@ -171,35 +183,45 @@ func (c *Controller) PickRay(origin, direction matrix.Vec3) bool {
 		return false
 	}
 	o := c.state.Options
+	key := surfaceKey{c.runtime.Revision, o.Profile, o.Walk, o.Swim, o.MinY, o.MaxY}
+	if c.surface == nil || c.pickKey != key {
+		tree, err := c.buildSurface()
+		if err != nil {
+			c.state.Error = err.Error()
+			return false
+		}
+		c.surface, c.pickKey = tree, key
+	}
+	dir := direction.Normal()
+	hit, ok := c.surface.Intersect(tinybvh.Ray{Origin: origin, Direction: dir, Limit: 4e6})
+	if ok {
+		c.Pick(origin.Add(dir.Scale(hit.T)))
+	}
+	return ok
+}
+
+func (c *Controller) buildSurface() (*tinybvh.BVH, error) {
+	o := c.state.Options
 	lo, hi := nav.Position{-1e6, -1e6, -1e6}, nav.Position{1e6, 1e6, 1e6}
 	if o.MinY < o.MaxY {
 		lo[1], hi[1] = o.MinY, o.MaxY
 	}
-	ray := geometry.Ray{Origin: origin, Direction: direction.Normal()}
-	best := matrix.Float(4e6)
-	var hit matrix.Vec3
-	found := false
+	var vertices []matrix.Vec3
+	appendTriangle := func(t navdebug.Primitive) {
+		vertices = append(vertices, nav.ToVec3(t.A), nav.ToVec3(t.B), nav.ToVec3(t.C))
+	}
 	c.runtime.VisitPolygons(o.Profile, lo, hi, func(poly []nav.Position, area uint8) {
 		if area == nav.Walk && !o.Walk || area == nav.Swim && !o.Swim {
 			return
 		}
 		for i := 2; i < len(poly); i++ {
-			a, b, d := nav.ToVec3(poly[0]), nav.ToVec3(poly[i-1]), nav.ToVec3(poly[i])
-			pt, ok := ray.TriangleHit(best, a, b, d)
-			if !ok {
-				pt, ok = ray.TriangleHit(best, a, d, b)
-			}
-			if ok && float32(pt[1]) >= lo[1] && float32(pt[1]) <= hi[1] {
-				if dist := pt.Subtract(origin).Length(); dist < best {
-					best, hit, found = dist, pt, true
-				}
-			}
+			// Clip sloping faces before traversal. A filtered intersection
+			// on a nearer deck must never obscure a valid one below it.
+			t := navdebug.Primitive{A: poly[0], B: poly[i-1], C: poly[i]}
+			navdebug.ClipHeight(t, lo[1], hi[1], appendTriangle)
 		}
 	})
-	if found {
-		c.Pick(hit)
-	}
-	return found
+	return tinybvh.New(vertices, nil, tinybvh.Options{Layout: tinybvh.Wide8})
 }
 
 func (c *Controller) request() {

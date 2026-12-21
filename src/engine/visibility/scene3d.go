@@ -299,7 +299,7 @@ func (s *Scene3D) cast(origin, dir matrix.Vec3, limit matrix.Float, mask uint64,
 
 // trace8 walks the tree once for a coherent packet. Each lane has an
 // independent cutoff. Inactive trailing lanes start with a negative limit.
-func (s *Scene3D) trace8(p *packet.Rays3, origin matrix.Vec3, dirs []matrix.Vec3, mask uint64) {
+func (s *Scene3D) trace8(p *packet.ViewRays, origin matrix.Vec3, dirs []matrix.Vec3, mask uint64) {
 	var stack [32]int32
 	var at int32
 	depth := 0
@@ -307,7 +307,7 @@ func (s *Scene3D) trace8(p *packet.Rays3, origin matrix.Vec3, dirs []matrix.Vec3
 		n := &s.nodes[at]
 		if n.Mask&mask != 0 {
 			lo, hi := n.Min.Subtract(origin), n.Max.Subtract(origin)
-			hits := packet.Mask3(p, float32(lo[0]), float32(lo[1]), float32(lo[2]), float32(hi[0]), float32(hi[1]), float32(hi[2]))
+			hits := p.Mask(lo[0], lo[1], lo[2], hi[0], hi[1], hi[2])
 			if hits != 0 {
 				if n.right != 0 {
 					near, far := at+1, n.right
@@ -323,7 +323,7 @@ func (s *Scene3D) trace8(p *packet.Rays3, origin matrix.Vec3, dirs []matrix.Vec3
 					tri := &s.triangles[n.slot]
 					for ; hits != 0; hits &= hits - 1 {
 						j := bits.TrailingZeros8(hits)
-						p.Limit[j] = float32(tri.hit(origin, dirs[j], matrix.Float(p.Limit[j])))
+						p.Limit[j] = tri.hit(origin, dirs[j], p.Limit[j])
 					}
 				} else {
 					for ; hits != 0; hits &= hits - 1 {

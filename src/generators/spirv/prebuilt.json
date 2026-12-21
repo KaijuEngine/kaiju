@@ -4,6 +4,7 @@
     {"Source":"depth.vert", "Output":"depth_masked_paged.vert.spv", "Flags":"-O -DKAIJU_PAGED_VERTEX -DMASKED"},
     {"Source":"depth.vert", "Output":"depth_paged.vert.spv", "Flags":"-O -DKAIJU_PAGED_VERTEX"},
     {"Source":"depth_pyramid.comp", "Output":"depth_pyramid.comp.spv", "Flags":"-O"},
+    {"Source":"mipmap.frag", "Output":"mipmap.frag.spv", "Flags":"-O"},
     {"Source":"outline.frag", "Output":"outline.frag.spv"},
     {"Source":"outline.vert", "Output":"outline.vert.spv"},
     {"Source":"pbr.vert", "Output":"pbr_paged.vert.spv", "Flags":"-O -DKAIJU_PAGED_VERTEX"},

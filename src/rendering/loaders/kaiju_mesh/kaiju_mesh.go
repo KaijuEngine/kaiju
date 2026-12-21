@@ -403,7 +403,14 @@ func (k *KaijuMesh) EnsureBVH() {
 
 func (k *KaijuMesh) GenerateBVHArchive() *geometry.TriangleBVH {
 	defer tracing.NewRegion("KaijuMesh.GenerateBVHArchive").End()
-	return geometry.NewTriangleBVH(k.generateBVH(nil, nil, nil))
+	if len(k.Indexes) == 0 {
+		return nil
+	}
+	positions := make([]matrix.Vec3, len(k.Verts))
+	for i := range k.Verts {
+		positions[i] = k.Verts[i].Position
+	}
+	return geometry.NewIndexedTriangleArchive(positions, k.Indexes)
 }
 
 func (k *KaijuMesh) GenerateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *geometry.BVH {
@@ -413,12 +420,6 @@ func (k *KaijuMesh) GenerateBVH(threads *concurrent.Threads, transform *matrix.T
 		return nil
 	}
 	return geometry.NewBVH([]geometry.HitObject{bounds}, transform, data)
-}
-
-func (k KaijuMesh) generateBVH(threads *concurrent.Threads, transform *matrix.Transform, data any) *geometry.BVH {
-	defer tracing.NewRegion("KaijuMesh.generateBVH").End()
-	tris := k.bvhTriangles(threads)
-	return geometry.NewBVH(tris, transform, data)
 }
 
 func (k KaijuMesh) bounds() (geometry.AABB, bool) {
@@ -433,42 +434,4 @@ func (k KaijuMesh) bounds() (geometry.AABB, bool) {
 		max = matrix.Vec3Max(max, pos)
 	}
 	return geometry.AABBFromMinMax(min, max), true
-}
-
-func (k KaijuMesh) bvhTriangles(threads *concurrent.Threads) []geometry.HitObject {
-	defer tracing.NewRegion("KaijuMesh.bvhTriangles").End()
-	tris := make([]geometry.HitObject, len(k.Indexes)/3)
-	if len(tris) == 0 {
-		return tris
-	}
-	construct := func(from, to int) {
-		for tri := from; tri < to; tri++ {
-			i := tri * 3
-			points := [3]matrix.Vec3{
-				k.Verts[k.Indexes[i]].Position,
-				k.Verts[k.Indexes[i+1]].Position,
-				k.Verts[k.Indexes[i+2]].Position,
-			}
-			tris[tri] = geometry.DetailedTriangleFromPoints(points)
-		}
-	}
-	if threads == nil || threads.ThreadCount() == 0 || len(tris) == 1 {
-		construct(0, len(tris))
-		return tris
-	}
-	group := sync.WaitGroup{}
-	workCount := min(threads.ThreadCount(), len(tris))
-	work := make([]func(int), workCount)
-	group.Add(workCount)
-	for i := range work {
-		from := i * len(tris) / workCount
-		to := (i + 1) * len(tris) / workCount
-		work[i] = func(int) {
-			construct(from, to)
-			group.Done()
-		}
-	}
-	threads.AddWork(work)
-	group.Wait()
-	return tris
 }

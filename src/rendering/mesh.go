@@ -88,6 +88,9 @@ func (m *Mesh) resetVertexHistory() {
 // can already be reusing pendingVerts when motion draws are recorded.
 func (m *Mesh) captureVertexUpdate(verts []Vertex) {
 	m.geometryRevision++
+	if m.sky != nil {
+		m.sky.captureSurfacePose(verts)
+	}
 	if !m.trackDeformation {
 		return
 	}
@@ -182,6 +185,11 @@ func (m *Mesh) SetPendingVertices(verts []Vertex) {
 	}
 	if len(verts) == 0 {
 		return
+	}
+	// Before the first upload there is no published GPU pose to preserve,
+	// and creation (unlike a re-upload) won't call captureVertexUpdate.
+	if m.sky != nil && !m.IsReady() {
+		m.sky.captureSurfacePose(verts)
 	}
 	low, high := verts[0].Position, verts[0].Position
 	for i := 1; i < len(verts); i++ {

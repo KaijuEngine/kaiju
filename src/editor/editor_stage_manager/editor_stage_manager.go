@@ -60,9 +60,13 @@ type StageManager struct {
 	nextPickID            uint32
 	pickIDToEntity        map[uint32]*StageEntity
 	worldBVH              *geometry.BVH
-	markers               stageMarkers
-	bindingLoad           *BindingLoad
-	stageLoadErr          error
+	bulkLoading           bool
+	// Published before a mesh or its spatial proxy is assigned. Keep
+	// these queryable during placement without scanning indexed objects.
+	unindexed    map[*StageEntity]struct{}
+	markers      stageMarkers
+	bindingLoad  *BindingLoad
+	stageLoadErr error
 }
 
 // StageEntityEditorData is the structure holding all the uniquely identifiable
@@ -251,6 +255,7 @@ func (m *StageManager) newStageEntity(id, name string, point matrix.Vec3) *Stage
 		}
 		se := we.Value()
 		sm.RemoveEntityBVH(se)
+		delete(sm.unindexed, se)
 		sm.unregisterPickID(se)
 		for i := range sm.entities {
 			if sm.entities[i] == se {
@@ -265,6 +270,10 @@ func (m *StageManager) newStageEntity(id, name string, point matrix.Vec3) *Stage
 func (m *StageManager) publishEntity(e *StageEntity) {
 	m.host.SetEntityId(&e.Entity, engine.EntityId(e.StageData.Description.Id))
 	m.entities = append(m.entities, e)
+	if m.unindexed == nil {
+		m.unindexed = make(map[*StageEntity]struct{})
+	}
+	m.unindexed[e] = struct{}{}
 	m.AssignPickID(e)
 	m.history.Add(&objectSpawnHistory{
 		m: m,
@@ -406,11 +415,7 @@ func (m *StageManager) PlaceEntityBefore(child, parent, before *StageEntity) {
 		child.SetParent(nil)
 	}
 	moveBefore(m.entities, child, before)
-	if parent != nil && parent.StageData.Bvh != nil {
-		m.RefitBVH(parent)
-	} else if child.StageData.Bvh != nil {
-		m.RefitBVH(child)
-	}
+	m.RefitBVH(child)
 	m.OnEntityChangedParent.Execute(child)
 	m.history.Add(&changeParentHistory{
 		m:          m,
@@ -462,6 +467,7 @@ func (m *StageManager) Clear() {
 	clear(m.pickIDToEntity)
 	m.nextPickID = 0
 	m.worldBVH = nil
+	clear(m.unindexed)
 }
 
 func (m *StageManager) RefitWorldBVH() {
@@ -472,12 +478,39 @@ func (m *StageManager) RefitWorldBVH() {
 		}
 		e.StageData.Bvh.Refit()
 	}
-	m.worldBVH.Refit()
+	m.worldBVH = m.worldBVH.Rebuild()
+}
+
+// Stage files often list instances in spatial order. Inserting them
+// individually can create a chain, with quadratic import time. Assemble
+// the proxy hierarchy once while retaining the handles used for edits.
+func (m *StageManager) finishWorldLoad() {
+	m.bulkLoading = false
+	leaves := make([]*geometry.BVH, 0, len(m.entities))
+	for _, e := range m.entities {
+		if e.isDeleted || e.StageData.Bvh == nil {
+			continue
+		}
+		var proxy *geometry.BVH
+		e.StageData.WorldBvh = geometry.AddSubBVH(&proxy, e.StageData.Bvh, &e.Transform)
+		leaves = append(leaves, proxy)
+		delete(m.unindexed, e)
+	}
+	m.worldBVH = geometry.BuildBVHFromLeaves(leaves)
+	if m.worldBVH == nil && len(leaves) > 0 {
+		// An invalid bound must not remove every other object's proxy.
+		for _, e := range m.entities {
+			if e.StageData.WorldBvh != nil {
+				e.StageData.WorldBvh = nil
+				m.AddBVH(e)
+			}
+		}
+	}
 }
 
 func (m *StageManager) AddBVH(e *StageEntity) {
 	defer tracing.NewRegion("StageManager.AddBVH").End()
-	if e == nil || e.StageData.Bvh == nil {
+	if e == nil || e.StageData.Bvh == nil || m.bulkLoading {
 		return
 	}
 	if e.StageData.WorldBvh != nil {
@@ -485,12 +518,8 @@ func (m *StageManager) AddBVH(e *StageEntity) {
 	}
 	e.StageData.WorldBvh = geometry.AddSubBVH(&m.worldBVH,
 		e.StageData.Bvh, &e.Transform)
+	delete(m.unindexed, e)
 }
-
-//func (m *StageManager) RemoveBVH(bvh *geometry.BVH) {
-//	defer tracing.NewRegion("StageManager.RemoveBVH").End()
-//	geometry.RemoveSubBVH(&m.worldBVH, bvh)
-//}
 
 func (m *StageManager) RemoveEntityBVH(e *StageEntity) {
 	defer tracing.NewRegion("StageManager.RemoveBVH").End()
@@ -672,12 +701,15 @@ func (m *StageManager) LoadStage(id string, host *engine.Host, cache *content_da
 	}
 	replacing = true
 	m.Clear()
+	m.bulkLoading = true
 	var models StageImport
 	for i := range s.Entities {
 		if _, err := m.importEntity(host, proj, nil, &s.Entities[i], &models); err != nil {
+			m.finishWorldLoad()
 			return err
 		}
 	}
+	m.finishWorldLoad()
 	m.stageId = id
 	m.stageName = cc.Config.Name
 	if m.bindingLoad == nil {

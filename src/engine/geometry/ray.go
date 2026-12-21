@@ -7,12 +7,26 @@
 package geometry
 
 import (
+	"math"
+
 	"kaijuengine.com/matrix"
 )
 
 type Ray struct {
 	Origin    matrix.Vec3
 	Direction matrix.Vec3
+}
+
+// InclusiveRayLimit adapts a positive closed segment length to the exclusive
+// upper bound used by TinyBVH. Nonpositive limits still disable the ray.
+func InclusiveRayLimit(length matrix.Float) matrix.Float {
+	if length <= 0 {
+		return length
+	}
+	if matrix.FloatBits == 32 {
+		return matrix.Float(math.Nextafter32(float32(length), float32(math.Inf(1))))
+	}
+	return matrix.Float(math.Nextafter(float64(length), math.Inf(1)))
 }
 
 // Point returns the point at the given distance along the ray

@@ -79,6 +79,38 @@ type snapTestStage struct {
 
 func (s *snapTestStage) Manager() *editor_stage_manager.StageManager { return &s.manager }
 
+func TestGizmoSurfaceHistoryRefitsEveryRoot(t *testing.T) {
+	var stage snapTestStage
+	h := new(memento.History)
+	h.Initialize(8)
+	m := stage.Manager()
+	m.Initialize(engine.NewHost("multi-move", nil, nil), h, nil)
+	mesh := rendering.NewMesh("shared", []rendering.Vertex{
+		{Position: matrix.Vec3{-1, -1, 0}}, {Position: matrix.Vec3{1, -1, 0}}, {Position: matrix.Vec3{0, 1, 0}},
+	}, []uint32{0, 1, 2})
+	change := toolHistory{stage: &stage, state: ToolStateMove}
+	for _, x := range []matrix.Float{1, 4} {
+		from := matrix.Vec3{x, 0, 0}
+		e := m.AddEntity("mesh", from)
+		e.StageData.Mesh = mesh
+		e.StageData.Bvh = geometry.NewBVH([]geometry.HitObject{mesh.Bounds()}, &e.Transform, e)
+		m.AddBVH(e)
+		change.entities = append(change.entities, e)
+		change.from = append(change.from, from)
+		change.to = append(change.to, matrix.Vec3{x + 10, 0, 0})
+	}
+	check := func(x matrix.Float) {
+		r := geometry.Ray{Origin: matrix.Vec3{x, 0, 5}, Direction: matrix.Vec3Forward()}
+		if _, hit := RaycastStageSurface(m, r, 10); hit != change.entities[1] {
+			t.Fatalf("second root missing at x=%g", x)
+		}
+	}
+	change.Redo()
+	check(14)
+	change.Undo()
+	check(4)
+}
+
 func TestGizmoGestureUsesNearestVisibleChild(t *testing.T) {
 	f := snapTestFrame(t)
 	var stage snapTestStage

@@ -7,8 +7,6 @@
 package geometry
 
 import (
-	"math"
-
 	"kaijuengine.com/matrix"
 )
 
@@ -98,35 +96,34 @@ func (a AABB) ClosestDistance(b AABB) matrix.Float {
 
 // RayHit returns the point of intersection and whether the ray hit the AABB
 func (box *AABB) RayHit(ray Ray) (matrix.Vec3, bool) {
-	tMin := matrix.Float(0)
-	tMax := matrix.Inf(1)
-	o := ray.Origin
-	d := ray.Direction
-	c := box.Center
-	e := box.Extent
-	for i := 0; i < 3; i++ {
-		bMin := c[i] - e[i]
-		bMax := c[i] + e[i]
-		if matrix.Abs(d[i]) < math.SmallestNonzeroFloat64 {
-			if o[i] < bMin || o[i] > bMax {
-				return matrix.Vec3{}, false
+	t, hit := box.rayEntry(ray, matrix.Inf(1))
+	if !hit {
+		return matrix.Vec3{}, false
+	}
+	return ray.Point(t), true
+}
+
+func (box *AABB) rayEntry(ray Ray, limit matrix.Float) (matrix.Float, bool) {
+	near := matrix.Float(0)
+	for i, d := range ray.Direction {
+		lo := box.Center[i] - box.Extent[i] - ray.Origin[i]
+		hi := box.Center[i] + box.Extent[i] - ray.Origin[i]
+		if d == 0 {
+			if lo > 0 || hi < 0 {
+				return 0, false
 			}
-		} else {
-			ood := 1.0 / d[i]
-			t1 := (bMin - o[i]) * ood
-			t2 := (bMax - o[i]) * ood
-			if t1 > t2 {
-				t1, t2 = t2, t1
-			}
-			tMin = max(tMin, t1)
-			tMax = min(tMax, t2)
-			if tMin > tMax {
-				return matrix.Vec3{}, false
-			}
+			continue
+		}
+		if d < 0 {
+			lo, hi = hi, lo
+		}
+		near = max(near, lo/d)
+		limit = min(limit, hi/d)
+		if near > limit {
+			return 0, false
 		}
 	}
-	hit := ray.Direction.Scale(tMin).Add(ray.Origin)
-	return hit, true
+	return near, near <= limit
 }
 
 // Contains returns whether the AABB contains the point

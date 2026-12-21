@@ -143,21 +143,30 @@ func (g *GPUDevice) UpdateDynamicMeshVertices(mesh *Mesh, verts []Vertex) {
 func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	uploads := meshUploadBatch{device: g}
 	defer uploads.close()
-	g.createMesh(mesh, verts, indices, &uploads)
-}
-
-func (g *GPUDevice) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
-	if err := g.LogicalDevice.backend.uploadMesh(mesh, verts, indices); err != nil {
-		slog.Error("Failed to upload mesh", "mesh", mesh.key, "error", err)
-	} else if g.rays != nil && g.rays.foliage && !mesh.dynamic && mesh.sky != nil {
-		mesh.sky.captureUV(verts)
+	// A direct replacement can keep the same mesh pointer and vertex
+	// count while changing indices. Restore the old surface on failure.
+	previous := mesh.sky
+	if !mesh.dynamic {
+		mesh.setVisibilityGeometry(verts, indices)
+	}
+	if !g.createMesh(mesh, verts, indices, &uploads) {
+		mesh.sky = previous
 	}
 }
 
-func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, uploads *meshUploadBatch) {
+func (g *GPUDevice) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) bool {
+	if err := g.LogicalDevice.backend.uploadMesh(mesh, verts, indices); err != nil {
+		slog.Error("Failed to upload mesh", "mesh", mesh.key, "error", err)
+		return false
+	} else if g.rays != nil && g.rays.foliage && !mesh.dynamic && mesh.sky != nil {
+		mesh.sky.captureUV(verts)
+	}
+	return true
+}
+
+func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, uploads *meshUploadBatch) bool {
 	if g.LogicalDevice.backend != nil {
-		g.uploadMesh(mesh, verts, indices)
-		return
+		return g.uploadMesh(mesh, verts, indices)
 	}
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
 	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
@@ -185,7 +194,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		if err != nil {
 			slog.Error("failed to create mesh vertices", "error", err)
 			*id = MeshId{}
-			return
+			return false
 		}
 	}
 	id.indexBuffer, id.indexBufferMemory, err = uploads.indices(indices)
@@ -196,7 +205,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		g.FreeMemory(id.vertexBufferMemory)
 		*id = MeshId{}
 		slog.Error("failed to create mesh indices", "error", err)
-		return
+		return false
 	}
 	mesh.resetVertexHistory()
 	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
@@ -212,6 +221,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 			d.destroyMeshHandle(state.id)
 		})
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})
+	return true
 }
 
 func (g *GPUDevice) destroyMeshHandle(handle MeshId) MeshId {

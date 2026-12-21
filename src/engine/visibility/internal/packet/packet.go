@@ -16,7 +16,7 @@ type Rays3 struct {
 
 // slab is the scalar reference. For a parallel ray the origin alone determines
 // whether the axis constrains the interval.
-func slab(inv, lo, hi, near, far float32) (float32, float32) {
+func slab[T float32 | float64](inv, lo, hi, near, far T) (T, T) {
 	if inv == 0 {
 		if lo > 0 || hi < 0 {
 			return 0, -1
