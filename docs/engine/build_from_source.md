@@ -170,6 +170,25 @@ hardware. The simulator has additional graphics limits. See the
 [simulator application check](../../tools/ios/README.md#testing-an-application-in-the-simulator)
 for an isolated test using simplified stock shaders.
 
+### Files and sharing on iOS
+
+Use `windowing.NewDocumentPicker(host.Window)` and follow the
+[mobile picker example](#android-document-picker-and-sharing). Keep the
+frame loop running while Files is open. A canceled request completes with
+`context.Canceled`. The desktop `OpenDialog` API is unavailable on iOS.
+
+Create an empty staging file under `filesystem.GameDirectory()` or the
+app's temporary directory. Pass its absolute path, a MIME type and a byte
+limit to `Open`. Use `image/png` for PNGs, `image/*` for images or `*/*` for
+unknown document types. Kaiju coordinates the read with the file provider,
+copies the data on a worker thread and releases access. Validate the bytes
+before use. Remove the staging file after processing, including on failure.
+
+`Create` exports a copy through Files. `Share` presents the iOS share sheet.
+Supply a filename without directories and keep the private source until
+`Poll` returns completion. Re-stage older Xcode projects with the current
+build script to link the UniformTypeIdentifiers framework.
+
 ## Native bindings and upgrades
 
 When changing Go versions, run the driver tests from `src` on each desktop.

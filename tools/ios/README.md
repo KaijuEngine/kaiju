@@ -71,6 +71,21 @@ Choose an arm64 iPad simulator and press Run. This copy uses the local
 engine's UI drawing fallback for simulator Metal. It leaves your project's
 SDK pin, shaders and device build intact. Check the full shaders on hardware.
 
+## Document transfer checks
+
+With an arm64 simulator booted, run the native transfer tests from the
+repository root. These exercise the picker delegate, byte limit, private
+export copies and cancellation without presenting a system dialog.
+
+```sh
+out=$(mktemp -d)
+xcrun --sdk iphonesimulator clang -isysroot "$(xcrun --sdk iphonesimulator --show-sdk-path)" \
+  -target arm64-apple-ios16.0-simulator -fobjc-arc -Wall -Werror \
+  -framework UIKit -framework Foundation -framework CoreGraphics -framework UniformTypeIdentifiers \
+  tools/ios/tests/documents.m -o "$out/documents"
+xcrun simctl spawn booted "$out/documents"
+```
+
 ## Finger and Apple Pencil checks
 
 After the initial red frame, drag anywhere on the view. One finger moves

@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// DocumentPicker provides asynchronous access to the Android system picker
-// and Sharesheet. Create one per window and use it on the window thread.
+// DocumentPicker provides asynchronous access to the Android and iOS system
+// pickers and share sheets. Create one per window and use it on the window thread.
 // Paths must be private files under the app's files or cache directory.
 // Provider URIs and grants never become filesystem paths.
 type DocumentPicker struct {

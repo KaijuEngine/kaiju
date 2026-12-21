@@ -141,6 +141,8 @@
 					"-framework",
 					UIKit,
 					"-framework",
+					UniformTypeIdentifiers,
+					"-framework",
 					QuartzCore,
 					"-framework",
 					CoreGraphics,
