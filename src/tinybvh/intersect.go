@@ -1,0 +1,224 @@
+package tinybvh
+
+import (
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh/internal/simd"
+)
+
+// Ray covers Origin+t*Direction for 0 <= t < Limit. Direction need not be
+// normalized. A zero Mask accepts every instance.
+type Ray struct {
+	Origin, Direction matrix.Vec3
+	Limit             matrix.Float
+	Mask              uint64
+}
+
+const (
+	NoInstance  uint32 = ^uint32(0) // direct bottom-level query
+	NoPrimitive uint32 = ^uint32(0) // miss in a bundle
+)
+
+// Hit identifies the original primitive and, for a TLAS, the placement.
+// For triangles the hit point is A + U*(B-A) + V*(C-A).
+type Hit struct {
+	T, U, V        matrix.Float
+	Prim, Instance uint32
+}
+
+func (ray Ray) valid() bool {
+	return ray.Limit > 0 && ray.Direction != (matrix.Vec3{}) && finitePoint(ray.Direction) && finitePoint(ray.Origin)
+}
+
+// Intersect finds the closest hit. A miss returns the zero Hit and false.
+func (b *BVH) Intersect(ray Ray) (Hit, bool) {
+	if !ray.valid() {
+		return Hit{}, false
+	}
+	q := query{ray: ray}
+	b.trace(&q)
+	return q.hit, q.found
+}
+
+// IsOccluded stops at the first accepted hit.
+func (b *BVH) IsOccluded(ray Ray) bool {
+	if !ray.valid() {
+		return false
+	}
+	return b.trace(&query{ray: ray, any: true})
+}
+
+type query struct {
+	ray        Ray
+	hit        Hit
+	found, any bool
+}
+
+func (q *query) record(h Hit) {
+	q.ray.Limit = h.T
+	q.hit = h
+	q.found = true
+}
+
+type visit struct {
+	id   uint32
+	near matrix.Float
+}
+
+func entry(box Bounds, r Ray) (matrix.Float, bool) {
+	lo, hi := matrix.Float(0), r.Limit
+	for k, d := range r.Direction {
+		a, c := box.Min[k]-r.Origin[k], box.Max[k]-r.Origin[k]
+		if d == 0 {
+			if a > 0 || c < 0 {
+				return 0, false
+			}
+			continue
+		}
+		if d < 0 {
+			a, c = c, a
+		}
+		lo = max(lo, a/d)
+		hi = min(hi, c/d)
+		if lo > hi {
+			return 0, false
+		}
+	}
+	return lo, lo < r.Limit
+}
+
+// Adjacent children occupy two groups of eight scalars on both SIMD
+// architectures. The kernel skips the fourth lane of each bounds vector.
+// F64 builds on 32-bit targets may use a different alignment for Node.
+func (b *BVH) pair(first uint32, q *query) (matrix.Float, bool, matrix.Float, bool) {
+	if unsafe.Sizeof(Node{}) != 8*unsafe.Sizeof(matrix.Float(0)) {
+		a, x := entry(b.nodes[first].Bounds(), q.ray)
+		c, y := entry(b.nodes[first+1].Bounds(), q.ray)
+		return a, x, c, y
+	}
+	var near [2]matrix.Float
+	ray := q.packed()
+	pair := (*[2]Node)(b.nodes[first:])
+	mask := simd.Pair((*[16]matrix.Float)(unsafe.Pointer(pair)), &ray, &near)
+	return near[0], mask&1 != 0, near[1], mask&2 != 0
+}
+
+func (b *BVH) trace(q *query) bool {
+	if b == nil || len(b.nodes) == 0 {
+		return false
+	}
+	near, ok := entry(b.nodes[0].Bounds(), q.ray)
+	if !ok {
+		return false
+	}
+	var buf [128]visit
+	stack := buf[:1]
+	stack[0].near = near
+	wide := b.opts.Layout != Binary
+	if wide && len(b.wide) == 0 {
+		stack[0].id = leafTag
+	}
+	for len(stack) != 0 {
+		last := len(stack) - 1
+		v := stack[last]
+		stack = stack[:last]
+		if v.near >= q.ray.Limit {
+			continue
+		}
+		if wide {
+			if v.id&leafTag != 0 {
+				if b.wideLeaf(v.id&^leafTag, q) {
+					return true
+				}
+			} else {
+				stack = b.wideChildren(v.id, q, stack)
+			}
+			continue
+		}
+		n := &b.nodes[v.id]
+		if n.Count != 0 {
+			if b.leaf(v.id, q) {
+				return true
+			}
+			continue
+		}
+		l, r := n.LeftFirst, n.LeftFirst+1
+		tl, okL, tr, okR := b.pair(l, q)
+		if okL && okR && tl > tr {
+			tl, tr = tr, tl
+			l, r = r, l
+		}
+		if okR {
+			stack = append(stack, visit{r, tr})
+		}
+		if okL {
+			stack = append(stack, visit{l, tl})
+		}
+	}
+	return q.found
+}
+
+func triangleHit(r Ray, a, b, c matrix.Vec3) (t, u, v matrix.Float, ok bool) {
+	e1, e2 := b.Subtract(a), c.Subtract(a)
+	h := r.Direction.Cross(e2)
+	det := e1.Dot(h)
+	if det == 0 {
+		return
+	}
+	inv := 1 / det
+	s := r.Origin.Subtract(a)
+	q := s.Cross(e1)
+	u, v = s.Dot(h)*inv, r.Direction.Dot(q)*inv
+	if !(u >= 0 && v >= 0 && u+v <= 1) {
+		return
+	}
+	t = e2.Dot(q) * inv
+	return t, u, v, t >= 0 && t < r.Limit
+}
+
+func (b *BVH) leaf(id uint32, q *query) bool {
+	n := &b.nodes[id]
+	for _, prim := range b.prim[n.LeftFirst : n.LeftFirst+n.Count] {
+		h := Hit{Prim: prim, Instance: NoInstance}
+		var ok bool
+		switch b.kind {
+		case kindTriangles:
+			a, c, d := b.triangle(prim)
+			h.T, h.U, h.V, ok = triangleHit(q.ray, a, c, d)
+		case kindBoxes:
+			h.T, ok = entry(b.boxes[prim], q.ray)
+		case kindCustom:
+			if _, inside := entry(b.boxes[prim], q.ray); !inside {
+				continue
+			}
+			if q.any && b.custom.IsOccluded != nil {
+				if b.custom.IsOccluded(prim, q.ray) {
+					return true
+				}
+				continue
+			}
+			h.T, h.U, h.V, ok = b.custom.Intersect(prim, q.ray)
+			ok = ok && h.T >= 0 && h.T < q.ray.Limit
+		case kindInstances:
+			inst := &b.instances[prim]
+			r := q.ray
+			if r.Mask != 0 && inst.Mask != 0 && r.Mask&inst.Mask == 0 {
+				continue
+			}
+			r.Origin = inst.inverse.TransformPoint(r.Origin)
+			r.Direction = matrix.Mat4MultiplyVec4(inst.inverse, r.Direction.AsVec4WithW(0)).AsVec3()
+			local := query{ray: r, any: q.any}
+			ok = inst.BLAS.trace(&local)
+			h = local.hit
+			h.Instance = prim
+		}
+		if ok {
+			if q.any {
+				return true
+			}
+			q.record(h)
+		}
+	}
+	return false
+}
