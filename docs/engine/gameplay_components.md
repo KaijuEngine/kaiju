@@ -7,6 +7,14 @@ Select an entity in Stage, choose **Add component**, and search by name,
 language or ID. Edit the fields in the inspector and press Play. Rebuild
 through Kaiju after changing the component's source.
 
+The editor scans for component changes when it regains focus after at
+least five seconds away. A successful desktop debug build also refreshes
+the inspector. Components already attached in Stage pick up new fields
+and their defaults after you finish editing the current input. Existing
+values and entity links carry over by field key. If a new schema cannot
+load an existing value, the editor keeps the previous binding and logs
+the error. Check the field type and migration before trying again.
+
 Kaiju discovers exported, non-generic Go structs and generates a typed loop
 for each update phase they implement. Use pointer receivers for mutable state.
 

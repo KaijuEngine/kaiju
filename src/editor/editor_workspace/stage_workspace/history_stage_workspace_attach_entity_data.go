@@ -23,8 +23,9 @@ type EntityDataAttachHistory struct {
 
 func (h *EntityDataAttachHistory) Redo() {
 	defer tracing.NewRegion("EntityDataAttachHistory.Redo").End()
-	h.Entity.AttachDataBinding(h.Data)
 	w := h.DetailsWorkspace.workspace.Value()
+	h.Data.Refresh(w.ed.Project().EntityDataBinding)
+	h.Entity.AttachDataBinding(h.Data)
 	data_binding_renderer.Attached(h.Data, weak.Make(w.Host), w.stageView.Manager(), h.Entity)
 	h.DetailsWorkspace.entitySelected(h.Entity)
 }
