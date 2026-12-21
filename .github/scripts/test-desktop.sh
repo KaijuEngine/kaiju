@@ -45,6 +45,8 @@ if grep -Eq '^(runtime/cgo|github.com/ebitengine/purego)(/|$)' "$RUNNER_TEMP/kai
   exit 1
 fi
 if [ "$RUNNER_OS" = Windows ]; then
+  # Internal D3D12 passes load DXIL by name, so stale bytecode can run silently.
+  go test -count=1 -run '^Test(Stock|LinkedSignatures)$' ./rendering/dxil
   KAIJU_TEST_DIALOG=1 go test -timeout 30s -count=1 -run TestNativeDialogCancel ./platform/filesystem
 elif [ "$RUNNER_OS" = Linux ]; then
   # Catch startup probes that disconnect the last client before creating the window.
