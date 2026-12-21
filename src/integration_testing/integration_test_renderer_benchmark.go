@@ -161,7 +161,7 @@ func benchmarkScene(host *engine.Host, scene string) func(int) {
 		var moving *matrix.Transform
 		for j := range 96 {
 			d, sd := newPBRTestSphereDrawing(host)
-			sd.VertColors = matrix.Color{.16, .45 + .04*matrix.Float(j%8), .82, 1}
+			sd.VertColors = matrix.Color{.16, .45 + .04*float32(j%8), .82, 1}
 			d.Transform.SetScale(matrix.Vec3{.37, .37, .37})
 			d.Transform.SetPosition(matrix.Vec3{matrix.Float(j%12) - 5.5, matrix.Float(j/12) - 3.5, 1})
 			if j == 42 {

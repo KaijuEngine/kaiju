@@ -72,7 +72,7 @@ func texturedScene(host *engine.Host) {
 	verts, indices, _ := rendering.GeneratedMeshData(rendering.NewMeshTexturableCube)
 	for i := range verts {
 		v := &verts[i]
-		shade := matrix.Float(.8) + v.Normal[1]*.2 - v.Normal[0]*.25
+		shade := float32(.8 + v.Normal[1]*.2 - v.Normal[0]*.25)
 		v.Color = matrix.Color{shade, shade, shade, 1}
 	}
 	mesh := host.MeshCache().Mesh("crate", verts, indices)
