@@ -357,7 +357,9 @@ func (v Vec3T[T]) SquareDistance(b Vec3T[T]) T {
 	return (v[Vx]-b[Vx])*(v[Vx]-b[Vx]) + (v[Vy]-b[Vy])*(v[Vy]-b[Vy]) + (v[Vz]-b[Vz])*(v[Vz]-b[Vz])
 }
 
+// LongestAxis returns the index of the component with the greatest magnitude.
 func (v Vec3T[T]) LongestAxis() int {
+	v = v.Abs()
 	if v[Vx] > v[Vy] {
 		if v[Vx] > v[Vz] {
 			return Vx
@@ -371,7 +373,7 @@ func (v Vec3T[T]) LongestAxis() int {
 }
 
 func (v Vec3T[T]) LongestAxisValue() T {
-	return max(v[Vx], v[Vy], v[Vz])
+	return v.Abs().LargestAxis()
 }
 
 func (v Vec3T[T]) MultiplyMat3(rhs Mat3) Vec3T[T] {

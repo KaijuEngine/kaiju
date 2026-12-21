@@ -13,6 +13,21 @@ import (
 	"kaijuengine.com/platform/concurrent"
 )
 
+func TestTransformMirroredBounds(t *testing.T) {
+	var tr Transform
+	tr.Initialize(nil)
+	tr.SetPosition(Vec3{1, 2, 3})
+	for _, scale := range []Vec3{{-4, 2, 2}, {2, -4, 2}, {2, 2, -4}} {
+		tr.SetScale(scale)
+		if !tr.ContainsPoint(Vec3{2, 3, 4}) || !tr.ContainsPoint2D(Vec2{2, 3}) {
+			t.Errorf("scale %v excluded a point inside the mirrored bounds", scale)
+		}
+		if tr.ContainsPoint(Vec3{4, 2, 3}) || tr.ContainsPoint2D(Vec2{4, 2}) {
+			t.Errorf("scale %v included a point outside the mirrored bounds", scale)
+		}
+	}
+}
+
 func TestTransformIsDirtyWhenParentMoves(t *testing.T) {
 	parent := Transform{}
 	parent.Initialize(nil)

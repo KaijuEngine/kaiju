@@ -86,4 +86,14 @@ func Clamp[T tNumber](current, minimum, maximum T) Float {
 	return max(Float(minimum), min(Float(maximum), Float(current)))
 }
 
-func AbsInt(a int) int { return a & int(^uint(0)>>1) }
+func Abs[T tNumber](x T) T {
+	if x < 0 {
+		return -x
+	}
+	if x == 0 {
+		return 0 // Convert negative zero to positive zero.
+	}
+	return x
+}
+
+func AbsInt(a int) int { return Abs(a) }

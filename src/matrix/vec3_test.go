@@ -864,6 +864,22 @@ func TestVec3LongestAxis(t *testing.T) {
 	}
 }
 
+func TestVec3LongestAxisMagnitude(t *testing.T) {
+	for axis, v := range []Vec3{{-5, 2, 3}, {1, -5, 3}, {-1, -2, -5}} {
+		if v.LongestAxis() != axis || v.LongestAxisValue() != 5 {
+			t.Errorf("longest axis of %v = %d, length %v, want %d, length 5", v, v.LongestAxis(), v.LongestAxisValue(), axis)
+		}
+	}
+}
+
+func TestIntegerVectorAbs(t *testing.T) {
+	const large = 1<<54 + 1
+	v := Vec3T[int64]{-large, -1, large}
+	if got := v.Abs(); got != (Vec3T[int64]{large, 1, large}) {
+		t.Errorf("integer absolute value lost precision: %v", got)
+	}
+}
+
 func TestVec3LongestAxisValue(t *testing.T) {
 	v := Vec3{1, 5, 3}
 	if v.LongestAxisValue() != 5 {

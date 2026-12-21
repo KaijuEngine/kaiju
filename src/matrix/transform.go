@@ -504,7 +504,7 @@ func (t *Transform) SetWorldScale(scale Vec3) {
 // rectangle in X and Y, ignoring rotation.
 func (t *Transform) ContainsPoint2D(point Vec2) bool {
 	wm := t.WorldMatrix()
-	p, s := wm.ExtractPosition(), wm.ExtractScale()
+	p, s := wm.ExtractPosition(), wm.ExtractScale().Abs()
 	l := p.X() - (s.X() * 0.5)
 	r := p.X() + (s.X() * 0.5)
 	u := p.Y() + (s.Y() * 0.5)
@@ -516,7 +516,7 @@ func (t *Transform) ContainsPoint2D(point Vec2) bool {
 // ignoring rotation.
 func (t *Transform) ContainsPoint(point Vec3) bool {
 	wm := t.WorldMatrix()
-	p, s := wm.ExtractPosition(), wm.ExtractScale()
+	p, s := wm.ExtractPosition(), wm.ExtractScale().Abs()
 	l := p.X() - (s.X() * 0.5)
 	r := p.X() + (s.X() * 0.5)
 	u := p.Y() + (s.Y() * 0.5)

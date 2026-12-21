@@ -522,26 +522,16 @@ func TestColor8SimilarZeroTolerance(t *testing.T) {
 }
 
 func TestColor8SimilarTolerance(t *testing.T) {
-	// NOTE: The code's AbsInt(a) = a & 0x7FFFFFFFFFFFFFFF which only works
-	// for positive differences (lhs >= rhs). When lhs < rhs, the result
-	// is a large positive number, not the true absolute value.
-	// Tests must use lhs >= rhs for Similar to work as expected.
-	a := NewColor8(105, 155, 205, 255) // lhs > rhs so diffs are positive
+	a := NewColor8(105, 155, 205, 255)
 	b := NewColor8(100, 150, 200, 250)
-	if !a.Similar(b, 10) {
-		t.Error("Similar should return true when all positive diffs within tolerance 10")
+	if !a.Similar(b, 5) || !b.Similar(a, 5) {
+		t.Error("a difference equal to the tolerance should match in either order")
 	}
-	if a.Similar(b, 3) {
-		t.Error("Similar should return false when diffs (5) exceed tolerance 3")
+	if a.Similar(b, 4) || b.Similar(a, 4) {
+		t.Error("a difference above the tolerance should fail in either order")
 	}
-}
-
-func TestColor8SimilarNegativeComponents(t *testing.T) {
-	// lhs > rhs so all differences are positive (AbsInt works correctly)
-	a := NewColor8(20, 20, 20, 20)
-	b := NewColor8(10, 10, 10, 10)
-	if !a.Similar(b, 15) {
-		t.Error("Similar should work for small positive differences")
+	if NewColor8(0, 0, 0, 0).Similar(NewColor8(255, 0, 0, 0), 1) {
+		t.Error("a difference of 255 should not wrap to 1")
 	}
 }
 

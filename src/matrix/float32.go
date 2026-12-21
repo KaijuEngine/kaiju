@@ -21,7 +21,3 @@ const FloatMax = Float(math.MaxFloat32)
 // FloatEpsilon is the gap between 1 and the next larger Float. The gap
 // between any x and its neighbors is at most |x| * FloatEpsilon.
 const FloatEpsilon = Float(0x1p-23)
-
-func Abs[T tNumber](x T) T {
-	return T(math.Float32frombits(math.Float32bits(float32(x)) &^ (1 << 31)))
-}
