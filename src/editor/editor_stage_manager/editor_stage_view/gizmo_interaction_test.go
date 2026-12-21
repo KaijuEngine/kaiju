@@ -1,6 +1,9 @@
 package editor_stage_view
 
 import (
+	"runtime"
+	"testing"
+
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
@@ -10,7 +13,6 @@ import (
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
-	"testing"
 )
 
 func gizmoTestView(mode ToolState) (*StageView, *editor_stage_manager.StageEntity) {
@@ -189,8 +191,12 @@ func TestGizmoTemporaryPivotAndDetachedHandle(t *testing.T) {
 
 func TestGizmoSnapAndEnter(t *testing.T) {
 	v, e := gizmoTestView(ToolStateRotate)
+	modifier := hid.KeyboardKeyLeftCtrl
+	if runtime.GOOS == "darwin" {
+		modifier = hid.KeyboardKeyLeftMeta
+	}
 	gizmoInput(v, 400, 300, hid.MousePress)
-	gizmoInput(v, 455, 300, hid.MouseRepeat, hid.KeyboardKeyLeftCtrl)
+	gizmoInput(v, 455, 300, hid.MouseRepeat, modifier)
 	preview := e.Transform.WorldRotation()
 	gizmoInput(v, 455, 300, hid.MouseRepeat, hid.KeyboardKeyEnter)
 	if v.IsManipulatingGizmo() || !e.Transform.WorldRotation().Equals(preview) {
