@@ -56,9 +56,9 @@
 						<span class="label">Mesh</span>
 						<div class="asset"><div id="detailsMesh" class="edInput dataContentId" data-type="Mesh" onclick="clickSelectMesh" ondrop="meshIdDrop" ondragenter="meshIdDragEnter" ondragleave="meshIdDragExit">empty &lpar;Mesh&rpar;</div><span class="icon">&#xE9FE;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
-					<div id="detailsMaterialBlock" class="field propertyRow" title="Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs.">
+					<div id="detailsMaterialBlock" class="field propertyRow" title="Choose or drop a material to change how the mesh is shaded, including its textures and available shader inputs. Right-click the field to open it in Material Studio.">
 						<span class="label">Material</span>
-						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" onclick="clickSelectMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
+						<div class="asset"><div id="detailsMaterial" class="edInput dataContentId" data-type="Material" data-contentid="" onclick="clickSelectMaterial" onrightclick="openMaterial" ondrop="materialIdDrop" ondragenter="materialIdDragEnter" ondragleave="materialIdDragExit">empty &lpar;Material&rpar;</div><span class="icon">&#xE40A;</span><span class="icon arrow">&#xE5CF;</span></div>
 					</div>
 				</div>
 			</div>
@@ -119,7 +119,7 @@
 								{{template "propertyInputs" false}}
 								<!-- ContentId input -->
 								<div>
-									<div class="edInput dataContentId" data-type="" onclick="clickSelectContentId" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">empty &lpar;TypeName&rpar;</div>
+									<div class="edInput dataContentId" data-type="" data-contentid="" onclick="clickSelectContentId" onrightclick="openMaterial" ondrop="contentIdDrop" ondragenter="contentIdDragEnter" ondragleave="contentIdDragExit">empty &lpar;TypeName&rpar;</div>
 								</div>
 								<!-- EntityId input -->
 								<div class="entityLink">

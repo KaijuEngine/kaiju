@@ -70,6 +70,14 @@ func TestStageComponentHelpUsesSchema(t *testing.T) {
 	if got := componentHelp(g, field); !strings.Contains(got, field.Tip) || !strings.Contains(got, "0 to 10") {
 		t.Fatalf("missing field metadata: %q", got)
 	}
+	matField := component_schema.Field{Name: "Surface", Kind: component_schema.Content, ContentType: "Material"}
+	if got := componentHelp(g, matField); !strings.Contains(got, "Right-click the field to open it in Material Studio.") {
+		t.Fatalf("missing Material right-click help: %q", got)
+	}
+	meshField := component_schema.Field{Name: "Mesh", Kind: component_schema.Content, ContentType: "Mesh"}
+	if got := componentHelp(g, meshField); strings.Contains(got, "Material Studio") {
+		t.Fatalf("unexpected Material Studio help on Mesh field: %q", got)
+	}
 }
 
 func TestStageEffectParameterHelp(t *testing.T) {

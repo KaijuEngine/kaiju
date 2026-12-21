@@ -181,6 +181,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"meshIdDragEnter":         dui.meshIdDragEnter,
 		"meshIdDragExit":          dui.meshIdDragExit,
 		"clickSelectMaterial":     dui.clickSelectMaterial,
+		"openMaterial":            dui.openMaterial,
 		"materialIdDrop":          dui.materialIdDrop,
 		"materialIdDragEnter":     dui.materialIdDragEnter,
 		"materialIdDragExit":      dui.materialIdDragExit,
@@ -672,7 +673,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 			child := contentIdInput.Children[0]
 			child.SetAttribute("data-type", field.ContentType)
 			valReload = func() {
-				str := g.FieldString(slot)
+				id := g.FieldString(slot)
+				child.SetAttribute("data-contentid", id)
+				str := id
 				if str == "" {
 					str = fmt.Sprintf("empty (%s)", field.ContentType)
 				} else {
@@ -772,6 +775,7 @@ func (dui *WorkspaceDetailsUI) clickSelectContentId(e *document.Element) {
 	content_selector.Show(w.ed, e.Attribute("data-type"),
 		func(id string) {
 			w.ed.FocusInterface()
+			e.SetAttribute("data-contentid", id)
 			e.InnerLabel().SetText(id)
 			dui.commonChangeData(e, false)
 		}, w.ed.FocusInterface)
@@ -795,6 +799,24 @@ func (dui *WorkspaceDetailsUI) clickSelectMaterial(e *document.Element) {
 		w.ed.FocusInterface()
 		dui.changeMaterial(id)
 	}, w.ed.FocusInterface)
+}
+
+func (dui *WorkspaceDetailsUI) openMaterial(e *document.Element) {
+	defer tracing.NewRegion("WorkspaceDetailsUI.openMaterial").End()
+	if e.Attribute("data-type") != (content_database.Material{}).TypeName() {
+		return
+	}
+	id := e.Attribute("data-contentid")
+	if id == "" {
+		return
+	}
+	studio, ok := dui.workspace.Value().ed.Workspace("material")
+	if !ok {
+		return
+	}
+	if opener, ok := studio.(interface{ OpenMaterial(string) bool }); ok {
+		opener.OpenMaterial(id)
+	}
 }
 
 func (dui *WorkspaceDetailsUI) clickSelectEntityId(e *document.Element) {
@@ -963,6 +985,7 @@ func meshDragAccepted(cc content_database.CachedContent, key string) bool {
 }
 
 func (dui *WorkspaceDetailsUI) setMaterialInputValue(materialId string) {
+	dui.detailsMaterial.SetAttribute("data-contentid", materialId)
 	if materialId == "" {
 		dui.detailsMaterial.InnerLabel().SetText("empty (Material)")
 		return
@@ -1031,6 +1054,7 @@ func (dui *WorkspaceDetailsUI) contentIdDrop(e *document.Element) {
 		}
 		value = dd.MeshRef()
 	}
+	e.SetAttribute("data-contentid", value)
 	e.InnerLabel().SetText(value)
 	dui.commonChangeData(e, false)
 }

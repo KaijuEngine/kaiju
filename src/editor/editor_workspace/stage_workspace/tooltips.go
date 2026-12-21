@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/rendering"
@@ -76,6 +77,8 @@ func componentHelp(g *entity_data_binding.EntityDataEntry, field component_schem
 	}
 	if field.Kind == component_schema.Entity {
 		help += " Right-click the field to select the linked entity."
+	} else if field.Kind == component_schema.Content && field.ContentType == (content_database.Material{}).TypeName() {
+		help += " Right-click the field to open it in Material Studio."
 	}
 	if len(field.Min) > 0 && len(field.Max) > 0 {
 		help = strings.TrimSuffix(help, ".") + fmt.Sprintf(". Range %s to %s.", field.Min, field.Max)
