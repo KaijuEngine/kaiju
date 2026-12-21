@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/rendering"
 )
 
 type inspectorPage struct {
@@ -35,8 +36,8 @@ func (f inspectorField) Kind() string {
 	switch f.Path {
 	case "EntryPointStage":
 		return "stage"
-	case "CrashReporting.Destination":
-		return "destination"
+	case "Renderer", "CrashReporting.Destination":
+		return "select"
 	case "ArchiveEncryptionKey", "MCP.APIKey":
 		return "password"
 	}
@@ -57,6 +58,7 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 		{"general", "General", []inspectorField{
 			{"Name", "Project name", "Sets the project name shown in the editor and the game title generated for builds.", p.Name, ""},
 			{"EntryPointStage", "Entry point stage", "Chooses the stage the game loads at startup. Select None to clear the entry point.", p.EntryPointStage, ""},
+			{"Renderer", "Renderer", "Chooses Vulkan or D3D12 for Play and game builds on Windows x64. Other platforms use Vulkan. Rebuild to apply. The editor keeps its own renderer.", p.Renderer, ""},
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 		}},
@@ -142,8 +144,16 @@ func (w *SettingsWorkspace) element(id string) *document.Element {
 	return e
 }
 
-func (w *SettingsWorkspace) setupCrashReporting() {
-	sel := w.element("CrashReporting.Destination").UI.ToSelect()
+func (w *SettingsWorkspace) setupProjectSelectors() {
+	sel := w.element("Renderer").UI.ToSelect()
+	sel.AddOption("Vulkan", rendering.BackendVulkan)
+	sel.AddOption("D3D12", rendering.BackendD3D12)
+	sel.PickOptionWithoutEvent(0)
+	if w.projectSettings.Renderer == rendering.BackendD3D12 {
+		sel.PickOptionWithoutEvent(1)
+	}
+
+	sel = w.element("CrashReporting.Destination").UI.ToSelect()
 	sel.AddOption("Off", "")
 	sel.AddOption("GitHub Issues", crashreport.GitHub)
 	sel.AddOption("HTTPS endpoint", crashreport.HTTPS)

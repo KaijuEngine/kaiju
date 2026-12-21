@@ -49,6 +49,8 @@ Choose **File → Save stage** (**Ctrl+S**) and name the stage `Main`. Then pres
 
 The first stage you save becomes the game's **entry point**. When you have more than one stage, you can change it in [Settings → Project → Entry point stage](../editor/settings.md#general-settings).
 
+Games use **Vulkan** by default. For a Windows x64 game, you can select [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) in **Settings → Project → General → Renderer**. Leave Settings to save the choice, then press **F5**.
+
 | Shortcut | What runs |
 | --- | --- |
 | **F5** | The stage open in the editor, in debug mode |

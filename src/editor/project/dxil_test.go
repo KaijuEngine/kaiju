@@ -22,8 +22,18 @@ import (
 	"kaijuengine.com/rendering/materialbuild"
 )
 
-// Build the generated game's release executable against a fresh managed
-// SDK. WARP must draw its Studio material from game.dat without build tools.
+func TestDesktopDXILRequiresRendererSDK(t *testing.T) {
+	engineFixture(t)
+	p := testEngineProject(t)
+	p.Settings.Renderer = rendering.BackendD3D12
+	err := p.compileTo("game.exe", "")
+	if err == nil || !strings.Contains(err.Error(), "Update the SDK") {
+		t.Fatalf("expected a renderer compatibility error, got %v", err)
+	}
+}
+
+// Build both game modes against a fresh managed SDK. WARP must draw
+// the Studio material from debug assets and game.dat without build tools.
 func TestDesktopDXILGame(t *testing.T) {
 	if testing.Short() || os.Getenv("KAIJU_TEST_D3D12") != "1" {
 		t.Skip("set KAIJU_TEST_D3D12=1 to build and run the packaged game")
@@ -38,11 +48,14 @@ func TestDesktopDXILGame(t *testing.T) {
 	t.Cleanup(func() { pfs.EngineFS = original })
 	pfs.EngineFS.EngineFileSystemInterface = os.DirFS("../..").(pfs.EngineFileSystemInterface)
 	t.Setenv("KAIJU_SDK_ROOT", t.TempDir())
-	t.Setenv("KAIJU_BUILD_D3D12", "1")
-	t.Setenv("KAIJU_RENDERER", "vulkan")
+	t.Setenv("KAIJU_BUILD_D3D12", "")
+	t.Setenv("KAIJU_RENDERER", "")
 	p := testEngineProject(t)
 	guidAsset(t, p, "Stage", "sample", `{"Id":"sample"}`, "")
 	p.Settings.EntryPointStage = "sample"
+	p.Settings.Renderer = rendering.BackendD3D12
+	must(p.Settings.Save(p.FileSystem()))
+	must(p.Settings.load(p.FileSystem()))
 	state, err := ms.FromPreset("unlit")
 	must(err)
 	state.Doc = materials.New("Probe", materials.DomainUnlit)
@@ -87,21 +100,24 @@ func (*GameHost) MainLoaded(host *engine.Host, _ stages.LoadResult) {
 		host.Close()
 	})
 }`)
-	result, err := p.BuildDesktopResult(nil, nil)
-	must(err)
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, result.Executable)
-	cmd.Dir = p.FileSystem().Name()
-	ConfigureGameRenderer(cmd)
-	cmd.Env = append(cmd.Env, "KAIJU_D3D12_WARP=1", "PATH=")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("launch game: %v\n%s", err, out)
-	}
-	got, err := p.FileSystem().ReadFile("sample.rgba")
-	if err != nil || len(got) != 4 || got[0] > 10 || got[1] < 150 || got[2] > 10 {
-		t.Fatalf("expected green quad, got %v (%v)\n%s", got, err, out)
+	for _, tags := range [][]string{{"debug"}, nil} {
+		result, err := p.BuildDesktopResult(nil, nil, tags...)
+		must(err)
+		ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+		cmd := exec.CommandContext(ctx, result.Executable)
+		cmd.Dir = p.FileSystem().Name()
+		// Launch directly. Neither build requires an editor or renderer override.
+		cmd.Env = append(cmd.Environ(), "KAIJU_D3D12_WARP=1", "PATH=")
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err != nil {
+			t.Fatalf("launch game %v: %v\n%s", tags, err, out)
+		}
+		got, err := p.FileSystem().ReadFile("sample.rgba")
+		if err != nil || len(got) != 4 || got[0] > 10 || got[1] < 150 || got[2] > 10 {
+			t.Fatalf("expected green quad, got %v (%v)\n%s", got, err, out)
+		}
+		must(p.FileSystem().Remove("sample.rgba"))
 	}
 }
 

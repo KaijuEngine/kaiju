@@ -7,6 +7,23 @@ import (
 	"testing"
 )
 
+func TestConfiguredBackend(t *testing.T) {
+	t.Setenv("KAIJU_RENDERER", "")
+	if configuredBackend() != BackendVulkan {
+		t.Fatal("the default renderer must be Vulkan")
+	}
+	original := defaultBackend
+	t.Cleanup(func() { defaultBackend = original })
+	defaultBackend = BackendD3D12
+	if configuredBackend() != BackendD3D12 {
+		t.Fatal("ignored the renderer embedded in the game")
+	}
+	t.Setenv("KAIJU_RENDERER", BackendVulkan)
+	if configuredBackend() != BackendVulkan {
+		t.Fatal("ignored the runtime override")
+	}
+}
+
 func TestUnknownRendererFailsBeforeDeviceCreation(t *testing.T) {
 	t.Setenv("KAIJU_RENDERER", "unknown")
 	var app GPUApplication

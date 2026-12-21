@@ -14,12 +14,14 @@ import (
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type Settings struct {
 	Name                 string
 	EntryPointStage      string
+	Renderer             string
 	ArchiveEncryptionKey string
 	MaterialQuality      string // Blank ships the authored material. See Studio > Quality.
 	VirtualizedGeometry  vg.Settings
@@ -61,6 +63,7 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 	// Both new projects and older project files can omit this section. Seed
 	// before decoding so a saved false value overrides the enabled default.
 	c.VirtualizedGeometry = vg.DefaultSettings()
+	c.Renderer = rendering.BackendVulkan
 	err = json.NewDecoder(f).Decode(c)
 	f.Close()
 	if err != nil {
@@ -71,5 +74,8 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 		c.EditorSettings.CameraMode = editor_controls.EditorCameraMode3d
 	}
 	c.VirtualizedGeometry = c.VirtualizedGeometry.Normalized()
+	if c.Renderer != rendering.BackendD3D12 {
+		c.Renderer = rendering.BackendVulkan
+	}
 	return c.Save(fs)
 }

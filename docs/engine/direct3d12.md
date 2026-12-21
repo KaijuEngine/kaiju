@@ -1,49 +1,58 @@
 # Direct3D 12 on Windows
 
-Kaiju uses Vulkan by default. On Windows x64, set `KAIJU_RENDERER=d3d12`
-before starting a process to select Direct3D 12. Startup logs the DXGI
-adapter and fails if the requested backend cannot initialize. Set
-`KAIJU_D3D12_WARP=1` to use Microsoft's software adapter for testing.
+Kaiju defaults to **Vulkan** for new and existing projects. Choose
+**D3D12** (Direct3D 12) for Windows x64 games in the editor. Players
+can launch the game directly without setting environment variables.
 
 ## Build and run a game
 
-Set `KAIJU_BUILD_D3D12=1` before launching the editor to keep its own
-windows on Vulkan and use D3D12 for Play. In PowerShell, from the checkout
-root with the Go toolchain installed, run
+1. Open [Settings → Project → General](../editor/settings.md#general-settings).
+2. In **Renderer**, select **D3D12**. Leave Settings to save.
+3. Press **F5** to run the current stage or **Ctrl+F5** to run the game.
+   Check the startup log for `Initialized Direct3D 12` and the adapter name.
+4. Rebuild the release and distribute `build/game.exe` with its matching
+   `build/game.dat`. To switch back, select **Vulkan** and rebuild.
+
+The choice applies to Play, instrumented runs and desktop game builds.
+It leaves the editor windows unchanged. Other platforms use Vulkan and
+keep the Windows preference in the project. A Windows x64 game exits
+with an error if the requested renderer cannot initialize.
+
+Use a runtime SDK that supports the Renderer setting. Update older
+pinned SDKs before building for D3D12. The setting is stored as
+`Renderer` in `database/project.json`. Automation can inspect the
+preference through `kaiju.session().project.renderer`.
+
+Play indexes the generated DXIL shaders alongside the project's debug
+assets. Release builds add the shaders for reachable materials and the
+selected quality settings to the archive. Vulkan SPIR-V is retained,
+so a D3D12 build can also run with Vulkan. See [shader tools](#shared-shader-pipeline)
+for custom shaders and Material Studio.
+
+## Optional environment overrides
+
+- `KAIJU_RENDERER=vulkan` or `KAIJU_RENDERER=d3d12` overrides the
+  default for the process, including an editor launched with the variable
+  set. A D3D12 launch needs a build that includes DXIL.
+- On Windows x64, starting the editor with `KAIJU_BUILD_D3D12=1` forces
+  DXIL generation and D3D12 for Play and instrumented launches. Starting
+  it with `KAIJU_RENDERER=d3d12` also enables DXIL generation. Neither
+  variable changes the saved setting or the packaged game's default.
+- `KAIJU_D3D12_WARP=1` selects Microsoft's software adapter for testing.
+
+To compare both renderers using one D3D12 release, run these commands
+from the project directory in a fresh PowerShell session.
 
 ```powershell
-Push-Location src
-go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
-Pop-Location
-$env:KAIJU_BUILD_D3D12 = "1"
-.\kaijuengine.com.exe
-```
-
-Use a project with the current runtime SDK. Both Play and instrumented
-game launches set `KAIJU_RENDERER=d3d12` in the game process. Either
-`KAIJU_BUILD_D3D12=1` or `KAIJU_RENDERER=d3d12` enables DXIL generation
-during desktop builds on Windows x64. The flags do not change Android
-packaging.
-
-Play indexes the generated shaders alongside the project's debug assets.
-Release builds add the shaders for reachable materials and the selected
-quality settings to `build/game.dat`. Deploy this file with the matching
-`build/game.exe`. The archive retains Vulkan's SPIR-V, so the same build
-can run on either backend. To launch a packaged game from its project
-directory, use
-
-```powershell
-$env:KAIJU_RENDERER = "d3d12"
 .\build\game.exe
 $env:KAIJU_RENDERER = "vulkan"
 .\build\game.exe
 Remove-Item Env:KAIJU_RENDERER
-Remove-Item Env:KAIJU_BUILD_D3D12 -ErrorAction SilentlyContinue
 ```
 
 ## Hardware ray tracing
 
-Set `KAIJU_RENDERER=d3d12` and use the same [Lighting profiles and ray
+Select **D3D12** and use the same [Lighting profiles and ray
 tests](ray_tracing.md) as Vulkan. A quick test on a DXR Tier 1.1 and
 Shader Model 6.5 adapter is
 
@@ -89,11 +98,14 @@ registers match the linked vertex outputs.
 
 ## Verify both backends
 
-After building the editor above, run these checks from the checkout root.
+Build the editor and run these checks from the checkout root.
 The textured scene checks a window resize. The material test compiles and
 reloads a Studio program in memory, so it requires the shader tools.
 
 ```powershell
+Push-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Pop-Location
 foreach ($backend in "d3d12", "vulkan") {
     $env:KAIJU_RENDERER = $backend
     .\kaijuengine.com.exe -integrationtest=textured-scene
@@ -110,9 +122,10 @@ Compare `textured-d3d12.png` and `textured-vulkan.png` for upright lettering,
 matching silhouettes and distinct tints. Check the UI captures for glyph
 placement, panel order and clipping.
 
-From `src`, run the driver tests and an end-to-end release build on WARP.
-The latter exports a temporary managed SDK, packages a Studio graph and
-samples a rendered quad with shader tools removed from the game's PATH.
+From `src`, run the driver tests and end-to-end game builds on WARP.
+The game test exports a temporary managed SDK, saves the D3D12 preference
+and samples a Studio material in both debug and release builds with
+shader tools removed from the game's PATH.
 
 ```powershell
 $env:KAIJU_TEST_D3D12 = "1"

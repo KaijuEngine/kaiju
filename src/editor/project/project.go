@@ -39,8 +39,8 @@ import (
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -418,6 +418,13 @@ func (p *Project) compileTo(output, revision string, tags ...string) error {
 		slog.Info("compiling the project")
 	}
 	var ldflags []string
+	if p.Settings.useD3D12() {
+		// The Go linker silently ignores -X for an absent variable.
+		if _, err := p.fileSystem.ReadEngineFile("rendering/backend_selection.go"); err != nil {
+			return fmt.Errorf("D3D12 requires a runtime SDK with project renderer selection. Update the SDK or select Vulkan in Settings → Project → General: %w", err)
+		}
+		ldflags = append(ldflags, "-X", "kaijuengine.com/rendering.defaultBackend="+p.Settings.Renderer)
+	}
 	if !slices.Contains(tags, "debug") {
 		ldflags = append(ldflags, "-s", "-w")
 	}
@@ -471,7 +478,7 @@ func (p *Project) PackageDebug() error {
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
-	return p.packageTo(reader, p.EntityData(), p.packagePath(), buildDXIL())
+	return p.packageTo(reader, p.EntityData(), p.packagePath(), p.buildDXIL())
 }
 
 func (p *Project) packageTo(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, includeDXIL bool) error {

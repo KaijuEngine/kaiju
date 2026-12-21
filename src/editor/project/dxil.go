@@ -16,15 +16,24 @@ import (
 	"kaijuengine.com/rendering/dxil"
 )
 
-// A Vulkan editor can build and launch D3D12 games without selecting the
-// experimental renderer for its own windows.
-func buildDXIL() bool {
+// Keep the saved Windows preference intact when opening a project on
+// another platform. Only Windows x64 games can use the D3D12 backend.
+func (s *Settings) useD3D12() bool {
+	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" && s.Renderer == rendering.BackendD3D12
+}
+
+// Preserve the environment overrides for one-off builds and Play launches.
+func forceD3D12() bool {
 	return runtime.GOOS == "windows" && runtime.GOARCH == "amd64" &&
 		(os.Getenv("KAIJU_BUILD_D3D12") == "1" || os.Getenv("KAIJU_RENDERER") == rendering.BackendD3D12)
 }
 
+func (p *Project) buildDXIL() bool {
+	return p.Settings.useD3D12() || forceD3D12()
+}
+
 func ConfigureGameRenderer(cmd *exec.Cmd) {
-	if buildDXIL() {
+	if forceD3D12() {
 		cmd.Env = append(cmd.Environ(), "KAIJU_RENDERER="+rendering.BackendD3D12)
 	}
 }

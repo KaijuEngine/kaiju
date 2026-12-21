@@ -44,13 +44,6 @@ func isEditorIDPass(name string) bool {
 	return name == "editor_pick" || name == "editor_picking" || name == "editor_selection"
 }
 
-// Backend names are also accepted by KAIJU_RENDERER. D3D12 is opt-in and
-// deliberately fails startup on unsupported platforms or driver errors.
-const (
-	BackendVulkan = "vulkan"
-	BackendD3D12  = "d3d12"
-)
-
 func (g *GPUDevice) Backend() string {
 	if g.LogicalDevice.backend != nil {
 		return BackendD3D12
@@ -67,8 +60,8 @@ func (g *GPUApplicationInstance) IsValid() bool {
 
 func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUApplication, db assets.Database) error {
 	defer tracing.NewRegion("GPUApplicationInstance.Initialize").End()
-	switch name := os.Getenv("KAIJU_RENDERER"); name {
-	case "", BackendVulkan:
+	switch name := configuredBackend(); name {
+	case BackendVulkan:
 		return g.initializeVulkan(window, app, db)
 	case BackendD3D12:
 		w, h := window.GetDrawableSize()

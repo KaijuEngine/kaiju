@@ -39,7 +39,7 @@ func ReadDXIL(db assets.Database, spv []byte, vertex ...[]byte) ([]byte, error) 
 	}
 	data, err := db.Read(key)
 	if err != nil {
-		return nil, fmt.Errorf("load D3D12 shader %s (rebuild with KAIJU_BUILD_D3D12=1): %w", key, err)
+		return nil, fmt.Errorf("load D3D12 shader %s (select D3D12 in Settings → Project → General → Renderer and rebuild): %w", key, err)
 	}
 	// The DXBC container header includes the total byte length at offset 24.
 	if len(data) < 32 || string(data[:4]) != "DXBC" || int(binary.LittleEndian.Uint32(data[24:])) != len(data) {

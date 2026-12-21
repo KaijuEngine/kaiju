@@ -147,6 +147,14 @@ func testSettingsInputs(host *engine.Host) {
 		return elm
 	}
 	stage := element("EntryPointStage").UI.ToSelect()
+	renderer := element("Renderer").UI.ToSelect()
+	if renderer.Name() != "Vulkan" || renderer.Value() != "vulkan" {
+		panic("new projects should show Vulkan")
+	}
+	renderer.PickOption(1)
+	if renderer.Name() != "D3D12" || ed.project.Settings.Renderer != "d3d12" {
+		panic("renderer selector did not update the game renderer")
+	}
 	destination := element("CrashReporting.Destination").UI.ToSelect()
 	for i, value := range []string{"", "github", "https", ""} {
 		destination.PickOption(i % 3)
@@ -408,8 +416,17 @@ func testSettingsInputs(host *engine.Host) {
 		if err = json.Unmarshal(data, &saved); err != nil || saved != ed.project.Settings {
 			panic("project settings did not round trip")
 		}
+		w.RequestReload()
 		w.Open()
 		doc = w.Doc
+		renderer = element("Renderer").UI.ToSelect()
+		if renderer.Value() != "d3d12" || saved.Renderer != "d3d12" {
+			panic("renderer changed on reopen")
+		}
+		renderer.PickOption(0)
+		if ed.project.Settings.Renderer != "vulkan" {
+			panic("could not switch back to Vulkan")
+		}
 		stage = element("EntryPointStage").UI.ToSelect()
 		if stage.Value() != ed.project.Settings.EntryPointStage {
 			panic("stage changed on reopen")

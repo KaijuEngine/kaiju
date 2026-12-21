@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/automation"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/rendering"
 )
 
 // Keep this allowlist small. Project settings may contain encryption keys
@@ -18,6 +19,7 @@ import (
 type projectIdentity struct {
 	Name            string
 	EntryPointStage string
+	Renderer        string
 	EditorVersion   float64
 }
 
@@ -37,6 +39,10 @@ func identity(fs *pfs.FileSystem, project projectIdentity, grants automation.Per
 		return info
 	}
 	p := session.Args{"name": project.Name, "entryStage": project.EntryPointStage, "editorVersion": project.EditorVersion, "source": "src", "content": "Content", "imports": "Imports", "build": "build"}
+	p["renderer"] = rendering.BackendVulkan
+	if project.Renderer == rendering.BackendD3D12 {
+		p["renderer"] = project.Renderer
+	}
 	if paths {
 		if root, err := filepath.Abs(fs.Name()); err == nil {
 			p["root"] = root
@@ -78,7 +84,9 @@ func (l *liveAdapter) sessionMetadata(ctx context.Context, paths bool) (session.
 	value, err := l.onEditorThread(ctx, func() (any, error) {
 		ed := l.ed
 		p := ed.project.Settings
-		info := identity(ed.ProjectFileSystem(), projectIdentity{p.Name, p.EntryPointStage, p.EditorVersion}, l.effectivePermissions(), paths)
+		info := identity(ed.ProjectFileSystem(), projectIdentity{
+			Name: p.Name, EntryPointStage: p.EntryPointStage, Renderer: p.Renderer, EditorVersion: p.EditorVersion,
+		}, l.effectivePermissions(), paths)
 		info["workspace"] = ed.workspaceState
 		if ed.currentWorkspace != nil {
 			info["workspace"] = ed.currentWorkspace.ID()

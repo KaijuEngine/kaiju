@@ -105,7 +105,7 @@ func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]co
 			if debug {
 				packaged <- p.packageDebugBuild(reader)
 			} else {
-				packaged <- p.packageTo(reader, *bindings, archive, buildDXIL())
+				packaged <- p.packageTo(reader, *bindings, archive, p.buildDXIL())
 			}
 		}()
 	}
@@ -167,7 +167,7 @@ func (p *Project) packageDebugBuild(reader content_archive.FileReader) error {
 			break
 		}
 	}
-	if buildDXIL() {
+	if p.buildDXIL() {
 		if err := p.cacheDatabase.CheckConversions(); err != nil {
 			return err
 		}
