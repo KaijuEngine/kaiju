@@ -1,0 +1,225 @@
+# Direct3D 12 on Windows
+
+Kaiju defaults to **Vulkan** for new and existing projects. Choose
+**D3D12** (Direct3D 12) for Windows x64 games in the editor. Players
+can launch the game directly without setting environment variables.
+
+## Build and run a game
+
+1. Open [Settings → Project → General](../editor/settings.md#general-settings).
+2. In **Renderer**, select **D3D12**. Leave Settings to save.
+3. Press **F5** to run the current stage or **Ctrl+F5** to run the game.
+   Check the startup log for `Initialized Direct3D 12` and the adapter name.
+4. Rebuild the release and distribute `build/game.exe` with its matching
+   `build/game.dat`. To switch back, select **Vulkan** and rebuild.
+
+The choice applies to Play, instrumented runs and desktop game builds.
+It leaves the editor windows unchanged. Other platforms use Vulkan and
+keep the Windows preference in the project. A Windows x64 game exits
+with an error if the requested renderer cannot initialize.
+
+Use a runtime SDK that supports the Renderer setting. Update older
+pinned SDKs before building for D3D12. The setting is stored as
+`Renderer` in `database/project.json`. Automation can inspect the
+preference through `kaiju.session().project.renderer`.
+
+Play indexes the generated DXIL shaders alongside the project's debug
+assets. Release builds add the shaders for reachable materials and the
+selected quality settings to the archive. Vulkan SPIR-V is retained,
+so a D3D12 build can also run with Vulkan. See [shader tools](#shared-shader-pipeline)
+for custom shaders and Material Studio.
+
+## Optional environment overrides
+
+- `KAIJU_RENDERER=vulkan` or `KAIJU_RENDERER=d3d12` overrides the
+  default for the process, including an editor launched with the variable
+  set. A D3D12 launch needs a build that includes DXIL.
+- On Windows x64, starting the editor with `KAIJU_BUILD_D3D12=1` forces
+  DXIL generation and D3D12 for Play and instrumented launches. Starting
+  it with `KAIJU_RENDERER=d3d12` also enables DXIL generation. Neither
+  variable changes the saved setting or the packaged game's default.
+- `KAIJU_D3D12_WARP=1` selects Microsoft's software adapter for testing.
+
+To compare both renderers using one D3D12 release, run these commands
+from the project directory in a fresh PowerShell session.
+
+```powershell
+.\build\game.exe
+$env:KAIJU_RENDERER = "vulkan"
+.\build\game.exe
+Remove-Item Env:KAIJU_RENDERER
+```
+
+## Hardware ray tracing
+
+Select **D3D12** and use the same [Lighting profiles and ray
+tests](ray_tracing.md) as Vulkan. A quick test on a DXR Tier 1.1 and
+Shader Model 6.5 adapter is
+
+```powershell
+$env:KAIJU_RENDERER = "d3d12"
+$env:KAIJU_RAY_TRACING = "advanced"
+.\kaijuengine.com.exe -integrationtest=ray-denoise-motion
+```
+
+Shadows and ambient occlusion use inline ray queries. Reflections and GI
+use a ray generation, miss, any-hit and closest-hit library when available.
+Set `KAIJU_RAY_PIPELINE=0` to force inline queries for these effects.
+Both paths share the scene, cutout masks, material data and temporal
+filtering. Raster lighting remains available on unsupported adapters.
+
+The stock DXIL pack includes the ray shaders. Regenerate it from `src`
+with `go generate ./rendering/dxil` after editing the shared GLSL or
+DXR wrappers. See the [DXR measurements](direct3d12_dxr_benchmark.md)
+for timings and reproduction steps.
+
+## Shared shader pipeline
+
+Keep editing Material Studio graphs and GLSL as usual. Vulkan and D3D12
+share the SPIR-V modules and reflection data. For D3D12, SPIRV-Cross
+translates SPIR-V to HLSL and DXC compiles it to DXIL. The build looks up
+stock bytecode first and cooks project variants as needed. The lookup key
+for a project pixel shader also includes the vertex module so its input
+registers match the linked vertex outputs.
+
+- Put `glslc` on PATH to compile GLSL, including generated Studio shaders.
+  For D3D12 builds with custom shaders and live Studio compilation on
+  D3D12, also put `spirv-cross` and `dxc` on PATH.
+- Stock shaders ship as `src/rendering/dxil/stock.dxilpack` in the runtime
+  SDK. After rebuilding the stock SPIR-V, run `go generate ./rendering/dxil`
+  from `src` and include the updated pack with the shader changes. The bake
+  also uses `glslc` to build specialized additive billboards and event
+  simulation from the same GLSL as their general-purpose variants. When
+  adding a module or changing an interface, refresh its reflection fixture
+  with `go test ./rendering/spirv -run '^TestShaderCorpus$' -update-spirv-corpus`.
+- Vulkan-only builds do not require the additional tools. Packaged games
+  load compiled bytecode without invoking a shader compiler. Rebuild with
+  D3D12 enabled if a game reports a missing `#dxil/` shader.
+
+## Verify both backends
+
+Build the editor and run these checks from the checkout root.
+The textured scene checks a window resize. The material test compiles and
+reloads a Studio program in memory, so it requires the shader tools.
+
+```powershell
+Push-Location src
+go build -tags="debug,editor,filedrop,rawsrc" -o ../ ./
+Pop-Location
+foreach ($backend in "d3d12", "vulkan") {
+    $env:KAIJU_RENDERER = $backend
+    .\kaijuengine.com.exe -integrationtest=textured-scene
+    .\kaijuengine.com.exe -integrationtest=material-runtime
+    .\kaijuengine.com.exe -integrationtest=font
+    Copy-Item integration_test_font.png "font-$backend.png"
+    .\kaijuengine.com.exe -integrationtest=ui-batch-overlap
+    Copy-Item integration_test_ui_batch_overlap.png "ui-batch-$backend.png"
+}
+Remove-Item Env:KAIJU_RENDERER
+```
+
+Compare `textured-d3d12.png` and `textured-vulkan.png` for upright lettering,
+matching silhouettes and distinct tints. Check the UI captures for glyph
+placement, panel order and clipping.
+
+From `src`, run the driver tests and end-to-end game builds on WARP.
+The game test exports a temporary managed SDK, saves the D3D12 preference
+and samples a Studio material in both debug and release builds with
+shader tools removed from the game's PATH.
+
+```powershell
+$env:KAIJU_TEST_D3D12 = "1"
+go test -count=1 ./rendering/dxil ./rendering/internal/d3d12
+go test -count=1 -run '^TestDesktopDXIL' ./editor/project
+go test -tags=editor -count=1 -run '^TestStudioProbeD3D12$' ./editor/automation
+Remove-Item Env:KAIJU_TEST_D3D12
+```
+
+To exercise the native DXR builds, skinned refits, compaction and
+dispatch readbacks on hardware, run the following from `src`.
+
+```powershell
+$env:KAIJU_TEST_DXR = "1"
+go test -count=1 -v -run '^TestDXR' ./rendering/internal/d3d12
+Remove-Item Env:KAIJU_TEST_DXR
+```
+
+## Compare frame times
+
+See the [Windows benchmark results](direct3d12_benchmark.md) for frame
+times, GPU measurements and capture comparisons across nine scenes.
+
+Build the debug editor as above. Run each scene in a fresh process from the
+checkout root. Use the same desktop, GPU and window size. This PowerShell
+example alternates the order and prints each run's mean, median and 95th
+percentile in milliseconds.
+
+```powershell
+$scenes = "instances", "materials", "ui", "lighting", "static", "uploads", "arch", "pan", "particles"
+$apis = "vulkan", "d3d12"
+$env:KAIJU_D3D12_WARP = "0"
+$env:KAIJU_BENCH_GPU = "0"
+$env:KAIJU_VULKAN_VALIDATION = "0"
+foreach ($round in 1..3) {
+    foreach ($scene in $scenes) {
+        foreach ($api in $apis) {
+            $env:KAIJU_RENDERER = $api
+            .\kaijuengine.com.exe "-integrationtest=bench-$scene"
+            if ($LASTEXITCODE -ne 0) { throw "$scene failed on $api" }
+        }
+    }
+    [array]::Reverse($apis)
+}
+Remove-Item Env:KAIJU_RENDERER, Env:KAIJU_D3D12_WARP, Env:KAIJU_BENCH_GPU, Env:KAIJU_VULKAN_VALIDATION
+```
+
+Run correctness tests with Vulkan validation enabled. The comparison above
+disables it to measure both drivers without validation overhead.
+The host runs uncapped with frame-indexed inputs. After 120 warmup frames
+each run measures 300 frames. Mean wall time includes the final GPU drain,
+while p50 and p95 describe intervals between host updates. Throughput counts
+rendered frames. The display can show fewer frames than the renderer submits.
+
+For a separate profiling run, set `KAIJU_BENCH_GPU=1` to collect 300 consecutive
+GPU timestamp samples. The span covers timed passes, excluding presentation
+and pre-frame uploads. Pass boundaries differ by backend and passes can
+overlap. Compare whole-frame wall time first. To inspect a result, set
+`KAIJU_BENCH_CAPTURE` to a unique output path without the PNG extension.
+Readback happens after measurement.
+
+## Coverage and differences
+
+The Windows backend consumes Kaiju's captured draws, reflected instance
+layouts, Material Studio programs and camera stack. The same GLSL and
+Studio graphs supply both backends. Keep new bindings in the shared
+reflection contract and test the compiled pipeline on both devices.
+
+The D3D12 path includes regular and skinned meshes, directional shadow
+cascades, clustered lights, sky probes, weighted transparency, particles,
+camera effects, temporal reconstruction, render targets, UI, editor picking
+and Material Studio value and coverage probes.
+
+The following differences matter when comparing performance and content.
+
+- Two frame slots own upload storage, descriptor heaps and command allocators.
+  A fence protects reuse and resource destruction. Screenshots read back a
+  retained GPU image on demand. Windowed DXGI presentation allows tearing
+  when supported. Set `KAIJU_D3D12_TEARING=0` to disable it. The compositor
+  may then limit throughput to the display refresh rate.
+- Eligible static instance cells use GPU culling and indirect draws.
+  Paged PBR and depth passes share immutable placement buffers and draw
+  compacted indices. Unsupported variants and over-budget fields use CPU
+  visibility selection.
+  Virtual geometry reuses unchanged CPU hierarchy selections and submits
+  indirect draws from a budgeted GPU page cache. The Vulkan depth-pyramid
+  and GPU hierarchy optimizations are unavailable. Reduced VFX uses the
+  full-size weighted transparency targets.
+  Static directional shadows reuse unchanged depth and update dirty
+  rectangles. Aligned grid shifts translate the retained depth through
+  a shared transfer buffer and redraw exposed strips.
+- Use vertex, fragment and supported compute stages. Geometry and
+  tessellation stages and cube shadow rendering are unsupported.
+  The D3D12 texture uploader accepts 2D images. Test custom shaders and
+  formats on the target backend before shipping.
+- This implementation targets Windows x64. Xbox platform integration and
+  console shader compilation are separate work.

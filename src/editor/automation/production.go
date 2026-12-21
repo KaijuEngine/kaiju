@@ -59,6 +59,13 @@ type productionReply struct {
 	PNG  []byte
 }
 
+func productionRenderer(device *rendering.GPUDevice) string {
+	if device.Backend() == rendering.BackendD3D12 {
+		return "D3D12"
+	}
+	return "Vulkan"
+}
+
 // The production renderer owns thread-affine native state. Keep it out of
 // the long-running MCP server, and send the private stage over stdin.
 func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Config, display *rendering.ViewportDisplay) (mcp.Result, error) {
@@ -468,7 +475,7 @@ func RunProductionWorker() error {
 	size := device.LogicalDevice.SwapChain.Extent
 	w, h := int(size.X()), int(size.Y())
 	if w != r.Width || h != r.Height || len(pixels) != 4*w*h {
-		return fmt.Errorf("unexpected Vulkan output %dx%d (%d bytes)", w, h, len(pixels))
+		return fmt.Errorf("unexpected %s output %dx%d (%d bytes)", device.Backend(), w, h, len(pixels))
 	}
 	var buf bytes.Buffer
 	if err = png.Encode(&buf, &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}); err != nil {
@@ -511,7 +518,7 @@ func RunProductionWorker() error {
 			return err
 		}
 	}
-	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", "Vulkan", w, h, count, renderdiag.Settings(r.Profile)
+	data["target"], data["renderer"], data["width"], data["height"], data["lights"], data["profile"] = "production", productionRenderer(device), w, h, count, renderdiag.Settings(r.Profile)
 	if r.Display != nil {
 		data["target"], data["display"] = "viewport", *r.Display
 	}

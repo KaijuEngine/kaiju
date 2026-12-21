@@ -2,7 +2,16 @@
 // in the same buffer, leaving the 24-bit custom index for cutout tests.
 layout(std430, set=0, binding=8) readonly buffer RayInstanceData { uint words[]; } hitData;
 layout(std430, set=0, binding=9) readonly buffer RayTexels { uint words[]; } hitTexels;
+#ifdef KAIJU_DXR
+// DXR indexes a shared mesh buffer in words. Its native vertex stream
+// places UVs and colors before normals (see d3d12.Vertex).
+layout(std430, binding=11) readonly buffer MeshWords { uint words[]; } meshWords;
+#define RayMeshData uint
+#define RAY_WORD(mesh,i) meshWords.words[(mesh)+(i)]
+#else
 layout(buffer_reference, std430, buffer_reference_align=4) readonly buffer RayMeshData { uint words[]; };
+#define RAY_WORD(mesh,i) mesh.words[i]
+#endif
 
 struct RayMaterial {
     vec3 albedo;
@@ -51,7 +60,7 @@ vec4 hitJointColumn(uint i) {
 }
 
 vec3 hitVec3(RayMeshData mesh, uint i) {
-    return uintBitsToFloat(uvec3(mesh.words[i],mesh.words[i+1u],mesh.words[i+2u]));
+    return uintBitsToFloat(uvec3(RAY_WORD(mesh,i),RAY_WORD(mesh,i+1u),RAY_WORD(mesh,i+2u)));
 }
 
 RayVertex hitVertex(RayMeshData mesh, uint vertex, uint record) {
@@ -59,15 +68,21 @@ RayVertex hitVertex(RayMeshData mesh, uint vertex, uint record) {
     uint i = vertex * 27u;
     RayVertex v;
     v.position = hitVec3(mesh, i);
+#ifdef KAIJU_DXR
+    v.normal = hitVec3(mesh, i+9u);
+    v.uv = uintBitsToFloat(uvec2(RAY_WORD(mesh,i+3u), RAY_WORD(mesh,i+4u)));
+    v.tint = hitVec3(mesh, i+5u);
+#else
     v.normal = hitVec3(mesh, i+3u);
-    v.uv = uintBitsToFloat(uvec2(mesh.words[i+10u], mesh.words[i+11u]));
+    v.uv = uintBitsToFloat(uvec2(RAY_WORD(mesh,i+10u), RAY_WORD(mesh,i+11u)));
     v.tint = hitVec3(mesh, i+12u);
+#endif
     uint joints = hitData.words[record+14u];
     if (joints != 0u) {
         mat4 skin = mat4(0.0);
         for (uint j = 0u; j < 4u; ++j) {
-            uint id = mesh.words[i+16u+j];
-            float w = uintBitsToFloat(mesh.words[i+20u+j]);
+            uint id = RAY_WORD(mesh,i+16u+j);
+            float w = uintBitsToFloat(RAY_WORD(mesh,i+20u+j));
             if (w == 0.0) continue;
             mat4 joint = mat4(1.0);
             if (id < joints) {
@@ -87,10 +102,14 @@ RayMaterial rayMaterial(uint instanceID, uint primitive, vec2 barycentrics,
     RayMaterial result = RayMaterial(vec3(0.5), vec3(0.0), -rayDirection, 1.0, 0.0, 1.0);
     uint rec = hitData.words[instanceID];
     if (rec == 0u || primitive >= hitData.words[rec+5u]) return result;
+#ifdef KAIJU_DXR
+    uint vertices = hitData.words[rec], indices = hitData.words[rec+2u];
+#else
     RayMeshData vertices = RayMeshData(uvec2(hitData.words[rec],hitData.words[rec+1u]));
     RayMeshData indices = RayMeshData(uvec2(hitData.words[rec+2u],hitData.words[rec+3u]));
+#endif
     uint i = primitive*3u;
-    uvec3 ids = uvec3(indices.words[i],indices.words[i+1u],indices.words[i+2u]);
+    uvec3 ids = uvec3(RAY_WORD(indices,i),RAY_WORD(indices,i+1u),RAY_WORD(indices,i+2u));
     if (any(greaterThanEqual(ids, uvec3(hitData.words[rec+4u])))) return result;
     RayVertex a = hitVertex(vertices, ids.x, rec);
     RayVertex b = hitVertex(vertices, ids.y, rec);

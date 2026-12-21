@@ -25,6 +25,11 @@ func init() {
 		if err != nil {
 			panic(err)
 		}
+		// Lighting saves invalidate Stage previews through the editor.
+		if err := ed.ContentPreviewer().Initialize(ed); err != nil {
+			ed.cleanup()
+			panic(err)
+		}
 		w := new(lighting_workspace.Workspace)
 		if err = w.Initialize(ed); err != nil {
 			panic(err)

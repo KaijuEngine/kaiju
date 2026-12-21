@@ -100,7 +100,7 @@ func paintPrimitive(img *image.RGBA, a, b, c nav.Vec2, width float32, col matrix
 		}
 		i := img.PixOffset(x, y)
 		for j := range 3 {
-			img.Pix[i+j] = uint8(matrix.Clamp(matrix.Float(img.Pix[i+j])*(1-col[3])+255*col[j]*col[3], 0, 255))
+			img.Pix[i+j] = uint8(matrix.Clamp(float32(img.Pix[i+j])*(1-col[3])+255*col[j]*col[3], 0, 255))
 		}
 	}
 	if width > 0 {

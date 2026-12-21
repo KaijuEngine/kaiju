@@ -1,6 +1,6 @@
 # Optional hardware ray tracing
 
-Kaiju uses Vulkan ray queries for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use a dedicated Vulkan ray tracing pipeline or compute ray queries. Games use raster lighting by default.
+Kaiju uses Vulkan ray queries or Direct3D 12 inline ray queries (DXR 1.1) for soft directional, point and spot shadows, contact shadows and ambient occlusion (AO). Reflections and diffuse global illumination (GI) can use a dedicated ray tracing pipeline on either backend or compute ray queries. Games use raster lighting by default.
 
 ## Enable in a game
 
@@ -32,7 +32,7 @@ An explicit view profile, including a disabled one, overrides game defaults. A l
 
 ### Short-range effects only
 
-Call `rendering.SetRayTracingDefaults` before the engine creates a window. A game package initializer works. By the time `Launch` runs the Vulkan device already exists.
+Call `rendering.SetRayTracingDefaults` before the engine creates a window. A game package initializer works. By the time `Launch` runs the graphics device already exists.
 
 ```go
 import "kaijuengine.com/rendering"
@@ -62,7 +62,7 @@ For a launch override set `KAIJU_RAY_TRACING` before starting the game.
 | `low`, `medium`, `high`, `advanced` | Request a production preset from the [quality table](lighting.md#rays) |
 | `reflections` or `gi` | Enable just the named effect with denoising, animated geometry and foliage |
 
-Other nonempty values disable ray tracing. Set `KAIJU_RAY_PIPELINE=0` to force compute queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
+Other nonempty values disable ray tracing. Set `KAIJU_RAY_PIPELINE=0` to force compute queries for comparison. By default a game that requests reflections or GI tries `VK_KHR_ray_tracing_pipeline` or DXR `DispatchRays` if supported. If device negotiation, shader setup or the dispatch limits rule it out, the same effects run with queries. The pipeline setting alone never enables ray tracing.
 
 ## Check the result
 
@@ -74,7 +74,9 @@ stats := device.RayTracingStats()
 
 `enabled` reports successful device negotiation. Read `stats` after rendering. It reports the latest recorded scene's instance count, unique bottom-level acceleration structures (BLAS), new BLAS builds, top-level builds or refits, allocated acceleration buffer bytes across all slots, output bytes and which effects were dispatched. `AnimatedInstances` and `BLASRefits` track deformation. `MaskedInstances` counts foliage placements. `MaskBytes` is the packed mask payload for one slot. `HistoryBytes` includes the raw visibility signal and both history buffers. These counters exclude driver-private allocations. Use `SetGPUTimingEnabled(true)` and `GPUTiming()` to inspect the completed `ray_build`, `ray_effects` and `ray_indirect` pass intervals. The indirect interval covers both secondary effects and their filter. `stats.DedicatedPipeline` reports actual use for this frame. `device.LogicalDevice.RayPipelineEnabled()` reports device capability after negotiation. `Materials` counts packed records, which can be shared across consecutive identical placements. `MaterialBytes` counts a slot's index table, records, joint palettes and texture atlas. `IndirectHistoryBytes` and `IndirectOutputBytes` track the separate HDR filter. The build interval includes synchronization and can be near zero on a cache hit.
 
-An opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
+On [Direct3D 12](direct3d12.md#hardware-ray-tracing), the adapter must support DXR Tier 1.1 and Shader Model 6.5. WARP and unsupported adapters retain raster lighting. Check the startup log for `Enabled DXR 1.1` and inspect the active frame statistics to confirm dispatch.
+
+On Vulkan, an opt-in launch negotiates Vulkan 1.2 on a compatible 64-bit system with buffer device addresses, KHR acceleration structures, deferred host operations and ray queries. Unsupported adapters retain raster lighting. A failed optional device creation retries with the normal extensions. Incompatible G-buffer layouts, shader failures and allocation errors leave raster lighting in place and log a warning. The renderer retries after swapchain recreation. A launch with the feature off keeps Vulkan 1.1, skips ray-query procedure lookup, uses the original mesh buffer flags and allocates no ray scene, acceleration buffers, output buffer, descriptor pool or compute pipeline.
 
 ### Diagnostic views
 
@@ -175,6 +177,7 @@ $env:KAIJU_RAY_TRACING = "medium"
 .\kaijuengine.com.exe -integrationtest=ray-local
 .\kaijuengine.com.exe -integrationtest=ray-foliage
 .\kaijuengine.com.exe -integrationtest=ray-motion
+.\kaijuengine.com.exe -integrationtest=ray-motion-animated
 foreach ($pipeline in "0", "1") {
     $env:KAIJU_RAY_PIPELINE = $pipeline
     $env:KAIJU_RAY_TRACING = "advanced"
@@ -192,7 +195,7 @@ $env:KAIJU_RAY_TRACING = "ao"
 .\kaijuengine.com.exe -integrationtest=ray-motion
 ```
 
-The profile test switches between raster, Advanced and Medium stages with platform-specific overrides. The indirect test moves red and green emissive cards behind the camera and checks the receiver before, during and after each hit. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The enabled tests require a supported adapter.
+The profile test switches between raster, Advanced and Medium stages with platform-specific overrides. The indirect test moves red and green emissive cards behind the camera and checks the receiver before, during and after each hit. The workspace test exercises the saved profile in the editor pane. The motion tests disable raster shadow casting, measure the stationary wall before and after rigid motion and check that a cutout lets light through. The animated test also checks the receiver after deforming a skinned caster. The enabled tests require a supported adapter.
 
 For [Jungle Ruins](jungle_ruins_gpu_profile.md), run the same executable with each mode and a distinct output directory. Compare disabled launches against a pre-change executable with `junglecheck`. Keep validation and image capture separate from timing runs.
 

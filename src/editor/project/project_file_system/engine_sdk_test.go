@@ -36,6 +36,7 @@ func TestManagedSDKRuntimeExport(t *testing.T) {
 		"platform/dynlib/pthread_linux.go", "platform/dynlib/threads_linux_arm64.s", "platform/dynlib/abi_darwin_amd64.s",
 		"platform/windowing/android.h", "platform/windowing/document_picker_ios.m",
 		"automation/session/api.lua", "file_templates/entity_data_file_template.go.txt",
+		"rendering/dxil/stock.dxilpack", "rendering/internal/d3d12/textured.vs.dxil", "rendering/internal/d3d12/textured.ps.dxil",
 	}
 	excluded := []string{"build/title.go", "build/generator.go", "main.ed.go", "main.ed.dbg.go", "main.test.go",
 		"__debug_bin", "__debug_bin4536", "__debug_bin.exe", "__debug_bin.exe1386670993", "engine/__debug_bin.EXE12",

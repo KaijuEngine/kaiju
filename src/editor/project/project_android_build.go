@@ -56,7 +56,7 @@ func (p *Project) BuildAndroid(reader content_archive.FileReader, ndkHome, javaH
 	if err != nil {
 		return err
 	}
-	if err := p.packageTo(reader, bindings, p.packagePath()); err != nil {
+	if err := p.packageTo(reader, bindings, p.packagePath(), false); err != nil {
 		return err
 	}
 	if err := p.copyAndroidProjectTemplate(); err != nil {

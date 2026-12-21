@@ -69,24 +69,7 @@ func (p *StagePicking) Update() {
 	req := *p.pending
 	p.pending = nil
 	defer p.disableRenderView()
-	tex, err := p.pickingTexture()
-	if err != nil {
-		p.fallback(req)
-		return
-	}
-	region, ok := p.requestRegion(req, tex.Width, tex.Height)
-	if !ok {
-		p.fallback(req)
-		return
-	}
-	if p.gpuDevice() == nil {
-		p.fallback(req)
-		return
-	}
-	var data []byte
-	p.view.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		data, err = device.TextureReadRegion(tex, region)
-	})
+	data, err := p.readPicking(req)
 	if err != nil {
 		slog.Warn("failed to read editor picking texture", "error", err)
 		p.fallback(req)
@@ -173,7 +156,9 @@ func (p *StagePicking) ensureGizmoRenderView(size matrix.Vec2) error {
 
 func (p *StagePicking) ensureNamedRenderView(name string, size matrix.Vec2) (*rendering.RenderTarget, *rendering.RenderView, error) {
 	host := p.view.host
-	if _, err := p.pickingTexture(); err != nil {
+	// Some backends allocate the ID attachment when the first view renders.
+	// Only require a readable texture at readback time.
+	if _, err := p.pickingPass(); err != nil {
 		return nil, nil, err
 	}
 	width, height := stageViewportTargetSize(size)
@@ -293,25 +278,14 @@ func (p *StagePicking) SamplePoint(point matrix.Vec2) (uint32, bool) {
 		p.gizmoRenderViewReady = true
 		return 0, false
 	}
-	tex, err := p.pickingTexture()
-	if err != nil {
-		return 0, false
-	}
-	region, ok := pickingPointReadRegion(point, viewportSize, tex.Width, tex.Height)
-	if !ok {
-		return 0, false
-	}
-	var data []byte
-	p.view.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		data, err = device.TextureReadRegion(tex, region)
-	})
+	data, err := p.readPicking(stagePickingRequest{kind: stagePickingRequestClick, point: point, viewportSize: viewportSize})
 	if err != nil {
 		return 0, false
 	}
 	return decodePickID(data), true
 }
 
-func (p *StagePicking) pickingTexture() (*rendering.Texture, error) {
+func (p *StagePicking) pickingPass() (*rendering.RenderPass, error) {
 	if p.material == nil {
 		if p.view == nil || p.view.host == nil {
 			return nil, errors.New("stage picking has no host")
@@ -326,11 +300,29 @@ func (p *StagePicking) pickingTexture() (*rendering.Texture, error) {
 	if pass == nil {
 		return nil, errors.New("editor picking material has no render pass")
 	}
-	tex := pass.Texture(0)
-	if tex == nil || !tex.IsValid() {
-		return nil, errors.New("editor picking texture is not ready")
+	return pass, nil
+}
+
+// Resolving the texture and dimensions must wait for the previous render,
+// including when a picking view has just been enabled or resized.
+func (p *StagePicking) readPicking(req stagePickingRequest) ([]byte, error) {
+	pass, err := p.pickingPass()
+	if err != nil {
+		return nil, err
 	}
-	return tex, nil
+	var data []byte
+	err = errors.New("editor picking texture is not ready")
+	p.view.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+		tex := pass.Texture(0)
+		if tex == nil || !tex.IsValid() {
+			return
+		}
+		region, ok := p.requestRegion(req, tex.Width, tex.Height)
+		if ok {
+			data, err = device.TextureReadRegion(tex, region)
+		}
+	})
+	return data, err
 }
 
 func (p *StagePicking) requestRegion(req stagePickingRequest, texWidth, texHeight int) (matrix.Vec4i, bool) {

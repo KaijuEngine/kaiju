@@ -268,5 +268,5 @@ func renderContactSheet(ctx context.Context, target string, a Args, count, pairs
 	if pairs > 0 {
 		comparison = "Normalized RGBA RMS against the corresponding baseline pose, including background"
 	}
-	return encodeSheet(ctx, sheet, Args{"target": target, "renderer": "Vulkan", "width": width, "height": height, "rows": rows, "columns": cols, "frames": frames, "comparison": comparison})
+	return encodeSheet(ctx, sheet, Args{"target": target, "renderer": frames[0]["renderer"], "width": width, "height": height, "rows": rows, "columns": cols, "frames": frames, "comparison": comparison})
 }

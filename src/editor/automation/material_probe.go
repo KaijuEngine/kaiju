@@ -22,7 +22,7 @@ import (
 var probeMethods = []method{
 	table("material.probe", session.Read, "kaiju.material.probe{x=192,y=192,width=384,height=384} measures the nearest surviving fragment, linear HDR and composed display pixel. Top-left coordinates. Optional origin='nodes/call/function/node', mesh, time, rig, exposure, preset, variation, revision or differences=true.", materialProbe),
 	table("material.trace", session.Read, "kaiju.material.trace{origin='nodes/baseColor'} returns optimized paths and source dependencies. Omit origin to list selectable paths.", materialTrace),
-	table("material.gpu_profile", session.Read, "kaiju.material.gpu_profile{frames=60,withoutLayer='layer.highlight'} measures 1..240 isolated Vulkan frames (default 30). Optional withoutLayer adds a second run bypassing that layer. comparison.change is bypassed minus original in ms. Optional mesh, width, height, rig, exposure, time, variation or preset.", materialProbe),
+	table("material.gpu_profile", session.Read, "kaiju.material.gpu_profile{frames=60,withoutLayer='layer.highlight'} measures 1..240 isolated GPU frames (default 30). Optional withoutLayer adds a second run bypassing that layer. comparison.change is bypassed minus original in ms. Optional mesh, width, height, rig, exposure, time, variation or preset.", materialProbe),
 	table("material.overdraw", session.Read, "kaiju.material.overdraw{} reports depth-disabled fragment coverage. Capture studio with overdraw=true for the heatmap.", materialProbe),
 }
 
@@ -328,7 +328,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 		return result, err
 	}
 	out := capture.Data.(Args)
-	result.Statistics = Args{"renderer": "Vulkan"}
+	result.Statistics = Args{"renderer": out["renderer"]}
 	if j.Frames == 0 || j.IncludeImage {
 		img, err := png.Decode(bytes.NewReader(capture.PNG))
 		if err != nil {
@@ -354,7 +354,7 @@ func RunStudioJob(ctx context.Context, root string, s ms.State, j StudioJob) (St
 			result.Profile.Comparison = &ms.LayerProfile{WithoutLayer: j.WithoutLayer,
 				Bypassed: bypassed.Profile, Change: result.Profile.ChangeTo(bypassed.Profile)}
 		}
-		result.Statistics["measurement"] = "Isolated Vulkan view in milliseconds. Passes overlap. Layer deltas are bypassed minus original, including all downstream effects."
+		result.Statistics["measurement"] = fmt.Sprintf("Isolated %v view in milliseconds. Passes overlap. Layer deltas are bypassed minus original, including all downstream effects.", out["renderer"])
 		err = materialDecode(result.Profile, &result.Statistics)
 		return result, err
 	}

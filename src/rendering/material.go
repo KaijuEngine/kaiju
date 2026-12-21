@@ -275,7 +275,16 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 		return c, fmt.Errorf("shader %q: %w", sd.Name, err)
 	}
 	lp := &device.LogicalDevice
-	if pass, ok := lp.renderPassCache[rp.Name]; !ok {
+	if lp.backend != nil {
+		if lp.renderPassCache[rp.Name] == nil {
+			lp.renderPassCache[rp.Name] = &RenderPass{construction: rp.Compile(device)}
+			if isEditorIDPass(rp.Name) {
+				extent := lp.SwapChain.Extent
+				lp.renderPassCache[rp.Name].textures = []Texture{{TextureId: TextureId{Width: int(extent[0]), Height: int(extent[1]), Format: gpu_types.FormatR32Uint}}}
+			}
+		}
+		c.renderPass = lp.renderPassCache[rp.Name]
+	} else if pass, ok := lp.renderPassCache[rp.Name]; !ok {
 		rpc := rp.Compile(device)
 		if p, err := rpc.ConstructRenderPass(device); err == nil {
 			lp.renderPassCache[rp.Name] = p

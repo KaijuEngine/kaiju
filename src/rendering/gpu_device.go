@@ -74,15 +74,36 @@ type viewUniforms struct {
 }
 
 func (g *GPUDevice) QueueCompute(buffer *ComputeShaderBuffer) {
-	if buffer.Shader.Type != ShaderTypeCompute {
+	if buffer == nil || buffer.Shader == nil || buffer.Shader.Type != ShaderTypeCompute {
 		slog.Error("QueueCompute called with non-compute shader")
 		return
 	}
+	if err := g.QueueComputeGroups(buffer, buffer.Shader.data.WorkGroups()); err != nil {
+		slog.Error("QueueCompute", "error", err)
+	}
+}
+
+// QueueComputeGroups sets the dispatch dimensions independently of the
+// shader's local workgroup size. QueueCompute keeps its historical default.
+func (g *GPUDevice) QueueComputeGroups(buffer *ComputeShaderBuffer, groups [3]uint32) error {
+	if buffer == nil || buffer.Shader == nil || buffer.Shader.Type != ShaderTypeCompute {
+		return fmt.Errorf("expected a compute shader buffer")
+	}
+	for _, n := range groups {
+		if n == 0 || n > 65535 {
+			return fmt.Errorf("invalid compute workgroup count %v", groups)
+		}
+	}
+	if g.LogicalDevice.backend != nil {
+		return g.Painter.frameCompute.enqueue(buffer, groups)
+	}
+	buffer.lastFrame = g.Painter.currentFrame
 	g.Painter.computeTasks = append(g.Painter.computeTasks, ComputeTask{
 		Shader:         buffer.Shader,
 		DescriptorSets: buffer.sets[:],
-		WorkGroups:     buffer.Shader.data.WorkGroups(),
+		WorkGroups:     groups,
 	})
+	return nil
 }
 
 func (g *GPUDevice) CreateSwapChain(window RenderingContainer, inst *GPUApplicationInstance) error {
@@ -141,6 +162,10 @@ func (g *GPUDevice) CopyBuffer(srcBuffer gpu_types.Buffer, dstBuffer gpu_types.B
 
 func (g *GPUDevice) Screenshot() ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.Screenshot").End()
+	if b := g.LogicalDevice.backend; b != nil {
+		pixels, _, _, err := b.ScreenshotRGBA()
+		return pixels, err
+	}
 	s := &g.LogicalDevice.SwapChain
 	if !s.IsValid() || len(s.Images) == 0 {
 		return nil, fmt.Errorf("cannot capture screenshot without a valid swap chain")
@@ -314,7 +339,9 @@ func (g *GPUDevice) DestroyRenderViewResources(view *RenderView) {
 		return
 	}
 	if state, ok := g.globalUniforms[view]; ok {
-		g.deferGlobalUniformBufferSetDestroy(state)
+		if g.LogicalDevice.backend == nil {
+			g.deferGlobalUniformBufferSetDestroy(state)
+		}
 		delete(g.globalUniforms, view)
 	}
 }
@@ -359,6 +386,12 @@ func (g *GPUDevice) ensureGlobalUniformsForView(view *RenderView) (*globalUnifor
 	}
 	if g.globalUniforms == nil {
 		g.globalUniforms = make(map[*RenderView]*globalUniformBufferSet)
+	}
+	if g.LogicalDevice.backend != nil {
+		state := new(globalUniformBufferSet)
+		state.mapped[0] = unsafe.Pointer(new(viewportShaderData))
+		g.globalUniforms[view] = state
+		return state, nil
 	}
 	state, err := g.createGlobalUniformBufferSet()
 	if err != nil {
@@ -406,6 +439,31 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 }
 
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		err := b.End()
+		if r := g.rays; r != nil {
+			if err != nil {
+				r.effects.resetHistory()
+				r.indirect.resetHistory()
+			} else {
+				r.effects.submitted()
+				r.indirect.submitted()
+			}
+		}
+		for _, state := range g.globalUniforms {
+			if t := state.temporal; t != nil {
+				t.recorded = t.recorded && err == nil
+				t.submitted()
+				t.recorded = false
+			}
+		}
+		if err != nil {
+			clear(g.passes.shadowCache[:])
+			slog.Error("Failed to present frame", "error", err)
+			return false
+		}
+		return true
+	}
 	defer tracing.NewRegion("Vulkan.SwapFrame").End()
 	if !g.LogicalDevice.SwapChain.IsValid() || len(g.Painter.writtenCommands) == 0 {
 		return false
@@ -414,6 +472,24 @@ func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationIns
 }
 
 func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
+	if b := g.LogicalDevice.backend; b != nil {
+		w, h := window.GetDrawableSize()
+		if w <= 0 || h <= 0 {
+			return false
+		}
+		g.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
+		if err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime); err != nil {
+			slog.Error("D3D12 view uniforms", "error", err)
+			return false
+		}
+		c := g.SwapChainClearColor()
+		g.executeFrameCompute()
+		if err := b.Begin(int(w), int(h), [4]float32{float32(c[0]), float32(c[1]), float32(c[2]), float32(c[3])}, g.timing.Load()); err != nil {
+			slog.Error("Failed to begin frame", "error", err)
+			return false
+		}
+		return true
+	}
 	defer tracing.NewRegion("Vulkan.ReadyFrame").End()
 	ld := &g.LogicalDevice
 	if !ld.SwapChain.IsValid() {
@@ -516,14 +592,25 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		if state.temporal == nil {
 			state.temporal = new(gpuTemporal)
 		}
-		state.temporal.prepare(g, view, &ubo)
+		if ld.backend == nil {
+			state.temporal.prepare(g, view, &ubo)
+		} else {
+			state.temporal.width, state.temporal.height = int(ubo.ScreenSize[0]), int(ubo.ScreenSize[1])
+			state.temporal.recorded = false
+			state.temporal.rigid.reset()
+			state.temporal.jitter(view, &ubo)
+		}
 		// Tell both camera resolves when fractional surface coverage can
 		// extend beyond the current G-buffer. Ordinary OIT also has alpha.
 		if state.temporal.active && (state.temporal.push.valid == 1 || state.temporal.upscaling()) && ubo.SceneSky[3] > 0 {
 			ubo.SceneSky[3] = 2
 		}
 	} else if state.temporal != nil {
-		g.releaseTemporal(state, true)
+		if ld.backend == nil {
+			g.releaseTemporal(state, true)
+		} else {
+			state.temporal = nil
+		}
 	}
 	// Two unused std140 components keep existing material layouts stable.
 	if profile.MemoryMiB == 0 && g.rays != nil && (g.rays.defaults.ContactShadows || g.rays.defaults.DirectionalShadows || g.rays.defaults.indirect()) {

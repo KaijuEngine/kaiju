@@ -238,7 +238,7 @@ func (s *ShaderCache) ReloadShaders(batch ...ShaderDataCompiled) error {
 			return err
 		}
 		for shader := range s.targets(data.Name) {
-			if (data.LayoutVersion != 0 && shader.RenderId.IsValid()) || shader.RenderId.computePipeline.IsValid() {
+			if shader.frameProgram != nil || (data.LayoutVersion != 0 && shader.RenderId.IsValid()) || shader.RenderId.computePipeline.IsValid() {
 				live = true
 			}
 		}

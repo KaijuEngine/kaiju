@@ -634,7 +634,7 @@ func (w *SettingsWorkspace) previewCrash(*document.Element) {
 
 func (w *SettingsWorkspace) reloadedUI() {
 	defer tracing.NewRegion("SettingsWorkspace.reloadedUI").End()
-	w.setupCrashReporting()
+	w.setupProjectSelectors()
 	w.tooltips.Bind(w.Doc, "propertyRow", "listRow", "shortcutRow", "actionRow")
 	w.reloadRequested = false
 	if w.collapsed == nil {

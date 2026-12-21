@@ -7,7 +7,11 @@
 layout(local_size_x=8, local_size_y=8) in;
 layout(binding=0) uniform sampler2D scene[4]; // HDR, world position + flags, world normal, motion
 layout(binding=1) uniform accelerationStructureEXT geometry;
+#ifdef KAIJU_DXR
+layout(rgba16f, binding=2) writeonly uniform image2D resolved;
+#else
 layout(std430, binding=2) writeonly buffer Resolved { uvec2 color[]; };
+#endif
 layout(std430, binding=3) buffer Signal { uint raw[]; };
 layout(std430, binding=4) readonly buffer History { uvec2 history[]; };
 layout(std430, binding=5) writeonly buffer Next { uvec2 nextHistory[]; };
@@ -217,5 +221,9 @@ void main() {
         float dim = dot(energy, signal.xy) + indirectShadow(normal.w, signal) * fade;
         hdr.rgb *= 1.0 - clamp(dim, 0.0, 1.0);
     }
+#ifdef KAIJU_DXR
+    imageStore(resolved, pixel, hdr);
+#else
     color[index] = uvec2(packHalf2x16(hdr.rg), packHalf2x16(hdr.ba));
+#endif
 }

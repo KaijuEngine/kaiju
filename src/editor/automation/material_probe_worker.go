@@ -204,7 +204,7 @@ func summarizeGPU(samples []rendering.GPUFrameTiming) ms.GPUProfile {
 	report.Frames = len(times)
 	report.Supported = len(times) > 0
 	if !report.Supported {
-		report.Reason = "No completed Vulkan timestamp samples on this device"
+		report.Reason = "No completed GPU timestamp samples on this device"
 		return report
 	}
 	median := func(t []float64) float64 {

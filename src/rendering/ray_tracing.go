@@ -88,6 +88,19 @@ func (app *GPUApplication) ConfigureRayTracing(c lighting.Config, platform strin
 	app.requestIndirect = preview || indirect
 }
 
+// Select the same startup reservations for both graphics backends. Keep
+// the driver probe lazy for games and stages that only request raster.
+func (g *GPUInstance) requestRays(app *GPUApplication, supported func() bool) {
+	settings := rayTracingSettings()
+	profiles := os.Getenv("KAIJU_RAY_TRACING") == ""
+	request := settings.active() || (app.RequestRayQueries && profiles)
+	g.requestRayQueries = request && supported()
+	g.rayRequested, g.rayForced = request, !profiles
+	wantsPipeline := g.requestRayQueries && (settings.indirect() || (profiles && app.requestIndirect))
+	g.pipelineBlocked = wantsPipeline && os.Getenv("KAIJU_RAY_PIPELINE") == "0"
+	g.requestRayPipeline = wantsPipeline && !g.pipelineBlocked
+}
+
 var rayDefaults atomic.Pointer[RayTracingSettings]
 
 // SetRayTracingDefaults applies to subsequently created devices. An explicit

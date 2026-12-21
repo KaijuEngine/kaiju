@@ -118,14 +118,10 @@ func (g *GPUDevice) forgetOrderedUI(view *RenderView) {
 // node's clip are drawn (see ui_visible.go). Reusing vertex buffers and
 // descriptors must not change A/B/A painter order where instances overlap.
 func (g *GPUDevice) renderOrderedUI(cmd vk.CommandBuffer, draws []ShaderDraw, materials []*Material, active []bool, view RenderViewFrame, mask RenderLayerMask, extent vk.Extent2D) {
-	pass := g.orderedUIPassFor(view.Key())
-	if !pass.current(draws, active, view.Key(), mask, extent) || !pass.refreshBounds() {
-		pass.rebuild(draws, active, view.Key(), mask, extent)
-	}
-	pass.show(g.uiNodes)
+	runs := g.planUI(draws, active, view.Key(), mask, extent.Width, extent.Height)
 	var bind uiBindState
-	for i := range pass.runs {
-		run := &pass.runs[i]
+	for i := range runs {
+		run := &runs[i]
 		if run.spanCount == 0 {
 			continue
 		}

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"kaijuengine.com/build"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	m "kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
@@ -80,6 +81,20 @@ func TestStudioProbeVulkan(t *testing.T) {
 	if os.Getenv("KAIJU_TEST_VULKAN") != "1" {
 		t.Skip("set KAIJU_TEST_VULKAN=1")
 	}
+	t.Setenv("KAIJU_RENDERER", rendering.BackendVulkan)
+	testStudioProbe(t, "Vulkan")
+}
+
+func TestStudioProbeD3D12(t *testing.T) {
+	if !build.Editor || os.Getenv("KAIJU_TEST_D3D12") != "1" {
+		t.Skip("set KAIJU_TEST_D3D12=1 and run with -tags=editor")
+	}
+	t.Setenv("KAIJU_RENDERER", rendering.BackendD3D12)
+	t.Setenv("KAIJU_D3D12_WARP", "1")
+	testStudioProbe(t, "D3D12")
+}
+
+func testStudioProbe(t *testing.T, renderer string) {
 	studioSDK(t)
 	root, _ := contentProject(t)
 	s, err := ms.FromPreset("toon-glass")
@@ -98,6 +113,9 @@ func TestStudioProbeVulkan(t *testing.T) {
 	r, err := RunStudioJob(t.Context(), root, s, job)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if r.Statistics["renderer"] != renderer {
+		t.Fatalf("expected %s, got %v", renderer, r.Statistics)
 	}
 	p := r.Probes[0]
 	if !p.Hit || p.HDR[0] != 3 || p.HDR[1] != -.125 || p.Value[2] != .625 || r.Probes[1].Hit || p.UV[0] < .45 || p.UV[0] > .55 {
@@ -120,6 +138,9 @@ func TestStudioProbeVulkan(t *testing.T) {
 	r, err = RunStudioJob(t.Context(), root, s, StudioJob{Frame: f, Frames: 5, IncludeImage: true})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if renderer == "D3D12" && !r.Profile.Supported {
+		t.Fatalf("missing WARP timestamps: %+v", r.Profile)
 	}
 	if r.Profile.Supported && (r.Profile.Frames < 1 || r.Profile.P95MS < r.Profile.MedianMS) {
 		t.Fatal(r.Profile)

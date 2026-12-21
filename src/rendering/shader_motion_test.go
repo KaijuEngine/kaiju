@@ -183,7 +183,7 @@ func TestShaderMotionSubmittedLights(t *testing.T) {
 }
 
 func TestMotionInPlaceTextureUpdates(t *testing.T) {
-	for _, kind := range []string{"rigid", "skinned", "programmable"} {
+	for _, kind := range []string{"rigid", "skinned", "programmable", "programmable-d3d12"} {
 		t.Run(kind, func(t *testing.T) {
 			g := rigidGroup()
 			switch kind {
@@ -191,7 +191,7 @@ func TestMotionInPlaceTextureUpdates(t *testing.T) {
 				g.AddInstance(newTestDrawInstance())
 			case "skinned":
 				g = skinnedMotionGroup(t, "pbr_skinned", 1)
-			case "programmable":
+			case "programmable", "programmable-d3d12":
 				g = shaderMotionGroup()
 				g.MaterialInstance.motionVariant.Shader.data.LayoutGroups[0].Layouts = []ShaderLayout{
 					{Binding: 1, Count: 1, Kind: spirv.CombinedImageSampler},
@@ -202,7 +202,11 @@ func TestMotionInPlaceTextureUpdates(t *testing.T) {
 			view := newRenderViewFrame(newRenderView(RenderViewOptions{TemporalAA: true}, 0))
 			g.CaptureDataForView(LightsForRender{}, view)
 			state := g.viewStateForView(view.Key())
-			state.imageInfos = make([]gpu_types.DescriptorImageInfo, 1)
+			if kind == "programmable-d3d12" {
+				g.MaterialInstance.Shader.frameProgram = &frameProgram{}
+			} else {
+				state.imageInfos = make([]gpu_types.DescriptorImageInfo, 1)
+			}
 			var m rigidMotionFrame
 			m.capture(&g, state, false)
 			m.submitted()
@@ -214,6 +218,9 @@ func TestMotionInPlaceTextureUpdates(t *testing.T) {
 			for range 2 { // Discard the first recording and retry.
 				m.reset()
 				m.capture(&g, state, true)
+				if kind == "programmable-d3d12" && (len(m.custom.batches) != 1 || len(m.custom.batches[0].textures) != 1 || m.custom.batches[0].textures[0] != texture) {
+					t.Fatal("D3D12 motion lost the surface texture")
+				}
 				if !(len(m.draws) == 1 && m.draws[0].fresh ||
 					len(m.skin.draws) == 1 && m.skin.draws[0].fresh ||
 					len(m.custom.draws) == 1 && len(m.custom.draws[0].previous.record) == 0) {

@@ -15,6 +15,7 @@ import (
 	"io"
 	"kaijuengine.com/rendering/lighting"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -38,8 +39,8 @@ import (
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
-	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -417,6 +418,13 @@ func (p *Project) compileTo(output, revision string, tags ...string) error {
 		slog.Info("compiling the project")
 	}
 	var ldflags []string
+	if p.Settings.useD3D12() {
+		// The Go linker silently ignores -X for an absent variable.
+		if _, err := p.fileSystem.ReadEngineFile("rendering/backend_selection.go"); err != nil {
+			return fmt.Errorf("D3D12 requires a runtime SDK with project renderer selection. Update the SDK or select Vulkan in Settings → Project → General: %w", err)
+		}
+		ldflags = append(ldflags, "-X", "kaijuengine.com/rendering.defaultBackend="+p.Settings.Renderer)
+	}
 	if !slices.Contains(tags, "debug") {
 		ldflags = append(ldflags, "-s", "-w")
 	}
@@ -470,10 +478,10 @@ func (p *Project) PackageDebug() error {
 }
 
 func (p *Project) Package(reader content_archive.FileReader) error {
-	return p.packageTo(reader, p.EntityData(), p.packagePath())
+	return p.packageTo(reader, p.EntityData(), p.packagePath(), p.buildDXIL())
 }
 
-func (p *Project) packageTo(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string) error {
+func (p *Project) packageTo(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, includeDXIL bool) error {
 	defer tracing.NewRegion("Project.Package").End()
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
@@ -483,6 +491,15 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		return err
 	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
+	if includeDXIL {
+		products, err := p.cookDXIL(allReferencedContent, materials.programs)
+		if err != nil {
+			return err
+		}
+		for _, key := range slices.Sorted(maps.Keys(products)) {
+			files = append(files, content_archive.SourceContent{Key: key, RawData: products[key]})
+		}
+	}
 	plans := map[string]*animation.Plan{}
 	loadClip := func(id string) (*animation.Plan, error) {
 		if plan := plans[id]; plan != nil {
@@ -656,6 +673,7 @@ func (p *Project) StartGame(path string, args ...string) (int, error) {
 	defer tracing.NewRegion("Project.startGame").End()
 	cmd := exec.Command(path, args...)
 	cmd.Dir = p.fileSystem.Name()
+	ConfigureGameRenderer(cmd)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return 0, fmt.Errorf("open game stderr: %w", err)

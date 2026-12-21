@@ -3,6 +3,7 @@ package rendering
 import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gpu_enums"
+	"unsafe"
 )
 
 // Visibility compaction can change an instance's index every frame. Match by
@@ -99,6 +100,14 @@ func (m *rigidMotionFrame) capture(group *DrawInstanceGroup, state *DrawInstance
 	// The motion pass only sees the current sampled images. A changed
 	// binding or an in-place upload invalidates just the affected surfaces.
 	key := rigidMotionKey{mesh: mesh, topology: mesh.topologyRevision, textures: NewDescriptorWriteSignature()}
+	if mat.Shader.frameProgram != nil {
+		for _, tex := range mat.Textures {
+			key.textures.AddPointer(unsafe.Pointer(tex))
+			if tex != nil {
+				key.textures.AddUint64(tex.contentRevision)
+			}
+		}
+	}
 	for i, image := range state.imageInfos {
 		key.textures.AddHandle(image.ImageView.GpuHandle)
 		key.textures.AddHandle(image.Sampler.GpuHandle)

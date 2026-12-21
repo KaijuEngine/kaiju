@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/build"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/rendering/dxil"
 	"kaijuengine.com/rendering/vulkan_const"
 )
 
@@ -34,6 +35,18 @@ type MaterialModule struct {
 
 type materialModules struct {
 	vertex, fragment []byte
+}
+
+func (s *Shader) loadStudioDXIL(vs, fs []byte) error {
+	v, err := dxil.Compile(vs, "Vertex")
+	if err != nil {
+		return fmt.Errorf("%s vertex: %w", s.data.Name, err)
+	}
+	f, err := dxil.CompileFragment(fs, vs)
+	if err != nil {
+		return fmt.Errorf("%s fragment: %w", s.data.Name, err)
+	}
+	return s.setFrameProgram(v, f)
 }
 
 // MaterialRecord builds the host layout before optimization. A depth variant

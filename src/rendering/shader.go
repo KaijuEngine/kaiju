@@ -24,6 +24,7 @@ const (
 )
 
 type Shader struct {
+	frameProgram *frameProgram
 	cleanup      runtime.Cleanup
 	RenderId     ShaderId
 	data         ShaderDataCompiled
@@ -254,6 +255,7 @@ func (s *Shader) Reload(shaderData ShaderDataCompiled) {
 }
 
 func (s *Shader) reload(shaderData ShaderDataCompiled) {
+	s.frameProgram = nil
 	s.RenderId = ShaderId{}
 	s.data = shaderData
 	s.Type = ShaderTypeGraphics

@@ -124,20 +124,28 @@ func viewportBenchmark(host *engine.Host) {
 				panic(fmt.Sprintf("viewport-benchmark invalid frame %d, expected %d combines, got %+v", i, r.views, s.Passes[:s.Count]))
 			}
 		}
-		// Each offscreen combine currently renders at the shared attachment
-		// size before the output blit scales it to the smaller target.
+		// Vulkan combines at the shared attachment size before blitting.
+		// D3D12 draws the combine directly into each output.
 		outW, outH := width, height
 		if r.views == 4 {
 			outW, outH = quad[0].Target().Size()
 		}
-		attachment := composite.RenderPass().SelectOutputAttachment(device)
-		if attachment == nil || attachment.Width != width || attachment.Height != height {
-			panic("viewport-benchmark combine extent changed during measurement")
+		combineW, combineH := outW, outH
+		if device.Backend() == rendering.BackendD3D12 {
+			if device.LogicalDevice.SwapChain.Extent != extent || (r.views == 4 && (outW != width/2 || outH != height/2)) {
+				panic("viewport-benchmark D3D12 output size changed during measurement")
+			}
+		} else {
+			attachment := composite.RenderPass().SelectOutputAttachment(device)
+			if attachment == nil || attachment.Width != width || attachment.Height != height {
+				panic("viewport-benchmark combine extent changed during measurement")
+			}
+			combineW, combineH = attachment.Width, attachment.Height
 		}
 		slices.Sort(sums[:])
 		p50, p95 := sums[samples/2-1], sums[samples*95/100-1]
 		fmt.Printf("viewport-benchmark views=%d output=%dx%d combinePerView=%dx%d grid=%t samples=%d GPU sum(combine) p50=%v p95=%v\n",
-			r.views, outW, outH, attachment.Width, attachment.Height, r.grid, samples, p50, p95)
+			r.views, outW, outH, combineW, combineH, r.grid, samples, p50, p95)
 		if r.grid {
 			fmt.Printf("viewport-benchmark views=%d grid on - off GPU sum(combine) delta p50=%v p95=%v\n", r.views, p50-off[0], p95-off[1])
 		} else {

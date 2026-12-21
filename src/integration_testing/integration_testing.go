@@ -27,6 +27,18 @@ func IntegrationTestGame(testName string) (*IntegrationGame, error) {
 	if test, ok := tests[testName]; ok {
 		g := &IntegrationGame{test: test, scaleWindow: testName == "display-scale" || testName == "font-scaled"}
 		g.rayPreview = testName == "lighting-workspace"
+		if testName == "bench-lighting" || testName == "bench-static" {
+			switch size := os.Getenv("KAIJU_BENCH_RESOLUTION"); size {
+			case "", "1280x720":
+				g.width, g.height = 1280, 720
+			case "1920x1080":
+				g.width, g.height = 1920, 1080
+			case "2560x1440":
+				g.width, g.height = 2560, 1440
+			default:
+				return nil, fmt.Errorf("unsupported KAIJU_BENCH_RESOLUTION %q", size)
+			}
+		}
 		if testName == "viewport-benchmark" {
 			switch size := os.Getenv("KAIJU_VIEWPORT_RESOLUTION"); size {
 			case "", "1920x1080":

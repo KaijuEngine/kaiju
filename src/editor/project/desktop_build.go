@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/codegen"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -104,7 +105,7 @@ func (p *Project) buildOutputs(reader content_archive.FileReader, bindings *[]co
 			if debug {
 				packaged <- p.packageDebugBuild(reader)
 			} else {
-				packaged <- p.packageTo(reader, *bindings, archive)
+				packaged <- p.packageTo(reader, *bindings, archive, p.buildDXIL())
 			}
 		}()
 	}
@@ -165,6 +166,16 @@ func (p *Project) packageDebugBuild(reader content_archive.FileReader) error {
 			}
 			break
 		}
+	}
+	if p.buildDXIL() {
+		if err := p.cacheDatabase.CheckConversions(); err != nil {
+			return err
+		}
+		products, err := p.cookDXIL(p.cacheDatabase.List(), nil)
+		if err != nil {
+			return err
+		}
+		return p.cacheDatabase.WriteDebugIndexWithProducts(&p.fileSystem, stages.EntryPointAssetKey, p.Settings.EntryPointStage, products)
 	}
 	return p.PackageDebug()
 }

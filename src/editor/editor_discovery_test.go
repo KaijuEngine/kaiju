@@ -43,11 +43,18 @@ func TestProjectDiscoveryCLI(t *testing.T) {
 	}
 	raw := call("inspect", "session")
 	project := raw["project"].(map[string]any)
+	if project["renderer"] != "vulkan" {
+		t.Fatal(project)
+	}
 	if project["root"] != root || project["name"] != "Bank" || project["editorVersion"] != .001 || raw["editorVersion"] != EditorVersion || raw["apiVersion"] != float64(1) || raw["stage"] == nil || raw["permissions"].(map[string]any)["save"] != false || raw["sdk"].(map[string]any)["version"] != "fixture-pin" {
 		t.Fatal(raw)
 	}
 	write("engine.json", `{"mode":"custom","path":"private-engine-path"}`)
+	write("database/project.json", `{"Name":"Bank","Renderer":"d3d12","ArchiveEncryptionKey":"private-archive-key"}`)
 	script := call("eval", "return kaiju.session()")["value"].(map[string]any)
+	if script["project"].(map[string]any)["renderer"] != "d3d12" {
+		t.Fatal(script)
+	}
 	if script["project"].(map[string]any)["root"] != nil || script["sdk"].(map[string]any)["mode"] != "custom" {
 		t.Fatal(script)
 	}

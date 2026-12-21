@@ -7,11 +7,13 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/registry/shader_data_registry"
 	"kaijuengine.com/rendering"
 )
 
 func init() {
 	tests["ray-motion"] = testRayMotion
+	tests["ray-motion-animated"] = testRayMotionAnimated
 	tests["ray-denoise-motion"] = testRayDenoiseMotion
 }
 
@@ -97,14 +99,96 @@ func testRayDenoiseMotion(host *engine.Host) {
 	})
 }
 
-// The camera sees only the wall down its center line. Both objects are
-// excluded from raster shadow maps. Moving the sphere must move its ray
-// shadow without rebuilding either mesh, and removal must retire its BLAS.
-func testRayMotion(host *engine.Host) {
+// With KAIJU_RAY_TRACING=medium or advanced, a moving vertex stream and
+// a skinned mesh cast separate shadows, each without moving its model.
+// Their bind position at the origin would leave the sampled wall lit.
+func testRayMotionAnimated(host *engine.Host) {
 	device := host.Window.GpuInstance.PrimaryDevice()
-	if !device.LogicalDevice.RayQueriesEnabled() {
-		panic("ray-motion requires KAIJU_RAY_TRACING=contact and a ray query device")
+	wall := rayShadowWall(host)
+	mat, err := host.MaterialCache().Material("pbr_skinned.material")
+	if err != nil {
+		panic(err)
 	}
+	vertices, indices := rendering.MeshQuadData()
+	for i := range vertices {
+		vertices[i].Position.ScaleAssign(.32)
+		vertices[i].JointIds = matrix.Vec4i{0, 1}
+		vertices[i].JointWeights = matrix.Vec4{.75, .25}
+	}
+	skin := shader_data_registry.Create("pbr_skinned").(*shader_data_registry.ShaderDataPbrSkinned)
+	skin.VertColors, skin.MeRoEmAo = matrix.ColorWhite(), matrix.Vec4{0, 1, 0, 1}
+	bones := engine.NewEntity(host.WorkGroup())
+	cache := host.MeshCache()
+	host.Drawings.AddDrawing(rendering.Drawing{
+		Mesh: cache.Mesh("ray-skinned", vertices, indices), Material: mat.CreateInstance(wall.Material.Textures),
+		ShaderData: skin, Transform: &bones.Transform, ViewCuller: &host.Cameras.Primary, SkipShadows: true,
+	})
+	const key = "ray-deformed"
+	card, _ := newPBRTestSphereDrawing(host)
+	deformed := make([]rendering.Vertex, len(vertices))
+	copy(deformed, vertices)
+	card.Mesh = cache.DynamicMesh(key, deformed, indices)
+	card.SkipShadows = true
+	host.Drawings.AddDrawing(card)
+	move := func(x matrix.Float) {
+		palette := [2]matrix.Mat4{matrix.Mat4Identity(), matrix.Mat4Identity()}
+		palette[0].Translate(matrix.Vec3{x, .16, .5})
+		palette[1].Translate(matrix.Vec3{x, .96, .5})
+		if !skin.SetSkinPalette(palette[:]) {
+			panic("skin palette update failed")
+		}
+		for i := range deformed {
+			deformed[i].Position = vertices[i].Position.Add(matrix.Vec3{x, -.36, .5})
+		}
+		cache.UpdateMeshVertices(key, deformed)
+	}
+	frame := 0
+	update := host.Updater.AddUpdate(func(float64) {
+		frame++
+		move(-.5 + matrix.Float(frame)*.0002)
+	})
+	check := func(refits int) {
+		if err := host.WaitForRenderThread(); err != nil {
+			panic(err)
+		}
+		s := device.RayTracingStats()
+		if !s.Dispatched || !s.DirectionalShadows || s.Instances != 3 || s.AnimatedInstances != 2 ||
+			s.BLASCount != 3 || s.BLASBuilds != 0 || s.BLASRefits != refits || (s.TLASBuilds == 1) != (refits > 0) {
+			panic(fmt.Sprintf("expected %d animated refits, got %+v", refits, s))
+		}
+	}
+	host.RunAfterFrames(40, func() {
+		check(2)
+		before, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		host.Updater.RemoveUpdate(&update)
+		move(-1)
+		host.RunAfterFrames(40, func() {
+			check(0)
+			after, err := captureScreenshotImage(host)
+			if err != nil {
+				panic(err)
+			}
+			x, h := before.Rect.Dx()/2, before.Rect.Dy()
+			var changes [2]int
+			for y := 0; y < h; y++ {
+				if int(after.RGBAAt(x, y).R)-int(before.RGBAAt(x, y).R) > 10 {
+					changes[y*2/h]++
+				}
+			}
+			if min(changes[0], changes[1]) < max(1, h/20) {
+				panic(fmt.Sprintf("expected both animated ray shadows to clear, got %v", changes))
+			}
+			fmt.Printf("Ray dynamic and skinned meshes refit and settled, shadow pixels cleared %v\n", changes)
+			os.Exit(0)
+		})
+	})
+}
+
+func rayShadowWall(host *engine.Host) rendering.Drawing {
+	device := host.Window.GpuInstance.PrimaryDevice()
 	cam := host.PrimaryCamera().(*cameras.StandardCamera)
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 0, 1.6}, matrix.Vec3Zero())
 	cam.SetFOV(60)
@@ -123,6 +207,18 @@ func testRayMotion(host *engine.Host) {
 	data.VertColors = matrix.ColorWhite()
 	data.MeRoEmAo = matrix.Vec4{0, 1, 0, 1}
 	host.Drawings.AddDrawing(wall)
+	return wall
+}
+
+// The camera sees only the wall down its center line. Both objects are
+// excluded from raster shadow maps. Moving the sphere must move its ray
+// shadow without rebuilding either mesh, and removal must retire its BLAS.
+func testRayMotion(host *engine.Host) {
+	device := host.Window.GpuInstance.PrimaryDevice()
+	if !device.LogicalDevice.RayQueriesEnabled() {
+		panic("ray-motion requires KAIJU_RAY_TRACING=contact and a ray query device")
+	}
+	rayShadowWall(host)
 	caster, _ := newPBRTestSphereDrawing(host)
 	caster.SkipShadows = true
 	caster.Transform.SetScale(matrix.Vec3{.1, .1, .1})

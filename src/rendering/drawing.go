@@ -560,7 +560,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	d.releaseRetiredShadows(device)
-	if len(d.renderPassGroups) == 0 {
+	if len(d.renderPassGroups) == 0 && device.LogicalDevice.backend == nil {
 		return
 	}
 	device.uiNodes = d.uiNodes.captured
@@ -568,6 +568,12 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	scratch.views = appendDrawViews(scratch.views[:0], views)
 	views = scratch.views
 	defer clear(views)
+	if backend := device.LogicalDevice.backend; backend != nil {
+		if err := backend.render(d, device, views); err != nil {
+			slog.Error("Rendering D3D12 views", "error", err)
+		}
+		return
+	}
 	shadows := scratch.shadows[:]
 	// The scene key is shared across normal views. An isolated preview
 	// can also need the shadow pass when the scene has no caster.

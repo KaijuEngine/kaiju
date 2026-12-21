@@ -25,6 +25,7 @@ type gpuTemporal struct {
 	set                            vk.DescriptorSet
 	images                         [5]vk.DescriptorImageInfo
 	reveal                         *Texture
+	backendReveal                  bool
 	hadReveal                      bool
 	glass                          transparentMotion
 	rigid                          rigidMotionFrame
@@ -188,6 +189,7 @@ func (t *gpuTemporal) prepare(g *GPUDevice, v RenderViewFrame, u *GlobalShaderDa
 
 func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.reveal = nil
+	t.backendReveal = false
 	t.glass.reset()
 	// Keep the allocations, but skip both the projection offset and the
 	// temporal dispatch. No sample from before the pause can be reused.
@@ -236,7 +238,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 }
 
 func (t *gpuTemporal) submitted() {
-	t.hadReveal = t.recorded && t.reveal != nil
+	t.hadReveal = t.recorded && (t.reveal != nil || t.backendReveal)
 	t.glass.previous = t.glass.current
 	t.rigid.submitted()
 	t.ready = t.recorded
@@ -252,7 +254,7 @@ func (t *gpuTemporal) stationary() bool {
 	if !t.active || t.push.valid != 2 || t.motion.texture != nil || t.upscaling() {
 		return false
 	}
-	if t.reveal == nil {
+	if t.reveal == nil && !t.backendReveal {
 		return !t.hadReveal
 	}
 	return t.hadReveal && t.glass.still()

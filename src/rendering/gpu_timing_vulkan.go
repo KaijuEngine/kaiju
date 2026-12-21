@@ -103,7 +103,7 @@ type gpuQuerySlot struct {
 // until their fences retire, so don't reuse that storage before then.
 func (g *GPUDevice) CaptureGPUTimings(dst []GPUFrameTiming) {
 	clear(dst)
-	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != nil) {
+	if t := g.timing.Load(); t != nil && (!t.tried || t.pool != nil || g.LogicalDevice.backend != nil && t.period > 0) {
 		t.jungle.endCapture()
 		t.capture = dst
 	}
@@ -123,7 +123,7 @@ func (t *gpuTimer) submitted() {
 }
 
 // SetGPUTimingEnabled requests timestamp collection from the next frame.
-// This can be called from the update thread. Vulkan objects stay render-owned.
+// This can be called from the update thread. Query resources stay render-owned.
 func (g *GPUDevice) SetGPUTimingEnabled(enabled bool) {
 	if !enabled && g.timing.Load() == nil {
 		return

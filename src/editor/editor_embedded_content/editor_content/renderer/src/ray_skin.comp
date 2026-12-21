@@ -1,9 +1,18 @@
 #version 460
+#ifndef KAIJU_DXR
 #extension GL_EXT_buffer_reference_uvec2 : require
+#endif
 
 // Reuse the ray build's private copy of the raster vertex stream. The
 // original stream is shared by every character and remains in bind pose.
 layout(local_size_x = 64) in;
+#ifdef KAIJU_DXR
+// DXR reads the original mesh and writes just the positions to scratch.
+layout(std430, binding = 0) readonly buffer Vertices { uint words[]; } data;
+layout(std430, binding = 1) readonly buffer Palette { mat4 joints[]; } palette;
+layout(std430, binding = 2) writeonly buffer Positions { uint words[]; } positions;
+layout(push_constant) uniform Skin {
+#else
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Vertices {
 	uint words[];
 };
@@ -13,6 +22,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Pa
 layout(push_constant) uniform Skin {
 	uvec2 vertexAddress;
 	uvec2 paletteAddress;
+#endif
 	uint count;
 	uint stride;
 	uint ids;
@@ -22,8 +32,10 @@ layout(push_constant) uniform Skin {
 void main() {
 	uint i = gl_GlobalInvocationID.x;
 	if (i >= pc.count) return;
+#ifndef KAIJU_DXR
 	Vertices data = Vertices(pc.vertexAddress);
 	Palette palette = Palette(pc.paletteAddress);
+#endif
 	uint base = i * pc.stride;
 	vec4 pos = vec4(uintBitsToFloat(data.words[base]), uintBitsToFloat(data.words[base+1]),
 		uintBitsToFloat(data.words[base+2]), 1.0);
@@ -37,7 +49,13 @@ void main() {
 		skin += weight * joint;
 	}
 	vec3 world = (skin * pos).xyz;
+#ifdef KAIJU_DXR
+	positions.words[i * 3] = floatBitsToUint(world.x);
+	positions.words[i * 3 + 1] = floatBitsToUint(world.y);
+	positions.words[i * 3 + 2] = floatBitsToUint(world.z);
+#else
 	data.words[base] = floatBitsToUint(world.x);
 	data.words[base + 1] = floatBitsToUint(world.y);
 	data.words[base + 2] = floatBitsToUint(world.z);
+#endif
 }

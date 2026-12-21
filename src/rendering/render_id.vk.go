@@ -55,6 +55,7 @@ type ShaderId struct {
 func (s ShaderId) IsValid() bool { return s.graphicsPipeline.IsValid() }
 
 type TextureId struct {
+	native     backendResource
 	Image      gpu_types.Image
 	Memory     gpu_types.DeviceMemory
 	View       gpu_types.ImageView
@@ -69,9 +70,10 @@ type TextureId struct {
 	LayerCount int
 }
 
-func (t TextureId) IsValid() bool { return t.Image.IsValid() }
+func (t TextureId) IsValid() bool { return t.native != nil || t.Image.IsValid() }
 
 type MeshId struct {
+	native             backendResource
 	shadow             shadowLayout
 	vertexCount        uint32
 	indexCount         uint32
@@ -82,7 +84,7 @@ type MeshId struct {
 }
 
 func (m MeshId) IsValid() bool {
-	return m.vertexBuffer.IsValid() && m.indexBuffer.IsValid()
+	return m.native != nil || m.vertexBuffer.IsValid() && m.indexBuffer.IsValid()
 }
 
 func (m MeshId) VertexCount() uint32 { return m.vertexCount }

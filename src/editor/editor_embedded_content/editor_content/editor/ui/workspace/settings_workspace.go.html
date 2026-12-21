@@ -16,7 +16,7 @@
 					{{if eq .Kind "checkbox"}}
 					<input id="{{.Path}}" type="checkbox" data-page="{{$.ID}}" data-path="{{.Path}}" {{if .Value}}checked{{end}} onchange="valueChanged" onfocus="fieldHelp" />
 					<label class="state" for="{{.Path}}" id="{{.Path}}State">{{if .Value}}On{{else}}Off{{end}}</label>
-					{{else if eq .Kind "destination"}}
+					{{else if eq .Kind "select"}}
 					<select id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>
 					{{else if eq .Kind "stage"}}
 					<select class="stagePicker" id="{{.Path}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp"></select>

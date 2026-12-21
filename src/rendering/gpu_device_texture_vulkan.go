@@ -65,18 +65,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
 	height := max(data.Height, texture.Height)
-	if g.rays != nil && g.rays.advanced {
-		texture.rayImage = nil
-		if data.InternalFormat == textures.TextureInputTypeRgba8 {
-			texture.rayImage = newRayImage(width, height, data.Mem)
-		}
-	}
-	if g.rays != nil && g.rays.foliage {
-		texture.rayMask = nil
-		if data.InternalFormat == textures.TextureInputTypeRgba8 {
-			texture.rayMask = rayAlphaMask(width, height, data.Mem)
-		}
-	}
+	g.captureRayTexture(texture, data, width, height)
 	format := gpu_types.FormatR8g8b8a8Srgb
 	baked := data.InputType == textures.FileFormatKTX
 	switch data.InternalFormat {
@@ -570,15 +559,7 @@ func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSiz
 	return data, nil
 }
 
-func (g *GPUDevice) textureReadPixelImpl(texture *Texture, x, y int) matrix.Color {
-	defer tracing.NewRegion("GPUDevice.textureReadPixelImpl").End()
-	if texture == nil || x < 0 || y < 0 || x >= texture.Width || y >= texture.Height {
-		return matrix.Color{}
-	}
-	raw, err := g.textureReadRegionImpl(&texture.TextureId, matrix.Vec4i{int32(x), int32(y), 1, 1})
-	if err != nil {
-		return matrix.Color{}
-	}
+func texturePixelColor(texture *Texture, raw []byte) matrix.Color {
 	for _, f := range bakedGPUFormats {
 		if texture.Format == f.gpu {
 			p := textures.BakedPixel(f.name, raw)

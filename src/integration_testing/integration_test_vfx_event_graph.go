@@ -13,11 +13,14 @@ import (
 	"kaijuengine.com/vfx"
 )
 
-func init() { tests["vfx-event-graph"] = vfxEventGraph }
+func init() {
+	tests["vfx-event-graph"] = vfxEventGraph
+	tests["vfx-event-graph-output"] = vfxEventGraphOutput
+}
 
 // The two branches of a moving ring rejoin in a secondary layer. Hide
 // all ancestors after timing to verify the leaf can render by itself.
-func vfxEventGraph(host *engine.Host) {
+func setupVFXEventGraph(host *engine.Host) (*vfx.Plan, *effects.Playback) {
 	source, err := os.ReadFile("docs/examples/vfx/echo-crown.vfx")
 	if err != nil {
 		panic(err)
@@ -41,6 +44,60 @@ func vfxEventGraph(host *engine.Host) {
 	cam := host.PrimaryCamera()
 	cam.SetFOV(53)
 	cam.SetPositionAndLookAt(matrix.Vec3{0, 1.6, 3.7}, matrix.Vec3Zero())
+	return plan, fx
+}
+
+// Verify the graph independently of the steady-state allocation benchmark.
+// With the root and both branches hidden, the joined leaf must still emit.
+func vfxEventGraphOutput(host *engine.Host) {
+	plan, fx := setupVFXEventGraph(host)
+	for layer := range plan.Layers() - 1 {
+		fx.SetLayerVisible(layer, false)
+	}
+	frame := 0
+	host.AddAnimationUpdate(func(float64) {
+		fx.Step(vfx.Tick, matrix.Vec3Zero())
+		frame++
+		if frame != 150 {
+			return
+		}
+		total := 0
+		for layer := range plan.Layers() {
+			n, drops := fx.LayerStats(layer)
+			if n == 0 || drops > 0 {
+				panic(fmt.Sprintf("layer %d live %d dropped %d", layer, n, drops))
+			}
+			total += n
+		}
+		if total != plan.Capacity() {
+			panic(fmt.Sprintf("expected %d live, got %d", plan.Capacity(), total))
+		}
+		hot := checkEventDescendants(host)
+		fmt.Printf("GPU event graph %d live, isolated leaf %d lit pixels\n", total, hot)
+		fx.Close()
+		os.Exit(0)
+	})
+}
+
+func checkEventDescendants(host *engine.Host) int {
+	img, err := captureScreenshotImage(host)
+	if err != nil {
+		panic(err)
+	}
+	hot := 0
+	for j := 0; j < len(img.Pix); j += 4 {
+		if img.Pix[j] > 100 {
+			hot++
+		}
+	}
+	if hot < 1000 {
+		panic("missing isolated GPU event descendants")
+	}
+	return hot
+}
+
+func vfxEventGraph(host *engine.Host) {
+	plan, fx := setupVFXEventGraph(host)
 	var before, after runtime.MemStats
 	var start time.Time
 	const frames = 240
@@ -80,19 +137,7 @@ func vfxEventGraph(host *engine.Host) {
 				fx.SetLayerVisible(layer, false)
 			}
 		case frames + 120:
-			img, err := captureScreenshotImage(host)
-			if err != nil {
-				panic(err)
-			}
-			hot := 0
-			for j := 0; j < len(img.Pix); j += 4 {
-				if img.Pix[j] > 100 {
-					hot++
-				}
-			}
-			if hot < 1000 {
-				panic("missing isolated GPU event descendants")
-			}
+			checkEventDescendants(host)
 			fx.Close()
 			os.Exit(0)
 		}

@@ -191,7 +191,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	if err = png.Encode(&buf, &image.RGBA{Pix: pixels, Stride: 4 * w, Rect: image.Rect(0, 0, w, h)}); err != nil {
 		return err
 	}
-	data := Args{"target": "ui", "renderer": "Vulkan", "width": w, "height": h, "viewportWidth": s.Width, "viewportHeight": s.Height, "dpr": s.DPR, "time": s.Seconds, "readinessFrames": frames, "metrics": metrics}
+	data := Args{"target": "ui", "renderer": productionRenderer(host.Window.GpuInstance.PrimaryDevice()), "width": w, "height": h, "viewportWidth": s.Width, "viewportHeight": s.Height, "dpr": s.DPR, "time": s.Seconds, "readinessFrames": frames, "metrics": metrics}
 	data["diagnostics"] = problems()
 	if s.Backdrop != "" {
 		data["backdrop"] = s.Backdrop

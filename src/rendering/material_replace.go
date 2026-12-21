@@ -51,7 +51,7 @@ func (m *MaterialCache) replaceProgram(device *GPUDevice, old *Material, data Ma
 	next.Id = old.Id
 	for _, tex := range next.Textures {
 		tex.DelayedCreate(device)
-		if !textureDescriptorReady(tex) {
+		if tex.native == nil && !textureDescriptorReady(tex) {
 			return fmt.Errorf("material %q: replacement texture %q failed to upload", old.Id, tex.Key)
 		}
 	}

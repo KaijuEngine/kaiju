@@ -77,6 +77,8 @@ func testCameraStudio(host *engine.Host) {
 	must(os.MkdirAll(dir, 0755))
 	db := host.AssetDatabase().(*editor_embedded_content.EditorContent)
 	db.Pfs = ed.ProjectFileSystem()
+	// Saving the camera stack also invalidates Stage lighting previews.
+	must(ed.ContentPreviewer().Initialize(ed))
 	ed.Events().OnContentAdded.Add(func([]string) { db.SetProjectContentIndex(ed.Cache().List()) })
 	m, l := &ed.materials, &ed.lights
 	must(m.Initialize(ed))

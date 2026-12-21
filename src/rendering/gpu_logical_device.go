@@ -17,6 +17,7 @@ import (
 
 type GPULogicalDevice struct {
 	gpu_types.GpuHandle
+	backend            frameBackend
 	pipelineStatistics bool
 	rayNegotiation     rayNegotiation
 	rayLimits          *rayQueryLimits
@@ -53,6 +54,12 @@ func (g *GPULogicalDevice) Setup(inst *GPUApplicationInstance, physicalDevice *G
 }
 
 func (g *GPULogicalDevice) WaitIdle() {
+	if g.backend != nil {
+		if err := g.backend.WaitIdle(); err != nil {
+			slog.Error("Failed to wait for GPU", "error", err)
+		}
+		return
+	}
 	defer tracing.NewRegion("GPULogicalDevice.WaitIdle").End()
 	g.waitIdleImpl()
 }
@@ -83,6 +90,13 @@ func (g *GPULogicalDevice) CreateImageView(id *TextureId, aspectFlags gpu_types.
 }
 
 func (g *GPULogicalDevice) FreeTexture(texId *TextureId) {
+	if g.backend != nil {
+		if texId.native != nil {
+			texId.native.Close()
+		}
+		*texId = TextureId{}
+		return
+	}
 	defer tracing.NewRegion("GPULogicalDevice.FreeTexture").End()
 	g.WaitIdle()
 	g.freeTextureImpl(texId)

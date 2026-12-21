@@ -2,7 +2,11 @@
 // generation shader. Secondary visibility uses inline queries in both.
 layout(binding=0) uniform sampler2D scene[4];
 layout(binding=1) uniform accelerationStructureEXT geometry;
+#ifdef KAIJU_DXR
+layout(rgba16f, binding=2) writeonly uniform image2D resolved;
+#else
 layout(std430, binding=2) writeonly buffer Resolved { uvec2 color[]; };
+#endif
 layout(std430, binding=3) buffer Signal { uint raw[]; };
 layout(std430, binding=4) readonly buffer History { uvec2 history[]; };
 layout(std430, binding=5) writeonly buffer Next { uvec2 nextHistory[]; };
@@ -85,7 +89,14 @@ vec3 shadeHit(RayMaterial m, vec3 pos, vec3 V) {
     return clamp(outgoing,vec3(0.0),vec3(64.0));
 }
 
+#ifdef KAIJU_DXR
+#include "ray_indirect_payload.glsl"
+// The DXR library replaces this function with TraceRay. Its closest
+// hit and any hit entry points call the same material and mask helpers.
+IndirectHit queryIndirect(vec3 origin, vec3 direction, float limit) {
+#else
 vec3 incident(vec3 origin, vec3 direction, float limit) {
+#endif
 #ifdef KAIJU_TRACE_RAYS
     traceRayEXT(geometry,gl_RayFlagsNoneEXT,0xff,0,0,0,origin,0.001,direction,limit,0);
     float d = payload.distanceToHit;
@@ -101,11 +112,29 @@ vec3 incident(vec3 origin, vec3 direction, float limit) {
                          rayQueryGetIntersectionBarycentricsEXT(q,false)))
             rayQueryConfirmIntersectionEXT(q);
     }
-    if (rayQueryGetIntersectionTypeEXT(q,true) == gl_RayQueryCommittedIntersectionNoneEXT) return vec3(0);
+    if (rayQueryGetIntersectionTypeEXT(q,true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+#ifdef KAIJU_DXR
+        IndirectHit miss;
+        miss.distanceToHit = -1.0;
+        return miss;
+#else
+        return vec3(0);
+#endif
+    }
     float d = rayQueryGetIntersectionTEXT(q,true);
     RayMaterial m = rayMaterial(rayQueryGetIntersectionInstanceIdEXT(q,true),
         rayQueryGetIntersectionPrimitiveIndexEXT(q,true),rayQueryGetIntersectionBarycentricsEXT(q,true),
         rayQueryGetIntersectionWorldToObjectEXT(q,true),direction);
+#endif
+#ifdef KAIJU_DXR
+    return IndirectHit(m,d);
+}
+
+vec3 incident(vec3 origin, vec3 direction, float limit) {
+    IndirectHit hit = queryIndirect(origin,direction,limit);
+    float d = hit.distanceToHit;
+    if (d <= 0.0) return vec3(0);
+    RayMaterial m = hit.surface;
 #endif
     return shadeHit(m,origin+direction*d,-direction) * (1.0-smoothstep(0.8*limit,limit,d));
 }
@@ -227,5 +256,9 @@ void main() {
     // lit base only for the isolated reflection or GI view.
     if (tuning.w != 0.0) hdr.rgb=vec3(0);
     hdr.rgb=min(hdr.rgb + value*(1.0-smoothstep(0.9*camera.w,camera.w,d)),vec3(65504.0));
+#ifdef KAIJU_DXR
+    imageStore(resolved, pixel, hdr);
+#else
     color[index]=uvec2(packHalf2x16(hdr.rg),packHalf2x16(hdr.ba));
+#endif
 }
