@@ -168,6 +168,7 @@ const (
 	vkCreateAndroidSurfaceKHR
 	vkCreateMacOSSurfaceMVK
 	vkCreateIOSSurfaceMVK
+	vkCreateMetalSurfaceEXT
 	vkActivateMoltenVKLicenseMVK
 	vkActivateMoltenVKLicensesMVK
 	vkGetMoltenVKDeviceConfigurationMVK
@@ -372,6 +373,7 @@ var commands = [commandCount]struct {
 	vkCreateAndroidSurfaceKHR:                        {"vkCreateAndroidSurfaceKHR", optional},
 	vkCreateMacOSSurfaceMVK:                          {"vkCreateMacOSSurfaceMVK", optional},
 	vkCreateIOSSurfaceMVK:                            {"vkCreateIOSSurfaceMVK", optional},
+	vkCreateMetalSurfaceEXT:                          {"vkCreateMetalSurfaceEXT", optional},
 	vkActivateMoltenVKLicenseMVK:                     {"vkActivateMoltenVKLicenseMVK", optional},
 	vkActivateMoltenVKLicensesMVK:                    {"vkActivateMoltenVKLicensesMVK", optional},
 	vkGetMoltenVKDeviceConfigurationMVK:              {"vkGetMoltenVKDeviceConfigurationMVK", optional},

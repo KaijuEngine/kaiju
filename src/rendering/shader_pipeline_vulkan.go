@@ -20,6 +20,11 @@ import (
 
 func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader *Shader, renderPass *RenderPass, stages []vk.PipelineShaderStageCreateInfo) bool {
 	defer tracing.NewRegion("ShaderPipelineDataCompiled.ConstructPipeline").End()
+	usesTessellation := len(shader.data.TessellationControl) > 0 || len(shader.data.TessellationEvaluation) > 0
+	if usesTessellation && !device.PhysicalDevice.Features.TessellationShader {
+		slog.Error("device does not support tessellation", "shader", shader.data.Name)
+		return false
+	}
 	limits := device.PhysicalDevice.Properties.Limits
 	bDesc := vertexGetBindingDescription(shader)
 	bDescCount := uint32(len(bDesc))
@@ -193,8 +198,7 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 		pipelineInfo.PDepthStencilState = &depthStencil
 	}
 	tess := vk.PipelineTessellationStateCreateInfo{}
-	if len(shader.data.TessellationControl) > 0 ||
-		len(shader.data.TessellationEvaluation) > 0 {
+	if usesTessellation {
 		tess.SType = vulkan_const.StructureTypePipelineTessellationStateCreateInfo
 		tess.Flags = 0 // PipelineTessellationStateCreateFlags
 		tess.PatchControlPoints = s.Tessellation.PatchControlPoints

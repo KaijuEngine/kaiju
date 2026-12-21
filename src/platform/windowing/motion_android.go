@@ -36,7 +36,7 @@ func goAndroidCommand(id C.uint64_t, cmd C.int32_t) {
 		// The NDK acknowledges this command when the callback returns.
 		w.OnSaveState.Execute()
 	case C.APP_CMD_LOST_FOCUS, C.APP_CMD_TERM_WINDOW, C.APP_CMD_PAUSE, C.APP_CMD_WINDOW_RESIZED:
-		w.androidMotion.cancel()
+		w.mobileMotion.cancel()
 	case C.APP_CMD_CONFIG_CHANGED, C.APP_CMD_INIT_WINDOW:
 		w.updateAndroidScale()
 	}
@@ -52,13 +52,13 @@ func goAndroidMotion(id C.uint64_t, event *C.AInputEvent) C.int32_t {
 	if w.scriptedInput {
 		return 1
 	}
-	if w.androidMotion.read(event) {
+	if w.mobileMotion.read(event) {
 		return 1
 	}
 	return 0
 }
 
-func (m *androidMotion) read(event *C.AInputEvent) bool {
+func (m *mobileMotion) read(event *C.AInputEvent) bool {
 	raw := C.AMotionEvent_getAction(event)
 	action := raw & C.AMOTION_EVENT_ACTION_MASK
 	// Cancellation can arrive after the device has discarded its pointers.

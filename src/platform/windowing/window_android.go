@@ -65,7 +65,7 @@ func (w *Window) pollGamepad() {
 func (w *Window) pollEvents() {
 	defer tracing.NewRegion("Window.pollEvents").End()
 	C.window_poll(w.handle)
-	w.androidMotion.flush(w)
+	w.mobileMotion.flush(w)
 }
 
 func (w *Window) poll() {
