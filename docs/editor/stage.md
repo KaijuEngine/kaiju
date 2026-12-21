@@ -54,6 +54,39 @@ and camera effects from the same viewpoint.
   - Right-click + W/A/S/D: Move camera (when in fly mode)
   - Right-click + scroll wheel: Increase/decrease camera fly speed
 
+### Inspect a navigation mesh
+
+Choose the map icon beside the grid button or open **View mode → Navigation tools**.
+The panel uses the current Stage, including unsaved component and transform edits.
+Start with one **NavigationSettings** component and put **NavigationSurface** on
+each floor or obstacle. See [navigation components](../engine/navigation.md)
+for collision sources, water, agent profiles and links.
+
+1. Wait for the preview to report **ready**. Choose a **Profile** to inspect
+   the space available to that agent. Green indicates walkable surfaces and
+   blue indicates swimming areas. **Slope preview** in the view menu is a
+   separate geometric check that cannot tell you whether a route exists.
+2. Choose **Probe path**. Click a start point and a destination on the mesh.
+   A cyan line shows a route. Press **Esc** to cancel picking or **Clear path**
+   to remove both points. For stacked floors, set **Min Y** and **Max Y** in
+   metres. Set both to zero to restore all floors. **X-ray** reveals overlays
+   behind scenery. The chevron collapses the panel while you work.
+3. Select an entity with **NavigationSilhouette** and toggle **Disabled** in
+   Details. A closed passage can produce a dashed, blocked path. Opening it
+   reconnects the mesh and the probe updates. A red **NavigationCut** removes
+   space permanently and can make the destination unreachable.
+4. Use **Planner** to inspect search nodes, clearance, connectivity, portals
+   and sectors. Use **Baker** for the detailed mesh and intermediate geometry.
+   Heightfields, compact spans, contours, regions and tile cache data focus on
+   a single tile. Set the probe start inside the tile you want to inspect.
+
+**Bake** reuses unchanged tiles. **Rebuild** starts a fresh preview. **Clear**
+discards the preview. Save the Stage to update the navigation asset used in Play.
+For live agent paths, steering and pending updates, choose **Run with live preview**
+in the view menu's **Live game and HUD** section, then enable **Play overlay**
+in Navigation. See [navigation automation](../engine/automation_navigation.md)
+to drive the same checks through Lua and MCP.
+
 ## Hierarchy Panel
 Located on the left side, the Hierarchy Panel displays all entities in your scene as a tree structure. This panel allows you to:
 

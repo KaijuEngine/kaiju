@@ -29,6 +29,8 @@ func (w *StageWorkspace) initTooltips() {
 		}
 	}
 	bindTitled(w.toolbar.Children)
+	bindTitled(w.NavigationPanel.Document.GetElementsByTagName("button"))
+	bindTitled(w.NavigationPanel.Document.GetElementsByClass("navOption"))
 	bindTitled(w.hierarchyDoc.GetElementsByTagName("button"))
 	bindTitled(w.contentDoc.GetElementsByTagName("button"))
 	for _, row := range w.contentDoc.GetElementsByClass("filterBtn") {

@@ -33,6 +33,8 @@ type liveCamera struct {
 	Projection               matrix.Mat4
 }
 type gameFrame struct {
+	navigation    string
+	liveStats     *liveNavigationStats
 	Frame         uint64
 	Camera        *liveCamera
 	width, height int
@@ -40,6 +42,7 @@ type gameFrame struct {
 	err           error
 }
 type liveGame struct {
+	navigation          liveNavigation
 	job, state, message string
 	wait                func() (mcp.Handler, error)
 	cancel              context.CancelFunc
@@ -57,7 +60,7 @@ func (w *StageWorkspace) LiveGameStatus() map[string]any {
 	if state == "" {
 		state = "off"
 	}
-	return map[string]any{"state": state, "jobId": p.job, "width": p.last.width, "height": p.last.height, "frame": p.last.Frame, "guides": p.guides, "camera": p.last.Camera, "error": p.message}
+	return map[string]any{"state": state, "jobId": p.job, "width": p.last.width, "height": p.last.height, "frame": p.last.Frame, "guides": p.guides, "camera": p.last.Camera, "error": p.message, "navigation": w.LiveNavigationEnabled(), "navigationStatus": w.LiveNavigationLabel(), "navigationStats": p.last.liveStats}
 }
 func (w *StageWorkspace) ToggleLiveGuides() { w.live.guides = !w.live.guides }
 func (w *StageWorkspace) WaitForLiveGame(id string, ready func() (mcp.Handler, error)) {
@@ -69,7 +72,8 @@ func (w *StageWorkspace) StartLiveGame(id string, call mcp.Handler) {
 	ctx, cancel := context.WithCancel(context.Background())
 	frames := make(chan gameFrame)
 	w.live.job, w.live.state, w.live.cancel, w.live.frames = id, "connecting", cancel, frames
-	go streamGame(ctx, call, frames)
+	w.live.navigation.send = make(chan liveNavigationPatch, 1)
+	go streamGame(ctx, call, frames, w.live.navigation.send)
 }
 func (w *StageWorkspace) StopLiveGame() {
 	p := &w.live
@@ -84,12 +88,30 @@ func (w *StageWorkspace) StopLiveGame() {
 	*p = liveGame{image: p.image, header: p.header, caption: p.caption, guides: p.guides}
 }
 
-func streamGame(ctx context.Context, call mcp.Handler, frames chan<- gameFrame) {
+func streamGame(ctx context.Context, call mcp.Handler, frames chan<- gameFrame, overlay <-chan liveNavigationPatch) {
 	// Do not queue screenshots behind a slow renderer or occupy the game driver
 	// continuously. Capture is read-only, even during a fixed-step playtest.
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
+	var shown bool
+	var label string
+	var sendErr error
+	defer func() {
+		if shown {
+			_, _ = sendLiveNavigation(context.Background(), call, liveNavigationPatch{})
+		}
+	}()
 	for ctx.Err() == nil {
+		select {
+		case patch := <-overlay:
+			label, sendErr = sendLiveNavigation(ctx, call, patch)
+			if sendErr == nil {
+				shown = patch.options.Visible
+			} else {
+				label = sendErr.Error()
+			}
+		default:
+		}
 		req, done := context.WithTimeout(ctx, 5*time.Second)
 		result, err := call(req, "capture", json.RawMessage(`{"target":"game"}`))
 		done()
@@ -97,6 +119,10 @@ func streamGame(ctx context.Context, call mcp.Handler, frames chan<- gameFrame) 
 		if err == nil {
 			f, err = decodeGameFrame(result)
 			f.err = err
+		}
+		f.navigation = label
+		if shown && f.err == nil && sendErr == nil {
+			f.liveStats, f.navigation = inspectLiveNavigation(ctx, call)
 		}
 		select {
 		case frames <- f:
@@ -169,6 +195,9 @@ func (w *StageWorkspace) UpdateLiveGame() {
 	if p.frames == nil {
 		return
 	}
+	if p.navigation.enabled {
+		p.navigation.sync(w.stageView.Navigation.State())
+	}
 	select {
 	case f := <-p.frames:
 		if f.err != nil {
@@ -197,6 +226,12 @@ func (w *StageWorkspace) UpdateLiveGame() {
 		}
 	}
 	frame := liveBounds(area, p.last.width, p.last.height, scale, occupied)
+	if w.NavigationPanel.open {
+		// Keep both the live image and panel controls accessible on narrow layouts.
+		panelWidth := float32(w.NavigationPanel.el("navPanel").UI.Layout().PixelSize().X())
+		frame.width = min(frame.width, area.width-panelWidth-24*scale)
+		frame.height = frame.width * float32(p.last.height) / float32(p.last.width)
+	}
 	if frame.width <= 8*scale || frame.height <= 0 || w.viewMenu.page != nil || w.DisplayPanel.IsOpen() {
 		p.image.Base().Hide()
 		p.header.Base().Hide()

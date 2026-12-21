@@ -61,22 +61,26 @@ func (l *BindingLoad) Prepare(catalog []codegen.GeneratedType) error {
 	if err := l.manager.stageLoadErr; err != nil {
 		return err
 	}
-	byID := make(map[string]*codegen.GeneratedType, len(catalog))
-	for i := range catalog {
-		byID[catalog[i].RegisterKey] = &catalog[i]
-	}
-	l.lookup = func(key string) (codegen.GeneratedType, bool) {
-		if g := byID[key]; g != nil {
-			return *g, true
-		}
-		return codegen.GeneratedType{}, false
-	}
+	l.lookup = catalogLookup(catalog)
 	for _, e := range l.manager.entities {
 		if len(e.pendingBindings) != 0 {
 			l.work = append(l.work, pendingEntity{e, make([]*entity_data_binding.EntityDataEntry, 0, len(e.pendingBindings))})
 		}
 	}
 	return nil
+}
+
+func catalogLookup(catalog []codegen.GeneratedType) bindingLookup {
+	byID := make(map[string]*codegen.GeneratedType, len(catalog))
+	for i := range catalog {
+		byID[catalog[i].RegisterKey] = &catalog[i]
+	}
+	return func(key string) (codegen.GeneratedType, bool) {
+		if g := byID[key]; g != nil {
+			return *g, true
+		}
+		return codegen.GeneratedType{}, false
+	}
 }
 
 // Step budgets by binding, not by entity. A single entity may have thousands.

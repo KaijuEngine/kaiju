@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/select_tool"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
+	"kaijuengine.com/editor/navpreview"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
@@ -27,34 +28,36 @@ import (
 )
 
 type StageView struct {
-	lightingStage    string
-	SavedLighting    lighting.Config
-	OnLightingChange func(lighting.Config, bool)
-	OnOpenDisplay    func()
-	OnPickAudio      func([]*editor_stage_manager.StageEntity, editor_stage_manager.SelectionMode) bool
-	AudioMarkerLabel func(*editor_stage_manager.StageEntity, bool) string
-	AudioRadius      audioRadiusTool
-	host             *engine.Host
-	camera           editor_controls.EditorCamera
-	settings         *editor_settings.Settings
-	display          rendering.ViewportDisplay
-	displayContext   displayContext
-	manager          editor_stage_manager.StageManager
-	transformTool    transform_tools.TransformTool
-	vertexSnap       VertexSnapTool
-	selectTool       select_tool.SelectTool
-	stagePicking     StagePicking
-	markerTip        markerTooltip
-	transformMan     TransformationManager
-	toolOwner        ViewportToolOwner
-	stageViewports   []stageRenderViewport
-	cameraPreview    stageCameraPreview
-	activeViewport   int
-	hoveredViewport  int
-	focusedViewport  int
-	viewport         stageViewportBounds
-	open             bool
-	defaultView      struct {
+	lightingStage     string
+	SavedLighting     lighting.Config
+	OnLightingChange  func(lighting.Config, bool)
+	OnOpenDisplay     func()
+	Navigation        navpreview.Controller
+	OnNavigationPanel navpreview.PanelControl
+	OnPickAudio       func([]*editor_stage_manager.StageEntity, editor_stage_manager.SelectionMode) bool
+	AudioMarkerLabel  func(*editor_stage_manager.StageEntity, bool) string
+	AudioRadius       audioRadiusTool
+	host              *engine.Host
+	camera            editor_controls.EditorCamera
+	settings          *editor_settings.Settings
+	display           rendering.ViewportDisplay
+	displayContext    displayContext
+	manager           editor_stage_manager.StageManager
+	transformTool     transform_tools.TransformTool
+	vertexSnap        VertexSnapTool
+	selectTool        select_tool.SelectTool
+	stagePicking      StagePicking
+	markerTip         markerTooltip
+	transformMan      TransformationManager
+	toolOwner         ViewportToolOwner
+	stageViewports    []stageRenderViewport
+	cameraPreview     stageCameraPreview
+	activeViewport    int
+	hoveredViewport   int
+	focusedViewport   int
+	viewport          stageViewportBounds
+	open              bool
+	defaultView       struct {
 		options rendering.RenderViewOptions
 		active  bool
 	}

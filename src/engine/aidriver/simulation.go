@@ -203,7 +203,8 @@ func (b *batch) Call(name string, a session.Args) (any, error) {
 		b.recording = nil
 		return events, nil
 	}
-	record := b.recording != nil && (name == "game.input" || name == "game.step" || name == "game.checkpoint" || name == "game.check_resolutions")
+	record := b.recording != nil && (name == "game.input" || name == "game.step" || name == "game.checkpoint" || name == "game.check_resolutions" ||
+		name == "game.move_to" || name == "game.cancel_move" || name == "game.follow_route" || name == "game.set_silhouette" || name == "game.nav_stream")
 	if record && len(b.recording) >= 512 {
 		return nil, errors.New("input recording exceeds 512 events")
 	}

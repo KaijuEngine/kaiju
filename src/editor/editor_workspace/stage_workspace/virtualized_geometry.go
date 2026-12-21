@@ -20,6 +20,7 @@ type geometryOverlay struct {
 	stats, legend                    *ui.Label
 	legendMode                       rendering.GeometryViewMode
 	legendLayers                     rendering.RenderLayerMask
+	legendSlope                      bool
 	freeze, close, handle            *ui.Button
 	compare, dragging                bool
 	fraction                         float32
@@ -153,11 +154,12 @@ func geometryStatsText(s rendering.GeometryStats, width float32, mode rendering.
 
 func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
 	mode, layers := view.GeometryView(), view.LayerMask()
-	if mode == o.legendMode && layers == o.legendLayers {
+	if mode == o.legendMode && layers == o.legendLayers && o.legendSlope == o.navigation {
 		o.legend.Base().SetVisibility(o.legend.Text() != "")
 		return
 	}
 	o.legendMode, o.legendLayers = mode, layers
+	o.legendSlope = o.navigation
 	type key struct {
 		name  string
 		color matrix.Color
@@ -201,6 +203,7 @@ func (o *geometryOverlay) updateLegend(view *rendering.RenderView) {
 func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 	v := &w.stageViewport
 	handled := w.handleViewInput()
+	preview := w.stageView.Navigation.State().Options.Visible
 	v.statsDelay -= dt
 	var layers rendering.RenderLayerMask
 	for kind, o := range v.geometry {
@@ -213,7 +216,12 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 		if o.collision {
 			mask |= rendering.RenderLayerEditorCollision
 		}
-		if o.navigation {
+		// The quick slope check and navigation preview share the editor
+		// diagnostics layer. Only one may own its drawings at a time.
+		if preview {
+			o.navigation = false
+		}
+		if o.navigation || preview {
 			mask |= rendering.RenderLayerEditorNavigation
 		}
 		if view.LayerMask() != mask {
@@ -264,11 +272,15 @@ func (w *StageWorkspace) updateDiagnostics(dt float64) bool {
 	if v.statsDelay <= 0 {
 		v.statsDelay = .2
 	}
+	if preview {
+		layers &^= rendering.RenderLayerEditorNavigation
+	}
 	v.overlays.sync(w, layers)
 	return handled
 }
 
 func (w *StageWorkspace) closeDiagnostics() {
+	w.hideNavigation()
 	w.closeViewMenu()
 	for _, o := range w.stageViewport.geometry {
 		o.releaseComparison(w)

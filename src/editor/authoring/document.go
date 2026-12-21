@@ -103,48 +103,14 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	return d, nil
 }
 
-// DecodeStage applies the same checks to live and offline editor loads.
-// FromMinimized assumes valid indices and edits require unambiguous IDs.
-func DecodeStage(data []byte) (stages.Stage, error) {
-	var s stages.Stage
-	var raw *stages.StageJson
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return s, err
-	}
-	if raw == nil {
-		return s, errors.New("expected stage document")
-	}
-	if err := validateStage(*raw); err != nil {
-		return s, err
-	}
-	s.FromMinimized(*raw)
-	return s, nil
-}
+func DecodeStage(data []byte) (stages.Stage, error) { return stages.DecodeJSON(data) }
 
-func validateStage(s stages.StageJson) error {
-	seen := map[string]bool{}
-	var check func([]stages.EntityDescriptionJson) error
-	check = func(list []stages.EntityDescriptionJson) error {
-		for _, e := range list {
-			if e.Id == "" || seen[e.Id] {
-				return fmt.Errorf("missing or duplicate entity id %q", e.Id)
-			}
-			seen[e.Id] = true
-			if e.Mesh < 0 || e.Mesh >= len(s.Meshes) || e.Material < 0 || e.Material >= len(s.Materials) {
-				return fmt.Errorf("invalid mesh or material index on %s", e.Id)
-			}
-			for _, i := range e.Textures {
-				if i < 0 || i >= len(s.Textures) {
-					return fmt.Errorf("invalid texture index on %s", e.Id)
-				}
-			}
-			if err := check(e.Children); err != nil {
-				return err
-			}
-		}
+// NavigationReader shares the resolved product cache for one geometry snapshot.
+func (d *Document) NavigationReader() func(string) ([]byte, error) {
+	if d.Files == nil || d.Cache == nil {
 		return nil
 	}
-	return check(s.Entities)
+	return d.Cache.NavigationReader(d.Files)
 }
 
 // Close releases the handle opened by Open, once all clones are finished.

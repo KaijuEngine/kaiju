@@ -12,9 +12,75 @@ import (
 	"time"
 
 	"kaijuengine.com/automation/mcp"
+	"kaijuengine.com/editor/navpreview"
+	"kaijuengine.com/engine/navdebug"
+	nav "kaijuengine.com/engine/systems/navigation"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 )
+
+func TestNavigationPreviewBridge(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	n := liveNavigation{enabled: true, send: make(chan liveNavigationPatch, 1)}
+	opts := navdebug.DefaultOptions()
+	opts.Heightfield = true
+	opts.Compact = true
+	state := navpreview.State{Options: opts, Start: &nav.Position{1, 0, 2}, Goal: &nav.Position{3, 0, 2}}
+	n.sync(state)
+	state.Options.Nodes = true
+	n.sync(state)
+	n.sync(state)
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	frames := make(chan gameFrame)
+	done := make(chan struct{})
+	cleared := false
+	call := func(ctx context.Context, name string, raw json.RawMessage) (mcp.Result, error) {
+		switch name {
+		case "execute":
+			var args struct {
+				Script string
+				Params map[string]any
+			}
+			if err := json.Unmarshal(raw, &args); err != nil {
+				return mcp.Result{}, err
+			}
+			if args.Script != "return kaiju.game.nav_overlay(kaiju.params())" {
+				t.Errorf("unexpected script %q", args.Script)
+			}
+			if args.Params["visible"] == false {
+				cleared = true
+				return mcp.Result{}, nil
+			}
+			if args.Params["nodes"] != true || args.Params["start"] == nil || args.Params["goal"] == nil || args.Params["heightfield"] != nil || args.Params["compact"] != nil {
+				t.Errorf("wrong Play options %v", args.Params)
+			}
+			return mcp.Result{}, nil
+		case "inspect":
+			return mcp.Result{Data: map[string]any{"result": map[string]any{"visible": true, "primitives": 42, "probe": map[string]string{"status": "ready"}}}}, nil
+		case "capture":
+			return mcp.Result{PNG: b.Bytes()}, nil
+		}
+		return mcp.Result{}, errors.New("invalid call")
+	}
+	go func() { defer close(done); streamGame(ctx, call, frames, n.send) }()
+	select {
+	case frame := <-frames:
+		if frame.err != nil || frame.liveStats == nil || frame.liveStats.Primitives != 42 || frame.navigation != "ready · 0/0 · 0 dirty" {
+			t.Errorf("preview %+v", frame)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	cancel()
+	<-done
+	if !cleared {
+		t.Fatal("preview left the game overlay enabled")
+	}
+}
 
 func TestSnapshotCameraPose(t *testing.T) {
 	for _, pos := range []matrix.Vec3{{0, 25, 17}, {1, 2, -3}, {-2, 0, 0}, {0, 5, 0}} {

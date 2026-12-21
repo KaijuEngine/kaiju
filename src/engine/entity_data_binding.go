@@ -23,6 +23,9 @@ import (
 var DebugEntityDataRegistry = map[string]any{}
 var registrationErrors error
 
+// All components can hold typed links, including in games without Box3D joints.
+func init() { pod.Register(EntityId("")) }
+
 type EntityData interface {
 	Init(entity *Entity, host *Host)
 }
@@ -35,6 +38,9 @@ const (
 )
 
 const EntityDataPhasePhysicsBody = EntityDataPhaseDefault
+
+// Stage obstacles must be committed before agents or gameplay request paths.
+const EntityDataPhaseNavigationAgent EntityDataPhase = -100
 
 type EntityDataInitPhaser interface {
 	EntityDataInitPhase() EntityDataPhase

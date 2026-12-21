@@ -97,7 +97,7 @@ func (d *stageDiagnosticDrawings) sync(w *StageWorkspace, layers rendering.Rende
 	}
 }
 
-// Stage has no baked navigation asset. Highlight upward surfaces within 45
+// Independent of the baked mesh, highlight upward surfaces within 45
 // degrees of horizontal, without implying reachability. Picking BVHs contain
 // only bounds, so use the indexed source mesh for this diagnostic.
 func slopeVertices(src []rendering.Vertex, indices []uint32, basis matrix.Mat4) []rendering.Vertex {

@@ -18,7 +18,10 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/editor/authoring/sdkdoc"
+	"kaijuengine.com/editor/automation/navlab"
+	"kaijuengine.com/editor/navpreview"
 	"kaijuengine.com/editor/project"
+	"kaijuengine.com/engine/navdebug"
 	"kaijuengine.com/rendering"
 )
 
@@ -86,6 +89,8 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		caps = append(caps, "launch")
 	}
 	ops := slices.Clone(workspaceOperations)
+	caps = append(caps, "navigation", "navigation.stage", "navigation.overlay")
+	ops = append(ops, navlab.Operations()...)
 	methods := make(map[string]method)
 	register := func(m method) {
 		methods[m.Name] = m
@@ -186,6 +191,9 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "navigation" && !w.live {
+				return w.captureNavigation(ctx, a)
+			}
 			if a["target"] == "animation" {
 				return w.captureAnimation(ctx, a)
 			}
@@ -209,6 +217,8 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	overlay           navpreview.State
+	navigation        navlab.Simulation
 	sdkCache          sdkdoc.Cache
 	live              bool
 	uiPreview         uiDraft
@@ -225,6 +235,7 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
+	navDraft *navlab.Simulation
 	sdk      *sdkdoc.Index
 	material materialDraft
 	// A draft can queue one publication, executed only after a successful script.
@@ -270,6 +281,43 @@ func (b *batch) Call(name string, a Args) (any, error) {
 	}
 	if b.action != "" || b.discard != "" || b.write != nil || b.publish != nil {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
+	}
+	if strings.HasPrefix(name, "navigation.") {
+		if name == "navigation.overlay_status" {
+			if len(a) != 0 {
+				return nil, errors.New("overlay_status takes no arguments")
+			}
+			if b.live {
+				return b.a.Invoke(b.ctx, name, nil)
+			}
+			if b.overlay.Status == "" {
+				return new(navpreview.Controller).State(), nil
+			}
+			if b.overlay.Options.Visible {
+				// A Stage edit may have changed the route since the last command.
+				f, state, err := b.navigationFrame(b.ctx, nil)
+				if err != nil {
+					return nil, err
+				}
+				state.Truncated = visitNavigationMap(f, func(navdebug.Primitive) { state.Primitives++ })
+				return state, nil
+			}
+			return b.overlay, nil
+		}
+		if name == "navigation.overlay" {
+			if b.base != nil || b.frame || b.navDraft != nil {
+				return nil, errors.New("configure navigation overlay separately")
+			}
+			b.action, b.params = name, a
+			return true, nil
+		}
+		if name == "navigation.stage" || name == "navigation.bake_stage" || name == "navigation.probe_stage" {
+			if err := b.load(); err != nil {
+				return nil, err
+			}
+			return b.navigation.Stage(b.ctx, &b.navDraft, b.doc, name, a)
+		}
+		return b.navigation.Call(b.ctx, &b.navDraft, name, a)
 	}
 	switch name {
 	case "editor.state", "capture.targets":
@@ -383,6 +431,16 @@ func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
 	}
+	if err := b.commitWorkspace(); err != nil {
+		return err
+	}
+	if b.navDraft != nil {
+		b.navigation = *b.navDraft
+	}
+	return nil
+}
+
+func (b *batch) commitWorkspace() error {
 	if d := b.viewport; d != nil && d.display != d.before.Configured {
 		if b.live {
 			// A live display and a stage edit have different commit points.
@@ -445,6 +503,14 @@ func (b *batch) commitChanges() error {
 		return err
 	}
 	if b.action != "" {
+		if b.action == "navigation.overlay" && !b.live {
+			_, state, err := b.navigationFrame(b.ctx, b.params)
+			if err == nil {
+				b.workspace.overlay = state
+				b.result = state
+			}
+			return err
+		}
 		v, err := b.a.Invoke(b.ctx, b.action, b.params)
 		b.result = v
 		return err

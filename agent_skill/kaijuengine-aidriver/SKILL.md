@@ -139,6 +139,13 @@ keys and modifiers. Release any held keys and reset axes after the test.
 
 ## Simulation and diagnostics
 
+For [navigation in Play](../../docs/engine/automation_navigation.md#draw-the-live-planner),
+inspect `game.navigation` and `game.nav_status`. Set
+`kaiju.game.nav_overlay{start=a,goal=b,clearance=true,avoidance=true}` with
+world coordinates. Check `game.nav_overlay_status` and capture `game` after
+a render. Verify actual agent movement separately. Restore overlay visibility
+and the original pause state when done.
+
 With the editor's `playtest.sheet` capability, inspect `playtest.results`
 after the job finishes. Send `result.captures.sheet` to capture for labeled
 frames. Set `against` to a retained baseline job ID for a diff and check

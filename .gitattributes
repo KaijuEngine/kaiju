@@ -8,3 +8,6 @@ src/integration_testing/html/**/*.txt text eol=lf
 src/integration_testing/html/**/*.html text eol=lf
 src/integration_testing/html/**/*.json text eol=lf
 .github/scripts/*.sh text eol=lf
+src/recastnavigation/testdata/*.chf binary
+src/recastnavigation/testdata/*.cset binary
+src/recastnavigation/testdata/*.detour binary

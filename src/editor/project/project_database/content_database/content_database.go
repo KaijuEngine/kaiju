@@ -74,6 +74,23 @@ func SaveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.F
 	if id == "" {
 		id = newID()
 	}
+	// Reject invalid navigation before overwriting the authored Stage.
+	var products map[string][]byte
+	if cat.TypeName() == "Stage" {
+		var err error
+		products, err = c.NavigationProducts(root, id, data)
+		if err != nil {
+			return CachedContent{}, fmt.Errorf("bake navigation for %q: %w", name, err)
+		}
+	}
+	cc, err := saveDocument(name, id, data, cat, root, c)
+	if err == nil && cat.TypeName() == "Stage" {
+		err = publishNavigation(root, id, products, map[string]string{})
+	}
+	return cc, err
+}
+
+func saveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.FileSystem, c *Cache) (CachedContent, error) {
 	if cc, err := c.Read(id); err == nil {
 		if cc.Virtual || cc.Missing || cc.Product != "" || cc.Config.Type != cat.TypeName() {
 			return cc, fmt.Errorf("cannot overwrite %s", cc.Path)
@@ -377,6 +394,9 @@ func Delete(id string, root *pfs.FileSystem, c *Cache) error {
 		}
 	}
 	c.Remove(id)
+	if cc.Config.Type == "Stage" {
+		pruneNavigation(root, id, nil)
+	}
 	return nil
 }
 

@@ -134,6 +134,13 @@ return {id=box.id, summary=stage:summary()}
 
 ## Choose a workflow
 
+For [navigation](../../docs/engine/automation_navigation.md#inspect-the-stage-overlay),
+inspect `navigation.stage`, then execute `kaiju.navigation.overlay{start=a,goal=b}`
+on its own with world coordinates. Poll `navigation.overlay_status`, check
+`pathStatus`, `error` and `truncated`, then capture `viewport` in Stage or
+`navigation` headlessly. Use `panel=true` and capture `editor` to see controls.
+Toggle `stage.playNavigation` on a live preview to compare Play with Stage.
+
 Keep scenery editable in Stage by default. Give each object a name and pivot.
 If the game draws the layout entirely in Go, [export its generated meshes](../../docs/engine/automation.md#editable-generated-scenery)
 and place them as Stage entities. Bind gameplay to those entities in the project.

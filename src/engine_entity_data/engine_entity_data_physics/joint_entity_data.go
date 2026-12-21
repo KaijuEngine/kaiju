@@ -11,7 +11,6 @@ import (
 
 	"kaijuengine.com/box3d"
 	"kaijuengine.com/engine"
-	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/matrix"
 )
 
@@ -70,7 +69,6 @@ func JointBindings() []engine.EntityData {
 }
 
 func init() {
-	pod.Register(engine.EntityId(""))
 	// The editor source walker discovers concrete RegisterEntityData calls.
 	engine.RegisterEntityData(Box3DDistanceJoint{})
 	engine.RegisterEntityData(Box3DFilterJoint{})

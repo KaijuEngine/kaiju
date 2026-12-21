@@ -188,7 +188,9 @@ func (ed *Editor) actionSelectByID(ctx editor_action.Context, req editor_action.
 func (ed *Editor) actionDeleteSelection(editor_action.Context, editor_action.Request) editor_action.Result {
 	man := ed.stageView.Manager()
 	before := stageEntityIDs(man.Selection())
-	man.DestroySelected()
+	if err := man.DestroySelected(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
 	result := stageSelectionResult("selection deleted", man.Selection())
 	result.AffectedEntityIDs = before
 	return result
@@ -229,9 +231,11 @@ func (ed *Editor) actionCutSelection(editor_action.Context, editor_action.Reques
 	if err != nil {
 		return editor_action.Failure(err.Error())
 	}
-	ed.host.Window.CopyToClipboard(text)
 	before := stageEntityIDs(man.Selection())
-	man.DestroySelected()
+	if err := man.DestroySelected(); err != nil {
+		return editor_action.Failure(err.Error())
+	}
+	ed.host.Window.CopyToClipboard(text)
 	result := stageSelectionResult("selection cut", man.Selection())
 	result.AffectedEntityIDs = before
 	return result

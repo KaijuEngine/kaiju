@@ -30,7 +30,7 @@ func (host *Host) FixedClock() *FixedClock { return &host.physics.FixedClock }
 func (host *Host) updateFixed(dt float64, singleStep bool) {
 	p := &host.physics
 	clock := host.FixedClock()
-	hasGameplay := host.hasFixedComponents()
+	hasGameplay := host.hasFixedComponents() || host.navigation != nil
 	hasPhysics := !build.Editor && p.IsActive()
 	if !hasGameplay && !hasPhysics {
 		// New subscribers must not inherit a backlog from an inactive scene.
@@ -53,6 +53,9 @@ func (host *Host) updateFixed(dt float64, singleStep bool) {
 	}
 	for range ticks {
 		host.fixedComponents(matrix.Float(step))
+		if n := host.navigation; n != nil && n.err == nil {
+			n.fail(n.step(float32(step)))
+		}
 		// A callback may have started or torn down the world. Publish each
 		// step's new poses before dispatching the next gameplay tick.
 		if !build.Editor && p.IsActive() {

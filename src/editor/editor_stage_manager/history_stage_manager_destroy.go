@@ -6,16 +6,68 @@
 
 package editor_stage_manager
 
-import "kaijuengine.com/platform/profiler/tracing"
+import (
+	"fmt"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/encoding/pod"
+	data "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
+	"kaijuengine.com/platform/profiler/tracing"
+)
 
 type objectDeleteHistory struct {
 	m *StageManager
 	// TODO:  Only add the root-most entities to this list
 	entities []*StageEntity
+	detached []silhouetteOwner
+}
+
+type silhouetteOwner struct {
+	entity *StageEntity
+	slot   int
+	owner  engine.EntityId
+}
+
+// A surviving silhouette becomes standalone if its owner is removed. Keep
+// the binding slot, since another edit may replace the component before undo.
+func (h *objectDeleteHistory) planSilhouettes() error {
+	deleted := make(map[engine.EntityId]bool, len(h.entities))
+	for _, e := range h.entities {
+		deleted[engine.EntityId(e.StageData.Description.Id)] = true
+	}
+	key := pod.QualifiedNameForLayout(data.NavigationSilhouette{})
+	for _, e := range h.m.entities {
+		if e.IsDeleted() || deleted[engine.EntityId(e.StageData.Description.Id)] {
+			continue
+		}
+		for i, binding := range e.dataBindings {
+			if binding.Gen.RegisterKey != key {
+				continue
+			}
+			owner := entityIdFromBindingValue(binding.FieldValueByName("Owner"))
+			if owner != "" && deleted[owner] {
+				if e.IsLocked() {
+					return fmt.Errorf("unlock navigation silhouette %q before deleting its owner", e.Name())
+				}
+				h.detached = append(h.detached, silhouetteOwner{e, i, owner})
+			}
+		}
+	}
+	return nil
+}
+
+func (link silhouetteOwner) set(owner engine.EntityId) {
+	entries := link.entity.dataBindings
+	if link.slot < len(entries) && entries[link.slot].Gen.RegisterKey == pod.QualifiedNameForLayout(data.NavigationSilhouette{}) {
+		entries[link.slot].SetFieldByName("Owner", owner)
+	}
 }
 
 func (h *objectDeleteHistory) Redo() {
 	defer tracing.NewRegion("objectDeleteHistory.Redo").End()
+	for _, link := range h.detached {
+		link.set("")
+	}
 	for _, e := range h.entities {
 		e.Deactivate()
 		if e.StageData.ShaderData != nil {
@@ -34,6 +86,9 @@ func (h *objectDeleteHistory) Redo() {
 
 func (h *objectDeleteHistory) Undo() {
 	defer tracing.NewRegion("objectDeleteHistory.Undo").End()
+	for _, link := range h.detached {
+		link.set(link.owner)
+	}
 	for _, e := range h.entities {
 		e.Activate()
 		if e.StageData.ShaderData != nil {

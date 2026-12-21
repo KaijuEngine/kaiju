@@ -39,6 +39,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
+	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
@@ -510,6 +511,20 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			}
 		case (content_database.Stage{}).TypeName(), (content_database.Template{}).TypeName():
 			template := allReferencedContent[i].Config.Type == "Template"
+			if !template {
+				// Package the same snapshot from which navigation was cooked.
+				sc.RawData, err = p.fileSystem.ReadFile(relPath)
+				if err != nil {
+					return err
+				}
+				products, err := p.cacheDatabase.NavigationProducts(&p.fileSystem, sc.Key, sc.RawData)
+				if err != nil {
+					return fmt.Errorf("bake navigation %s: %w", relPath, err)
+				}
+				for key, raw := range products {
+					files = append(files, content_archive.SourceContent{Key: key, RawData: raw})
+				}
+			}
 			sc.CustomSerializer = func(reader content_archive.FileReader, raw []byte) ([]byte, error) {
 				return byID.serializeHierarchy(reader, raw, loadClip, template)
 			}
@@ -757,6 +772,9 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),
 	}
 	builtIns = append(builtIns, animationTypes...)
+	for _, binding := range navdata.Bindings() {
+		builtIns = append(builtIns, codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(binding), binding))
+	}
 	for _, joint := range engine_entity_data_physics.JointBindings() {
 		builtIns = append(builtIns, codegen.GeneratedTypeFromValue(pod.QualifiedNameForLayout(joint), joint))
 	}

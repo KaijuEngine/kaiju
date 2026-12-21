@@ -44,6 +44,12 @@ jobs:
         run: |
           go build -tags=debug,editor,filedrop,rawsrc,F64 -o /dev/null ./
           go test -tags=F64 ./rendering ./registry/shader_data_registry
+      - name: Verify Recast fixtures, navigation, and movement in both precisions
+        working-directory: src
+        run: |
+          go test -count=1 ./recastnavigation/... ./engine/systems/navigation/...
+          go test -count=1 -tags=F64 ./engine/systems/navigation/...
+          go test -count=1 -tags=debug,editor,filedrop,rawsrc -run Navigation ./editor/automation/...
 
   box3d:
     name: Box3D (${{ matrix.os }})

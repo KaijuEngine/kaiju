@@ -255,10 +255,53 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	})
 	// Discovery may finish on a worker, or after the workspace was closed.
 	host, doc := w.Host, weak.Make(dui.doc)
+	pending := false // Only one retry chain, always reading the latest catalog.
+	var refreshBindings func()
+	refreshBindings = func() {
+		if w.detailsDoc == nil || w.detailsDoc != doc.Value() {
+			return
+		}
+		// Let a multi-frame load finish publishing its snapshot. Likewise,
+		// let a focused input or modal commit its edit against the old rows.
+		if man.CheckStageReady() == editor_stage_manager.ErrStageLoading ||
+			(w.isOpen && (w.IsBlurred || w.CommonWorkspace.IsFocusedOnInput())) {
+			host.RunNextFrame(refreshBindings)
+			return
+		}
+		pending = false
+		sel := dui.selection()
+		reload := false
+		for _, change := range man.RefreshBindings(w.ed.Project().EntityData()) {
+			e, entry := change.Entity, change.Entry
+			if change.Resolved {
+				data_binding_renderer.Attached(entry, weak.Make(host), man, e)
+				if man.IsSelected(e) {
+					data_binding_renderer.ShowSpecific(entry, weak.Make(host), e)
+				}
+			} else {
+				data_binding_renderer.Updated(entry, weak.Make(host), e)
+			}
+			if len(sel) == 1 && e == sel[0] {
+				reload = true
+			}
+		}
+		if reload {
+			if w.isOpen {
+				dui.reload()
+			} else {
+				// Opening Stage will recreate the rows against the new layout.
+				clear(dui.TargetedElementValueReload)
+			}
+		}
+	}
 	refresh := func(_ []codegen.GeneratedType) {
 		host.RunOnMainThread(func() {
 			if w.detailsDoc != nil && w.detailsDoc == doc.Value() {
 				dui.reloadDataList(w.ed.Project().EntityData())
+				if !pending {
+					pending = true
+					refreshBindings()
+				}
 			}
 		})
 	}
@@ -1208,9 +1251,15 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 			if idx < 0 || idx >= len(target.Fields) {
 				return false
 			}
-			v := reflect.ValueOf(target.BoundData).Elem().Field(target.Fields[idx].Idx)
+			field := target.Fields[idx]
+			version := target.Version
+			v := reflect.ValueOf(target.BoundData).Elem().Field(field.Idx)
 			h.ValueChangeProcedure = func(newVal reflect.Value) {
-				v.Set(newVal)
+				v, err := restoreComponentValue(target, version, field.Name, newVal.Interface())
+				if err != nil {
+					slog.Warn("could not restore component field", "field", field.Name, "error", err)
+					return
+				}
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
 				if reload, ok := dui.TargetedElementValueReload[v]; ok {
 					reload()
@@ -1304,6 +1353,8 @@ func (dui *WorkspaceDetailsUI) reload() {
 	dui.pinButton.UI.SetVisibility(len(sel) == 1)
 	dui.renderingGroup.UI.SetVisibility(len(sel) == 1)
 	dui.propertyDraw, dui.propertyEdit, dui.propertyInput = nil, nil, nil
+	// Hidden rows must not keep callbacks pointing at a previous layout.
+	clear(dui.TargetedElementValueReload)
 	if len(sel) == 0 {
 		dui.closeEntityDataSelector(nil)
 		return
@@ -1339,7 +1390,6 @@ func (dui *WorkspaceDetailsUI) reload() {
 	for i := len(dui.shaderInstanceDataList.Children) - 1; i > 0; i-- {
 		dui.doc.RemoveElementWithoutApplyStyles(dui.shaderInstanceDataList.Children[i])
 	}
-	clear(dui.TargetedElementValueReload)
 	if dui.propertyDraw != nil {
 		dui.createPropertyEntry(dui.propertyDraw)
 	} else if e.StageData.ShaderData != nil {

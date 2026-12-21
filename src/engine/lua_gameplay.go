@@ -287,4 +287,41 @@ func pushGameplayEntity(L *lua.State, ctx Context) {
 	set("setScale", e.Transform.SetScale)
 	set("translate", e.Transform.AddPosition)
 	set("rotate", e.Transform.AddRotation)
+	command := func(L *lua.State, err error) int {
+		lua.PushGoBoolean(L, err == nil)
+		if err != nil {
+			lua.PushGoString(L, err.Error())
+			return 2
+		}
+		return 1
+	}
+	bind("moveTo", func(L *lua.State) int {
+		var goal matrix.Vec3
+		for i := range goal {
+			goal[i] = matrix.Float(lua.LuaL_CheckNumber(L, i+2))
+		}
+		var profile string
+		if lua.GetTop(L) >= 5 {
+			profile = lua.ToGoString(L, 5)
+		}
+		return command(L, ctx.Host.Navigation().MoveTo(e.Id(), goal, profile))
+	})
+	bind("followRoute", func(L *lua.State) int {
+		return command(L, ctx.Host.Navigation().FollowRoute(e.Id(), EntityId(lua.ToGoString(L, 2))))
+	})
+	bind("navStatus", func(L *lua.State) int {
+		lua.PushGoString(L, string(ctx.Host.Navigation().NavStatus(e.Id())))
+		return 1
+	})
+	bind("cancelMove", func(L *lua.State) int {
+		ctx.Host.Navigation().CancelMove(e.Id())
+		return 0
+	})
+	bind("setSilhouette", func(L *lua.State) int {
+		if !lua.IsBoolean(L, 2) {
+			return lua.LuaL_ArgError(L, 2, lua.StringToBytes("expected a blocking state"))
+		}
+		lua.PushGoBoolean(L, ctx.Host.Navigation().SetSilhouette(e.Id(), lua.ToBoolean(L, 2) != 0))
+		return 1
+	})
 }

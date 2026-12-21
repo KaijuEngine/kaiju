@@ -21,6 +21,13 @@ func RefreshDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
 	if err != nil {
 		return err
 	}
+	if err := c.restoreProducts(root); err != nil {
+		return err
+	}
+	return c.WriteDebugIndex(root, entryKey, stage)
+}
+
+func (c *Cache) restoreProducts(root *pfs.FileSystem) error {
 	data, err := optionalBytes(root, historyPath)
 	if err != nil {
 		return err
@@ -51,7 +58,7 @@ func RefreshDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
 			return fmt.Errorf("%s needs conversion, reimport it or rebuild the project", cc.Path)
 		}
 	}
-	return c.WriteDebugIndex(root, entryKey, stage)
+	return nil
 }
 
 func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) error {
@@ -65,6 +72,11 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 			continue
 		}
 		paths[cc.Id()] = cc.ContentPath()
+		if cc.Config.Type == "Stage" {
+			if err := c.debugNavigation(root, cc, paths); err != nil {
+				return err
+			}
+		}
 		if filter := cc.Filter(); filter != "" {
 			paths["#filter/"+cc.Id()] = filter
 		}
