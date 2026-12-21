@@ -6,6 +6,7 @@ import (
 
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/lighting"
 )
 
 func TestClusteredLightLayout(t *testing.T) {
@@ -122,6 +123,45 @@ func TestClusteredLightingViewUpdate(t *testing.T) {
 	update()
 	if data.ClusteredLights != (ClusteredLights{}) {
 		t.Fatal("legacy view retained the enabled grid")
+	}
+}
+
+func TestProfileKeepsVisibleLightAcrossCameraSort(t *testing.T) {
+	var u GlobalShaderData
+	g := &GPUDevice{globalUniforms: map[*RenderView]*globalUniformBufferSet{nil: {}}}
+	g.globalUniforms[nil].mapped[0] = unsafe.Pointer(&u)
+	cam := cameras.NewStandardCamera(800, 600, 800, 600, matrix.Vec3{0, 0, 6})
+	profile, _ := lighting.Preset("balanced")
+	profile.Clustered = true
+	v := newRenderView(RenderViewOptions{Name: DefaultRenderViewName, Lighting: profile}, 0)
+	lights := LightsForRender{Lights: make([]Light, 5)}
+	for i := range lights.Lights {
+		lights.Lights[i] = NewLight(g, nil, nil, LightTypePoint)
+		lights.Lights[i].SetIntensity(1)
+		lights.Lights[i].SetClusterRange(4)
+	}
+	// Moving the camera across the midpoint swaps the last two lights
+	// in the host's distance-sorted list. Both still reach the origin.
+	for _, x := range []matrix.Float{-.25, .25} {
+		cam.SetPositionAndLookAt(matrix.Vec3{x, 0, 6}, matrix.Vec3Zero())
+		lights.Lights[3].SetPosition(matrix.Vec3{4*x, 1, 0})
+		lights.Lights[4].SetPosition(matrix.Vec3{-4*x, 1, 0})
+		if err := g.updateGlobalUniformBufferForView(newRenderViewFrame(v), cam, nil, lights, 0); err != nil {
+			t.Fatal(err)
+		}
+		if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 0b11111 {
+			t.Fatalf("camera x=%g dropped a light reaching the receiver: %05b", x, got)
+		}
+	}
+	profile.Clustered = false
+	if err := v.SetLighting(profile); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.updateGlobalUniformBufferForView(newRenderViewFrame(v), cam, nil, lights, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := clusterTestMask(&u, matrix.Vec3Zero()); got != 0b01111 {
+		t.Fatalf("disabling the profile option did not restore legacy selection: %05b", got)
 	}
 }
 

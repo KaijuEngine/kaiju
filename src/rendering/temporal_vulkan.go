@@ -202,7 +202,7 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	}
 	key := temporalKey{
 		view: v.View, target: v.Target(), viewSize: u.ScreenSize, revision: v.Options.temporalRevision,
-		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.ClusteredLighting,
+		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.clusteredLighting(),
 	}
 	t.push.valid = 0
 	if !t.ready || t.key != key {

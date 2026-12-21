@@ -194,6 +194,7 @@ const cameraPassHelp = `Full-screen camera passes run after grading and before o
 
 const environmentHelp = cameraPassHelp + "\n" + `New sections accept partial edits. Example:
 kaiju.render.configure{
+ shadows={clustered=true},
  rayTracing={quality="medium",enabled=true,directionalShadows=true,localShadows=true,contactShadows=true,ambientOcclusion=true,animated=true,foliage=true,denoise=true,samples=2,maxLights=4,maxDistance=24,shadowDistance=10,sunRadius=.008,localRadius=.06,historyWeight=.85,contactDistance=.35,aoRadius=1,aoStrength=.75},
  atmosphere={enabled=true,stageSun=false,worldSky=false,fogSquared=false,clock=true,hour=16,daySeconds=0,air=1,haze=1,strength=1,fogDensity=.002,fogHeight=0,fogFalloff=.03,fogStart=5,fogColor={.34,.43,.54},shafts=.5,samples=8,volumes={{center={0,1,0},radius=7,color={.4,.5,.6},density=.02}}},
  reflections={enabled=true,intensity=1,rotation=0,normalFilter=.5,foliage=.45,probes={{center={1,2,3},radius=4,intensity=1,rotation=0}}},

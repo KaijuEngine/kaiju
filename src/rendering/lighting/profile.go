@@ -19,6 +19,7 @@ const AssetKey = "lighting.json"
 const ProjectPath = "database/" + AssetKey
 
 type Profile struct {
+	Clustered   bool         `json:"clustered,omitempty"`
 	Atmosphere  Atmosphere   `json:"atmosphere"`
 	Reflections Reflections  `json:"reflections"`
 	Post        Post         `json:"post"`

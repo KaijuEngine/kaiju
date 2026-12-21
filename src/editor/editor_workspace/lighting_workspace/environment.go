@@ -95,6 +95,9 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 				"Sets the linear red, green and blue values of light scattered inside this fog sphere."),
 		}},
 		{"reflections", "Materials", "Probe", len(r.Probes), []field{
+			{Kind: "heading", Label: "Direct lighting"},
+			control("clustered", "Clustered lighting", &p.Clustered,
+				"Select lights per screen region and depth. Keeps local lights visible when more than four lights compete for the camera's nearest slots. Supports up to 20 lights per view."),
 			{Kind: "heading", Label: "Reflections and surface detail"},
 			control("reflectionEnabled", "Enabled", &r.Enabled,
 				"Enables environment lighting from the sky or imported maps, local reflection probes, normal filtering and leaf scattering."),

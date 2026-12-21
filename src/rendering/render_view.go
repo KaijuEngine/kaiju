@@ -258,6 +258,12 @@ func (v *RenderView) SetIndirectLighting(lighting IndirectLighting) {
 	v.options.IndirectLighting = lighting
 }
 
+// A view may request clustering independently of its project profile. Keep
+// both requests separate so changing profiles never overwrites a view flag.
+func (o *RenderViewOptions) clusteredLighting() bool {
+	return !o.SkyLightOnly && (o.ClusteredLighting || o.Lighting.Clustered)
+}
+
 func (v *RenderView) SetClusteredLighting(enabled bool) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()

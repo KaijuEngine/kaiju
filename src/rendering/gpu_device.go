@@ -663,7 +663,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	if state.post != nil && !state.camera.enabled() && !(state.request.shafts || state.request.meter || state.request.bloom) {
 		g.releasePost(state, true)
 	}
-	if view.Options.ClusteredLighting && !view.Options.SkyLightOnly {
+	if view.Options.clusteredLighting() {
 		ubo.buildLightClusters(viewCamera, viewLights)
 	}
 	ubo.materialLightMask()
