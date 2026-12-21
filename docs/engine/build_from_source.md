@@ -244,7 +244,7 @@ texture cache to display an imported SVG.
 
 Kaiju builds its SoLoud mixer and decoders from Go source. You can skip the native SoLoud build and remove any old `libsoloud` link flags from your build scripts.
 
-Windows uses WASAPI by default. Linux, SteamOS, macOS and Android default to `NoSound`, which advances playback silently. On Linux and SteamOS, add `soloud_openal` (amd64) or `soloud_oss` to your build tags to enable device output.
+Windows uses WASAPI by default and macOS uses CoreAudio. Linux, SteamOS, iOS and Android default to `NoSound`, which advances playback silently. On Linux and SteamOS, add `soloud_openal` (amd64) or `soloud_oss` to your build tags to enable device output.
 
 To build the editor with OpenAL on Linux amd64, install `libopenal.so.1` and run the following command from `src`.
 
