@@ -446,7 +446,11 @@ func (g *GPUDevice) staticShadowKey(view RenderViewFrame, pass *RenderPassGroup,
 	if d := view.Options.Lighting.Detail; d > 0 {
 		key.settings.PixelError /= d
 	}
-	changes.residency.begin(p, key, previous)
+	// Native frame backends draw shadows from the resident mesh. Their
+	// camera-only geometry cache does not affect the light's caster cut.
+	if g.LogicalDevice.backend == nil {
+		changes.residency.begin(p, key, previous)
+	}
 	sig := &key.casters
 	sig.AddHandle(g.passes.shadows[cascade].View.GpuHandle)
 	sig.AddInt(int(view.Options.ViewMode))

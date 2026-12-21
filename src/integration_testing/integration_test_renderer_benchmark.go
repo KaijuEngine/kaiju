@@ -103,6 +103,16 @@ func rendererBenchmark(host *engine.Host, scene string) {
 				panic(err)
 			}
 		}
+		if mode := os.Getenv("KAIJU_RAY_TRACING"); mode != "" && mode != "0" && (scene == "lighting" || scene == "static") {
+			rays := dev.RayTracingStats()
+			caps := dev.RayTracingCapabilities()
+			if !rays.Dispatched || rays.TraceWidth != uint32(extent.Width()) || rays.TraceHeight != uint32(extent.Height()) ||
+				(mode == "advanced" && (!rays.Reflections || !rays.GlobalIllumination)) ||
+				(os.Getenv("KAIJU_RAY_PIPELINE") == "0" && rays.DedicatedPipeline) {
+				panic(fmt.Sprintf("ray benchmark fell back: %+v %+v", caps, rays))
+			}
+			fmt.Printf("BENCH RT mode=%s backend=%s instances=%d materials=%d acceleration_bytes=%d filtered=%t reflections=%t gi=%t\n", mode, caps.ActiveBackend, rays.Instances, rays.Materials, rays.AccelerationBytes, rays.Denoised, rays.Reflections, rays.GlobalIllumination)
+		}
 		slices.Sort(intervals[:])
 		fmt.Printf("BENCH scene=%s api=%s size=%dx%d frames=%d mean_ms=%.5f p50_ms=%.5f p95_ms=%.5f fps=%.2f\n", scene, dev.Backend(), extent.Width(), extent.Height(), n, float64(total)/n/1e6, float64(intervals[n/2-1])/1e6, float64(intervals[95*n/100-1])/1e6, n/total.Seconds())
 		if gpu != nil {

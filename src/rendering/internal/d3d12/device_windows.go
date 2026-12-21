@@ -30,8 +30,14 @@ const (
 // A single ordered direct queue owns the render targets. Each in-flight
 // frame has its own allocator and shader-visible descriptor and upload pages.
 type Device struct {
+	visibility              *visibilityPage
+	visibilityMemory        visibilityBudget
+	paged                   visibilityBatch
+	placementSources        map[*uint32]*placementSource
+	dxr                     dxrDevice
 	distortion              screenPass
 	adapterName             string
+	videoMemory             uint64
 	dxgi, d3d12             dynlib.Library
 	device, queue, list     uintptr
 	slots                   [2]frameSlot
@@ -61,6 +67,8 @@ type Device struct {
 }
 
 func (d *Device) AdapterName() string { return d.adapterName }
+
+func (d *Device) VideoMemory() uint64 { return d.videoMemory }
 
 // New creates a hardware device by default. Request WARP explicitly for
 // software rendering on test machines without a supported GPU.
@@ -128,6 +136,7 @@ func (d *Device) initialize(hwnd uintptr, width, height int, warp bool) error {
 		return err
 	}
 	d.adapterName = windows.UTF16ToString(desc.description[:])
+	d.videoMemory = uint64(desc.video)
 	const featureLevel11 = 0xb000
 	hr, _, _ = syscall.SyscallN(createDevice, adapter, featureLevel11, uintptr(unsafe.Pointer(iidDevice)), uintptr(unsafe.Pointer(&d.device)))
 	if err := check(hr, "D3D12CreateDevice"); err != nil {
@@ -317,6 +326,7 @@ func (d *Device) Begin(width, height int, clear [4]float32) error {
 	}
 	d.preparing = false
 	d.recording = true
+	d.resolveDXRSizes()
 	d.next = (d.current + 1) % len(d.slots)
 	d.oit.reset()
 	d.distortion.reset()
@@ -345,6 +355,7 @@ func (d *Device) End() error {
 		return errors.New("d3d12: no frame in progress")
 	}
 	d.presented = false
+	d.copyDXRSizes()
 	if err := d.ResolveOIT(); err != nil {
 		// The list may also contain successful asset uploads. Finish those
 		// commands without presenting a partially resolved frame.
@@ -379,6 +390,8 @@ func (d *Device) Close() {
 	if d.fence != 0 {
 		_ = d.wait()
 	}
+	d.FreeRayScratch()
+	d.dxr.close()
 	release(d.list)
 	for i := range d.slots {
 		slot := &d.slots[i]

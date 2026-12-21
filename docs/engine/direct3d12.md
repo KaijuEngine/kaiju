@@ -41,6 +41,29 @@ Remove-Item Env:KAIJU_RENDERER
 Remove-Item Env:KAIJU_BUILD_D3D12 -ErrorAction SilentlyContinue
 ```
 
+## Hardware ray tracing
+
+Set `KAIJU_RENDERER=d3d12` and use the same [Lighting profiles and ray
+tests](ray_tracing.md) as Vulkan. A quick test on a DXR Tier 1.1 and
+Shader Model 6.5 adapter is
+
+```powershell
+$env:KAIJU_RENDERER = "d3d12"
+$env:KAIJU_RAY_TRACING = "advanced"
+.\kaijuengine.com.exe -integrationtest=ray-denoise-motion
+```
+
+Shadows and ambient occlusion use inline ray queries. Reflections and GI
+use a ray generation, miss, any-hit and closest-hit library when available.
+Set `KAIJU_RAY_PIPELINE=0` to force inline queries for these effects.
+Both paths share the scene, cutout masks, material data and temporal
+filtering. Raster lighting remains available on unsupported adapters.
+
+The stock DXIL pack includes the ray shaders. Regenerate it from `src`
+with `go generate ./rendering/dxil` after editing the shared GLSL or
+DXR wrappers. See the [DXR measurements](direct3d12_dxr_benchmark.md)
+for timings and reproduction steps.
+
 ## Shared shader pipeline
 
 Keep editing Material Studio graphs and GLSL as usual. Vulkan and D3D12
@@ -97,6 +120,15 @@ go test -count=1 ./rendering/dxil ./rendering/internal/d3d12
 go test -count=1 -run '^TestDesktopDXIL' ./editor/project
 go test -tags=editor -count=1 -run '^TestStudioProbeD3D12$' ./editor/automation
 Remove-Item Env:KAIJU_TEST_D3D12
+```
+
+To exercise the native DXR builds, skinned refits, compaction and
+dispatch readbacks on hardware, run the following from `src`.
+
+```powershell
+$env:KAIJU_TEST_DXR = "1"
+go test -count=1 -v -run '^TestDXR' ./rendering/internal/d3d12
+Remove-Item Env:KAIJU_TEST_DXR
 ```
 
 ## Compare frame times
@@ -162,14 +194,18 @@ The following differences matter when comparing performance and content.
   when supported. Set `KAIJU_D3D12_TEARING=0` to disable it. The compositor
   may then limit throughput to the display refresh rate.
 - Eligible static instance cells use GPU culling and indirect draws.
+  Paged PBR and depth passes share immutable placement buffers and draw
+  compacted indices. Unsupported variants and over-budget fields use CPU
+  visibility selection.
   Virtual geometry reuses unchanged CPU hierarchy selections and submits
   indirect draws from a budgeted GPU page cache. The Vulkan depth-pyramid
   and GPU hierarchy optimizations are unavailable. Reduced VFX uses the
   full-size weighted transparency targets.
   Static directional shadows reuse unchanged depth and update dirty
-  rectangles. A grid translation redraws the cascade.
+  rectangles. Aligned grid shifts translate the retained depth through
+  a shared transfer buffer and redraw exposed strips.
 - Use vertex, fragment and supported compute stages. Geometry and
-  tessellation stages, cube shadow rendering and ray tracing are unsupported.
+  tessellation stages and cube shadow rendering are unsupported.
   The D3D12 texture uploader accepts 2D images. Test custom shaders and
   formats on the target backend before shipping.
 - This implementation targets Windows x64. Xbox platform integration and

@@ -55,6 +55,9 @@ func particleVariants() (map[string][]byte, error) {
 	if err := compile("vfx_event_cull.comp.spv", "vfx_event.comp", "VFX_SAMPLE_CULL"); err != nil {
 		return nil, err
 	}
+	if err := compile("dxr_skin.comp.spv", "ray_skin.comp", "KAIJU_DXR"); err != nil {
+		return nil, err
+	}
 	return variants, nil
 }
 
@@ -107,8 +110,10 @@ func bake() error {
 	names := make(map[string]string)
 	for _, path := range paths {
 		name := filepath.Base(path)
-		if strings.HasPrefix(name, "ray_") || name == "depth_cube.geom.spv" {
-			continue // DXR and layered geometry are outside the D3D12 raster path.
+		if strings.HasPrefix(name, "ray_pbr") {
+			owners[name] = "pbr.vert.spv"
+		} else if strings.HasPrefix(name, "ray_") || name == "depth_cube.geom.spv" {
+			continue // Dedicated DXR passes are compiled separately below.
 		}
 		spv, err := read(name)
 		if err != nil {
@@ -144,6 +149,23 @@ func bake() error {
 		if _, err := entry.Write(code); err != nil {
 			return err
 		}
+	}
+	rays, err := dxrShaders()
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"dxr_effects", "dxr_indirect", "dxr_library"} {
+		code := rays[name]
+		id := sha256.Sum256(code)
+		names[name] = fmt.Sprintf("%x", id)
+		entry, err := w.Create(names[name])
+		if err != nil {
+			return err
+		}
+		if _, err := entry.Write(code); err != nil {
+			return err
+		}
+		seen[id] = true
 	}
 	index, err := w.Create("index.json")
 	if err != nil {

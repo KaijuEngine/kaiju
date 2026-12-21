@@ -87,6 +87,10 @@ func (d *Device) prepareIndirect(name string) error {
 	if name == visibilityModule {
 		params = []rootParameter{{kind: 4}, {kind: 2, count: 1, space: 1}}
 	}
+	if name == pagedVisibilityModule {
+		params = []rootParameter{{kind: 4}, {kind: 2, count: 1, space: 1},
+			{kind: 3, count: dxil.Register(1)}, {kind: 3, count: dxil.Register(3)}}
+	}
 	if name == scheduleModule {
 		params[0].kind = 4
 	}
@@ -185,10 +189,10 @@ func (d *Device) particleBarrier(buffer uintptr) {
 // snapshots updates and steps immediately. Flush before drawing the results
 // or closing any of the queued particle buffers.
 type ParticleBatch struct {
-	jobs     []particleJob
-	copies   []particleCopy
-	steps    []particleDispatch
-	barriers []particleTransition
+	barrierBatch
+	jobs   []particleJob
+	copies []particleCopy
+	steps  []particleDispatch
 }
 type particleJob struct {
 	p          *Particles
@@ -216,14 +220,16 @@ type particleTransition struct {
 	subresource, before, after uint32
 }
 
-func (b *ParticleBatch) transition(resource uintptr, before, after uint32) {
+type barrierBatch struct{ barriers []particleTransition }
+
+func (b *barrierBatch) transition(resource uintptr, before, after uint32) {
 	b.barriers = append(b.barriers, particleTransition{resource: resource, subresource: ^uint32(0), before: before, after: after})
 }
-func (b *ParticleBatch) synchronize(resource uintptr) {
+func (b *barrierBatch) synchronize(resource uintptr) {
 	b.barriers = append(b.barriers, particleTransition{kind: 2, resource: resource})
 }
 
-func (b *ParticleBatch) apply(list uintptr) {
+func (b *barrierBatch) apply(list uintptr) {
 	if len(b.barriers) > 0 {
 		syscall.SyscallN(method(list, 26), list, uintptr(len(b.barriers)), uintptr(unsafe.Pointer(&b.barriers[0])))
 		b.barriers = b.barriers[:0]

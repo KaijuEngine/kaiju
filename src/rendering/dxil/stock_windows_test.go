@@ -21,7 +21,7 @@ func TestStock(t *testing.T) {
 	expected := 0
 	for _, path := range files {
 		name := filepath.Base(path)
-		if strings.HasPrefix(name, "ray_") || name == "depth_cube.geom.spv" {
+		if (strings.HasPrefix(name, "ray_") && !strings.HasPrefix(name, "ray_pbr")) || name == "depth_cube.geom.spv" {
 			continue
 		}
 		expected++
@@ -34,14 +34,14 @@ func TestStock(t *testing.T) {
 			t.Errorf("missing or stale %s, run go generate ./rendering/dxil", name)
 		}
 	}
-	variants := []string{"vfx_event_cull.comp.spv"}
+	variants := []string{"vfx_event_cull.comp.spv", "dxr_skin.comp.spv", "dxr_effects", "dxr_indirect", "dxr_library"}
 	for shape := range 4 {
 		stem := fmt.Sprintf("vfx_billboard_%d.", shape)
 		variants = append(variants, stem+"vert.spv", stem+"frag.spv")
 	}
 	for _, name := range variants {
 		if !bytes.HasPrefix(LookupName(name), []byte("DXBC")) {
-			t.Fatalf("missing particle variant %s", name)
+			t.Fatalf("missing stock variant %s", name)
 		}
 		expected++
 	}

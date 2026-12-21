@@ -67,9 +67,10 @@ func TestDirectCutReuse(t *testing.T) {
 }
 
 func TestDirectGeometryLRU(t *testing.T) {
+	device := new(GPUDevice)
 	g := directGeometry{pages: make(map[*geometryPage]*directPage)}
 	s := vg.Settings{MemoryBudgetMiB: 3, UploadBudgetMiB: 1}
-	g.begin(s)
+	g.begin(device, 0, s)
 	add := func() *directPage {
 		p := &directPage{mesh: &d3d12.Mesh{}, key: &geometryPage{}, size: 1 << 20, last: g.frame}
 		p.node = g.lru.PushBack(p)
@@ -78,23 +79,95 @@ func TestDirectGeometryLRU(t *testing.T) {
 		return p
 	}
 	first, second, third := add(), add(), add()
-	g.begin(s)
+	g.begin(device, 1, s)
 	g.touch(first)
 	g.touch(first)
 	if g.pinned != first.size {
 		t.Fatal("duplicate references charged against budget")
 	}
 	s.MemoryBudgetMiB = 2
-	g.begin(s)
+	g.begin(device, 0, s)
 	if g.pages[second.key] != nil || g.pages[first.key] != first || g.pages[third.key] != third || g.used != 2<<20 || g.generation != 1 || g.evictions != 1 {
 		t.Fatal("budget reduction did not evict the oldest page")
 	}
 	for range 120 {
-		g.begin(s)
+		g.begin(device, int(g.frame%2), s)
 		g.touch(first)
 	}
 	if g.pages[first.key] != first || len(g.pages) != 1 || g.lru.Len() != 1 || g.evictions != 2 {
 		t.Fatal("unused pages failed to expire")
+	}
+	g.close()
+}
+
+func TestDirectGeometryFlushAndRetirement(t *testing.T) {
+	device := new(GPUDevice)
+	var g directGeometry
+	s := vg.Settings{MemoryBudgetMiB: 2, UploadBudgetMiB: 1}
+	a := selectionFixture(t).virtual
+	root := a.pages[1]
+	g.begin(device, 0, s)
+	p := g.install(&a.pages[0], new(d3d12.Mesh), 1000, 65536)
+	g.cuts = []directCut{{pins: []*directPage{p}}}
+	g.nextCut = 1
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: 1, ResidentPages: 1, UploadedPages: 1, UploadedBytes: 1000, PoolBytes: 65536}) {
+		t.Fatalf("unexpected upload stats: %+v", got)
+	}
+	device.passes.shadowCache[0].frame = 1
+	device.RequestGeometryFlush()
+	if len(g.pages) != 1 {
+		t.Fatal("immediate flush")
+	}
+	g.begin(device, 1, s)
+	if p, err := g.page(nil, a, 0); p != nil || err != nil {
+		t.Fatal("cold frame admitted detail")
+	}
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: 2, Flushed: true, FlushedPages: 1, RetiringBytes: 65536}) ||
+		device.geometry.flushRequested || g.nextCut != 0 || len(g.cuts) != 0 || device.passes.shadowCache[0].frame != 0 || root != a.pages[1] {
+		t.Fatalf("stale detail or changed roots: %+v", got)
+	}
+	g.begin(device, 0, s)
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: 3, RetiringBytes: 65536}) || !g.blocked {
+		t.Fatalf("released on other slot's fence: %+v", got)
+	}
+	g.begin(device, 1, s)
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: 4}) || g.blocked {
+		t.Fatalf("did not reclaim flushed detail: %+v", got)
+	}
+}
+
+func TestDirectGeometryPressure(t *testing.T) {
+	device := new(GPUDevice)
+	var g directGeometry
+	s := vg.Settings{MemoryBudgetMiB: 2, UploadBudgetMiB: 1}
+	a := selectionFixture(t).virtual
+	g.begin(device, 0, s)
+	old := g.install(new(geometryPage), new(d3d12.Mesh), 1<<20, 1<<20)
+	g.begin(device, 1, s)
+	pinned := g.install(new(geometryPage), new(d3d12.Mesh), 1<<20, 1<<20)
+	g.begin(device, 0, s)
+	g.touch(pinned)
+	if p, err := g.page(nil, a, 0); p != nil || err != nil {
+		t.Fatal("reused memory before its fence")
+	}
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got != (GeometryStreamingStats{Frame: 3, ResidentPages: 1, EvictedPages: 1, PoolBytes: 2 << 20}) ||
+		g.pages[old.key] != nil || g.pages[pinned.key] != pinned {
+		t.Fatalf("pressure stats: %+v", got)
+	}
+	g.begin(device, 1, s)
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got.PoolBytes != 2<<20 || got.EvictedPages != 0 {
+		t.Fatal("premature reuse", got)
+	}
+	g.begin(device, 0, s)
+	g.publish(device)
+	if got := device.GeometryStreamingStats(); got.PoolBytes != 1<<20 || got.ResidentPages != 1 {
+		t.Fatal("failed to reclaim page", got)
 	}
 	g.close()
 }

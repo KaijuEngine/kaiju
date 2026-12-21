@@ -149,6 +149,8 @@ func (g *GPUDevice) CreateMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 func (g *GPUDevice) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) {
 	if err := g.LogicalDevice.backend.uploadMesh(mesh, verts, indices); err != nil {
 		slog.Error("Failed to upload mesh", "mesh", mesh.key, "error", err)
+	} else if g.rays != nil && g.rays.foliage && !mesh.dynamic && mesh.sky != nil {
+		mesh.sky.captureUV(verts)
 	}
 }
 

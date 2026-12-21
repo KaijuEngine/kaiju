@@ -3,6 +3,7 @@ package rendering
 import (
 	"kaijuengine.com/rendering/lighting"
 	vc "kaijuengine.com/rendering/vulkan_const"
+	"log/slog"
 )
 
 // RayTracingCapabilities separates extension advertisement, device
@@ -35,6 +36,31 @@ type RayTracingCapabilities struct {
 type rayNegotiation struct {
 	requested, forced, instance, pipeline, blocked bool
 	queryAvailable, pipelineAvailable              bool
+}
+
+// DXR 1.1 supplies both inline queries and dedicated pipelines. Expose
+// its limits through the same capability report as Vulkan.
+func (d *GPULogicalDevice) configureDXR(inst *GPUInstance) {
+	d.rayNegotiation = rayNegotiation{
+		requested: inst.rayRequested, forced: inst.rayForced, instance: true,
+		pipeline: inst.requestRayPipeline, blocked: inst.pipelineBlocked,
+		queryAvailable: inst.requestRayQueries, pipelineAvailable: inst.requestRayQueries,
+	}
+	if !inst.requestRayQueries {
+		if inst.rayRequested {
+			slog.Info("DXR tier 1.1 unavailable, using raster lighting")
+		}
+		return
+	}
+	if err := d.backend.EnableDXR(); err != nil {
+		slog.Warn("DXR initialization failed, using raster lighting", "error", err)
+		return
+	}
+	d.rayLimits = &rayQueryLimits{MaxInstanceCount: 1 << 24, MaxPrimitiveCount: 1 << 29, MaxGeometryCount: 1 << 24, MinAccelerationStructureScratchOffsetAlignment: 256}
+	if inst.requestRayPipeline {
+		d.rayPipelineLimits = &rayPipelineLimits{MaxRayDispatchInvocationCount: 1 << 30}
+	}
+	slog.Info("Enabled DXR 1.1", "pipeline", d.RayPipelineEnabled())
 }
 
 type rayOutcome struct {
@@ -82,10 +108,14 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 		DeviceEnabled: d.RayQueriesEnabled(), PipelineEnabled: d.RayPipelineEnabled(),
 		RequestedBackend: "auto", ActiveBackend: "raster",
 	}
-	for _, ext := range rayQueryExtensions {
-		if !p.IsExtensionSupported(ext) {
-			c.QueryExtensions = false
-			break
+	if d.backend != nil {
+		c.QueryExtensions, c.PipelineExtension = n.queryAvailable, n.pipelineAvailable
+	} else {
+		for _, ext := range rayQueryExtensions {
+			if !p.IsExtensionSupported(ext) {
+				c.QueryExtensions = false
+				break
+			}
 		}
 	}
 	if !c.DeviceEnabled {
@@ -95,6 +125,8 @@ func (g *GPUDevice) RayTracingCapabilities() RayTracingCapabilities {
 			c.FallbackReason = "ray tracing disabled by KAIJU_RAY_TRACING"
 		case !n.requested:
 			c.FallbackReason = "ray tracing not requested at startup"
+		case d.backend != nil && !n.queryAvailable:
+			c.FallbackReason = "DXR tier 1.1 and shader model 6.5 required"
 		case !n.instance:
 			c.FallbackReason = "Vulkan 1.2 instance unavailable"
 		case !c.QueryExtensions:

@@ -93,7 +93,7 @@ func (m *rayMaterials) tile(mat *Material, index int) uint32 {
 const rayMaterialWords = 16
 
 func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
-	id, data, s := &item.mesh.MeshId, item.mesh.rayData, item.material
+	id, data := &item.mesh.MeshId, item.mesh.rayData
 	if data == nil {
 		return 0
 	}
@@ -113,6 +113,14 @@ func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 		}
 		m.patches = append(m.patches, rayVertexPatch{int(offset), first})
 	}
+	return m.appendHit(item, data.vertices, data.indices)
+}
+
+// Vulkan passes physical addresses. DXR uses word offsets into a single
+// root SRV. Both paths share the material record and skin palette layout.
+func (m *rayMaterials) appendHit(item *rayInstance, vertices, indices uint64) uint32 {
+	id, s := &item.mesh.MeshId, item.material
+	offset := uint32(len(m.records))
 	var joints []matrix.Mat4
 	if item.pose != nil && len(item.pose.world) > 0 {
 		joints = item.pose.world
@@ -127,7 +135,7 @@ func (m *rayMaterials) appendRecord(item *rayInstance) uint32 {
 		linearDiffuse = 1
 	}
 	m.records = append(m.records,
-		uint32(data.vertices), uint32(data.vertices>>32), uint32(data.indices), uint32(data.indices>>32),
+		uint32(vertices), uint32(vertices>>32), uint32(indices), uint32(indices>>32),
 		id.vertexCount, id.indexCount/3,
 		m.tile(s.material, 0), m.tile(s.material, 1), m.tile(s.material, 2), emissive,
 		s.tint, s.metallic, s.roughness, s.emissive, uint32(len(joints)), linearDiffuse)
@@ -155,6 +163,10 @@ func (m *rayMaterials) resetAtlas() {
 // Consecutive placements of a field share the same record. Only four bytes
 // per instance are needed to resolve its mesh, material and optional pose.
 func (m *rayMaterials) pack(instances []rayInstance) int {
+	return m.packWith(instances, m.appendRecord)
+}
+
+func (m *rayMaterials) packWith(instances []rayInstance, appendRecord func(*rayInstance) uint32) int {
 	if len(m.atlas) == 0 {
 		m.resetAtlas()
 	}
@@ -177,7 +189,7 @@ func (m *rayMaterials) pack(instances []rayInstance) int {
 			if !item.mesh.MeshId.rayTriangles() {
 				continue
 			}
-			offset = m.appendRecord(item)
+			offset = appendRecord(item)
 			last = item
 		}
 		m.records[n] = offset

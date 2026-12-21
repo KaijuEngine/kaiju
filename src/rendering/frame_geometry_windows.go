@@ -19,6 +19,10 @@ import (
 // has been referenced by a command in the current submission.
 type directGeometry struct {
 	stats                   GeometryStats
+	streaming               GeometryStreamingStats
+	slot                    int
+	pending, detached       [2]int
+	blocked                 bool
 	originals               map[*virtualMesh]*directPage
 	evictions               uint64
 	pages                   map[*geometryPage]*directPage
@@ -52,8 +56,29 @@ func (g *directGeometry) close() {
 	}
 	*g = directGeometry{}
 }
-func (g *directGeometry) begin(settings vg.Settings) {
+
+// Begin follows the allocator fence. Mesh.Close retires a committed buffer
+// with the recording slot, so charge that slot until it is reclaimed.
+func (g *directGeometry) begin(device *GPUDevice, slot int, settings vg.Settings) {
 	g.frame++
+	// The shared caster cache uses the geometry frame for placement
+	// membership deltas. D3D12 streams camera pages independently and
+	// always renders shadow casters from their resident mesh.
+	device.geometry.frame = g.frame
+	device.geometry.settings = settings.Normalized()
+	g.slot = slot
+	g.pending[slot], g.detached[slot] = 0, 0
+	g.streaming = GeometryStreamingStats{Frame: g.frame}
+	if device.geometry.flushRequested {
+		device.geometry.flushRequested = false
+		g.streaming.Flushed, g.streaming.FlushedPages = true, len(g.pages)
+		for _, p := range g.pages {
+			g.drop(p)
+		}
+		clear(g.cuts)
+		g.cuts, g.nextCut = g.cuts[:0], 0
+		clear(device.passes.shadowCache[:])
+	}
 	// Use submission order for lookup only. Each hit checks the entire
 	// selection key, including mesh identity and current transforms.
 	clear(g.cuts[g.nextCut:])
@@ -76,14 +101,40 @@ func (g *directGeometry) begin(settings vg.Settings) {
 		}
 		g.evict(p)
 	}
+	// Detached allocations from a reset or budget reduction cannot be
+	// reused. The reset frame draws only roots, even with an empty cache.
+	if g.streaming.Flushed || g.poolBytes() > g.settings.MemoryBudgetMiB<<20 {
+		for i := range g.pending {
+			g.detached[i] += g.pending[i]
+			g.pending[i] = 0
+		}
+	}
+	g.streaming.RetiringBytes = g.detached[0] + g.detached[1]
+	g.blocked = g.streaming.Flushed || g.streaming.RetiringBytes != 0
+}
+
+func (g *directGeometry) poolBytes() int {
+	return g.used + g.pending[0] + g.pending[1]
+}
+
+func (g *directGeometry) publish(device *GPUDevice) {
+	g.streaming.PoolBytes = g.poolBytes()
+	g.streaming.ResidentPages = len(g.pages)
+	device.geometry.streaming = g.streaming
 }
 
 func (g *directGeometry) evict(p *directPage) {
+	g.evictions++
+	g.streaming.EvictedPages++
+	g.drop(p)
+}
+
+func (g *directGeometry) drop(p *directPage) {
 	g.lru.Remove(p.node)
 	delete(g.pages, p.key)
 	p.mesh.Close()
 	g.used -= p.size
-	g.evictions++
+	g.pending[g.slot] += p.size
 	g.generation++
 }
 
@@ -102,8 +153,8 @@ func (g *directGeometry) page(b *direct3D, a *virtualMesh, i int) (*directPage, 
 		return p, nil
 	}
 	// Never discard an unpinned page to chase a request that cannot fit.
-	available := min(g.remaining, (g.settings.MemoryBudgetMiB<<20)-g.pinned)
-	if available <= 0 {
+	budget := g.settings.MemoryBudgetMiB << 20
+	if g.blocked || g.remaining <= 0 || g.pinned >= budget {
 		return nil, nil
 	}
 	var v []Vertex
@@ -120,22 +171,31 @@ func (g *directGeometry) page(b *direct3D, a *virtualMesh, i int) (*directPage, 
 		}
 		v, idx = g.scratch.gather(a, i)
 	}
-	size := len(v)*int(unsafe.Sizeof(d3d12.Vertex{})) + len(idx)*4
-	if size > available {
+	payload := len(v)*int(unsafe.Sizeof(d3d12.Vertex{})) + len(idx)*4
+	// Each D3D12 page uses a dedicated 64 KiB-aligned committed buffer.
+	size := (payload + 65535) &^ 65535
+	if payload > g.remaining || size > budget-g.pinned {
 		return nil, nil
 	}
-	for g.used+size > g.settings.MemoryBudgetMiB<<20 {
-		p := g.lru.Front().Value.(*directPage)
-		if p.last == g.frame {
-			return nil, nil
+	if g.poolBytes()+size > budget {
+		// Retire a batch of unpinned pages now. A later frame will
+		// retry missing refinements once the fence releases the space.
+		target := min(budget-g.pinned, max(size, g.remaining))
+		for g.used > budget-target {
+			g.evict(g.lru.Front().Value.(*directPage))
 		}
-		g.evict(p)
+		g.blocked = true
+		return nil, nil
 	}
 	b.vertexScratch = packDirectVertices(b.vertexScratch, v)
 	mesh, err := b.NewMesh(b.vertexScratch, idx)
 	if err != nil {
 		return nil, err
 	}
+	return g.install(key, mesh, payload, size), nil
+}
+
+func (g *directGeometry) install(key *geometryPage, mesh *d3d12.Mesh, payload, size int) *directPage {
 	if g.pages == nil {
 		g.pages = make(map[*geometryPage]*directPage)
 	}
@@ -143,10 +203,12 @@ func (g *directGeometry) page(b *direct3D, a *virtualMesh, i int) (*directPage, 
 	p.node = g.lru.PushBack(p)
 	g.pages[key] = p
 	g.generation++
-	g.remaining -= size
+	g.remaining -= payload
+	g.streaming.UploadedBytes += payload
+	g.streaming.UploadedPages++
 	g.used += size
 	g.pinned += size
-	return p, nil
+	return p
 }
 
 // Use the same hierarchy cut as the reference renderer. If a whole

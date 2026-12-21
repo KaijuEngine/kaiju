@@ -441,6 +441,15 @@ func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {
 	if b := g.LogicalDevice.backend; b != nil {
 		err := b.End()
+		if r := g.rays; r != nil {
+			if err != nil {
+				r.effects.resetHistory()
+				r.indirect.resetHistory()
+			} else {
+				r.effects.submitted()
+				r.indirect.submitted()
+			}
+		}
 		for _, state := range g.globalUniforms {
 			if t := state.temporal; t != nil {
 				t.recorded = t.recorded && err == nil
@@ -449,6 +458,7 @@ func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationIns
 			}
 		}
 		if err != nil {
+			clear(g.passes.shadowCache[:])
 			slog.Error("Failed to present frame", "error", err)
 			return false
 		}

@@ -29,6 +29,7 @@ func (s *Shader) setFrameProgram(v, f []byte) error {
 }
 
 type direct3D struct {
+	rays            directRays
 	vertexScratch   []d3d12.Vertex
 	texturesBatch   directTextureBatch
 	timer           *d3d12.Timer
@@ -46,6 +47,9 @@ type direct3D struct {
 	*d3d12.Device
 	shadows          [MaxCascades]*d3d12.Target
 	shadowProjection geometryProjection
+	shadowCut        staticCasterCut
+	pagedPass        uint64
+	shadowScroll     d3d12.ShadowScroll
 	globals          []byte
 	motionData       []byte
 	spriteMotion     []directSpriteMotion
@@ -140,6 +144,8 @@ func packDirectVertices(dst []d3d12.Vertex, verts []Vertex) []d3d12.Vertex {
 
 func (b *direct3D) Close() {
 	b.WaitIdle()
+	b.rays.close(b)
+	b.shadowScroll.Close()
 	b.timer.Close()
 	for _, s := range b.skylight.views {
 		s.field.Close()
@@ -168,10 +174,15 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 			clear(device.passes.shadowCache[:])
 		}
 	}()
+	b.rays.active = false
+	if r := device.rays; r != nil && !r.pending {
+		b.rays.idle(b, r)
+	}
 	b.resetCameras()
 	b.skylight.reset()
 	b.retireHistories(device)
-	b.detail.begin(device.Painter.caches.MeshCache().GeometrySettings())
+	b.detail.begin(device, b.FrameSlot(), device.Painter.caches.MeshCache().GeometrySettings())
+	defer b.detail.publish(device)
 	var first error
 	for _, view := range views {
 		b.detail.stats = GeometryStats{}
@@ -195,7 +206,11 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		}
 		world := false
 		b.SetViewportDisplay(view.Options.viewportDisplay() != nil)
-		resolve := view.Options.viewportDisplay() != nil || view.hasSky() || slices.ContainsFunc(d.renderPassGroups, func(p RenderPassGroup) bool {
+		b.rays.active = false
+		if r := device.rays; r != nil && r.pending && r.view == view.Key() && r.target == view.Target() {
+			b.rays.prepare(b, device, state, globals)
+		}
+		resolve := b.rays.active || view.Options.viewportDisplay() != nil || view.hasSky() || slices.ContainsFunc(d.renderPassGroups, func(p RenderPassGroup) bool {
 			name := p.renderPass.construction.Name
 			return (name == "editor_selection" || name == "vfx_distortion") && p.activeForView(&view)
 		})
@@ -219,6 +234,15 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 					return err
 				}
 				shadows[step.cascade] = b.shadows[step.cascade].Sample()
+			}
+		}
+		// A ray-only caster can opt out of every raster shadow pass.
+		// Sampling a null SRV then gives PCF a zero-sized texture.
+		for i, shadow := range shadows {
+			if shadow == nil && int32(i) < globals.CascadeCount {
+				globals.CascadeCount = int32(i)
+				viewportUniformLayout.pack(unsafe.Pointer(&b.globals[0]), state.mapped[0])
+				break
 			}
 		}
 		if target := view.Target(); target != nil {
@@ -311,8 +335,8 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				b.timing.active.pages += stats.ShadowPagesUpdated
 				b.timing.active.dispatches += stats.ShadowStaticDispatches
 			}
-			stats.PoolBytes = b.detail.used
-			stats.UploadedBytes = (b.detail.settings.UploadBudgetMiB << 20) - b.detail.remaining
+			stats.PoolBytes = b.detail.poolBytes()
+			stats.UploadedBytes = b.detail.streaming.UploadedBytes
 			stats.Evictions = b.detail.evictions
 			v.mutex.Lock()
 			v.geometry.stats = stats
@@ -339,6 +363,9 @@ type directDraw struct {
 }
 
 func (b *direct3D) drawPass(pass *RenderPassGroup, view RenderViewFrame, shadows [MaxCascades]*d3d12.Texture, cascade int) error {
+	if err := b.preparePaged(pass, view, cascade); err != nil {
+		return err
+	}
 	var first error
 	for i := range pass.draws {
 		groups := pass.draws[i].instanceGroups
@@ -448,6 +475,11 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 		Cull:         !wireframe && raster.CullMode != gpu_enums.CullModeNone, FrontCCW: ccw,
 		NoDepthTest: !pipe.DepthStencil.DepthTestEnable, NoDepthWrite: !pipe.DepthStencil.DepthWriteEnable,
 		DepthOnly: cascade >= 0, OIT: oit, Blend: !oit && mat.IsTransparent()}
+	if b.rays.active && cascade < 0 && name == "opaque" {
+		if ps := b.rays.receiver(sd.Fragment); ps != nil {
+			p.PS = ps
+		}
+	}
 	f := &draw.state.frameData
 	bindings := d3d12.Bindings{Globals: b.globals, Textures: map[uint32][]*d3d12.Texture{}, Cubes: map[uint32]int{}, Buffers: map[uint32][]byte{}}
 	bindings.Push = draw.push
@@ -577,7 +609,7 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 	}
 	if field := group.static; field != nil {
 		bindings.FirstIndex, bindings.IndexCount = field.firstIndex, field.indexCount
-		return b.drawStatic(draw, view, &p, mesh, bindings, data[:stride])
+		return b.drawStatic(draw, view, cascade, &p, mesh, bindings, data[:stride])
 	}
 	if a := group.Mesh.virtual; a != nil && cascade < 0 && group.static == nil && stride >= mat4Size && len(f.bound) == 0 {
 		return b.drawDetail(a, mesh.Mesh, view, &p, data, stride, bindings)

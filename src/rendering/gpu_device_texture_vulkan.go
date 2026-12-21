@@ -65,18 +65,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
 	height := max(data.Height, texture.Height)
-	if g.rays != nil && g.rays.advanced {
-		texture.rayImage = nil
-		if data.InternalFormat == textures.TextureInputTypeRgba8 {
-			texture.rayImage = newRayImage(width, height, data.Mem)
-		}
-	}
-	if g.rays != nil && g.rays.foliage {
-		texture.rayMask = nil
-		if data.InternalFormat == textures.TextureInputTypeRgba8 {
-			texture.rayMask = rayAlphaMask(width, height, data.Mem)
-		}
-	}
+	g.captureRayTexture(texture, data, width, height)
 	format := gpu_types.FormatR8g8b8a8Srgb
 	baked := data.InputType == textures.FileFormatKTX
 	switch data.InternalFormat {

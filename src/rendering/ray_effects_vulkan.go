@@ -349,6 +349,44 @@ func (e *rayEffects) prepareLights(u *GlobalShaderData, lights *viewLights, sett
 	e.push.filter[0] = matrix.Float(e.lightCount)
 }
 
+// D3D12 stages globals at draw time. Vulkan keeps them mapped until
+// submission. Both must request the same receiver flags and suppress
+// only the raster lighting terms actually replaced by ray tracing.
+func (e *rayEffects) prepareReceiver(u *GlobalShaderData, state *globalUniformBufferSet, settings RayTracingSettings, data *rayLighting, phase int, indirect bool) bool {
+	if indirect {
+		e.push = indirectPush(u, &state.lights, settings, data, phase)
+		prepareIndirectReceiver(u, settings)
+	} else {
+		e.prepareLights(u, &state.lights, settings, data)
+		if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
+			return false
+		}
+		if e.directional || e.push.sunlight[3] > 0 {
+			u.SceneIndirect[3] = 0
+		}
+		if e.push.ao[0] > 0 {
+			u.SceneIndirect[1] = 0
+		}
+		e.push.ao[2] = matrix.Float(phase)
+	}
+	return true
+}
+
+func (e *rayEffects) prepareFilter(u *GlobalShaderData, settings RayTracingSettings, data *rayLighting) {
+	e.filtered, e.dispatched = settings.Denoise, true
+	if e.filtered {
+		data.previous = e.previous
+		data.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
+		if e.ready && u.CameraPosition[3] == 0 {
+			e.push.filter[1] = settings.HistoryWeight
+		}
+		e.push.filter[2] = 1
+		e.next = matrix.Mat4Multiply(u.View, u.Projection)
+		e.ready, e.recorded = false, true
+	}
+	e.motionReprojection = e.filtered && e.push.filter[1] > 0 && data.raster[3] != 0
+}
+
 func (e *rayEffects) record(g *GPUDevice, cmd vk.CommandBuffer, key *RenderView, textures []*Texture, tlas vk.AccelerationStructureKHR, settings RayTracingSettings) error {
 	return e.recordPass(g, cmd, key, textures, tlas, settings, nil)
 }
@@ -421,36 +459,14 @@ func (e *rayEffects) recordPass(g *GPUDevice, cmd vk.CommandBuffer, key *RenderV
 	if !narrowGPUFloats {
 		data = (*rayLighting)(lightingDst)
 	}
+	if !e.prepareReceiver(u, state, settings, data, phase, indirect != nil) {
+		return nil
+	}
 	if indirect != nil {
-		e.push = indirectPush(u, &state.lights, settings, data, phase)
-		prepareIndirectReceiver(u, settings)
 		indirect.pipelineActive = indirect.selectPipeline(g, settings.Backend, w, h)
-	} else {
-		e.prepareLights(u, &state.lights, settings, data)
-		if !e.directional && !e.local && e.push.sunlight[3] == 0 && e.push.ao[0] == 0 {
-			return nil
-		}
-		if e.directional || e.push.sunlight[3] > 0 {
-			u.SceneIndirect[3] = 0
-		}
-		if e.push.ao[0] > 0 {
-			u.SceneIndirect[1] = 0
-		}
-		e.push.ao[2] = matrix.Float(phase)
 	}
-	e.filtered, e.dispatched = settings.Denoise, true
-	motion := data.setRaster(w, h, textures[1], state.temporal, e.filtered)
-	if e.filtered {
-		data.previous = e.previous
-		data.depth = matrix.Vec4{-u.View[2], -u.View[6], -u.View[10], -u.View[14]}
-		if e.ready && u.CameraPosition[3] == 0 {
-			e.push.filter[1] = settings.HistoryWeight
-		}
-		e.push.filter[2] = 1
-		e.next = matrix.Mat4Multiply(u.View, u.Projection)
-		e.ready, e.recorded = false, true
-	}
-	e.motionReprojection = e.filtered && e.push.filter[1] > 0 && data.raster[3] != 0
+	motion := data.setRaster(w, h, textures[1], state.temporal, settings.Denoise)
+	e.prepareFilter(u, settings, data)
 	if narrowGPUFloats {
 		rayLightingLayout.pack(lightingDst, unsafe.Pointer(data))
 	}

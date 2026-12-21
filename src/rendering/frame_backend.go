@@ -22,6 +22,8 @@ type frameBackend interface {
 	shadowSignature(DescriptorWriteSignature, *DrawInstanceGroup) (DescriptorWriteSignature, bool)
 	PrepareParticles(string) error
 	AdapterName() string
+	DXRSupported() bool
+	EnableDXR() error
 	Begin(width, height int, clear [4]float32, timer *gpuTimer) error
 	WaitIdle() error
 	render(*Drawings, *GPUDevice, []RenderViewFrame) error
@@ -81,6 +83,8 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 		device.PhysicalDevice.Features.FillModeNonSolid = true
 		device.PhysicalDevice.Properties.Limits.MaxColorAttachments = 8
 		device.LogicalDevice.backend = backend
+		g.GPUInstance.requestRays(app, backend.DXRSupported)
+		device.LogicalDevice.configureDXR(&g.GPUInstance)
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)
 		device.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
 		slog.Info("Initialized Direct3D 12", "adapter", backend.AdapterName(), "warp", warp)

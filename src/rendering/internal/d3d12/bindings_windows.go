@@ -449,6 +449,11 @@ func (d *Device) drawProgram(p *Program, mesh *Mesh, instances []byte, stride ui
 	if err := d.bindTables(k.bindings[:k.bindingCount], b); err != nil {
 		return err
 	}
+	if k.paged {
+		if err := d.bindPlacements(k.bindings[:k.bindingCount], b); err != nil {
+			return err
+		}
+	}
 	instanceCount := uintptr(b.InstanceCount)
 	if instanceCount == 0 {
 		instanceCount = uintptr(len(instances) / int(stride))

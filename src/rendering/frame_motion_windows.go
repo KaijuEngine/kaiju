@@ -28,7 +28,11 @@ func (b *direct3D) beginScene() error {
 func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shadows [MaxCascades]*d3d12.Texture) error {
 	t := state.temporal
 	if t != nil && t.active && !t.recorded {
-		b.markPass("temporal")
+		if b.rays.active {
+			b.markPass("rigid_motion")
+		} else {
+			b.markPass("temporal")
+		}
 		if err := b.ResolveOIT(); err != nil {
 			return errors.Join(err, b.EndWorld(b.globals))
 		}
@@ -61,6 +65,11 @@ func (b *direct3D) finishScene(g *GPUDevice, state *globalUniformBufferSet, shad
 			u.ScreenSize = matrix.Vec2{matrix.Float(t.width), matrix.Float(t.height)}
 		}
 		viewportUniformLayout.pack(unsafe.Pointer(&b.globals[0]), state.mapped[0])
+	}
+	if b.rays.active {
+		if err := b.rays.resolve(b, g, state); err != nil {
+			return errors.Join(err, b.EndWorld(b.globals))
+		}
 	}
 	return b.endWorld(g, state, shadows)
 }

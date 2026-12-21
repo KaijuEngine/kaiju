@@ -34,6 +34,8 @@ type Program struct {
 // Bindings are keyed by the original descriptor binding numbers, before the
 // shader compiler maps arrays to disjoint HLSL register ranges in space zero.
 type Bindings struct {
+	placementSource        uintptr
+	staticTail             []byte
 	Textured               []TexturedRange
 	geometry               *GeometryDraw
 	InstanceCapacity       int // reserved bytes for variable-length instance streams
@@ -62,6 +64,7 @@ const (
 // Cache only immutable layout and shader identity. Resource content, including
 // the identities of material textures, can change on every draw.
 type pipelineKey struct {
+	paged                                               bool
 	mipFormat                                           uint32
 	lines, wireframe                                    bool
 	depthCompare                                        uint32
@@ -81,6 +84,7 @@ func (g *graphicsCache) keyFor(p *Program, b Bindings) (pipelineKey, error) {
 		return k, errors.New("invalid D3D12 shader program")
 	}
 	k.vs, k.ps = g.digest(p.VS), g.digest(p.PS)
+	k.paged = b.placementSource != 0
 	k.oit, k.depthOnly, k.integer = p.OIT, p.DepthOnly, p.Integer
 	k.lines, k.wireframe, k.depthCompare = p.Lines, p.Wireframe, p.DepthCompare
 	k.mipFormat = p.mipFormat
@@ -92,7 +96,7 @@ func (g *graphicsCache) keyFor(p *Program, b Bindings) (pipelineKey, error) {
 	k.inputCount = copy(k.inputs[:], p.Inputs)
 	var occupied uint32
 	for _, input := range p.Inputs {
-		if input.Slot > 1 || input.Format == 0 || input.Location >= 32 || occupied&(1<<input.Location) != 0 {
+		if (input.Slot > 1 && !(k.paged && input.Slot == 2)) || input.Format == 0 || input.Location >= 32 || occupied&(1<<input.Location) != 0 {
 			return k, fmt.Errorf("invalid D3D12 vertex input %+v", input)
 		}
 		occupied |= 1 << input.Location
@@ -153,7 +157,7 @@ type rootDescription struct {
 
 // Root parameter 0 is the global CBV, 1 push data, 2 the SRV table and 3 the sampler
 // table. Omit trailing tables when there are no resources for them.
-func (d *Device) graphicsSignature(bindings []binding) (uintptr, error) {
+func (d *Device) graphicsSignature(bindings []binding, paged bool) (uintptr, error) {
 	params := []rootParameter{{kind: 2}, {kind: 2, space: 1}}
 	for _, kind := range []uint32{0, 3} { // SRV, SAMPLER
 		var ranges []descriptorRange
@@ -166,6 +170,11 @@ func (d *Device) graphicsSignature(bindings []binding) (uintptr, error) {
 		if len(ranges) != 0 {
 			params = append(params, rootParameter{count: uint32(len(ranges)), ranges: &ranges[0]})
 		}
+	}
+	if paged {
+		// The paged vertex variants use raw SRVs at set 1. Both host and
+		// local bindings reference the same immutable D3D12 source.
+		params = append(params, rootParameter{kind: 3, space: 1}, rootParameter{kind: 3, count: dxil.Register(1), space: 1})
 	}
 	return d.createSignature(rootDescription{count: uint32(len(params)), params: &params[0], flags: 1}) // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
 }
@@ -196,13 +205,14 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 	if cached, ok := d.graphics.states[*k]; ok {
 		return cached, nil
 	}
-	sig, err := d.graphicsSignature(k.bindings[:k.bindingCount])
+	sig, err := d.graphicsSignature(k.bindings[:k.bindingCount], k.paged)
 	if err != nil {
 		return pipeline{}, err
 	}
 	inputs := make([]inputElement, len(p.Inputs))
 	for i, a := range p.Inputs {
-		inputs[i] = inputElement{semantic: unsafe.StringData("TEXCOORD\x00"), semanticIndex: a.Location, format: a.Format, slot: a.Slot, offset: a.Offset, classification: a.Slot, stepRate: a.Slot}
+		rate := min(a.Slot, 1)
+		inputs[i] = inputElement{semantic: unsafe.StringData("TEXCOORD\x00"), semanticIndex: a.Location, format: a.Format, slot: a.Slot, offset: a.Offset, classification: rate, stepRate: rate}
 	}
 	keep := [4]uint32{1, 1, 1, 8}
 	desc := graphicsPipelineDesc{

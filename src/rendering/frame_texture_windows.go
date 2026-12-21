@@ -173,7 +173,34 @@ func (b *direct3D) writeTexture(t *Texture, requests []GPUImageWriteRequest) err
 	}
 	w := &b.writes
 	w.Lock()
+	// Publish the same immutable snapshots as Vulkan before scene capture.
+	// WriteTexture rejects the entire batch if any rectangle is invalid.
+	if t.rayMask != nil || t.rayImage != nil {
+		if err := updateDirectRayTexture(t, requests); err != nil {
+			w.Unlock()
+			return err
+		}
+	}
 	w.queued = append(w.queued, directTextureWrite{t, image, updates})
 	w.Unlock()
+	return nil
+}
+
+func updateDirectRayTexture(t *Texture, requests []GPUImageWriteRequest) error {
+	patches := make([]stagedImageWrite, len(requests))
+	for i, req := range requests {
+		r := req.Region
+		x, y, w, h := int(r.X()), int(r.Y()), int(r.Width()), int(r.Height())
+		if w <= 0 || h <= 0 || x < 0 || y < 0 || x > t.Width-w || y > t.Height-h || len(req.Pixels) < w*h*4 {
+			return errors.New("invalid D3D12 texture update")
+		}
+		patches[i].GPUImageWriteRequest = req
+	}
+	if t.rayMask != nil {
+		t.rayMask = t.rayMask.updated(patches)
+	}
+	if t.rayImage != nil {
+		t.rayImage = t.rayImage.updated(patches)
+	}
 	return nil
 }

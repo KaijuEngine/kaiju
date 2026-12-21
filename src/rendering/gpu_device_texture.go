@@ -57,10 +57,30 @@ func (b *TextureUploadBatch) End() {
 
 func (g *GPUDevice) SetupTexture(texture *Texture, data *textures.TextureData) error {
 	if b := g.LogicalDevice.backend; b != nil {
-		return b.uploadTexture(texture, data)
+		if err := b.uploadTexture(texture, data); err != nil {
+			return err
+		}
+		g.captureRayTexture(texture, data, texture.Width, texture.Height)
+		return nil
 	}
 	defer tracing.NewRegion("GPUDevice.SetupTexture").End()
 	return g.setupTextureImpl(texture, data, nil)
+}
+
+func (g *GPUDevice) captureRayTexture(texture *Texture, data *textures.TextureData, width, height int) {
+	if g.rays == nil {
+		return
+	}
+	texture.rayImage, texture.rayMask = nil, nil
+	if data.InternalFormat != textures.TextureInputTypeRgba8 {
+		return
+	}
+	if g.rays.advanced {
+		texture.rayImage = newRayImage(width, height, data.Mem)
+	}
+	if g.rays.foliage {
+		texture.rayMask = rayAlphaMask(width, height, data.Mem)
+	}
 }
 
 func (g *GPUDevice) SetupTextureInBatch(texture *Texture, data *textures.TextureData, batch *TextureUploadBatch) error {
