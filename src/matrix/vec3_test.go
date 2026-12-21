@@ -481,11 +481,13 @@ func TestVec3MethodCross(t *testing.T) {
 }
 
 func TestVec3Orthogonal(t *testing.T) {
-	v := vec3ForTest()
-	result := v.Orthogonal()
-	dot := Vec3Dot(v, result)
-	if Abs(dot) > Tiny {
-		t.Errorf("Orthogonal result should be perpendicular to input, dot = %f", dot)
+	for _, v := range []Vec3{
+		vec3ForTest(), Vec3Right(), Vec3Left(), Vec3Up(), Vec3Down(), Vec3Forward(), Vec3Backward(),
+	} {
+		result := v.Orthogonal()
+		if result == Vec3Zero() || Abs(v.Dot(result)) > Tiny {
+			t.Errorf("Orthogonal(%v) = %v, want a nonzero perpendicular vector", v, result)
+		}
 	}
 }
 

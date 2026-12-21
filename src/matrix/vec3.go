@@ -182,7 +182,8 @@ func Vec3Cross[T tNumber](v, other Vec3T[T]) Vec3T[T] {
 
 func (v Vec3T[T]) Orthogonal() Vec3T[T] {
 	other := Vec3T[T]{}
-	tx, ty, tz := v[Vx], v[Vy], v[Vz]
+	// Cross with the axis least aligned with v.
+	tx, ty, tz := v.Abs().XYZ()
 	if tx < ty {
 		if tx < tz {
 			other[Vx] = T(1)

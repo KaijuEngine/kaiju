@@ -531,13 +531,12 @@ func TestQuatAngleBetweenPerpendicular(t *testing.T) {
 }
 
 func TestQuatAngleBetweenOpposite(t *testing.T) {
-	a := Vec3{1, 0, 0}
-	b := Vec3{-1, 0, 0}
-	q := QuatAngleBetween(a, b)
-	// Should produce a 180 degree rotation quaternion
-	c := q.MultiplyVec3(a)
-	if !Vec3Approx(c, b) {
-		t.Errorf("Expected rotated vector to match opposite, got (%f, %f, %f)", c.X(), c.Y(), c.Z())
+	for _, a := range []Vec3{Vec3Right(), Vec3Left(), Vec3Up(), Vec3Down(), Vec3Forward(), Vec3Backward()} {
+		b := a.Negative()
+		got := QuatAngleBetween(a, b).MultiplyVec3(a)
+		if !Vec3Approx(got, b) {
+			t.Errorf("rotating %v to its opposite gave %v, want %v", a, got, b)
+		}
 	}
 }
 
