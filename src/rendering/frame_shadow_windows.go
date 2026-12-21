@@ -35,9 +35,14 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 	cache := &g.passes.shadowCache[cascade]
 	t := b.shadows[cascade]
 	rp := &pass.renderPass.construction
+	width, height := rp.Width, rp.Height
+	if limitDirectionalTargets {
+		width = min(width, lightDepthMapWidth)
+		height = min(height, lightDepthMapHeight)
+	}
 	if t == nil {
 		var err error
-		t, err = b.NewTarget(rp.Width, rp.Height, true)
+		t, err = b.NewTarget(width, height, true)
 		if err != nil {
 			return err
 		}
@@ -72,7 +77,7 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 		var slice shadowReceiverSlice
 		crop := false
 		if key.paged && !view.Options.disableShadowScroll && view.Options.shadowReceivers && view.Target() == nil &&
-			rp.Width == lightDepthMapWidth && rp.Height == lightDepthMapHeight && state.lights.receiverLensMatches(cascade) {
+			width == lightDepthMapWidth && height == lightDepthMapHeight && state.lights.receiverLensMatches(cascade) {
 			ubo := (*GlobalShaderData)(state.mapped[0])
 			if projected, valid := receiverSlice(&state.lights.camera, cascade, key.matrix, ubo.ScreenSize); valid {
 				slice = projected
@@ -128,7 +133,7 @@ func (b *direct3D) drawShadow(g *GPUDevice, state *globalUniformBufferSet, pass 
 			return nil
 		}
 		b.markPass(rp.Name)
-		if u.w > 0 && rp.Width == lightDepthMapWidth && rp.Height == lightDepthMapHeight &&
+		if u.w > 0 && width == lightDepthMapWidth && height == lightDepthMapHeight &&
 			((u.dx == 0 && u.dy == 0) || (!view.Options.disableShadowScroll && b.shadowScroll.Move(t, u.dx, u.dy))) {
 			update = u
 			if receiverRepair {

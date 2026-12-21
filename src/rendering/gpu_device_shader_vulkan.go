@@ -59,7 +59,15 @@ func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) 
 
 func (g *GPUDevice) CreateShader(shader *Shader, assetDB assets.Database) error {
 	if g != nil && g.LogicalDevice.backend != nil {
-		return shader.loadFrameProgram(assetDB)
+		if err := shader.loadFrameProgram(assetDB); err != nil {
+			return err
+		}
+		if backend, ok := g.LogicalDevice.backend.(interface{ prepareTranslucent(*Shader) error }); ok && warmTranslucentPipelines && !shader.data.IsCompute() {
+			if err := backend.prepareTranslucent(shader); err != nil {
+				slog.Warn("Pipeline warmup failed", "shader", shader.data.Name, "error", err)
+			}
+		}
+		return nil
 	}
 	defer tracing.NewRegion("GPUDevice.CreateShader").End()
 	if err := shader.data.validateInterface(); err != nil {

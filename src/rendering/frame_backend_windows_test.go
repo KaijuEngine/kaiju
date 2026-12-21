@@ -83,3 +83,21 @@ func TestDirectTextureWritesOwnPatchesUntilSubmission(t *testing.T) {
 		t.Fatal("stale texture edit survived replacement")
 	}
 }
+
+func TestDirectProgramTranslucentVariants(t *testing.T) {
+	mat := &Material{Shader: &Shader{frameProgram: &frameProgram{}}, renderPass: &RenderPass{}}
+	for _, tc := range []struct {
+		pass                 string
+		oit, additive, blend bool
+	}{
+		{"transparent", true, false, false},
+		{"vfx_additive", false, true, true},
+		{"opaque", false, false, false},
+	} {
+		mat.renderPass.construction.Name = tc.pass
+		p := directProgram(mat, false, -1)
+		if p.OIT != tc.oit || p.Additive != tc.additive || p.Blend != tc.blend || p.DepthOnly {
+			t.Errorf("%s produced unexpected world program %+v", tc.pass, p)
+		}
+	}
+}

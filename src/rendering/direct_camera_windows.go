@@ -133,6 +133,11 @@ func (b *direct3D) endWorld(device *GPUDevice, state *globalUniformBufferSet, sh
 	// Switching between direct and quantized output shifts flat colors by a
 	// display step even when all eight samples have identical radiance.
 	display := u.SceneSky[3] > 0 && u.SceneIndirect[3] >= 0
+	if inlineDisplayResolve && plan.count == 0 && !plan.accumulate {
+		// The combine shader can apply tone mapping and bloom directly when
+		// no subsequent camera pass or temporal history needs the FP16 image.
+		display = false
+	}
 	if !display && !request.meter && !request.bloom && !request.shafts {
 		b.markPass("combine")
 		return b.EndWorld(b.globals)

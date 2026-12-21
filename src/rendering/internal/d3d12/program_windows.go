@@ -328,3 +328,14 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 	d.graphics.states[*k] = state
 	return state, nil
 }
+
+// PrepareWorldProgram fills the same graphics cache used by drawProgram.
+func (d *Device) PrepareWorldProgram(p *Program, b Bindings) error {
+	k, err := d.graphics.keyFor(p, b)
+	if err != nil {
+		return err
+	}
+	k.world = !p.OIT && !p.DepthOnly && !p.Integer && !p.Selection && !p.Distortion && !p.Motion
+	_, err = d.graphicsPipeline(&k, p)
+	return err
+}

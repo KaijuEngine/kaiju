@@ -21,8 +21,6 @@ import (
 const (
 	MaxLocalLights           = 20
 	cubeMapSides             = 6
-	lightDepthMapWidth       = 4096
-	lightDepthMapHeight      = 4096
 	lightWidth               = 50
 	lightHeight              = 50
 	lightDirectionalScaleOut = 50.0

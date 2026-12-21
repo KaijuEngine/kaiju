@@ -450,13 +450,6 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 		return errors.New("D3D12 shader has no cooked program")
 	}
 	sd := &shader.data
-	inputs := shader.frameProgram.inputs
-	pipe := &mat.pipelineInfo
-	raster := pipe.Rasterization
-	ccw := raster.FrontFace == gpu_enums.FrontFaceCounterClockwise
-	if raster.CullMode == gpu_enums.CullModeFrontBit {
-		ccw = !ccw
-	}
 	name := mat.renderPass.construction.Name
 	if t := b.temporal; t != nil && t.active && !t.recorded && cascade < 0 {
 		switch name {
@@ -466,15 +459,7 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 			t.glass.capture(group, draw.state)
 		}
 	}
-	oit := name == "transparent" || name == "ui_transparent" || name == "vfx_reduced"
-	p := d3d12.Program{VS: shader.frameProgram.vertex, PS: shader.frameProgram.fragment, Inputs: inputs,
-		Additive: name == "vfx_additive", Distortion: name == "vfx_distortion", Integer: isEditorIDPass(name),
-		Wireframe:    wireframe || raster.PolygonMode == gpu_enums.PolygonModeLine,
-		Lines:        pipe.InputAssembly.Topology == gpu_enums.PrimitiveTopologyLineList,
-		DepthCompare: uint32(pipe.DepthStencil.DepthCompareOp) + 1,
-		Cull:         !wireframe && raster.CullMode != gpu_enums.CullModeNone, FrontCCW: ccw,
-		NoDepthTest: !pipe.DepthStencil.DepthTestEnable, NoDepthWrite: !pipe.DepthStencil.DepthWriteEnable,
-		DepthOnly: cascade >= 0, OIT: oit, Blend: !oit && mat.IsTransparent()}
+	p := directProgram(mat, wireframe, cascade)
 	if b.rays.active && cascade < 0 && name == "opaque" {
 		if ps := b.rays.receiver(sd.Fragment); ps != nil {
 			p.PS = ps
@@ -649,4 +634,67 @@ func (b *direct3D) resolveHistory(t *gpuTemporal, historyOnly bool) error {
 	}
 	t.recorded = true
 	return nil
+}
+
+func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
+	shader := mat.Shader
+	name := mat.renderPass.construction.Name
+	inputs := shader.frameProgram.inputs
+	pipe := &mat.pipelineInfo
+	raster := pipe.Rasterization
+	ccw := raster.FrontFace == gpu_enums.FrontFaceCounterClockwise
+	if raster.CullMode == gpu_enums.CullModeFrontBit {
+		ccw = !ccw
+	}
+	oit := name == "transparent" || name == "ui_transparent" || name == "vfx_reduced"
+	return d3d12.Program{VS: shader.frameProgram.vertex, PS: shader.frameProgram.fragment, Inputs: inputs,
+		Additive: name == "vfx_additive", Distortion: name == "vfx_distortion", Integer: isEditorIDPass(name),
+		Wireframe:    wireframe || raster.PolygonMode == gpu_enums.PolygonModeLine,
+		Lines:        pipe.InputAssembly.Topology == gpu_enums.PrimitiveTopologyLineList,
+		DepthCompare: uint32(pipe.DepthStencil.DepthCompareOp) + 1,
+		Cull:         !wireframe && raster.CullMode != gpu_enums.CullModeNone, FrontCCW: ccw,
+		NoDepthTest: !pipe.DepthStencil.DepthTestEnable, NoDepthWrite: !pipe.DepthStencil.DepthWriteEnable,
+		DepthOnly: cascade >= 0, OIT: oit, Blend: !oit && mat.IsTransparent()}
+}
+
+// Prepare the normal world variant when a translucent shader is loaded.
+// Reflected descriptor counts determine the PSO key. No actual textures,
+// live particles or command-list recording are needed to populate the cache.
+func (b *direct3D) prepareTranslucent(s *Shader) error {
+	pass := s.renderPass.Value()
+	if pass == nil || s.pipelineInfo == nil || s.frameProgram == nil {
+		return nil
+	}
+	switch pass.construction.Name {
+	case "transparent", "vfx_additive":
+	default:
+		return nil
+	}
+	mat := Material{Shader: s, renderPass: pass, pipelineInfo: *s.pipelineInfo}
+	p := directProgram(&mat, false, -1)
+	bindings := d3d12.Bindings{Textures: map[uint32][]*d3d12.Texture{}, Cubes: map[uint32]int{}, Buffers: map[uint32][]byte{}}
+	for _, stage := range s.data.LayoutGroups {
+		for _, l := range stage.Layouts {
+			if l.Binding < 0 || l.Source == "in" || l.Source == "out" {
+				continue
+			}
+			key := uint32(l.Binding)
+			switch l.Kind {
+			case spirv.InputAttachment:
+				bindings.Textures[key] = make([]*d3d12.Texture, 1)
+			case spirv.StorageBuffer:
+				bindings.Buffers[key] = nil
+			case spirv.CombinedImageSampler:
+				if l.Count <= 0 || l.Count > 32 {
+					return nil
+				}
+				if l.Type == "samplerCube" {
+					bindings.Cubes[key] = l.Count
+				} else {
+					bindings.Textures[key] = make([]*d3d12.Texture, l.Count)
+				}
+			}
+		}
+	}
+	return b.PrepareWorldProgram(&p, bindings)
 }
