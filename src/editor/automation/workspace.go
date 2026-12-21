@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/animationdoc"
 	"kaijuengine.com/editor/authoring/sdkdoc"
+	"kaijuengine.com/editor/automation/navlab"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/rendering"
 )
@@ -86,6 +87,8 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		caps = append(caps, "launch")
 	}
 	ops := slices.Clone(workspaceOperations)
+	caps = append(caps, "navigation")
+	ops = append(ops, navlab.Operations()...)
 	methods := make(map[string]method)
 	register := func(m method) {
 		methods[m.Name] = m
@@ -209,6 +212,7 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	navigation        navlab.Simulation
 	sdkCache          sdkdoc.Cache
 	live              bool
 	uiPreview         uiDraft
@@ -225,6 +229,7 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
+	navDraft *navlab.Simulation
 	sdk      *sdkdoc.Index
 	material materialDraft
 	// A draft can queue one publication, executed only after a successful script.
@@ -270,6 +275,9 @@ func (b *batch) Call(name string, a Args) (any, error) {
 	}
 	if b.action != "" || b.discard != "" || b.write != nil || b.publish != nil {
 		return nil, errors.New("queue the content, UI or history action last in its own script")
+	}
+	if strings.HasPrefix(name, "navigation.") {
+		return b.navigation.Call(b.ctx, &b.navDraft, name, a)
 	}
 	switch name {
 	case "editor.state", "capture.targets":
@@ -383,6 +391,16 @@ func (b *batch) Commit() error {
 	if b.aborted {
 		return errors.New("transaction aborted")
 	}
+	if err := b.commitWorkspace(); err != nil {
+		return err
+	}
+	if b.navDraft != nil {
+		b.navigation = *b.navDraft
+	}
+	return nil
+}
+
+func (b *batch) commitWorkspace() error {
 	if d := b.viewport; d != nil && d.display != d.before.Configured {
 		if b.live {
 			// A live display and a stage edit have different commit points.

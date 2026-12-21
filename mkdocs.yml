@@ -63,6 +63,8 @@ nav:
       - Stage references: engine/stage_references.md
       - Inspector field tags: engine/struct_ui_reflect_tags.md
       - Physics constraints: engine/physics_constraints.md
+      - Navigation: engine/navigation.md
+      - Test navigation with Lua: engine/automation_navigation.md
       - Visibility queries: engine/visibility.md
       - World markers: engine/world_markers.md
     - Asset imports:

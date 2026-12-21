@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"kaijuengine.com/automation/session"
+	"kaijuengine.com/editor/automation/navlab"
 )
 
 // The Lua and inspect APIs share the extension API's type definitions. Expand
@@ -12,6 +13,9 @@ import (
 var className = regexp.MustCompile(`\bKaiju\w+`)
 
 func describeOperation(op session.Operation) session.Schema {
+	if strings.HasPrefix(op.Name, "navigation.") {
+		return navlab.Describe(op.Name)
+	}
 	classes := extensionClasses()
 	d := session.Schema{Classes: map[string][]luaField{}}
 	for _, f := range extensionSignatures(op) {
