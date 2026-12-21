@@ -141,18 +141,14 @@ func TestQuaternionFromMat4Identity(t *testing.T) {
 }
 
 func TestQuaternionFromMat4Rotation(t *testing.T) {
-	// Create a quaternion, convert to matrix, convert back to quaternion
-	// QuaternionAxisAngle expects angle in radians
-	q := QuaternionAxisAngle(Vec3Right(), Float(math.Pi/4))
-	m := q.ToMat4()
-	q2 := QuaternionFromMat4(m)
-	// Verify both quaternions produce the same rotation on a test vector
-	v := Vec3{1, 0, 0}
-	r1 := q.MultiplyVec3(v)
-	r2 := q2.MultiplyVec3(v)
-	if !Vec3Approx(r1, r2) {
-		t.Errorf("Expected quaternion round-trip rotation to match, got (%f,%f,%f) vs (%f,%f,%f)",
-			r1.X(), r1.Y(), r1.Z(), r2.X(), r2.Y(), r2.Z())
+	// Cover both trace signs and each possible dominant axis.
+	for _, angles := range []Vec3{{30, -20, 10}, {-150, 0, 0}, {0, 150, 0}, {0, 0, -150}} {
+		m := QuaternionFromEuler(angles).ToMat4()
+		for _, q := range []Quaternion{QuaternionFromMat4(m), m.ToQuaternion(), m.ExtractRotation()} {
+			if !Mat4ApproxTo(q.ToMat4(), m, Tiny) {
+				t.Errorf("round trip of %v changed the rotation to %v", angles, q.ToEuler())
+			}
+		}
 	}
 }
 

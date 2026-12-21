@@ -482,7 +482,7 @@ func (t *Transform) SetWorldScale(scale Vec3) {
 	rotMat := Mat4Identity()
 	rotMat.Rotate(t.rotation)
 	parentWM := t.parent.WorldMatrix()
-	temp := Mat4Multiply(parentWM, rotMat)
+	temp := Mat4Multiply(rotMat, parentWM)
 	localScale := Vec3Zero()
 	denomX := temp.Right().Length()
 	if Abs(denomX) > FloatSmallestNonzero {
@@ -530,7 +530,8 @@ func (t *Transform) ContainsPoint(point Vec3) bool {
 func (t *Transform) LookAt(point Vec3) {
 	eye := t.WorldPosition()
 	rot := Mat4LookAt(point, eye, Vec3Up())
-	q := QuaternionFromMat4(rot)
+	// LookAt builds a view matrix. The object needs the inverse rotation.
+	q := QuaternionFromMat4(rot.Transpose())
 	r := q.ToEuler()
 	t.SetWorldRotation(r)
 }

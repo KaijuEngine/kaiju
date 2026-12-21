@@ -13,6 +13,32 @@ import (
 	"kaijuengine.com/platform/concurrent"
 )
 
+func TestTransformLookAtDirections(t *testing.T) {
+	var tr Transform
+	tr.Initialize(nil)
+	tr.SetPosition(Vec3{1, 2, 3})
+	for _, d := range []Vec3{Vec3Left(), Vec3Right(), Vec3Up(), Vec3Down(), {1, 2, -3}} {
+		tr.LookAt(tr.Position().Add(d))
+		if got := tr.Forward(); !Vec3Approx(got, d.Normal()) {
+			t.Errorf("looking along %v gave forward %v", d, got)
+		}
+	}
+}
+
+func TestTransformSetWorldScaleRotatedChild(t *testing.T) {
+	var parent, child Transform
+	parent.Initialize(nil)
+	child.Initialize(nil)
+	parent.SetScale(Vec3{2, 3, 1})
+	child.SetParent(&parent)
+	child.SetRotation(Vec3{0, 0, 90})
+	want := Vec3{4, 5, 1}
+	child.SetWorldScale(want)
+	if got := child.WorldScale(); !Vec3Approx(got, want) {
+		t.Errorf("world scale = %v, want %v", got, want)
+	}
+}
+
 func TestTransformMirroredBounds(t *testing.T) {
 	var tr Transform
 	tr.Initialize(nil)

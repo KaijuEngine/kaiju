@@ -497,80 +497,38 @@ func TestMat4ScaleZero(t *testing.T) {
 // Tests - Rotation
 // -----------------------------------------------------------------------
 
-func TestMat4RotateX(t *testing.T) {
-	m := Mat4Identity()
-	m.RotateX(90)
-
-	if Abs(m[x0y0]-1) > approxDelta {
-		t.Errorf("RotateX[0,0] = %v, want 1", m[x0y0])
-	}
-	if Abs(m[x1y2]-1) > approxDelta {
-		t.Errorf("RotateX[1,2] = %v, want 1", m[x1y2])
-	}
-	if Abs(m[x2y1]+1) > approxDelta {
-		t.Errorf("RotateX[2,1] = %v, want -1", m[x2y1])
-	}
-}
-
-func TestMat4RotateY(t *testing.T) {
-	m := Mat4Identity()
-	m.RotateY(90)
-
-	// cos(90) ~ 0, sin(90) = 1
-	// Y-axis rotation: [cos 0 sin 0; 0 1 0 0; -sin 0 cos 0; 0 0 0 1]
-	if Abs(m[x0y0]) > approxDelta {
-		t.Errorf("RotateY[0,0] should be ~0 (cos 90), got %v", m[x0y0])
-	}
-	if Abs(m[x0y2]-1) > approxDelta {
-		t.Errorf("RotateY[0,2] should be 1 (sin 90), got %v", m[x0y2])
-	}
-	if Abs(m[x2y0]+1) > approxDelta {
-		t.Errorf("RotateY[2,0] should be -1 (-sin 90), got %v", m[x2y0])
+func TestMat4AxisRotations(t *testing.T) {
+	for _, tc := range []struct {
+		axis Vec3
+		turn func(*Mat4, Float)
+	}{
+		{Vec3Right(), (*Mat4).RotateX},
+		{Vec3Up(), (*Mat4).RotateY},
+		{Vec3Backward(), (*Mat4).RotateZ},
+	} {
+		for _, degrees := range []Float{-90, 45} {
+			want := Mat4Identity()
+			want.Rotate(tc.axis.Scale(degrees))
+			m := Mat4Identity()
+			tc.turn(&m, degrees)
+			if !Mat4ApproxTo(m, want, Tiny) {
+				t.Errorf("rotation around %v by %v disagrees with Rotate", tc.axis, degrees)
+			}
+			m = Mat4Identity()
+			m.RotateAngles(tc.axis.Negative(), -degrees)
+			if !Mat4ApproxTo(m, want, Tiny) {
+				t.Errorf("RotateAngles around %v by %v disagrees with Rotate", tc.axis.Negative(), -degrees)
+			}
+		}
 	}
 }
 
-func TestMat4RotateZ(t *testing.T) {
-	m := Mat4Identity()
-	m.RotateZ(90)
-
-	if Abs(m[x0y0]) > approxDelta {
-		t.Errorf("RotateZ[0,0] should be ~0, got %v", m[x0y0])
-	}
-	if Abs(m[x0y1]-1) > approxDelta {
-		t.Errorf("RotateZ[0,1] should be 1, got %v", m[x0y1])
-	}
-	if Abs(m[x1y0]+1) > approxDelta {
-		t.Errorf("RotateZ[1,0] should be -1, got %v", m[x1y0])
-	}
-	if Abs(m[x1y1]) > approxDelta {
-		t.Errorf("RotateZ[1,1] should be ~0, got %v", m[x1y1])
-	}
-}
-
-func TestMat4RotateQuaternion(t *testing.T) {
+func TestMat4ScaleRotatedBasis(t *testing.T) {
 	m := Mat4Identity()
 	m.Rotate(Vec3{0, 0, 90})
-
-	// Rotate uses QuaternionFromEuler then MultiplyAssign
-	// For 90 deg Z rotation: [0 1 0 0; -1 0 0 0; 0 0 1 0; 0 0 0 1]
-	if Abs(m[x0y0]) > approxDelta {
-		t.Errorf("Rotate(quaternion)[0,0] should be ~0, got %v", m[x0y0])
-	}
-	// [0,1] could be +/-1 depending on quaternion convention
-	if Abs(Abs(m[x0y1])-1) > approxDelta {
-		t.Errorf("Rotate(quaternion)[0,1] should be +/-1, got %v", m[x0y1])
-	}
-}
-
-func TestMat4RotateAnglesAxis(t *testing.T) {
-	m := Mat4Identity()
-	m.RotateAngles(Vec3{0, 0, 1}, 90)
-
-	if Abs(m[x0y0]) > approxDelta {
-		t.Errorf("RotateAngles Z-axis[0,0] should be ~0, got %v", m[x0y0])
-	}
-	if Abs(m[x0y1]-1) > approxDelta {
-		t.Errorf("RotateAngles Z-axis[0,1] should be 1, got %v", m[x0y1])
+	m.Scale(Vec3{-2, 3, 1})
+	if !Vec3Approx(m.Right(), Vec3{0, -2, 0}) || !Vec3Approx(m.Up(), Vec3{-3, 0, 0}) {
+		t.Errorf("scaled basis = %v, %v", m.Right(), m.Up())
 	}
 }
 
@@ -897,14 +855,21 @@ func TestMat4ExtractRotationIdentity(t *testing.T) {
 // -----------------------------------------------------------------------
 
 func TestMat4ExtractRotationZeroScale(t *testing.T) {
-	m := Mat4Zero()
-	q := m.ExtractRotation()
+	if q := Mat4Zero().ExtractRotation(); q != QuaternionIdentity() {
+		t.Errorf("zero scale produced an unexpected rotation %v", q)
+	}
+}
 
-	// ExtractRotation returns {0,0,0,1} for zero scale
-	// In the engine's [w,x,y,z] convention this is w=0, x=0, y=0, z=1
-	// (not the identity quaternion, but that's what the code does)
-	if q[0] != 0 || q[1] != 0 || q[2] != 0 || q[3] != 1 {
-		t.Errorf("ExtractRotation zero scale = %v, want [0,0,0,1]", q)
+func TestMat4MirroredRotationRoundTrip(t *testing.T) {
+	for _, scale := range []Vec3{{-4, 2, 1}, {1, -4, 2}, {1, 2, -4}, {-1, 2, 4}} {
+		m := Mat4Identity()
+		m.Scale(scale)
+		m.Rotate(Vec3{20, -35, 75})
+		got := m.ExtractRotation().ToMat4()
+		got.Scale(m.ExtractScale())
+		if !Mat4ApproxTo(got, m, Tiny) {
+			t.Errorf("recomposing scale %v and rotation gave %v, want %v", scale, got, m)
+		}
 	}
 }
 

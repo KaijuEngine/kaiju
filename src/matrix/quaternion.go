@@ -67,16 +67,16 @@ func QuaternionFromMat4(m Mat4) Quaternion {
 	t := m00 + m11 + m22
 	if t > 0 {
 		s := 0.5 / Sqrt(t+Float(1.0))
-		return Quaternion{Float(0.25) / s, (m12 - m21) * s, (m20 - m02) * s, (m01 - m10) * s}
+		return Quaternion{Float(0.25) / s, (m21 - m12) * s, (m02 - m20) * s, (m10 - m01) * s}
 	} else if m00 > m11 && m00 > m22 {
 		s := 2.0 * Sqrt(1.0+m00-m11-m22)
-		return Quaternion{(m12 - m21) / s, Float(0.25) * s, (m10 + m01) / s, (m20 + m02) / s}
+		return Quaternion{(m21 - m12) / s, Float(0.25) * s, (m10 + m01) / s, (m20 + m02) / s}
 	} else if m11 > m22 {
 		s := 2.0 * Sqrt(1.0+m11-m00-m22)
-		return Quaternion{(m20 - m02) / s, (m10 + m01) / s, Float(0.25) * s, (m21 + m12) / s}
+		return Quaternion{(m02 - m20) / s, (m10 + m01) / s, Float(0.25) * s, (m21 + m12) / s}
 	} else {
 		s := 2.0 * Sqrt(1.0+m22-m00-m11)
-		return Quaternion{(m01 - m10) / s, (m20 + m02) / s, (m21 + m12) / s, Float(0.25) * s}
+		return Quaternion{(m10 - m01) / s, (m20 + m02) / s, (m21 + m12) / s, Float(0.25) * s}
 	}
 }
 
