@@ -18,11 +18,12 @@ param(
     [double] $Spacing,
     [switch] $Flat,
     [switch] $Persistent,
-    [switch] $Energy
+    [switch] $Energy,
+    [switch] $Differential
 )
 $ErrorActionPreference = 'Stop'
-if (($Flat -and $Persistent) -or ($Energy -and ($Flat -or $Persistent))) {
-    throw 'Select at most one of -Flat, -Persistent or -Energy.'
+if (@($Flat, $Persistent, $Energy, $Differential).Where({ $_.IsPresent }).Count -gt 1) {
+    throw 'Select at most one of -Flat, -Persistent, -Energy or -Differential.'
 }
 $root = Split-Path -Parent $PSScriptRoot
 $scene = Join-Path $root 'docs\examples\velvet\Content\models\Nocturne.glb'
@@ -60,6 +61,7 @@ foreach ($key in @('Pages', 'Rays', 'Width', 'Height', 'Spacing')) {
 if ($Flat) { $options += '-flat' }
 if ($Persistent) { $options += '-persistent' }
 if ($Energy) { $options += '-energy' }
+if ($Differential) { $options += '-differential' }
 Invoke-GiAdb shell mkdir $remote | Write-Verbose
 try {
     Invoke-GiAdb push $Binary "$remote/gimeshbench" | Write-Verbose

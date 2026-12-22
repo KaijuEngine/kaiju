@@ -41,7 +41,7 @@ func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *me
 	var gpu []rendering.GPUFrameTiming
 	var captures [3]*image.RGBA
 	var csv bytes.Buffer
-	fmt.Fprintln(&csv, "block,gi,frame,width,height,frame_ms,gpu_ms,solve_ms,pack_ms,submit_ms,upload_bytes,samples,pack_drops,clipped_channels,resident,fresh,replayed,discovery,direct,persistent,energy,light_discovery")
+	fmt.Fprintln(&csv, "block,gi,frame,width,height,frame_ms,gpu_ms,solve_ms,pack_ms,submit_ms,upload_bytes,samples,pack_drops,clipped_channels,resident,fresh,replayed,discovery,direct,persistent,energy,light_discovery,differential,transfer_regions,changed_sources,transfer_edges,corrected,rebuilt")
 	block, i := 0, -warmup
 	host.Updater.AddUpdate(func(float64) {
 		if dev.LogicalDevice.SwapChain.Extent != extent {
@@ -117,9 +117,10 @@ func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *me
 			}
 			gpuTotal += g.Duration
 			s := f.stats
-			fmt.Fprintf(&csv, "%d,%d,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%t,%t,%d\n",
+			fmt.Fprintf(&csv, "%d,%d,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%t,%t,%d,%t,%d,%d,%d,%d,%d\n",
 				block, mode, j, extent.Width(), extent.Height(), float64(intervals[j])/1e6, float64(g.Duration)/1e6, float64(f.solve)/1e6, float64(f.pack)/1e6, float64(f.upload)/1e6,
-				f.bytes, f.samples, f.dropped, f.clipped, s.Resident, s.Fresh, s.Replayed, s.Discovery, s.Direct, cfg.Persistent, cfg.Energy, s.LightDiscovery)
+				f.bytes, f.samples, f.dropped, f.clipped, s.Resident, s.Fresh, s.Replayed, s.Discovery, s.Direct, cfg.Persistent, cfg.Energy, s.LightDiscovery, cfg.Differential,
+				s.TransferRegions, s.ChangedSources, s.TransferEdges, s.Corrected, s.Rebuilt)
 		}
 		fmt.Printf("GI mesh block=%d api=%s gi=%d size=%dx%d mean_ms=%.4f gpu_ms=%.4f\n", block, dev.Backend(), mode, extent.Width(), extent.Height(), float64(prev)/n/1e6, float64(gpuTotal)/n/1e6)
 		block++

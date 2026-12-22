@@ -152,6 +152,45 @@ func galleryQuality(t *testing.T, s *Solver, cam Camera, l Light, label string, 
 	}
 }
 
+// TestMeshRelightQuality samples the native gimeshbench relight path
+// separately so the independent walks never enter the driver timings.
+func TestMeshRelightQuality(t *testing.T) {
+	requireScale(t)
+	scene, cam, light, _, err := Demo(benchmarkGallery())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var control [120]Stats
+	for _, mode := range []string{"e21", "e22", "e23", "bypass", "e24"} {
+		cfg := DefaultConfig()
+		cfg.Persistent = mode == "e22"
+		cfg.Energy = mode == "e23"
+		cfg.Differential = mode == "bypass" || mode == "e24"
+		cfg.DisableDifferentialCorrection = mode == "bypass"
+		s := NewSolver(scene, cfg)
+		for range 32 {
+			s.Update(cam, light)
+		}
+		for i := range control {
+			lamp := light
+			lamp.Position[0] += 2 * matrix.Sin(scalar(2*math.Pi)*scalar(i+1)/120)
+			stats := s.Update(cam, lamp)
+			if mode == "bypass" {
+				control[i] = stats
+			} else if mode == "e24" {
+				b := control[i]
+				if stats.Fresh != b.Fresh || stats.Replayed != b.Replayed || stats.Direct != b.Direct ||
+					stats.Discovery != b.Discovery || stats.LightDiscovery != b.LightDiscovery {
+					t.Fatalf("relight sample counts differ at step %d", i+1)
+				}
+			}
+			if (i+1)%15 == 0 {
+				galleryQuality(t, s, cam, lamp, mode, i+1)
+			}
+		}
+	}
+}
+
 // Additional views change both the visible surfaces and the light.
 // The "gallery" subtest reproduces the primary view in isolation.
 // Keep "offaxis" separate from the development views for final evaluation.
@@ -174,9 +213,9 @@ func validateEnergyViews(t *testing.T, compactWidth int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Persistent, cfg.Energy = persistentRun(), energyRun()
+	cfg = workloadConfig(cfg)
 	if compactWidth != 0 {
-		cfg = Config{Energy: true, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
+		cfg = Config{Energy: !cfg.Differential, Differential: cfg.Differential, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
 	}
 	for _, v := range []struct {
 		name              string
@@ -207,8 +246,7 @@ func TestMeshGallery(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := time.Since(start)
-	cfg.Persistent = persistentRun()
-	cfg.Energy = energyRun()
+	cfg = workloadConfig(cfg)
 	for _, run := range []struct {
 		label   string
 		pages   int

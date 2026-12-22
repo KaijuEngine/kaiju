@@ -13,7 +13,7 @@ func TestSealedRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSolver(world, Config{Pages: 200, Width: 32, Height: 18, Spacing: .32, Persistent: persistentRun(), Energy: energyRun()})
+	s := NewSolver(world, workloadConfig(Config{Pages: 200, Width: 32, Height: 18, Spacing: .32}))
 	c, l := pose(0)
 	c.Eye[2] = 1.8
 	l.Position[0] += 6.2

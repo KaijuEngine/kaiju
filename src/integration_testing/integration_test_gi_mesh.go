@@ -100,10 +100,11 @@ func integrationTestGIMesh(host *engine.Host) {
 	host.PrimaryCamera().SetFOV(float32(camera.FovY))
 	cfg.Persistent = os.Getenv("KAIJU_GI_MESH_PERSISTENT") == "1"
 	cfg.Energy = os.Getenv("KAIJU_GI_MESH_ENERGY") == "1"
-	if cfg.Persistent && cfg.Energy {
+	cfg.Differential = os.Getenv("KAIJU_GI_MESH_DIFFERENTIAL") == "1"
+	if cfg.Persistent && cfg.Energy || cfg.Differential && (cfg.Persistent || cfg.Energy) {
 		panic("select a single GI solver")
 	}
-	fmt.Printf("GI mesh persistent=%t energy=%t\n", cfg.Persistent, cfg.Energy)
+	fmt.Printf("GI mesh persistent=%t energy=%t differential=%t\n", cfg.Persistent, cfg.Energy, cfg.Differential)
 	solver := meshgi.NewSolver(scene, cfg)
 	table := newMeshTable(cfg)
 	texture := func(key string, pixels []byte, width int) *rendering.Texture {
@@ -116,7 +117,7 @@ func integrationTestGIMesh(host *engine.Host) {
 	shadowPixels := meshShadow(scene, light)
 	shadowTime := setup.Elapsed()
 	shadow := texture("gi-shadow21", shadowPixels, 6*meshShadowSide)
-	mat := meshMaterial(host, cfg.Energy)
+	mat := meshMaterial(host, table.energy)
 	draw, err := mat.NewInstance()
 	meshMust(err)
 	lamp := light.Position

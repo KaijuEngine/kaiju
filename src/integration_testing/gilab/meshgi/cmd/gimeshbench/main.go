@@ -1,4 +1,4 @@
-// Command gimeshbench measures the Experiment 21, 22 or 23 CPU transport path.
+// Command gimeshbench measures the CPU transport paths from experiments 21–24.
 // It does not create a renderer, upload buffers, or measure GPU frame time.
 package main
 
@@ -32,8 +32,15 @@ func main() {
 	flag.BoolVar(&defaults.DisableHierarchy, "flat", false, "disable regional transport")
 	flag.BoolVar(&defaults.Persistent, "persistent", false, "use Experiment 22 persistent transport")
 	flag.BoolVar(&defaults.Energy, "energy", false, "use Experiment 23 energy-preserving transport")
+	flag.BoolVar(&defaults.Differential, "differential", false, "use Experiment 24 persistent differential transport")
 	flag.Parse()
-	if (defaults.Energy && (defaults.Persistent || defaults.DisableHierarchy)) || (defaults.Persistent && defaults.DisableHierarchy) ||
+	selected := 0
+	for _, enabled := range []bool{defaults.DisableHierarchy, defaults.Persistent, defaults.Energy, defaults.Differential} {
+		if enabled {
+			selected++
+		}
+	}
+	if selected > 1 ||
 		*frames < 1 || *frames > 1_000_000 || *warm < 0 || *repeats < 1 || *workers < 0 || defaults.Pages <= 0 ||
 		defaults.Rays < 1 || defaults.Rays > 16 || defaults.Width <= 0 || defaults.Height <= 0 || !(matrix.Float(*spacing) > 0 && *spacing <= float64(matrix.FloatMax)) || flag.NArg() != 0 {
 		flag.Usage()
@@ -50,7 +57,7 @@ func main() {
 	}
 	build := time.Since(start)
 	defaults.Spacing = matrix.Float(*spacing)
-	fmt.Println("os,arch,go,workers,run,phase,triangles,instances,geometry_bytes,load_build_ms,solver_init_ms,lighting_bytes,page_limit,rays,spacing,width,height,hierarchy,warmup,updates,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,discovery_ms,trace_ms,light_ms,peak_pages,peak_resident,peak_active,fresh,replayed,direct,evicted,dropped,persistent,warmup_light_discovery,light_discovery,camera_discovery,energy")
+	fmt.Println("os,arch,go,workers,run,phase,triangles,instances,geometry_bytes,load_build_ms,solver_init_ms,lighting_bytes,page_limit,rays,spacing,width,height,hierarchy,warmup,updates,mean_ms,p50_ms,p95_ms,p99_ms,max_ms,discovery_ms,trace_ms,light_ms,peak_pages,peak_resident,peak_active,fresh,replayed,direct,evicted,dropped,persistent,warmup_light_discovery,light_discovery,camera_discovery,energy,differential,mean_transfer_regions,total_changed_sources,total_transfer_edges,total_corrected,total_rebuilt")
 	times := make([]time.Duration, *frames)
 	for run := 1; run <= *repeats; run++ {
 		for _, phase := range []string{"stationary", "orbit", "relight"} {
@@ -89,15 +96,21 @@ func main() {
 				totals.Dropped += st.Dropped
 				totals.LightDiscovery += st.LightDiscovery
 				totals.Discovery += st.Discovery
+				totals.TransferRegions += st.TransferRegions
+				totals.ChangedSources += st.ChangedSources
+				totals.TransferEdges += st.TransferEdges
+				totals.Corrected += st.Corrected
+				totals.Rebuilt += st.Rebuilt
 			}
 			slices.Sort(times)
 			percentile := func(p int) float64 { return ms(times[(p*len(times)+99)/100-1]) }
 			avg := func(d time.Duration) float64 { return ms(d) / float64(*frames) }
-			fmt.Printf("%s,%s,%s,%d,%d,%s,%d,%d,%d,%.6f,%.6f,%d,%d,%d,%.6f,%d,%d,%t,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%t,%d,%d,%d,%t\n",
+			fmt.Printf("%s,%s,%s,%d,%d,%s,%d,%d,%d,%.6f,%.6f,%d,%d,%d,%.6f,%d,%d,%t,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%t,%d,%d,%d,%t,%t,%.6f,%d,%d,%d,%d\n",
 				runtime.GOOS, runtime.GOARCH, runtime.Version(), runtime.GOMAXPROCS(0), run, phase, scene.Triangles, len(scene.Instances), scene.Bytes, ms(build), ms(initTime), totals.Bytes, defaults.Pages, defaults.Rays, defaults.Spacing, defaults.Width, defaults.Height, !defaults.DisableHierarchy, *warm, *frames,
 				avg(totals.Total), percentile(50), percentile(95), percentile(99), percentile(100), avg(totals.DiscoverTime), avg(totals.TraceTime), avg(totals.LightingTime),
 				totals.Pages, totals.Resident, totals.Active, totals.Fresh, totals.Replayed, totals.Direct, totals.Evicted, totals.Dropped, defaults.Persistent,
-				warmLightDiscovery, totals.LightDiscovery, totals.Discovery, defaults.Energy)
+				warmLightDiscovery, totals.LightDiscovery, totals.Discovery, defaults.Energy, defaults.Differential,
+				float64(totals.TransferRegions)/float64(*frames), totals.ChangedSources, totals.TransferEdges, totals.Corrected, totals.Rebuilt)
 		}
 	}
 }

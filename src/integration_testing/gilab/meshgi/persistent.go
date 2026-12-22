@@ -11,6 +11,7 @@ import (
 // anywhere without displacing the surfaces carrying the diffuse solution.
 // Paths target the persistent layer, never the volatile camera pool.
 type lightGraph struct {
+	delta                        *differentialField
 	energy                       *energyField
 	s                            *Solver
 	nodes                        []vertex
@@ -54,7 +55,7 @@ type flight struct {
 }
 
 func newPersistent(scene *Scene, cfg Config, n int) *Solver {
-	if cfg.Energy {
+	if cfg.Energy || cfg.Differential {
 		// A larger page request is a ceiling. Limit the directional
 		// reservoir as well as batching transient hit records.
 		n = min(n, 14*1024)
@@ -71,8 +72,11 @@ func newPersistent(scene *Scene, cfg Config, n int) *Solver {
 	}
 	s.graph = g
 	s.stats.Bytes = int(unsafe.Sizeof(*s)+unsafe.Sizeof(*g)) + size(s.view) + size(g.nodes) + size(g.table) + size(g.travel) + size(g.destinations) + size(g.seeds) + size(g.jobs) + size(g.holes) + size(g.head) + size(g.projected)
-	if cfg.Energy {
+	if cfg.Energy || cfg.Differential {
 		g.initEnergy(n)
+	}
+	if cfg.Differential {
+		g.initDifferential(n)
 	}
 	return s
 }
@@ -111,7 +115,7 @@ func (g *lightGraph) lookup(h Hit) (vec, bool) {
 	if !ok {
 		v, ok = g.interpolate(h, second, !baseFirst)
 	}
-	if g.s.cfg.Energy {
+	if g.energy != nil {
 		v = v.Multiply(h.Albedo)
 	}
 	return v, ok
@@ -289,6 +293,9 @@ func (g *lightGraph) seed(l Light) {
 	}
 }
 func (g *lightGraph) reset() {
+	if g.delta != nil {
+		g.delta.dirty = true
+	}
 	clear(g.table)
 	g.holes = g.holes[:0]
 	g.parents, g.detail, g.hand = 0, 0, 0

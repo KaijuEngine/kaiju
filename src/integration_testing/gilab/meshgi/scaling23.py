@@ -34,9 +34,13 @@ from summarize import save
 
 
 def check_log(name, solver, count):
-    if "\nPASS\n" not in Path(name + ".txt").read_text():
+    text = Path(name + ".txt").read_text()
+    if "\nPASS\n" not in text:
         raise ValueError(f"Missing PASS in {name}")
-    for tag, setting, selection in (("WORKLOAD", "persistent", "e22"), ("SOLVER", "energy", "e23")):
+    flags = [("WORKLOAD", "persistent", "e22"), ("SOLVER", "energy", "e23")]
+    if solver == "e24" or ": DIFFERENTIAL," in text:
+        flags.append(("DIFFERENTIAL", "enabled", "e24"))
+    for tag, setting, selection in flags:
         modes = records(name, tag, "mode", count)
         if any(r["mode"] != f"{setting}=" + str(solver == selection).lower() for r in modes):
             raise ValueError(f"Incorrect {setting} flag in {name}")
@@ -56,7 +60,7 @@ def energy(name, solver, count):
         raw = line.split(": ENERGY,", 1)[1].split(",")
         row = dict(zip(fields, raw, strict=True))
         if solver is None:
-            if row["label"] not in ("mobile21", "mobile22", "mobile23"):
+            if row["label"] not in ("mobile21", "mobile22", "mobile23", "mobile24"):
                 raise ValueError("unexpected reduced profile label")
             row["solver"] = "e" + row["label"][-2:]
         else:
@@ -102,14 +106,15 @@ def fractions(r):
                 mae=ratio(r["error"], r["hits"]))
 
 
-def main():
+def analyze_logs(version):
     reference = records("wall-ref", "WALLREF", "step i r g b noise", 8 * 60)
     save("wall-ref", reference)
     refs = {(r["step"], r["i"]): r for r in reference}
     if len(refs) != 8 * 60:
         raise ValueError("Duplicate wall probes")
     gates, samples = [], []
-    for solver in ("e21", "e22", "e23"):
+    solvers = [f"e{i}" for i in range(21, version + 1)]
+    for solver in solvers:
         name = solver + "-scale"
         check_log(name, solver, 5)
         gates.extend(analyze(solver, refs))
@@ -128,7 +133,10 @@ def main():
         samples.extend(rows)
     if "\nPASS\n" not in Path("mobile-quality.txt").read_text():
         raise ValueError("Missing mobile profile log")
-    samples.extend(energy("mobile-quality", None, 3))
+    reduced = energy("mobile-quality", None, len(solvers))
+    if {r["solver"] for r in reduced} != set(solvers):
+        raise ValueError("Incomplete mobile profile controls")
+    samples.extend(reduced)
     targets = {}
     for row in samples:
         label = row["label"]
@@ -148,8 +156,9 @@ def main():
                               passed=.95 <= v <= 1.05, observed=v, target="0.95..1.05 vs walks"))
     save("energy", [r for r in samples if r["instance"] == "-1"])
     save("energy-instances", [r for r in samples if r["instance"] != "-1"])
-    save("scaling-gates", gates)
+    return samples, gates
 
 
 if __name__ == "__main__":
-    main()
+    _, gates = analyze_logs(23)
+    save("scaling-gates", gates)

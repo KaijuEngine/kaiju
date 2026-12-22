@@ -199,9 +199,16 @@ func (g *lightGraph) gatherEnergy(j int) {
 		// Only persistent emitters supply the indirect solve. The renderer
 		// computes the direct term independently at the rasterized hit.
 		if id < g.split || s.revision != 0 && p.Instance == s.scene.changed {
-			p.outgoing = s.direct(p.Position, p.Normal, vec{1, 1, 1}, s.lastLight, uint32(g.stable)*0x91e10da5+seed)
+			sourceSeed := uint32(g.stable)*0x91e10da5 + seed
+			if g.delta != nil && s.lastLight.U != (vec{}) && !s.lastLight.Spot {
+				var probes int
+				p.outgoing, probes = g.extendedLight(p, sourceSeed)
+				a.probes += probes
+			} else {
+				p.outgoing = s.direct(p.Position, p.Normal, vec{1, 1, 1}, s.lastLight, sourceSeed)
+				a.probes++
+			}
 			p.Direct = p.outgoing.Multiply(p.Albedo)
-			a.probes++
 		}
 	}
 }
@@ -260,7 +267,7 @@ func (g *lightGraph) propagateEnergy(j int) {
 	var covered scalar
 	var incident [depth - 1]vec
 	edges := 0
-	regional := g.stable == 0 && s.lastLight.U != (vec{})
+	regional := g.delta == nil && g.stable == 0 && s.lastLight.U != (vec{})
 	for idx, slot := range g.destinations[p.start : p.start+p.count] {
 		to := p.rays[slot]
 		if to == -1 || to == -3 {
@@ -310,7 +317,7 @@ func (g *lightGraph) propagateEnergy(j int) {
 				flags |= nowVisible
 			}
 			g.destinations[p.start+idx] = flags
-		} else if g.stable == 0 && !regional && q.age > 0 {
+		} else if g.delta == nil && g.stable == 0 && !regional && q.age > 0 {
 			// Compare only paired endpoints. A measured fallback has no prior
 			// donor, so treating it as a positive change pumps energy on refit.
 			if prev {
@@ -368,7 +375,7 @@ func (g *lightGraph) propagateEnergy(j int) {
 		sample := v[k].Scale(inv)
 		old := p.history[k]
 
-		if !regional && g.stable == 0 && k == 0 && p.age > 0 && !g.energy.refitting {
+		if g.delta == nil && !regional && g.stable == 0 && k == 0 && p.age > 0 && !g.energy.refitting {
 			prev := before.Scale(inv)
 			for c := range 3 {
 				delta := after[c]*inv - prev[c]
@@ -379,6 +386,9 @@ func (g *lightGraph) propagateEnergy(j int) {
 			}
 		}
 		weight := alpha
+		if g.delta != nil && !g.energy.refitting && g.stable == 0 && p.age > 4 {
+			weight = .085
+		}
 		if !regional && g.stable > 0 && s.lastLight.U == (vec{}) {
 			// Later hops initially see incomplete predecessors. Discount this
 			// warmup rather than integrating the zero initialization forever.
@@ -400,6 +410,9 @@ func (g *lightGraph) propagateEnergy(j int) {
 func (g *lightGraph) solveEnergy(c Camera, l Light, b Budget) Stats {
 	s := g.s
 	start := time.Now()
+	if g.delta != nil {
+		l = g.delta.basisLight(l)
+	}
 	moved := s.frame == 0 || s.lastLight != l || s.lastScreen != s.Screen || s.revision != s.scene.revision
 	g.energy.refitting = s.revision != s.scene.revision
 	// Stagger only small translations of a point source. A budgeted
@@ -418,7 +431,9 @@ func (g *lightGraph) solveEnergy(c Camera, l Light, b Budget) Stats {
 		g.commitEnergy(g.jobs[first:end])
 	}
 
-	if g.stable == 0 && l.U != (vec{}) {
+	if g.delta != nil {
+		g.advanceDifferential()
+	} else if g.stable == 0 && l.U != (vec{}) {
 		for _, id := range g.jobs {
 			g.nodes[id].prior = g.energy.aux[id].prev
 		}
@@ -426,13 +441,16 @@ func (g *lightGraph) solveEnergy(c Camera, l Light, b Budget) Stats {
 	}
 	traced := time.Now()
 	parallel(len(g.jobs), g.propagateEnergy)
-	if g.stable == 0 && l.U != (vec{}) {
+	if g.delta == nil && g.stable == 0 && l.U != (vec{}) {
 		g.relay()
 	}
 	for _, id := range g.jobs {
 		s.stats.Direct += g.energy.aux[id].probes
 	}
 	g.publish()
+	if g.delta != nil {
+		g.delta.display(g)
+	}
 	if l.Power == (vec{}) {
 		for _, id := range g.jobs {
 			p := &g.nodes[id]

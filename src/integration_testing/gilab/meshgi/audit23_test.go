@@ -21,8 +21,8 @@ import (
 // with cached lighting while keeping actual intermediate albedos and rays.
 // FirstLink replaces the path after one true ray with cached direct and
 // four indirect layers. Both substitutions use the cache's own units,
-// with the true hit albedo applied to E23 irradiance divided by pi.
-// PackError isolates the luminance cost of the E23 stored reflectances
+// with the true hit albedo applied to E23 and E24 irradiance divided by pi.
+// PackError isolates the luminance cost of the stored reflectances
 // along each path and packed fallback radiance at the first rejection.
 // Raw and Displayed replay the solver's own layers before and after
 // parent blending and filtering. Estimate is the unmodified lookup.
@@ -106,7 +106,7 @@ func auditWalk(s *Solver, h Hit, l Light, rng *rand.Rand, out *auditProbe) {
 				e.incompatible += value
 			}
 			e.rescue += value
-			if s.cfg.Energy {
+			if s.graph.energy != nil {
 				packed := unpackLight(packLight(direct))
 				e.packError += math.Abs(float64(luminance(packedWeight.Multiply(packed))) - value)
 			}
@@ -115,13 +115,13 @@ func auditWalk(s *Solver, h Hit, l Light, rng *rand.Rand, out *auditProbe) {
 
 		p := &s.graph.nodes[id]
 		e.reached += value
-		if s.cfg.Energy {
+		if s.graph.energy != nil {
 			through = weight // This vertex stores incident light.
 		}
 		approx := float64(luminance(through.Multiply(p.outgoing)))
 		e.projected += approx
 		e.substitutionError += math.Abs(approx - value)
-		if s.cfg.Energy {
+		if s.graph.energy != nil {
 			packedWeight.MultiplyAssign(unpackMaterial(packMaterial(h.Albedo)))
 			packed := float64(luminance(packedWeight.Multiply(p.outgoing)))
 			e.packError += math.Abs(packed - approx)
@@ -189,11 +189,12 @@ func TestMeshLossAudit(t *testing.T) {
 	}
 	q := NewSolver(scene, Config{Pages: 1, Width: 32, Height: 18})
 	q.discover(cam)
-	for _, id := range []string{"e22", "e23"} {
+	for _, id := range []string{"e22", "e23", "e24"} {
 		t.Run(id, func(t *testing.T) {
 			options := cfg
 			options.Persistent = id == "e22"
 			options.Energy = id == "e23"
+			options.Differential = id == "e24"
 			s := NewSolver(scene, options)
 			for range 64 {
 				s.Update(cam, l)

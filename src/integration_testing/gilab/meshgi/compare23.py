@@ -10,25 +10,27 @@ from scaling22 import records
 from summarize import save
 
 
-def main():
-    parser = ArgumentParser(description=__doc__)
+def compare(version, description, extra=None):
+    parser = ArgumentParser(description=description)
     parser.add_argument("log", type=Path)
-    parser.add_argument("--baseline", type=Path, help="E22 matched.csv on the same platform")
+    parser.add_argument("--baseline", type=Path, help=f"E{version - 1} matched.csv on the same platform")
     args = parser.parse_args()
     solvers = (*SOLVERS, "energy")
-    data = read_log(args.log, "MESH23")
+    if version == 24:
+        solvers += ("differential",)
+    data = read_log(args.log, f"MESH{version}")
     validate(data, args.baseline, solvers)
     ordered = [data[k] for k in sorted(data)]
     summary, paths, settling = summarize(ordered, solvers)
-    warm = records(str(args.log.with_suffix("")), "WARM23", "scene path solver fresh replay "
-                   "direct discovery light_discovery initialization_and_warmup_ms", 42)
+    warm = records(str(args.log.with_suffix("")), f"WARM{version}", "scene path solver fresh replay "
+                   "direct discovery light_discovery initialization_and_warmup_ms", 14 * (len(solvers) - 1))
     if {(r["scene"], r["path"], r["solver"]) for r in warm} != {
         (scene, path, solver) for scene, path, _, solver in data if solver != solvers[0]
     }:
         raise ValueError("Incomplete warmup data")
-    print("Validated 1,216 matched updates for each of the four solvers.")
+    print(f"Validated 1,216 matched updates for each of the {len(solvers)} solvers.")
     if args.baseline:
-        print("Verified all 3,648 archived v1, E21 and E22 control rows.")
+        print(f"Verified {1216 * (len(solvers) - 1):,} archived control rows through E{version - 1}.")
     gates = []
     for row in summary:
         if row["start"] != 1:
@@ -46,7 +48,9 @@ def main():
     for name, rows in (("matched", ordered), ("summary", summary), ("paths", paths),
                        ("settling", settling), ("warmup", warm), ("matched-gates", gates)):
         save(str(args.log.parent / name), rows)
+    if extra:
+        extra(args.log, ordered)
 
 
 if __name__ == "__main__":
-    main()
+    compare(23, __doc__)

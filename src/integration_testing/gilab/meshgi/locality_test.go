@@ -49,7 +49,7 @@ func fullRefit(s *Scene, index int, m matrix.Mat4) error {
 }
 
 func movePlacement() func(*Scene, int, matrix.Mat4) error {
-	if persistentRun() || energyRun() {
+	if persistentRun() || energyRun() || differentialRun() {
 		return (*Scene).SetTransform
 	}
 	return fullRefit
@@ -116,7 +116,7 @@ func TestMeshLocality(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun(), Energy: energyRun()})
+			s := NewSolver(scene, workloadConfig(Config{Spacing: .2, Pages: 512}))
 			geometryBytes := scene.Bytes
 			c, l := pose(0)
 			for range 32 {
@@ -150,6 +150,10 @@ func TestMeshLocality(t *testing.T) {
 					}
 				}
 				t.Logf("LOCAL,%d,%d,%d,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%.9f", n, trial, i, ms(after.Sub(start)), ms(r.Total), ms(elapsed), r.Bytes, r.Fresh, r.Replayed, r.Direct, r.Active, r.Invalidated, r.Misses, np, energy/scalar(max(np, 1)))
+				if differentialRun() {
+					t.Logf("LOCAL24,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", n, trial, i,
+						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped)
+				}
 			}
 		}
 	}

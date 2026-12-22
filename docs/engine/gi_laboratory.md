@@ -24,6 +24,12 @@ hit and measures how much light survives each bounce. Run
 `tools\gi-mesh.cmd -energy` for the gallery or use the
 [Android benchmark](../../tools/gi-mesh-android.md) for CPU measurements.
 
+[Experiment 24](gi_differential_experiment.md) learns which surfaces
+exchange light and propagates signed changes through those links. Run
+`tools\gi-mesh.cmd -differential` for the fixed-light gallery. Use the
+matched motion and correction tests in the report to see the effect of
+moving lights and shutters.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

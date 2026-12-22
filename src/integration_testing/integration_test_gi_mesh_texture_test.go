@@ -5,6 +5,7 @@
 package integration_testing
 
 import (
+	"bytes"
 	"encoding/binary"
 	"math"
 	"testing"
@@ -12,6 +13,25 @@ import (
 	"kaijuengine.com/integration_testing/gilab/meshgi"
 	"kaijuengine.com/matrix"
 )
+
+func TestGITextureDifferential(t *testing.T) {
+	// E24 propagates signed changes internally. The renderer always
+	// receives the resulting nonnegative incident field for each layer.
+	energy := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Energy: true})
+	diff := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Differential: true})
+	samples := []meshgi.Sample{
+		{Normal: matrix.Vec3{0, 1, 0}, Indirect: matrix.Vec3{.01, .03, .002}},
+		{Normal: matrix.Vec3{0, 1, 0}, Indirect: matrix.Vec3{12, 4, 2}},
+	}
+	for _, table := range []*meshTable{&energy, &diff} {
+		if dropped, clipped := table.packLayers(samples, 1, .32); dropped+clipped != 0 {
+			t.Fatal("lost incident light", dropped, clipped)
+		}
+	}
+	if !bytes.Equal(energy.pixels, diff.pixels) {
+		t.Fatal("different encodings for the same incident field")
+	}
+}
 
 func TestGITextureEnergy(t *testing.T) {
 	for _, value := range []matrix.Float{0, .00001, .001, .05, .25, 4, 10, 32, 33} {

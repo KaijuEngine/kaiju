@@ -60,6 +60,16 @@ func TestEnergyComparison(t *testing.T) {
 	runMeshComparison(t, "energy")
 }
 
+func TestDifferentialComparison(t *testing.T) {
+	runMeshComparison(t, "differential")
+}
+
+// The bypass uses the same deterministic sampling rules as Differential.
+// Compare it separately to keep the five-way timing protocol unchanged.
+func TestDifferentialAblation(t *testing.T) {
+	runMeshComparison(t, "ablation")
+}
+
 func runMeshComparison(t *testing.T, candidate string) {
 	t.Helper()
 	if os.Getenv("KAIJU_GI_MESH") != "1" {
@@ -84,16 +94,24 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 	plan := bridgePlan(t, path, steps)
 	limits := make([]meshgi.Budget, steps)
 	modes := []string{SolverV1, "sparse", candidate}
-	tag := "MESH22"
-	if candidate == "energy" {
+	tag, warmTag := "MESH22", ""
+	switch candidate {
+	case "energy":
 		modes = []string{SolverV1, "sparse", "persistent", "energy"}
-		tag = "MESH23"
+		tag, warmTag = "MESH23", "WARM23"
+	case "differential":
+		modes = []string{SolverV1, "sparse", "persistent", "energy", "differential"}
+		tag, warmTag = "MESH24", "WARM24"
+	case "ablation":
+		modes = []string{SolverV1, "bypass", "differential"}
+		tag, warmTag = "ABLATE24", "ABWARM24"
 	}
 	for _, name := range modes {
 		var solver *meshgi.Solver
 		if name != SolverV1 {
 			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56,
-				DisableHierarchy: name == "flat", Persistent: name == "persistent", Energy: name == "energy"}
+				DisableHierarchy: name == "flat", Persistent: name == "persistent", Energy: name == "energy",
+				Differential: name == "differential" || name == "bypass", DisableDifferentialCorrection: name == "bypass"}
 			start := time.Now()
 			solver = meshgi.NewSolver(scene, cfg)
 			var warm meshgi.Stats
@@ -108,8 +126,8 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 					warm.LightDiscovery += r.LightDiscovery
 				}
 			}
-			if candidate == "energy" {
-				t.Logf("WARM23,%s,%s,%s,%d,%d,%d,%d,%d,%.6f", scenes[index], traj, name, warm.Fresh, warm.Replayed, warm.Direct, warm.Discovery, warm.LightDiscovery, time.Since(start).Seconds()*1000)
+			if warmTag != "" {
+				t.Logf("%s,%s,%s,%s,%d,%d,%d,%d,%d,%.6f", warmTag, scenes[index], traj, name, warm.Fresh, warm.Replayed, warm.Direct, warm.Discovery, warm.LightDiscovery, time.Since(start).Seconds()*1000)
 			}
 		}
 		previous := make([]vec, len(path.refs[0]))
@@ -151,6 +169,10 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 				t.Fatal("invalid error")
 			}
 			if candidate != "flat" {
+				if name == "differential" {
+					t.Logf("DELTA24,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d", scenes[index], traj, j+1,
+						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped)
+				}
 				// scoreMotion leaves signed RGB differences in previous.
 				// Reuse those to check brightness without a second lookup.
 				var reference, estimateMean scalar
