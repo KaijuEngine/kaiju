@@ -227,7 +227,7 @@ func checkStudioTexture(doc *Document, id string) error {
 	}
 	if id != "" && doc != nil && doc.Cache != nil && doc.Files != nil {
 		cc, err := doc.Cache.Read(id)
-		if err == nil && cc.Config.Type == "Texture" && !cc.Missing && doc.Files.FileExists(cc.ContentPath()) {
+		if err == nil && cc.IsTexture() && !cc.Missing && doc.Files.FileExists(cc.ContentPath()) {
 			return nil
 		}
 	}

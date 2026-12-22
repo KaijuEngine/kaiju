@@ -309,7 +309,7 @@ func process(cc CachedContent, cat ContentCategory, root *pfs.FileSystem, c *Cac
 		if !inContent(root.NormalizePath(path)) {
 			return nil, fmt.Errorf("mesh dependency outside Content: %s", path)
 		}
-		if dep, ok := selectCategoryForFile(path); !ok || dep.TypeName() != "Texture" {
+		if dep, ok := selectCategoryForFile(path); !ok || !IsTextureType(dep.TypeName()) {
 			return nil, fmt.Errorf("unsupported mesh dependency %s", path)
 		}
 		deps, err := Import(path, root, c, cc.Config.LinkedId)

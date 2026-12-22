@@ -83,6 +83,9 @@ func (w *ContentWorkspace) showDetailPreview(entry *document.Element) {
 		src := entryPreview(entry)
 		dst := w.el("detailPreview")
 		dst.UIPanel.SetBackground(src.UIPanel.Background())
+		if entry.Attribute("data-type") == "svg" {
+			dst.UIPanel.SetUseBlending(true)
+		}
 		dst.UI.ShaderData().BorderLen = matrix.Vec2Zero()
 		dst.UI.ShaderData().UVs = src.UI.ShaderData().UVs
 	} else {

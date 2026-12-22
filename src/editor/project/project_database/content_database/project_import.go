@@ -323,7 +323,7 @@ func (p *ProjectImport) companions(ctx context.Context) (err error) {
 				if !strings.EqualFold(path.Ext(rel), ".bin") {
 					return errors.New("expected a .bin companion")
 				}
-			} else if cat, ok := selectCategoryForFile(rel); !ok || cat.TypeName() != "Texture" {
+			} else if cat, ok := selectCategoryForFile(rel); !ok || !IsTextureType(cat.TypeName()) {
 				return fmt.Errorf("expected a texture companion: %s", rel)
 			}
 			src := path.Join(path.Dir(p.Source), rel)
@@ -354,7 +354,7 @@ func (p *ProjectImport) fbxCompanions(ctx context.Context) error {
 				continue
 			}
 			cat, ok := selectCategoryForFile(rel)
-			if !ok || cat.TypeName() != "Texture" || !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
+			if !ok || !IsTextureType(cat.TypeName()) || !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
 				return fmt.Errorf("invalid FBX texture path %q", rel)
 			}
 			if err := p.add(path.Join(path.Dir(p.Source), rel), path.Join(path.Dir(p.Path), rel)); err != nil {

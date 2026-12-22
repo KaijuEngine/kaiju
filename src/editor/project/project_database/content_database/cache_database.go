@@ -116,7 +116,7 @@ func (c *Cache) ListByType(typeName string) []CachedContent {
 	defer tracing.NewRegion("Cache.ListByType").End()
 	out := []CachedContent{}
 	for i := range c.cache {
-		if c.cache[i].Config.Type == typeName {
+		if c.cache[i].MatchesType(typeName) {
 			out = append(out, c.cache[i])
 		}
 	}

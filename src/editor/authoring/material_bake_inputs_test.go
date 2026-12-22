@@ -66,6 +66,33 @@ func TestBakeProjectTextureSampling(t *testing.T) {
 	}
 }
 
+func TestBakeSVGTexture(t *testing.T) {
+	fs, err := pfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer fs.Close()
+	cache := db.New()
+	d := Document{Files: &fs, Cache: &cache}
+	raw := []byte(`<svg viewBox="0 0 2 1"><rect width="1" height="1" fill="red"/></svg>`)
+	if err := fs.WriteFile("source.svg", raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+	cache.IndexCachedContent(db.CachedContent{Path: "source.svg", Config: db.ContentConfig{ID: "test", Type: "SVG", Filter: "Nearest"}})
+	if w, h, format, err := d.textureHeader("test"); err != nil || w != 2 || h != 1 || format != "rgba8" {
+		t.Fatal(w, h, format, err)
+	}
+	deps := map[string]string{}
+	if _, err := d.bakeTexture("test", deps, 1, true); err == nil {
+		t.Fatal("ignored texel budget")
+	}
+	input, err := d.bakeTexture("test", deps, 2, true)
+	if err != nil || !slices.Equal(input.pixels, []float32{1, 0, 0, 1, 0, 0, 0, 0}) ||
+		input.sampling("linear") != "nearest" || !db.MatchesBakeDependency(&fs, &cache, "test", deps["test"]) {
+		t.Fatal(input, deps, err)
+	}
+}
+
 func TestBakeAtlasValidation(t *testing.T) {
 	for _, r := range []ms.BakeRecipe{
 		{Kind: "uv", Node: "out", Width: 2048, Height: 2048, Frames: 2},

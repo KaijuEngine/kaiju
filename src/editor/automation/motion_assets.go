@@ -1,7 +1,6 @@
 package automation
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"image"
@@ -40,7 +39,7 @@ func (m *motionMedia) imageKey(k string) bool {
 		return false
 	}
 	cc, err := m.doc.Cache.Read(k)
-	return err == nil && !cc.Missing && cc.Config.Type == "Texture" &&
+	return err == nil && !cc.Missing && cc.IsTexture() &&
 		fs.ValidPath(cc.Path) && strings.HasPrefix(cc.Path, pfs.ContentFolder+"/")
 }
 
@@ -93,11 +92,11 @@ func (m *motionMedia) Read(k string) ([]byte, error) {
 		w, h, format, err = textures.BakedInfo(raw)
 	} else {
 		var cfg image.Config
-		cfg, format, err = image.DecodeConfig(bytes.NewReader(raw))
+		cfg, format, err = textures.DecodeConfig(raw)
 		w, h = cfg.Width, cfg.Height
 	}
-	if err != nil || (format != "png" && format != "jpeg" && format != "rgba8") {
-		return nil, errors.New("motion: expected a PNG, JPEG or RGBA8 KTX texture")
+	if err != nil || (format != "png" && format != "jpeg" && format != "svg" && format != "rgba8") {
+		return nil, errors.New("motion: expected a PNG, JPEG, SVG or RGBA8 KTX texture")
 	}
 	if w < 1 || h < 1 || w > 8192 || h > 8192 || w*h > m.pixelsLeft {
 		return nil, errors.New("motion: project image exceeds 8192 pixels per edge or 16 megapixel capture budget")

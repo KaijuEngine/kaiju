@@ -204,7 +204,7 @@ func (s *StudioDocument) CheckAssets(d *Document, ids []string) error {
 			continue
 		}
 		cc, err := s.cache.Read(id)
-		if err != nil || cc.Missing || cc.Config.Type != "Texture" || cc.Virtual || cc.Id() != id {
+		if err != nil || cc.Missing || !cc.IsTexture() || cc.Virtual || cc.Id() != id {
 			return fmt.Errorf("expected a project texture ID, got %q", id)
 		}
 		if err := db.ValidateSourcePath(s.files, cc.Path); err != nil {

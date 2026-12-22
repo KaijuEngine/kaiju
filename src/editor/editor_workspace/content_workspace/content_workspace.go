@@ -34,7 +34,6 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
-	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/rendering/textures"
 )
@@ -358,7 +357,7 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	w.runFilter()
 	previewIDs := make([]string, 0, len(ccAll))
 	for _, cc := range ccAll {
-		if !cc.Missing && cc.Config.Type != (content_database.SVG{}).TypeName() {
+		if !cc.Missing && !cc.IsTexture() {
 			previewIDs = append(previewIDs, cc.Id())
 		}
 	}
@@ -438,21 +437,20 @@ func (w *ContentWorkspace) contentPreviewGenerated(id string) {
 
 func (w *ContentWorkspace) loadEntryImage(e *document.Element, cc *content_database.CachedContent) {
 	defer tracing.NewRegion("ContentWorkspace.loadEntryImage").End()
-	if cc.Config.Type == (content_database.Texture{}).TypeName() {
+	if cc.IsTexture() && cc.ImportError() == nil {
 		// goroutine
 		go func() {
-			tex, err := w.Host.TextureCache().TextureWithPriority(
-				cc.Id(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+			tex, err := LoadTileTexture(w.Host.TextureCache(), cc)
 			if err != nil {
 				slog.Error("failed to load the texture", "id", cc.Id(), "error", err)
 				return
 			}
 			// This has to happen before delayed create to have access to the texture data
-			isTransparent := tex.ReadPendingDataForTransparency()
+			isTransparent := cc.Config.Type == "SVG" || tex.ReadPendingDataForTransparency()
 			w.Host.RunOnMainThread(func() {
 				if current, ok := w.Doc.GetElementById(cc.Id()); ok && current == e {
 					// An earlier filter's preview may finish after a new selection.
-					if latest, _ := w.Host.TextureCache().Find(cc.Id(), textures.TextureFilterLinear); latest != tex {
+					if latest, _ := w.Host.TextureCache().Find(tex.Key, textures.TextureFilterLinear); latest != tex {
 						return
 					}
 					w.setPreview(e, tex)
@@ -705,13 +703,13 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 			slog.Error("failed to load the re-imported content from cache", "id", res.Id, "error", err)
 			continue
 		}
-		if cc.Config.Type == (content_database.Texture{}).TypeName() {
-			w.Host.TextureCache().ReloadTexture(cc.Id(), textures.TextureFilterLinear)
+		if cc.IsTexture() {
+			editor_workspace.RefreshTexture(w.Host, cc)
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			editor_workspace.RefreshParticleMeshes(w.Host, cc)
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
-		} else if content_previews.HasSourcePreview(cc) || cc.Config.Type == (content_database.SVG{}).TypeName() {
+		} else if content_previews.HasSourcePreview(cc) {
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		}
 		w.loadEntryImage(w.selectedContent[i], &cc)
@@ -930,7 +928,7 @@ func (w *ContentWorkspace) toggleMeshEntry(e *document.Element) {
 		parent.SetAttribute("data-expanded", "false")
 		e.InnerLabel().SetText("+")
 	} else {
-		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
+		if content_database.IsTextureType(parent.Attribute("data-type")) {
 			ExpandSprites(w.editor, w.Doc, w.entryTemplate, parent, entryPreview(parent).UIPanel, w.setupSpriteChildEntry, w.setupAnimChildEntry)
 		} else {
 			ExpandSubmeshes(w.editor, w.Doc, w.entryTemplate, parent, w.setupSubmeshEntry)

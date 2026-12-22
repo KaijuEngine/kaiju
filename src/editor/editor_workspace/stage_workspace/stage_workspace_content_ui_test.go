@@ -88,6 +88,12 @@ func TestStageContentTexturePreviewMenuAvailability(t *testing.T) {
 	cache := content_database.New()
 	items := []content_database.CachedContent{
 		{
+			Path: "Content/badge.svg",
+			Config: content_database.ContentConfig{
+				ID: "svg-id", Name: "badge", Type: "SVG",
+			},
+		},
+		{
 			Path: "Content/hero.png",
 			Config: content_database.ContentConfig{
 				ID:   "tex-id",
@@ -144,9 +150,11 @@ func TestStageContentTexturePreviewMenuAvailability(t *testing.T) {
 	w := &StageWorkspace{ed: ed}
 	var cui WorkspaceContentUI
 
-	texOpts := cui.contentContextOptions(w, "tex-id", "")
-	if len(texOpts) == 0 || texOpts[0].Label != "Preview" {
-		t.Fatalf("expected Preview as first option for texture, got %+v", texOpts)
+	for _, id := range []string{"tex-id", "svg-id"} {
+		texOpts := cui.contentContextOptions(w, id, "")
+		if len(texOpts) == 0 || texOpts[0].Label != "Preview" {
+			t.Fatalf("expected Preview as first option for %s, got %+v", id, texOpts)
+		}
 	}
 
 	for _, tc := range []struct {

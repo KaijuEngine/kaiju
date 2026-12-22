@@ -298,11 +298,11 @@ func (d *Document) asset(key, kind string) (db.CachedContent, error) {
 	if key == "" {
 		return found, errors.New("asset name or id required")
 	}
-	if cc, err := d.Cache.Read(key); err == nil && !cc.Missing && (kind == "" || cc.Config.Type == kind) {
+	if cc, err := d.Cache.Read(key); err == nil && !cc.Missing && (kind == "" || cc.MatchesType(kind)) {
 		return cc, nil
 	}
 	for _, cc := range d.Cache.List() {
-		if cc.Missing || kind != "" && cc.Config.Type != kind {
+		if cc.Missing || kind != "" && !cc.MatchesType(kind) {
 			continue
 		}
 		// Embedded textures share their model's source path. Use their ID or

@@ -59,6 +59,9 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 		Options: make([]contentSelectorEntry, 0, len(all)+2),
 	}
 	for i := range all {
+		if all[i].ImportError() != nil {
+			continue
+		}
 		if typeName == (content_database.Mesh{}).TypeName() && len(contentSelectorMeshSubmeshes(all[i].Config.Mesh)) > 1 {
 			for _, submesh := range contentSelectorMeshSubmeshes(all[i].Config.Mesh) {
 				data.Options = append(data.Options, contentSelectorEntry{
@@ -72,7 +75,7 @@ func Show(ed editor_workspace.WorkspaceEditorInterface, typeName string, onSelec
 				Id:   all[i].Id(),
 				Name: all[i].Config.Name,
 			}
-			if all[i].Config.Type == (content_database.Texture{}).TypeName() {
+			if all[i].IsTexture() {
 				entry.Texture = entry.Id
 			} else {
 				entry.Icon = icon

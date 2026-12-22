@@ -57,7 +57,7 @@ func runQueryOnContent(cc *content_database.CachedContent, query string) bool {
 		if ok {
 			switch k {
 			case "type":
-				if !strings.EqualFold(v, cc.Config.Type) {
+				if !cc.MatchesType(v) {
 					return false
 				}
 				continue

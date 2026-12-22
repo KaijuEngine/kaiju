@@ -29,6 +29,20 @@ func init() { addCategory(Texture{}) }
 // Texture includes lossless Studio bake outputs and ordinary source images.
 type Texture struct{}
 
+// IsTextureType describes what a slot accepts, independently of the source
+// importer. Content browser rows use lowercase names.
+func IsTextureType(kind string) bool {
+	return strings.EqualFold(kind, "Texture") || strings.EqualFold(kind, "SVG")
+}
+
+func (cc CachedContent) IsTexture() bool { return IsTextureType(cc.Config.Type) }
+
+// MatchesType allows a texture request to use an SVG. The reverse is not
+// true. Source identity and reimport still use the exact category.
+func (cc CachedContent) MatchesType(kind string) bool {
+	return strings.EqualFold(cc.Config.Type, kind) || strings.EqualFold(kind, "Texture") && cc.IsTexture()
+}
+
 // See the documentation for the interface [ContentCategory] to learn more about
 // the following functions
 

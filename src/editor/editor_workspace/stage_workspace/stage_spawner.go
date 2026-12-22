@@ -16,6 +16,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/confirm_prompt"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view/transform_tools"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
@@ -172,6 +173,34 @@ func (w *StageWorkspace) createDataBoundEntityAt(name, bindKey string, point mat
 	return e, true
 }
 
+// DropImportedSVG uses the OS drop point in client coordinates. The window's
+// last mouse sample can still refer to a different pane after a native drag.
+func (w *StageWorkspace) DropImportedSVG(cc *content_database.CachedContent, x, y int) {
+	if !w.isOpen || w.IsBlurred || w.UiMan.IsUpdateDisabled() || w.live.state != "" ||
+		w.stageView == nil || w.stageView.IsManipulatingGizmo() || w.ed == nil {
+		return
+	}
+	width, height, ok := stageWorkspaceWindowSize(w)
+	if !ok {
+		return
+	}
+	for _, kind := range editor_stage_view.StageViewportKinds() {
+		b := w.stageViewport.viewportBounds(kind)
+		if float32(x) < b.left || float32(x) >= b.left+b.width ||
+			float32(y) < b.top || float32(y) >= b.top+b.height {
+			continue
+		}
+		w.stageView.FocusViewportKind(kind)
+		if w.stageView.Camera().Camera() == nil {
+			return
+		}
+		mouse := hid.NewMouse()
+		mouse.SetPosition(float32(x), float32(y), width, height)
+		w.spawnContentAtMouse(cc, &mouse)
+		return
+	}
+}
+
 func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent, m *hid.Mouse) {
 	defer tracing.NewRegion("StageWorkspace.spawnContent").End()
 	hit, e := w.contentDropTarget(m)
@@ -182,7 +211,7 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 		return
 	}
 	switch cat.(type) {
-	case content_database.Texture:
+	case content_database.Texture, content_database.SVG:
 		w.spawnTexture(cc, hit)
 	case content_database.Mesh:
 		w.spawnMesh(cc, hit)
@@ -262,7 +291,7 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 		return
 	}
 	switch cat.(type) {
-	case content_database.Texture:
+	case content_database.Texture, content_database.SVG:
 		w.spawnTexture(cc, point)
 	case content_database.Mesh:
 		w.spawnMesh(cc, point)
@@ -371,31 +400,36 @@ func (w *StageWorkspace) spawnSprite(cc *content_database.CachedContent, spriteK
 
 func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point matrix.Vec3) {
 	defer tracing.NewRegion("StageWorkspace.spawnTexture").End()
+	if err := cc.ImportError(); err != nil {
+		slog.Error("cannot place invalid texture", "path", cc.Path, "error", err)
+		return
+	}
 	if cc.Config.Texture != nil && (cc.Config.Texture.IsSprite || cc.Config.Texture.NineSlice.HasBorders()) {
 		w.spawnSprite(cc, "", "", point)
 		return
 	}
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
-	var mat *rendering.Material
-	var err error
-	if w.stageView.IsView3D() {
-		mat, err = w.Host.MaterialCache().Material(assets.MaterialDefinitionBasic)
-	} else {
-		mat, err = w.Host.MaterialCache().Material(assets.MaterialDefinitionUnlit)
+	is3D := w.stageView.IsView3D()
+	isSVG := cc.Config.Type == (content_database.SVG{}).TypeName()
+	// The opaque passes discard partial coverage at antialiased edges.
+	materialID := assets.MaterialDefinitionUnlit
+	switch {
+	case is3D && isSVG:
+		materialID = assets.MaterialDefinitionBasicTransparent
+	case is3D:
+		materialID = assets.MaterialDefinitionBasic
+	case isSVG:
+		materialID = assets.MaterialDefinitionUnlitTransparent
 	}
+	mat, err := w.Host.MaterialCache().Material(materialID)
 	if err != nil {
-		slog.Error("failed to find the basic material", "error", err)
+		slog.Error("failed to find the texture material", "material", materialID, "error", err)
 		return
 	}
-	path := cc.ContentPath()
-	data, err := w.ed.ProjectFileSystem().ReadFile(path)
-	if err != nil {
-		slog.Error("error reading the image file", "path", path)
-		return
-	}
-	tex, err := w.Host.TextureCache().InsertRawTexture(textures.GenerateUniqueTextureKey,
-		data, 0, 0, textures.TextureFilterLinear)
+	// Use the same asset identity as saved stages so a reimport refreshes
+	// newly dropped entities too, including textures generated from SVG.
+	tex, err := w.Host.TextureCache().Texture(cc.Id(), textures.TextureFilterLinear)
 	if err != nil {
 		slog.Error("failed to create the texture resource", "id", cc.Id(), "error", err)
 		return
@@ -404,7 +438,7 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 	man := w.stageView.Manager()
 	e := man.AddEntity(cc.Config.Name, matrix.Vec3Zero())
 	var km kaiju_mesh.KaijuMesh
-	if w.stageView.IsView3D() {
+	if is3D {
 		e.StageData.Mesh = rendering.NewMeshPlane(w.Host.MeshCache())
 		km.Verts, km.Indexes = rendering.MeshPlaneData()
 	} else {
@@ -413,14 +447,22 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 	}
 	e.StageData.Description.Mesh = e.StageData.Mesh.Key()
 	e.StageData.SnapVertices = editor_stage_manager.SnapVerticesFromMesh(km.Verts)
-	// Not using mat.Id here due to the material being assets.MaterialDefinitionBasic
 	e.StageData.Description.Material = mat.Id
 	e.StageData.Bvh = km.GenerateBVH(w.Host.Threads(), &e.Transform, e)
 	// Set the position after generating the BVH
 	e.Transform.SetPosition(point)
+	if (!is3D || isSVG) && tex.Width > 0 && tex.Height > 0 {
+		short := matrix.Float(min(tex.Width, tex.Height))
+		width, height := matrix.Float(tex.Width)/short, matrix.Float(tex.Height)/short
+		if is3D {
+			e.Transform.SetScale(matrix.NewVec3(width, 1, height))
+		} else {
+			e.Transform.SetScale(matrix.NewVec3(width, height, 1))
+		}
+	}
 	man.AddBVH(e)
 	e.StageData.Description.Textures = []string{cc.Id()}
-	if w.stageView.IsView3D() {
+	if is3D {
 		e.StageData.ShaderData = &shader_data_registry.ShaderDataStandard{
 			ShaderDataBase: rendering.NewShaderDataBase(),
 			Color:          matrix.ColorWhite(),
@@ -436,17 +478,6 @@ func (w *StageWorkspace) spawnTexture(cc *content_database.CachedContent, point 
 		w.Host.RunOnRenderThread(func(device *rendering.GPUDevice) {
 			tex.DelayedCreate(device)
 		})
-		if !w.stageView.IsView3D() && tex.Width > 0 && tex.Height > 0 {
-			var w, h matrix.Float = 1, 1
-			tw := matrix.Float(tex.Width)
-			th := matrix.Float(tex.Height)
-			if tex.Width < tex.Height {
-				h = th / tw
-			} else {
-				w = tw / th
-			}
-			e.Transform.SetScale(matrix.NewVec3(w, h, 1))
-		}
 		draw := rendering.Drawing{
 			Material:   mat,
 			Mesh:       e.StageData.Mesh,

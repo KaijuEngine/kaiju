@@ -12,6 +12,8 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/platform/windowing"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 // Exercise the editor's window event handler and the refresh used by both
@@ -57,8 +59,18 @@ func TestSVGFileDropAndRefresh(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "Content/UI/Heart.svg")
+	tc := ed.host.TextureCache()
+	*tc = rendering.NewTextureCache(nil, ed.host.AssetDatabase())
+	var handles []*rendering.Texture
+	for _, key := range []string{id, "Content/UI/Heart.svg", "UI/Heart.svg"} {
+		tex, err := tc.Texture(key, textures.TextureFilterLinear)
+		if err != nil || tex.Width != 12 {
+			t.Fatalf("initial texture %q: %v, %v", key, tex, err)
+		}
+		handles = append(handles, tex)
+	}
 	ed.contentScan.ready = true
-	for _, text := range []string{`<svg width="123"/>`, "<svg>", `<svg width="123"/>`} {
+	for i, text := range []string{`<svg width="123"/>`, "<svg>", `<svg width="42"/>`} {
 		write(path, text)
 		changed = nil
 		invalid := text == "<svg>"
@@ -82,7 +94,13 @@ func TestSVGFileDropAndRefresh(t *testing.T) {
 		if err != nil || cc.Id() != id || !slices.Contains(changed, id) || (cc.ImportError() != nil) != invalid {
 			t.Fatalf("refresh %q: entry %+v, changed %v, err %v", text, cc, changed, err)
 		}
-		if meta, ok := cc.SVGMetadata(); ok == invalid || ok && meta.Width != 123 {
+		want := []int{123, 123, 42}[i]
+		for _, tex := range handles {
+			if tex.Width != want {
+				t.Errorf("after %q, %s has width %d, want %d", text, tex.Key, tex.Width, want)
+			}
+		}
+		if meta, ok := cc.SVGMetadata(); ok == invalid || ok && int(meta.Width) != want {
 			t.Fatalf("stale metadata after %q: %+v, %v", text, meta, ok)
 		}
 	}

@@ -7,7 +7,6 @@
 package authoring
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,7 +57,7 @@ func (d *Document) decodeTextureImage(cc db.CachedContent) (image.Image, error) 
 	if err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(bytes.NewReader(raw))
+	img, _, err := textures.DecodeImage(raw)
 	if err != nil {
 		return nil, fmt.Errorf("decoding texture %s: %w", cc.Path, err)
 	}
@@ -122,7 +121,7 @@ func (d *Document) TextureMeta(a args) (args, error) {
 
 func (d *Document) textureDimensions(cc db.CachedContent) (int, int) {
 	if raw, err := d.Files.ReadFile(cc.ContentPath()); err == nil {
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil {
+		if cfg, _, err := textures.DecodeConfig(raw); err == nil {
 			return cfg.Width, cfg.Height
 		}
 	}
@@ -393,7 +392,7 @@ func (d *Document) SetTextureMeta(a args) (args, error) {
 	}
 	w, h := 0, 0
 	if raw, err := d.Files.ReadFile(cc.ContentPath()); err == nil {
-		if cfg, _, err := image.DecodeConfig(bytes.NewReader(raw)); err == nil {
+		if cfg, _, err := textures.DecodeConfig(raw); err == nil {
 			w, h = cfg.Width, cfg.Height
 		}
 	}

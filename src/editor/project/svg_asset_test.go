@@ -9,6 +9,8 @@ import (
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/assets/svg"
+	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 )
 
 func TestSVGAssetLifecycle(t *testing.T) {
@@ -33,7 +35,7 @@ func TestSVGAssetLifecycle(t *testing.T) {
 	p := open()
 	root := p.FileSystem()
 	const original = `<svg width="10"/>`
-	const edited = "<?xml version=\"1.0\"?>\r\n" + `<svg viewBox="0 0 50 25"><title>unused.svg</title></svg>`
+	const edited = "<?xml version=\"1.0\"?>\r\n" + `<svg viewBox="0 0 50 25"><title>unused.svg</title><path fill="#abcdef" d="M0 0H50V25H0Z"/></svg>`
 	guidWrite(t, p, "Content/Icons/Heart.svg", original)
 	rebuild := func() {
 		t.Helper()
@@ -125,6 +127,7 @@ func TestSVGAssetLifecycle(t *testing.T) {
 		t.Fatal("SVG title created an unintended package dependency")
 	}
 	for _, reader := range []assets.Database{debug, archive} {
+		cache := rendering.NewTextureCache(nil, reader)
 		for _, key := range []string{id, moved, "Health.svg"} {
 			data, err := reader.Read(key)
 			if err != nil || string(data) != edited {
@@ -133,6 +136,14 @@ func TestSVGAssetLifecycle(t *testing.T) {
 			doc, err := svg.Parse(data)
 			if err != nil || doc.Metadata().ViewBox[2] != 50 {
 				t.Fatalf("%T %q did not load edited SVG: %v", reader, key, err)
+			}
+			tex, err := cache.Texture(key, textures.TextureFilterLinear)
+			if err != nil || tex.Width != 50 || tex.Height != 25 {
+				t.Fatalf("%T %q texture: %v, %v", reader, key, tex, err)
+			}
+			pixels, err := cache.TexturePixels(key, textures.TextureFilterLinear)
+			if err != nil || len(pixels.Mem) != 50*25*4 || pixels.Mem[0] != 0xab || pixels.Mem[3] != 255 {
+				t.Fatalf("%T %q incorrect SVG pixels: %v", reader, key, err)
 			}
 		}
 		if text, err := reader.ReadText("Icons/Other.svg"); err != nil || text != original {

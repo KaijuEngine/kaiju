@@ -117,7 +117,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	adb.Pfs = files
 	var resources []db.CachedContent
 	for _, asset := range cache.List() {
-		if asset.Config.Type == "Texture" || asset.Config.Type == "Font" {
+		if asset.IsTexture() || asset.Config.Type == "Font" {
 			resources = append(resources, asset)
 		}
 	}
@@ -144,7 +144,7 @@ func renderUIWorker(r productionRequest, writer io.Writer) error {
 	man.Init(host)
 	if s.Backdrop != "" {
 		asset, err := cache.Read(s.Backdrop)
-		if err != nil || asset.Missing || asset.Virtual || asset.Id() != s.Backdrop || asset.Config.Type != "Texture" {
+		if err != nil || asset.Missing || asset.Virtual || asset.Id() != s.Backdrop || !asset.IsTexture() {
 			return errors.New("backdrop requires an indexed project texture ID")
 		}
 		if err := db.ValidateSourcePath(files, asset.Path); err != nil {

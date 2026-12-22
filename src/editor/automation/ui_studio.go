@@ -55,7 +55,7 @@ func uiLibrary(d *Document, query string) []Args {
 			continue
 		}
 		switch cc.Config.Type {
-		case "Kui", "Css", "Texture", "Font":
+		case "Kui", "Css", "Texture", "SVG", "Font":
 			out = append(out, Args{"path": cc.Path, "id": cc.Id(), "type": cc.Config.Type})
 		}
 		if len(out) == 500 {

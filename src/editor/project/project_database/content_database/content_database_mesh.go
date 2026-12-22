@@ -399,13 +399,13 @@ func meshTextureDependencyId(texKey string, res *ImportResult, fs *project_file_
 	if texKey == "" {
 		return ""
 	}
-	if cc, err := cache.Read(texKey); err == nil && cc.Config.Type == (Texture{}).TypeName() {
+	if cc, err := cache.Read(texKey); err == nil && cc.IsTexture() {
 		return texKey
 	}
 	candidates := meshTextureSourceCandidates(texKey, meshSrcPath, fs)
 	for i := range res.Dependencies {
 		cc, err := cache.Read(res.Dependencies[i].Id)
-		if err != nil || cc.Config.Type != (Texture{}).TypeName() {
+		if err != nil || !cc.IsTexture() {
 			continue
 		}
 		srcPath := filepath.ToSlash(cc.Path)
@@ -420,7 +420,7 @@ func meshTextureDependencyId(texKey string, res *ImportResult, fs *project_file_
 	match := ""
 	for i := range res.Dependencies {
 		cc, err := cache.Read(res.Dependencies[i].Id)
-		if err != nil || cc.Config.Type != (Texture{}).TypeName() {
+		if err != nil || !cc.IsTexture() {
 			continue
 		}
 		if filepath.Base(filepath.ToSlash(cc.Path)) != base {

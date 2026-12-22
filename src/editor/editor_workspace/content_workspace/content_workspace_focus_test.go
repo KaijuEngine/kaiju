@@ -11,7 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/project"
@@ -24,6 +26,7 @@ import (
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/rendering/textures"
 )
 
 type focusTestEditor struct {
@@ -83,11 +86,43 @@ func newFocusWorkspace(t *testing.T, cache *content_database.Cache) *ContentWork
 	return &w
 }
 
+func TestLargeSVGTile(t *testing.T) {
+	cache := content_database.New()
+	w := newFocusWorkspace(t, &cache)
+	src := filepath.Join(t.TempDir(), "Banner.svg")
+	if err := os.WriteFile(src, []byte(`<svg viewBox="0 0 1200 600"><rect width="1200" height="600"/></svg>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ids := ImportPaths([]string{src}, w.pfs, w.cache)
+	if len(ids) != 1 {
+		t.Fatal(ids)
+	}
+	cc, err := cache.Read(ids[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := &editor_embedded_content.EditorContent{Pfs: w.pfs}
+	images.SetProjectContentIndex(cache.List())
+	tc := w.Host.TextureCache()
+	*tc = rendering.NewTextureCache(nil, images)
+	tile, err := LoadTileTexture(tc, &cc)
+	if err != nil || tile.Width != 256 || tile.Height != 128 {
+		t.Fatal(tile, err)
+	}
+	if _, ok := tc.Find(cc.Id(), textures.TextureFilterLinear); ok {
+		t.Fatal("thumbnail allocated the full texture")
+	}
+	full, ok := ResolveSpriteAtlasTexture(w.Host, nil, &cc)
+	if !ok || full.Width != 1200 || full.Height != 600 {
+		t.Fatal("sprite atlas lost its source dimensions")
+	}
+}
+
 func TestSVGContentInspector(t *testing.T) {
 	cache := content_database.New()
 	w := newFocusWorkspace(t, &cache)
 	src := filepath.Join(t.TempDir(), "Badge.svg")
-	if err := os.WriteFile(src, []byte(`<svg width="12mm" height="75%" viewBox="-2 0 20 9"/>`), 0644); err != nil {
+	if err := os.WriteFile(src, []byte(`<svg width="12mm" height="75%" viewBox="-2 0 20 9"><circle cx="4" cy="4" r="3"/></svg>`), 0644); err != nil {
 		t.Fatal(err)
 	}
 	ids := ImportPaths([]string{src}, w.pfs, w.cache)
@@ -95,6 +130,11 @@ func TestSVGContentInspector(t *testing.T) {
 		t.Fatalf("expected one SVG, got %v", ids)
 	}
 	id := ids[0]
+	// Use the project index for texture IDs while leaving the editor UI on
+	// the fixture's stock assets. A tile should share the runtime texture.
+	images := &editor_embedded_content.EditorContent{Pfs: w.pfs}
+	images.SetProjectContentIndex(cache.List())
+	*w.Host.TextureCache() = rendering.NewTextureCache(nil, images)
 	w.addContentBatch(ids)
 	w.focusContent(id)
 	checkDetails := func(size, box string) {
@@ -113,6 +153,30 @@ func TestSVGContentInspector(t *testing.T) {
 	if icon := w.el("detailIcon").InnerLabel().Text(); icon != TypeIcon("SVG") || icon == TypeIcon("") {
 		t.Errorf("unexpected SVG glyph %q", icon)
 	}
+	if !w.el("textureFilterSettings").UI.IsActive() || !w.el("textureSpriteSettings").UI.IsActive() {
+		t.Fatal("SVG inspector does not expose texture settings")
+	}
+	for _, query := range []string{"type:Texture", "type:SVG"} {
+		if !ShouldShowContent(query, id, nil, nil, &cache) {
+			t.Fatalf("SVG not found by %s", query)
+		}
+	}
+	w.Host.SetSimulationPaused(true)
+	entry := w.selectedContent[0]
+	until := time.Now().Add(3 * time.Second)
+	for !entry.Children[0].HasClass("ready") && time.Now().Before(until) {
+		w.Host.Update(1.0 / 60)
+		time.Sleep(time.Millisecond)
+	}
+	tex, ok := w.Host.TextureCache().Find(id, textures.TextureFilterLinear)
+	// Headless panels have no GPU drawing. Verify both UI consumers received
+	// the loaded callback and the texture cache contains the real pixels.
+	if !ok || tex.Width == 0 || !entry.Children[0].HasClass("ready") || !w.el("hero").HasClass("ready") {
+		t.Fatal("expected SVG tile and detail preview to be ready")
+	}
+	if data, err := w.Host.TextureCache().TexturePixels(id, textures.TextureFilterLinear); err != nil || len(data.Mem) != tex.Width*tex.Height*4 {
+		t.Fatalf("expected RGBA preview pixels, got %d bytes, %v", len(data.Mem), err)
+	}
 	// An external edit should update the visible inspector without losing focus.
 	path := w.pfs.FullPath(w.cache.SourcePath(id))
 	if err := os.WriteFile(path, []byte(`<svg viewBox="oops"/>`), 0644); err != nil {
@@ -130,6 +194,9 @@ func TestSVGContentInspector(t *testing.T) {
 	}
 	w.clickReimport(nil)
 	checkDetails("auto × 80", "Unspecified")
+	if tex.Height != 80 {
+		t.Fatalf("reimport did not update the preview texture, height = %d", tex.Height)
+	}
 }
 
 func TestFocusContentRevealsFolderFilterAndSubmesh(t *testing.T) {

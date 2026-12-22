@@ -54,7 +54,7 @@ func ApplyContentGuidChange(ed WorkspaceEditorInterface, c project.ContentGuidCh
 	switch cc.Config.Type {
 	case "Mesh":
 		host.MeshCache().RenameMesh(c.From, c.To)
-	case "Texture":
+	case "Texture", "SVG":
 		host.TextureCache().RenameTexture(c.From, c.To)
 	case "Material":
 		host.MaterialCache().RenameMaterial(c.From, c.To)

@@ -153,7 +153,7 @@ func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error {
 }
 
 func (cc CachedContent) CanSetTextureFilter() bool {
-	return !cc.Virtual && !cc.Missing && cc.Config.Type == (Texture{}).TypeName()
+	return !cc.Virtual && !cc.Missing && cc.IsTexture()
 }
 
 // SetTextureFilter edits only the file's override. An explicit filter matching

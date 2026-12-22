@@ -373,7 +373,7 @@ func (d *Document) Call(name string, a map[string]any) (any, error) {
 		}
 		items := []args{}
 		for _, cc := range d.Cache.List() {
-			if (kind == "" || strings.EqualFold(kind, cc.Config.Type)) && (matches(query, cc.Config.Name) || matches(query, cc.Path)) {
+			if (kind == "" || cc.MatchesType(kind)) && (matches(query, cc.Config.Name) || matches(query, cc.Path)) {
 				items = append(items, assetInfo(cc))
 				if len(items) == limit {
 					break

@@ -6,11 +6,30 @@ import "strings"
 func (t *TextureCache) RenameTexture(from, to string) {
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
-	for _, cache := range t.textures {
+	for i, cache := range t.textures {
 		if tex := cache[from]; tex != nil && cache[to] == nil {
 			delete(cache, from)
 			tex.Key = to
 			cache[to] = tex
+		}
+		variants := t.svgVariants[i]
+		remaining := variants[from][:0]
+		for _, key := range variants[from] {
+			next := strings.TrimSuffix(key, from) + to
+			tex := cache[key]
+			if tex == nil || cache[next] != nil {
+				remaining = append(remaining, key)
+				continue
+			}
+			delete(cache, key)
+			tex.Key = next
+			cache[next] = tex
+			variants[to] = append(variants[to], next)
+		}
+		if len(remaining) == 0 {
+			delete(variants, from)
+		} else {
+			variants[from] = remaining
 		}
 	}
 }

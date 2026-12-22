@@ -9,10 +9,14 @@
 package editor
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
+	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -53,8 +57,24 @@ func (ed *Editor) connectFileDropRouter() {
 func (ed *Editor) importUnclaimedFileDropAsContent(evt windowing.FileDropEvent) {
 	defer tracing.NewRegion("Editor.importUnclaimedFileDropAsContent").End()
 	ids := content_workspace.ImportPaths(evt.Paths, ed.ProjectFileSystem(), ed.Cache())
-	if len(ids) > 0 {
-		ed.events.OnContentAdded.Execute(ids)
+	if len(ids) == 0 {
+		return
+	}
+	// The content-added listeners index the new GUID for the texture cache.
+	// Complete the import even when the workspace cannot place the asset.
+	ed.events.OnContentAdded.Execute(ids)
+	stage, ok := ed.currentWorkspace.(interface {
+		DropImportedSVG(*content_database.CachedContent, int, int)
+	})
+	if !ok || ed.blurred > 0 || ed.buildJobs.active() || len(evt.Paths) != 1 || len(ids) != 1 ||
+		!strings.EqualFold(filepath.Ext(evt.Paths[0]), ".svg") {
+		return
+	}
+	if info, err := os.Stat(evt.Paths[0]); err != nil || !info.Mode().IsRegular() {
+		return
+	}
+	if cc, err := ed.Cache().Read(ids[0]); err == nil && cc.Config.Type == (content_database.SVG{}).TypeName() {
+		stage.DropImportedSVG(&cc, evt.X, evt.Y)
 	}
 }
 

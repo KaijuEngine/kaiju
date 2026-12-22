@@ -201,7 +201,7 @@ func (v *projectCheck) asset(loc ValidationIssue, id, kind string) {
 			v.issue(loc, "material.assignment", "Camera effect %q cannot shade a mesh.", id)
 			return
 		}
-		if id == assets.MaterialDefinitionBasic || id == assets.MaterialDefinitionPBROpaque {
+		if SingleTextureMaterial(id) || id == assets.MaterialDefinitionPBROpaque {
 			return
 		}
 	}
@@ -211,7 +211,7 @@ func (v *projectCheck) asset(loc ValidationIssue, id, kind string) {
 		}
 	}
 	cc, err := v.doc.Cache.Read(id)
-	if err != nil || cc.Missing || cc.Config.Type != kind {
+	if err != nil || cc.Missing || !cc.MatchesType(kind) {
 		v.issue(loc, "asset.reference", "Expected a %s asset, found missing or incompatible ID %q.", kind, id)
 	}
 }
