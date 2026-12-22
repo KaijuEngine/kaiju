@@ -11,6 +11,7 @@ import (
 // anywhere without displacing the surfaces carrying the diffuse solution.
 // Paths target the persistent layer, never the volatile camera pool.
 type lightGraph struct {
+	energy                       *energyField
 	s                            *Solver
 	nodes                        []vertex
 	table                        []int32
@@ -53,6 +54,11 @@ type flight struct {
 }
 
 func newPersistent(scene *Scene, cfg Config, n int) *Solver {
+	if cfg.Energy {
+		// A larger page request is a ceiling. Limit the directional
+		// reservoir as well as batching transient hit records.
+		n = min(n, 14*1024)
+	}
 	s := &Solver{scene: scene, cfg: cfg, view: make([]Hit, cfg.Width*cfg.Height)}
 	// Keep a third of the capacity independent of the view. The base
 	// grid is capped in world units even for very coarse camera views.
@@ -65,6 +71,9 @@ func newPersistent(scene *Scene, cfg Config, n int) *Solver {
 	}
 	s.graph = g
 	s.stats.Bytes = int(unsafe.Sizeof(*s)+unsafe.Sizeof(*g)) + size(s.view) + size(g.nodes) + size(g.table) + size(g.travel) + size(g.destinations) + size(g.seeds) + size(g.jobs) + size(g.holes) + size(g.head) + size(g.projected)
+	if cfg.Energy {
+		g.initEnergy(n)
+	}
 	return s
 }
 func cell(h Hit, pitch scalar, base bool) (address, scalar, scalar) {
@@ -93,10 +102,19 @@ func compatibleVertex(p *vertex, h Hit, pitch scalar) bool {
 	return p.Normal.Dot(h.Normal) > .85 && matrix.Abs(p.Position.Subtract(h.Position).Dot(p.Normal)) < pitch*.25
 }
 func (g *lightGraph) lookup(h Hit) (vec, bool) {
-	if v, ok := g.interpolate(h, g.s.cfg.Spacing, false); ok {
-		return v, true
+	first, second := g.s.cfg.Spacing, g.coarse
+	baseFirst := g.energy != nil && first > second
+	if baseFirst {
+		first, second = second, first
 	}
-	return g.interpolate(h, g.coarse, true)
+	v, ok := g.interpolate(h, first, baseFirst)
+	if !ok {
+		v, ok = g.interpolate(h, second, !baseFirst)
+	}
+	if g.s.cfg.Energy {
+		v = v.Multiply(h.Albedo)
+	}
+	return v, ok
 }
 func (g *lightGraph) interpolate(h Hit, pitch scalar, base bool) (vec, bool) {
 	k, x, y := cell(h, pitch, base)
@@ -106,7 +124,12 @@ func (g *lightGraph) interpolate(h Hit, pitch scalar, base bool) (vec, bool) {
 	for j := range int32(2) {
 		for i := range int32(2) {
 			k.u, k.v = u+i, v+j
-			id := g.find(k)
+			var id int
+			if g.energy != nil {
+				id, _ = g.surface(k, h, pitch, !base)
+			} else {
+				id = g.find(k)
+			}
 			if id < 0 {
 				continue
 			}
@@ -150,6 +173,9 @@ func (g *lightGraph) detach(id int) {
 	}
 }
 func (g *lightGraph) insert(h Hit, k address, id int) int {
+	if g.energy != nil {
+		g.energy.aux[id] = energyAux{}
+	}
 	b := &g.table[g.bucket(k)]
 	p := &g.nodes[id]
 	*p = vertex{Sample: Sample{Position: h.Position, Normal: h.Normal, Albedo: h.Albedo, Instance: h.Instance}, key: k, chain: *b, parent: -1}
@@ -162,6 +188,13 @@ func (g *lightGraph) insert(h Hit, k address, id int) int {
 func (g *lightGraph) donor(h Hit, add bool) int {
 	k, _, _ := cell(h, g.coarse, true)
 	i := g.find(k)
+	if g.energy != nil && i >= 0 && !compatibleVertex(&g.nodes[i], h, g.coarse) {
+		var count int
+		i, count = g.surface(k, h, g.coarse, false)
+		if i < 0 && count >= 3 {
+			return -1
+		}
+	}
 	if i >= 0 {
 		if compatibleVertex(&g.nodes[i], h, g.coarse) {
 			return i
@@ -187,6 +220,13 @@ func (g *lightGraph) touch(h Hit) int {
 	s := g.s
 	k, _, _ := cell(h, s.cfg.Spacing, false)
 	i := g.find(k)
+	if g.energy != nil && i >= 0 && !compatibleVertex(&g.nodes[i], h, s.cfg.Spacing) {
+		var count int
+		i, count = g.surface(k, h, s.cfg.Spacing, false)
+		if i < 0 && count >= 3 {
+			return -1
+		}
+	}
 	if i < 0 {
 		if g.split+g.detail < len(g.nodes) {
 			i = g.split + g.detail
@@ -280,8 +320,20 @@ func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 	s.revision = s.scene.revision
 	g.rebuild = c != s.previous || geometry || reseed
 	if c != s.previous || geometry || s.frame == 1 {
-		s.discover(c)
+		if g.energy != nil && !reseed && !geometry && nearbyView(s.previous, c) {
+			s.discoverSubset(c, 8, s.frame%8)
+			g.energy.partial = true
+		} else {
+			s.discover(c)
+			if g.energy != nil {
+				g.energy.partial = false
+			}
+		}
 		s.previous = c
+	} else if g.energy != nil && g.energy.partial {
+		s.discover(c)
+		g.energy.partial = false
+		g.rebuild = true
 	}
 	if moved {
 		g.stable = 0
@@ -325,6 +377,10 @@ func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 	n := len(g.jobs)
 	s.stats.Active = n
 	if n == 0 {
+		return
+	}
+	if g.energy != nil && b.Total == 0 && l.U == (vec{}) {
+		g.scheduleEnergy()
 		return
 	}
 	total := n * s.cfg.Rays

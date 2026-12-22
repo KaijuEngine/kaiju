@@ -46,18 +46,43 @@ vec4 lookup(ivec3 cell, uint tag, vec3 p, vec3 n, float weight) {
         any(greaterThan(cell, ivec3(32767)))) return vec4(0.0);
     uvec3 c = uvec3(cell) & 65535u;
     uint h = (c.x*73856093u) ^ (c.y*19349663u) ^ (c.z*83492791u) ^ (tag*2654435761u);
+#ifdef ENERGY
+    h ^= h >> 16u;
+    uvec2 key = uvec2(c.x | (c.y << 16u), c.z | (tag << 16u));
+#endif
     uint mask = uint(textureSize(dataMaps[0], 0).y)*128u-1u;
     for (uint i=0u; i<32u; ++i) {
         uint slot = (h+i)&mask;
         ivec2 at = ivec2((slot&127u)*4u, slot>>7u);
+#ifdef ENERGY
+        uint lo = packUnorm4x8(texelFetch(dataMaps[0], at, 0));
+        uint hi = packUnorm4x8(texelFetch(dataMaps[0], at+ivec2(1,0), 0));
+        if (hi == 0u) break;
+        if (key != uvec2(lo, hi)) continue;
+#else
         uvec4 hi = uvec4(round(texelFetch(dataMaps[0], at+ivec2(1,0), 0)*255.0));
         uint key = hi.z + 256u*hi.w;
         if (key == 0u) break;
         if (key != tag || c.z != hi.x+256u*hi.y) continue;
         uvec4 lo = uvec4(round(texelFetch(dataMaps[0], at, 0)*255.0));
         if (c.x != lo.x+256u*lo.y || c.y != lo.z+256u*lo.w) continue;
+#endif
         vec4 offset = texelFetch(dataMaps[0], at+ivec2(2,0), 0);
         vec4 radiance = texelFetch(dataMaps[0], at+ivec2(3,0), 0);
+#ifdef ENERGY
+        uvec2 code = uvec2(round(vec2(offset.a, radiance.a)*255.0));
+        vec2 slopes = vec2(code & 63u)-31.0;
+        uint side = (tag&7u)-1u;
+        vec3 normal = vec3((side&1u)==0u ? 31.0 : -31.0, slopes);
+        normal = normalize(side<2u ? normal : side<4u ? normal.zxy : normal.yzx);
+        // Up to three material patches can share one geometric cell.
+        // A failed plane test must advance to the next candidate.
+        vec3 d = vec3(cell)+offset.xyz-p;
+        if (dot(n,normal)<=0.85 || abs(dot(d,normal))>=0.25) continue;
+        uint exponent = (code.x>>6u) | ((code.y>>6u)<<2u);
+        float scale = uintBitsToFloat((exponent+117u)<<23u);
+        return vec4(radiance.rgb*(scale*weight), weight);
+#else
         vec2 e = vec2(offset.a, radiance.a)*2.0-1.0;
         vec3 normal = vec3(e, 1.0-abs(e.x)-abs(e.y));
         normal.xy -= sign(normal.xy)*max(0.0, -normal.z);
@@ -65,6 +90,7 @@ vec4 lookup(ivec3 cell, uint tag, vec3 p, vec3 n, float weight) {
         vec3 d = vec3(cell)+offset.xyz-p;
         if (dot(n,normal)<=0.85 || abs(dot(d,normal))>=0.25) break;
         return vec4(radiance.rgb*radiance.rgb*(4.0*weight), weight);
+#endif
     }
     return vec4(0.0);
 }
@@ -101,13 +127,31 @@ void main() {
     if (intensityMode.w > 0.0 && (coarseSpacing <= 0.0 || instance < 4096u)) {
         int axis = major(n);
         uint tag = instance*8u+uint(axis)*2u+(n[axis]<0.0 ? 2u : 1u);
-        vec4 sum = layer(axis, tag, n, lightSpacing.w);
-        // A valid but unlit fine cell must remain dark.
-        if (sum.w == 0.0 && coarseSpacing > 0.0) {
-            sum = layer(axis, tag | 32768u, n, coarseSpacing);
+        float first = lightSpacing.w, fallback = coarseSpacing;
+        uint secondTag = tag | 32768u;
+#ifdef ENERGY
+        // A low resolution camera grid may have a wider pitch than
+        // the persistent grid. Match the solver's tighter grid first.
+        if (coarseSpacing > 0.0 && coarseSpacing < first) {
+            first = coarseSpacing;
+            fallback = lightSpacing.w;
+            secondTag = tag;
+            tag |= 32768u;
         }
-        // The solver has already applied diffuse albedo to each sample.
+#endif
+        vec4 sum = layer(axis, tag, n, first);
+        // A valid but unlit cell must remain dark.
+        if (sum.w == 0.0 && fallback > 0.0) {
+            sum = layer(axis, secondTag, n, fallback);
+        }
+#ifdef ENERGY
+        // E23 stores irradiance / pi. Evaluate diffuse reflectance once
+        // using this fragment's material, even across albedo boundaries.
+        rgb += albedo*sum.rgb/max(sum.w, 1e-7);
+#else
+        // The earlier solvers apply diffuse albedo to each sample.
         rgb += sum.rgb/max(sum.w, 1e-7);
+#endif
     }
     // A fixed display transform, independent of lighting mode.
     rgb *= 2.0;

@@ -12,12 +12,25 @@ import (
 
 const galleryPath = "../../../../docs/examples/velvet/Content/models/Nocturne.glb"
 
+func benchmarkGallery() string {
+	if path := os.Getenv("KAIJU_GI_BENCH_GLB"); path != "" {
+		return path
+	}
+	return galleryPath
+}
+
 // Independent random walks, no page table, history, interpolation or
 // stored links. Only geometry and the point-light evaluation are shared.
 func walk(s *Solver, h Hit, l Light, rng *rand.Rand) vec {
+	return walkEnergy(s, h, l, rng, nil)
+}
+
+// Keep absolute per-bounce reference energy separate from the solver's
+// reconstructed total, which may include a display filter or fallback.
+func walkEnergy(s *Solver, h Hit, l Light, rng *rand.Rand, bounces *[depth]scalar) vec {
 	var sum vec
 	weight := h.Albedo
-	for range depth {
+	for k := range depth {
 		n := h.Normal
 		a := vec{1, 0, 0}
 		if matrix.Abs(n[0]) > .9 {
@@ -32,7 +45,11 @@ func walk(s *Solver, h Hit, l Light, rng *rand.Rand) vec {
 		if !ok {
 			break
 		}
-		sum.AddAssign(weight.Multiply(s.Direct(h, l)))
+		v := weight.Multiply(s.Direct(h, l))
+		sum.AddAssign(v)
+		if bounces != nil {
+			bounces[k] += luminance(v)
+		}
 		weight.MultiplyAssign(h.Albedo)
 	}
 	return sum
@@ -47,6 +64,8 @@ func galleryQuality(t *testing.T, s *Solver, cam Camera, l Light, label string, 
 		estimate, ref, noise scalar
 		error                scalar
 		hit, miss            bool
+		instance             int
+		bounces              [depth]scalar
 	}
 	out := make([]measurement, len(q.view))
 	parallel(len(out), func(i int) {
@@ -55,19 +74,31 @@ func galleryQuality(t *testing.T, s *Solver, cam Camera, l Light, label string, 
 			return
 		}
 		v, ok := s.Lookup(h)
+		if !ok {
+			v = vec{}
+		}
+		r := &out[i]
 		rng := rand.New(rand.NewPCG(uint64(i), 42))
 		var halves [2]vec
 		for j := range halves {
 			for range 512 {
-				halves[j].AddAssign(walk(s, h, l, rng))
+				halves[j].AddAssign(walkEnergy(s, h, l, rng, &r.bounces))
 			}
 			halves[j].ScaleAssign(1. / 512)
 		}
 		ref := halves[0].Add(halves[1]).Scale(.5)
-		out[i] = measurement{luminance(v), luminance(ref), difference(halves[0], halves[1]) * .5, difference(v, ref), true, !ok}
+		r.estimate, r.ref = luminance(v), luminance(ref)
+		r.noise, r.error = difference(halves[0], halves[1])*.5, difference(v, ref)
+		r.hit, r.miss, r.instance = true, !ok, h.Instance
 	})
 	var mae, signal, estimate, noise scalar
 	var n, miss int
+	type budget struct {
+		n, miss                                      int
+		ref, missing, estimate, deficit, excess, mae scalar
+		bounces                                      [depth]scalar
+	}
+	totals := make([]budget, len(s.scene.Instances)+1)
 	for _, r := range out {
 		if !r.hit {
 			continue
@@ -80,26 +111,104 @@ func galleryQuality(t *testing.T, s *Solver, cam Camera, l Light, label string, 
 		signal += r.ref
 		estimate += r.estimate
 		noise += r.noise
+		if !(r.estimate >= 0 && r.estimate < matrix.FloatMax && r.ref >= 0 && r.ref < matrix.FloatMax) {
+			t.Fatal("invalid sample energy", r)
+		}
+		for _, i := range [2]int{r.instance, len(s.scene.Instances)} {
+			b := &totals[i]
+			b.n++
+			b.ref += r.ref
+			b.estimate += r.estimate
+			b.mae += r.error
+			if r.miss {
+				b.miss++
+				b.missing += r.ref
+			} else {
+				b.deficit += max(0, r.ref-r.estimate)
+				b.excess += max(0, r.estimate-r.ref)
+			}
+			for k := range depth {
+				b.bounces[k] += r.bounces[k] / 1024
+			}
+		}
 	}
 	if n == 0 || !(signal > 0) || !(estimate >= 0) {
 		t.Fatal("invalid gallery samples")
 	}
 	t.Logf("QUALITY,%s,%d,%d,%d,%.9f,%.9f,%.9f,%.9f", label, step, n, miss, mae/scalar(n), signal/scalar(n), estimate/scalar(n), noise/scalar(n))
+	// Sums permit exact partitioning by instance and coverage. A small
+	// total error may hide large, mutually cancelling local errors.
+	for i, b := range totals {
+		if b.n == 0 {
+			continue
+		}
+		name := "all"
+		if i < len(s.scene.Instances) {
+			name = s.scene.Instances[i].Mesh.Name
+		} else {
+			i = -1
+		}
+		t.Logf("ENERGY,%s,%d,%d,%s,%d,%d,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f,%.9f", label, step, i, name, b.n, b.miss, b.ref, b.missing, b.estimate, b.deficit, b.excess, b.mae, b.bounces[0], b.bounces[1], b.bounces[2], b.bounces[3], b.bounces[4])
+	}
+}
+
+// Additional views change both the visible surfaces and the light.
+// The "gallery" subtest reproduces the primary view in isolation.
+// Keep "offaxis" separate from the development views for final evaluation.
+func TestMeshEnergyValidation(t *testing.T) {
+	validateEnergyViews(t, 0)
+}
+
+// Measure the compact phone profile separately from the matched controls.
+func TestMeshEnergyCompact(t *testing.T) {
+	validateEnergyViews(t, 64)
+}
+
+func TestMeshEnergyDense(t *testing.T) {
+	validateEnergyViews(t, 80)
+}
+
+func validateEnergyViews(t *testing.T, compactWidth int) {
+	requireScale(t)
+	scene, cam, l, cfg, err := Demo(benchmarkGallery())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Persistent, cfg.Energy = persistentRun(), energyRun()
+	if compactWidth != 0 {
+		cfg = Config{Energy: true, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
+	}
+	for _, v := range []struct {
+		name              string
+		eye, target, lamp vec
+	}{
+		{"gallery", cam.Eye, cam.Target, l.Position},
+		{"side", vec{-3.2, 1.45, 3.1}, vec{.4, .7, -1.2}, vec{1.45, 1.8, .9}},
+		{"high", vec{2.9, 2.8, 3.4}, vec{-.8, .15, -.65}, vec{-.3, 1.3, -2.2}},
+		{"offaxis", vec{-1.35, .92, 3.75}, vec{.55, 1.1, -1.6}, vec{3.25, 2.1, -1.05}},
+	} {
+		t.Run(v.name, func(t *testing.T) {
+			c, lamp := cam, l
+			c.Eye, c.Target, lamp.Position = v.eye, v.target, v.lamp
+			s := NewSolver(scene, cfg)
+			for range 64 {
+				s.Update(c, lamp)
+			}
+			galleryQuality(t, s, c, lamp, v.name, 63)
+		})
+	}
 }
 
 func TestMeshGallery(t *testing.T) {
 	requireScale(t)
 	start := time.Now()
-	path := os.Getenv("KAIJU_GI_BENCH_GLB")
-	if path == "" {
-		path = galleryPath
-	}
-	scene, cam, l, cfg, err := Demo(path)
+	scene, cam, l, cfg, err := Demo(benchmarkGallery())
 	if err != nil {
 		t.Fatal(err)
 	}
 	build := time.Since(start)
 	cfg.Persistent = persistentRun()
+	cfg.Energy = energyRun()
 	for _, run := range []struct {
 		label   string
 		pages   int
@@ -163,7 +272,7 @@ func TestMeshGallery(t *testing.T) {
 				if p.Instance == mover {
 					n++
 					direct += luminance(p.Direct)
-					indirect += luminance(p.Indirect)
+					indirect += reflectedIndirect(s, p)
 				}
 			}
 			if r.Discovery == 0 || n == 0 {

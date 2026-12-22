@@ -1,4 +1,4 @@
-# Experiments 21 and 22 on Android
+# Experiments 21–23 on Android
 
 The headless benchmark runs the real Nocturne gallery through the CPU mesh solver. It requires the repository Go toolchain and an Android device with a 64-bit ARM userspace, USB debugging enabled, and an authorized connection to Android platform tools. A build alone does not establish mobile performance.
 
@@ -9,6 +9,7 @@ Run from the checkout in PowerShell. Use `-Adb C:\path\to\adb.exe` when adb is o
 adb devices -l
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 240 -Warm 32 -Repeat 3 | Set-Content -Encoding ascii device.csv
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 240 -Warm 32 -Repeat 3 -Persistent | Set-Content -Encoding ascii device-persistent.csv
+.\tools\gi-mesh-android.ps1 -Workers 4 -Frames 120 -Warm 32 -Repeat 3 -Energy | Set-Content -Encoding ascii device-energy.csv
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 240 -Warm 32 -Repeat 3 -PureGo | Set-Content -Encoding ascii device-purego.csv
 ```
 
@@ -19,7 +20,8 @@ go run ./integration_testing/gilab/meshgi/cmd/gimeshbench -scene ../docs/example
 go run ./integration_testing/gilab/meshgi/cmd/gimeshbench -scene ../docs/examples/velvet/Content/models/Nocturne.glb -workers 4 -frames 240 -warm 32 -repeat 3 -persistent
 ```
 
-- By default both commands use Experiment 21. `-Persistent` in the launcher or `-persistent` in Go selects Experiment 22. The CSV `persistent` column records this choice. `-Flat` is an Experiment 21 control.
+- By default both commands use Experiment 21. Select Experiment 22 with `-Persistent` or Experiment 23 with `-Energy`. Use lowercase flags in Go. The CSV records both choices separately. `-Flat` is an Experiment 21 control.
+- For the [Experiment 23 comparison](../docs/engine/gi_energy_experiment.md), use 120 frames for every solver. Run `.\tools\gi-mesh-tests-android.ps1 -Energy` to include the frozen solver, matched motion, geometry sweeps, reference quality and moving objects.
 - Each repetition starts three fresh caches. After the specified untimed stationary updates, the camera and light stay still, the camera completes one orbit, or the light moves left and right once. Keep the same frames per phase when comparing builds. Increase repetitions to check for drift as the phone warms up.
 - `-Pages`, `-Rays`, `-Spacing`, `-Width`, `-Height` and `-Flat` override cache size, sample budget, spacing, discovery resolution and hierarchical transport. `-Workers` sets GOMAXPROCS. `-PureGo` selects the repository's purego build tag.
 - The CSV reports GLB load plus BVH construction once per process, initialization per phase, nearest-rank update percentiles and mean discovery, tracing and lighting times in milliseconds. Fresh, replayed and direct work, evictions and drops are totals over the timed updates. Peak resident and active sample counts can occur on different updates.

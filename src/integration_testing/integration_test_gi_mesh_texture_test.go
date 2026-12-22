@@ -6,11 +6,80 @@ package integration_testing
 
 import (
 	"encoding/binary"
+	"math"
 	"testing"
 
 	"kaijuengine.com/integration_testing/gilab/meshgi"
 	"kaijuengine.com/matrix"
 )
+
+func TestGITextureEnergy(t *testing.T) {
+	for _, value := range []matrix.Float{0, .00001, .001, .05, .25, 4, 10, 32, 33} {
+		light := matrix.Vec3{value, value * .5, value * .25}
+		for axis := range 3 {
+			var n matrix.Vec3
+			n[axis] = -1
+			n[(axis+1)%3] = .5
+			n[(axis+2)%3] = -.75
+			n = n.Normal()
+			var raw [16]byte
+			clips := meshEnergy(raw[:], axis, n, light)
+			wantClips := 0
+			if value > 32 {
+				wantClips = 1
+			}
+			if clips != wantClips {
+				t.Fatalf("wrong clipping count %d at %g", clips, value)
+			}
+			e := uint32(raw[11]>>6) | uint32(raw[15]>>6)<<2
+			scale := math.Float32frombits((117 + e) << 23)
+			for i, c := range light {
+				if matrix.Abs(matrix.Float(raw[12+i])*scale/255-min(c, 32)) > scale*.501/255 {
+					t.Fatalf("shared exponent error at %v", light)
+				}
+			}
+			var normal matrix.Vec3
+			normal[axis] = -31
+			normal[(axis+1)%3] = matrix.Float(raw[11]&63) - 31
+			normal[(axis+2)%3] = matrix.Float(raw[15]&63) - 31
+			if normal.Normal().Dot(n) < .9997 {
+				t.Fatalf("wrong slopes for %v", n)
+			}
+		}
+	}
+	// The normal distance test can skip the first surface. Ensure all
+	// occupants survive upload under one identical cell and instance key.
+	table := newMeshTable(meshgi.Config{Pages: 1, Spacing: 1, Energy: true})
+	var patches [3]meshgi.Sample
+	for i, z := range []matrix.Float{-.35, 0, .35} {
+		patches[i] = meshgi.Sample{Normal: matrix.Vec3{0, 0, 1}, Position: matrix.Vec3{.5, .5, z}, Indirect: matrix.Vec3{0, .0001, 0}}
+	}
+	if d, c := table.packLayers(patches[:], len(patches), .5); d+c != 0 {
+		t.Fatal("lost duplicate occupancy", d, c)
+	}
+	slotFor := func(tag uint32) uint32 {
+		h := tag * 2654435761
+		return (h ^ (h >> 16)) & 127
+	}
+	for i := range patches {
+		slot := (slotFor(5) + uint32(i)) & 127
+		raw := table.pixels[slot*16 : slot*16+16]
+		if binary.LittleEndian.Uint16(raw[6:]) != 5 || raw[13] == 0 {
+			t.Fatal("missing packed candidate", i)
+		}
+	}
+	// Masking the hash directly discards the layer bit even in a
+	// full-size 32K-slot table. Both layers should start independently.
+	if d, c := table.packLayers([]meshgi.Sample{patches[1], patches[1]}, 1, .75); d+c != 0 {
+		t.Fatal("failed to encode both layers", d, c)
+	}
+	for _, tag := range []uint32{5, 5 | 32768} {
+		offset := slotFor(tag) * 16
+		if uint32(binary.LittleEndian.Uint16(table.pixels[offset+6:])) != tag {
+			t.Fatal("wrong layer hash", tag)
+		}
+	}
+}
 
 func TestGITextureWallIsolation(t *testing.T) {
 	// Same coordinates, opposite wall sides, then another overlapping

@@ -39,6 +39,9 @@ func (g *lightGraph) refit() {
 			}
 			*b = int32(g.split + n + 1)
 			g.nodes[g.split+n] = *p
+			if g.energy != nil {
+				g.energy.aux[g.split+n] = g.energy.aux[id]
+			}
 		}
 		n++
 	}
@@ -83,7 +86,7 @@ func (g *lightGraph) filter() {
 	s := g.s
 	// A zoomed-out camera cell can already cover several base elements.
 	// Blurring across those cells again erases local lighting gradients.
-	if s.cfg.Spacing > g.coarse {
+	if s.cfg.Spacing > g.coarse || g.energy != nil && g.energy.partial {
 		return
 	}
 	if g.rebuild {

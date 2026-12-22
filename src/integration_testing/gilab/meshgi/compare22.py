@@ -26,15 +26,15 @@ def key(row):
     return row["scene"], row["path"], int(row["step"]), row["solver"]
 
 
-def read_log(path):
+def read_log(path, tag="MESH22"):
     rows = {}
     passed = False
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip() == "PASS":
             passed = True
-        if "MESH22," not in line:
+        if tag + "," not in line:
             continue
-        values = line.split("MESH22,", 1)[1].split(",")
+        values = line.split(tag + ",", 1)[1].split(",")
         row = dict(zip(FIELDS, values, strict=True))
         index = key(row)
         if index in rows:
@@ -55,25 +55,25 @@ def read_log(path):
     return rows
 
 
-def validate(rows, baseline):
+def validate(rows, baseline, solvers=SOLVERS):
     for scene, targets in TARGETS.items():
         for path in PATHS:
             steps = 128 if path in targets else 32
             for step in range(1, steps + 1):
-                group = [rows[scene, path, step, solver] for solver in SOLVERS]
+                group = [rows[scene, path, step, solver] for solver in solvers]
                 if len({(r["probes"], r["reference"]) for r in group}) != 1:
                     raise ValueError(f"Reference mismatch at {scene} {path} step {step}")
                 counts = {r["solver"]: (int(r["fresh"]), int(r["replay"]), r["total"])
                           for r in group}
                 if len(set(counts.values())) != 1:
                     raise ValueError(f"Fresh/replay/total mismatch at {scene} {path} step {step}: {counts}")
-    if len(rows) != 1216 * len(SOLVERS):
-        raise ValueError(f"Expected 3648 rows, got {len(rows)}")
+    if len(rows) != 1216 * len(solvers):
+        raise ValueError(f"Expected {1216 * len(solvers)} rows, got {len(rows)}")
     if baseline:
         with baseline.open(newline="", encoding="utf-8-sig") as stream:
             archived = {key(r): r for r in csv.DictReader(stream)}
         for index, row in rows.items():
-            if row["solver"] == "persistent":
+            if row["solver"] == solvers[-1]:
                 continue
             prior = archived[index]
             for field in ("fresh", "replay", "direct", "misses", "probes", "mae", "change"):
@@ -91,9 +91,9 @@ def aggregate(rows, solver, start, end):
     return {**result, **times(rows)}
 
 
-def summarize(rows):
+def summarize(rows, solvers=SOLVERS):
     summary, paths, settling = [], [], []
-    for solver in SOLVERS:
+    for solver in solvers:
         run = [r for r in rows if r["solver"] == solver]
         for start, end in WINDOWS:
             section = [r for r in run if start <= int(r["step"]) <= end]

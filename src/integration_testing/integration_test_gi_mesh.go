@@ -30,11 +30,15 @@ func meshMust(err error) {
 
 // Compile the experiment's renderer directly from the checkout. No new
 // material, shader or texture assets are installed into a game project.
-func meshMaterial(host *engine.Host) *rendering.Material {
+func meshMaterial(host *engine.Host, energy bool) *rendering.Material {
 	const src = "src/integration_testing/gilab/meshgi/resolve"
 	sd := rendering.ShaderData{Name: "material/gi-mesh21", Vertex: src + ".vert", Fragment: src + ".frag",
 		VertexFlags: "-O", FragmentFlags: "-O", VertexSpv: "material/gi-mesh21.vert.spv", FragmentSpv: "material/gi-mesh21.frag.spv",
 		SamplerLabels: []string{"cache", "shadow"}}
+	if energy {
+		// Keep the controls on their original codec and shader path.
+		sd.FragmentFlags += " -DENERGY"
+	}
 	for i, id := range []string{"lamp", "power"} {
 		sd.Properties = append(sd.Properties, rendering.ShaderProperty{ID: id, Label: id, Type: "vec4", Location: uint32(12 + i), Parameter: true, Visible: true, Default: []float64{0, 0, 0, 0}})
 	}
@@ -95,7 +99,11 @@ func integrationTestGIMesh(host *engine.Host) {
 	sceneTime := setup.Elapsed()
 	host.PrimaryCamera().SetFOV(float32(camera.FovY))
 	cfg.Persistent = os.Getenv("KAIJU_GI_MESH_PERSISTENT") == "1"
-	fmt.Printf("GI mesh persistent=%t\n", cfg.Persistent)
+	cfg.Energy = os.Getenv("KAIJU_GI_MESH_ENERGY") == "1"
+	if cfg.Persistent && cfg.Energy {
+		panic("select a single GI solver")
+	}
+	fmt.Printf("GI mesh persistent=%t energy=%t\n", cfg.Persistent, cfg.Energy)
 	solver := meshgi.NewSolver(scene, cfg)
 	table := newMeshTable(cfg)
 	texture := func(key string, pixels []byte, width int) *rendering.Texture {
@@ -108,7 +116,7 @@ func integrationTestGIMesh(host *engine.Host) {
 	shadowPixels := meshShadow(scene, light)
 	shadowTime := setup.Elapsed()
 	shadow := texture("gi-shadow21", shadowPixels, 6*meshShadowSide)
-	mat := meshMaterial(host)
+	mat := meshMaterial(host, cfg.Energy)
 	draw, err := mat.NewInstance()
 	meshMust(err)
 	lamp := light.Position
@@ -152,7 +160,7 @@ func integrationTestGIMesh(host *engine.Host) {
 	fmt.Printf("GI mesh %d instances %d triangles %d bytes per upload\n", len(scene.Instances), scene.Triangles, len(table.pixels))
 	fmt.Printf("GI mesh setup import_and_bvh=%s shadow_trace=%s shadow_bytes=%d\n", sceneTime, shadowTime, len(shadowPixels))
 	if dir := os.Getenv("KAIJU_GI_MESH_CAPTURE"); dir != "" {
-		meshBenchmark(host, dir, advance, scene, solver, camera, cfg.Persistent)
+		meshBenchmark(host, dir, advance, scene, solver, camera, cfg)
 		return
 	}
 	fmt.Println("1 Direct   2 Direct + indirect   3 Indirect   Space Pause camera")

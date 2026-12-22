@@ -6,6 +6,7 @@ package integration_testing
 
 import (
 	"encoding/binary"
+	"math"
 	"math/bits"
 	"runtime"
 	"sync"
@@ -16,19 +17,21 @@ import (
 
 // Four consecutive RGBA8_UNORM texels per entry. The first two hold the
 // signed cell and oriented instance, then fractional xyz + octahedral nx,
-// then sqrt(indirect RGB / 4) + octahedral ny. See resolve.frag.
+// then sqrt(indirect RGB / 4) + octahedral ny. Experiment 23 changes
+// the last two texels to encode incident light. See meshEnergy.
 const meshTableWidth = 512
 
 type meshTable struct {
 	pixels  []byte
 	samples []meshgi.Sample
 	spacing matrix.Float
+	energy  bool
 }
 
 func newMeshTable(cfg meshgi.Config) meshTable {
 	capacity := cfg.Pages * 16
 	slots := max(128, 1<<bits.Len(uint(2*capacity-1)))
-	return meshTable{make([]byte, slots*16), make([]meshgi.Sample, 0, capacity), cfg.Spacing}
+	return meshTable{make([]byte, slots*16), make([]meshgi.Sample, 0, capacity), cfg.Spacing, cfg.Energy}
 }
 
 func meshByte(x matrix.Float) byte { return byte(255*min(1, max(0, x)) + .5) }
@@ -46,6 +49,28 @@ func meshOct(n matrix.Vec3) (byte, byte) {
 		}
 	}
 	return meshByte(x*.5 + .5), meshByte(y*.5 + .5)
+}
+
+// The key already supplies the major axis and sign. Quantize the two
+// tangent slopes in six bits each, keeping axial normals exact. Use the
+// remaining four bits as a shared RGB exponent. A single fixed scale
+// otherwise loses subtle indirect light or clips bright incident light.
+func meshEnergy(raw []byte, axis int, n, incident matrix.Vec3) (clipped int) {
+	peak := max(incident[0], incident[1], incident[2])
+	// Next power of two, clamped to [2^-10, 2^5].
+	exp := min(132, max(117, int(math.Float32bits(peak)>>23)+1))
+	inv := math.Float32frombits(uint32(254-exp) << 23)
+	e := byte(exp - 117)
+	d := 31 / matrix.Abs(n[axis])
+	raw[11] = byte(n[(axis+1)%3]*d+31.5) | (e&3)<<6
+	raw[15] = byte(n[(axis+2)%3]*d+31.5) | (e>>2)<<6
+	for i, v := range incident {
+		if v > 32 {
+			clipped++
+		}
+		raw[12+i] = meshByte(v * inv)
+	}
+	return clipped
 }
 
 func (t *meshTable) pack(samples []meshgi.Sample) (dropped, clipped int) {
@@ -89,6 +114,11 @@ func (t *meshTable) packLayers(samples []meshgi.Sample, fine int, coarseSpacing 
 		}
 		cx, cy, cz := uint32(uint16(int32(x))), uint32(uint16(int32(y))), uint32(uint16(int32(z)))
 		hash := cx*73856093 ^ cy*19349663 ^ cz*83492791 ^ uint32(tag)*2654435761
+		if t.energy {
+			// Mix upper bits into the index before masking. In particular,
+			// bit 15 carries the layer tag and would otherwise be lost.
+			hash ^= hash >> 16
+		}
 		inserted := false
 		for probe := range uint32(32) {
 			at := ((hash + probe) & mask) * 16
@@ -101,6 +131,11 @@ func (t *meshTable) packLayers(samples []meshgi.Sample, fine int, coarseSpacing 
 			binary.LittleEndian.PutUint16(raw[4:], uint16(cz))
 			binary.LittleEndian.PutUint16(raw[6:], uint16(tag))
 			raw[8], raw[9], raw[10] = meshByte(p[0]-x), meshByte(p[1]-y), meshByte(p[2]-z)
+			if t.energy {
+				clipped += meshEnergy(raw, a, s.Normal, s.Indirect)
+				inserted = true
+				break
+			}
 			raw[11], raw[15] = meshOct(s.Normal)
 			for j, c := range s.Indirect {
 				if c > 4 {

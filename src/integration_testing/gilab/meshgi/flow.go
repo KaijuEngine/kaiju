@@ -182,7 +182,7 @@ func (g *lightGraph) publish() {
 			if id >= g.split {
 				s.stats.FarEdges += p.refresh
 			}
-			if g.stable == 0 && s.lastLight.U != (vec{}) && p.age > 3 {
+			if g.energy == nil && g.stable == 0 && s.lastLight.U != (vec{}) && p.age > 3 {
 				d := g.projected[p.group].after
 				for k := range depth {
 					a := scalar(.28)
@@ -215,7 +215,7 @@ func (g *lightGraph) publish() {
 			continue
 		}
 		w := scalar(.45)
-		if s.lastLight.U != (vec{}) {
+		if s.lastLight.U != (vec{}) || g.energy != nil && s.cfg.Spacing <= g.coarse {
 			w = .1
 		}
 		if p.age < 8 {
@@ -225,6 +225,9 @@ func (g *lightGraph) publish() {
 	}
 }
 func (g *lightGraph) update(c Camera, l Light, b Budget) Stats {
+	if g.energy != nil {
+		return g.solveEnergy(c, l, b)
+	}
 	s := g.s
 	start := time.Now()
 	moved := s.frame == 0 || s.lastLight != l || s.lastScreen != s.Screen || s.revision != s.scene.revision

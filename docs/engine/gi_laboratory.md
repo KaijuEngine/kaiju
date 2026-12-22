@@ -19,6 +19,11 @@ Run `tools\gi-mesh.cmd` for the separate mesh fixture.
 surfaces from camera eviction. It includes desktop and Android comparisons.
 Use `tools\gi-mesh.cmd -persistent` to view the two-level cache.
 
+[Experiment 23](gi_energy_experiment.md) tracks reflectance at each ray
+hit and measures how much light survives each bounce. Run
+`tools\gi-mesh.cmd -energy` for the gallery or use the
+[Android benchmark](../../tools/gi-mesh-android.md) for CPU measurements.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

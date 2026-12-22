@@ -49,7 +49,7 @@ func fullRefit(s *Scene, index int, m matrix.Mat4) error {
 }
 
 func movePlacement() func(*Scene, int, matrix.Mat4) error {
-	if persistentRun() {
+	if persistentRun() || energyRun() {
 		return (*Scene).SetTransform
 	}
 	return fullRefit
@@ -116,7 +116,7 @@ func TestMeshLocality(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun()})
+			s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun(), Energy: energyRun()})
 			geometryBytes := scene.Bytes
 			c, l := pose(0)
 			for range 32 {
@@ -146,7 +146,7 @@ func TestMeshLocality(t *testing.T) {
 				for _, p := range samples {
 					if p.Instance == 1 {
 						np++
-						energy += luminance(p.Indirect)
+						energy += reflectedIndirect(s, p)
 					}
 				}
 				t.Logf("LOCAL,%d,%d,%d,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%.9f", n, trial, i, ms(after.Sub(start)), ms(r.Total), ms(elapsed), r.Bytes, r.Fresh, r.Replayed, r.Direct, r.Active, r.Invalidated, r.Misses, np, energy/scalar(max(np, 1)))

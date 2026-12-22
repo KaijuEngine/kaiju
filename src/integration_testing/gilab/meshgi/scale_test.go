@@ -64,11 +64,23 @@ func requireScale(t *testing.T) {
 		t.Skip("set KAIJU_GI_MESH=1 for mesh workloads")
 	}
 	t.Logf("WORKLOAD,persistent=%t", persistentRun())
+	t.Logf("SOLVER,energy=%t", energyRun())
 }
 
 // Keep the original fixtures, camera paths and request budgets identical.
 // Neither the renderer nor the solver reads this environment switch.
-func persistentRun() bool        { return os.Getenv("KAIJU_GI_PERSISTENT") == "1" }
+func energyRun() bool     { return os.Getenv("KAIJU_GI_ENERGY") == "1" }
+func persistentRun() bool { return !energyRun() && os.Getenv("KAIJU_GI_PERSISTENT") == "1" }
+
+// E23 stores incident irradiance divided by pi until material evaluation.
+// Always report outgoing indirect light for raw cache sample diagnostics.
+func reflectedIndirect(s *Solver, p Sample) scalar {
+	if s.cfg.Energy {
+		return luminance(p.Indirect.Multiply(p.Albedo))
+	}
+	return luminance(p.Indirect)
+}
+
 func ms(d time.Duration) float64 { return 1000 * d.Seconds() }
 func record(t *testing.T, label string, scene *Scene, build time.Duration, j int, r Stats, delta scalar, misses int) {
 	t.Helper()
@@ -90,7 +102,7 @@ func TestMeshScale(t *testing.T) {
 	var bytes int
 	for _, run := range [][2]int{{10, 1}, {32, 1}, {100, 1}, {317, 1}, {10, 16}, {10, 256}, {10, 1024}} {
 		scene, build := makeRooms(t, run[0], run[1])
-		s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun()})
+		s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun(), Energy: energyRun()})
 		c, l := pose(0)
 		for j := range len(base) {
 			label := "cold"
@@ -107,7 +119,7 @@ func TestMeshScale(t *testing.T) {
 			}
 			// Report persistent coverage failures in scaling22.py so
 			// a miss in one fixture cannot hide subsequent workloads.
-			if r.Bytes != bytes || r.Pages > 512 || (!s.cfg.Persistent && r.Misses > 0) {
+			if r.Bytes != bytes || r.Pages > 512 || (!s.cfg.Persistent && !s.cfg.Energy && r.Misses > 0) {
 				t.Fatal("cache or camera coverage changed", r)
 			}
 			var d scalar
@@ -136,7 +148,7 @@ func TestMeshStreaming(t *testing.T) {
 	requireScale(t)
 	scene, build := makeRooms(t, 10, 64)
 	for _, pages := range []int{64, 160, 512} {
-		s := NewSolver(scene, Config{Spacing: .2, Pages: pages, Persistent: persistentRun()})
+		s := NewSolver(scene, Config{Spacing: .2, Pages: pages, Persistent: persistentRun(), Energy: energyRun()})
 		evicted := 0
 		for j := range 256 {
 			i := j / 2
@@ -154,7 +166,7 @@ func TestMeshStreaming(t *testing.T) {
 				label = "pressure"
 			} else if pages == 512 {
 				label = "stream512"
-				if !s.cfg.Persistent && r.Misses > 0 {
+				if !s.cfg.Persistent && !s.cfg.Energy && r.Misses > 0 {
 					t.Fatal("lost visible room under full budget", j, r)
 				}
 			}
@@ -218,7 +230,7 @@ func TestMeshVisibleArea(t *testing.T) {
 		if run.label == "large64" {
 			pages = 1536
 		}
-		s := NewSolver(scene, Config{Pages: pages, Spacing: run.spacing, Persistent: persistentRun()})
+		s := NewSolver(scene, Config{Pages: pages, Spacing: run.spacing, Persistent: persistentRun(), Energy: energyRun()})
 		c, l := pose(0)
 		c.Target = vec{scalar(k-1) * 3.125, 1.5 + scalar(k-1)*1.625, 0}
 		// A narrow field of view keeps the outer rays in the gap

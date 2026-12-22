@@ -1,4 +1,4 @@
-// Package meshgi contains the Experiment 21 and 22 GI solvers. Geometry
+// Package meshgi contains the Experiment 21–23 GI solvers. Geometry
 // belongs to the scene. Lighting storage depends only on the configured
 // page and discovery budgets, even for meshes with millions of triangles.
 package meshgi
@@ -31,6 +31,8 @@ type Config struct {
 	DisableHierarchy bool
 	// Persistent selects Experiment 22. False preserves Experiment 21.
 	Persistent bool
+	// Energy selects Experiment 23, with separate irradiance and material.
+	Energy bool
 }
 
 func DefaultConfig() Config {
@@ -76,6 +78,10 @@ func (s Screen) blocks(a, b vec) bool {
 	return matrix.Abs(a[0]+t*d[0]-s.X) < s.Width*.5 && y >= s.Low && y < s.High
 }
 
+// Sample is a cache record for inspection and renderer upload. In Energy
+// mode Indirect stores irradiance divided by pi and the receiver supplies
+// albedo. Lookup returns reflected radiance in every mode. Direct is a
+// diagnostic and can be zero on detail that does not supply transport.
 type Sample struct {
 	Position, Normal, Albedo, Direct, Indirect vec
 	Instance                                   int
@@ -172,7 +178,7 @@ func NewSolver(scene *Scene, cfg Config) *Solver {
 		cfg.Height = d.Height
 	}
 	n := cfg.Pages * cells
-	if cfg.Persistent {
+	if cfg.Persistent || cfg.Energy {
 		return newPersistent(scene, cfg, n)
 	}
 	s := &Solver{scene: scene, cfg: cfg, pages: make([]page, cfg.Pages), tiles: make([]patch, n),
@@ -334,6 +340,9 @@ func (s *Solver) Samples(dst []Sample) []Sample {
 	return dst
 }
 func (s *Solver) discover(c Camera) {
+	s.discoverSubset(c, 1, 0)
+}
+func (s *Solver) discoverSubset(c Camera, stride, phase int) {
 	w, h := s.cfg.Width, s.cfg.Height
 	forward := c.Target.Subtract(c.Eye).Normal()
 	right := forward.Cross(c.Up).Normal()
@@ -349,7 +358,9 @@ func (s *Solver) discover(c Camera) {
 	if aspect <= 0 {
 		aspect = scalar(w) / scalar(h)
 	}
-	parallel(len(s.view), func(i int) {
+	n := (len(s.view) + stride - 1 - phase) / stride
+	parallel(n, func(j int) {
+		i := j*stride + phase
 		x, y := (scalar(i%w)+.5)/scalar(w), (scalar(i/w)+.5)/scalar(h)
 		d := forward.Add(right.Scale((x - cx) * spread * aspect)).Add(up.Scale((cy - y) * spread))
 		hit, ok := s.scene.Trace(c.Eye, d, matrix.FloatMax)
@@ -358,5 +369,5 @@ func (s *Solver) discover(c Camera) {
 		}
 		s.view[i] = hit
 	})
-	s.stats.Discovery = len(s.view)
+	s.stats.Discovery = n
 }

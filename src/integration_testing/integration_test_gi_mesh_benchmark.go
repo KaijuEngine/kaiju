@@ -22,7 +22,7 @@ import (
 // ABBA order, same camera path in every block. GPU timestamps bracket the
 // renderer. The CPU interval includes presentation and the last interval
 // also includes the final queue drain. Readback happens outside all blocks.
-func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *meshgi.Scene, solver *meshgi.Solver, camera meshgi.Camera, persistent bool) {
+func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *meshgi.Scene, solver *meshgi.Solver, camera meshgi.Camera, cfg meshgi.Config) {
 	const warmup, n = 32, 96
 	order := [...]int{0, 1, 1, 0}
 	meshMust(os.MkdirAll(dir, 0755))
@@ -41,7 +41,7 @@ func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *me
 	var gpu []rendering.GPUFrameTiming
 	var captures [3]*image.RGBA
 	var csv bytes.Buffer
-	fmt.Fprintln(&csv, "block,gi,frame,width,height,frame_ms,gpu_ms,solve_ms,pack_ms,submit_ms,upload_bytes,samples,pack_drops,clipped_channels,resident,fresh,replayed,discovery,direct,persistent")
+	fmt.Fprintln(&csv, "block,gi,frame,width,height,frame_ms,gpu_ms,solve_ms,pack_ms,submit_ms,upload_bytes,samples,pack_drops,clipped_channels,resident,fresh,replayed,discovery,direct,persistent,energy,light_discovery")
 	block, i := 0, -warmup
 	host.Updater.AddUpdate(func(float64) {
 		if dev.LogicalDevice.SwapChain.Extent != extent {
@@ -117,9 +117,9 @@ func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *me
 			}
 			gpuTotal += g.Duration
 			s := f.stats
-			fmt.Fprintf(&csv, "%d,%d,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%t\n",
+			fmt.Fprintf(&csv, "%d,%d,%d,%d,%d,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%t,%t,%d\n",
 				block, mode, j, extent.Width(), extent.Height(), float64(intervals[j])/1e6, float64(g.Duration)/1e6, float64(f.solve)/1e6, float64(f.pack)/1e6, float64(f.upload)/1e6,
-				f.bytes, f.samples, f.dropped, f.clipped, s.Resident, s.Fresh, s.Replayed, s.Discovery, s.Direct, persistent)
+				f.bytes, f.samples, f.dropped, f.clipped, s.Resident, s.Fresh, s.Replayed, s.Discovery, s.Direct, cfg.Persistent, cfg.Energy, s.LightDiscovery)
 		}
 		fmt.Printf("GI mesh block=%d api=%s gi=%d size=%dx%d mean_ms=%.4f gpu_ms=%.4f\n", block, dev.Backend(), mode, extent.Width(), extent.Height(), float64(prev)/n/1e6, float64(gpuTotal)/n/1e6)
 		block++
@@ -141,6 +141,8 @@ func meshVerify(cam meshgi.Camera, scene *meshgi.Scene, solver *meshgi.Solver, c
 	}
 	hits, errSum, outliers := 0, 0, 0
 	covered, cpuLit, gpuLit, lost, extra := 0, 0, 0, 0, 0
+	var cpuLuma, gpuLuma float64
+	luma := [...]float64{.2126, .7152, .0722}
 	forward := cam.Target.Subtract(cam.Eye).Normal()
 	right := forward.Cross(cam.Up).Normal()
 	up := right.Cross(forward)
@@ -161,7 +163,12 @@ func meshVerify(cam meshgi.Camera, scene *meshgi.Scene, solver *meshgi.Solver, c
 			}
 			var expected, actual byte
 			for j, c := range v {
-				want := meshByte(matrix.Pow(2*c/(1+2*c), 1/2.2))
+				// Compare luminance after tone mapping, before gamma.
+				// Inverting the tone curve at byte 255 is undefined.
+				tone := 2 * c / (1 + 2*c)
+				cpuLuma += luma[j] * float64(tone)
+				gpuLuma += luma[j] * float64(matrix.Pow(matrix.Float(indirect.Pix[offset+j])/255, 2.2))
+				want := meshByte(matrix.Pow(tone, 1/2.2))
 				expected = max(expected, want)
 				actual = max(actual, indirect.Pix[offset+j])
 				delta := int(want) - int(indirect.Pix[offset+j])
@@ -188,7 +195,8 @@ func meshVerify(cam meshgi.Camera, scene *meshgi.Scene, solver *meshgi.Solver, c
 	}
 	mae := float64(errSum) / float64(max(1, 3*hits))
 	fmt.Printf("GI mesh changed_pixels=%d sampled_hits=%d cpu_gpu_mae_8bit=%.4f channels_over_8=%d\n", changed, hits, mae, outliers)
-	fmt.Printf("GI mesh cpu_covered=%d cpu_lit=%d gpu_lit=%d cpu_only_lit=%d gpu_only_lit=%d\n", covered, cpuLit, gpuLit, lost, extra)
+	fmt.Printf("GI mesh cpu_covered=%d cpu_lit=%d gpu_lit=%d cpu_only_lit=%d gpu_only_lit=%d cpu_tone_luma=%.8f gpu_tone_luma=%.8f\n",
+		covered, cpuLit, gpuLit, lost, extra, cpuLuma/float64(max(1, hits)), gpuLuma/float64(max(1, hits)))
 	if hits == 0 || changed == 0 || mae > 8 {
 		panic("mesh GI readback diverged from CPU lookup")
 	}

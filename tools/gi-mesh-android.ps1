@@ -1,4 +1,4 @@
-# Build the headless Experiments 21 and 22 benchmark for Android/arm64.
+# Build the headless GI benchmark for Android/arm64.
 # The only stdout from a device run is the benchmark CSV.
 [CmdletBinding()]
 param(
@@ -17,10 +17,13 @@ param(
     [int] $Height,
     [double] $Spacing,
     [switch] $Flat,
-    [switch] $Persistent
+    [switch] $Persistent,
+    [switch] $Energy
 )
 $ErrorActionPreference = 'Stop'
-if ($Flat -and $Persistent) { throw 'Choose either -Flat or -Persistent.' }
+if (($Flat -and $Persistent) -or ($Energy -and ($Flat -or $Persistent))) {
+    throw 'Select at most one of -Flat, -Persistent or -Energy.'
+}
 $root = Split-Path -Parent $PSScriptRoot
 $scene = Join-Path $root 'docs\examples\velvet\Content\models\Nocturne.glb'
 $Binary = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Binary)
@@ -56,6 +59,7 @@ foreach ($key in @('Pages', 'Rays', 'Width', 'Height', 'Spacing')) {
 }
 if ($Flat) { $options += '-flat' }
 if ($Persistent) { $options += '-persistent' }
+if ($Energy) { $options += '-energy' }
 Invoke-GiAdb shell mkdir $remote | Write-Verbose
 try {
     Invoke-GiAdb push $Binary "$remote/gimeshbench" | Write-Verbose

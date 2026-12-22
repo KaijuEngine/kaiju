@@ -13,7 +13,7 @@ func TestSealedRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSolver(world, Config{Pages: 200, Width: 32, Height: 18, Spacing: .32, Persistent: persistentRun()})
+	s := NewSolver(world, Config{Pages: 200, Width: 32, Height: 18, Spacing: .32, Persistent: persistentRun(), Energy: energyRun()})
 	c, l := pose(0)
 	c.Eye[2] = 1.8
 	l.Position[0] += 6.2
@@ -40,8 +40,8 @@ func TestSealedRooms(t *testing.T) {
 		s.Update(c, l)
 	}
 	for _, p := range s.Samples(samples) {
-		if p.Instance == 0 && luminance(p.Indirect) > 0 {
-			t.Logf("SEALED,%t,%d,%.9f", persistentRun(), checks, luminance(p.Indirect))
+		if p.Instance == 0 && reflectedIndirect(s, p) > 0 {
+			t.Logf("SEALED,%t,%d,%.9f", persistentRun(), checks, reflectedIndirect(s, p))
 			return
 		}
 	}

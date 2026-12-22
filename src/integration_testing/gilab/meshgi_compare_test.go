@@ -55,6 +55,11 @@ func TestPersistentComparison(t *testing.T) {
 	runMeshComparison(t, "persistent")
 }
 
+// TestEnergyComparison includes all three controls on the same probe set.
+func TestEnergyComparison(t *testing.T) {
+	runMeshComparison(t, "energy")
+}
+
 func runMeshComparison(t *testing.T, candidate string) {
 	t.Helper()
 	if os.Getenv("KAIJU_GI_MESH") != "1" {
@@ -78,17 +83,33 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 	}
 	plan := bridgePlan(t, path, steps)
 	limits := make([]meshgi.Budget, steps)
-	for _, name := range []string{SolverV1, "sparse", candidate} {
+	modes := []string{SolverV1, "sparse", candidate}
+	tag := "MESH22"
+	if candidate == "energy" {
+		modes = []string{SolverV1, "sparse", "persistent", "energy"}
+		tag = "MESH23"
+	}
+	for _, name := range modes {
 		var solver *meshgi.Solver
 		if name != SolverV1 {
 			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56,
-				DisableHierarchy: name == "flat", Persistent: name == "persistent"}
+				DisableHierarchy: name == "flat", Persistent: name == "persistent", Energy: name == "energy"}
+			start := time.Now()
 			solver = meshgi.NewSolver(scene, cfg)
+			var warm meshgi.Stats
 			for _, pose := range []int{path.first, path.last} {
 				l := meshLight(motionPose(path.o, pose).emitter())
 				for range 96 {
-					solver.Update(cam, l)
+					r := solver.Update(cam, l)
+					warm.Fresh += r.Fresh
+					warm.Replayed += r.Replayed
+					warm.Direct += r.Direct
+					warm.Discovery += r.Discovery
+					warm.LightDiscovery += r.LightDiscovery
 				}
+			}
+			if candidate == "energy" {
+				t.Logf("WARM23,%s,%s,%s,%d,%d,%d,%d,%d,%.6f", scenes[index], traj, name, warm.Fresh, warm.Replayed, warm.Direct, warm.Discovery, warm.LightDiscovery, time.Since(start).Seconds()*1000)
 			}
 		}
 		previous := make([]vec, len(path.refs[0]))
@@ -129,7 +150,7 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 			if matrix.IsNaN(mae) || matrix.IsInf(mae, 0) || mae < 0 || matrix.IsNaN(change) || matrix.IsInf(change, 0) || change < 0 {
 				t.Fatal("invalid error")
 			}
-			if candidate == "persistent" {
+			if candidate != "flat" {
 				// scoreMotion leaves signed RGB differences in previous.
 				// Reuse those to check brightness without a second lookup.
 				var reference, estimateMean scalar
@@ -138,8 +159,8 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 					estimateMean += luminance(p.ref.Add(previous[i]))
 				}
 				n := scalar(len(previous))
-				t.Logf("MESH22,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%.9f,%.6f,%d,%d,%d,%d,%d,%.9f,%.9f",
-					scenes[index], traj, name, j+1, r.Fresh, r.Replayed, r.Direct, r.Resident, r.Active, r.Bytes, r.Dropped, r.Parents, r.Edges, r.FarEdges, r.Invalidated,
+				t.Logf("%s,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%.9f,%.6f,%d,%d,%d,%d,%d,%.9f,%.9f",
+					tag, scenes[index], traj, name, j+1, r.Fresh, r.Replayed, r.Direct, r.Resident, r.Active, r.Bytes, r.Dropped, r.Parents, r.Edges, r.FarEdges, r.Invalidated,
 					misses, len(previous), mae, change, r.Total.Seconds()*1000, r.Discovery, r.LightDiscovery, r.Visible, r.Misses, r.Evicted, reference/n, estimateMean/n)
 				continue
 			}

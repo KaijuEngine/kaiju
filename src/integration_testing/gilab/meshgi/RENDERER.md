@@ -1,4 +1,4 @@
-# Experiments 21 and 22 Vulkan fixture
+# Experiments 21–23 Vulkan fixture
 
 Run from the root of a Kaiju checkout on Windows with Go, Vulkan and
 `glslc` on PATH. The launcher builds the native debug integration test.
@@ -8,16 +8,20 @@ It does not load or save an editor project.
 ```powershell
 .\tools\gi-mesh.cmd
 .\tools\gi-mesh.cmd -persistent
+.\tools\gi-mesh.cmd -energy
 .\tools\gi-mesh.cmd "$env:TEMP\kaiju-gi-21\captures"
 .\tools\gi-mesh.cmd -persistent "$env:TEMP\kaiju-gi-22\captures"
+.\tools\gi-mesh.cmd -energy "$env:TEMP\kaiju-gi-23\captures"
 ```
 
-The default uses Experiment 21. Pass `-persistent` first to run Experiment 22.
-Both use the same shader and fine grid. Experiment 22 also uploads the
-coarse fallback layer at its own spacing in the same texture. The shader
-falls back only if the fine lookup has zero weight, so a covered dark
-surface stays dark.
-The `persistent` CSV column records the selected solver.
+The default uses Experiment 21. Pass `-persistent` first to run Experiment 22
+or `-energy` for Experiment 23. All three use the same fine grid.
+Experiments 22 and 23 also upload a persistent layer at its own spacing
+in the same texture. Experiment 22 checks camera detail first. Experiment
+23 checks the finer grid first, preferring camera detail on a tie.
+The shader falls back only if the first lookup has zero weight, so a
+covered dark surface stays dark. The `persistent` and `energy` CSV columns
+record the selected solver. `light_discovery` counts extra light-origin probes.
 
 Without an output directory, the camera sweeps through the gallery.
 Use **1** for direct only, **2** for combined lighting, **3** for indirect
@@ -45,17 +49,32 @@ Moving a light or object would require updating the shadow map.
   eight pixels apart, skipping rays that miss the scene. This checks
   transfer and interpolation. The log reports the number of CPU lookups
   with coverage and compares pixels lit above 8 in any 8-bit channel.
-  A covered sample can be dark. Both paths share a solver, so agreement
-  cannot establish physical accuracy.
+  A covered sample can be dark. `cpu_tone_luma` and `gpu_tone_luma` are
+  mean Rec. 709 luminances after the fixed exposure and tone curve,
+  before gamma encoding. GPU values come from undoing gamma on the
+  8-bit readback. Both paths share a solver, so agreement cannot
+  establish physical accuracy or energy conservation.
 - The fragment shader queries four neighboring cells, using instance,
   oriented normal axis, normal agreement and plane distance to reject
   unrelated surfaces. Each entry uses four linear RGBA8 texels. At 768
   pages, the complete upload is 512 KiB per updated frame. The table uses
   signed 16-bit cell coordinates and 32 probes. Experiment 21 supports
-  up to 8,192 instances. Experiment 22 reserves one bit of the instance
-  and side tag for layer identity and supports up to 4,096 instances.
-  Out-of-range keys and failed insertions count as drops. Indirect channels
-  above 4 are clamped before square-root encoding and counted separately.
+  up to 8,192 instances. Experiments 22 and 23 reserve one bit of the
+  instance and side tag for layer identity and support up to 4,096
+  instances. Out-of-range keys and failed insertions count as drops.
+- Experiments 21 and 22 use the original square-root encoding for
+  reflected indirect light, clamped at 4. Experiment 23 uploads incident
+  irradiance divided by π and applies the fragment's diffuse albedo
+  after interpolation. A shared four-bit exponent scales three eight-bit
+  RGB channels by 2⁻¹⁰ through 2⁵, clamping at 32. Clipped channels are
+  counted separately. The exponent shares two bytes with two six-bit
+  normal slopes. The cell key already identifies the dominant axis and
+  sign. The CPU and shader fold the upper 16 hash bits into the lower
+  half before reducing the result to the table size. This keeps the
+  layer tag in the starting slot calculation even on small tables.
+  Several patches may share a key. The shader takes the first
+  compatible patch in upload order. Quantization and differences in
+  traversal order when several patches qualify can affect readback.
 
 The fixture batches one fixed gallery into a static draw. It tests camera
 motion, CPU transport, upload and per-fragment shading. It does not measure

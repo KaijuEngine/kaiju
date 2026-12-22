@@ -6,16 +6,12 @@ import "testing"
 // Keep this separate from the default capacity and quality comparisons.
 func TestMeshMobileProfile(t *testing.T) {
 	requireScale(t)
-	scene, c, l, _, err := Demo(galleryPath)
+	scene, c, l, _, err := Demo(benchmarkGallery())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []bool{false, true} {
-		s := NewSolver(scene, Config{Persistent: p, Pages: 256, Spacing: .36, Width: 48, Height: 27, Rays: 2})
-		label := "mobile21"
-		if p {
-			label = "mobile22"
-		}
+	for _, label := range []string{"mobile21", "mobile22", "mobile23"} {
+		s := NewSolver(scene, Config{Persistent: label == "mobile22", Energy: label == "mobile23", Pages: 256, Spacing: .36, Width: 48, Height: 27, Rays: 2})
 		for j := range 64 {
 			r := s.Update(c, l)
 			if j == 63 {
