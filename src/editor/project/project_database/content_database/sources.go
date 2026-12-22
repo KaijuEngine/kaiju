@@ -43,7 +43,11 @@ func ReadSources(root *pfs.FileSystem) (*Cache, error) {
 		if other, err := cache.Read(cfg.ID); err == nil {
 			return fmt.Errorf("duplicate content ID %q in %s and %s", cfg.ID, file, other.Path)
 		}
-		cache.IndexCachedContent(sourceEntry(file, cfg, dir.inherited, cat))
+		cc := sourceEntry(file, cfg, dir.inherited, cat)
+		if _, ok := cat.(SVG); ok {
+			cc.inspectSVG(root)
+		}
+		cache.IndexCachedContent(cc)
 		return nil
 	})
 	if err != nil {

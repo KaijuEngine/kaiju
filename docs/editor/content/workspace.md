@@ -52,6 +52,48 @@ converter for projects with the former paired content and configuration folders.
   model and reappear when it is processed. Generated editable materials are
   ordinary project files.
 
+## SVG source assets
+
+Drop a self-contained `.svg` into **Content** or save it under `Content/`.
+Search for `type:SVG` and select the preview to inspect the authored width,
+height, units and `viewBox`. The `type:Texture` filter includes SVGs too.
+Use the asset in texture slots, sprites, materials and UI images.
+
+Drag the tile onto **Stage**, or drop one SVG file directly onto the editable
+viewport. Kaiju places a transparent quad in 2D or a transparent plane in 3D.
+The initial scale follows the image aspect ratio. Later source edits update
+the texture and leave your Stage transform alone.
+
+Set **Settings → External editors → SVG editor** to your preferred application.
+**Open in editor** uses the code editor when that field is empty. Edit the
+project copy. Kaiju refreshes the details after an external save. If the file
+becomes invalid, its tile keeps the same ID and shows a diagnostic. Fix the
+source and save again to clear the error. You can also use **Reimport**.
+
+Kaiju stores the original XML byte for byte. The folder manifest holds the
+asset ID. There is no companion image or separate texture ID. Keep references
+inside the document, for example `href="#mark"` and `fill="url(#paint)"`.
+Use UTF-8 and keep the source at or below 16 MiB. The static format excludes
+external files, data URLs, scripts, event handlers, animation, XML directives
+and CSS at-rules. Validation checks the document structure and root dimensions.
+Drawing commands and fragment references are checked when rendering.
+
+The pure Go rasterizer handles paths, basic shapes, fills, strokes, gradients,
+transforms, opacity, clip paths and local `<use>` references. It supports a
+subset of SVG and CSS. Convert text to paths and simplify artwork that relies
+on filters, masks, patterns or embedded images. A file can pass source
+validation and still report a rendering error.
+
+Kaiju rasterizes on demand. The default pixel size follows the document's
+width and height, falling back to the `viewBox` or 300 × 150. Large defaults
+scale down to fit 8192 pixels per edge and 16 megapixels. The texture keeps
+that resolution as the camera zooms. For a sharper close-up, increase the
+authored dimensions while keeping the `viewBox`, or request a size in Go.
+The in-memory raster cache shares identical sources at the same requested
+size and holds up to 64 MiB or 256 entries. Reimport refreshes live textures,
+including sized copies. If decoding fails, existing handles keep their last
+successful image.
+
 ## Folder settings
 
 Select a folder and choose **Folder settings** to set its texture filter
@@ -108,6 +150,37 @@ path such as `Characters/Knight/Armor.png`. Use forward slashes and match case.
 Release packaging follows the entry stage, exported IDs, literal references
 in game source and dependencies. Expose content selected dynamically at runtime
 so it is included even when the path is assembled in code.
+
+To use an SVG in a game, expose it to Go and pass its ID to
+`host.TextureCache().Texture(id, textures.TextureFilterLinear)` as usual.
+For a specific resolution use `SVG` with one zero dimension to preserve the
+aspect ratio. Explicit sizes over the limits return an error. Project filter
+settings still apply. Both the debug database and release archive store the
+original XML. Use `doc.Metadata()` for the authored dimensions, `doc.Source()`
+for a copy of the XML or `doc.Rasterize(width, height)` for CPU pixels.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine/assets"
+    "kaijuengine.com/engine/assets/svg"
+    "kaijuengine.com/rendering"
+    "kaijuengine.com/rendering/textures"
+)
+
+func LoadLargeIcon(cache *rendering.TextureCache, id string) (*rendering.Texture, error) {
+    return cache.SVG(id, 512, 0, textures.TextureFilterLinear)
+}
+
+func LoadSVG(db assets.Database, id string) (*svg.Document, error) {
+    data, err := db.Read(id)
+    if err != nil {
+        return nil, err
+    }
+    return svg.Parse(data)
+}
+```
 
 ## Recover missing files
 

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"kaijuengine.com/editor/editor_overlay/texture_preview"
-	"kaijuengine.com/editor/project/project_database/content_database"
 )
 
 // PreviewTexture opens the read-only texture preview overlay for the given
@@ -26,8 +25,11 @@ func (w *StageWorkspace) PreviewTexture(id string) error {
 	if err != nil {
 		return err
 	}
-	if cc.Config.Type != (content_database.Texture{}).TypeName() {
+	if !cc.IsTexture() {
 		return fmt.Errorf("asset %q is type %s, expected Texture", id, cc.Config.Type)
+	}
+	if err := cc.ImportError(); err != nil {
+		return err
 	}
 	name := cc.Config.Name
 	if name == "" {

@@ -59,6 +59,14 @@ func documentBytes(kind, id string, data []byte) ([]byte, error) {
 	return json.MarshalIndent(fields, "", "  ")
 }
 
+func (cc *CachedContent) documentSource(data []byte) ([]byte, error) {
+	if cc.Config.Type == (SVG{}).TypeName() {
+		cc.svgMetadata, cc.conversionErr = inspectSVG(data, nil)
+		return data, cc.conversionErr
+	}
+	return documentBytes(cc.Config.Type, cc.Id(), data)
+}
+
 func (c *Cache) WriteDocument(root *pfs.FileSystem, id string, data []byte) error {
 	cc, err := c.Read(id)
 	if err != nil {
@@ -70,9 +78,15 @@ func (c *Cache) WriteDocument(root *pfs.FileSystem, id string, data []byte) erro
 	if !root.FileExists(cc.Path) {
 		return fmt.Errorf("source moved or deleted: %s", cc.Path)
 	}
-	raw, err := documentBytes(cc.Config.Type, id, data)
+	raw, err := cc.documentSource(data)
 	if err != nil {
 		return err
 	}
-	return atomicWrite(root, cc.Path, raw)
+	if err := atomicWrite(root, cc.Path, raw); err != nil {
+		return err
+	}
+	if cc.svgMetadata != nil {
+		c.IndexCachedContent(cc)
+	}
+	return nil
 }

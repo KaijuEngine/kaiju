@@ -42,6 +42,7 @@ type Manager struct {
 	itrAll                     []*UI
 	updateId                   engine.UpdateId
 	skipUpdate                 int
+	pendingDisable             int
 	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
@@ -266,6 +267,10 @@ func (man *Manager) cursorPos() (matrix.Vec2, bool) {
 	pos := w.Cursor.Position()
 	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
 	inside := pos.X() >= 0 && pos.Y() >= 0 && pos.X() <= width && pos.Y() <= height
+	r := w.GameBounds()
+	if r.Dx() != w.Width() || r.Dy() != w.Height() {
+		inside = pos.X() >= matrix.Float(r.Min.X) && pos.X() < matrix.Float(r.Max.X) && height-pos.Y() >= matrix.Float(r.Min.Y) && height-pos.Y() < matrix.Float(r.Max.Y)
+	}
 	return matrix.Vec2{pos.X() - width*0.5, pos.Y() - height*0.5}, inside
 }
 
@@ -387,7 +392,7 @@ func addTarget(targets []*UI, elm *UI) []*UI {
 func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI) []*UI {
 	pos, _ := man.cursorPos()
 	w := man.Host.Window
-	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
+	width, height := matrix.Float(w.GameWidth()), matrix.Float(w.GameHeight())
 	man.updateMu.Lock()
 	defer man.updateMu.Unlock()
 	if !man.hits.current(float32(width), float32(height)) {
@@ -838,7 +843,15 @@ func (man *Manager) Reserve(additionalElements int) {
 func (man *Manager) IsUpdateDisabled() bool { return man.skipUpdate > 0 }
 
 func (man *Manager) DisableUpdate() {
-	man.Host.RunNextFrame(func() { man.skipUpdate++ })
+	// Finish this frame's UI pass. A dialog can close or a workspace can
+	// reopen before the next frame, so only apply outstanding disables.
+	man.pendingDisable++
+	if man.pendingDisable == 1 {
+		man.Host.RunNextFrame(func() {
+			man.skipUpdate += man.pendingDisable
+			man.pendingDisable = 0
+		})
+	}
 }
 
 // Suspend pauses a hidden interface until EnableUpdate and retires its
@@ -849,7 +862,13 @@ func (man *Manager) Suspend() {
 	man.clearPaint()
 }
 
-func (man *Manager) EnableUpdate() { man.skipUpdate = max(0, man.skipUpdate-1) }
+func (man *Manager) EnableUpdate() {
+	if man.pendingDisable > 0 {
+		man.pendingDisable--
+	} else if man.skipUpdate > 0 {
+		man.skipUpdate--
+	}
+}
 
 func (man *Manager) SetModalLayer(modal, backdrop *UI) {
 	if man.modal != modal || man.backdrop != backdrop {

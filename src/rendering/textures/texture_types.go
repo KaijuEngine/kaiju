@@ -11,6 +11,7 @@ type TextureFileFormat = string
 const (
 	FileFormatAstc = astcExtension
 	FileFormatPng  = pngExtension
+	FileFormatSVG  = ".svg"
 	FileFormatJpeg = jpegExtension
 	FileFormatRaw  = rawFileFormat
 	FileFormatKTX  = ".ktx"

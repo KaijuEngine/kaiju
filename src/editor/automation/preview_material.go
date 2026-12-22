@@ -11,9 +11,11 @@ import (
 	"io"
 	"strings"
 
+	"kaijuengine.com/editor/authoring"
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -31,7 +33,7 @@ func (s *previewScene) material(d *Document, e *stages.EntityDescription) (previ
 	if !ok {
 		if e.Material == assets.MaterialDefinitionPBROpaque {
 			mat.lit = true
-		} else if e.Material != "" && e.Material != assets.MaterialDefinitionBasic {
+		} else if e.Material != "" && !authoring.SingleTextureMaterial(e.Material) {
 			file, err := sourceFile(d, e.Material, "Material")
 			if err != nil {
 				return mat, err
@@ -62,7 +64,7 @@ func sourceFile(d *Document, id, kind string) (io.ReadSeekCloser, error) {
 		return nil, errors.New("material capture requires a project")
 	}
 	cc, err := d.Cache.Read(id)
-	if err != nil || cc.Missing || cc.Config.Type != kind {
+	if err != nil || cc.Missing || !cc.MatchesType(kind) {
 		return nil, fmt.Errorf("missing %s asset %q", kind, id)
 	}
 	file := cc.Path
@@ -119,6 +121,24 @@ func appendTexture(d *Document, atlas []uint32, key string) ([]uint32, error) {
 		return nil, err
 	}
 	defer file.Close()
+	if cc, err := d.Cache.Read(ms.TextureID(key)); err == nil && cc.Config.Type == "SVG" {
+		raw, err := io.ReadAll(io.LimitReader(file, svg.MaxSourceBytes+1))
+		if err != nil {
+			return nil, err
+		}
+		cfg, _, err := textures.DecodeConfig(raw)
+		if err != nil {
+			return nil, err
+		}
+		if cfg.Width*cfg.Height > 8<<20-len(atlas)-2 {
+			return nil, errors.New("preview exceeds the 8 megapixel texture budget")
+		}
+		img, err := textures.RasterizeSVG(raw, 0, 0)
+		if err != nil {
+			return nil, err
+		}
+		return appendPreviewPixels(atlas, img), nil
+	}
 	var prefix [12]byte
 	if _, err = io.ReadFull(file, prefix[:]); err != nil {
 		return nil, err

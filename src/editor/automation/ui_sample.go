@@ -17,7 +17,7 @@ func StudioSampleData(project *authoring.Document, screen *authoring.StudioDocum
 	texture := sync.OnceValue(func() string {
 		var path, id string
 		for _, cc := range project.Cache.List() {
-			if cc.Config.Type == "Texture" && !cc.Virtual && !cc.Missing && (id == "" || cc.Path < path) {
+			if cc.IsTexture() && !cc.Virtual && !cc.Missing && (id == "" || cc.Path < path) {
 				path, id = cc.Path, cc.Id()
 			}
 		}

@@ -220,10 +220,13 @@ func TestGuidBlockers(t *testing.T) {
 	ref := guidAsset(t, p, "Template", "tpl", `{"Textures":["orig.png"]}`, "")
 	guidWrite(t, p, "src/game.go", "orig.png")
 	guidWrite(t, p, "kaiju/main.go", "orig.png")
-	guidAsset(t, p, "Vector", "foo.svg", `<svg><image href="orig.png"/></svg>`, "")
+	guidAsset(t, p, "SVG", "foo.svg", `<svg><path id="orig.png"/><use href="#orig.png"/></svg>`, "")
 	guidAsset(t, p, "Effect", "foo.vfx", `{"version":1,"name":"Test","layers":[{"name":"Sparks","capacity":1,"rate":1,"lifetime":[1,1],"appearance":{"shape":"spark","texture":"orig.png","color":["#ffffff"],"size":[1]}}]}`, "")
 	err := p.ChangeContentGuid("orig.png", "next")
-	for _, s := range []string{"src/game.go", "kaiju/main.go", "foo.svg", "foo.vfx"} {
+	if err != nil && strings.Contains(err.Error(), "foo.svg") {
+		t.Fatalf("local SVG fragments are not project references: %v", err)
+	}
+	for _, s := range []string{"src/game.go", "kaiju/main.go", "foo.vfx"} {
 		if err == nil || !strings.Contains(err.Error(), s) {
 			t.Fatalf("missing %s: %v", s, err)
 		}

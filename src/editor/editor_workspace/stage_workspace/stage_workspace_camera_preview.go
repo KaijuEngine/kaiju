@@ -66,7 +66,8 @@ func (p *stageWorkspaceCameraPreview) updatePlacement(w *StageWorkspace) {
 	}
 	inset := w.Host.Window.ScalePixels(stageCameraPreviewInsetX)
 	aspect := w.stageView.CameraPreviewAspect()
-	width := min(260*w.Host.UIScale(), 160*w.Host.UIScale()*aspect)
+	width, _ := w.stageView.CameraPreviewInsetSize()
+	width *= w.Host.UIScale()
 	status := w.stageView.CameraPreviewStatus()
 	captionHeight := float32(0)
 	if status.Pinned {

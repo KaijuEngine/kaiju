@@ -25,6 +25,7 @@ const (
 )
 
 var (
+	arenas          lua.ArenaCache
 	errMemory       = errors.New("Lua memory limit exceeded")
 	errInstructions = errors.New("Lua instruction limit exceeded")
 	errOutput       = errors.New("Lua print output limit exceeded")
@@ -63,7 +64,7 @@ func Run(ctx context.Context, script, prelude string, call Call) (value any, out
 			panic(interruption{errInstructions})
 		}
 	}
-	arena = lua.NewLimitedArena(maxArena, poll)
+	arena = arenas.NewLimitedArena(maxArena, poll)
 	defer func() {
 		output = out.String()
 		switch failure := recover().(type) {
@@ -87,7 +88,7 @@ func Run(ctx context.Context, script, prelude string, call Call) (value any, out
 	hook := func(*lua.State, *lua.Debug) { poll() }
 	// Lua stores the hook inside opaque arena bytes, invisible to Go's GC.
 	defer runtime.KeepAlive(hook)
-	defer L.Close()
+	defer arenas.Close(L)
 	lua.SetHook(L, hook, lua.LUA_MASKCOUNT, hookInterval)
 	lua.OpenSelectedLibs(L, lua.LUA_GLIBK|lua.LUA_MATHLIBK|lua.LUA_STRLIBK|lua.LUA_TABLIBK|lua.LUA_UTF8LIBK, 0)
 	for _, name := range []string{"load", "loadfile", "dofile", "collectgarbage", "warn"} {

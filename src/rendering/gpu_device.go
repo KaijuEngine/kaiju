@@ -56,6 +56,7 @@ type GPUDevice struct {
 }
 
 type globalUniformBufferSet struct {
+	raster   [2]int
 	temporal *gpuTemporal
 	request  postRequest
 	camera   cameraPlan
@@ -160,6 +161,16 @@ func (g *GPUDevice) CopyBuffer(srcBuffer gpu_types.Buffer, dstBuffer gpu_types.B
 	g.copyBufferImpl(srcBuffer, dstBuffer, size)
 }
 
+// SceneRasterSize reports the active scene pass dimensions for a captured view.
+// Query on the render thread after presentation.
+func (g *GPUDevice) SceneRasterSize(view *RenderView) (int, int) {
+	if state := g.globalUniformsForView(view); state != nil && state.raster[0] > 0 {
+		return state.raster[0], state.raster[1]
+	}
+	e := g.LogicalDevice.SwapChain.Extent
+	return int(e.Width()), int(e.Height())
+}
+
 func (g *GPUDevice) Screenshot() ([]byte, error) {
 	defer tracing.NewRegion("GPUDevice.Screenshot").End()
 	if b := g.LogicalDevice.backend; b != nil {
@@ -178,6 +189,9 @@ func (g *GPUDevice) Screenshot() ([]byte, error) {
 		return nil, fmt.Errorf("no composited frame available for screenshot")
 	}
 	color := &pass.textures[0]
+	if s.fittedActive {
+		color = s.fitted
+	}
 	id := &color.TextureId
 	if !id.IsValid() || id.Width != int(s.Extent.X()) || id.Height != int(s.Extent.Y()) || id.Format != s.Images[0].Format {
 		return nil, fmt.Errorf("screenshot composite does not match the current swap chain")
@@ -585,10 +599,23 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		indirect := view.Options.IndirectLighting
 		ubo.SceneIndirect = matrix.Vec4{max(0, indirect.Radius), max(0, indirect.Strength), max(0, indirect.Bounce), 0}
 	}
-	if view.Options.TemporalAA && view.hasSky() && view.IsEnabled() &&
+	if ld.backend != nil && !view.GameArea.Empty() {
+		screenSize = matrix.Vec2{matrix.Float(view.GameArea.Dx()), matrix.Float(view.GameArea.Dy())}
+		ubo.ScreenSize = screenSize
+	}
+	// Use the same reconstruction kernel for exact scene sizes. With AA
+	// disabled it operates on this frame alone, without projection jitter.
+	if view.SceneSize.X > 0 && view.SceneSize.Y > 0 {
+		view.Options.TemporalScale = 1
+	}
+	spatial := view.SceneSize.X > 0 && view.SceneSize.Y > 0 && (view.SceneSize.X < int(screenSize[0]) || view.SceneSize.Y < int(screenSize[1]))
+	temporal := view.Options.TemporalAA && view.hasSky() && view.IsEnabled() &&
 		(view.Target() != nil || view.Name() == DefaultRenderViewName) &&
 		viewCamera != nil && !viewCamera.IsOrthographic() &&
-		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen() {
+		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen()
+	if spatial || temporal {
+		view.Options.TemporalAA = temporal
+
 		if state.temporal == nil {
 			state.temporal = new(gpuTemporal)
 		}
@@ -612,6 +639,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 			state.temporal = nil
 		}
 	}
+	state.raster = [2]int{int(ubo.ScreenSize[0]), int(ubo.ScreenSize[1])}
 	// Two unused std140 components keep existing material layouts stable.
 	if profile.MemoryMiB == 0 && g.rays != nil && (g.rays.defaults.ContactShadows || g.rays.defaults.DirectionalShadows || g.rays.defaults.indirect()) {
 		// Legacy views can have a shadow-casting sun without a lighting

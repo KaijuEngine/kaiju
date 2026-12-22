@@ -59,9 +59,9 @@ func rkcValue(base *StackValue, k *TValue, i Instruction) *TValue {
 func l_addi(L *State, a, b Integer) Integer { return intopAdd(a, b) }
 func l_subi(L *State, a, b Integer) Integer { return intopSub(a, b) }
 func l_muli(L *State, a, b Integer) Integer { return intopMul(a, b) }
-func l_band(a, b Integer) Integer            { return intopAnd(a, b) }
-func l_bor(a, b Integer) Integer             { return intopOr(a, b) }
-func l_bxor(a, b Integer) Integer            { return intopXor(a, b) }
+func l_band(a, b Integer) Integer           { return intopAnd(a, b) }
+func l_bor(a, b Integer) Integer            { return intopOr(a, b) }
+func l_bxor(a, b Integer) Integer           { return intopXor(a, b) }
 
 // l_lti/l_lei/l_gti/l_gei (macros).
 func l_lti(a, b Integer) bool { return a < b }
@@ -285,7 +285,14 @@ returning:
 	base = stackAdvance(ci.Func.P, 1)
 	for {
 		if trap != 0 {
-			trap = luaG_traceexec(L, pc)
+			// A count-only hook (bounded scripts) has no line work to
+			// perform between ticks. Keep the PC current for diagnostics.
+			if L.Hookmask == LUA_MASKCOUNT && L.Hookcount > 1 {
+				L.Hookcount--
+				ci.U.L.Savedpc = (*Instruction)(unsafe.Add(unsafe.Pointer(pc), unsafe.Sizeof(*pc)))
+			} else {
+				trap = luaG_traceexec(L, pc)
+			}
 			base = stackAdvance(ci.Func.P, 1)
 		}
 		i := *pc

@@ -267,7 +267,7 @@ func (man *Manager) walkNeeded() bool {
 	if n.records == nil || n.marks.structure.Load() || n.foreign {
 		return true
 	}
-	if w := man.Host.Window; w.Width() != n.width || w.Height() != n.height {
+	if w := man.Host.Window; w.GameWidth() != n.width || w.GameHeight() != n.height {
 		return true
 	}
 	for _, r := range n.roots {

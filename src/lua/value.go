@@ -21,6 +21,7 @@ package lua
 import (
 	"reflect"
 	"sync"
+	syncatomic "sync/atomic"
 	"unsafe"
 )
 
@@ -38,10 +39,12 @@ func mathFromBits(w uint64) float64 {
 
 // ---- Light CFunction registry ----------------------------------------------
 
-var cfuncMu sync.RWMutex
-var cfuncReg = map[uint32]CFunction{}    // ID -> func (rooted)
+var cfuncMu sync.Mutex
+
+// Publish each new slice length after appending. Existing slots never
+// change, so calling a registered built-in needs no lock or hash lookup.
+var cfuncReg syncatomic.Pointer[[]CFunction]
 var cfuncCodeToID = map[uintptr]uint32{} // code pointer -> ID (dedup)
-var cfuncRegNext uint32
 
 func cfuncID32(f CFunction) uint32 {
 	if f == nil {
@@ -53,24 +56,24 @@ func cfuncID32(f CFunction) uint32 {
 	if id, ok := cfuncCodeToID[code]; ok {
 		return id
 	}
-	cfuncRegNext++
-	if cfuncRegNext == 0 { // wrapped (practically impossible)
-		cfuncRegNext = 1
+	var functions []CFunction
+	if current := cfuncReg.Load(); current != nil {
+		functions = *current
 	}
-	id := cfuncRegNext
-	cfuncReg[id] = f
+	functions = append(functions, f)
+	id := uint32(len(functions))
+	cfuncReg.Store(&functions)
 	cfuncCodeToID[code] = id
 	return id
 }
 
 // cfuncByID resolves a registry ID back to the CFunction. ID 0 is nil.
 func cfuncByID(id uint32) CFunction {
-	if id == 0 {
+	functions := cfuncReg.Load()
+	if functions == nil || id == 0 || id > uint32(len(*functions)) {
 		return nil
 	}
-	cfuncMu.RLock()
-	defer cfuncMu.RUnlock()
-	return cfuncReg[id]
+	return (*functions)[id-1]
 }
 
 // fvalueraw returns the function from a raw Value.

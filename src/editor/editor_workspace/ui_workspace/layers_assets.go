@@ -107,10 +107,14 @@ func (r layerPanel) assets() {
 		if cc.Virtual || cc.Missing || !strings.Contains(strings.ToLower(cc.Path), strings.ToLower(w.layers.filter)) {
 			continue
 		}
-		switch cc.Config.Type {
+		kind := cc.Config.Type
+		if cc.IsTexture() && cc.ImportError() == nil {
+			kind = "Texture"
+		}
+		switch kind {
 		case "Kui", "Css", "Texture":
 			if w.draft == nil || cc.Id() != w.draft.ID() {
-				library = append(library, layerAsset{cc.Config.Type, cc.Path, cc.Id()})
+				library = append(library, layerAsset{kind, cc.Path, cc.Id()})
 			}
 		}
 	}

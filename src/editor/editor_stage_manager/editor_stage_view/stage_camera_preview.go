@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"math"
 	"runtime"
+	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
@@ -33,6 +35,7 @@ const (
 
 type stageCameraPreview struct {
 	pinnedWidth, pinnedHeight int
+	followProject             bool
 	stageID                   string
 	ui                        *ui.UI
 	target                    *rendering.RenderTarget
@@ -75,6 +78,20 @@ func (v *StageView) syncCameraPreview() {
 	if !v.open {
 		v.hideCameraPreview()
 		return
+	}
+	size := v.projectPreview
+	if w, h := v.CameraPreviewSize(); w > 0 {
+		size = [2]int{w, h}
+	}
+	if v.manager.CameraViewport != size {
+		v.manager.CameraViewport = size
+		for _, e := range v.manager.Selection() {
+			for _, d := range e.DataBindings() {
+				if d.Gen.RegisterKey == engine_entity_data_camera.BindingKey() {
+					data_binding_renderer.Updated(d, weak.Make(v.host), e)
+				}
+			}
+		}
 	}
 	entity, data, count := v.cameraPreviewBinding()
 	if entity == nil && v.cameraPreview.pinnedWidth == 0 {
@@ -125,11 +142,7 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 		return
 	}
 	projectionWidth, projectionHeight := v.cameraPreviewProjectionSize(data)
-	displayWidth, displayHeight := cameraPreviewDisplaySize(projectionWidth, projectionHeight)
-	if v.cameraPreview.pinnedWidth > 0 {
-		displayWidth, displayHeight = projectionWidth, projectionHeight
-	}
-	targetWidth, targetHeight := stageViewportTargetSize(matrix.NewVec2(displayWidth, displayHeight))
+	targetWidth, targetHeight := v.cameraPreviewTargetSize(projectionWidth, projectionHeight)
 	v.ensureCameraPreviewTarget(targetWidth, targetHeight)
 	if v.cameraPreview.target == nil {
 		return
@@ -149,7 +162,7 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 	}
 	// The default pose is immutable. Bound poses can change between frames.
 	if entity != nil || p.camera == nil || p.status != status {
-		p.camera = cameraPreviewCameraFromBinding(entity, data, projectionWidth, projectionHeight)
+		p.camera = v.cameraPreviewCameraFromBinding(entity, data, projectionWidth, projectionHeight)
 	}
 	newView := p.renderView == nil
 	v.ensureCameraPreviewRenderView()
@@ -177,6 +190,9 @@ func (v *StageView) cameraPreviewProjectionSize(data *entity_data_binding.Entity
 	if w, h := v.CameraPreviewSize(); w > 0 {
 		return float32(w), float32(h)
 	}
+	if s := v.projectPreview; s[0] > 0 {
+		return float32(s[0]), float32(s[1])
+	}
 	w, h := cameraPreviewFallbackWidth, cameraPreviewFallbackHeight
 	if v.host != nil && v.host.Window != nil {
 		w, h = float32(v.host.Window.Width()), float32(v.host.Window.Height())
@@ -184,19 +200,28 @@ func (v *StageView) cameraPreviewProjectionSize(data *entity_data_binding.Entity
 	return previewSettings(data).ProjectionSize(w, h)
 }
 
+// Selection and pinning differ in UI placement only. Keep the project render
+// target intact across that transition to avoid a second, low-resolution blit.
+func (v *StageView) cameraPreviewTargetSize(width, height float32) (int, int) {
+	if v.cameraPreview.pinnedWidth > 0 || v.projectPreview[0] > 0 {
+		return int(width), int(height)
+	}
+	// A legacy camera's projection may be in world units. Give it a pixel
+	// target with twice the logical inset resolution.
+	w, h := cameraPreviewDisplaySize(width, height)
+	return stageViewportTargetSize(matrix.NewVec2(2*w, 2*h))
+}
+
 func cameraPreviewDisplaySize(width, height float32) (float32, float32) {
 	if width <= 0 || height <= 0 {
-		width = cameraPreviewFallbackWidth
-		height = cameraPreviewFallbackHeight
+		width, height = cameraPreviewFallbackWidth, cameraPreviewFallbackHeight
 	}
-	aspect := width / height
-	displayWidth := cameraPreviewMaxWidth
-	displayHeight := displayWidth / aspect
-	if displayHeight > cameraPreviewMaxHeight {
-		displayHeight = cameraPreviewMaxHeight
-		displayWidth = displayHeight * aspect
+	maxW, maxH := cameraPreviewMaxWidth, cameraPreviewMaxHeight
+	if height > width {
+		maxW, maxH = maxH, maxW
 	}
-	return max(displayWidth, 1), max(displayHeight, 1)
+	scale := min(maxW/width, maxH/height)
+	return max(1, width*scale), max(1, height*scale)
 }
 
 func (v *StageView) ensureCameraPreviewTarget(width, height int) {
@@ -246,12 +271,17 @@ func (v *StageView) ensureCameraPreviewRenderView() {
 	v.cameraPreview.renderView = view
 }
 
-func cameraPreviewCameraFromBinding(entity *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry, width, height float32) cameras.Camera {
+func (v *StageView) cameraPreviewCameraFromBinding(entity *editor_stage_manager.StageEntity, data *entity_data_binding.EntityDataEntry, width, height float32) cameras.Camera {
 	if entity == nil {
 		return cameras.NewDefaultCamera(width, height)
 	}
 	c := previewSettings(data)
-	return c.NewCamera(&entity.Transform, width, height)
+	if v.cameraPreview.pinnedWidth == 0 && v.projectPreview[0] == 0 {
+		// With no output preset, width and height are already authored
+		// projection extents and may be smaller than one world unit.
+		return c.NewCamera(&entity.Transform, width, height)
+	}
+	return c.NewPreviewCamera(&entity.Transform, width, height)
 }
 
 func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_data_camera.CameraEntityData {
@@ -275,23 +305,43 @@ func (v *StageView) PinCameraPreview(w, h int) bool {
 	if (w != 0 || h != 0) && (w < 64 || h < 64 || w > 4096 || h > 4096) {
 		return false
 	}
+	v.cameraPreview.followProject = false
 	v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight = w, h
 	v.syncCameraPreview()
 	return true
 }
+
+// PinProjectPreview tracks changes to the shared or Stage preview until explicitly unpinned.
+func (v *StageView) PinProjectPreview(w, h int) bool {
+	if !v.PinCameraPreview(w, h) {
+		return false
+	}
+	v.cameraPreview.followProject = w > 0
+	return true
+}
+
+func (v *StageView) ProjectPreviewPinned() bool { return v.cameraPreview.followProject }
 
 func (v *StageView) CameraPreviewSize() (int, int) {
 	return v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight
 }
 
 func (v *StageView) CameraPreviewAspect() float32 {
+	if s := v.cameraPreview.status; s.Width > 0 && s.Height > 0 {
+		return float32(s.Width) / float32(s.Height)
+	}
 	if w, h := v.CameraPreviewSize(); w > 0 {
 		return float32(w) / float32(h)
 	}
-	if c := v.cameraPreview.camera; c != nil {
-		return c.Width() / c.Height()
+	if size := v.projectPreview; size[0] > 0 {
+		return float32(size[0]) / float32(size[1])
 	}
-	return 16.0 / 9
+	return cameraPreviewFallbackWidth / cameraPreviewFallbackHeight
+}
+
+// CameraPreviewInsetSize returns the compact image size in logical UI pixels.
+func (v *StageView) CameraPreviewInsetSize() (float32, float32) {
+	return cameraPreviewDisplaySize(v.CameraPreviewAspect(), 1)
 }
 
 func (v *StageView) bindCameraPreviewTexture() {

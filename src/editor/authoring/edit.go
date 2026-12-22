@@ -79,7 +79,7 @@ func (d *Document) edit(e *entity, parent *location, a args) error {
 				return fmt.Errorf("%s must be an asset ID", key)
 			}
 			if key == "material" {
-				if id != "" && id != assets.MaterialDefinitionBasic && id != assets.MaterialDefinitionPBROpaque {
+				if id != "" && !SingleTextureMaterial(id) && id != assets.MaterialDefinitionPBROpaque {
 					cc, err := d.asset(id, "Material")
 					if err != nil {
 						return err

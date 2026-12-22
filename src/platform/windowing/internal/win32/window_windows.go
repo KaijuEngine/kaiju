@@ -371,27 +371,31 @@ type xinputState struct {
 type MonitorResolution struct{ Width, Height int }
 
 type Window struct {
-	instance                 uintptr
-	icon                     uintptr
-	titleMu                  sync.Mutex
-	gamepadLastPoll          time.Time
-	gamepadState             xinputState
-	gamepadCooldowns         [xuserMaxCount]float64
-	onDrop                   func(x, y int, paths []string)
-	dispatch                 func(Event)
-	events                   []Event
-	flushing                 bool
-	requestedTrackSize       point
-	activeCursor             uintptr
-	hwnd                     uintptr
-	left, top, right, bottom int
-	clientRect               rect
-	mouseX, mouseY           int
-	titleBarMode             int
-	pendingTitle             []uint16
-	cursorHidden             bool
-	rawInputRegistered       bool
-	lockCursor               struct {
+	// Client aspect constraint for interactive resizing. A fixed window can
+	// still be resized by the game or maximized by the window manager.
+	AspectWidth, AspectHeight int32
+	FixedSize                 bool
+	instance                  uintptr
+	icon                      uintptr
+	titleMu                   sync.Mutex
+	gamepadLastPoll           time.Time
+	gamepadState              xinputState
+	gamepadCooldowns          [xuserMaxCount]float64
+	onDrop                    func(x, y int, paths []string)
+	dispatch                  func(Event)
+	events                    []Event
+	flushing                  bool
+	requestedTrackSize        point
+	activeCursor              uintptr
+	hwnd                      uintptr
+	left, top, right, bottom  int
+	clientRect                rect
+	mouseX, mouseY            int
+	titleBarMode              int
+	pendingTitle              []uint16
+	cursorHidden              bool
+	rawInputRegistered        bool
+	lockCursor                struct {
 		x, y, dx, dy int
 		active       bool
 		absolute     rawAbsolutePointer
@@ -522,6 +526,17 @@ func windowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		return defWindowProc(hwnd, msg, wParam, lParam)
 	}
 	switch msg {
+	case 0x0214: // WM_SIZING
+		if s.FixedSize {
+			if getWindowRect(hwnd, (*rect)(nativePointer(lParam))) {
+				return 1
+			}
+		} else if s.AspectWidth > 0 && s.AspectHeight > 0 {
+			r := (*rect)(nativePointer(lParam))
+			dx, dy := s.frameSize(0, 0, wsOverlappedWindow, 0)
+			constrainClient(r, wParam, int32(dx), int32(dy), s.AspectWidth, s.AspectHeight)
+			return 1
+		}
 	case 0x0024: // WM_GETMINMAXINFO
 		// Windows caps the initial client to the monitor. Permit explicitly
 		// requested physical dimensions for high-DPI and offscreen rendering.
@@ -1405,10 +1420,10 @@ func (s *Window) PlaceScaledClient(width, height, x, y int) {
 		r := info.rcWork
 		width = min(width, int(r.right-r.left))
 		height = min(height, int(r.bottom-r.top))
-		if x < 0 {
+		if x < 0 || x < int(r.left) || x+width > int(r.right) {
 			x = int(r.left) + (int(r.right-r.left)-width)/2
 		}
-		if y < 0 {
+		if y < 0 || y < int(r.top) || y+height > int(r.bottom) {
 			y = int(r.top) + (int(r.bottom-r.top)-height)/2
 		}
 	} else {
@@ -1599,4 +1614,37 @@ func (s *Window) SetCursorPosition(x, y int) {
 	if s != nil {
 		s.setCursorPositionRelativeToWindow(x, y)
 	}
+}
+
+// Keep the opposite edge or corner anchored (WMSZ_LEFT through WMSZ_BOTTOMRIGHT).
+func constrainClient(r *rect, edge uintptr, dx, dy, a, b int32) {
+	if edge == 3 || edge == 6 {
+		h := max(1, r.bottom-r.top-dy)
+		r.right = r.left + dx + max(1, int32((int64(h)*int64(a)+int64(b)/2)/int64(b)))
+	} else {
+		w := max(1, r.right-r.left-dx)
+		h := dy + max(1, int32((int64(w)*int64(b)+int64(a)/2)/int64(a)))
+		if edge == 4 || edge == 5 {
+			r.top = r.bottom - h
+		} else {
+			r.bottom = r.top + h
+		}
+	}
+}
+
+func (s *Window) Maximized() bool {
+	const wsMaximize = 0x01000000
+	return getWindowLongW(s.hwnd, gwlStyle)&wsMaximize != 0
+}
+
+func (s *Window) DisplayLimits() (mw, mh, ww, wh int) {
+	var info monitorInfo
+	info.cbSize = uint32(unsafe.Sizeof(info))
+	m, _, _ := procMonitorFromWindow.Call(s.hwnd, monitorDefaultToNearest)
+	if ok, _, _ := procGetMonitorInfoW.Call(m, uintptr(unsafe.Pointer(&info))); ok == 0 {
+		return
+	}
+	dx, dy := s.frameSize(0, 0, wsOverlappedWindow, 0)
+	r, a := info.rcMonitor, info.rcWork
+	return int(r.right - r.left), int(r.bottom - r.top), int(a.right-a.left) - dx, int(a.bottom-a.top) - dy
 }

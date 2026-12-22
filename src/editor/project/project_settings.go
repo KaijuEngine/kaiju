@@ -12,6 +12,7 @@ import (
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
@@ -19,6 +20,8 @@ import (
 )
 
 type Settings struct {
+	Display              display.Settings
+	PreviewPresets       string
 	Name                 string
 	EntryPointStage      string
 	Renderer             string
@@ -43,6 +46,9 @@ type AndroidSettings struct {
 
 func (c *Settings) Save(fs *project_file_system.FileSystem) error {
 	defer tracing.NewRegion("Settings.Save").End()
+	if err := c.ValidateDisplay(); err != nil {
+		return err
+	}
 	f, err := fs.Create(project_file_system.ProjectConfigFile)
 	if err != nil {
 		return err

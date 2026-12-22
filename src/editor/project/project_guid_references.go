@@ -27,7 +27,7 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 		}
 	}
 	switch cc.Config.Type {
-	case "Texture", "Music", "Sound", "Font", "Spv":
+	case "Texture", "SVG", "Music", "Sound", "Font", "Spv":
 		return edit, false, nil
 	}
 	data, err := p.fileSystem.ReadFile(cc.ContentPath())

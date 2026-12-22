@@ -47,7 +47,7 @@ func (d *Document) studioTextureSource(key string, deps map[string]string) ([]by
 			return nil, "", errors.New("missing texture database")
 		}
 		cc, err := d.Cache.Read(id)
-		if err != nil || cc.Config.Type != "Texture" || cc.Missing {
+		if err != nil || !cc.IsTexture() || cc.Missing {
 			return nil, "", fmt.Errorf("missing texture %s", key)
 		}
 		path = cc.ContentPath()
@@ -154,6 +154,20 @@ func (d *Document) bakeTexture(asset string, deps map[string]string, maxPixels i
 	if err != nil {
 		return bakeTexture{}, err
 	}
+	if textures.IsSVG(raw) {
+		cfg, _, err := textures.DecodeConfig(raw)
+		if err != nil {
+			return bakeTexture{}, err
+		}
+		if cfg.Width*cfg.Height > maxPixels {
+			return bakeTexture{}, errors.New("bake exceeds input texel budget, downsize the source textures")
+		}
+		img, err := textures.ReadSVG(raw, 0, 0)
+		if err != nil {
+			return bakeTexture{}, err
+		}
+		return rgbaBakeInput(img, filter), nil
+	}
 	w, h, format, err := textures.BakedInfo(raw)
 	if err != nil {
 		return bakeTexture{}, fmt.Errorf("bake inputs require PNG or a Studio KTX image: %w", err)
@@ -185,15 +199,19 @@ func (d *Document) bakeTexture(asset string, deps map[string]string, maxPixels i
 			if len(image.Mem) != w*h*4 {
 				return bakeTexture{}, errors.New("could not decode project PNG")
 			}
-			values := make([]float32, len(image.Mem))
-			for i, component := range image.Mem {
-				values[i] = float32(component) / 255
-			}
-			return bakeTexture{values, w, h, format, filter}, nil
+			return rgbaBakeInput(image, filter), nil
 		}
 	}
 	data, _, _, err := textures.DecodeBaked(raw)
 	return bakeTexture{data, w, h, format, filter}, err
+}
+
+func rgbaBakeInput(img textures.TextureData, filter string) bakeTexture {
+	values := make([]float32, len(img.Mem))
+	for i, component := range img.Mem {
+		values[i] = float32(component) / 255
+	}
+	return bakeTexture{values, img.Width, img.Height, "rgba8", filter}
 }
 
 // Downsample independent data channels, including RGB under zero alpha.

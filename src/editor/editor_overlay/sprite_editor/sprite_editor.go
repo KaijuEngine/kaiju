@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/png"
 	"log/slog"
 	"slices"
@@ -98,16 +99,15 @@ type SpriteEditorOverlay struct {
 
 func Show(host *engine.Host, cfg Config) (*SpriteEditorOverlay, error) {
 	defer tracing.NewRegion("sprite_editor.Show").End()
-	decoded, _, err := image.Decode(bytes.NewReader(cfg.TextureData))
+	decoded, _, err := textures.DecodeImage(cfg.TextureData)
 	if err != nil {
 		return nil, fmt.Errorf("decoding texture image: %w", err)
 	}
 	b := decoded.Bounds()
-	nrgba := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	for y := 0; y < b.Dy(); y++ {
-		for x := 0; x < b.Dx(); x++ {
-			nrgba.SetNRGBA(x, y, color.NRGBAModel.Convert(decoded.At(b.Min.X+x, b.Min.Y+y)).(color.NRGBA))
-		}
+	nrgba, ok := decoded.(*image.NRGBA)
+	if !ok || b.Min != (image.Point{}) {
+		nrgba = image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+		draw.Draw(nrgba, nrgba.Bounds(), decoded, b.Min, draw.Src)
 	}
 
 	meta := cfg.InitialMeta.Clone()

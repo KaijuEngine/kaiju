@@ -79,7 +79,7 @@ func (c CameraEntityData) Init(e *engine.Entity, host *engine.Host) {
 
 func (c *CameraModule) viewport() (float32, float32) {
 	if w := c.host.Window; w != nil {
-		return max(1, float32(w.Width())), max(1, float32(w.Height()))
+		return max(1, float32(w.GameWidth())), max(1, float32(w.GameHeight()))
 	}
 	return max(1, c.settings.Width), max(1, c.settings.Height)
 }
@@ -119,7 +119,34 @@ func (c CameraEntityData) ProjectionSize(vw, vh float32) (float32, float32) {
 	return w, h
 }
 
-// NewCamera is also used by Stage to preview the same framing and parent transform.
+// NewPreviewCamera frames the authored camera for a requested output shape.
+// A fixed orthographic view keeps its long edge when rotating a preview. An
+// explicit single axis stays fixed. FitViewport keeps both authored minima.
+// Only the preview copy changes, leaving the runtime camera and Stage intact.
+func (c CameraEntityData) NewPreviewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera {
+	vw, vh = max(1, vw), max(1, vh)
+	if c.Type != CameraTypeOrthographic {
+		// Perspective and turntable cameras keep their vertical field of view.
+		c.Width, c.Height = vw, vh
+	} else if !c.FitViewport {
+		switch {
+		case c.Width > 0 && c.Height > 0:
+			extent := max(c.Width, c.Height)
+			if vw >= vh {
+				c.Width, c.Height = extent, extent*vh/vw
+			} else {
+				c.Width, c.Height = extent*vw/vh, extent
+			}
+		case c.Width > 0:
+			c.Height = c.Width * vh / vw
+		case c.Height > 0:
+			c.Width = c.Height * vw / vh
+		}
+	}
+	return c.NewCamera(t, vw, vh)
+}
+
+// NewCamera constructs a camera with the authored projection and world pose.
 func (c CameraEntityData) NewCamera(t *matrix.Transform, vw, vh float32) cameras.Camera {
 	w, h := c.ProjectionSize(vw, vh)
 	pos := t.WorldPosition()

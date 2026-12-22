@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"unsafe"
 
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -37,7 +38,22 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	w.handle = native.Handle()
 	w.instance = native.Instance()
 	w.displayScale = float32(native.DPI()) / 96
-	if w.automaticScaling && !w.hidden {
+	w.game.limits = func() (display.Size, display.Size) {
+		mw, mh, ww, wh := native.DisplayLimits()
+		return display.Size{Width: mw, Height: mh}, display.Size{Width: ww, Height: wh}
+	}
+	if w.game.configured {
+		_, work := w.game.limits()
+		if work.Valid() {
+			w.fitStartup(work)
+			native.PlaceScaledClient(w.width, w.height, x, y)
+		}
+		c := w.game.Config
+		native.FixedSize = c.Restricted
+		if c.Locked {
+			native.AspectWidth, native.AspectHeight = int32(c.Aspect.Width), int32(c.Aspect.Height)
+		}
+	} else if w.automaticScaling && !w.hidden {
 		width := max(1, int(matrix.Round(w.ScalePixels(float32(w.width)))))
 		height := max(1, int(matrix.Round(w.ScalePixels(float32(w.height)))))
 		native.PlaceScaledClient(width, height, x, y)
@@ -68,7 +84,20 @@ func (w *Window) processWin32Event(e win32.Event) {
 		w.dpmmCache.Store(0)
 		if w.UIScale() != old {
 			if w.hasNative() && !w.isFullScreen && !w.IsMinimized() {
-				w.native().SetFrame(e.Bounds)
+				if w.game.configured {
+					// Display choices are client pixels. Refit against the new monitor and
+					// use the new frame metrics instead of scaling the two axes separately.
+					if !w.native().Maximized() {
+						_, work := w.displayLimits()
+						if work.Valid() {
+							current := display.Size{Width: w.width, Height: w.height}
+							size := w.game.Config.Launch(work, current, current)
+							w.native().PlaceScaledClient(size.Width, size.Height, int(e.Bounds.Left), int(e.Bounds.Top))
+						}
+					}
+				} else {
+					w.native().SetFrame(e.Bounds)
+				}
 			}
 			w.OnDisplayScaleChanged.Execute()
 		}

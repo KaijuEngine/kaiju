@@ -312,6 +312,13 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 			w.projectBeforeEdit = projectGroups(w.projectSettings)
 		}
 		common_workspace.SetObjectValueFromUI(w.projectSettings, e)
+		if strings.HasPrefix(path, "Display.") || path == "PreviewPresets" {
+			if err := w.projectSettings.ValidateDisplay(); err != nil {
+				w.setHelp("Invalid display settings", err.Error())
+			} else {
+				w.fieldHelp(e)
+			}
+		}
 		if path == "Name" && w.page == "project" && w.element("settingsSearch").UI.ToInput().Text() == "" {
 			w.element("scope").InnerLabel().SetText(w.projectSettings.Name)
 		}

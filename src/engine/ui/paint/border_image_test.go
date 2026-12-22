@@ -9,6 +9,13 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestSVGProjectBorder(t *testing.T) {
+	source, err := DecodeBorderTexture([]byte(`<svg viewBox="0 0 8 4"><path d="M0 0H4V4H0Z" fill="red"/></svg>`))
+	if err != nil || source.Bounds() != image.Rect(0, 0, 8, 4) || source.NRGBAAt(1, 1).R != 255 || source.NRGBAAt(6, 1).A != 0 {
+		t.Fatal(source, err)
+	}
+}
+
 func TestNESBorderImageRegions(t *testing.T) {
 	source := image.NewNRGBA(image.Rect(0, 0, 5, 5))
 	for y := 0; y < 5; y++ {

@@ -7,6 +7,9 @@
 package rendering
 
 import (
+	"errors"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -48,6 +51,7 @@ type TextureCache struct {
 	filterSource    textureFilterSource
 	textures        [textures.TextureFilterMax]map[string]*Texture
 	loading         [textures.TextureFilterMax]map[string]*textureLoadCall
+	svgVariants     [textures.TextureFilterMax]map[string][]string
 	pendingTextures []pendingTextureUpload
 	pendingFree     []TextureId
 	uploadBudget    TextureUploadBudget
@@ -70,6 +74,7 @@ func NewTextureCache(device *GPUDevice, assetDatabase assets.Database) TextureCa
 	for i := range tc.textures {
 		tc.textures[i] = make(map[string]*Texture)
 		tc.loading[i] = make(map[string]*textureLoadCall)
+		tc.svgVariants[i] = make(map[string][]string)
 	}
 	return tc
 }
@@ -113,6 +118,34 @@ func (t *TextureCache) Texture(textureKey string, filter textures.Filter) (*Text
 	return t.TextureWithPriority(textureKey, filter, TextureUploadPriorityNormal)
 }
 
+// SVG requests a raster at a specific pixel size. Use a zero dimension to
+// preserve aspect ratio. With both zero, use the normal Texture cache entry.
+// Only the source key belongs in project files.
+func (t *TextureCache) SVG(key string, width, height int, filter textures.Filter) (*Texture, error) {
+	if key == "" || width < 0 || height < 0 {
+		return nil, errors.New("expected an SVG asset and non-negative dimensions")
+	}
+	if width != 0 || height != 0 {
+		key = svgSizePrefix + strconv.Itoa(width) + "x" + strconv.Itoa(height) + "/" + key
+	}
+	return t.Texture(key, filter)
+}
+
+const svgSizePrefix = "#svg/"
+
+func svgSizeKey(key string) (string, int, int, bool) {
+	if size, ok := strings.CutPrefix(key, svgSizePrefix); ok {
+		dims, source, ok := strings.Cut(size, "/")
+		x, y, _ := strings.Cut(dims, "x")
+		width, ex := strconv.Atoi(x)
+		height, ey := strconv.Atoi(y)
+		if ok && ex == nil && ey == nil {
+			return source, width, height, true
+		}
+	}
+	return key, 0, 0, false
+}
+
 func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Filter, priority TextureUploadPriority) (*Texture, error) {
 	filter = t.contentFilter(textureKey, filter)
 	defer tracing.NewRegion("TextureCache.Texture").End()
@@ -135,6 +168,10 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 	}
 	call := &textureLoadCall{done: make(chan struct{})}
 	t.loading[filter][textureKey] = call
+	source, _, _, variant := svgSizeKey(textureKey)
+	if variant {
+		t.svgVariants[filter][source] = append(t.svgVariants[filter][source], textureKey)
+	}
 	t.mutex.Unlock()
 
 	texture, err := NewTexture(t.assetDatabase, textureKey, filter)
@@ -149,6 +186,9 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 			t.queuePendingLocked(texture, priority)
 		}
 	}
+	if variant && err != nil {
+		t.removeVariantLocked(textureKey, filter)
+	}
 	call.texture = texture
 	call.err = err
 	delete(t.loading[filter], textureKey)
@@ -157,28 +197,56 @@ func (t *TextureCache) TextureWithPriority(textureKey string, filter textures.Fi
 	return texture, err
 }
 
-// ReloadTexture forces a reload of the texture data for the given texture key and filter, bypassing the cache.
-// And invalidates the cached decoded data to ensure the next load will read fresh data from the asset database.
+// ReloadTexture refreshes live textures in place, including sized SVGs.
+// A failed decode leaves the last successfully uploaded texture intact.
 func (t *TextureCache) ReloadTexture(textureKey string, filter textures.Filter) error {
 	filter = t.contentFilter(textureKey, filter)
 	t.mutex.Lock()
+	keys := slices.Clone(t.svgVariants[filter][textureKey])
+	t.mutex.Unlock()
+	if len(keys) == 0 {
+		return t.reloadOne(textureKey, filter)
+	}
+	var failures []error
+	for _, key := range append(keys, textureKey) {
+		if err := t.reloadOne(key, filter); err != nil {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
+}
+
+func (t *TextureCache) reloadOne(textureKey string, filter textures.Filter) error {
+	t.mutex.Lock()
+	// A thumbnail may still be rasterizing the previous source revision.
+	if call := t.loading[filter][textureKey]; call != nil {
+		t.mutex.Unlock()
+		<-call.done
+		t.mutex.Lock()
+	}
 	texture, ok := t.textures[filter][textureKey]
 	if !ok {
 		t.mutex.Unlock()
 		return nil
 	}
-	renderId := texture.TextureId
 	t.mutex.Unlock()
 
-	if err := texture.Reload(t.assetDatabase); err != nil {
+	data, err := TexturePixelsFromAsset(t.assetDatabase, textureKey)
+	if err != nil {
 		return err
 	}
 
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
+	if t.textures[filter][textureKey] != texture {
+		return nil
+	}
+	renderId := texture.TextureId
+	texture.replacePixels(data)
 	if renderId.IsValid() {
 		t.pendingFree = append(t.pendingFree, renderId)
 	}
+	t.removePendingUploadLocked(texture)
 	t.queuePendingLocked(texture, TextureUploadPriorityHigh)
 	return nil
 }
@@ -305,6 +373,20 @@ func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
 	}
 	t.removePendingUploadLocked(texture)
 	delete(t.textures[filter], key)
+	t.removeVariantLocked(key, filter)
+}
+
+func (t *TextureCache) removeVariantLocked(key string, filter textures.Filter) {
+	if id, _, _, ok := svgSizeKey(key); ok {
+		variants := t.svgVariants[filter]
+		keys := variants[id]
+		if i := slices.Index(keys, key); i >= 0 {
+			variants[id] = slices.Delete(keys, i, i+1)
+			if len(variants[id]) == 0 {
+				delete(variants, id)
+			}
+		}
+	}
 }
 
 func (t *TextureCache) ProcessPending() {
@@ -349,6 +431,7 @@ func (t *TextureCache) Destroy() {
 			t.device.LogicalDevice.FreeTexture(&tex.TextureId)
 		}
 		t.textures[i] = make(map[string]*Texture)
+		clear(t.svgVariants[i])
 	}
 }
 
@@ -450,6 +533,7 @@ func (t *TextureCache) contentFilter(key string, filter textures.Filter) texture
 		return filter
 	}
 	if db := t.filterSource; db != nil {
+		key, _, _, _ = svgSizeKey(key)
 		switch db.ContentFilter(key) {
 		case "Nearest":
 			return textures.TextureFilterNearest

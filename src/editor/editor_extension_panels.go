@@ -69,7 +69,7 @@ func (ed *Editor) refreshExtensionPanels() {
 			}
 			w.definition, w.info = def, info
 			if ed.currentWorkspace == w {
-				w.Open()
+				ed.openCurrentWorkspace()
 			}
 		}
 		next[id] = w
@@ -138,9 +138,6 @@ func (w *extensionPanel) Open() {
 		w.loadInputs(w.editor.extensionPreferences(w.info.ID))
 	}
 	w.CommonOpen()
-	if w.editor.blurred > 0 {
-		w.Blur()
-	}
 }
 
 func (w *extensionPanel) Close() {

@@ -105,7 +105,7 @@ func CreateDocumentAtWithID(root *pfs.FileSystem, c *Cache, name, id string, dat
 		return cc, err
 	}
 	cc = sourceEntry(name, ContentConfig{ID: id}, defaults, cat)
-	raw, err := documentBytes(cat.TypeName(), cc.Id(), data)
+	raw, err := cc.documentSource(data)
 	if err != nil {
 		return cc, err
 	}

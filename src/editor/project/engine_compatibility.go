@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/rendering/lighting"
 )
 
@@ -32,6 +33,16 @@ func (p *Project) CheckEngineCompatibility() error {
 	root, err := fs.EngineRoot()
 	if err != nil {
 		return err
+	}
+	// An older runtime can still launch successfully while silently ignoring
+	// the display asset. Check the selected SDK, not the editor's own sources.
+	if p.Settings.Display != (display.Settings{}) {
+		if _, err := fs.ReadEngineFile("engine/display/display.go"); err != nil {
+			if cfg.Mode == "managed" {
+				return fmt.Errorf("managed SDK %s lacks project display settings. Upgrade with \"-upgradeproject=%s\" or select this editor's managed SDK", cfg.Version, fs.Name())
+			}
+			return fmt.Errorf("%s engine at %s lacks project display settings. Select File > Project engine > Use managed SDK or update the engine sources", cfg.Mode, root)
+		}
 	}
 	schema, err := readLightingSchema(filepath.Join(root, "rendering", "lighting"))
 	if err != nil {

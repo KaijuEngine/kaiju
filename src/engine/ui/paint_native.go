@@ -199,7 +199,7 @@ func (man *Manager) fullWalk() {
 	}
 	clear(n.roots)
 	n.roots = n.roots[:0]
-	n.width, n.height = man.Host.Window.Width(), man.Host.Window.Height()
+	n.width, n.height = man.Host.Window.GameWidth(), man.Host.Window.GameHeight()
 	for _, root := range man.itrRoots {
 		if root == man.modal || root == man.backdrop || !root.canPaint() {
 			continue
@@ -304,7 +304,7 @@ func (man *Manager) compositeLayer(u *UI, layer *isolationLayer, opacity float32
 		return
 	}
 	layer.texture = tex
-	width, height := float32(man.Host.Window.Width()), float32(man.Host.Window.Height())
+	width, height := float32(man.Host.Window.GameWidth()), float32(man.Host.Window.GameHeight())
 	m := matrix.Mat4Identity()
 	m.Scale(matrix.NewVec3(width, height, 1))
 	data := ShaderData{UVs: matrix.Vec4{0, 0, 1, 1}, FgColor: matrix.Color{1, 1, 1, opacity}, Size2D: matrix.NewVec4(width, height, -width, height), Scissor: matrix.NewVec4(-width, -height, width, height)}
@@ -330,7 +330,7 @@ func (man *Manager) layerFor(u *UI, depth int) *isolationLayer {
 		delete(n.layers, u)
 	}
 	name := fmt.Sprintf("css-layer-%d-%p-%d", n.manager, u, n.frame)
-	w, h := man.Host.Window.Width(), man.Host.Window.Height()
+	w, h := man.Host.Window.GameWidth(), man.Host.Window.GameHeight()
 	t, err := man.Host.RenderTargets.Create(rendering.RenderTargetOptions{Name: name, Width: w, Height: h, ResizeMode: rendering.RenderTargetResizeModeMatchWindow})
 	if err != nil {
 		return nil

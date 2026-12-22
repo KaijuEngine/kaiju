@@ -142,7 +142,10 @@ func (ed *Editor) ContentPreviewer() *content_previews.ContentPreviewer {
 // includes the menu bar, status bar, and whichever workspace is active.
 func (ed *Editor) FocusInterface() {
 	defer tracing.NewRegion("Editor.FocusInterface").End()
-	ed.blurred = max(ed.blurred-1, 0)
+	if ed.blurred == 0 {
+		return
+	}
+	ed.blurred--
 	if ed.blurred > 0 {
 		return
 	}
@@ -153,7 +156,7 @@ func (ed *Editor) FocusInterface() {
 	}
 }
 
-// FocusInterface is responsible for disabling the input on the various
+// BlurInterface is responsible for disabling the input on the various
 // interfaces that are currently presented to the developer. This primarily
 // includes the menu bar, status bar, and whichever workspace is active.
 func (ed *Editor) BlurInterface() {

@@ -1,7 +1,6 @@
 package paint
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
@@ -87,17 +86,17 @@ func cachedCSSImage(mime string, data []byte, project bool) (result *image.NRGBA
 	case !project && mime == "image/svg+xml":
 		return decodePixelSVG(data)
 	case project || mime == "image/png":
-		config, format, err := image.DecodeConfig(bytes.NewReader(data))
+		config, format, err := textures.DecodeConfig(data)
 		if err != nil {
 			return nil, err
 		}
-		if format != "png" && !(project && format == "jpeg") {
+		if format != "png" && !(project && (format == "jpeg" || format == "svg")) {
 			return nil, fmt.Errorf("unsupported CSS texture format %q", format)
 		}
 		if config.Width <= 0 || config.Height <= 0 || config.Width > 4096 || config.Height > 4096 || int64(config.Width)*int64(config.Height) > 4<<20 {
 			return nil, fmt.Errorf("CSS texture dimensions exceed limit")
 		}
-		decoded, _, err := image.Decode(bytes.NewReader(data))
+		decoded, _, err := textures.DecodeImage(data)
 		if err != nil {
 			return nil, err
 		}

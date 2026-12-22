@@ -1424,6 +1424,14 @@ func (ui *UI) containedCheck(cp matrix.Vec2) {
 	} else if contained && ui.hasScissor() {
 		contained = ui.shaderData.Scissor.ScreenAreaContains(cp.X(), cp.Y())
 	}
+	if contained {
+		w := ui.Host().Window
+		if w.GameWidth() != w.Width() || w.GameHeight() != w.Height() {
+			r := w.GameBounds()
+			x, y := cp.X()+matrix.Float(w.Width())*0.5, matrix.Float(w.Height())*0.5-cp.Y()
+			contained = x >= matrix.Float(r.Min.X) && x < matrix.Float(r.Max.X) && y >= matrix.Float(r.Min.Y) && y < matrix.Float(r.Max.Y)
+		}
+	}
 	if !ui.flags.hovering() && contained {
 		ui.flags.setHovering()
 		if ui.IsDisabled() {

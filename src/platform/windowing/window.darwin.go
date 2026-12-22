@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
 )
@@ -25,6 +26,32 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 		rect := [4]float64{float64(x), float64(y), float64(w.width), float64(w.height)}
 		win := dynlib.FloatMessage(send(class("NSWindow"), "alloc"), "initWithContentRect:styleMask:backing:defer:", rect, 15, 2, 0).Result
 		rect[0], rect[1] = 0, 0
+		w.game.limits = func() (display.Size, display.Size) {
+			var monitor, work display.Size
+			onMain(func() { monitor, work = macDisplayLimits(win, w.height) })
+			return monitor, work
+		}
+		if w.game.configured && win != 0 {
+			_, work := macDisplayLimits(win, w.height)
+			w.fitStartup(work)
+			rect[2], rect[3] = float64(w.width), float64(w.height)
+			dynlib.FloatMessage(win, "setContentSize:", [4]float64{rect[2], rect[3]})
+			if c := w.game.Config; c.Restricted {
+				send(win, "setStyleMask:", 7)
+			} else if c.Locked {
+				ratio := [4]float64{float64(c.Aspect.Width), float64(c.Aspect.Height)}
+				dynlib.FloatMessage(win, "setContentAspectRatio:", ratio)
+				w.game.constrain = func(int, int) {
+					onMain(func() {
+						if w.game.preview {
+							dynlib.FloatMessage(win, "setResizeIncrements:", [4]float64{1, 1})
+						} else {
+							dynlib.FloatMessage(win, "setContentAspectRatio:", ratio)
+						}
+					})
+				}
+			}
+		}
 		view := dynlib.FloatMessage(send(viewClass, "alloc"), "initWithFrame:", rect).Result
 		if win == 0 || view == 0 {
 			send(view, "release")
@@ -281,4 +308,14 @@ func (w *Window) readApplicationAsset(name string) ([]byte, error) {
 		}
 	}
 	return os.ReadFile(name)
+}
+
+func macDisplayLimits(win uintptr, height int) (display.Size, display.Size) {
+	screen := send(win, "screen")
+	if screen == 0 {
+		screen = send(class("NSScreen"), "mainScreen")
+	}
+	f, work := dynlib.Rect(screen, "frame"), dynlib.Rect(screen, "visibleFrame")
+	frame := dynlib.Rect(win, "frame")
+	return display.Size{Width: int(f[2]), Height: int(f[3])}, display.Size{Width: int(work[2]), Height: int(work[3]) - max(0, int(frame[3])-height)}
 }

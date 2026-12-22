@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	ms "kaijuengine.com/editor/authoring/materialstudio"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets"
 	m "kaijuengine.com/materials"
@@ -66,10 +67,18 @@ func (d *Document) textureHeader(key string) (int, int, string, error) {
 		path = pfs.StockFolder + "/" + key
 	default:
 		cc, err := d.Cache.Read(ms.TextureID(key))
-		if err != nil || cc.Missing || cc.Config.Type != "Texture" {
+		if err != nil || cc.Missing || !cc.IsTexture() {
 			return 0, 0, "", fmt.Errorf("missing texture %s", key)
 		}
 		path = cc.ContentPath()
+		if cc.Config.Type == "SVG" {
+			doc, err := db.ReadSVG(d.Files, path)
+			if err != nil {
+				return 0, 0, "", err
+			}
+			w, h, err := doc.RasterSize(0, 0)
+			return w, h, "rgba8", err
+		}
 	}
 	f, err := d.Files.Open(path)
 	if err != nil {

@@ -1077,7 +1077,7 @@ func (dui *WorkspaceDetailsUI) contentIdDrop(e *document.Element) {
 	if err != nil {
 		return
 	}
-	if cc.Config.Type != e.Attribute("data-type") {
+	if cc.ImportError() != nil || !cc.MatchesType(e.Attribute("data-type")) {
 		return
 	}
 	value := cc.Id()
@@ -1103,7 +1103,7 @@ func (dui *WorkspaceDetailsUI) contentIdDragEnter(e *document.Element) {
 	if err != nil {
 		return
 	}
-	if cc.Config.Type != e.Attribute("data-type") {
+	if cc.ImportError() != nil || !cc.MatchesType(e.Attribute("data-type")) {
 		return
 	}
 	if cc.Config.Type == (content_database.Mesh{}).TypeName() && !meshDragAccepted(cc, dd.key) {

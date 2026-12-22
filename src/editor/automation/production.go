@@ -21,6 +21,7 @@ import (
 	"kaijuengine.com/automation/renderdiag"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/editor_embedded_content"
+	displayproject "kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
 	engineassets "kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
@@ -72,6 +73,7 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	var empty mcp.Result
 	o := struct {
 		previewOptions
+		Preset         string
 		Frames, Settle int
 	}{previewOptions: previewOptions{Width: 960, Height: 540}, Frames: 1, Settle: 12}
 	data, err := json.Marshal(a)
@@ -80,6 +82,12 @@ func productionPreview(ctx context.Context, d *Document, a Args, cfg lighting.Co
 	}
 	if err = json.Unmarshal(data, &o); err != nil {
 		return empty, err
+	}
+	if _, width := a["width"]; !width && a["height"] == nil && d.Files != nil {
+		o.Width, o.Height, err = displayproject.SavedPreview(d.Files.Root, o.Preset, o.Width, o.Height)
+		if err != nil {
+			return empty, err
+		}
 	}
 	if o.Width < 64 || o.Height < 64 || o.Width > 4096 || o.Height > 4096 || o.Frames < 1 || o.Frames > 240 || o.Settle < 0 || o.Settle > 240 {
 		return empty, errors.New("expected 64..4096 pixels, 1..240 frames and 0..240 settle frames")
@@ -354,7 +362,7 @@ func RunProductionWorker() error {
 						if err := json.Unmarshal(raw, &settings); err != nil {
 							return fmt.Errorf("camera %s: %w", key, err)
 						}
-						stageCameras[key] = settings.NewCamera(&e.Transform, float32(r.Width), float32(r.Height))
+						stageCameras[key] = settings.NewPreviewCamera(&e.Transform, float32(r.Width), float32(r.Height))
 					}
 				}
 				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {

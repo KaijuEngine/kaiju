@@ -9,6 +9,7 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
+	displayproject "kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/engine/ui/markup/css"
 )
@@ -55,7 +56,7 @@ func uiLibrary(d *Document, query string) []Args {
 			continue
 		}
 		switch cc.Config.Type {
-		case "Kui", "Css", "Texture", "Font":
+		case "Kui", "Css", "Texture", "SVG", "Font":
 			out = append(out, Args{"path": cc.Path, "id": cc.Id(), "type": cc.Config.Type})
 		}
 		if len(out) == 500 {
@@ -304,13 +305,13 @@ func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 	}
 	var empty mcp.Result
 	opts := struct {
-		Path, Revision, Backdrop string
-		Variation                string
-		Width, Height            int
-		Time, DPR                float64
-		Data                     Args
-		Target                   string
-		Settle                   int
+		Path, Revision, Backdrop, Preset string
+		Variation                        string
+		Width, Height                    int
+		Time, DPR                        float64
+		Data                             Args
+		Target                           string
+		Settle                           int
 	}{Width: 1280, Height: 720, DPR: 1}
 	if err := materialDecode(a, &opts); err != nil {
 		return empty, err
@@ -318,6 +319,12 @@ func (w *workspace) captureUI(ctx context.Context, a Args) (mcp.Result, error) {
 	project, err := w.a.Snapshot(ctx)
 	if err != nil {
 		return empty, err
+	}
+	if a["width"] == nil && a["height"] == nil && project.Files != nil {
+		opts.Width, opts.Height, err = displayproject.SavedPreview(project.Files.Root, opts.Preset, opts.Width, opts.Height)
+		if err != nil {
+			return empty, err
+		}
 	}
 	u := w.uiPreview
 	if opts.Variation != "" {

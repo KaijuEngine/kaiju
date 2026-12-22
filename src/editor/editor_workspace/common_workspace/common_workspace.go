@@ -102,6 +102,8 @@ func TypeIcon(name string) string {
 		return "\ue405"
 	case "Texture":
 		return "\ue3f4"
+	case "SVG":
+		return "\ue574" // Geometric shapes
 	case "Html", "Kui", "Css", "Shader", "Spv":
 		return "\ue86f"
 	case "Stage":

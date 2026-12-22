@@ -9,18 +9,31 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"time"
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor"
+	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
+	"kaijuengine.com/engine/ui"
+	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	"kaijuengine.com/matrix"
 )
 
-func init() { tests["camera-preview"] = integrationCameraPreview }
+func init() {
+	tests["camera-preview"] = integrationCameraPreview
+	tests["stage-preview-pin"] = integrationStagePreviewPin
+}
 
 // Exercise the actual Stage renderer and read the inset independently of the UI.
 func integrationCameraPreview(host *engine.Host) {
 	root := automationEditorFixture()
+	if err := os.WriteFile(filepath.Join(root, "database", "project.json"), []byte(`{"Name":"Fixture","Display":{"Aspect":"16:9"},"PreviewPresets":"Phone=9:20, Tablet=4:3"}`), 0644); err != nil {
+		panic(err)
+	}
 	h, cleanup, err := editor.IntegrationAutomation(host, root)
 	if err != nil {
 		panic(err)
@@ -46,6 +59,8 @@ func integrationCameraPreview(host *engine.Host) {
 				}
 				return res.PNG
 			}
+			run(`kaiju.viewport.camera{preset="Phone"}`)
+			capture("default", 576, 1280)
 			run(`kaiju.viewport.camera{width=640,height=360}`)
 			capture("default", 640, 360)
 			run(`assert(kaiju.stage.current():summary().count==0)
@@ -66,5 +81,91 @@ func integrationCameraPreview(host *engine.Host) {
 			run(`assert(not kaiju.viewport.camera_status().pinned)`)
 			host.RunOnMainThread(func() { cleanup(); os.RemoveAll(root); fmt.Println("camera-preview passed"); os.Exit(0) })
 		}()
+	})
+}
+
+// Exercise the actual pin menu after changing project settings in an open editor.
+func integrationStagePreviewPin(host *engine.Host) {
+	ed, err := newWorkspaceTestEditor(host)
+	if err != nil {
+		panic(err)
+	}
+	var stage stage_workspace.StageWorkspace
+	if err := stage.Initialize(ed); err != nil {
+		panic(err)
+	}
+	stage.Open()
+	host.Updater.AddUpdate(stage.Update)
+	click := func(id string) {
+		el, ok := stage.Doc.GetElementById(id)
+		if !ok || !el.UI.IsActive() {
+			panic("missing " + id)
+		}
+		el.UI.ExecuteEvent(ui.EventTypeClick)
+	}
+	check := func(w, h int) {
+		s := ed.StageView().CameraPreviewStatus()
+		cam := ed.StageView().CameraPreviewRenderView().Camera().(cameras.Camera)
+		if s.Source != "main" || !matrix.ApproxTo(cam.Width()/cam.Height(), float32(w)/float32(h), .0001) {
+			panic("distorted camera preview")
+		}
+		if !s.Pinned || s.Width != w || s.Height != h || ed.StageView().Manager().CameraViewport != [2]int{w, h} {
+			panic(fmt.Sprintf("unexpected Stage camera %+v", s))
+		}
+	}
+	host.RunAfterFrames(8, func() {
+		ed.project.Settings.Display.Aspect = "9:16"
+		ed.project.Settings.Display.Locked = true
+		ed.project.Settings.PreviewPresets = "9:16, Tablet=4:3"
+		man := ed.StageView().Manager()
+		e := man.AddEntity("Ortho", matrix.Vec3{0, 0, 10})
+		settings := cameraData.NewCameraDataBinding()
+		settings.Type = cameraData.CameraTypeOrthographic
+		settings.IsMainCamera = true
+		settings.Width, settings.Height = 12.8, 7.2
+		entry := entity_data_binding.ToDataBinding("", &settings)
+		entry.Gen.RegisterKey = cameraData.BindingKey()
+		e.AddDataBinding(&entry)
+		man.SelectEntity(e)
+	})
+	host.RunAfterFrames(12, func() {
+		click("stageViewMode")
+	})
+	host.RunAfterFrames(17, func() {
+		s := ed.StageView().CameraPreviewStatus()
+		if s.Source != "selection" || s.Width != 720 || s.Height != 1280 || ed.StageView().CameraPreviewAspect() != 9.0/16 {
+			panic(fmt.Sprintf("unexpected selected camera %+v", s))
+		}
+		label, ok := stage.Doc.GetElementById("viewMain-PinPreset-text")
+		if !ok || label.InnerLabel().Text() != "Pin preview  9:16" {
+			panic("missing project ratio in Stage menu")
+		}
+		img, err := captureScreenshotImage(host)
+		if err != nil {
+			panic(err)
+		}
+		if err = writeScreenshotImage(img, "integration_test_portrait_pin.png"); err != nil {
+			panic(err)
+		}
+		click("viewMain-PinPreset")
+	})
+	host.RunAfterFrames(22, func() {
+		check(720, 1280)
+		ed.project.Preview.Shared = "Tablet"
+	})
+	host.RunAfterFrames(30, func() {
+		check(1280, 960)
+		ed.project.Preview.Stage = "9:16"
+	})
+	host.RunAfterFrames(38, func() {
+		check(720, 1280)
+		click("stageViewMode")
+		click("viewMain-PinPreset")
+		if ed.StageView().ProjectPreviewPinned() {
+			panic("failed to unpin")
+		}
+		ed.cleanup()
+		fmt.Println("stage-preview-pin passed")
+		os.Exit(0)
 	})
 }

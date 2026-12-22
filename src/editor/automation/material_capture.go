@@ -211,6 +211,32 @@ func renderStudioSheet(ctx context.Context, a Args, count int, render func(int, 
 // Compare the second half of a paired sheet against the corresponding
 // sample from the first half. Single sequences use the first cell.
 func renderContactSheet(ctx context.Context, target string, a Args, count, pairs int, render func(int, Args) (mcp.Result, error)) (mcp.Result, error) {
+	return assembleSheet(ctx, target, a, count, pairs, func(i int, cell *image.RGBA) (Args, error) {
+		opts := maps.Clone(a)
+		delete(opts, "shots")
+		delete(opts, "columns")
+		opts["width"], opts["height"] = cell.Rect.Dx(), cell.Rect.Dy()
+		r, err := render(i, opts)
+		if err != nil {
+			return nil, err
+		}
+		img, err := png.Decode(bytes.NewReader(r.PNG))
+		if err != nil {
+			return nil, err
+		}
+		draw.Draw(cell, cell.Rect, img, image.Point{}, draw.Src)
+		frame := r.Data.(Args)
+		frame["variation"] = opts["variation"]
+		return frame, nil
+	})
+}
+
+// Render directly into each subimage. Its stride spans the entire sheet.
+func renderRGBASheet(ctx context.Context, target string, a Args, count int, render func(int, *image.RGBA) (Args, error)) (mcp.Result, error) {
+	return assembleSheet(ctx, target, a, count, 0, render)
+}
+
+func assembleSheet(ctx context.Context, target string, a Args, count, pairs int, render func(int, *image.RGBA) (Args, error)) (mcp.Result, error) {
 	var empty mcp.Result
 	cols := int(matrix.Ceil(matrix.Sqrt(float64(count))))
 	if a["columns"] != nil {
@@ -230,11 +256,8 @@ func renderContactSheet(ctx context.Context, target string, a Args, count, pairs
 	if width > 4096 || height > 4096 || width < 64*cols || height < 64*rows {
 		return empty, fmt.Errorf("%s sheet requires at least 64 pixels per cell and at most 4096 per side", target)
 	}
-	base := maps.Clone(a)
-	delete(base, "shots")
-	delete(base, "columns")
 	cw, ch := width/cols, height/rows
-	base["width"], base["height"] = cw, ch
+
 	sheet := image.NewRGBA(image.Rect(0, 0, width, height))
 	cells := make([]*image.RGBA, count)
 	frames := make([]Args, count)
@@ -242,26 +265,20 @@ func renderContactSheet(ctx context.Context, target string, a Args, count, pairs
 		if err := ctx.Err(); err != nil {
 			return empty, err
 		}
-		opts := maps.Clone(base)
-		r, err := render(i, opts)
+		rect := image.Rect(0, 0, cw, ch).Add(image.Pt(i%cols*cw, i/cols*ch))
+
+		cell := sheet.SubImage(rect).(*image.RGBA)
+		frame, err := render(i, cell)
 		if err != nil {
 			return empty, fmt.Errorf("%s shot %d: %w", target, i+1, err)
 		}
-		img, err := png.Decode(bytes.NewReader(r.PNG))
-		if err != nil {
-			return empty, err
-		}
-		rect := image.Rect(0, 0, cw, ch).Add(image.Pt(i%cols*cw, i/cols*ch))
-		draw.Draw(sheet, rect, img, image.Point{}, draw.Src)
-		cell := sheet.SubImage(rect).(*image.RGBA)
 		cells[i] = cell
 		baseIndex := 0
 		if pairs > 0 {
 			baseIndex = i % pairs
 		}
-		frame := r.Data.(Args)
 		delete(frame, "profile")
-		frame["variation"], frame["rmse"] = opts["variation"], imageError(cells[baseIndex], cell)
+		frame["rmse"] = imageError(cells[baseIndex], cell)
 		frames[i] = frame
 	}
 	comparison := "Normalized RGBA RMS against the first cell, including background"

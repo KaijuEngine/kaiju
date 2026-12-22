@@ -84,7 +84,7 @@ func (s *xWindow) initScaling(w *Window, x, y *int) {
 	dynlib.Call3(xlib["XSelectInput"], s.d, s.root, 1<<22|1<<17)
 	var source string
 	w.displayScale, source = s.readScale()
-	if !w.automaticScaling {
+	if !w.automaticScaling || w.game.configured {
 		return
 	}
 	a.logicalWidth, a.logicalHeight = float64(w.width), float64(w.height)
@@ -209,7 +209,7 @@ func (s *xWindow) refreshScale(w *Window) {
 	if w.UIScale() == old {
 		return
 	}
-	if !s.managedSize(w) {
+	if !s.managedSize(w) && w.automaticScaling && !w.game.configured {
 		area := s.availableArea(w.x+w.width/2, w.y+w.height/2)
 		a.requested = a.target(w.UIScale(), area)
 		if a.requested != image.Pt(w.width, w.height) {

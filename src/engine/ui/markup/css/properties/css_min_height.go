@@ -27,7 +27,7 @@ func (p MinHeight) Process(panel *ui.Panel, elm *document.Element, values style.
 
 	_, basis := cssContainingSize(panel)
 	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
-		basis = float32(host.Window.Height())
+		basis = float32(host.Window.GameHeight())
 	}
 	minH, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
 	if err != nil {

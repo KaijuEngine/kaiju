@@ -40,6 +40,10 @@ type TextureData struct {
 func (t *TextureData) IsValid() bool { return len(t.Mem) == 0 }
 
 func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
+	if strings.HasSuffix(strings.ToLower(pathOrFileFormat), FileFormatSVG) ||
+		(pathOrFileFormat != FileFormatRaw && IsSVG(mem)) {
+		return ReadSVG(mem, 0, 0)
+	}
 	if pathOrFileFormat == FileFormatKTX || IsKTX(mem) {
 		return readKTX(mem)
 	}
@@ -61,6 +65,9 @@ func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 }
 
 func InferFileFormat(nameOrKey string, imgBuff []byte) string {
+	if strings.HasSuffix(strings.ToLower(nameOrKey), FileFormatSVG) || IsSVG(imgBuff) {
+		return FileFormatSVG
+	}
 	if IsKTX(imgBuff) || strings.HasSuffix(strings.ToLower(nameOrKey), FileFormatKTX) {
 		return FileFormatKTX
 	}

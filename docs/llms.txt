@@ -4,6 +4,7 @@
 
 ## Start here
 
+- [Motion graphics](https://kaijuengine.com/engine/motion/) and [Motion production](https://kaijuengine.com/engine/motion_automation/) cover drawing, timing, validation, stills and video export.
 - [Lua automation](https://kaijuengine.com/engine/automation/): Headless scripts, live edits, permissions, history, capture and extending the API.
 - [MCP and gameplay testing](https://kaijuengine.com/engine/automation_mcp/): Stdio, authenticated loopback HTTP, attaching, input and simulation.
 - [Build from source](https://kaijuengine.com/engine/build_from_source/): Build the editor and CLI.

@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/animation_workspace"
+	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
@@ -154,6 +155,7 @@ func IntegrationCloseEditor(host *engine.Host, root string) (*Editor, func(), er
 	ed.logging.Initialize(host, host.LogStream)
 	ed.earlyLoadUI()
 	extra := []editor_workspace.Workspace{
+		new(content_workspace.ContentWorkspace),
 		new(animation_workspace.Workspace), new(vfx_workspace.Workspace),
 		new(material_workspace.Workspace), new(lighting_workspace.Workspace),
 		new(scripting_workspace.Workspace), new(settings_workspace.SettingsWorkspace),

@@ -41,6 +41,7 @@ import (
 // StageManager represents the current stage in the editor. It contains all of
 // the entities on the stage.
 type StageManager struct {
+	CameraViewport        [2]int
 	OnEntitySpawn         events.EventWithArg[*StageEntity]
 	OnEntityDestroy       events.EventWithArg[*StageEntity]
 	OnEntitySelected      events.EventWithArg[*StageEntity]

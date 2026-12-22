@@ -234,8 +234,11 @@ The `steam` build tag loads the Steamworks runtime dynamically. Ship
 `steam_api64.dll` on Windows or `libsteam_api.so` on Linux alongside the executable.
 
 **Migration note** — The standalone `kaijuengine.com/rendering/svg` rasterizer has
-been removed. The editor continues to import SVG source as text. External callers
-of `RenderString` or `RenderFile` must migrate their rasterization step before upgrading.
+been removed. Use [SVG source assets](../editor/content/workspace.md#svg-source-assets)
+and `kaijuengine.com/engine/assets/svg` for validated source and metadata.
+Replace `RenderString` or `RenderFile` with `svg.Parse(data)` followed by
+`doc.Rasterize(width, height)` for a straight-alpha Go image. Use the normal
+texture cache to display an imported SVG.
 
 ## Audio
 

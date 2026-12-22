@@ -25,8 +25,31 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
+// Both shelves schedule a goroutine per tile. Limit concurrent SVG reads and
+// rasterization so opening a large folder doesn't allocate all layers at once.
+var svgPreviewSlots = make(chan struct{}, 2)
+
+func LoadTileTexture(cache *rendering.TextureCache, cc *db.CachedContent) (*rendering.Texture, error) {
+	if meta, ok := cc.SVGMetadata(); ok {
+		svgPreviewSlots <- struct{}{}
+		defer func() { <-svgPreviewSlots }()
+		const edge = 256
+		w, h, err := meta.RasterSize(0, 0)
+		if err != nil {
+			return nil, err
+		}
+		if max(w, h) > edge {
+			if w >= h {
+				return cache.SVG(cc.Id(), edge, 0, textures.TextureFilterLinear)
+			}
+			return cache.SVG(cc.Id(), 0, edge, textures.TextureFilterLinear)
+		}
+	}
+	return cache.TextureWithPriority(cc.Id(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+}
+
 func HasExpandableSprites(cc *db.CachedContent) bool {
-	if cc == nil || cc.Missing || cc.Virtual || cc.Config.Type != (db.Texture{}).TypeName() || cc.Config.Texture == nil {
+	if cc == nil || cc.Missing || cc.Virtual || !cc.IsTexture() || cc.ImportError() != nil || cc.Config.Texture == nil {
 		return false
 	}
 	return len(cc.Config.Texture.Sprites) > 0 || len(cc.Config.Texture.Animations) > 0
@@ -168,7 +191,8 @@ func (w *ContentWorkspace) removeSpriteChildElements(parentId string) {
 // texture when available, falling back to a single TextureCache lookup.
 func ResolveSpriteAtlasTexture(host *engine.Host, parentPreview *ui.Panel, cc *db.CachedContent) (*rendering.Texture, bool) {
 	if parentPreview != nil {
-		if tex := parentPreview.Background(); tex != nil && tex.Key != "editor/textures/icons/file.png" && tex.Width > 0 && tex.Height > 0 {
+		// Pixel coordinates refer to the full atlas, never a scaled SVG tile.
+		if tex := parentPreview.Background(); tex != nil && tex.Key == cc.Id() && tex.Width > 0 && tex.Height > 0 {
 			return tex, true
 		}
 	}

@@ -175,13 +175,17 @@ func TestTextureReadPendingDataForTransparency(t *testing.T) {
 	if tex.ReadPendingDataForTransparency() {
 		t.Fatalf("fully opaque data should not report transparency")
 	}
-	tex.pendingData.Mem[0] = 0
+	tex.pendingData.Mem[3] = 0
 	if tex.ReadPendingDataForTransparency() {
 		t.Fatalf("transparency state should not be recalculated after first read")
 	}
 	tex = Texture{pendingData: &textures.TextureData{Mem: []byte{0, 1, 1, 255}}}
+	if tex.ReadPendingDataForTransparency() {
+		t.Fatal("opaque pixels with no red must not signal transparency")
+	}
+	tex = Texture{pendingData: &textures.TextureData{Mem: []byte{255, 1, 1, 128}}}
 	if !tex.ReadPendingDataForTransparency() {
-		t.Fatalf("current transparency scan should find a non-255 first channel")
+		t.Fatal("translucent red pixels must signal transparency")
 	}
 }
 

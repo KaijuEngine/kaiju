@@ -33,6 +33,21 @@ func TestPlaytestProfile(t *testing.T) {
 	if err != nil || p.name != "heist" || p.Width != 1280 || p.Stage != "current" {
 		t.Fatal(p, err)
 	}
+	if err := root.Mkdir("database", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := root.WriteFile("database/project.json", []byte("{\"Display\":{\"Aspect\":\"4:3\",\"Locked\":true},\"PreviewPresets\":\"Phone=9:20\"}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	p, err = loadPlaytest(root, "heist")
+	if err != nil || p.Width != 1280 || p.Height != 960 || p.devicePreview {
+		t.Fatal(p, err)
+	}
+	save("heist.json", "{\"preset\":\"Phone\"}")
+	p, err = loadPlaytest(root, "heist")
+	if err != nil || p.Width != 576 || p.Height != 1280 || !p.devicePreview {
+		t.Fatal(p, err)
+	}
 	save("other.lua", "return false")
 	if _, err := loadPlaytest(root, ""); err == nil {
 		t.Fatal("ambiguous routes")

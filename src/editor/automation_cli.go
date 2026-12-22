@@ -264,9 +264,10 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 				return err
 			}
 			defer d.Close()
-			adapter = &automation.Offline{Current: d}
+			adapter = &automation.Offline{Current: d, OneShot: cmd != "mcp"}
 		}
 		s := automation.Session("headless", adapter, automation.Permissions{Save: *save})
+		defer s.Shutdown()
 		if offline, ok := adapter.(*automation.Offline); ok {
 			s.Metadata = offlineMetadata(offline, *save)
 		}

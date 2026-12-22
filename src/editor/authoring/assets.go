@@ -73,6 +73,22 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 	}
 	result["size"] = info.Size()
 	switch cc.Config.Type {
+	case "SVG":
+		if err := cc.ImportError(); err != nil {
+			result["importError"] = err.Error()
+		} else if meta, ok := cc.SVGMetadata(); ok {
+			details := args{}
+			if meta.HasWidth {
+				details["width"], details["widthUnit"] = meta.Width, meta.WidthUnit
+			}
+			if meta.HasHeight {
+				details["height"], details["heightUnit"] = meta.Height, meta.HeightUnit
+			}
+			if meta.HasViewBox {
+				details["viewBox"] = meta.ViewBox
+			}
+			result["svg"] = details
+		}
 	case "Mesh":
 		result["mesh"] = cc.Config.Mesh
 	case "Material", "Shader":

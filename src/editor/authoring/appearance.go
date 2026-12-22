@@ -12,6 +12,16 @@ import (
 	"kaijuengine.com/rendering"
 )
 
+// SingleTextureMaterial identifies the stock materials used by Stage drops.
+func SingleTextureMaterial(id string) bool {
+	switch id {
+	case assets.MaterialDefinitionBasic, assets.MaterialDefinitionBasicTransparent,
+		assets.MaterialDefinitionUnlit, assets.MaterialDefinitionUnlitTransparent:
+		return true
+	}
+	return false
+}
+
 func (d *Document) editAppearance(e *entity, a args) error {
 	if a["textures"] == nil && a["shader"] == nil {
 		return nil
@@ -26,8 +36,8 @@ func (d *Document) editAppearance(e *entity, a args) error {
 				return errors.New("expected an array of texture IDs")
 			}
 		}
-		if e.Material == assets.MaterialDefinitionBasic && len(list) > 1 {
-			return errors.New("basic material accepts only one texture")
+		if SingleTextureMaterial(e.Material) && len(list) > 1 {
+			return errors.New("material accepts only one texture")
 		}
 		if e.Material == assets.MaterialDefinitionPBROpaque && len(list) > 4 {
 			return errors.New("opaque PBR material accepts at most four textures")
@@ -82,10 +92,17 @@ func (d *Document) propertyInstance(e *entity) (rendering.DrawInstance, error) {
 		return d.readAssetDocument(cc, target)
 	}
 	var m rendering.MaterialData
-	if e.Material == assets.MaterialDefinitionPBROpaque {
+	switch e.Material {
+	case assets.MaterialDefinitionPBROpaque:
 		m.Shader = "pbr_opaque.shader"
-	} else if err := lookup(e.Material, "Material", &m); err != nil {
-		return nil, err
+	case assets.MaterialDefinitionBasic, assets.MaterialDefinitionBasicTransparent:
+		m.Shader = "basic.shader"
+	case assets.MaterialDefinitionUnlit, assets.MaterialDefinitionUnlitTransparent:
+		m.Shader = "unlit.shader"
+	default:
+		if err := lookup(e.Material, "Material", &m); err != nil {
+			return nil, err
+		}
 	}
 	var sh rendering.ShaderData
 	if m.Program != nil {

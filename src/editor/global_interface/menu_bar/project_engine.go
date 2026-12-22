@@ -21,7 +21,7 @@ func (b *MenuBar) clickProjectEngine(*document.Element) {
 		}},
 		{Label: "Use embedded engine...", Call: func() {
 			b.handler.BlurInterface()
-			b.confirmEngine(project.EngineConfig{Mode: "embedded"}, "Use this project's kaiju folder? Kaiju will create a private copy if the folder is missing.")
+			b.confirmEngine(project.EngineConfig{Mode: "embedded"}, "Use this project's kaiju folder? Existing files stay unchanged. If the folder is missing, Kaiju copies the pinned SDK when available. Choose Use managed SDK to get this editor's runtime.")
 		}},
 		{Label: "Use custom checkout...", Call: b.chooseEngineCheckout},
 	}

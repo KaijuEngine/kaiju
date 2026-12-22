@@ -123,7 +123,8 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			}
 		}
 		switch cc.Config.Type {
-		case "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation":
+		// Self-contained SVG IDs and text never name other project assets.
+		case "SVG", "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation":
 			continue
 		}
 		data, err := p.fileSystem.ReadFile(cc.ContentPath())
@@ -144,7 +145,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			})
 			for _, id := range textures {
 				dep, e := p.cacheDatabase.Read(id)
-				if e != nil || dep.Missing || dep.Config.Type != "Texture" {
+				if e != nil || dep.Missing || !dep.IsTexture() {
 					validationErr = fmt.Errorf("missing UI texture %q", id)
 					break
 				}

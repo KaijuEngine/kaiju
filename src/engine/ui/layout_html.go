@@ -293,7 +293,7 @@ func (p *Panel) htmlAvailableWidth() float32 {
 	width := p.layout.ContentSize().X()
 	if p.entity.Parent == nil && p.layout.Positioning() != PositioningStatic && p.FittingContentWidth() {
 		if h := p.Base().Host(); h != nil && h.Window != nil {
-			return max(1, float32(h.Window.Width())-float32(p.layout.Padding().Horizontal())-float32(p.layout.Border().Horizontal()))
+			return max(1, float32(h.Window.GameWidth())-float32(p.layout.Padding().Horizontal())-float32(p.layout.Border().Horizontal()))
 		}
 	}
 	if p.htmlDefiniteWidth() {

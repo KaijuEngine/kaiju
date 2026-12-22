@@ -78,6 +78,10 @@ nav:
       - Animation checks: engine/animation_analysis.md
     - Rendering:
       - Runtime drawing: engine/runtime_drawing.md
+      - Motion graphics: engine/motion.md
+      - Motion automation: engine/motion_automation.md
+      - Export Motion from Go: engine/motion_export.md
+      - Motion performance: engine/motion_performance.md
       - Render targets and views: engine/render_targets.md
       - Lighting, atmosphere and camera: engine/lighting.md
       - GI laboratory: engine/gi_laboratory.md

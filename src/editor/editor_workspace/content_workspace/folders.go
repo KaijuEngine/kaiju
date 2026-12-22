@@ -125,8 +125,19 @@ func (w *ContentWorkspace) refreshContent(ids []string) {
 	}
 	w.refreshFolders()
 	if len(ids) > 0 {
+		// Keep the SVG inspector open while an external editor saves changes.
+		var selected string
+		if len(w.selectedContent) == 1 && w.selectedContent[0].Attribute("data-type") == "svg" {
+			selected = w.contentEntryId(w.selectedContent[0])
+		}
 		w.removeContentView(ids)
 		w.addContentBatch(ids)
+		if selected != "" {
+			if entry, ok := w.Doc.GetElementById(selected); ok && entry.UI.IsActive() {
+				w.appendSelected(entry)
+				w.showRightPanel()
+			}
+		}
 	} else {
 		w.refreshFilters()
 		w.runFilter()

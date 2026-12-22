@@ -27,7 +27,7 @@ func (p Height) Process(panel *ui.Panel, elm *document.Element, values style.Val
 	}
 	_, h := cssContainingSize(panel)
 	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
-		h = float32(host.Window.Height())
+		h = float32(host.Window.GameHeight())
 	}
 
 	value, err := values[0].ResolveLength(cssLengthContext(elm, host, h))

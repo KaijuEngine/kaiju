@@ -72,7 +72,7 @@ func NewTexture(assetDb assets.Database, key string, filter textures.Filter) (*T
 func NewTextureFromImage(key string, data []byte, filter textures.Filter) (*Texture, error) {
 	defer tracing.NewRegion("rendering.NewTextureFromImage").End()
 	tex := &Texture{Key: key, Filter: filter}
-	if err := tex.create(data); err != nil {
+	if err := tex.create(data, textures.InferFileFormat(key, data)); err != nil {
 		return nil, err
 	}
 	return tex, nil
@@ -82,7 +82,13 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 	defer tracing.NewRegion("rendering.NewTextureFromMemory").End()
 	key = selectKey(key)
 	tex := &Texture{Key: key, Filter: filter}
-	if err := tex.create(data); err != nil {
+	// Explicitly sized raw RGBA can begin with arbitrary bytes, including
+	// an XML signature. Never parse those pixels as an SVG document.
+	format := textures.InferFileFormat(key, data)
+	if width > 0 && height > 0 && format == textures.FileFormatSVG {
+		format = textures.FileFormatRaw
+	}
+	if err := tex.create(data, format); err != nil {
 		return nil, err
 	}
 	if tex.Width == 0 {
@@ -97,6 +103,13 @@ func NewTextureFromMemory(key string, data []byte, width, height int, filter tex
 func TexturePixelsFromAsset(assetDb assets.Database, key string) (textures.TextureData, error) {
 	defer tracing.NewRegion("rendering.TexturePixelsFromAsset").End()
 	key = selectKey(key)
+	if source, w, h, ok := svgSizeKey(key); ok {
+		raw, err := assetDb.Read(source)
+		if err != nil {
+			return textures.TextureData{}, err
+		}
+		return textures.ReadSVG(raw, w, h)
+	}
 	if textures.IsEmbeddedBaked(key) || strings.HasPrefix(key, textures.BakedData) {
 		var raw []byte
 		var err error
@@ -129,13 +142,17 @@ func (t *Texture) Reload(assetDb assets.Database) error {
 	if err != nil {
 		return err
 	}
+	t.replacePixels(d)
+	return nil
+}
+
+func (t *Texture) replacePixels(d textures.TextureData) {
 	t.pendingDataMutex.Lock()
 	defer t.pendingDataMutex.Unlock()
 	t.TextureId = TextureId{Width: d.Width, Height: d.Height}
 	t.grayView = false
 	t.hasTransparency = transparencyReadStateNone
 	t.pendingData = &d
-	return nil
 }
 
 func (t *Texture) ReadPendingDataForTransparency() bool {
@@ -153,7 +170,7 @@ func (t *Texture) ReadPendingDataForTransparency() bool {
 		// Baked data and painted masks do not encode UI coverage.
 		return false
 	}
-	for i := 0; i < len(t.pendingData.Mem); i += 4 {
+	for i := 3; i < len(t.pendingData.Mem); i += 4 {
 		if t.pendingData.Mem[i] != 255 {
 			t.hasTransparency = transparencyReadStateFound
 			break
@@ -277,8 +294,8 @@ func readImageTextureData(mem []byte, inputType textures.TextureFileFormat, deco
 	return res
 }
 
-func (t *Texture) create(imgBuff []byte) error {
-	data, err := textures.ReadImage(imgBuff, textures.InferFileFormat(t.Key, imgBuff))
+func (t *Texture) create(imgBuff []byte, format textures.TextureFileFormat) error {
+	data, err := textures.ReadImage(imgBuff, format)
 	if err != nil {
 		return err
 	}

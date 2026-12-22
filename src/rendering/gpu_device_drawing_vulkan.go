@@ -309,6 +309,16 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 	if img == nil {
 		return
 	}
+	r := view.GameArea
+	swapChain.fittedActive = false
+	if !r.Empty() && swapChain.fitted == nil {
+		var err error
+		swapChain.fitted, err = newRenderTargetColorTexture(g, RenderTargetOptions{Name: "game-output", ColorFormat: img.Format}, img.Width, img.Height)
+		if err != nil {
+			slog.Error("creating fitted game output", "error", err)
+			return
+		}
+	}
 	cmd := &g.Painter.blitCmds[frame]
 	cmd.Begin()
 	defer cmd.End()
@@ -326,8 +336,28 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 		gpu_types.AccessTransferWriteBit, cmd)
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutTransferSrcOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
+	source := img
+	if !r.Empty() && r.Max.X <= img.Width && r.Max.Y <= img.Height {
+		// Retain the exact presented image for screenshots, including the bars.
+		dst := &swapChain.fitted.TextureId
+		g.TransitionImageLayout(dst, gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferWriteBit, cmd)
+		black := vk.ClearColorValue{3: 0x3f800000}
+		sub := vk.ImageSubresourceRange{AspectMask: vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit), LevelCount: 1, LayerCount: 1}
+		vk.CmdClearColorImage(cmd.buffer, vk.Image(dst.Image.Handle), dst.Layout.ToVulkan(), &black, 1, &sub)
+		transfer := vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit)
+		write := vk.AccessFlags(vulkan_const.AccessTransferWriteBit)
+		barrier := vk.MemoryBarrier{SType: vulkan_const.StructureTypeMemoryBarrier, SrcAccessMask: write, DstAccessMask: write}
+		vk.CmdPipelineBarrier(cmd.buffer, transfer, transfer, 0, 1, &barrier, 0, nil, 0, nil)
+		fitted := region
+		fitted.DstOffsets[0] = vk.Offset3D{X: int32(r.Min.X), Y: int32(r.Min.Y)}
+		fitted.DstOffsets[1] = vk.Offset3D{X: int32(r.Max.X), Y: int32(r.Max.Y), Z: 1}
+		vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(), vk.Image(dst.Image.Handle), dst.Layout.ToVulkan(), 1, &fitted, vulkan_const.FilterLinear)
+		g.TransitionImageLayout(dst, gpu_types.ImageLayoutTransferSrcOptimal, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
+		source = dst
+		swapChain.fittedActive = true
+	}
 	g.Painter.drawScratch.blit = region
-	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
+	vk.CmdBlitImage(cmd.buffer, vk.Image(source.Image.Handle), source.Layout.ToVulkan(),
 		vk.Image(swapChain.Images[idxSF].Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
 		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,

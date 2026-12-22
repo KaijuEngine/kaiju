@@ -62,6 +62,14 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 		}},
+		{"gameDisplay", "Display", []inspectorField{
+			{"Display.Aspect", "PC aspect ratio", "Optional width:height, e.g. 16:9. Without a startup size, fit within 80% of the desktop.", p.Display.Aspect, ""},
+			{"Display.Locked", "Lock aspect ratio", "Constrain window resizing and center the game with black bars when needed. Mobile always adapts.", p.Display.Locked, ""},
+			{"Display.Startup", "Startup size", "Optional client width x height in pixels, e.g. 1600x900. Game code can override this.", p.Display.Startup, ""},
+			{"Display.Resolutions", "Resolutions", "Comma-separated sizes, e.g. 1280x720, 1600x900. Fullscreen sizes control scene resolution.", p.Display.Resolutions, ""},
+			{"Display.Restricted", "Only listed sizes", "Disable free resizing. Requires at least one resolution.", p.Display.Restricted, ""},
+			{"PreviewPresets", "Preview presets", "Comma-separated ratios or named presets, e.g. Phone=9:20, Tablet=4:3, 16:9. These do not restrict mobile devices.", p.PreviewPresets, ""},
+		}},
 		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{
 			{"VirtualizedGeometry.Enabled", "Enabled by default", "Automatically prepares compatible static meshes for streamed detail. Per-asset choices in Content take priority. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},
 			{"VirtualizedGeometry.MinimumTriangles", "Minimum triangles", "Sets the smallest triangle count that qualifies for automatic streaming. Explicitly enabled meshes can be smaller. Values below 1 use 8192.", p.VirtualizedGeometry.MinimumTriangles, ""},
@@ -121,6 +129,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 		{"external", "External editors", []inspectorField{
 			{"CodeEditor", "Code editor", "Sets the command used to open the project and source files. The editor appends the folder or file path to the command.", e.CodeEditor, ""},
 			{"ImageEditor", "Image editor", "Sets the external program that opens a texture’s source image from Content. Enter its command or executable path.", e.ImageEditor, ""},
+			{"SVGEditor", "SVG editor", "Opens SVG sources from Content. Enter a command or executable path, or leave blank to use the code editor.", e.SVGEditor, ""},
 			{"MeshEditor", "Mesh editor", "Sets the external program that opens a mesh’s source file from Content. Enter its command or executable path.", e.MeshEditor, ""},
 			{"AudioEditor", "Audio editor", "Sets the external program that opens music and sound source files from Content. Enter its command or executable path.", e.AudioEditor, ""},
 		}},

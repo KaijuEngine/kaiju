@@ -84,7 +84,7 @@ func NewSession(host *engine.Host) session.Session {
 		{Name: "game.input", Effect: session.Command, Usage: "kaiju.game.input({actions={{type='key_press',key='Space'}}}) or kaiju.game.press(key), hold(key,frames). While paused each input frame advances the simulation one fixed tick."},
 		{Name: "game.record", Effect: session.Command, Usage: "local tape=kaiju.game.record(function() kaiju.game.press('W') end) records input, navigation commands, step and checkpoint calls. Use kaiju.game.replay(tape) in a fresh script to repeat them."},
 		{Name: "game.gamepad", Usage: "kaiju.game.input({actions={{type='gamepad_press',button='bottom',device=0},{type='gamepad_axis',axis='left_x',value=1}}})"},
-		{Name: "game.resize", Effect: session.Command, Usage: "kaiju.game.resize({width=1280,height=720})"},
+		{Name: "game.resize", Effect: session.Command, Usage: "kaiju.game.resize({width=1280,height=720}) optionally takes preview=true to simulate an adaptive device without the PC lock."},
 		{Name: "game.quit", Effect: session.Command, Usage: "kaiju.game.quit() closes this game"},
 	}, Begin: func(ctx context.Context) session.Batch { return &batch{ctx: ctx, d: d} }, Capture: func(ctx context.Context, a session.Args) (mcp.Result, error) { return Capture(ctx, host, a) }}
 	s.Describe = describeOperation
@@ -290,7 +290,7 @@ func (b *batch) execute(name string, a session.Args) (any, error) {
 			return nil, errors.New("settle_frames must be at most 300")
 		}
 		r, err := dispatch(b.ctx, h, func(ch chan resizeResult) {
-			(&resizeCommand{width: req.Width, height: req.Height, settle: req.SettleFrames, reply: ch}).apply(b.d)
+			(&resizeCommand{preview: req.Preview, width: req.Width, height: req.Height, settle: req.SettleFrames, reply: ch}).apply(b.d)
 		})
 		return session.Args{"frame": r.frame, "width": r.fbW, "height": r.fbH}, err
 	case "game.quit":

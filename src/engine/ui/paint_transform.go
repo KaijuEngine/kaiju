@@ -20,8 +20,8 @@ func snapCSSBox(center, size, viewport matrix.Float) (matrix.Float, matrix.Float
 }
 
 func snapPaintBox(center *matrix.Vec3, size *matrix.Vec2, w *windowing.Window) {
-	center[0], size[0] = snapCSSBox(center[0], size[0], matrix.Float(w.Width()))
-	top, height := snapCSSBox(-center[1], size[1], matrix.Float(w.Height()))
+	center[0], size[0] = snapCSSBox(center[0], size[0], matrix.Float(w.GameWidth()))
+	top, height := snapCSSBox(-center[1], size[1], matrix.Float(w.GameHeight()))
 	center[1], size[1] = -top, height
 }
 

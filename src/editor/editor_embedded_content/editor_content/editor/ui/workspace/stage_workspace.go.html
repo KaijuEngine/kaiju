@@ -66,7 +66,7 @@
 		{{if .Heading}}<div class="viewHeading">{{.Heading}}{{if eq .Heading "View mode"}}<span id="modeCamera">Perspective</span>{{end}}</div>{{end}}
 		<div group="{{$page}}" id="{{$page}}-{{.Action}}" class="viewRow" title="{{.Help}}" data-action="{{.Action}}" onclick="viewAction" onmouseenter="previewView" onmouseleave="leaveView">
 			<span class="icon" {{if .Color}}style="color:{{.Color}}"{{end}}>{{.Icon}}</span>
-			<span class="viewText">{{.Title}}</span>
+			<span class="viewText" id="{{$page}}-{{.Action}}-text">{{.Title}}</span>
 			{{if .Toggle}}
 			<div class="viewSwitch"><div class="viewKnob"></div></div>
 			{{else}}

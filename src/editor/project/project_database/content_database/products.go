@@ -133,7 +133,7 @@ func MatchesBakeDependency(root *pfs.FileSystem, cache *Cache, id, expected stri
 	}
 	if want, ok := strings.CutPrefix(expected, "sampled:"); ok {
 		cc, err := cache.Read(id)
-		return err == nil && cc.Config.Type == "Texture" && withFilter(got, cc.Filter()) == want
+		return err == nil && cc.IsTexture() && withFilter(got, cc.Filter()) == want
 	}
 	return got == expected
 }
@@ -152,7 +152,7 @@ func BakeDependencyDigest(root *pfs.FileSystem, cache *Cache, id string) (string
 		path = pfs.StockFolder + "/" + id
 	default:
 		cc, err := cache.Read(id)
-		if err != nil || cc.Missing || (cc.Config.Type != "Texture" && cc.Config.Type != "Mesh") {
+		if err != nil || cc.Missing || (!cc.IsTexture() && cc.Config.Type != "Mesh") {
 			return "", fmt.Errorf("missing bake dependency %q", id)
 		}
 		path = cc.ContentPath()

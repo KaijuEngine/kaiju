@@ -206,9 +206,11 @@ func (cui *WorkspaceContentUI) addContentBatch(ids []string) {
 				slog.Error("failed to read the cached content", "id", ids[i], "error", err)
 				continue
 			}
-			if !cc.Missing {
+			if !cc.Missing && cc.ImportError() == nil {
 				ccAll = append(ccAll, cc)
-				previews = append(previews, cc.Id())
+				if !cc.IsTexture() {
+					previews = append(previews, cc.Id())
+				}
 			}
 		}
 	}
@@ -362,18 +364,21 @@ func (cui *WorkspaceContentUI) loadEntryImage(e *document.Element, cc *content_d
 	defer tracing.NewRegion("WorkspaceContentUI.loadEntryImage").End()
 	img := e.Children[0].UI.ToPanel()
 	w := cui.workspace.Value()
-	if cc.Config.Type == (content_database.Texture{}).TypeName() {
+	if cc.IsTexture() && cc.ImportError() == nil {
 		// goroutine
 		go func() {
-			tex, err := w.Host.TextureCache().TextureWithPriority(
-				cc.Id(), textures.TextureFilterLinear, rendering.TextureUploadPriorityHigh)
+			tex, err := content_workspace.LoadTileTexture(w.Host.TextureCache(), cc)
 			if err != nil {
 				slog.Error("failed to load the texture", "id", cc.Id(), "error", err)
 				return
 			}
 			// This has to happen before delayed create to have access to the texture data
-			isTransparent := tex.ReadPendingDataForTransparency()
+			isTransparent := cc.Config.Type == "SVG" || tex.ReadPendingDataForTransparency()
 			w.Host.RunOnMainThread(func() {
+				// A source refresh can replace the tile during rasterization.
+				if current, ok := cui.doc.GetElementById(cc.Id()); !ok || current != e {
+					return
+				}
 				img.SetBackground(tex)
 				if isTransparent {
 					img.SetUseBlending(true)
@@ -554,7 +559,7 @@ func (cui *WorkspaceContentUI) dblClickEntry(e *document.Element) {
 		slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 		return
 	}
-	if (spriteKey != "" || spriteClip != "") && cc.Config.Type == (content_database.Texture{}).TypeName() {
+	if (spriteKey != "" || spriteClip != "") && cc.IsTexture() {
 		w.spawnSprite(&cc, spriteKey, spriteClip, w.Host.PrimaryCamera().LookAt())
 	} else if key != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
 		w.spawnSubmesh(&cc, key, w.Host.PrimaryCamera().LookAt())
@@ -588,7 +593,7 @@ func (cui *WorkspaceContentUI) dropContent() {
 			slog.Error("failed to read the content to spawn from cache", "id", cui.dragContentId)
 			return
 		}
-		if (cui.dragSpriteKey != "" || cui.dragSpriteClip != "") && cc.Config.Type == (content_database.Texture{}).TypeName() {
+		if (cui.dragSpriteKey != "" || cui.dragSpriteClip != "") && cc.IsTexture() {
 			hit, _ := w.contentDropTarget(m)
 			w.spawnSprite(&cc, cui.dragSpriteKey, cui.dragSpriteClip, hit)
 		} else if cui.dragSubmeshKey != "" && cc.Config.Type == (content_database.Mesh{}).TypeName() {
@@ -640,7 +645,7 @@ func (cui *WorkspaceContentUI) contentContextOptions(w *StageWorkspace, id, key 
 	}
 	if key == "" {
 		if cc, err := w.ed.Cache().Read(id); err == nil {
-			if cc.Config.Type == (content_database.Texture{}).TypeName() {
+			if cc.IsTexture() && cc.ImportError() == nil {
 				options = append([]context_menu.ContextMenuOption{{
 					Label: "Preview",
 					Call: func() {
@@ -681,7 +686,7 @@ func (cui *WorkspaceContentUI) toggleMeshEntry(e *document.Element) {
 		e.InnerLabel().SetText("+")
 	} else {
 		w := cui.workspace.Value()
-		if parent.Attribute("data-type") == strings.ToLower((content_database.Texture{}).TypeName()) {
+		if content_database.IsTextureType(parent.Attribute("data-type")) {
 			content_workspace.ExpandSprites(w.ed, cui.doc, cui.entryTemplate, parent, parent.Children[0].UIPanel, cui.setupSpriteChildEntry, cui.setupAnimChildEntry)
 		} else {
 			content_workspace.ExpandSubmeshes(w.ed, cui.doc, cui.entryTemplate, parent, cui.setupSubmeshEntry)

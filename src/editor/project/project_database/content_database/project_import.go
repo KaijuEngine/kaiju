@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"fmt"
 	"image"
@@ -19,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/fbx"
@@ -118,7 +118,11 @@ func (p *ProjectImport) add(source, dest string) error {
 	} else if info.Size() > importBudget-p.Size {
 		return errors.New("import exceeds 256 MiB")
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, importBudget-p.Size+1))
+	limit := importBudget - p.Size
+	if strings.EqualFold(path.Ext(source), ".svg") {
+		limit = min(limit, svg.MaxSourceBytes)
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
 		return err
 	}
@@ -207,7 +211,8 @@ func validateImport(name string, data []byte) error {
 			return errors.New("texture dimensions exceed 64 megapixels")
 		}
 	case ".svg":
-		return validateStaticSVG(data)
+		_, err := svg.Inspect(data)
+		return err
 	case ".kui":
 		_, err := kui.Parse(string(data))
 		return err
@@ -275,52 +280,6 @@ func validateReferences(refs []string) error {
 	return nil
 }
 
-// SVG is a pass-through source, so only accept static markup with local
-// fragment references. No external documents, scripts or event handlers.
-func validateStaticSVG(data []byte) error {
-	dec := xml.NewDecoder(bytes.NewReader(data))
-	depth := 0
-	found := false
-	for {
-		t, err := dec.Token()
-		if err == io.EOF && found {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		switch v := t.(type) {
-		case xml.StartElement:
-			if depth == 0 {
-				if found || v.Name.Local != "svg" {
-					return errors.New("expected a single SVG root")
-				}
-				found = true
-			}
-			depth++
-			switch strings.ToLower(v.Name.Local) {
-			case "script", "style", "foreignobject", "animate", "set":
-				return errors.New("expected a static SVG")
-			}
-			for _, a := range v.Attr {
-				k := strings.ToLower(a.Name.Local)
-				value := strings.TrimSpace(a.Value)
-				if strings.HasPrefix(k, "on") || k == "src" || k == "href" && !strings.HasPrefix(value, "#") || strings.Contains(strings.ToLower(value), "url(") && !strings.HasPrefix(value, "url(#") {
-					return fmt.Errorf("unsupported SVG attribute %s", k)
-				}
-			}
-		case xml.EndElement:
-			depth--
-		case xml.Directive:
-			return errors.New("unsupported SVG directive")
-		case xml.ProcInst:
-			if v.Target != "xml" {
-				return errors.New("unsupported SVG processing instruction")
-			}
-		}
-	}
-}
-
 // Parse the same document as the native converter before permitting it to
 // resolve a buffer/image URI. Reject traversal after URL decoding, too.
 func (p *ProjectImport) companions(ctx context.Context) (err error) {
@@ -364,7 +323,7 @@ func (p *ProjectImport) companions(ctx context.Context) (err error) {
 				if !strings.EqualFold(path.Ext(rel), ".bin") {
 					return errors.New("expected a .bin companion")
 				}
-			} else if cat, ok := selectCategoryForFile(rel); !ok || cat.TypeName() != "Texture" {
+			} else if cat, ok := selectCategoryForFile(rel); !ok || !IsTextureType(cat.TypeName()) {
 				return fmt.Errorf("expected a texture companion: %s", rel)
 			}
 			src := path.Join(path.Dir(p.Source), rel)
@@ -395,7 +354,7 @@ func (p *ProjectImport) fbxCompanions(ctx context.Context) error {
 				continue
 			}
 			cat, ok := selectCategoryForFile(rel)
-			if !ok || cat.TypeName() != "Texture" || !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
+			if !ok || !IsTextureType(cat.TypeName()) || !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\:") {
 				return fmt.Errorf("invalid FBX texture path %q", rel)
 			}
 			if err := p.add(path.Join(path.Dir(p.Source), rel), path.Join(path.Dir(p.Path), rel)); err != nil {

@@ -27,7 +27,7 @@ func (p MinWidth) Process(panel *ui.Panel, elm *document.Element, values style.V
 
 	basis, _ := cssContainingSize(panel)
 	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
-		basis = float32(host.Window.Width())
+		basis = float32(host.Window.GameWidth())
 	}
 	minW, err := values[0].ResolveLength(cssLengthContext(elm, host, basis))
 	if err != nil {

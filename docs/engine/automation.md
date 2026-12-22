@@ -10,7 +10,7 @@ For [full-screen camera effects](lighting.md#full-screen-camera-passes), inspect
 
 Use **Material Studio** first for surface shaders, including toon shading. Keep the editable graph, exposed controls and per-instance responses in the project. Inspect `material.current` or `material.open`, then `material.library` and `material.operations`. Try the [vertex-toon example](../examples/automation/vertex_toon.lua) for painted meshes. Validate, profile and capture `studio` on a game mesh. Save the material, check its ID, apply separately, save Stage and reopen. Report any missing operation before falling back to handwritten shader code.
 
-[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose **Pin preview 16:9** or **Pin preview 4:3**. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.
+[Velvet](../examples/velvet/README.md) uses the Stage main camera. Enable **IsMainCamera** and, for an orthographic camera, **FitViewport** to preserve both minimum world extents at any aspect ratio. In Stage's view menu choose **Pin preview** for the active project ratio. The fixed 16:9 and 4:3 tests are under **Project previews**. Without a main camera, the preview uses the engine's initial camera and leaves the stage unchanged. Assigning or deleting the main camera updates the pinned view. Select the same preset again to return to the selection inset.
 
 With Stage open in the attached editor, pin and capture in separate requests. Each dimension accepts 64–4096 pixels.
 
@@ -21,6 +21,7 @@ kaiju render --target camera_preview --out camera.png --attach
 kaiju eval "kaiju.viewport.camera{}" --attach
 ```
 
+Use `kaiju.viewport.camera{preset="Phone"}` to pin a [named project preview](game_display.md#check-other-screen-shapes).
 Check `source` (default, main, selection or none) and `mainCount` in `kaiju.viewport.camera_status()`. Use `editor` for the caption and surrounding UI. The preview shows the world only. A game can replace the camera from Go or draw its own HUD. Inspect `game.state` and capture the game window after a simulation step for those changes.
 
 ## Validate project authoring
@@ -581,6 +582,8 @@ persist to disk. Gameplay callbacks run when the game loads the stage.
 | --- | --- | --- |
 | [Import assets](automation_assets.md) | Review `kaiju.assets.plan_import`. Use the revision when calling `kaiju.assets.import`. | Read `action.id` after a successful import. In the next script create a mesh with `s:create("mesh",{mesh=id})`. |
 | [Create a HUD](automation_ui.md) | Create and patch native `.kui` documents with revision checks and typed bindings. | Use `ui.preview{}` then `ui.resume()` across calls, `ui.apply` to update unsaved work, or `ui.save` for disk. |
+| [Draw and animate screen graphics](motion.md) | Compose paths, text, images and groups with `motion.draw`. Add tracks with `motion.animate` and adjust parameters with `motion.set`. | Inspect poses with `motion.sample` or capture target `motion` at a given `time` in headless or editor sessions. |
+| [Produce Motion graphics](motion_automation.md) | Reopen and save compositions with `motion.open` and `motion.save`. Use `motion.export` for stills, sequences or video. | Check `motion.validate` and capture target `motion` with `times` and `columns` for a contact sheet. |
 | [Animate a platform](automation_animation.md) | Add transform keyframes, sample a pose and test playback in a game. | Timelines are stage edits. Use the same undo, variations and save flow as other entity changes. |
 | [Test navigation](automation_navigation.md) | Bake, probe routes, move agents and inspect cuts. Draw the Stage with `navigation.overlay` and Play with `game.nav_overlay`. | Capture `navigation` headlessly, `viewport` in Stage or `game` in Play. The private simulation supports `navigation.capture` and `navigation.restore`. |
 

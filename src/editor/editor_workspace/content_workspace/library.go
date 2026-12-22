@@ -8,6 +8,7 @@ import (
 
 	"kaijuengine.com/editor/editor_overlay/context_menu"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
+	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -82,6 +83,9 @@ func (w *ContentWorkspace) showDetailPreview(entry *document.Element) {
 		src := entryPreview(entry)
 		dst := w.el("detailPreview")
 		dst.UIPanel.SetBackground(src.UIPanel.Background())
+		if entry.Attribute("data-type") == "svg" {
+			dst.UIPanel.SetUseBlending(true)
+		}
 		dst.UI.ShaderData().BorderLen = matrix.Vec2Zero()
 		dst.UI.ShaderData().UVs = src.UI.ShaderData().UVs
 	} else {
@@ -232,12 +236,43 @@ func (w *ContentWorkspace) showRightPanel() {
 		w.el("entrySize").InnerLabel().SetText(size)
 		w.el("entryModified").InnerLabel().SetText(date)
 		w.showDetailPreview(first)
+		w.showSVGDetails(cc)
 		w.showTextureFilter(cc)
 		w.showTextureSpriteSettings(cc)
 		w.showVirtualizedGeometry(cc)
 		w.audio.setAudioPanelVisibility(first)
 	}
 	showTagChips(w.Doc, w.info.entryTagTemplate, tags)
+}
+
+func (w *ContentWorkspace) showSVGDetails(cc db.CachedContent) {
+	meta, ok := cc.SVGMetadata()
+	err := cc.ImportError()
+	invalid := cc.Config.Type == (db.SVG{}).TypeName() && err != nil
+	w.el("svgError").UI.SetVisibility(invalid)
+	w.el("svgMetadata").UI.SetVisibility(ok && !cc.Missing && !invalid)
+	if invalid {
+		// XML errors may quote very long author-supplied names.
+		w.el("svgError").InnerLabel().SetText(fmt.Sprintf("Invalid SVG · %.320s", err))
+	}
+	if !ok || cc.Missing || invalid {
+		return
+	}
+	length := func(value matrix.Float, unit string, specified bool) string {
+		if !specified {
+			return "auto"
+		}
+		return fmt.Sprintf("%g%s", value, unit)
+	}
+	width := length(meta.Width, meta.WidthUnit, meta.HasWidth)
+	height := length(meta.Height, meta.HeightUnit, meta.HasHeight)
+	w.el("svgDimensions").InnerLabel().SetText(width + " × " + height)
+	viewBox := "Unspecified"
+	if meta.HasViewBox {
+		v := meta.ViewBox
+		viewBox = fmt.Sprintf("%g %g %g %g", v[0], v[1], v[2], v[3])
+	}
+	w.el("svgViewBox").InnerLabel().SetText(viewBox)
 }
 
 func showTagChips(doc *document.Document, template *document.Element, tags []string) {

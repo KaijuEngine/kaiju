@@ -7,10 +7,12 @@ import (
 	"go/format"
 	"go/token"
 	"io/fs"
+	"os"
 	"slices"
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/rendering/lighting"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
@@ -69,6 +71,9 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 // WriteDebugIndexWithProducts publishes target-specific, content-addressed
 // products before replacing the index consumed by a debug game.
 func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stage string, products map[string][]byte) error {
+	if err := c.CheckConversions(); err != nil {
+		return err
+	}
 	lights, err := lighting.ReadProject(root)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", lighting.ProjectPath, err)
@@ -109,6 +114,23 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 	paths[lighting.AssetKey] = pfs.DebugFolder + "/" + lighting.AssetKey
 	if err := writeJSON(root, paths[lighting.AssetKey], lights); err != nil {
 		return err
+	}
+	if raw, e := root.ReadFile(pfs.ProjectConfigFile); e == nil {
+		var cfg struct{ Display display.Settings }
+		if err := json.Unmarshal(raw, &cfg); err != nil {
+			return err
+		}
+		if _, err := cfg.Display.Parse(); err != nil {
+			return err
+		}
+		if cfg.Display != (display.Settings{}) {
+			paths[display.AssetKey] = pfs.DebugFolder + "/" + display.AssetKey
+			if err := writeJSON(root, paths[display.AssetKey], cfg.Display); err != nil {
+				return err
+			}
+		}
+	} else if !os.IsNotExist(e) {
+		return e
 	}
 	paths[vg.SettingsKey] = pfs.DebugFolder + "/" + vg.SettingsKey
 	if err := writeJSON(root, paths[vg.SettingsKey], geometrySettings(root)); err != nil {

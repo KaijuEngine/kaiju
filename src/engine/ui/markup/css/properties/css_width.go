@@ -27,7 +27,7 @@ func (p Width) Process(panel *ui.Panel, elm *document.Element, values style.Valu
 	}
 	w, _ := cssContainingSize(panel)
 	if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
-		w = float32(host.Window.Width())
+		w = float32(host.Window.GameWidth())
 	}
 	if !panel.UsesCSSPaint() && panel.Base().Entity().Parent != nil {
 		if parent := ui.FirstPanelOnEntity(panel.Base().Entity().Parent); parent != nil && parent.IsGrid() {
