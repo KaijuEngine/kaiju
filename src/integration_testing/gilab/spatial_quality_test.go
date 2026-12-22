@@ -109,7 +109,7 @@ func TestSpatialHoldout(t *testing.T) {
 		t.Logf("%s / %s   MAE32 %.7f   MAE96 %.7f   high %.7f   low %.7f   Y bias %+.7f   flicker %.7f",
 			name, mode, m[0], m[1], m[2], m[3], m[4], m[5])
 	}
-	modes := [...]string{"adaptive", "spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized"}
+	modes := [...]string{"adaptive", "spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided"}
 	var totals [len(modes)]holdoutScores
 	for scene, name := range scenes {
 		o, cam := (studyConfig{kind: convergence, scene: scene}).pose(0)

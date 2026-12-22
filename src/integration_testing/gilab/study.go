@@ -23,18 +23,18 @@ const (
 )
 
 type studyConfig struct {
-	speed, temporal, confidence, localized bool
-	ranked, uniform                        bool
-	events, hold                           bool
-	pipeline                               bool
-	direct                                 bool
-	selective                              bool
-	bounds                                 boundsMode
-	predictive                             bool
-	kind, scene, rays, columns             int
-	adaptive                               bool
-	spatial                                bool
-	traversal                              string
+	speed, temporal, confidence, localized, guided bool
+	ranked, uniform                                bool
+	events, hold                                   bool
+	pipeline                                       bool
+	direct                                         bool
+	selective                                      bool
+	bounds                                         boundsMode
+	predictive                                     bool
+	kind, scene, rays, columns                     int
+	adaptive                                       bool
+	spatial                                        bool
+	traversal                                      string
 }
 type probe struct {
 	h   hit
@@ -132,7 +132,7 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
-	if o.pipeline || o.hold || o.events || o.ranked || o.uniform || o.speed || o.temporal || o.confidence || o.localized {
+	if o.pipeline || o.hold || o.events || o.ranked || o.uniform || o.speed || o.temporal || o.confidence || o.localized || o.guided {
 		o.direct = true
 	}
 	if o.direct {
@@ -158,7 +158,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.localized {
+			if m.guided {
+				m.c.enableGuided(m.s)
+			} else if m.localized {
 				m.c.enableLocalized(m.s)
 			} else if m.confidence {
 				m.c.enableConfidence(m.s)

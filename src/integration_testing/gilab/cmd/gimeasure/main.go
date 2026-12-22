@@ -24,24 +24,25 @@ func main() {
 	speed := flag.Bool("speed", false, "shorten Hold history based on lamp speed")
 	temporal := flag.Bool("temporal", false, "use Experiment 13 predictive temporal reconstruction")
 	confidence := flag.Bool("confidence", false, "use Experiment 14 confidence-weighted predictive reconstruction")
+	guided := flag.Bool("guided", false, "use Experiment 16 confidence-guided regional propagation")
 	localized := flag.Bool("localized", false, "use Experiment 15 spatially localized predictive light transport")
 	bounds := flag.String("bounds", "auto", "direct brightness bounds during relighting: auto, on or off")
 	traversal := flag.String("traversal", "auto", "auto, scalar or packed BVH intersection tests")
 	flag.Parse()
 	selected := 0
-	for _, mode := range []bool{*pipeline, *hold, *events, *uniform, *ranked, *speed, *temporal, *confidence, *localized} {
+	for _, mode := range []bool{*pipeline, *hold, *events, *uniform, *ranked, *speed, *temporal, *confidence, *localized, *guided} {
 		if mode {
 			selected++
 		}
 	}
 	if selected > 1 {
-		fmt.Fprintln(os.Stderr, "select just one of -pipeline, -hold, -events, -uniform, -ranked, -speed, -temporal, -confidence and -localized")
+		fmt.Fprintln(os.Stderr, "select just one of -pipeline, -hold, -events, -uniform, -ranked, -speed, -temporal, -confidence, -localized and -guided")
 		os.Exit(2)
 	}
 	err := gilab.MeasureWithOptions(os.Stdout, *suite, gilab.MeasureOptions{
 		Adaptive: *adaptive, Spatial: *spatial, Predictive: *predictive, Selective: *selective,
 		Direct: *direct, Pipeline: *pipeline, Hold: *hold, Events: *events, Ranked: *ranked, Uniform: *uniform,
-		Speed: *speed, Temporal: *temporal, Confidence: *confidence, Localized: *localized,
+		Speed: *speed, Temporal: *temporal, Confidence: *confidence, Localized: *localized, Guided: *guided,
 		Traversal: *traversal, Bounds: *bounds,
 	})
 	if err != nil {

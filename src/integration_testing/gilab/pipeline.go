@@ -49,6 +49,9 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			c.hold.blocks[k] = held
 		}
 		blocks[k] = b
+		if l := c.localized; l != nil && l.guided != nil && c.temporal.active && len(l.regions) > 0 {
+			l.guided.observe(c.slots, l.region, k*64, min(count, k*64+64))
+		}
 		if tr := c.temporal; movingBlocker && c.localized == nil && tr != nil && tr.active && tr.confidence != nil {
 			tr.observeBlock(c.slots[k*64:min(count, k*64+64)], k)
 		}
@@ -112,7 +115,9 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 					change = tr.change[i]
 				}
 				p.age++
-				if tr.confidence != nil {
+				if l := c.localized; l != nil && l.guided != nil && l.ready {
+					l.guided.publish(l.region[p.id], tr, p, t, &s.values[p.id], change, tile.reused > 0)
+				} else if tr.confidence != nil {
 					drift := tr.drift
 					if c.localized != nil {
 						drift = c.localized.drift[i]

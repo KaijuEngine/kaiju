@@ -12,6 +12,7 @@ import (
 const regionLimit = 128
 
 type localizedCache struct {
+	guided      *guidedCache
 	region      []uint8
 	transfer    []scalar
 	regions     []lightRegion
@@ -27,10 +28,13 @@ type lightRegion struct {
 }
 
 func (c *surfaceCache) enableLocalized(s *solution) {
+	c.initLocalized(s, false)
+}
+
+func (c *surfaceCache) initLocalized(s *solution, guided bool) {
 	c.enableTemporal(s)
 	start := time.Now()
-	c.temporal.confidence = make([]scalar, cap(c.slots))
-	a := &localizedCache{drift: make([]scalar, cap(c.slots))}
+	a := &localizedCache{}
 	c.localized = a
 	// Fall back to the per-receiver votes on very fragmented scenes.
 	// Merging unrelated faces to fit the cap could bridge a closed wall.
@@ -46,8 +50,6 @@ func (c *surfaceCache) enableLocalized(s *solution) {
 				continue
 			}
 			a.regions = make([]lightRegion, n)
-			a.field = make([]fluxPair, n)
-			a.next = make([]fluxPair, n)
 			a.transfer = make([]scalar, n*n)
 			base := 0
 			for _, f := range s.faces {
@@ -65,6 +67,14 @@ func (c *surfaceCache) enableLocalized(s *solution) {
 			break
 		}
 	}
+	if guided {
+		a.guided = newGuidedCache(len(a.regions), cap(c.slots))
+	} else {
+		c.temporal.confidence = make([]scalar, cap(c.slots))
+		a.drift = make([]scalar, cap(c.slots))
+		a.field = make([]fluxPair, len(a.regions))
+		a.next = make([]fluxPair, len(a.regions))
+	}
 	s.buildTime += time.Since(start)
 }
 
@@ -73,7 +83,11 @@ func regionSize(f face, width scalar) (int, int) {
 }
 
 func (a *localizedCache) bytes() int {
-	return storage(a.region) + storage(a.regions) + storage(a.transfer) + storage(a.drift) + storage(a.field) + storage(a.next)
+	n := storage(a.region) + storage(a.regions) + storage(a.transfer) + storage(a.drift) + storage(a.field) + storage(a.next)
+	if a.guided != nil {
+		n += a.guided.bytes()
+	}
+	return n
 }
 
 // Build from permanent virtual addresses, never slot numbers. Escapes
@@ -124,10 +138,16 @@ func (a *localizedCache) project(s *solution, c *surfaceCache, count int) {
 			stored += int(c.predictive.tiles[i].stored)
 		}
 		if stored < 12*count {
-			clear(a.drift[:count])
+			if a.guided == nil {
+				clear(a.drift[:count])
+			}
 			return
 		}
 		a.learn(s, c, count)
+	}
+	if a.guided != nil {
+		a.guided.project(a, c.temporal, count)
+		return
 	}
 	clear(a.field)
 	for i := range a.regions {

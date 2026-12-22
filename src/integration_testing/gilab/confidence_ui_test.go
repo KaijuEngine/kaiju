@@ -21,12 +21,12 @@ func TestConfidenceControls(t *testing.T) {
 	if !l.study.confidence || l.study.hold || l.study.temporal || !l.study.c.confidenceEnabled() {
 		t.Fatal("Measure lost Confidence or enabled another policy")
 	}
-	click(845, 30)
+	click(817, 30)
 	if !l.study.temporal || !l.study.previousConfig.confidence || l.study.c.confidenceEnabled() {
 		t.Fatal("Confidence should toggle back to Temporal")
 	}
-	click(845, 30)
-	click(646, 30)
+	click(817, 30)
+	click(615, 30)
 	if l.study.c.temporal != nil || !l.study.ranked || !l.study.previousConfig.confidence {
 		t.Fatal("Ranked did not replace Confidence")
 	}

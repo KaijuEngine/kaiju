@@ -25,6 +25,8 @@ Choose **14 Confidence → Shutter → Rate** to see how much each tile
 trusts its prediction while a moving screen blocks the light.
 Choose **15 Localized → Flashlight → Shutter → Rate** to see which
 parts of the room are predicted to brighten or darken together.
+Choose **16 Guided → Flashlight → Shutter → Rate** to see where
+two sets of surface samples agree on the lighting change.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -132,6 +134,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -speed | Set-Content
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -temporal | Set-Content -Encoding ascii gi-temporal.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -confidence | Set-Content -Encoding ascii gi-confidence.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -localized | Set-Content -Encoding ascii gi-localized.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -guided | Set-Content -Encoding ascii gi-guided.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -2251,6 +2254,272 @@ side of the sealed fixture first, and require the other side to remain
 unchanged. Measure the cost of collecting regional totals in parallel
 during gather. The present results establish neither mobile frame rate
 nor an advantage over Unity or Unreal.
+
+## Experiment 16 · Confidence-guided regional propagation
+
+**How do we tell a moving shadow from a lucky ray?** Split the patches
+on a wall into two sets. Ask each set how the wall's bounced light has
+changed. If both see the same darkening, follow the shadow faster. If
+only one sees it, keep more of the previous lighting. Both sets come
+from the same ray budget.
+
+In **16 Guided → Flashlight → Shutter → Rate**, mint means high trust,
+blue intermediate and coral low. Dim tiles have no regional prediction
+available. Select a tile to inspect the percentage. Turn off Rate to
+see the lighting or click **16 Guided** again to compare with Localized.
+The percentage measures agreement. Both sets can still be wrong.
+
+### How the estimate works
+
+1. Reuse Experiment 15's surface regions, learned transfer weights and
+   two propagation passes. For each gather block, pack the previous
+   and current direct luminance, region and a stable hash bit of the
+   virtual patch ID. Skip tiles with no history. This costs 12 bytes
+   per slot in float32. Workers write disjoint ranges. After gather,
+   reduce in slot order and normalize both sets by the region's total
+   sample count, so their sum gives the original regional average.
+2. Transport four values together, old and new from each set. Keep
+   both one-hop and two-hop results. For two-hop differences a and b,
+   use signal d = a + b and disagreement e = a − b. With floor
+   f = .015 × previous brightness + .00005, trust is
+   `d² / (d² + 2e² + f²)`. Opposing changes or a nearly dark region
+   get little trust. The sets share a visibility estimate and can agree
+   on the same mistake, so the response uses half this score.
+3. Compute the reconstruction weights once per region. The two-hop
+   fractional change uses the Localized midpoint and a gain of .65
+   plus the response, clamped after gain to [−1, 1]. The first bounce
+   takes 65% of its estimate from the sharper one-hop change and 35%
+   from the two-hop prediction. A paired RGB difference from replayed
+   rays replaces 12–33.5% of that prediction when available. Later
+   bounces use the two-hop signal with a slower history update.
+   Guided skips Localized's individual confidence votes.
+4. Keep the direct channel, ray choices, shutter tests and brightness
+   bounds intact. The predictor uses Temporal while waiting for 12
+   stored directions per resident on average or when the region cap
+   would require merging faces. View rediscovery invalidates training.
+   On stationary frames the shared Hold policy still applies.
+
+### Equal-ray results
+
+Same 4,096-path reference per probe and pose as Experiment 15. Eight
+rotating runs replay the same 14 sequences of 32 updates. Every one
+of the 14,336 updates matched on residency, fresh and cached rays,
+direct work and drops. Each solver used 734,012 fresh rays, 5,290,564
+replays and 1,567,385 direct evaluations per pass, with three dropped
+requests. Earlier control errors reproduced exactly. Cache times are
+from this run on a Windows Ryzen 9 5950X, excluding rendering, view
+preparation and reference tracing.
+
+| Policy | Mean RGB MAE | Worst frame MAE | Change MAE | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Temporal | .00461180 | .01330746 | .00255098 | .6979 | .996 |
+| Confidence | .00411959 | .01165552 | .00236802 | .7163 | 1.019 |
+| Localized | .00360807 | .01103102 | .00230341 | .7789 | 1.126 |
+| Guided | .00362063 | .00861902 | .00172557 | .7362 | 1.064 |
+
+**Guided had the lowest change error in every sequence.** This measures
+how closely the frame-to-frame RGB difference follows the reference.
+It penalizes missing a real change as well as inventing a false one.
+The first frame of each sequence is excluded from this metric.
+Compared with Localized, Guided reduced change error 25.1%, worst
+frame error 21.9% and mean cache time 5.5%. Mean RGB error rose 0.35%.
+History time including projection fell from .196 to .157 ms. The first
+update including training averaged .966 ms for Guided, then .729 ms
+on subsequent updates.
+
+| Motion | Temporal MAE | Confidence MAE | Localized MAE | Guided MAE |
+|---|---:|---:|---:|---:|
+| Lamp alone, five paths | .00416543 | .00404807 | .00347210 | .00346973 |
+| Lamp and shutter moving | .00570014 | .00403245 | .00348202 | .00362984 |
+| Fixed lamp, crossing shutter | .00575526 | .00456431 | .00441399 | .00436594 |
+
+Guided won six of 14 sequences on mean RGB error. In Flashlight it
+won forward, reverse, jitter, shutter and crossing, losing easing and
+reversal to Localized. In Two rooms it won only forward. With the
+lamp and shutter moving together in Two rooms, error rose from .003784
+to .004343 against Localized. Overall, Guided improved Flashlight
+by 3.6% but worsened Two rooms by 3.5% against Localized.
+
+Pilot sweeps explored 94 settings on forward, reverse, moving lamp
+with shutter and the sealed fixture. The final gain is bounded for
+extreme changes. Across the eight sequences excluded from tuning
+(jitter, easing, reversal and fixed-lamp crossing), mean error was
+.003868 for Guided versus .003857 for Localized. Change error fell
+from .002536 to .001925. These are new paths in the same two scenes.
+
+### Sealed-room stress test
+
+The left panel is shaded. The right panel has no line of sight to the
+shutter. Spill measures what changes in the right room compared with
+the same motion above the ceiling. Each 32-frame pass matched at 70,612
+fresh rays, 393,772 replays, 269,099 direct evaluations and zero drops.
+The 1,024 measured updates again used eight runs per policy.
+
+| Policy | Left MAE | Left change | Right MAE | Right change | Mean spill | Cache ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Temporal | .013899 | .006378 | .013322 | .005579 | 0 | .775 |
+| Confidence | .012583 | .006074 | .013665 | .005758 | .002307 | .812 |
+| Localized | .011807 | .007683 | .013284 | .005682 | 0 | .871 |
+| Guided | .012270 | .006415 | .012438 | .003681 | 0 | .822 |
+
+Guided preserved zero measured spill on every frame. Left change
+error improved 16.5% against Localized but remained 5.6% above
+Confidence. Left mean error increased 3.9% versus Localized. The
+untouched side had the lowest mean and change errors with Guided.
+
+### What did confidence contribute?
+
+One extra pass through the matched sequences and sealed fixture kept
+the Guided reconstruction and changed only the trust input. Fixed .5
+is constant everywhere. Gain only varies the two-hop gain, leaving
+the history and RGB blend at .5 trust. Blend only does the converse.
+Fixed 1 always uses the highest response. The four original controls
+reproduced their errors. These runs measure quality only.
+
+| Variant | Mean MAE | Change MAE | Worst frame | Left change | Right spill |
+|---|---:|---:|---:|---:|---:|
+| Fixed .5 | .00363625 | .00173635 | .00862680 | .006594 | 0 |
+| Gain only | .00365189 | .00176067 | .00977547 | .006526 | 0 |
+| Blend only | .00363784 | .00171550 | .00841321 | .006499 | 0 |
+| Fixed 1 | .00360251 | .00193422 | .00855153 | .007447 | 0 |
+| Guided | .00362063 | .00172557 | .00861902 | .006415 | 0 |
+
+Most of the stability improvement survives with a constant response.
+Compared with fixed .5, adaptive trust reduced mean error 0.43% and
+change error 0.62%. Fixed 1 actually achieved the lowest mean error
+but raised change error 12.1% versus Guided. The split vote alone
+does little to explain the improvement over Experiment 15.
+
+### Did smoothing delay the result?
+
+For frames 4 through 29, rescore each estimate against the same probes
+from three frames earlier through three frames later. All 10,192
+comparisons used the original motion paths. At zero offset every error
+reproduced. A positive offset below means that earlier reference
+lighting matched better. This estimates a shift in the lighting
+signal, which can also reflect bias or noise.
+
+| Best reference offset in frames | Temporal | Confidence | Localized | Guided |
+|---|---:|---:|---:|---:|
+| All sequences | +2 | +1 | 0 | 0 |
+| Moving lamp alone | +2 | +2 | 0 | 0 |
+| Lamp and shutter moving | +3 | +1 | 0 | +1 |
+| Fixed lamp, crossing shutter | +1 | 0 | 0 | 0 |
+
+Guided matched the previous frame slightly better when the lamp and
+shutter both moved (.003453 versus .003509). In Two rooms alone that
+gap was larger (.003604 versus .004191), and Localized also matched
+one frame earlier best. The combined average hides a local delay.
+
+### Regression checks and cost
+
+The standard studies use fixed poses and jumps. Their lighting should
+remain unchanged. The continuous-motion comparisons above exercise
+the predictor.
+
+| Four-ray study | Temporal ms | Confidence ms | Localized ms | Guided ms | Guided scalar traversal ms | Bounded MAE |
+|---|---:|---:|---:|---:|---:|---:|
+| Convergence | .478 | .495 | .523 | .524 | .581 | .005186 |
+| Replay | .619 | .716 | .630 | .754 | 1.079 | .008144 |
+| Light switch | .248 | .305 | .232 | .251 | .362 | .002959 |
+| Scaling | .838 | 1.109 | .857 | 1.066 | 1.435 | .004415 |
+
+- Across 64,800 updates, stage sums passed and all previous controls
+  reproduced their lighting and work metrics. Packed and scalar traversal
+  agreed. Disabling brightness bounds moved Replay MAE to .008152.
+  The first lamp jump scored .010092. Lamp off took 1/1/1 updates
+  to t50/t90/t99 and lamp on took 1/5/10.
+- Sequential timings above varied with desktop load. In ten additional
+  rotating runs per policy, Replay medians in table order were .614,
+  .609, .607 and .609 ms. Guided peaked at 2,393,207 solver bytes
+  in Replay, 24,740 more than Localized. Scaling peaked at 4,978,304
+  bytes with the region cap falling back to Temporal.
+
+- The seven stationary fixtures averaged .001582 settled MAE and
+  .002153 / .001794 on the independent 32 / 96 update holdout for
+  all four policies. Settled mean cache times ranged from .2486
+  to .2495 ms.
+- In the legacy test with free residency, five forward runs averaged
+  .003117 and .002771 MAE for Guided in Two rooms and Flashlight.
+  Without brightness bounds they scored .003186 and .002771.
+  Reverse sweeps scored .003801 and .002792 with bounds. After
+  motion stopped, Guided scored .003695 and .003113 versus .003381
+  and .002856 for Localized. Work can diverge after stopping, so
+  this comparison is separate from the equal-ray study.
+- In 12 paired sweeps per scene at default concurrency, Guided took
+  .722 and .612 ms versus Hold's .691 and .569. At one Go processor
+  it took 2.719 and 2.324 ms versus 2.618 and 2.219. At four it took
+  1.026 and 1.007 ms versus .965 and .989. A separate profile attributed
+  42% of CPU samples to gather including callees and 9% to Guided
+  history publication. CPU samples span workers.
+
+### SIMD and portability
+
+The amd64 float32 build uses SSE2 for the four-value transfer in
+addition to the existing packed traversal. Eight receivers stay in
+registers through the donor loop. A tail handles partial blocks.
+Three 250 ms microbenchmarks gave these medians for one transfer
+pass with zero allocations.
+
+| Regions | Go ns | SSE2 ns | Speedup |
+|---|---:|---:|---:|
+| 32 | 1,246 | 261 | 4.77× |
+| 64 | 5,309 | 977 | 5.43× |
+| 128 | 18,233 | 4,277 | 4.26× |
+
+The portable Go path covers other architectures, `purego` and `F64` builds.
+Use the `gilab_local_go` tag to force Go transfers while keeping the
+usual ray traversal. The two builds matched every non-timing field
+across 14,336 motion and 1,024 isolation updates. Standalone transfer
+tests covered all sizes from 0 through 128.
+
+In a separate alternating test, only Guided's transfer implementation
+changed. Across 72 paired sweeps the full cache update averaged .829 ms
+in Go and .807 ms with SSE2, a 2.6% reduction. SSE2 won 26 of 36
+pairs in Two rooms and 21 of 36 in Flashlight. Every end-of-sweep
+lighting comparison matched. The transfer is a small part of the update.
+
+Lab tests, vet, focused race, `purego` and `F64` checks passed. Android
+ARM64 package builds passed with default traversal and `gilab_neon`.
+The latter changes ray traversal. Both use Go for Guided transfer.
+The native Windows lab capture covered Guided in Replay, Two rooms
+and Flashlight, including the trust overlay.
+
+### Reproduction
+
+Use the Experiment 12 instructions from `src` with `temporal`,
+`confidence`, `localized` and `guided` for CSV exports and CPU profiles.
+Use `paired-confidence`, `paired-localized` and `paired-guided` for
+stage comparisons with Hold. In the matched tests Temporal supplies
+the work counts. The CSV export adds a `guided` flag.
+
+```powershell
+go test -count=1 ./integration_testing/gilab/...
+go test -count=3 -run '^TestGuidedTransfer$' -bench '^BenchmarkGuidedTransfer$' -benchtime=250ms -benchmem ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_MOTION = '1'
+    go test -count=1 -v -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+    go test -count=1 -v -tags gilab_local_go -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION
+}
+```
+
+### Decision
+
+Keep Guided as the stability candidate and Localized as the accuracy
+control. For the next experiment, test whether knowing which cached
+paths just changed visibility is more useful than asking two groups
+of patches to agree. At each receiver, separate rays that became
+blocked or unblocked from those whose light source simply moved.
+Refresh the affected contribution quickly and preserve the rest.
+Use fixed .5 and fixed 1 as cheap controls with the split vote removed.
+Score simultaneous lamp and shutter motion, stopping, and spill first.
+
+These CPU measurements do not establish frame rate or sustained power
+on a 2020 phone. A claim of superiority over Unity or Unreal still
+requires matched scenes, reference quality, frame times and device
+measurements on all three engines.
 
 ## Experiment 2 · Surface cache
 

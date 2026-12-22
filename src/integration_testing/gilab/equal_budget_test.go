@@ -9,8 +9,8 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Hold supplies the actual budget at each pose. Temporal, Confidence
-// and Localized must preserve fresh rays, replays, direct evaluations
+// Temporal supplies the actual budget at each pose. Confidence, Localized
+// and Guided must preserve fresh rays, replays, direct evaluations
 // and requests outside the warmed pool. Only reconstruction may change.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
@@ -144,7 +144,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		}
 	}
 
-	modes := [...]string{"hold", "temporal", "confidence", "localized"}
+	modes := [...]string{"temporal", "confidence", "localized", "guided"}
 	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int
@@ -172,12 +172,12 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 				checkPipelineState(t, caches[0], c)
 				if !slices.Equal(solutions[0].values, s.values) ||
 					!slices.Equal(caches[0].hold.tiles, c.hold.tiles) {
-					t.Fatalf("%s did not start with Hold's lighting and refresh state", mode)
+					t.Fatalf("%s did not start with Temporal's lighting and refresh state", mode)
 				}
 			}
 		}
 		// Time complete trajectories in rotating order. Round zero
-		// measures Hold first, providing the schedule for every repeat.
+		// measures Temporal first, providing the schedule for every repeat.
 		for k := range modes {
 			i := (round + k) % len(modes)
 			s, c := solutions[i], caches[i]
@@ -213,14 +213,14 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 					t.Fatalf("%s step %d unexpected reconstruction state", modes[i], j+1)
 				}
 				if c.schedule == nil && row.direct != base.direct {
-					t.Fatalf("%s step %d direct evaluations %d, Hold %d", modes[i], j+1, row.direct, base.direct)
+					t.Fatalf("%s step %d direct evaluations %d, Temporal %d", modes[i], j+1, row.direct, base.direct)
 				}
 				if c.schedule == nil && row.dropped != base.dropped {
-					t.Fatalf("%s step %d dropped requests %d, Hold %d", modes[i], j+1, row.dropped, base.dropped)
+					t.Fatalf("%s step %d dropped requests %d, Temporal %d", modes[i], j+1, row.dropped, base.dropped)
 				}
 				if row.fresh%c.rays != 0 || row.fresh+row.cached != c.gathered*c.rays ||
 					row.fresh != base.fresh || row.cached != base.cached {
-					t.Fatalf("%s step %d fresh/cached %d/%d, Hold %d/%d, expected total %d", modes[i], j+1, row.fresh, row.cached, base.fresh, base.cached, c.gathered*c.rays)
+					t.Fatalf("%s step %d fresh/cached %d/%d, Temporal %d/%d, expected total %d", modes[i], j+1, row.fresh, row.cached, base.fresh, base.cached, c.gathered*c.rays)
 				}
 				if round == 0 && i == 0 {
 					residency[j] = slices.Clone(c.lookup)

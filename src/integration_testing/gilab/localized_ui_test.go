@@ -25,12 +25,12 @@ func TestLocalizedControls(t *testing.T) {
 	if !l.study.localized || l.study.c.localized == nil || l.study.confidence || l.study.hold || l.study.temporal {
 		t.Fatal("Measure did not preserve Localized as an exclusive policy")
 	}
-	click(931, 30)
+	click(900, 30)
 	if !l.study.previousConfig.localized || !l.study.c.confidenceEnabled() || l.study.localized {
 		t.Fatal("Localized must toggle back to Confidence")
 	}
-	click(931, 30)
-	click(762, 30) // Temporal
+	click(900, 30)
+	click(736, 30) // Temporal
 	if !l.study.previousConfig.localized || !l.study.temporal || l.study.c.localized != nil {
 		t.Fatal("Temporal did not replace Localized")
 	}

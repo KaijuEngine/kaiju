@@ -66,7 +66,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates. During Sweep, choose 14 Confidence to see trust in each correction or 15 Localized to see changes in local light.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates. In Sweep, compare 14 Confidence for individual rays, 15 Localized for light changes or 16 Guided for regional trust.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -114,6 +114,20 @@ func (a *surfaceCache) selective() bool {
 
 func (a *surfaceCache) confidenceEnabled() bool {
 	return a.localized == nil && a.temporal != nil && a.temporal.confidence != nil
+}
+
+func (a *surfaceCache) guidedEnabled() bool {
+	return a.localized != nil && a.localized.guided != nil
+}
+
+// Tile IDs are stable surface addresses. Only the region map is indexed
+// by ID. The solver shares one confidence value across an entire region.
+func (a *surfaceCache) regionalTrust(id int) (scalar, bool) {
+	r := a.localized
+	if !a.guidedEnabled() || !a.temporal.active || !r.ready || id < 0 || id >= len(r.region) {
+		return 0, false
+	}
+	return r.guided.trust[r.region[id]], true
 }
 
 func (c canvas) cacheHint() {
@@ -168,7 +182,9 @@ func (c canvas) cacheHint() {
 			}
 		}
 	}
-	if a.localized != nil {
+	if a.guidedEnabled() {
+		hint = "Choose Shutter and Rate to see where the solver trusts its regional predictions."
+	} else if a.localized != nil {
 		hint = "Choose Shutter and Rate to see how nearby surfaces react as the light is blocked."
 	} else if a.confidenceEnabled() {
 		hint = "Choose Sweep and Rate to see confidence in the first bounce correction. Try Shutter for moving shadows."
@@ -209,6 +225,7 @@ func (c canvas) cacheHint() {
 const speedHelp = "Use Hold's rays and shorten history when the lamp moves quickly. Try Sweep in the live lab. Turn off to return to Hold."
 const temporalHelp = "Predict indirect lighting during motion using Hold's rays. Try Flashlight and Sweep in the live lab. Turn off to compare with Speed."
 const confidenceHelp = "Weight the first bounce prediction by confidence. Try Sweep, Shutter and Rate in the live lab. Turn off to compare with Temporal."
+const guidedHelp = "Weight regional light changes by agreement. Choose Shutter and Rate to see regional trust. Turn off to compare with Localized."
 const localizedHelp = "Predict bounce light from local changes. Try Shutter and Rate in the live lab. Turn off to compare with Confidence."
 
 func (c canvas) cacheInspector() {
@@ -218,6 +235,15 @@ func (c canvas) cacheInspector() {
 		name = "Resume"
 	}
 	c.label(960, 515, 17, text, "Surface cache")
+	c.button(1130, 496, 105, "16 Guided", guidedHelp, a.guidedEnabled(), func() {
+		a.schedule, a.events = nil, nil
+		if a.guidedEnabled() {
+			a.enableLocalized(l.solution)
+		} else {
+			a.enableGuided(l.solution)
+		}
+		l.resetHistory()
+	})
 	c.button(960, 527, 134, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
 	c.button(1101, 527, 134, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
 	age := a.age(l.picked)
@@ -253,7 +279,14 @@ func (c canvas) cacheInspector() {
 		}
 		if a.localized != nil && a.temporal.active && l.overlay == refreshOverlay {
 			if i := a.lookup[l.picked] - 1; i >= 0 && i < a.gathered && n > 0 {
-				state = fmt.Sprintf("Local change %+.1f%%    /    %d fresh rays", 100*a.localized.drift[i], n-cached)
+				if a.guidedEnabled() {
+					state = "No regional prediction"
+					if trust, ok := a.regionalTrust(l.picked); ok {
+						state = fmt.Sprintf("Regional trust %.1f%%    /    %d fresh rays", 100*trust, n-cached)
+					}
+				} else {
+					state = fmt.Sprintf("Local change %+.1f%%    /    %d fresh rays", 100*a.localized.drift[i], n-cached)
+				}
 			}
 		}
 	}
@@ -311,9 +344,9 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(1130, 664, 105, "15 Localized", localizedHelp, a.localized != nil, func() {
+	c.button(1130, 664, 105, "15 Localized", localizedHelp, a.localized != nil && !a.guidedEnabled(), func() {
 		a.schedule, a.events = nil, nil
-		if a.localized != nil {
+		if a.localized != nil && !a.guidedEnabled() {
 			a.enableConfidence(l.solution)
 		} else {
 			a.enableLocalized(l.solution)
@@ -440,7 +473,9 @@ func (c canvas) cacheStatus() {
 		name := "Hold"
 		if a.temporal != nil {
 			name = "Temporal"
-			if a.localized != nil {
+			if a.guidedEnabled() {
+				name = "Guided"
+			} else if a.localized != nil {
 				name = "Localized"
 			} else if a.confidenceEnabled() {
 				name = "Confidence"

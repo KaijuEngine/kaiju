@@ -21,11 +21,11 @@ func TestRankedControls(t *testing.T) {
 	if !l.study.ranked || l.study.events || l.study.hold || !l.study.c.schedule.ranked {
 		t.Fatal("Measure must inherit ranked scheduling")
 	}
-	click(570, 30)
+	click(550, 30)
 	if !l.study.uniform || l.study.ranked || !l.study.previousConfig.ranked || l.study.c.events != nil {
 		t.Fatal("Uniform selection")
 	}
-	click(646, 30)
+	click(615, 30)
 	if !l.study.ranked || !l.study.previousConfig.uniform {
 		t.Fatal("Ranked comparison")
 	}

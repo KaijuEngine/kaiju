@@ -30,17 +30,17 @@ func TestTemporalControls(t *testing.T) {
 	check(l.cache, true, false)
 	click(840, 680)
 	check(l.study.c, true, false)
-	click(715, 30)
+	click(672, 30)
 	check(l.study.c, false, true)
 	if !l.study.speed || l.study.hold || l.study.temporal || !l.study.previousConfig.temporal {
 		t.Fatal("missing Temporal comparison")
 	}
-	click(791, 30)
+	click(736, 30)
 	check(l.study.c, true, false)
 	if !l.study.temporal || l.study.speed || !l.study.previousConfig.speed {
 		t.Fatal("missing Speed comparison")
 	}
-	click(646, 30)
+	click(615, 30)
 	if l.study.temporal || l.study.c.temporal != nil || !l.study.ranked || !l.study.c.schedule.ranked {
 		t.Fatal("switching to Ranked retained temporal prediction")
 	}
@@ -74,7 +74,7 @@ func TestTemporalControls(t *testing.T) {
 	check(l.cache, false, true)
 	click(840, 680)
 	check(l.study.c, false, true)
-	click(715, 30)
+	click(672, 30)
 	check(l.study.c, false, false)
 	click(70, 30)
 	click(130, 680)
@@ -87,7 +87,7 @@ func TestTemporalControls(t *testing.T) {
 }
 
 func TestTemporalExport(t *testing.T) {
-	for _, options := range []MeasureOptions{{Speed: true}, {Temporal: true}, {Confidence: true}, {Localized: true}} {
+	for _, options := range []MeasureOptions{{Speed: true}, {Temporal: true}, {Confidence: true}, {Localized: true}, {Guided: true}} {
 		var buf bytes.Buffer
 		if err := MeasureWithOptions(&buf, "replay", options); err != nil {
 			t.Fatal(err)
@@ -98,8 +98,8 @@ func TestTemporalExport(t *testing.T) {
 		}
 		for key, expected := range map[string]bool{
 			"speed": options.Speed, "temporal": options.Temporal, "confidence": options.Confidence,
-			"localized": options.Localized,
-			"hold":      false, "ranked": false, "uniform": false, "events": false,
+			"localized": options.Localized, "guided": options.Guided,
+			"hold": false, "ranked": false, "uniform": false, "events": false,
 			"predictive": true, "selective_direct": true,
 		} {
 			col := slices.Index(rows[0], key)
