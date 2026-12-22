@@ -83,9 +83,15 @@ func (p *motionPreview) queueOutput(b *batch, op string, a Args) (Args, error) {
 	var write func(*os.Root) (Args, error)
 	var path string
 	if op == "motion.save" {
-		var opts struct{ Name, Revision string }
+		var opts struct{ Name, Path, Revision string }
 		if err := materialDecode(a, &opts); err != nil {
 			return nil, err
+		}
+		if opts.Path != "" {
+			if opts.Name != "" {
+				return nil, errors.New("choose name or path for motion.save")
+			}
+			return p.queueContent(b, opts.Path, opts.Revision)
 		}
 		file, err := authoring.MotionFile(opts.Name)
 		if err != nil {

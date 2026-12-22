@@ -160,14 +160,14 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 			data, err = readSVGSource(os.Open, path)
 		}
 		meta, err = inspectSVG(data, err)
-	case Animation:
+	case Animation, Motion:
 		if local {
 			data, err = root.ReadFile(rel)
 		} else {
 			data, err = os.ReadFile(path)
 		}
 		if err == nil {
-			err = validateAnimation(data)
+			err = validateImport(filepath.ToSlash(path), data)
 		}
 	default:
 		if !local {
@@ -374,6 +374,17 @@ func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
 	}
 	if !root.FileExists(cc.Path) {
 		return ImportResult{}, ReimportSourceMissingError{id}
+	}
+	if _, ok := cat.(Motion); ok {
+		data, err := root.ReadFile(cc.Path)
+		if err == nil {
+			err = validateMotion(data)
+		}
+		if err != nil {
+			cc.conversionErr = err
+			c.IndexCachedContent(cc)
+			return ImportResult{}, err
+		}
 	}
 	if _, ok := cat.(SVG); ok {
 		cc.Missing = false

@@ -104,7 +104,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs")
+	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
 	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
 		register(m)
 	}

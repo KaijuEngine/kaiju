@@ -177,8 +177,9 @@ func (p *ContentPreviewer) LoadPreviewImage(id string) (*rendering.Texture, erro
 	host := p.ed.Host()
 	const filter = textures.TextureFilterLinear
 	// An old GPU texture can still be owned by submitted UI frames after a
-	// Stage is cleared. Keep it for later in-place updates, but hide it now.
-	if cc, err := p.ed.Cache().Read(id); err == nil && cc.Config.Type == (content_database.Stage{}).TypeName() && !p.previewExists(id) {
+	// Stage is cleared or a Motion dependency is missing. Hide it until the
+	// next successful in-place update.
+	if cc, err := p.ed.Cache().Read(id); err == nil && (cc.Config.Type == "Stage" || cc.Config.Type == "Motion") && !p.previewExists(id) {
 		return nil, os.ErrNotExist
 	}
 	if tex, ok := host.TextureCache().Find(previewTextureKey(id), filter); ok {

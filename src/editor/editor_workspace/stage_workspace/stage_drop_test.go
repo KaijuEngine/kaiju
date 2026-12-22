@@ -6,15 +6,117 @@ import (
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine_entity_data/content_id"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
+
+type motionDropEditor struct {
+	*propertyEditor
+	project project.Project
+}
+
+func (e *motionDropEditor) Project() *project.Project      { return &e.project }
+func (e *motionDropEditor) Cache() *content_database.Cache { return e.project.CacheDatabase() }
+
+func TestMotionStageDrop(t *testing.T) {
+	w, base := newHierarchyWorkspace(t)
+	ed := &motionDropEditor{propertyEditor: base}
+	ed.project.LoadBuiltInBindings()
+	w.ed = ed
+	cc := content_database.CachedContent{
+		Path:   "Content/Banner.kmotion",
+		Config: content_database.ContentConfig{ID: "banner", Type: "Motion", Name: "Banner"},
+	}
+	ed.Cache().IndexCachedContent(cc)
+	w.UiMan.Init(w.Host)
+	var err error
+	w.detailsDoc, err = markup.DocumentFromHTMLAssetWithCSS(&w.UiMan, "editor/ui/workspace/stage_workspace_details.go.html",
+		":root { --ed-menu-bar-height: 0px; --ed-status-bar-height: 0px; }", nil, w.detailsUI.setupFuncs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.detailsUI.setup(w)
+	w.detailsUI.open()
+	camera := w.stageView.Camera()
+	camera.SetViewportBounds(0, 0, 1280, 720)
+	camera.SetModeForRenderView(editor_controls.EditorCameraMode2d, w.Host)
+	mouse := hid.NewMouse()
+	mouse.SetPosition(640, 360, 1280, 720)
+	w.spawnContentAtMouse(&cc, &mouse)
+	man := w.stageView.Manager()
+	if len(man.List()) != 1 {
+		t.Fatal("missing Motion entity")
+	}
+	entries := man.List()[0].DataBindingsByKey(motion.BindingKey())
+	if len(entries) != 1 {
+		t.Fatal("missing Motion component")
+	}
+	config := entries[0].BoundData.(*motion.MotionEntityData)
+	if config.Id != content_id.Motion("banner") || config.Speed != 1 || !config.Autoplay {
+		t.Fatal(config)
+	}
+	rows := w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	id := rows[0].Children[8].Children[0]
+	if id.Attribute("data-type") != "Motion" || id.InnerLabel().Text() != "Banner" {
+		t.Fatal("asset picker did not resolve Motion ID")
+	}
+	ed.Cache().IndexCachedContent(content_database.CachedContent{
+		Path:   "Content/Alert.kmotion",
+		Config: content_database.ContentConfig{ID: "alert", Type: "Motion", Name: "Alert"},
+	})
+	windowing.SetDragData(StageDragContent{id: "alert"})
+	w.detailsUI.contentIdDrop(id)
+	if config.Id != "alert" {
+		t.Fatal("asset drop did not update the component")
+	}
+	ed.History().Undo()
+	if config.Id != "banner" || id.InnerLabel().Text() != "Banner" {
+		t.Fatal("asset undo did not restore the original binding")
+	}
+	input := rows[2].Children[1].Children[0].UI
+	input.ToInput().SetTextWithoutEvent("2")
+	input.ExecuteEvent(ui.EventTypeChange)
+	if config.Speed != 2 {
+		t.Fatal("inspector did not apply speed")
+	}
+	h := engine.NewHost("play", nil, assets.NewMockDB(map[string][]byte{"banner": []byte(`{"version":1,"width":320,"height":180,"duration":2,"shapes":[]}`)}))
+	e := h.NewEntity()
+	config.Init(e, h)
+	h.AdvanceSimulation(.25)
+	if p := motion.PlayerFor(e); p == nil || p.Time() != .5 {
+		t.Fatal("playback did not respect inspector speed", p)
+	}
+	h.DestroyEntity(e)
+	h.AdvanceSimulation(0)
+	ed.History().Undo()
+	if config.Speed != 1 {
+		t.Fatal("undo did not restore speed")
+	}
+	restored := h.NewEntity()
+	config.Init(restored, h)
+	h.AdvanceSimulation(.25)
+	if p := motion.PlayerFor(restored); p == nil || p.Time() != .25 {
+		t.Fatal("undo did not restore playback timing", p)
+	}
+	h.DestroyEntity(restored)
+	h.AdvanceSimulation(0)
+	ed.History().Undo()
+	if len(man.List()) != 0 {
+		t.Fatal("undo did not remove dropped Motion")
+	}
+}
 
 func TestSVGStageDrop(t *testing.T) {
 	const id = "heart-id"

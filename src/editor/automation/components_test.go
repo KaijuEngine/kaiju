@@ -143,6 +143,10 @@ func init(){ panic("headless inspection ran project code") }`
 		assert(kaiju.stage.components{query=cameras[1].schema.id}[1].name == "camera")
 		local api = kaiju.components
 		local match = api.list{query="motion."}
+		assert(#match == 2)
+		local ids = {[match[1].id]=true,[match[2].id]=true}
+		assert(ids["engine_entity_data_motion.MotionEntityData"] and ids["motion.Spinner"])
+		match = api.list{query="motion.*"}
 		assert(#match == 1 and match[1].id == "motion.Spinner")
 		assert(api.describe{id=match[1].id}.fields[1].type == "entity")
 		assert(#api.list{query="CameraEntityData"} == 1)

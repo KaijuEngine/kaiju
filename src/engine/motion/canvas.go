@@ -44,6 +44,14 @@ func (c *Canvas) Reset() {
 	c.current = &c.root
 }
 
+// Hide removes the last drawing from the UI pass. Draw or DrawAt shows it
+// again, reusing the canvas and its GPU buffers. Call on the host thread.
+func (c *Canvas) Hide() {
+	for i := range c.gpu.batches {
+		c.gpu.batches[i].instance.Deactivate()
+	}
+}
+
 // Close removes the canvas from the UI pass and releases its dynamic meshes.
 func (c *Canvas) Close() {
 	c.gpu.close()

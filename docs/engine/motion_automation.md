@@ -5,6 +5,10 @@ Use [Motion](motion.md) from a headless project or an attached editor. Inspect
 `motion.export` to see the exact options. Each session has one private
 composition. The same Lua runs in `execute`, `kaiju eval` and `kaiju run`.
 
+For a game asset, use [Motion Content assets](motion.md#motion-content-assets)
+with `motion.open{path=...}`, `motion.patch` and `motion.save{path=...}`.
+The examples below use standalone names and leave Content untouched.
+
 ## Save and edit a composition
 
 Run this script with save permission. In a headless session that means

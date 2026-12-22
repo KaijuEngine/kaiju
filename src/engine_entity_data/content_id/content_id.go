@@ -17,6 +17,7 @@ type Html string
 type Kui string
 type Material string
 type Mesh string
+type Motion string
 type Music string
 type Effect string
 type RenderPass string
@@ -36,6 +37,7 @@ func init() {
 	pod.Register(Kui(""))
 	pod.Register(Material(""))
 	pod.Register(Mesh(""))
+	pod.Register(Motion(""))
 	pod.Register(Music(""))
 	pod.Register(Effect(""))
 	pod.Register(RenderPass(""))

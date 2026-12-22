@@ -2,7 +2,9 @@ package motiondoc
 
 import (
 	"encoding/json"
+	"encoding/json/jsontext"
 	"fmt"
+	"maps"
 	"strings"
 	"unicode/utf8"
 
@@ -26,6 +28,9 @@ func Decode(data []byte) (Document, error) {
 	}
 	if d == nil {
 		return nil, fmt.Errorf("expected motion document object")
+	}
+	if _, ok := d["version"]; ok && !jsontext.Value(data).IsValid() {
+		return nil, fmt.Errorf("versioned motion documents require unique JSON keys and valid Unicode")
 	}
 	return d, nil
 }
@@ -63,10 +68,12 @@ func (o *object) parameters() map[string]any {
 	return params
 }
 
-func (b *builder) animation(o *object) error {
+func (b *builder) animation(o *object, params map[string]any) error {
 	duration := o.seconds("duration")
 	b.canvas.Timing(duration, o.flag("loop"), o.flag("pingPong"))
-	params := o.parameters()
+	if params == nil {
+		params = o.parameters()
+	}
 	if o.has("tracks") {
 		keys, units := 0, 0
 		for i, raw := range o.list("tracks", maxTracks) {
@@ -98,7 +105,8 @@ func (b *builder) animation(o *object) error {
 		if o.has("seed") {
 			seed = o.integer("seed", 0, 1<<24)
 		}
-		b.procedure(o.str("script"), seed, params)
+		// Exposed metadata must not mutate procedural frames after compilation.
+		b.procedure(o.str("script"), seed, maps.Clone(params))
 	}
 	if err := o.finish(); err != nil {
 		return err

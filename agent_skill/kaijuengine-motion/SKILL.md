@@ -7,6 +7,16 @@ description: Create, preview and export Kaiju Motion screen graphics, animated c
 
 ## Choose the source
 
+For a game asset with `motion.content`, use a version 1 drawing with stable
+shape and track IDs. See [Signal](../../docs/examples/automation/motion-content.lua).
+Inspect the private draft before editing. Use `motion.open{path=...}` or
+`motion.open{id=...}` for a saved Content asset, `motion.patch` with the
+current `draftRevision` for atomic edits, then validate and capture.
+With permission, save last using `motion.save{path="Content/Intro.kmotion"}`
+for a new asset. To update, include its saved `revision`. Verify by reopening.
+Use `stage.create.motion` for screen playback. Prefer declarative tracks for
+editable graphics. Keep standalone outputs under `Motion/`.
+
 For an editable, portable composition keep the table passed to
 `kaiju.motion.draw` as the source. It maps to a Go `motiondoc.Document`.
 Use a persistent session to iterate. A one-shot CLI invocation needs the

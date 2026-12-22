@@ -203,6 +203,122 @@ func Retime(data []byte) (*motion.Canvas, []byte, error) {
 }
 ```
 
+## Motion Content assets
+
+A `.kmotion` file stores versioned JSON under `Content/`. Kaiju tracks its
+identity in the folder manifest. The same file supplies the Content thumbnail,
+Stage component and runtime canvas. To try it in a scratch project, run the
+[Signal example](../examples/automation/motion-content.lua) once with save
+permission. It creates `Content/Motion/Signal.kmotion`.
+
+```powershell
+kaiju run docs/examples/automation/motion-content.lua --project DIR --allow-save
+kaiju eval "local m=kaiju.motion; m.open{path='Content/Motion/Signal.kmotion'}; m.seek{time=1.5}" --project DIR --target motion --out signal.png
+kaiju validate --project DIR
+```
+
+In Content, **Open in editor** opens the JSON in your configured code editor.
+Drop the asset into Stage to attach a screen overlay. Select the entity to
+change its asset, Autoplay, Speed, StartTime (seconds) or Mode (`inherit`,
+`once`, `loop`, `pingpong`). Negative speed plays backwards from a later
+starting pose. Deactivating the entity hides the overlay and pauses its
+clock. The component owns playback and cleanup. From Go, use
+`engine_entity_data_motion.PlayerFor(entity)` to pause, play or seek it.
+
+For a separate canvas, pass the Content ID and optional instance overrides.
+Call the returned functions on the host thread, advancing once per update
+and closing on teardown.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/motion/motiondoc"
+)
+
+func Signal(h *engine.Host, id string) (func(float64) error, func(), error) {
+    clip, err := motiondoc.Load(h.AssetDatabase(), id, map[string]any{
+        "title": "LINK RESTORED", "strength": 87,
+    })
+    if err != nil {
+        return nil, nil, err
+    }
+    p := clip.Canvas.Player()
+    p.Play()
+    draw := func(dt float64) error {
+        p.Advance(dt)
+        return clip.Canvas.DrawAt(h, p.Time())
+    }
+    return draw, clip.Canvas.Close, nil
+}
+```
+
+### Version 1
+
+Use the drawing vocabulary below with `version: 1`. Assign each authored
+shape (including groups), track, moment and event a stable `id` unique in
+its category. An optional `name` is for display. The logical size is required.
+`fps` defaults to 60 and accepts 1–240. Use `clip.FrameTime(n)` to sample
+an exact frame. Playback remains continuous in seconds.
+
+- A parameter is a numeric shorthand or an object with `type` (`number`,
+  `text` or `color`) and `default`. Numbers can specify `min` and `max`.
+  Use `{"param":"accent"}` in compatible fields. Numeric `"$name"` track
+  bindings remain supported. Overrides are checked when the canvas is built.
+- A moment has an `id` and `time`. A track chooses one of `start`, `startAt`
+  or `endAt`. The latter two reference a moment and accept a signed `offset`.
+  A text track can specify `spread` instead of `stagger` to keep the delay
+  between first and last starts constant as text changes. An end anchor
+  includes the last unit's duration.
+- Events carry `id` and either `time` or `at` (moment ID) with optional
+  `offset`. Read the resolved schedule in `clip.Events` and named times in
+  `clip.Moments`. Event dispatch belongs to the caller. Sampling is silent.
+- An instance such as `{"type":"instance","id":"left","asset":"card-id","x":50,"overrides":{"strength":30}}`
+  places another composition in its own clipped logical rectangle. Children
+  inherit the parent's clock and use IDs such as `left/value` when sampled.
+  Only the root contributes playback settings, events and frame script.
+  Linked sources must be declarative. Cycles and invalid overrides fail
+  compilation. Images and instances use Content IDs. For images selected
+  solely by procedural code, mark the assets for explicit export.
+- Use `motiondoc.CompileAsset(data, db, overrides)` to compile bytes with a
+  database. Use `motiondoc.Upgrade(data)` to make a versioned copy of an
+  unversioned source. It keeps authored IDs and assigns missing ones in
+  deterministic order. The original document stays untouched.
+
+### Editing through MCP
+
+Check for the `motion.content` capability. Open by `path` or `id`. A
+`draftRevision` protects the session's source edits. A separate `revision`
+protects the saved bytes and Content identity. Save last with permission.
+If either revision changes, inspect or reopen and review the changes.
+
+```lua
+local m = kaiju.motion
+local d = m.open{path="Content/Motion/Signal.kmotion"}
+local edit = m.patch{revision=d.draftRevision, edits={
+    {op="shape.update", id="heading", values={y=235}},
+    {op="moment.update", id="impact", values={time=.9}}
+}}
+assert(m.validate{times={0,.5,.9,1.5}}.valid)
+return m.save{path=d.path,revision=d.revision}
+```
+
+One patch makes one undo step. Use `motion.undo` or `motion.redo` with
+`revision=m.inspect().draftRevision`. For shapes, tracks, moments and events
+use `add`, `update`, `remove` or `move` after the singular kind. Supply fields
+in `values`, clear optional fields with `unset`, and position additions and
+moves using `parent` (group ID) and `before` (sibling ID). Omit both for the
+end of the root list. Use `parameter.set` with a complete declaration,
+`parameter.remove`, or `document.update` for composition fields. The final
+transaction must resolve all references. `motion.set` edits defaults without
+replacing typed declarations.
+
+To migrate, open the standalone drawing with `motion.open{name="Intro"}`,
+save a new copy with `motion.save{path="Content/Intro.kmotion"}` and open
+that path for further edits. A fresh path without a revision also duplicates
+a Content asset. Exports and standalone saves by name stay in `Motion/`.
+
 ## Drawing vocabulary
 
 | Go | Lua shape type and fields | Local origin |

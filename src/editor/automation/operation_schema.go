@@ -52,7 +52,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{field("jobId", "string"), field("path", "string"), field("state", "string"), field("completed", "integer"), field("frames", "integer"), opt("error", "string")}
 	case "motion.open":
 		d.Example = `return kaiju.motion.open{name="Intro"}`
-		d.ResultFields = []luaField{revision, field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
+		d.ResultFields = []luaField{revision, opt("id", "string"), opt("path", "string"), opt("draftRevision", "string"), field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
 	case "motion.save":
 		d.Example = `return kaiju.motion.save{name="Intro"}`
 		d.ResultFields = []luaField{field("path", "string")}
@@ -64,10 +64,17 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{field("valid", "boolean"), field("frames", "table[]"), field("tracks", "integer"), field("width", "integer"), field("height", "integer"), field("duration", "number")}
 	case "motion.draw":
 		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
-		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
-	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample":
+		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number"), opt("draftRevision", "string")}
+	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample", "motion.patch", "motion.undo", "motion.redo":
 		d.ResultFields = []luaField{field("time", "number"), field("duration", "number"), field("playing", "boolean"), field("speed", "number"), field("loop", "boolean"), field("pingPong", "boolean")}
+		if op.Name != "motion.sample" {
+			d.ResultFields = append(d.ResultFields, opt("id", "string"), opt("path", "string"), opt("revision", "string"), opt("draftRevision", "string"))
+		}
 		switch op.Name {
+		case "motion.patch":
+			d.Example = `local m=kaiju.motion; return m.patch{revision=m.inspect().draftRevision,edits={{op="shape.update",id="dot",values={x=200}}}}`
+		case "motion.undo", "motion.redo":
+			d.Example = "return kaiju." + op.Name + "{revision=kaiju.motion.inspect().draftRevision}"
 		case "motion.inspect":
 			d.Example = "return kaiju.motion.inspect()"
 			for i := range d.ResultFields {

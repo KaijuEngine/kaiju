@@ -10,6 +10,7 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/rendering"
 )
 
@@ -124,6 +125,12 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.asset(loc, id, f.ContentType)
 		} else if id != "" && !ids[id] && key != "reference" {
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+		}
+	}
+	if config, ok := instance.Interface().(motion.MotionEntityData); ok {
+		if err := config.Validate(); err != nil {
+			loc.Field = ""
+			v.issue(loc, "motion.binding", "%v", err)
 		}
 	}
 	if key == "sprite" {

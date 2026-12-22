@@ -25,6 +25,7 @@ import (
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	response "kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
 	physics "kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	animation "kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
@@ -42,6 +43,7 @@ var componentTypes = map[string]engine.EntityData{
 	"light":            light.LightEntityData{},
 	"materialResponse": response.MaterialResponse{},
 	"effect":           effect.EffectEntityData{},
+	"motion":           motion.MotionEntityData{},
 	"rigidbody":        physics.Box3DBodyEntityData{},
 	"sound":            audio.PlaySoundEntityData{},
 	"music":            audio.PlayMusicEntityData{},

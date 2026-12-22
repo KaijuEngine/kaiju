@@ -69,6 +69,9 @@ func stageHelp(query string) []Args {
 			spec["notes"] = "Use an imported Music asset. An empty Trigger starts playback on load. Search help for assets.plan_import and assets.import for new clips."
 		case "effect":
 			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect."
+		case "motion":
+			example = "return s:create('motion',{name='Banner',fields={Id=kaiju.params().asset,Autoplay=true,Mode='inherit'}})"
+			spec["notes"] = "Choose an imported .kmotion asset. This component draws a screen overlay in Play. Mode accepts inherit, once, loop or pingpong. StartTime is in seconds. Speed may be negative for reverse playback."
 		}
 		if strings.EqualFold(query, kind) {
 			options := entityOptions()

@@ -368,7 +368,7 @@ func setEntryName(entry *document.Element, cc content_database.CachedContent) {
 	name := cc.Config.Name
 	if cc.Missing {
 		name = "Missing · " + name
-	} else if cc.Config.Type == (content_database.SVG{}).TypeName() && cc.ImportError() != nil {
+	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion") && cc.ImportError() != nil {
 		name = "Invalid · " + name
 	}
 	entry.Children[1].InnerLabel().SetText(name)
@@ -837,6 +837,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
 			cc.Config.Type == (content_database.SVG{}).TypeName() ||
+			cc.Config.Type == (content_database.Motion{}).TypeName() ||
 			cc.Config.Type == (content_database.Kui{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
@@ -1103,7 +1104,7 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		fallthrough
 	case content_database.RenderPass{}.TypeName(), content_database.ShaderPipeline{}.TypeName(),
 		content_database.Shader{}.TypeName(), content_database.Html{}.TypeName(), content_database.Css{}.TypeName(),
-		content_database.Kui{}.TypeName():
+		content_database.Kui{}.TypeName(), content_database.Motion{}.TypeName():
 		ed = w.editor.Settings().CodeEditor
 	case content_database.Mesh{}.TypeName():
 		ed = w.editor.Settings().MeshEditor
