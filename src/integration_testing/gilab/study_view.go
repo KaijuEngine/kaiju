@@ -37,11 +37,12 @@ func (l *Lab) StudyLampMoved() bool {
 func (l *Lab) openStudy() {
 	speed := l.cache.hold != nil && l.cache.hold.speedResponse
 	confidence := l.cache.confidenceEnabled()
+	visibility := l.cache.visibilityEnabled()
 	guided := l.cache.guidedEnabled()
-	localized := l.cache.localized != nil && !guided
-	temporal := l.cache.temporal != nil && !confidence && !localized && !guided
+	localized := l.cache.localized != nil && l.cache.localized.guided == nil
+	temporal := l.cache.temporal != nil && !confidence && l.cache.localized == nil
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided,
+		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
@@ -92,16 +93,12 @@ func (c canvas) drawStudy() {
 	if m.kind == response || m.kind == replay {
 		c.label(407, 36, 14, mint, m.event(r.phase))
 	}
-	rayLabel := fmt.Sprintf("%d rays", m.rays)
-	if m.adaptive {
-		rayLabel = fmt.Sprintf("Max %d", m.rays)
-	}
 	// Switching solvers clears all mutually exclusive policies. Retain the
 	// scene, ray limit and lower-level features for the next comparison.
 	base := m.studyConfig
 	base.pipeline, base.hold, base.events = false, false, false
 	base.uniform, base.ranked, base.speed = false, false, false
-	base.temporal, base.confidence, base.localized, base.guided = false, false, false, false
+	base.temporal, base.confidence, base.localized, base.guided, base.visibility = false, false, false, false, false
 	c.button(519, 16, 62, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
@@ -137,12 +134,9 @@ func (c canvas) drawStudy() {
 		o.guided, o.localized = !m.guided, m.guided
 		start(o)
 	})
-	c.button(1002, 16, 61, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
-		o := m.studyConfig
-		o.rays *= 2
-		if o.rays > maxGather {
-			o.rays = 1
-		}
+	c.button(1002, 16, 61, "Visibility", visibilityHelp, m.visibility, func() {
+		o := base
+		o.visibility, o.guided = !m.visibility, m.visibility
 		start(o)
 	})
 	pause := "Pause"
@@ -221,6 +215,18 @@ func (c canvas) drawStudy() {
 	})
 	c.studyImage(m)
 	c.studyInspector(m, r)
+	rayLabel := fmt.Sprintf("%d rays", m.rays)
+	if m.adaptive {
+		rayLabel = fmt.Sprintf("Max %d", m.rays)
+	}
+	c.button(1170, 114, 68, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
+		o := m.studyConfig
+		o.rays *= 2
+		if o.rays > maxGather {
+			o.rays = 1
+		}
+		start(o)
+	})
 	c.studyPlot(m, r)
 }
 
@@ -329,7 +335,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.guided {
+		if m.visibility {
+			hint = "Choose Shutter and Rate in the live lab to see newly blocked and reopened bounce paths."
+		} else if m.guided {
 			hint = "Use Shutter and Rate in the live lab to inspect regional trust. These studies measure fixed poses."
 		} else if m.localized {
 			hint = "The studies use fixed poses. Choose Shutter and Rate in the live lab to see local predictions during motion."
@@ -390,6 +398,14 @@ func (c canvas) studyImage(m *study) {
 }
 
 func (c canvas) rateLegend(a *surfaceCache, sampled int) {
+	if a.visibilityEnabled() && a.temporal.active {
+		c.label(24, 584, 14, coral, "Newly blocked")
+		c.label(144, 584, 14, sky, "No net change")
+		c.label(269, 584, 14, mint, "Reopened")
+		c.label(361, 584, 14, muted, "Dim = no pair")
+		c.label(502, 584, 14, text, "Net change in visibility along replayed bounce rays")
+		return
+	}
 	if a.guidedEnabled() && a.temporal.active {
 		c.label(24, 584, 14, coral, "Low trust")
 		c.label(110, 584, 14, sky, "Medium")
@@ -460,6 +476,14 @@ func (a *surfaceCache) rateColor(id int) color.RGBA {
 	if tr := a.temporal; tr != nil && tr.active {
 		if i < 0 || i >= a.gathered || a.batchSize(i) == 0 {
 			return raised
+		}
+		if a.visibilityEnabled() {
+			d, ok := a.visibilityChange(id)
+			if !ok {
+				return raised
+			}
+			// Emphasize a single changed direction even at large ray budgets.
+			return ramp(coral, sky, mint, .5+.5*d/(.1+matrix.Abs(d)))
 		}
 		if a.guidedEnabled() {
 			if trust, ok := a.regionalTrust(id); ok {
@@ -594,8 +618,8 @@ func (m *study) tileRays() int {
 func (c canvas) studyInspector(m *study, r measurement) {
 	const x = 960
 	c.rect(942, 112, 314, 592, panel)
-	c.label(x, 137, 17, text, "Cache activity")
-	c.label(1114, 137, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
+	c.label(x, 135, 17, text, "Cache")
+	c.label(1032, 135, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
 	stat := func(y int, title, val, tip string) {
 		c.label(x, y, 14, muted, title)
 		c.label(1114, y, 14, text, val)
@@ -800,6 +824,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.visibility:
+		name = "Visibility"
 	case o.guided:
 		name = "Guided"
 	case o.localized:

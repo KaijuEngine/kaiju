@@ -226,7 +226,8 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"events-jump", 1105, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 550, 30}, {"settle", 0, 0},
 				{"uniform-profile", 615, 30}, {"settle", 0, 0}, {"ranked-profile", 673, 30},
 				{"settle", 0, 0}, {"speed-profile", 736, 30}, {"settle", 0, 0}, {"temporal-profile", 817, 30},
-				{"settle", 0, 0}, {"confidence-profile", 900, 30}, {"settle", 0, 0}, {"localized-profile", 970, 30}, {"settle", 0, 0}, {"guided-profile", 60, 30},
+				{"settle", 0, 0}, {"confidence-profile", 900, 30}, {"settle", 0, 0}, {"localized-profile", 970, 30},
+				{"settle", 0, 0}, {"guided-profile", 1032, 30}, {"settle", 0, 0}, {"visibility-profile", 60, 30},
 				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
 				{"predictive-live", 396, 620}, {"predictive-sweep", 305, 680}, {"selective-sweep", 245, 680},
 				{"direct-sweep", 170, 680}, {"pipeline-sweep", 130, 680}, {"hold-sweep", 65, 680},
@@ -235,9 +236,11 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"confidence-rate", 502, 30}, {"confidence-flashlight", 337, 620},
 				{"confidence-shutter-rate", 807, 80}, {"confidence-sweep", 1181, 680},
 				{"localized-sweep", 807, 80}, {"localized-shutter-rate", 266, 30},
-				{"localized-rooms", 337, 620}, {"localized-rooms-rate", 807, 80}, {"localized-rooms-sweep", 1181, 509},
+				{"localized-rooms", 337, 620}, {"localized-rooms-rate", 807, 80}, {"localized-rooms-sweep", 1078, 509},
 				{"guided-rooms-sweep", 807, 80}, {"guided-rooms-rate", 502, 30},
-				{"guided-flashlight", 337, 620}, {"guided-shutter-rate", 807, 80}, {"guided-sweep", 0, 0},
+				{"guided-flashlight", 337, 620}, {"guided-shutter-rate", 807, 80}, {"guided-sweep", 1181, 509},
+				{"visibility-sweep", 807, 80}, {"visibility-shutter-rate", 266, 30},
+				{"visibility-rooms", 337, 620}, {"visibility-rooms-rate", 807, 80}, {"visibility-rooms-sweep", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -293,7 +296,8 @@ func giLaboratory(host *engine.Host, surface bool) {
 			host.RunAfterFrames(1, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 			switch route[i+1].name {
 			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep", "confidence-rate", "confidence-shutter-rate",
-				"localized-sweep", "localized-rooms-rate", "guided-rooms-sweep", "guided-shutter-rate":
+				"localized-sweep", "localized-rooms-rate", "guided-rooms-sweep", "guided-shutter-rate",
+				"visibility-sweep", "visibility-rooms-rate":
 				// Let the event graph subscribe to a full window of paths.
 				host.RunAfterFrames(48, func() { capture(i + 1) })
 				return

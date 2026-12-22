@@ -50,7 +50,12 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 		}
 		blocks[k] = b
 		if l := c.localized; l != nil && l.guided != nil && c.temporal.active && len(l.regions) > 0 {
-			l.guided.observe(c.slots, l.region, k*64, min(count, k*64+64))
+			start, end := k*64, min(count, k*64+64)
+			if v := l.guided.visibility; v != nil {
+				v.observe(c, l.region, start, end)
+			} else {
+				l.guided.observe(c.slots, l.region, start, end)
+			}
 		}
 		if tr := c.temporal; movingBlocker && c.localized == nil && tr != nil && tr.active && tr.confidence != nil {
 			tr.observeBlock(c.slots[k*64:min(count, k*64+64)], k)
@@ -220,6 +225,11 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 	var evidence confidenceEvidence
 	paired := c.temporal != nil && c.temporal.active
 	weighted := paired && c.temporal.confidence != nil
+	var edge *visibilitySample
+	if paired && c.visibilityEnabled() && len(c.localized.regions) > 0 {
+		edge = &c.localized.guided.visibility.samples[i]
+		edge.late, edge.net = 0, 0
+	}
 	for j := range hits {
 		hits[j] = -1
 		id := int(t.links[(t.replay+uint32(j))%transportWindow]) - 1
@@ -234,6 +244,9 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 		}
 		if s.shutter.active || (paired && c.previousShutter.active) {
 			blocked, wasBlocked := c.blockedReplay(s, p.id, id, j, t.reused, paired)
+			if blocked != wasBlocked && edge != nil {
+				edge.cross(c, slot, blocked, rho, s.covered[id])
+			}
 			if wasBlocked {
 				prior = vec{}
 			}

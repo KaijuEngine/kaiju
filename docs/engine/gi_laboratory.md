@@ -27,6 +27,8 @@ Choose **15 Localized → Flashlight → Shutter → Rate** to see which
 parts of the room are predicted to brighten or darken together.
 Choose **16 Guided → Flashlight → Shutter → Rate** to see where
 two sets of surface samples agree on the lighting change.
+Choose **17 Visibility → Flashlight → Shutter → Rate** to see
+which cached paths the moving shutter blocks or reopens.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -135,6 +137,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -temporal | Set-Cont
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -confidence | Set-Content -Encoding ascii gi-confidence.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -localized | Set-Content -Encoding ascii gi-localized.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -guided | Set-Content -Encoding ascii gi-guided.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -visibility | Set-Content -Encoding ascii gi-visibility.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -2520,6 +2523,318 @@ These CPU measurements do not establish frame rate or sustained power
 on a 2020 phone. A claim of superiority over Unity or Unreal still
 requires matched scenes, reference quality, frame times and device
 measurements on all three engines.
+
+## Experiment 17 · Visibility-aware predictive light transport
+
+**Which paths did the shutter actually interrupt?** A lamp moving away
+from a wall and a screen sliding in front of it can both make the wall
+darker. If the screen also blocks a path from the wall to the floor,
+there are two changes to account for. The floor receives less light
+from the wall, and some directions can no longer see the wall at all.
+
+In **17 Visibility → Flashlight → Shutter → Rate**, mint means more
+replayed directions reopened than closed. Coral means more closed,
+blue means zero net change and dim tiles have no paired observation.
+Select a patch to inspect the signed fraction of its replay batch.
+The map counts changes between the receiving patch and its donors.
+It cannot show direct shadows from the lamp or distinguish equal
+numbers of openings and closings. Those changes can still affect
+lighting. Click **17 Visibility** again to compare with Guided.
+
+### Estimating the lost and restored light
+
+1. Use the same fresh samples, cached directions and direct-light
+   evaluations as Guided. Reconstruct each replayed segment to the
+   original hit face before mapping to the cached donor. Reuse the
+   old and current shutter tests. When both rectangles lie in the same
+   plane, one intersection point suffices for both. This optimization
+   applies to all four policies. Differing planes retain separate tests.
+2. Gather two observations per region. The first is the average old
+   and new direct light. The second measures first-bounce light on
+   exactly the same directions under both shutter poses. Subtract
+   the paired RGB change from current light to recover the old value.
+   Missing cached donors give no paired change. Only complete replay
+   batches contribute to this second estimate.
+3. Predict the first bounce using Experiment 15's learned links.
+   Mix in the measured first bounce with a weight that grows linearly
+   to 40% at 16 paired receivers. The remaining estimate covers paths
+   outside the replay batch. Apply the same linear transfer once more
+   to the blended pair. Blending before this pass lets both transfers
+   use the existing old/new SSE2 kernel.
+4. Account separately for the receiving segment at the second bounce.
+   For a reopened segment add the donor's previous first bounce times
+   receiver reflectance. For a newly blocked segment subtract it.
+   Divide by the replay batch size and average over paired receivers.
+   Covered and missing donors supply no such energy. Equal opening
+   and closing counts can still move energy between bright and dark
+   surfaces. Direct energy was already counted in step 2.
+5. Use the signed energy correction in the second-bounce fractional
+   change. Keep both fractional changes in [−1, 1]. The first bounce
+   follows the first estimate at 75% and the second at 25%. Later
+   bounces follow the second estimate. This reuses Guided's history
+   update with fixed coefficients. It replaces the split confidence
+   calculation. The direct field and ray scheduler stay unchanged.
+
+Visibility uses 24 bytes of float32 scratch per slot. Workers own
+disjoint ranges during gather. The reduction runs in slot order
+after the barrier. Cold tiles and stale scratch from fresh batches
+cannot contribute paired evidence. The same 128-region cap, training
+threshold and Temporal fallback as Guided apply.
+
+### Matched motion results
+
+All 14,336 primary updates matched on residency, fresh and cached
+rays, direct work and drops. One pass through 14 sequences of 32
+updates per policy used 734,012 fresh rays, 5,290,564 replays and
+1,567,385 direct evaluations. Three requests fell outside the warmed
+pool. The three earlier controls reproduced Experiment 16's counts
+and errors. Confidence provides the work baseline.
+
+| Policy | Mean RGB MAE | Worst frame MAE | Change MAE | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Confidence | .00411959 | .01165552 | .00236802 | .6641 | .784 |
+| Localized | .00360807 | .01103102 | .00230341 | .7169 | .861 |
+| Guided | .00362063 | .00861902 | .00172557 | .6780 | .825 |
+| Visibility | .00357667 | .00895406 | .00164548 | .6894 | .842 |
+
+Each pose used 4,096 reference paths per probe. Change MAE measures
+the error in the RGB change from the previous frame, excluding each
+sequence's first update. Timings cover the CPU cache on a Windows
+Ryzen 9 5950X and exclude camera preparation, rendering and tracing
+the reference. Eight rotating runs reuse the same lighting samples.
+Compare timings within a run.
+
+Visibility reduced mean error 1.2% and change error 4.6% versus Guided.
+It cost .0114 ms more per update (1.7%). History time including the
+regional solve rose from .1512 to .1616 ms. First updates averaged
+.909 ms for both. The worst frame was 3.9% worse with Visibility.
+It won six sequences on mean error and eight on change error.
+
+| Motion | Confidence MAE | Localized MAE | Guided MAE | Visibility MAE |
+|---|---:|---:|---:|---:|
+| Lamp alone, five paths | .00404807 | .00347210 | .00346973 | .00346317 |
+| Lamp and shutter moving | .00403245 | .00348202 | .00362984 | .00333408 |
+| Fixed lamp, crossing shutter | .00456431 | .00441399 | .00436594 | .00438674 |
+
+Most of the gain comes from simultaneous motion. In Two rooms, that
+case improved from .004343 to .003789 versus Guided. With only the
+lamp moving, Guided had lower change error on every Two rooms path.
+In Flashlight, Visibility improved change error on every path except
+the fixed-lamp crossing. Its mean error also increased on the fast
+reversal and crossing there.
+
+Two pilot sweeps explored 48 combinations of weights and gains on
+forward, reverse, moving lamp with shutter, and the sealed fixture.
+The eight other sequences in these scenes gave .003871 mean MAE
+versus Guided's .003868 and Localized's .003857. Change error fell
+to .001845 from .001925 for Guided. The small mean accuracy win on
+the full set did not carry over to this subset.
+
+### Sealed-room control
+
+All 1,024 measured updates matched. Each pass used 70,612 fresh rays,
+393,772 replays, 269,099 direct evaluations and no drops. Spill is the
+difference in the right room between shading the left panel and moving
+the screen harmlessly above the ceiling.
+
+| Policy | Left MAE | Left change | Right MAE | Right change | Mean spill | Cache ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Confidence | .012583 | .006074 | .013665 | .005758 | .002307 | .857 |
+| Localized | .011807 | .007683 | .013284 | .005682 | 0 | .850 |
+| Guided | .012270 | .006415 | .012438 | .003681 | 0 | .835 |
+| Visibility | .011184 | .006625 | .013115 | .003754 | 0 | .845 |
+
+Visibility maintained zero measured spill and improved left mean error
+8.9% versus Guided. Left change error rose 3.3% and right mean error
+rose 5.4%. The unshaded room has its own sampling noise. Zero spill
+only means that moving the left screen did not change the right result.
+
+### Do the changes work in other scenes?
+
+After fixing the solver, we repeated both shutter paths in four
+additional fixtures excluded from calibration. All 8,192 updates
+matched at the same work per pose. This comparison covers the
+existing analytic room family. Thin wall is a variation of Two rooms.
+The vertical screen slides across the front of each scene.
+These runs overlapped verification work, so only quality is compared.
+
+| Policy | Mean RGB MAE | Change MAE | Worst frame MAE |
+|---|---:|---:|---:|
+| Confidence | .00539548 | .00296246 | .01668645 |
+| Localized | .00408919 | .00287227 | .00716953 |
+| Guided | .00440778 | .00204398 | .00914056 |
+| Visibility | .00420494 | .00195723 | .00847647 |
+
+Visibility beat Guided on mean accuracy in seven of eight sequences.
+The exception was the fixed-lamp Sun shaft crossing. Against Localized,
+Visibility reduced change error by 31.9% but had 2.8% higher mean error.
+Localized had the lowest mean error on all four simultaneous sweeps.
+
+| Lamp and shutter moving | Localized MAE | Guided MAE | Visibility MAE |
+|---|---:|---:|---:|
+| Cornell box | .004769 | .006301 | .006047 |
+| Hidden emitter | .004614 | .005851 | .005752 |
+| Sun shaft | .002647 | .002924 | .002872 |
+| Thin wall | .004268 | .004896 | .004277 |
+
+The Cornell box and Hidden emitter results show where a smoother
+prediction can still give the wrong amount of light.
+
+### What caused the improvement?
+
+A separate run on the original sequences and sealed room held the
+filter and sampling schedule fixed. Static uses only the learned
+matrix for regional predictions. Edge adds the signed second-bounce
+correction alone. Paired uses only the observed first-bounce blend.
+Uncapped lets replay completely replace the first-bounce estimate at
+16 paired receivers. All variants keep the local RGB correction.
+
+| Variant | Mean MAE | Change MAE | Lamp and shutter MAE | Left MAE |
+|---|---:|---:|---:|---:|
+| Static | .00365840 | .00164838 | .00363634 | .011997 |
+| Edge | .00361492 | .00165124 | .00341159 | .011558 |
+| Paired | .00361406 | .00164063 | .00354011 | .011629 |
+| Uncapped | .00365769 | .00171902 | .00333791 | .011364 |
+| Visibility | .00357667 | .00164548 | .00333408 | .011184 |
+
+With the same filter, the edge correction alone cut simultaneous
+motion error 6.2%. Adding both signals reduced it 8.3%. Overall
+change error barely moved between Static and Visibility. Most of
+the stability gain over Guided therefore comes from the filter
+settings. Full replacement amplified errors elsewhere.
+
+### Did the lighting still lag?
+
+As in Experiment 16, score frames 4 through 29 against offsets from
+three frames earlier to three frames later. All 10,192 comparisons
+use stationary probes. A positive offset means the estimate better
+matched earlier reference lighting. Bias and noise can also affect
+this diagnostic.
+
+| Best reference offset in frames | Confidence | Localized | Guided | Visibility |
+|---|---:|---:|---:|---:|
+| All sequences | +1 | 0 | 0 | 0 |
+| Moving lamp alone | +2 | 0 | 0 | 0 |
+| Lamp and shutter moving | +1 | 0 | +1 | 0 |
+| Fixed lamp, crossing shutter | 0 | 0 | 0 | 0 |
+
+Visibility matched the current frame best in the combined lamp and
+shutter test (.003234 versus .003496 one frame earlier). In Two rooms
+alone the previous frame still won narrowly (.003615 versus .003644).
+Guided had a much larger gap there (.003604 versus .004191).
+
+### Regression and performance checks
+
+The standard suite measures convergence at six ray ceilings, Replay,
+Light switch and Scaling. It contains fixed poses and jumps. Use the
+motion tests above to judge continuous prediction.
+
+| Four-ray study | Confidence ms | Localized ms | Guided ms | Visibility ms | Visibility scalar traversal ms | Bounded MAE |
+|---|---:|---:|---:|---:|---:|---:|
+| Convergence | .470 | .477 | .501 | .449 | .598 | .005186 |
+| Replay | .744 | .634 | .657 | .648 | .938 | .008144 |
+| Light switch | .245 | .219 | .235 | .218 | .296 | .002959 |
+| Scaling | .951 | .981 | .943 | .972 | 1.506 | .004415 |
+
+- All 64,800 stage sums and sample totals passed. Packed and scalar
+  traversal agreed. Disabling brightness bounds moved Replay MAE
+  to .008152. The first lamp jump scored .010092. The t50/t90/t99
+  response took 1/1/1 updates at power loss and 1/5/10 on restoration.
+- Sequential timings vary with desktop load. Median Replay times
+  across ten additional rotating runs per solver were .615, .606,
+  .602 and .607 ms in table order. Visibility's peak solver storage
+  in Replay was 2,451,355 bytes, 58,148 more than Guided. It peaked
+  at 4,978,304 in Scaling where the largest grids used the fallback.
+
+- All four policies averaged .001582 settled MAE across the seven
+  stationary fixtures, with mean times from .246 to .247 ms. Their
+  independent holdout errors averaged .002153 after 32 updates and
+  .001794 after 96.
+- In the free-residency test, five forward sweeps gave Visibility
+  .003148 and .002704 in Two rooms and Flashlight. Without brightness
+  bounds these became .003223 and .002704. Reverse sweeps scored
+  .003808 and .002779 with bounds. After the forward motion stopped,
+  error averaged .003693 and .003240 versus Guided's .003695 and
+  .003113. The stop problem remains. Work can diverge after stopping.
+- Twelve paired moving-lamp sweeps per scene gave Visibility .726 and
+  .628 ms versus Hold's .663 and .574 at default concurrency. At one
+  Go processor Visibility took 2.340 and 1.682 ms versus 2.209 and
+  1.551. At four it took .831 and .772 ms versus .797 and .740.
+  The separate moving-lamp CPU profile attributed 45.5% of samples
+  to gather including callees, 1.9% to packing visibility observations
+  and 2.4% to regional projection.
+
+### Intersection cost and SIMD
+
+All modes share the new coplanar intersection test. Its speedup is
+excluded from the difference between Visibility and Guided. With a
+sliding shutter, one cached-segment classification fell from 40.33
+to 28.63 ns in Two rooms and 58.71 to 39.57 ns in Flashlight.
+The test includes paths rejected before direction reconstruction.
+Separate checks cover boundary contacts, replay ring wrap, differing
+axes and planes, and removal of the shutter.
+
+The float32 amd64 build reuses SSE2 for packed traversal and both
+regional passes. The shutter intersection itself is scalar. Median
+times for one old/new transfer over three 250 ms runs were as follows.
+Neither implementation allocated.
+
+| Regions | Go ns | SSE2 ns | Speedup |
+|---|---:|---:|---:|
+| 32 | 670 | 211 | 3.17× |
+| 64 | 2,939 | 791 | 3.72× |
+| 128 | 10,845 | 3,062 | 3.54× |
+
+Two alternating full-cache tests isolated the costs. Each used 72
+paired sweeps with matching end-of-sweep lighting. The lamp-only
+test averaged .8994 ms in Go and .8975 ms with SSE2 for regional
+transfer. SSE2 won 42 pairs. The 0.2% difference is small enough
+to treat the full-update cost as a tie. With the lamp and shutter
+both moving, separate intersections took .9805 ms and the shared
+intersection took .9482 ms, a 3.3% reduction with 54 wins. These
+timings are separate from the primary benchmark.
+
+The portable Go transfer reproduced every non-timing measurement for
+all 14,336 primary updates and 1,024 sealed-room updates. Android ARM64
+package builds passed with default traversal and with `gilab_neon`.
+Both use Go for regional transfers.
+
+### Reproduction
+
+Run from `src`. The standard exports accept `-confidence`, `-localized`,
+`-guided` and `-visibility` individually. Use these policy names
+without the dash for transport profiles. Prefix each with `paired-`
+to compare against Hold in the stage harness. Run timings separately
+from other CPU work.
+
+```powershell
+go test -count=1 ./integration_testing/gilab/...
+go vet ./integration_testing/gilab/...
+go test -count=3 -run '^TestVisibilitySegment' -bench '^Benchmark(LocalizedTransfer|GuidedTransfer|VisibilitySegment)$' -benchtime=250ms -benchmem ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_MOTION = '1'
+    go test -count=1 -v -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+    go test -count=1 -v -tags gilab_local_go -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+    $env:KAIJU_GI_VISIBILITY_HOLDOUT = '1'
+    go test -count=1 -v -run '^TestVisibilitySceneHoldout$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION, Env:KAIJU_GI_VISIBILITY_HOLDOUT -ErrorAction SilentlyContinue
+}
+```
+
+### Decision
+
+Keep Visibility as the stability candidate and Localized as the
+accuracy control. Test selective correction next. Update the measured
+contribution of changed paths at each receiver while preserving
+history on unchanged directions. Use a regional fallback where too
+few paths were observed. Compare against an edge-only variant, and
+require improvements in the two additional rooms with the largest
+simultaneous-motion errors. Include the transition to rest.
+
+The shutter absorbs light and stays invisible to camera probes.
+Real moving meshes, multiple emitters, full frame cost on a 2020
+phone and matched Unity or Unreal runs remain untested.
 
 ## Experiment 2 · Surface cache
 

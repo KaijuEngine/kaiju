@@ -134,7 +134,7 @@ func TestStudyControls(t *testing.T) {
 	if l.study.series[0].mae != first {
 		t.Fatal("not reproducible")
 	}
-	click(1032, 30)
+	click(1204, 129)
 	if l.study.rays != 8 {
 		t.Fatal("ray selection")
 	}

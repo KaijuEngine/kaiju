@@ -28,10 +28,10 @@ type lightRegion struct {
 }
 
 func (c *surfaceCache) enableLocalized(s *solution) {
-	c.initLocalized(s, false)
+	c.initRegions(s, false, false)
 }
 
-func (c *surfaceCache) initLocalized(s *solution, guided bool) {
+func (c *surfaceCache) initRegions(s *solution, guided, visibility bool) {
 	c.enableTemporal(s)
 	start := time.Now()
 	a := &localizedCache{}
@@ -67,7 +67,12 @@ func (c *surfaceCache) initLocalized(s *solution, guided bool) {
 			break
 		}
 	}
-	if guided {
+	if visibility {
+		n := len(a.regions)
+		a.field = make([]fluxPair, n)
+		a.next = make([]fluxPair, n)
+		a.guided = newVisibilityCache(n, cap(c.slots))
+	} else if guided {
 		a.guided = newGuidedCache(len(a.regions), cap(c.slots))
 	} else {
 		c.temporal.confidence = make([]scalar, cap(c.slots))

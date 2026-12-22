@@ -3,6 +3,7 @@ package gilab
 // Split the resident direct samples before transport. A shared matrix
 // and disjoint sets of receivers give two estimates of the same change.
 type guidedCache struct {
+	visibility  *visibilityCache
 	samples     []guidedSample
 	field, next []splitFlux
 	trust       []scalar
@@ -22,7 +23,7 @@ type regionFilter struct {
 	weight                                  scalar
 }
 
-func (c *surfaceCache) enableGuided(s *solution) { c.initLocalized(s, true) }
+func (c *surfaceCache) enableGuided(s *solution) { c.initRegions(s, true, false) }
 
 func newGuidedCache(n, capacity int) *guidedCache {
 	g := &guidedCache{}
@@ -37,7 +38,11 @@ func newGuidedCache(n, capacity int) *guidedCache {
 }
 
 func (g *guidedCache) bytes() int {
-	return storage(g.samples) + storage(g.field) + storage(g.next) + storage(g.trust) + storage(g.filters)
+	n := storage(g.samples) + storage(g.field) + storage(g.next) + storage(g.trust) + storage(g.filters)
+	if v := g.visibility; v != nil {
+		n += storage(v.samples) + storage(v.regions)
+	}
+	return n
 }
 
 // Each gather worker packs just the data needed after the barrier.
@@ -58,6 +63,10 @@ func (g *guidedCache) observe(slots []surfacePatch, regions []uint8, start, end 
 }
 
 func (g *guidedCache) project(l *localizedCache, tr *temporalCache, count int) {
+	if v := g.visibility; v != nil {
+		v.project(l, tr, count)
+		return
+	}
 	clear(g.field)
 	for i := range l.regions {
 		l.regions[i].samples = 0
@@ -114,7 +123,11 @@ func (g *guidedCache) configure(i int, f splitFlux, tr *temporalCache) {
 	direct := min(1, x/(prev+.5*max(0, x)+.001))
 	first := drift + .65*(direct-drift)
 	local := .12 + .43*response
-	g.filters[i] = regionFilter{
+	g.filters[i] = makeRegionFilter(alpha, mix, local, first, higher, post, drift)
+}
+
+func makeRegionFilter(alpha, mix, local, first, higher, post, drift scalar) regionFilter {
+	return regionFilter{
 		alpha: alpha, mix: mix, delta: local * mix, change: first, pairedChange: first * (1 - local),
 		old:      (1 - mix) * (1 - higher) * post,
 		resolved: mix * (1 - higher) * post * min(2, max(.05, 1+1.5*drift)),

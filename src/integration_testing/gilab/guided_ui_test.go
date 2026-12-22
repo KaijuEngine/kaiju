@@ -12,7 +12,7 @@ func TestGuidedControls(t *testing.T) {
 			t.Fatalf("missing control at %d,%d", x, y)
 		}
 	}
-	click(1181, 509)
+	click(1078, 509)
 	click(286, 620)
 	if !l.cache.guidedEnabled() {
 		t.Fatal("door rebuild lost Guided")
@@ -60,11 +60,11 @@ func TestGuidedControls(t *testing.T) {
 	if _, ok := a.regionalTrust(l.picked); ok {
 		t.Fatal("untrained map displayed stale trust")
 	}
-	click(1181, 509)
+	click(1078, 509)
 	if !a.shutter || a.guidedEnabled() || a.localized == nil {
 		t.Fatal("live toggle must preserve shutter and return to Localized")
 	}
-	click(1181, 509)
+	click(1078, 509)
 	click(1181, 680)
 	if a.guidedEnabled() || a.localized == nil {
 		t.Fatal("Localized did not replace Guided")

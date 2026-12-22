@@ -74,7 +74,7 @@ func TestLocalizedIsolation(t *testing.T) {
 	}
 	type work struct{ fresh, cached, direct, dropped int }
 	type score struct{ left, leftChange, right, rightChange, spill, bias scalar }
-	modes := [...]string{"temporal", "confidence", "localized", "guided"}
+	modes := [...]string{"confidence", "localized", "guided", "visibility"}
 	const rounds = 2 * len(modes)
 	var budget [motionSteps]work
 	var quality [len(modes)][motionSteps]score
