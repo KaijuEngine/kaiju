@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"image"
 	"slices"
 	"sort"
 	"sync"
@@ -86,6 +87,9 @@ type RenderView struct {
 }
 
 type RenderViewFrame struct {
+	// Only the game output can be fitted. Offscreen views keep their own extents.
+	GameArea             image.Rectangle
+	SceneSize            image.Point
 	shadowBoundsRevision uint64
 	View                 *RenderView
 	Options              RenderViewOptions

@@ -235,7 +235,7 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []luaField{field("label", "string"), field("callback", "function")}
 		d.Example = `return kaiju.history.transaction("Edit",function() return kaiju.stage.current():summary() end)`
 	case "viewport.camera":
-		d.Parameters = []luaField{opt("width", "integer"), opt("height", "integer")}
+		d.Parameters = []luaField{opt("width", "integer"), opt("height", "integer"), opt("preset", "string")}
 		d.RequiredWorkspace = "stage"
 		d.Example = "return kaiju.viewport.camera{width=1280,height=720}"
 		d.Returns = "boolean"

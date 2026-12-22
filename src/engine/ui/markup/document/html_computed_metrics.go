@@ -87,8 +87,8 @@ func (e *Element) fontContext(parent, root float32) style.LengthContext {
 	c := style.LengthContext{PixelScale: e.UIScale(), ParentFontSize: parent, FontSize: parent, RootFontSize: root, PercentBasis: parent}
 	if d := e.doc.Value(); d != nil && d.uiMan != nil && d.uiMan.Host != nil && d.uiMan.Host.Window != nil {
 		w := d.uiMan.Host.Window
-		c.ViewportWidth = float32(w.Width())
-		c.ViewportHeight = float32(w.Height())
+		c.ViewportWidth = float32(w.GameWidth())
+		c.ViewportHeight = float32(w.GameHeight())
 	}
 	return c
 }
@@ -130,8 +130,8 @@ func (e *Element) fontMemoKey() fontMemoKey {
 		host := d.uiMan.Host
 		key.scale = host.UIScale()
 		if host.Window != nil {
-			key.viewportWidth = float32(host.Window.Width())
-			key.viewportHeight = float32(host.Window.Height())
+			key.viewportWidth = float32(host.Window.GameWidth())
+			key.viewportHeight = float32(host.Window.GameHeight())
 		}
 	}
 	return key

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image/png"
 	"os"
+	"path/filepath"
 	"time"
 
 	"kaijuengine.com/automation/session"
@@ -21,6 +22,9 @@ func init() { tests["camera-preview"] = integrationCameraPreview }
 // Exercise the actual Stage renderer and read the inset independently of the UI.
 func integrationCameraPreview(host *engine.Host) {
 	root := automationEditorFixture()
+	if err := os.WriteFile(filepath.Join(root, "database", "project.json"), []byte(`{"Name":"Fixture","Display":{"Aspect":"16:9"},"PreviewPresets":"Phone=9:20, Tablet=4:3"}`), 0644); err != nil {
+		panic(err)
+	}
 	h, cleanup, err := editor.IntegrationAutomation(host, root)
 	if err != nil {
 		panic(err)
@@ -46,6 +50,8 @@ func integrationCameraPreview(host *engine.Host) {
 				}
 				return res.PNG
 			}
+			run(`kaiju.viewport.camera{preset="Phone"}`)
+			capture("default", 576, 1280)
 			run(`kaiju.viewport.camera{width=640,height=360}`)
 			capture("default", 640, 360)
 			run(`assert(kaiju.stage.current():summary().count==0)

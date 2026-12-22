@@ -27,7 +27,7 @@ func (p Top) Process(panel *ui.Panel, elm *document.Element, values style.Values
 	}
 	_, basis := cssContainingSize(panel)
 	if panel.Base().Entity().IsRoot() {
-		basis = float32(host.Window.Height())
+		basis = float32(host.Window.GameHeight())
 	}
 	if values.Keyword() == "inherit" {
 		if p := elm.Parent.Value(); p != nil && p.UI != nil {

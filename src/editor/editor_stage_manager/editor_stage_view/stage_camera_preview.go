@@ -10,9 +10,11 @@ import (
 	"log/slog"
 	"math"
 	"runtime"
+	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
@@ -33,6 +35,7 @@ const (
 
 type stageCameraPreview struct {
 	pinnedWidth, pinnedHeight int
+	followProject             bool
 	stageID                   string
 	ui                        *ui.UI
 	target                    *rendering.RenderTarget
@@ -75,6 +78,20 @@ func (v *StageView) syncCameraPreview() {
 	if !v.open {
 		v.hideCameraPreview()
 		return
+	}
+	size := v.projectPreview
+	if w, h := v.CameraPreviewSize(); w > 0 {
+		size = [2]int{w, h}
+	}
+	if v.manager.CameraViewport != size {
+		v.manager.CameraViewport = size
+		for _, e := range v.manager.Selection() {
+			for _, d := range e.DataBindings() {
+				if d.Gen.RegisterKey == engine_entity_data_camera.BindingKey() {
+					data_binding_renderer.Updated(d, weak.Make(v.host), e)
+				}
+			}
+		}
 	}
 	entity, data, count := v.cameraPreviewBinding()
 	if entity == nil && v.cameraPreview.pinnedWidth == 0 {
@@ -177,6 +194,9 @@ func (v *StageView) cameraPreviewProjectionSize(data *entity_data_binding.Entity
 	if w, h := v.CameraPreviewSize(); w > 0 {
 		return float32(w), float32(h)
 	}
+	if s := v.projectPreview; s[0] > 0 {
+		return float32(s[0]), float32(s[1])
+	}
 	w, h := cameraPreviewFallbackWidth, cameraPreviewFallbackHeight
 	if v.host != nil && v.host.Window != nil {
 		w, h = float32(v.host.Window.Width()), float32(v.host.Window.Height())
@@ -275,8 +295,18 @@ func (v *StageView) PinCameraPreview(w, h int) bool {
 	if (w != 0 || h != 0) && (w < 64 || h < 64 || w > 4096 || h > 4096) {
 		return false
 	}
+	v.cameraPreview.followProject = false
 	v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight = w, h
 	v.syncCameraPreview()
+	return true
+}
+
+// PinProjectPreview tracks changes to the shared or Stage preview until explicitly unpinned.
+func (v *StageView) PinProjectPreview(w, h int) bool {
+	if !v.PinCameraPreview(w, h) {
+		return false
+	}
+	v.cameraPreview.followProject = w > 0
 	return true
 }
 

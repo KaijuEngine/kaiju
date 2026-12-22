@@ -67,6 +67,15 @@ func ArithmeticString(args []string) (int, error) {
 
 func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32) float32 {
 	dpmm := window.DotsPerMillimeter()
+	viewport := func() (float32, float32) {
+		if g, ok := window.(interface {
+			GameWidth() int
+			GameHeight() int
+		}); ok {
+			return float32(g.GameWidth()), float32(g.GameHeight())
+		}
+		return float32(window.Width()), float32(window.Height())
+	}
 	parse := func(raw string, cut int) float32 {
 		// strconv.ParseFloat is orders of magnitude faster than fmt.Sscanf("%f"),
 		// which dominated CPU: this runs for every CSS length on every layout
@@ -88,16 +97,14 @@ func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32
 	switch {
 	case strings.HasSuffix(str, "vmin"):
 		size := parse(str, 4)
-		w := float32(window.Width())
-		h := float32(window.Height())
+		w, h := viewport()
 		if h < w {
 			w = h
 		}
 		return w * (size / 100)
 	case strings.HasSuffix(str, "vmax"):
 		size := parse(str, 4)
-		w := float32(window.Width())
-		h := float32(window.Height())
+		w, h := viewport()
 		if h > w {
 			w = h
 		}
@@ -109,10 +116,12 @@ func NumFromLengthWithFont(str string, window WindowDimensions, fontSize float32
 		return size * rendering.BaseFontEMSize * rendering.UIScaleFor(window)
 	case strings.HasSuffix(str, "vw"):
 		size := parse(str, 2)
-		return float32(window.Width()) * (size / 100)
+		w, _ := viewport()
+		return w * (size / 100)
 	case strings.HasSuffix(str, "vh"):
 		size := parse(str, 2)
-		return float32(window.Height()) * (size / 100)
+		_, h := viewport()
+		return h * (size / 100)
 	case strings.HasSuffix(str, "ch"):
 		size := parse(str, 2)
 		// Approximation until font metric support is available:

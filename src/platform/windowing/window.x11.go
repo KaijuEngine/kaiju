@@ -12,6 +12,7 @@ import (
 	"time"
 	"unsafe"
 
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/platform/dynlib"
 	"kaijuengine.com/platform/hid"
 )
@@ -98,6 +99,25 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	s.root = dynlib.Call1(xlib["XDefaultRootWindow"], s.d)
 	explicitPosition := x >= 0 || y >= 0
 	s.initScaling(w, &x, &y)
+	w.game.limits = func() (display.Size, display.Size) {
+		m := w.monitor()
+		area := s.availableArea(int(m.x), int(m.y))
+		if frame := s.words(s.id, "_NET_FRAME_EXTENTS", 6); len(frame) == 4 {
+			area.Max.X -= int(frame[0] + frame[1])
+			area.Max.Y -= int(frame[2] + frame[3])
+		}
+		return display.Size{Width: int(m.width), Height: int(m.height)}, display.Size{Width: area.Dx(), Height: area.Dy()}
+	}
+	if w.game.configured {
+		area := s.availableArea(x, y)
+		w.fitStartup(display.Size{Width: area.Dx(), Height: area.Dy()})
+		if x < area.Min.X || x+w.width > area.Max.X || x < 0 {
+			x = area.Min.X + (area.Dx()-w.width)/2
+		}
+		if y < area.Min.Y || y+w.height > area.Max.Y || y < 0 {
+			y = area.Min.Y + (area.Dy()-w.height)/2
+		}
+	}
 	if x < 0 {
 		x = (s.metric("Width") - w.width) / 2
 	}
@@ -120,13 +140,26 @@ func (w *Window) createWindow(name string, x, y int, _ any) {
 	// Key and button transitions, motion, exposure, structure, focus, property changes.
 	dynlib.Call3(xlib["XSelectInput"], s.d, s.id, 15|1<<6|1<<15|1<<17|1<<21|1<<22)
 	s.initClipboard()
-	s.setWindowHints(name, x, y, explicitPosition)
+	s.setWindowHints(name, x, y, explicitPosition, w.game.Config)
+	if w.game.Config.Restricted || w.game.Config.Locked {
+		w.game.constrain = func(width, height int) {
+			oldW, oldH := s.width, s.height
+			s.width, s.height = int32(width), int32(height)
+			cfg := w.game.Config
+			if w.game.preview {
+				cfg = display.Config{}
+			}
+			s.setWindowHints(name, x, y, explicitPosition, cfg)
+			s.width, s.height = oldW, oldH
+			s.flush()
+		}
+	}
 	w.setTitle(name)
 }
 
 // Set the ICCCM properties before XMapRaised so the window manager can
 // apply application rules and placement when it first sees the window.
-func (s *xWindow) setWindowHints(title string, x, y int, explicitPosition bool) {
+func (s *xWindow) setWindowHints(title string, x, y int, explicitPosition bool, config display.Config) {
 	const (
 		xaString        = 31
 		xaWMNormalHints = 40
@@ -148,6 +181,14 @@ func (s *xWindow) setWindowHints(title string, x, y int, explicitPosition bool) 
 	hints := [18]uintptr{
 		pSize | pMinSize, 0, 0, uintptr(s.width), uintptr(s.height),
 		uintptr(min(320, s.width)), uintptr(min(200, s.height)),
+	}
+	if config.Restricted {
+		hints[0] |= 1 << 5
+		hints[5], hints[6], hints[7], hints[8] = hints[3], hints[4], hints[3], hints[4]
+	} else if config.Locked {
+		hints[0] |= 1 << 7
+		hints[11], hints[12] = uintptr(config.Aspect.Width), uintptr(config.Aspect.Height)
+		hints[13], hints[14] = hints[11], hints[12]
 	}
 	if explicitPosition {
 		hints[0] |= usPosition | pPosition | usSize

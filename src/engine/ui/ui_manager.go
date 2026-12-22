@@ -266,6 +266,10 @@ func (man *Manager) cursorPos() (matrix.Vec2, bool) {
 	pos := w.Cursor.Position()
 	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
 	inside := pos.X() >= 0 && pos.Y() >= 0 && pos.X() <= width && pos.Y() <= height
+	r := w.GameBounds()
+	if r.Dx() != w.Width() || r.Dy() != w.Height() {
+		inside = pos.X() >= matrix.Float(r.Min.X) && pos.X() < matrix.Float(r.Max.X) && height-pos.Y() >= matrix.Float(r.Min.Y) && height-pos.Y() < matrix.Float(r.Max.Y)
+	}
 	return matrix.Vec2{pos.X() - width*0.5, pos.Y() - height*0.5}, inside
 }
 
@@ -387,7 +391,7 @@ func addTarget(targets []*UI, elm *UI) []*UI {
 func (man *Manager) appendUnderCursor(threads *concurrent.Threads, targets []*UI) []*UI {
 	pos, _ := man.cursorPos()
 	w := man.Host.Window
-	width, height := matrix.Float(w.Width()), matrix.Float(w.Height())
+	width, height := matrix.Float(w.GameWidth()), matrix.Float(w.GameHeight())
 	man.updateMu.Lock()
 	defer man.updateMu.Unlock()
 	if !man.hits.current(float32(width), float32(height)) {

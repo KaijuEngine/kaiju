@@ -1,6 +1,7 @@
 package stage_workspace
 
 import (
+	"cmp"
 	"slices"
 
 	"kaijuengine.com/editor/editor_action"
@@ -33,7 +34,8 @@ func stageViewPages() []viewMenuPage {
 		{"Shaded", "Shaded", "\uE40A", tint, "View mode", "Draw surfaces with their materials and lighting. Hover to preview and click to keep this view."},
 		{"Wireframe", "Wireframe", "\uE53B", tint, "", "Show mesh triangle edges in place of filled surfaces. Hover to preview and click to keep this view."},
 		{"Geometry", "Virtualized geometry", "\uE86B", tint, "", "Inspect how virtualized meshes are divided, streamed and selected for drawing."},
-		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "Game preview", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
+		{"GamePresets", "Project previews", "\uE3B0", tint, "Game preview", "Choose shared and Stage preview presets from Project Settings."},
+		{"GameWide", "Pin preview  16:9", "\uE3B0", tint, "", "Pin the game camera preview at 1280 by 720. Choose again to unpin it."},
 		{"GameClassic", "Pin preview  4:3", "\uE3B0", tint, "", "Pin the game camera preview at 1024 by 768. Choose again to unpin it."},
 		{"LiveGame", "Live game and HUD", "\uE5CC", tint, "", "Open controls for previewing the running game and its HUD in Stage."},
 		{"Collision", "Collision", "\uE3E0", tint, "Overlays", "Overlay physics collision shapes to compare them with visible meshes."},
@@ -67,7 +69,13 @@ func stageViewPages() []viewMenuPage {
 		{"stage.copyGameCamera", "Copy camera to Stage", "\uE14D", tint, "", "Match the Stage view to the camera pose from the running game."},
 		{"stage.stopGamePreview", "Close preview", "\uE5CD", tint, "", "Close the live preview and return to the Stage viewport."},
 	}}
-	return []viewMenuPage{main, geometry, live}
+	presets := viewMenuPage{"viewPresets", []viewMenuRow{
+		{"Back", "Project previews", "\uE5CB", tint, "", "Return to view mode."},
+		{"SharedPreset", "Shared", "\uE3B0", tint, "Next preset", "Cycle shared preview presets. Add named ratios in Project Settings under Display."},
+		{"StagePreset", "Stage only", "\uE3B0", tint, "", "Override this workspace only. Cycle back to Shared to clear."},
+		{"PinPreset", "Pin active preset", "\uE3B0", tint, "Camera", "Follow the main camera with this preset. Click again to unpin."},
+	}}
+	return []viewMenuPage{main, geometry, live, presets}
 }
 
 type stageViewMenu struct {
@@ -214,7 +222,19 @@ func (w *StageWorkspace) styleViewMenu() {
 		classes := []string{"viewRow"}
 		mark := " "
 		switch key {
-		case "Geometry":
+		case "SharedPreset", "StagePreset", "PinPreset":
+			p := w.ed.Project()
+			p.PreviewSize(&p.Preview.Stage)
+			title := "Pin active preset"
+			if key == "SharedPreset" {
+				title = "Shared · " + cmp.Or(p.Preview.Shared, "Project")
+			} else if key == "StagePreset" {
+				title = "Stage · " + cmp.Or(p.Preview.Stage, "Shared")
+			} else if pw > 0 {
+				title = "Unpin camera"
+			}
+			w.viewElement(row.Attribute("id") + "-text").InnerLabel().SetText(title)
+		case "GamePresets", "Geometry":
 			mark = "\uE5CC"
 			if m.saved != rendering.GeometryShaded && m.savedView == rendering.RenderViewModeNormal {
 				classes = append(classes, "chosen")
@@ -303,6 +323,31 @@ func (w *StageWorkspace) viewAction(row *document.Element) {
 	o := w.stageViewport.geometry[m.kind]
 	w.restorePreview()
 	switch row.Attribute("data-action") {
+	case "GamePresets":
+		w.showViewPage("viewPresets")
+		return
+	case "SharedPreset", "StagePreset", "PinPreset":
+		p := w.ed.Project()
+		key := row.Attribute("data-action")
+		if key == "SharedPreset" {
+			p.Preview.Shared = p.NextPreview(p.Preview.Shared)
+		}
+		if key == "StagePreset" {
+			p.Preview.Stage = p.NextPreview(p.Preview.Stage)
+		}
+		width, height := p.PreviewSize(&p.Preview.Stage)
+		if width == 0 {
+			width, height = 1280, 720
+		}
+		pw, _ := w.stageView.CameraPreviewSize()
+		if key == "PinPreset" && pw > 0 {
+			width, height = 0, 0
+		}
+		if key == "PinPreset" {
+			w.stageView.PinProjectPreview(width, height)
+		}
+		w.styleViewMenu()
+		return
 	case "LiveGame":
 		w.showViewPage("viewLive")
 		return
@@ -417,7 +462,7 @@ func (w *StageWorkspace) handleViewInput() bool {
 		w.stageViewport.statsDelay = 0
 		w.styleViewMenu()
 	case kb.KeyDown(hid.KeyboardKeyEscape) || m.page != nil && kb.KeyDown(hid.KeyboardKeyLeft):
-		if m.page == w.viewElement("viewGeometry") || m.page == w.viewElement("viewLive") {
+		if m.page == w.viewElement("viewGeometry") || m.page == w.viewElement("viewLive") || m.page == w.viewElement("viewPresets") {
 			w.showViewPage("viewMain")
 		} else if m.page != nil {
 			w.closeViewMenu()
@@ -435,6 +480,8 @@ func (w *StageWorkspace) handleViewInput() bool {
 	case kb.KeyDown(hid.KeyboardKeyRight) && m.page == w.viewElement("viewMain"):
 		if m.focus != nil && m.focus.Attribute("data-action") == "LiveGame" {
 			w.showViewPage("viewLive")
+		} else if m.focus != nil && m.focus.Attribute("data-action") == "GamePresets" {
+			w.showViewPage("viewPresets")
 		} else {
 			w.showViewPage("viewGeometry")
 		}

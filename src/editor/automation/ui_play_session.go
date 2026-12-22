@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"kaijuengine.com/editor/project"
 )
 
 type studioSequence struct {
+	Preset        string
 	Revision      string
 	Backdrop      string
 	Data          Args
@@ -85,6 +88,13 @@ func (b *batch) playUI(a Args) (Args, error) {
 	draft := b.ui.doc
 	if draft == nil || opts.Revision != draft.Revision() {
 		return nil, errors.New("ui.play requires the current draft revision")
+	}
+	if a["width"] == nil && a["height"] == nil && b.doc.Files != nil {
+		w, h, err := project.SavedPreview(b.doc.Files.Root, opts.Preset, opts.Width, opts.Height)
+		if err != nil {
+			return nil, err
+		}
+		opts.Width, opts.Height = w, h
 	}
 	inputs, err := opts.inputs()
 	if err != nil {

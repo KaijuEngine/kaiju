@@ -18,6 +18,8 @@ import (
 )
 
 type GPUSwapChain struct {
+	fitted       *Texture
+	fittedActive bool
 	gpu_types.GpuHandle
 	Images                   []TextureId
 	lastFormat               gpu_types.Format
@@ -93,6 +95,9 @@ func (g *GPUSwapChain) Setup(window RenderingContainer, inst *GPUApplicationInst
 
 func (g *GPUSwapChain) Destroy(device *GPUDevice) {
 	defer tracing.NewRegion("GPUSwapChain.Destroy").End()
+	if g.fitted != nil {
+		device.LogicalDevice.FreeTexture(&g.fitted.TextureId)
+	}
 	device.LogicalDevice.FreeTexture(&g.Color)
 	device.LogicalDevice.FreeTexture(&g.Depth)
 	g.destroyImpl(device)

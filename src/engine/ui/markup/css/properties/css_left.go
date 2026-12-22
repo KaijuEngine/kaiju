@@ -8,12 +8,12 @@ package properties
 
 import (
 	"errors"
-	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 )
 
 // auto|length|initial|inherit
@@ -36,7 +36,7 @@ func (p Left) Process(panel *ui.Panel, elm *document.Element, values style.Value
 	default:
 		width, _ := cssContainingSize(panel)
 		if panel.Base().Entity().IsRoot() && host != nil && host.Window != nil {
-			width = float32(host.Window.Width())
+			width = float32(host.Window.GameWidth())
 		}
 		v, err := values[0].ResolveLength(cssLengthContext(elm, host, width))
 		if err != nil {

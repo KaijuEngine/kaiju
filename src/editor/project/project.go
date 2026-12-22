@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"kaijuengine.com/rendering/lighting"
 	"log/slog"
 	"maps"
 	"os"
@@ -28,6 +27,7 @@ import (
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/assets/content_archive"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine/systems/animation"
@@ -46,6 +46,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_tween_transform"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
@@ -61,7 +62,8 @@ const (
 // project. This type is used to access the file system, project specific
 // settings, content, cache, and anything related to the project.
 type Project struct {
-	guidMu sync.Mutex
+	Preview PreviewSelection
+	guidMu  sync.Mutex
 	// OnNameChange will fire whenever [SetName] is called, it will pass the
 	// name that was set as the argument.
 	OnNameChange        func(string)
@@ -623,6 +625,16 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		return err
 	}
 	files = append(files, content_archive.SourceContent{Key: lighting.AssetKey, RawData: lightData})
+	if _, err := p.Settings.Display.Parse(); err != nil {
+		return err
+	}
+	if p.Settings.Display != (display.Settings{}) {
+		data, err := json.Marshal(p.Settings.Display)
+		if err != nil {
+			return err
+		}
+		files = append(files, content_archive.SourceContent{Key: display.AssetKey, RawData: data})
+	}
 	geometrySettings, err := json.Marshal(p.Settings.VirtualizedGeometry.Normalized())
 	if err != nil {
 		return err

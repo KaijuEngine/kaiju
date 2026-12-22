@@ -377,9 +377,10 @@ func resolvePos(a *inputAction, convert func(x, y float32) (float32, float32, *a
 // resizeRequest is the decoded body of game.resize. Width/Height are the
 // requested logical window size in points.
 type resizeRequest struct {
-	Width        int `json:"width"`
-	Height       int `json:"height"`
-	SettleFrames int `json:"settle_frames"`
+	Preview      bool `json:"preview"`
+	Width        int  `json:"width"`
+	Height       int  `json:"height"`
+	SettleFrames int  `json:"settle_frames"`
 }
 
 const maxWindowDim = 16384
@@ -404,6 +405,7 @@ type resizeResult struct {
 // is recreated via the normal OnResize path, so the result is read after a
 // settle delay — that is when the new framebuffer size and scale are stable.
 type resizeCommand struct {
+	preview       bool
 	width, height int
 	settle        int
 	reply         chan resizeResult
@@ -413,6 +415,7 @@ const maxResizeAttempts = 12
 
 func (c *resizeCommand) apply(d *driver) {
 	beforeW, beforeH := d.framebufferSize(d.host.Window.Width(), d.host.Window.Height())
+	d.host.Window.SetDisplayPreview(c.preview)
 	d.host.Window.SetSize(c.width, c.height)
 	settle := c.settle
 	if settle <= 0 {

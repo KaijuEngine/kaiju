@@ -103,7 +103,7 @@ func describeOperation(op session.Operation) session.Schema {
 			d.Defaults = session.Args{"tolerance": 2}
 		}
 	case "game.resize":
-		d.Parameters = []session.Field{width, height, opt("settle_frames", "integer")}
+		d.Parameters = []session.Field{width, height, opt("settle_frames", "integer"), opt("preview", "boolean")}
 		d.ResultFields = []session.Field{frame, width, height}
 		d.Example = "return kaiju.game.resize{width=1280,height=720}"
 	case "game.record":

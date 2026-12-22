@@ -512,6 +512,16 @@ func (l *liveAdapter) Invoke(ctx context.Context, name string, args session.Args
 			if ed.currentWorkspace == nil || ed.currentWorkspace.ID() != "stage" {
 				return nil, errors.New("open the Stage workspace before pinning a preview")
 			}
+			if preset, ok := args["preset"].(string); ok && len(args) == 1 {
+				w, h, err := ed.project.Settings.PreviewSize(preset, 1280, 720)
+				if err != nil {
+					return nil, err
+				}
+				if !ed.stageView.PinCameraPreview(w, h) {
+					return nil, errors.New("preset outside camera preview size limits")
+				}
+				return true, nil
+			}
 			var size struct{ Width, Height int }
 			data, err := json.Marshal(args)
 			if err != nil || json.Unmarshal(data, &size) != nil || len(args) > 0 && (len(args) != 2 || size.Width == 0 || size.Height == 0) {

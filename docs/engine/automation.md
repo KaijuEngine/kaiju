@@ -21,6 +21,7 @@ kaiju render --target camera_preview --out camera.png --attach
 kaiju eval "kaiju.viewport.camera{}" --attach
 ```
 
+Use `kaiju.viewport.camera{preset="Phone"}` to pin a [named project preview](game_display.md#check-other-screen-shapes).
 Check `source` (default, main, selection or none) and `mainCount` in `kaiju.viewport.camera_status()`. Use `editor` for the caption and surrounding UI. The preview shows the world only. A game can replace the camera from Go or draw its own HUD. Inspect `game.state` and capture the game window after a simulation step for those changes.
 
 ## Validate project authoring

@@ -140,14 +140,14 @@ func (e *Element) layoutDialog() {
 		e.UIPanel.SetDialogStaticPosition(e != d.modal && e.cssUsedDeclaration("top", "auto", false) == "auto" && e.cssUsedDeclaration("left", "auto", false) == "auto")
 	}
 	if d.backdrop == e {
-		e.UI.Layout().Scale(float32(w.Width()), float32(w.Height()))
+		e.UI.Layout().Scale(float32(w.GameWidth()), float32(w.GameHeight()))
 	} else if e == d.modal {
 		e.UI.Layout().SetPositioning(ui.PositioningFixed)
 		size := e.UI.Layout().PixelSize()
 		e.UI.Layout().SetRowLayoutOffset(matrix.Vec2{})
 		// Top-layer centering replaces the CSS offsets from the original containing block.
 		e.UI.Layout().SetInnerOffset(0, 0, 0, 0)
-		e.UI.Layout().SetOffset((float32(w.Width())-float32(size.X()))/2, (float32(w.Height())-float32(size.Y()))/2)
+		e.UI.Layout().SetOffset((float32(w.GameWidth())-float32(size.X()))/2, (float32(w.GameHeight())-float32(size.Y()))/2)
 	}
 }
 

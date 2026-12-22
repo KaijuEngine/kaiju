@@ -147,3 +147,36 @@ func (t *Target) Sample() *Texture {
 	}
 	return &t.Texture
 }
+
+// A fitted target keeps camera effects and UI in local pixel coordinates.
+// Copy the finished game into the retained screenshot surface before Present.
+func (d *Device) BeginGameArea(w, h int, background [4]float32) error {
+	if d.gameColor == nil || d.gameDepth == nil || d.gameColor.width != w || d.gameColor.height != h {
+		d.gameColor.Close()
+		d.gameDepth.Close()
+		d.gameColor, d.gameDepth = nil, nil
+		var err error
+		if d.gameColor, err = d.NewTarget(w, h, false); err != nil {
+			return err
+		}
+		if d.gameDepth, err = d.NewTarget(w, h, true); err != nil {
+			return err
+		}
+	}
+	return d.BeginTarget(d.gameColor, d.gameDepth, background)
+}
+
+func (d *Device) EndGameArea(x, y int) error {
+	if err := d.EndTarget(d.gameColor, d.gameDepth); err != nil {
+		return err
+	}
+	black := [4]float32{0, 0, 0, 1}
+	syscall.SyscallN(method(d.list, 48), d.list, d.colorRTV, uintptr(unsafe.Pointer(&black)), 0, 0)
+	src, dst := copyLocation{resource: d.gameColor.image}, copyLocation{resource: d.frameColor.image}
+	d.transition(dst.resource, resourceRenderTarget, resourceCopyDest)
+	d.transition(src.resource, targetRead, resourceCopySource)
+	syscall.SyscallN(method(d.list, 16), d.list, uintptr(unsafe.Pointer(&dst)), uintptr(x), uintptr(y), 0, uintptr(unsafe.Pointer(&src)), 0)
+	d.transition(src.resource, resourceCopySource, targetRead)
+	d.transition(dst.resource, resourceCopyDest, resourceRenderTarget)
+	return nil
+}

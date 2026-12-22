@@ -210,7 +210,7 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		if r := device.rays; r != nil && r.pending && r.view == view.Key() && r.target == view.Target() {
 			b.rays.prepare(b, device, state, globals)
 		}
-		resolve := b.rays.active || view.Options.viewportDisplay() != nil || view.hasSky() || slices.ContainsFunc(d.renderPassGroups, func(p RenderPassGroup) bool {
+		resolve := b.temporal.upscaling() || b.rays.active || view.Options.viewportDisplay() != nil || view.hasSky() || slices.ContainsFunc(d.renderPassGroups, func(p RenderPassGroup) bool {
 			name := p.renderPass.construction.Name
 			return (name == "editor_selection" || name == "vfx_distortion") && p.activeForView(&view)
 		})
@@ -258,6 +258,10 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 			}
 			target.mutex.RUnlock()
 			if err := b.BeginTarget(color, depth, [4]float32(view.Options.WorldBackground)); err != nil {
+				return err
+			}
+		} else if r := view.GameArea; !r.Empty() {
+			if err := b.BeginGameArea(r.Dx(), r.Dy(), [4]float32(view.Options.WorldBackground)); err != nil {
 				return err
 			}
 		}
@@ -345,6 +349,10 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		}
 		if color != nil {
 			if err := b.EndTarget(color, depth); err != nil {
+				return err
+			}
+		} else if r := view.GameArea; !r.Empty() {
+			if err := b.EndGameArea(r.Min.X, r.Min.Y); err != nil {
 				return err
 			}
 		} else if err := b.ResolveOIT(); err != nil {

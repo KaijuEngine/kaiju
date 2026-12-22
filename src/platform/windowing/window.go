@@ -20,6 +20,7 @@ import (
 
 	"kaijuengine.com/debug"
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/display"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -36,6 +37,7 @@ var (
 )
 
 type Window struct {
+	game displayState
 	// OnCloseRequest lets the application defer a normal user exit. It is
 	// responsible for closing the host if it accepts the request.
 	OnCloseRequest        func()
@@ -130,6 +132,7 @@ func New(windowName string, width, height, x, y int, adb assets.Database, platfo
 }
 
 type Options struct {
+	Display          *GameDisplay
 	Hidden           bool
 	AutomaticScaling bool
 }
@@ -159,6 +162,10 @@ func NewWithOptions(windowName string, width, height, x, y int, adb assets.Datab
 		automaticScaling: options.AutomaticScaling && (runtime.GOOS == "android" || runtime.GOOS == "linux" || runtime.GOOS == "windows"),
 		hidden:           options.Hidden,
 		rawMouseEnabled:  true,
+	}
+	if options.Display != nil && !options.Hidden {
+		w.game.GameDisplay = *options.Display
+		w.game.configured = true
 	}
 	activeWindows = slices.Insert(activeWindows, 0, w)
 	w.Cursor = hid.NewCursor(&w.Mouse, &w.Touch, &w.Stylus)
@@ -519,6 +526,9 @@ func (w *Window) SetPosition(x, y int) {
 func (w *Window) SetSize(width, height int) {
 	debug.Assert(width >= 0, "window width cannot be negative")
 	debug.Assert(height >= 0, "window height cannot be negative")
+	if w.game.constrain != nil {
+		w.game.constrain(width, height)
+	}
 	w.setSize(width, height)
 	w.updateClientSize(width, height)
 }
@@ -656,6 +666,17 @@ func (w *Window) SetFullscreen() {
 func (w *Window) SetWindowed(width, height int) {
 	debug.Assert(width > 0, "windowed mode width must be greater than zero")
 	debug.Assert(height > 0, "windowed mode height must be greater than zero")
+	if w.game.configured {
+		_, work := w.displayLimits()
+		if work.Valid() {
+			requested := display.Size{Width: width, Height: height}
+			size := w.game.Config.Launch(work, requested, requested)
+			width, height = size.Width, size.Height
+		}
+	}
+	if w.game.constrain != nil {
+		w.game.constrain(width, height)
+	}
 	w.setWindowed(width, height)
 	w.isFullScreen = false
 }
@@ -874,6 +895,12 @@ func (w *Window) processMouseButtonEvent(evt *MouseButtonWindowEvent) {
 		// the next move. Use its client coordinates as the drag anchor.
 		if !w.cursorLocked {
 			w.Mouse.MoveTo(float32(evt.x), float32(evt.y), float32(w.width), float32(w.height))
+			// Keep releases outside the game so an active drag can always end.
+			if w.game.Config.Locked {
+				if _, inside := w.GamePoint(int(evt.x), int(evt.y)); !inside {
+					return
+				}
+			}
 		}
 		w.Mouse.SetDown(targetButton)
 	case windowEventButtonTypeUp:

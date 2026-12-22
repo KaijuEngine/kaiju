@@ -109,6 +109,9 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 	w.initTooltips()
 	for _, id := range []string{"source", "sample", "width", "height", "dpr", "seconds"} {
 		w.element(id).UI.AddEvent(ui.EventTypeChange, func() {
+			if id == "width" || id == "height" {
+				w.shell.customSize = true
+			}
 			w.stop()
 			w.shell.stale = true
 			w.status("Preview out of date. Render to refresh.")
@@ -165,6 +168,7 @@ func (w *UIWorkspace) clearPreviewError() {
 
 func (w *UIWorkspace) Open() {
 	w.CommonOpen()
+	w.applyProjectPreview(false)
 	if w.draft == nil && w.source.Text() == starter {
 		// An existing Screen.kui must not block the first preview in a project.
 		name := w.input("path")

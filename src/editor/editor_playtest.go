@@ -21,12 +21,14 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_overlay/context_menu"
+	displayproject "kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/aidriver"
 )
 
 // A standalone Lua file is a complete profile. A matching JSON sidecar
 // optionally sets the stage, window size, tick rate and assertion parameters.
 type playtestPlan struct {
+	Preset         string       `json:"preset,omitempty"`
 	Stage          string       `json:"stage"`
 	Width          int          `json:"width"`
 	Height         int          `json:"height"`
@@ -34,6 +36,7 @@ type playtestPlan struct {
 	FixedHz        int          `json:"fixedHz,omitempty"`
 	Params         session.Args `json:"params,omitempty"`
 	name, script   string
+	devicePreview  bool
 }
 
 func playtestNames(root *os.Root) ([]string, error) {
@@ -80,8 +83,10 @@ func loadPlaytest(root *os.Root, name string) (*playtestPlan, error) {
 	}
 	defer dir.Close()
 	cfg := &playtestPlan{name: name, Stage: "current", Width: 1280, Height: 720, TimeoutSeconds: 30}
+	var supplied map[string]json.RawMessage
 	b, err := readCheckpoint(dir, name+".json", 64<<10)
 	if err == nil {
+		_ = json.Unmarshal(b, &supplied)
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(cfg); err != nil {
@@ -92,6 +97,13 @@ func loadPlaytest(root *os.Root, name string) (*playtestPlan, error) {
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
+	}
+	cfg.devicePreview = cfg.Preset != "" || supplied["width"] != nil || supplied["height"] != nil
+	if supplied["width"] == nil && supplied["height"] == nil {
+		cfg.Width, cfg.Height, err = displayproject.SavedPreview(root, cfg.Preset, cfg.Width, cfg.Height)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if cfg.Width < 64 || cfg.Width > 4096 || cfg.Height < 64 || cfg.Height > 4096 || cfg.TimeoutSeconds < 1 || cfg.TimeoutSeconds > 30 || cfg.FixedHz < 0 || cfg.FixedHz > 240 || cfg.Stage == "" {
 		return nil, errors.New("playtest requires width and height 64..4096, timeoutSeconds 1..30, fixedHz 0..240 and stage current, entry or a saved ID")
@@ -236,7 +248,7 @@ func (ed *Editor) runPlaytest(job *buildJob, token string) error {
 func (p *playtestPlan) execute(call mcp.Handler, out *os.Root, artifacts *playtestArtifacts) (any, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(p.TimeoutSeconds)*time.Second)
 	defer cancel()
-	setup := fmt.Sprintf("local g=kaiju.game local s=g.pause() g.resize{width=%d,height=%d}", p.Width, p.Height)
+	setup := fmt.Sprintf("local g=kaiju.game local s=g.pause() g.resize{width=%d,height=%d,preview=%t}", p.Width, p.Height, p.devicePreview)
 	if p.FixedHz > 0 {
 		setup += fmt.Sprintf(" assert(math.abs(s.step-1/%d)<0.000001,'unexpected fixed step, check game SDK')", p.FixedHz)
 	}

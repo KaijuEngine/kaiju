@@ -62,6 +62,14 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 		}},
+		{"gameDisplay", "Display", []inspectorField{
+			{"Display.Aspect", "PC aspect ratio", "Optional width:height, e.g. 16:9. Without a startup size, fit within 80% of the desktop.", p.Display.Aspect, ""},
+			{"Display.Locked", "Lock aspect ratio", "Constrain window resizing and center the game with black bars when needed. Mobile always adapts.", p.Display.Locked, ""},
+			{"Display.Startup", "Startup size", "Optional client width x height in pixels, e.g. 1600x900. Game code can override this.", p.Display.Startup, ""},
+			{"Display.Resolutions", "Resolutions", "Comma-separated sizes, e.g. 1280x720, 1600x900. Fullscreen sizes control scene resolution.", p.Display.Resolutions, ""},
+			{"Display.Restricted", "Only listed sizes", "Disable free resizing. Requires at least one resolution.", p.Display.Restricted, ""},
+			{"PreviewPresets", "Preview presets", "Comma-separated ratios or named presets, e.g. Phone=9:20, Tablet=4:3, 16:9. These do not restrict mobile devices.", p.PreviewPresets, ""},
+		}},
 		{"virtualizedGeometry", "Virtualized Geometry", []inspectorField{
 			{"VirtualizedGeometry.Enabled", "Enabled by default", "Automatically prepares compatible static meshes for streamed detail. Per-asset choices in Content take priority. Closing Settings rebuilds affected meshes.", p.VirtualizedGeometry.Enabled, ""},
 			{"VirtualizedGeometry.MinimumTriangles", "Minimum triangles", "Sets the smallest triangle count that qualifies for automatic streaming. Explicitly enabled meshes can be smaller. Values below 1 use 8192.", p.VirtualizedGeometry.MinimumTriangles, ""},

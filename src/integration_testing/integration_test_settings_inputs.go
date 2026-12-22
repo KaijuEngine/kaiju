@@ -146,6 +146,15 @@ func testSettingsInputs(host *engine.Host) {
 		}
 		return elm
 	}
+	element("Display.Aspect").UI.ToInput().SetText("16:9")
+	element("Display.Startup").UI.ToInput().SetText("1280x720")
+	element("Display.Locked").UI.ExecuteEvent(ui.EventTypeClick)
+	element("PreviewPresets").UI.ToInput().SetText("Phone=9:20")
+	host.RunAfterFrames(8, func() {
+		if cfg := ed.project.Settings.Display; cfg.Aspect != "16:9" || !cfg.Locked || cfg.Startup != "1280x720" || ed.project.Settings.PreviewPresets != "Phone=9:20" {
+			panic(fmt.Sprintf("invalid display controls %+v", cfg))
+		}
+	})
 	stage := element("EntryPointStage").UI.ToSelect()
 	renderer := element("Renderer").UI.ToSelect()
 	if renderer.Name() != "Vulkan" || renderer.Value() != "vulkan" {
@@ -419,6 +428,9 @@ func testSettingsInputs(host *engine.Host) {
 		w.RequestReload()
 		w.Open()
 		doc = w.Doc
+		if element("Display.Aspect").UI.ToInput().Text() != "16:9" || element("PreviewPresets").UI.ToInput().Text() != "Phone=9:20" || !saved.Display.Locked {
+			panic("display settings changed on reopen")
+		}
 		renderer = element("Renderer").UI.ToSelect()
 		if renderer.Value() != "d3d12" || saved.Renderer != "d3d12" {
 			panic("renderer changed on reopen")

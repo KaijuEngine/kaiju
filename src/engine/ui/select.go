@@ -607,7 +607,7 @@ func selectPopupBounds(x, y, width, height, menuHeight, winWidth, winHeight floa
 // pixels, accounting for any CSS paint transforms on this element or its ancestors.
 func (ui *UI) ScreenBounds() (x, y, width, height float32) {
 	win := ui.Host().Window
-	w, h := float32(win.Width()), float32(win.Height())
+	w, h := float32(win.GameWidth()), float32(win.GameHeight())
 	size := ui.layout.PixelSize()
 	pos := ui.entity.Transform.WorldPosition()
 	cx, cy := pos.X(), pos.Y()
@@ -623,7 +623,7 @@ func (s *Select) updateExpandedTransform() {
 	data := s.SelectData()
 	layout := &data.list.layout
 	win := s.Base().Host().Window
-	w, h := float32(win.Width()), float32(win.Height())
+	w, h := float32(win.GameWidth()), float32(win.GameHeight())
 	sx, sy, sw, sh := s.Base().ScreenBounds()
 	menuHeight := s.rowHeight()*float32(min(len(data.options), selectMaxVisibleRows)) +
 		float32(layout.Padding().Vertical()) + float32(layout.Border().Vertical())

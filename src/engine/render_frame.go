@@ -7,6 +7,7 @@
 package engine
 
 import (
+	"image"
 	"runtime"
 	"slices"
 	"unsafe"
@@ -117,6 +118,17 @@ func (host *Host) captureRenderViews(slot *renderFrameStorage) []rendering.Rende
 	}
 	slot.viewCameras = slices.Grow(slot.viewCameras[:0], len(views))[:len(views)]
 	for i := range views {
+		if views[i].Target() == nil && host.Window != nil {
+			w := host.Window
+			area := w.GameBounds()
+			if area.Dx() != w.Width() || area.Dy() != w.Height() {
+				views[i].GameArea = area
+			}
+			if w.IsFullScreen() && w.RequestedResolution().Valid() {
+				scene := w.SceneResolution()
+				views[i].SceneSize = image.Pt(scene.Width, scene.Height)
+			}
+		}
 		// Reuse the primary snapshot and keep built-in camera types off the
 		// dynamic interface assertion path, which can allocate a type cache.
 		var camera cameras.Camera

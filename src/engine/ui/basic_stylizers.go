@@ -69,7 +69,7 @@ func (l *Layout) stylizerControlsSize() bool {
 }
 
 func (s RightStylizer) ProcessStyle(layout *Layout) []error {
-	width := float32(layout.ui.Host().Window.Width())
+	width := float32(layout.ui.Host().Window.GameWidth())
 	parent := s.Parent.Value()
 	if parent != nil {
 		width = float32(parent.Layout().PixelSize().X())
@@ -80,7 +80,7 @@ func (s RightStylizer) ProcessStyle(layout *Layout) []error {
 }
 
 func (s LeftStylizer) ProcessStyle(layout *Layout) []error {
-	height := float32(layout.ui.Host().Window.Height())
+	height := float32(layout.ui.Host().Window.GameHeight())
 	parent := s.Parent.Value()
 	if parent != nil {
 		height = float32(parent.Layout().PixelSize().Y())

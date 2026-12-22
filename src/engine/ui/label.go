@@ -1023,7 +1023,7 @@ func (label *Label) CalculateMaxWidth() float32 {
 	//if parent == nil || (p.Base().layout.Positioning() == PositioningAbsolute && p.FittingContent()) {
 	if parent == nil {
 		// TODO:  This will need to be bounded by left offset
-		maxWidth = matrix.Float(label.Base().Host().Window.Width())
+		maxWidth = matrix.Float(label.Base().Host().Window.GameWidth())
 	} else {
 		panel := FirstPanelOnEntity(parent)
 		o := panel.layout.Padding()

@@ -28,6 +28,8 @@ import (
 )
 
 type StageView struct {
+	previewConfig     [5]string
+	projectPreview    [2]int
 	lightingStage     string
 	SavedLighting     lighting.Config
 	OnLightingChange  func(lighting.Config, bool)
@@ -269,6 +271,20 @@ func (v *StageView) Update(deltaTime float64, proj *project.Project) bool {
 	v.syncStageViewport()
 	if v.manager.StageId() != v.lightingStage && v.host.LightingProfiles.Default.MemoryMiB != 0 {
 		v.SetLightingProfiles(v.host.LightingProfiles, false)
+	}
+	if proj != nil {
+		s := proj.Settings
+		key := [5]string{s.Display.Aspect, s.Display.Startup, s.PreviewPresets, proj.Preview.Shared, proj.Preview.Stage}
+		if key != v.previewConfig {
+			v.previewConfig = key
+			v.projectPreview[0], v.projectPreview[1] = proj.PreviewSize(&proj.Preview.Stage)
+			if p := &v.cameraPreview; p.followProject {
+				p.pinnedWidth, p.pinnedHeight = v.projectPreview[0], v.projectPreview[1]
+				if p.pinnedWidth == 0 {
+					p.pinnedWidth, p.pinnedHeight = 1280, 720
+				}
+			}
+		}
 	}
 	v.syncCameraPreview()
 	v.stagePicking.Update()

@@ -583,8 +583,8 @@ func (l *Layout) bounds() matrix.Vec2 {
 	if l.ui.Entity().IsRoot() {
 		w := l.ui.Host().Window
 		return matrix.Vec2{
-			matrix.Float(w.Width()),
-			matrix.Float(w.Height()),
+			matrix.Float(w.GameWidth()),
+			matrix.Float(w.GameHeight()),
 		}
 	} else {
 		return parentWorldScale(l.ui.Entity().Parent).AsVec2()

@@ -78,6 +78,7 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
+	GameDisplay       *windowing.GameDisplay
 	LightingProfiles  profiles.Config
 	RayTracingPreview bool
 	HiddenWindow      bool
@@ -223,12 +224,12 @@ func (host *Host) Initialize(width, height, x, y int, platformState any) error {
 		height = DefaultWindowHeight
 	}
 	win, err := windowing.NewWithOptions(host.name, width, height,
-		x, y, host.assetDatabase, platformState, windowing.Options{Hidden: host.HiddenWindow, AutomaticScaling: host.AutomaticWindowScaling})
+		x, y, host.assetDatabase, platformState, windowing.Options{Display: host.GameDisplay, Hidden: host.HiddenWindow, AutomaticScaling: host.AutomaticWindowScaling})
 	if err != nil {
 		return err
 	}
 	host.Window = win
-	width, height = win.Width(), win.Height()
+	width, height = win.GameWidth(), win.GameHeight()
 	host.entitiesById = make(map[EntityId]*Entity)
 	host.threads.Start()
 	host.updateThreads.Start()
@@ -847,7 +848,7 @@ func (host *Host) ImportPlugins(path string) error {
 }
 
 func (host *Host) resized() {
-	w, h := float32(host.Window.Width()), float32(host.Window.Height())
+	w, h := float32(host.Window.GameWidth()), float32(host.Window.GameHeight())
 	host.Cameras.Primary.Camera.ViewportChanged(w, h)
 	host.Cameras.UI.Camera.ViewportChanged(w, h)
 	host.RenderTargets.ResizeMatchingWindow(int(w), int(h))

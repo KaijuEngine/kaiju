@@ -8,12 +8,12 @@ package properties
 
 import (
 	"errors"
-	"kaijuengine.com/matrix"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/css/style"
 	"kaijuengine.com/engine/ui/markup/document"
+	"kaijuengine.com/matrix"
 )
 
 // auto|length|initial|inherit
@@ -24,7 +24,7 @@ func (p Right) Process(panel *ui.Panel, elm *document.Element, values style.Valu
 
 	offset := panel.Base().Layout().InnerOffset().Right()
 	parent := elm.Parent.Value()
-	width := float32(host.Window.Width())
+	width := float32(host.Window.GameWidth())
 	if parent != nil && parent.UI != nil {
 		parentLayout := parent.UI.Layout()
 		width = float32(parentLayout.PixelSize().X() - parentLayout.Border().Horizontal())

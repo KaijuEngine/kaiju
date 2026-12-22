@@ -79,7 +79,7 @@ func (c CameraEntityData) Init(e *engine.Entity, host *engine.Host) {
 
 func (c *CameraModule) viewport() (float32, float32) {
 	if w := c.host.Window; w != nil {
-		return max(1, float32(w.Width())), max(1, float32(w.Height()))
+		return max(1, float32(w.GameWidth())), max(1, float32(w.GameHeight()))
 	}
 	return max(1, c.settings.Width), max(1, c.settings.Height)
 }

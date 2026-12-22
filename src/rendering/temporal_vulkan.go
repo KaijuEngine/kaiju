@@ -44,6 +44,8 @@ type gpuTemporal struct {
 }
 
 type temporalKey struct {
+	raster     uint32
+	spatial    bool
 	view       *RenderView
 	target     *RenderTarget
 	viewSize   matrix.Vec2
@@ -193,19 +195,26 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	t.glass.reset()
 	// Keep the allocations, but skip both the projection offset and the
 	// temporal dispatch. No sample from before the pause can be reused.
-	t.paused = v.Options.TemporalAAPaused
+	explicit := v.SceneSize.X > 0 && v.SceneSize.Y > 0 && v.SceneSize.X <= t.width && v.SceneSize.Y <= t.height &&
+		(v.SceneSize.X < t.width || v.SceneSize.Y < t.height)
+	spatial := explicit && (!v.Options.TemporalAA || v.Options.TemporalAAPaused)
+	t.paused = v.Options.TemporalAAPaused && !explicit
 	t.push.raster = 0
 	if t.paused {
 		t.active, t.ready, t.recorded = false, false, false
 		t.push.valid, t.phase = 0, 0
 		return
 	}
+	if explicit {
+		t.push.raster = uint32(v.SceneSize.X) | uint32(v.SceneSize.Y)<<16
+	}
 	key := temporalKey{
+		raster: t.push.raster, spatial: spatial,
 		view: v.View, target: v.Target(), viewSize: u.ScreenSize, revision: v.Options.temporalRevision,
 		mask: v.LayerMask(), projection: u.Projection, sky: v.Options.Sky, clustered: v.Options.clusteredLighting(),
 	}
 	t.push.valid = 0
-	if !t.ready || t.key != key {
+	if spatial || !t.ready || t.key != key {
 		t.phase = 0
 	} else if t.camera == u.View {
 		t.push.valid = 2
@@ -219,7 +228,13 @@ func (t *gpuTemporal) jitter(v RenderViewFrame, u *GlobalShaderData) {
 	offset := offsets[t.phase]
 	t.push.jitter[0], t.push.jitter[1] = offset[0]-.4453125, offset[1]/9-.5
 	w, h := t.width, t.height
-	if s := v.Options.TemporalScale; s >= .5 && s < 1 && w <= 65535 && h <= 65535 {
+	if explicit {
+		w, h = v.SceneSize.X, v.SceneSize.Y
+		u.ScreenSize = matrix.Vec2{matrix.Float(w), matrix.Float(h)}
+		if spatial {
+			t.push.jitter = matrix.Vec4{}
+		}
+	} else if s := v.Options.TemporalScale; s >= .5 && s < 1 && w <= 65535 && h <= 65535 {
 		w, h = int(matrix.Float(w)*s+.5), int(matrix.Float(h)*s+.5)
 		if w != t.width || h != t.height {
 			t.push.raster = uint32(w) | uint32(h)<<16

@@ -50,6 +50,7 @@ type Device struct {
 	back                    [bufferCount]uintptr
 	depth                   uintptr
 	frameColor              *Target
+	gameColor, gameDepth    *Target
 	presented               bool
 	width, height, index    int
 	recording               bool
@@ -260,6 +261,9 @@ func (d *Device) releaseTargets() {
 	}
 	d.frameColor.Close()
 	d.frameColor = nil
+	d.gameColor.Close()
+	d.gameDepth.Close()
+	d.gameColor, d.gameDepth = nil, nil
 	d.presented = false
 	release(d.depth)
 	d.depth, d.width, d.height = 0, 0, 0

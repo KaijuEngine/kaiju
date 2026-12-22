@@ -15,6 +15,8 @@ import (
 )
 
 type studioShell struct {
+	customSize            bool
+	sharedSize            [2]int
 	code, stale, audition bool
 	collapsed             [2]bool
 	widths                [2]int
@@ -31,11 +33,20 @@ func (w *UIWorkspace) initStudio() {
 	w.selected = []string{"panel"}
 	w.shell.stale = true
 	for id, fn := range map[string]func(){
-		"leftToggle":   func() { w.toggleDock(0) },
-		"rightToggle":  func() { w.toggleDock(1) },
-		"back":         w.leaveComponent,
-		"blank":        func() { w.newDocument(kui.Blank) },
-		"preset":       w.cycleViewport,
+		"leftToggle":  func() { w.toggleDock(0) },
+		"rightToggle": func() { w.toggleDock(1) },
+		"back":        w.leaveComponent,
+		"blank":       func() { w.newDocument(kui.Blank) },
+		"preset":      w.cycleViewport,
+		"sharedSize": func() {
+			p := w.ed.Project()
+			if !w.shell.customSize && p.Preview.UI == "" {
+				p.Preview.Shared = p.NextPreview(p.Preview.Shared)
+			}
+			p.Preview.UI = ""
+			w.shell.customSize = false
+			w.applyProjectPreview(true)
+		},
 		"swap":         func() { w.size(w.input("height"), w.input("width")) },
 		"playMode":     w.togglePlay,
 		"codeMode":     func() { w.codeView(!w.shell.code) },
@@ -173,13 +184,44 @@ func (w *UIWorkspace) resizeDock() {
 		w.Doc.SetElementStyleProperty(w.element([]string{"leftDock", "rightDock"}[i]), "width", strconv.Itoa(x)+"px")
 	}
 }
+
+func (w *UIWorkspace) applyProjectPreview(force bool) {
+	if w.shell.customSize {
+		return
+	}
+	p := w.ed.Project()
+	x, y := p.PreviewSize(&p.Preview.UI)
+	if x == 0 && w.shell.sharedSize == [2]int{} && !force {
+		return
+	}
+	if x == 0 {
+		x, y = 1280, 720
+	}
+	if force || w.shell.sharedSize != [2]int{x, y} {
+		w.shell.sharedSize = [2]int{x, y}
+		w.setInput("width", strconv.Itoa(x))
+		w.setInput("height", strconv.Itoa(y))
+		w.shell.stale = true
+		w.fitCanvas()
+		if force {
+			w.render()
+		}
+	}
+}
 func (w *UIWorkspace) size(x, y string) {
+	w.shell.customSize = true
 	w.setInput("width", x)
 	w.setInput("height", y)
 	w.fitCanvas()
 	w.render()
 }
 func (w *UIWorkspace) cycleViewport() {
+	if p := w.ed.Project(); p.Settings.PreviewPresets != "" {
+		w.shell.customSize = false
+		p.Preview.UI = p.NextPreview(p.Preview.UI)
+		w.applyProjectPreview(true)
+		return
+	}
 	presets := [][2]int{{1280, 720}, {1920, 1080}, {1280, 800}, {390, 844}, {3440, 1440}}
 	p := presets[(slices.Index(presets, w.viewport)+1)%len(presets)]
 	w.size(strconv.Itoa(p[0]), strconv.Itoa(p[1]))
