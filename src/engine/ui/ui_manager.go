@@ -42,6 +42,7 @@ type Manager struct {
 	itrAll                     []*UI
 	updateId                   engine.UpdateId
 	skipUpdate                 int
+	pendingDisable             int
 	resizeEvtId, scaleEvtId    events.Id
 	rootBGColor                matrix.Color
 	windowResized              bool
@@ -842,7 +843,15 @@ func (man *Manager) Reserve(additionalElements int) {
 func (man *Manager) IsUpdateDisabled() bool { return man.skipUpdate > 0 }
 
 func (man *Manager) DisableUpdate() {
-	man.Host.RunNextFrame(func() { man.skipUpdate++ })
+	// Finish this frame's UI pass. A dialog can close or a workspace can
+	// reopen before the next frame, so only apply outstanding disables.
+	man.pendingDisable++
+	if man.pendingDisable == 1 {
+		man.Host.RunNextFrame(func() {
+			man.skipUpdate += man.pendingDisable
+			man.pendingDisable = 0
+		})
+	}
 }
 
 // Suspend pauses a hidden interface until EnableUpdate and retires its
@@ -853,7 +862,13 @@ func (man *Manager) Suspend() {
 	man.clearPaint()
 }
 
-func (man *Manager) EnableUpdate() { man.skipUpdate = max(0, man.skipUpdate-1) }
+func (man *Manager) EnableUpdate() {
+	if man.pendingDisable > 0 {
+		man.pendingDisable--
+	} else if man.skipUpdate > 0 {
+		man.skipUpdate--
+	}
+}
 
 func (man *Manager) SetModalLayer(modal, backdrop *UI) {
 	if man.modal != modal || man.backdrop != backdrop {

@@ -40,10 +40,25 @@ func (ed *Editor) setWorkspaceState(state WorkspaceState) {
 	}
 	if ed.currentWorkspace != nil {
 		ed.currentWorkspace.Close()
+		// Close may itself dismiss a dialog. Release any remaining modal
+		// blur, leaving only the suspension for the hidden workspace.
+		if ed.blurred > 0 {
+			ed.currentWorkspace.Focus()
+		}
 	}
 	ed.workspaceState = state
 	crashreport.Breadcrumb("Workspace " + state)
 	ed.currentWorkspace = next
 	ed.globalInterfaces.menuBar.SetActiveTab(state)
+	ed.openCurrentWorkspace()
+}
+
+func (ed *Editor) openCurrentWorkspace() {
+	// Open may initialize the UI or open its own dialog. Only transfer
+	// a blur that was already in effect when the workspace opened.
+	blurred := ed.blurred > 0
 	ed.currentWorkspace.Open()
+	if blurred && ed.blurred > 0 {
+		ed.currentWorkspace.Blur()
+	}
 }
