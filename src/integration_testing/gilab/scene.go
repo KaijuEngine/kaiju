@@ -13,6 +13,7 @@ var colors = [...]vec{{.8, .075, .035}, {.04, .6, .56}, {.79, .79, .79}}
 var plaster = vec{.76, .74, .7}
 
 type settings struct {
+	columns       int
 	scene, paint  int
 	step          scalar
 	closed, stale bool
@@ -152,6 +153,17 @@ func fixture(s settings) *world {
 	}
 	slab(0, 8)
 	wall("Back wall", vec{0, 0, 4}, vec{8, 4, 4}, 2, -1, plaster)
+	if s.columns > 0 {
+		n := s.columns
+		for i := range n * n {
+			x, z := scalar(i%n), scalar(i/n)
+			x = (x + .5) * 8 / scalar(n)
+			z = (z + .5) * 4 / scalar(n)
+			h := scalar(.4) + scalar((i*7+i/n*3)%13)*.2
+			box("Column", vec{x - .18, 0, z - .095}, vec{x + .18, h, z + .095}, colors[i%3])
+		}
+		return w
+	}
 	if s.scene == 5 {
 		p := 4 + x
 		box("Head", vec{p - .25, 1.65, 1.5}, vec{p + .25, 2.15, 2}, paint)

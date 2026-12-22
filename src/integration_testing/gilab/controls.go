@@ -11,6 +11,10 @@ func (l *Lab) Draw() *image.RGBA {
 	l.tips = l.tips[:0]
 	c := canvas{image.NewRGBA(image.Rect(0, 0, Width, Height)), l}
 	c.rect(0, 0, Width, Height, bg)
+	if l.study != nil {
+		c.drawStudy()
+		return c.RGBA
+	}
 	c.button(24, 16, 80, "1  Graph", "Experiment 1 builds a fixed graph. Use it to inspect individual light paths.", l.cache == nil, func() {
 		if l.cache != nil {
 			l.switchSolver()

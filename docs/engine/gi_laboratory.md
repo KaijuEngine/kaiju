@@ -10,7 +10,8 @@ stages or material assets. Running the lab leaves game lighting unchanged.
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.
-Click **1 Graph** for the original walkthrough. The
+Click **2.5 Measure** at the bottom right of the scene for the experiments
+below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
 To run manually from the checkout root, build the debug executable once.
 Use the last command alone to reopen the lab.
@@ -45,6 +46,91 @@ each axis. It restores full resolution and per-pixel direct shadows after
 you stop. The path tracer restarts for the new viewpoint when needed.
 Camera changes leave the patch selection, sampled rays and lighting intact.
 
+## Experiment 2.5 · Measurements and stress tests
+
+From **2 Cache**, open **2.5 Measure**. The tests run in a separate copy
+of the lab with fixed cameras, 20 cm patches, five diffuse bounces and
+standard paint. Selecting tiles has no influence on allocation. Click
+**Pause** and **Step** to inspect any batch. **Back to lab** restores
+the live experiment. The plot advances by solver updates, independent of
+window frame rate. Each case stops automatically.
+
+- **Convergence** starts cold and plots the indirect RGB error for 96
+  updates. Click the current scene to cycle through seven fixtures. After
+  a run, click the ray count to keep its curve in blue and compare the
+  next budget in green. The six budgets are 1, 2, 4, 8, 16 and 32.
+- **Light switch** shows only bounced light in Two rooms. After 128
+  warmup updates the lamp turns off for 320 updates and on for 320 more.
+  This deliberately leaves history intact at the stationary filter rate.
+  It tests persistence without the live Sweep shortcut. The plot shows
+  mean indirect luminance. The thresholds show the first update after
+  each switch reaching 50%, 90% and 99% of the change. The lit baseline
+  averages the final 16 warmup updates. Off progress is one minus the
+  fraction of this baseline remaining. On progress is the fraction restored.
+  Noise can cause a crossing before the signal settles. A dash means
+  the threshold has not been reached.
+- **Replay** advances through five shots of 24 updates each. It starts
+  in the right view, cuts left, moves the lamp, closes the door from
+  the right view and reopens it. Camera and lamp changes keep cache
+  history. Door changes rebuild geometry and start cold. The CSV also
+  runs the original 192-ray graph at identical poses and probe positions.
+- **Scaling** packs 1, 16, 64, 144 or 256 columns into the Cornell room
+  for 96 updates. Click the column count to change density. Watch for
+  skipped requests at the 8,192-slot limit. Geometry and occlusion change
+  together, so error need not increase monotonically. This stresses
+  capacity within a room. Large-world streaming is untested.
+
+### Reading the maps
+
+**Lighting** uses interpolated patch light, including patch shadows except
+during Light switch. **Uncertainty** is the weighted standard deviation
+of each tile's fresh indirect luminance. The new sample weight starts
+at one and decreases to 1/32. A changing light can raise variation too.
+**Ray share** shows the largest ray contribution divided by the receiving
+tile's total fresh indirect luminance. Select any tile to see each ray's
+fraction in the inspector. **Donors** sums contributions by the surface
+each ray actually hit, including off-screen donors. This measures influence
+on sampled receivers, without weighting by physical area or pixel count.
+The heatmaps use a square-root display scale. Uncertainty and Donors
+rescale to the current maximum shown in the legend.
+
+### Export and compare
+
+From `src`, run the following command for all 5,400 rows. For a smaller
+run replace `all` with `convergence`, `response`, `replay` or `scaling`.
+The last three use four rays per tile in the automated suite.
+
+```powershell
+go run ./integration_testing/gilab/cmd/gimeasure -suite all | Set-Content -Encoding ascii gi-study.csv
+```
+
+The CSV records one row per update. Compare matching experiments, events,
+column counts, budgets and update numbers. Timing varies between runs.
+
+- Error averages absolute differences across linear RGB channels at
+  visible probes on a 28 × 14 screen grid. The reference traces 256
+  continuous paths per probe and excludes direct illumination. The
+  lamp-off target is exactly zero. Finite reference sampling contributes
+  to measured error.
+- History queries count eligible hemisphere hits. A miss means the
+  source tile lacked prior lighting. Skipped requests count capacity
+  refusals including repeats. Resident counts include newly allocated
+  tiles that start tracing on the following update.
+- Ray totals exclude shadow tests. Positive rays returned some light.
+  Faint positive rays supplied less than 1% of the receiving tile's
+  fresh indirect luminance. Mean tile deviation covers traced tiles.
+  Peak donor share divides the strongest donor's contribution by total
+  sampled contributions and reports zero when no energy arrived.
+- Solver bytes count backing array capacities for the patch pool,
+  address tables, geometry, BVH and resolved values. Instrument bytes
+  cover ray and tile diagnostics. Both exclude camera, UI, reference,
+  runtime allocator overhead and GPU resources.
+- Cache time includes instrumented sampling, allocation, filtering and
+  history updates. Setup and camera discovery have separate columns.
+  Probe tracing, diagnostic reduction, drawing and GPU upload are outside
+  the cache timer. Graph build and relight times appear only when needed.
+  These CPU measurements cannot predict mobile GPU cost.
+
 ## Experiment 2 · Surface cache
 
 1. In **Two rooms**, press **Pause** and **Restart**. Watch the selected
@@ -53,7 +139,7 @@ Camera changes leave the patch selection, sampled rays and lighting intact.
    one surface farther. A particular tile can take longer to find light.
 2. Enable **Rays**. Each step traces new directions. Blue rays reach
    geometry and gold rays leave the cutaway. Change the ray count at the
-   lower right of the viewport to try 1, 2, 4 or 8 rays per tile per update.
+   lower right of the viewport to try 1, 2, 4, 8, 16 or 32 rays per tile per update.
    This restarts history. **Restart** keeps the camera and reference.
 3. **Resume** for a second, then pause. Toggle **Raw** to see just the
    current batch without temporal or neighborhood smoothing. Higher bounces

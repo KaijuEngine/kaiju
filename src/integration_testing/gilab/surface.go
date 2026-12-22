@@ -11,7 +11,7 @@ import (
 // an input to the next frame. No visibility links persist across updates.
 const (
 	cacheCapacity = 8192
-	maxGather     = 8
+	maxGather     = 32
 	keepFrames    = 12
 	historyFrames = 32
 )
@@ -72,10 +72,11 @@ type surfacePatch struct {
 	history, fresh layers
 	display        vec
 	// Scratch for requesting off-screen history after the parallel gather.
-	hits [maxGather]int
+	hits [maxGather]int32
 }
 
 type surfaceCache struct {
+	diagnostics                                  *diagnostics
 	slots                                        []surfacePatch
 	lookup                                       []int // slot + 1, zero means absent
 	visible                                      []int
@@ -154,9 +155,16 @@ func (c *surfaceCache) direction(s *solution, id, k int) (vec, vec) {
 	return f.offset(h.pos), hemisphere(f, (scalar(k)+r.next())/scalar(c.rays), r.next()+scalar(k)*.61803399)
 }
 
-func (c *surfaceCache) gather(s *solution, p *surfacePatch) {
+func (c *surfaceCache) gather(s *solution, index int) {
+	p := &c.slots[index]
 	w := s.transport
 	h := s.origins[p.id]
+	rho := w.faces[h.face].rho
+	var batch []rayRecord
+	if d := c.diagnostics; d != nil {
+		batch = d.samples[index*c.rays : (index+1)*c.rays]
+		clear(batch)
+	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	var sum layers
 	for i := range c.rays {
@@ -169,20 +177,32 @@ func (c *surfaceCache) gather(s *solution, p *surfacePatch) {
 		}
 		// Evaluate the emitter at the exact hit. This works even on the first
 		// frame and for a source or reflector completely outside the view.
-		sum[1] = sum[1].Add(w.direct(q, r.next(), r.next()))
+		direct := w.direct(q, r.next(), r.next())
+		sum[1] = sum[1].Add(direct)
 		id := w.patch(q)
+		if batch != nil {
+			batch[i] = rayRecord{donor: id + 1, energy: luminance(direct.Multiply(rho)) / scalar(c.rays)}
+		}
 		if s.covered[id] {
 			continue
 		}
-		p.hits[i] = id
+		p.hits[i] = int32(id)
 		if slot := c.lookup[id]; slot != 0 {
 			prev := &c.slots[slot-1].history
 			for n := 2; n <= bounces; n++ {
 				sum[n] = sum[n].Add(prev[n-1])
+				if batch != nil {
+					batch[i].energy += luminance(prev[n-1].Multiply(rho)) / scalar(c.rays)
+				}
+			}
+			if batch != nil {
+				batch[i].history = c.slots[slot-1].age > 0
 			}
 		}
+		if batch != nil {
+			batch[i].requested = true
+		}
 	}
-	rho := w.faces[h.face].rho
 	inv := 1 / scalar(c.rays)
 	p.fresh[0] = sum[0].Scale(inv)
 	for n := 1; n <= bounces; n++ {
@@ -225,7 +245,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 	c.traced = count * c.rays
 	// Read the old history throughout the gather. Publishing a patch early
 	// would make both the bounce order and the result depend on worker order.
-	parallel(count, func(i int) { c.gather(s, &c.slots[i]) })
+	parallel(count, func(i int) { c.gather(s, i) })
 	for i := range count {
 		p := &c.slots[i]
 		p.age++
@@ -238,12 +258,15 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		// cannot keep each other resident forever after a camera cut.
 		if c.seen[p.id] || p.id == picked {
 			for _, id := range p.hits[:c.rays] {
-				c.request(id)
+				c.request(int(id))
 			}
 		}
 	}
 	c.resolve(s)
 	c.elapsed = time.Since(start)
+	if c.diagnostics != nil {
+		c.diagnostics.observe(c)
+	}
 }
 
 // A compact, face-local spatial filter. Reduce smoothing as history fills.

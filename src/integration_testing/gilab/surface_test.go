@@ -53,7 +53,7 @@ func TestSurfaceDemand(t *testing.T) {
 			t.Fatal("history lost")
 		}
 	}
-	if len(a.slots) > 1+keepFrames*maxGather+maxGather {
+	if len(a.slots) > 1+(keepFrames+1)*a.rays {
 		t.Fatal("off-screen requests expanded without bound")
 	}
 	clear(a.seen)

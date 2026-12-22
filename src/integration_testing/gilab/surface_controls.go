@@ -125,14 +125,15 @@ func (c canvas) cacheInspector() {
 
 func (c canvas) cacheStatus() {
 	l, a := c.Lab, c.cache
-	c.button(791, 604, 129, fmt.Sprintf("%d rays / update", a.rays), "Change hemisphere samples per resident patch per update and restart history. More rays cost time but reduce noise.", false, func() {
+	c.button(791, 604, 129, fmt.Sprintf("%d rays / update", a.rays), "Cycle through 1, 2, 4, 8, 16 and 32 rays per patch and restart history. More rays cost time but reduce noise.", false, func() {
 		a.rays *= 2
 		if a.rays > maxGather {
 			a.rays = 1
 		}
 		l.resetHistory()
 	})
-	c.tip(image.Rect(24, 654, 920, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
+	c.button(773, 663, 147, "2.5  Measure", "Run a controlled test with error plots, per-ray energy, light response and cache pressure.", false, l.openStudy)
+	c.tip(image.Rect(24, 654, 770, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
 	c.label(24, 677, 14, text, fmt.Sprintf("CPU    /    %d resident of %d tiles    /    %d hemisphere rays    /    Cache %.2f ms    /    View %.1f ms", len(a.slots), l.count, a.traced, float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
 	note := "Switch between Graph and Cache to compare solvers. Camera motion keeps surface history."
 	if l.preview {

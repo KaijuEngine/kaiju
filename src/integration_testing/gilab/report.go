@@ -1,0 +1,106 @@
+package gilab
+
+import (
+	"encoding/csv"
+	"fmt"
+	"io"
+	"strconv"
+	"time"
+)
+
+func decimal(x scalar) string             { return strconv.FormatFloat(float64(x), 'f', 8, 64) }
+func milliseconds(t time.Duration) string { return strconv.FormatFloat(float64(t)/1e6, 'f', 4, 64) }
+
+// Measure runs the same frame-indexed experiments used by the interactive
+// lab. Blank fields mean the metric does not apply or has not yet crossed.
+func Measure(out io.Writer, suite string) error {
+	var configs []studyConfig
+	if suite == "all" || suite == "convergence" {
+		for scene := range scenes {
+			for rays := 1; rays <= maxGather; rays *= 2 {
+				configs = append(configs, studyConfig{kind: convergence, scene: scene, rays: rays})
+			}
+		}
+	}
+	if suite == "all" || suite == "response" {
+		configs = append(configs, studyConfig{kind: response, rays: 4})
+	}
+	if suite == "all" || suite == "replay" {
+		configs = append(configs, studyConfig{kind: replay, rays: 4})
+	}
+	if suite == "all" || suite == "scaling" {
+		for _, cols := range columnCounts {
+			configs = append(configs, studyConfig{kind: scaling, rays: 4, columns: cols})
+		}
+	}
+	if len(configs) == 0 {
+		return fmt.Errorf("unknown measurement suite %q", suite)
+	}
+	w := csv.NewWriter(out)
+	if err := w.Write([]string{
+		"experiment", "event", "columns", "rays_per_tile", "frame", "event_frame", "probe_count",
+		"indirect_mae", "indirect_luminance", "progress", "t50", "t90", "t99",
+		"tiles", "visible_requests", "resident", "evicted", "skipped_requests",
+		"hemisphere_rays", "history_queries", "history_misses", "escapes", "positive_rays",
+		"solver_bytes", "instrument_bytes", "cache_ms", "build_ms", "discovery_ms",
+		"graph_mae", "graph_build_ms", "graph_relight_ms",
+		"faint_positive_rays", "mean_tile_stddev", "peak_donor_share",
+	}); err != nil {
+		return err
+	}
+	n := strconv.Itoa
+	for _, o := range configs {
+		m := newStudy(o)
+		var graph *Lab
+		var graphError scalar
+		for {
+			r := m.series[len(m.series)-1]
+			row := []string{
+				studyNames[o.kind], o.event(r.phase), n(o.columns * o.columns), n(o.rays), n(r.frame), n(r.update), n(len(m.points)),
+				decimal(r.mae), decimal(r.brightness), "", "", "", "",
+				n(r.slots), n(r.visible), n(r.active), n(r.evictions), n(r.dropped),
+				n(r.traced), n(r.lookups), n(r.misses), n(r.escapes), n(r.positive),
+				n(r.bytes), n(r.scratch), milliseconds(r.elapsed), milliseconds(r.build), milliseconds(r.discovery),
+				"", "", "", n(r.faint), decimal(r.deviation), decimal(r.donorShare),
+			}
+			if o.kind == response && r.phase > 0 && m.target > 0 {
+				row[9] = decimal(r.progress)
+				for i, t := range m.crossings[r.phase-1] {
+					if t > 0 {
+						row[10+i] = n(t)
+					}
+				}
+			}
+			if o.kind == replay {
+				if r.update == 1 {
+					opt, cam := o.pose(r.phase)
+					if graph == nil || graph.opts.closed != opt.closed {
+						graph = &Lab{solution: solve(opt), bounce: bounces, directLight: []vec{{}}}
+						row[29] = milliseconds(graph.buildTime)
+						row[30] = milliseconds(graph.solveTime)
+					} else if graph.opts != opt {
+						graph.opts = opt
+						graph.relight(fixture(opt))
+						row[30] = milliseconds(graph.solveTime)
+					}
+					graph.camera = cam
+					graphError, _ = probeError(m.points, false, func(h hit) vec { return graph.estimate(0, h) })
+				}
+				row[28] = decimal(graphError)
+			}
+			if err := w.Write(row); err != nil {
+				return err
+			}
+			if !m.next() {
+				break
+			}
+		}
+		w.Flush()
+		if err := w.Error(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+var columnCounts = []int{1, 4, 8, 12, 16}

@@ -36,6 +36,7 @@ const (
 
 type Lab struct {
 	*solution
+	study                                     *study
 	cache                                     *surfaceCache
 	hits                                      []hit
 	directLight                               []vec
@@ -196,6 +197,9 @@ func (l *Lab) Poll() bool {
 }
 
 func (l *Lab) Tick(dt float64) bool {
+	if m := l.study; m != nil {
+		return !m.paused && m.next()
+	}
 	updated := false
 	if c := l.cache; c != nil && !c.paused {
 		l.updateCache(scalar(min(dt, .075)))
@@ -213,6 +217,14 @@ func (l *Lab) ReferenceReady() bool { return l.ref.samples == 256 }
 
 func (l *Lab) Click(x, y int) bool {
 	if InViewport(x, y) {
+		if m := l.study; m != nil {
+			id := m.s.patch(m.hits[(y-vy)*vw+x-vx])
+			if id < 0 {
+				return false
+			}
+			m.picked = id
+			return true
+		}
 		h := l.pick((scalar(x-vx)+.5)/vw, (scalar(y-vy)+.5)/vh)
 		if h.face < 0 {
 			return false
@@ -239,6 +251,13 @@ func (l *Lab) Click(x, y int) bool {
 }
 
 func (l *Lab) Step(delta int) {
+	if m := l.study; m != nil {
+		m.paused = true
+		if delta > 0 {
+			m.next()
+		}
+		return
+	}
 	l.guide, l.hop = 0, 0
 	if l.overlay == single {
 		l.rayIndex = (l.rayIndex + delta + l.opts.samples) % l.opts.samples

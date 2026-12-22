@@ -68,6 +68,9 @@ func giLaboratory(host *engine.Host, surface bool) {
 			x, y = int((float32(p.X())-left)/scale), int((float32(p.Y())-top)/scale)
 		}
 		overView := gilab.InViewport(x, y)
+		if lab.Measuring() {
+			overView = false
+		}
 		mouse, kb := &win.Mouse, &win.Keyboard
 		if win.IsFocused() && overView && mouse.Pressed(hid.MouseButtonRight) {
 			drag = win.BeginCursorDrag(hid.MouseButtonRight)
@@ -130,10 +133,14 @@ func giLaboratory(host *engine.Host, surface bool) {
 				lab.Step(1)
 				redraw = true
 			case hid.KeyboardKeyR:
-				lab.ResetCamera()
+				if !lab.Measuring() {
+					lab.ResetCamera()
+				}
 				redraw = true
 			case hid.KeyboardKeyF:
-				lab.Focus()
+				if !lab.Measuring() {
+					lab.Focus()
+				}
 				redraw = true
 			case hid.KeyboardKeyS:
 				if flying {
@@ -196,18 +203,20 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"running", 395, 620}, {"sweep", 395, 620}, {"stopped", 286, 620},
 				{"closed", 192, 620}, {"open", 400, 80},
 				{"wait", 400, 80}, {"error", 60, 80}, {"restored", 60, 30},
-				{"graph", 152, 30}, {"cache", 0, 0},
+				{"graph", 152, 30}, {"cache", 840, 680}, {"measure", 188, 82},
+				{"uncertainty", 302, 82}, {"usefulness", 434, 82}, {"donors", 400, 30},
+				{"settle", 0, 0}, {"response", 520, 30}, {"settle", 0, 0}, {"replay", 634, 30}, {"settle", 0, 0}, {"scaling", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
 		var capture func(int)
 		capture = func(i int) {
 			step := route[i]
-			if step.name == "wait" {
+			if step.name == "wait" || step.name == "settle" {
 				if time.Now().After(deadline) {
-					panic("GI reference timed out")
+					panic("GI capture timed out waiting for " + step.name)
 				}
-				if lab.ReferenceReady() {
+				if step.name == "wait" && lab.ReferenceReady() || step.name == "settle" && lab.StudyComplete() {
 					i++
 				}
 				host.RunAfterFrames(6, func() { capture(i) })
