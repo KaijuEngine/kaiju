@@ -13,6 +13,7 @@ On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.
 Click **3 Adaptive** to try the new sampling and history controls.
 Choose **5 Spatial** to share hidden lighting and vary the refresh rate
 across each surface. It includes adaptive sampling.
+Choose **6 Predictive** and **Sweep** to relight stored paths as the lamp moves.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -108,6 +109,7 @@ The last three use four rays per tile in the automated suite.
 go run ./integration_testing/gilab/cmd/gimeasure -suite all | Set-Content -Encoding ascii gi-study.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -adaptive | Set-Content -Encoding ascii gi-adaptive.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -spatial | Set-Content -Encoding ascii gi-spatial.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -predictive | Set-Content -Encoding ascii gi-predictive.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -345,6 +347,140 @@ schedule can reduce it simply by holding old values, so read it with
 the switch and replay tests. The next challenge is preserving detail
 on sudden disocclusion and measuring sustained whole-frame performance
 on an actual phone with matched scenes, lights and rendering budgets.
+
+## Experiment 6 · Predictive light transport
+
+Imagine standing in a room with a flashlight. Moving the beam changes how
+bright the walls are. The same spot on the floor still sees the same walls.
+Experiment 6 remembers which surfaces each patch can see and uses those
+connections to predict how much new light will reach it. The prediction
+uses the current lamp pose. It never reads future poses or reference images.
+
+### See the prediction
+
+1. In the live lab, enable **6 Predictive** and **Sweep**. Try **Flashlight**.
+   Watch the fresh and cached direction counts as the lamp moves.
+2. For a controlled comparison, open **2.5 Measure** and **Replay**.
+   Start with **5 Spatial** active and **6 Predictive** off. Let it finish.
+   Choose **Reuse** and enable **6 Predictive**. The blue curve records
+   Experiment 5 and the green curve counts new hemisphere rays in Experiment 6.
+3. Pause before update 49 and step through the lamp move. At four rays,
+   that update traced 3,483 fresh directions and reused 10,449. Select a
+   tile. The bar counts directions, while the percentage measures how much
+   of this batch's indirect light arrived along cached directions. Amber
+   means fresh, blue means mixed, mint means cached. Dark tiles received
+   no light in this batch. Switch to **Lighting** to compare error curves.
+4. Step to update 54 to see normal sampling resume. The door closes at 73.
+   That geometry change discards every learned connection.
+
+### How it works
+
+- Under stationary lighting, the solver follows Experiment 5 and saves
+  the last 32 hemisphere results per receiver. Each 16-bit entry identifies
+  the original surface patch or an escape. The direction can be reconstructed
+  from its sequence index. Unrepresentable addresses restart the window.
+  A camera cut can change which physical slot supplies a surface. Lookups
+  use the current mapping so a recycled slot cannot redirect an old ray.
+- A lamp move or power restoration activates prediction for five updates,
+  allowing one update per bounce. Each resident surface evaluates the
+  new direct lighting once with up to four area samples. Many receivers
+  can then read the same result. Missing donors fall back to evaluating
+  the original patch center. Higher bounces use the previous histories.
+  Zero power clears the lighting and keeps the geometry links.
+- During prediction, the solver uses the full sample ceiling. A warm
+  four-sample tile replays three known intersections and traces one new
+  ray to an exact point. At a ceiling of one, fresh rays rotate across
+  tiles. Cached directions can miss sharp lighting changes within a patch.
+  Clipping bright samples to a diffuse radiance bound also introduces bias.
+  This is an approximation, especially near the light and at shadow edges.
+- An early version accumulated a brightness drift during sweeps. It treated
+  differences between exact hits and patch centers as lamp motion. The
+  revised temporal filter uses lamp displacement relative to source size
+  and changes in orientation to limit how much history survives.
+- The CSV adds `predictive`, `predicted_intersections`, `transport_samples`
+  and `direct_evaluations`. Transport samples sum fresh hemisphere rays and
+  cached intersections, including escapes. Direct evaluations count lamp
+  samples, including any paired old-pose checks. A back-facing surface can
+  reject a lamp sample before casting a shadow ray.
+
+### Matched measurements
+
+The Windows Ryzen 9 5950X run used the same executable for Spatial and
+Predictive, each with SSE2 and scalar traversal. All 5,400 rows per solver
+agreed between traversal modes except timing, storage and the traversal
+flag. The Spatial control reproduced the prior recording. Static convergence
+matched at every ceiling from 1 to 32. The independent 4,096-path holdout
+also matched at update 96 with mean absolute RGB error 0.0017775 and
+static flicker 0.0000936.
+
+| Four-ray suite, SSE2 | Spatial | Predictive |
+| --- | ---: | ---: |
+| Convergence mean error at update 96 | 0.0045688 | 0.0045688 |
+| Replay mean error | 0.0083288 | 0.0082815 |
+| Lamp move, first update error | 0.0105964 | 0.0103590 |
+| Lamp move, 24-update mean error | 0.0094900 | 0.0092539 |
+| Lamp move, fresh hemisphere rays | 146,585 | 116,983 |
+| Lamp move, direct evaluations | 287,292 | 261,428 |
+| Lamp move, total transport samples | 146,585 | 169,228 |
+| Lamp off, updates to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 |
+| Lamp on, updates to 50%, 90%, 99% | 1, 4, 7 | 2, 5, 15 |
+| Light switch mean error | 0.0030124 | 0.0029946 |
+| Scaling mean error | 0.0044109 | 0.0044109 |
+| Scaling peak residency / skipped requests | 6,467 / 0 | 6,467 / 0 |
+| Scaling peak solver bytes | 4,091,392 | 4,812,288 |
+
+The learned window costs 88 bytes per allocated slot on this build, or
+704 KiB at capacity. Extra samples after a jump reduce the net ray savings.
+The lamp takes longer to regain its original brightness after a power cycle.
+
+| Mean CPU cache ms, four rays | Spatial SSE2 | Predictive SSE2 | Spatial scalar | Predictive scalar |
+| --- | ---: | ---: | ---: | ---: |
+| Convergence | 0.644 | 0.627 | 0.736 | 0.722 |
+| Replay | 0.664 | 0.863 | 1.100 | 1.077 |
+| Light switch | 0.284 | 0.296 | 0.380 | 0.427 |
+| Scaling | 0.929 | 0.973 | 1.402 | 1.418 |
+
+The short replay is noisy. Ten additional SSE2 pairs in alternating order
+averaged 0.787 and 0.780 ms, with overlapping ranges of 0.674–0.877 and
+0.607–0.873 ms. There is no convincing overall replay speedup.
+
+### Moving light stress test
+
+From `src`, run the following alongside the separate static holdout above.
+
+```powershell
+$env:KAIJU_GI_MOTION = '1'
+try {
+    go test -count=5 -v -run '^TestPredictiveMotion$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION
+}
+```
+
+The reference traces 4,096 independent paths per probe at 33 lamp poses
+with a fixed camera and geometry. Two rooms has 95 probes and Flashlight
+has 98. Warm up for 96 updates, jump across the range, measure 16 updates,
+allow another 80 to settle, sweep back over 32 updates and hold for 16.
+Each row shows mean absolute indirect RGB error and mean CPU cache time
+over five runs. Timing excludes reference work, display preparation and
+drawing. These are desktop CPU experiments. Mobile frame times and
+comparisons with other engines remain unmeasured.
+
+| Four-ray phase | Spatial error | Predictive error | Spatial ms | Predictive ms |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms jump | 0.006684 | 0.006002 | 0.767 | 0.878 |
+| Two rooms sweep | 0.003735 | 0.003773 | 1.393 | 1.057 |
+| Two rooms stopped | 0.003543 | 0.003581 | 0.617 | 0.768 |
+| Flashlight jump | 0.014844 | 0.005652 | 0.896 | 0.796 |
+| Flashlight sweep | 0.007600 | 0.005833 | 1.312 | 0.982 |
+| Flashlight stopped | 0.008980 | 0.004098 | 0.707 | 0.795 |
+
+Both sweeps traced 75% fewer fresh hemisphere rays. The flashlight sweep
+cut error by 23% and cache time by 25%. In Two rooms the sweep took 24%
+less cache time with 1% more mean error and 19% more peak error. Keep
+Experiment 5 as the control. The strongest follow-up is to test when to
+enable reuse and to isolate how much of the flashlight improvement comes
+from bounding bright samples versus reusing intersections.
 
 ## Experiment 2 · Surface cache
 

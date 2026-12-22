@@ -146,7 +146,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.spatial != nil {
+			if c.predictive != nil {
+				l.cache.enablePredictive(l.solution)
+			} else if c.spatial != nil {
 				l.cache.enableSpatial(l.solution)
 			} else if c.adaptive != nil {
 				l.cache.enableAdaptive()

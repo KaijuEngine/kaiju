@@ -53,6 +53,7 @@ func giLaboratory(host *engine.Host, surface bool) {
 	}
 	fit()
 	captureDir := os.Getenv("KAIJU_GI_LAB_CAPTURE")
+	pauseAtLampMove := false
 	previewTip := false
 	var drag *windowing.CursorDrag
 	var flying bool
@@ -62,6 +63,10 @@ func giLaboratory(host *engine.Host, surface bool) {
 			fit()
 		}
 		redraw := lab.Tick(dt)
+		if pauseAtLampMove && lab.StudyLampMoved() {
+			lab.Step(0)
+			pauseAtLampMove = false
+		}
 		x, y := -1, -1
 		if scale > 0 {
 			p := win.Mouse.ScreenPosition()
@@ -208,19 +213,22 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"settle", 0, 0}, {"response", 668, 80}, {"settle", 0, 0}, {"adaptive-response", 520, 30},
 				{"settle", 0, 0}, {"replay", 634, 30}, {"settle", 0, 0}, {"scaling", 555, 80},
 				{"budget", 220, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
-				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 70, 30},
-				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 0, 0},
+				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 520, 30},
+				{"settle", 0, 0}, {"spatial-replay", 236, 80}, {"spatial-reuse", 862, 80},
+				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 70, 30},
+				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
+				{"predictive-live", 396, 620}, {"predictive-sweep", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
 		var capture func(int)
 		capture = func(i int) {
 			step := route[i]
-			if step.name == "wait" || step.name == "settle" {
+			if step.name == "wait" || step.name == "settle" || step.name == "move" {
 				if time.Now().After(deadline) {
 					panic("GI capture timed out waiting for " + step.name)
 				}
-				if step.name == "wait" && lab.ReferenceReady() || step.name == "settle" && lab.StudyComplete() {
+				if step.name == "wait" && lab.ReferenceReady() || step.name == "settle" && lab.StudyComplete() || step.name == "move" && lab.StudyLampMoved() {
 					i++
 				}
 				host.RunAfterFrames(6, func() { capture(i) })
@@ -236,6 +244,7 @@ func giLaboratory(host *engine.Host, surface bool) {
 			if i+1 == len(route) {
 				os.Exit(0)
 			}
+			pauseAtLampMove = route[i+1].name == "move"
 			win.Mouse.SetPosition(left+float32(step.x)*scale, top+float32(step.y)*scale, float32(width), float32(height))
 			if step.name == "focus" {
 				win.Mouse.SetDown(hid.MouseButtonRight)

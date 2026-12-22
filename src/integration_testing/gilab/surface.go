@@ -8,7 +8,7 @@ import (
 
 // Face + local grid coordinates form a stable virtual address. Only demanded
 // addresses get a physical history slot. values is the display resolve, never
-// an input to the next frame. No visibility links persist across updates.
+// an input to light transport. Experiment 6 also retains geometry links.
 const (
 	cacheCapacity = 8192
 	maxGather     = 32
@@ -74,6 +74,7 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	predictive *predictiveCache
 	// Scratch for deferred requests. Reserve only the chosen ray ceiling.
 	hits                                         []int32
 	spatial                                      *spatialCache
@@ -148,6 +149,9 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.predictive != nil {
+		c.predictive.tiles[len(c.slots)-1] = predictiveTile{}
+	}
 	if c.spatial != nil {
 		c.spatial.tiles[len(c.slots)-1] = spatialTile{}
 	}
@@ -164,8 +168,17 @@ func (c *surfaceCache) direction(s *solution, id, k, count int) (vec, vec) {
 	h := s.origins[id]
 	f := s.faces[h.face]
 	if c.spatial != nil {
-		t := &c.spatial.tiles[c.lookup[id]-1]
-		return f.offset(h.pos), spatialDirection(f, id, t.first+uint32(k))
+		i := c.lookup[id] - 1
+		first := c.spatial.tiles[i].first
+		if c.predictive != nil {
+			t := &c.predictive.tiles[i]
+			if k < t.reused {
+				first = t.replay
+			} else {
+				k -= t.reused
+			}
+		}
+		return f.offset(h.pos), spatialDirection(f, id, first+uint32(k))
 	}
 	seed := uint32(id+1)*2654435769 + uint32(c.frame)*2246822519
 	r := rng(seed | 1)
@@ -178,6 +191,9 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	h := s.origins[p.id]
 	rho := w.faces[h.face].rho
 	count := c.rays
+	if c.predictive != nil {
+		c.predictive.tiles[index].reused = 0
+	}
 	if a := c.adaptive; a != nil {
 		t := &a.tiles[index]
 		if a.previous.power == s.light.power {
@@ -187,10 +203,13 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			t.rays = 0
 			return
 		}
-		if !a.moving {
+		if !a.moving && (c.predictive == nil || c.frame > c.predictive.until) {
 			count = t.budget(p, c.rays, c.seen[p.id])
 		}
 		t.rays = count
+	}
+	if c.predictive != nil {
+		c.spatial.tiles[index].first = c.predictive.tiles[index].next
 	}
 	inv := 1 / scalar(count)
 	moving := c.adaptive != nil && c.adaptive.moving
@@ -205,33 +224,63 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 		batch = d.samples[index*c.rays : index*c.rays+count]
 		clear(batch)
 	}
+	var plan *predictiveTile
+	if c.predictive != nil && c.frame <= c.predictive.until {
+		plan = &c.predictive.tiles[index]
+		plan.plan(p.id, c.frame, count)
+	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	hits := c.hits[index*c.rays : index*c.rays+count]
 	var sum layers
 	for i := range count {
-		u, v := r.next(), r.next()
-		local := w.direct(h, u, v)
-		sum[0] = sum[0].Add(local)
-		if moving {
-			change = max(change, relativeChange(local, old.direct(h, u, v)))
-		}
-		start, d := c.direction(s, p.id, i, count)
-		q := w.trace(start, d, 100)
 		hits[i] = -1
-		if q.face < 0 {
-			continue
-		}
-		// Evaluate the emitter at the exact hit. This works even on the first
-		// frame and for a source or reflector completely outside the view.
-		u, v = r.next(), r.next()
-		direct := w.direct(q, u, v)
-		if moving {
-			change = max(change, relativeChange(direct, old.direct(q, u, v)))
+		var id int
+		var direct vec
+		shared := false
+		if plan != nil && i < plan.reused {
+			id = int(plan.links[(plan.replay+uint32(i))%transportWindow]) - 1
+			if id < 0 {
+				continue
+			}
+			// Remap at use time so camera cuts and evictions cannot
+			// redirect a cached hit to an unrelated surface.
+			if slot := c.lookup[c.spatial.donor[id]]; slot > 0 {
+				direct = c.slots[slot-1].fresh[0]
+				shared = true
+			} else {
+				q := s.origins[id]
+				direct = w.boundDirect(q, w.direct(q, r.next(), r.next()))
+			}
+		} else {
+			if plan == nil {
+				u, v := r.next(), r.next()
+				local := w.direct(h, u, v)
+				sum[0] = sum[0].Add(local)
+				if moving {
+					change = max(change, relativeChange(local, old.direct(h, u, v)))
+				}
+			}
+			start, d := c.direction(s, p.id, i, count)
+			q := w.trace(start, d, 100)
+			id = w.patch(q)
+			if c.predictive != nil {
+				c.predictive.tiles[index].remember(id)
+			}
+			if id < 0 {
+				continue
+			}
+			// Fresh corrections always evaluate the exact point.
+			u, v := r.next(), r.next()
+			direct = w.direct(q, u, v)
+			if plan != nil {
+				direct = w.boundDirect(q, direct)
+			} else if moving {
+				change = max(change, relativeChange(direct, old.direct(q, u, v)))
+			}
 		}
 		sum[1] = sum[1].Add(direct)
-		id := w.patch(q)
 		if batch != nil {
-			batch[i] = rayRecord{donor: id + 1, energy: luminance(direct.Multiply(rho)) / scalar(count)}
+			batch[i] = rayRecord{donor: id + 1, energy: luminance(direct.Multiply(rho)) / scalar(count), shared: shared}
 		}
 		if s.covered[id] {
 			continue
@@ -259,7 +308,9 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	if moving {
 		c.adaptive.tiles[index].change = change
 	}
-	p.fresh[0] = sum[0].Scale(inv)
+	if plan == nil {
+		p.fresh[0] = sum[0].Scale(inv)
+	}
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
 	}
@@ -289,6 +340,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.predictive != nil {
+				c.predictive.tiles[i] = c.predictive.tiles[last]
+			}
 			if c.spatial != nil {
 				c.spatial.tiles[i] = c.spatial.tiles[last]
 			}
@@ -326,13 +380,29 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			c.spatial.refreshUntil = c.frame + bounces - 1
 		}
 	}
+	if c.predictive != nil {
+		c.predictive.prepare(s, c, count)
+	}
 	parallel(count, func(i int) { c.gather(s, i, picked) })
 	if a := c.adaptive; a != nil {
+		var shift scalar
+		if c.predictive != nil && a.moving {
+			shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
+		}
 		a.previous = s.light
 		parallel(count, func(i int) {
 			p := &c.slots[i]
 			if a.tiles[i].rays == 0 {
 				return
+			}
+			if c.predictive != nil && a.moving {
+				correctPrediction(p, &a.tiles[i], shift)
+			} else if c.predictive != nil && c.frame <= c.predictive.until {
+				for n := 2; n <= bounces; n++ {
+					if c.frame <= c.predictive.until-bounces+n {
+						a.tiles[i].weight[n] *= .25
+					}
+				}
 			}
 			p.age++
 			a.accumulate(p, i, c.spatial != nil)
@@ -346,6 +416,11 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 				continue
 			}
 			c.traced += a.tiles[i].rays
+			if c.predictive != nil {
+				n := c.predictive.tiles[i].reused
+				c.traced -= n
+				c.predictive.predicted += n
+			}
 			if a.tiles[i].change >= .5 {
 				a.rejected++
 			}

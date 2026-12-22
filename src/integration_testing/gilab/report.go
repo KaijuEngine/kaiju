@@ -24,6 +24,15 @@ func MeasureCache(out io.Writer, suite string, adaptive bool) error {
 
 // MeasureTraversal can hold intersection code constant across solver modes.
 func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, traversal string) error {
+	return measure(out, suite, adaptive, spatial, false, traversal)
+}
+
+// MeasurePredictive runs Experiment 6 against the same study stimuli.
+func MeasurePredictive(out io.Writer, suite, traversal string) error {
+	return measure(out, suite, true, true, true, traversal)
+}
+
+func measure(out io.Writer, suite string, adaptive, spatial, predictive bool, traversal string) error {
 	switch traversal {
 	case "auto", "scalar":
 	case "packed":
@@ -66,6 +75,7 @@ func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, trave
 		"faint_positive_rays", "mean_tile_stddev", "peak_donor_share",
 		"adaptive", "sampled_tiles", "rejected_histories",
 		"spatial", "reused_tiles", "merged_addresses", "packed_traversal",
+		"predictive", "predicted_intersections", "transport_samples", "direct_evaluations",
 	}); err != nil {
 		return err
 	}
@@ -73,6 +83,7 @@ func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, trave
 	for _, o := range configs {
 		o.adaptive = adaptive || spatial
 		o.spatial = spatial
+		o.predictive = predictive
 		o.traversal = traversal
 		m := newStudy(o)
 		var graph *Lab
@@ -88,6 +99,7 @@ func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, trave
 				"", "", "", n(r.faint), decimal(r.deviation), decimal(r.donorShare),
 				strconv.FormatBool(o.adaptive), n(r.gathered), n(r.rejected),
 				strconv.FormatBool(spatial), n(r.reused), n(r.merged), strconv.FormatBool(m.s.transport.accel.packets != nil),
+				strconv.FormatBool(predictive), n(r.predicted), n(r.traced + r.predicted), n(m.c.diagnostics.directSamples),
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)

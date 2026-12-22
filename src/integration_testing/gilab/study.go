@@ -23,6 +23,7 @@ const (
 )
 
 type studyConfig struct {
+	predictive                 bool
 	kind, scene, rays, columns int
 	adaptive                   bool
 	spatial                    bool
@@ -34,6 +35,7 @@ type probe struct {
 }
 
 type measurement struct {
+	predicted                                  int
 	reused, merged                             int
 	gathered, rejected                         int
 	frame, phase, update                       int
@@ -47,19 +49,20 @@ type measurement struct {
 
 type study struct {
 	studyConfig
-	s                *solution
-	c                *surfaceCache
-	hits             []hit
-	points           []probe
-	series           []measurement
-	previous         []measurement
-	previousRays     int
-	previousAdaptive bool
-	previousSpatial  bool
-	target           scalar
-	crossings        [2][3]int
-	picked, mode     int
-	paused           bool
+	s                  *solution
+	c                  *surfaceCache
+	hits               []hit
+	points             []probe
+	series             []measurement
+	previous           []measurement
+	previousRays       int
+	previousAdaptive   bool
+	previousSpatial    bool
+	previousPredictive bool
+	target             scalar
+	crossings          [2][3]int
+	picked, mode       int
+	paused             bool
 }
 
 func (o studyConfig) length() int {
@@ -122,6 +125,9 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
+	if o.predictive {
+		o.spatial, o.adaptive = true, true
+	}
 	m := &study{studyConfig: o, hits: make([]hit, vw*vh), series: make([]measurement, 0, o.length())}
 	m.next()
 	return m
@@ -135,6 +141,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.s, m.c = newSurface(o, m.rays)
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
+			if m.predictive {
+				m.c.enablePredictive(m.s)
+			}
 		} else {
 			if m.adaptive {
 				m.c.enableAdaptive()
@@ -255,6 +264,9 @@ func (m *study) next() bool {
 	}
 	r.elapsed = c.elapsed
 	r.gathered = c.sampledTiles()
+	if c.predictive != nil {
+		r.predicted = c.predictive.predicted
+	}
 	if c.spatial != nil {
 		r.reused, r.merged = c.spatial.reused, c.spatial.merged
 	}

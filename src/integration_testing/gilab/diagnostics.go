@@ -12,6 +12,7 @@ type rayRecord struct {
 	donor              int // address + 1, zero for an escape
 	energy             scalar
 	requested, history bool
+	shared             bool // direct field lookup instead of a new light evaluation
 }
 
 type tileStats struct {
@@ -22,6 +23,7 @@ type tileStats struct {
 func (t tileStats) deviation() scalar { return matrix.Sqrt(max(0, t.variance)) }
 
 type diagnostics struct {
+	directSamples                      int
 	samples                            []rayRecord
 	tiles                              []tileStats
 	lookups, misses, positive, escapes int
@@ -37,6 +39,11 @@ func monitor(s *solution, c *surfaceCache) *diagnostics {
 }
 
 func (d *diagnostics) observe(c *surfaceCache) {
+	predicting := c.predictive != nil && c.frame <= c.predictive.until
+	d.directSamples = c.traced
+	if predicting {
+		d.directSamples = min(4, c.rays) * c.gathered
+	}
 	d.lookups, d.misses, d.positive, d.escapes = 0, 0, 0, 0
 	d.total, d.maxSent, d.maxDeviation = 0, 0, 0
 	d.faint, d.meanDeviation = 0, 0
@@ -53,6 +60,9 @@ func (d *diagnostics) observe(c *surfaceCache) {
 			if r.donor == 0 {
 				d.escapes++
 				continue
+			}
+			if !r.shared {
+				d.directSamples++
 			}
 			if r.requested {
 				d.lookups++
@@ -93,6 +103,9 @@ func (d *diagnostics) observe(c *surfaceCache) {
 			}
 		}
 	}
+	if !predicting && c.adaptive != nil && c.adaptive.moving {
+		d.directSamples *= 2 // paired evaluation at the previous pose
+	}
 	d.meanDeviation /= scalar(max(1, c.sampledTiles()))
 }
 
@@ -109,6 +122,9 @@ func cacheBytes(s *solution, c *surfaceCache) int {
 	}
 	if c.spatial != nil {
 		extra += storage(c.spatial.donor) + storage(c.spatial.tiles)
+	}
+	if c.predictive != nil {
+		extra += storage(c.predictive.tiles)
 	}
 	return extra + b.simdBytes() + storage(c.hits) + storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
 		storage(s.covered) + storage(s.values) + storage(s.origins) + storage(s.faces) +

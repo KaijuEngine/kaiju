@@ -109,8 +109,8 @@ func TestSpatialHoldout(t *testing.T) {
 		t.Logf("%s / %s   MAE32 %.7f   MAE96 %.7f   high %.7f   low %.7f   Y bias %+.7f   flicker %.7f",
 			name, mode, m[0], m[1], m[2], m[3], m[4], m[5])
 	}
-	modes := [2]string{"adaptive", "spatial"}
-	var totals [2]holdoutScores
+	modes := [3]string{"adaptive", "spatial", "predictive"}
+	var totals [3]holdoutScores
 	for scene, name := range scenes {
 		o, cam := (studyConfig{kind: convergence, scene: scene}).pose(0)
 		w := fixture(o)
@@ -142,6 +142,8 @@ func TestSpatialHoldout(t *testing.T) {
 			s.camera = cam
 			if mode == 0 {
 				c.enableAdaptive()
+			} else if mode == 2 {
+				c.enablePredictive(s)
 			} else {
 				c.enableSpatial(s)
 			}
