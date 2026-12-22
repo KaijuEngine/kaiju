@@ -14,6 +14,9 @@ type faceBVH struct {
 	ids     []int
 	faces   []face
 	packets []slab4
+	// Experiment 21 can replace only traversal while retaining the
+	// frozen receiver layout. The reference tracer never sees this BVH.
+	triangleTrace func(p, d vec, limit scalar) hit
 }
 type boundsNode struct {
 	lo, hi     vec
@@ -81,6 +84,9 @@ func (n *boundsNode) intersects(p, inv vec, far scalar) bool {
 }
 
 func (b *faceBVH) trace(faces []face, p, d vec, limit scalar) hit {
+	if b.triangleTrace != nil {
+		return b.triangleTrace(p, d, limit)
+	}
 	var inv vec
 	for i, v := range d {
 		if v == 0 {

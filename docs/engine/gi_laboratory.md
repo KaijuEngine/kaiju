@@ -11,6 +11,10 @@ stages or material assets. Running the lab leaves game lighting unchanged.
 or use `gimeasure -v1`. See [Experiment 20](#experiment-20--simplified-reconstruction-and-the-generation-one-freeze)
 for the comparison, regression test and reasons for choosing it.
 
+[Experiment 21](gi_mesh_experiment.md) tests real triangle meshes, bounded
+lighting storage, moving instances and a Vulkan gallery against frozen v1.
+Run `tools\gi-mesh.cmd` for the separate mesh fixture.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

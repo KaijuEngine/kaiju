@@ -240,9 +240,14 @@ func (b *BVH) leaf(id uint32, q *query) bool {
 			r.Origin = inst.inverse.TransformPoint(r.Origin)
 			r.Direction = matrix.Mat4MultiplyVec4(inst.inverse, r.Direction.AsVec4WithW(0)).AsVec3()
 			r.Instance = prim
-			local := query{ray: r, any: q.any}
-			ok = inst.BLAS.trace(&local)
-			h = local.hit
+			// Passing &local through recursive traversal allocates a query
+			// for every visited placement. Borrow this ray's private query,
+			// then restore the parent hit and limit before comparing hits.
+			parent := *q
+			*q = query{ray: r, any: parent.any}
+			ok = inst.BLAS.trace(q)
+			h = q.hit
+			*q = parent
 			h.Instance = prim
 		}
 		if ok {

@@ -1,0 +1,122 @@
+package gilab
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"testing"
+	"time"
+
+	"kaijuengine.com/integration_testing/gilab/meshgi"
+	"kaijuengine.com/matrix"
+)
+
+// Keep mesh tessellation out of lighting identity. All triangles belong
+// to one indexed scene instance with a linear diffuse color per vertex.
+func meshFixture(t *testing.T, w *world, n int) *meshgi.Scene {
+	t.Helper()
+	points := trianglePoints(w, n)
+	colors := make([]vec, len(points))
+	for i, f := range w.faces {
+		for j := range 6 * n * n {
+			colors[i*6*n*n+j] = f.rho
+		}
+	}
+	mesh := &meshgi.Mesh{Positions: points, Colors: colors}
+	scene, err := meshgi.NewScene([]meshgi.Instance{{Mesh: mesh, Transform: matrix.Mat4Identity()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scene
+}
+func meshLight(l emitter) meshgi.Light {
+	m := meshgi.Light{Position: l.center, Power: l.power, Normal: l.normal, Spot: l.spot}
+	m.U[l.u] = l.width
+	m.V[l.v] = l.height
+	return m
+}
+func meshCamera(c camera) meshgi.Camera {
+	return meshgi.Camera{Eye: c.position, Target: c.position.Add(c.forward), Up: c.up, Right: c.right, CenterX: c.cx, CenterY: c.cy, FovY: 2 * matrix.Atan2(c.halfHeight, scalar(1)) * 180 / math.Pi, Aspect: 2}
+}
+func meshProbe(w *world, h hit) meshgi.Hit {
+	f := w.faces[h.face]
+	v := meshgi.Hit{Position: h.pos, Albedo: f.rho}
+	v.Normal[f.axis] = f.sign
+	return v
+}
+
+func TestMeshComparison(t *testing.T) {
+	if os.Getenv("KAIJU_GI_MESH") != "1" {
+		t.Skip("set KAIJU_GI_MESH=1 for the triangle GI comparison")
+	}
+	for _, scene := range []int{0, 2} {
+		for _, traj := range []string{"forward", "reverse", "shutter", "crossing", "jittered", "eased", "reversal"} {
+			t.Run(fmt.Sprintf("%s/%s", scenes[scene], traj), func(t *testing.T) { compareMesh(t, scene, traj) })
+		}
+	}
+}
+
+func compareMesh(t *testing.T, index int, traj string) {
+	path := newBudgetPath(t, index, traj)
+	base, c := path.warm(t, SolverV1)
+	scene := meshFixture(t, base.world, 1)
+	cam := meshCamera(path.cam)
+	steps := motionSteps
+	if traj == "forward" || traj == "reverse" || traj == "crossing" || traj == "shutter" {
+		steps += 96
+	}
+	plan := bridgePlan(t, path, steps)
+	limits := make([]meshgi.Budget, steps)
+	for _, name := range []string{SolverV1, "sparse", "flat"} {
+		var solver *meshgi.Solver
+		if name != SolverV1 {
+			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56, DisableHierarchy: name == "flat"}
+			solver = meshgi.NewSolver(scene, cfg)
+			for _, pose := range []int{path.first, path.last} {
+				l := meshLight(motionPose(path.o, pose).emitter())
+				for range 96 {
+					solver.Update(cam, l)
+				}
+			}
+		}
+		previous := make([]vec, len(path.refs[0]))
+		for j := range steps {
+			k := min(j, motionSteps-1)
+			var r meshgi.Stats
+			var estimate func(hit) vec
+			misses := 0
+			if name == SolverV1 {
+				c.adaptive.fixed = plan[j]
+				begin := time.Now()
+				bridgeAdvance(base, c, path, j)
+				r.Total = time.Since(begin)
+				r.Fresh, r.Replayed, r.Direct = c.traced, c.predictive.predicted, c.directEvaluations()
+				r.Resident, r.Active, r.Bytes, r.Dropped = len(c.slots), c.gathered, cacheBytes(base, c), c.dropped
+				limits[j] = meshgi.Budget{Total: r.Fresh + r.Replayed, Fresh: r.Fresh}
+				estimate = func(h hit) vec { return c.estimate(base, h) }
+			} else {
+				if path.shutters != nil {
+					a := path.shutters[k]
+					solver.Screen = meshgi.Screen{Axis: int(a.axis), Plane: a.plane, X: a.x, Width: a.width, Low: a.lo, High: a.hi}
+				}
+				r = solver.UpdateBudget(cam, meshLight(path.poses[k].emitter()), limits[j])
+				if r.Fresh != limits[j].Fresh || r.Fresh+r.Replayed != limits[j].Total {
+					t.Fatalf("%s step %d hemisphere counts differ: %d fresh %d total, want %+v", name, j+1, r.Fresh, r.Fresh+r.Replayed, limits[j])
+				}
+				estimate = func(h hit) vec {
+					v, ok := solver.Lookup(meshProbe(base.world, h))
+					if !ok {
+						misses++
+					}
+					return v
+				}
+			}
+			mae, change := scoreMotion(path.refs[k], previous, j == 0, estimate)
+			if matrix.IsNaN(mae) || matrix.IsInf(mae, 0) || mae < 0 {
+				t.Fatal("invalid error")
+			}
+			t.Logf("MESH,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%.9f,%.6f",
+				scenes[index], traj, name, j+1, r.Fresh, r.Replayed, r.Direct, r.Resident, r.Active, r.Bytes, r.Dropped, r.Parents, r.Edges, r.FarEdges, r.Invalidated, misses, len(path.refs[k]), mae, change, r.Total.Seconds()*1000)
+		}
+	}
+}
