@@ -42,6 +42,8 @@ def check_log(name, solver, count):
         flags.append(("DIFFERENTIAL", "enabled", "e24"))
     if solver == "e25" or ": SELECTIVE," in text:
         flags.append(("SELECTIVE", "enabled", "e25"))
+    if solver == "e26" or ": INDEXED," in text:
+        flags.append(("INDEXED", "enabled", "e26"))
     for tag, setting, selection in flags:
         modes = records(name, tag, "mode", count)
         if any(r["mode"] != f"{setting}=" + str(solver == selection).lower() for r in modes):
@@ -62,7 +64,7 @@ def energy(name, solver, count):
         raw = line.split(": ENERGY,", 1)[1].split(",")
         row = dict(zip(fields, raw, strict=True))
         if solver is None:
-            if row["label"] not in ("mobile21", "mobile22", "mobile23", "mobile24", "mobile25"):
+            if row["label"] not in ("mobile21", "mobile22", "mobile23", "mobile24", "mobile25", "mobile26"):
                 raise ValueError("unexpected reduced profile label")
             row["solver"] = "e" + row["label"][-2:]
         else:

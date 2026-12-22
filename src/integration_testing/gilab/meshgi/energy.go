@@ -176,6 +176,9 @@ func (g *lightGraph) gatherEnergy(j int) {
 		f := &g.travel[p.start-g.offset+seq]
 		o := p.Position.Add(p.Normal.Scale(offset))
 		d := direction(p.Normal, seed, uint32(p.seq+seq))
+		if g.index != nil {
+			g.index.packets[id].record((p.seq+seq)%window, d)
+		}
 		h, ok := s.scene.Trace(o, d, matrix.FloatMax)
 		f.to = -1
 		if ok {
@@ -199,6 +202,9 @@ func (g *lightGraph) gatherEnergy(j int) {
 		// Only persistent emitters supply the indirect solve. The renderer
 		// computes the direct term independently at the rasterized hit.
 		if id < g.split || s.revision != 0 && p.Instance == s.scene.changed {
+			if !g.shadowAffected(p) {
+				return
+			}
 			sourceSeed := uint32(g.stable)*0x91e10da5 + seed
 			if g.delta != nil && s.lastLight.U != (vec{}) && !s.lastLight.Spot {
 				var probes int
@@ -241,6 +247,9 @@ func (g *lightGraph) commitEnergy(batch []int) {
 					a.valid |= 1 << slot
 				}
 				p.rays[slot] = f.to
+				if g.index != nil && f.to == -2 {
+					g.index.packets[id].missing |= 1 << slot
+				}
 			}
 			g.destinations[p.start+k] = int32(slot)
 		}
@@ -418,6 +427,10 @@ func (g *lightGraph) solveEnergy(c Camera, l Light, b Budget) Stats {
 	}
 	moved := s.frame == 0 || s.lastLight != l || s.lastScreen != s.Screen || s.revision != s.scene.revision
 	g.energy.refitting = s.revision != s.scene.revision
+	if g.index != nil {
+		g.index.reuseShadows = g.energy.refitting && s.scene.revision == s.revision+1 && s.frame > 0 &&
+			!g.energy.incremental && l.U == (vec{}) && l == s.lastLight && s.lastScreen == s.Screen
+	}
 	// Stagger only small translations of a point source. A budgeted
 	// comparison, shutter change, power change or refit needs both cohorts.
 	g.energy.incremental = b.Total == 0 && s.frame > 0 && moved &&

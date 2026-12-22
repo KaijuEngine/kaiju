@@ -11,6 +11,7 @@ import (
 // anywhere without displacing the surfaces carrying the diffuse solution.
 // Paths target the persistent layer, never the volatile camera pool.
 type lightGraph struct {
+	index                        *rayIndex
 	delta                        *differentialField
 	energy                       *energyField
 	s                            *Solver
@@ -80,6 +81,9 @@ func newPersistent(scene *Scene, cfg Config, n int) *Solver {
 	}
 	if cfg.Differential || cfg.Selective {
 		g.initDifferential(n)
+	}
+	if cfg.Indexed {
+		g.initIndex(n)
 	}
 	return s
 }
@@ -182,6 +186,9 @@ func (g *lightGraph) detach(id int) {
 func (g *lightGraph) insert(h Hit, k address, id int) int {
 	if g.energy != nil {
 		g.energy.aux[id] = energyAux{}
+		if g.index != nil {
+			g.index.packets[id] = rayPacket{}
+		}
 	}
 	b := &g.table[g.bucket(k)]
 	p := &g.nodes[id]
@@ -306,7 +313,7 @@ func (g *lightGraph) reset() {
 func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 	s := g.s
 	s.frame++
-	s.stats = Stats{Bytes: s.stats.Bytes}
+	s.stats = Stats{Bytes: s.stats.Bytes, IndexBytes: s.stats.IndexBytes}
 	geometry := s.revision != s.scene.revision
 	reseed := s.frame == 1 || l.Position.Subtract(g.origin).LengthSquared() > 36
 	if !reseed && l.U == (vec{}) && s.lastLight.Position != l.Position {
@@ -315,9 +322,13 @@ func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 		s.stats.LightDiscovery++
 		reseed = s.scene.Occluded(s.lastLight.Position, l.Position.Subtract(s.lastLight.Position), 1)
 	}
-	if geometry && !reseed && s.scene.revision == s.revision+1 {
+	singleEdit := geometry && !reseed && s.scene.revision == s.revision+1
+	if singleEdit {
 		g.refit()
 	} else if reseed || geometry {
+		if geometry && g.index != nil {
+			s.stats.IndexFallbacks++
+		}
 		s.stats.Evicted = g.detail + g.parents
 		if geometry {
 			for _, id := range g.jobs {
@@ -330,7 +341,9 @@ func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 	s.revision = s.scene.revision
 	g.rebuild = c != s.previous || geometry || reseed
 	if c != s.previous || geometry || s.frame == 1 {
-		if g.energy != nil && !reseed && !geometry && nearbyView(s.previous, c) {
+		if singleEdit && g.index != nil && c == s.previous && !g.energy.partial {
+			s.discoverEdit(c)
+		} else if g.energy != nil && !reseed && !geometry && nearbyView(s.previous, c) {
 			s.discoverSubset(c, 8, s.frame%8)
 			g.energy.partial = true
 		} else {
@@ -371,6 +384,7 @@ func (g *lightGraph) prepare(c Camera, l Light, b Budget, moved bool) {
 			}
 		}
 	}
+	s.stats.CameraChecks = s.stats.Discovery
 	g.visible, g.misses = s.stats.Visible, s.stats.Misses
 	g.jobs = g.jobs[:0]
 	for i := range g.parents {

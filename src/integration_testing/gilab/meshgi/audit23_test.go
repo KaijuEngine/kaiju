@@ -190,8 +190,11 @@ func TestMeshLossAudit(t *testing.T) {
 	q := NewSolver(scene, Config{Pages: 1, Width: 32, Height: 18})
 	q.discover(cam)
 	modes := []string{"e22", "e23", "e24"}
-	if os.Getenv("KAIJU_GI_SELECTIVE") == "1" {
+	if os.Getenv("KAIJU_GI_SELECTIVE") == "1" || indexedRun() {
 		modes = append(modes, "e25")
+	}
+	if indexedRun() {
+		modes = append(modes, "e26")
 	}
 	for _, id := range modes {
 		t.Run(id, func(t *testing.T) {
@@ -200,6 +203,7 @@ func TestMeshLossAudit(t *testing.T) {
 			options.Energy = id == "e23"
 			options.Differential = id == "e24"
 			options.Selective = id == "e25"
+			options.Indexed = id == "e26"
 			s := NewSolver(scene, options)
 			for range 64 {
 				s.Update(cam, l)

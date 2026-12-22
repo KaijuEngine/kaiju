@@ -20,7 +20,7 @@ FIELDS = ("solver phase step panel_x lamp_x edits before after common retained r
           "discovery light_discovery unmapped dropped misses reference noise estimate mae ms").split()
 
 
-def panel_audit(path):
+def panel_audit(path, modes=("e24", "e25")):
     lines = path.read_text(encoding="utf-8-sig").splitlines()
     if "PASS" not in lines or any("--- FAIL:" in line for line in lines):
         raise ValueError(f"Incomplete panel audit in {path}")
@@ -37,13 +37,13 @@ def panel_audit(path):
 
     # The solver can invalidate individual fine directions, so check
     # sample work independently of the regional graph activity.
-    if len(rows) != 2 * sum(PHASES.values()):
+    if len(rows) != len(modes) * sum(PHASES.values()):
         raise ValueError(f"Unexpected panel row count in {path}")
     summaries = []
     for phase, n in PHASES.items():
         edits = 0 if phase in ("stop", "recover") else 2 if phase == "skipped" else 1
         pair = []
-        for mode in ("e24", "e25"):
+        for mode in modes:
             group = [r for r in rows if (r["solver"], r["phase"]) == (mode, phase)]
             if [r["step"] for r in group] != list(range(n)):
                 raise ValueError(f"Incomplete {mode} {phase}")
@@ -61,11 +61,12 @@ def panel_audit(path):
             summary = dict(solver=mode, phase=phase, frames=n, kept=kept,
                            end_mae=group[-1]["mae"], **metrics)
             summaries.append(summary)
-        for a, b in zip(*pair, strict=True):
-            if any(a[k] != b[k] for k in ("panel_x", "lamp_x", "reference", "noise")):
-                raise ValueError(f"Unpaired scene in {phase} {a['step']}")
-        identical = sum(all(a[k] == b[k] for k in SAMPLES) for a, b in zip(*pair, strict=True))
-        for result in summaries[-2:]:
+        identical = 0
+        for group in zip(*pair, strict=True):
+            if any(len({r[k] for r in group}) != 1 for k in ("panel_x", "lamp_x", "reference", "noise")):
+                raise ValueError(f"Unpaired scene in {phase} {group[0]['step']}")
+            identical += all(len({r[k] for r in group}) == 1 for k in SAMPLES)
+        for result in summaries[-len(modes):]:
             result["matched_work_frames"] = identical
             print(result["solver"], phase, "MAE", round(result["mae"], 6),
                   "retained", f'{result["kept"]:.1%}' if result["kept"] != "" else "steady",

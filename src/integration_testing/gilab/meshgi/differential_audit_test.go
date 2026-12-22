@@ -225,7 +225,7 @@ func warmDeltaAudit(t *testing.T, scene *Scene, c Camera, l Light, id, phase str
 	var previous deltaWall
 	s := NewSolver(scene, Config{
 		Spacing: .2, Pages: 512, Energy: id == "e23", Differential: id == "e24" || id == "bypass",
-		Selective:                     id == "e25",
+		Selective: id == "e25", Indexed: id == "e26",
 		DisableDifferentialCorrection: id == "bypass",
 	})
 	var warm Stats
@@ -298,8 +298,11 @@ func TestMeshDifferentialAudit(t *testing.T) {
 	c, l := pose(0)
 	phases := deltaSequence(t, l)
 	modes := []string{"e23", "bypass", "e24"}
-	if os.Getenv("KAIJU_GI_SELECTIVE") == "1" {
+	if os.Getenv("KAIJU_GI_SELECTIVE") == "1" || indexedRun() {
 		modes = append(modes, "e25")
+	}
+	if indexedRun() {
+		modes = append(modes, "e26")
 	}
 	for _, fresh := range []int{256, 0} {
 		for _, id := range modes {

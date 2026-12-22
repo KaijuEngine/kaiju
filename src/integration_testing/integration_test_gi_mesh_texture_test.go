@@ -15,22 +15,23 @@ import (
 )
 
 func TestGITextureDifferential(t *testing.T) {
-	// E24 and E25 propagate signed changes internally. The renderer always
+	// E24–26 propagate signed changes internally. The renderer always
 	// receives the resulting nonnegative incident field for each layer.
 	energy := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Energy: true})
 	diff := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Differential: true})
 	selective := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Selective: true})
+	indexed := newMeshTable(meshgi.Config{Pages: 1, Spacing: .2, Indexed: true})
 	samples := []meshgi.Sample{
 		{Normal: matrix.Vec3{0, 1, 0}, Indirect: matrix.Vec3{.01, .03, .002}},
 		{Normal: matrix.Vec3{0, 1, 0}, Indirect: matrix.Vec3{12, 4, 2}},
 	}
-	for _, table := range []*meshTable{&energy, &diff, &selective} {
+	for _, table := range []*meshTable{&energy, &diff, &selective, &indexed} {
 		if dropped, clipped := table.packLayers(samples, 1, .32); dropped+clipped != 0 {
 			t.Fatal("lost incident light", dropped, clipped)
 		}
-	}
-	if !bytes.Equal(energy.pixels, diff.pixels) || !bytes.Equal(energy.pixels, selective.pixels) {
-		t.Fatal("different encodings for the same incident field")
+		if !bytes.Equal(energy.pixels, table.pixels) {
+			t.Fatal("different encodings for the same incident field")
+		}
 	}
 }
 

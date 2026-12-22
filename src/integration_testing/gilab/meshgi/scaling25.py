@@ -19,10 +19,10 @@ from scaling24 import compact, summarize_transfer
 from summarize import save
 
 
-def relight():
+def relight(extra=()):
     if "\nPASS\n" not in Path("relight.txt").read_text():
         raise ValueError("Relight quality run did not pass")
-    modes = ("e21", "e22", "e23", "bypass", "e24", "bypass25", "e25")
+    modes = ("e21", "e22", "e23", "bypass", "e24", "bypass25", "e25") + extra
     rows = records("relight", "QUALITY", "solver step hits missed mae reference estimate noise", 8 * len(modes))
     summary, reference = [], {}
     for solver in modes:

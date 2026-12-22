@@ -35,6 +35,11 @@ links when a mesh moves and limits propagation to significant changes.
 Use `tools\gi-mesh.cmd -selective` for the gallery. The report includes
 a moving reflector test and profiles of repeated geometry changes.
 
+[Experiment 26](gi_indexed_experiment.md) groups cached rays by direction
+and updates camera and shadow visibility only where a moved mesh can
+affect them. Run `tools\gi-mesh.cmd -indexed` for the fixed-light gallery.
+Use the motion benchmarks in the report to measure the savings.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

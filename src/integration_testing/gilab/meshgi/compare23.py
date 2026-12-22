@@ -20,6 +20,9 @@ def compare(version, description, extra=None):
         solvers += ("differential",)
     if version >= 25:
         solvers += ("selective",)
+    if version >= 26:
+        # E21 remains a scale control. Keep the six-way bridge against v1.
+        solvers = tuple(s for s in solvers if s != "sparse") + ("indexed",)
     data = read_log(args.log, f"MESH{version}")
     validate(data, args.baseline, solvers)
     ordered = [data[k] for k in sorted(data)]

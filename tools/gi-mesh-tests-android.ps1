@@ -1,5 +1,5 @@
 # Run the full on-device CPU research suites with ADB and Python 3.10+.
-# First run -Selective or -Differential with the default suite, or -Suite matched.
+# First run -Indexed, -Selective or -Differential with the default suite, or -Suite matched.
 # Then run -Suite ablation with the same solver, device and output
 # directory. Its parser checks the shared solvers against matched.csv.
 [CmdletBinding()]
@@ -10,16 +10,17 @@ param(
     [switch]$Energy,
     [switch]$Differential,
     [switch]$Selective,
+    [switch]$Indexed,
     [string]$Baseline,
     [ValidateSet('all','scale','matched','controls','validation','candidate','compact','audit','ablation','relight','profile')][string]$Suite = 'all',
     [ValidateRange(1,64)][int]$Workers = 4
 )
 $ErrorActionPreference = 'Stop'
-if (([int][bool]$Energy + [int][bool]$Differential + [int][bool]$Selective) -gt 1) { throw 'Select one of -Energy, -Differential or -Selective.' }
-if ($Suite -eq 'profile' -and !$Selective) { throw 'Use -Selective for the refit profile.' }
-if ($Suite -in 'audit','ablation','relight' -and !($Differential -or $Selective)) { throw "The $Suite suite requires -Differential or -Selective." }
-$version = if ($Selective) { 25 } elseif ($Differential) { 24 } elseif ($Energy) { 23 } else { 22 }
-if ($version -lt 23 -and $Suite -in 'controls','validation','candidate','compact') { throw 'The split suites require -Energy, -Differential or -Selective.' }
+if (([int][bool]$Energy + [int][bool]$Differential + [int][bool]$Selective + [int][bool]$Indexed) -gt 1) { throw 'Select one of -Energy, -Differential, -Selective or -Indexed.' }
+if ($Suite -eq 'profile' -and !($Selective -or $Indexed)) { throw 'Use -Indexed or -Selective for the refit profile.' }
+if ($Suite -in 'audit','ablation','relight' -and !($Differential -or $Selective -or $Indexed)) { throw "The $Suite suite requires -Differential, -Selective or -Indexed." }
+$version = if ($Indexed) { 26 } elseif ($Selective) { 25 } elseif ($Differential) { 24 } elseif ($Energy) { 23 } else { 22 }
+if ($version -lt 23 -and $Suite -in 'controls','validation','candidate','compact') { throw 'The split suites require -Energy, -Differential, -Selective or -Indexed.' }
 if (!$Output) { $Output = Join-Path $env:TEMP "kaiju-gi-$version/android" }
 $device = @()
 if ($Serial) { $device = @('-s',$Serial) }
@@ -42,11 +43,13 @@ function Invoke-GiSuite {
     $useEnergy = [int]($Mode -eq 23)
     $useDifferential = [int]($Mode -eq 24)
     $useSelective = [int]($Mode -eq 25)
-    $envs = "KAIJU_GI_MESH=1 KAIJU_GI_BENCH_GLB=$remote/gallery.glb KAIJU_GI_PERSISTENT=$persistent KAIJU_GI_ENERGY=$useEnergy KAIJU_GI_DIFFERENTIAL=$useDifferential KAIJU_GI_SELECTIVE=$useSelective GOMAXPROCS=$Workers"
+    $useIndexed = [int]($Mode -eq 26)
+    $envs = "KAIJU_GI_MESH=1 KAIJU_GI_BENCH_GLB=$remote/gallery.glb KAIJU_GI_PERSISTENT=$persistent KAIJU_GI_ENERGY=$useEnergy KAIJU_GI_DIFFERENTIAL=$useDifferential KAIJU_GI_SELECTIVE=$useSelective KAIJU_GI_INDEXED=$useIndexed GOMAXPROCS=$Workers"
     $extra = ''
     if ($Log -eq 'audit') { $envs += ' KAIJU_GI_AUDIT=1' }
     if ($Log -eq 'profile') {
-        $extra = "-test.bench '^BenchmarkSelectiveRefit$' -test.benchmem -test.benchtime=256x -test.count=3"
+        $bench = if ($Indexed) { '^BenchmarkIndexedRefit$' } else { '^BenchmarkSelectiveRefit$' }
+        $extra = "-test.bench '$bench' -test.benchmem -test.benchtime=256x -test.count=3"
     }
     if ($Log -like '*-refit') {
         $extra = "-test.bench '^BenchmarkGeometryRefit$' -test.benchmem -test.benchtime=1000x -test.count=3"
@@ -79,13 +82,13 @@ try {
         Invoke-GiDevice push "$dir/gi$version.test" "$remote/bench"
         Invoke-GiDevice shell chmod 700 "$remote/bench"
         if ($Suite -eq 'ablation') {
-            $pattern = if ($Selective) { '^TestSelectiveAblation$' } else { '^TestDifferentialAblation$' }
+            $pattern = if ($Indexed) { '^TestIndexedAblation$' } elseif ($Selective) { '^TestSelectiveAblation$' } else { '^TestDifferentialAblation$' }
             Invoke-GiSuite $pattern $version ablation
             python -B "$lab/meshgi/ablation$version.py" "$dir/ablation.txt"
             if ($LASTEXITCODE -ne 0) { throw "Differential ablation failed" }
             return
         }
-        $pattern = if ($Selective) { '^TestSelectiveComparison$' } elseif ($Differential) { '^TestDifferentialComparison$' } elseif ($Energy) { '^TestEnergyComparison$' } else { '^TestPersistentComparison$' }
+        $pattern = if ($Indexed) { '^TestIndexedComparison$' } elseif ($Selective) { '^TestSelectiveComparison$' } elseif ($Differential) { '^TestDifferentialComparison$' } elseif ($Energy) { '^TestEnergyComparison$' } else { '^TestPersistentComparison$' }
         Invoke-GiSuite $pattern $version matched
         $options = @()
         if ($Baseline) { $options += @('--baseline', $Baseline) }
@@ -97,11 +100,11 @@ try {
         Invoke-GiDevice shell chmod 700 "$remote/bench"
         Invoke-GiDevice push "$root/docs/examples/velvet/Content/models/Nocturne.glb" "$remote/gallery.glb"
         if ($Suite -eq 'profile') {
-            Invoke-GiSuite '^$' 25 profile
+            Invoke-GiSuite '^$' $version profile
             return
         }
-        $auditPattern = if ($Selective) { '^TestMesh(Loss|Differential|Selective)Audit$' } else { '^TestMesh(Loss|Differential)Audit$' }
-        if (($Suite -in 'relight','all' -and $version -ge 24) -or ($Suite -eq 'candidate' -and $Selective)) {
+        $auditPattern = if ($Indexed) { '^TestMesh(Loss|Differential|Selective|Indexed)Audit$' } elseif ($Selective) { '^TestMesh(Loss|Differential|Selective)Audit$' } else { '^TestMesh(Loss|Differential)Audit$' }
+        if (($Suite -in 'relight','all' -and $version -ge 24) -or ($Suite -eq 'candidate' -and $version -ge 25)) {
             Invoke-GiSuite '^TestMeshRelightQuality$' $version relight
             if ($Suite -eq 'relight') { return }
         }

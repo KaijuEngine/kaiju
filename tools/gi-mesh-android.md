@@ -1,4 +1,4 @@
-# Experiments 21–25 on Android
+# Experiments 21–26 on Android
 
 The headless benchmark runs the real Nocturne gallery through the CPU mesh solver. It requires the repository Go toolchain and an Android device with a 64-bit ARM userspace, USB debugging enabled, and an authorized connection to Android platform tools. A build alone does not establish mobile performance.
 
@@ -12,6 +12,7 @@ adb devices -l
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 120 -Warm 32 -Repeat 3 -Energy | Set-Content -Encoding ascii device-energy.csv
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 120 -Warm 32 -Repeat 3 -Differential | Set-Content -Encoding ascii device-differential.csv
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 120 -Warm 32 -Repeat 3 -Selective | Set-Content -Encoding ascii device-selective.csv
+.\tools\gi-mesh-android.ps1 -Workers 4 -Frames 120 -Warm 32 -Repeat 3 -Indexed | Set-Content -Encoding ascii device-indexed.csv
 .\tools\gi-mesh-android.ps1 -Workers 4 -Frames 240 -Warm 32 -Repeat 3 -PureGo | Set-Content -Encoding ascii device-purego.csv
 ```
 
@@ -22,7 +23,8 @@ go run ./integration_testing/gilab/meshgi/cmd/gimeshbench -scene ../docs/example
 go run ./integration_testing/gilab/meshgi/cmd/gimeshbench -scene ../docs/examples/velvet/Content/models/Nocturne.glb -workers 4 -frames 240 -warm 32 -repeat 3 -persistent
 ```
 
-- Both commands default to Experiment 21. Choose one of `-Persistent` (22), `-Energy` (23), `-Differential` (24) or `-Selective` (25). Use lowercase flags in Go. `-Flat` is an Experiment 21 control.
+- Both commands default to Experiment 21. Choose one of `-Persistent` (22), `-Energy` (23), `-Differential` (24), `-Selective` (25) or `-Indexed` (26). Use lowercase flags in Go. `-Flat` is an Experiment 21 control.
+- For [Experiment 26](../docs/engine/gi_indexed_experiment.md) run `.\tools\gi-mesh-tests-android.ps1 -Indexed`, then repeat with `-Suite ablation` and `-Suite profile`. Pass the previous Android E25 matched.csv to `-Baseline` on the first run to check archived controls. Results default to `$env:TEMP/kaiju-gi-26/android`. Use `python -B src/integration_testing/gilab/meshgi/audit26.py "$env:TEMP/kaiju-gi-26/android/audit.txt"` and repeat with `--profile` and profile.txt for paired refits. These include motion of the Sentry mesh, a small panel and a room-spanning reflector. The ordinary driver holds geometry fixed.
 - For [Experiment 25](../docs/engine/gi_selective_experiment.md) run `.\tools\gi-mesh-tests-android.ps1 -Selective`, then repeat with `-Suite ablation` and finally `-Suite profile`. Results default to `$env:TEMP/kaiju-gi-25/android`. Use `-Baseline` on the first run for validation against the Android E24 matched.csv. Use `python -B src/integration_testing/gilab/meshgi/audit25.py "$env:TEMP/kaiju-gi-25/android/audit.txt"` to summarize power, bounce and reflective panel tests.
 - The selective driver counts retained and invalidated links during single-instance updates, pruned source columns across both hops, visited links and selected histories. A stationary camera orbit with a fixed scene and lamp triggers no link repair. Use the profile suite to measure moving geometry.
 - For [Experiment 24](../docs/engine/gi_differential_experiment.md) run `.\tools\gi-mesh-tests-android.ps1 -Differential` and then repeat with `-Suite ablation` in the same output directory. The second run checks the signed correction against a control with the same direct and hemisphere samples. Results default to `$env:TEMP/kaiju-gi-24/android`. Use `-Baseline` on the first run to check archived E23 matched rows.

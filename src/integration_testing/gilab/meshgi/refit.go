@@ -41,6 +41,9 @@ func (g *lightGraph) refit() {
 			g.nodes[g.split+n] = *p
 			if g.energy != nil {
 				g.energy.aux[g.split+n] = g.energy.aux[id]
+				if g.index != nil {
+					g.index.packets[g.split+n] = g.index.packets[id]
+				}
 			}
 		}
 		n++
@@ -54,14 +57,22 @@ func (g *lightGraph) refit() {
 		if p.Instance < 0 {
 			return
 		}
-		p.invalid = 0
+		// Scheduling replaces start and count after refit. Use these fields
+		// for per-worker counters until the serial reduction below.
+		p.invalid, p.start, p.count = 0, 0, 0
 		o := p.Position.Add(p.Normal.Scale(offset))
+		if g.index != nil {
+			g.recheck(i, o)
+			return
+		}
 		seed := p.key.hash()
 		for j := range min(p.seq, window) {
 			id := p.rays[j]
 			if id == -3 {
 				continue
 			}
+			p.start++
+			p.count++
 			seq := p.seq - 1 - ((p.seq - 1 - j) & (window - 1))
 			if (id >= 0 && g.nodes[id].Instance < 0) || id == -2 ||
 				overlaps(o, link{slot: -1, point: direction(p.Normal, seed, uint32(seq))}, world.changedMin, world.changedMax) {
@@ -76,6 +87,8 @@ func (g *lightGraph) refit() {
 		}
 		if g.nodes[i].Instance >= 0 {
 			g.s.stats.Invalidated += g.nodes[i].invalid
+			g.s.stats.RaySlots += g.nodes[i].start
+			g.s.stats.RayChecks += g.nodes[i].count
 		}
 	}
 }

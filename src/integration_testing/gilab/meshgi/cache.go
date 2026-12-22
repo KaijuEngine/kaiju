@@ -1,4 +1,4 @@
-// Package meshgi contains the Experiment 21–25 GI solvers. Geometry
+// Package meshgi contains the Experiment 21–26 GI solvers. Geometry
 // belongs to the scene. Lighting storage depends only on the configured
 // page and discovery budgets, even for meshes with millions of triangles.
 package meshgi
@@ -37,6 +37,8 @@ type Config struct {
 	Differential bool
 	// Selective selects Experiment 25, including differential transport.
 	Selective bool
+	// Indexed uses E25 transport with fine ray and camera dependencies (E26).
+	Indexed bool
 	// DisableDifferentialCorrection retains the learned graph and ray
 	// schedule but omits its signed update for controlled measurements.
 	DisableDifferentialCorrection bool
@@ -95,6 +97,10 @@ type Sample struct {
 }
 
 type Stats struct {
+	// On single refits, RaySlots counts live fine rays on surviving vertices
+	// and RayChecks counts the individual candidates after spatial rejection.
+	// CameraChecks counts camera rays traced. IndexBytes is included in Bytes.
+	RayChecks, RaySlots, CameraChecks, IndexBytes, IndexFallbacks                      int
 	RetainedLinks, InvalidatedLinks, Pruned, ScannedLinks, AffectedJobs                int
 	Unmapped, TransferDropped                                                          int
 	TransferEdges, ChangedSources, Corrected, TransferRegions, Rebuilt                 int
@@ -186,6 +192,9 @@ func NewSolver(scene *Scene, cfg Config) *Solver {
 	}
 	if cfg.Height <= 0 {
 		cfg.Height = d.Height
+	}
+	if cfg.Indexed {
+		cfg.Selective = true
 	}
 	n := cfg.Pages * cells
 	if cfg.Persistent || cfg.Energy || cfg.Differential || cfg.Selective {
@@ -353,6 +362,9 @@ func (s *Solver) discover(c Camera) {
 	s.discoverSubset(c, 1, 0)
 }
 func (s *Solver) discoverSubset(c Camera, stride, phase int) {
+	s.discoverRect(c, stride, phase, 0, 0, s.cfg.Width, s.cfg.Height)
+}
+func (s *Solver) discoverRect(c Camera, stride, phase, x0, y0, width, height int) {
 	w, h := s.cfg.Width, s.cfg.Height
 	forward := c.Target.Subtract(c.Eye).Normal()
 	right := forward.Cross(c.Up).Normal()
@@ -368,9 +380,12 @@ func (s *Solver) discoverSubset(c Camera, stride, phase int) {
 	if aspect <= 0 {
 		aspect = scalar(w) / scalar(h)
 	}
-	n := (len(s.view) + stride - 1 - phase) / stride
+	n := (width*height + stride - 1 - phase) / stride
 	parallel(n, func(j int) {
 		i := j*stride + phase
+		if width != w || y0 != 0 {
+			i = (i/width+y0)*w + x0 + i%width
+		}
 		x, y := (scalar(i%w)+.5)/scalar(w), (scalar(i/w)+.5)/scalar(h)
 		d := forward.Add(right.Scale((x - cx) * spread * aspect)).Add(up.Scale((cy - y) * spread))
 		hit, ok := s.scene.Trace(c.Eye, d, matrix.FloatMax)

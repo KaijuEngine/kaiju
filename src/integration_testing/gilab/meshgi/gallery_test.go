@@ -162,8 +162,11 @@ func TestMeshRelightQuality(t *testing.T) {
 	}
 	var control [120]Stats
 	modes := []string{"e21", "e22", "e23", "bypass", "e24"}
-	if selectiveRun() {
+	if selectiveRun() || indexedRun() {
 		modes = append(modes, "bypass25", "e25")
+	}
+	if indexedRun() {
+		modes = append(modes, "bypass26", "e26")
 	}
 	for _, mode := range modes {
 		cfg := DefaultConfig()
@@ -171,7 +174,8 @@ func TestMeshRelightQuality(t *testing.T) {
 		cfg.Energy = mode == "e23"
 		cfg.Differential = mode == "bypass" || mode == "e24"
 		cfg.Selective = mode == "bypass25" || mode == "e25"
-		cfg.DisableDifferentialCorrection = mode == "bypass" || mode == "bypass25"
+		cfg.Indexed = mode == "bypass26" || mode == "e26"
+		cfg.DisableDifferentialCorrection = mode == "bypass" || mode == "bypass25" || mode == "bypass26"
 		s := NewSolver(scene, cfg)
 		for range 32 {
 			s.Update(cam, light)
@@ -182,7 +186,7 @@ func TestMeshRelightQuality(t *testing.T) {
 			stats := s.Update(cam, lamp)
 			if cfg.DisableDifferentialCorrection {
 				control[i] = stats
-			} else if mode == "e24" || mode == "e25" {
+			} else if mode == "e24" || mode == "e25" || mode == "e26" {
 				b := control[i]
 				if stats.Fresh != b.Fresh || stats.Replayed != b.Replayed || stats.Direct != b.Direct ||
 					stats.Discovery != b.Discovery || stats.LightDiscovery != b.LightDiscovery {
@@ -220,7 +224,7 @@ func validateEnergyViews(t *testing.T, compactWidth int) {
 	}
 	cfg = workloadConfig(cfg)
 	if compactWidth != 0 {
-		cfg = Config{Energy: !cfg.Differential && !cfg.Selective, Differential: cfg.Differential, Selective: cfg.Selective, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
+		cfg = Config{Energy: !cfg.Differential && !cfg.Selective && !cfg.Indexed, Indexed: cfg.Indexed, Differential: cfg.Differential, Selective: cfg.Selective, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
 	}
 	for _, v := range []struct {
 		name              string
@@ -318,7 +322,7 @@ func TestMeshGallery(t *testing.T) {
 					indirect += reflectedIndirect(s, p)
 				}
 			}
-			if r.Discovery == 0 || n == 0 {
+			if (!cfg.Indexed && r.Discovery == 0) || n == 0 {
 				t.Fatal("moving instance disappeared", j)
 			}
 			t.Logf("RIGID,%d,%.6f,%d,%.8f,%.8f", j, ms(refit), n, direct/scalar(n), indirect/scalar(n))

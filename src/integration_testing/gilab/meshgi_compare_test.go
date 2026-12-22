@@ -70,6 +70,9 @@ func TestDifferentialAblation(t *testing.T) {
 	runMeshComparison(t, "ablation")
 }
 
+func TestIndexedComparison(t *testing.T) { runMeshComparison(t, "indexed") }
+func TestIndexedAblation(t *testing.T)   { runMeshComparison(t, "indexed-control") }
+
 func TestSelectiveComparison(t *testing.T) {
 	runMeshComparison(t, "selective")
 }
@@ -110,6 +113,12 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 	case "differential":
 		modes = []string{SolverV1, "sparse", "persistent", "energy", "differential"}
 		tag, warmTag = "MESH24", "WARM24"
+	case "indexed":
+		modes = []string{SolverV1, "persistent", "energy", "differential", "selective", "indexed"}
+		tag, warmTag = "MESH26", "WARM26"
+	case "indexed-control":
+		modes = []string{SolverV1, "selective", "bypass", "indexed"}
+		tag, warmTag = "ABLATE26", "ABWARM26"
 	case "selective":
 		modes = []string{SolverV1, "sparse", "persistent", "energy", "differential", "selective"}
 		tag, warmTag = "MESH25", "WARM25"
@@ -127,6 +136,7 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 				DisableHierarchy: name == "flat", Persistent: name == "persistent", Energy: name == "energy",
 				Differential:                  name == "differential" || name == "bypass" && candidate == "ablation",
 				Selective:                     name == "selective" || name == "bypass" && candidate == "selective-control",
+				Indexed:                       name == "indexed" || name == "bypass" && candidate == "indexed-control",
 				DisableDifferentialCorrection: name == "bypass"}
 			start := time.Now()
 			solver = meshgi.NewSolver(scene, cfg)
@@ -185,7 +195,12 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 				t.Fatal("invalid error")
 			}
 			if candidate != "flat" {
-				if name == "selective" {
+				if name == "indexed" {
+					t.Logf("DELTA26,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", scenes[index], traj, j+1,
+						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped,
+						r.RetainedLinks, r.InvalidatedLinks, r.Pruned, r.ScannedLinks, r.AffectedJobs,
+						r.RayChecks, r.RaySlots, r.CameraChecks, r.IndexBytes, r.IndexFallbacks)
+				} else if name == "selective" {
 					t.Logf("DELTA25,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", scenes[index], traj, j+1,
 						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped,
 						r.RetainedLinks, r.InvalidatedLinks, r.Pruned, r.ScannedLinks, r.AffectedJobs)

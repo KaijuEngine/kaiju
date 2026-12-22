@@ -205,7 +205,7 @@ func TestSelectiveIsolatedRefit(t *testing.T) {
 // same moving geometry, without consulting either solver's cache. The
 // probes always sample the physical rear wall, even behind the panel.
 func TestMeshSelectiveAudit(t *testing.T) {
-	if os.Getenv("KAIJU_GI_AUDIT") != "1" || os.Getenv("KAIJU_GI_SELECTIVE") != "1" {
+	if os.Getenv("KAIJU_GI_AUDIT") != "1" || (os.Getenv("KAIJU_GI_SELECTIVE") != "1" && !indexedRun()) {
 		t.Skip("set KAIJU_GI_AUDIT=1 and KAIJU_GI_SELECTIVE=1")
 	}
 	scene, err := NewScene([]Instance{placed(room(1), 0), placed(auditPanel(), -1.5)})
@@ -219,8 +219,12 @@ func TestMeshSelectiveAudit(t *testing.T) {
 		links map[auditPair]struct{}
 	}
 	var modes []*candidate
-	for _, id := range []string{"e24", "e25"} {
-		s := NewSolver(scene, Config{Differential: id == "e24", Selective: id == "e25", Spacing: .2, Pages: 512})
+	ids := []string{"e24", "e25"}
+	if indexedRun() {
+		ids = append(ids, "e26")
+	}
+	for _, id := range ids {
+		s := NewSolver(scene, Config{Differential: id == "e24", Selective: id == "e25", Indexed: id == "e26", Spacing: .2, Pages: 512})
 		for range 64 {
 			s.Update(c, l)
 		}
@@ -248,6 +252,9 @@ func TestMeshSelectiveAudit(t *testing.T) {
 		}
 		for _, m := range modes {
 			r := m.s.Update(c, l)
+			if indexedRun() && m.id != "e24" {
+				logIndexed(t, m.id, phase, step, r)
+			}
 			before := len(m.links)
 			current := auditIndex(t, m.s.graph.delta)
 			common := 0
@@ -279,6 +286,9 @@ func TestMeshSelectiveAudit(t *testing.T) {
 				m.id, phase, step, panelX, lampX, edits, before, len(current), common, retained, removed, r.Rebuilt, r.Invalidated,
 				r.ScannedLinks, r.TransferEdges, r.Pruned, r.AffectedJobs, r.Corrected, r.Active, r.Fresh, r.Replayed, r.Direct,
 				r.Discovery, r.LightDiscovery, r.Unmapped, r.TransferDropped, missed, w.signal, w.noise, estimate, mae, ms(r.Total))
+		}
+		if indexedRun() {
+			checkIndexedState(t, modes[1].s, modes[2].s, phase, step)
 		}
 	}
 	for i := range 12 {

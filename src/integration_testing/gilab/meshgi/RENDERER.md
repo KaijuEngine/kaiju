@@ -1,4 +1,4 @@
-# Experiments 21–25 Vulkan fixture
+# Experiments 21–26 Vulkan fixture
 
 Run from the root of a Kaiju checkout on Windows with Go, Vulkan and
 `glslc` on PATH. The launcher builds the native debug integration test.
@@ -11,23 +11,26 @@ It does not load or save an editor project.
 .\tools\gi-mesh.cmd -energy
 .\tools\gi-mesh.cmd -differential
 .\tools\gi-mesh.cmd -selective
+.\tools\gi-mesh.cmd -indexed
 .\tools\gi-mesh.cmd "$env:TEMP\kaiju-gi-21\captures"
 .\tools\gi-mesh.cmd -persistent "$env:TEMP\kaiju-gi-22\captures"
 .\tools\gi-mesh.cmd -energy "$env:TEMP\kaiju-gi-23\captures"
 .\tools\gi-mesh.cmd -differential "$env:TEMP\kaiju-gi-24\captures"
 .\tools\gi-mesh.cmd -selective "$env:TEMP\kaiju-gi-25\captures"
+.\tools\gi-mesh.cmd -indexed "$env:TEMP\kaiju-gi-26\captures"
 ```
 
 The default uses Experiment 21. Pass `-persistent` first for Experiment 22,
-`-energy` for Experiment 23, `-differential` for Experiment 24 or
-`-selective` for Experiment 25. All five use the same fine grid. Experiments
-22–25 also upload a persistent layer at its own spacing in the same
+`-energy` for Experiment 23, `-differential` for Experiment 24,
+`-selective` for Experiment 25 or `-indexed` for Experiment 26.
+All six use the same fine grid. Experiments
+22–26 also upload a persistent layer at its own spacing in the same
 texture. Experiment 22 checks camera
-detail first. Experiments 23–25 check the finer grid first, preferring
+detail first. Experiments 23–26 check the finer grid first, preferring
 camera detail on a tie.
 The shader falls back only if the first lookup has zero weight, so a
-covered dark surface stays dark. The `persistent`, `energy`, `differential`
-and `selective` CSV columns record the selected solver.
+covered dark surface stays dark. The `persistent`, `energy`, `differential`,
+`selective` and `indexed` CSV columns record the selected solver.
 `light_discovery` counts extra light-origin probes.
 
 Without an output directory, the camera sweeps through the gallery.
@@ -50,19 +53,27 @@ Moving a light or object would require updating the shadow map.
   drain at the end of each block. GPU timestamps cover renderer work.
   CPU submission includes waiting for the render thread and copying the
   table. CPU and GPU durations can overlap.
-- For E24 and E25, `transfer_regions` records populated regions each frame.
+- For E24–26, `transfer_regions` records populated regions each frame.
   `changed_sources` counts source regions with a direct lighting change.
   `transfer_edges` counts propagation visits across all bounces,
   `corrected` counts receivers processed for correction and `rebuilt`
   counts graph rebuilds. The headless `gimeshbench` driver reports
   mean regions and totals for the other four counters per timed phase.
   Stationary lighting can retain regions without triggering propagation.
-- E25 records `retained_links` and `invalidated_links` during geometry
+- E25 and E26 record `retained_links` and `invalidated_links` during geometry
   repair. Both are zero in this fixed scene. During propagation,
   `pruned` counts skipped source lists, `scanned_links` counts links
   visited and `affected_jobs` counts corrected samples. The headless
   driver sums each counter over the timed phase. Use its moving light
   phase for propagation and the rigid motion tests for invalidation.
+- E26 adds a spatial dependency index. The `index_bytes` column measures
+  the storage already included in the headless lighting byte count.
+  During a single geometry refit, `ray_slots` counts live fine rays on
+  surviving samples and `ray_checks` counts those individually tested.
+  `camera_checks` records camera rays traced and `index_fallbacks` counts
+  fallback events. The headless driver reports peak index bytes and sums
+  the other counters. The Vulkan orbit has fixed geometry. Use the
+  moving-instance tests to measure fine-ray rejection.
 - `direct.png`, `combined.png` and `indirect.png` use identical framing,
   exposure and frozen samples after a separate 32-frame settle period.
   The run compares indirect readback with CPU lookup at pixel centers
@@ -79,13 +90,13 @@ Moving a light or object would require updating the shadow map.
   unrelated surfaces. Each entry uses four linear RGBA8 texels. At 768
   pages, the complete upload is 512 KiB per updated frame. The table uses
   signed 16-bit cell coordinates and 32 probes. Experiment 21 supports
-  up to 8,192 instances. Experiments 22–25 reserve one bit of the
+  up to 8,192 instances. Experiments 22–26 reserve one bit of the
   instance and side tag for layer identity and support up to 4,096
   instances. Out-of-range keys and failed insertions count as drops.
 - Experiments 21 and 22 use the original square-root encoding for
-  reflected indirect light, clamped at 4. Experiments 23–25 upload
+  reflected indirect light, clamped at 4. Experiments 23–26 upload
   incident irradiance divided by π and apply the fragment's diffuse albedo
-  after interpolation. Signed changes stay internal to the E24 and E25 solvers.
+  after interpolation. Signed changes stay internal to the E24–26 solvers.
   A shared four-bit exponent scales three eight-bit
   RGB channels by 2⁻¹⁰ through 2⁵, clamping at 32. Clipped channels are
   counted separately. The exponent shares two bytes with two six-bit
