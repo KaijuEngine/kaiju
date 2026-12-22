@@ -30,6 +30,11 @@ exchange light and propagates signed changes through those links. Run
 matched motion and correction tests in the report to see the effect of
 moving lights and shutters.
 
+[Experiment 25](gi_selective_experiment.md) retains unaffected lighting
+links when a mesh moves and limits propagation to significant changes.
+Use `tools\gi-mesh.cmd -selective` for the gallery. The report includes
+a moving reflector test and profiles of repeated geometry changes.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

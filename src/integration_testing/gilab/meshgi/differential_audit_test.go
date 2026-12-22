@@ -16,9 +16,17 @@ type deltaWall [deltaProbeCount]vec
 // so no visible channel can be used as a divisor. Both caches trace the
 // same paths and see the same motion, including a jump during blackout.
 func TestDifferentialChannelLinearity(t *testing.T) {
+	checkChannelLinearity(t, Config{Differential: true})
+}
+
+func TestSelectiveChannelLinearity(t *testing.T) {
+	checkChannelLinearity(t, Config{Selective: true})
+}
+
+func checkChannelLinearity(t *testing.T, cfg Config) {
 	scene, _ := makeRooms(t, 1, 1)
 	c, l := pose(0)
-	cfg := Config{Differential: true, Pages: 96, Width: 24, Height: 14, Spacing: .35}
+	cfg.Pages, cfg.Width, cfg.Height, cfg.Spacing = 96, 24, 14, .35
 	reference, candidate := NewSolver(scene, cfg), NewSolver(scene, cfg)
 	l.Power = vec{1, 1, 1}
 	for step, power := range []vec{{}, {1, 0, 0}, {0, 2, .5}, {}, {3, 2, 1}} {
@@ -140,6 +148,13 @@ func deltaReference(t *testing.T, l Light, panel Screen) deltaWall {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ref, signal, noise := wallReference(t, world, l)
+	t.Logf("STEPREF,%g,%g,%g,%.9f,%.9f", l.Position[0], panel.Width, panel.X, signal, noise)
+	return ref
+}
+
+func wallReference(t *testing.T, world *Scene, l Light) (deltaWall, scalar, scalar) {
+	t.Helper()
 	s := NewSolver(world, Config{Pages: 1})
 	// Common random numbers across poses. Probe the same physical wall
 	// behind the panel even when the eye cannot see it.
@@ -163,8 +178,7 @@ func deltaReference(t *testing.T, l Light, panel Screen) deltaWall {
 	if !(signal > 0) {
 		t.Fatal("unlit reference")
 	}
-	t.Logf("STEPREF,%g,%g,%g,%.9f,%.9f", l.Position[0], panel.Width, panel.X, signal/deltaProbeCount, noise/deltaProbeCount)
-	return ref
+	return ref, signal / deltaProbeCount, noise / deltaProbeCount
 }
 
 type deltaPhase struct {
@@ -210,7 +224,8 @@ func warmDeltaAudit(t *testing.T, scene *Scene, c Camera, l Light, id, phase str
 	t.Helper()
 	var previous deltaWall
 	s := NewSolver(scene, Config{
-		Spacing: .2, Pages: 512, Energy: id == "e23", Differential: id != "e23",
+		Spacing: .2, Pages: 512, Energy: id == "e23", Differential: id == "e24" || id == "bypass",
+		Selective:                     id == "e25",
 		DisableDifferentialCorrection: id == "bypass",
 	})
 	var warm Stats
@@ -282,8 +297,12 @@ func TestMeshDifferentialAudit(t *testing.T) {
 	scene, _ := makeRooms(t, 1, 1)
 	c, l := pose(0)
 	phases := deltaSequence(t, l)
+	modes := []string{"e23", "bypass", "e24"}
+	if os.Getenv("KAIJU_GI_SELECTIVE") == "1" {
+		modes = append(modes, "e25")
+	}
 	for _, fresh := range []int{256, 0} {
-		for _, id := range []string{"e23", "bypass", "e24"} {
+		for _, id := range modes {
 			var s *Solver
 			var previous deltaWall
 			b := Budget{Total: 2048, Fresh: fresh}

@@ -49,7 +49,7 @@ func fullRefit(s *Scene, index int, m matrix.Mat4) error {
 }
 
 func movePlacement() func(*Scene, int, matrix.Mat4) error {
-	if persistentRun() || energyRun() || differentialRun() {
+	if persistentRun() || energyRun() || differentialRun() || selectiveRun() {
 		return (*Scene).SetTransform
 	}
 	return fullRefit
@@ -150,7 +150,11 @@ func TestMeshLocality(t *testing.T) {
 					}
 				}
 				t.Logf("LOCAL,%d,%d,%d,%.6f,%.6f,%.6f,%d,%d,%d,%d,%d,%d,%d,%d,%.9f", n, trial, i, ms(after.Sub(start)), ms(r.Total), ms(elapsed), r.Bytes, r.Fresh, r.Replayed, r.Direct, r.Active, r.Invalidated, r.Misses, np, energy/scalar(max(np, 1)))
-				if differentialRun() {
+				if selectiveRun() {
+					t.Logf("LOCAL25,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", n, trial, i,
+						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped,
+						r.RetainedLinks, r.InvalidatedLinks, r.Pruned, r.ScannedLinks, r.AffectedJobs)
+				} else if differentialRun() {
 					t.Logf("LOCAL24,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", n, trial, i,
 						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped)
 				}

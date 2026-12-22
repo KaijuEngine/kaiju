@@ -1,4 +1,4 @@
-// Package meshgi contains the Experiment 21–24 GI solvers. Geometry
+// Package meshgi contains the Experiment 21–25 GI solvers. Geometry
 // belongs to the scene. Lighting storage depends only on the configured
 // page and discovery budgets, even for meshes with millions of triangles.
 package meshgi
@@ -35,6 +35,8 @@ type Config struct {
 	Energy bool
 	// Differential selects Experiment 24, with E23 irradiance semantics.
 	Differential bool
+	// Selective selects Experiment 25, including differential transport.
+	Selective bool
 	// DisableDifferentialCorrection retains the learned graph and ray
 	// schedule but omits its signed update for controlled measurements.
 	DisableDifferentialCorrection bool
@@ -93,6 +95,7 @@ type Sample struct {
 }
 
 type Stats struct {
+	RetainedLinks, InvalidatedLinks, Pruned, ScannedLinks, AffectedJobs                int
 	Unmapped, TransferDropped                                                          int
 	TransferEdges, ChangedSources, Corrected, TransferRegions, Rebuilt                 int
 	LightDiscovery                                                                     int
@@ -185,7 +188,7 @@ func NewSolver(scene *Scene, cfg Config) *Solver {
 		cfg.Height = d.Height
 	}
 	n := cfg.Pages * cells
-	if cfg.Persistent || cfg.Energy || cfg.Differential {
+	if cfg.Persistent || cfg.Energy || cfg.Differential || cfg.Selective {
 		return newPersistent(scene, cfg, n)
 	}
 	s := &Solver{scene: scene, cfg: cfg, pages: make([]page, cfg.Pages), tiles: make([]patch, n),

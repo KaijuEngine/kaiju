@@ -34,9 +34,9 @@ from scaling23 import analyze_logs, check_log, energy, fractions, verify
 from summarize import averages, save
 
 
-def summarize_transfer(tag, keys, output, count):
-    rows = checked_diagnostics("e24-scale", tag, keys, count)
-    source = "e24-scale-local" if tag == "LOCAL24" else "e24-scale"
+def summarize_transfer(tag, keys, output, count, solver="e24", metrics=TRANSFER):
+    rows = checked_diagnostics(solver + "-scale", tag, keys, count, metrics)
+    source = solver + ("-scale-local" if tag.startswith("LOCAL") else "-scale")
     with Path(source + ".csv").open() as f:
         for row, sample in zip(rows, csv.DictReader(f), strict=True):
             if any(sample[k] != row[k] for k in keys.split()):
@@ -44,12 +44,13 @@ def summarize_transfer(tag, keys, output, count):
     save(output, rows)
     result = []
     # Keep trial number in each locality row but pool trials per room count.
-    by = "rooms" if tag == "LOCAL24" else "label triangles instances"
+    by = "rooms" if tag.startswith("LOCAL") else "label triangles instances"
     for index, group in batches(rows, by).items():
         keys = dict(zip(by.split(), index, strict=True))
-        result.append(dict(**keys, n=len(group), **averages(group, TRANSFER),
-                           **{"sum_" + k: sum(int(r[k]) for r in group) for k in TRANSFER.split()}))
+        result.append(dict(**keys, n=len(group), **averages(group, metrics),
+                           **{"sum_" + k: sum(int(r[k]) for r in group) for k in metrics.split()}))
     save(output + "-summary", result)
+    return rows
 
 
 def main():
@@ -57,10 +58,15 @@ def main():
     summarize_transfer("TRANSFER24", "label triangles instances step", "transfer-scale",
                        7 * 161 + 3 * 256 + 8 * 64 + 448)
     summarize_transfer("LOCAL24", "rooms trial step", "transfer-local", 4 * 3 * 64)
+    compact(samples, gates, ("e23", "e24"))
+    save("scaling-gates", gates)
+
+
+def compact(samples, gates, solvers):
     profiles = []
     expected = {r["label"]: r for r in samples if r["solver"] == "e23"
                 and r["step"] == "63" and r["instance"] == "-1"}
-    for solver in ("e23", "e24"):
+    for solver in solvers:
         for profile in ("compact", "dense"):
             name = solver + "-" + profile
             check_log(name, solver, 1)
@@ -77,7 +83,6 @@ def main():
                 gates.append(dict(solver=solver, test=profile + "_" + row["label"] + "_energy",
                                   passed=.95 <= v <= 1.05, observed=v, target="0.95..1.05 vs walks"))
     save("compact-quality", profiles)
-    save("scaling-gates", gates)
 
 
 if __name__ == "__main__":

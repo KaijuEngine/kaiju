@@ -70,6 +70,14 @@ func TestDifferentialAblation(t *testing.T) {
 	runMeshComparison(t, "ablation")
 }
 
+func TestSelectiveComparison(t *testing.T) {
+	runMeshComparison(t, "selective")
+}
+
+func TestSelectiveAblation(t *testing.T) {
+	runMeshComparison(t, "selective-control")
+}
+
 func runMeshComparison(t *testing.T, candidate string) {
 	t.Helper()
 	if os.Getenv("KAIJU_GI_MESH") != "1" {
@@ -102,6 +110,12 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 	case "differential":
 		modes = []string{SolverV1, "sparse", "persistent", "energy", "differential"}
 		tag, warmTag = "MESH24", "WARM24"
+	case "selective":
+		modes = []string{SolverV1, "sparse", "persistent", "energy", "differential", "selective"}
+		tag, warmTag = "MESH25", "WARM25"
+	case "selective-control":
+		modes = []string{SolverV1, "differential", "bypass", "selective"}
+		tag, warmTag = "ABLATE25", "ABWARM25"
 	case "ablation":
 		modes = []string{SolverV1, "bypass", "differential"}
 		tag, warmTag = "ABLATE24", "ABWARM24"
@@ -111,7 +125,9 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 		if name != SolverV1 {
 			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56,
 				DisableHierarchy: name == "flat", Persistent: name == "persistent", Energy: name == "energy",
-				Differential: name == "differential" || name == "bypass", DisableDifferentialCorrection: name == "bypass"}
+				Differential:                  name == "differential" || name == "bypass" && candidate == "ablation",
+				Selective:                     name == "selective" || name == "bypass" && candidate == "selective-control",
+				DisableDifferentialCorrection: name == "bypass"}
 			start := time.Now()
 			solver = meshgi.NewSolver(scene, cfg)
 			var warm meshgi.Stats
@@ -169,7 +185,11 @@ func compareMesh(t *testing.T, index int, traj, candidate string) {
 				t.Fatal("invalid error")
 			}
 			if candidate != "flat" {
-				if name == "differential" {
+				if name == "selective" {
+					t.Logf("DELTA25,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", scenes[index], traj, j+1,
+						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped,
+						r.RetainedLinks, r.InvalidatedLinks, r.Pruned, r.ScannedLinks, r.AffectedJobs)
+				} else if name == "differential" {
 					t.Logf("DELTA24,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d", scenes[index], traj, j+1,
 						r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped)
 				}

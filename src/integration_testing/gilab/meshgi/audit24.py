@@ -48,7 +48,7 @@ def phase_summary(solver, fresh, phase, target, rows):
                 **{k: mean(r[k] for r in rows) for k in MEANS})
 
 
-def summaries(events, warm):
+def summaries(events, warm, solvers=("e23", "bypass", "e24")):
     groups = defaultdict(list)
     for row in events:
         for field in list(row)[2:]:
@@ -63,7 +63,7 @@ def summaries(events, warm):
         groups[row["solver"], row["fresh"], row["phase"]].append(row)
     results = []
     for fresh in (256, 0):
-        for solver in ("e23", "bypass", "e24"):
+        for solver in solvers:
             targets = [float(w["target"]) for w in warm
                        if w["solver"] == solver and int(w["fresh_budget"]) == fresh]
             if len(targets) != 5 or not min(targets) > 0 or max(targets) - min(targets) > 1e-6:
@@ -88,7 +88,7 @@ def summaries(events, warm):
     return results
 
 
-def audit(path):
+def audit(path, extra=()):
     root = path.parent
     logs = path.read_text(encoding="utf-8-sig").splitlines()
     if "PASS" not in logs or any("--- FAIL:" in line for line in logs):
@@ -102,11 +102,13 @@ def audit(path):
             raise ValueError(f"Expected {expected} {tag} in {path}, found {len(result)}")
         return result
 
+    bounce_modes = ("e22", "e23", "e24", *extra)
+    wall_modes = ("e23", "bypass", "e24", *extra)
     hops = rows("HOP", "solver bounce reference camera_miss absent incompatible reached rescue "
-                "projected substitution_error raw displayed pack_error", 15)
+                "projected substitution_error raw displayed pack_error", 5 * len(bounce_modes))
     instances = rows("AUDIT", "solver instance name hits missed reference camera_miss absent "
                      "incompatible reached rescue projected substitution_error first_link estimate")
-    for solver in ("e22", "e23", "e24"):
+    for solver in bounce_modes:
         layers = [r for r in hops if r["solver"] == solver]
         all_hits, = [r for r in instances if r["solver"] == solver and r["instance"] == "-1"]
         if [int(r["bounce"]) for r in layers] != [1, 2, 3, 4, 5]:
@@ -117,11 +119,12 @@ def audit(path):
         print(solver, "displayed / reference",
               [round(float(r["displayed"]) / float(r["reference"]), 4) for r in layers])
     refs = rows("STEPREF", "lamp_x panel_width panel_x reference noise", 14)
-    warm = rows("STEPWARM", "solver phase fresh_budget fresh replay direct discovery light_discovery ms target", 30)
+    warm = rows("STEPWARM", "solver phase fresh_budget fresh replay direct discovery light_discovery ms target",
+                10 * len(wall_modes))
     events = rows("STEP24", "solver phase step fresh replay direct discovery light_discovery sample_work "
                   "edges transfer_edges changed_sources corrected regions rebuilt bytes invalidated misses "
-                  "reference estimate mae change ms", 6 * sum(PHASES.values()))
-    by_phase = summaries(events, warm)
+                  "reference estimate mae change ms", 2 * len(wall_modes) * sum(PHASES.values()))
+    by_phase = summaries(events, warm, wall_modes)
     save(root / "audit.csv", instances)
     save(root / "audit-bounces.csv", hops)
     save(root / "step-reference.csv", refs)

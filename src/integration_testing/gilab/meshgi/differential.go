@@ -10,6 +10,7 @@ import (
 // carries changes between regions. Each column links a source back to
 // the receivers that sampled it. Indices in the hash and lists are 1-based.
 type differentialField struct {
+	selective     *selection
 	bypass, dirty bool
 	overflow      int
 	pitch, slab   scalar
@@ -43,6 +44,9 @@ func (g *lightGraph) initDifferential(n int) {
 		links: make([]transfer, 0, links), index: make([]uint16, links*2),
 	}
 	g.delta = d
+	if g.s.cfg.Selective {
+		d.initSelection(g.s)
+	}
 	g.s.stats.Bytes += int(unsafe.Sizeof(*d)) + size(d.bins) + size(d.heads) + size(d.links) + size(d.index)
 }
 
@@ -83,6 +87,13 @@ func (d *differentialField) bin(p *vertex) int32 {
 			return int32(j - 1)
 		}
 	}
+	if a := d.selective; a != nil && len(a.free) > 0 {
+		i := a.free[len(a.free)-1]
+		a.free = a.free[:len(a.free)-1]
+		d.bins[i] = transportBin{key: k, next: d.heads[b], center: p.Position}
+		d.heads[b] = i + 1
+		return int32(i)
+	}
 	if len(d.bins) == cap(d.bins) {
 		return -1
 	}
@@ -91,25 +102,25 @@ func (d *differentialField) bin(p *vertex) int32 {
 	return int32(len(d.bins) - 1)
 }
 
-func (d *differentialField) deposit(src, dst int32, rho vec) {
+func (d *differentialField) deposit(src, dst int32, rho vec) int {
 	h := int(hash(uint32(src)<<16|uint32(dst)) % uint32(len(d.index)))
 	for {
 		j := d.index[h]
 		if j == 0 {
 			if len(d.links) == cap(d.links) {
 				d.overflow++
-				return
+				return -1
 			}
 			r := &d.bins[src]
 			d.links = append(d.links, transfer{source: uint16(src), receiver: uint16(dst), sum: rho, next: r.first})
 			r.first = uint16(len(d.links))
 			d.index[h] = r.first
-			return
+			return len(d.links) - 1
 		}
 		e := &d.links[j-1]
 		if e.source == uint16(src) && e.receiver == uint16(dst) {
 			e.sum.AddAssign(rho)
-			return
+			return int(j) - 1
 		}
 		h++
 		if h == len(d.index) {
@@ -139,10 +150,10 @@ func regionalVisibility(s Screen, a, b vec) scalar {
 	return 1 - min(1, max(0, x+.5))*min(1, max(0, min(y-s.Low, s.High-y)+.5))
 }
 
-func (g *lightGraph) advanceDifferential() {
+func (g *lightGraph) prepareDifferential() {
 	d, s := g.delta, g.s
 	d.overflow = 0
-	if d.dirty || g.energy.refitting {
+	if d.dirty || (d.selective == nil && g.energy.refitting) {
 		d.dirty = false
 		// Choose a fixed grid for this topology. Narrow beams need
 		// smaller tangent cells. A point source in a detailed mesh
@@ -159,21 +170,58 @@ func (g *lightGraph) advanceDifferential() {
 		clear(d.heads)
 		clear(d.index)
 		s.stats.Rebuilt++
+		if d.selective != nil {
+			d.selective.free = d.selective.free[:0]
+		}
+	} else if g.energy.refitting {
+		d.repair(s)
+	}
+	if d.selective != nil {
+		for _, id := range g.jobs {
+			p := &g.nodes[id]
+			if p.age == 0 || s.stats.Rebuilt != 0 || p.group < 0 {
+				p.group = d.bin(p)
+			}
+			if p.group < 0 {
+				s.stats.Unmapped++
+			}
+		}
+	}
+}
+func (g *lightGraph) advanceDifferential() {
+	d, s := g.delta, g.s
+	if d.selective == nil {
+		g.prepareDifferential()
+	} else {
+		s.stats.TransferRegions = len(d.bins) - len(d.selective.free)
+		s.stats.TransferDropped = d.overflow
+		if g.stable != 0 || s.stats.Rebuilt != 0 || d.bypass || len(d.links) == 0 {
+			return
+		}
 	}
 	if g.stable == 0 {
 		for i := range d.bins {
 			b := &d.bins[i]
 			b.old, b.delta = [3]vec{}, [3]vec{}
 			b.donors = 0
+			if d.selective != nil {
+				d.selective.rows[i] = selectionRow{}
+			}
 		}
 	}
 	for _, id := range g.jobs {
 		p := &g.nodes[id]
-		if p.age == 0 || s.stats.Rebuilt != 0 {
+		if d.selective == nil && (p.age == 0 || s.stats.Rebuilt != 0) {
 			p.group = d.bin(p)
 		}
-		if p.group < 0 {
+		if d.selective == nil && p.group < 0 {
 			s.stats.Unmapped++
+		}
+		if d.selective != nil && p.group >= 0 && p.age >= 4 {
+			a := d.selective
+			row := &a.rows[p.group]
+			a.next[id] = row.head
+			row.head = uint16(id + 1)
 		}
 		if p.group < 0 || id >= g.split || g.stable != 0 {
 			continue
@@ -184,40 +232,48 @@ func (g *lightGraph) advanceDifferential() {
 		}
 		b.center.AddAssign(p.Position)
 		b.donors++
+		if d.selective != nil {
+			r := &d.selective.rows[p.group]
+			for k := range 2 {
+				r.history[k].AddAssign(p.history[k])
+			}
+		}
 		prev := g.energy.aux[id].prev
 		b.old[0].AddAssign(prev)
 		b.delta[0].AddAssign(p.outgoing.Subtract(prev))
 	}
-	// Learn only from fresh directions. Escapes count in the denominator.
-	// Replaying a cached segment never changes its sampling probability.
-	for _, id := range g.jobs {
-		p := &g.nodes[id]
-		if p.group < 0 || p.fresh == 0 {
-			continue
-		}
-		r := &d.bins[p.group]
-		// Freeze converged rows. There is no reason for an unrelated
-		// change in camera visibility to erase these coefficients.
-		if r.launches >= 8192 {
-			continue
-		}
-		r.launches += p.fresh
-		for _, slot := range g.destinations[p.start : p.start+p.fresh] {
-			to := p.rays[slot]
-			if to < 0 {
+	if d.selective == nil {
+		// Learn only from fresh directions. Escapes count in the denominator.
+		// Replaying a cached segment never changes its sampling probability.
+		for _, id := range g.jobs {
+			p := &g.nodes[id]
+			if p.group < 0 || p.fresh == 0 {
 				continue
 			}
-			q := &g.nodes[to]
-			if q.age == 0 || q.group < 0 {
+			r := &d.bins[p.group]
+			// Freeze converged rows. There is no reason for an unrelated
+			// change in camera visibility to erase these coefficients.
+			if r.launches >= 8192 {
 				continue
 			}
-			d.deposit(q.group, p.group, unpackMaterial(g.energy.aux[id].paths[slot].rho))
+			r.launches += p.fresh
+			for _, slot := range g.destinations[p.start : p.start+p.fresh] {
+				to := p.rays[slot]
+				if to < 0 {
+					continue
+				}
+				q := &g.nodes[to]
+				if q.age == 0 || q.group < 0 {
+					continue
+				}
+				d.deposit(q.group, p.group, unpackMaterial(g.energy.aux[id].paths[slot].rho))
+			}
 		}
-	}
-	s.stats.TransferRegions = len(d.bins)
-	s.stats.TransferDropped = d.overflow
-	if g.stable != 0 || s.stats.Rebuilt != 0 || d.bypass || len(d.links) == 0 {
-		return
+		s.stats.TransferRegions = len(d.bins)
+		s.stats.TransferDropped = d.overflow
+		if g.stable != 0 || s.stats.Rebuilt != 0 || d.bypass || len(d.links) == 0 {
+			return
+		}
 	}
 	for i := range d.bins {
 		b := &d.bins[i]
@@ -241,28 +297,51 @@ func (g *lightGraph) advanceDifferential() {
 
 func (d *differentialField) transport(g *lightGraph) {
 	s := g.s
-	// First hop follows reverse dependencies. The diffuse second hop
-	// spreads across most of the scene, so stream its links sequentially.
-	for i := range d.bins {
-		b := &d.bins[i]
-		if b.old[0] == (vec{}) && b.delta[0] == (vec{}) {
-			continue
+	if d.selective != nil {
+		d.scatter(s)
+		d.selective.jobs = d.selective.jobs[:0]
+	} else {
+		// First hop follows reverse dependencies. The diffuse second hop
+		// spreads across most of the scene, so stream its links sequentially.
+		for i := range d.bins {
+			b := &d.bins[i]
+			if b.old[0] == (vec{}) && b.delta[0] == (vec{}) {
+				continue
+			}
+			for j := b.first; j != 0; j = d.links[j-1].next {
+				e := &d.links[j-1]
+				d.send(s, e, b, 0)
+			}
 		}
-		for j := b.first; j != 0; j = d.links[j-1].next {
-			e := &d.links[j-1]
-			d.send(s, e, b, 0)
+		for i := range d.links {
+			e := &d.links[i]
+			b := &d.bins[e.source]
+			if b.old[1] == (vec{}) && b.delta[1] == (vec{}) {
+				continue
+			}
+			d.send(s, e, b, 1)
 		}
 	}
-	for i := range d.links {
-		e := &d.links[i]
-		b := &d.bins[e.source]
-		if b.old[1] == (vec{}) && b.delta[1] == (vec{}) {
-			continue
-		}
-		d.send(s, e, b, 1)
-	}
 	for i := range d.bins {
 		b := &d.bins[i]
+		if d.selective != nil {
+			a := &d.selective.rows[i]
+			// Compact significant receivers before touching any fine histories.
+			if !significant(b.delta[1], .00038) && !significant(b.delta[2], .00016) {
+				continue
+			}
+			for j := a.head; j != 0; j = d.selective.next[j-1] {
+				d.selective.jobs = append(d.selective.jobs, int(j)-1)
+			}
+			// Pruning columns removes some steady light from the old sum.
+			// Use observed fine irradiance as a floor on the gain denominator.
+			if b.donors > 0 {
+				for k := range 2 {
+					prior := a.history[k].Scale(.5 / scalar(b.donors))
+					b.old[k+1] = matrix.Vec3Max(b.old[k+1], prior)
+				}
+			}
+		}
 		for k := range 2 {
 			for c, diff := range b.delta[k+1] {
 				floor := scalar(.0005)
@@ -277,13 +356,19 @@ func (d *differentialField) transport(g *lightGraph) {
 	// Prolongate the regional difference onto the fine histories.
 	// Use the second hop's damped relative response for the diffuse
 	// tail. The independent five-hop gather corrects these estimates.
-	parallel(len(g.jobs), func(i int) {
-		id := g.jobs[i]
+	jobs := g.jobs
+	if d.selective != nil {
+		jobs = d.selective.jobs
+		s.stats.AffectedJobs = len(jobs)
+	}
+	parallel(len(jobs), func(i int) {
+		id := jobs[i]
 		p := &g.nodes[id]
 		p.change = flux{}
 		if p.group < 0 || p.age < 4 {
 			return
 		}
+
 		b := &d.bins[p.group]
 		if b.delta[1] == (vec{}) && b.delta[2] == (vec{}) {
 			return
@@ -299,13 +384,20 @@ func (d *differentialField) transport(g *lightGraph) {
 				} else {
 					change = min(x, change) * .65
 				}
+				if g.energy.refitting {
+					change = max(-x*.25, min(change, x*.1+.0001))
+				}
 				p.history[k][c] = max(0, x+change)
 			}
 		}
 		p.change.before = 1
 	})
-	for _, id := range g.jobs {
-		s.stats.Corrected += int(g.nodes[id].change.before)
+	if d.selective != nil {
+		s.stats.Corrected = len(jobs)
+	} else {
+		for _, id := range jobs {
+			s.stats.Corrected += int(g.nodes[id].change.before)
+		}
 	}
 }
 

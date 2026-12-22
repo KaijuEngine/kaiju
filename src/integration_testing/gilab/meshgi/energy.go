@@ -245,6 +245,9 @@ func (g *lightGraph) commitEnergy(batch []int) {
 			g.destinations[p.start+k] = int32(slot)
 		}
 		a.probes = 0
+		if s.cfg.Selective {
+			g.delta.learn(g, p)
+		}
 		p.seq += p.fresh
 	}
 }
@@ -423,6 +426,9 @@ func (g *lightGraph) solveEnergy(c Camera, l Light, b Budget) Stats {
 		s.lastLight.Position.Subtract(l.Position).LengthSquared() < .04
 	g.prepare(c, l, b, moved)
 	s.lastLight = l
+	if s.cfg.Selective {
+		g.prepareDifferential()
+	}
 	ready := time.Now()
 	for first := 0; first < len(g.jobs); first += 8192 {
 		end := min(len(g.jobs), first+8192)

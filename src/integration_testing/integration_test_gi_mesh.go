@@ -101,10 +101,17 @@ func integrationTestGIMesh(host *engine.Host) {
 	cfg.Persistent = os.Getenv("KAIJU_GI_MESH_PERSISTENT") == "1"
 	cfg.Energy = os.Getenv("KAIJU_GI_MESH_ENERGY") == "1"
 	cfg.Differential = os.Getenv("KAIJU_GI_MESH_DIFFERENTIAL") == "1"
-	if cfg.Persistent && cfg.Energy || cfg.Differential && (cfg.Persistent || cfg.Energy) {
+	cfg.Selective = os.Getenv("KAIJU_GI_MESH_SELECTIVE") == "1"
+	selected := 0
+	for _, enabled := range []bool{cfg.Persistent, cfg.Energy, cfg.Differential, cfg.Selective} {
+		if enabled {
+			selected++
+		}
+	}
+	if selected > 1 {
 		panic("select a single GI solver")
 	}
-	fmt.Printf("GI mesh persistent=%t energy=%t differential=%t\n", cfg.Persistent, cfg.Energy, cfg.Differential)
+	fmt.Printf("GI mesh persistent=%t energy=%t differential=%t selective=%t\n", cfg.Persistent, cfg.Energy, cfg.Differential, cfg.Selective)
 	solver := meshgi.NewSolver(scene, cfg)
 	table := newMeshTable(cfg)
 	texture := func(key string, pixels []byte, width int) *rendering.Texture {

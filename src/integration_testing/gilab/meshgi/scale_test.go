@@ -66,25 +66,30 @@ func requireScale(t *testing.T) {
 	t.Logf("WORKLOAD,persistent=%t", persistentRun())
 	t.Logf("SOLVER,energy=%t", energyRun())
 	t.Logf("DIFFERENTIAL,enabled=%t", differentialRun())
+	t.Logf("SELECTIVE,enabled=%t", selectiveRun())
 }
 
 // Keep the original fixtures, camera paths and request budgets identical.
 // Neither the renderer nor the solver reads this environment switch.
-func differentialRun() bool { return os.Getenv("KAIJU_GI_DIFFERENTIAL") == "1" }
-func energyRun() bool       { return !differentialRun() && os.Getenv("KAIJU_GI_ENERGY") == "1" }
+func selectiveRun() bool    { return os.Getenv("KAIJU_GI_SELECTIVE") == "1" }
+func differentialRun() bool { return !selectiveRun() && os.Getenv("KAIJU_GI_DIFFERENTIAL") == "1" }
+func energyRun() bool {
+	return !selectiveRun() && !differentialRun() && os.Getenv("KAIJU_GI_ENERGY") == "1"
+}
 func persistentRun() bool {
-	return !differentialRun() && !energyRun() && os.Getenv("KAIJU_GI_PERSISTENT") == "1"
+	return !selectiveRun() && !differentialRun() && !energyRun() && os.Getenv("KAIJU_GI_PERSISTENT") == "1"
 }
 
 func workloadConfig(cfg Config) Config {
-	cfg.Persistent, cfg.Energy, cfg.Differential = persistentRun(), energyRun(), differentialRun()
+	cfg.Persistent, cfg.Energy = persistentRun(), energyRun()
+	cfg.Differential, cfg.Selective = differentialRun(), selectiveRun()
 	return cfg
 }
 
-// E23 and E24 store incident irradiance divided by pi until material evaluation.
+// E23 and later solvers store incident irradiance divided by pi until material evaluation.
 // Always report outgoing indirect light for raw cache sample diagnostics.
 func reflectedIndirect(s *Solver, p Sample) scalar {
-	if s.cfg.Energy || s.cfg.Differential {
+	if s.cfg.Energy || s.cfg.Differential || s.cfg.Selective {
 		return luminance(p.Indirect.Multiply(p.Albedo))
 	}
 	return luminance(p.Indirect)
@@ -99,7 +104,11 @@ func record(t *testing.T, label string, scene *Scene, build time.Duration, j int
 	t.Logf("SCALE,%s,%d,%d,%d,%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%d,%.6f,%.6f,%.6f,%.6f",
 		label, scene.Triangles, len(scene.Instances), scene.Bytes, ms(build), j, r.Bytes, r.Pages, r.Resident, r.Active, r.Parents, r.Edges, r.FarEdges, r.Fresh, r.Replayed, r.Direct, r.Discovery, r.Visible, r.Misses, r.Dropped, r.Evicted, r.Invalidated, delta, misses, ms(r.DiscoverTime), ms(r.TraceTime), ms(r.LightingTime), ms(r.Total))
 	t.Logf("DISCOVER,%s,%d,%d,%d,%d", label, scene.Triangles, len(scene.Instances), j, r.LightDiscovery)
-	if differentialRun() {
+	if selectiveRun() {
+		t.Logf("TRANSFER25,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", label, scene.Triangles, len(scene.Instances), j,
+			r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped,
+			r.RetainedLinks, r.InvalidatedLinks, r.Pruned, r.ScannedLinks, r.AffectedJobs)
+	} else if differentialRun() {
 		t.Logf("TRANSFER24,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d", label, scene.Triangles, len(scene.Instances), j,
 			r.TransferEdges, r.ChangedSources, r.Corrected, r.TransferRegions, r.Rebuilt, r.Unmapped, r.TransferDropped)
 	}

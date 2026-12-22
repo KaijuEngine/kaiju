@@ -161,12 +161,17 @@ func TestMeshRelightQuality(t *testing.T) {
 		t.Fatal(err)
 	}
 	var control [120]Stats
-	for _, mode := range []string{"e21", "e22", "e23", "bypass", "e24"} {
+	modes := []string{"e21", "e22", "e23", "bypass", "e24"}
+	if selectiveRun() {
+		modes = append(modes, "bypass25", "e25")
+	}
+	for _, mode := range modes {
 		cfg := DefaultConfig()
 		cfg.Persistent = mode == "e22"
 		cfg.Energy = mode == "e23"
 		cfg.Differential = mode == "bypass" || mode == "e24"
-		cfg.DisableDifferentialCorrection = mode == "bypass"
+		cfg.Selective = mode == "bypass25" || mode == "e25"
+		cfg.DisableDifferentialCorrection = mode == "bypass" || mode == "bypass25"
 		s := NewSolver(scene, cfg)
 		for range 32 {
 			s.Update(cam, light)
@@ -175,9 +180,9 @@ func TestMeshRelightQuality(t *testing.T) {
 			lamp := light
 			lamp.Position[0] += 2 * matrix.Sin(scalar(2*math.Pi)*scalar(i+1)/120)
 			stats := s.Update(cam, lamp)
-			if mode == "bypass" {
+			if cfg.DisableDifferentialCorrection {
 				control[i] = stats
-			} else if mode == "e24" {
+			} else if mode == "e24" || mode == "e25" {
 				b := control[i]
 				if stats.Fresh != b.Fresh || stats.Replayed != b.Replayed || stats.Direct != b.Direct ||
 					stats.Discovery != b.Discovery || stats.LightDiscovery != b.LightDiscovery {
@@ -215,7 +220,7 @@ func validateEnergyViews(t *testing.T, compactWidth int) {
 	}
 	cfg = workloadConfig(cfg)
 	if compactWidth != 0 {
-		cfg = Config{Energy: !cfg.Differential, Differential: cfg.Differential, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
+		cfg = Config{Energy: !cfg.Differential && !cfg.Selective, Differential: cfg.Differential, Selective: cfg.Selective, Pages: 384, Spacing: .16, Width: compactWidth, Height: compactWidth * 9 / 16, Rays: 3}
 	}
 	for _, v := range []struct {
 		name              string

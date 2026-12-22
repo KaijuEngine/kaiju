@@ -11,11 +11,14 @@ func TestMeshMobileProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 	labels := []string{"mobile21", "mobile22", "mobile23"}
-	if differentialRun() {
+	if differentialRun() || selectiveRun() {
 		labels = append(labels, "mobile24")
 	}
+	if selectiveRun() {
+		labels = append(labels, "mobile25")
+	}
 	for _, label := range labels {
-		s := NewSolver(scene, Config{Persistent: label == "mobile22", Energy: label == "mobile23", Differential: label == "mobile24", Pages: 256, Spacing: .36, Width: 48, Height: 27, Rays: 2})
+		s := NewSolver(scene, Config{Persistent: label == "mobile22", Energy: label == "mobile23", Differential: label == "mobile24", Selective: label == "mobile25", Pages: 256, Spacing: .36, Width: 48, Height: 27, Rays: 2})
 		for j := range 64 {
 			r := s.Update(c, l)
 			if j == 63 {

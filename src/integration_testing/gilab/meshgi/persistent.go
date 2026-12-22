@@ -55,7 +55,7 @@ type flight struct {
 }
 
 func newPersistent(scene *Scene, cfg Config, n int) *Solver {
-	if cfg.Energy || cfg.Differential {
+	if cfg.Energy || cfg.Differential || cfg.Selective {
 		// A larger page request is a ceiling. Limit the directional
 		// reservoir as well as batching transient hit records.
 		n = min(n, 14*1024)
@@ -64,18 +64,21 @@ func newPersistent(scene *Scene, cfg Config, n int) *Solver {
 	// Keep a third of the capacity independent of the view. The base
 	// grid is capped in world units even for very coarse camera views.
 	g := &lightGraph{
-		s: s, projected: make([]projected, n), head: make([]int32, n),
+		s:     s,
 		holes: make([]int, 0, n/3), nodes: make([]vertex, n), table: make([]int32, 2*n),
 		travel: make([]flight, min(n, 8192)*cfg.Rays), destinations: make([]int32, n*cfg.Rays),
 		seeds: make([]Hit, min(n/2, 4096)), jobs: make([]int, 0, n),
 		split: n / 3, coarse: max(.32, min(cfg.Spacing*1.6, .48)),
 	}
+	if !cfg.Selective {
+		g.projected, g.head = make([]projected, n), make([]int32, n)
+	}
 	s.graph = g
 	s.stats.Bytes = int(unsafe.Sizeof(*s)+unsafe.Sizeof(*g)) + size(s.view) + size(g.nodes) + size(g.table) + size(g.travel) + size(g.destinations) + size(g.seeds) + size(g.jobs) + size(g.holes) + size(g.head) + size(g.projected)
-	if cfg.Energy || cfg.Differential {
+	if cfg.Energy || cfg.Differential || cfg.Selective {
 		g.initEnergy(n)
 	}
-	if cfg.Differential {
+	if cfg.Differential || cfg.Selective {
 		g.initDifferential(n)
 	}
 	return s

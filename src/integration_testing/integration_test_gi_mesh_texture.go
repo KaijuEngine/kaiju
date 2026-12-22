@@ -17,7 +17,7 @@ import (
 
 // Four consecutive RGBA8_UNORM texels per entry. The first two hold the
 // signed cell and oriented instance, then fractional xyz + octahedral nx,
-// then sqrt(indirect RGB / 4) + octahedral ny. Experiments 23 and 24 change
+// then sqrt(indirect RGB / 4) + octahedral ny. Experiments 23–25 change
 // the last two texels to encode incident light. See meshEnergy.
 const meshTableWidth = 512
 
@@ -31,7 +31,7 @@ type meshTable struct {
 func newMeshTable(cfg meshgi.Config) meshTable {
 	capacity := cfg.Pages * 16
 	slots := max(128, 1<<bits.Len(uint(2*capacity-1)))
-	return meshTable{make([]byte, slots*16), make([]meshgi.Sample, 0, capacity), cfg.Spacing, cfg.Energy || cfg.Differential}
+	return meshTable{make([]byte, slots*16), make([]meshgi.Sample, 0, capacity), cfg.Spacing, cfg.Energy || cfg.Differential || cfg.Selective}
 }
 
 func meshByte(x matrix.Float) byte { return byte(255*min(1, max(0, x)) + .5) }

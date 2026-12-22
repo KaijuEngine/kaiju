@@ -16,8 +16,10 @@ def compare(version, description, extra=None):
     parser.add_argument("--baseline", type=Path, help=f"E{version - 1} matched.csv on the same platform")
     args = parser.parse_args()
     solvers = (*SOLVERS, "energy")
-    if version == 24:
+    if version >= 24:
         solvers += ("differential",)
+    if version >= 25:
+        solvers += ("selective",)
     data = read_log(args.log, f"MESH{version}")
     validate(data, args.baseline, solvers)
     ordered = [data[k] for k in sorted(data)]

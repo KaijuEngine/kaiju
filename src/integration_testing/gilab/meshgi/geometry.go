@@ -27,13 +27,14 @@ type Instance struct {
 // every placement. Bytes counts retained geometry and acceleration arrays
 // once per unique mesh, plus the instance array and TLAS.
 type Scene struct {
-	Instances              []Instance
-	Min, Max               matrix.Vec3
-	Triangles, Bytes       int
-	tree                   *tinybvh.BVH
-	revision               uint64
-	changed                int
-	changedMin, changedMax matrix.Vec3
+	Instances                []Instance
+	Min, Max                 matrix.Vec3
+	Triangles, Bytes         int
+	tree                     *tinybvh.BVH
+	revision                 uint64
+	changed                  int
+	changedMin, changedMax   matrix.Vec3
+	previousMin, previousMax matrix.Vec3
 }
 
 // Hit identifies one side of a triangle. Normal faces the ray origin.
@@ -99,6 +100,24 @@ func (s *Scene) SetTransform(index int, m matrix.Mat4) error {
 		return nil
 	}
 	v := s.tree.InstanceAt(uint32(index))
+	// Keep both endpoint bounds for the differential cache. A teleport
+	// need not invalidate the empty space between the two placements.
+	local, _ := v.BLAS.Bounds()
+	var lo, hi vec
+	for i := range 8 {
+		p := local.Min
+		for k := range 3 {
+			if i&(1<<k) != 0 {
+				p[k] = local.Max[k]
+			}
+		}
+		q := v.Transform.TransformPoint(p)
+		if i == 0 {
+			lo, hi = q, q
+		} else {
+			lo, hi = matrix.Vec3Min(lo, q), matrix.Vec3Max(hi, q)
+		}
+	}
 	v.Transform = m
 	before := s.tree.StorageBytes()
 	moved, err := s.tree.UpdateInstance(uint32(index), v)
@@ -109,6 +128,7 @@ func (s *Scene) SetTransform(index int, m matrix.Mat4) error {
 	s.Instances[index].Transform = m
 	box, _ := s.tree.Bounds()
 	s.Min, s.Max = box.Min, box.Max
+	s.previousMin, s.previousMax = lo, hi
 	s.changedMin, s.changedMax = moved.Min, moved.Max
 	s.changed = index
 	s.revision++
