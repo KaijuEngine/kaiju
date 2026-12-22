@@ -4,6 +4,7 @@ package gilab
 // only the completed histories and write each receiver's output once.
 func (c *surfaceCache) resolvePipeline(s *solution) {
 	limit := c.historyLimit()
+	recovering := c.recovering()
 	tiles := c.adaptive.tiles
 	parallelTiles(len(c.slots), func(i int) {
 		p := &c.slots[i]
@@ -46,6 +47,10 @@ func (c *surfaceCache) resolvePipeline(s *solution) {
 		if c.temporal != nil && c.temporal.active {
 			// Share more neighboring samples when the temporal window shrinks.
 			axis *= 1.75 + .25*c.temporal.mix
+		} else if recovering {
+			// Maintain moving-frame support as the stationary history
+			// rebuilds. The existing age decay still narrows the filter.
+			axis *= 2
 		}
 		for row := first; row <= last; row += f.cols {
 			for dx := left; dx <= right; dx++ {

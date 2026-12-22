@@ -31,6 +31,8 @@ Choose **17 Visibility → Flashlight → Shutter → Rate** to see
 which cached paths the moving shutter blocks or reopens.
 Choose **18 Correction → Flashlight → Shutter → Rate** to see which
 of those paths receive local repairs for later bounces.
+Choose **19 Recovery → Flashlight → Sweep**. Pause the sweep, turn
+Sweep off, click Step and select Rate to see how history is refreshed.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -141,6 +143,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -localized | Set-Con
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -guided | Set-Content -Encoding ascii gi-guided.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -visibility | Set-Content -Encoding ascii gi-visibility.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -correction | Set-Content -Encoding ascii gi-correction.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -recovery | Set-Content -Encoding ascii gi-recovery.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -3124,6 +3127,290 @@ laboratory cases remain unsolved.
 The lab still uses a single emitter and an absorbing screen. There
 is no matched Unity or Unreal run, production frame measurement or
 timing on a physical 2020 phone.
+
+## Experiment 19 · Motion-aware history recovery
+
+**What happens when the light stops?** A wall can remain too bright
+because past samples saw the lamp closer to it. Clearing those samples
+at once can make the wall sparkle. Recovery tests a four-update
+transition from moving predictions to stationary sampling. It leaves
+uninterrupted motion on Experiment 18's Correction solver.
+
+### See the transition
+
+Select **19 Recovery → Flashlight → Sweep**. Let the cache warm up.
+Click **Pause**, turn **Sweep** off, click **Step**, then **Rate**.
+The inspector reports the recovery update and the strength at the
+selected surface. Blue means the last regional forecast showed little
+change. Amber means the strongest reduction in history. Mint marks
+the midpoint. Dim receivers lack usable regional history. Step through
+updates two to four. Update five returns to the standard stationary
+overlay. Clicking **19 Recovery** again returns to Correction.
+
+The percentages measure the strength of the history adjustment. They
+are not percentages of rays traced or light removed. While moving,
+Rate still shows Correction's signed opening and closing counts.
+Measure includes Recovery beside Correction. Pause and Step moved next
+to Restart.
+
+### One change at the transition
+
+- Detect motion from the actual emitter and shutter poses. After a
+  valid gradual-motion prediction, keep the last regional forecast for
+  the four remaining relighting updates. Resuming motion interrupts
+  recovery immediately. Rediscovery, a jump, a change in lamp power
+  or a cold regional map cancels it.
+- On the first stopped update, treat the prior first bounce as six
+  batches of evidence and each later bounce as two. A later bounce
+  relies on an older donor. Scale both amounts down together according
+  to the absolute first-bounce forecast. The reduction grows linearly
+  to 75% at a relative change of 25%. For a fast-changing region that
+  leaves 1.5 and 0.5 batches, respectively. Do this once per stop.
+- Each new stationary sample adds its normal weight. Skip Correction's
+  repeated reduction of higher-bounce history for these receivers.
+  Keep twice the ordinary neighbor weight in the existing face-local
+  filter for the four updates. The original age decay still applies.
+- The only new solver state is two frame counters and a pointer.
+  Recovery uses the existing regions, samples and SIMD kernels.
+  It changes the influence of samples already gathered. It makes no
+  extra intersection queries. Normal adaptive scheduling can respond
+  to the resulting lighting and weights after the window.
+
+Two pilot passes compared batch weights, reuse of the previous resolve
+and neighbor support on the first four stopped updates of forward lamp
+motion and simultaneous motion. Reverse lamp motion and the fixed-lamp
+crossing were excluded from tuning.
+
+### Matched stopping test
+
+Start with the same 32 moving updates as the original equal-budget
+test. Freeze the lamp and screen at the final pose for 16 more updates,
+including when the last pose still shadows a surface. Keep the final
+path-traced reference and the previous signed error at each probe.
+Change MAE now measures the magnitude of RGB changes after the stop,
+including the transition from the last moving update. It includes both
+useful correction and unwanted flicker.
+
+Two rooms and Flashlight each run forward, reverse, moving lamp with
+shutter and shutter alone. Eight rotating rounds across all four
+policies produced 12,288 measured updates, including 4,096 stopped
+updates. All 32 moving updates matched the original benchmark for
+every solver. Recovery matched Correction exactly up to the stop.
+
+Updates one to four use the original common relighting schedule.
+After that, the adaptive budget depends on the solver's own history.
+Record Localized's actual per-receiver ray counts in an untimed run.
+Replay them for every policy on updates five through sixteen. Verify
+identical residency, ray counts, direction counters, direct evaluations
+and drops per update, and require Localized to reproduce its original
+lighting. The recorded schedule exists only during the test. Timings
+from update five onward exclude adaptive scheduling decisions.
+
+One pass over the eight stops used **421,141 fresh rays, 381,656
+replayed paths, 311,780 direct evaluations and four dropped requests**
+per policy. Each score below averages all eight paths. Times measure
+the CPU cache update on a Windows amd64 desktop.
+
+| Policy | MAE 1–4 | Change 1–4 | MAE 1–16 | Change 1–16 | MAE at 16 |
+|---|---:|---:|---:|---:|---:|
+| Localized | .00370378 | .00169994 | .00319069 | .00069885 | .00285570 |
+| Visibility | .00385170 | .00132673 | .00344031 | .00057056 | .00314776 |
+| Correction | .00400137 | .00119918 | .00359450 | .00052171 | .00330302 |
+| Recovery | .00391805 | .00117319 | .00350314 | .00054054 | .00319812 |
+
+| Policy | Mean ms 1–4 | p95 ms 1–4 | Mean ms 1–16 | p95 ms 1–16 | Maximum ms 1–16 |
+|---|---:|---:|---:|---:|---:|
+| Localized | .833 | 1.067 | .624 | .942 | 1.574 |
+| Visibility | .847 | 1.065 | .632 | .943 | 3.463 |
+| Correction | .810 | 1.023 | .616 | .926 | 1.189 |
+| Recovery | .822 | 1.033 | .614 | .924 | 1.199 |
+
+Recovery lowered mean error versus Correction by 2.1% in the first
+four stopped updates and 2.5% over sixteen. Change error fell 2.2%
+over four updates but rose 3.6% over sixteen. The first stopped
+change rose 11.9% and the fifth rose 27.4% as extra neighbor
+support ended. The small mean timing differences are inconclusive.
+
+Recovery improved 16-update mean accuracy in seven of eight cases
+versus Correction. The exception was the Flashlight shutter-only
+crossing, where error rose from .001904 to .002200. On the same path
+in Two rooms, it fell from .005401 to .004869. Localized won seven
+of the eight stops across all policies. On the four paths excluded
+from tuning, Recovery scored .003490 mean error and .000571 change
+versus Correction's .003577 and .000588.
+
+### How long to settle?
+
+The short test cannot answer this by itself. A separate trace holds
+each final pose for **96 updates** at matched work, continuing to use
+the recorded Localized schedule. The first 16 stopped scores must
+reproduce the short test. Ignore timings for this concurrent
+verification run.
+
+For each scene and motion path, take mean RGB error over stopped
+updates 81–96, pooled across all four policies. Allow 10% above that
+common late error. Report the first of **three consecutive updates**
+at or below the ceiling. Update one is the first stationary update.
+This measures convergence toward a practical shared accuracy level.
+It includes any error already present when motion ends. A solver
+can reach a stable yet inaccurate result and still miss the target.
+
+| Scene and motion | Localized | Visibility | Correction | Recovery |
+|---|---:|---:|---:|---:|
+| Two rooms, lamp forward | 34 | 50 | 66 | 58 |
+| Two rooms, lamp reverse | 6 | 7 | 8 | 7 |
+| Two rooms, lamp and shutter | 25 | 33 | 38 | 28 |
+| Two rooms, shutter only | 5 | 48 | 78 | 47 |
+| Flashlight, lamp forward | 37 | 59 | 61 | 58 |
+| Flashlight, lamp reverse | 31 | 40 | 45 | 42 |
+| Flashlight, lamp and shutter | 38 | 59 | 59 | 56 |
+| Flashlight, shutter only | 20 | 20 | 63 | >96 |
+| **Median updates** | **28** | **44** | **60** | **51.5** |
+
+Recovery reached the target sooner than Correction in seven cases.
+In the remaining Flashlight case, the ceiling was .001408. Recovery
+was still at .001469 on update 96. Treat this trace as censored.
+The two central observations still determine the median. No solver
+met the target by update four on any of the eight paths.
+
+The ranking survived a stricter 5% allowance (medians 31.5, 54.5,
+81 and 60 in table order) and a looser 20% allowance (12.5, 28,
+38 and 33). Requiring the error to stay below the 10% ceiling through
+the end of the run, with at least three qualifying samples, gave
+medians of 29.5, 44, 64.5 and 54. These are solver updates. Frame
+rate, perceptual thresholds and display latency are outside this test.
+
+### Where the improvement came from
+
+One additional matched 96-update run separated the two changes and
+tested a simpler fixed-weight control. Use the original four-policy
+thresholds for every variant. The component run checks accuracy only.
+
+| Variant | MAE 1–4 | MAE 1–16 | Change 1–16 | Median updates |
+|---|---:|---:|---:|---:|
+| Correction | .00400137 | .00359450 | .00052171 | 60 |
+| Extra neighbor support only | .00398946 | .00359136 | .00051366 | 60 |
+| History weights only | .00394620 | .00351054 | .00054610 | 51.5 |
+| Both with fixed six/two weights | .00399212 | .00357313 | .00048536 | 53.5 |
+| Recovery | .00391805 | .00350314 | .00054054 | 51.5 |
+
+The history change alone reproduced all eight Recovery settling times.
+Extra neighbor support reduced error in the first four updates, then
+produced a visible change in the metric when it switched off. On update
+five, mean RGB change was .000676 versus .000547 with the history
+change alone. Uniform weighting produced the smallest average change
+but took 88 updates on both forward and simultaneous Flashlight stops.
+
+### Motion, pauses and stationary controls
+
+The standard 14,336-update comparison kept 734,012 fresh rays,
+5,290,564 replays, 1,567,385 direct evaluations and three dropped
+requests per solver per pass. All previous controls reproduced their
+per-frame scores and work counts.
+
+| Policy | RGB MAE | Change MAE | Worst frame MAE | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Localized | .00360807 | .00230341 | .011031 | .767 | 1.058 |
+| Visibility | .00357667 | .00164548 | .008954 | .740 | 1.009 |
+| Correction | .00363090 | .00148655 | .009303 | .754 | 1.039 |
+| Recovery | .00363236 | .00148993 | .009303 | .756 | 1.033 |
+
+The difference from Correction comes from the reversal path, which
+includes two-update pauses on steps 21–22 and 31–32. During those
+pauses mean change grew from .001580 to .001759. On steps 23–24
+after resuming motion, mean error rose from .002732 to .002806.
+A short pause can look exactly like the beginning of a long stop.
+
+- **Free adaptive scheduling.** Across one forward and one reverse
+  lamp stop per scene, Recovery averaged .003483 versus .003542 for
+  Correction. It used 213,742 fresh rays versus 208,802 and 153,403
+  direct evaluations versus 148,995. It lost accuracy on the Two rooms
+  reverse stop. This comparison allows different work. The fixed test
+  isolates how the same set of samples is used.
+- **Sealed rooms.** All 1,024 updates matched, with zero measured
+  spill. Recovery and Correction had the same left and right MAE of
+  .010994 and .013073. Per pass, each policy used 70,612 fresh rays,
+  393,772 replays and 269,099 direct evaluations.
+- **Stationary scenes.** All four scored .001582 mean error in the
+  seven steady fixtures and averaged .334–.335 ms per update.
+  Independent holdout MAE averaged .002153 at update 32 and .001794
+  at update 96.
+- **CPU profile.** Gathering accounted for 53.6% of CPU samples
+  including callees. In separate paired sweeps, Two rooms and
+  Flashlight averaged .826 and .790 ms for Recovery versus .767 and
+  .724 for Hold. With one Go processor, Recovery took 2.577 and
+  1.941 ms. With four it took 1.191 and 1.125 ms.
+- **Additional motion scenes.** All 8,192 updates across Cornell box,
+  Hidden emitter, Sun shaft and Thin wall matched counts. The paths
+  never stop, so Recovery and Correction reproduced the same .004305
+  MAE and .001759 change MAE. On the main motion paths, the lowest
+  aggregate error across offsets of up to three frames occurred at
+  zero for all four policies.
+- **Regression suite.** All 64,800 standard updates passed timing and
+  sample accounting. The three controls reproduced Experiment 18.
+  Scalar traversal preserved numerical results. Ten additional Replay
+  runs per solver yielded median times of .596, .593, .594 and .592 ms
+  in table order. All four gave .008144 Replay MAE, .002959 switch
+  MAE and .004415 scaling MAE. Recovery and Correction each used
+  2,489,859 tracked bytes for Replay and peaked at 4,978,304 bytes.
+  These counts cover array storage and exclude object headers.
+
+The inherited amd64 SSE2 blend took a median 5.54 ns in isolation
+versus 13.27 ns in Go. In 72 alternating lamp sweeps the complete
+updates averaged .862 ms with SSE2 and .859 ms in Go. A separate
+72-pair shutter test averaged .824 ms with shared intersections and
+.822 ms with separate intersections. Neither comparison demonstrated
+a clear total speedup in this run.
+
+The lab tests, vet, focused race, pure Go and double-precision checks
+passed. Portable regional transfers and blending reproduced every
+non-timing field in the 14,336 motion, 12,288 stop and 1,024 isolation
+updates. Both default and `gilab_neon` Android ARM64 package builds
+passed. No physical phone was timed.
+
+### Reproduction
+
+From `src`, use the four flags `-localized`, `-visibility`,
+`-correction` and `-recovery` individually with the standard export
+command. Use profile names `recovery` and `paired-recovery` for CPU and
+stage profiling respectively. Run timings without competing work.
+
+```powershell
+go test -count=1 ./integration_testing/gilab/...
+go vet ./integration_testing/gilab/...
+try {
+    $env:KAIJU_GI_MOTION = '1'
+    go test -count=1 -v -run '^Test(EqualBudget|LocalizedIsolation|RecoveryBudget)$' ./integration_testing/gilab
+    go test -count=1 -v -tags gilab_local_go -run '^Test(EqualBudget|LocalizedIsolation|RecoveryBudget)$' ./integration_testing/gilab
+    $env:KAIJU_GI_RECOVERY_LONG = '1'
+    go test -count=1 -v -run '^TestRecoveryBudget$' ./integration_testing/gilab
+    $env:KAIJU_GI_VISIBILITY_HOLDOUT = '1'
+    go test -count=1 -v -run '^TestVisibilitySceneHoldout$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION, Env:KAIJU_GI_RECOVERY_LONG, Env:KAIJU_GI_VISIBILITY_HOLDOUT -ErrorAction SilentlyContinue
+}
+```
+
+`RECOVERY` rows use the `BUDGET` columns. Steps 1–32 are moving, 33–48
+are the timed stop, and the long version continues to step 128. Each
+`SETTLING` row gives scene, path, solver, shared error ceiling and the
+first qualifying stopped update. Zero means no confirmed crossing.
+
+### Decision
+
+Keep Recovery as a research control. The weighting change improves
+settling relative to Correction, yet it takes longer than both
+Localized and Visibility and misses one shared target. Include the
+weights-only version in Experiment 20's simplification comparison.
+The four extra updates of neighbor support buy little and carry
+a measurable transition cost. Keep a short-pause test alongside
+the long stops when selecting the default.
+
+Proceed to simplification and the generation-one freeze in Experiment
+20. Carry residual lag and missing accuracy into the real-geometry
+work in Experiment 21. This study does not establish full-frame cost,
+performance on a 2020 phone or comparative results against commercial
+engines.
 
 ## Experiment 2 · Surface cache
 

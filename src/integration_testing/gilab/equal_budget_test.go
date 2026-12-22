@@ -9,8 +9,8 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Localized supplies the actual budget at each pose. Guided, Visibility
-// and Correction must preserve fresh rays, replays, direct evaluations
+// Localized supplies the actual budget at each pose. Visibility, Correction
+// and Recovery must preserve fresh rays, replays, direct evaluations
 // and requests outside the warmed pool. Only reconstruction may change.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
@@ -68,7 +68,21 @@ func TestMotionChangeError(t *testing.T) {
 	}
 }
 
-func measureEqualBudget(t *testing.T, scene int, trajectory string) {
+// Reuse the exact motion, initial state and reference probes for the
+// original moving-light comparison and the following recovery window.
+type budgetPath struct {
+	o                   settings
+	hits                []hit
+	cam                 camera
+	first, last, stride int
+	trajectory          string
+	poses               [motionSteps]settings
+	shutters            []shutter
+	refs                [][]probe
+}
+
+func newBudgetPath(t *testing.T, scene int, trajectory string) budgetPath {
+	t.Helper()
 	o, cam := (studyConfig{scene: scene}).pose(0)
 	first, last, stride := 0, motionSteps, -1
 	var salt uint32
@@ -143,8 +157,47 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 			t.Fatal("moving shutter did not affect indirect light")
 		}
 	}
+	return budgetPath{
+		o: o, hits: hits, cam: cam, first: first, last: last, stride: stride,
+		trajectory: trajectory, poses: poses, shutters: shutters, refs: refs,
+	}
+}
 
-	modes := [...]string{"localized", "guided", "visibility", "correction"}
+func (p *budgetPath) warm(t *testing.T, mode string) (*solution, *surfaceCache) {
+	t.Helper()
+	s, c := newSurface(p.o, 4)
+	s.camera = p.cam
+	enableQualityMode(t, s, c, mode)
+	c.discover(s, p.hits, false)
+	// The legacy warmup, then 16 jump updates and 80 more at
+	// the same pose. Both fixtures warm up without a shutter.
+	for _, pose := range []int{p.first, p.last} {
+		for range 96 {
+			advanceMotion(s, c, p.o, pose)
+		}
+	}
+	// Keep the warmed donor pool identical. Otherwise a single
+	// changed hit can admit a new receiver and increase every
+	// subsequent frame's budget. Report requests outside the pool.
+	c.slots = c.slots[:len(c.slots):len(c.slots)]
+	return s, c
+}
+
+func (p *budgetPath) pose(s *solution, c *surfaceCache, j int) {
+	c.sweep = scalar(p.stride * 2)
+	if p.trajectory == "reversal" && j > 0 {
+		c.sweep = 4 * (p.poses[j].step - p.poses[j-1].step)
+	}
+	if p.shutters != nil {
+		c.shutter = true
+		s.shutter, s.transport.shutter = p.shutters[j], p.shutters[j]
+	}
+}
+
+func measureEqualBudget(t *testing.T, scene int, trajectory string) {
+	path := newBudgetPath(t, scene, trajectory)
+	refs := path.refs
+	modes := [...]string{"localized", "visibility", "correction", "recovery"}
 	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int
@@ -152,21 +205,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		var solutions [len(modes)]*solution
 		var caches [len(modes)]*surfaceCache
 		for i, mode := range modes {
-			s, c := newSurface(o, 4)
-			s.camera = cam
-			enableQualityMode(t, s, c, mode)
-			c.discover(s, hits, false)
-			// The legacy warmup, then 16 jump updates and 80 more at
-			// the same pose. Both fixtures warm up without a shutter.
-			for _, pose := range []int{first, last} {
-				for range 96 {
-					advanceMotion(s, c, o, pose)
-				}
-			}
-			// Keep the warmed donor pool identical. Otherwise a single
-			// changed hit can admit a new receiver and increase every
-			// subsequent frame's budget. Report requests outside the pool.
-			c.slots = c.slots[:len(c.slots):len(c.slots)]
+			s, c := path.warm(t, mode)
 			solutions[i], caches[i] = s, c
 			if i > 0 {
 				checkPipelineState(t, caches[0], c)
@@ -182,15 +221,8 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 			i := (round + k) % len(modes)
 			s, c := solutions[i], caches[i]
 			previous := make([]vec, len(refs[0]))
-			for j, pose := range poses {
-				c.sweep = scalar(stride * 2)
-				if trajectory == "reversal" && j > 0 {
-					c.sweep = 4 * (pose.step - poses[j-1].step)
-				}
-				if shutters != nil {
-					c.shutter = true
-					s.shutter, s.transport.shutter = shutters[j], shutters[j]
-				}
+			for j, pose := range path.poses {
+				path.pose(s, c, j)
 				base := &results[0][0][j]
 				if c.schedule != nil {
 					c.schedule.target = base.fresh / c.rays
@@ -245,7 +277,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 	ms := func(d time.Duration) float64 { return d.Seconds() * 1000 }
 	for round := range rounds {
 		for i, mode := range modes {
-			for j, pose := range poses {
+			for j, pose := range path.poses {
 				p := results[round][i][j]
 				t.Logf("BUDGET,%s,%s,%s,%d,%d,%.8f,%d,%d,%d,%.6f,%.6f,%.9f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%.9f",
 					scenes[scene], trajectory, mode, round+1, j+1, pose.step, p.fresh, p.cached, p.direct, ms(p.cache), ms(p.scheduling), p.mae,

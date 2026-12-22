@@ -114,7 +114,7 @@ func TestStudyControls(t *testing.T) {
 		}
 	}
 	click(840, 680)
-	click(1178, 30)
+	click(1045, 129)
 	if !l.Measuring() || l.Poll() || len(l.study.series) != 1 {
 		t.Fatal("pause")
 	}
@@ -126,7 +126,7 @@ func TestStudyControls(t *testing.T) {
 		}
 	}
 	click(500, 259)
-	click(1235, 30)
+	click(1099, 129)
 	if l.study.c.frame != 2 || !l.study.paused {
 		t.Fatal("step")
 	}

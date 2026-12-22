@@ -66,7 +66,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates or the active prediction. Try Shutter with Visibility or Correction to inspect blocked and reopened paths.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates or predictions. With Recovery, pause a sweep, turn Sweep off, then Step to inspect history replacement.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -182,7 +182,9 @@ func (c canvas) cacheHint() {
 			}
 		}
 	}
-	if a.correctionEnabled() {
+	if a.recoveryEnabled() {
+		hint = "Choose Rate. Start Sweep, pause, turn Sweep off and Step to inspect recovery at rest."
+	} else if a.correctionEnabled() {
 		hint = "Choose Shutter and Rate to see which surfaces receive corrections as bounce paths change."
 	} else if a.visibilityEnabled() {
 		hint = "Choose Shutter and Rate to see where the moving screen blocks or reveals light paths."
@@ -230,6 +232,7 @@ const speedHelp = "Use Hold's rays and shorten history when the lamp moves quick
 const temporalHelp = "Predict indirect lighting during motion using Hold's rays. Try Flashlight and Sweep in the live lab. Turn off to compare with Speed."
 const confidenceHelp = "Weight the first bounce prediction by confidence. Try Sweep, Shutter and Rate in the live lab. Turn off to compare with Temporal."
 const guidedHelp = "Weight regional light changes by agreement. Choose Shutter and Rate to see regional trust. Turn off to compare with Localized."
+const recoveryHelp = "Refresh stale lighting after motion stops. In the live lab choose Rate, run Sweep, pause, turn Sweep off and Step. Turn off Recovery to compare with Correction."
 const correctionHelp = "Correct specific bounce paths as they open or close. Try Shutter and Rate in the live lab. Turn off to compare with Visibility."
 const visibilityHelp = "Predict lighting changes when paths close or reopen. Try Shutter and Rate in the live lab. Turn off to compare with Guided."
 const localizedHelp = "Predict bounce light from local changes. Try Shutter and Rate in the live lab. Turn off to compare with Confidence."
@@ -267,8 +270,17 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(960, 527, 134, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
-	c.button(1101, 527, 134, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
+	c.button(1045, 527, 105, "19 Recovery", recoveryHelp, a.recoveryEnabled(), func() {
+		a.schedule, a.events = nil, nil
+		if a.recoveryEnabled() {
+			a.enableCorrection(l.solution)
+		} else {
+			a.enableRecovery(l.solution)
+		}
+		l.resetHistory()
+	})
+	c.button(960, 527, 81, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
+	c.button(1154, 527, 81, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
 	age := a.age(l.picked)
 	c.label(960, 574, 14, sky, fmt.Sprintf("Frame %d     /     Tile age %d", a.frame, age))
 	state := "Visible in the sampled view"
@@ -300,9 +312,14 @@ func (c canvas) cacheInspector() {
 		if a.direct != nil && a.direct.active && n > 0 {
 			state = fmt.Sprintf("Tile    /    %d lamp samples    /    %d fresh rays", a.direct.samples[a.lookup[l.picked]-1], n-cached)
 		}
-		if a.localized != nil && a.temporal.active && l.overlay == refreshOverlay {
+		if a.recovering() && l.overlay == refreshOverlay {
+			state = "No recovery at stop"
+			if d, ok := a.recoveryChange(l.picked); ok {
+				state = fmt.Sprintf("Recovery %.1f%%    /    Update %d", 100*d, a.recoveryState().step)
+			}
+		} else if a.localized != nil && a.temporal.active && l.overlay == refreshOverlay {
 			if i := a.lookup[l.picked] - 1; i >= 0 && i < a.gathered && n > 0 {
-				if a.correctionEnabled() {
+				if a.correctionEnabled() || a.recoveryEnabled() {
 					state = "No paired replay"
 					if d, ok := a.correctionChange(l.picked); ok {
 						state = fmt.Sprintf("Net corrected %+.1f%%    /    %d replays", 100*d, cached)
@@ -507,7 +524,9 @@ func (c canvas) cacheStatus() {
 		name := "Hold"
 		if a.temporal != nil {
 			name = "Temporal"
-			if a.correctionEnabled() {
+			if a.recoveryEnabled() {
+				name = "Recovery"
+			} else if a.correctionEnabled() {
 				name = "Correction"
 			} else if a.visibilityEnabled() {
 				name = "Visibility"
@@ -520,6 +539,8 @@ func (c canvas) cacheStatus() {
 			}
 			if a.temporal.active {
 				name += " (predicting)"
+			} else if a.recovering() {
+				name += fmt.Sprintf(" (stopped %d)", a.recoveryState().step)
 			} else {
 				name += " (inactive)"
 			}

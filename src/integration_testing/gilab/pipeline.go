@@ -79,6 +79,10 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			}
 		}
 	}
+	recovery := c.recoveryState()
+	if recovery != nil {
+		recovery.advance(c, s, shift)
+	}
 	a.previous = s.light
 	// Capture the old prefix before the request lane appends to c.slots.
 	// Its only writes to existing slots are to last, never age or light.
@@ -138,6 +142,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			} else {
 				if a.moving {
 					correctPrediction(p, t, c.responseShift(i, shift), true)
+				} else if recovery != nil && recovery.step > 0 && p.age > bounces+recovery.step {
+					if recovery.step == 1 {
+						l := c.localized
+						recovery.start(&l.guided.filters[l.region[p.id]], t)
+					}
 				} else if c.frame <= c.predictive.until {
 					for n := 2; n <= bounces; n++ {
 						if c.frame <= c.predictive.until-bounces+n {

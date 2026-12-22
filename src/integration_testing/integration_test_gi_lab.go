@@ -215,20 +215,20 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"budget", 143, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
 				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 321, 30},
 				{"settle", 0, 0}, {"spatial-replay", 236, 80}, {"spatial-reuse", 862, 80},
-				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 1178, 30},
+				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 1045, 129},
 				{"settle", 0, 0}, {"predictive-complete", 236, 80}, {"predictive-rays", 930, 80},
-				{"move", 0, 0}, {"selective-reuse", 65, 80}, {"selective-replay", 1178, 30},
+				{"move", 0, 0}, {"selective-reuse", 65, 80}, {"selective-replay", 1045, 129},
 				{"settle", 0, 0}, {"selective-complete", 365, 80}, {"selective-lamp", 1000, 80},
-				{"move", 0, 0}, {"direct-map", 65, 80}, {"direct-replay", 1178, 30},
+				{"move", 0, 0}, {"direct-map", 65, 80}, {"direct-replay", 1045, 129},
 				{"settle", 0, 0}, {"direct-complete", 1080, 80}, {"settle", 0, 0},
 				{"pipeline-replay", 1010, 177}, {"pipeline-profile", 1145, 80}, {"settle", 0, 0},
 				{"hold-profile", 489, 80}, {"hold-rate", 1210, 80}, {"move", 0, 0},
-				{"events-jump", 1178, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 550, 30}, {"settle", 0, 0},
+				{"events-jump", 1045, 129}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 550, 30}, {"settle", 0, 0},
 				{"uniform-profile", 615, 30}, {"settle", 0, 0}, {"ranked-profile", 673, 30},
 				{"settle", 0, 0}, {"speed-profile", 736, 30}, {"settle", 0, 0}, {"temporal-profile", 817, 30},
 				{"settle", 0, 0}, {"confidence-profile", 900, 30}, {"settle", 0, 0}, {"localized-profile", 970, 30},
 				{"settle", 0, 0}, {"guided-profile", 1032, 30}, {"settle", 0, 0}, {"visibility-profile", 1105, 30},
-				{"settle", 0, 0}, {"correction-profile", 60, 30},
+				{"settle", 0, 0}, {"correction-profile", 1200, 30}, {"settle", 0, 0}, {"recovery-profile", 60, 30},
 				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
 				{"predictive-live", 396, 620}, {"predictive-sweep", 305, 680}, {"selective-sweep", 245, 680},
 				{"direct-sweep", 170, 680}, {"pipeline-sweep", 130, 680}, {"hold-sweep", 65, 680},
@@ -243,7 +243,12 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"visibility-sweep", 807, 80}, {"visibility-shutter-rate", 266, 30},
 				{"visibility-rooms", 337, 620}, {"visibility-rooms-rate", 807, 80}, {"visibility-rooms-sweep", 1184, 509},
 				{"correction-rooms-sweep", 807, 80}, {"correction-rooms-rate", 502, 30},
-				{"correction-flashlight", 337, 620}, {"correction-shutter-rate", 807, 80}, {"correction-sweep", 0, 0},
+				{"correction-flashlight", 337, 620}, {"correction-shutter-rate", 807, 80}, {"correction-sweep", 337, 620},
+				// Remove the screen first so stopping the lamp is the only change.
+				// Freeze the live cache before switching off Sweep, then single-step.
+				{"lamp-only", 1098, 541}, {"recovery-sweep", 990, 541}, {"lamp-paused", 396, 620},
+				{"recovery-stop", 1194, 541}, {"recovery-first", 807, 80},
+				{"recovery-first-rate", 1194, 541}, {"recovery-second-rate", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -300,7 +305,7 @@ func giLaboratory(host *engine.Host, surface bool) {
 			switch route[i+1].name {
 			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep", "confidence-rate", "confidence-shutter-rate",
 				"localized-sweep", "localized-rooms-rate", "guided-rooms-sweep", "guided-shutter-rate",
-				"visibility-sweep", "visibility-rooms-rate", "correction-rooms-sweep", "correction-shutter-rate":
+				"visibility-sweep", "visibility-rooms-rate", "correction-rooms-sweep", "correction-shutter-rate", "recovery-sweep":
 				// Let the event graph subscribe to a full window of paths.
 				host.RunAfterFrames(48, func() { capture(i + 1) })
 				return

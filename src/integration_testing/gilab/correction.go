@@ -14,7 +14,8 @@ type correctionMask struct {
 }
 
 type correctionCache struct {
-	masks []correctionMask
+	masks    []correctionMask
+	recovery *recoveryCache
 }
 
 func (m *correctionMask) mark(k int, blocked bool) {
@@ -35,7 +36,7 @@ func (c *surfaceCache) enableCorrection(s *solution) {
 
 func (c *surfaceCache) correctionEnabled() bool {
 	v := c.visibilityState()
-	return v != nil && v.correction != nil
+	return v != nil && v.correction != nil && v.correction.recovery == nil
 }
 
 func (c *surfaceCache) correctionChange(id int) (scalar, bool) {

@@ -13,6 +13,7 @@ type adaptiveTile struct {
 
 type adaptiveCache struct {
 	tiles    []adaptiveTile
+	fixed    []uint8 // matched stop test only, nil during normal scheduling
 	previous emitter
 	moving   bool
 	rejected int

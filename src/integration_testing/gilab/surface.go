@@ -135,6 +135,9 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 }
 
 func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
+	if a := c.recoveryState(); a != nil {
+		*a = recoveryCache{}
+	}
 	if c.localized != nil {
 		c.localized.ready = false
 	}
@@ -257,21 +260,33 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 		if a.previous.power == s.light.power {
 			t.change = 0
 		}
-		if c.spatial != nil && !c.spatial.refresh(c, s, index, picked) {
-			c.spatial.tiles[index].work = directWork{}
-			t.rays = 0
-			return
-		}
-		if !a.moving && (c.predictive == nil || c.frame > c.predictive.until) {
-			count = t.budget(p, c.rays, c.seen[p.id])
-		}
-		if c.hold != nil && c.skipTransport(index, picked, count) {
-			c.hold.tiles[index].skipped = true
-			if !c.direct.active {
+		if a.fixed != nil {
+			// Replay a recorded steady-state budget after the relighting
+			// window. Preserve the sample sequence even on skipped slots.
+			c.spatial.tiles[index].first += uint32(t.rays)
+			count = int(a.fixed[index])
+			if count == 0 {
 				c.spatial.tiles[index].work = directWork{}
+				t.rays = 0
+				return
 			}
-			t.rays = 0
-			return
+		} else {
+			if c.spatial != nil && !c.spatial.refresh(c, s, index, picked) {
+				c.spatial.tiles[index].work = directWork{}
+				t.rays = 0
+				return
+			}
+			if !a.moving && (c.predictive == nil || c.frame > c.predictive.until) {
+				count = t.budget(p, c.rays, c.seen[p.id])
+			}
+			if c.hold != nil && c.skipTransport(index, picked, count) {
+				c.hold.tiles[index].skipped = true
+				if !c.direct.active {
+					c.spatial.tiles[index].work = directWork{}
+				}
+				t.rays = 0
+				return
+			}
 		}
 		t.rays = count
 	}

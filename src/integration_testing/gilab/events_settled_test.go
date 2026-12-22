@@ -15,7 +15,7 @@ func TestEventsSettled(t *testing.T) {
 	if os.Getenv("KAIJU_GI_PROFILE") != "settled" {
 		t.Skip("set KAIJU_GI_PROFILE=settled")
 	}
-	modes := [...]string{"selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction"}
+	modes := [...]string{"selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery"}
 	for scene, name := range scenes {
 		o, cam := (studyConfig{scene: scene}).pose(0)
 		w := fixture(o)

@@ -14,7 +14,7 @@ import (
 func TestTransportProfile(t *testing.T) {
 	mode := os.Getenv("KAIJU_GI_PROFILE")
 	switch mode {
-	case "", "paired", "paired-hold", "paired-events", "paired-uniform", "paired-ranked", "paired-speed", "paired-temporal", "paired-confidence", "paired-localized", "paired-guided", "paired-visibility", "paired-correction", "settled":
+	case "", "paired", "paired-hold", "paired-events", "paired-uniform", "paired-ranked", "paired-speed", "paired-temporal", "paired-confidence", "paired-localized", "paired-guided", "paired-visibility", "paired-correction", "paired-recovery", "settled":
 		t.Skip("set KAIJU_GI_PROFILE to a solver name")
 	}
 	for _, scene := range []int{0, 2} {
@@ -73,8 +73,10 @@ func TestPipelineStages(t *testing.T) {
 		modes = [2]string{"hold", "visibility"}
 	case "paired-correction":
 		modes = [2]string{"hold", "correction"}
+	case "paired-recovery":
+		modes = [2]string{"hold", "recovery"}
 	default:
-		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold, paired-events, paired-uniform, paired-ranked, paired-speed, paired-temporal, paired-confidence, paired-localized, paired-guided, paired-visibility or paired-correction")
+		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold, paired-events, paired-uniform, paired-ranked, paired-speed, paired-temporal, paired-confidence, paired-localized, paired-guided, paired-visibility, paired-correction or paired-recovery")
 	}
 	for _, scene := range []int{0, 2} {
 		o, cam := (studyConfig{scene: scene}).pose(0)

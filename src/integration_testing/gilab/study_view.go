@@ -37,13 +37,14 @@ func (l *Lab) StudyLampMoved() bool {
 func (l *Lab) openStudy() {
 	speed := l.cache.hold != nil && l.cache.hold.speedResponse
 	confidence := l.cache.confidenceEnabled()
+	recovery := l.cache.recoveryEnabled()
 	correction := l.cache.correctionEnabled()
 	visibility := l.cache.visibilityEnabled()
 	guided := l.cache.guidedEnabled()
 	localized := l.cache.localized != nil && l.cache.localized.guided == nil
 	temporal := l.cache.temporal != nil && !confidence && l.cache.localized == nil
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility, correction: correction,
+		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility, correction: correction, recovery: recovery,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
@@ -100,7 +101,7 @@ func (c canvas) drawStudy() {
 	base.pipeline, base.hold, base.events = false, false, false
 	base.uniform, base.ranked, base.speed = false, false, false
 	base.temporal, base.confidence, base.localized = false, false, false
-	base.guided, base.visibility, base.correction = false, false, false
+	base.guided, base.visibility, base.correction, base.recovery = false, false, false, false
 	c.button(519, 16, 62, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
@@ -146,28 +147,10 @@ func (c canvas) drawStudy() {
 		o.correction, o.visibility = !m.correction, m.correction
 		start(o)
 	})
-	pause := "Pause"
-	if m.paused {
-		pause = "Resume"
-	}
-	done := r.frame == m.length()
-	if done {
-		pause = "Rerun"
-	}
-	c.button(1147, 16, 63, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
-		if done {
-			start(m.studyConfig)
-		} else {
-			m.paused = !m.paused
-		}
-	})
-	c.button(1214, 16, 42, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
-		if done {
-			start(m.studyConfig)
-		} else {
-			m.next()
-		}
-		l.study.paused = true
+	c.button(1147, 16, 109, "Recovery", recoveryHelp, m.recovery, func() {
+		o := base
+		o.recovery, o.correction = !m.recovery, m.recovery
+		start(o)
 	})
 	for i, name := range []string{"Lighting", "Uncertainty", "Ray share", "Donors"} {
 		help := []string{"Filtered illumination with patch shadows. The graph measures indirect light only.", "Standard deviation of fresh indirect brightness over recent updates. Changing lighting also raises it.", "Fraction of each tile's incoming bounce light supplied by its strongest ray. The bars below show individual contributions.", "Sum of fresh indirect brightness sent to other patches in this batch. This is sampled influence, not physical power."}[i]
@@ -221,12 +204,35 @@ func (c canvas) drawStudy() {
 	})
 	c.studyImage(m)
 	c.studyInspector(m, r)
-	c.button(956, 114, 63, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
+	c.button(952, 114, 60, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
+	pause := "Pause"
+	if m.paused {
+		pause = "Resume"
+	}
+	done := r.frame == m.length()
+	if done {
+		pause = "Rerun"
+	}
+	c.button(1016, 114, 58, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
+		if done {
+			start(m.studyConfig)
+		} else {
+			m.paused = !m.paused
+		}
+	})
+	c.button(1078, 114, 42, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
+		if done {
+			start(m.studyConfig)
+		} else {
+			m.next()
+		}
+		l.study.paused = true
+	})
 	rayLabel := fmt.Sprintf("%d rays", m.rays)
 	if m.adaptive {
 		rayLabel = fmt.Sprintf("Max %d", m.rays)
 	}
-	c.button(1170, 114, 68, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
+	c.button(1185, 114, 64, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
 		o := m.studyConfig
 		o.rays *= 2
 		if o.rays > maxGather {
@@ -342,7 +348,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.correction {
+		if m.recovery {
+			hint = "To inspect recovery in the live lab, choose Rate, run Sweep, pause, turn Sweep off and Step."
+		} else if m.correction {
 			hint = "Try Shutter and Rate in the live lab to see where corrections restore or remove bounce light."
 		} else if m.visibility {
 			hint = "Choose Shutter and Rate in the live lab to see newly blocked and reopened bounce paths."
@@ -407,7 +415,15 @@ func (c canvas) studyImage(m *study) {
 }
 
 func (c canvas) rateLegend(a *surfaceCache, sampled int) {
-	if a.correctionEnabled() && a.temporal.active {
+	if a.recovering() {
+		c.label(24, 584, 14, sky, "0%")
+		c.label(90, 584, 14, mint, "50%")
+		c.label(161, 584, 14, amber, "100%")
+		c.label(237, 584, 14, muted, "Dim = no recovery")
+		c.label(398, 584, 14, text, fmt.Sprintf("Recovery strength at stop    /    Update %d", a.recoveryState().step))
+		return
+	}
+	if (a.correctionEnabled() || a.recoveryEnabled()) && a.temporal.active {
 		c.label(24, 584, 14, coral, "Net loss")
 		c.label(144, 584, 14, sky, "No net change")
 		c.label(269, 584, 14, mint, "Net gain")
@@ -489,6 +505,12 @@ func (c canvas) rateLegend(a *surfaceCache, sampled int) {
 }
 
 func (a *surfaceCache) rateColor(id int) color.RGBA {
+	if a.recovering() {
+		if d, ok := a.recoveryChange(id); ok {
+			return ramp(sky, mint, amber, d)
+		}
+		return raised
+	}
 	i := a.lookup[id] - 1
 	if tr := a.temporal; tr != nil && tr.active {
 		if i < 0 || i >= a.gathered || a.batchSize(i) == 0 {
@@ -641,7 +663,8 @@ func (m *study) tileRays() int {
 func (c canvas) studyInspector(m *study, r measurement) {
 	const x = 960
 	c.rect(942, 112, 314, 592, panel)
-	c.label(1032, 135, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
+	c.label(1126, 134, 13, mint, fmt.Sprintf("%d/%d", r.frame, m.length()))
+	c.tip(image.Rect(1123, 114, 1181, 144), "Update", "Current update and total length of this run.")
 	stat := func(y int, title, val, tip string) {
 		c.label(x, y, 14, muted, title)
 		c.label(1114, y, 14, text, val)
@@ -846,6 +869,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.recovery:
+		name = "Recovery"
 	case o.correction:
 		name = "Correction"
 	case o.visibility:
