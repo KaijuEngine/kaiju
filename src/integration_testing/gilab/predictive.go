@@ -79,7 +79,9 @@ func (a *predictiveCache) prepare(s *solution, c *surfaceCache, count int) {
 	if count == 0 {
 		return
 	}
-	if c.frame > 1 && s.light != c.adaptive.previous {
+	// Unlike motion detection, the nonselective solver must also
+	// relight its stored geometry when the lamp switches back on.
+	if c.frame > 1 && (s.light != c.adaptive.previous || s.shutter != c.previousShutter) {
 		a.until = c.frame + bounces - 1
 	}
 	if c.frame > a.until {

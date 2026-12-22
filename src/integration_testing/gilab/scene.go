@@ -63,6 +63,7 @@ type emitter struct {
 
 type world struct {
 	accel        *faceBVH
+	shutter      shutter
 	faces        []face
 	solids       [][2]vec
 	count        int

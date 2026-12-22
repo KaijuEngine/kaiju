@@ -209,11 +209,11 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"closed", 192, 620}, {"open", 400, 80},
 				{"wait", 400, 80}, {"error", 60, 80}, {"restored", 60, 30},
 				{"graph", 152, 30}, {"cache", 840, 680}, {"measure", 188, 82},
-				{"uncertainty", 302, 82}, {"usefulness", 434, 82}, {"donors", 291, 30},
-				{"settle", 0, 0}, {"response", 668, 80}, {"settle", 0, 0}, {"adaptive-response", 384, 30},
-				{"settle", 0, 0}, {"replay", 460, 30}, {"settle", 0, 0}, {"scaling", 555, 80},
-				{"budget", 220, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
-				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 384, 30},
+				{"uncertainty", 302, 82}, {"usefulness", 434, 82}, {"donors", 241, 30},
+				{"settle", 0, 0}, {"response", 668, 80}, {"settle", 0, 0}, {"adaptive-response", 321, 30},
+				{"settle", 0, 0}, {"replay", 388, 30}, {"settle", 0, 0}, {"scaling", 555, 80},
+				{"budget", 143, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
+				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 321, 30},
 				{"settle", 0, 0}, {"spatial-replay", 236, 80}, {"spatial-reuse", 862, 80},
 				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 1070, 30},
 				{"settle", 0, 0}, {"predictive-complete", 236, 80}, {"predictive-rays", 930, 80},
@@ -223,14 +223,17 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"settle", 0, 0}, {"direct-complete", 1080, 80}, {"settle", 0, 0},
 				{"pipeline-replay", 1010, 177}, {"pipeline-profile", 1145, 80}, {"settle", 0, 0},
 				{"hold-profile", 489, 80}, {"hold-rate", 1210, 80}, {"move", 0, 0},
-				{"events-jump", 1070, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 630, 30}, {"settle", 0, 0},
-				{"uniform-profile", 715, 30}, {"settle", 0, 0}, {"ranked-profile", 790, 30},
-				{"settle", 0, 0}, {"speed-profile", 875, 30}, {"settle", 0, 0}, {"temporal-profile", 70, 30},
+				{"events-jump", 1070, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 570, 30}, {"settle", 0, 0},
+				{"uniform-profile", 646, 30}, {"settle", 0, 0}, {"ranked-profile", 715, 30},
+				{"settle", 0, 0}, {"speed-profile", 791, 30}, {"settle", 0, 0}, {"temporal-profile", 898, 30},
+				{"settle", 0, 0}, {"confidence-profile", 70, 30},
 				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
 				{"predictive-live", 396, 620}, {"predictive-sweep", 305, 680}, {"selective-sweep", 245, 680},
 				{"direct-sweep", 170, 680}, {"pipeline-sweep", 130, 680}, {"hold-sweep", 65, 680},
-				{"events-sweep", 807, 80}, {"events-rate", 1020, 680}, {"uniform-rate", 1160, 680}, {"ranked-rate", 807, 80}, {"ranked-sweep", 1020, 648},
-				{"speed-sweep", 1160, 648}, {"temporal-sweep", 807, 80}, {"temporal-rate", 0, 0},
+				{"events-sweep", 807, 80}, {"events-rate", 1020, 680}, {"uniform-rate", 1078, 680}, {"ranked-rate", 807, 80}, {"ranked-sweep", 994, 648},
+				{"speed-sweep", 1078, 648}, {"temporal-sweep", 807, 80}, {"temporal-rate", 1181, 648},
+				{"confidence-rate", 502, 30}, {"confidence-flashlight", 1181, 680},
+				{"confidence-shutter-rate", 807, 80}, {"confidence-sweep", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -285,7 +288,7 @@ func giLaboratory(host *engine.Host, surface bool) {
 			win.Mouse.SetDown(hid.MouseButtonLeft)
 			host.RunAfterFrames(1, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 			switch route[i+1].name {
-			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep":
+			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep", "confidence-rate", "confidence-shutter-rate":
 				// Let the event graph subscribe to a full window of paths.
 				host.RunAfterFrames(48, func() { capture(i + 1) })
 				return

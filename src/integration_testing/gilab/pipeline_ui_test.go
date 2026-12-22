@@ -35,7 +35,7 @@ func TestPipelineControls(t *testing.T) {
 	if !l.study.pipeline {
 		t.Fatal("study must inherit the live pipeline")
 	}
-	click(384, 30)
+	click(321, 30)
 	click(1080, 80)
 	if !l.study.direct || l.study.pipeline || !l.study.previousConfig.pipeline {
 		t.Fatal("disabling the pipeline must restore the direct control")

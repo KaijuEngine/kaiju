@@ -14,7 +14,7 @@ import (
 func TestTransportProfile(t *testing.T) {
 	mode := os.Getenv("KAIJU_GI_PROFILE")
 	switch mode {
-	case "", "paired", "paired-hold", "paired-events", "paired-uniform", "paired-ranked", "paired-speed", "paired-temporal", "settled":
+	case "", "paired", "paired-hold", "paired-events", "paired-uniform", "paired-ranked", "paired-speed", "paired-temporal", "paired-confidence", "settled":
 		t.Skip("set KAIJU_GI_PROFILE to a solver name")
 	}
 	for _, scene := range []int{0, 2} {
@@ -63,8 +63,10 @@ func TestPipelineStages(t *testing.T) {
 		modes = [2]string{"hold", "speed"}
 	case "paired-temporal":
 		modes = [2]string{"hold", "temporal"}
+	case "paired-confidence":
+		modes = [2]string{"hold", "confidence"}
 	default:
-		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold, paired-events, paired-uniform, paired-ranked, paired-speed or paired-temporal")
+		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold, paired-events, paired-uniform, paired-ranked, paired-speed, paired-temporal or paired-confidence")
 	}
 	for _, scene := range []int{0, 2} {
 		o, cam := (studyConfig{scene: scene}).pose(0)

@@ -7,6 +7,9 @@ import "time"
 // The scratch is written during gather and consumed only after its barrier.
 // It never crosses frames or follows a slot through eviction.
 type temporalCache struct {
+	confidence    []scalar
+	flux          []fluxPair
+	drift         scalar
 	active        bool
 	change        []vec
 	response, mix scalar

@@ -196,6 +196,10 @@ func (c canvas) overlayPaths(list []link, points []vertex) {
 						q.pos = p.Add(d.Scale(-p[2] / d[2]))
 					}
 				}
+				if a := c.world.shutter; a.active && a.blocks(p, d, 100) && (q.face < 0 || a.blocksHit(p, d, &c.faces[q.face])) {
+					q.pos = p.Add(d.Scale((a.plane - p[a.axis]) / d[a.axis]))
+					col = coral
+				}
 				c.segment(p, q.pos, col, 1.2, 1)
 				if end, ok := c.point(q.pos); ok {
 					c.dot(end, 4, col)

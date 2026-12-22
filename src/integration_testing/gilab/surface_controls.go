@@ -58,7 +58,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates. During Sweep, choose 12 Ranked or Uniform to see which tiles trace fresh rays.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates. During Sweep, choose 14 Confidence to see how strongly each receiver trusts its prediction.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -101,8 +101,22 @@ func (a *surfaceCache) selective() bool {
 	return a.predictive != nil && a.predictive.selective
 }
 
+func (a *surfaceCache) confidenceEnabled() bool {
+	return a.temporal != nil && a.temporal.confidence != nil
+}
+
 func (c canvas) cacheHint() {
 	a := c.cache
+	if a.shutter && c.world.shutter.active {
+		// The test shutter absorbs light but does not hide the receivers
+		// from the camera. Mark its projection over the visible surfaces.
+		corners := c.world.shutter.corners()
+		for i, p := range corners {
+			q := corners[(i+1)%len(corners)]
+			c.segment(p, q, bg, 1.8, .9)
+			c.segment(p, q, sky, .85, 1)
+		}
+	}
 	hint := "Pause, then Restart. Step one frame at a time and watch the higher bounces fill in."
 	if a.predictive != nil {
 		hint = "In Measure, choose Replay and Reuse to watch known paths pick up new light at update 49."
@@ -143,10 +157,15 @@ func (c canvas) cacheHint() {
 			}
 		}
 	}
-	if a.temporal != nil {
+	if a.confidenceEnabled() {
+		hint = "Choose Sweep and Rate to see confidence in the first bounce correction. Try Shutter for moving shadows."
+	} else if a.temporal != nil {
 		hint = "Choose Flashlight, Sweep and Rate to see which cached directions now carry more or less light."
 	} else if a.hold != nil && a.hold.speedResponse {
 		hint = "Speed shortens the lighting history during fast lamp motion. Choose Sweep and compare with 13 Temporal."
+	}
+	if a.shutter {
+		hint = "The blue outline marks the moving shutter. It blocks light while the camera sees through it."
 	}
 	if a.raw {
 		hint = "Raw samples from one update. Toggle Raw again to compare with the filtered result."
@@ -155,6 +174,9 @@ func (c canvas) cacheHint() {
 		hint = "Blue rays hit a surface. Gold rays escape. Step to trace a new set from the same patch."
 		if a.predictive != nil {
 			hint = "Blue rays hit a surface. Gold rays escape. This batch can include directions traced in an earlier update."
+		}
+		if a.shutter {
+			hint = "Coral rays stop at the shutter. Blue rays hit a surface. Gold rays escape."
 		}
 	}
 	if c.overlay == refreshOverlay && c.view == shaded {
@@ -173,6 +195,7 @@ func (c canvas) cacheHint() {
 
 const speedHelp = "Use Hold's rays and shorten history when the lamp moves quickly. Try Sweep in the live lab. Turn off to return to Hold."
 const temporalHelp = "Predict indirect lighting during motion using Hold's rays. Try Flashlight and Sweep in the live lab. Turn off to compare with Speed."
+const confidenceHelp = "Weight the first bounce prediction by confidence. Try Sweep, Shutter and Rate in the live lab. Turn off to compare with Temporal."
 
 func (c canvas) cacheInspector() {
 	l, a := c.Lab, c.cache
@@ -220,7 +243,7 @@ func (c canvas) cacheInspector() {
 	}
 	c.label(960, 622, 14, mint, state)
 	speed := a.hold != nil && a.hold.speedResponse
-	c.button(960, 630, 134, "Speed", speedHelp, speed, func() {
+	c.button(960, 630, 67, "Speed", speedHelp, speed, func() {
 		a.temporal, a.schedule, a.events = nil, nil, nil
 		if speed {
 			a.hold.speedResponse = false
@@ -229,9 +252,10 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(1101, 630, 134, "13 Temporal", temporalHelp, a.temporal != nil, func() {
+	temporal := a.temporal != nil && !a.confidenceEnabled()
+	c.button(1032, 630, 93, "13 Temporal", temporalHelp, temporal, func() {
 		a.schedule, a.events = nil, nil
-		if a.temporal != nil {
+		if temporal {
 			a.temporal = nil
 			a.enableSpeed(l.solution)
 		} else {
@@ -239,7 +263,16 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(960, 664, 134, "Uniform", "Stagger fresh rays across tiles in turn during a sweep. Turn off to return to Hold.", a.schedule != nil && !a.schedule.ranked, func() {
+	c.button(1130, 630, 105, "14 Confidence", confidenceHelp, a.confidenceEnabled(), func() {
+		a.schedule, a.events = nil, nil
+		if a.confidenceEnabled() {
+			a.enableTemporal(l.solution)
+		} else {
+			a.enableConfidence(l.solution)
+		}
+		l.resetHistory()
+	})
+	c.button(960, 664, 67, "Uniform", "Stagger fresh rays across tiles in turn during a sweep. Turn off to return to Hold.", a.schedule != nil && !a.schedule.ranked, func() {
 		a.temporal = nil
 		if a.schedule != nil && !a.schedule.ranked {
 			a.schedule = nil
@@ -249,7 +282,7 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(1101, 664, 134, "12 Ranked", "Prioritize fresh rays using changes in incoming light. Choose Sweep and Rate to see the selection. Turn off to compare with Uniform.", a.schedule != nil && a.schedule.ranked, func() {
+	c.button(1032, 664, 93, "12 Ranked", "Prioritize fresh rays using changes in incoming light. Choose Sweep and Rate to see the selection. Turn off to compare with Uniform.", a.schedule != nil && a.schedule.ranked, func() {
 		a.temporal = nil
 		if a.schedule != nil && a.schedule.ranked {
 			a.events = nil
@@ -259,6 +292,16 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
+	if l.opts.scene != 5 {
+		c.button(1130, 664, 105, "Shutter", "Start Sweep with a moving black screen. The blue outline shows its location. Turn off Shutter to keep only the lamp moving.", a.shutter, func() {
+			if !l.sweeping() {
+				l.startSweep()
+			}
+			a.shutter = !a.shutter
+			l.setShutter()
+			l.resetHistory()
+		})
+	}
 }
 
 func (c canvas) cacheStatus() {
@@ -378,9 +421,14 @@ func (c canvas) cacheStatus() {
 	} else if a.hold != nil {
 		name := "Hold"
 		if a.temporal != nil {
-			name = "Temporal (inactive)"
+			name = "Temporal"
+			if a.confidenceEnabled() {
+				name = "Confidence"
+			}
 			if a.temporal.active {
-				name = "Temporal (predicting)"
+				name += " (predicting)"
+			} else {
+				name += " (inactive)"
 			}
 		} else if a.hold.speedResponse {
 			name = "Speed"

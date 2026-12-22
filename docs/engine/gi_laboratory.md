@@ -21,6 +21,8 @@ Choose **Hold** to test steady lighting or **11 Events → Sweep → Rate** to s
 Use **12 Ranked → Sweep → Rate** and **Uniform** to compare where fresh rays go.
 Choose **13 Temporal → Sweep → Rate** to see which cached paths gained or lost light.
 Switch to **Speed** for the simpler motion response.
+Choose **14 Confidence → Shutter → Rate** to see how much each tile
+trusts its prediction while a moving screen blocks the light.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -126,6 +128,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -uniform | Set-Conte
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -ranked | Set-Content -Encoding ascii gi-ranked.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -speed | Set-Content -Encoding ascii gi-speed.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -temporal | Set-Content -Encoding ascii gi-temporal.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -confidence | Set-Content -Encoding ascii gi-confidence.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -1817,6 +1820,192 @@ Use each of the four solver names for `TestTransportProfile`. Add
 `Temporal` to the race test pattern. The standard CSV appends `speed`
 and `temporal` as exclusive policy flags. Replay includes lamp jumps.
 To exercise continuous prediction use the live Sweep or the motion tests.
+
+## Experiment 14 · Confidence-weighted predictive reconstruction
+
+**The biggest improvement came when the source was blocked.** Imagine a
+lamp behind a sliding door. Four directions from one tile can miss the
+door entirely. The room's other tiles may already know the lamp has
+disappeared. This experiment uses both signals to predict the bounce
+lighting while later bounces still reflect the previous frame.
+
+In **14 Confidence**, choose **Flashlight → Shutter → Rate**. Shutter
+starts the sweep. The blue outline marks an absorbing rectangle. You
+can see the receivers behind it as it blocks light. Green means strong
+agreement, blue intermediate confidence, coral weak confidence and amber
+a fresh batch. Turn off Rate for the lighting. Click **14 Confidence**
+again during the sweep to switch back to Temporal. Toggle Shutter off
+to leave just the lamp moving.
+
+### What changes
+
+- Hold still chooses the rays. Keep the permanent surface behind a
+  blocked path in the direction ring. For a replay that could cross
+  the shutter, recover the exact ray and its distance to the backing
+  face. Test the previous and current rectangles so a blocked donor
+  contributes zero on the correct side of the difference. No second
+  scene traversal is needed. Moving the shutter alone wakes the cache.
+- Each receiver compares the old and new direct RGB of the same cached
+  donors. For signed luminance differences, let S be their sum, A the
+  sum of magnitudes and Q the sum of squares. Average
+  `abs(S)/(A + .001)` and `min(1, S²/(2Q + .000001))` to get W.
+  Opposing votes cancel. One large change has less support than two
+  similar ones. Set confidence to `(.25 + .75 W) P/(P + .2 abs(Y))`
+  with P the last resolved first-bounce luminance plus .002 and Y the
+  luminance of the reflected RGB correction. A fresh batch gets zero.
+  Multiply Temporal's half-strength correction by twice this confidence.
+- Only when the shutter changes, sum the old and new direct luminance
+  over resident tiles, combining 64-tile blocks in fixed order. The
+  shared change D is `(new - old)/(max(new, old) + .0005 × tiles)`.
+  Scale the prior for bounce one by `1 + D × (1 - confidence)`.
+  Bounces two through five read older donors. Scale their resolved prior
+  by `clamp(1 + 1.5 D, .05, 2)` and the blended result by `1 + .75 D`.
+  The direct channel keeps Hold's values. This sum depends on which
+  surfaces the cache contains. It is a heuristic for one light.
+
+### Equal rays, including moving occluders
+
+Two rooms uses a horizontal shade under the ceiling light. Flashlight
+uses a vertical screen across the cone. Both are black on both sides.
+The path tracer uses the same moving geometry and preserves the random
+stream after interception. Tests compare the shutter to two ordinary
+absorbing faces, retrace cached directions through ring wrap and check
+that returning to a fixed-light pose reproduces its reference.
+
+The original five lamp paths run unchanged. **Shutter** adds the blocker
+to Forward with identical probe and reference seeds. **Crossing** keeps
+the light fixed and reverses the blocker after frame 16. It was held
+out of parameter tuning. Forward, reverse and shutter informed tuning.
+Each of the 14 sequences has 32 updates and eight rotating repetitions.
+Repeats measure CPU variability. They repeat the same lighting samples.
+
+| Solver | Mean RGB MAE | Worst frame MAE | Change MAE | Mean cache ms |
+|---|---:|---:|---:|---:|
+| Hold | .00505886 | .01411124 | .00264300 | .59985 |
+| Ranked | .00488270 | .01426567 | .00317500 | .72091 |
+| Temporal | .00461180 | .01330746 | .00255098 | .62600 |
+| Confidence | .00411959 | .01165552 | .00236802 | .64173 |
+
+Change MAE measures how much the estimated RGB change misses the
+reference RGB change, excluding frame one. Lower is better throughout.
+All 14,336 updates passed per-frame fresh and cached count checks. One
+pass per solver used 734,012 fresh rays and 5,290,564 cached directions.
+Hold, Temporal and Confidence made 1,567,385 direct evaluations each.
+Ranked chose different rays and needed 1,569,911. With residency frozen,
+three requests went unserved for each of the first group and seven for
+Ranked. None were dropped in the shutter runs.
+
+| Motion | Hold MAE | Ranked MAE | Temporal MAE | Confidence MAE | Confidence ms |
+|---|---:|---:|---:|---:|---:|
+| Original five paths | .00449911 | .00439714 | .00416543 | .00404807 | .6250 |
+| Lamp and shutter | .00629224 | .00568948 | .00570014 | .00403245 | .6818 |
+| Fixed lamp and shutter | .00662421 | .00650374 | .00575526 | .00456431 | .6855 |
+
+Confidence reduced mean error against Temporal in every sequence. The
+gain averaged 2.8% on the original paths and 25.0% across both blocker
+paths. Change error on the blocker paths fell from .00342316 to .00296069.
+Hold still beat Confidence on Two rooms reverse, jittered and eased.
+For Confidence, adding the shutter to Forward raised cache time from
+.626 to .682 ms, including a gather increase from .231 to .280 ms.
+The changed visibility also changes fresh-ray demand between paths.
+Only comparisons **within** a path hold the budget fixed.
+
+The mean hides short reversals. In the Flashlight crossing, Confidence
+cut frame 13 error from Temporal's .012306 to .001057. Two frames later
+it scored .007737 against Temporal's .002812. A correction that helps
+while the beam is blocked can hurt as the shadow changes.
+
+### Which part mattered?
+
+A separate test overlay ran one deterministic pass, matching all ray,
+direct and dropped counts to the corresponding controls. The constant
+variants override paired confidence in both the local correction and
+the first-bounce prior. They retain the shared adjustment to later
+bounces. The half-gain variant only halves the local RGB correction.
+
+| Variant | All MAE | Change MAE | Lamp and shutter MAE | Fixed lamp crossing MAE |
+|---|---:|---:|---:|---:|
+| Temporal | .00461180 | .00255098 | .00570014 | .00575526 |
+| Local confidence alone | .00446818 | .00248183 | .00543485 | .00560202 |
+| Shared change, fixed confidence .5 | .00419082 | .00241782 | .00418326 | .00432531 |
+| Shared change, fixed confidence 1 | .00428815 | .00258177 | .00439597 | .00409740 |
+| Both signals, half gain | .00424984 | .00233913 | .00423349 | .00476874 |
+| Both signals, full confidence weighting | .00411959 | .00236802 | .00403245 | .00456431 |
+
+The shared signal did most of the work on moving shadows. Fixed .5 was
+within 1.8% of the complete predictor overall. On the held-out crossing,
+fixed 1 won mean error and cut the worst frame from .011656 to .006726.
+Half gain produced the smallest overall change error. The best response
+depends on whether the source itself moves. This is worth testing on
+new scenes before adopting a more complex estimator.
+
+### Other measurements
+
+We reran the four policies with packed traversal, scalar traversal and
+packed traversal with brightness bounds off. The 64,800 standard updates
+passed stage-sum checks and reproduced the prior controls. At a given
+bounds setting, lighting and transport counts matched across policies.
+The standard studies have no continuous sweeps.
+
+| Four-ray study | Hold ms | Ranked ms | Temporal ms | Confidence ms | Confidence scalar ms | Mean MAE with bounds |
+|---|---:|---:|---:|---:|---:|---:|
+| Convergence | .446 | .436 | .441 | .439 | .526 | .005186 |
+| Replay | .718 | .587 | .592 | .585 | .794 | .008144 |
+| Light switch | .256 | .228 | .218 | .213 | .259 | .002959 |
+| Scaling | .823 | .758 | .760 | .762 | 1.179 | .004415 |
+
+- Ten rotating Replay runs gave median cache times of .595, .593,
+  .592 and .593 ms for Hold, Ranked, Temporal and Confidence. The first
+  lamp jump scored .010092 for all four. Prefer the repeats over the
+  unusually slow single Hold export. Lamp-off t50/t90/t99 were 1/1/1
+  updates and lamp-on took 1/5/10.
+- Settled MAE was .001582 for all four. The independent spatial holdout
+  averaged .002153. In the five forward motion runs, Confidence scored
+  .003124 and .004095 on the Two rooms and Flashlight sweeps. Removing
+  bounds changed these to .003211 and .004095. The separate reverse
+  runs scored .003798 and .003830 with bounds. The legacy runs allow
+  changes in residency and work after stopping.
+- In paired sweep tests with default concurrency, Confidence took .677
+  and .596 ms versus Hold's .630 and .564. At one Go processor it took
+  2.352 and 1.615 ms versus 2.115 and 1.445. At four it took .819 and
+  .629 versus .757 and .577. Default paired gather increased from .209
+  to .237 ms in Two rooms and .203 to .224 ms in Flashlight.
+- The default amd64 build uses SSE2 traversal. Confidence arithmetic
+  runs in Go. Enabling the optional `gilab_temporal_sse` history blend
+  reproduced every non-timing field in the matched test. That verification
+  ran alongside other checks, so use it for parity only. Confidence adds
+  33,792 bytes over Temporal at 8,192 float32 slots. The largest measured
+  Confidence solver allocation was 5,012,096 bytes with packed traversal
+  in Scaling.
+
+These timings measure cache updates on a Windows Ryzen 9 5950X. They
+exclude final reconstruction for the camera, drawing, upload and reference
+tracing. The shutter only tests transport visibility. It does not receive
+or reflect light, change the camera surface or test arbitrary moving
+meshes. There are no mobile, Unity or Unreal measurements here.
+
+### Reproduction and next decision
+
+Use the Experiment 12 commands from `src` with `hold`, `ranked`,
+`temporal` and `confidence` for the four exports and transport profiles.
+Use `paired-ranked`, `paired-temporal`, `paired-confidence` and
+`settled` for profiling. The standard CSV adds a `confidence` flag.
+For continuous motion use the live lab or run the following commands.
+The two shutter paths use 4,096 reference paths per probe per pose.
+
+```powershell
+$env:KAIJU_GI_MOTION = '1'
+go test -count=1 -v -run '^TestEqualBudget$' ./integration_testing/gilab
+go test -count=1 -v -tags gilab_temporal_sse -run '^TestEqualBudget$' ./integration_testing/gilab
+Remove-Item Env:KAIJU_GI_MOTION
+```
+
+Keep Confidence as the quality option and Hold as the cost reference.
+Next, test two independently lit rooms with a blocker in only one.
+Measure false darkening in the untouched room. Compare the current
+shared signal to a separate signal per light or connected region and
+a fixed-gain control. The speed target is Temporal's cache time at the
+same error and ray budget as Confidence.
 
 ## Experiment 2 · Surface cache
 

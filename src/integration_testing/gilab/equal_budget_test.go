@@ -10,14 +10,14 @@ import (
 )
 
 // Hold supplies the actual budget at each pose. Only Ranked needs the
-// batch count. Speed and Temporal retain Hold's rays. Direct light evaluations
-// depend on where the fresh rays land, so measure them separately.
+// batch count. Temporal and Confidence retain Hold's rays. Direct light
+// evaluations depend on where Ranked's fresh rays land, so count them too.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
 		t.Skip("set KAIJU_GI_MOTION=1 to compare schedulers at identical ray counts")
 	}
 	for _, scene := range []int{0, 2} {
-		for _, trajectory := range []string{"forward", "reverse", "jittered", "eased", "reversal"} {
+		for _, trajectory := range []string{"forward", "reverse", "jittered", "eased", "reversal", "shutter", "crossing"} {
 			t.Run(scenes[scene]+"/"+trajectory, func(t *testing.T) {
 				measureEqualBudget(t, scene, trajectory)
 			})
@@ -81,12 +81,18 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		salt = 0x18d3b97b
 	} else if trajectory == "reversal" {
 		salt = 0x4a982c21
+	} else if trajectory == "crossing" {
+		salt = 0x8573d42b
 	}
 	o = motionPose(o, first)
 	w := fixture(o)
 	w.camera = cam
 	hits := motionHits(w)
 	var poses [motionSteps]settings
+	var shutters []shutter
+	if trajectory == "shutter" || trajectory == "crossing" {
+		shutters = make([]shutter, motionSteps)
+	}
 	// Jitter interior positions by at most 40% of a step using a separate stream.
 	r := rng(0x693b3f57)
 	for i := range poses {
@@ -101,14 +107,44 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 			// frames 21–22 and 31–32 inside the full relighting window.
 			step := min(i+1, 12) - min(max(i-11, 0), 8) + min(max(i-21, 0), 8)
 			poses[i].step = 4 - scalar(step)*.5
+		} else if trajectory == "shutter" {
+			// Match forward's lamp, reference probes and path seeds so
+			// the only scene difference is the moving blocker.
+			shutters[i] = movingShutter(scene, -1+2*scalar(i)/(motionSteps-1))
+		} else if trajectory == "crossing" {
+			// A stationary lamp isolates changing visibility. Reach the
+			// far edge on frame 16 without duplicating the turn pose.
+			// Starting at phase -1 before the first update keeps each
+			// step at 0.125, below the half-meter jump threshold.
+			poses[i] = motionPose(o, last)
+			const half = motionSteps / 2
+			phase := -1 + 2*scalar(min(i+1, motionSteps-i-1))/half
+			shutters[i] = movingShutter(scene, phase)
 		}
 	}
-	refs := motionReferencePoses(w, poses[:], salt)
+	refs := motionReferenceWithShutters(w, poses[:], shutters, salt)
 	if len(refs[0]) == 0 {
 		t.Fatal("no visible probes")
 	}
+	if trajectory == "crossing" {
+		// With a fixed light and fixed path seeds, revisiting a blocker
+		// position must reproduce its reference exactly. Also reject a
+		// no-op fixture where the shutter never changes indirect light.
+		changed := false
+		for i, probes := range refs {
+			for j, p := range probes {
+				if i < motionSteps/2-1 && p.ref != refs[motionSteps-2-i][j].ref {
+					t.Fatalf("crossing reference changed on return to pose %d", i+1)
+				}
+				changed = changed || p.ref != refs[0][j].ref
+			}
+		}
+		if !changed {
+			t.Fatal("moving shutter did not affect indirect light")
+		}
+	}
 
-	modes := [...]string{"hold", "speed", "ranked", "temporal"}
+	modes := [...]string{"hold", "ranked", "temporal", "confidence"}
 	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int
@@ -121,7 +157,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 			enableQualityMode(t, s, c, mode)
 			c.discover(s, hits, false)
 			// The legacy warmup, then 16 jump updates and 80 more at
-			// the same pose. Measurement begins with the moving lamp.
+			// the same pose. Both fixtures warm up without a shutter.
 			for _, pose := range []int{first, last} {
 				for range 96 {
 					advanceMotion(s, c, o, pose)
@@ -151,6 +187,10 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 				if trajectory == "reversal" && j > 0 {
 					c.sweep = 4 * (pose.step - poses[j-1].step)
 				}
+				if shutters != nil {
+					c.shutter = true
+					s.shutter, s.transport.shutter = shutters[j], shutters[j]
+				}
 				base := &results[0][0][j]
 				if c.schedule != nil {
 					c.schedule.target = base.fresh / c.rays
@@ -168,6 +208,12 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 						t.Fatalf("%s step %d unexpected scheduling state", modes[i], j+1)
 					}
 					row.scheduling = c.schedule.elapsed
+				}
+				if c.temporal != nil && c.temporal.active != (c.sweep != 0) {
+					t.Fatalf("%s step %d unexpected reconstruction state", modes[i], j+1)
+				}
+				if c.schedule == nil && row.direct != base.direct {
+					t.Fatalf("%s step %d direct evaluations %d, Hold %d", modes[i], j+1, row.direct, base.direct)
 				}
 				if row.fresh%c.rays != 0 || row.fresh+row.cached != c.gathered*c.rays ||
 					row.fresh != base.fresh || row.cached != base.cached {

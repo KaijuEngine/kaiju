@@ -50,6 +50,10 @@ func (w *world) directSegment(f *face, p, d vec) (vec, int) {
 	if a <= .001 || b <= 0 {
 		return vec{}, -1
 	}
+	// A moving shadow must never seed a static face hint.
+	if w.shutter.active && w.shutter.blocks(p, d, .99999) {
+		return vec{}, -1
+	}
 	if id := w.trace(p, d, .99999).face; id >= 0 {
 		return vec{}, id
 	}
@@ -302,7 +306,13 @@ func (w *world) path(h hit, r *rng) layers {
 		}
 		f := w.faces[h.face]
 		throughput = throughput.Multiply(f.rho)
-		h = w.trace(f.offset(h.pos), hemisphere(f, r.next(), r.next()), 100)
+		p, d := f.offset(h.pos), hemisphere(f, r.next(), r.next())
+		h = w.trace(p, d, 100)
+		if w.shutter.active && h.face >= 0 && w.shutter.blocksHit(p, d, &w.faces[h.face]) {
+			// Trace the remaining geometric path with zero weight so a
+			// moving shadow never shifts subsequent reference RNG samples.
+			throughput = vec{}
+		}
 	}
 	return l
 }

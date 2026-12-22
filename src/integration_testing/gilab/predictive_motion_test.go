@@ -33,6 +33,12 @@ func motionReference(w *world, o settings, salt uint32) [][]probe {
 }
 
 func motionReferencePoses(w *world, poses []settings, salt uint32) [][]probe {
+	return motionReferenceWithShutters(w, poses, nil, salt)
+}
+
+// Keep the same surface probes across frames. A moving black shutter
+// affects the path tracer's visibility queries, not the camera samples.
+func motionReferenceWithShutters(w *world, poses []settings, shutters []shutter, salt uint32) [][]probe {
 	var points []probe
 	r := rng(0xa4d73c59 ^ salt)
 	for y := 0; y < vh; y += 64 {
@@ -48,6 +54,9 @@ func motionReferencePoses(w *world, poses []settings, salt uint32) [][]probe {
 	for i := range refs {
 		view := *w
 		view.light = poses[i].emitter()
+		if shutters != nil {
+			view.shutter = shutters[i]
+		}
 		refs[i] = make([]probe, len(points))
 		parallel(len(points), func(j int) {
 			p := points[j]
@@ -92,6 +101,8 @@ func enableQualityMode(t *testing.T, s *solution, c *surfaceCache, mode string) 
 		c.enableSpeed(s)
 	case "temporal":
 		c.enableTemporal(s)
+	case "confidence":
+		c.enableConfidence(s)
 	default:
 		t.Fatalf("unknown quality mode %q", mode)
 	}
@@ -161,8 +172,8 @@ func runMotion(t *testing.T, reverse bool) {
 		t.Logf("%s: %d visible probes, %d paths each at %d poses", scenes[scene], len(refs[0]), motionPaths, len(refs))
 		hits := motionHits(w)
 		for _, mode := range []string{
-			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal",
-			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded", "speed-unbounded", "temporal-unbounded",
+			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence",
+			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded", "speed-unbounded", "temporal-unbounded", "confidence-unbounded",
 		} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -262,7 +273,7 @@ func TestDirectMotionQuality(t *testing.T) {
 			refs[i] = sum.Scale(1.0 / (side * side))
 		})
 		t.Logf("%s: %d visible centers, %d area samples each at %d sweep poses", scenes[scene], len(ids), side*side, motionSteps)
-		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal"} {
+		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence"} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
 			enableQualityMode(t, s, c, mode)

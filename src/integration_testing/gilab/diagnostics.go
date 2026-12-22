@@ -128,7 +128,7 @@ func cacheBytes(s *solution, c *surfaceCache) int {
 	b := s.transport.accel
 	extra := 0
 	if c.temporal != nil {
-		extra += storage(c.temporal.change)
+		extra += storage(c.temporal.change) + storage(c.temporal.confidence) + storage(c.temporal.flux)
 	}
 	if c.schedule != nil {
 		extra += c.schedule.bytes()

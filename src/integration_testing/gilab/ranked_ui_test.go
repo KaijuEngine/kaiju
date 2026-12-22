@@ -12,7 +12,7 @@ func TestRankedControls(t *testing.T) {
 			t.Fatalf("missing control at %d,%d", x, y)
 		}
 	}
-	click(1160, 680)
+	click(1078, 680)
 	click(286, 620)
 	if l.cache.schedule == nil || !l.cache.schedule.ranked || l.cache.events == nil {
 		t.Fatal("ranked scheduling lost on door change")
@@ -21,11 +21,11 @@ func TestRankedControls(t *testing.T) {
 	if !l.study.ranked || l.study.events || l.study.hold || !l.study.c.schedule.ranked {
 		t.Fatal("Measure must inherit ranked scheduling")
 	}
-	click(630, 30)
+	click(570, 30)
 	if !l.study.uniform || l.study.ranked || !l.study.previousConfig.ranked || l.study.c.events != nil {
 		t.Fatal("Uniform selection")
 	}
-	click(715, 30)
+	click(646, 30)
 	if !l.study.ranked || !l.study.previousConfig.uniform {
 		t.Fatal("Ranked comparison")
 	}
@@ -66,18 +66,18 @@ func TestRankedControls(t *testing.T) {
 		}
 	}
 	checkRate(true)
-	click(1160, 680)
+	click(1078, 680)
 	checkRate(false)
 	click(1020, 680)
 	if l.cache.schedule != nil || l.cache.events != nil || l.cache.hold == nil {
 		t.Fatal("Uniform did not restore Hold")
 	}
-	click(1160, 680)
+	click(1078, 680)
 	click(130, 680)
 	if l.cache.schedule != nil || l.cache.events != nil || l.cache.hold == nil {
 		t.Fatal("Hold did not disable ranking")
 	}
-	click(1160, 680)
+	click(1078, 680)
 	click(556, 680)
 	if l.cache.schedule != nil || l.cache.spatial != nil {
 		t.Fatal("ranking requires spatial sampling")

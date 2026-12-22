@@ -39,6 +39,8 @@ func (l *Lab) stopSweep() {
 		return
 	}
 	l.cache.sweep = 0
+	l.cache.shutter = false
+	l.setShutter()
 	if l.preview {
 		return
 	}
@@ -54,6 +56,14 @@ func (l *Lab) stopSweep() {
 	l.viewTime = time.Since(start)
 }
 
+func (l *Lab) setShutter() {
+	l.world.shutter = shutter{}
+	if l.cache.shutter {
+		l.world.shutter = movingShutter(l.opts.scene, -l.opts.step/4)
+	}
+	l.transport.shutter = l.world.shutter
+}
+
 func (l *Lab) updateCache(dt scalar) {
 	c := l.cache
 	if c.sweep != 0 {
@@ -64,6 +74,7 @@ func (l *Lab) updateCache(dt scalar) {
 		}
 		l.light = l.opts.emitter()
 		l.transport.light = l.light
+		l.setShutter()
 	}
 	c.advance(l.solution, l.picked)
 }
@@ -75,18 +86,20 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
-	temporal   *temporalCache
-	schedule   *raySchedule
-	events     *eventCache
-	hold       *holdCache
-	pipeline   *transportPipeline
-	timer      chrono.HighResolutionTimer
-	stages     [6]time.Duration
-	direct     *directCache
-	bounds     boundsMode
-	clamp      bool
-	boundUntil int
-	predictive *predictiveCache
+	shutter         bool
+	previousShutter shutter
+	temporal        *temporalCache
+	schedule        *raySchedule
+	events          *eventCache
+	hold            *holdCache
+	pipeline        *transportPipeline
+	timer           chrono.HighResolutionTimer
+	stages          [6]time.Duration
+	direct          *directCache
+	bounds          boundsMode
+	clamp           bool
+	boundUntil      int
+	predictive      *predictiveCache
 	// Scratch for deferred requests. Reserve only the chosen ray ceiling.
 	hits                                         []int32
 	spatial                                      *spatialCache
@@ -267,6 +280,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	if moving && (c.pipeline == nil || c.frame > c.predictive.until) {
 		old = *w
 		old.light = c.adaptive.previous
+		old.shutter = c.previousShutter
 	}
 	var change scalar
 	var batch []rayRecord
@@ -315,6 +329,11 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			if id < 0 {
 				continue
 			}
+			if w.shutter.active {
+				if blocked, _ := c.blockedReplay(s, p.id, id, i, count, false); blocked {
+					continue
+				}
+			}
 			// Remap at use time so camera cuts and evictions cannot
 			// redirect a cached hit to an unrelated surface.
 			if slot := c.lookup[c.spatial.donor[id]]; slot > 0 {
@@ -348,9 +367,11 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			q := w.trace(start, d, 100)
 			id = w.patch(q)
 			if c.predictive != nil {
+				// Cache the permanent surface behind the shutter. A moving
+				// blocker changes visibility, never the stored direction.
 				c.predictive.tiles[index].remember(id)
 			}
-			if id < 0 {
+			if id < 0 || (w.shutter.active && w.shutter.blocksHit(start, d, &w.faces[q.face])) {
 				continue
 			}
 			// Fresh corrections always evaluate the exact point.
@@ -549,6 +570,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 	}
 	c.stages[4] = c.timer.Elapsed()
 	c.resolve(s)
+	c.previousShutter = s.shutter
 	c.elapsed = c.timer.Elapsed()
 	c.stages[5] = c.elapsed
 	for i := len(c.stages) - 1; i > 0; i-- {
@@ -565,7 +587,7 @@ func (c *surfaceCache) runStandard(s *solution, count, picked int) {
 	if a := c.adaptive; a != nil {
 		var shift scalar
 		if c.predictive != nil && a.moving {
-			shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
+			shift = c.motionShift(s)
 		}
 		a.previous = s.light
 		parallelTiles(count, func(i int) {

@@ -57,7 +57,7 @@ func (a *adaptiveCache) schedule(s *solution, c *surfaceCache) {
 	light := s.light
 	dark := light.power == (vec{})
 	powerChanged := a.previous.power != light.power
-	a.moving = !powerChanged && light != a.previous
+	a.moving = !powerChanged && (light != a.previous || s.shutter != c.previousShutter)
 	a.rejected = 0
 	c.traced = 0
 	if !powerChanged && !dark {

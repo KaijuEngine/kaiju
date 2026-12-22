@@ -36,14 +36,15 @@ func (l *Lab) StudyLampMoved() bool {
 
 func (l *Lab) openStudy() {
 	speed := l.cache.hold != nil && l.cache.hold.speedResponse
-	temporal := l.cache.temporal != nil
+	confidence := l.cache.confidenceEnabled()
+	temporal := l.cache.temporal != nil && !confidence
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal,
+		speed: speed, temporal: temporal, confidence: confidence,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
 		direct: l.cache.direct != nil, pipeline: l.cache.pipeline != nil && l.cache.hold == nil,
-		hold: !speed && !temporal && l.cache.hold != nil && l.cache.events == nil && l.cache.schedule == nil, events: l.cache.events != nil && l.cache.schedule == nil,
+		hold: !speed && l.cache.temporal == nil && l.cache.hold != nil && l.cache.events == nil && l.cache.schedule == nil, events: l.cache.events != nil && l.cache.schedule == nil,
 		ranked: l.cache.schedule != nil && l.cache.schedule.ranked, uniform: l.cache.schedule != nil && !l.cache.schedule.ranked,
 	})
 }
@@ -61,15 +62,15 @@ func (c canvas) drawStudy() {
 			l.study.previousConfig = m.studyConfig
 		}
 	}
-	c.button(24, 16, 94, "< Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
+	c.button(24, 16, 62, "< Lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
 	for i, name := range studyNames {
-		x := []int{123, 231, 332, 400}[i]
-		width := []int{103, 96, 63, 66}[i]
+		x := []int{91, 196, 291, 356}[i]
+		width := []int{100, 90, 60, 61}[i]
 		help := []string{"Follow indirect error from a cold start. Change the fixture or number of rays to rerun.", "Warm the cache, switch off for 320 updates, then restore the lamp. Compare the two history policies.", "Replay five fixed 24-update shots with camera cuts, a light change and door movement.", "Increase geometry density in the same room and look for missed requests."}[i]
 		c.button(x, 16, width, name, help, m.kind == i, func() { o := m.studyConfig; o.kind = i; o.scene = 0; o.rays = 4; start(o) })
 	}
 	if m.kind == scaling {
-		c.button(471, 16, 120, fmt.Sprintf("%d columns", m.columns*m.columns), "Cycle between 1, 16, 64, 144 and 256 columns.", false, func() {
+		c.button(422, 16, 112, fmt.Sprintf("%d columns", m.columns*m.columns), "Cycle between 1, 16, 64, 144 and 256 columns.", false, func() {
 			o := m.studyConfig
 			for i, n := range columnCounts {
 				if o.columns == n {
@@ -80,14 +81,14 @@ func (c canvas) drawStudy() {
 			start(o)
 		})
 	} else if m.kind == convergence {
-		c.button(471, 16, 120, scenes[m.scene], "Run on the next of seven scenes using its standard camera.", false, func() {
+		c.button(422, 16, 112, scenes[m.scene], "Run on the next of seven scenes using its standard camera.", false, func() {
 			o := m.studyConfig
 			o.scene = (o.scene + 1) % len(scenes)
 			start(o)
 		})
 	}
 	if m.kind == response || m.kind == replay {
-		c.label(481, 36, 14, mint, m.event(r.phase))
+		c.label(430, 36, 14, mint, m.event(r.phase))
 	}
 	rayLabel := fmt.Sprintf("%d rays", m.rays)
 	if m.adaptive {
@@ -97,28 +98,33 @@ func (c canvas) drawStudy() {
 	// scene, ray limit and lower-level features for the next comparison.
 	base := m.studyConfig
 	base.pipeline, base.hold, base.events = false, false, false
-	base.uniform, base.ranked, base.speed, base.temporal = false, false, false, false
-	c.button(596, 16, 72, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
+	base.uniform, base.ranked, base.speed, base.temporal, base.confidence = false, false, false, false, false
+	c.button(539, 16, 65, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
 		start(o)
 	})
-	c.button(673, 16, 84, "12 Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
+	c.button(609, 16, 76, "12 Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
 		o := base
 		o.ranked, o.uniform = !m.ranked, m.ranked
 		start(o)
 	})
-	c.button(762, 16, 59, "Speed", speedHelp, m.speed, func() {
+	c.button(690, 16, 52, "Speed", speedHelp, m.speed, func() {
 		o := base
 		o.speed, o.hold = !m.speed, m.speed
 		start(o)
 	})
-	c.button(826, 16, 100, "13 Temporal", temporalHelp, m.temporal, func() {
+	c.button(747, 16, 90, "13 Temporal", temporalHelp, m.temporal, func() {
 		o := base
 		o.temporal, o.speed = !m.temporal, m.temporal
 		start(o)
 	})
-	c.button(931, 16, 99, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
+	c.button(842, 16, 106, "14 Confidence", confidenceHelp, m.confidence, func() {
+		o := base
+		o.confidence, o.temporal = !m.confidence, m.confidence
+		start(o)
+	})
+	c.button(953, 16, 88, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
 		o := m.studyConfig
 		o.rays *= 2
 		if o.rays > maxGather {
@@ -134,14 +140,14 @@ func (c canvas) drawStudy() {
 	if done {
 		pause = "Run again"
 	}
-	c.button(1035, 16, 84, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
+	c.button(1046, 16, 77, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
 		if done {
 			start(m.studyConfig)
 		} else {
 			m.paused = !m.paused
 		}
 	})
-	c.button(1124, 16, 52, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
+	c.button(1128, 16, 48, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
 		if done {
 			start(m.studyConfig)
 		} else {
@@ -310,7 +316,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.temporal || m.speed {
+		if m.confidence {
+			hint = "These studies use fixed geometry. In the live lab choose Shutter and Rate to see confidence under moving shadows."
+		} else if m.temporal || m.speed {
 			hint = "Try Flashlight and Sweep in the live lab. Compare how quickly indirect light catches up with a moving lamp."
 		} else if m.ranked || m.uniform {
 			hint = "Try Sweep and Rate in the live lab. Large lamp jumps and stationary tests use the regular Hold schedule."
@@ -365,6 +373,14 @@ func (c canvas) studyImage(m *study) {
 }
 
 func (c canvas) rateLegend(a *surfaceCache, sampled int) {
+	if a.confidenceEnabled() && a.temporal.active {
+		c.label(24, 584, 14, coral, "Low confidence")
+		c.label(159, 584, 14, sky, "Medium")
+		c.label(241, 584, 14, mint, "High")
+		c.label(303, 584, 14, amber, "Fresh rays")
+		c.label(422, 584, 14, text, "Confidence in each cached correction")
+		return
+	}
 	if tr := a.temporal; tr != nil && tr.active {
 		c.label(24, 584, 14, mint, "Brighter")
 		c.label(108, 584, 14, coral, "Darker")
@@ -415,6 +431,9 @@ func (a *surfaceCache) rateColor(id int) color.RGBA {
 		}
 		if a.predictive.tiles[i].reused == 0 {
 			return amber
+		}
+		if tr.confidence != nil {
+			return ramp(coral, sky, mint, tr.confidence[i])
 		}
 		// Show the signed input to the predictor. A soft scale lets a
 		// small shift in a dark corner remain visible beside the beam.
@@ -738,6 +757,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.confidence:
+		name = "Confidence"
 	case o.temporal:
 		name = "Temporal"
 	case o.speed:

@@ -125,6 +125,10 @@ func (l *Lab) configure(o settings) {
 				l.transport.light = w.light
 				l.opts = o
 				l.cache.sweep = 0
+				if l.cache.shutter {
+					l.cache.shutter = false
+					l.setShutter()
+				}
 				l.cache.advance(l.solution, l.picked)
 				l.setCamera(saved, false)
 				return
@@ -147,7 +151,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.temporal != nil {
+			if c.confidenceEnabled() {
+				l.cache.enableConfidence(l.solution)
+			} else if c.temporal != nil {
 				l.cache.enableTemporal(l.solution)
 			} else if c.hold != nil && c.hold.speedResponse {
 				l.cache.enableSpeed(l.solution)

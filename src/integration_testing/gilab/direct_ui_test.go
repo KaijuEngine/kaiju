@@ -21,7 +21,7 @@ func TestDirectControls(t *testing.T) {
 	if !l.study.direct {
 		t.Fatal("study did not inherit direct solver")
 	}
-	click(384, 30)  // replay
+	click(321, 30)  // replay
 	click(1000, 80) // compare against selective
 	if !l.study.selective || l.study.direct || !l.study.previousConfig.direct {
 		t.Fatal("missing selective control")

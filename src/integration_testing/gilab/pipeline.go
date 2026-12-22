@@ -29,6 +29,7 @@ func (c *surfaceCache) enablePipeline(s *solution) {
 // retain the original slot and sample order, including at capacity.
 func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 	blocks := c.pipeline.blocks[:(count+63)/64]
+	movingBlocker := s.shutter != c.previousShutter
 	parallel(len(blocks), func(k int) {
 		var b pipelineBlock
 		var held uint8
@@ -47,18 +48,24 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			c.hold.blocks[k] = held
 		}
 		blocks[k] = b
+		if tr := c.temporal; movingBlocker && tr != nil && tr.active && tr.confidence != nil {
+			tr.observeBlock(c.slots[k*64:min(count, k*64+64)], k)
+		}
 	})
 	c.stages[2] = c.timer.Elapsed()
 
 	a := c.adaptive
 	var shift scalar
 	if a.moving {
-		shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
+		shift = c.motionShift(s)
 		if c.hold != nil && c.hold.speedResponse && c.gradual(s, count) {
 			shift = fasterResponse(shift)
 		}
 		if c.temporal != nil && c.temporal.active {
 			c.temporal.configure(shift)
+			if c.temporal.confidence != nil {
+				c.temporal.reduce(count, movingBlocker)
+			}
 		}
 	}
 	a.previous = s.light
@@ -102,7 +109,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 					change = tr.change[i]
 				}
 				p.age++
-				tr.publish(p, t, &s.values[p.id], change)
+				if tr.confidence != nil {
+					tr.reconstruct(i, p, t, &s.values[p.id], change, tile.reused > 0)
+				} else {
+					tr.publish(p, t, &s.values[p.id], change)
+				}
 			} else {
 				if a.moving {
 					correctPrediction(p, t, c.responseShift(i, shift), true)
@@ -194,6 +205,9 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 	hits := c.hits[i*c.rays : i*c.rays+t.reused]
 	var sum layers
 	var delta vec
+	var evidence confidenceEvidence
+	paired := c.temporal != nil && c.temporal.active
+	weighted := paired && c.temporal.confidence != nil
 	for j := range hits {
 		hits[j] = -1
 		id := int(t.links[(t.replay+uint32(j))%transportWindow]) - 1
@@ -202,11 +216,34 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 		}
 		addr := c.spatial.donor[id]
 		slot := c.lookup[addr] - 1
+		var prior vec
+		if paired && slot >= 0 {
+			prior = c.slots[slot].history[0]
+		}
+		if s.shutter.active || (paired && c.previousShutter.active) {
+			blocked, wasBlocked := c.blockedReplay(s, p.id, id, j, t.reused, paired)
+			if wasBlocked {
+				prior = vec{}
+			}
+			if blocked {
+				if paired {
+					delta.SubtractAssign(prior)
+					if weighted {
+						evidence.add(-luminance(prior))
+					}
+				}
+				continue
+			}
+		}
 		var light vec
 		if slot >= 0 {
 			light = c.slots[slot].fresh[0]
-			if c.temporal != nil && c.temporal.active {
-				delta.AddAssign(light.Subtract(c.slots[slot].history[0]))
+			if paired {
+				diff := light.Subtract(prior)
+				delta.AddAssign(diff)
+				if weighted {
+					evidence.add(luminance(diff))
+				}
 			}
 		} else {
 			q := s.origins[id]
@@ -240,8 +277,11 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 			batch[j].history = src.age > 0
 		}
 	}
-	if c.temporal != nil && c.temporal.active {
+	if paired {
 		c.temporal.change[i] = delta.Multiply(rho).Scale(inv)
+		if weighted {
+			c.temporal.confidence[i] = evidence.weight()
+		}
 	}
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
