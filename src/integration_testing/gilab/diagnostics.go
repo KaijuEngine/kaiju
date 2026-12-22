@@ -127,6 +127,9 @@ func storage[T any](s []T) int { return cap(s) * int(reflect.TypeFor[T]().Size()
 func cacheBytes(s *solution, c *surfaceCache) int {
 	b := s.transport.accel
 	extra := 0
+	if c.temporal != nil {
+		extra += storage(c.temporal.change)
+	}
 	if c.schedule != nil {
 		extra += c.schedule.bytes()
 	}

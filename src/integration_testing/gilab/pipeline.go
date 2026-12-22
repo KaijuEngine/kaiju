@@ -57,6 +57,9 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 		if c.hold != nil && c.hold.speedResponse && c.gradual(s, count) {
 			shift = fasterResponse(shift)
 		}
+		if c.temporal != nil && c.temporal.active {
+			c.temporal.configure(shift)
+		}
 	}
 	a.previous = s.light
 	// Capture the old prefix before the request lane appends to c.slots.
@@ -92,18 +95,27 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 		for m := b.active; m != 0; m &= m - 1 {
 			i := 64*k + bits.TrailingZeros64(m)
 			p, t := &slots[i], &a.tiles[i]
-			if a.moving {
-				correctPrediction(p, t, c.responseShift(i, shift), true)
-			} else if c.frame <= c.predictive.until {
-				for n := 2; n <= bounces; n++ {
-					if c.frame <= c.predictive.until-bounces+n {
-						t.weight[n] *= .25
+			tile := &c.predictive.tiles[i]
+			if tr := c.temporal; tr != nil && tr.active && p.age > bounces && shift < 1 {
+				var change vec
+				if tile.reused == t.rays {
+					change = tr.change[i]
+				}
+				p.age++
+				tr.publish(p, t, &s.values[p.id], change)
+			} else {
+				if a.moving {
+					correctPrediction(p, t, c.responseShift(i, shift), true)
+				} else if c.frame <= c.predictive.until {
+					for n := 2; n <= bounces; n++ {
+						if c.frame <= c.predictive.until-bounces+n {
+							t.weight[n] *= .25
+						}
 					}
 				}
+				p.age++
+				t.publish(p, a.moving)
 			}
-			p.age++
-			t.publish(p, a.moving)
-			tile := &c.predictive.tiles[i]
 			b.predicted += uint16(tile.reused)
 			b.traced += uint16(t.rays - tile.reused)
 			if tile.fallback {
@@ -181,6 +193,7 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	hits := c.hits[i*c.rays : i*c.rays+t.reused]
 	var sum layers
+	var delta vec
 	for j := range hits {
 		hits[j] = -1
 		id := int(t.links[(t.replay+uint32(j))%transportWindow]) - 1
@@ -192,6 +205,9 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 		var light vec
 		if slot >= 0 {
 			light = c.slots[slot].fresh[0]
+			if c.temporal != nil && c.temporal.active {
+				delta.AddAssign(light.Subtract(c.slots[slot].history[0]))
+			}
 		} else {
 			q := s.origins[id]
 			light = c.spatial.tiles[i].work.correction(s.transport, q, r.next(), r.next(), c.direct)
@@ -223,6 +239,9 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 			}
 			batch[j].history = src.age > 0
 		}
+	}
+	if c.temporal != nil && c.temporal.active {
+		c.temporal.change[i] = delta.Multiply(rho).Scale(inv)
 	}
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)

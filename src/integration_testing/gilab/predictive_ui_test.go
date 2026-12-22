@@ -34,7 +34,7 @@ func TestPredictiveControls(t *testing.T) {
 	click(236, 80)
 	click(862, 80)
 	m := l.study
-	if m.mode != reuseMap || !m.predictive || !m.previousSpatial || m.previousPredictive || len(m.previous) != m.length() {
+	if m.mode != reuseMap || !m.predictive || !m.previousConfig.spatial || m.previousConfig.predictive || len(m.previous) != m.length() {
 		t.Fatal("missing spatial comparison or reuse overlay")
 	}
 	for !l.StudyLampMoved() && l.Poll() {

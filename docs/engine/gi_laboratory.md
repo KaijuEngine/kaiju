@@ -19,6 +19,8 @@ Choose **8 Direct** to skip lamp samples that cannot supply light.
 Choose **9 Pipeline** and **CPU profile** in Measure to compare time across six stages.
 Choose **Hold** to test steady lighting or **11 Events → Sweep → Rate** to see notifications.
 Use **12 Ranked → Sweep → Rate** and **Uniform** to compare where fresh rays go.
+Choose **13 Temporal → Sweep → Rate** to see which cached paths gained or lost light.
+Switch to **Speed** for the simpler motion response.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -122,6 +124,8 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -hold | Set-Content 
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -events | Set-Content -Encoding ascii gi-events.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -uniform | Set-Content -Encoding ascii gi-uniform.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -ranked | Set-Content -Encoding ascii gi-ranked.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -speed | Set-Content -Encoding ascii gi-speed.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -temporal | Set-Content -Encoding ascii gi-temporal.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -1578,6 +1582,241 @@ Each `BUDGET,` record gives scene, trajectory, solver, round, step,
 lamp position, fresh rays, cached paths, direct evaluations, cache
 ms, queue ms, indirect error, the six stage times in order and dropped
 requests. Logging and reference evaluation occur outside cache timing.
+
+## Experiment 13 · Predictive temporal reconstruction
+
+When the beam moves off a table, the wall beside it should lose some
+of its bounced light right away. A cached direction tells us which
+table patch the wall saw. We can check how much brighter or darker
+that same patch has become and correct the wall's old estimate before
+mixing in today's samples. We predict the **current** pose from the
+previous one. We never look ahead at the scripted motion or reference.
+
+### Try it in the lab
+
+Choose **13 Temporal → Flashlight → Sweep**. Select a wall, isolate
+the first bounce and compare it with a higher one. Click **Rate** to
+see how the incoming light changed along cached directions. Green
+means brighter, coral means darker and dim means little change. Amber
+receivers used fresh rays and have no matched difference. The map
+shows the signed input to the predictor, before damping, filtering
+or the nonnegative clamp. It includes sampling noise. Turn off Rate
+to see the lighting. Switch to **Speed** for Experiment 12's cheap
+history control or **Hold** for the original batch policy.
+
+### Estimator
+
+1. Keep Hold's selection, directions and direct samples. During the
+   normal fully cached gather, accumulate the difference between each
+   donor's current direct light and its direct history. Multiply by
+   receiver reflectance and divide by the full batch size. Missing
+   donors and escapes have no slope. Fresh batches do not read stale
+   corrections. The same geometric point can have different emitter
+   samples between frames.
+2. Use the existing motion measure, lamp displacement in source widths
+   plus change in normal. For motion `s`, mix individual history toward
+   the previous spatially filtered result by `min(1, 4s)`. This is the
+   first experiment to feed that face-local result back into history.
+   For the first bounce add the paired difference times half the mix,
+   clamp the prediction to zero from below, then blend in fresh lighting.
+3. The first bounce can retain up to `0.85 / max(0.01, s)` old batches,
+   subject to the existing motion limit. Bounces 2–5 already read
+   one-update-old donor data. Ramp their old weight from the motion
+   limit to 0.35 batches between 0.05 and 0.20 movement. Apply the
+   existing 3×3 face filter with 1.75 to 2 times the normal neighbor
+   weights while moving. The footprint is unchanged.
+4. The gather completes before any history writes. Only mature patches
+   with more than five prior updates and motion below one source unit
+   use the predictor. Stops, large jumps, power changes and raw mode
+   use the previous update rules. The first-bounce difference buffer
+   holds one RGB triple per slot, 98,304 bytes at 8,192 float32 slots.
+   It is scratch, so eviction never requires moving a second history.
+
+Coefficients came from three exploratory sweeps of 30, 42 and 42
+configurations on the ordinary forward and reverse paths. The trials
+varied correction strength, history length by bounce, spatial feedback,
+filter weights and extrapolation after filtering. Extrapolating the
+filtered output increased frame-to-frame error on the calibration runs.
+The jittered, eased and reversal paths were reserved for evaluation.
+
+### Matched results
+
+Each measurement compares four solvers at a four-ray ceiling. After
+96 warmup updates at each endpoint, pin the same receiver pool and
+verify identical initial state. Every solver processes **515,300 fresh
+rays and 3,787,932 cached directions** across ten 32-update sequences.
+The test checks both counts and the receiver mapping on every frame.
+Hold, Speed and Temporal also match direct evaluation counts, 1,108,678
+each. Ranked changes where the rays land and needed 1,110,267. The
+only drops were 3, 3, 7 and 3 respectively for Hold, Speed, Ranked
+and Temporal in reverse Flashlight. Unrestricted motion runs follow.
+
+Each policy ran first twice in eight rotated repetitions. The 10,240
+rows cover 320 distinct scene and pose combinations. Repetition measures
+time, with identical errors each round. The path tracer uses 4,096 paths
+per visible probe and pose. The change metric is the RGB mean absolute
+error (MAE) in the difference between adjacent frames at the same probes.
+Exclude frame one of each sequence. During a pause it measures residual
+movement of the estimate. During motion it also captures lag and noise.
+All timing here is CPU cache time on the Windows Ryzen 9 5950X, excluding
+display preparation, rendering and presentation.
+
+| Policy | Mean MAE | Change MAE | Worst frame MAE | Mean cache ms |
+| --- | ---: | ---: | ---: | ---: |
+| Hold | 0.004499 | 0.002342 | 0.011861 | 0.549 |
+| Speed | 0.004395 | 0.002876 | 0.012105 | 0.549 |
+| Ranked | 0.004397 | 0.002759 | 0.010670 | 0.655 |
+| Temporal | 0.004165 | 0.002202 | 0.012020 | 0.557 |
+
+On the original eight sequences alone the four mean errors were
+0.004468, 0.004335, 0.004332 and 0.004095. All previous per-frame
+errors and counts for the three controls reproduced exactly. Adding
+reversals and pauses still leaves Temporal 7.4% below Hold in average
+error, 5.2% below Speed and 5.3% below Ranked. Relative to Hold, the
+cost rose 1.5%. Relative to Ranked, the cost fell 14.9%.
+
+| Mean indirect MAE | Hold | Speed | Ranked | Temporal |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms forward | 0.003238 | 0.003238 | 0.003249 | 0.003132 |
+| Two rooms reverse | 0.003730 | 0.003730 | 0.003794 | 0.003809 |
+| Two rooms jittered | 0.004406 | 0.004406 | 0.004365 | 0.004519 |
+| Two rooms eased | 0.004319 | 0.004319 | 0.004351 | 0.004353 |
+| Two rooms reversal | 0.003491 | 0.003491 | 0.003634 | 0.003432 |
+| Flashlight forward | 0.005201 | 0.004837 | 0.004889 | 0.004358 |
+| Flashlight reverse | 0.004799 | 0.004562 | 0.004484 | 0.003936 |
+| Flashlight jittered | 0.004961 | 0.004779 | 0.004812 | 0.004233 |
+| Flashlight eased | 0.005088 | 0.004811 | 0.004714 | 0.004423 |
+| Flashlight reversal | 0.005758 | 0.005780 | 0.005679 | 0.005460 |
+
+The reversal test moves at twice the regular speed, turns at frame 13
+and holds still on 21–22 and 31–32. Temporal wins all five Flashlight
+means. Its reversal peak of 0.012020 exceeds Ranked's 0.010204 and
+Hold's 0.011861. Temporal peaked on frame 12, one frame before the
+turn. Average error across Two rooms increased 0.32% versus
+Hold, although change error fell 11.4%. On the eight pause frames across
+both fixtures, change error was 0.002440 for Temporal and 0.002694 for
+Hold. This small test cannot establish a general flicker guarantee.
+
+### Where the improvement came from
+
+A separate run disabled one component at a time with Go test overlays.
+It checked fresh rays, cached directions and direct counts against the
+main run on all ten sequences. The full and Hold anchors reproduced the
+per-frame quality results. These rows measure quality only.
+
+| Temporal variant | Mean MAE | Change MAE | Worst frame MAE |
+| --- | ---: | ---: | ---: |
+| No paired first-bounce correction | 0.004335 | 0.002098 | 0.010964 |
+| No previous spatial result in the prior | 0.004315 | 0.002194 | 0.012497 |
+| Original 3×3 neighbor weights | 0.004189 | 0.002272 | 0.012119 |
+| Full predictor | 0.004165 | 0.002202 | 0.012020 |
+
+The matched donor correction reduced mean error by 3.9% relative to
+disabling it, while increasing change error by 4.9% and peak error
+by 9.6%. Feeding back the previous spatial result helped about as much
+with mean error. The stronger 3×3 filter made a smaller contribution.
+These effects interact and cannot simply be added together.
+
+### Standard studies and unrestricted motion
+
+The four-ray results below include diagnostics. The full 12 exports
+cover SSE2, scalar and SSE2 with brightness bounds disabled for all
+four methods. We verified the six timing stages on 64,800 updates,
+scalar versus packed non-timing parity except storage and traversal
+flags, and historical control parity for Hold and Ranked. All four
+methods used the same sample counts and produced the same lighting
+within each configuration. These standard poses leave the predictor
+inactive, so differences in their timings include ordinary run variation.
+
+| Study | Hold ms | Speed ms | Ranked ms | Temporal ms | Temporal scalar ms | Mean MAE with bounds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence | 0.450 | 0.454 | 0.434 | 0.433 | 0.529 | 0.005186 |
+| Replay | 0.615 | 0.620 | 0.685 | 0.628 | 0.891 | 0.008144 |
+| Light switch | 0.220 | 0.263 | 0.215 | 0.208 | 0.273 | 0.002959 |
+| Scaling | 0.891 | 0.918 | 0.911 | 0.872 | 1.380 | 0.004415 |
+
+Ten rotating Replay repeats per policy averaged 0.577, 0.576, 0.582
+and 0.576 ms respectively. Lamp jump error started at 0.010092. Light
+off crossed 50/90/99% in 1/1/1 updates and on in 1/5/10. The seven
+static holdouts averaged 0.001794 error at update 96 and 0.0000675
+flicker for all four policies. After 256 warmup updates, the stationary
+stress test averaged 0.001582 error and 0.237–0.239 ms. These holdout,
+settled and motion tests disable per-ray diagnostics.
+
+| Unrestricted forward motion MAE | Hold | Speed | Ranked | Temporal |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms moving | 0.003238 | 0.003238 | 0.003249 | 0.003132 |
+| Two rooms stopped | 0.003364 | 0.003364 | 0.003516 | 0.003377 |
+| Flashlight moving | 0.005201 | 0.004837 | 0.004889 | 0.004358 |
+| Flashlight stopped | 0.003456 | 0.003040 | 0.003505 | 0.003294 |
+
+These use the original five runs with jumps, 32 moving updates and
+16 settling updates. The initial jump agrees across all four methods.
+Temporal sweep error with brightness bounds off reached 0.003223 and
+0.004358 respectively. The original solvers retained their motion
+errors and counts in both directions. Longer stops resume adaptive
+sampling, so counts can diverge. For example, after Flashlight stopped,
+Speed used 73,274 fresh rays and Temporal used 68,309.
+
+### CPU cost
+
+Twelve alternating paired sweeps per scene with default concurrency,
+one and four workers gave Temporal the faster time in 10 of 72 pairs.
+At default concurrency in Two rooms, Hold took 0.630 ms and Temporal
+0.645 ms. In Flashlight they took 0.544 and 0.563 ms. Of the latter
+difference, gather grew by about 0.006 ms, history by 0.008 ms and
+resolve by 0.005 ms. On one worker Temporal took 2.453 and 2.039 ms,
+compared to Hold's 2.369 and 2.011 ms. These are desktop CPU tests.
+They do not establish performance on a 2020 phone or an advantage
+over Unity or Unreal.
+
+### SIMD history experiment
+
+The main comparison uses the portable history update and existing
+packed ray traversal. A separate amd64 build tag, `gilab_temporal_sse`,
+enables an SSE2 blend of the last four RGB layers. Three four-float
+operations cover exactly twelve channels. The first bounce retains its
+own correction. Other architectures and the `purego` and `F64` builds
+keep the Go implementation.
+
+In an isolated comparison, 24 paired rounds per fixture and worker
+setting checked equal slot state and output at the end of each round.
+SSE2 won 105 of 144 sweep pairs. It reduced history time by 5–10%.
+At default concurrency the complete update changed from 0.642 to
+0.630 ms in Two rooms and 0.499 to 0.496 ms in Flashlight. At four
+workers Flashlight went from 0.752 to 0.753 ms. This small and
+inconsistent total saving is why the kernel remains opt-in. After
+extracting the blend, we repeated all 10,240 matched rows in each
+build. Every non-timing field, including direct counts, MAE and
+change MAE, matched the original output at the logged precision.
+
+From `src` compare the two builds at matched budgets with
+`KAIJU_GI_MOTION` set to 1. Run the second test without the tag
+to collect the portable control.
+
+```powershell
+go test -count=1 -tags gilab_temporal_sse -run '^TestTemporal' ./integration_testing/gilab
+go test -count=1 -tags gilab_temporal_sse -v -run '^TestEqualBudget$' ./integration_testing/gilab
+```
+
+### Decision and reproduction
+
+Keep Temporal available for moving lights and Hold as the lightweight
+reference. The next question is how to recognize an unreliable
+correction. Test reducing the gain when the same receiver's hits
+disagree, especially during fast motion near beam edges. Compare with
+the zero-correction control above, especially at reversals, and add
+moving occluders before generalizing beyond fixed geometry.
+
+Run the Experiment 12 commands from `src`. The matched test now logs
+`hold`, `speed`, `ranked` and `temporal` and appends change MAE after
+the dropped count. For standard exports use the Experiment 8 loop with
+these same four names and the corresponding CLI flags. For the profile
+runs use `paired-speed`, `paired-ranked`, `paired-temporal` and `settled`.
+Use each of the four solver names for `TestTransportProfile`. Add
+`Temporal` to the race test pattern. The standard CSV appends `speed`
+and `temporal` as exclusive policy flags. Replay includes lamp jumps.
+To exercise continuous prediction use the live Sweep or the motion tests.
 
 ## Experiment 2 · Surface cache
 

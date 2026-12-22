@@ -8,8 +8,8 @@ import (
 )
 
 // Face + local grid coordinates form a stable virtual address. Only demanded
-// addresses get a physical history slot. values is the display resolve, never
-// an input to light transport. Experiment 6 also retains geometry links.
+// addresses get a physical history slot. Experiment 13 also uses the
+// previous face-local resolve as a prior in the history pass.
 const (
 	cacheCapacity = 8192
 	maxGather     = 32
@@ -75,6 +75,7 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	temporal   *temporalCache
 	schedule   *raySchedule
 	events     *eventCache
 	hold       *holdCache
@@ -120,6 +121,9 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 }
 
 func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
+	if c.temporal != nil {
+		c.temporal.active = false
+	}
 	if c.schedule != nil {
 		c.schedule.invalidate()
 	}
@@ -499,6 +503,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		}
 	}
 	var start time.Duration
+	if a := c.temporal; a != nil {
+		a.active = c.gradual(s, count)
+	}
 	if q := c.schedule; q != nil {
 		start = c.timer.Elapsed()
 		q.elapsed, q.budget = 0, 0

@@ -23,7 +23,7 @@ func TestSelectiveControls(t *testing.T) {
 	}
 	click(384, 30)
 	click(930, 80)
-	if l.study.selective || !l.study.predictive || !l.study.previousSelective {
+	if l.study.selective || !l.study.predictive || !l.study.previousConfig.selective {
 		t.Fatal("expected Experiment 6 comparison")
 	}
 	for l.Poll() {
@@ -31,7 +31,7 @@ func TestSelectiveControls(t *testing.T) {
 	click(236, 80)
 	click(930, 80)
 	m := l.study
-	if !m.selective || !m.previousPredictive || m.previousSelective || m.mode != reuseMap || len(m.previous) != m.length() {
+	if !m.selective || !m.previousConfig.predictive || m.previousConfig.selective || m.mode != reuseMap || len(m.previous) != m.length() {
 		t.Fatal("lost Experiment 6 curve or overlay")
 	}
 	for !l.StudyLampMoved() && l.Poll() {

@@ -43,6 +43,10 @@ func (c *surfaceCache) resolvePipeline(s *solution) {
 		here := tiles[i].weight[1]
 		decay := 1 + scalar(min(p.age, limit))*.055
 		axis := scalar(.65) / decay
+		if c.temporal != nil && c.temporal.active {
+			// Share more neighboring samples when the temporal window shrinks.
+			axis *= 1.75 + .25*c.temporal.mix
+		}
 		for row := first; row <= last; row += f.cols {
 			for dx := left; dx <= right; dx++ {
 				id := row + dx

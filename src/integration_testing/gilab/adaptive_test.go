@@ -147,7 +147,7 @@ func TestAdaptiveLab(t *testing.T) {
 		t.Fatal("missing budget overlay")
 	}
 	click(670, 80)
-	if l.study.adaptive || len(l.study.previous) != 13 || !l.study.previousAdaptive {
+	if l.study.adaptive || len(l.study.previous) != 13 || !l.study.previousConfig.adaptive {
 		t.Fatal("missing comparison curve")
 	}
 	click(70, 30)

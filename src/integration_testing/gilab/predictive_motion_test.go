@@ -88,6 +88,10 @@ func enableQualityMode(t *testing.T, s *solution, c *surfaceCache, mode string) 
 		c.enableUniform(s)
 	case "ranked":
 		c.enableRanked(s)
+	case "speed":
+		c.enableSpeed(s)
+	case "temporal":
+		c.enableTemporal(s)
 	default:
 		t.Fatalf("unknown quality mode %q", mode)
 	}
@@ -157,8 +161,8 @@ func runMotion(t *testing.T, reverse bool) {
 		t.Logf("%s: %d visible probes, %d paths each at %d poses", scenes[scene], len(refs[0]), motionPaths, len(refs))
 		hits := motionHits(w)
 		for _, mode := range []string{
-			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked",
-			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded",
+			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal",
+			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded", "speed-unbounded", "temporal-unbounded",
 		} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -258,7 +262,7 @@ func TestDirectMotionQuality(t *testing.T) {
 			refs[i] = sum.Scale(1.0 / (side * side))
 		})
 		t.Logf("%s: %d visible centers, %d area samples each at %d sweep poses", scenes[scene], len(ids), side*side, motionSteps)
-		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked"} {
+		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal"} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
 			enableQualityMode(t, s, c, mode)

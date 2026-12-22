@@ -147,7 +147,11 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.schedule != nil && c.schedule.ranked {
+			if c.temporal != nil {
+				l.cache.enableTemporal(l.solution)
+			} else if c.hold != nil && c.hold.speedResponse {
+				l.cache.enableSpeed(l.solution)
+			} else if c.schedule != nil && c.schedule.ranked {
 				l.cache.enableRanked(l.solution)
 			} else if c.schedule != nil {
 				l.cache.enableUniform(l.solution)

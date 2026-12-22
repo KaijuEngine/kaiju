@@ -37,7 +37,7 @@ func TestPipelineControls(t *testing.T) {
 	}
 	click(384, 30)
 	click(1080, 80)
-	if !l.study.direct || l.study.pipeline || !l.study.previousPipeline {
+	if !l.study.direct || l.study.pipeline || !l.study.previousConfig.pipeline {
 		t.Fatal("disabling the pipeline must restore the direct control")
 	}
 	for l.Poll() {
@@ -45,7 +45,7 @@ func TestPipelineControls(t *testing.T) {
 	click(1010, 177)
 	click(1080, 80)
 	m := l.study
-	if m.mode != profileMap || !m.pipeline || m.previousPipeline || !m.previousDirect || len(m.previous) != m.length() {
+	if m.mode != profileMap || !m.pipeline || m.previousConfig.pipeline || !m.previousConfig.direct || len(m.previous) != m.length() {
 		t.Fatal("profile must persist across solver comparisons")
 	}
 	l.Draw()

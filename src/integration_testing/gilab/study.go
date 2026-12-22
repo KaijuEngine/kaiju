@@ -23,6 +23,7 @@ const (
 )
 
 type studyConfig struct {
+	speed, temporal            bool
 	ranked, uniform            bool
 	events, hold               bool
 	pipeline                   bool
@@ -58,25 +59,17 @@ type measurement struct {
 
 type study struct {
 	studyConfig
-	s                               *solution
-	c                               *surfaceCache
-	hits                            []hit
-	points                          []probe
-	series                          []measurement
-	previous                        []measurement
-	previousRays                    int
-	previousAdaptive                bool
-	previousSpatial                 bool
-	previousPredictive              bool
-	previousSelective               bool
-	previousDirect                  bool
-	previousPipeline                bool
-	previousEvents, previousHold    bool
-	previousRanked, previousUniform bool
-	target                          scalar
-	crossings                       [2][3]int
-	picked, mode                    int
-	paused                          bool
+	s              *solution
+	c              *surfaceCache
+	hits           []hit
+	points         []probe
+	series         []measurement
+	previous       []measurement
+	previousConfig studyConfig
+	target         scalar
+	crossings      [2][3]int
+	picked, mode   int
+	paused         bool
 }
 
 func (o studyConfig) length() int {
@@ -139,7 +132,7 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
-	if o.pipeline || o.hold || o.events || o.ranked || o.uniform {
+	if o.pipeline || o.hold || o.events || o.ranked || o.uniform || o.speed || o.temporal {
 		o.direct = true
 	}
 	if o.direct {
@@ -165,7 +158,11 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.ranked {
+			if m.temporal {
+				m.c.enableTemporal(m.s)
+			} else if m.speed {
+				m.c.enableSpeed(m.s)
+			} else if m.ranked {
 				m.c.enableRanked(m.s)
 			} else if m.uniform {
 				m.c.enableUniform(m.s)

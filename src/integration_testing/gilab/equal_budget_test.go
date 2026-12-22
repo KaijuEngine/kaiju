@@ -9,15 +9,15 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Hold supplies the actual budget at each pose. Its batch count is the
-// only input passed to either competing policy. Direct light evaluations
+// Hold supplies the actual budget at each pose. Only Ranked needs the
+// batch count. Speed and Temporal retain Hold's rays. Direct light evaluations
 // depend on where the fresh rays land, so measure them separately.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
 		t.Skip("set KAIJU_GI_MOTION=1 to compare schedulers at identical ray counts")
 	}
 	for _, scene := range []int{0, 2} {
-		for _, trajectory := range []string{"forward", "reverse", "jittered", "eased"} {
+		for _, trajectory := range []string{"forward", "reverse", "jittered", "eased", "reversal"} {
 			t.Run(scenes[scene]+"/"+trajectory, func(t *testing.T) {
 				measureEqualBudget(t, scene, trajectory)
 			})
@@ -30,7 +30,42 @@ type budgetSample struct {
 	fresh, cached, direct int
 	cache, scheduling     time.Duration
 	stages                [6]time.Duration
-	mae                   scalar
+	mae, changeMAE        scalar
+}
+
+// Each probe measures the same surface at every pose. The change in its
+// signed error is the predicted RGB change minus the reference change.
+// At a stop this isolates flicker and settling. Exclude frame one from
+// aggregate change scores since it has no previous measured frame.
+func scoreMotion(points []probe, previous []vec, first bool, estimate func(hit) vec) (scalar, scalar) {
+	var mae, change scalar
+	for i, p := range points {
+		d := estimate(p.h).Subtract(p.ref)
+		for k, ch := range d {
+			mae += matrix.Abs(ch)
+			if !first {
+				change += matrix.Abs(ch - previous[i][k])
+			}
+		}
+		previous[i] = d
+	}
+	n := scalar(3 * len(points))
+	return mae / n, change / n
+}
+
+func TestMotionChangeError(t *testing.T) {
+	previous := make([]vec, 1)
+	// A fixed bias causes no temporal error. Reversing its sign on
+	// a stationary frame doubles the error even if MAE is unchanged.
+	for j, frame := range []struct {
+		reference, estimate, change scalar
+	}{{1, 2, 0}, {2, 3, 0}, {2, 1, 2}} {
+		p := []probe{{ref: vec{frame.reference, 0, 0}}}
+		mae, change := scoreMotion(p, previous, j == 0, func(hit) vec { return vec{frame.estimate, 0, 0} })
+		if mae != scalar(1)/3 || change != frame.change/3 {
+			t.Fatalf("frame %d error %g, change %g", j+1, mae, change)
+		}
+	}
 }
 
 func measureEqualBudget(t *testing.T, scene int, trajectory string) {
@@ -44,14 +79,15 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		salt = 0xea0dda75
 	} else if trajectory == "eased" {
 		salt = 0x18d3b97b
+	} else if trajectory == "reversal" {
+		salt = 0x4a982c21
 	}
 	o = motionPose(o, first)
 	w := fixture(o)
 	w.camera = cam
 	hits := motionHits(w)
 	var poses [motionSteps]settings
-	// Preserve both endpoints and the direction of motion. Perturb each
-	// interior position by at most 40% of a step using a separate stream.
+	// Jitter interior positions by at most 40% of a step using a separate stream.
 	r := rng(0x693b3f57)
 	for i := range poses {
 		poses[i] = motionPose(o, last+(i+1)*stride)
@@ -60,6 +96,11 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		} else if trajectory == "eased" {
 			u := scalar(i+1) / motionSteps
 			poses[i].step = 4 - 8*(u*u*(3-2*u))
+		} else if trajectory == "reversal" {
+			// Move twice as fast, reverse on frame 13, then stop on
+			// frames 21–22 and 31–32 inside the full relighting window.
+			step := min(i+1, 12) - min(max(i-11, 0), 8) + min(max(i-21, 0), 8)
+			poses[i].step = 4 - scalar(step)*.5
 		}
 	}
 	refs := motionReferencePoses(w, poses[:], salt)
@@ -67,8 +108,8 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		t.Fatal("no visible probes")
 	}
 
-	modes := [...]string{"hold", "uniform", "ranked", "allocation", "response", "speed"}
-	const rounds = len(modes)
+	modes := [...]string{"hold", "speed", "ranked", "temporal"}
+	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int
 	for round := range rounds {
@@ -77,19 +118,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		for i, mode := range modes {
 			s, c := newSurface(o, 4)
 			s.camera = cam
-			switch mode {
-			case "speed":
-				c.enableHold(s)
-				c.hold.speedResponse = true
-			case "allocation":
-				c.enableRanked(s)
-				c.schedule.responsive = false
-			case "response":
-				c.enableRanked(s)
-				c.schedule.ranked = false
-			default:
-				enableQualityMode(t, s, c, mode)
-			}
+			enableQualityMode(t, s, c, mode)
 			c.discover(s, hits, false)
 			// The legacy warmup, then 16 jump updates and 80 more at
 			// the same pose. Measurement begins with the moving lamp.
@@ -116,8 +145,12 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		for k := range modes {
 			i := (round + k) % len(modes)
 			s, c := solutions[i], caches[i]
-			c.sweep = scalar(stride * 2)
+			previous := make([]vec, len(refs[0]))
 			for j, pose := range poses {
+				c.sweep = scalar(stride * 2)
+				if trajectory == "reversal" && j > 0 {
+					c.sweep = 4 * (pose.step - poses[j-1].step)
+				}
 				base := &results[0][0][j]
 				if c.schedule != nil {
 					c.schedule.target = base.fresh / c.rays
@@ -131,8 +164,8 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 				row.cache, row.stages = c.elapsed, c.stages
 				row.dropped = c.dropped
 				if c.schedule != nil {
-					if !c.schedule.active {
-						t.Fatalf("%s step %d skipped scheduling", modes[i], j+1)
+					if c.schedule.active != (c.sweep != 0) {
+						t.Fatalf("%s step %d unexpected scheduling state", modes[i], j+1)
 					}
 					row.scheduling = c.schedule.elapsed
 				}
@@ -147,12 +180,12 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 					t.Fatalf("%s step %d residency changed", modes[i], j+1)
 				}
 				c.prepare(s, bounces, false, false)
-				row.mae, _ = probeError(refs[j], false, func(h hit) vec { return c.estimate(s, h) })
-				if matrix.IsNaN(row.mae) || matrix.IsInf(row.mae, 0) {
+				row.mae, row.changeMAE = scoreMotion(refs[j], previous, j == 0, func(h hit) vec { return c.estimate(s, h) })
+				if matrix.IsNaN(row.mae) || matrix.IsInf(row.mae, 0) || matrix.IsNaN(row.changeMAE) || matrix.IsInf(row.changeMAE, 0) {
 					t.Fatalf("%s step %d invalid error", modes[i], j+1)
 				}
 				prev := results[0][i][j]
-				if row.mae != prev.mae || row.direct != prev.direct {
+				if row.mae != prev.mae || row.changeMAE != prev.changeMAE || row.direct != prev.direct {
 					t.Fatalf("%s step %d nondeterministic lighting or direct count", modes[i], j+1)
 				}
 			}
@@ -165,9 +198,9 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		for i, mode := range modes {
 			for j, pose := range poses {
 				p := results[round][i][j]
-				t.Logf("BUDGET,%s,%s,%s,%d,%d,%.8f,%d,%d,%d,%.6f,%.6f,%.9f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d",
+				t.Logf("BUDGET,%s,%s,%s,%d,%d,%.8f,%d,%d,%d,%.6f,%.6f,%.9f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%d,%.9f",
 					scenes[scene], trajectory, mode, round+1, j+1, pose.step, p.fresh, p.cached, p.direct, ms(p.cache), ms(p.scheduling), p.mae,
-					ms(p.stages[0]), ms(p.stages[1]), ms(p.stages[2]), ms(p.stages[3]), ms(p.stages[4]), ms(p.stages[5]), p.dropped)
+					ms(p.stages[0]), ms(p.stages[1]), ms(p.stages[2]), ms(p.stages[3]), ms(p.stages[4]), ms(p.stages[5]), p.dropped, p.changeMAE)
 			}
 		}
 	}

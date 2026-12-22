@@ -11,7 +11,7 @@ type holdTile struct {
 }
 
 type holdCache struct {
-	speedResponse bool // Equal-budget control without subscriptions or ranking
+	speedResponse bool // Apply the same motion response to every receiver
 	blocks        []uint8
 	tiles         []holdTile
 	held          int

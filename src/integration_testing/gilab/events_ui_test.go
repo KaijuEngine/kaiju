@@ -22,7 +22,7 @@ func TestEventsControls(t *testing.T) {
 		t.Fatal("did not inherit events")
 	}
 	click(1145, 80)
-	if !l.study.hold || l.study.c.events != nil || !l.study.previousEvents {
+	if !l.study.hold || l.study.c.events != nil || !l.study.previousConfig.events {
 		t.Fatal("missing Hold control")
 	}
 	click(489, 80)
@@ -49,7 +49,7 @@ func TestEventsControls(t *testing.T) {
 	}
 	checkMap(l.study.c)
 	click(1210, 80)
-	if !l.study.events || l.study.mode != rateMap || !l.study.previousHold || l.study.c.events == nil {
+	if !l.study.events || l.study.mode != rateMap || !l.study.previousConfig.hold || l.study.c.events == nil {
 		t.Fatal("missing comparison with Hold")
 	}
 	click(1080, 80)

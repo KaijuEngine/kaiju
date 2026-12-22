@@ -215,20 +215,22 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"budget", 220, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
 				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 384, 30},
 				{"settle", 0, 0}, {"spatial-replay", 236, 80}, {"spatial-reuse", 862, 80},
-				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 990, 30},
+				{"move", 0, 0}, {"predictive-reuse", 65, 80}, {"predictive-replay", 1070, 30},
 				{"settle", 0, 0}, {"predictive-complete", 236, 80}, {"predictive-rays", 930, 80},
-				{"move", 0, 0}, {"selective-reuse", 65, 80}, {"selective-replay", 990, 30},
+				{"move", 0, 0}, {"selective-reuse", 65, 80}, {"selective-replay", 1070, 30},
 				{"settle", 0, 0}, {"selective-complete", 365, 80}, {"selective-lamp", 1000, 80},
-				{"move", 0, 0}, {"direct-map", 65, 80}, {"direct-replay", 990, 30},
+				{"move", 0, 0}, {"direct-map", 65, 80}, {"direct-replay", 1070, 30},
 				{"settle", 0, 0}, {"direct-complete", 1080, 80}, {"settle", 0, 0},
 				{"pipeline-replay", 1010, 177}, {"pipeline-profile", 1145, 80}, {"settle", 0, 0},
 				{"hold-profile", 489, 80}, {"hold-rate", 1210, 80}, {"move", 0, 0},
-				{"events-jump", 990, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 680, 30}, {"settle", 0, 0},
-				{"uniform-profile", 768, 30}, {"settle", 0, 0}, {"ranked-profile", 70, 30},
+				{"events-jump", 1070, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 630, 30}, {"settle", 0, 0},
+				{"uniform-profile", 715, 30}, {"settle", 0, 0}, {"ranked-profile", 790, 30},
+				{"settle", 0, 0}, {"speed-profile", 875, 30}, {"settle", 0, 0}, {"temporal-profile", 70, 30},
 				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
 				{"predictive-live", 396, 620}, {"predictive-sweep", 305, 680}, {"selective-sweep", 245, 680},
 				{"direct-sweep", 170, 680}, {"pipeline-sweep", 130, 680}, {"hold-sweep", 65, 680},
-				{"events-sweep", 807, 80}, {"events-rate", 1020, 680}, {"uniform-rate", 1160, 680}, {"ranked-rate", 807, 80}, {"ranked-sweep", 0, 0},
+				{"events-sweep", 807, 80}, {"events-rate", 1020, 680}, {"uniform-rate", 1160, 680}, {"ranked-rate", 807, 80}, {"ranked-sweep", 1020, 648},
+				{"speed-sweep", 1160, 648}, {"temporal-sweep", 807, 80}, {"temporal-rate", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -283,7 +285,7 @@ func giLaboratory(host *engine.Host, surface bool) {
 			win.Mouse.SetDown(hid.MouseButtonLeft)
 			host.RunAfterFrames(1, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 			switch route[i+1].name {
-			case "events-sweep", "uniform-rate", "ranked-rate":
+			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep":
 				// Let the event graph subscribe to a full window of paths.
 				host.RunAfterFrames(48, func() { capture(i + 1) })
 				return

@@ -167,7 +167,7 @@ func TestSpatialControls(t *testing.T) {
 		t.Fatal("study did not inherit spatial updates")
 	}
 	click(782, 80)
-	if l.study.spatial || !l.study.adaptive || !l.study.previousSpatial {
+	if l.study.spatial || !l.study.adaptive || !l.study.previousConfig.spatial {
 		t.Fatal("missing comparison curve")
 	}
 	click(70, 30)

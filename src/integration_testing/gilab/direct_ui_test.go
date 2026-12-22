@@ -23,7 +23,7 @@ func TestDirectControls(t *testing.T) {
 	}
 	click(384, 30)  // replay
 	click(1000, 80) // compare against selective
-	if !l.study.selective || l.study.direct || !l.study.previousDirect {
+	if !l.study.selective || l.study.direct || !l.study.previousConfig.direct {
 		t.Fatal("missing selective control")
 	}
 	for l.Poll() {
@@ -31,7 +31,7 @@ func TestDirectControls(t *testing.T) {
 	click(365, 80)
 	click(1000, 80)
 	m := l.study
-	if !m.direct || !m.previousSelective || m.previousDirect || len(m.previous) != m.length() || m.mode != directMap {
+	if !m.direct || !m.previousConfig.selective || m.previousConfig.direct || len(m.previous) != m.length() || m.mode != directMap {
 		t.Fatal("missing Experiment 7 comparison or lamp map")
 	}
 	if m.c.lampSamples(m.picked) != -1 {
