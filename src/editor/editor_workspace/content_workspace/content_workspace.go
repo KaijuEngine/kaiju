@@ -1104,7 +1104,7 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		fallthrough
 	case content_database.RenderPass{}.TypeName(), content_database.ShaderPipeline{}.TypeName(),
 		content_database.Shader{}.TypeName(), content_database.Html{}.TypeName(), content_database.Css{}.TypeName(),
-		content_database.Kui{}.TypeName(), content_database.Motion{}.TypeName():
+		content_database.Kui{}.TypeName():
 		ed = w.editor.Settings().CodeEditor
 	case content_database.Mesh{}.TypeName():
 		ed = w.editor.Settings().MeshEditor
@@ -1116,12 +1116,13 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().ImageEditor
 	case content_database.SVG{}.TypeName():
 		ed = w.editor.Settings().EffectiveSVGEditor()
-	case content_database.Animation{}.TypeName():
-		if err := w.editor.SelectWorkspace("animation"); err != nil {
-			slog.Warn("Animation unavailable", "error", err)
+	case content_database.Motion{}.TypeName(), content_database.Animation{}.TypeName():
+		workspace := strings.ToLower(cc.Config.Type)
+		if err := w.editor.SelectWorkspace(workspace); err != nil {
+			slog.Warn("Asset workspace unavailable", "workspace", workspace, "error", err)
 			return
 		}
-		if view, ok := w.editor.Workspace("animation"); ok {
+		if view, ok := w.editor.Workspace(workspace); ok {
 			if animator, ok := view.(interface{ OpenAsset(string) }); ok {
 				animator.OpenAsset(cc.Id())
 			}

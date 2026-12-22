@@ -1,0 +1,48 @@
+<div class="mtRow">
+    <button id="mtView" onclick="mtCommand" class="hint" title="Toggle between selected objects and all tracks">Selection</button>
+    <button id="mtMinus" onclick="mtCommand">-</button>
+    <button id="mtFit" onclick="mtCommand">Fit</button>
+    <button id="mtPlus" onclick="mtCommand">+</button>
+    <input id="mtNewName" type="text" placeholder="Name" class="hint" title="Optional new moment or event ID"/>
+    <button id="mtMoment" onclick="mtCommand" class="hint" title="Mark the playhead and link tracks to this moment">+ Moment</button>
+    <button id="mtEvent" onclick="mtCommand" class="hint" title="Create a gameplay event on the selected moment or playhead">+ Event</button>
+    <span class="mtGrow"></span>
+    <select id="mtProperty"></select>
+    <button id="mtAdd" onclick="mtCommand" class="hint" title="Animate the selected object at the playhead">+ Track</button>
+    <button id="mtCopy" onclick="mtCommand" class="hint" title="Copy this track, including its anchors and bindings">Copy</button>
+    <button id="mtPaste" onclick="mtCommand" class="hint" title="Paste motion onto selected objects">Paste</button>
+    <button id="mtDelete" onclick="mtCommand" class="hint" title="Remove selected track, moment or event">Delete</button>
+</div>
+<div id="mtStage">
+    <div id="mtChart" onmousedown="mtPress" onmousewheel="mtWheel"></div>
+    <div id="mtHead"></div>
+</div>
+<div class="mtRow">
+    <span id="mtLabel" class="mtGrow">Add a moment or select a track</span>
+    <span id="mtStartLabel">Start</span>
+    <input id="mtStart" type="text" onsubmit="mtEdit" class="hint" title="Absolute seconds, preserving the link to a moment"/>
+    <span>Duration</span>
+    <input id="mtDuration" type="text" onsubmit="mtEdit" class="hint" title="Stretch the track, including its keys"/>
+    <select id="mtUnit" onchange="mtEdit" class="hint" title="Animate the whole object or stagger its letters or words">
+        <option value="whole">Whole</option>
+        <option value="glyph">Letters</option>
+        <option value="glyph-reverse">Letters rev</option>
+        <option value="word">Words</option>
+        <option value="word-reverse">Words rev</option>
+    </select>
+    <button id="mtSpreadHandle" onmousedown="mtPress" class="hint" title="Drag to spread letters, words or selected objects through time">Spread</button>
+    <input id="mtSpread" type="text" onsubmit="mtEdit" class="hint" title="First to last start, in seconds"/>
+    <select id="mtLink" onchange="mtEdit" class="hint" title="Pin the start or end to a moment. Edit Start to adjust the offset."></select>
+</div>
+<div class="mtRow">
+    <input id="mtName" type="text" onsubmit="mtEdit" class="hint" title="Display name"/>
+    <button id="mtPrev" onclick="mtCommand" class="hint" title="Previous key">Prev</button>
+    <span id="mtKey">Key</span>
+    <button id="mtNext" onclick="mtCommand" class="hint" title="Next key">Next</button>
+    <span>Time</span><input id="mtAt" type="text" onsubmit="mtEdit" class="hint" title="Seconds from the start of this track"/>
+    <span>Value</span><input id="mtValue" type="text" onsubmit="mtEdit" class="hint" title="Number, [x,y], #hex or $parameter"/>
+    <select id="mtEase" onchange="mtEdit" class="hint" title="Outgoing segment easing"></select>
+    <button id="mtInsert" onclick="mtCommand" class="hint" title="Insert at the playhead with the value entered here">+ Key</button>
+    <button id="mtDrop" onclick="mtCommand" class="hint" title="Remove this key">- Key</button>
+    <span class="mtGrow"></span>
+</div>

@@ -48,6 +48,7 @@ func clipRect(planes []plane, m basis, x, y, w, h matrix.Float) []plane {
 }
 
 type frame struct {
+	pick        *Geometry
 	canvas      *Canvas
 	host        *engine.Host
 	planes      []plane
@@ -96,13 +97,16 @@ func (f *frame) visit(s *Shape, parent basis, opacity matrix.Float) {
 		s = &local
 	}
 	opacity *= s.opacity
-	if f.err != nil || opacity <= 0 || s.scale[0] == 0 || s.scale[1] == 0 {
+	if f.err != nil || s.hidden || opacity <= 0 || s.scale[0] == 0 || s.scale[1] == 0 {
 		return
 	}
 	m := parent.local(s)
 	if !validPathPoint(m.origin) || !validPathPoint(m.x) || !validPathPoint(m.y) {
 		f.err = errors.New("motion: non-finite transform")
 		return
+	}
+	if f.pick != nil && s.id != "" {
+		defer f.pick.record(s, parent, m, len(f.canvas.tris))
 	}
 	if r := s.clip; r != nil {
 		if r[2] <= 0 || r[3] <= 0 {
@@ -146,7 +150,7 @@ func (f *frame) visit(s *Shape, parent basis, opacity matrix.Float) {
 	}
 	fill := s.fill.visible()
 	stroke := s.stroke.visible() && s.width > 0
-	if s.effect.visible() && (fill || stroke) {
+	if f.pick == nil && s.effect.visible() && (fill || stroke) {
 		shifted := m
 		shifted.origin = m.point(s.offset)
 		width := s.width
@@ -247,6 +251,9 @@ func (f *frame) geometry(s *Shape, m basis, opacity matrix.Float, paint Paint, w
 	}
 	p.half, p.radius, p.stroke, p.blur = half, min(s.radius, half[0], half[1]), width, blur
 	pad := pixel + width/2 + 3*blur
+	if f.pick != nil {
+		pad = width / 2
+	}
 	x, y := half[0]+pad, half[1]+pad
 	var vs [4]vertex
 	for i, uv := range mediaCorners(matrix.Vec4{-x, -y, x, y}) {

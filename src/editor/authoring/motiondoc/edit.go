@@ -1,6 +1,7 @@
 package motiondoc
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -39,6 +40,19 @@ func (d *Draft) Source() (runtime.Document, error) { return runtime.Decode(d.his
 func (d *Draft) Data() []byte                      { return slices.Clone(d.history[d.pos]) }
 func (d *Draft) Undo() (*Draft, error)             { return d.step(-1) }
 func (d *Draft) Redo() (*Draft, error)             { return d.step(1) }
+
+// FreezeFrame prepares a single undoable conversion of procedural graphics.
+func (d *Draft) FreezeFrame(ctx context.Context, t float64) ([]Edit, error) {
+	doc, err := d.Source()
+	if err != nil {
+		return nil, err
+	}
+	shapes, err := doc.FreezeFrame(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return []Edit{{Op: "document.update", Values: fields{"shapes": shapes}, Unset: []string{"script", "seed"}}}, nil
+}
 func (d *Draft) step(delta int) (*Draft, error) {
 	pos := d.pos + delta
 	if pos < 0 || pos >= len(d.history) {
@@ -68,6 +82,15 @@ func (d *Draft) Apply(revision string, edits []Edit) (*Draft, error) {
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return nil, err
+	}
+	return d.Replace(revision, data)
+}
+
+// Replace commits a reviewed source (including a multi-edit AI proposal) as
+// one history step. Keep exact bytes so undo restores the original revision.
+func (d *Draft) Replace(revision string, data []byte) (*Draft, error) {
+	if revision != d.Revision() {
+		return nil, errors.New("motion: draft changed, inspect and retry")
 	}
 	next, err := New(data)
 	if err != nil {

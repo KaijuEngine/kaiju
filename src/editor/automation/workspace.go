@@ -125,6 +125,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	register(previewLayout)
 	if mode == "editor" {
+		caps = append(caps, "motion.live")
+		for _, m := range liveMotionMethods {
+			register(m)
+		}
 		caps = append(caps, "editor.state")
 		for _, m := range liveUIMethods {
 			register(m)

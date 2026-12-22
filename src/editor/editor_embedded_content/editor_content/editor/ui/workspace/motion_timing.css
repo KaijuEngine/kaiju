@@ -1,0 +1,25 @@
+.mtRow {
+    width:100%; height:28px; display:flex; align-items:center;
+    gap:5px; padding:0 6px; overflow:hidden;
+    background-color:var(--header); color:var(--subtle);
+}
+.mtRow button, .mtRow input, .mtRow select {
+    height:23px; margin:0; padding:0 5px; font-size:12px;
+}
+.mtRow span { white-space:nowrap; font-size:12px; }
+.mtRow button { width:auto; white-space:nowrap; }
+.mtRow input { width:64px; }
+.mtRow select { width:106px; }
+.mtGrow { flex:1; min-width:0; overflow:hidden; }
+#mtName, #mtValue, #mtLink { width:142px; }
+#mtView, #mtUnit, #mtNewName { width:86px; }
+#mtLabel { color:var(--text); }
+#mtStage { position:relative; width:100%; height:calc(100% - 84px); overflow:hidden; background-color:var(--base); }
+#mtChart { position:absolute; top:0; left:0; width:100%; height:100%; }
+#mtHead { position:absolute; top:0; left:0; height:100%; width:2px; pointer-events:none; background-color:#ff806f; }
+@media (max-width:1024px) {
+    .mtRow { padding:0 3px; gap:2px; }
+    .mtRow button, .mtRow input, .mtRow select { padding:0 3px; font-size:11px; }
+    .mtRow input { width:52px; }
+    #mtName, #mtValue, #mtLink { width:100px; }
+}

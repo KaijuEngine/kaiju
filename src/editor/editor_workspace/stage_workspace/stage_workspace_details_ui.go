@@ -185,6 +185,7 @@ func (dui *WorkspaceDetailsUI) setupFuncs() map[string]func(*document.Element) {
 		"meshIdDragExit":          dui.meshIdDragExit,
 		"clickSelectMaterial":     dui.clickSelectMaterial,
 		"openMaterial":            dui.openMaterial,
+		"openMotion":              dui.openMotion,
 		"openContent":             dui.openContent,
 		"materialIdDrop":          dui.materialIdDrop,
 		"materialIdDragEnter":     dui.materialIdDragEnter,
@@ -585,7 +586,9 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		for _, control := range header.Children[1].Children {
 			control.SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 			dui.workspace.Value().tooltips.BindRow(control)
-			if (g.BoundData == nil && !control.HasClass("deleteButton")) || (control.HasClass("audioButton") && !isAudioBinding(g)) {
+			if (g.BoundData == nil && !control.HasClass("deleteButton")) ||
+				(control.HasClass("audioButton") && !isAudioBinding(g)) ||
+				(control.HasClass("motionButton") && (g.Gen.RegisterKey != motionComponent.BindingKey() || g.FieldValueByName("Id") == content_id.Motion(""))) {
 				control.UI.Hide()
 			}
 		}
@@ -824,6 +827,8 @@ func (dui *WorkspaceDetailsUI) openContent(e *document.Element) {
 		dui.openMaterial(e)
 	case (content_database.Mesh{}).TypeName():
 		dui.openMesh(e)
+	case (content_database.Motion{}).TypeName():
+		dui.openMotionAsset(e.Attribute("data-contentid"))
 	}
 }
 

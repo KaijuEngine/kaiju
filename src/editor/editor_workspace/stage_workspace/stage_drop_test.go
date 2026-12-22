@@ -5,6 +5,7 @@ import (
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
@@ -24,7 +25,20 @@ import (
 
 type motionDropEditor struct {
 	*propertyEditor
-	project project.Project
+	project  project.Project
+	view     motionDropView
+	selected string
+}
+
+type motionDropView struct {
+	editor_workspace.Workspace
+	opened string
+}
+
+func (v *motionDropView) OpenAsset(id string)               { v.opened = id }
+func (e *motionDropEditor) SelectWorkspace(id string) error { e.selected = id; return nil }
+func (e *motionDropEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	return &e.view, id == "motion" && e.selected == id
 }
 
 func (e *motionDropEditor) Project() *project.Project      { return &e.project }
@@ -77,6 +91,10 @@ func TestMotionStageDrop(t *testing.T) {
 	if id.Attribute("data-type") != "Motion" || id.InnerLabel().Text() != "Banner" {
 		t.Fatal("asset picker did not resolve Motion ID")
 	}
+	id.UI.ExecuteEvent(ui.EventTypeRightClick)
+	if ed.view.opened != "banner" {
+		t.Fatal("Motion asset field did not open Motion FX")
+	}
 	ed.Cache().IndexCachedContent(content_database.CachedContent{
 		Path:   "Content/Alert.kmotion",
 		Config: content_database.ContentConfig{ID: "alert", Type: "Motion", Name: "Alert"},
@@ -85,6 +103,14 @@ func TestMotionStageDrop(t *testing.T) {
 	w.detailsUI.contentIdDrop(id)
 	if config.Id != "alert" {
 		t.Fatal("asset drop did not update the component")
+	}
+	for _, button := range w.detailsUI.boundEntityDataList.Children[1].Children[0].Children[1].Children {
+		if button.HasClass("motionButton") && button.UI.IsActive() {
+			button.UI.ExecuteEvent(ui.EventTypeClick)
+		}
+	}
+	if ed.view.opened != "alert" {
+		t.Fatal("Open in Motion FX did not follow the edited binding")
 	}
 	ed.History().Undo()
 	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children

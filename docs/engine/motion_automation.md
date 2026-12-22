@@ -9,7 +9,109 @@ For a game asset, use [Motion Content assets](motion.md#motion-content-assets)
 with `motion.open{path=...}`, `motion.patch` and `motion.save{path=...}`.
 Use [Stage component fields](motion.md#editing-through-mcp) to place it on
 a HUD or mesh and change an instance without editing the shared asset.
-The examples below use standalone names and leave Content untouched.
+
+## Collaborate in Motion FX
+
+Attach to the editor and check for `motion.live` in the session. Read
+`motion.current` through MCP inspect to see the open composition, including
+unsaved changes. For a new design, build a private version 1 drawing with
+`motion.draw`. For a saved asset, open by ID or path. Send it to the workspace
+with `motion.preview{time=.8,playing=false}` last in the script. The developer
+can now edit it without a save or an import.
+
+For example, try the [Signal composition](../examples/automation/motion-content.lua)
+with its final save replaced by `return m.preview{time=1.5,select="heading"}`.
+Move the heading in Design and change the accent in the workspace. Keep
+the editor open. Run this script in the attached session to give the
+underline a faster finish while keeping the new placement and color.
+
+```lua
+local m = kaiju.motion
+local d = m.current()
+assert(not d.proposal)
+local timing = m.timing()
+assert(timing.tracks.rise.finish == timing.moments.impact)
+local box = m.bounds{id="heading",time=.8}
+assert(box.visible)
+local change = m.patch{revision=d.draftRevision,edits={
+    {op="track.update",id="sweep",values={ease="outExpo"}}
+}}
+assert(m.validate{times={.3,.5,.8,1.5}}.valid)
+return change
+```
+
+In `execute`, `motion.current()` copies the editor source into the session's
+private draft. Its playhead starts paused at the sampled editor time.
+Subsequent `motion.inspect()` calls read the private copy. Calling
+`motion.current()` again starts over from the live document. An MCP inspect
+query has no side effects. Use `motion.bounds{point={480,245},time=.8}` for
+the topmost hit in logical canvas coordinates.
+Use `motion.timing()` to inspect resolved track start and finish times,
+per-unit duration, spread, relative key times and named moments and events.
+
+For a version 1 document with a procedural script, use
+`m.freeze{revision=m.inspect().draftRevision,time=.5}` only when a static
+conversion is wanted. Omit `time` to sample the private playhead. This
+replaces the script and seed with editable shapes at that instant. Authored
+shapes, bindings and animation tracks remain live. One private undo restores
+the script. Compare the frame before publishing the edit to Motion FX.
+
+Compare the snapshot and draft using the MCP capture tool.
+
+```json
+{"target":"motion","against":"current","times":[0.3,0.5,0.8],"width":1440,"height":540}
+```
+
+The first row shows the snapshot taken by `motion.current()`. The second
+shows the same times on the draft, with per-frame RGBA error in the
+response. Use up to eight pairs. A normal `motion` capture shows the private
+artwork without workspace overlays. After publishing, capture `editor` to
+see native controls, selection and review state.
+
+Queue `return kaiju.motion.preview{propose=true,time=.5}` to offer the change
+for review. The developer can compare Before and After, then accept or
+discard. Direct `motion.preview{}` applies a reviewed edit to the current
+asset as one undo step. Both operations leave disk untouched.
+
+Use `motion.workspace` for live controls. A script can also select a group,
+enter a scope, switch editing mode, frame a shape, toggle locks or isolation,
+seek, play, loop, undo, redo or review a proposal. Use `panel="inputs"`,
+`allTracks=true` and `pan={20,0}` to set the panel, expand the track list and
+offset the view in UI pixels. During review, `motion.current()` returns the
+original `drawing` and separate `proposedDrawing`. Search `help` for
+`motion.workspace` for exact options. Queue a control last and read
+`action` after commit. For example, while the proposal is pending:
+
+```lua
+local m = kaiju.motion
+local d = m.current()
+assert(d.proposal)
+return m.workspace{editorRevision=d.editorRevision,review="before"}
+```
+
+Each revision protects a different edit.
+
+| Field | Use |
+| --- | --- |
+| `draftRevision` | Private patch, undo or redo |
+| `editorRevision` | Live controls and the implicit guard on publication |
+| `revision` | Existing Content file on disk |
+
+On a conflict, read the latest workspace with `motion.current()` and
+reconsider the specific edits. A save of an open asset checks the live
+draft and disk baseline. After acceptance and with save permission, use
+the latest source. Choose an unused Content path for an untitled design.
+
+```lua
+local m = kaiju.motion
+local d = m.current()
+assert(not d.proposal)
+if d.id == "" then return m.save{path="Content/Motion/Signal.kmotion"} end
+return m.save{path=d.path,revision=d.revision}
+```
+
+Reopen the returned `action.id` in a fresh session and compare the same
+times. The remaining examples use standalone names and leave Content untouched.
 
 ## Save and edit a composition
 

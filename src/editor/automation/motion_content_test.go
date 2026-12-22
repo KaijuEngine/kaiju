@@ -22,6 +22,46 @@ const contentMotion = `local m=kaiju.motion
         tracks={{id='slide',target='dot',property='x',from=16,to='$goal',endAt='impact',duration=1}}}
 `
 
+func TestMotionFreezeProceduralFrame(t *testing.T) {
+	_, o := contentProject(t)
+	h := Session("headless", o, Permissions{}).Handler()
+	run(t, h, `local m=kaiju.motion
+	m.draw{version=1,width=128,height=64,duration=2,seed=21,
+	    parameters={goal=80,ink={type="color",default="#fa0"}},
+	    shapes={{type="circle",id="shape1",radius=8,y=12,fill={param="ink"}}},
+	    tracks={{id="slide",target="shape1",property="x",from=10,to="$goal",duration=2}},
+	    script=[[if time==2 then error("frame failure") end
+	        return {{type="group",children={
+	            {type="circle",x=time*width,y=height/2,radius=math.random(6,10)},
+	            {type="circle",id="shape2",x=parameters.goal,y=50,radius=5}
+	        }}}]]}
+	m.seek{time=.5}`)
+	png := func() []byte {
+		r, err := h(t.Context(), "capture", json.RawMessage(`{"target":"motion"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.PNG
+	}
+	before := png()
+	motionDenied(t, h, `kaiju.motion.freeze{revision='stale'}`, "changed")
+	motionDenied(t, h, `local m=kaiju.motion;m.freeze{revision=m.inspect().draftRevision,time=2}`, "frame failure")
+	run(t, h, `local m=kaiju.motion
+	local original=m.inspect().draftRevision
+	local next=m.freeze{revision=original}
+	local d=m.inspect().drawing
+	assert(d.seed==nil and d.script==nil and d.shapes[1].fill.param=="ink")
+	assert(d.shapes[2].id=="shape3" and d.shapes[2].children[1].id=="shape4")
+	assert(m.sample{time=1}.objects.shape4.x==64 and m.sample{time=1}.objects.shape1.x==45)
+	local prev=m.undo{revision=next.draftRevision}
+	assert(prev.draftRevision==original and m.inspect().drawing.seed==21)
+	m.redo{revision=prev.draftRevision}`)
+	if !bytes.Equal(before, png()) {
+		t.Fatal("conversion changed graphics at sampled time")
+	}
+	motionDenied(t, h, `local m=kaiju.motion;m.freeze{revision=m.inspect().draftRevision}`, "no frame script")
+}
+
 func TestMotionContentSession(t *testing.T) {
 	for _, mode := range []string{"headless", "editor"} {
 		t.Run(mode, func(t *testing.T) {

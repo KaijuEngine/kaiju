@@ -17,6 +17,37 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+// Resolve the clicked binding rather than the preview, which always shows
+// the first Motion component. Stage overrides stay on their owning entity.
+func (dui *WorkspaceDetailsUI) openMotion(e *document.Element) {
+	_, entry, ok := dui.entityDataForElement(e)
+	if !ok || entry.Gen.RegisterKey != motion.BindingKey() {
+		return
+	}
+	id, _ := entry.FieldValueByName("Id").(content_id.Motion)
+	dui.openMotionAsset(string(id))
+}
+
+func (dui *WorkspaceDetailsUI) openMotionAsset(id string) {
+	if id == "" {
+		return
+	}
+	ed := dui.workspace.Value().ed
+	cc, err := ed.Cache().Read(id)
+	if err != nil || cc.Missing || cc.Config.Type != "Motion" {
+		return
+	}
+	if err := ed.SelectWorkspace("motion"); err != nil {
+		slog.Warn("Motion FX unavailable", "error", err)
+		return
+	}
+	if view, ok := ed.Workspace("motion"); ok {
+		if opener, ok := view.(interface{ OpenAsset(string) }); ok {
+			opener.OpenAsset(id)
+		}
+	}
+}
+
 func (w *StageWorkspace) refreshMotion(id string) {
 	if string(w.detailsUI.motionPreview.config.Id) == id {
 		w.detailsUI.motionPreview.close()

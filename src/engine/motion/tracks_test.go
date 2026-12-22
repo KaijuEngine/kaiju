@@ -153,3 +153,37 @@ func TestTrackValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestTrackReverseTextUnits(t *testing.T) {
+	for _, unit := range []string{"word", "glyph"} {
+		c := New(320, 180)
+		text := "A BC"
+		c.Text(text, 20).ID("t").Animate(
+			Track{Property: "opacity", Unit: unit, Stagger: .5, From: 0, To: 1, Duration: .5, Reverse: true},
+			Track{Property: "opacity", Unit: unit, Stagger: .5, From: 1, To: 0, Duration: .5, Start: 2},
+		)
+		for _, at := range []float64{.25, 2.25, .25} {
+			f, err := c.AtTime(at)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []float32{0, 0, .5}
+			if unit == "word" {
+				want[1] = .5
+			}
+			if at > 2 {
+				want = []float32{.5, 1, 1}
+			}
+			for i := range want {
+				g := Glyph{Index: i, Word: min(i, 1)}
+				f.Find("t").text.each(&g)
+				if float32(g.Opacity) != want[i] {
+					t.Fatalf("%s at %v glyph %d got %v, expected %v", unit, at, i, g.Opacity, want[i])
+				}
+			}
+		}
+	}
+	if err := (Track{Property: "opacity", From: 0, To: 1, Duration: 1, Reverse: true}).Validate(); err == nil {
+		t.Fatal("non-text reverse allowed")
+	}
+}

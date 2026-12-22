@@ -119,6 +119,7 @@ func (b *builder) track(o *object, params map[string]any, remaining int) motion.
 	if o.has("unit") {
 		t.Unit = o.str("unit", "glyph", "word")
 		t.Stagger = o.seconds("stagger")
+		t.Reverse = o.flag("reverse")
 	}
 	if t.Property == "follow" {
 		path := read(map[string]any{"commands": o.take("path")})

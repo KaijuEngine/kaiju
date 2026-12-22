@@ -33,10 +33,34 @@ func (p *motionPreview) compile(drawing Args, accept func(string) bool) (*motion
 	if err != nil {
 		return nil, err
 	}
+	p.composition = comp
 	return comp.Canvas, nil
 }
 
+func (p *motionPreview) timing() (Args, error) {
+	doc, err := p.draft.Source()
+	if err != nil {
+		return nil, err
+	}
+	resolved, err := doc.TrackTimings(p.composition.Parameters)
+	if err != nil {
+		return nil, err
+	}
+	tracks := Args{}
+	for id, t := range resolved {
+		tracks[id] = Args{"start": t.Start, "finish": t.End(), "duration": t.Duration, "spread": t.Spread, "keys": t.Keys}
+	}
+	events := Args{}
+	for _, e := range p.composition.Events {
+		events[e.ID] = e.Time
+	}
+	return Args{"fps": p.composition.FPS, "duration": p.player.Duration, "tracks": tracks, "moments": p.composition.Moments, "events": events}, nil
+}
+
 func (p *motionPreview) describeDraft(out Args) {
+	if p.editorRevision != "" {
+		out["editorRevision"] = p.editorRevision
+	}
 	if p.draft != nil {
 		out["draftRevision"] = p.draft.Revision()
 	}
@@ -47,11 +71,31 @@ func (p *motionPreview) describeDraft(out Args) {
 
 func (p *motionPreview) edit(ctx context.Context, name string, a Args) error {
 	if p.draft == nil {
-		return errors.New("motion.patch and history require a versioned draft")
+		return errors.New("motion edits require a versioned draft")
 	}
 	var err error
 	rev := p.draft.Revision()
 	switch name {
+	case "motion.freeze":
+		opts := struct {
+			Revision string
+			Time     float64
+		}{Time: p.player.Time()}
+		if err := materialDecode(a, &opts); err != nil {
+			return err
+		}
+		if opts.Revision != rev {
+			return errors.New("motion: draft changed, inspect and retry")
+		}
+		edits, err := p.draft.FreezeFrame(ctx, opts.Time)
+		if err != nil {
+			return err
+		}
+		next, err := p.draft.Apply(rev, edits)
+		if err != nil {
+			return err
+		}
+		p.draft = next
 	case "motion.undo", "motion.redo":
 		if len(a) != 1 || a["revision"] != rev {
 			return errors.New("expected current draft revision")
@@ -115,18 +159,25 @@ func (p *motionPreview) queueContent(b *batch, file, revision string) (Args, err
 		}
 		src = p.source
 	}
-	raw, err := json.Marshal(p.drawing)
-	if err != nil {
-		return nil, err
-	}
-	data, err := runtime.Upgrade(raw)
-	if err != nil {
-		return nil, err
+	var data []byte
+	if p.editorRevision != "" && p.draft != nil {
+		// Saving the current revision must not create a formatting-only undo step.
+		data = p.draft.Data()
+	} else {
+		raw, err := json.Marshal(p.drawing)
+		if err != nil {
+			return nil, err
+		}
+		data, err = runtime.Upgrade(raw)
+		if err != nil {
+			return nil, err
+		}
 	}
 	b.base = p.doc
 	b.write = func(ctx context.Context, d *Document) (Args, error) {
-		result, err := d.SaveMotionAsset(ctx, src, data)
+		result, err := p.writeContent(ctx, b.a, d, src, data)
 		if err == nil && p.draft != nil {
+			p.editorRevision, _ = result["editorRevision"].(string)
 			p.source = authoring.MotionSource{ID: result["id"].(string), Path: file, Revision: result["revision"].(string)}
 			b.motionDraft = p
 		}

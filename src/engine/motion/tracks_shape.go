@@ -126,7 +126,7 @@ func (s *Shape) sampleTracks(t float64) {
 			glyphs = true
 			continue
 		}
-		c, v := ch.at(t, 0)
+		c, v := ch.at(t, 0, 0)
 		n := v[0]
 		switch ch.property {
 		case "trimStart":
@@ -208,6 +208,25 @@ func (s *Shape) applyValue(property string, v matrix.Vec4) {
 
 func (s *Shape) sampleGlyphs(t float64) {
 	each, channels := s.text.each, s.tracks
+	// Count only the units needed by a reversed clip, once per layout.
+	lastGlyph, lastWord := -1, -1
+	for _, ch := range channels {
+		if ch.unit == "" {
+			continue
+		}
+		for _, clip := range ch.clips {
+			if !clip.reverse {
+				continue
+			}
+			if ch.unit == "glyph" && lastGlyph < 0 {
+				lastGlyph = s.lastUnit("glyph")
+			}
+			if ch.unit == "word" && lastWord < 0 {
+				lastWord = s.lastUnit("word")
+			}
+			break
+		}
+	}
 	s.text.each = func(g *Glyph) {
 		if each != nil {
 			each(g)
@@ -216,11 +235,11 @@ func (s *Shape) sampleGlyphs(t float64) {
 			if ch.unit == "" {
 				continue
 			}
-			index := g.Index
+			index, last := g.Index, lastGlyph
 			if ch.unit == "word" {
-				index = g.Word
+				index, last = g.Word, lastWord
 			}
-			_, v := ch.at(t, index)
+			_, v := ch.at(t, index, last)
 			switch ch.property {
 			case "position":
 				g.Offset = matrix.Vec2{v[0], v[1]}

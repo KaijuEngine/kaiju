@@ -61,33 +61,7 @@ func Upgrade(data []byte) ([]byte, error) {
 		}
 		c.Close()
 		d["version"] = Version
-		used := map[string]bool{}
-		var anonymous []map[string]any
-		var collect func(any)
-		collect = func(raw any) {
-			shapes, _ := raw.([]any)
-			for _, v := range shapes {
-				s := v.(map[string]any)
-				if id, ok := s["id"].(string); ok {
-					used[id] = true
-				} else {
-					anonymous = append(anonymous, s)
-				}
-				collect(s["children"])
-			}
-		}
-		collect(d["shapes"])
-		n := 0
-		for _, s := range anonymous {
-			for {
-				n++
-				id := fmt.Sprintf("shape%d", n)
-				if !used[id] {
-					s["id"] = id
-					break
-				}
-			}
-		}
+		assignShapeIDs(d["shapes"])
 		tracks, _ := d["tracks"].([]any)
 		for i, v := range tracks {
 			v.(map[string]any)["id"] = fmt.Sprintf("track%d", i+1)
@@ -107,6 +81,38 @@ func Upgrade(data []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
+}
+
+// Reserve existing names throughout the validated tree first so a generated
+// ID cannot shadow a later sibling or a nested script object.
+func assignShapeIDs(items any) {
+	used := map[string]bool{}
+	var anonymous []map[string]any
+	var collect func(any)
+	collect = func(raw any) {
+		shapes, _ := raw.([]any)
+		for _, v := range shapes {
+			s := v.(map[string]any)
+			if id, ok := s["id"].(string); ok {
+				used[id] = true
+			} else {
+				anonymous = append(anonymous, s)
+			}
+			collect(s["children"])
+		}
+	}
+	collect(items)
+	n := 0
+	for _, s := range anonymous {
+		for {
+			n++
+			id := fmt.Sprintf("shape%d", n)
+			if !used[id] {
+				s["id"] = id
+				break
+			}
+		}
+	}
 }
 
 type cachedSource struct {

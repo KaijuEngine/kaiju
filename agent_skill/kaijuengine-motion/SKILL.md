@@ -7,6 +7,18 @@ description: Create, preview and export Kaiju Motion screen graphics, animated c
 
 ## Choose the source
 
+When attached with `motion.live`, inspect `motion.current` for an open
+Motion FX asset. For [collaborative editing](../../docs/engine/motion_automation.md#collaborate-in-motion-fx),
+start the edit in `execute` with `local m=kaiju.motion; local d=m.current()`.
+This copies the artist's unsaved revision. Preserve locks and bindings. Use
+`m.patch{revision=d.draftRevision,edits=...}` for targeted changes. Review
+`motion.bounds` and capture `target="motion",against="current",times=[...]`
+for up to eight matching before/after pairs. Keep edits private until
+requested. Use `m.preview{propose=true}` last to offer an artist review,
+or `m.preview{}` for an authorized direct publication. Use `motion.workspace`
+with the current `editorRevision` for live controls. On conflict, refresh
+and re-evaluate the edits. Saving Content requires separate authorization.
+
 For a game asset with `motion.content`, use a version 1 drawing with stable
 shape and track IDs. See [Signal](../../docs/examples/automation/motion-content.lua).
 Inspect the private draft before editing. Use `motion.open{path=...}` or

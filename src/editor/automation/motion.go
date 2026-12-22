@@ -14,10 +14,14 @@ import (
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/motiondoc"
 	"kaijuengine.com/engine/motion"
+	runtime "kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/matrix"
 )
 
 var motionMethods = []method{
+	table("motion.freeze", session.Draft, "kaiju.motion.freeze{revision=kaiju.motion.inspect().draftRevision,time=.5} converts a version 1 frame script into editable shapes at absolute seconds. Defaults to the playhead. Removes script and seed in one undo step, preserving authored tracks and bindings.", motionCall),
+	table("motion.timing", session.Read, "kaiju.motion.timing() returns the versioned draft's resolved moments, events, fps and track times by ID. Each track reports absolute start and finish, relative keys, duration per unit and total spread.", motionCall),
+	table("motion.bounds", session.Read, "kaiju.motion.bounds{id='title',time=.5} returns evaluated logical min/max and visible. Pass point={x,y} for the topmost hit instead. Time defaults to the private playhead.", motionCall),
 	table("motion.open", session.Draft, "kaiju.motion.open{path='Content/Intro.kmotion'} opens by path or id. Use name='Intro' for Motion/Intro.motion.json. Returns revision for saving, draftRevision for patches.", motionCall),
 	table("motion.save", session.Save, "kaiju.motion.save{path='Content/Intro.kmotion'} creates a Content asset from the draft, upgrading legacy source. To update, pass revision from opening that path. Use name='Intro' for standalone Motion/Intro.motion.json. Save last with permission. Read action.id, action.path and action.revision after commit.", motionCall),
 	table("motion.patch", session.Draft, "kaiju.motion.patch{revision=kaiju.motion.inspect().draftRevision,edits={{op='shape.update',id='title',values={x=100}}}} edits a version 1 draft atomically. shape/track/moment/event support add, update, remove, move. Use parent (group ID) and before (sibling ID) for placement, unset={'field'} to clear fields on update. Also document.update and parameter.set/remove.", motionCall),
@@ -27,7 +31,7 @@ var motionMethods = []method{
 	table("motion.export", session.Save, "kaiju.motion.export{name='Intro.mp4',width=1280,height=720,time=0,fps=30,frames=120} writes a new file under Motion/ after script success. Use .mp4 or .webm for FFmpeg, omit extension for numbered PNGs, or use .png without fps and frames for a still. Default time 0. Set async=true for a background job. Poll motion.status with action.jobId. Queue last with save permission.", motionCall),
 	table("motion.draw", session.Draft, `kaiju.motion.draw{width=640,height=360,background="#101826",shapes={{type="circle",x=320,y=180,radius=80,fill={radial={"#88ffff","#0055cc"}}}}} replaces a private canvas on script success. Capture target motion. In painter order use rect(width,height,radius), ellipse(rx,ry), circle(radius), line(x2,y2), arc(radius,start,sweep), path(commands,trim), text(text,size,font,align,bold,tracking,glyphs), image(key, width,height,uv) or group(children). Common x,y,rotation,pivot,scale,clip,opacity,order. Use fill, stroke, strokeWidth, roundCaps, roundJoins, shadow or glow, blend. Paint is hex or a linear/radial pair. Image keys are imported texture IDs or bundled textures. Name shapes with id. For Content use version=1, IDs on every shape and track, optional fps, moments={{id='land',time=1}}, events={{id='done',at='land'}}, parameters={ink={type='color',default='#f00'}} and fill={param='ink'}. Use instance(id,asset,overrides) to link another declarative Motion by Content ID. Optional duration, loop, pingPong, numeric parameters, tracks (see motion.animate), seed and script (bounded Lua returning extra shapes using time, parameters, width and height). Capture at time in seconds or use motion.play and motion.seek. See docs/engine/motion.md.`, motionCall),
 	table("motion.inspect", session.Read, "kaiju.motion.inspect() returns ready, the original drawing with tracks and parameters for resubmission with motion.draw, and current time, duration, playing, speed, loop and pingPong. Use draftRevision for versioned edits and revision to update an opened Content asset.", motionCall),
-	table("motion.animate", session.Draft, "kaiju.motion.animate{target='title',property='opacity',from=0,to=1,start=0,duration=.5,ease='outExpo'} appends a track to a shape or group by id. Use keyframes={{time=0,value=0,ease='outExpo'},{time=1,value=1}} instead of from/to/duration. Key times are relative to start in seconds. Use unit='glyph' or 'word' and stagger=.05 on text. For follow provide path commands and optional orient=true. Use '$name' to bind a numeric parameter. Version 1 requires a stable track id and supports startAt or endAt (moment ID), offset in seconds, and spread instead of stagger.", motionCall),
+	table("motion.animate", session.Draft, "kaiju.motion.animate{target='title',property='opacity',from=0,to=1,start=0,duration=.5,ease='outExpo'} appends a track to a shape or group by id. Use keyframes={{time=0,value=0,ease='outExpo'},{time=1,value=1}} instead of from/to/duration. Key times are relative to start in seconds. Use unit='glyph' or 'word' and stagger=.05 on text. For follow provide path commands and optional orient=true. Use '$name' to bind a numeric parameter. Version 1 requires a stable track id and supports startAt or endAt (moment ID), offset in seconds, and spread instead of stagger. Use reverse=true for last-to-first glyph or word reveals.", motionCall),
 	table("motion.set", session.Draft, "kaiju.motion.set{parameters={amplitude=40}} patches declared defaults (numbers, plus text and colors in version 1) and rebuilds the drawing at the current playhead.", motionCall),
 	table("motion.sample", session.Read, "kaiju.motion.sample{time=.5} returns objects keyed by id at absolute seconds or the current playhead. Set glyphs=true for transformed text bounds before clipping. Does not change playback.", motionCall),
 	table("motion.seek", session.Draft, "kaiju.motion.seek{time=.5} pauses at an absolute time in seconds, clamped to the composition duration.", motionCall),
@@ -38,14 +42,17 @@ var motionMethods = []method{
 }
 
 type motionPreview struct {
-	source  authoring.MotionSource
-	draft   *motiondoc.Draft
-	canvas  *motion.Canvas
-	media   *motionMedia
-	drawing Args
-	doc     *Document
-	player  motion.Player
-	anchor  time.Time
+	composition    *runtime.Composition
+	editorRevision string
+	before         *motiondoc.Draft
+	source         authoring.MotionSource
+	draft          *motiondoc.Draft
+	canvas         *motion.Canvas
+	media          *motionMedia
+	drawing        Args
+	doc            *Document
+	player         motion.Player
+	anchor         time.Time
 }
 
 // The session clock advances lazily. Reads and speculative edits operate on a
@@ -189,6 +196,15 @@ func motionCall(b *batch, name string, a Args) (any, error) {
 	}
 	p := current.at(time.Now())
 	switch name {
+	case "motion.timing":
+		if len(a) != 0 || p.draft == nil {
+			return nil, errors.New("motion.timing requires a version 1 draft and no arguments")
+		}
+		return p.timing()
+	case "motion.bounds":
+		return p.bounds(b.ctx, a)
+	case "motion.preview":
+		return p.publishMotion(b, a)
 	case "motion.validate":
 		return p.validate(b.ctx, a)
 	case "motion.save", "motion.export":
@@ -198,7 +214,7 @@ func motionCall(b *batch, name string, a Args) (any, error) {
 		p.describeDraft(out)
 		out["ready"], out["drawing"] = true, p.drawing
 		return out, nil
-	case "motion.patch", "motion.undo", "motion.redo":
+	case "motion.patch", "motion.undo", "motion.redo", "motion.freeze":
 		if err := p.edit(b.ctx, name, a); err != nil {
 			return nil, err
 		}
@@ -310,6 +326,9 @@ func (w *workspace) captureMotion(ctx context.Context, a Args) (mcp.Result, erro
 	}
 	p := w.motionPreview.at(time.Now())
 	p.refreshMedia()
+	if a["against"] != nil {
+		return p.compare(ctx, a)
+	}
 	if _, sheet := a["times"]; sheet {
 		var samples struct {
 			Target                 string

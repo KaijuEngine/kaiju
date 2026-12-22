@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+<link rel="stylesheet" href="kaiju:theme" />
+<link rel="stylesheet" href="editor/ui/base.css" />
+<style>
+:root { --timing:208px; --motion-side:278px; }
+@media (max-width:1060px) { :root { --motion-side:244px; } .wideMotion {display:none;} }
+@media (max-height:660px) { :root { --timing:174px; } }
+.moBar, .moRow { display:flex; gap:5px; align-items:center; padding:0 7px; height:28px; width:100%; }
+.moBar { height:var(--bar); background-color:var(--header); position:absolute; left:0; border-bottom:1px solid var(--line); }
+.moGrow { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.moQuiet { color:var(--subtle); }
+button { white-space:nowrap; padding:0 6px; }
+#moTools { top:var(--ed-menu-bar-height); }
+#moDesign { top:calc(var(--ed-menu-bar-height) + var(--bar)); width:calc(100% - var(--motion-side)); background-color:var(--panel); }
+#canvasPane { position:absolute; left:0; top:calc(var(--ed-menu-bar-height) + var(--bar) + var(--bar)); width:calc(100% - var(--motion-side)); height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--bar) - var(--bar) - var(--timing) - var(--ed-status-bar-height) - 22px); background-color:var(--base); }
+#motionSide { position:absolute; right:0; top:calc(var(--ed-menu-bar-height) + var(--bar)); width:var(--motion-side); height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--bar) - var(--timing) - var(--ed-status-bar-height) - 22px); background-color:var(--panel); border-left:1px solid var(--line); }
+#moTabs { background-color:var(--header); height:32px; }
+#moProperties, #moObjects, #moParameters {position:absolute; width:100%; height:calc(100% - 32px); top:32px; left:0; overflow-y:auto; padding-bottom:8px; }
+.moRow span {color:var(--subtle);white-space:nowrap;overflow:hidden;}
+.moKey {width:76px;}
+.moRow button {height:22px; padding:0 4px;}
+.moRow:hover {background-color:var(--hover);}
+.moMini {width:24px;}
+.moOff {display:none;}
+#moFreeze {width:100%;margin:3px 0;}
+.moChoice {flex:1;min-width:0;}
+.moRow .moKey {color:var(--subtle);}
+#motionPath {width:188px;}
+#moKind {width:102px;}
+#moTransport {bottom:calc(var(--ed-status-bar-height) + var(--timing) + 22px); border-top:1px solid var(--line);}
+#motionSeconds {width:76px;}
+#motionFrame {width:56px;}
+#motionPlay {width:56px;}
+#timingPane {position:absolute;left:0;bottom:calc(var(--ed-status-bar-height) + 22px); width:100%;height:var(--timing); background-color:var(--panel);}
+#motionStatus {position:absolute;bottom:var(--ed-status-bar-height);left:0;width:100%;height:22px;padding:2px 8px;background-color:var(--panel);color:var(--subtle);white-space:nowrap;overflow:hidden;}
+#motionProposal {top:var(--ed-menu-bar-height); z-index:8; background-color:var(--selected);}
+#moSource {position:absolute;left:0;top:calc(var(--ed-menu-bar-height) + var(--bar));width:100%;height:calc(100% - var(--ed-menu-bar-height) - var(--bar) - var(--ed-status-bar-height) - 22px);background-color:var(--panel);z-index:7;}
+#moCode {width:100%;height:calc(100% - 28px);font-family:'JetBrainsMono-Regular';}
+<kaiju-include src="motion_canvas.css"/>
+<kaiju-include src="motion_timing.css"/>
+</style>
+</head>
+<body id="motionBody">
+<div id="moTools" class="moBar">
+ <button onclick="newMotion">New</button><button onclick="openMotion">Open</button>
+ <button id="saveMotion" class="primary" onclick="saveMotion">Save</button><button onclick="copyMotion" class="hint" title="Choose a new Content path first">Save as</button>
+ <input id="motionPath" type="text" placeholder="Content/Motion.kmotion"/>
+ <span id="motionDirty" class="moGrow">Untitled</span>
+ <button onclick="undoMotion">Undo</button><button onclick="redoMotion">Redo</button>
+ <button id="moEdit" onclick="motionSource">Source</button>
+</div>
+<div class="moBar" id="moDesign">
+ <select id="moKind"><option value="text">Text</option><option value="rect">Rect</option><option value="circle">Circle</option><option value="ellipse">Ellipse</option><option value="line">Line</option><option value="arc">Arc</option><option value="path">Path</option><option value="image">Image</option><option value="instance">Instance</option><option value="group">Group</option></select>
+ <button id="addMotion" class="primary" onclick="addMotion">+ Add</button>
+ <span class="moGrow"></span>
+ <button id="modedesign" data-mode="design" onclick="motionMode">Design</button><button id="modeenter" data-mode="enter" onclick="motionMode">Enter</button><button id="modemotion" data-mode="motion" onclick="motionMode">Motion</button><button id="modeexit" data-mode="exit" onclick="motionMode">Exit</button>
+ <span class="moGrow"></span>
+ <button id="motionSnap" onclick="motionSnap">Snap</button>
+ <button class="wideMotion" id="zoomOut" onclick="motionZoom">−</button><button onclick="motionFit">Fit</button><button class="wideMotion" id="zoomIn" onclick="motionZoom">+</button>
+</div>
+<div id="canvasPane"><kaiju-include src="motion_canvas.go.html"/></div>
+<div id="motionSide">
+ <div class="moRow" id="moTabs">
+ <button id="properties" class="moGrow" onclick="motionTab">Details</button>
+ <button id="objects" class="moGrow" onclick="motionTab">Objects</button>
+ <button id="parameters" class="moGrow" onclick="motionTab">Inputs</button>
+ </div>
+ <div id="moProperties">
+  <div class="edPanelTitle"><span id="moTitle" class="moGrow">Composition</span><button data-action="root" onclick="moAction">Canvas</button></div>
+  <button id="moFreeze" class="hint" title="Replace the frame script with editable shapes from the playhead. Undo restores the script." onclick="moFreeze">Convert script frame to shapes</button>
+  <div class="moRow" id="moSelection">
+   <button class="moGrow" data-action="duplicate" onclick="moAction">Duplicate</button>
+   <button class="moGrow" data-action="group" onclick="moAction">Group</button>
+   <button class="moGrow" data-action="delete" onclick="moAction">Delete</button>
+  </div>
+  {{range $i := count 32}}
+  <div class="moRow" id="propRow{{$i}}">
+   <span class="moKey" id="propKey{{$i}}">Property</span>
+   <input id="propValue{{$i}}" class="moGrow" data-index="{{$i}}" type="text" onsubmit="motionField"/>
+   <select id="choice{{$i}}" class="moChoice" data-index="{{$i}}" onchange="moChoice"></select>
+   <button id="color{{$i}}" class="moMini" data-index="{{$i}}" onclick="moColor"> </button>
+   <button id="expose{{$i}}" class="moMini hint" title="Expose as input or unlink" data-index="{{$i}}" onclick="moExpose">$</button>
+  </div>
+  {{end}}
+  <div class="moRow"><span class="moGrow">Enter to apply  ·  $name to link</span></div>
+ </div>
+ <div id="moObjects">
+  <div class="moRow"><input class="moGrow" id="objectSearch" type="text" placeholder="Filter by name or type" onsubmit="moSearch"/><button onclick="moSearch">Find</button></div>
+  <div class="moRow">
+  <button class="moGrow" data-action="back" onclick="moAction">Back</button><button class="moGrow" data-action="front" onclick="moAction">Front</button><button class="moGrow" data-action="group" onclick="moAction">Group</button><button class="moGrow" data-action="into" onclick="moAction">Into</button><button class="moGrow" data-action="out" onclick="moAction">Out</button>
+  </div>
+  {{range $i := count 12}}
+  <div class="moRow" id="objectRow{{$i}}">
+   <button class="moGrow" id="objectName{{$i}}" data-index="{{$i}}" data-action="select" onclick="moObject">Object</button>
+   <button id="lock{{$i}}" class="moMini hint" title="Lock editing" data-index="{{$i}}" data-action="lock" onclick="moObject">L</button>
+   <button id="hide{{$i}}" class="moMini hint" title="Hide in preview" data-index="{{$i}}" data-action="hide" onclick="moObject">H</button>
+   <button id="solo{{$i}}" class="moMini hint" title="Solo in preview" data-index="{{$i}}" data-action="solo" onclick="moObject">S</button>
+  </div>
+  {{end}}
+  <div class="moRow"><button data-action="prev" onclick="moAction">Previous</button><span class="moGrow" id="moPage">1</span><button data-action="next" onclick="moAction">Next</button></div>
+ </div>
+ <div id="moParameters">
+ <div class="edPanelTitle">Exposed inputs</div>
+ <div class="moRow"><input class="moGrow" type="text" placeholder="Name" id="paramName"/><select class="moGrow" id="paramType"><option>number</option><option>text</option><option>color</option></select><button onclick="moNewInput">Add</button></div>
+ {{range $i := count 32}}
+ <div class="moRow" id="inputRow{{$i}}">
+ <span class="moKey" id="inputKey{{$i}}">Name</span>
+ <input class="moGrow" id="inputValue{{$i}}" type="text" data-index="{{$i}}" onsubmit="moParameter"/>
+ <button data-index="{{$i}}" data-action="remove" onclick="moParameter">×</button>
+ </div>
+ {{end}}
+ </div>
+</div>
+<div id="moTransport" class="moBar">
+ <button id="goStart" onclick="motionStep">|‹</button><button id="previousFrame" onclick="motionStep">‹</button>
+ <button id="motionPlay" class="primary hint" onclick="motionPlay" title="Shift + Space">Play</button>
+ <button id="nextFrame" onclick="motionStep">›</button><button id="goEnd" onclick="motionStep">›|</button>
+ <button id="motionLoop" onclick="motionLoop">Loop</button>
+ <input type="text" id="motionSeconds" onsubmit="motionJump"/><span class="moQuiet">s</span>
+ <input type="text" id="motionFrame" onsubmit="motionJump"/><span class="moQuiet">f</span>
+ <span class="moGrow" id="moSummary">Motion</span>
+ <button id="moScope" onclick="moAction" data-action="root">Root</button>
+</div>
+<div id="timingPane"><kaiju-include src="motion_timing.go.html"/></div>
+<div id="motionStatus" class="hint" title="Motion FX">Ready</div>
+<div class="moBar" id="motionProposal">
+ <span class="moGrow" id="moDiff">Motion FX   /   Review proposal</span>
+ <button id="beforeMotion" data-review="before" onclick="motionReview">Before</button><button id="afterMotion" data-review="after" onclick="motionReview">After</button>
+ <button id="discardMotion" data-review="discard" onclick="motionReview">Discard</button><button id="acceptMotion" class="primary" data-review="accept" onclick="motionReview">Accept</button>
+</div>
+<div id="moSource">
+ <div class="moRow"><span class="moGrow">Composition source   /   JSON</span><button id="moCancel" onclick="motionSource">Cancel</button><button id="moApply" class="primary" onclick="motionSource">Apply</button></div>
+ <textarea id="moCode"></textarea>
+</div>
+</body>
+</html>

@@ -146,7 +146,9 @@ to make each start relative to the previous end, and
 `motion.Stagger(shapes, delay, tracks...)` to offset a collection.
 `FadeIn`, `MoveFrom` and `ScaleFrom` take their end values from the shape
 when called. `Count` animates integer text. Use `Words(delay)` or
-`Letters(delay)` to stagger transforms after layout.
+`Letters(delay)` to stagger transforms after layout. On a glyph or word
+track, set `Reverse: true` in Go or `reverse=true` in Lua to start with the
+last unit. This retains the track duration, spread and end anchor.
 
 Each track takes `Property`, optional `Start` and `Ease`, and either
 `From`, `To`, `Duration` or a list of `Keyframes`. The keys start at zero

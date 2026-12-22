@@ -21,6 +21,7 @@ type Track struct {
 	Stagger         float64
 	Path            *Path // follow: in the animated shape's parent coordinates
 	Orient          bool  // follow: rotate the local X axis along the tangent
+	Reverse         bool  // glyph or word: start with the last unit
 }
 
 // Keyframe.Time is relative to Track.Start. Ease overrides the track's
@@ -62,10 +63,10 @@ type trackKey struct {
 }
 
 type compiledTrack struct {
-	start, stagger float64
-	keys           []trackKey
-	path           *Path
-	orient         bool
+	start, stagger  float64
+	keys            []trackKey
+	path            *Path
+	orient, reverse bool
 }
 
 // Tracks writing the same channel hold their last pose until the next
@@ -154,11 +155,14 @@ func (t Track) Validate() error {
 }
 
 func (t Track) compile() (compiledTrack, error) {
-	c := compiledTrack{start: t.Start, stagger: t.Stagger, path: t.Path, orient: t.Orient}
+	c := compiledTrack{start: t.Start, stagger: t.Stagger, path: t.Path, orient: t.Orient, reverse: t.Reverse}
 	if !(t.Start >= 0 && t.Stagger >= 0) || matrix.IsInf(t.Start+t.Stagger, 0) {
 		return c, fmt.Errorf("start and stagger must be non-negative and finite")
 	}
 	if t.Unit == "" {
+		if t.Reverse {
+			return c, fmt.Errorf("reverse requires glyph or word unit")
+		}
 		if t.Stagger != 0 {
 			return c, fmt.Errorf("stagger requires glyph or word unit")
 		}
@@ -227,13 +231,20 @@ func (c compiledTrack) sample(t float64) matrix.Vec4 {
 	return matrix.Vec4Lerp(a.value, b.value, matrix.Float(u))
 }
 
-// Select by actual start time, since successive tracks may have different
-// stagger intervals and thus start in a different order for each glyph.
-func (ch trackChannel) at(t float64, index int) (compiledTrack, matrix.Vec4) {
+func (c *compiledTrack) unitStart(index, last int) float64 {
+	if c.reverse {
+		index = max(0, last-index)
+	}
+	return c.start + float64(index)*c.stagger
+}
+
+// Select by actual start time. Successive tracks on the same property may
+// have different stagger intervals and run in opposite directions.
+func (ch trackChannel) at(t float64, index, last int) (compiledTrack, matrix.Vec4) {
 	chosen := ch.clips[0]
-	begin := chosen.start + float64(index)*chosen.stagger
+	begin := chosen.unitStart(index, last)
 	for _, next := range ch.clips[1:] {
-		when := next.start + float64(index)*next.stagger
+		when := next.unitStart(index, last)
 		if when <= t && (begin > t || when >= begin) || when > t && when < begin {
 			chosen, begin = next, when
 		}

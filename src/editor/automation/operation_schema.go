@@ -41,6 +41,24 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "motion.current":
+		d.Example = "return kaiju.motion.current()"
+		d.ResultFields = []luaField{id, field("path", "string"), revision, field("draftRevision", "string"), field("editorRevision", "string"),
+			field("drawing", "KaijuMotionCanvas"), field("time", "number"), field("playing", "boolean"), field("loop", "boolean"),
+			field("dirty", "boolean"), field("selection", "string[]"), field("track", "string"), field("mode", "string"), field("scope", "string"), field("snap", "boolean"),
+			field("panel", "string"), field("allTracks", "boolean"), field("pan", "number[]"), field("scale", "number"),
+			field("locked", "string[]"), field("hidden", "string[]"), field("solo", "string"), field("proposal", "boolean"), field("after", "boolean"),
+			opt("proposedDrawing", "KaijuMotionCanvas")}
+	case "motion.workspace":
+		d.Example = "local m=kaiju.motion; return m.workspace{editorRevision=m.current().editorRevision,fit=true}"
+	case "motion.preview":
+		d.Example = "return kaiju.motion.preview{time=.5,playing=false}"
+	case "motion.bounds":
+		d.Example = "return kaiju.motion.bounds{point={120,60},time=.5}"
+		d.ResultFields = []luaField{id, field("time", "number"), field("min", "number[]"), field("max", "number[]"), field("visible", "boolean")}
+	case "motion.timing":
+		d.Example = "return kaiju.motion.timing()"
+		d.ResultFields = []luaField{field("duration", "number"), field("fps", "number"), field("tracks", "table<string, table>"), field("moments", "table<string, number>"), field("events", "table<string, number>")}
 	case "motion.list":
 		d.Example = "return kaiju.motion.list()"
 		d.ResultFields = []luaField{field("items", "table[]"), field("total", "integer")}
@@ -65,14 +83,16 @@ func describeOperation(op session.Operation) session.Schema {
 	case "motion.draw":
 		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
 		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number"), opt("draftRevision", "string")}
-	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample", "motion.patch", "motion.undo", "motion.redo":
+	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample", "motion.patch", "motion.undo", "motion.redo", "motion.freeze":
 		d.ResultFields = []luaField{field("time", "number"), field("duration", "number"), field("playing", "boolean"), field("speed", "number"), field("loop", "boolean"), field("pingPong", "boolean")}
 		if op.Name != "motion.sample" {
-			d.ResultFields = append(d.ResultFields, opt("id", "string"), opt("path", "string"), opt("revision", "string"), opt("draftRevision", "string"))
+			d.ResultFields = append(d.ResultFields, opt("id", "string"), opt("path", "string"), opt("revision", "string"), opt("draftRevision", "string"), opt("editorRevision", "string"))
 		}
 		switch op.Name {
 		case "motion.patch":
 			d.Example = `local m=kaiju.motion; return m.patch{revision=m.inspect().draftRevision,edits={{op="shape.update",id="dot",values={x=200}}}}`
+		case "motion.freeze":
+			d.Example = "local m=kaiju.motion; return m.freeze{revision=m.inspect().draftRevision,time=.5}"
 		case "motion.undo", "motion.redo":
 			d.Example = "return kaiju." + op.Name + "{revision=kaiju.motion.inspect().draftRevision}"
 		case "motion.inspect":

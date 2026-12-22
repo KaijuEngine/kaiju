@@ -97,7 +97,16 @@ func (c *Canvas) Preview(ctx context.Context, w, h int) (*image.RGBA, error) {
 	return raster(ctx, w, h, c.tris)
 }
 
+// SetHiddenIDs replaces the preview visibility filter. Hiding a group hides
+// its entire subtree independently of animated opacity. Pass nil to reset.
+func (c *Canvas) SetHiddenIDs(hidden map[string]bool) {
+	for s := range c.root.descendants {
+		s.hidden = hidden[s.id]
+	}
+}
+
 type Shape struct {
+	hidden                bool
 	id                    string
 	tracks                []trackChannel
 	trackErr              error

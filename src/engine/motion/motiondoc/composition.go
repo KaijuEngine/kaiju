@@ -260,13 +260,10 @@ func (c *Composition) moment(o *object, key string) float64 {
 
 // A spread spans the first to last unit's start. Its end anchor includes
 // the final unit's duration. A single unit has no stagger.
-func (c *Composition) anchor(t *object, text string) {
-	if !t.has("startAt") && !t.has("endAt") && !t.has("spread") {
-		return
-	}
+func textGaps(text string, unit any) float64 {
 	// Same unit convention as motion.Shape.lastUnit.
 	units := 0
-	switch t.fields["unit"] {
+	switch unit {
 	case "glyph":
 		for _, r := range text {
 			if r != ' ' && r != '\t' && r != '\r' && r != '\n' {
@@ -278,7 +275,14 @@ func (c *Composition) anchor(t *object, text string) {
 			units++
 		}
 	}
-	gaps := float64(max(0, units-1))
+	return float64(max(0, units-1))
+}
+
+func (c *Composition) anchor(t *object, text string) {
+	if !t.has("startAt") && !t.has("endAt") && !t.has("spread") {
+		return
+	}
+	gaps := textGaps(text, t.fields["unit"])
 	if t.has("spread") {
 		if !t.has("unit") || t.has("stagger") {
 			t.fail("spread requires a text unit and cannot be combined with stagger")
