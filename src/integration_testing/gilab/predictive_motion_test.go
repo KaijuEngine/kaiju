@@ -72,6 +72,10 @@ func enableQualityMode(t *testing.T, s *solution, c *surfaceCache, mode string) 
 		c.enableDirect(s)
 	case "pipeline":
 		c.enablePipeline(s)
+	case "hold":
+		c.enableHold(s)
+	case "events":
+		c.enableEvents(s)
 	default:
 		t.Fatalf("unknown quality mode %q", mode)
 	}
@@ -137,8 +141,8 @@ func runMotion(t *testing.T, reverse bool) {
 		t.Logf("%s: %d visible probes, %d paths each at %d poses", scenes[scene], len(refs[0]), motionPaths, len(refs))
 		hits := motionHits(w)
 		for _, mode := range []string{
-			"spatial", "predictive", "selective", "direct", "pipeline",
-			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded",
+			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events",
+			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded",
 		} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -148,6 +152,7 @@ func runMotion(t *testing.T, reverse bool) {
 				var total, first, worst, last scalar
 				var elapsed, prepared time.Duration
 				var fresh, reused, fallbacks, direct int
+				var held, sent, woken int
 				for i := range frames {
 					pose := start + i*stride
 					begin := time.Now()
@@ -157,6 +162,13 @@ func runMotion(t *testing.T, reverse bool) {
 					elapsed += c.elapsed
 					fresh += c.traced
 					direct += c.directEvaluations()
+					if c.hold != nil {
+						held += c.hold.held
+					}
+					if c.events != nil {
+						sent += c.events.sent
+						woken += c.events.woken
+					}
 					if c.predictive != nil {
 						reused += c.predictive.predicted
 						fallbacks += c.predictive.fallbacks
@@ -175,6 +187,9 @@ func runMotion(t *testing.T, reverse bool) {
 				t.Logf("%s / %s / %s (%d updates) MAE mean %.7f peak %.7f first %.7f last %.7f mean cache %.3f ms, with prepare %.3f ms, hemisphere totals %d fresh %d reused %d fallbacks %d direct",
 					scenes[scene], mode, name, frames, total/scalar(frames), worst, first, last,
 					elapsed.Seconds()*ms, prepared.Seconds()*ms, fresh, reused, fallbacks, direct)
+				if c.hold != nil {
+					t.Logf("EVENT,%s,%s,%s,%d,%d,%d,%d", scenes[scene], mode, name, frames, held, sent, woken)
+				}
 			}
 			for range 96 {
 				advanceMotion(s, c, o, firstPose)
@@ -227,7 +242,7 @@ func TestDirectMotionQuality(t *testing.T) {
 			refs[i] = sum.Scale(1.0 / (side * side))
 		})
 		t.Logf("%s: %d visible centers, %d area samples each at %d sweep poses", scenes[scene], len(ids), side*side, motionSteps)
-		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline"} {
+		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events"} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
 			enableQualityMode(t, s, c, mode)
@@ -245,7 +260,10 @@ func TestDirectMotionQuality(t *testing.T) {
 				var mae scalar
 				for j, id := range ids {
 					k := c.lookup[id]
-					if k == 0 || k > c.gathered || c.batchSize(k-1) == 0 {
+					// A sleeping receiver can still have a fresh direct estimate
+					// from the shared field, independent of its indirect batch.
+					shared := c.events != nil && c.direct.active
+					if k == 0 || k > c.gathered || (!shared && c.batchSize(k-1) == 0) {
 						t.Fatalf("%s / %s: missing direct estimate for tile %d at sweep step %d", scenes[scene], mode, id, step)
 					}
 					delta := c.slots[k-1].fresh[0].Subtract(refs[step*len(ids)+j])

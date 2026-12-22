@@ -17,6 +17,7 @@ Choose **6 Predictive** and **Sweep** to relight stored paths as the lamp moves.
 Choose **7 Selective** to let each tile decide when to trace fresh directions.
 Choose **8 Direct** to skip lamp samples that cannot supply light.
 Choose **9 Pipeline** and **CPU profile** in Measure to compare time across six stages.
+Choose **Hold** to test steady lighting or **11 Events → Sweep → Rate** to see notifications.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -116,6 +117,8 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -predictive | Set-Co
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -selective | Set-Content -Encoding ascii gi-selective.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -direct | Set-Content -Encoding ascii gi-direct.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -pipeline | Set-Content -Encoding ascii gi-pipeline.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -hold | Set-Content -Encoding ascii gi-hold.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -events | Set-Content -Encoding ascii gi-events.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -1077,6 +1080,297 @@ raw mode and a pinned selection. It compares actual layers, slot order,
 link windows, history weights and sample records. Use
 `go test -race -count=1 -run '^TestPipeline' ./integration_testing/gilab`
 to check the concurrent path.
+
+## Experiment 10 · Incremental energy propagation (retired)
+
+We reverted Delta after testing it against Experiment 9. It checked
+the most recent batch of paths on each mature receiver. A change over
+0.0005 in any RGB channel at bounces 2–5 replaced the old batch's
+contribution to history. Smaller changes accumulated against the last
+accepted estimate. Receivers also traced periodically to rediscover paths.
+Lamp motion still ran the full Pipeline solver.
+
+A receiver needed 24 fresh batches. Visible receivers needed first-bounce
+weight of at least `max(96, 48 × previous batch size)`. A receiver normally
+updated every frame could skip once. Other receivers sampled again at
+their first scheduled opportunity eight or more frames after a fresh batch.
+
+| Four-ray test on Ryzen 9 5950X | 9 Pipeline | 10 Delta |
+| --- | ---: | ---: |
+| Mean replay cache ms, ten runs | .593 | .595 |
+| Mean scaling cache ms | .804 | .761 |
+| Mean settled cache ms | .340 | .266 |
+| Fresh rays per settled update | 2,214 | 907 |
+| Settled mean absolute RGB error | .001574 | .001580 |
+| Independent static error at 96 | .0017775 | .0017937 |
+| Static flicker | .0000936 | .0000685 |
+| Lamp-on updates to 99% | 7 | 10 |
+| Peak solver bytes | 4,855,296 | 5,314,304 |
+
+Across seven fixed scenes, after 256 warmup updates, Delta saved 21.9%
+of CPU cache time and 59% of fresh rays over 56 paired intervals. The
+moving-light results were inconsistent. The two-room forward sweep error
+fell from .003668 to .003248, but the reverse sweep rose from .003686
+to .003756. The forward jump's peak error rose from .008618 to .010323.
+
+Disabling corrections while keeping the same eligibility rules produced
+static error of .0017940 and flicker of .0000675. That near tie was the
+reason to retire the extra 448.25 KiB of correction state. The useful
+finding was that mature surfaces can safely wait between samples in many
+steady scenes. The next test should isolate that saving with a lightweight
+control and let changed donors notify receivers during motion.
+
+## Experiment 11 · Event-driven light transport
+
+Imagine a wall that gets some of its light from a table. When the table
+gets brighter or darker, it asks the wall to update. Several tables can
+ask the same wall to update, but that wall only does the work once.
+If nothing calls, the wall still checks periodically.
+
+### Inspect the live solver
+
+Select **11 Events**, let the room warm up, then choose **Sweep** and
+**Rate**. Green tiles received a notification or had their own direct
+light change significantly. Blue tiles kept their indirect light. Amber
+tiles ran a regular batch and dim tiles used the older spatial schedule.
+Pause and step to follow movement. Turn Rate off to inspect the lighting.
+The live counters cover the whole cache, including off-screen donors.
+
+Use **2.5 Measure** to run **9 Pipeline**, **Hold** and **11 Events** on
+the same fixture. Click **CPU profile** to see the stage costs. The
+standard Replay lamp jump deliberately takes the full relighting path.
+To see notifications themselves, use Sweep in the live lab.
+
+### How the two new modes work
+
+**Hold** keeps the maturity, confidence and refresh rules from the
+Experiment 10 note. It stores a frame stamp, previous batch size and
+skip flag per slot, plus a counter per 64 slots. It never reads donor
+energies to decide whether to skip a scheduled batch. It also omits
+Delta's per-link residency test. Missing donors can be rediscovered
+on the next fresh batch. Camera discovery, a new lighting interval
+and power changes invalidate the hold schedule. Pinned and raw views
+still sample normally. During motion Hold runs the Pipeline solver.
+
+**Events** uses Hold while stationary. When a lamp moves gradually,
+the cache builds reverse links from each receiver's four most recent
+geometry hits. Each donor now knows a sample of its dependents. The
+graph uses physical slots until a camera remap or swap removal invalidates
+it. It rebuilds after 32 moving updates. Newly allocated receivers keep
+sampling normally until they join a graph.
+
+1. Compute direct lighting for every resident tile as in Experiment 9.
+   Compare RGB with the tile's direct history. Any channel that differs
+   by more than 0.003 plus 15% of the larger value wakes the tile and
+   notifies subscribers.
+2. Compare the sum of outgoing indirect layers 1–4 to its last reported
+   value. The threshold is 0.002 plus 18% of the larger value per channel.
+   This catches both increases and decreases. The final bounce has no
+   downstream consumer.
+3. Each worker sets bits for its block. After the direct pass, follow
+   reverse links from changed sources and combine notifications in a
+   bitset. A receiver runs at most once. It evaluates its normal transport
+   batch, with the same brightness bounds as Pipeline. An event carries
+   a request to resample. It does not inject the donor's RGB directly.
+4. Quiet receivers with at least eight prior batches may skip one
+   indirect update, with alternating phases distributed across tiles.
+   They still publish current direct lighting. A change in indirect
+   energy can reach the next group of receivers on the following update.
+   A jump over half a world unit, a light normal change over 0.25 in
+   vector length, raw mode and the settling window use regular updates.
+
+The CSV adds `hold`, `events`, `held`, `event_sources` and
+`event_woken`. The policy flags are exclusive. Held tiles are included
+in `reused_tiles`. Woken tiles include direct changes and subscribers,
+counted once per update. Subscription building is charged to Residency,
+detection and dispatch to Direct light.
+
+At 8,192 slots, Hold adds 24,704 bytes over Pipeline. Events adds a
+further 247,808 bytes for link heads, edges, three-channel baselines
+and bitsets. All three modes share the same SIMD traversal.
+
+### Matched measurements
+
+All modes ran again on the Windows Ryzen 9 5950X. We retained the
+Experiment 10 benchmark executable and CLI outside the checkout and
+used them for the Delta rows. The other five modes ran from the new
+build. The 18 standard exports include SSE2, scalar and SSE2 without
+brightness bounds for each solver, with 5,400 updates per export.
+The replay repeats rotate solver order. Timings below are mean cache
+ms at a four-ray ceiling. The standard studies retain ray diagnostics.
+The motion and settled tests disable them. These CPU numbers exclude
+display preparation, rendering and presentation.
+
+| Test | 7 Selective | 8 Direct | 9 Pipeline | 10 Delta | Hold | 11 Events |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence | .582 | .567 | .453 | .444 | .438 | .446 |
+| Replay | .742 | .726 | .582 | .585 | .588 | .588 |
+| Replay, ten runs | .741 | .732 | .598 | .598 | .596 | .594 |
+| Move lamp, ten runs | .758 | .751 | .599 | .596 | .595 | .594 |
+| Light switch | .308 | .308 | .245 | .219 | .212 | .213 |
+| Scaling | .956 | .939 | .790 | .789 | .774 | .762 |
+| Two rooms jump | .707 | .691 | .529 | .528 | .519 | .523 |
+| Two rooms sweep | .877 | .852 | .630 | .633 | .627 | .558 |
+| Two rooms stopped | .637 | .627 | .482 | .488 | .471 | .471 |
+| Flashlight jump | .688 | .635 | .473 | .458 | .482 | .453 |
+| Flashlight sweep | .888 | .785 | .551 | .557 | .546 | .533 |
+| Flashlight stopped | .728 | .665 | .501 | .498 | .491 | .477 |
+
+| Four-ray metric | 7 | 8 | 9 | 10 | Hold | 11 Events |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence error at 96 | .0045688 | .0045688 | .0045688 | .0045695 | .0045692 | .0045692 |
+| Replay error | .0081416 | .0081416 | .0081416 | .0081446 | .0081440 | .0081440 |
+| Switch error | .0030124 | .0030124 | .0030124 | .0029602 | .0029592 | .0029592 |
+| Off to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 |
+| On to 50%, 90%, 99% | 1, 4, 7 | 1, 4, 7 | 1, 4, 7 | 1, 5, 10 | 1, 5, 10 | 1, 5, 10 |
+| Scaling error | .0044109 | .0044109 | .0044109 | .0044148 | .0044148 | .0044148 |
+| Peak solver bytes | 4,812,288 | 4,853,248 | 4,855,296 | 5,314,304 | 4,880,000 | 5,127,808 |
+
+The standard studies contain stationary light, power transitions and
+one large lamp jump. They exercise no gradual-motion notifications.
+Hold and Events therefore have the same lighting and sample counts
+throughout those studies. Timing differences there do not demonstrate
+an advantage from event dispatch. The warmup changes resident histories
+and cached sampling positions. After the light returns, the two new
+modes take three more updates than Pipeline to reach 99%.
+
+### Extended stationary test
+
+After 256 warmup updates, the seven fixtures each ran eight rotating
+rounds of 64 updates. Every eighth update was compared with independent
+4,096-path probes. The archived Delta executable ran its original paired
+test separately. All scene geometry, cameras and lights were fixed.
+
+| Mean per update | 7 | 8 | 9 | 10 | Hold | 11 Events |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| CPU cache ms | .455 | .451 | .347 | .273 | .249 | .251 |
+| Fresh rays | 2,214 | 2,214 | 2,214 | 907 | 906 | 906 |
+| Indirect RGB error | .0015742 | .0015742 | .0015742 | .0015800 | .0015821 | .0015821 |
+| Separate static holdout error at 96 | .0017775 | .0017775 | .0017775 | .0017937 | .0017940 | .0017940 |
+| Static high-contrast error | .0029111 | .0029111 | .0029111 | .0029325 | .0029337 | .0029337 |
+| Static flicker | .0000936 | .0000936 | .0000936 | .0000685 | .0000675 | .0000675 |
+
+Hold used 28.3% less settled cache time than Pipeline and 9.0% less
+than Delta, with 0.5% more settled error than Pipeline. Hold and Events
+had identical settled lighting and ray counts. The static improvement
+comes from scheduling alone.
+
+### Moving lamps
+
+The motion test warms each pose before sweeping. It compares 33 poses
+with 4,096 paths per probe. Five repetitions measure timing, while a
+reverse sweep changes direction, probe positions and reference seeds.
+Both directions informed the policy trials, so the reverse result is a
+sensitivity check. The error columns below use mean absolute indirect RGB.
+
+| Four-ray sweep | 7 | 8 | 9 | 10 | Hold | 11 Events |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two rooms error | .003668 | .003668 | .003668 | .003248 | .003238 | .003512 |
+| Reverse error | .003686 | .003686 | .003686 | .003756 | .003730 | .004098 |
+| Fresh rays | 49,800 | 49,800 | 49,800 | 49,804 | 49,804 | 34,376 |
+| Direct evaluations | 467,585 | 207,103 | 207,103 | 206,984 | 206,992 | 194,965 |
+| Flashlight error | .005221 | .005221 | .005221 | .005228 | .005201 | .005574 |
+| Reverse error | .004722 | .004722 | .004722 | .004799 | .004799 | .005155 |
+| Fresh rays | 53,000 | 53,000 | 53,000 | 53,000 | 53,000 | 43,940 |
+| Direct evaluations | 473,438 | 14,510 | 14,510 | 14,472 | 14,470 | 14,278 |
+
+In the two-room sweep, Events recorded 12,147 source changes, 38,261
+woken tiles and 34,312 holds across 32 updates. For Flashlight those
+counts were 32,575, 66,706 and 20,609. The prepass still computed the
+same direct field. At 1,024 reference samples per patch center, direct
+error matched Pipeline at .0043708 and .0007033 respectively.
+
+Against Hold the forward sweeps traded 8.5% and 7.2% higher indirect
+error for 30.9% and 17.1% fewer fresh rays. Reverse errors were also
+higher. The flashlight peak rose from .008580 to .010112. After the
+lamp stopped, two-room mean error rose from .003364 to .003827 and
+flashlight error rose from .003456 to .003688.
+
+### Paired sweep cost
+
+Twelve pairs alternated the order of Pipeline and Events on a repeated
+64-update out-and-back sweep. Times below are CPU cache milliseconds.
+Limiting Go parallelism still uses the same desktop memory system.
+
+| Go parallelism | Two rooms 9 | Two rooms 11 | Flashlight 9 | Flashlight 11 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 2.093 | 1.930 | 1.442 | 1.430 |
+| 4 | .729 | .676 | .555 | .558 |
+| Default | .616 | .571 | .530 | .525 |
+
+With default parallelism Events won all 12 two-room sweeps and six of
+the 12 flashlight sweeps. Flashlight's direct pass rose from .097 to
+.133 ms, absorbing most of the savings in Gather, History and Resolve.
+The same paired tests also ran with Hold in place of Events.
+
+The first policy tried a sensitive detector that woke 90,491 flashlight
+tiles across 32 updates. Paired time rose from .559 to .587 ms. A
+more aggressive policy allowing two skipped updates cut that to .475 ms
+against .553 ms, but forward flashlight error reached .006539. The
+current policy limits consecutive skips to one during motion.
+
+### Do notifications improve the result?
+
+A separate diagnostic build changed only `eventLinks` from four to
+zero via a temporary Go overlay. It kept direct changes, periodic checks
+and the same motion inputs. Only compare accuracy and sample counts from
+this extra run because it overlapped verification work.
+
+| Indirect error | No reverse links | 11 Events | Hold |
+| --- | ---: | ---: | ---: |
+| Two rooms | .0035923 | .0035116 | .0032378 |
+| Two rooms reverse | .0044729 | .0040979 | .0037299 |
+| Flashlight | .0075983 | .0055742 | .0052008 |
+| Flashlight reverse | .0065735 | .0051547 | .0047989 |
+
+Notifications improved all four scores over checking direct changes
+alone. For Flashlight they cut forward error by 26.6%, increasing fresh
+rays from 29,464 to 43,940. The two modes do not have the same ray
+budget, so this does not establish that these are the best receivers
+to wake for the cost.
+
+### Decision
+
+Keep Pipeline as the reference for fast light response. Hold is the
+strongest candidate for settled surfaces. It delivers the stationary
+saving with 24.125 KiB of extra storage and no reverse graph. There
+is still a lamp-on delay and a small static error increase. The next test
+should compare notification choices against a staggered schedule at
+matched fresh-ray counts, then check the error on newly sampled poses.
+Events remains opt-in. Desktop CPU timings alone cannot establish mobile
+performance or a lead over Unity or Unreal.
+
+### Reproduce Experiment 11
+
+From `src`, use the Experiment 8 export loop with modes `'selective'`,
+`'direct'`, `'pipeline'`, `'hold'` and `'events'`. Run the static holdout
+and both directions of the motion test as before. Delta's data is
+historical and the retired mode is no longer available in this build.
+Use these checks separately from other CPU-intensive jobs.
+
+```powershell
+go test -race -count=1 -run '^Test(Events|Hold)' ./integration_testing/gilab
+try {
+    foreach ($mode in 'paired-hold','paired-events','settled') {
+        $env:KAIJU_GI_PROFILE = $mode
+        go test -count=1 -v -run '^Test(PipelineStages|EventsSettled)$' ./integration_testing/gilab
+    }
+    foreach ($mode in 'pipeline','hold','events') {
+        $env:KAIJU_GI_PROFILE = $mode
+        go test -count=1 -run '^TestTransportProfile$' -cpuprofile "$mode.pprof" ./integration_testing/gilab
+        go tool pprof -top "$mode.pprof"
+    }
+} finally {
+    Remove-Item Env:KAIJU_GI_PROFILE
+}
+```
+
+Repeat the two paired runs with `GOMAXPROCS` set to 1 and 4 for the CPU
+limit check. The opt-in tests log per-phase event counters, per-stage
+timings and settled-state error. The propagation unit test covers
+duplicate subscriptions, a two-hop chain, dimming, accumulated changes
+and a donor remap. The motion test checks direct lighting on held tiles,
+the fallback after a jump and the refresh deadline.
 
 ## Experiment 2 · Surface cache
 

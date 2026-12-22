@@ -32,6 +32,7 @@ const (
 	connections
 	single
 	chain
+	refreshOverlay
 )
 
 type Lab struct {
@@ -146,7 +147,11 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.pipeline != nil {
+			if c.events != nil {
+				l.cache.enableEvents(l.solution)
+			} else if c.hold != nil {
+				l.cache.enableHold(l.solution)
+			} else if c.pipeline != nil {
 				l.cache.enablePipeline(l.solution)
 			} else if c.direct != nil {
 				l.cache.enableDirect(l.solution)
@@ -408,6 +413,14 @@ func (l *Lab) render(dst *image.RGBA) {
 			case albedo:
 				pixel = color.RGBA{byte(255 * matrix.Sqrt(f.rho[0])), byte(255 * matrix.Sqrt(f.rho[1])), byte(255 * matrix.Sqrt(f.rho[2])), 255}
 			default:
+				if l.overlay == refreshOverlay && l.cache != nil && l.view == shaded {
+					id := l.patch(h)
+					pixel = raised
+					if l.cache.age(id) > 0 {
+						pixel = l.cache.rateColor(id)
+					}
+					break
+				}
 				if l.cache != nil && l.cache.residency && l.view == shaded {
 					id := l.patch(h)
 					pixel = muted

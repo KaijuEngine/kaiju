@@ -15,6 +15,11 @@ func (c *surfaceCache) resolvePipeline(s *solution) {
 			return
 		}
 		if tiles[i].rays == 0 {
+			// Direct lighting is still current even if no indirect
+			// notification arrived. Keep history as the detection anchor.
+			if c.events != nil && c.events.active {
+				s.values[p.id][0] = p.fresh[0]
+			}
 			return
 		}
 

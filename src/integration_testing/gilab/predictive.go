@@ -105,6 +105,9 @@ func (a *predictiveCache) prepare(s *solution, c *surfaceCache, count int) {
 			d = s.transport.boundDirect(h, d)
 		}
 		p.fresh[0] = d
+		if c.events != nil {
+			c.events.detect(i, p)
+		}
 	})
 }
 

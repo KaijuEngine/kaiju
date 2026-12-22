@@ -5,14 +5,17 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"kaijuengine.com/matrix"
 )
 
 // Run separately from other measurements with go test -cpuprofile.
 // No display, reference tracing, diagnostics or disk I/O inside the loop.
 func TestTransportProfile(t *testing.T) {
 	mode := os.Getenv("KAIJU_GI_PROFILE")
-	if mode == "" || mode == "paired" {
-		t.Skip("set KAIJU_GI_PROFILE to direct or pipeline")
+	switch mode {
+	case "", "paired", "paired-hold", "paired-events", "settled":
+		t.Skip("set KAIJU_GI_PROFILE to a solver name")
 	}
 	for _, scene := range []int{0, 2} {
 		o, cam := (studyConfig{scene: scene}).pose(0)
@@ -44,15 +47,22 @@ func TestTransportProfile(t *testing.T) {
 // Measure the real cache without diagnostic sample records and verify that
 // every accumulated stage, including exposed request wait, sums to elapsed.
 func TestPipelineStages(t *testing.T) {
-	if os.Getenv("KAIJU_GI_PROFILE") != "paired" {
-		t.Skip("set KAIJU_GI_PROFILE=paired")
+	var modes [2]string
+	switch os.Getenv("KAIJU_GI_PROFILE") {
+	case "paired":
+		modes = [2]string{"direct", "pipeline"}
+	case "paired-hold":
+		modes = [2]string{"pipeline", "hold"}
+	case "paired-events":
+		modes = [2]string{"pipeline", "events"}
+	default:
+		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold or paired-events")
 	}
 	for _, scene := range []int{0, 2} {
 		o, cam := (studyConfig{scene: scene}).pose(0)
 		o = motionPose(o, 0)
 		var caches [2]*surfaceCache
 		var sol [2]*solution
-		modes := [2]string{"direct", "pipeline"}
 		for i, mode := range modes {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -91,7 +101,26 @@ func TestPipelineStages(t *testing.T) {
 					t.Logf("STAGE,%d,%s,%s,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f", round, scenes[scene], modes[i], name, ms(elapsed), ms(sums[0]), ms(sums[1]), ms(sums[2]), ms(sums[3]), ms(sums[4]), ms(sums[5]))
 				}
 			}
-			if !slices.Equal(sol[0].values, sol[1].values) {
+			if modes[0] == "pipeline" {
+				// Check drift from Pipeline at the end of the sweep. Only the
+				// independent path references in runMotion measure accuracy.
+				var total, peak scalar
+				indirect := func(s *solution, id int) vec {
+					v := &s.values[id]
+					return v.sum(bounces, false).Subtract(v[0])
+				}
+				for _, id := range caches[0].visible {
+					for _, ch := range indirect(sol[0], id).Subtract(indirect(sol[1], id)) {
+						d := matrix.Abs(ch)
+						total += d
+						peak = max(peak, d)
+					}
+				}
+				if len(caches[0].visible) == 0 || matrix.IsNaN(total) || matrix.IsInf(total, 0) {
+					t.Fatalf("invalid end-of-round comparison in round %d", round)
+				}
+				t.Logf("DRIFT,%d,%s,%.9f,%.9f", round, scenes[scene], total/scalar(3*len(caches[0].visible)), peak)
+			} else if !slices.Equal(sol[0].values, sol[1].values) {
 				t.Fatalf("illumination changed in round %d", round)
 			}
 		}

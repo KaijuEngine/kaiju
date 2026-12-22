@@ -75,6 +75,8 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	events     *eventCache
+	hold       *holdCache
 	pipeline   *transportPipeline
 	timer      chrono.HighResolutionTimer
 	stages     [6]time.Duration
@@ -117,6 +119,12 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 }
 
 func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
+	if c.hold != nil {
+		c.hold.invalidate()
+	}
+	if c.events != nil {
+		c.events.invalidate()
+	}
 	clear(c.seen)
 	c.visible = c.visible[:0]
 	// Subsample the view for requests. During flight there is no full hit buffer.
@@ -157,6 +165,9 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.hold != nil {
+		c.hold.tiles[len(c.slots)-1] = holdTile{}
+	}
 	if c.direct != nil {
 		c.direct.blockers[len(c.slots)-1] = 0
 	}
@@ -218,6 +229,14 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 		}
 		if !a.moving && (c.predictive == nil || c.frame > c.predictive.until) {
 			count = t.budget(p, c.rays, c.seen[p.id])
+		}
+		if c.hold != nil && c.skipTransport(index, picked, count) {
+			c.hold.tiles[index].skipped = true
+			if !c.direct.active {
+				c.spatial.tiles[index].work = directWork{}
+			}
+			t.rays = 0
+			return
 		}
 		t.rays = count
 	}
@@ -408,6 +427,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.hold != nil {
+				c.hold.tiles[i] = c.hold.tiles[last]
+			}
 			if c.direct != nil {
 				c.direct.blockers[i] = c.direct.blockers[last]
 			}
@@ -451,11 +473,23 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			c.spatial.refreshUntil = c.frame + bounces - 1
 		}
 	}
+	if h := c.hold; h != nil {
+		h.held = 0
+		if c.adaptive.previous.power != s.light.power || (c.adaptive.moving && c.frame > c.predictive.until) {
+			h.invalidate()
+		}
+	}
+	if c.events != nil {
+		c.events.begin(c, s, count)
+	}
 	c.stages[0] = c.timer.Elapsed()
 	if c.direct != nil {
 		c.direct.begin(s.light)
 	}
 	c.prepareRelighting(s, count)
+	if c.events != nil {
+		c.events.dispatch()
+	}
 	c.stages[1] = c.timer.Elapsed()
 	if c.pipeline != nil {
 		c.runPipeline(s, count, picked)

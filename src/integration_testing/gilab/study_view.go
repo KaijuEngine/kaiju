@@ -39,7 +39,8 @@ func (l *Lab) openStudy() {
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
-		direct: l.cache.direct != nil, pipeline: l.cache.pipeline != nil,
+		direct: l.cache.direct != nil, pipeline: l.cache.pipeline != nil && l.cache.hold == nil,
+		hold: l.cache.hold != nil && l.cache.events == nil, events: l.cache.events != nil,
 	})
 }
 
@@ -51,7 +52,7 @@ func (c canvas) drawStudy() {
 		if o.kind == m.kind {
 			l.study.mode = m.mode
 		}
-		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial || m.predictive != o.predictive || m.selective != o.selective || m.direct != o.direct || m.pipeline != o.pipeline) {
+		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && m.studyConfig != o {
 			l.study.previous = m.series
 			l.study.previousRays = m.rays
 			l.study.previousAdaptive = m.adaptive
@@ -60,6 +61,7 @@ func (c canvas) drawStudy() {
 			l.study.previousSelective = m.selective
 			l.study.previousDirect = m.direct
 			l.study.previousPipeline = m.pipeline
+			l.study.previousEvents, l.study.previousHold = m.events, m.hold
 		}
 	}
 	c.button(24, 16, 123, "<  Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
@@ -128,49 +130,59 @@ func (c canvas) drawStudy() {
 	c.button(1150, 16, 106, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
 	for i, name := range []string{"Lighting", "Uncertainty", "Ray share", "Donors"} {
 		help := []string{"Filtered illumination with patch shadows. The graph measures indirect light only.", "Standard deviation of fresh indirect brightness over recent updates. Changing lighting also raises it.", "Fraction of each tile's incoming bounce light supplied by its strongest ray. The bars below show individual contributions.", "Sum of fresh indirect brightness sent to other patches in this batch. This is sampled influence, not physical power."}[i]
-		x := [...]int{24, 105, 273, 363}[i]
-		width := [...]int{75, 93, 84, 88}[i]
+		x := [...]int{24, 95, 251, 408}[i]
+		width := [...]int{67, 97, 74, 56}[i]
 		c.button(x, 67, width, name, help, m.mode == i, func() { m.mode = i })
 	}
-	c.button(204, 67, 63, "Reuse", "Inspect the share of bounce light arriving along cached directions. The plot counts fresh hemisphere rays. In Replay the lamp moves at update 49.", m.mode == reuseMap, func() { m.mode = reuseMap })
-	c.button(457, 67, 59, "Rate", "Refresh schedule on each surface. Dim tiles reused their last estimate. Pause and step to watch the pattern rotate.", m.mode == rateMap, func() { m.mode = rateMap })
-	c.button(522, 67, 76, "Budget", "Sample count relative to the ceiling, including reused intersections. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
-	c.button(604, 67, 94, "3 Adaptive", "Toggle adaptive budgets. Turning this off also disables spatial sampling and prediction. The last curve stays blue.", m.adaptive, func() {
+	c.button(196, 67, 51, "Reuse", "Inspect the share of bounce light arriving along cached directions. The plot counts fresh hemisphere rays. In Replay the lamp moves at update 49.", m.mode == reuseMap, func() { m.mode = reuseMap })
+	c.button(329, 67, 75, "Lamp map", "Colors show the shared direct-light samples evaluated at each tile. The plot counts all lamp evaluations, including exact ray hits.", m.mode == directMap, func() { m.mode = directMap })
+	c.button(468, 67, 48, "Rate", "Refresh schedule on each surface. Large jumps use the full pipeline. Try Sweep and Rate in the live lab for smaller lamp moves.", m.mode == rateMap, func() { m.mode = rateMap })
+	c.button(520, 67, 64, "Budget", "Sample count relative to the ceiling, including reused intersections. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
+	c.button(588, 67, 89, "3 Adaptive", "Toggle adaptive budgets. Turning this off also disables spatial sampling and prediction. The last curve stays blue.", m.adaptive, func() {
 		o := m.studyConfig
-		o.pipeline = false
+		o.pipeline, o.events, o.hold = false, false, false
 		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = !o.adaptive, false, false, false, false
 		start(o)
 	})
-	c.button(704, 67, 86, "5 Spatial", "Share off-screen lighting and stagger surface updates. Choose Rate to inspect the schedule. Turn off to disable prediction and compare with Experiment 3.", m.spatial, func() {
+	c.button(681, 67, 103, "5 Spatial", "Share off-screen lighting and stagger surface updates. Choose Rate to inspect the schedule. Turn off to disable prediction and compare with Experiment 3.", m.spatial, func() {
 		o := m.studyConfig
-		o.pipeline = false
+		o.pipeline, o.events, o.hold = false, false, false
 		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, !o.spatial, false, false, false
 		start(o)
 	})
-	c.button(796, 67, 100, "6 Predictive", "Reuse known intersections and evaluate their lighting again. Choose Reuse to inspect fresh work. Turn off to compare with Experiment 5.", m.predictive, func() {
+	c.button(788, 67, 90, "6 Predictive", "Reuse known intersections and evaluate their lighting again. Choose Reuse to inspect fresh work. Turn off to compare with Experiment 5.", m.predictive, func() {
 		o := m.studyConfig
-		o.pipeline = false
+		o.pipeline, o.events, o.hold = false, false, false
 		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, !o.predictive, false, false
 		start(o)
 	})
-	c.button(902, 67, 98, "7 Selective", "Let tiles reject cached paths and trace every direction again. Choose Replay and Reuse to spot these tiles in coral. Turn off to compare with Experiment 6.", m.selective, func() {
+	c.button(882, 67, 86, "7 Selective", "Let tiles reject cached paths and trace every direction again. Choose Replay and Reuse to spot these tiles in coral. Turn off to compare with Experiment 6.", m.selective, func() {
 		o := m.studyConfig
-		o.pipeline = false
+		o.pipeline, o.events, o.hold = false, false, false
 		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, true, !o.selective, false
 		start(o)
 	})
-	c.button(1006, 67, 79, "8 Direct", "Skip lamp samples that cannot light a surface. Choose Replay and Lamp map to see the work per tile. Turn off to compare with Experiment 7.", m.direct, func() {
+	c.button(972, 67, 66, "8 Direct", "Skip lamp samples that cannot light a surface. Choose Replay and Lamp map to see the work per tile. Turn off to compare with Experiment 7.", m.direct, func() {
 		o := m.studyConfig
-		o.pipeline = false
+		o.pipeline, o.events, o.hold = false, false, false
 		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, true, true, !o.direct
 		start(o)
 	})
-	c.button(1091, 67, 81, "9 Pipeline", "Run the restructured transport pipeline. Click CPU profile to compare the stages. Turn off to compare with Experiment 8.", m.pipeline, func() {
+	c.button(1042, 67, 76, "9 Pipeline", "Run the restructured transport pipeline. Click CPU profile to compare the stages. Turn off to compare with Experiment 8.", m.pipeline, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive, o.selective, o.direct, o.pipeline = true, true, true, true, true, !o.pipeline
+		o.direct, o.pipeline, o.events, o.hold = true, !o.pipeline, false, false
 		start(o)
 	})
-	c.button(1178, 67, 78, "Lamp map", "Colors show the shared direct-light samples evaluated at each tile. The plot counts all lamp evaluations, including exact ray hits.", m.mode == directMap, func() { m.mode = directMap })
+	c.button(1122, 67, 48, "Hold", "Use the lightweight control. Mature tiles can skip samples on a schedule. Turn off to compare with Experiment 9.", m.hold, func() {
+		o := m.studyConfig
+		o.pipeline, o.events, o.hold = o.hold, false, !o.hold
+		start(o)
+	})
+	c.button(1174, 67, 82, "11 Events", "Changed lighting wakes dependent surfaces. Use Sweep and Rate in the live lab. Turn off to compare with Hold.", m.events, func() {
+		o := m.studyConfig
+		o.pipeline, o.events, o.hold = false, !o.events, o.events
+		start(o)
+	})
 	c.studyImage(m)
 	c.studyInspector(m, r)
 	c.studyPlot(m, r)
@@ -239,18 +251,7 @@ func (c canvas) studyImage(m *study) {
 					}
 				}
 				if m.mode == rateMap {
-					col = amber
-					if k := a.lookup[id]; a.spatial != nil && k > 0 {
-						switch a.spatial.tiles[k-1].period {
-						case 2:
-							col = mint
-						case 4:
-							col = sky
-						}
-						if a.batchSize(k-1) == 0 {
-							col.R, col.G, col.B = col.R/3, col.G/3, col.B/3
-						}
-					}
+					col = a.rateColor(id)
 				}
 				if m.mode != donorMap && m.mode != reuseMap && a.age(id) == 0 {
 					col = raised
@@ -292,6 +293,11 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
+		if m.events {
+			hint = fmt.Sprintf("Events held %d tiles. Large jumps use the full pipeline. Choose Sweep and Rate in the live lab for gradual motion.", a.hold.held)
+		} else if m.hold {
+			hint = fmt.Sprintf("Hold skipped %d extra tiles. Choose Rate to find them in blue or switch to 11 Events to compare.", a.hold.held)
+		}
 		c.label(24, 584, 14, muted, hint)
 	} else if m.mode == directMap {
 		if a.sharingLamp() {
@@ -317,10 +323,7 @@ func (c canvas) studyImage(m *study) {
 		}
 	} else if m.mode == rateMap {
 		r := m.series[len(m.series)-1]
-		c.label(24, 584, 14, amber, "Every update")
-		c.label(132, 584, 14, mint, "Every 2")
-		c.label(205, 584, 14, sky, "Every 4")
-		c.label(282, 584, 14, muted, fmt.Sprintf("Dim = reused    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", r.gathered, r.reused, r.merged))
+		c.rateLegend(a, r.gathered)
 	} else {
 		for i := range 100 {
 			c.rect(24+i, 574, 1, 10, heat(scalar(i)/99))
@@ -338,6 +341,60 @@ func (c canvas) studyImage(m *study) {
 		}
 		c.label(136, 584, 14, muted, key)
 	}
+}
+
+func (c canvas) rateLegend(a *surfaceCache, sampled int) {
+	if a.hold != nil {
+		c.label(24, 584, 14, amber, "Scheduled")
+		c.label(125, 584, 14, sky, fmt.Sprintf("%d held", a.hold.held))
+		c.label(235, 584, 14, muted, "Dim = spatial reuse")
+		if a.events == nil {
+			c.label(398, 584, 14, text, "Hold only. Select 11 Events to see which tiles wake up.")
+		} else if !a.events.active {
+			c.label(398, 584, 14, text, "No notifications. Try gradual lamp motion with Sweep.")
+		} else {
+			c.label(398, 584, 14, mint, fmt.Sprintf("%d woken", a.events.woken))
+			c.label(521, 584, 14, text, fmt.Sprintf("%d donors changed their outgoing light.", a.events.sent))
+		}
+		return
+	}
+	c.label(24, 584, 14, amber, "Every update")
+	if a.spatial == nil {
+		return
+	}
+	c.label(132, 584, 14, mint, "Every 2")
+	c.label(205, 584, 14, sky, "Every 4")
+	c.label(282, 584, 14, muted, fmt.Sprintf("Dim = reused    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", sampled, a.spatial.reused, a.spatial.merged))
+}
+
+func (a *surfaceCache) rateColor(id int) color.RGBA {
+	i := a.lookup[id] - 1
+	if i < 0 || a.spatial == nil {
+		return amber
+	}
+	if a.hold != nil {
+		switch {
+		case a.events != nil && a.events.awake(i):
+			return mint
+		case a.hold.tiles[i].skipped:
+			return sky
+		case a.batchSize(i) == 0:
+			return raised
+		default:
+			return amber
+		}
+	}
+	col := amber
+	switch a.spatial.tiles[i].period {
+	case 2:
+		col = mint
+	case 4:
+		col = sky
+	}
+	if a.batchSize(i) == 0 {
+		col.R, col.G, col.B = col.R/3, col.G/3, col.B/3
+	}
+	return col
 }
 
 var lampColors = [...]color.RGBA{raised, sky, mint, amber, coral}
@@ -647,7 +704,13 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.label(24, 616, 17, text, title)
 	c.label(24, 644, 23, mint, fmt.Sprintf(format, value(r)))
 	if len(m.previous) > 0 {
-		policy := func(adaptive, spatial, predictive, selective, direct, pipeline bool, n int) string {
+		policy := func(adaptive, spatial, predictive, selective, direct, pipeline, events, hold bool, n int) string {
+			if events {
+				return fmt.Sprintf("Events max %d", n)
+			}
+			if hold {
+				return fmt.Sprintf("Hold max %d", n)
+			}
 			if pipeline {
 				return fmt.Sprintf("Pipeline max %d", n)
 			}
@@ -668,8 +731,8 @@ func (c canvas) studyPlot(m *study, r measurement) {
 			}
 			return fmt.Sprintf("Fixed × %d", n)
 		}
-		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.selective, m.direct, m.pipeline, m.rays))
-		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousSelective, m.previousDirect, m.previousPipeline, m.previousRays))
+		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.selective, m.direct, m.pipeline, m.events, m.hold, m.rays))
+		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousSelective, m.previousDirect, m.previousPipeline, m.previousEvents, m.previousHold, m.previousRays))
 	} else if m.mode == profileMap {
 		c.label(24, 673, 14, muted, "Wall time")
 		c.label(24, 696, 14, muted, "Per update")

@@ -31,11 +31,20 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 	blocks := c.pipeline.blocks[:(count+63)/64]
 	parallel(len(blocks), func(k int) {
 		var b pipelineBlock
+		var held uint8
 		for i := k * 64; i < min(count, k*64+64); i++ {
+			if c.hold != nil {
+				c.hold.tiles[i].skipped = false
+			}
 			c.gather(s, i, picked)
 			if c.adaptive.tiles[i].rays != 0 {
 				b.active |= 1 << uint(i%64)
+			} else if c.hold != nil && c.hold.tiles[i].skipped {
+				held++
 			}
+		}
+		if c.hold != nil {
+			c.hold.blocks[k] = held
 		}
 		blocks[k] = b
 	})
@@ -104,6 +113,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 	})
 	c.stages[3] = c.timer.Elapsed()
 	c.spatial.reused = count
+	if c.hold != nil {
+		for _, held := range c.hold.blocks[:len(blocks)] {
+			c.hold.held += int(held)
+		}
+	}
 	for _, b := range blocks {
 		c.spatial.reused -= bits.OnesCount64(b.active)
 		c.traced += int(b.traced)

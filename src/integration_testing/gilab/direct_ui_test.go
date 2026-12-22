@@ -22,14 +22,14 @@ func TestDirectControls(t *testing.T) {
 		t.Fatal("study did not inherit direct solver")
 	}
 	click(520, 30)  // replay
-	click(1080, 80) // compare against selective
+	click(1000, 80) // compare against selective
 	if !l.study.selective || l.study.direct || !l.study.previousDirect {
 		t.Fatal("missing selective control")
 	}
 	for l.Poll() {
 	}
-	click(1190, 80)
-	click(1080, 80)
+	click(365, 80)
+	click(1000, 80)
 	m := l.study
 	if !m.direct || !m.previousSelective || m.previousDirect || len(m.previous) != m.length() || m.mode != directMap {
 		t.Fatal("missing Experiment 7 comparison or lamp map")
@@ -57,7 +57,7 @@ func TestDirectControls(t *testing.T) {
 	if skipped == 0 || total == 0 || total > r.directSamples || r.directSamples >= m.previous[len(m.series)-1].directSamples {
 		t.Fatal("lamp map should reflect the reduced light sampling cost")
 	}
-	click(980, 80)
+	click(930, 80)
 	if l.study.direct || l.study.selective || !l.study.predictive {
 		t.Fatal("direct mode requires selective prediction")
 	}

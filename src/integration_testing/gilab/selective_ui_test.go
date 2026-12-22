@@ -22,14 +22,14 @@ func TestSelectiveControls(t *testing.T) {
 		t.Fatal("study did not inherit selective solver")
 	}
 	click(520, 30)
-	click(980, 80)
+	click(930, 80)
 	if l.study.selective || !l.study.predictive || !l.study.previousSelective {
 		t.Fatal("expected Experiment 6 comparison")
 	}
 	for l.Poll() {
 	}
 	click(236, 80)
-	click(980, 80)
+	click(930, 80)
 	m := l.study
 	if !m.selective || !m.previousPredictive || m.previousSelective || m.mode != reuseMap || len(m.previous) != m.length() {
 		t.Fatal("lost Experiment 6 curve or overlay")

@@ -35,12 +35,13 @@ func MeasurePredictive(out io.Writer, suite, traversal string) error {
 // MeasureOptions selects a policy and independent controls for the lab.
 // Each higher policy includes the previous ones. Empty controls mean auto.
 type MeasureOptions struct {
+	Hold, Events                                               bool
 	Adaptive, Spatial, Predictive, Selective, Direct, Pipeline bool
 	Traversal, Bounds                                          string
 }
 
 func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
-	direct := opts.Direct || opts.Pipeline
+	direct := opts.Direct || opts.Pipeline || opts.Hold || opts.Events
 	selective := opts.Selective || direct
 	predictive := opts.Predictive || selective
 	spatial := opts.Spatial || predictive
@@ -104,6 +105,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		"selective", "fallback_tiles", "brightness_bounds",
 		"selective_direct", "geometry_skips", "blocker_skips",
 		"pipeline", "residency_ms", "direct_ms", "gather_ms", "history_ms", "requests_ms", "resolve_ms",
+		"hold", "events", "held", "event_sources", "event_woken",
 	}); err != nil {
 		return err
 	}
@@ -112,7 +114,9 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		o.adaptive = opts.Adaptive || spatial
 		o.selective = selective
 		o.direct = direct
-		o.pipeline = opts.Pipeline
+		o.events = opts.Events
+		o.hold = opts.Hold && !opts.Events
+		o.pipeline = opts.Pipeline && !o.events && !o.hold
 		o.bounds = bounds
 		o.spatial = spatial
 		o.predictive = predictive
@@ -139,6 +143,14 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 			for _, duration := range r.stages {
 				row = append(row, milliseconds(duration))
 			}
+			held, sent, woken := 0, 0, 0
+			if h := m.c.hold; h != nil {
+				held = h.held
+			}
+			if e := m.c.events; e != nil {
+				sent, woken = e.sent, e.woken
+			}
+			row = append(row, strconv.FormatBool(o.hold), strconv.FormatBool(o.events), n(held), n(sent), n(woken))
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)
 				for i, t := range m.crossings[r.phase-1] {

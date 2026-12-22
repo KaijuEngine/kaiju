@@ -36,14 +36,14 @@ func TestPipelineControls(t *testing.T) {
 		t.Fatal("study must inherit the live pipeline")
 	}
 	click(520, 30)
-	click(1130, 80)
+	click(1080, 80)
 	if !l.study.direct || l.study.pipeline || !l.study.previousPipeline {
 		t.Fatal("disabling the pipeline must restore the direct control")
 	}
 	for l.Poll() {
 	}
 	click(1010, 177)
-	click(1130, 80)
+	click(1080, 80)
 	m := l.study
 	if m.mode != profileMap || !m.pipeline || m.previousPipeline || !m.previousDirect || len(m.previous) != m.length() {
 		t.Fatal("profile must persist across solver comparisons")
@@ -55,7 +55,7 @@ func TestPipelineControls(t *testing.T) {
 	if m.mode != litMap || !l.StudyComplete() {
 		t.Fatal("closing the profile must preserve results")
 	}
-	click(1080, 80)
+	click(1000, 80)
 	if l.study.pipeline || l.study.direct || !l.study.selective {
 		t.Fatal("pipeline requires direct evaluation")
 	}
