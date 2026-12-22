@@ -184,8 +184,9 @@ func (c canvas) overlayPaths(list []link, points []vertex) {
 			if cache.age(c.picked) == 0 {
 				break
 			}
-			for k := range cache.rays {
-				p, d := cache.direction(c.solution, c.picked, k)
+			count := cache.batchSize(cache.lookup[c.picked] - 1)
+			for k := range count {
+				p, d := cache.direction(c.solution, c.picked, k, count)
 				q := c.transport.trace(p, d, 100)
 				col := sky
 				if q.face < 0 {

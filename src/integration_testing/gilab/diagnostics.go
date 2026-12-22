@@ -47,32 +47,34 @@ func (d *diagnostics) observe(c *surfaceCache) {
 			*t = tileStats{}
 		}
 	}
-	for k, r := range d.samples[:c.traced] {
-		if r.donor == 0 {
-			d.escapes++
-			continue
-		}
-		if r.requested {
-			d.lookups++
-			if !r.history {
-				d.misses++
+	for i := range c.gathered {
+		receiver := &d.tiles[c.slots[i].id]
+		for _, r := range d.samples[i*c.rays : i*c.rays+c.batchSize(i)] {
+			if r.donor == 0 {
+				d.escapes++
+				continue
 			}
+			if r.requested {
+				d.lookups++
+				if !r.history {
+					d.misses++
+				}
+			}
+			if r.energy <= 0 {
+				continue
+			}
+			d.positive++
+			d.total += r.energy
+			donor := &d.tiles[r.donor-1]
+			donor.sent += r.energy
+			d.maxSent = max(d.maxSent, donor.sent)
+			receiver.received += r.energy
+			receiver.peakRay = max(receiver.peakRay, r.energy)
 		}
-		if r.energy <= 0 {
-			continue
-		}
-		d.positive++
-		d.total += r.energy
-		donor := &d.tiles[r.donor-1]
-		donor.sent += r.energy
-		d.maxSent = max(d.maxSent, donor.sent)
-		receiver := &d.tiles[c.slots[k/c.rays].id]
-		receiver.received += r.energy
-		receiver.peakRay = max(receiver.peakRay, r.energy)
 	}
 	// Exponentially weighted population variance of fresh estimates. A
 	// changing lamp raises this signal too. It isn't a confidence interval.
-	for i := range c.traced / c.rays {
+	for i := range c.gathered {
 		p := &c.slots[i]
 		t := &d.tiles[p.id]
 		alpha := 1 / scalar(min(32, p.age))
@@ -81,13 +83,13 @@ func (d *diagnostics) observe(c *surfaceCache) {
 		t.variance = (1 - alpha) * (t.variance + alpha*delta*delta)
 		d.maxDeviation = max(d.maxDeviation, t.deviation())
 		d.meanDeviation += t.deviation()
-		for _, r := range d.samples[i*c.rays : (i+1)*c.rays] {
+		for _, r := range d.samples[i*c.rays : i*c.rays+c.batchSize(i)] {
 			if r.energy > 0 && r.energy < .01*t.received {
 				d.faint++
 			}
 		}
 	}
-	d.meanDeviation /= scalar(max(1, c.traced/c.rays))
+	d.meanDeviation /= scalar(max(1, c.gathered))
 }
 
 func storage[T any](s []T) int { return cap(s) * int(reflect.TypeFor[T]().Size()) }
@@ -97,7 +99,11 @@ func storage[T any](s []T) int { return cap(s) * int(reflect.TypeFor[T]().Size()
 // silently charge the solver for the measurements themselves.
 func cacheBytes(s *solution, c *surfaceCache) int {
 	b := s.transport.accel
-	return storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
+	extra := 0
+	if c.adaptive != nil {
+		extra = storage(c.adaptive.tiles)
+	}
+	return extra + storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
 		storage(s.covered) + storage(s.values) + storage(s.origins) + storage(s.faces) +
 		storage(s.solids) + storage(b.nodes) + storage(b.ids)
 }

@@ -112,6 +112,23 @@ func (l *Lab) configure(o settings) {
 	var saved camera
 	if !reset {
 		saved = l.camera
+		// In adaptive mode, use the same change detector for the manual
+		// lamp arrows, continuous motion and scripted measurements.
+		if l.cache != nil && l.cache.adaptive != nil && o.scene != 5 {
+			changed := l.opts
+			changed.step = o.step
+			if changed == o && l.opts.step != o.step {
+				w := *l.world
+				w.light = o.emitter()
+				l.world = &w
+				l.transport.light = w.light
+				l.opts = o
+				l.cache.sweep = 0
+				l.cache.advance(l.solution, l.picked)
+				l.setCamera(saved, false)
+				return
+			}
+		}
 		prev := l.opts
 		prev.paint = o.paint
 		if o.scene != 5 {
@@ -129,6 +146,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
+			if c.adaptive != nil {
+				l.cache.enableAdaptive()
+			}
 			l.cache.paused, l.cache.raw, l.cache.residency = c.paused, c.raw, c.residency
 		} else {
 			l.solution = solve(o)

@@ -22,13 +22,17 @@ const (
 	shotFrames = 24
 )
 
-type studyConfig struct{ kind, scene, rays, columns int }
+type studyConfig struct {
+	kind, scene, rays, columns int
+	adaptive                   bool
+}
 type probe struct {
 	h   hit
 	ref vec
 }
 
 type measurement struct {
+	gathered, rejected                         int
 	frame, phase, update                       int
 	mae, brightness, progress                  scalar
 	slots, visible, active, evictions, dropped int
@@ -40,17 +44,18 @@ type measurement struct {
 
 type study struct {
 	studyConfig
-	s            *solution
-	c            *surfaceCache
-	hits         []hit
-	points       []probe
-	series       []measurement
-	previous     []measurement
-	previousRays int
-	target       scalar
-	crossings    [2][3]int
-	picked, mode int
-	paused       bool
+	s                *solution
+	c                *surfaceCache
+	hits             []hit
+	points           []probe
+	series           []measurement
+	previous         []measurement
+	previousRays     int
+	previousAdaptive bool
+	target           scalar
+	crossings        [2][3]int
+	picked, mode     int
+	paused           bool
 }
 
 func (o studyConfig) length() int {
@@ -124,6 +129,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 	o, cam := m.pose(phase)
 	if m.s == nil || m.s.opts.closed != o.closed {
 		m.s, m.c = newSurface(o, m.rays)
+		if m.adaptive {
+			m.c.enableAdaptive()
+		}
 		monitor(m.s, m.c)
 		build = m.s.buildTime
 	}
@@ -233,6 +241,10 @@ func (m *study) next() bool {
 		r.donorShare = d.maxSent / d.total
 	}
 	r.elapsed = c.elapsed
+	r.gathered = c.gathered
+	if c.adaptive != nil {
+		r.rejected = c.adaptive.rejected
+	}
 	m.series = append(m.series, r)
 	if len(m.series) == m.length() {
 		m.paused = true

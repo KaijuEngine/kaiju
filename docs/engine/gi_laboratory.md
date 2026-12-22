@@ -10,6 +10,7 @@ stages or material assets. Running the lab leaves game lighting unchanged.
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.
+Click **3 Adaptive** to try the new sampling and history controls.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -61,7 +62,7 @@ window frame rate. Each case stops automatically.
   next budget in green. The six budgets are 1, 2, 4, 8, 16 and 32.
 - **Light switch** shows only bounced light in Two rooms. After 128
   warmup updates the lamp turns off for 320 updates and on for 320 more.
-  This deliberately leaves history intact at the stationary filter rate.
+  Fixed sampling leaves history intact at the stationary filter rate.
   It tests persistence without the live Sweep shortcut. The plot shows
   mean indirect luminance. The thresholds show the first update after
   each switch reaching 50%, 90% and 99% of the change. The lit baseline
@@ -71,8 +72,9 @@ window frame rate. Each case stops automatically.
   the threshold has not been reached.
 - **Replay** advances through five shots of 24 updates each. It starts
   in the right view, cuts left, moves the lamp, closes the door from
-  the right view and reopens it. Camera and lamp changes keep cache
-  history. Door changes rebuild geometry and start cold. The CSV also
+  the right view and reopens it. Camera cuts preserve lighting. Lamp
+  changes preserve all history in fixed mode. Door changes rebuild
+  geometry and start cold. The CSV also
   runs the original 192-ray graph at identical poses and probe positions.
 - **Scaling** packs 1, 16, 64, 144 or 256 columns into the Cornell room
   for 96 updates. Click the column count to change density. Watch for
@@ -102,6 +104,7 @@ The last three use four rays per tile in the automated suite.
 
 ```powershell
 go run ./integration_testing/gilab/cmd/gimeasure -suite all | Set-Content -Encoding ascii gi-study.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -adaptive | Set-Content -Encoding ascii gi-adaptive.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -130,6 +133,80 @@ column counts, budgets and update numbers. Timing varies between runs.
   Probe tracing, diagnostic reduction, drawing and GPU upload are outside
   the cache timer. Graph build and relight times appear only when needed.
   These CPU measurements cannot predict mobile GPU cost.
+
+## Experiment 3 · Adaptive sampling and history
+
+1. Open **2.5 Measure** with fixed sampling. Let **Convergence** finish,
+   then click **3 Adaptive**. The previous run stays blue while the
+   new run draws in green. Lower error is better. Both runs use the same
+   reference, cameras and seeds. A different batch size changes the ray
+   directions because the sampler divides the hemisphere into equal bands.
+2. Choose **Budget**. A bright tile spends more rays. Click a tile to
+   inspect its actual batch. New tiles spend the full budget for eight
+   updates. Stable areas cool down while noisy ones keep working.
+   **Uncertainty** measures variation in fresh batches. The scheduler
+   separately estimates noise from changes relative to accumulated light.
+   It never sees the reference or measurement buffers.
+3. In **Replay**, pause at update 48 and step once. Coral marks tiles
+   where the lamp move invalidated history. The cache tests the same
+   light samples at the old and new lamp positions, both at the receiver
+   and at ray hits. A relative brightness change of at least 50% in any
+   pair discards direct and first-bounce history locally. Later bounces
+   still read older donors. During motion the cache limits old evidence
+   to one to six batches and spends the full budget. The extra shadow
+   tests cost CPU time and are excluded from hemisphere ray counts.
+4. Compare both **Light switch** curves. This room has one lamp and no
+   sky. Cutting power makes the exact answer black, so the cache clears
+   every layer and stops tracing. Restoring power starts cold. This
+   shortcut cannot establish response time for a room with other lights.
+
+In adaptive mode, `rays_per_tile` is a ceiling. Every lit resident being
+updated gets at least one sample. Visible patches get at least two at
+budgets of four or more while young or brightly lit. History weights
+use the number of rays in each batch. The CSV reports the mode in
+`adaptive`, the number of patches traced in `sampled_tiles` and the
+number of patches whose old estimates were discarded in
+`rejected_histories`. A geometry rebuild replaces the whole cache and
+does not count as individual rejections.
+
+### Results from the first paired run
+
+Each policy ran all 5,400 updates in the same Windows build on a Ryzen 9
+5950X. All non-timing columns from the fixed baseline at `34584c901` matched
+the fixed run in this build. The convergence table sums hemisphere rays
+over 96 updates in each of seven rooms. Error is the mean of those seven
+rooms' indirect RGB errors at update 96. Times are medians over the 672
+updates per row and have coarse timer resolution.
+
+| Ray limit | Fixed rays | Adaptive rays | Fixed error | Adaptive error | Fixed ms | Adaptive ms |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 2,587,563 | 2,587,563 | 0.005235 | 0.005045 | 1.01 | 1.00 |
+| 2 | 5,232,628 | 4,189,793 | 0.004861 | 0.004766 | 1.51 | 1.00 |
+| 4 | 10,515,964 | 6,228,029 | 0.004618 | 0.004684 | 2.00 | 1.01 |
+| 8 | 21,060,704 | 8,215,674 | 0.004521 | 0.004656 | 3.00 | 1.04 |
+| 16 | 42,136,880 | 10,932,620 | 0.004471 | 0.004626 | 4.51 | 1.50 |
+| 32 | 84,279,904 | 15,419,583 | 0.004459 | 0.004627 | 8.02 | 1.51 |
+
+At four rays, the adaptive cache traced 41% fewer rays with 1.4% higher
+final error. Mean CPU time fell from 2.03 to 1.31 ms. The adaptive version
+also parallelizes history updates, so time savings include both changes.
+At full capacity the additional per-tile state costs 320 KiB in this build.
+
+| Four-ray stress test | Fixed | Adaptive |
+| --- | ---: | ---: |
+| Lamp off, updates to 50%, 90%, 99% | 45, 140, 256 | 1, 1, 1 |
+| Lamp on, updates to 50%, 90%, 99% | 44, 136, 245 | 2, 6, 46 |
+| Replay mean error | 0.009581 | 0.009547 |
+| First update after lamp move | 0.010296 | 0.011701 |
+| Sixth update after lamp move | 0.009895 | 0.009700 |
+| Scaling mean error | 0.004516 | 0.004604 |
+| Scaling skipped requests | 22,598 | 8,133 |
+
+The lamp move discarded 1,277 local histories and briefly increased noise.
+Fewer rays also mean fewer requests for off-screen tiles, so the lower
+skip count alone cannot demonstrate better coverage. Thin wall and Hidden
+emitter both had about 5% more final error at four rays. These are useful
+cases for testing the next change to sampling.
 
 ## Experiment 2 · Surface cache
 

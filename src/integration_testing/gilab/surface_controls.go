@@ -117,6 +117,13 @@ func (c canvas) cacheInspector() {
 	c.label(960, 644, 14, text, fmt.Sprintf("%d new     /     %d retired     /     %d skipped", a.added, a.evicted, a.dropped))
 	c.tip(image.Rect(952, 572, 1240, 656), "Tile history", "Age counts updates since allocation. New and retired count tiles this frame. Skipped counts requests over the cache budget.")
 	state = fmt.Sprintf("Filtered    /    History limit %d updates", a.historyLimit())
+	if a.adaptive != nil {
+		n := 0
+		if slot := a.lookup[l.picked]; slot > 0 {
+			n = a.batchSize(slot - 1)
+		}
+		state = fmt.Sprintf("Tile rays %d / %d    ·    %d histories reset", n, a.rays, a.adaptive.rejected)
+	}
 	if a.raw {
 		state = "Raw    /    Current samples only"
 	}
@@ -125,7 +132,11 @@ func (c canvas) cacheInspector() {
 
 func (c canvas) cacheStatus() {
 	l, a := c.Lab, c.cache
-	c.button(791, 604, 129, fmt.Sprintf("%d rays / update", a.rays), "Cycle through 1, 2, 4, 8, 16 and 32 rays per patch and restart history. More rays cost time but reduce noise.", false, func() {
+	rayLabel := fmt.Sprintf("%d rays / update", a.rays)
+	if a.adaptive != nil {
+		rayLabel = fmt.Sprintf("Max %d rays", a.rays)
+	}
+	c.button(791, 604, 129, rayLabel, "Cycle through 1, 2, 4, 8, 16 and 32 rays per patch and restart history. More rays cost time but reduce noise.", false, func() {
 		a.rays *= 2
 		if a.rays > maxGather {
 			a.rays = 1
@@ -133,8 +144,16 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(773, 663, 147, "2.5  Measure", "Run a controlled test with error plots, per-ray energy, light response and cache pressure.", false, l.openStudy)
-	c.tip(image.Rect(24, 654, 770, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
-	c.label(24, 677, 14, text, fmt.Sprintf("CPU    /    %d resident of %d tiles    /    %d hemisphere rays    /    Cache %.2f ms    /    View %.1f ms", len(a.slots), l.count, a.traced, float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
+	c.button(624, 663, 140, "3  Adaptive", "Toggle Experiment 3. Stable tiles trace fewer rays. Lamp changes reduce or discard stale history. Switching starts cold.", a.adaptive != nil, func() {
+		if a.adaptive == nil {
+			a.enableAdaptive()
+		} else {
+			a.adaptive = nil
+		}
+		l.resetHistory()
+	})
+	c.tip(image.Rect(24, 654, 620, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
+	c.label(24, 677, 14, text, fmt.Sprintf("CPU   /   %d of %d tiles   /   %d rays   /   Cache %.2f ms   /   View %.1f ms", len(a.slots), l.count, a.traced, float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
 	note := "Switch between Graph and Cache to compare solvers. Camera motion keeps surface history."
 	if l.preview {
 		note = "Flight preview    /    Release to restore full resolution and per-pixel shadows."

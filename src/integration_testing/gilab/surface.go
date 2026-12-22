@@ -76,6 +76,8 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	adaptive                                     *adaptiveCache
+	gathered                                     int
 	diagnostics                                  *diagnostics
 	slots                                        []surfacePatch
 	lookup                                       []int // slot + 1, zero means absent
@@ -141,18 +143,21 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.adaptive != nil {
+		c.adaptive.tiles[len(c.slots)-1] = adaptiveTile{}
+	}
 	c.lookup[id] = len(c.slots)
 	c.added++
 }
 
 // Replay the same directions in the inspector without storing rays.
 // Stratify radius and rotate a golden-angle sequence each frame.
-func (c *surfaceCache) direction(s *solution, id, k int) (vec, vec) {
+func (c *surfaceCache) direction(s *solution, id, k, count int) (vec, vec) {
 	h := s.origins[id]
 	f := s.faces[h.face]
 	seed := uint32(id+1)*2654435769 + uint32(c.frame)*2246822519
 	r := rng(seed | 1)
-	return f.offset(h.pos), hemisphere(f, (scalar(k)+r.next())/scalar(c.rays), r.next()+scalar(k)*.61803399)
+	return f.offset(h.pos), hemisphere(f, (scalar(k)+r.next())/scalar(count), r.next()+scalar(k)*.61803399)
 }
 
 func (c *surfaceCache) gather(s *solution, index int) {
@@ -160,16 +165,40 @@ func (c *surfaceCache) gather(s *solution, index int) {
 	w := s.transport
 	h := s.origins[p.id]
 	rho := w.faces[h.face].rho
+	count := c.rays
+	if a := c.adaptive; a != nil {
+		t := &a.tiles[index]
+		if a.previous.power == s.light.power {
+			t.change = 0
+		}
+		if !a.moving {
+			count = t.budget(p, c.rays, c.seen[p.id])
+		}
+		t.rays = count
+	}
+	inv := 1 / scalar(count)
+	moving := c.adaptive != nil && c.adaptive.moving
+	var old world
+	if moving {
+		old = *w
+		old.light = c.adaptive.previous
+	}
+	var change scalar
 	var batch []rayRecord
 	if d := c.diagnostics; d != nil {
-		batch = d.samples[index*c.rays : (index+1)*c.rays]
+		batch = d.samples[index*c.rays : index*c.rays+count]
 		clear(batch)
 	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	var sum layers
-	for i := range c.rays {
-		sum[0] = sum[0].Add(w.direct(h, r.next(), r.next()))
-		start, d := c.direction(s, p.id, i)
+	for i := range count {
+		u, v := r.next(), r.next()
+		local := w.direct(h, u, v)
+		sum[0] = sum[0].Add(local)
+		if moving {
+			change = max(change, relativeChange(local, old.direct(h, u, v)))
+		}
+		start, d := c.direction(s, p.id, i, count)
 		q := w.trace(start, d, 100)
 		p.hits[i] = -1
 		if q.face < 0 {
@@ -177,11 +206,15 @@ func (c *surfaceCache) gather(s *solution, index int) {
 		}
 		// Evaluate the emitter at the exact hit. This works even on the first
 		// frame and for a source or reflector completely outside the view.
-		direct := w.direct(q, r.next(), r.next())
+		u, v = r.next(), r.next()
+		direct := w.direct(q, u, v)
+		if moving {
+			change = max(change, relativeChange(direct, old.direct(q, u, v)))
+		}
 		sum[1] = sum[1].Add(direct)
 		id := w.patch(q)
 		if batch != nil {
-			batch[i] = rayRecord{donor: id + 1, energy: luminance(direct.Multiply(rho)) / scalar(c.rays)}
+			batch[i] = rayRecord{donor: id + 1, energy: luminance(direct.Multiply(rho)) / scalar(count)}
 		}
 		if s.covered[id] {
 			continue
@@ -192,7 +225,7 @@ func (c *surfaceCache) gather(s *solution, index int) {
 			for n := 2; n <= bounces; n++ {
 				sum[n] = sum[n].Add(prev[n-1])
 				if batch != nil {
-					batch[i].energy += luminance(prev[n-1].Multiply(rho)) / scalar(c.rays)
+					batch[i].energy += luminance(prev[n-1].Multiply(rho)) / scalar(count)
 				}
 			}
 			if batch != nil {
@@ -203,7 +236,9 @@ func (c *surfaceCache) gather(s *solution, index int) {
 			batch[i].requested = true
 		}
 	}
-	inv := 1 / scalar(c.rays)
+	if moving {
+		c.adaptive.tiles[index].change = change
+	}
 	p.fresh[0] = sum[0].Scale(inv)
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
@@ -230,6 +265,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.adaptive != nil {
+				c.adaptive.tiles[i] = c.adaptive.tiles[last]
+			}
 			c.lookup[p.id] = i + 1
 		}
 		c.slots = c.slots[:last]
@@ -242,22 +280,45 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		c.request(id)
 	}
 	count := len(c.slots)
+	c.gathered = count
 	c.traced = count * c.rays
+	if c.adaptive != nil {
+		c.adaptive.schedule(s, c)
+		if s.light.power == (vec{}) {
+			count = 0
+			c.gathered = 0
+		}
+	}
 	// Read the old history throughout the gather. Publishing a patch early
 	// would make both the bounce order and the result depend on worker order.
 	parallel(count, func(i int) { c.gather(s, i) })
+	if a := c.adaptive; a != nil {
+		a.previous = s.light
+		parallel(count, func(i int) {
+			p := &c.slots[i]
+			p.age++
+			a.accumulate(p, i)
+		})
+	}
 	for i := range count {
 		p := &c.slots[i]
-		p.age++
-		for n, v := range p.fresh {
-			// A path travels at most one additional bounce per frame.
-			age := min(c.historyLimit(), max(1, p.age-max(0, n-1)))
-			p.history[n] = p.history[n].Add(v.Subtract(p.history[n]).Scale(1 / scalar(age)))
+		if a := c.adaptive; a != nil {
+			c.traced += a.tiles[i].rays
+			if a.tiles[i].change >= .5 {
+				a.rejected++
+			}
+		} else {
+			p.age++
+			for n, v := range p.fresh {
+				// A path travels at most one additional bounce per frame.
+				age := min(c.historyLimit(), max(1, p.age-max(0, n-1)))
+				p.history[n] = p.history[n].Add(v.Subtract(p.history[n]).Scale(1 / scalar(age)))
+			}
 		}
 		// Only visible receivers drive further allocation. Off-screen patches
 		// cannot keep each other resident forever after a camera cut.
 		if c.seen[p.id] || p.id == picked {
-			for _, id := range p.hits[:c.rays] {
+			for _, id := range p.hits[:c.batchSize(i)] {
 				c.request(int(id))
 			}
 		}

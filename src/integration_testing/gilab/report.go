@@ -14,6 +14,11 @@ func milliseconds(t time.Duration) string { return strconv.FormatFloat(float64(t
 // Measure runs the same frame-indexed experiments used by the interactive
 // lab. Blank fields mean the metric does not apply or has not yet crossed.
 func Measure(out io.Writer, suite string) error {
+	return MeasureCache(out, suite, false)
+}
+
+// MeasureCache applies the same stimuli, seeds and reference to either policy.
+func MeasureCache(out io.Writer, suite string, adaptive bool) error {
 	var configs []studyConfig
 	if suite == "all" || suite == "convergence" {
 		for scene := range scenes {
@@ -45,11 +50,13 @@ func Measure(out io.Writer, suite string) error {
 		"solver_bytes", "instrument_bytes", "cache_ms", "build_ms", "discovery_ms",
 		"graph_mae", "graph_build_ms", "graph_relight_ms",
 		"faint_positive_rays", "mean_tile_stddev", "peak_donor_share",
+		"adaptive", "sampled_tiles", "rejected_histories",
 	}); err != nil {
 		return err
 	}
 	n := strconv.Itoa
 	for _, o := range configs {
+		o.adaptive = adaptive
 		m := newStudy(o)
 		var graph *Lab
 		var graphError scalar
@@ -62,6 +69,7 @@ func Measure(out io.Writer, suite string) error {
 				n(r.traced), n(r.lookups), n(r.misses), n(r.escapes), n(r.positive),
 				n(r.bytes), n(r.scratch), milliseconds(r.elapsed), milliseconds(r.build), milliseconds(r.discovery),
 				"", "", "", n(r.faint), decimal(r.deviation), decimal(r.donorShare),
+				strconv.FormatBool(adaptive), n(r.gathered), n(r.rejected),
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)

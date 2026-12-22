@@ -13,6 +13,7 @@ const (
 	noiseMap
 	rayMap
 	donorMap
+	budgetMap
 )
 
 func (l *Lab) Measuring() bool { return l.study != nil }
@@ -22,7 +23,7 @@ func (l *Lab) StudyComplete() bool {
 }
 
 func (l *Lab) openStudy() {
-	l.study = newStudy(studyConfig{scene: l.opts.scene, rays: l.cache.rays, columns: 12})
+	l.study = newStudy(studyConfig{scene: l.opts.scene, rays: l.cache.rays, columns: 12, adaptive: l.cache.adaptive != nil})
 }
 
 func (c canvas) drawStudy() {
@@ -33,16 +34,17 @@ func (c canvas) drawStudy() {
 		if o.kind == m.kind {
 			l.study.mode = m.mode
 		}
-		if o.kind == convergence && m.kind == o.kind && m.scene == o.scene && m.rays != o.rays {
+		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive) {
 			l.study.previous = m.series
 			l.study.previousRays = m.rays
+			l.study.previousAdaptive = m.adaptive
 		}
 	}
 	c.button(24, 16, 123, "<  Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
 	for i, name := range studyNames {
 		x := []int{157, 306, 456, 570}[i]
 		width := []int{143, 144, 108, 110}[i]
-		help := []string{"Follow indirect error from a cold start. Change the fixture or number of rays to rerun.", "Warm the cache, switch off for 320 updates, then restore the lamp. History stays intact.", "Replay five fixed 24-update shots with camera cuts, a light change and door movement.", "Increase geometry density in the same room and look for missed requests."}[i]
+		help := []string{"Follow indirect error from a cold start. Change the fixture or number of rays to rerun.", "Warm the cache, switch off for 320 updates, then restore the lamp. Compare the two history policies.", "Replay five fixed 24-update shots with camera cuts, a light change and door movement.", "Increase geometry density in the same room and look for missed requests."}[i]
 		c.button(x, 16, width, name, help, m.kind == i, func() { o := m.studyConfig; o.kind = i; o.scene = 0; o.rays = 4; start(o) })
 	}
 	if m.kind == scaling {
@@ -63,7 +65,11 @@ func (c canvas) drawStudy() {
 			start(o)
 		})
 	}
-	c.button(819, 16, 101, fmt.Sprintf("%d rays", m.rays), "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
+	rayLabel := fmt.Sprintf("%d rays", m.rays)
+	if m.adaptive {
+		rayLabel = fmt.Sprintf("Max %d rays", m.rays)
+	}
+	c.button(819, 16, 101, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
 		o := m.studyConfig
 		o.rays *= 2
 		if o.rays > maxGather {
@@ -99,8 +105,10 @@ func (c canvas) drawStudy() {
 		help := []string{"Filtered illumination with patch shadows. The graph measures indirect light only.", "Standard deviation of fresh indirect brightness over recent updates. Changing lighting also raises it.", "Fraction of each tile's incoming bounce light supplied by its strongest ray. The bars below show individual contributions.", "Sum of fresh indirect brightness sent to other patches in this batch. This is sampled influence, not physical power."}[i]
 		c.button(24+122*i, 67, 116, name, help, m.mode == i, func() { m.mode = i })
 	}
-	c.label(527, 87, 15, mint, m.event(r.phase))
-	c.label(717, 87, 15, text, fmt.Sprintf("Update  %d / %d", r.frame, m.length()))
+	c.button(512, 67, 95, "Budget", "Ray count relative to the ceiling. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
+	c.button(613, 67, 112, "3  Adaptive", "Run this case with the other policy. The previous curve stays blue. In adaptive mode the ray setting is a ceiling.", m.adaptive, func() { o := m.studyConfig; o.adaptive = !o.adaptive; start(o) })
+	c.label(737, 87, 13, mint, m.event(r.phase))
+	c.label(852, 87, 13, text, fmt.Sprintf("%d / %d", r.frame, m.length()))
 	c.studyImage(m)
 	c.studyInspector(m, r)
 	c.studyPlot(m, r)
@@ -137,10 +145,17 @@ func (c canvas) studyImage(m *study) {
 					v = t.peakRay / max(t.received, 1e-12)
 				case donorMap:
 					v = t.sent / max(d.maxSent, 1e-12)
+				case budgetMap:
+					if k := a.lookup[id]; k > 0 {
+						v = scalar(a.batchSize(k-1)) / scalar(m.rays)
+					}
 				}
 				col = heat(v)
 				if m.mode != donorMap && a.age(id) == 0 {
 					col = raised
+				}
+				if k := a.lookup[id]; m.mode == budgetMap && k > 0 && a.adaptive != nil && a.adaptive.tiles[k-1].change >= .5 {
+					col = coral
 				}
 			}
 			c.SetRGBA(x+vx, y+vy, col)
@@ -154,10 +169,10 @@ func (c canvas) studyImage(m *study) {
 	if m.mode == litMap {
 		hint := "Select a tile to inspect the light it receives and sends. Change the ray count to compare the previous run."
 		if m.kind == response {
-			hint = "Indirect light only. The lamp switches off after update 128 and back on after 448. History stays intact."
+			hint = "Indirect light only. The lamp switches off after update 128 and back on after 448. Toggle Adaptive to compare."
 		}
 		if m.kind == replay {
-			hint = "Camera cuts and the lamp move retain history. Closing and reopening the door rebuilds the cache."
+			hint = "Camera cuts keep history. Compare the lamp change across policies. Door changes rebuild the cache."
 		}
 		if m.kind == scaling {
 			hint = "Watch skipped requests as the cache fills. Use the column count above to change the scene density."
@@ -174,6 +189,10 @@ func (c canvas) studyImage(m *study) {
 		if m.mode == donorMap {
 			key = fmt.Sprintf("0 to %.5f    /    Light supplied to other tiles this update", d.maxSent)
 		}
+		if m.mode == budgetMap {
+			r := m.series[len(m.series)-1]
+			key = fmt.Sprintf("0 to %d rays   /   Tile %d   /   Mean %.2f   /   Coral marks %d rejected histories", m.rays, m.tileRays(), scalar(r.traced)/scalar(max(1, r.gathered)), r.rejected)
+		}
 		c.label(136, 584, 14, muted, key)
 	}
 }
@@ -187,6 +206,15 @@ func heat(v scalar) color.RGBA {
 	}
 	mix := func(a, b byte) byte { return byte(scalar(a) + 2*v*(scalar(b)-scalar(a))) }
 	return color.RGBA{mix(lo.R, hi.R), mix(lo.G, hi.G), mix(lo.B, hi.B), 255}
+}
+
+func (m *study) tileRays() int {
+	if m.picked >= 0 {
+		if k := m.c.lookup[m.picked]; k != 0 && k <= m.c.gathered {
+			return m.c.batchSize(k - 1)
+		}
+	}
+	return 0
 }
 
 func (c canvas) studyInspector(m *study, r measurement) {
@@ -213,13 +241,14 @@ func (c canvas) studyInspector(m *study, r measurement) {
 		c.label(x, 351, 17, amber, fmt.Sprintf("#%d   %s", m.picked, m.s.faces[m.s.origins[m.picked].face].name))
 		stat(378, "Variation", fmt.Sprintf("%.6f", t.deviation()), "Weighted standard deviation of fresh indirect luminance. The averaging weight reaches 1/32 after 32 updates.")
 		stat(404, "Received / sent", fmt.Sprintf("%.4f / %.4f", t.received, t.sent), "Fresh indirect luminance received and the sum of contributions to sampled receivers.")
-		c.label(x, 435, 14, text, "Each ray's share of received light")
+		n := m.tileRays()
+		c.label(x, 435, 14, text, fmt.Sprintf("Share of received light    /    %d rays", n))
 		c.rect(x, 447, 274, 56, bg)
 		if m.c.age(m.picked) > 0 && t.received > 0 {
 			i := (m.c.lookup[m.picked] - 1) * m.rays
-			for j, sample := range d.samples[i : i+m.rays] {
+			for j, sample := range d.samples[i : i+n] {
 				h := int(56*sample.energy/t.received + .5)
-				left, right := j*274/m.rays, (j+1)*274/m.rays
+				left, right := j*274/n, (j+1)*274/n
 				ink := mint
 				if sample.energy == t.peakRay {
 					ink = amber
@@ -274,8 +303,14 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.label(24, 616, 17, text, title)
 	c.label(24, 644, 23, mint, fmt.Sprintf("%.5f", value(r)))
 	if len(m.previous) > 0 {
-		c.label(24, 673, 14, mint, fmt.Sprintf("Now   %d rays", m.rays))
-		c.label(24, 696, 14, sky, fmt.Sprintf("Prior   %d rays", m.previousRays))
+		policy := func(adaptive bool, n int) string {
+			if adaptive {
+				return fmt.Sprintf("Adaptive max %d", n)
+			}
+			return fmt.Sprintf("Fixed × %d", n)
+		}
+		c.label(24, 673, 14, mint, policy(m.adaptive, m.rays))
+		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousRays))
 	} else {
 		c.label(24, 673, 14, muted, "Per update")
 		c.label(24, 696, 14, muted, "Linear light")
@@ -290,9 +325,11 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.rect(left, 647, right-left, 1, raised)
 	for i := 0; i < m.length(); i++ {
 		phase, step := m.phase(i + 1)
-		if step == 1 && phase > 0 {
-			c.rect(x(i), 606, 1, 86, muted)
-			c.label(x(i)+4, 621, 13, muted, m.event(phase))
+		if step == 1 && (m.kind == response || m.kind == replay) {
+			if phase > 0 {
+				c.rect(x(i), 606, 1, 86, muted)
+			}
+			c.label(x(i)+16, 709, 13, muted, m.event(phase))
 		}
 	}
 	drawLine := func(series []measurement, ink color.RGBA) {
@@ -309,6 +346,8 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	drawLine(m.series, mint)
 	c.rect(x(r.frame-1)-2, y(r)-2, 5, 5, amber)
 	c.label(left, 709, 13, muted, "1")
-	c.label(550, 709, 13, muted, "Update")
+	if m.kind != response && m.kind != replay {
+		c.label(550, 709, 13, muted, "Update")
+	}
 	c.label(895, 709, 13, muted, fmt.Sprint(m.length()))
 }
