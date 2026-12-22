@@ -7,6 +7,7 @@ layout(location=2) flat in uint instance;
 layout(location=3) flat in vec4 lightSpacing;
 layout(location=4) flat in vec4 intensityMode;
 layout(location=5) flat in vec3 eye;
+layout(location=6) flat in float coarseSpacing;
 layout(location=0) out vec4 outColor;
 layout(location=1) out vec4 outPosition;
 layout(location=2) out vec4 outNormal;
@@ -68,6 +69,26 @@ vec4 lookup(ivec3 cell, uint tag, vec3 p, vec3 n, float weight) {
     return vec4(0.0);
 }
 
+// As in meshgi.Lookup, round the normal axis and interpolate on the other
+// two. Position uses the same half-cell shift as the packed samples.
+vec4 layer(int axis, uint tag, vec3 n, float spacing) {
+    vec3 p = world/spacing;
+    p[axis] += 0.5;
+    int u = (axis+1)%3, v = (axis+2)%3;
+    ivec3 base = ivec3(floor(p-0.5));
+    base[axis] = int(floor(p[axis]));
+    vec2 f = fract(vec2(p[u],p[v])-0.5);
+    vec4 sum = vec4(0.0);
+    for (int i=0; i<4; ++i) {
+        ivec3 cell = base;
+        cell[u] += i&1;
+        cell[v] += i>>1;
+        vec2 w = mix(1.0-f, f, vec2(i&1, i>>1));
+        sum += lookup(cell, tag, p, n, w.x*w.y);
+    }
+    return sum;
+}
+
 void main() {
     vec3 n = normalize(cross(dFdx(world), dFdy(world)));
     if (dot(n, eye-world) < 0.0) n = -n;
@@ -77,24 +98,13 @@ void main() {
     float lit = cosine > 0.0 ? shadow(-L, 0.002+0.004*sqrt(d2)/max(0.12, cosine)) : 0.0;
     vec3 rgb = intensityMode.w >= 2.0 ? vec3(0) :
         albedo*intensityMode.xyz*(cosine*lit/(3.14159265*d2));
-    if (intensityMode.w > 0.0) {
+    if (intensityMode.w > 0.0 && (coarseSpacing <= 0.0 || instance < 4096u)) {
         int axis = major(n);
         uint tag = instance*8u+uint(axis)*2u+(n[axis]<0.0 ? 2u : 1u);
-        vec3 p = world/lightSpacing.w;
-        // Mirror meshgi.Lookup. Round the normal axis and interpolate on
-        // the other two. The stored offset uses the same half-cell shift.
-        p[axis] += 0.5;
-        int u = (axis+1)%3, v = (axis+2)%3;
-        ivec3 base = ivec3(floor(p-0.5));
-        base[axis] = int(floor(p[axis]));
-        vec2 f = fract(vec2(p[u],p[v])-0.5);
-        vec4 sum = vec4(0.0);
-        for (int i=0; i<4; ++i) {
-            ivec3 cell = base;
-            cell[u] += i&1;
-            cell[v] += i>>1;
-            vec2 w = mix(1.0-f, f, vec2(i&1, i>>1));
-            sum += lookup(cell, tag, p, n, w.x*w.y);
+        vec4 sum = layer(axis, tag, n, lightSpacing.w);
+        // A valid but unlit fine cell must remain dark.
+        if (sum.w == 0.0 && coarseSpacing > 0.0) {
+            sum = layer(axis, tag | 32768u, n, coarseSpacing);
         }
         // The solver has already applied diffuse albedo to each sample.
         rgb += sum.rgb/max(sum.w, 1e-7);

@@ -115,6 +115,7 @@ type BVH struct {
 	boxes     []Bounds
 	custom    Custom
 	instances []instanceData
+	paths     *instancePaths
 	wide      []wideNode
 	blocks    []simd.Tris
 	ranges    []leafRange

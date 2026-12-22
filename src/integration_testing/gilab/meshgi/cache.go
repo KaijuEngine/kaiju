@@ -1,4 +1,4 @@
-// Package meshgi is the Experiment 21 instanced-mesh GI solver. Geometry
+// Package meshgi contains the Experiment 21 and 22 GI solvers. Geometry
 // belongs to the scene. Lighting storage depends only on the configured
 // page and discovery budgets, even for meshes with millions of triangles.
 package meshgi
@@ -29,6 +29,8 @@ type Config struct {
 	Pages, Rays, Width, Height int
 	// DisableHierarchy isolates the contribution of coarse transport.
 	DisableHierarchy bool
+	// Persistent selects Experiment 22. False preserves Experiment 21.
+	Persistent bool
 }
 
 func DefaultConfig() Config {
@@ -80,6 +82,7 @@ type Sample struct {
 }
 
 type Stats struct {
+	LightDiscovery                                                                     int
 	Resident, Active, Pages, Parents, Edges, FarEdges                                  int
 	Fresh, Replayed, Direct, Discovery, Visible, Misses, Evicted, Dropped, Invalidated int
 	Bytes                                                                              int
@@ -123,6 +126,7 @@ type patch struct {
 	bounce                [depth]vec
 }
 type Solver struct {
+	graph    *lightGraph
 	scene    *Scene
 	revision uint64
 	cfg      Config
@@ -168,6 +172,9 @@ func NewSolver(scene *Scene, cfg Config) *Solver {
 		cfg.Height = d.Height
 	}
 	n := cfg.Pages * cells
+	if cfg.Persistent {
+		return newPersistent(scene, cfg, n)
+	}
 	s := &Solver{scene: scene, cfg: cfg, pages: make([]page, cfg.Pages), tiles: make([]patch, n),
 		buckets: make([]int, 2*cfg.Pages), victims: make([]int, 0, cfg.Pages), active: make([]int, 0, n),
 		view: make([]Hit, cfg.Width*cfg.Height), candidates: make([]candidate, n*cfg.Rays),
@@ -280,6 +287,9 @@ func (s *Solver) compatible(h Hit, t *patch) bool {
 // Sample the local tangent grid. Do not borrow from the other side of
 // a wall or from a different instance at the same world coordinates.
 func (s *Solver) Lookup(h Hit) (vec, bool) {
+	if s.graph != nil {
+		return s.graph.lookup(h)
+	}
 	k, x, y := s.coordinates(h)
 	u, v := floor(x-.5), floor(y-.5)
 	var sum vec
@@ -312,6 +322,9 @@ func (s *Solver) Lookup(h Hit) (vec, bool) {
 }
 func (s *Solver) Indirect(h Hit) vec { v, _ := s.Lookup(h); return v }
 func (s *Solver) Samples(dst []Sample) []Sample {
+	if s.graph != nil {
+		return s.graph.samples(dst)
+	}
 	dst = dst[:0]
 	for _, i := range s.active {
 		if t := &s.tiles[i]; t.touched == s.frame {

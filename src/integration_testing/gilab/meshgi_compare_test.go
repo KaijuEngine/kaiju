@@ -46,17 +46,28 @@ func meshProbe(w *world, h hit) meshgi.Hit {
 }
 
 func TestMeshComparison(t *testing.T) {
+	runMeshComparison(t, "flat")
+}
+
+// TestPersistentComparison keeps Experiment 21's two baseline modes and
+// changes only the third candidate. The flat ablation stays available above.
+func TestPersistentComparison(t *testing.T) {
+	runMeshComparison(t, "persistent")
+}
+
+func runMeshComparison(t *testing.T, candidate string) {
+	t.Helper()
 	if os.Getenv("KAIJU_GI_MESH") != "1" {
 		t.Skip("set KAIJU_GI_MESH=1 for the triangle GI comparison")
 	}
 	for _, scene := range []int{0, 2} {
 		for _, traj := range []string{"forward", "reverse", "shutter", "crossing", "jittered", "eased", "reversal"} {
-			t.Run(fmt.Sprintf("%s/%s", scenes[scene], traj), func(t *testing.T) { compareMesh(t, scene, traj) })
+			t.Run(fmt.Sprintf("%s/%s", scenes[scene], traj), func(t *testing.T) { compareMesh(t, scene, traj, candidate) })
 		}
 	}
 }
 
-func compareMesh(t *testing.T, index int, traj string) {
+func compareMesh(t *testing.T, index int, traj, candidate string) {
 	path := newBudgetPath(t, index, traj)
 	base, c := path.warm(t, SolverV1)
 	scene := meshFixture(t, base.world, 1)
@@ -67,10 +78,11 @@ func compareMesh(t *testing.T, index int, traj string) {
 	}
 	plan := bridgePlan(t, path, steps)
 	limits := make([]meshgi.Budget, steps)
-	for _, name := range []string{SolverV1, "sparse", "flat"} {
+	for _, name := range []string{SolverV1, "sparse", candidate} {
 		var solver *meshgi.Solver
 		if name != SolverV1 {
-			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56, DisableHierarchy: name == "flat"}
+			cfg := meshgi.Config{Spacing: .2, Pages: 512, Rays: 4, Width: 112, Height: 56,
+				DisableHierarchy: name == "flat", Persistent: name == "persistent"}
 			solver = meshgi.NewSolver(scene, cfg)
 			for _, pose := range []int{path.first, path.last} {
 				l := meshLight(motionPose(path.o, pose).emitter())
@@ -100,20 +112,36 @@ func compareMesh(t *testing.T, index int, traj string) {
 					solver.Screen = meshgi.Screen{Axis: int(a.axis), Plane: a.plane, X: a.x, Width: a.width, Low: a.lo, High: a.hi}
 				}
 				r = solver.UpdateBudget(cam, meshLight(path.poses[k].emitter()), limits[j])
-				if r.Fresh != limits[j].Fresh || r.Fresh+r.Replayed != limits[j].Total {
-					t.Fatalf("%s step %d hemisphere counts differ: %d fresh %d total, want %+v", name, j+1, r.Fresh, r.Fresh+r.Replayed, limits[j])
+				if want := limits[j]; r.Fresh != want.Fresh || r.Replayed != want.Total-want.Fresh {
+					t.Fatalf("%s step %d hemisphere counts differ (fresh/replay/total): got %d/%d/%d want %d/%d/%d, active %d, invalid %d",
+						name, j+1, r.Fresh, r.Replayed, r.Fresh+r.Replayed, want.Fresh, want.Total-want.Fresh, want.Total, r.Active, r.Invalidated)
 				}
 				estimate = func(h hit) vec {
 					v, ok := solver.Lookup(meshProbe(base.world, h))
 					if !ok {
 						misses++
+						return vec{}
 					}
 					return v
 				}
 			}
 			mae, change := scoreMotion(path.refs[k], previous, j == 0, estimate)
-			if matrix.IsNaN(mae) || matrix.IsInf(mae, 0) || mae < 0 {
+			if matrix.IsNaN(mae) || matrix.IsInf(mae, 0) || mae < 0 || matrix.IsNaN(change) || matrix.IsInf(change, 0) || change < 0 {
 				t.Fatal("invalid error")
+			}
+			if candidate == "persistent" {
+				// scoreMotion leaves signed RGB differences in previous.
+				// Reuse those to check brightness without a second lookup.
+				var reference, estimateMean scalar
+				for i, p := range path.refs[k] {
+					reference += luminance(p.ref)
+					estimateMean += luminance(p.ref.Add(previous[i]))
+				}
+				n := scalar(len(previous))
+				t.Logf("MESH22,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%.9f,%.6f,%d,%d,%d,%d,%d,%.9f,%.9f",
+					scenes[index], traj, name, j+1, r.Fresh, r.Replayed, r.Direct, r.Resident, r.Active, r.Bytes, r.Dropped, r.Parents, r.Edges, r.FarEdges, r.Invalidated,
+					misses, len(previous), mae, change, r.Total.Seconds()*1000, r.Discovery, r.LightDiscovery, r.Visible, r.Misses, r.Evicted, reference/n, estimateMean/n)
+				continue
 			}
 			t.Logf("MESH,%s,%s,%s,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%.9f,%.6f",
 				scenes[index], traj, name, j+1, r.Fresh, r.Replayed, r.Direct, r.Resident, r.Active, r.Bytes, r.Dropped, r.Parents, r.Edges, r.FarEdges, r.Invalidated, misses, len(path.refs[k]), mae, change, r.Total.Seconds()*1000)

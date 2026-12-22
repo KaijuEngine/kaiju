@@ -49,6 +49,10 @@ func meshOct(n matrix.Vec3) (byte, byte) {
 }
 
 func (t *meshTable) pack(samples []meshgi.Sample) (dropped, clipped int) {
+	return t.packLayers(samples, len(samples), 0)
+}
+
+func (t *meshTable) packLayers(samples []meshgi.Sample, fine int, coarseSpacing matrix.Float) (dropped, clipped int) {
 	clear(t.pixels)
 	mask := uint32(len(t.pixels)/16 - 1)
 	for i := range samples {
@@ -63,7 +67,20 @@ func (t *meshTable) pack(samples []meshgi.Sample) (dropped, clipped int) {
 		if s.Normal[a] < 0 {
 			tag++
 		}
-		p := s.Position.Scale(1 / t.spacing)
+		spacing := t.spacing
+		if coarseSpacing > 0 {
+			// Both layers share one hash table. Keep layer identity in
+			// the key so a fine and coarse cell can never alias.
+			if tag <= 0 || tag >= 32768 {
+				dropped++
+				continue
+			}
+			if i >= fine {
+				spacing = coarseSpacing
+				tag |= 32768
+			}
+		}
+		p := s.Position.Scale(1 / spacing)
 		p[a] += .5
 		x, y, z := matrix.Floor(p[0]), matrix.Floor(p[1]), matrix.Floor(p[2])
 		if tag <= 0 || tag > 65535 || min(x, y, z) < -32768 || max(x, y, z) >= 32768 {

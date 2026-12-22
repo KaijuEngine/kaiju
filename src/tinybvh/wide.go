@@ -30,6 +30,9 @@ func (b *BVH) width() int {
 	return 8
 }
 func (b *BVH) repack() {
+	if b.paths != nil {
+		b.paths.rebuild(b)
+	}
 	if b.opts.Layout == Binary || len(b.nodes) == 0 {
 		b.wide, b.blocks, b.ranges = nil, nil, nil
 		return
@@ -112,6 +115,10 @@ func (b *BVH) collapse(root uint32) uint32 {
 	b.wide = append(b.wide, wideNode{count: count})
 	for i, id := range ids[:count] {
 		child := b.collapse(id)
+		if b.paths != nil {
+			b.paths.steps[id].wide = index
+			b.paths.steps[id].lane = uint8(i + 1)
+		}
 		w := &b.wide[index]
 		w.child[i] = child
 		putLane(&w.boxes.Min, i, b.nodes[id].Min)

@@ -18,6 +18,7 @@ func TestGeometryMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	blas, bytes := s.tree.InstanceAt(1).BLAS, s.Bytes
+	initialTLAS, initialBLAS := s.tree.StorageBytes(), blas.StorageBytes()
 	// Rotate by a quarter turn and translate. The new AABB must cover
 	// the rotated corners even when the x basis is negative.
 	moved := matrix.Mat4{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 3, 1, 2, 1}
@@ -28,8 +29,8 @@ func TestGeometryMove(t *testing.T) {
 		s.Min != (matrix.Vec3{2, 0, 0}) || s.Max != (matrix.Vec3{6, 2, 2}) {
 		t.Fatalf("wrong moved bounds %v %v or scene bounds %v %v", s.changedMin, s.changedMax, s.Min, s.Max)
 	}
-	if s.tree.InstanceAt(1).BLAS != blas || s.Bytes != bytes || s.Triangles != 2 {
-		t.Fatal("refit replaced the BLAS or changed its storage")
+	if s.tree.InstanceAt(1).BLAS != blas || blas.StorageBytes() != initialBLAS || s.Bytes != bytes+s.tree.StorageBytes()-initialTLAS || s.Triangles != 2 {
+		t.Fatal("unexpected storage change outside the TLAS reverse index")
 	}
 	d := matrix.Vec3{0, 0, -1}
 	if s.Occluded(matrix.Vec3{.25, .25, 3}, d, 4) || !s.Occluded(matrix.Vec3{5.25, .25, 3}, d, 4) {
@@ -42,11 +43,16 @@ func TestGeometryMove(t *testing.T) {
 	if h, ok := s.Trace(matrix.Vec3{2.75, 1.25, 3}, d, 4); !ok || h.Instance != 1 || h.T != 1 {
 		t.Fatalf("refitted hit %+v", h)
 	}
+	after := s.Bytes
+	if err := s.SetTransform(1, other); err != nil || s.Bytes != after {
+		t.Fatal("subsequent refit changed storage", err)
+	}
 }
 
 // Move one instance every iteration in a grid of shared meshes. This
 // measures placement refit and bounds maintenance, excluding GI updates.
 func BenchmarkGeometryRefit(b *testing.B) {
+	move := movePlacement()
 	mesh := &Mesh{Positions: []matrix.Vec3{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}
 	for _, n := range []int{1, 16, 256, 1024} {
 		b.Run(fmt.Sprintf("%d", n), func(b *testing.B) {
@@ -64,7 +70,7 @@ func BenchmarkGeometryRefit(b *testing.B) {
 			b.ReportAllocs()
 			for b.Loop() {
 				m[14] = 1 - m[14]
-				if err := s.SetTransform(0, m); err != nil {
+				if err := move(s, 0, m); err != nil {
 					b.Fatal(err)
 				}
 			}

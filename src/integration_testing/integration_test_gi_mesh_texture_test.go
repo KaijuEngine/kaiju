@@ -62,3 +62,46 @@ func TestGITextureWallIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestGITextureCoarseFallback(t *testing.T) {
+	table := newMeshTable(meshgi.Config{Pages: 1, Spacing: 1})
+	// A dark fine sample and a bright fallback occupy identical integer
+	// cells in their respective grids. Both keys must survive the collision.
+	fine := meshgi.Sample{Position: matrix.Vec3{1.25, -.25, 0}, Normal: matrix.Vec3{0, 0, 1}}
+	coarse := fine
+	coarse.Position = coarse.Position.Scale(2)
+	coarse.Indirect = matrix.Vec3{1, 0, 0}
+	invalid := fine
+	invalid.Instance = 4096
+	if d, c := table.packLayers([]meshgi.Sample{fine, invalid, coarse, invalid}, 2, 2); d != 2 || c != 0 {
+		t.Fatalf("drops %d clips %d", d, c)
+	}
+	found := 0
+	for i := 0; i < len(table.pixels); i += 16 {
+		raw := table.pixels[i : i+16]
+		tag := binary.LittleEndian.Uint16(raw[6:])
+		if tag == 0 {
+			continue
+		}
+		if binary.LittleEndian.Uint16(raw) != 1 || binary.LittleEndian.Uint16(raw[2:]) != 65535 {
+			t.Fatalf("wrong signed cell %v", raw)
+		}
+		switch tag {
+		case 5:
+			if raw[12] != 0 {
+				t.Fatal("fine cell contaminated by parent")
+			}
+			found |= 1
+		case 32768 + 5:
+			if raw[12] != 128 {
+				t.Fatal("missing parent light")
+			}
+			found |= 2
+		default:
+			t.Fatalf("unexpected tag %d", tag)
+		}
+	}
+	if found != 3 {
+		t.Fatal("missing layer")
+	}
+}

@@ -24,44 +24,51 @@ func prepareInstances(inst []Instance) ([]instanceData, []Bounds, error) {
 	data := make([]instanceData, len(inst))
 	bounds := make([]Bounds, len(inst))
 	for i, v := range inst {
-		local, ok := v.BLAS.Bounds()
-		if !ok || v.BLAS.kind == kindInstances {
-			return nil, nil, errors.New("tinybvh: expected nonempty bottom-level tree")
+		var err error
+		data[i], bounds[i], err = prepareInstance(v)
+		if err != nil {
+			return nil, nil, err
 		}
-		m := v.Transform
-		if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
-			return nil, nil, errors.New("tinybvh: non-affine transform")
-		}
-		inv := m
-		inv.Inverse()
-		for _, x := range inv {
-			if !(x >= -matrix.FloatMax && x <= matrix.FloatMax) {
-				return nil, nil, errors.New("tinybvh: singular transform")
-			}
-		}
-		data[i] = instanceData{v, inv}
-		var box Bounds
-		for j := range 8 {
-			p := local.Min
-			for k := range 3 {
-				if j&(1<<k) != 0 {
-					p[k] = local.Max[k]
-				}
-			}
-			q := m.TransformPoint(p)
-			if j == 0 {
-				box = Bounds{q, q}
-			} else {
-				box.Min = matrix.Vec3Min(box.Min, q)
-				box.Max = matrix.Vec3Max(box.Max, q)
-			}
-		}
-		if !box.valid() {
-			return nil, nil, errors.New("tinybvh: invalid transformed bounds")
-		}
-		bounds[i] = box
 	}
 	return data, bounds, nil
+}
+
+func prepareInstance(v Instance) (instanceData, Bounds, error) {
+	local, ok := v.BLAS.Bounds()
+	if !ok || v.BLAS.kind == kindInstances {
+		return instanceData{}, Bounds{}, errors.New("tinybvh: expected nonempty bottom-level tree")
+	}
+	m := v.Transform
+	if m[3] != 0 || m[7] != 0 || m[11] != 0 || m[15] != 1 {
+		return instanceData{}, Bounds{}, errors.New("tinybvh: non-affine transform")
+	}
+	inv := m
+	inv.Inverse()
+	for _, x := range inv {
+		if !(x >= -matrix.FloatMax && x <= matrix.FloatMax) {
+			return instanceData{}, Bounds{}, errors.New("tinybvh: singular transform")
+		}
+	}
+	var box Bounds
+	for j := range 8 {
+		p := local.Min
+		for k := range 3 {
+			if j&(1<<k) != 0 {
+				p[k] = local.Max[k]
+			}
+		}
+		q := m.TransformPoint(p)
+		if j == 0 {
+			box = Bounds{q, q}
+		} else {
+			box.Min = matrix.Vec3Min(box.Min, q)
+			box.Max = matrix.Vec3Max(box.Max, q)
+		}
+	}
+	if !box.valid() {
+		return instanceData{}, Bounds{}, errors.New("tinybvh: invalid transformed bounds")
+	}
+	return instanceData{v, inv}, box, nil
 }
 
 // NewTLAS snapshots placements but shares the referenced trees. Update the
@@ -141,19 +148,23 @@ func mergeNodes(dst, left, right *Node) {
 
 func (b *BVH) refitNodes() {
 	for i := len(b.nodes) - 1; i >= 0; i-- {
-		n := &b.nodes[i]
-		if n.Count == 0 {
-			mergeNodes(n, &b.nodes[n.LeftFirst], &b.nodes[n.LeftFirst+1])
-			continue
-		}
-		refs := b.prim[n.LeftFirst : n.LeftFirst+n.Count]
-		box := b.primitiveBounds(refs[0])
-		for _, id := range refs[1:] {
-			p := b.primitiveBounds(id)
-			box.Min = matrix.Vec3Min(box.Min, p.Min)
-			box.Max = matrix.Vec3Max(box.Max, p.Max)
-		}
-		n.Min, n.Max = box.Min, box.Max
+		b.refitNode(i)
 	}
 	b.repack()
+}
+
+func (b *BVH) refitNode(i int) {
+	n := &b.nodes[i]
+	if n.Count == 0 {
+		mergeNodes(n, &b.nodes[n.LeftFirst], &b.nodes[n.LeftFirst+1])
+		return
+	}
+	refs := b.prim[n.LeftFirst : n.LeftFirst+n.Count]
+	box := b.primitiveBounds(refs[0])
+	for _, id := range refs[1:] {
+		p := b.primitiveBounds(id)
+		box.Min = matrix.Vec3Min(box.Min, p.Min)
+		box.Max = matrix.Vec3Max(box.Max, p.Max)
+	}
+	n.Min, n.Max = box.Min, box.Max
 }

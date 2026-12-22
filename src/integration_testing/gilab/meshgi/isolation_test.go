@@ -13,25 +13,35 @@ func TestSealedRooms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := NewSolver(world, Config{Pages: 200, Width: 32, Height: 18, Spacing: .32})
+	s := NewSolver(world, Config{Pages: 200, Width: 32, Height: 18, Spacing: .32, Persistent: persistentRun()})
 	c, l := pose(0)
 	c.Eye[2] = 1.8
 	l.Position[0] += 6.2
+	var samples []Sample
+	checks := 0
 	for range 16 {
 		s.Update(c, l)
-		for _, i := range s.active {
-			p := &s.tiles[i]
-			if p.Instance == 0 && (p.Direct != (vec{}) || p.Indirect != (vec{})) {
-				t.Fatal("light leaked into a sealed room", p.Sample)
+		samples = s.Samples(samples)
+		for _, p := range samples {
+			if p.Instance != 0 {
+				continue
+			}
+			checks++
+			if p.Direct != (vec{}) || p.Indirect != (vec{}) {
+				t.Fatal("light leaked into a sealed room", p)
 			}
 		}
+	}
+	if checks == 0 {
+		t.Fatal("no samples in sealed room")
 	}
 	l.Position[0] -= 6.2
 	for range 8 {
 		s.Update(c, l)
 	}
-	for _, i := range s.active {
-		if luminance(s.tiles[i].Indirect) > 0 {
+	for _, p := range s.Samples(samples) {
+		if p.Instance == 0 && luminance(p.Indirect) > 0 {
+			t.Logf("SEALED,%t,%d,%.9f", persistentRun(), checks, luminance(p.Indirect))
 			return
 		}
 	}

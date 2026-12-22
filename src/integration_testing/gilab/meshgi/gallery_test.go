@@ -3,6 +3,7 @@ package meshgi
 import (
 	"math"
 	"math/rand/v2"
+	"os"
 	"testing"
 	"time"
 
@@ -37,11 +38,11 @@ func walk(s *Solver, h Hit, l Light, rng *rand.Rand) vec {
 	return sum
 }
 
-func galleryQuality(t *testing.T, s *Solver, l Light, label string, step int) {
+func galleryQuality(t *testing.T, s *Solver, cam Camera, l Light, label string, step int) {
 	// Uniform screen grid offset from discovery rays. A failed lookup
 	// counts as black. Split halves estimate reference sampling noise.
 	q := NewSolver(s.scene, Config{Width: 32, Height: 18, Pages: 1})
-	q.discover(s.previous)
+	q.discover(cam)
 	type measurement struct {
 		estimate, ref, noise scalar
 		error                scalar
@@ -89,11 +90,16 @@ func galleryQuality(t *testing.T, s *Solver, l Light, label string, step int) {
 func TestMeshGallery(t *testing.T) {
 	requireScale(t)
 	start := time.Now()
-	scene, cam, l, cfg, err := Demo(galleryPath)
+	path := os.Getenv("KAIJU_GI_BENCH_GLB")
+	if path == "" {
+		path = galleryPath
+	}
+	scene, cam, l, cfg, err := Demo(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	build := time.Since(start)
+	cfg.Persistent = persistentRun()
 	for _, run := range []struct {
 		label   string
 		pages   int
@@ -106,7 +112,7 @@ func TestMeshGallery(t *testing.T) {
 		for j := range 64 {
 			record(t, run.label, scene, build, j, s.Update(cam, l), 0, 0)
 		}
-		galleryQuality(t, s, l, run.label, 63)
+		galleryQuality(t, s, cam, l, run.label, 63)
 	}
 	s := NewSolver(scene, cfg)
 	mover := -1
@@ -119,7 +125,9 @@ func TestMeshGallery(t *testing.T) {
 		t.Fatal("missing Sentry")
 	}
 	original := scene.Instances[mover].Transform
+	move := movePlacement()
 	sumInvalid := 0
+	var samples []Sample
 	for j := range 320 {
 		label := "gallery"
 		c := cam
@@ -132,7 +140,7 @@ func TestMeshGallery(t *testing.T) {
 			tr := original
 			tr.Translate(vec{-2.5 * scalar(j-191) / 64, 0, 0})
 			before := time.Now()
-			if err := scene.SetTransform(mover, tr); err != nil {
+			if err := move(scene, mover, tr); err != nil {
 				t.Fatal(err)
 			}
 			refit = time.Since(before)
@@ -150,8 +158,8 @@ func TestMeshGallery(t *testing.T) {
 			sumInvalid += r.Invalidated
 			n := 0
 			var direct, indirect scalar
-			for _, id := range s.active {
-				p := &s.tiles[id]
+			samples = s.Samples(samples)
+			for _, p := range samples {
 				if p.Instance == mover {
 					n++
 					direct += luminance(p.Direct)
@@ -165,7 +173,7 @@ func TestMeshGallery(t *testing.T) {
 		}
 		switch j {
 		case 0, 63, 127, 128, 143, 191, 223, 255, 319:
-			galleryQuality(t, s, l, label, j)
+			galleryQuality(t, s, c, l, label, j)
 		}
 	}
 	if sumInvalid == 0 {

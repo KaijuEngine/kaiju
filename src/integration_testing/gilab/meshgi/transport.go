@@ -367,6 +367,9 @@ func (s *Solver) Update(camera Camera, light Light) Stats {
 	return s.UpdateBudget(camera, light, Budget{})
 }
 func (s *Solver) UpdateBudget(camera Camera, light Light, b Budget) Stats {
+	if s.graph != nil {
+		return s.graph.update(camera, light, b)
+	}
 	start := time.Now()
 	changed := s.revision != s.scene.revision
 	s.begin(camera, b)

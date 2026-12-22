@@ -61,3 +61,4 @@ game_content/
 package-lock.json
 *.ps1
 !tools/gi-mesh-android.ps1
+!tools/gi-mesh-tests-android.ps1

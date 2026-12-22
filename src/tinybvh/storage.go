@@ -13,5 +13,8 @@ func (b *BVH) StorageBytes() int {
 		cap(b.wide)*int(unsafe.Sizeof(b.wide[0])) + cap(b.blocks)*int(unsafe.Sizeof(b.blocks[0])) +
 		cap(b.ranges)*int(unsafe.Sizeof(b.ranges[0]))
 	n += cap(b.instances)*int(unsafe.Sizeof(b.instances[0])) + cap(b.boxes)*int(unsafe.Sizeof(b.boxes[0]))
+	if p := b.paths; p != nil {
+		n += cap(p.leaves)*int(unsafe.Sizeof(p.leaves[0])) + cap(p.steps)*int(unsafe.Sizeof(p.steps[0]))
+	}
 	return n
 }

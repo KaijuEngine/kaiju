@@ -15,6 +15,10 @@ for the comparison, regression test and reasons for choosing it.
 lighting storage, moving instances and a Vulkan gallery against frozen v1.
 Run `tools\gi-mesh.cmd` for the separate mesh fixture.
 
+[Experiment 22](gi_persistent_experiment.md) protects light-supplying
+surfaces from camera eviction. It includes desktop and Android comparisons.
+Use `tools\gi-mesh.cmd -persistent` to view the two-level cache.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.

@@ -56,7 +56,7 @@ func meshMaterial(host *engine.Host) *rendering.Material {
 
 // This fixture flattens the visible gallery once. CPU transport still uses
 // the two-level BVH and shared source meshes. Geometry is never re-uploaded.
-func meshGallery(host *engine.Host, scene *meshgi.Scene) *rendering.Mesh {
+func meshGallery(host *engine.Host, scene *meshgi.Scene, coarseSpacing matrix.Float) *rendering.Mesh {
 	var vertices []rendering.Vertex
 	indices := make([]uint32, 0, scene.Triangles*3)
 	for i, item := range scene.Instances {
@@ -67,7 +67,7 @@ func meshGallery(host *engine.Host, scene *meshgi.Scene) *rendering.Mesh {
 			if len(m.Colors) > 0 {
 				a = m.Colors[j]
 			}
-			vertices = append(vertices, rendering.Vertex{Position: item.Transform.TransformPoint(p), Color: matrix.Color{a[0], a[1], a[2], 1}, UV0: matrix.Vec2{matrix.Float(i), 0}})
+			vertices = append(vertices, rendering.Vertex{Position: item.Transform.TransformPoint(p), Color: matrix.Color{a[0], a[1], a[2], 1}, UV0: matrix.Vec2{matrix.Float(i), coarseSpacing}})
 			if len(m.Indices) == 0 {
 				indices = append(indices, base+uint32(j))
 			}
@@ -94,6 +94,8 @@ func integrationTestGIMesh(host *engine.Host) {
 	meshMust(err)
 	sceneTime := setup.Elapsed()
 	host.PrimaryCamera().SetFOV(float32(camera.FovY))
+	cfg.Persistent = os.Getenv("KAIJU_GI_MESH_PERSISTENT") == "1"
+	fmt.Printf("GI mesh persistent=%t\n", cfg.Persistent)
 	solver := meshgi.NewSolver(scene, cfg)
 	table := newMeshTable(cfg)
 	texture := func(key string, pixels []byte, width int) *rendering.Texture {
@@ -112,7 +114,8 @@ func integrationTestGIMesh(host *engine.Host) {
 	lamp := light.Position
 	meshMust(draw.SetVec4("lamp", matrix.Vec4{lamp[0], lamp[1], lamp[2], cfg.Spacing}))
 	e := engine.NewEntity(host.WorkGroup())
-	host.Drawings.AddDrawing(rendering.Drawing{Material: mat.CreateInstance([]*rendering.Texture{cache, shadow}), Mesh: meshGallery(host, scene),
+	_, coarseSpacing := solver.CoarseSamples(nil)
+	host.Drawings.AddDrawing(rendering.Drawing{Material: mat.CreateInstance([]*rendering.Texture{cache, shadow}), Mesh: meshGallery(host, scene, coarseSpacing),
 		ShaderData: draw, Transform: &e.Transform, ViewCuller: &host.Cameras.Primary})
 	e.OnDestroy.Add(draw.Destroy)
 	dev := host.Window.GpuInstance.PrimaryDevice()
@@ -132,7 +135,9 @@ func integrationTestGIMesh(host *engine.Host) {
 			f.stats = solver.Update(cam, light)
 			f.solve = timer.Elapsed()
 			table.samples = solver.Samples(table.samples)
-			f.dropped, f.clipped = table.pack(table.samples)
+			fine := len(table.samples)
+			table.samples, _ = solver.CoarseSamples(table.samples)
+			f.dropped, f.clipped = table.packLayers(table.samples, fine, coarseSpacing)
 			f.samples = len(table.samples)
 			f.pack = timer.Elapsed() - f.solve
 			host.RunOnRenderThread(func(d *rendering.GPUDevice) {
@@ -147,7 +152,7 @@ func integrationTestGIMesh(host *engine.Host) {
 	fmt.Printf("GI mesh %d instances %d triangles %d bytes per upload\n", len(scene.Instances), scene.Triangles, len(table.pixels))
 	fmt.Printf("GI mesh setup import_and_bvh=%s shadow_trace=%s shadow_bytes=%d\n", sceneTime, shadowTime, len(shadowPixels))
 	if dir := os.Getenv("KAIJU_GI_MESH_CAPTURE"); dir != "" {
-		meshBenchmark(host, dir, advance, scene, solver, camera)
+		meshBenchmark(host, dir, advance, scene, solver, camera, cfg.Persistent)
 		return
 	}
 	fmt.Println("1 Direct   2 Direct + indirect   3 Indirect   Space Pause camera")

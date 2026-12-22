@@ -87,8 +87,9 @@ func NewScene(instances []Instance) (*Scene, error) {
 	return s, nil
 }
 
-// SetTransform moves one placement and refits the whole TLAS, retaining
-// each BLAS. Call only between updates, with no concurrent scene readers.
+// SetTransform moves one placement and refits its TLAS ancestors, retaining
+// each BLAS. The first move builds a reverse index on multi-node trees.
+// Call only between updates, with no concurrent scene readers.
 // Consumers can inspect the latest change if they observed revision-1.
 func (s *Scene) SetTransform(index int, m matrix.Mat4) error {
 	if index < 0 || index >= len(s.Instances) {
@@ -97,33 +98,18 @@ func (s *Scene) SetTransform(index int, m matrix.Mat4) error {
 	if s.Instances[index].Transform == m {
 		return nil
 	}
-	placements := make([]tinybvh.Instance, len(s.Instances))
-	for i := range placements {
-		placements[i] = s.tree.InstanceAt(uint32(i))
-	}
-	placements[index].Transform = m
+	v := s.tree.InstanceAt(uint32(index))
+	v.Transform = m
 	before := s.tree.StorageBytes()
-	if err := s.tree.UpdateInstances(placements); err != nil {
+	moved, err := s.tree.UpdateInstance(uint32(index), v)
+	if err != nil {
 		return fmt.Errorf("meshgi: moving instance %d: %w", index, err)
 	}
 	s.Bytes += s.tree.StorageBytes() - before
 	s.Instances[index].Transform = m
 	box, _ := s.tree.Bounds()
 	s.Min, s.Max = box.Min, box.Max
-	local, _ := placements[index].BLAS.Bounds()
-	s.changedMin = m.TransformPoint(local.Min)
-	s.changedMax = s.changedMin
-	for mask := 1; mask < 8; mask++ {
-		p := local.Min
-		for k := range 3 {
-			if mask&(1<<k) != 0 {
-				p[k] = local.Max[k]
-			}
-		}
-		q := m.TransformPoint(p)
-		s.changedMin = matrix.Vec3Min(s.changedMin, q)
-		s.changedMax = matrix.Vec3Max(s.changedMax, q)
-	}
+	s.changedMin, s.changedMax = moved.Min, moved.Max
 	s.changed = index
 	s.revision++
 	return nil

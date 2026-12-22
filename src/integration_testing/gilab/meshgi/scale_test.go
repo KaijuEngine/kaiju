@@ -61,9 +61,14 @@ func pose(i int) (Camera, Light) {
 func requireScale(t *testing.T) {
 	t.Helper()
 	if os.Getenv("KAIJU_GI_MESH") != "1" {
-		t.Skip("set KAIJU_GI_MESH=1 for Experiment 21 workloads")
+		t.Skip("set KAIJU_GI_MESH=1 for mesh workloads")
 	}
+	t.Logf("WORKLOAD,persistent=%t", persistentRun())
 }
+
+// Keep the original fixtures, camera paths and request budgets identical.
+// Neither the renderer nor the solver reads this environment switch.
+func persistentRun() bool        { return os.Getenv("KAIJU_GI_PERSISTENT") == "1" }
 func ms(d time.Duration) float64 { return 1000 * d.Seconds() }
 func record(t *testing.T, label string, scene *Scene, build time.Duration, j int, r Stats, delta scalar, misses int) {
 	t.Helper()
@@ -72,6 +77,7 @@ func record(t *testing.T, label string, scene *Scene, build time.Duration, j int
 	}
 	t.Logf("SCALE,%s,%d,%d,%d,%.5f,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%.9f,%d,%.6f,%.6f,%.6f,%.6f",
 		label, scene.Triangles, len(scene.Instances), scene.Bytes, ms(build), j, r.Bytes, r.Pages, r.Resident, r.Active, r.Parents, r.Edges, r.FarEdges, r.Fresh, r.Replayed, r.Direct, r.Discovery, r.Visible, r.Misses, r.Dropped, r.Evicted, r.Invalidated, delta, misses, ms(r.DiscoverTime), ms(r.TraceTime), ms(r.LightingTime), ms(r.Total))
+	t.Logf("DISCOVER,%s,%d,%d,%d,%d", label, scene.Triangles, len(scene.Instances), j, r.LightDiscovery)
 }
 func difference(a, b vec) scalar {
 	d := a.Subtract(b)
@@ -84,7 +90,7 @@ func TestMeshScale(t *testing.T) {
 	var bytes int
 	for _, run := range [][2]int{{10, 1}, {32, 1}, {100, 1}, {317, 1}, {10, 16}, {10, 256}, {10, 1024}} {
 		scene, build := makeRooms(t, run[0], run[1])
-		s := NewSolver(scene, Config{Spacing: .2, Pages: 512})
+		s := NewSolver(scene, Config{Spacing: .2, Pages: 512, Persistent: persistentRun()})
 		c, l := pose(0)
 		for j := range len(base) {
 			label := "cold"
@@ -99,7 +105,9 @@ func TestMeshScale(t *testing.T) {
 			if bytes == 0 {
 				bytes = r.Bytes
 			}
-			if r.Bytes != bytes || r.Pages > 512 || r.Misses > 0 {
+			// Report persistent coverage failures in scaling22.py so
+			// a miss in one fixture cannot hide subsequent workloads.
+			if r.Bytes != bytes || r.Pages > 512 || (!s.cfg.Persistent && r.Misses > 0) {
 				t.Fatal("cache or camera coverage changed", r)
 			}
 			var d scalar
@@ -107,9 +115,9 @@ func TestMeshScale(t *testing.T) {
 			for i := range probes {
 				x := scalar(i%12)*.41 - 2.25
 				y := scalar(i/12%5)*.54 + .36
-				h := Hit{Position: vec{x, y, -2}, Normal: vec{0, 0, 1}}
+				h := Hit{Position: vec{x, y, -2}, Normal: vec{0, 0, 1}, Albedo: scene.Instances[0].Mesh.Albedo}
 				if i >= probes/2 {
-					h = Hit{Position: vec{x, 0, y - 1.4}, Normal: vec{0, 1, 0}}
+					h = Hit{Position: vec{x, 0, y - 1.4}, Normal: vec{0, 1, 0}, Albedo: scene.Instances[0].Mesh.Albedo}
 				}
 				v, ok := s.Lookup(h)
 				if !ok {
@@ -128,7 +136,7 @@ func TestMeshStreaming(t *testing.T) {
 	requireScale(t)
 	scene, build := makeRooms(t, 10, 64)
 	for _, pages := range []int{64, 160, 512} {
-		s := NewSolver(scene, Config{Spacing: .2, Pages: pages})
+		s := NewSolver(scene, Config{Spacing: .2, Pages: pages, Persistent: persistentRun()})
 		evicted := 0
 		for j := range 256 {
 			i := j / 2
@@ -146,10 +154,25 @@ func TestMeshStreaming(t *testing.T) {
 				label = "pressure"
 			} else if pages == 512 {
 				label = "stream512"
-				if r.Misses > 0 {
+				if !s.cfg.Persistent && r.Misses > 0 {
 					t.Fatal("lost visible room under full budget", j, r)
 				}
 			}
+			// Verify a sparse set of world-space probes independently
+			// from the discovery rays, including the return after cuts.
+			var missing int
+			var signal scalar
+			for p := range 60 {
+				h := wallHit(p)
+				h.Instance = i
+				h.Position[0] += scalar(10 * i)
+				v, ok := s.Lookup(h)
+				if !ok {
+					missing++
+				}
+				signal += luminance(v)
+			}
+			t.Logf("STREAMWALL,%s,%d,%d,%.9f", label, j, missing, signal/60)
 			record(t, label, scene, build, j, r, 0, 0)
 		}
 		if evicted == 0 {
@@ -161,8 +184,8 @@ func TestMeshStreaming(t *testing.T) {
 // Separate triangle count from visible surface area. All 64 rooms stay
 // resident in the geometry structure. Only a single light moves, inside
 // the first room. Zoom out to cover successively larger parts of the grid.
-func TestMeshVisibleArea(t *testing.T) {
-	requireScale(t)
+func roomGrid(t *testing.T) (*Scene, time.Duration) {
+	t.Helper()
 	mesh := room(10)
 	items := make([]Instance, 64)
 	for i := range items {
@@ -174,7 +197,12 @@ func TestMeshVisibleArea(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := time.Since(start)
+	return scene, time.Since(start)
+}
+
+func TestMeshVisibleArea(t *testing.T) {
+	requireScale(t)
+	scene, build := roomGrid(t)
 	var baseline [64][60]vec
 	for _, run := range []struct {
 		k       int
@@ -190,7 +218,7 @@ func TestMeshVisibleArea(t *testing.T) {
 		if run.label == "large64" {
 			pages = 1536
 		}
-		s := NewSolver(scene, Config{Pages: pages, Spacing: run.spacing})
+		s := NewSolver(scene, Config{Pages: pages, Spacing: run.spacing, Persistent: persistentRun()})
 		c, l := pose(0)
 		c.Target = vec{scalar(k-1) * 3.125, 1.5 + scalar(k-1)*1.625, 0}
 		// A narrow field of view keeps the outer rays in the gap
@@ -198,6 +226,10 @@ func TestMeshVisibleArea(t *testing.T) {
 		c.Eye = c.Target.Add(vec{0, 0, 2 + scalar(k)*160})
 		c.Aspect = 6.25 / 3.25
 		c.FovY = 2 * matrix.Atan2(scalar(1.625), scalar(160)) * 180 / math.Pi
+		// Independently verify framing even if the solver samples only
+		// part of its discovery grid on a given update.
+		witness := NewSolver(scene, Config{Pages: 1})
+		witness.discover(c)
 		for range 32 {
 			s.Update(c, l)
 		}
@@ -205,7 +237,7 @@ func TestMeshVisibleArea(t *testing.T) {
 			l.Position[0] = 1.6 * matrix.Sin(scalar(j+1)*math.Pi/32)
 			r := s.Update(c, l)
 			observed := [64]bool{}
-			for _, h := range s.view {
+			for _, h := range witness.view {
 				if h.Instance >= 0 {
 					observed[h.Instance] = true
 				}
@@ -224,8 +256,11 @@ func TestMeshVisibleArea(t *testing.T) {
 			var delta, signal, base scalar
 			missing := 0
 			for i := range 60 {
-				h := Hit{Position: vec{scalar(i%12)*.41 - 2.25, scalar(i/12)*.54 + .36, -2}, Normal: vec{0, 0, 1}}
+				h := wallHit(i)
 				v, ok := s.Lookup(h)
+				if (j+1)%8 == 0 {
+					t.Logf("WALLPROBE,%s,%d,%d,%t,%.9f,%.9f,%.9f", run.label, j, i, ok, v[0], v[1], v[2])
+				}
 				if !ok {
 					missing++
 				}
