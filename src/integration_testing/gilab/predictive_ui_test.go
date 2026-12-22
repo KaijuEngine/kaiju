@@ -24,7 +24,7 @@ func TestPredictiveControls(t *testing.T) {
 	if !l.study.predictive {
 		t.Fatal("study did not inherit prediction")
 	}
-	click(520, 30) // replay
+	click(384, 30) // replay
 	click(862, 80) // compare against spatial
 	for l.Poll() {
 	}

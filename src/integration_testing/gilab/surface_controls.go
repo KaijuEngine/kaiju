@@ -58,7 +58,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates. Choose 11 Events and Sweep to see the green tiles that receive notifications.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates. During Sweep, choose 12 Ranked or Uniform to see which tiles trace fresh rays.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -87,6 +87,9 @@ func (l *Lab) resetHistory() {
 	}
 	if a.hold != nil {
 		a.hold.invalidate()
+	}
+	if a.schedule != nil {
+		a.schedule.invalidate()
 	}
 	if a.events != nil {
 		a.events.invalidate()
@@ -131,6 +134,15 @@ func (c canvas) cacheHint() {
 			hint = "As the lamp moves, surfaces that gain or lose light can wake other tiles along cached paths."
 		}
 	}
+	if a.schedule != nil {
+		hint = "Choose Sweep and Rate to see how fresh rays are distributed across the room."
+		if a.schedule.active {
+			hint = "Uniform spreads fresh rays across tiles in turn. Choose Rate to see the current batch."
+			if a.schedule.ranked {
+				hint = "Ranked gives priority to tiles affected by lighting changes. Choose Rate to see where fresh rays go."
+			}
+		}
+	}
 	if a.raw {
 		hint = "Raw samples from one update. Toggle Raw again to compare with the filtered result."
 	}
@@ -164,7 +176,7 @@ func (c canvas) cacheInspector() {
 	c.button(960, 535, 134, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
 	c.button(1101, 535, 134, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
 	age := a.age(l.picked)
-	c.label(960, 592, 14, sky, fmt.Sprintf("Frame %d     /     Tile age %d", a.frame, age))
+	c.label(960, 585, 14, sky, fmt.Sprintf("Frame %d     /     Tile age %d", a.frame, age))
 	state := "Visible in the sampled view"
 	if !a.seen[l.picked] {
 		state = "Outside the sampled view"
@@ -175,9 +187,9 @@ func (c canvas) cacheInspector() {
 	if l.covered[l.picked] {
 		state = "Center inside a solid"
 	}
-	c.label(960, 616, 14, muted, state)
-	c.label(960, 644, 14, text, fmt.Sprintf("%d new     /     %d retired     /     %d skipped", a.added, a.evicted, a.dropped))
-	c.tip(image.Rect(952, 572, 1240, 656), "Tile history", "Age counts traced batches. New and retired count tiles this frame. Skipped counts requests over the cache budget.")
+	c.label(960, 607, 14, muted, state)
+	c.label(960, 629, 14, text, fmt.Sprintf("%d new     /     %d retired     /     %d skipped", a.added, a.evicted, a.dropped))
+	c.tip(image.Rect(952, 568, 1240, 634), "Tile history", "Age counts traced batches. New and retired count tiles this frame. Skipped counts requests over the cache budget.")
 	state = fmt.Sprintf("Filtered    /    History limit %d updates", a.historyLimit())
 	if a.adaptive != nil {
 		n, cached := 0, 0
@@ -198,7 +210,25 @@ func (c canvas) cacheInspector() {
 	if a.raw {
 		state = "Raw    /    Current samples only"
 	}
-	c.label(960, 677, 14, mint, state)
+	c.label(960, 651, 14, mint, state)
+	c.button(960, 664, 134, "Uniform", "Stagger fresh rays across tiles in turn during a sweep. Turn off to return to Hold.", a.schedule != nil && !a.schedule.ranked, func() {
+		if a.schedule != nil && !a.schedule.ranked {
+			a.schedule = nil
+		} else {
+			a.events = nil
+			a.enableUniform(l.solution)
+		}
+		l.resetHistory()
+	})
+	c.button(1101, 664, 134, "12 Ranked", "Prioritize fresh rays using changes in incoming light. Choose Sweep and Rate to see the selection. Turn off to compare with Uniform.", a.schedule != nil && a.schedule.ranked, func() {
+		if a.schedule != nil && a.schedule.ranked {
+			a.events = nil
+			a.enableUniform(l.solution)
+		} else {
+			a.enableRanked(l.solution)
+		}
+		l.resetHistory()
+	})
 }
 
 func (c canvas) cacheStatus() {
@@ -216,16 +246,20 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(803, 663, 117, "2.5  Measure", "Run a controlled test with error plots, per-ray energy, light response and cache pressure.", false, l.openStudy)
-	c.button(24, 663, 79, "11 Events", "Wake dependent tiles when light changes. Choose Sweep and Rate to see how light spreads. Turn off to compare with Hold.", a.events != nil, func() {
-		if a.events == nil {
+	c.button(24, 663, 79, "11 Events", "Wake dependent tiles when light changes. Choose Sweep and Rate to see how light spreads. Turn off to compare with Hold.", a.events != nil && a.schedule == nil, func() {
+		if a.schedule != nil || a.events == nil {
+			a.schedule = nil
 			a.enableEvents(l.solution)
 		} else {
 			a.events = nil
 		}
 		l.resetHistory()
 	})
-	c.button(107, 663, 45, "Hold", "Use the lightweight control. Mature tiles skip samples on a schedule. Turn off to compare with Experiment 9.", a.hold != nil && a.events == nil, func() {
-		if a.hold == nil {
+	c.button(107, 663, 45, "Hold", "Use the lightweight control. Mature tiles skip samples on a schedule. Turn off to compare with Experiment 9.", a.hold != nil && a.events == nil && a.schedule == nil, func() {
+		if a.schedule != nil {
+			a.schedule = nil
+			a.events = nil
+		} else if a.hold == nil {
 			a.enableHold(l.solution)
 		} else if a.events != nil {
 			a.events = nil
@@ -235,6 +269,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(156, 663, 75, "9 Pipeline", "Run the restructured lighting pipeline. Choose Measure, then CPU profile to see where the time goes. Turn off to compare with Experiment 8.", a.pipeline != nil && a.hold == nil, func() {
+		a.schedule = nil
 		if a.pipeline == nil {
 			a.enablePipeline(l.solution)
 		} else if a.hold != nil {
@@ -245,6 +280,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(235, 663, 64, "8 Direct", "Spend fewer lamp samples when relighting a tile. Open Measure, Replay and Lamp map to see the cost. Turn off to compare with Experiment 7.", a.direct != nil, func() {
+		a.schedule = nil
 		a.events, a.hold, a.pipeline = nil, nil, nil
 		if a.direct == nil {
 			a.enableDirect(l.solution)
@@ -254,6 +290,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(303, 663, 86, "7 Selective", "Let each tile decide when to trace every ray again. Open Measure, Replay and Reuse to see its choices. Turn off to compare with Experiment 6.", a.selective(), func() {
+		a.schedule = nil
 		a.events, a.hold, a.pipeline, a.direct = nil, nil, nil, nil
 		if a.selective() {
 			a.enablePredictive(l.solution)
@@ -263,6 +300,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(393, 663, 103, "6 Predictive", "Learn where rays land and relight those paths when the lamp moves. Includes spatial updates. Turn off to compare with Experiment 5.", a.predictive != nil, func() {
+		a.schedule = nil
 		a.events, a.hold, a.pipeline, a.direct = nil, nil, nil, nil
 		if a.predictive == nil {
 			a.enablePredictive(l.solution)
@@ -295,7 +333,17 @@ func (c canvas) cacheStatus() {
 	if a.spatial != nil {
 		note = fmt.Sprintf("Spatial    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", a.sampledTiles(), a.spatial.reused, a.spatial.merged)
 	}
-	if a.events != nil {
+	if a.schedule != nil {
+		name := "Uniform"
+		if a.schedule.ranked {
+			name = "Ranked"
+		}
+		note = fmt.Sprintf("%s    /    %d fresh rays    /    %d cached directions    /    %d tiles held", name, a.traced, a.predictive.predicted, a.hold.held)
+		if a.schedule.active {
+			note = fmt.Sprintf("%s    /    %d fresh rays    /    %d cached directions    /    Queue %.3f ms", name, a.traced, a.predictive.predicted, float64(a.schedule.elapsed)/1e6)
+			c.tip(image.Rect(24, 695, 920, 719), "Queue", "Scheduling time included in the cache update. Per-tile signal detection is part of direct lighting.")
+		}
+	} else if a.events != nil {
 		note = fmt.Sprintf("Events    /    %d changed donors    /    %d tiles woken    /    %d held    /    %d fresh rays", a.events.sent, a.events.woken, a.hold.held, a.traced)
 	} else if a.hold != nil {
 		note = fmt.Sprintf("Hold    /    %d tiles held    /    %d fresh rays    /    %d cached directions", a.hold.held, a.traced, a.predictive.predicted)
@@ -322,6 +370,7 @@ func (c canvas) cacheStatus() {
 }
 
 func (l *Lab) disableSpatial() {
+	l.cache.schedule = nil
 	l.cache.events, l.cache.hold = nil, nil
 	l.cache.pipeline = nil
 	l.cache.direct = nil

@@ -21,7 +21,7 @@ func TestSelectiveControls(t *testing.T) {
 	if !l.study.selective {
 		t.Fatal("study did not inherit selective solver")
 	}
-	click(520, 30)
+	click(384, 30)
 	click(930, 80)
 	if l.study.selective || !l.study.predictive || !l.study.previousSelective {
 		t.Fatal("expected Experiment 6 comparison")

@@ -11,9 +11,10 @@ type holdTile struct {
 }
 
 type holdCache struct {
-	blocks []uint8
-	tiles  []holdTile
-	held   int
+	speedResponse bool // Equal-budget control without subscriptions or ranking
+	blocks        []uint8
+	tiles         []holdTile
+	held          int
 }
 
 func (c *surfaceCache) enableHold(s *solution) {

@@ -35,13 +35,14 @@ func MeasurePredictive(out io.Writer, suite, traversal string) error {
 // MeasureOptions selects a policy and independent controls for the lab.
 // Each higher policy includes the previous ones. Empty controls mean auto.
 type MeasureOptions struct {
+	Ranked, Uniform                                            bool
 	Hold, Events                                               bool
 	Adaptive, Spatial, Predictive, Selective, Direct, Pipeline bool
 	Traversal, Bounds                                          string
 }
 
 func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
-	direct := opts.Direct || opts.Pipeline || opts.Hold || opts.Events
+	direct := opts.Direct || opts.Pipeline || opts.Hold || opts.Events || opts.Ranked || opts.Uniform
 	selective := opts.Selective || direct
 	predictive := opts.Predictive || selective
 	spatial := opts.Spatial || predictive
@@ -106,6 +107,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		"selective_direct", "geometry_skips", "blocker_skips",
 		"pipeline", "residency_ms", "direct_ms", "gather_ms", "history_ms", "requests_ms", "resolve_ms",
 		"hold", "events", "held", "event_sources", "event_woken",
+		"uniform", "ranked", "fresh_budget", "schedule_ms",
 	}); err != nil {
 		return err
 	}
@@ -114,9 +116,11 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		o.adaptive = opts.Adaptive || spatial
 		o.selective = selective
 		o.direct = direct
-		o.events = opts.Events
-		o.hold = opts.Hold && !opts.Events
-		o.pipeline = opts.Pipeline && !o.events && !o.hold
+		o.ranked = opts.Ranked
+		o.uniform = opts.Uniform && !o.ranked
+		o.events = opts.Events && !o.ranked && !o.uniform
+		o.hold = opts.Hold && !o.events && !o.ranked && !o.uniform
+		o.pipeline = opts.Pipeline && !o.events && !o.hold && !o.ranked && !o.uniform
 		o.bounds = bounds
 		o.spatial = spatial
 		o.predictive = predictive
@@ -151,6 +155,11 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 				sent, woken = e.sent, e.woken
 			}
 			row = append(row, strconv.FormatBool(o.hold), strconv.FormatBool(o.events), n(held), n(sent), n(woken))
+			budget, cost := "", ""
+			if q := m.c.schedule; q != nil && q.active {
+				budget, cost = n(q.budget), milliseconds(q.elapsed)
+			}
+			row = append(row, strconv.FormatBool(o.uniform), strconv.FormatBool(o.ranked), budget, cost)
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)
 				for i, t := range m.crossings[r.phase-1] {

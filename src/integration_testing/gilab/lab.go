@@ -147,7 +147,11 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.events != nil {
+			if c.schedule != nil && c.schedule.ranked {
+				l.cache.enableRanked(l.solution)
+			} else if c.schedule != nil {
+				l.cache.enableUniform(l.solution)
+			} else if c.events != nil {
 				l.cache.enableEvents(l.solution)
 			} else if c.hold != nil {
 				l.cache.enableHold(l.solution)

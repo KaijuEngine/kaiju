@@ -54,6 +54,9 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 	var shift scalar
 	if a.moving {
 		shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
+		if c.hold != nil && c.hold.speedResponse && c.gradual(s, count) {
+			shift = fasterResponse(shift)
+		}
 	}
 	a.previous = s.light
 	// Capture the old prefix before the request lane appends to c.slots.
@@ -90,7 +93,7 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			i := 64*k + bits.TrailingZeros64(m)
 			p, t := &slots[i], &a.tiles[i]
 			if a.moving {
-				correctPrediction(p, t, shift, true)
+				correctPrediction(p, t, c.responseShift(i, shift), true)
 			} else if c.frame <= c.predictive.until {
 				for n := 2; n <= bounces; n++ {
 					if c.frame <= c.predictive.until-bounces+n {

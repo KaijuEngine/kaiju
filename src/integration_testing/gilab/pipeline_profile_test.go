@@ -14,7 +14,7 @@ import (
 func TestTransportProfile(t *testing.T) {
 	mode := os.Getenv("KAIJU_GI_PROFILE")
 	switch mode {
-	case "", "paired", "paired-hold", "paired-events", "settled":
+	case "", "paired", "paired-hold", "paired-events", "paired-uniform", "paired-ranked", "settled":
 		t.Skip("set KAIJU_GI_PROFILE to a solver name")
 	}
 	for _, scene := range []int{0, 2} {
@@ -55,8 +55,12 @@ func TestPipelineStages(t *testing.T) {
 		modes = [2]string{"pipeline", "hold"}
 	case "paired-events":
 		modes = [2]string{"pipeline", "events"}
+	case "paired-uniform":
+		modes = [2]string{"hold", "uniform"}
+	case "paired-ranked":
+		modes = [2]string{"hold", "ranked"}
 	default:
-		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold or paired-events")
+		t.Skip("set KAIJU_GI_PROFILE to paired, paired-hold, paired-events, paired-uniform or paired-ranked")
 	}
 	for _, scene := range []int{0, 2} {
 		o, cam := (studyConfig{scene: scene}).pose(0)
@@ -101,8 +105,8 @@ func TestPipelineStages(t *testing.T) {
 					t.Logf("STAGE,%d,%s,%s,%s,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f", round, scenes[scene], modes[i], name, ms(elapsed), ms(sums[0]), ms(sums[1]), ms(sums[2]), ms(sums[3]), ms(sums[4]), ms(sums[5]))
 				}
 			}
-			if modes[0] == "pipeline" {
-				// Check drift from Pipeline at the end of the sweep. Only the
+			if modes[0] == "pipeline" || modes[0] == "hold" {
+				// Check drift from the control at the end of the sweep. Only the
 				// independent path references in runMotion measure accuracy.
 				var total, peak scalar
 				indirect := func(s *solution, id int) vec {

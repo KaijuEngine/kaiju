@@ -18,6 +18,7 @@ Choose **7 Selective** to let each tile decide when to trace fresh directions.
 Choose **8 Direct** to skip lamp samples that cannot supply light.
 Choose **9 Pipeline** and **CPU profile** in Measure to compare time across six stages.
 Choose **Hold** to test steady lighting or **11 Events → Sweep → Rate** to see notifications.
+Use **12 Ranked → Sweep → Rate** and **Uniform** to compare where fresh rays go.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -119,6 +120,8 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -direct | Set-Conten
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -pipeline | Set-Content -Encoding ascii gi-pipeline.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -hold | Set-Content -Encoding ascii gi-hold.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -events | Set-Content -Encoding ascii gi-events.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -uniform | Set-Content -Encoding ascii gi-uniform.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -ranked | Set-Content -Encoding ascii gi-ranked.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -1371,6 +1374,210 @@ timings and settled-state error. The propagation unit test covers
 duplicate subscriptions, a two-hop chain, dimming, accumulated changes
 and a donor remap. The motion test checks direct lighting on held tiles,
 the fallback after a jump and the refresh deadline.
+
+## Experiment 12 · Importance-ranked event scheduling
+
+Imagine having enough money for one new photograph of every second
+wall. Hold photographs a few walls four times each. Uniform spreads
+those photos around. Ranked asks which walls just got brighter or
+darker, then gives their neighbors first pick. Everyone else can reuse
+old directions and look up today's lighting along them.
+
+### Try it
+
+Choose **12 Ranked → Sweep → Rate** in the live cache. Amber means the
+tile got at least one new ray. Blue means every direction came from its
+cache. Dim tiles reused an earlier spatial update. Pause and step to
+see how priority moves. Click **Uniform** to see the staggered pattern.
+Turn off Rate to see the result. The footer counts the entire resident
+pool, including hidden surfaces. The live lab recalculates demand each
+frame, so use the matched test below for exact comparisons.
+
+### What changed
+
+- Only gradual lamp motion activates either scheduler. Both start with
+  the number of four-ray batches Hold would request from the current
+  cache. Keep a full fresh batch for each cold receiver. Split the
+  remaining rays evenly, then distribute the remainder one ray at a
+  time. Uniform rotates evenly spaced winners. Both walk each tile's
+  cached directions with a separate cursor, consuming cached hits
+  before writing any new ones. The ray sequence advances only on fresh
+  samples. Neither policy sees the reference or the next hit.
+- Ranked uses Experiment 11's reverse links. Each changed donor sends
+  the largest per-channel sum of absolute direct and outgoing indirect
+  changes, capped at one. A receiver adds 20% of its own signal, scales
+  by diffuse reflectance and gives hidden surfaces 40% weight. For
+  importance x, allocate by the integer part of `32 x / (0.03 + x)`
+  plus six per missed turn. Count 256 priority buckets, find the cutoff
+  and rotate ties. A bright event cannot keep winning indefinitely.
+- A separate response rule shortens the history on notified tiles.
+  When normalized movement reaches 0.08, double the displacement used
+  by Experiment 7's history limits, capped at 0.92. A tile can respond
+  to a change even when it receives no fresh ray this frame.
+- The CSV adds `uniform`, `ranked`, `fresh_budget` and `schedule_ms`.
+  The last two are empty while inactive. Queue time covers setup,
+  dispatch and allocation inside the existing cache timer. Signal
+  detection runs inside the direct prepass. At 8,192 slots Uniform
+  adds 32,768 bytes over Hold. Ranked adds 411,648 including Events.
+  The existing amd64 SSE2 traversal tests four candidates at once.
+  The scheduler, history and final hit checks run in Go. The optional
+  arm64 NEON path was not measured here.
+
+### Equal ray comparison
+
+Two rooms and Flashlight use four trajectories of 32 poses each.
+Forward and reverse were used during exploration. Jittered moves the
+interior poses by up to 40% of a step. Eased accelerates and slows
+down with a cubic curve and uses independently seeded probes. We
+explored 31 variations of priority, replay and history on the regular
+sweeps before adding Eased. Treat these as small laboratory tests.
+
+Start with 96 updates at each endpoint. Verify identical starting
+lighting and cache state. Pin the warmed pool for the 32 measured
+updates. In an early reverse sweep a single new receiver changed
+subsequent budgets. This test counts requests outside the pinned
+pool as drops. Normal motion tests below retain unrestricted residency.
+Hold supplies only its per-frame fresh batch count to the schedulers.
+Check exact fresh and replay counts, residency, repeatability and
+timing sums. Direct-light evaluations vary with hit locations and are
+reported separately. Equal budgets here refer to hemisphere rays.
+
+Each of six policies runs first once in six rotated rounds. All 9,216
+rows cover 256 distinct scene and pose combinations. Repeats measure
+timing variation. Quality uses mean absolute indirect error at visible
+probes against 4,096 paths per point per pose. Lower is better.
+Times are mean CPU cache milliseconds per update on a Windows Ryzen
+9 5950X, excluding display preparation, rendering and presentation.
+
+| Policy | Two rooms MAE | Flashlight MAE | Mean MAE | Cache ms | Queue ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hold | 0.003923 | 0.005012 | 0.004468 | 0.579 | 0 |
+| Uniform staggered | 0.003954 | 0.005073 | 0.004514 | 0.614 | 0.018 |
+| Ranked | 0.003940 | 0.004725 | 0.004332 | 0.702 | 0.075 |
+| Ranked allocation only | 0.003940 | 0.005060 | 0.004500 | 0.698 | 0.072 |
+| Uniform plus event response | 0.003954 | 0.004738 | 0.004346 | 0.648 | 0.040 |
+| Hold plus speed response | 0.003923 | 0.004747 | 0.004335 | 0.576 | 0 |
+
+The last three are controls in `TestEqualBudget`. Allocation turns
+off history acceleration. Response keeps event notifications with
+uniform allocation. Speed uses Hold's batches and applies the faster
+history response across the whole cache for sufficiently fast gradual
+motion. It needs one check per update and no subscriptions.
+
+| Scene and path | Fresh | Replayed | Hold MAE | Uniform | Ranked | Speed |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two rooms forward | 49,804 | 378,228 | 0.003238 | 0.003203 | 0.003249 | 0.003238 |
+| Two rooms reverse | 49,792 | 378,240 | 0.003730 | 0.003835 | 0.003794 | 0.003730 |
+| Two rooms jittered | 49,788 | 378,244 | 0.004406 | 0.004351 | 0.004365 | 0.004406 |
+| Two rooms eased | 49,712 | 378,320 | 0.004319 | 0.004427 | 0.004351 | 0.004319 |
+| Flashlight forward | 53,000 | 379,640 | 0.005201 | 0.005516 | 0.004889 | 0.004837 |
+| Flashlight reverse | 52,928 | 379,584 | 0.004799 | 0.004683 | 0.004485 | 0.004562 |
+| Flashlight jittered | 52,824 | 379,816 | 0.004961 | 0.005033 | 0.004812 | 0.004779 |
+| Flashlight eased | 52,648 | 379,992 | 0.005088 | 0.005060 | 0.004714 | 0.004811 |
+
+Counts are per 32-frame trajectory for every policy. The only drops
+were in reverse Flashlight, with 3, 5, 7, 8, 5 and 3 per run in policy
+order. Flashlight averaged 14,531 direct evaluations per trajectory for
+Hold and Speed, 14,327 for Uniform and 14,806 for Ranked. Worst frames
+can still regress. On the jittered flashlight path Ranked's peak error
+was 0.010670 against Hold's 0.009143. On the eased path Speed peaked at
+0.010872 against Hold's 0.010820.
+
+### Decision
+
+Keep Hold as the control. Leave Ranked opt-in. Across both scenes
+Ranked reduced error by 3.0% versus Hold and 4.0% versus Uniform,
+at 21.3% and 14.4% higher cache cost respectively. Ranking by itself
+lost to Hold. Adjusting history on Uniform captured about 92% of the
+improvement from Uniform to Ranked. Speed retained about 98% of
+the improvement from Hold to Ranked at essentially unchanged cost.
+The 0.003 ms timing difference from Hold is too small to call a win.
+
+In Two rooms, normalized motion stayed below the response threshold.
+In Flashlight, Ranked reduced average error by 5.7% at 25.3% more
+time. Speed reduced it by 5.3%. It is the strongest candidate to take
+forward. Test the effect of history length separately at each bounce,
+especially with an emitter that stops, reverses abruptly or passes
+behind an occluder. Measure temporal noise and worst frames alongside
+mean error. Verify on a phone before committing to an architecture.
+
+### Standard checks and unrestricted motion
+
+The 12 exports cover Hold, Events, Uniform and Ranked in the normal
+SSE2, scalar and SSE2 bounds-off configurations. We verified all
+64,800 stage sums, all scalar versus SSE2 non-timing results except
+storage and traversal flags, and all prior Hold and Events metrics
+except timings. The standard studies never activate the new schedule.
+All four policies agree on quality and sample counts in each setting.
+
+| Four-ray study | Hold ms | Events ms | Uniform ms | Ranked ms | Ranked scalar ms | Mean error, bounds on |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence | 0.437 | 0.445 | 0.440 | 0.441 | 0.527 | 0.005186 |
+| Replay | 0.583 | 0.581 | 0.596 | 0.580 | 0.789 | 0.008144 |
+| Light switch | 0.215 | 0.211 | 0.219 | 0.216 | 0.259 | 0.002959 |
+| Scaling | 0.756 | 0.758 | 0.769 | 0.754 | 1.187 | 0.004415 |
+
+The standard suite includes ray diagnostics. Ten more rotated Replays
+per policy averaged 0.590, 0.598, 0.592 and 0.591 ms respectively.
+All first lamp errors were 0.010092. Off crossed 50/90/99% in 1/1/1
+updates and on in 1/5/10. Convergence error at 96 averaged 0.004569
+at four rays. No Scaling requests were dropped. Across seven static
+holdouts, error at 96 was 0.001794 with 0.0000675 flicker. The settled
+study averaged 0.001582 error and about 0.245 ms for each of the four
+policies after 256 warmup updates. Pipeline averaged 0.340 ms and
+0.001574. These last two studies and motion disable ray diagnostics.
+
+| Unpinned forward motion | Hold | Events | Uniform | Ranked |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms sweep MAE | 0.003238 | 0.003512 | 0.003203 | 0.003249 |
+| Two rooms after stop | 0.003364 | 0.003827 | 0.003696 | 0.003516 |
+| Flashlight sweep MAE | 0.005201 | 0.005574 | 0.005516 | 0.004889 |
+| Flashlight after stop | 0.003456 | 0.003688 | 0.003625 | 0.003505 |
+
+These are five repetitions of the standard jump, sweep and stop.
+The first jump agrees across policies. Without brightness bounds
+Ranked sweep error was 0.003304 and 0.004889 respectively. During
+the unrestricted reverse flashlight sweep Hold used 52,964 fresh
+rays, Uniform 52,968 and Ranked 52,980. The matched test above
+removes the divergence. Earlier solvers retained their motion errors
+and work counts in both directions.
+
+### Where time went
+
+Across two scenes, twelve paired rounds and three worker settings
+(default, one and four), Ranked lost all 72 sweep comparisons with
+Hold. At default concurrency, Two rooms took 0.630 ms for Hold and
+0.727 ms for Ranked. Flashlight took 0.563 and 0.695 ms. In Flashlight
+the direct stage including dispatch grew from 0.107 to 0.222 ms,
+while gather rose from 0.199 to 0.210 ms. Changing ray traversal alone
+would miss most of the overhead. Timings are desktop cache costs.
+No mobile device, Unity or Unreal was measured.
+
+### Reproduce Experiment 12
+
+From `src` use the Experiment 8 export loop with `'hold'`, `'events'`,
+`'uniform'` and `'ranked'`. Repeat the Experiment 11 profile commands
+with `'paired-uniform'`, `'paired-ranked'` and `'settled'`, and profile
+`'hold'`, `'uniform'` and `'ranked'`. Run separately from other CPU jobs.
+
+```powershell
+go test -count=1 ./integration_testing/gilab/...
+go test -race -count=1 -run '^Test(Ranked|Events|Hold|PipelineParity)' ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_MOTION = '1'
+    $env:KAIJU_GI_HOLDOUT = '1'
+    go test -count=1 -v -run '^TestEqualBudget$' ./integration_testing/gilab | Set-Content -Encoding ascii matched.txt
+    go test -count=5 -v -run '^TestPredictive(Motion|Clipping)$' ./integration_testing/gilab
+    go test -count=1 -v -run '^Test(SelectiveMotionHoldout|DirectMotionQuality|DirectPassTiming|SpatialHoldout)$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION,Env:KAIJU_GI_HOLDOUT
+}
+```
+
+Each `BUDGET,` record gives scene, trajectory, solver, round, step,
+lamp position, fresh rays, cached paths, direct evaluations, cache
+ms, queue ms, indirect error, the six stage times in order and dropped
+requests. Logging and reference evaluation occur outside cache timing.
 
 ## Experiment 2 · Surface cache
 

@@ -75,6 +75,7 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	schedule   *raySchedule
 	events     *eventCache
 	hold       *holdCache
 	pipeline   *transportPipeline
@@ -119,6 +120,9 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 }
 
 func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
+	if c.schedule != nil {
+		c.schedule.invalidate()
+	}
 	if c.hold != nil {
 		c.hold.invalidate()
 	}
@@ -165,6 +169,9 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.schedule != nil {
+		c.schedule.resetTile(len(c.slots)-1, id)
+	}
 	if c.hold != nil {
 		c.hold.tiles[len(c.slots)-1] = holdTile{}
 	}
@@ -195,7 +202,14 @@ func (c *surfaceCache) direction(s *solution, id, k, count int) (vec, vec) {
 		if c.predictive != nil {
 			t := &c.predictive.tiles[i]
 			if k < t.reused {
-				first = t.replay
+				if c.schedule != nil && c.schedule.active && t.stored == transportWindow {
+					// Reconstruct the original sequence number even if the
+					// replayed prefix crossed the end of the ring.
+					first = first - transportWindow + (t.replay+uint32(k)-first)%transportWindow
+					k = 0
+				} else {
+					first = t.replay
+				}
 			} else {
 				k -= t.reused
 			}
@@ -259,7 +273,9 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	var plan *predictiveTile
 	if c.predictive != nil && c.frame <= c.predictive.until {
 		plan = &c.predictive.tiles[index]
-		if c.predictive.selective {
+		if c.schedule != nil && c.schedule.active {
+			c.schedule.plan(index, count, plan)
+		} else if c.predictive.selective {
 			c.selectBatch(index, plan, count)
 		} else {
 			plan.plan(p.id, c.frame, count)
@@ -427,6 +443,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.schedule != nil {
+				c.schedule.tiles[i] = c.schedule.tiles[last]
+			}
 			if c.hold != nil {
 				c.hold.tiles[i] = c.hold.tiles[last]
 			}
@@ -479,15 +498,40 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			h.invalidate()
 		}
 	}
+	var start time.Duration
+	if q := c.schedule; q != nil {
+		start = c.timer.Elapsed()
+		q.elapsed, q.budget = 0, 0
+		active := c.gradual(s, count)
+		if active && !q.active {
+			q.offset = 0
+			for i := range count {
+				q.resetTile(i, c.slots[i].id)
+			}
+		}
+		q.active = active
+	}
 	if c.events != nil {
 		c.events.begin(c, s, count)
 	}
 	c.stages[0] = c.timer.Elapsed()
+	if q := c.schedule; q != nil && q.active {
+		q.elapsed = c.stages[0] - start
+	}
 	if c.direct != nil {
 		c.direct.begin(s.light)
 	}
 	c.prepareRelighting(s, count)
-	if c.events != nil {
+	if q := c.schedule; q != nil && q.active {
+		start = c.timer.Elapsed()
+		if q.ranked {
+			c.events.dispatchTo(q)
+		} else if c.events != nil {
+			c.events.dispatch()
+		}
+		q.distribute(c, count)
+		q.elapsed += c.timer.Elapsed() - start
+	} else if c.events != nil {
 		c.events.dispatch()
 	}
 	c.stages[1] = c.timer.Elapsed()

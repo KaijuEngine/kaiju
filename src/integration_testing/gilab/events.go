@@ -94,15 +94,7 @@ func (e *eventCache) begin(c *surfaceCache, s *solution, count int) {
 	if c.evicted > 0 {
 		e.invalidate()
 	}
-	if count == 0 || c.raw || c.adaptive.previous.power != s.light.power ||
-		(c.adaptive.moving && (s.light.center.Subtract(c.adaptive.previous.center).Length() > .5 ||
-			s.light.normal.Subtract(c.adaptive.previous.normal).Length() > .25)) {
-		e.invalidate()
-		return
-	}
-	// At rest, run the standard settling passes so that previously
-	// quiet receivers can catch up to the final light pose.
-	if !c.adaptive.moving {
+	if !c.gradual(s, count) {
 		e.invalidate()
 		return
 	}
@@ -112,6 +104,13 @@ func (e *eventCache) begin(c *surfaceCache, s *solution, count int) {
 	clear(e.sources)
 	clear(e.ready)
 	e.active = true
+}
+
+func (c *surfaceCache) gradual(s *solution, count int) bool {
+	return count > 0 && !c.raw && c.adaptive.moving &&
+		c.adaptive.previous.power == s.light.power &&
+		s.light.center.Subtract(c.adaptive.previous.center).Length() <= .5 &&
+		s.light.normal.Subtract(c.adaptive.previous.normal).Length() <= .25
 }
 
 func changedRGB(a, b vec, floor, relative scalar) bool {
@@ -145,6 +144,10 @@ func (e *eventCache) detect(i int, p *surfacePatch) {
 // Dispatch once after the prepass barrier. A receiver notified by
 // several sources still gets a single batch. No atomics or sorting.
 func (e *eventCache) dispatch() {
+	e.dispatchTo(nil)
+}
+
+func (e *eventCache) dispatchTo(q *raySchedule) {
 	if !e.active {
 		return
 	}
@@ -154,6 +157,9 @@ func (e *eventCache) dispatch() {
 			i := k*64 + bits.TrailingZeros64(m)
 			for edge := e.heads[i]; edge != 0; {
 				link := e.edges[edge-1]
+				if q != nil {
+					q.rank[link.receiver].incoming += q.rank[i].signal
+				}
 				e.ready[link.receiver/64] |= 1 << (link.receiver % 64)
 				edge = link.next
 			}
@@ -167,6 +173,9 @@ func (e *eventCache) dispatch() {
 func (c *surfaceCache) skipTransport(i, picked, count int) bool {
 	if c.frame > c.predictive.until {
 		return c.shouldHold(i, picked, count)
+	}
+	if c.schedule != nil {
+		return false
 	}
 	e := c.events
 	if e == nil || !e.active || i >= e.size || e.awake(i) {
