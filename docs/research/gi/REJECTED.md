@@ -9,5 +9,8 @@
 | E24 reset on every rigid edit | Loses reusable paths. E25 preserves most in local motion. | Large changes make incremental repair slower. |
 | E26 indexing as universal speed solution | 99.19% link retention still cost 17.88 ms on the phone. Wide edit regressed in both orders. | Broad repair and skipping entire unchanged regions are measured. |
 | Brightness as sufficient quality | E26 frame 255 recovered 92.97% while normalized absolute error was 66.9%. | Never use alone. Retain spatial and temporal probes. |
+| E27 fixed donor as the sole first-hit sample | [E27 report](experiments/27-transport-architecture.md). Even 12,288 sites and 384 directions miss the side and reverse views. | Visibility is integrated over lit geometry and unseen surfaces have coverage. |
+| E27 stationary anchor plus sparse changes | 64.79% worst motion error and 33.1 ms median Android stop. | A new representation transports moving shadow boundaries and avoids full refresh. |
+| E27 isolated high-flux repair | 64 fresh paths per update leave side error at 47.33%. | Changes are shared across receivers, with independent energy controls. |
 
 Failures are scoped to the implementation, workloads and budgets tested. Record a revival hypothesis before repeating a discarded experiment.

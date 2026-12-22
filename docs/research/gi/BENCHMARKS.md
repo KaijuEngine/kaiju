@@ -7,3 +7,7 @@ Use the same Nocturne GLB, transforms, direct light units and independent 32 × 
 Run drivers with 4 workers, 32 warm, 120 timed updates per phase, three trials and medians of means with tails. Separate per-process cold measurements. Repeat in reverse or interleaved order for noisy wins. Keep exactly one timing workload per device. The host and phone may work concurrently. Record model, temperature and thermal status before and after on Android. ADB binaries and GLB belong in a unique temporary directory with cleanup limited to those files. Never change device settings to improve results.
 
 Use E26 as the exhaustive output comparison for fixed geometry, E25 for unindexed motion checks, E23 for a low-cost mesh alternative and E24 for relighting quality. Preserve the v1 matched analytical tracks in [the lab](../../engine/gi_laboratory.md). Test existing GI and TinyBVH suites, purego, F64, race, vet and affected integrations. Renderer work needs rendered evidence. For content or gameplay follow the repository authoring requirements.
+
+## Stored transport
+
+Use the [E27 report](experiments/27-transport-architecture.md) for PowerShell commands and the data dictionary. Retain the second 8,192-walk stream as a sensitivity check near the target. Report camera reversal and first stopped frame explicitly. A no-op orbit can be evidence of a coverage failure. Inspect missing energy and compare independent views before accepting it as a speed win. Require lit and covered controls in both disconnected rooms. Use the repeat results to challenge any noisy speed ranking.

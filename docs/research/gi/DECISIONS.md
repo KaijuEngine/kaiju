@@ -6,5 +6,6 @@
 | E21–23 real meshes | Persistent donors and correct energy conventions helped. Preserve independent walks, discovery pressure and wall isolation. |
 | E24–26 | Keep signed correction and indexed local changes available. Their graph cannot eliminate the recurring fine solve. E26 remains opt-in. |
 | E27 charter | Freeze E26 at b415a8cc8. Compare primary operators, charge preprocessing and distinguish stationary reuse from useful moving-light work. No promotion before the gates pass. |
+| E27 hold | [E27 report](experiments/27-transport-architecture.md). All five designs miss spatial and brightness targets. C fine reduces mean sweep error to 17.93% but takes 8.21 ms on Android. A high-sample check isolates direct light at the first hit as a major error source. Redesign its representation before funding the dynamic layer. |
 
 Append decisions with evidence, uncertainty, rejected alternatives and what would change the decision. Keep prior failures accessible.

@@ -1,0 +1,80 @@
+# E27 standalone measurement. Start from the repository root, in PowerShell.
+[CmdletBinding()]
+param(
+    [switch]$Phone,
+    [string]$Adb = 'adb',
+    [string]$Serial,
+    [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
+    [ValidateSet('all','quality','speed','audit','resolve','sensitivity')][string]$Suite = 'all',
+    [string]$Output = "$env:TEMP/kaiju-gi-27",
+    [string]$Name = 'final'
+)
+$ErrorActionPreference = 'Stop'
+if ($Modes -notmatch '^[a-z0-9]+(,[a-z0-9]+)*$' -or $Name -notmatch '^[a-zA-Z0-9_-]+$') {throw 'Invalid mode list or log name'}
+$target = if ($Phone) {'android'} else {'desktop'}
+$dir = (New-Item -Type Directory -Force "$Output/$target").FullName
+$scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
+$match = switch($Suite) {
+    'all'     {'^TestOperator27(Gallery|Audit|Driver)$'}
+    'speed'   {'^TestOperator27Driver$'}
+    'quality' {'^TestOperator27Gallery$'}
+    'sensitivity' {'^TestSensitivity27$'}
+    'resolve' {'^TestResolve27$'}
+    'audit'   {'^TestOperator27Audit$'}
+}
+$binary = "$dir/measure-$Name" + $(if ($Phone) {'.test'} else {'.exe'})
+$log = "$dir/$Name.txt"
+$remote = '/data/local/tmp/kaiju-op27-' + [guid]::NewGuid().ToString('N')
+$device = @()
+if ($Serial) { $device = @('-s',$Serial) }
+function Invoke-OperatorDevice {
+    & $Adb @device @args
+    if ($LASTEXITCODE) {throw "adb failed ($LASTEXITCODE)"}
+}
+function Get-OperatorConditions {
+    Invoke-OperatorDevice shell getprop ro.product.model
+    Invoke-OperatorDevice shell getprop ro.build.version.release
+    Invoke-OperatorDevice shell dumpsys battery | Select-String '^\s*(level:|temperature:)' | ForEach-Object Line
+    Invoke-OperatorDevice shell dumpsys thermalservice | Select-String 'Thermal Status' | ForEach-Object Line
+}
+$keys = 'GOOS','GOARCH','CGO_ENABLED','KAIJU_GI_27','KAIJU_GI_27_MODES','KAIJU_GI_27_PILOT','KAIJU_GI_27_DEEP','KAIJU_GI_BENCH_GLB'
+$saved = @{}
+foreach ($key in $keys) {$saved[$key] = [Environment]::GetEnvironmentVariable($key)}
+Push-Location "$PSScriptRoot/../src/integration_testing/gilab/meshgi"
+try {
+    if ($Phone) {
+        $env:GOOS = 'android'
+        $env:GOARCH = 'arm64'
+        $env:CGO_ENABLED = '0'
+    }
+    go test -c -o $binary .
+    if ($LASTEXITCODE) {throw 'Failed to build the operator tests'}
+    if ($Phone) {
+        Invoke-OperatorDevice shell mkdir $remote
+        try {
+            Invoke-OperatorDevice push $binary "$remote/bench"
+            Invoke-OperatorDevice push $scene "$remote/gallery.glb"
+            Invoke-OperatorDevice shell chmod 700 "$remote/bench"
+            Get-OperatorConditions | Set-Content -Encoding ascii "$dir/$Name-device.txt"
+            $vars = "KAIJU_GI_27_DEEP=1 KAIJU_GI_27=1 KAIJU_GI_27_MODES=$Modes KAIJU_GI_BENCH_GLB=$remote/gallery.glb GOMAXPROCS=4"
+            Invoke-OperatorDevice shell "$vars $remote/bench -test.v -test.cpu=4 -test.run '$match' -test.timeout=45m" | Set-Content -Encoding ascii $log
+            Get-OperatorConditions | Add-Content -Encoding ascii "$dir/$Name-device.txt"
+        } finally {
+            Invoke-OperatorDevice shell rm -f "$remote/bench" "$remote/gallery.glb"
+            Invoke-OperatorDevice shell rmdir $remote
+        }
+    } else {
+        $env:KAIJU_GI_27 = '1'
+        $env:KAIJU_GI_27_MODES = $Modes
+        $env:KAIJU_GI_27_PILOT = '0'
+        $env:KAIJU_GI_27_DEEP = '1'
+        $env:KAIJU_GI_BENCH_GLB = $scene
+        & $binary '-test.v' '-test.cpu=4' '-test.run' $match '-test.timeout=45m' | Set-Content -Encoding ascii $log
+        if ($LASTEXITCODE) {throw "Failed operator suite, see $log"}
+    }
+    if (!(Select-String -Path $log -Pattern '^PASS$' -Quiet)) {throw "Incomplete run in $log"}
+    Write-Output $log
+} finally {
+    foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$saved[$key]) }
+    Pop-Location
+}
