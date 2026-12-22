@@ -14,7 +14,7 @@ func (drawing *Drawing) bindPicking() {
 		src.picking = nil
 		src.boundMaterial = drawing.Material
 		if variant := drawing.Material.SelectRoot().pickingVariant; variant != nil {
-			src.picking = variant.CreateInstance(drawing.Material.Textures)
+			src.picking = drawing.Material.variantInstance(variant, drawing.Material.Textures)
 		}
 	}
 }
@@ -66,7 +66,7 @@ func (d *PropertyDrawInstance) SetSelectionOutline(flags uint32) (*Material, Dra
 func (p *materialPickingInstance) material() *Material {
 	if p.surface.selection == p {
 		m := p.surface.boundMaterial
-		return m.SelectRoot().selectionVariant.CreateInstance(m.Textures)
+		return m.variantInstance(m.SelectRoot().selectionVariant, m.Textures)
 	}
 	return p.surface.picking
 }

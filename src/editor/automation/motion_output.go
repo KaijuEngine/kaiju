@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"image"
+	"math"
 	"os"
+	"time"
 
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/engine/motion"
 	"kaijuengine.com/engine/motion/motionexport"
 )
 
@@ -21,6 +24,14 @@ func (p *motionPreview) outputSize() (int, int) {
 // Use the real rasterizer to exercise dynamic Lua output, assets, glyph
 // layout, tessellation and the same resource limits as the final export.
 func (p *motionPreview) validate(ctx context.Context, a Args) (Args, error) {
+	return p.sampleOutput(ctx, a, false)
+}
+
+func (p *motionPreview) profile(ctx context.Context, a Args) (Args, error) {
+	return p.sampleOutput(ctx, a, true)
+}
+
+func (p *motionPreview) sampleOutput(ctx context.Context, a Args, profile bool) (Args, error) {
 	var opts struct {
 		Width, Height int
 		Times         []float64
@@ -29,38 +40,62 @@ func (p *motionPreview) validate(ctx context.Context, a Args) (Args, error) {
 	if err := materialDecode(a, &opts); err != nil {
 		return nil, err
 	}
-	if opts.Width < 1 || opts.Width > 4096 || opts.Height < 1 || opts.Height > 4096 {
+	p.refreshMedia()
+	result, err := SampleMotion(ctx, p.canvas, opts.Width, opts.Height, opts.Times, profile)
+	if err == nil {
+		tracks, _ := p.drawing["tracks"].([]any)
+		result["tracks"] = len(tracks)
+	}
+	return result, err
+}
+
+// UseMotionMedia installs an isolated, budgeted image and font reader on
+// a private canvas before handing it to a background render.
+func UseMotionMedia(c *motion.Canvas, doc *Document) {
+	db, _ := motionAssets(doc)
+	c.SetAssets(db)
+}
+
+// SampleMotion runs identical frame checks in Output and MCP. CPU times
+// include tessellation, media lookup and software rasterization.
+func SampleMotion(ctx context.Context, canvas *motion.Canvas, width, height int, times []float64, profile bool) (Args, error) {
+	if width < 1 || width > 4096 || height < 1 || height > 4096 {
 		return nil, errors.New("motion dimensions must be 1 to 4096")
 	}
-	if opts.Times == nil {
-		opts.Times = []float64{0}
-		if d := p.player.Duration; d > 0 {
-			opts.Times = append(opts.Times, d/2, d)
+	if times == nil {
+		times = []float64{0}
+		if d := canvas.Duration(); d > 0 {
+			times = append(times, d/2, d)
 		}
 	}
-	if len(opts.Times) < 1 || len(opts.Times) > 16 {
-		return nil, errors.New("motion.validate requires 1..16 sample times")
+	if len(times) < 1 || len(times) > 16 {
+		return nil, errors.New("expected 1..16 sample times")
 	}
-	p.refreshMedia()
-	dst := image.NewRGBA(image.Rect(0, 0, opts.Width, opts.Height))
+	dst := image.NewRGBA(image.Rect(0, 0, width, height))
 	var frames []Args
 	valid := true
-	for _, t := range opts.Times {
-		if t < 0 {
+	for _, t := range times {
+		if !(t >= 0) || math.IsInf(t, 0) {
 			return nil, errors.New("motion time must be nonnegative")
 		}
 		frame := Args{"time": t}
-		if err := p.canvas.PreviewInto(ctx, dst, t); err != nil {
+		start := time.Now()
+		if err := canvas.PreviewInto(ctx, dst, t); err != nil {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
 			valid, frame["error"] = false, err.Error()
+		} else if profile {
+			frame["cpuMs"] = float64(time.Since(start)) / float64(time.Millisecond)
+			frame["triangles"], frame["batches"] = canvas.LastFrameStats()
 		}
 		frames = append(frames, frame)
 	}
-	tracks, _ := p.drawing["tracks"].([]any)
-	return Args{"valid": valid, "width": opts.Width, "height": opts.Height,
-		"duration": p.player.Duration, "tracks": len(tracks), "frames": frames}, nil
+	result := Args{"valid": valid, "width": width, "height": height, "duration": canvas.Duration(), "frames": frames}
+	if profile {
+		result["animated"], result["procedural"] = canvas.AnimationKinds()
+	}
+	return result, nil
 }
 
 func (p *motionPreview) queueOutput(b *batch, op string, a Args) (Args, error) {
@@ -83,9 +118,15 @@ func (p *motionPreview) queueOutput(b *batch, op string, a Args) (Args, error) {
 	var write func(*os.Root) (Args, error)
 	var path string
 	if op == "motion.save" {
-		var opts struct{ Name, Revision string }
+		var opts struct{ Name, Path, Revision string }
 		if err := materialDecode(a, &opts); err != nil {
 			return nil, err
+		}
+		if opts.Path != "" {
+			if opts.Name != "" {
+				return nil, errors.New("choose name or path for motion.save")
+			}
+			return p.queueContent(b, opts.Path, opts.Revision)
 		}
 		file, err := authoring.MotionFile(opts.Name)
 		if err != nil {

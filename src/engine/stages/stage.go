@@ -9,6 +9,7 @@ package stages
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"reflect"
 	"strconv"
@@ -326,6 +327,7 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 		e.Transform.SetPosition(se.Position)
 		e.Transform.SetRotation(se.Rotation)
 		e.Transform.SetScale(se.Scale)
+		var dynamic bool
 		if build.Debug {
 		bindings:
 			for _, binding := range se.DataBinding {
@@ -375,6 +377,8 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 				}
 				if !bindings.Bind(host, e, nb.Interface()) {
 					slog.Error("invalid component registration", "key", binding.RegistraionKey)
+				} else if cfg, ok := nb.Interface().(dynamicSurface); ok {
+					dynamic = dynamic || cfg.UsesDynamicTextures()
 				}
 			}
 		} else {
@@ -382,11 +386,13 @@ func (s *Stage) LoadUnder(host *engine.Host, rootParent *engine.Entity) LoadResu
 				if !bindings.Bind(host, e, se.RawDataBinding[i]) {
 					slog.Error("unregistered component or invalid entity data",
 						"type", reflect.TypeOf(se.RawDataBinding[i]))
+				} else if cfg, ok := se.RawDataBinding[i].(dynamicSurface); ok {
+					dynamic = dynamic || cfg.UsesDynamicTextures()
 				}
 			}
 		}
 		if se.Mesh != "" {
-			if _, err := setupEntityFromDescription(e, host, se, &models); err != nil {
+			if _, err := setupEntityFromDescription(e, host, se, &models, dynamic); err != nil {
 				slog.Error("failed to load entity drawing", "entity", se.Id, "error", err)
 			}
 		}
@@ -414,11 +420,28 @@ func ResolveTextures(mat *rendering.Material, overrides []*rendering.Texture) []
 	return overrides
 }
 
-func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error) {
-	return setupEntityFromDescription(e, host, se, new(kaiju_mesh.MeshReader))
+// Choose a private sampler table before queuing the draw. Component Init can
+// be deferred until after its first frame when a Stage loads during gameplay.
+type dynamicSurface interface{ UsesDynamicTextures() bool }
+
+const dynamicMaterialKey = "stages.dynamicMaterial"
+
+// BindTextureSlot connects a component opting into UsesDynamicTextures to a
+// sampler on its own Stage surface. Pass nil to restore the original texture.
+func BindTextureSlot(e *engine.Entity, host *engine.Host, slot int) (func(*rendering.Texture), error) {
+	for _, v := range e.NamedData(dynamicMaterialKey) {
+		if mat, ok := v.(*rendering.Material); ok {
+			return host.Drawings.BindTextureSlot(mat, slot)
+		}
+	}
+	return nil, errors.New("texture output requires a Stage mesh on this entity")
 }
 
-func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader) (*engine.Entity, error) {
+func SetupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription) (*engine.Entity, error) {
+	return setupEntityFromDescription(e, host, se, new(kaiju_mesh.MeshReader), false)
+}
+
+func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityDescription, models *kaiju_mesh.MeshReader, dynamic bool) (*engine.Entity, error) {
 	ad := host.AssetDatabase()
 	meshId := se.Mesh
 	materialId := se.Material
@@ -487,7 +510,11 @@ func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		}
 		texs = append(texs, tex)
 	}
-	mat = mat.CreateInstance(texs)
+	if dynamic {
+		mat = mat.DynamicInstance(texs)
+	} else {
+		mat = mat.CreateInstance(texs)
+	}
 	sd := shader_data_registry.CreateForShader(mat.Shader)
 	if err := ApplyShaderData(sd, se.ShaderData); err != nil {
 		if sd != nil {
@@ -506,6 +533,9 @@ func setupEntityFromDescription(e *engine.Entity, host *engine.Host, se *EntityD
 		ShaderData: sd,
 		Transform:  &e.Transform,
 		ViewCuller: &host.Cameras.Primary,
+	}
+	if dynamic {
+		e.AddNamedData(dynamicMaterialKey, mat)
 	}
 	e.StoreShaderData(sd)
 	host.Drawings.AddDrawing(draw)

@@ -104,7 +104,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs")
+	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs", "motion.content")
 	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
 		register(m)
 	}
@@ -125,6 +125,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	}
 	register(previewLayout)
 	if mode == "editor" {
+		caps = append(caps, "motion.live")
+		for _, m := range liveMotionMethods {
+			register(m)
+		}
 		caps = append(caps, "editor.state")
 		for _, m := range liveUIMethods {
 			register(m)

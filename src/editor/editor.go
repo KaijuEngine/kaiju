@@ -364,6 +364,7 @@ var defaultWorkspaceOrder = []string{
 	"ui",
 	"animation",
 	"vfx",
+	"motion",
 	"material",
 	"lighting",
 	"scripting",
@@ -423,6 +424,11 @@ func (ed *Editor) reconcileWorkspaces() bool {
 		at := len(ed.settings.Workspaces)
 		if id == "animation" && known["vfx"] {
 			at = slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
+				return cfg.ID == "vfx"
+			})
+		}
+		if id == "motion" && known["vfx"] {
+			at = 1 + slices.IndexFunc(ed.settings.Workspaces, func(cfg editor_settings.WorkspaceConfig) bool {
 				return cfg.ID == "vfx"
 			})
 		}

@@ -41,6 +41,7 @@ func init() {
 	RegisterType[content_id.Kui]()
 	RegisterType[content_id.Material]()
 	RegisterType[content_id.Mesh]()
+	RegisterType[content_id.Motion]()
 	RegisterType[content_id.Music]()
 	RegisterType[content_id.Effect]()
 	RegisterType[content_id.RenderPass]()

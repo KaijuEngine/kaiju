@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/editor/codegen"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 )
 
 func TestComponentSchemasSnapshot(t *testing.T) {
@@ -40,6 +41,13 @@ func TestComponentSchemasSnapshot(t *testing.T) {
 	}
 	if id, ok := effect.Field("Id"); !ok || id.Kind != component_schema.Content || !id.Hidden || id.ContentType != "Effect" {
 		t.Fatalf("hidden effect reference = %+v", id)
+	}
+	motion, err := p.ComponentSchema(engine_entity_data_motion.BindingKey())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id, ok := motion.Field("Id"); !ok || id.Kind != component_schema.Content || id.Hidden || id.ContentType != "Motion" {
+		t.Fatalf("Motion asset selector = %+v", id)
 	}
 	one, err := p.ComponentSchema(game.RegisterKey)
 	if err != nil {

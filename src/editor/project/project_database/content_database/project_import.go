@@ -218,6 +218,8 @@ func validateImport(name string, data []byte) error {
 		return err
 	case ".kanim":
 		return validateAnimation(data)
+	case ".kmotion":
+		return validateMotion(data)
 	case ".html", ".css", ".obj":
 		if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 			return errors.New("invalid UTF-8 text")

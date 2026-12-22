@@ -26,6 +26,7 @@ import (
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
@@ -222,7 +223,9 @@ func (w *StageWorkspace) spawnContentAtMouse(cc *content_database.CachedContent,
 			w.attachMaterial(cc, e)
 		}
 	case content_database.Effect:
-		w.spawnEffect(cc, hit)
+		w.spawnBoundAsset(cc, hit, engine_entity_data_effect.BindingKey())
+	case content_database.Motion:
+		w.spawnBoundAsset(cc, hit, engine_entity_data_motion.BindingKey())
 	case content_database.Sound, content_database.Music:
 		w.spawnAudio(cc, hit)
 	default:
@@ -302,7 +305,9 @@ func (w *StageWorkspace) spawnContentAtPosition(cc *content_database.CachedConte
 	case content_database.Kui:
 		w.ed.Events().OnRequestOpenUI.Execute(cc.Id())
 	case content_database.Effect:
-		w.spawnEffect(cc, point)
+		w.spawnBoundAsset(cc, point, engine_entity_data_effect.BindingKey())
+	case content_database.Motion:
+		w.spawnBoundAsset(cc, point, engine_entity_data_motion.BindingKey())
 	case content_database.Sound, content_database.Music:
 		w.spawnAudio(cc, point)
 	default:
@@ -896,11 +901,10 @@ func (w *StageWorkspace) setEntityMaterial(e *editor_stage_manager.StageEntity, 
 	return true
 }
 
-func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point matrix.Vec3) {
-	defer tracing.NewRegion("StageWorkspace.spawnEffect").End()
+func (w *StageWorkspace) spawnBoundAsset(cc *content_database.CachedContent, point matrix.Vec3, bindKey string) {
+	defer tracing.NewRegion("StageWorkspace.spawnBoundAsset").End()
 	w.ed.History().BeginTransaction()
 	defer w.ed.History().CommitTransaction()
-	bindKey := engine_entity_data_effect.BindingKey()
 	e, ok := w.createDataBoundEntityAt(cc.Config.Name, bindKey, point)
 	if !ok {
 		return
@@ -909,7 +913,7 @@ func (w *StageWorkspace) spawnEffect(cc *content_database.CachedContent, point m
 		de.SetFieldByName("Id", cc.Id())
 		data_binding_renderer.Updated(de, weak.Make(w.Host), e)
 	}
-	// The entity was selected before its effect ID was assigned.
+	// The entity was selected before its asset ID was assigned.
 	if selected := w.detailsUI.selection(); len(selected) == 1 && selected[0] == e {
 		w.detailsUI.reload()
 	}

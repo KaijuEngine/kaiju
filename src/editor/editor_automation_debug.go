@@ -14,6 +14,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace/content_workspace"
 	"kaijuengine.com/editor/editor_workspace/lighting_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
+	"kaijuengine.com/editor/editor_workspace/motion_workspace"
 	"kaijuengine.com/editor/editor_workspace/scripting_workspace"
 	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
@@ -21,6 +22,21 @@ import (
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/engine"
 )
+
+// IntegrationMotion starts in Stage so publication also tests the tab switch.
+func IntegrationMotion(host *engine.Host, root string) (*motion_workspace.Workspace, mcp.Handler, func(), error) {
+	ed, cleanup, err := integrationEditor(host, root)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	w := new(motion_workspace.Workspace)
+	if err := w.Initialize(ed); err != nil {
+		cleanup()
+		return nil, nil, nil, err
+	}
+	ed.activeWorkspaces[w.ID()] = w
+	return w, ed.automationSession().Handler(), func() { cleanup(); w.Shutdown() }, nil
+}
 
 // IntegrationAnimation opens the same live adapter as the editor without
 // loading a user's settings or plugins.

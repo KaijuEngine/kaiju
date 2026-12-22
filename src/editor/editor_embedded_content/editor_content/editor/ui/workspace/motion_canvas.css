@@ -1,0 +1,18 @@
+#canvasPane { overflow: hidden; }
+#motionImage, #mcMat, #mcOrigin, .mcOverlay {
+    position: absolute; left: 0; top: 0; pointer-events: none;
+}
+#mcMat { background-color: #23272E; }
+.mcOverlay { background-color: transparent; }
+.mcSelect { border: 1px solid var(--hot); }
+.mcHover { border: 1px solid var(--subtle); }
+.mcGhost { border: 1px solid #7CE2DC; background-color: #7CE2DC19; }
+.mcGuide, .mcDot { background-color: #7CE2DC; }
+.mcDot { border-radius: 6px; }
+.mcKnob { background-color: var(--text); border: 1px solid var(--red); }
+#mcRotation { border-radius: 6px; background-color: #7CE2DC; }
+#mcStatus {
+    position: absolute; bottom: 6px; left: 8px; padding: 2px 7px;
+    pointer-events: none; color: var(--text); background-color: var(--header);
+    font-size: 11px; white-space: nowrap; height: 20px; border-radius: var(--radius);
+}

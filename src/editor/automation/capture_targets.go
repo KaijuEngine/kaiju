@@ -55,7 +55,11 @@ func (b *batch) captureTargets(state Args) Args {
 	const vfx = "time times columns width height span lookAt autoFrame layer solo moving trigger parameters yaw pitch studio exposure variation shots flipbook temporal"
 	add("production", production, true, "")
 	add("motion_review", "name width height time times columns", true, "Use motion.list and motion.probe first. Decode frames from an exported video by name.")
-	add("motion", "width height time times columns", b.motionDraft != nil || b.motionPreview != nil, "Use motion.draw first. Sample the playhead, an absolute time or a sheet of up to 16 times without changing playback or Stage.")
+	fields := "width height time times columns"
+	if b.live {
+		fields += " against"
+	}
+	add("motion", fields, b.motionDraft != nil || b.motionPreview != nil, "Use motion.draw or motion.open first. Sample the playhead, an absolute time or a sheet of up to 16 times. In the editor, execute motion.current before editing and use against='current' for up to 8 before/after pairs.")
 	add("animation", "width height camera eye lookAt time times columns variation against shared againstShared frames settle id path owner links isolated revision", true, "Use animation.preview first, or supply a .kanim path or id and a Stage owner. Use times for a sheet and against to compare. Names prefer private, then shared. Force a scope with shared=true or false. Override it for the comparison with againstShared.")
 	add("ui", "path variation scenario suiteRevision image against revision data width height dpr time backdrop settle", true, "Use ui.preview, a variation or pass a .kui path.")["hasPreview"] = b.uiPreview.doc != nil
 	if !b.live {

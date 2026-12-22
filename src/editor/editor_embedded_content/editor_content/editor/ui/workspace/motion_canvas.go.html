@@ -1,0 +1,13 @@
+<div id="mcMat"></div>
+<img id="motionImage" src="square.png"/>
+<img id="mcOrigin" src="square.png"/>
+<div class="mcOverlay mcHover" id="mcHover"></div>
+{{range $i := count 16}}<div class="mcOverlay mcSelect" id="mcSel{{$i}}"></div>{{end}}
+<div class="mcOverlay mcGhost" id="mcGhost"></div>
+{{range $i := count 12}}<div class="mcOverlay mcDot" id="mcDot{{$i}}"></div>{{end}}
+<div class="mcOverlay mcGuide" id="mcGuideX"></div>
+<div class="mcOverlay mcGuide" id="mcGuideY"></div>
+<div class="mcOverlay mcKnob" id="mcScale"></div>
+<div class="mcOverlay mcKnob" id="mcRotation"></div>
+<div class="mcOverlay mcDot" id="mcPivot"></div>
+<div id="mcStatus">Fit</div>

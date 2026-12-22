@@ -5,7 +5,9 @@ import (
 	"log/slog"
 	"time"
 
+	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -19,7 +21,7 @@ func HasSourcePreview(cc content_database.CachedContent) bool {
 		return false
 	}
 	switch cc.Config.Type {
-	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(),
+	case content_database.Effect{}.TypeName(), content_database.Material{}.TypeName(), content_database.Motion{}.TypeName(),
 		content_database.Kui{}.TypeName(), content_database.Stage{}.TypeName():
 		return true
 	}
@@ -32,8 +34,8 @@ func (p *ContentPreviewer) renderSourcePreview(cc content_database.CachedContent
 	updated, err := p.cacheSourcePreview(cc)
 	if err != nil {
 		slog.Debug("skipping content thumbnail", "id", id, "error", err)
-		if cc.Config.Type == (content_database.Stage{}).TypeName() && err != context.Canceled {
-			// A previously rendered Stage may now be empty or unavailable.
+		if (cc.Config.Type == "Stage" || cc.Config.Type == "Motion") && err != context.Canceled {
+			// Previously rendered content may now be empty or unavailable.
 			_ = p.DeletePreviewImage(id)
 			p.publishPreview(id, nil)
 		}
@@ -74,6 +76,9 @@ func (p *ContentPreviewer) refreshPreviewTexture(id string, data []byte) {
 }
 
 func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent) ([]byte, error) {
+	if cc.Config.Type == (content_database.Motion{}).TypeName() {
+		return p.cacheMotionPreview(cc)
+	}
 	if cc.Config.Type == (content_database.Stage{}).TypeName() {
 		return p.cacheStagePreview(cc)
 	}
@@ -114,4 +119,42 @@ func (p *ContentPreviewer) cacheSourcePreview(cc content_database.CachedContent)
 		return nil, context.Canceled
 	}
 	return png, p.writePreviewFile(cc.Id(), png)
+}
+
+func (p *ContentPreviewer) cacheMotionPreview(cc content_database.CachedContent) ([]byte, error) {
+	doc := &authoring.Document{Files: p.ed.ProjectFileSystem(), Cache: p.ed.Cache()}
+	id := cc.Id()
+	cached, cacheErr := doc.Files.Stat(p.previewPath(id))
+	p.mutex.Lock()
+	inputs, known := p.sourceInputs[id]
+	p.mutex.Unlock()
+	if cacheErr == nil && known && uiPreviewCurrent(doc, inputs, cached.ModTime()) {
+		return nil, nil
+	}
+	started := time.Now()
+	data, err := doc.Files.ReadFile(cc.Path)
+	if err != nil {
+		return nil, err
+	}
+	sources := project.MotionSources{Files: doc.Files, Index: doc.Cache}
+	composition, err := sources.Compile(data, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer composition.Canvas.Close()
+	inputs = append(sources.Inputs, id)
+	p.trackInputs(id, inputs)
+	if cacheErr == nil && !known && uiPreviewCurrent(doc, inputs, cached.ModTime()) {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	png, err := automation.RenderMotionThumbnail(ctx, doc, composition.Canvas)
+	if err != nil {
+		return nil, err
+	}
+	if !uiPreviewCurrent(doc, inputs, started) {
+		return nil, context.Canceled
+	}
+	return png, p.writePreviewFile(id, png)
 }

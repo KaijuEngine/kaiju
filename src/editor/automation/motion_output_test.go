@@ -176,7 +176,8 @@ func TestMotionProductionGuide(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	examples := strings.Split(string(guide), "```lua")
+	_, standalone, _ := strings.Cut(string(guide), "## Save and edit a composition")
+	examples := strings.Split(standalone, "```lua")
 	if len(examples) != 4 {
 		t.Fatal("expected create, edit and export examples")
 	}

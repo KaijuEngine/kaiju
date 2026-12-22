@@ -45,13 +45,17 @@ type RenderViewOptions struct {
 	skyVersion  uint64
 	Lighting    lighting.Profile
 	UIIsolation bool // Render only CSS instances owned by this offscreen view.
-	Name        string
-	Target      *RenderTarget
-	Camera      any
-	LayerMask   RenderLayerMask
-	Clear       bool
-	Sort        int
-	ViewMode    RenderViewMode
+	// NativeUI uses the view's camera for UI and rasterizes directly at
+	// target resolution on creation and after each InvalidateUI call.
+	// Ordinary isolation layers use the window UI camera every frame.
+	NativeUI  bool
+	Name      string
+	Target    *RenderTarget
+	Camera    any
+	LayerMask RenderLayerMask
+	Clear     bool
+	Sort      int
+	ViewMode  RenderViewMode
 	// WorldBackground overrides the opaque pass clear color for views without
 	// a sky. Zero alpha preserves the render pass default.
 	WorldBackground matrix.Color
@@ -75,18 +79,20 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
-	skyScene    skyScene
-	skyStats    SkylightStats
-	shadowLimit *int // Immutable depth allocation for packaged games.
-	geometry    geometryViewState
-	options     RenderViewOptions
-	order       uint64
-	enabled     bool
-	destroyed   bool
-	mutex       sync.RWMutex
+	uiRevision, uiRendered uint64
+	skyScene               skyScene
+	skyStats               SkylightStats
+	shadowLimit            *int // Immutable depth allocation for packaged games.
+	geometry               geometryViewState
+	options                RenderViewOptions
+	order                  uint64
+	enabled                bool
+	destroyed              bool
+	mutex                  sync.RWMutex
 }
 
 type RenderViewFrame struct {
+	uiRevision uint64
 	// Only the game output can be fitted. Offscreen views keep their own extents.
 	GameArea             image.Rectangle
 	SceneSize            image.Point
@@ -101,9 +107,10 @@ type RenderViewFrame struct {
 func newRenderView(options RenderViewOptions, order uint64) *RenderView {
 	options.LayerMask = normalizeRenderLayerMask(options.LayerMask)
 	v := &RenderView{
-		options: options,
-		order:   order,
-		enabled: true,
+		uiRevision: 1,
+		options:    options,
+		order:      order,
+		enabled:    true,
 	}
 	if options.Lighting.MemoryMiB != 0 {
 		v.options.Lighting = lighting.Profile{}
@@ -119,11 +126,12 @@ func newRenderViewFrame(view *RenderView) RenderViewFrame {
 	view.mutex.RLock()
 	defer view.mutex.RUnlock()
 	return RenderViewFrame{
+		uiRevision:           view.uiRevision,
 		shadowBoundsRevision: view.geometry.shadowBounds.revision,
 		View:                 view,
 		Options:              view.options,
 		Order:                view.order,
-		Enabled:              view.enabled,
+		Enabled:              view.enabled && (!view.options.NativeUI || view.uiRendered != view.uiRevision),
 		Destroyed:            view.destroyed,
 	}
 }
@@ -367,6 +375,21 @@ func (v *RenderView) SetEnabled(enabled bool) {
 	v.mutex.Lock()
 	defer v.mutex.Unlock()
 	v.enabled = enabled
+}
+
+// InvalidateUI schedules a native UI target for redraw. A render-thread
+// completion for an older snapshot must not swallow the next update.
+func (v *RenderView) InvalidateUI() {
+	v.mutex.Lock()
+	v.uiRevision++
+	v.mutex.Unlock()
+}
+
+func (f RenderViewFrame) finishUI() {
+	v := f.View
+	v.mutex.Lock()
+	v.uiRendered = f.uiRevision
+	v.mutex.Unlock()
 }
 
 func (v *RenderView) SetViewMode(mode RenderViewMode) {
@@ -632,6 +655,9 @@ func (m *RenderViewManager) ensureLocked() {
 }
 
 func validateRenderViewOptions(options RenderViewOptions) error {
+	if options.NativeUI && (!options.UIIsolation || options.Target == nil || options.Camera == nil || options.Target.Options().ColorFormat != 0) {
+		return errors.New("native UI requires an isolated view, a camera and a default-format target")
+	}
 	if err := validateTemporalScale(options.TemporalScale); err != nil {
 		return err
 	}

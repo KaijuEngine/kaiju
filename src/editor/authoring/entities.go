@@ -182,7 +182,7 @@ func transform(e *entity, parent *location) *matrix.Transform {
 // stage.get while keeping the serialized binding's JSON string intact.
 func componentFields(name string, source args) args {
 	fields := cloneValue(source).(args)
-	if name == "effect" {
+	if name == "effect" || name == "motion" {
 		if raw, ok := fields["Parameters"].(string); ok {
 			values := args{}
 			if raw == "" || json.Unmarshal([]byte(raw), &values) == nil {

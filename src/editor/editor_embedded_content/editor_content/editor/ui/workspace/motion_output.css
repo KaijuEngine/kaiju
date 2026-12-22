@@ -1,0 +1,10 @@
+#moOutputPanel { position:absolute; top:var(--ed-menu-bar-height); left:0; width:100%; height:calc(100% - var(--ed-menu-bar-height) - var(--ed-status-bar-height)); background-color:var(--base); z-index:10; overflow-y:auto; }
+#moOutputPanel .moRow { height:34px; padding:0 14px; gap:8px; }
+#moOutputPanel input {width:82px;}
+#moOutputPanel #moFile, #moOutputPanel #moTimes { width:250px; }
+#moOutputPanel .moBand {background-color:var(--panel); border-bottom:1px solid var(--line);}
+#moOutputPanel .moBand span {color:#90def9;}
+#moDecoded {width:512px;height:288px;margin-left:14px;}
+#moLog { padding:6px 14px; width:100%; height:46px; }
+#moSamples {width:100%;}
+#moSamples .moRow {height:26px;}

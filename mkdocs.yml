@@ -31,6 +31,7 @@ nav:
     - Animation workspace:
       - Animation: editor/animation.md
       - Motion paths and onion skins: editor/animation_paths.md
+      - Motion FX: editor/motion_fx.md
     - VFX (particles) workspace:
       - VFX: editor/vfx.md
     - UI Studio workspace:
