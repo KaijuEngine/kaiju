@@ -35,7 +35,7 @@ func (l *Lab) openStudy() {
 	l.study = newStudy(studyConfig{
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
-		predictive: l.cache.predictive != nil,
+		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
 	})
 }
 
@@ -47,12 +47,13 @@ func (c canvas) drawStudy() {
 		if o.kind == m.kind {
 			l.study.mode = m.mode
 		}
-		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial || m.predictive != o.predictive) {
+		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial || m.predictive != o.predictive || m.selective != o.selective) {
 			l.study.previous = m.series
 			l.study.previousRays = m.rays
 			l.study.previousAdaptive = m.adaptive
 			l.study.previousSpatial = m.spatial
 			l.study.previousPredictive = m.predictive
+			l.study.previousSelective = m.selective
 		}
 	}
 	c.button(24, 16, 123, "<  Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
@@ -130,17 +131,22 @@ func (c canvas) drawStudy() {
 	c.button(522, 67, 76, "Budget", "Sample count relative to the ceiling, including reused intersections. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
 	c.button(604, 67, 107, "3  Adaptive", "Toggle adaptive budgets. Turning this off also disables spatial sampling and prediction. The last curve stays blue.", m.adaptive, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive = !o.adaptive, false, false
+		o.adaptive, o.spatial, o.predictive, o.selective = !o.adaptive, false, false, false
 		start(o)
 	})
 	c.button(717, 67, 90, "5  Spatial", "Share off-screen lighting and stagger surface updates. Choose Rate to inspect the schedule. Turn off to disable prediction and compare with Experiment 3.", m.spatial, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive = true, !o.spatial, false
+		o.adaptive, o.spatial, o.predictive, o.selective = true, !o.spatial, false, false
 		start(o)
 	})
 	c.button(813, 67, 107, "6  Predictive", "Reuse known intersections and evaluate their lighting again. Choose Reuse to inspect fresh work. Turn off to compare with Experiment 5.", m.predictive, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive = true, true, !o.predictive
+		o.adaptive, o.spatial, o.predictive, o.selective = true, true, !o.predictive, false
+		start(o)
+	})
+	c.button(926, 67, 107, "7  Selective", "Let tiles reject cached paths and trace every direction again. Choose Replay and Reuse to spot these tiles in coral. Turn off to compare with Experiment 6.", m.selective, func() {
+		o := m.studyConfig
+		o.adaptive, o.spatial, o.predictive, o.selective = true, true, true, !o.selective
 		start(o)
 	})
 	c.studyImage(m)
@@ -243,12 +249,20 @@ func (c canvas) studyImage(m *study) {
 		if m.predictive {
 			hint = "Choose Replay, then Reuse. At update 49 the lamp moves and known paths can carry new lighting."
 		}
+		if m.selective {
+			hint = "Choose Replay, then Reuse. At update 49, coral marks tiles that rejected cached paths and traced every ray again."
+		}
 		c.label(24, 584, 14, muted, hint)
 	} else if m.mode == reuseMap {
 		c.label(24, 584, 14, amber, "Fresh paths")
 		c.label(118, 584, 14, sky, "Mixed")
 		c.label(180, 584, 14, mint, "Cached paths")
-		c.label(307, 584, 14, muted, "Dark tiles had no light in this batch. Select a tile to inspect its split.")
+		if m.selective {
+			c.label(307, 584, 14, coral, fmt.Sprintf("Rejected reuse   %d tiles", m.series[len(m.series)-1].fallbacks))
+			c.label(522, 584, 14, muted, "Select a coral tile to inspect its fresh directions.")
+		} else {
+			c.label(307, 584, 14, muted, "Dark tiles had no light in this batch. Select a tile to inspect its split.")
+		}
 	} else if m.mode == rateMap {
 		r := m.series[len(m.series)-1]
 		c.label(24, 584, 14, amber, "Every update")
@@ -290,6 +304,9 @@ func (a *surfaceCache) cachedShare(slot int) scalar {
 }
 
 func (a *surfaceCache) reuseColor(slot int) color.RGBA {
+	if a.selective() && a.predictive.tiles[slot].fallback {
+		return coral
+	}
 	if a.diagnostics.tiles[a.slots[slot].id].received <= 0 {
 		return panel
 	}
@@ -321,27 +338,27 @@ func (m *study) tileRays() int {
 
 func (c canvas) studyInspector(m *study, r measurement) {
 	const x = 960
-	c.rect(942, 67, 314, 637, panel)
-	c.label(x, 95, 17, text, "Cache activity")
-	c.label(1114, 95, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
+	c.label(1114, 87, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
+	c.rect(942, 112, 314, 592, panel)
+	c.label(x, 137, 17, text, "Cache activity")
 	stat := func(y int, title, val, tip string) {
 		c.label(x, y, 14, muted, title)
 		c.label(1114, y, 14, text, val)
 		c.tip(image.Rect(x-4, y-17, 1244, y+5), title, tip)
 	}
-	stat(124, "Indirect error", fmt.Sprintf("%.6f", r.mae), "Mean absolute error in linear RGB at visible probes, compared with 256 paths per probe. Direct light is excluded.")
-	stat(150, "CPU update", fmt.Sprintf("%.2f ms", float64(r.elapsed.Microseconds())/1000), "Wall time for one instrumented cache update. Excludes camera setup, reference paths, statistics reduction and drawing.")
-	stat(176, "Solver storage", fmt.Sprintf("%.2f MiB", float64(r.bytes)/(1<<20)), "Allocated capacity of patch, geometry and BVH arrays. Excludes UI, instrumentation, reference and allocator overhead.")
-	stat(202, "Resident / total", fmt.Sprintf("%d / %d", r.active, r.slots), "Allocated history slots out of all tile addresses. Up to 8,192 slots are available.")
-	stat(228, "Retired / skipped", fmt.Sprintf("%d / %d", r.evictions, r.dropped), "Evicted tiles and requests refused at the capacity limit this update. Repeated requests count separately.")
-	stat(254, "History misses", fmt.Sprintf("%d / %d", r.misses, r.lookups), "Hits on usable tiles without previous lighting, out of all usable bounce hits.")
-	stat(280, "Samples with light", fmt.Sprintf("%d / %d", r.positive, r.traced+r.predicted), "Samples returning positive indirect brightness out of all directions evaluated, including cached intersections and escapes.")
+	stat(160, "Indirect error", fmt.Sprintf("%.6f", r.mae), "Mean absolute error in linear RGB at visible probes, compared with 256 paths per probe. Direct light is excluded.")
+	stat(182, "CPU update", fmt.Sprintf("%.2f ms", float64(r.elapsed.Microseconds())/1000), "Wall time for one instrumented cache update. Excludes camera setup, reference paths, statistics reduction and drawing.")
+	stat(204, "Solver storage", fmt.Sprintf("%.2f MiB", float64(r.bytes)/(1<<20)), "Allocated capacity of patch, geometry and BVH arrays. Excludes UI, instrumentation, reference and allocator overhead.")
+	stat(226, "Resident / total", fmt.Sprintf("%d / %d", r.active, r.slots), "Allocated history slots out of all tile addresses. Up to 8,192 slots are available.")
+	stat(248, "Retired / skipped", fmt.Sprintf("%d / %d", r.evictions, r.dropped), "Evicted tiles and requests refused at the capacity limit this update. Repeated requests count separately.")
+	stat(270, "History misses", fmt.Sprintf("%d / %d", r.misses, r.lookups), "Hits on usable tiles without previous lighting, out of all usable bounce hits.")
+	stat(292, "Samples with light", fmt.Sprintf("%d / %d", r.positive, r.traced+r.predicted), "Samples returning positive indirect brightness out of all directions evaluated, including cached intersections and escapes.")
 	if m.predictive || m.mode == reuseMap {
-		stat(306, "Fresh / cached", fmt.Sprintf("%d / %d", r.traced, r.predicted), "Fresh hemisphere rays and previously traced directions used this update. These counts exclude shadow tests.")
+		stat(314, "Fresh / cached", fmt.Sprintf("%d / %d", r.traced, r.predicted), "Fresh hemisphere rays and previously traced directions used this update. These counts exclude shadow tests.")
 	} else {
-		stat(306, "Escapes", fmt.Sprint(r.escapes), "Rays that left the open room. They contribute zero light.")
+		stat(314, "Escapes", fmt.Sprint(r.escapes), "Rays that left the open room. They contribute zero light.")
 	}
-	c.rect(x, 323, 275, 1, raised)
+	c.rect(x, 329, 275, 1, raised)
 	if m.picked >= 0 {
 		d := m.c.diagnostics
 		t := d.tiles[m.picked]
@@ -349,7 +366,9 @@ func (c canvas) studyInspector(m *study, r measurement) {
 		stat(378, "Variation", fmt.Sprintf("%.6f", t.deviation()), "Weighted standard deviation of fresh indirect luminance. The averaging weight reaches 1/32 after 32 updates.")
 		stat(404, "Received / sent", fmt.Sprintf("%.4f / %.4f", t.received, t.sent), "Fresh indirect luminance received and the sum of contributions to sampled receivers.")
 		n := m.tileRays()
-		if m.mode == reuseMap {
+		if m.mode == reuseMap && m.selective && n > 0 && m.c.predictive.tiles[m.c.lookup[m.picked]-1].fallback {
+			c.label(x, 435, 14, coral, "Reuse rejected · all directions fresh")
+		} else if m.mode == reuseMap {
 			c.label(x, 435, 14, text, "Sample directions this update")
 		} else {
 			c.label(x, 435, 14, text, fmt.Sprintf("Light per sample    /    %d samples", n))
@@ -440,7 +459,10 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.label(24, 616, 17, text, title)
 	c.label(24, 644, 23, mint, fmt.Sprintf(format, value(r)))
 	if len(m.previous) > 0 {
-		policy := func(adaptive, spatial, predictive bool, n int) string {
+		policy := func(adaptive, spatial, predictive, selective bool, n int) string {
+			if selective {
+				return fmt.Sprintf("Selective max %d", n)
+			}
 			if predictive {
 				return fmt.Sprintf("Predictive max %d", n)
 			}
@@ -452,8 +474,8 @@ func (c canvas) studyPlot(m *study, r measurement) {
 			}
 			return fmt.Sprintf("Fixed × %d", n)
 		}
-		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.rays))
-		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousRays))
+		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.selective, m.rays))
+		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousSelective, m.previousRays))
 	} else if m.mode == reuseMap {
 		c.label(24, 673, 14, muted, "Per update")
 		c.label(24, 696, 14, muted, "Hemisphere rays")

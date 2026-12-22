@@ -23,6 +23,8 @@ const (
 )
 
 type studyConfig struct {
+	selective                  bool
+	bounds                     boundsMode
 	predictive                 bool
 	kind, scene, rays, columns int
 	adaptive                   bool
@@ -35,6 +37,7 @@ type probe struct {
 }
 
 type measurement struct {
+	fallbacks                                  int
 	predicted                                  int
 	reused, merged                             int
 	gathered, rejected                         int
@@ -59,6 +62,7 @@ type study struct {
 	previousAdaptive   bool
 	previousSpatial    bool
 	previousPredictive bool
+	previousSelective  bool
 	target             scalar
 	crossings          [2][3]int
 	picked, mode       int
@@ -125,6 +129,9 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
+	if o.selective {
+		o.predictive = true
+	}
 	if o.predictive {
 		o.spatial, o.adaptive = true, true
 	}
@@ -139,9 +146,12 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 	o, cam := m.pose(phase)
 	if m.s == nil || m.s.opts.closed != o.closed {
 		m.s, m.c = newSurface(o, m.rays)
+		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.predictive {
+			if m.selective {
+				m.c.enableSelective(m.s)
+			} else if m.predictive {
 				m.c.enablePredictive(m.s)
 			}
 		} else {
@@ -266,6 +276,7 @@ func (m *study) next() bool {
 	r.gathered = c.sampledTiles()
 	if c.predictive != nil {
 		r.predicted = c.predictive.predicted
+		r.fallbacks = c.predictive.fallbacks
 	}
 	if c.spatial != nil {
 		r.reused, r.merged = c.spatial.reused, c.spatial.merged

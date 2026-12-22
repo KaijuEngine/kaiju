@@ -24,15 +24,38 @@ func MeasureCache(out io.Writer, suite string, adaptive bool) error {
 
 // MeasureTraversal can hold intersection code constant across solver modes.
 func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, traversal string) error {
-	return measure(out, suite, adaptive, spatial, false, traversal)
+	return MeasureWithOptions(out, suite, MeasureOptions{Adaptive: adaptive, Spatial: spatial, Traversal: traversal})
 }
 
 // MeasurePredictive runs Experiment 6 against the same study stimuli.
 func MeasurePredictive(out io.Writer, suite, traversal string) error {
-	return measure(out, suite, true, true, true, traversal)
+	return MeasureWithOptions(out, suite, MeasureOptions{Predictive: true, Traversal: traversal})
 }
 
-func measure(out io.Writer, suite string, adaptive, spatial, predictive bool, traversal string) error {
+// MeasureOptions selects a policy and independent controls for the lab.
+// Each higher policy includes the previous ones. Empty controls mean auto.
+type MeasureOptions struct {
+	Adaptive, Spatial, Predictive, Selective bool
+	Traversal, Bounds                        string
+}
+
+func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
+	predictive := opts.Predictive || opts.Selective
+	spatial := opts.Spatial || predictive
+	bounds := boundsMode(opts.Bounds)
+	if bounds == "auto" {
+		bounds = boundsAuto
+	}
+	if bounds != boundsAuto && bounds != boundsOn && bounds != boundsOff {
+		return fmt.Errorf("unknown brightness bounds %q", bounds)
+	}
+	if bounds != boundsAuto && !spatial {
+		return fmt.Errorf("brightness overrides require spatial, predictive or selective sampling")
+	}
+	traversal := opts.Traversal
+	if traversal == "" {
+		traversal = "auto"
+	}
 	switch traversal {
 	case "auto", "scalar":
 	case "packed":
@@ -76,12 +99,15 @@ func measure(out io.Writer, suite string, adaptive, spatial, predictive bool, tr
 		"adaptive", "sampled_tiles", "rejected_histories",
 		"spatial", "reused_tiles", "merged_addresses", "packed_traversal",
 		"predictive", "predicted_intersections", "transport_samples", "direct_evaluations",
+		"selective", "fallback_tiles", "brightness_bounds",
 	}); err != nil {
 		return err
 	}
 	n := strconv.Itoa
 	for _, o := range configs {
-		o.adaptive = adaptive || spatial
+		o.adaptive = opts.Adaptive || spatial
+		o.selective = opts.Selective
+		o.bounds = bounds
 		o.spatial = spatial
 		o.predictive = predictive
 		o.traversal = traversal
@@ -100,6 +126,7 @@ func measure(out io.Writer, suite string, adaptive, spatial, predictive bool, tr
 				strconv.FormatBool(o.adaptive), n(r.gathered), n(r.rejected),
 				strconv.FormatBool(spatial), n(r.reused), n(r.merged), strconv.FormatBool(m.s.transport.accel.packets != nil),
 				strconv.FormatBool(predictive), n(r.predicted), n(r.traced + r.predicted), n(m.c.diagnostics.directSamples),
+				strconv.FormatBool(o.selective), n(r.fallbacks), strconv.FormatBool(m.c.clamp),
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)

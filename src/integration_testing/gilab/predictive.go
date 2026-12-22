@@ -12,12 +12,16 @@ import (
 const transportWindow = 32
 
 type predictiveTile struct {
-	links          [transportWindow]uint16
-	next, replay   uint32
-	stored, reused int
+	links        [transportWindow]uint16
+	next, replay uint32
+	stored       uint8
+	fallback     bool
+	reused       int
 }
 
 type predictiveCache struct {
+	selective bool
+	fallbacks int
 	tiles     []predictiveTile
 	predicted int
 	until     int
@@ -53,8 +57,8 @@ func (t *predictiveTile) plan(id, frame, count int) {
 	if count == 1 && (frame+id)%4 != 0 {
 		fresh = 0
 	}
-	t.reused = min(t.stored, count-fresh)
-	t.replay = t.next - uint32(t.stored) + uint32((frame*max(1, t.reused-fresh)+id)%(t.stored-t.reused+1))
+	t.reused = min(int(t.stored), count-fresh)
+	t.replay = t.next - uint32(t.stored) + uint32((frame*max(1, t.reused-fresh)+id)%(int(t.stored)-t.reused+1))
 }
 
 // Relight the surface once, then share those direct estimates across
@@ -62,6 +66,16 @@ func (t *predictiveTile) plan(id, frame, count int) {
 // incident field immutable while receivers read it.
 func (a *predictiveCache) prepare(s *solution, c *surfaceCache, count int) {
 	a.predicted = 0
+	a.fallbacks = 0
+	if a.selective && s.light.power != c.adaptive.previous.power {
+		// With no surviving history, use Spatial's cold-start sequence.
+		// It resumes at the last batch start when schedule resets rays.
+		a.until = 0
+		for i := range c.slots {
+			a.tiles[i] = predictiveTile{next: c.spatial.tiles[i].first}
+		}
+		return
+	}
 	if count == 0 {
 		return
 	}
@@ -71,24 +85,36 @@ func (a *predictiveCache) prepare(s *solution, c *surfaceCache, count int) {
 	if c.frame > a.until {
 		return
 	}
+	c.clamp = c.bounds != boundsOff
 	parallel(count, func(i int) {
 		p := &c.slots[i]
 		h := s.origins[p.id]
 		d := s.transport.area(h, min(4, c.rays), uint32(p.id+1)*2654435769+uint32(c.frame))
-		p.fresh[0] = s.transport.boundDirect(h, d)
+		if c.clamp {
+			d = s.transport.boundDirect(h, d)
+		}
+		p.fresh[0] = d
 	})
 }
 
 // Bound temporal lag using the displacement of the light. Don't infer a
 // change from the difference between a precise hit and a patch center.
-func correctPrediction(p *surfacePatch, t *adaptiveTile, shift scalar) {
+func correctPrediction(p *surfacePatch, t *adaptiveTile, shift scalar, selective bool) {
 	if p.age == 0 {
 		return
 	}
 	t.change = shift / (1 + shift)
 	t.weight[0] = 0
+	limit := scalar(t.rays)
+	if selective {
+		// Keep roughly half a source width of motion. Slower changes can
+		// retain up to four batches of the smoother, higher bounces.
+		window := .5 / max(.01, shift)
+		t.weight[1] = min(t.weight[1], scalar(t.rays)*window)
+		limit *= min(4, window)
+	}
 	for n := 2; n <= bounces; n++ {
-		t.weight[n] = min(t.weight[n], scalar(t.rays))
+		t.weight[n] = min(t.weight[n], limit)
 	}
 }
 

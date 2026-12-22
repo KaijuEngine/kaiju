@@ -74,6 +74,9 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	bounds     boundsMode
+	clamp      bool
+	boundUntil int
 	predictive *predictiveCache
 	// Scratch for deferred requests. Reserve only the chosen ray ceiling.
 	hits                                         []int32
@@ -193,6 +196,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	count := c.rays
 	if c.predictive != nil {
 		c.predictive.tiles[index].reused = 0
+		c.predictive.tiles[index].fallback = false
 	}
 	if a := c.adaptive; a != nil {
 		t := &a.tiles[index]
@@ -227,7 +231,11 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	var plan *predictiveTile
 	if c.predictive != nil && c.frame <= c.predictive.until {
 		plan = &c.predictive.tiles[index]
-		plan.plan(p.id, c.frame, count)
+		if c.predictive.selective {
+			c.selectBatch(index, plan, count)
+		} else {
+			plan.plan(p.id, c.frame, count)
+		}
 	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	hits := c.hits[index*c.rays : index*c.rays+count]
@@ -249,7 +257,10 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 				shared = true
 			} else {
 				q := s.origins[id]
-				direct = w.boundDirect(q, w.direct(q, r.next(), r.next()))
+				direct = w.direct(q, r.next(), r.next())
+				if c.clamp {
+					direct = w.boundDirect(q, direct)
+				}
 			}
 		} else {
 			if plan == nil {
@@ -272,10 +283,11 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			// Fresh corrections always evaluate the exact point.
 			u, v := r.next(), r.next()
 			direct = w.direct(q, u, v)
-			if plan != nil {
-				direct = w.boundDirect(q, direct)
-			} else if moving {
+			if plan == nil && moving {
 				change = max(change, relativeChange(direct, old.direct(q, u, v)))
+			}
+			if c.clamp {
+				direct = w.boundDirect(q, direct)
 			}
 		}
 		sum[1] = sum[1].Add(direct)
@@ -310,6 +322,9 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	}
 	if plan == nil {
 		p.fresh[0] = sum[0].Scale(inv)
+		if c.clamp {
+			p.fresh[0] = w.boundDirect(h, p.fresh[0])
+		}
 	}
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
@@ -380,9 +395,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			c.spatial.refreshUntil = c.frame + bounces - 1
 		}
 	}
-	if c.predictive != nil {
-		c.predictive.prepare(s, c, count)
-	}
+	c.prepareRelighting(s, count)
 	parallel(count, func(i int) { c.gather(s, i, picked) })
 	if a := c.adaptive; a != nil {
 		var shift scalar
@@ -396,7 +409,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 				return
 			}
 			if c.predictive != nil && a.moving {
-				correctPrediction(p, &a.tiles[i], shift)
+				correctPrediction(p, &a.tiles[i], shift, c.predictive.selective)
 			} else if c.predictive != nil && c.frame <= c.predictive.until {
 				for n := 2; n <= bounces; n++ {
 					if c.frame <= c.predictive.until-bounces+n {
@@ -420,6 +433,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 				n := c.predictive.tiles[i].reused
 				c.traced -= n
 				c.predictive.predicted += n
+				if c.predictive.tiles[i].fallback {
+					c.predictive.fallbacks++
+				}
 			}
 			if a.tiles[i].change >= .5 {
 				a.rejected++

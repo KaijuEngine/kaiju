@@ -12,7 +12,7 @@ func TestPredictiveWindow(t *testing.T) {
 		var p predictiveTile
 		for frame := 1; frame <= 100; frame++ {
 			p.plan(17, frame, limit)
-			if p.reused > p.stored || p.reused > limit || p.replay < p.next-uint32(p.stored) || p.replay+uint32(p.reused) > p.next {
+			if p.reused > int(p.stored) || p.reused > limit || p.replay < p.next-uint32(p.stored) || p.replay+uint32(p.reused) > p.next {
 				t.Fatal("selected directions outside learned window")
 			}
 			for i := range p.reused {

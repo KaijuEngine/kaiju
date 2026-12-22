@@ -14,6 +14,7 @@ Click **3 Adaptive** to try the new sampling and history controls.
 Choose **5 Spatial** to share hidden lighting and vary the refresh rate
 across each surface. It includes adaptive sampling.
 Choose **6 Predictive** and **Sweep** to relight stored paths as the lamp moves.
+Choose **7 Selective** to let each tile decide when to trace fresh directions.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -110,6 +111,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all | Set-Content -Encod
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -adaptive | Set-Content -Encoding ascii gi-adaptive.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -spatial | Set-Content -Encoding ascii gi-spatial.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -predictive | Set-Content -Encoding ascii gi-predictive.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -selective | Set-Content -Encoding ascii gi-selective.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -481,6 +483,181 @@ less cache time with 1% more mean error and 19% more peak error. Keep
 Experiment 5 as the control. The strongest follow-up is to test when to
 enable reuse and to isolate how much of the flashlight improvement comes
 from bounding bright samples versus reusing intersections.
+
+## Experiment 7 · Selective prediction
+
+Experiment 6 spends one fresh ray on almost every warm four-sample tile.
+Experiment 7 lets a tile choose between four cached paths and four fresh
+ones. A wall that has stayed evenly lit can use its stored directions.
+A patch where a shadow edge just moved can spend its whole batch on
+exact hits. The solver also shortens its memory as the light moves faster.
+
+### Watch a tile make the choice
+
+1. Choose **7 Selective** in the live lab, then **Flashlight** and
+   **Sweep**. The counters show new rays, cached directions and tiles
+   that chose to refresh.
+2. In **2.5 Measure**, choose **Replay** and a ceiling of four. Run
+   **6 Predictive** with **7 Selective** off. Let the replay finish,
+   choose **Reuse**, then click **7 Selective**. The previous curve
+   remains blue.
+3. Pause before the lamp moves and step to update 49. Coral marks the
+   533 tiles that chose fresh directions, including periodic refreshes.
+   They trace 2,132 rays. The other 2,950 tiles reuse 11,800 directions.
+   Select a tile to inspect its batch. **Lighting** shows the resulting
+   error. **Reuse** plots fresh rays.
+
+### How the decision works
+
+- During a five-update relighting window, choose a whole batch before
+  inspecting the light along any candidate direction. Rejecting individual
+  samples because they came back bright could hide real contributions.
+  A tile with too few saved directions simply traces a new batch.
+- A tile with fewer than two previous updates refreshes. So does a visible
+  tile whose own direct luminance changed by more than 0.004 plus half
+  the brighter estimate. This is a cheap hint that a shadow or beam moved.
+  It can miss a change that only affects a distant reflector.
+- Stable tiles rotate through consecutive groups of directions. With
+  32 stored directions and four samples per update, eight groups are
+  available. The ninth phase traces new directions. Staggering by tile
+  address spreads this work out. A periodic refresh also counts as a
+  fallback in the inspector and CSV.
+- The history weight depends on lamp displacement in units of the larger
+  of the lamp extent and two patch widths, plus the change in lamp
+  direction. At a shift of one quarter the solver retains at most two
+  batches of history. Slower changes allow up to four for higher bounces.
+  Experiment 3's history limits still apply. A power change restarts
+  sampling with Experiment 5's sequence. A geometry change rebuilds
+  everything. The new flag fits in the existing storage per receiver.
+
+An earlier rule spent extra rays near visible indirect lighting edges.
+It made both sweeps less accurate than Experiment 6. The final policy
+combines whole-batch selection and motion-dependent history. The
+comparison below measures their combined effect.
+
+### Comparison with Experiments 5 and 6
+
+The same Windows Ryzen 9 5950X executable ran the three default solvers
+with both SSE2 and scalar traversal, plus three SSE2 bounds overrides.
+Each run produced 5,400 rows, totaling 48,600. The controls reproduced the
+earlier recordings. All three scalar runs agreed with their SSE2 versions
+on every metric except timing, storage and the traversal flag. All static
+convergence and scaling results matched across policies at every tested
+budget. The 4,096-path static holdout again measured 0.0017775 mean error
+at update 96 and 0.0000936 flicker.
+
+| Four-ray metric | 5 Spatial | 6 Predictive | 7 Selective |
+| --- | ---: | ---: | ---: |
+| Convergence mean error at update 96 | 0.0045688 | 0.0045688 | 0.0045688 |
+| Replay mean error | 0.0083288 | 0.0082815 | 0.0081416 |
+| Lamp move, first update error | 0.0105964 | 0.0103590 | 0.0101195 |
+| Lamp move, 24-update mean error | 0.0094900 | 0.0092539 | 0.0085540 |
+| Lamp move, fresh rays | 146,585 | 116,983 | 109,922 |
+| Lamp move, direct evaluations | 287,292 | 261,428 | 257,602 |
+| Lamp move, total transport samples | 146,585 | 169,228 | 170,818 |
+| Lamp off, updates to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 |
+| Lamp on, updates to 50%, 90%, 99% | 1, 4, 7 | 2, 5, 15 | 1, 4, 7 |
+| Light switch mean error | 0.0030124 | 0.0029946 | 0.0030124 |
+| Scaling mean error | 0.0044109 | 0.0044109 | 0.0044109 |
+| Scaling peak residency / skipped requests | 6,467 / 0 | 6,467 / 0 | 6,467 / 0 |
+| Scaling peak solver bytes, SSE2 | 4,091,392 | 4,812,288 | 4,812,288 |
+
+| Mean CPU cache ms | 5 SSE2 | 6 SSE2 | 7 SSE2 | 5 scalar | 6 scalar | 7 scalar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence | 0.651 | 0.629 | 0.596 | 0.750 | 0.790 | 0.748 |
+| Replay | 0.760 | 0.915 | 0.919 | 1.198 | 0.997 | 1.029 |
+| Light switch | 0.337 | 0.335 | 0.336 | 0.387 | 0.411 | 0.412 |
+| Scaling | 0.982 | 0.935 | 0.974 | 1.416 | 1.399 | 1.458 |
+
+Ten more SSE2 replays per solver in rotating order averaged 0.816,
+0.809 and 0.803 ms. The observed ranges overlap. Timing alone gives
+no clear winner for the full replay. These timers cover CPU cache
+updates only. Mobile hardware, full frames and comparisons with other
+engines remain untested.
+
+### Moving light results
+
+The original 33-pose test used the same probes, seeds, four-ray ceiling
+and 4,096-path reference as Experiment 6. The table shows mean absolute
+indirect RGB error and mean cache time over five runs.
+
+| Phase | 5 error | 6 error | 7 error | 5 ms | 6 ms | 7 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two rooms jump | 0.006684 | 0.006002 | 0.005531 | 0.708 | 0.676 | 0.751 |
+| Two rooms sweep | 0.003735 | 0.003773 | 0.003668 | 1.213 | 1.032 | 0.996 |
+| Two rooms stopped | 0.003543 | 0.003581 | 0.003401 | 0.704 | 0.688 | 0.703 |
+| Flashlight jump | 0.014844 | 0.005652 | 0.004630 | 0.696 | 0.769 | 0.846 |
+| Flashlight sweep | 0.007600 | 0.005833 | 0.005221 | 1.277 | 1.025 | 0.942 |
+| Flashlight stopped | 0.008980 | 0.004098 | 0.003792 | 0.741 | 0.774 | 0.805 |
+
+Fresh rays during the two-room sweep fell from 428,032 to 107,008 to
+49,800. Flashlight fell from 432,640 to 108,160 to 53,000. The shared
+direct field, history reads and filtering still take time. Both jumps
+cost more CPU time in Experiment 7. Their first-update errors rose
+slightly from 0.008552 to 0.008618 and 0.015052 to 0.015750 relative
+to Experiment 6, even though the next few updates improved.
+
+After choosing the policy we reversed the motion, changed subpixel
+positions and changed the reference path seeds. At 96 Two rooms and
+98 Flashlight probes, Experiment 7 again gave the lowest mean error
+of the three defaults in all six phases. Reverse sweep errors for
+5 / 6 / 7 were 0.003811 / 0.004095 / 0.003686 in Two rooms and
+0.006980 / 0.005667 / 0.004722 in Flashlight.
+
+### Isolating brightness bounds
+
+The bound caps a direct estimate at source radiance times diffuse
+reflectance. It can suppress rare bright samples and introduce bias.
+Run each solver both ways to isolate its effect. Spatial defaults to
+off. Predictive and Selective default to on during prediction. Spatial
+with bounds enabled applies them over the equivalent five updates after
+motion or power restoration. The overrides leave the reference tracer,
+training, sampling rules and random seeds alone. Changed lighting can
+still influence later history and scheduling.
+
+| Two rooms mean error | 5 off | 5 on | 6 off | 6 on | 7 off | 7 on |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Jump | 0.006684 | 0.006591 | 0.006071 | 0.006002 | 0.005561 | 0.005531 |
+| Sweep | 0.003735 | 0.003539 | 0.003692 | 0.003773 | 0.003525 | 0.003668 |
+| Stopped | 0.003543 | 0.003462 | 0.003615 | 0.003581 | 0.003476 | 0.003401 |
+| Reverse sweep | 0.003811 | 0.003642 | 0.004076 | 0.004095 | 0.003849 | 0.003686 |
+| Replay lamp move | 0.009490 | 0.009083 | 0.009300 | 0.009254 | 0.008596 | 0.008554 |
+
+The flashlight errors matched with bounds on and off for every solver
+and phase. A separate test applied both choices to identical direct
+estimates outside the history loop. Zero of 125,504 flashlight patch
+estimates and 99,552 correction hits clipped. In Two rooms, 2 of
+134,144 patch estimates clipped, removing 0.050% of summed luminance.
+8 of 109,343 correction hits clipped, removing 0.230%. Those percentages
+measure the raw sample sets, before visibility weighting and filtering.
+
+Keep the bound configurable. It helped the original Spatial sweep, hurt
+the original Selective sweep, and helped Selective in the reverse sweep.
+The flashlight gains survived entirely without it.
+
+### Reproduce Experiment 7
+
+From `src`, run the following plus the static holdout described above.
+Add `-traversal scalar` to a default run to reproduce the scalar control.
+The new CSV columns are `selective`, `fallback_tiles` and
+`brightness_bounds`. The last one records whether the bound was active
+on this update, regardless of whether a sample actually clipped.
+
+```powershell
+foreach ($mode in 'spatial','predictive','selective') {
+    foreach ($bounds in 'off','on') {
+        go run ./integration_testing/gilab/cmd/gimeasure -suite all "-$mode" -bounds $bounds |
+            Set-Content -Encoding ascii "gi-$mode-$bounds.csv"
+    }
+}
+$env:KAIJU_GI_MOTION = '1'
+try {
+    go test -count=5 -v -run '^TestPredictive(Motion|Clipping)$' ./integration_testing/gilab
+    go test -count=1 -v -run '^TestSelectiveMotionHoldout$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION
+}
+```
 
 ## Experiment 2 · Surface cache
 

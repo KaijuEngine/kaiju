@@ -42,7 +42,7 @@ func spatialHoldout(w *world, scene int, salt uint32) []holdoutPoint {
 
 		// Rank local brightness contrast using separate pilot samples.
 		// Replaying the same pilot directions at nearby points reduces
-		// spurious differences on flat surfaces. Neither cache sees them.
+		// spurious differences on flat surfaces. No cache sees them.
 		pilot := rng(seed ^ 0xd168aaad)
 		center := luminance(trace(p.h, 512, pilot))
 		for _, d := range [4][2]scalar{{-6, 0}, {6, 0}, {0, -6}, {0, 6}} {
@@ -109,8 +109,8 @@ func TestSpatialHoldout(t *testing.T) {
 		t.Logf("%s / %s   MAE32 %.7f   MAE96 %.7f   high %.7f   low %.7f   Y bias %+.7f   flicker %.7f",
 			name, mode, m[0], m[1], m[2], m[3], m[4], m[5])
 	}
-	modes := [3]string{"adaptive", "spatial", "predictive"}
-	var totals [3]holdoutScores
+	modes := [...]string{"adaptive", "spatial", "predictive", "selective"}
+	var totals [len(modes)]holdoutScores
 	for scene, name := range scenes {
 		o, cam := (studyConfig{kind: convergence, scene: scene}).pose(0)
 		w := fixture(o)
@@ -140,13 +140,7 @@ func TestSpatialHoldout(t *testing.T) {
 		for mode, label := range modes {
 			s, c := newSurface(o, 4)
 			s.camera = cam
-			if mode == 0 {
-				c.enableAdaptive()
-			} else if mode == 2 {
-				c.enablePredictive(s)
-			} else {
-				c.enableSpatial(s)
-			}
+			enableQualityMode(t, s, c, label)
 			c.discover(s, hits, false)
 			m := scoreHoldout(s, c, points)
 			var peak scalar
