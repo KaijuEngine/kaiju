@@ -362,7 +362,7 @@ func RunProductionWorker() error {
 						if err := json.Unmarshal(raw, &settings); err != nil {
 							return fmt.Errorf("camera %s: %w", key, err)
 						}
-						stageCameras[key] = settings.NewCamera(&e.Transform, float32(r.Width), float32(r.Height))
+						stageCameras[key] = settings.NewPreviewCamera(&e.Transform, float32(r.Width), float32(r.Height))
 					}
 				}
 				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {

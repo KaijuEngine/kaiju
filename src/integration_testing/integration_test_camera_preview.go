@@ -14,9 +14,13 @@ import (
 
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor"
+	"kaijuengine.com/editor/codegen/entity_data_binding"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine/ui"
+	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	"kaijuengine.com/matrix"
 )
 
 func init() {
@@ -101,6 +105,10 @@ func integrationStagePreviewPin(host *engine.Host) {
 	}
 	check := func(w, h int) {
 		s := ed.StageView().CameraPreviewStatus()
+		cam := ed.StageView().CameraPreviewRenderView().Camera().(cameras.Camera)
+		if s.Source != "main" || !matrix.ApproxTo(cam.Width()/cam.Height(), float32(w)/float32(h), .0001) {
+			panic("distorted camera preview")
+		}
 		if !s.Pinned || s.Width != w || s.Height != h || ed.StageView().Manager().CameraViewport != [2]int{w, h} {
 			panic(fmt.Sprintf("unexpected Stage camera %+v", s))
 		}
@@ -109,9 +117,25 @@ func integrationStagePreviewPin(host *engine.Host) {
 		ed.project.Settings.Display.Aspect = "9:16"
 		ed.project.Settings.Display.Locked = true
 		ed.project.Settings.PreviewPresets = "9:16, Tablet=4:3"
+		man := ed.StageView().Manager()
+		e := man.AddEntity("Ortho", matrix.Vec3{0, 0, 10})
+		settings := cameraData.NewCameraDataBinding()
+		settings.Type = cameraData.CameraTypeOrthographic
+		settings.IsMainCamera = true
+		settings.Width, settings.Height = 12.8, 7.2
+		entry := entity_data_binding.ToDataBinding("", &settings)
+		entry.Gen.RegisterKey = cameraData.BindingKey()
+		e.AddDataBinding(&entry)
+		man.SelectEntity(e)
+	})
+	host.RunAfterFrames(12, func() {
 		click("stageViewMode")
 	})
-	host.RunAfterFrames(14, func() {
+	host.RunAfterFrames(17, func() {
+		s := ed.StageView().CameraPreviewStatus()
+		if s.Source != "selection" || s.Width != 720 || s.Height != 1280 || ed.StageView().CameraPreviewAspect() != 9.0/16 {
+			panic(fmt.Sprintf("unexpected selected camera %+v", s))
+		}
 		label, ok := stage.Doc.GetElementById("viewMain-PinPreset-text")
 		if !ok || label.InnerLabel().Text() != "Pin preview  9:16" {
 			panic("missing project ratio in Stage menu")

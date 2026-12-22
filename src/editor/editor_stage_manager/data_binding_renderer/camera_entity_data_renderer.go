@@ -163,5 +163,8 @@ func frustumCamera(host *engine.Host, manager *editor_stage_manager.StageManager
 	c.FOV = data.FieldValueByName("FOV").(float32)
 	c.NearPlane = data.FieldValueByName("NearPlane").(float32)
 	c.FarPlane = data.FieldValueByName("FarPlane").(float32)
+	if manager.CameraViewport[0] > 0 {
+		return c.NewPreviewCamera(&target.Transform, float32(w), float32(h))
+	}
 	return c.NewCamera(&target.Transform, float32(max(1, w)), float32(max(1, h)))
 }

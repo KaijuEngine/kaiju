@@ -93,9 +93,21 @@ In Stage, choose **Pin preview** in the view menu to follow the main camera.
 The shortcut shows the active ratio, for example **Pin preview 9:16**.
 Open **Project previews** in that menu and cycle **Shared** to change the
 common preview. Cycle **Stage only** for an override and return to **Shared**
-to clear it. Fixed test sizes are also available in this submenu. The selected camera
-preview and its frustum use the same framing. Explicit camera world dimensions
-and orthographic fitting still determine which objects are visible.
+to clear it. Fixed test sizes are also available in this submenu.
+
+Selecting a camera and pinning that same camera use the same project render
+size. The compact inset scales the image down for display. The Stage frustum
+and production camera use the same framing rules.
+
+- Perspective and turntable previews keep the vertical field of view.
+- Orthographic previews with **FitViewport** expand the view to include both
+  authored dimensions. With fitting off, a camera with two dimensions keeps
+  the longer world extent. For example, a 12.8 × 7.2 view becomes 7.2 × 12.8
+  at 9:16. A single authored dimension stays fixed on its original axis.
+
+These preview calculations leave the saved camera untouched. For a game
+that adjusts the camera from Go, use **Live game and HUD** to see the result
+of that code at the actual window size.
 
 In UI Studio, use **Size** for a local preset or enter dimensions. **Shared**
 returns to the shared size, then cycles the shared presets. These selections

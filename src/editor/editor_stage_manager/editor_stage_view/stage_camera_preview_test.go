@@ -69,7 +69,7 @@ func TestPinnedPreviewResolvesRuntimeDefaultAndTracksUndo(t *testing.T) {
 		}
 		w, h := view.cameraPreviewProjectionSize(d)
 		game.ViewportChanged(w, h)
-		preview := cameraPreviewCameraFromBinding(e, d, w, h)
+		preview := view.cameraPreviewCameraFromBinding(e, d, w, h)
 		if preview == game || preview.View() != game.View() || preview.Projection() != game.Projection() || game != host.Cameras.Primary.Camera {
 			t.Fatalf("default camera did not match runtime at %v", size)
 		}
@@ -170,7 +170,7 @@ func TestCameraPreviewDisplaySizePreservesAspectWithinBounds(t *testing.T) {
 	if !matrix.ApproxTo(w/h, 9.0/16.0, 0.001) {
 		t.Fatalf("portrait preview aspect = %f, want 9:16", w/h)
 	}
-	if w > cameraPreviewMaxWidth || h > cameraPreviewMaxHeight {
+	if w > cameraPreviewMaxHeight || h != cameraPreviewMaxWidth {
 		t.Fatalf("portrait preview size = %fx%f exceeds bounds", w, h)
 	}
 }
@@ -182,7 +182,8 @@ func TestCameraPreviewCameraUsesRuntimeCameraUp(t *testing.T) {
 	entity.Transform.SetupRawTransform()
 	entity.Transform.SetRotation(matrix.NewVec3(0, 0, 180))
 
-	camera := cameraPreviewCameraFromBinding(entity, cameraPreviewTestBinding(), 16, 9)
+	var view StageView
+	camera := view.cameraPreviewCameraFromBinding(entity, cameraPreviewTestBinding(), 16, 9)
 
 	if !matrix.Vec3ApproxTo(camera.Up(), matrix.Vec3Up(), 0.0001) {
 		t.Fatalf("preview camera up = %v, want %v", camera.Up(), matrix.Vec3Up())
@@ -210,7 +211,8 @@ func TestMainCameraPreviewMatchesRuntimeAfterResize(t *testing.T) {
 	b.Gen.RegisterKey = engine_entity_data_camera.BindingKey()
 	for _, size := range [][2]float32{{1280, 720}, {1024, 768}} {
 		w, h := size[0], size[1]
-		preview := cameraPreviewCameraFromBinding(entity, &b, w, h)
+		view := StageView{projectPreview: [2]int{int(w), int(h)}}
+		preview := view.cameraPreviewCameraFromBinding(entity, &b, w, h)
 		game := data.NewCamera(&entity.Transform, w, h)
 		if preview.Projection() != game.Projection() || preview.View() != game.View() ||
 			preview.Width() < 22.399 || preview.Height() < 14.549 || !matrix.ApproxTo(preview.Width()/preview.Height(), w/h, .0001) {
@@ -220,5 +222,66 @@ func TestMainCameraPreviewMatchesRuntimeAfterResize(t *testing.T) {
 		if !matrix.Vec3ApproxTo(game.LookAt().Subtract(game.Position()).Normal(), want, .001) {
 			t.Fatalf("target direction %v want %v", game.LookAt().Subtract(game.Position()), want)
 		}
+	}
+}
+
+func TestSelectedAndPinnedCameraSharePortraitFraming(t *testing.T) {
+	entity := new(editor_stage_manager.StageEntity)
+	entity.Transform.SetupRawTransform()
+	view := StageView{projectPreview: [2]int{720, 1280}}
+	for _, typ := range []engine_entity_data_camera.CameraType{engine_entity_data_camera.CameraTypeOrthographic, engine_entity_data_camera.CameraTypePerspective, engine_entity_data_camera.CameraTypeTurntable} {
+		data := engine_entity_data_camera.NewCameraDataBinding()
+		data.Type = typ
+		data.Width, data.Height = 12.8, 7.2
+		entry := entity_data_binding.ToDataBinding("", &data)
+		for _, pinned := range []bool{false, true} {
+			view.cameraPreview.pinnedWidth, view.cameraPreview.pinnedHeight = 0, 0
+			if pinned {
+				view.cameraPreview.pinnedWidth, view.cameraPreview.pinnedHeight = 720, 1280
+			}
+			w, h := view.cameraPreviewProjectionSize(&entry)
+			tw, th := view.cameraPreviewTargetSize(w, h)
+			cam := view.cameraPreviewCameraFromBinding(entity, &entry, w, h)
+			view.cameraPreview.camera = cam
+			view.cameraPreview.status = CameraPreviewStatus{Width: tw, Height: th, Pinned: pinned}
+			if tw != 720 || th != 1280 || view.CameraPreviewAspect() != 9.0/16 || !matrix.ApproxTo(cam.Width()/cam.Height(), 9.0/16, .0001) {
+				t.Fatalf("type %v pinned %v target %dx%d projection %vx%v", typ, pinned, tw, th, cam.Width(), cam.Height())
+			}
+			if cam.IsOrthographic() && (!matrix.ApproxTo(cam.Width(), 7.2, .0001) || !matrix.ApproxTo(cam.Height(), 12.8, .0001)) {
+				t.Fatal("changed orthographic scale")
+			}
+		}
+		if entry.FieldValueByName("Width") != float32(12.8) || entry.FieldValueByName("Height") != float32(7.2) {
+			t.Fatal("preview edited the authored camera")
+		}
+	}
+}
+
+func TestPreviewOrthographicSingleAxis(t *testing.T) {
+	var tr matrix.Transform
+	tr.SetupRawTransform()
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	data.Type = engine_entity_data_camera.CameraTypeOrthographic
+	for _, s := range [][4]float32{{4, 0, 4, 8}, {0, 10, 5, 10}, {0, 0, 400, 800}} {
+		data.Width, data.Height = s[0], s[1]
+		c := data.NewPreviewCamera(&tr, 400, 800)
+		if c.Width() != s[2] || c.Height() != s[3] {
+			t.Errorf("authored %v preview %v x %v", s, c.Width(), c.Height())
+		}
+	}
+}
+
+func TestCameraPreviewWithoutPresetKeepsWorldExtents(t *testing.T) {
+	var view StageView
+	entity := new(editor_stage_manager.StageEntity)
+	entity.Transform.SetupRawTransform()
+	data := engine_entity_data_camera.NewCameraDataBinding()
+	data.Type = engine_entity_data_camera.CameraTypeOrthographic
+	data.Width, data.Height = .5, .25
+	entry := entity_data_binding.ToDataBinding("", &data)
+	w, h := view.cameraPreviewProjectionSize(&entry)
+	cam := view.cameraPreviewCameraFromBinding(entity, &entry, w, h)
+	if cam.Width() != data.Width || cam.Height() != data.Height {
+		t.Fatalf("unexpected camera extents %v x %v", cam.Width(), cam.Height())
 	}
 }
