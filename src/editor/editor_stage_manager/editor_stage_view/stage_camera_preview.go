@@ -310,6 +310,8 @@ func (v *StageView) PinProjectPreview(w, h int) bool {
 	return true
 }
 
+func (v *StageView) ProjectPreviewPinned() bool { return v.cameraPreview.followProject }
+
 func (v *StageView) CameraPreviewSize() (int, int) {
 	return v.cameraPreview.pinnedWidth, v.cameraPreview.pinnedHeight
 }

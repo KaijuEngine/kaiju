@@ -22,24 +22,26 @@ func (s *Settings) ValidateDisplay() error {
 	return err
 }
 
+func (s Settings) previewRatio(name string) (display.Size, error) {
+	if name == "" {
+		return s.Display.DefaultRatio(), nil
+	}
+	presets, err := display.Presets(s.PreviewPresets)
+	if err != nil {
+		return display.Size{}, err
+	}
+	for _, p := range presets {
+		if p.Name == name {
+			return p.Ratio, nil
+		}
+	}
+	return display.Size{}, fmt.Errorf("unknown preview preset %q", name)
+}
+
 func (s Settings) PreviewSize(name string, w, h int) (int, int, error) {
-	ratio := s.Display.DefaultRatio()
-	if name != "" {
-		presets, err := display.Presets(s.PreviewPresets)
-		if err != nil {
-			return 0, 0, err
-		}
-		found := false
-		for _, p := range presets {
-			if p.Name == name {
-				ratio = p.Ratio
-				found = true
-				break
-			}
-		}
-		if !found {
-			return 0, 0, fmt.Errorf("unknown preview preset %q", name)
-		}
+	ratio, err := s.previewRatio(name)
+	if err != nil {
+		return 0, 0, err
 	}
 	w, h = display.Preview(ratio, w, h)
 	return w, h, nil
@@ -61,21 +63,25 @@ func (p *Project) NextPreview(name string) string {
 	return ""
 }
 
-func (p *Project) PreviewSize(local *string) (int, int) {
+// PreviewRatio resolves the authored ratio before rounding the target to whole pixels.
+func (p *Project) PreviewRatio(local *string) display.Size {
 	for _, choice := range []*string{local, &p.Preview.Shared} {
 		if *choice != "" {
-			w, h, err := p.Settings.PreviewSize(*choice, 1280, 720)
-			if err == nil {
-				return w, h
+			if ratio, err := p.Settings.previewRatio(*choice); err == nil {
+				return ratio
 			}
 			*choice = ""
 		}
 	}
-	if !p.Settings.Display.DefaultRatio().Valid() {
+	return p.Settings.Display.DefaultRatio()
+}
+
+func (p *Project) PreviewSize(local *string) (int, int) {
+	ratio := p.PreviewRatio(local)
+	if !ratio.Valid() {
 		return 0, 0
 	}
-	w, h, _ := p.Settings.PreviewSize("", 1280, 720)
-	return w, h
+	return display.Preview(ratio, 1280, 720)
 }
 
 // SavedPreview uses project defaults for repeatable headless runs.

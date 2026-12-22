@@ -75,3 +75,29 @@ func TestEngineCompatibilityChecksEmittedNestedFields(t *testing.T) {
 		t.Fatalf("missing nested field: %v", err)
 	}
 }
+
+func TestDisplayRequiresCompatibleRuntime(t *testing.T) {
+	src := engineFixture(t)
+	p := testEngineProject(t)
+	p.Settings.PreviewPresets = "Phone=9:16"
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal("preview-only presets should work with older runtimes", err)
+	}
+	p.Settings.Display.Aspect = "9:16"
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), "-upgradeproject=") {
+		t.Fatal(err)
+	}
+	if err := p.configureEngine(EngineConfig{Mode: "embedded"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), "embedded engine") {
+		t.Fatal(err)
+	}
+	src["engine/display/display.go"] = &fstest.MapFile{Data: []byte("package display")}
+	if err := p.configureEngine(EngineConfig{Mode: "managed"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+}

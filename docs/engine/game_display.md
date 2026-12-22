@@ -16,6 +16,17 @@ display settings. Leave the fields empty to keep the original startup behavior.
 On mobile the game fills the available surface, including devices whose
 ratios are absent from the presets. For example, a 19:9 device uses 19:9.
 
+## Check the game runtime
+
+Run Stage builds against the [engine selected by the project](project_engines.md).
+A newer editor can preview ratios that an older game runtime cannot read.
+**File → Project engine → Use managed SDK** selects the SDK supplied by this
+editor. **Use embedded engine** keeps an existing `kaiju/` folder. When
+switching from managed mode with no existing folder, it copies the pinned
+version. To embed the current editor SDK, back up any existing private engine
+outside the project, select the current managed SDK, then choose embedded mode
+with the `kaiju/` path vacant. Preserve any custom engine edits separately.
+
 ## Startup on desktop
 
 Positive dimensions returned by the game's `WindowGeometry()` override the
@@ -78,9 +89,11 @@ handles this mapping automatically.
 
 ## Check other screen shapes
 
-In Stage, open **View → Project previews**. Cycle **Shared** to change the
+In Stage, choose **Pin preview** in the view menu to follow the main camera.
+The shortcut shows the active ratio, for example **Pin preview 9:16**.
+Open **Project previews** in that menu and cycle **Shared** to change the
 common preview. Cycle **Stage only** for an override and return to **Shared**
-to clear it. **Pin active preset** follows the main camera. The selected camera
+to clear it. Fixed test sizes are also available in this submenu. The selected camera
 preview and its frustum use the same framing. Explicit camera world dimensions
 and orthographic fitting still determine which objects are visible.
 
