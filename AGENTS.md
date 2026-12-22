@@ -2,6 +2,16 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
+## GI research program
+
+For Kaiju global illumination research, including after context compaction,
+read [the research protocol](docs/research/gi/RESEARCH_PROTOCOL.md) and its
+linked records, starting with [CURRENT](docs/research/gi/CURRENT.md).
+Own whole milestones, use competing subagents and independent verification
+for architectural research, keep durable checkpoints and preserve controls.
+Recheck the mission before changing architecture or declaring qualification.
+See [continuation](docs/research/gi/CONTINUATION.md) for recovery and handoff.
+
 ## Mandatory authoring requirements
 
 For game content and gameplay tasks, a working render or build alone is
