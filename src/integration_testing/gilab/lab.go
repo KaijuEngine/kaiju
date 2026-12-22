@@ -146,7 +146,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.direct != nil {
+			if c.pipeline != nil {
+				l.cache.enablePipeline(l.solution)
+			} else if c.direct != nil {
 				l.cache.enableDirect(l.solution)
 			} else if c.selective() {
 				l.cache.enableSelective(l.solution)

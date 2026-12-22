@@ -16,12 +16,13 @@ func main() {
 	predictive := flag.Bool("predictive", false, "use Experiment 6 predictive light transport with spatial sampling")
 	selective := flag.Bool("selective", false, "use Experiment 7 selective prediction")
 	direct := flag.Bool("direct", false, "use Experiment 8 selective direct-light evaluation")
+	pipeline := flag.Bool("pipeline", false, "use Experiment 9 transport pipeline")
 	bounds := flag.String("bounds", "auto", "direct brightness bounds during relighting: auto, on or off")
 	traversal := flag.String("traversal", "auto", "auto, scalar or packed BVH intersection tests")
 	flag.Parse()
 	err := gilab.MeasureWithOptions(os.Stdout, *suite, gilab.MeasureOptions{
 		Adaptive: *adaptive, Spatial: *spatial, Predictive: *predictive, Selective: *selective,
-		Direct: *direct, Traversal: *traversal, Bounds: *bounds,
+		Direct: *direct, Pipeline: *pipeline, Traversal: *traversal, Bounds: *bounds,
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

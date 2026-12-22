@@ -127,8 +127,11 @@ func storage[T any](s []T) int { return cap(s) * int(reflect.TypeFor[T]().Size()
 func cacheBytes(s *solution, c *surfaceCache) int {
 	b := s.transport.accel
 	extra := 0
+	if c.pipeline != nil {
+		extra += storage(c.pipeline.blocks)
+	}
 	if c.adaptive != nil {
-		extra = storage(c.adaptive.tiles)
+		extra += storage(c.adaptive.tiles)
 	}
 	if c.spatial != nil {
 		extra += storage(c.spatial.donor) + storage(c.spatial.tiles)

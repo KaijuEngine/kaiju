@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/chrono"
 )
 
 // Face + local grid coordinates form a stable virtual address. Only demanded
@@ -74,6 +75,9 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	pipeline   *transportPipeline
+	timer      chrono.HighResolutionTimer
+	stages     [6]time.Duration
 	direct     *directCache
 	bounds     boundsMode
 	clamp      bool
@@ -223,7 +227,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	inv := 1 / scalar(count)
 	moving := c.adaptive != nil && c.adaptive.moving
 	var old world
-	if moving {
+	if moving && (c.pipeline == nil || c.frame > c.predictive.until) {
 		old = *w
 		old.light = c.adaptive.previous
 	}
@@ -248,6 +252,10 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 		work.evaluated = uint8(min(4, c.rays))
 		if c.direct != nil {
 			work = c.spatial.tiles[index].work
+		}
+		if c.pipeline != nil && plan.reused == count {
+			c.replayBatch(s, index, plan, batch, rho, inv)
+			return
 		}
 	} else if c.direct != nil {
 		f := &w.faces[h.face]
@@ -377,7 +385,7 @@ func parallelTiles(n int, fn func(int)) {
 }
 
 func (c *surfaceCache) advance(s *solution, picked int) {
-	start := time.Now()
+	c.timer.Start()
 	c.frame++
 	if c.sweep != 0 {
 		c.still = 0
@@ -443,11 +451,32 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			c.spatial.refreshUntil = c.frame + bounces - 1
 		}
 	}
+	c.stages[0] = c.timer.Elapsed()
 	if c.direct != nil {
 		c.direct.begin(s.light)
 	}
 	c.prepareRelighting(s, count)
+	c.stages[1] = c.timer.Elapsed()
+	if c.pipeline != nil {
+		c.runPipeline(s, count, picked)
+	} else {
+		c.runStandard(s, count, picked)
+	}
+	c.stages[4] = c.timer.Elapsed()
+	c.resolve(s)
+	c.elapsed = c.timer.Elapsed()
+	c.stages[5] = c.elapsed
+	for i := len(c.stages) - 1; i > 0; i-- {
+		c.stages[i] -= c.stages[i-1]
+	}
+	if c.diagnostics != nil {
+		c.diagnostics.observe(c)
+	}
+}
+
+func (c *surfaceCache) runStandard(s *solution, count, picked int) {
 	parallelTiles(count, func(i int) { c.gather(s, i, picked) })
+	c.stages[2] = c.timer.Elapsed()
 	if a := c.adaptive; a != nil {
 		var shift scalar
 		if c.predictive != nil && a.moving {
@@ -472,6 +501,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			a.accumulate(p, i, c.spatial != nil)
 		})
 	}
+	c.stages[3] = c.timer.Elapsed()
 	for i := range count {
 		p := &c.slots[i]
 		if a := c.adaptive; a != nil {
@@ -507,16 +537,15 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			}
 		}
 	}
-	c.resolve(s)
-	c.elapsed = time.Since(start)
-	if c.diagnostics != nil {
-		c.diagnostics.observe(c)
-	}
 }
 
 // A compact, face-local spatial filter. Reduce smoothing as history fills.
 // Reject missing and embedded centers and never blur across a thin wall.
 func (c *surfaceCache) resolve(s *solution) {
+	if c.pipeline != nil {
+		c.resolvePipeline(s)
+		return
+	}
 	parallelTiles(len(c.slots), func(i int) {
 		p := &c.slots[i]
 		if p.age == 0 {

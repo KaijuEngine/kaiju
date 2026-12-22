@@ -16,6 +16,7 @@ across each surface. It includes adaptive sampling.
 Choose **6 Predictive** and **Sweep** to relight stored paths as the lamp moves.
 Choose **7 Selective** to let each tile decide when to trace fresh directions.
 Choose **8 Direct** to skip lamp samples that cannot supply light.
+Choose **9 Pipeline** and **CPU profile** in Measure to compare time across six stages.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -114,6 +115,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -spatial | Set-Conte
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -predictive | Set-Content -Encoding ascii gi-predictive.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -selective | Set-Content -Encoding ascii gi-selective.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -direct | Set-Content -Encoding ascii gi-direct.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -pipeline | Set-Content -Encoding ascii gi-pipeline.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -849,6 +851,232 @@ try {
     Remove-Item Env:KAIJU_GI_MOTION
 }
 ```
+
+## Experiment 9 · Transport pipeline
+
+Experiment 9 keeps the lighting decisions of Experiment 8. It changes
+how the CPU carries them out. Imagine each tile as a page with six rows
+of RGB values. We can follow a cached path once, read all the rows we
+need from the same page and move on. When every tile finishes reading
+last frame's light, two jobs can happen together. One writes the new
+colors. The other prepares the list of tiles needed next frame.
+
+### See where the time goes
+
+1. Open **2.5 Measure** and **Replay** with a four-ray ceiling. Enable
+   **8 Direct** and let the replay finish.
+2. Click **CPU profile** in the right panel, then **9 Pipeline**.
+   Green shows the new run and blue shows the control. The bottom plot
+   tracks total update time. The comparison bars average the same prefix
+   of both runs. Let both finish before judging the result.
+3. Compare **History**, **Requests** and **Resolve**. Hover over a stage
+   for its meaning. Click **CPU profile** again to inspect an individual
+   tile. Try the **Scaling** study to see how the cost changes as the
+   room gets more crowded.
+
+### Profile and implementation
+
+The initial Go CPU profile identified gathering and neighborhood
+filtering as the two largest costs. A follow-up profile used the same
+test executable and workload for both modes. The CPU samples attributed
+to filtering, including callees, fell from 1.15 to 0.31 CPU seconds.
+Gathering fell from 2.29 to 1.88 CPU seconds and now accounts for about
+half of the pipeline's sampled CPU time. These are samples across
+workers. The stage chart measures elapsed time on the update thread,
+which includes waiting for workers.
+
+| Stage | What the clock covers |
+| --- | --- |
+| Residency | Retire old slots, admit visible tiles and schedule the light change. |
+| Direct light | Prepare the shared lamp field. Exact-hit corrections remain in Gather. |
+| Gather | Trace or replay directions, read previous light and record which tiles ran. |
+| History | Accumulate the new estimates while the request worker runs. |
+| Requests | Reduce the counters and wait for any unfinished requests. |
+| Resolve | Filter neighbors and publish light for display and the next update. |
+
+Each policy uses the engine's high-resolution timer. The CSV adds
+`pipeline`, `residency_ms`, `direct_ms`, `gather_ms`, `history_ms`,
+`requests_ms` and `resolve_ms`. The six intervals add to `cache_ms`
+before rounding. Concurrent work counts once. A small Requests value
+can mean that nearly all of its work finished during History.
+
+- A 64-bit mask records active slots in each 64-tile block. Later passes
+  can skip inactive tiles. The mask and four local counters occupy 16
+  bytes per block, adding 2 KiB at the 8,192-slot capacity.
+- When a tile replays its entire batch, each path uses one donor lookup
+  for the new direct light and the older indirect layers. Missing donors
+  still use an exact lamp evaluation at the original patch center.
+  Cold and mixed batches retain the existing tracing path.
+- Gather finishes before any history can change. History workers then
+  own disjoint ranges of the old slot prefix. One request worker updates
+  retention timestamps and appends new slots in the original order. It
+  cannot evict, reorder or overwrite any active history. This keeps
+  capacity drops and donor identity deterministic. Both tasks finish
+  before the filter reads the new histories.
+- History computes luminance in place and hoists limits shared by all
+  bounces. The filter clips its three rows once per receiver, shares
+  weights across mature neighbors and accumulates RGB in place. Keeping
+  the arithmetic order matters because rounding can affect the next
+  update's ray budget. The existing SIMD traversal remains enabled
+  wherever the selected control supports it.
+
+### Paired stage measurements
+
+On a Windows Ryzen 9 5950X, two identically warmed caches took turns
+running 64 stationary updates and a 64-update out-and-back sweep. The
+order alternated each round. The stationary interval includes settling
+after the previous sweep. These figures average 12 rounds per scene
+with no ray diagnostics or display preparation. Each row is in ms per
+cache update. Experiments 8 and 9 ended every round with identical
+resolved light.
+
+| Scene and mode | Residency | Direct | Gather | History | Requests | Resolve | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Two rooms stationary 8 | .032 | .011 | .205 | .083 | .046 | .111 | .488 |
+| Two rooms stationary 9 | .026 | .010 | .206 | .066 | .001 | .065 | .374 |
+| Two rooms sweep 8 | .032 | .177 | .213 | .153 | .090 | .185 | .850 |
+| Two rooms sweep 9 | .030 | .175 | .201 | .111 | .001 | .100 | .618 |
+| Flashlight stationary 8 | .033 | .006 | .224 | .093 | .055 | .134 | .546 |
+| Flashlight stationary 9 | .028 | .006 | .230 | .074 | .001 | .076 | .415 |
+| Flashlight sweep 8 | .032 | .105 | .206 | .155 | .093 | .191 | .783 |
+| Flashlight sweep 9 | .031 | .096 | .193 | .112 | .001 | .102 | .534 |
+
+Experiment 9 took less time in all 48 paired intervals. Filtering and
+overlapping requests with history accounted for most of the elapsed
+time saved. Gathering remains the largest stage. The stationary gather
+times were slightly higher in Experiment 9.
+
+The CPU limit check ran the same 12 pairs with Go allowed one or four
+simultaneous execution contexts. Each cell is mean sweep time in ms.
+
+| Go parallelism | Two rooms 8 | Two rooms 9 | Flashlight 8 | Flashlight 9 |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3.150 | 2.075 | 2.558 | 1.441 |
+| 4 | 1.063 | 0.739 | 0.923 | 0.580 |
+| Default, lab caps tile workers at 12 | 0.850 | 0.618 | 0.783 | 0.534 |
+
+The one-thread result shows that cheaper history and filtering help
+even without parallel overlap. These tests still use the desktop CPU
+and memory system. Performance on a 2020 phone remains unmeasured.
+
+### Matched motion tests
+
+The original five-run test uses a 96-update warmup, a jump, a 32-update
+sweep and a stop. It has a separate 4,096-path reference at 33 poses.
+Each entry below is mean CPU cache time in ms. These measurements
+exclude drawing and display preparation.
+
+| Four-ray phase | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct | 9 Pipeline |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two rooms jump | 0.683 | 0.717 | 0.716 | 0.694 | 0.535 |
+| Two rooms sweep | 1.217 | 0.923 | 0.879 | 0.843 | 0.621 |
+| Two rooms stopped | 0.619 | 0.652 | 0.635 | 0.626 | 0.477 |
+| Flashlight jump | 0.724 | 0.699 | 0.687 | 0.648 | 0.473 |
+| Flashlight sweep | 1.188 | 0.911 | 0.891 | 0.779 | 0.555 |
+| Flashlight stopped | 0.653 | 0.719 | 0.751 | 0.658 | 0.506 |
+
+During the sweeps Experiment 9 saved 26.4% and 28.8% of the cache
+time relative to Experiment 8. Including display preparation the
+respective times went from 1.127 to 0.895 ms and 1.032 to 0.830 ms.
+These are still partial CPU measurements. The window's view rendering,
+upload and presentation costs are separate.
+
+| Sweep metric | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Two rooms indirect error | .003735 | .003773 | .003668 | .003668 | .003668 |
+| Flashlight indirect error | .007600 | .005833 | .005221 | .005221 | .005221 |
+| Two rooms fresh rays | 428,032 | 107,008 | 49,800 | 49,800 | 49,800 |
+| Flashlight fresh rays | 432,640 | 108,160 | 53,000 | 53,000 | 53,000 |
+| Two rooms direct evaluations | 1,534,386 | 512,789 | 467,585 | 207,103 | 207,103 |
+| Flashlight direct evaluations | 1,527,962 | 515,727 | 473,438 | 14,510 | 14,510 |
+
+The full motion results, including the reverse sweep with fresh probes
+and the brightness-bound overrides, matched Experiment 8 on error,
+sample counts and refresh decisions. The separate 1,024-sample direct
+reference gave identical raw mean errors of 0.0043708 in Two rooms
+and 0.0007033 in Flashlight for Experiments 8 and 9.
+
+### Standard suites
+
+The 15 configurations include five default SSE2 runs, their scalar
+counterparts and five SSE2 runs reversing the default brightness bounds.
+Each configuration covers 5,400 updates, for 81,000 rows. The four
+control solvers reproduced the earlier non-timing results. The scalar
+and SSE2 runs agreed on lighting and sample counts. Experiments 8 and 9
+matched on all recorded fields except timing, solver storage and policy
+identification. The 4,096-path static holdout again gave 0.0017775
+mean absolute error at update 96 and 0.0000936 flicker for all five.
+
+| Four-ray metric | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Convergence error at 96 | .004569 | .004569 | .004569 | .004569 | .004569 |
+| Replay mean error | .008329 | .008282 | .008142 | .008142 | .008142 |
+| First error after lamp move | .010596 | .010359 | .010120 | .010120 | .010120 |
+| Lamp move mean error | .009490 | .009254 | .008554 | .008554 | .008554 |
+| Lamp off to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 |
+| Lamp on to 50%, 90%, 99% | 1, 4, 7 | 2, 5, 15 | 1, 4, 7 | 1, 4, 7 | 1, 4, 7 |
+| Switch mean error | .003012 | .002995 | .003012 | .003012 | .003012 |
+| Scaling mean error | .004411 | .004411 | .004411 | .004411 | .004411 |
+| Scaling peak residency | 6,467 | 6,467 | 6,467 | 6,467 | 6,467 |
+| Scaling skipped requests | 0 | 0 | 0 | 0 | 0 |
+| Scaling peak solver bytes, SSE2 | 4,091,392 | 4,812,288 | 4,812,288 | 4,853,248 | 4,855,296 |
+
+The table below includes per-ray recording for diagnostics. Compare
+rows within this run since the clock and instrumentation changed.
+
+| Mean cache ms, four rays, SSE2 | 5 | 6 | 7 | 8 | 9 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Convergence | 0.574 | 0.585 | 0.580 | 0.572 | 0.447 |
+| Replay | 0.725 | 0.733 | 0.736 | 0.722 | 0.589 |
+| Light switch | 0.300 | 0.306 | 0.308 | 0.306 | 0.247 |
+| Scaling | 0.953 | 0.957 | 0.964 | 0.943 | 0.815 |
+| Replay, ten runs | 0.729 | 0.737 | 0.740 | 0.731 | 0.585 |
+| Move lamp in those runs | 0.759 | 0.755 | 0.753 | 0.750 | 0.594 |
+
+Rotating the order of all five modes across ten replay runs gave a
+19.9% reduction from Experiment 8 to 9. The fastest and slowest run
+means were 0.725–0.742 ms for Direct and 0.579–0.594 ms for Pipeline.
+In the scalar suite, replay fell from 0.984 to 0.787 ms.
+
+Keep Experiment 9 as the performance baseline. The next experiment
+should separate fresh traces from cached path reads inside Gather.
+During Scaling, Gather alone took 0.620 of 0.815 ms per update.
+That leaves less than a quarter of the update to save elsewhere.
+These tests compare Kaiju solvers only. A comparison with Unity and
+Unreal still needs equivalent scenes, quality targets and device timings.
+
+### Reproduce Experiment 9
+
+From `src`, rerun the Experiment 8 export loop above with
+`'pipeline'` added to the mode list. The pipeline uses the same
+brightness defaults as Direct. The static holdout and both motion
+tests now include it. To inspect only this solver and profile the
+two most recent modes, run these commands separately from other
+CPU-intensive work.
+
+```powershell
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -pipeline |
+    Set-Content -Encoding ascii gi-pipeline.csv
+go test -count=1 -run '^Test(PipelineParity|PipelineResolve)$' ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_PROFILE = 'paired'
+    go test -count=1 -v -run '^TestPipelineStages$' ./integration_testing/gilab
+    foreach ($mode in 'direct','pipeline') {
+        $env:KAIJU_GI_PROFILE = $mode
+        go test -count=1 -run '^TestTransportProfile$' -cpuprofile "$mode.pprof" ./integration_testing/gilab
+        go tool pprof -top "$mode.pprof"
+    }
+} finally {
+    Remove-Item Env:KAIJU_GI_PROFILE
+}
+```
+
+The parity test exercises seven fixtures and all six ray ceilings,
+including pool pressure, camera cuts, power changes, diagnostic recording,
+raw mode and a pinned selection. It compares actual layers, slot order,
+link windows, history weights and sample records. Use
+`go test -race -count=1 -run '^TestPipeline' ./integration_testing/gilab`
+to check the concurrent path.
 
 ## Experiment 2 · Surface cache
 

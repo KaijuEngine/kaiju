@@ -89,6 +89,9 @@ func (c canvas) cacheHint() {
 	if a.direct != nil {
 		hint = "Choose Measure, Replay and Lamp map to see how many samples each tile spends on the lamp at update 49."
 	}
+	if a.pipeline != nil {
+		hint = "Choose Measure, then CPU profile to compare time spent on each stage of the lighting update."
+	}
 	if c.sweeping() {
 		hint = "Moving light uses patch shadows and shorter history. Turn off Sweep to restore pixel shadows."
 		if a.predictive != nil {
@@ -182,7 +185,16 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(773, 663, 147, "2.5  Measure", "Run a controlled test with error plots, per-ray energy, light response and cache pressure.", false, l.openStudy)
-	c.button(205, 663, 85, "8  Direct", "Spend fewer lamp samples when relighting a tile. Open Measure, Replay and Lamp map to see the cost. Turn off to compare with Experiment 7.", a.direct != nil, func() {
+	c.button(126, 663, 88, "9  Pipeline", "Run the restructured lighting pipeline. Choose Measure, then CPU profile to see where the time goes. Turn off to compare with Experiment 8.", a.pipeline != nil, func() {
+		if a.pipeline == nil {
+			a.enablePipeline(l.solution)
+		} else {
+			a.pipeline = nil
+		}
+		l.resetHistory()
+	})
+	c.button(220, 663, 70, "8  Direct", "Spend fewer lamp samples when relighting a tile. Open Measure, Replay and Lamp map to see the cost. Turn off to compare with Experiment 7.", a.direct != nil, func() {
+		a.pipeline = nil
 		if a.direct == nil {
 			a.enableDirect(l.solution)
 		} else {
@@ -191,7 +203,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(296, 663, 104, "7  Selective", "Let each tile decide when to trace every ray again. Open Measure, Replay and Reuse to see its choices. Turn off to compare with Experiment 6.", a.selective(), func() {
-		a.direct = nil
+		a.pipeline, a.direct = nil, nil
 		if a.selective() {
 			a.enablePredictive(l.solution)
 		} else {
@@ -200,7 +212,7 @@ func (c canvas) cacheStatus() {
 		l.resetHistory()
 	})
 	c.button(406, 663, 110, "6  Predictive", "Learn where rays land and relight those paths when the lamp moves. Includes spatial updates. Turn off to compare with Experiment 5.", a.predictive != nil, func() {
-		a.direct = nil
+		a.pipeline, a.direct = nil, nil
 		if a.predictive == nil {
 			a.enablePredictive(l.solution)
 		} else {
@@ -225,14 +237,16 @@ func (c canvas) cacheStatus() {
 		}
 		l.resetHistory()
 	})
-	c.tip(image.Rect(24, 654, 202, 695), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
-	c.label(24, 670, 13, text, fmt.Sprintf("%d / %d tiles", len(a.slots), l.count))
-	c.label(24, 689, 13, text, fmt.Sprintf("Cache %.2f / View %.1f ms", float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
+	c.tip(image.Rect(24, 654, 124, 695), "CPU update", fmt.Sprintf("%d of %d tiles resident. Cache time includes allocation, tracing, history and filtering. View time covers camera and direct shadows. Both exclude drawing.", len(a.slots), l.count))
+	c.label(24, 670, 13, text, fmt.Sprintf("Cache %.2f ms", float64(a.elapsed.Microseconds())/1000))
+	c.label(24, 689, 13, text, fmt.Sprintf("View %.1f ms", float64(l.viewTime.Microseconds())/1000))
 	note := "Camera motion keeps surface history. Use Measure to compare solvers."
 	if a.spatial != nil {
 		note = fmt.Sprintf("Spatial    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", a.sampledTiles(), a.spatial.reused, a.spatial.merged)
 	}
-	if a.direct != nil {
+	if a.pipeline != nil {
+		note = fmt.Sprintf("Pipeline    /    %d resident tiles    /    %d fresh rays    /    %d cached directions", len(a.slots), a.traced, a.predictive.predicted)
+	} else if a.direct != nil {
 		note = fmt.Sprintf("Direct    /    %d fresh rays    /    %d cached directions    /    %d tiles rejected reuse", a.traced, a.predictive.predicted, a.predictive.fallbacks)
 	} else if a.selective() {
 		note = fmt.Sprintf("Selective    /    %d fresh rays    /    %d cached directions    /    %d tiles rejected reuse", a.traced, a.predictive.predicted, a.predictive.fallbacks)
@@ -253,6 +267,7 @@ func (c canvas) cacheStatus() {
 }
 
 func (l *Lab) disableSpatial() {
+	l.cache.pipeline = nil
 	l.cache.direct = nil
 	l.cache.predictive = nil
 	if l.cache.spatial != nil {

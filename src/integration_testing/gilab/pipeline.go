@@ -1,0 +1,213 @@
+package gilab
+
+import (
+	"math/bits"
+	"sync"
+	"time"
+)
+
+// One bit per sampled receiver. Keep counters private to the block until
+// history publication finishes. No per-update queues or persistent workers.
+type pipelineBlock struct {
+	active                                 uint64
+	traced, predicted, rejected, fallbacks uint16 // at most 64 * 32 samples
+}
+
+type transportPipeline struct {
+	blocks []pipelineBlock
+}
+
+func (c *surfaceCache) enablePipeline(s *solution) {
+	c.enableDirect(s)
+	start := time.Now()
+	c.pipeline = &transportPipeline{blocks: make([]pipelineBlock, (cap(c.slots)+63)/64)}
+	s.buildTime += time.Since(start)
+}
+
+// The gather is the only reader of other tiles' previous histories. Once
+// it finishes, update history and apply requests independently. Requests
+// retain the original slot and sample order, including at capacity.
+func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
+	blocks := c.pipeline.blocks[:(count+63)/64]
+	parallel(len(blocks), func(k int) {
+		var b pipelineBlock
+		for i := k * 64; i < min(count, k*64+64); i++ {
+			c.gather(s, i, picked)
+			if c.adaptive.tiles[i].rays != 0 {
+				b.active |= 1 << uint(i%64)
+			}
+		}
+		blocks[k] = b
+	})
+	c.stages[2] = c.timer.Elapsed()
+
+	a := c.adaptive
+	var shift scalar
+	if a.moving {
+		shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
+	}
+	a.previous = s.light
+	// Capture the old prefix before the request lane appends to c.slots.
+	// Its only writes to existing slots are to last, never age or light.
+	slots := c.slots[:count:count]
+	var requests sync.WaitGroup
+	if count > 0 {
+		requests.Go(func() {
+			for k := range blocks {
+				for m := blocks[k].active; m != 0; m &= m - 1 {
+					i := 64*k + bits.TrailingZeros64(m)
+					id := slots[i].id
+					if !c.seen[id] && id != picked {
+						continue
+					}
+					begin := i * c.rays
+					for _, target := range c.hits[begin : begin+a.tiles[i].rays] {
+						if target < 0 {
+							continue
+						}
+						if j := c.lookup[target]; j > 0 {
+							c.slots[j-1].last = c.frame
+						} else {
+							c.request(int(target))
+						}
+					}
+				}
+			}
+		})
+	}
+	parallel(len(blocks), func(k int) {
+		b := &blocks[k]
+		for m := b.active; m != 0; m &= m - 1 {
+			i := 64*k + bits.TrailingZeros64(m)
+			p, t := &slots[i], &a.tiles[i]
+			if a.moving {
+				correctPrediction(p, t, shift, true)
+			} else if c.frame <= c.predictive.until {
+				for n := 2; n <= bounces; n++ {
+					if c.frame <= c.predictive.until-bounces+n {
+						t.weight[n] *= .25
+					}
+				}
+			}
+			p.age++
+			t.publish(p, a.moving)
+			tile := &c.predictive.tiles[i]
+			b.predicted += uint16(tile.reused)
+			b.traced += uint16(t.rays - tile.reused)
+			if tile.fallback {
+				b.fallbacks++
+			}
+			if t.change >= .5 {
+				b.rejected++
+			}
+		}
+	})
+	c.stages[3] = c.timer.Elapsed()
+	c.spatial.reused = count
+	for _, b := range blocks {
+		c.spatial.reused -= bits.OnesCount64(b.active)
+		c.traced += int(b.traced)
+		c.predictive.predicted += int(b.predicted)
+		c.predictive.fallbacks += int(b.fallbacks)
+		a.rejected += int(b.rejected)
+	}
+	requests.Wait()
+}
+
+// Retain the addition order of layers.sum, including direct light before
+// subtracting it. Rounding here can affect future sampling decisions.
+func indirectY(l *layers) scalar {
+	v := l[bounces]
+	for i := 0; i < bounces; i++ {
+		v.AddAssign(l[i])
+	}
+	return luminance(v.Subtract(l[0]))
+}
+
+// Spatial-only equivalent of adaptiveCache.accumulate. Work in place,
+// hoist the batch limits and avoid copying both layers per luminance sum.
+func (t *adaptiveTile) publish(p *surfacePatch, moving bool) {
+	n := scalar(t.rays)
+	if t.change >= .5 {
+		t.weight[0], t.weight[1], t.variance = 0, 0, 0
+	}
+	if p.age > 1 {
+		delta := indirectY(&p.fresh) - indirectY(&p.history)
+		t.variance += (n*delta*delta - t.variance) / scalar(min(p.age-1, 16))
+	}
+	limit := max(128, n*64) - n
+	if moving {
+		limit = min(limit, n*max(1, 6-10*t.change))
+	}
+	for depth := range t.weight {
+		mass := t.weight[depth]
+		if depth > 1 && p.age <= 2*depth {
+			mass *= .5
+		}
+		if p.age <= depth {
+			mass = 0
+		}
+		t.weight[depth] = min(mass, limit) + n
+		alpha := n / t.weight[depth]
+		dst, src := &p.history[depth], &p.fresh[depth]
+		dst[0] += scalar((src[0] - dst[0]) * alpha)
+		dst[1] += scalar((src[1] - dst[1]) * alpha)
+		dst[2] += scalar((src[2] - dst[2]) * alpha)
+	}
+}
+
+// A fully replayed batch needs only one donor lookup per direction.
+// Consume the direct field and previous bounces together. Keep the
+// original hit address for the inspector even when the donor is coarse.
+func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch []rayRecord, rho vec, inv scalar) {
+	p := &c.slots[i]
+	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
+	hits := c.hits[i*c.rays : i*c.rays+t.reused]
+	var sum layers
+	for j := range hits {
+		hits[j] = -1
+		id := int(t.links[(t.replay+uint32(j))%transportWindow]) - 1
+		if id < 0 {
+			continue
+		}
+		addr := c.spatial.donor[id]
+		slot := c.lookup[addr] - 1
+		var light vec
+		if slot >= 0 {
+			light = c.slots[slot].fresh[0]
+		} else {
+			q := s.origins[id]
+			light = c.spatial.tiles[i].work.correction(s.transport, q, r.next(), r.next(), c.direct)
+			if c.clamp {
+				light = s.transport.boundDirect(q, light)
+			}
+		}
+		sum[1].AddAssign(light)
+		if batch != nil {
+			batch[j] = rayRecord{donor: id + 1, energy: luminance(light.Multiply(rho)) / scalar(t.reused), shared: slot >= 0}
+		}
+		if s.covered[id] {
+			continue
+		}
+		hits[j] = addr
+		if batch != nil {
+			batch[j].requested = true
+		}
+		if slot < 0 {
+			continue
+		}
+		src := &c.slots[slot]
+		for n := 2; n <= bounces; n++ {
+			sum[n].AddAssign(src.history[n-1])
+		}
+		if batch != nil {
+			for n := 2; n <= bounces; n++ {
+				batch[j].energy += luminance(src.history[n-1].Multiply(rho)) / scalar(t.reused)
+			}
+			batch[j].history = src.age > 0
+		}
+	}
+	for n := 1; n <= bounces; n++ {
+		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
+	}
+}

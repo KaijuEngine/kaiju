@@ -23,6 +23,7 @@ const (
 )
 
 type studyConfig struct {
+	pipeline                   bool
 	direct                     bool
 	selective                  bool
 	bounds                     boundsMode
@@ -38,6 +39,7 @@ type probe struct {
 }
 
 type measurement struct {
+	stages                                     [6]time.Duration
 	directSamples                              int
 	fallbacks                                  int
 	predicted                                  int
@@ -66,6 +68,7 @@ type study struct {
 	previousPredictive bool
 	previousSelective  bool
 	previousDirect     bool
+	previousPipeline   bool
 	target             scalar
 	crossings          [2][3]int
 	picked, mode       int
@@ -132,6 +135,9 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
+	if o.pipeline {
+		o.direct = true
+	}
 	if o.direct {
 		o.selective = true
 	}
@@ -155,7 +161,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.direct {
+			if m.pipeline {
+				m.c.enablePipeline(m.s)
+			} else if m.direct {
 				m.c.enableDirect(m.s)
 			} else if m.selective {
 				m.c.enableSelective(m.s)
@@ -282,6 +290,7 @@ func (m *study) next() bool {
 		r.donorShare = d.maxSent / d.total
 	}
 	r.elapsed = c.elapsed
+	r.stages = c.stages
 	r.gathered = c.sampledTiles()
 	if c.predictive != nil {
 		r.predicted = c.predictive.predicted

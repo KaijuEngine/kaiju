@@ -70,6 +70,8 @@ func enableQualityMode(t *testing.T, s *solution, c *surfaceCache, mode string) 
 		c.enableSelective(s)
 	case "direct":
 		c.enableDirect(s)
+	case "pipeline":
+		c.enablePipeline(s)
 	default:
 		t.Fatalf("unknown quality mode %q", mode)
 	}
@@ -135,8 +137,8 @@ func runMotion(t *testing.T, reverse bool) {
 		t.Logf("%s: %d visible probes, %d paths each at %d poses", scenes[scene], len(refs[0]), motionPaths, len(refs))
 		hits := motionHits(w)
 		for _, mode := range []string{
-			"spatial", "predictive", "selective", "direct",
-			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded",
+			"spatial", "predictive", "selective", "direct", "pipeline",
+			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded",
 		} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -225,7 +227,7 @@ func TestDirectMotionQuality(t *testing.T) {
 			refs[i] = sum.Scale(1.0 / (side * side))
 		})
 		t.Logf("%s: %d visible centers, %d area samples each at %d sweep poses", scenes[scene], len(ids), side*side, motionSteps)
-		for _, mode := range []string{"spatial", "predictive", "selective", "direct"} {
+		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline"} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
 			enableQualityMode(t, s, c, mode)

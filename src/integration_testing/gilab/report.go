@@ -35,12 +35,13 @@ func MeasurePredictive(out io.Writer, suite, traversal string) error {
 // MeasureOptions selects a policy and independent controls for the lab.
 // Each higher policy includes the previous ones. Empty controls mean auto.
 type MeasureOptions struct {
-	Adaptive, Spatial, Predictive, Selective, Direct bool
-	Traversal, Bounds                                string
+	Adaptive, Spatial, Predictive, Selective, Direct, Pipeline bool
+	Traversal, Bounds                                          string
 }
 
 func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
-	selective := opts.Selective || opts.Direct
+	direct := opts.Direct || opts.Pipeline
+	selective := opts.Selective || direct
 	predictive := opts.Predictive || selective
 	spatial := opts.Spatial || predictive
 	bounds := boundsMode(opts.Bounds)
@@ -102,6 +103,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		"predictive", "predicted_intersections", "transport_samples", "direct_evaluations",
 		"selective", "fallback_tiles", "brightness_bounds",
 		"selective_direct", "geometry_skips", "blocker_skips",
+		"pipeline", "residency_ms", "direct_ms", "gather_ms", "history_ms", "requests_ms", "resolve_ms",
 	}); err != nil {
 		return err
 	}
@@ -109,7 +111,8 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 	for _, o := range configs {
 		o.adaptive = opts.Adaptive || spatial
 		o.selective = selective
-		o.direct = opts.Direct
+		o.direct = direct
+		o.pipeline = opts.Pipeline
 		o.bounds = bounds
 		o.spatial = spatial
 		o.predictive = predictive
@@ -131,6 +134,10 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 				strconv.FormatBool(predictive), n(r.predicted), n(r.traced + r.predicted), n(r.directSamples),
 				strconv.FormatBool(o.selective), n(r.fallbacks), strconv.FormatBool(m.c.clamp),
 				strconv.FormatBool(o.direct), n(m.c.diagnostics.geometrySkips), n(m.c.diagnostics.blockerSkips),
+				strconv.FormatBool(o.pipeline),
+			}
+			for _, duration := range r.stages {
+				row = append(row, milliseconds(duration))
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)
