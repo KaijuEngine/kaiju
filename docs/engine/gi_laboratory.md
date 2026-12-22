@@ -7,6 +7,10 @@ every update. Both run on the CPU and use the same independent path tracer.
 The analytic test fixtures have no project dependencies and use no saved
 stages or material assets. Running the lab leaves game lighting unchanged.
 
+**Generation one is frozen at 17 Visibility.** Select it in the lab
+or use `gimeasure -v1`. See [Experiment 20](#experiment-20--simplified-reconstruction-and-the-generation-one-freeze)
+for the comparison, regression test and reasons for choosing it.
+
 ## Launch
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.
@@ -33,6 +37,8 @@ Choose **18 Correction → Flashlight → Shutter → Rate** to see which
 of those paths receive local repairs for later bounces.
 Choose **19 Recovery → Flashlight → Sweep**. Pause the sweep, turn
 Sweep off, click Step and select Rate to see how history is refreshed.
+Choose **20 Simplified → Flashlight → Shutter → Rate** to compare a
+lighter reconstruction using regional direct light and paired samples.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -3411,6 +3417,252 @@ Proceed to simplification and the generation-one freeze in Experiment
 work in Experiment 21. This study does not establish full-frame cost,
 performance on a 2020 phone or comparative results against commercial
 engines.
+
+## Experiment 20 · Simplified reconstruction and the generation-one freeze
+
+**Freeze Visibility (Experiment 17) as solver v1.** Use **17 Visibility**
+in the lab or `gimeasure -v1`. The alias selects the same algorithm and
+CSV identity as `-visibility`. Keep the historical startup modes and
+the other four policies available for comparisons. This decision fixes
+the analytic-scene reference for the move to triangle meshes.
+
+The reason to keep visibility is easiest to see with a moving shadow.
+Two patches can receive the same direct light while a screen blocks
+the indirect path between them. A regional average of direct light
+alone cannot tell us which path closed. Visibility combines predicted
+regional lighting with measurements from replayed paths. It had the
+lowest mean motion error, settled faster than Correction and Recovery,
+and preserved much of their stability. Localized settled fastest.
+Correction had the smallest frame-to-frame error. The choice gives
+priority to accuracy across motion and stops, with stability and cost
+as secondary considerations.
+
+### What was removed
+
+Select **20 Simplified → Flashlight → Shutter → Rate**. Green shows
+a predicted rise in first-bounce light, red a fall. Dim patches have
+little or no signal. Switch off Shutter to continue with the lamp
+alone. Pause, turn off Sweep, click Step and inspect the adjustment
+to the stored samples. Clicking **20 Simplified** again selects Recovery.
+
+- Reuse the learned regional transfer matrix and the two passes over
+  paired old and current direct light from Localized. Derive the
+  first and later bounce gains from these two passes using Correction's
+  filter with no explicit contribution for changing visibility.
+- Retain the paired RGB difference on the first bounce, including
+  testing the moving shutter at both poses. Remove the extra visibility
+  statistics, opening and closing masks, higher-bounce repairs and
+  per-receiver RGB damping. Retain just one filter per region beyond
+  the regional projection and two stop counters. The temporal replay
+  buffer and the per-address region map are still required.
+- On stopping, reuse Recovery's one-time adjustment to the weight of
+  old samples. Keep the ordinary spatial filter throughout the stop.
+  The four-update window, interruption rules, five bounces, 128-region
+  cap and fallback to Temporal are unchanged.
+
+### Matched motion
+
+Two rooms and Flashlight each use seven 32-update paths. Ten rounds
+rotate the order of the five policies twice. Across **22,400 updates**
+the tests check identical residency, fresh rays, replays, direct
+evaluations and drops. Each solver used **734,012 fresh rays, 5,290,564
+replays, 1,567,385 direct evaluations and three dropped requests** in
+one pass through all 14 paths. All four earlier policies reproduced
+their Experiment 19 errors and work counts.
+
+MAE is mean absolute RGB error against independent path tracing.
+Change MAE measures error in the predicted frame-to-frame change,
+excluding the first update of each path. Peak is the largest single
+update's mean error. Lower is better. Timings cover CPU cache updates
+on a Ryzen 9 5950X running Windows amd64.
+
+| Solver | MAE | Change MAE | Peak | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Localized | .00360807 | .00230341 | .011031 | .732 | 1.000 |
+| Visibility (v1) | .00357667 | .00164548 | .008954 | .703 | .965 |
+| Correction | .00363090 | .00148655 | .009303 | .702 | .960 |
+| Recovery | .00363236 | .00148993 | .009303 | .701 | .967 |
+| Simplified | .00370391 | .00152572 | .008271 | .696 | .956 |
+
+Simplified reduced peak error by 11.1% versus Recovery while increasing
+mean error by 2.0% and change error by 2.4%. It ran faster in 87 of
+140 paired trajectories, with a median saving of .0034 ms. The gain
+is small relative to timing variation. On the four paths with a moving
+shutter, Simplified actually averaged .721 ms versus Recovery's .716 ms.
+
+The smaller peak hides a regression. In Flashlight with a fixed lamp and
+moving screen, the peak fell from .009303 to .008271. With both lamp
+and screen moving in Two rooms, mean error rose from .003874 to .004425.
+On the reversal path, the brief pauses averaged .003657 error for
+Simplified versus .003406 for Recovery and .003412 for Visibility.
+The first two updates after the restart averaged .003000, .002806
+and .002801 respectively.
+
+### Stopping and settling
+
+The eight Experiment 19 stops use 32 moving and 16 stationary updates
+each, for **19,200 timed updates**. Moving prefixes reproduce the motion
+test. During each stopped pass the solvers each used **421,141 fresh
+rays, 381,656 replays, 311,780 direct evaluations and four drops**.
+The first four updates retain the shared relighting schedule. From
+update five onward all policies follow Localized's recorded schedule.
+This excludes adaptive scheduling decisions from those timings.
+
+| Solver | MAE 1–4 | Change 1–4 | MAE 1–16 | Change 1–16 | MAE at 16 | Mean ms 1–16 | p95 ms 1–16 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Localized | .00370378 | .00169994 | .00319069 | .00069885 | .00285570 | .468 | .675 |
+| Visibility (v1) | .00385170 | .00132673 | .00344031 | .00057056 | .00314776 | .466 | .678 |
+| Correction | .00400137 | .00119918 | .00359450 | .00052171 | .00330302 | .467 | .674 |
+| Recovery | .00391805 | .00117319 | .00350314 | .00054054 | .00319812 | .466 | .675 |
+| Simplified | .00420038 | .00124907 | .00368625 | .00055182 | .00331872 | .465 | .679 |
+
+Simplified started the stops with more error. Removing extra support
+avoided much of the fifth-update jump in change (.000555 versus
+.000676 for Recovery). Its mean error over 16 stopped updates still
+rose by 5.2% versus Recovery. With unrestricted adaptive sampling, four
+forward and reverse stops gave .003535 for Simplified and .003483 for
+Recovery, using 213,777 and 213,742 fresh rays respectively. That test
+allows different ray counts and is separate from the matched results.
+
+The long test holds the final pose for 96 updates. For each path, the
+ceiling is 110% of mean error over updates 81–96 across Localized,
+Visibility, Correction and Recovery. Exclude Simplified so it cannot
+move the threshold. Report the first update in a run of three at or
+below that ceiling. The timings of this verification pass are excluded.
+
+| Scene | Motion | Localized | Visibility (v1) | Correction | Recovery | Simplified |
+|---|---|---:|---:|---:|---:|---:|
+| Two rooms | Forward | 34 | 50 | 66 | 58 | 59 |
+| Two rooms | Reverse | 6 | 7 | 8 | 7 | 7 |
+| Two rooms | Lamp and shutter | 25 | 33 | 38 | 28 | 71 |
+| Two rooms | Shutter alone | 5 | 48 | 78 | 47 | 89 |
+| Flashlight | Forward | 37 | 59 | 61 | 58 | 58 |
+| Flashlight | Reverse | 31 | 40 | 45 | 42 | 43 |
+| Flashlight | Lamp and shutter | 38 | 59 | 59 | 56 | 55 |
+| Flashlight | Shutter alone | 20 | 20 | 63 | >96 | 71 |
+| **Median** | | **28** | **44** | **60** | **51.5** | **58.5** |
+
+All 40 settling delays were independently recomputed from the 5,120
+logged updates. All four controls reproduced the earlier thresholds
+and results. No policy met the four-update goal on any path. Visibility
+reached the threshold on every path and stayed below for the rest of
+each trace. Simplified reached it on all eight paths but crossed back
+above on two, including Two rooms with simultaneous motion, where it
+never established a lasting crossing by the end of the trace.
+
+### Which simplifications mattered?
+
+One diagnostic pass used the same eight 32-update prefixes and
+96 stopped updates, with the same workloads and reference ceilings.
+Each row removes one more feature from the row above it. The intermediate
+variants use test overlays with unchanged allocations. Compare quality
+only. The motion columns here cover eight trajectories instead of 14.
+
+| Reconstruction | Motion MAE | Motion change | Stop MAE 1–16 | Stop change 1–16 | Median updates |
+|---|---:|---:|---:|---:|---:|
+| Recovery | .00356358 | .00155008 | .00350314 | .00054054 | 51.5 |
+| Remove extra spatial support | .00356358 | .00155008 | .00351054 | .00054610 | 51.5 |
+| Remove mask repairs | .00356757 | .00154788 | .00352751 | .00054607 | 52 |
+| Remove local RGB damping | .00350912 | .00156505 | .00345658 | .00055025 | 46.5 |
+| Remove visibility aggregation (Simplified) | .00360831 | .00156977 | .00368625 | .00055182 | 58.5 |
+| Remove stop adjustment | .00360831 | .00156977 | .00371821 | .00052749 | 58.5 |
+
+The biggest loss came from dropping the measured visibility signal.
+That step increased 16-update error by 6.6% and added 12 updates to
+median settling. The weights-only version reproduced all eight of
+Recovery's settling times. Removing the final adjustment left two
+paths without a confirmed crossing by 96. The intermediate variant
+without local damping is interesting, but it still needs the extra
+stop logic and has only the eight-path comparison. Keep it as a
+diagnostic. Visibility already supplies a simpler tested reference
+without masks, local damping or a special stop policy.
+
+### Other checks
+
+- **Isolation.** All 1,600 updates showed zero measured spill through
+  the sealed wall. Each policy used 70,612 fresh rays, 393,772 replays
+  and 269,099 direct evaluations per pass. Left and right MAE were
+  .011184 and .013115 for Visibility, .012013 and .012780 for Simplified.
+- **Stationary scenes.** All five averaged .001582 error across seven
+  settled fixtures, with mean cache time between .246 and .249 ms.
+  Independent static holdouts averaged .002153 MAE at update 32 and
+  .001794 at 96.
+- **CPU profiles.** The gather stage including its callees accounted
+  for 57% of CPU samples in Simplified and 46% in Visibility. In the
+  separate paired Two rooms and Flashlight sweeps, Simplified averaged
+  .705 and .627 ms versus Hold's .644 and .573 ms. Visibility took
+  .727 and .640 ms in its pairing. With one Go processor Simplified
+  took 2.213 and 1.524 ms, with four it took .781 and .606 ms.
+- **Storage.** Replay tracked 2,333,491 bytes for Simplified, 2,368,467
+  for Localized, 2,451,355 for Visibility and 2,489,859 for both
+  Correction and Recovery. Simplified saved 156,368 bytes (6.3%)
+  relative to Recovery. Peak storage across the standard exports was
+  unchanged at 4,978,304 bytes for both. Fragmented scenes bypass the
+  regional prediction. Counts cover solver arrays and exclude object
+  headers, measurement scratch space and the renderer.
+- **Additional scenes.** Cornell box, Hidden emitter, Sun shaft and
+  Thin wall supplied another 12,800 matched updates with a moving
+  shutter. Localized had the lowest mean error (.004089) and highest
+  change error (.002872). Visibility gave .004205 and .001957.
+  Correction and Recovery both gave .004305 and .001759. Simplified
+  gave .004565 and .001771, with the highest peak (.010155) in Hidden
+  emitter. Its lower peak in the main test did not generalize.
+- **Regression checks.** All 81,000 standard updates passed timing and
+  sample accounting. Scalar traversal preserved lighting results. The
+  four controls reproduced the previous experiment. Replay, switch and
+  scaling MAE were .008144, .002959 and .004415 across policies.
+  Ten additional Replay runs each yielded median cache times of .597,
+  .595, .597, .598 and .596 ms in table order. The v1 alias reproduced
+  every non-timing field of the Visibility Replay export. All five
+  policies had the smallest aggregate motion error at zero offset
+  among references shifted by up to three updates in either direction.
+
+### SIMD and verification
+
+Simplified reuses the amd64 SSE2 transfer and higher-bounce blend.
+The frozen Visibility policy uses the paired regional transfer and
+its original guided publication. No new assembly was added. At 128
+regions the median transfer took 3.58 µs versus 11.78 µs in Go.
+The isolated blend took 5.69 ns versus 14.06 ns. Across 72 paired
+Simplified sweeps the complete update averaged .629 ms with the
+native blend versus .635 ms in Go. In another 72 pairs with the
+moving shutter, shared intersections averaged .700 ms versus .708 ms
+for separate tests. These small differences varied by scene.
+
+Lab tests, vet, focused race, pure Go and double-precision checks
+passed. Portable regional kernels reproduced every non-timing field
+in all 43,200 motion, stop and isolation updates. Both default and
+`gilab_neon` Android ARM64 package builds passed. No phone was timed.
+The native lab captures show the live controls during verification.
+Use the separate timing runs for performance comparisons.
+
+### Reproduction and handoff
+
+From `src`, run the matched commands in Experiment 19. They now
+include all five policies. The additional controls are `-simplified`
+and the `simplified` and `paired-simplified` profiling names.
+
+```powershell
+go test -count=1 -run '^TestSolverV1$' ./integration_testing/gilab
+go run ./integration_testing/gilab/cmd/gimeasure -v1 -suite replay
+foreach ($mode in 'localized','visibility','correction','recovery','simplified') {
+    go run ./integration_testing/gilab/cmd/gimeasure "-$mode" | Set-Content -Encoding ascii "$mode.csv"
+}
+```
+
+`TestSolverV1` pins the amd64 float32 Two rooms shutter trajectory
+at seven checkpoints through four updates after motion stops. It checks
+work counts and both errors, allowing 0.0000001 absolute numerical
+tolerance and making no assertions about wall time. Use the full
+matched test for other motions and long recovery.
+
+This concludes the analytic reconstruction series. Carry the frozen
+v1 reference into Experiment 21, arbitrary triangle mesh transport.
+Keep the existing references independent of the new geometry path.
+Long settling times, moving shadows and the region limit remain open.
+These are CPU laboratory results. They do not measure a complete Vulkan
+frame, sustained mobile performance or relative performance against
+Unity or Unreal.
 
 ## Experiment 2 · Surface cache
 

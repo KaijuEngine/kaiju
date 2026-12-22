@@ -4,7 +4,7 @@ package gilab
 // only the completed histories and write each receiver's output once.
 func (c *surfaceCache) resolvePipeline(s *solution) {
 	limit := c.historyLimit()
-	recovering := c.recovering()
+	recovering := c.recovering() && !c.simplifiedEnabled()
 	tiles := c.adaptive.tiles
 	parallelTiles(len(c.slots), func(i int) {
 		p := &c.slots[i]

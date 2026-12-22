@@ -23,7 +23,7 @@ type regionFilter struct {
 	weight                                  scalar
 }
 
-func (c *surfaceCache) enableGuided(s *solution) { c.initRegions(s, true, false) }
+func (c *surfaceCache) enableGuided(s *solution) { c.initRegions(s, guidedMode) }
 
 func newGuidedCache(n, capacity int) *guidedCache {
 	g := &guidedCache{}

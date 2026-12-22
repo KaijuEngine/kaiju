@@ -107,7 +107,7 @@ func TestSurfaceControls(t *testing.T) {
 	if l.Poll() || l.cache.frame != 1 {
 		t.Fatal("paused restart must stop after one frame")
 	}
-	click(1160, 550)
+	click(1040, 550)
 	if l.cache.frame != 2 || !l.cache.paused {
 		t.Fatal("single step")
 	}

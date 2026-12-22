@@ -124,7 +124,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 					change = tr.change[i]
 				}
 				p.age++
-				if l := c.localized; l != nil && l.guided != nil && l.ready {
+				if l := c.localized; l != nil && l.simplified != nil && l.ready {
+					r := &l.simplified.filters[l.region[p.id]]
+					r.publishFirst(tr, p, t, &s.values[p.id], change, tile.reused == t.rays)
+					correctionBlend(&p.history, &s.values[p.id], &p.fresh, r.old, r.resolved, r.fresh)
+				} else if l != nil && l.guided != nil && l.ready {
 					if v := l.guided.visibility; v != nil && v.correction != nil {
 						v.correction.publish(c, s, i, p, t, tile, change)
 					} else {
@@ -145,7 +149,7 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 				} else if recovery != nil && recovery.step > 0 && p.age > bounces+recovery.step {
 					if recovery.step == 1 {
 						l := c.localized
-						recovery.start(&l.guided.filters[l.region[p.id]], t)
+						recovery.start(l.recoveryFilter(p.id), t)
 					}
 				} else if c.frame <= c.predictive.until {
 					for n := 2; n <= bounces; n++ {

@@ -113,6 +113,8 @@ func enableQualityMode(t *testing.T, s *solution, c *surfaceCache, mode string) 
 		c.enableCorrection(s)
 	case "recovery":
 		c.enableRecovery(s)
+	case "simplified":
+		c.enableSimplified(s)
 	default:
 		t.Fatalf("unknown quality mode %q", mode)
 	}
@@ -182,8 +184,8 @@ func runMotion(t *testing.T, reverse bool) {
 		t.Logf("%s: %d visible probes, %d paths each at %d poses", scenes[scene], len(refs[0]), motionPaths, len(refs))
 		hits := motionHits(w)
 		for _, mode := range []string{
-			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery",
-			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded", "speed-unbounded", "temporal-unbounded", "confidence-unbounded", "localized-unbounded", "guided-unbounded", "visibility-unbounded", "correction-unbounded", "recovery-unbounded",
+			"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery", "simplified",
+			"spatial-bounded", "predictive-unbounded", "selective-unbounded", "direct-unbounded", "pipeline-unbounded", "hold-unbounded", "events-unbounded", "uniform-unbounded", "ranked-unbounded", "speed-unbounded", "temporal-unbounded", "confidence-unbounded", "localized-unbounded", "guided-unbounded", "visibility-unbounded", "correction-unbounded", "recovery-unbounded", "simplified-unbounded",
 		} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
@@ -283,7 +285,7 @@ func TestDirectMotionQuality(t *testing.T) {
 			refs[i] = sum.Scale(1.0 / (side * side))
 		})
 		t.Logf("%s: %d visible centers, %d area samples each at %d sweep poses", scenes[scene], len(ids), side*side, motionSteps)
-		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery"} {
+		for _, mode := range []string{"spatial", "predictive", "selective", "direct", "pipeline", "hold", "events", "uniform", "ranked", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery", "simplified"} {
 			s, c := newSurface(o, 4)
 			s.camera = cam
 			enableQualityMode(t, s, c, mode)

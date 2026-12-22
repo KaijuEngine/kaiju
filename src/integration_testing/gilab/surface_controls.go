@@ -66,7 +66,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates or predictions. With Recovery, pause a sweep, turn Sweep off, then Step to inspect history replacement.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates or predictions. With Recovery or Simplified, pause a sweep, turn Sweep off, then Step to inspect history replacement.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -118,6 +118,10 @@ func (a *surfaceCache) confidenceEnabled() bool {
 
 func (a *surfaceCache) guidedEnabled() bool {
 	return a.localized != nil && a.localized.guided != nil && a.localized.guided.visibility == nil
+}
+
+func (a *surfaceCache) localizedEnabled() bool {
+	return a.localized != nil && a.localized.guided == nil && !a.simplifiedEnabled()
 }
 
 // Tile IDs are stable surface addresses. Only the region map is indexed
@@ -182,7 +186,9 @@ func (c canvas) cacheHint() {
 			}
 		}
 	}
-	if a.recoveryEnabled() {
+	if a.simplifiedEnabled() {
+		hint = "Choose Sweep and Rate to see regional changes. Pause, turn Sweep off and Step to inspect recovery."
+	} else if a.recoveryEnabled() {
 		hint = "Choose Rate. Start Sweep, pause, turn Sweep off and Step to inspect recovery at rest."
 	} else if a.correctionEnabled() {
 		hint = "Choose Shutter and Rate to see which surfaces receive corrections as bounce paths change."
@@ -232,9 +238,10 @@ const speedHelp = "Use Hold's rays and shorten history when the lamp moves quick
 const temporalHelp = "Predict indirect lighting during motion using Hold's rays. Try Flashlight and Sweep in the live lab. Turn off to compare with Speed."
 const confidenceHelp = "Weight the first bounce prediction by confidence. Try Sweep, Shutter and Rate in the live lab. Turn off to compare with Temporal."
 const guidedHelp = "Weight regional light changes by agreement. Choose Shutter and Rate to see regional trust. Turn off to compare with Localized."
+const simplifiedHelp = "Predict lighting for a whole region at once. Choose Sweep and Rate to see the first bounce change. Turn off Simplified to compare with Recovery."
 const recoveryHelp = "Refresh stale lighting after motion stops. In the live lab choose Rate, run Sweep, pause, turn Sweep off and Step. Turn off Recovery to compare with Correction."
 const correctionHelp = "Correct specific bounce paths as they open or close. Try Shutter and Rate in the live lab. Turn off to compare with Visibility."
-const visibilityHelp = "Predict lighting changes when paths close or reopen. Try Shutter and Rate in the live lab. Turn off to compare with Guided."
+const visibilityHelp = "Frozen solver v1. Predict changes when paths close or reopen. Try Shutter and Rate. Turn off to compare with Guided."
 const localizedHelp = "Predict bounce light from local changes. Try Shutter and Rate in the live lab. Turn off to compare with Confidence."
 
 func (c canvas) cacheInspector() {
@@ -270,7 +277,9 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(1045, 527, 105, "19 Recovery", recoveryHelp, a.recoveryEnabled(), func() {
+	c.button(952, 527, 60, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
+	c.button(1015, 527, 48, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
+	c.button(1066, 527, 87, "19 Recovery", recoveryHelp, a.recoveryEnabled(), func() {
 		a.schedule, a.events = nil, nil
 		if a.recoveryEnabled() {
 			a.enableCorrection(l.solution)
@@ -279,8 +288,15 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(960, 527, 81, name, "Freeze lighting updates. Camera and reference controls stay available.", a.paused, func() { a.paused = !a.paused })
-	c.button(1154, 527, 81, "Step", "Pause and advance one batch. Each update can carry light one surface farther.", false, func() { a.paused = true; l.updateCache(1.0 / 60) })
+	c.button(1156, 527, 90, "20 Simplified", simplifiedHelp, a.simplifiedEnabled(), func() {
+		a.schedule, a.events = nil, nil
+		if a.simplifiedEnabled() {
+			a.enableRecovery(l.solution)
+		} else {
+			a.enableSimplified(l.solution)
+		}
+		l.resetHistory()
+	})
 	age := a.age(l.picked)
 	c.label(960, 574, 14, sky, fmt.Sprintf("Frame %d     /     Tile age %d", a.frame, age))
 	state := "Visible in the sampled view"
@@ -319,7 +335,12 @@ func (c canvas) cacheInspector() {
 			}
 		} else if a.localized != nil && a.temporal.active && l.overlay == refreshOverlay {
 			if i := a.lookup[l.picked] - 1; i >= 0 && i < a.gathered && n > 0 {
-				if a.correctionEnabled() || a.recoveryEnabled() {
+				if a.simplifiedEnabled() {
+					state = "No regional prediction"
+					if d, ok := a.simplifiedChange(l.picked); ok {
+						state = fmt.Sprintf("First bounce %+.1f%%    /    %d fresh rays", 100*d, n-cached)
+					}
+				} else if a.correctionEnabled() || a.recoveryEnabled() {
 					state = "No paired replay"
 					if d, ok := a.correctionChange(l.picked); ok {
 						state = fmt.Sprintf("Net corrected %+.1f%%    /    %d replays", 100*d, cached)
@@ -394,7 +415,7 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	localized := a.localized != nil && a.localized.guided == nil
+	localized := a.localizedEnabled()
 	c.button(1130, 664, 105, "15 Localized", localizedHelp, localized, func() {
 		a.schedule, a.events = nil, nil
 		if localized {
@@ -524,7 +545,9 @@ func (c canvas) cacheStatus() {
 		name := "Hold"
 		if a.temporal != nil {
 			name = "Temporal"
-			if a.recoveryEnabled() {
+			if a.simplifiedEnabled() {
+				name = "Simplified"
+			} else if a.recoveryEnabled() {
 				name = "Recovery"
 			} else if a.correctionEnabled() {
 				name = "Correction"

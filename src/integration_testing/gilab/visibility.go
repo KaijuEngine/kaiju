@@ -1,5 +1,9 @@
 package gilab
 
+// SolverV1 names the frozen analytic-scene baseline for geometry studies.
+// New experiments must keep this policy independently selectable.
+const SolverV1 = "visibility"
+
 // The learned matrix predicts a change assuming static visibility. The
 // replayed links give a second estimate under the actual shutter. Combine
 // them before advancing one more bounce, without scheduling new rays.
@@ -23,7 +27,7 @@ type visibilityRegion struct {
 	first fluxPair
 }
 
-func (c *surfaceCache) enableVisibility(s *solution) { c.initRegions(s, true, true) }
+func (c *surfaceCache) enableVisibility(s *solution) { c.initRegions(s, visibilityMode) }
 
 func (c *surfaceCache) visibilityEnabled() bool {
 	v := c.visibilityState()
@@ -146,7 +150,7 @@ func (v *visibilityCache) project(l *localizedCache, tr *temporalCache, count in
 	transferPairs(l.field, l.next, l.transfer)
 	for i, f := range l.next {
 		if v.correction != nil {
-			g.filters[i] = v.correction.filter(f, l.field[i], v.regions[i].late, tr)
+			g.filters[i] = correctionFilter(f, l.field[i], v.regions[i].late, tr)
 		} else {
 			g.filters[i] = visibilityFilter(f, l.field[i], v.regions[i].late, tr)
 		}

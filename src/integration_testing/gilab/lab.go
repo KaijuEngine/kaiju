@@ -151,7 +151,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.recoveryEnabled() {
+			if c.simplifiedEnabled() {
+				l.cache.enableSimplified(l.solution)
+			} else if c.recoveryEnabled() {
 				l.cache.enableRecovery(l.solution)
 			} else if c.correctionEnabled() {
 				l.cache.enableCorrection(l.solution)

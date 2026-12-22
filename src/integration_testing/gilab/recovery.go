@@ -21,13 +21,25 @@ func (c *surfaceCache) enableRecovery(s *solution) {
 }
 
 func (c *surfaceCache) recoveryState() *recoveryCache {
+	if c.simplifiedEnabled() {
+		return &c.localized.simplified.recovery
+	}
 	if v := c.visibilityState(); v != nil && v.correction != nil {
 		return v.correction.recovery
 	}
 	return nil
 }
 
-func (c *surfaceCache) recoveryEnabled() bool { return c.recoveryState() != nil }
+func (c *surfaceCache) recoveryEnabled() bool {
+	return !c.simplifiedEnabled() && c.recoveryState() != nil
+}
+
+func (l *localizedCache) recoveryFilter(id int) *regionFilter {
+	if l.simplified != nil {
+		return &l.simplified.filters[l.region[id]]
+	}
+	return &l.guided.filters[l.region[id]]
+}
 
 func (c *surfaceCache) recovering() bool {
 	a := c.recoveryState()
@@ -74,5 +86,5 @@ func (c *surfaceCache) recoveryChange(id int) (scalar, bool) {
 		return 0, false
 	}
 	l := c.localized
-	return a.strength(&l.guided.filters[l.region[id]]), true
+	return a.strength(l.recoveryFilter(id)), true
 }

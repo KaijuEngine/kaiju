@@ -23,18 +23,19 @@ const (
 )
 
 type studyConfig struct {
-	speed, temporal, confidence, localized, guided, visibility, correction, recovery bool
-	ranked, uniform                                                                  bool
-	events, hold                                                                     bool
-	pipeline                                                                         bool
-	direct                                                                           bool
-	selective                                                                        bool
-	bounds                                                                           boundsMode
-	predictive                                                                       bool
-	kind, scene, rays, columns                                                       int
-	adaptive                                                                         bool
-	spatial                                                                          bool
-	traversal                                                                        string
+	speed, temporal, confidence, localized, guided bool
+	visibility, correction, recovery, simplified   bool
+	ranked, uniform                                bool
+	events, hold                                   bool
+	pipeline                                       bool
+	direct                                         bool
+	selective                                      bool
+	bounds                                         boundsMode
+	predictive                                     bool
+	kind, scene, rays, columns                     int
+	adaptive                                       bool
+	spatial                                        bool
+	traversal                                      string
 }
 type probe struct {
 	h   hit
@@ -132,7 +133,7 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
-	if o.pipeline || o.hold || o.events || o.ranked || o.uniform || o.speed || o.temporal || o.confidence || o.localized || o.guided || o.visibility || o.correction || o.recovery {
+	if o.pipeline || o.hold || o.events || o.ranked || o.uniform || o.speed || o.temporal || o.confidence || o.localized || o.guided || o.visibility || o.correction || o.recovery || o.simplified {
 		o.direct = true
 	}
 	if o.direct {
@@ -158,7 +159,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.recovery {
+			if m.simplified {
+				m.c.enableSimplified(m.s)
+			} else if m.recovery {
 				m.c.enableRecovery(m.s)
 			} else if m.correction {
 				m.c.enableCorrection(m.s)

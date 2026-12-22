@@ -9,9 +9,13 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Localized supplies the actual budget at each pose. Visibility, Correction
-// and Recovery must preserve fresh rays, replays, direct evaluations
-// and requests outside the warmed pool. Only reconstruction may change.
+// Localized supplies the budget at each pose in the motion, stop and
+// isolation comparisons. The first four modes define the Experiment 19
+// settling ceiling. Append new candidates after the controls.
+var budgetModes = [...]string{"localized", "visibility", "correction", "recovery", "simplified"}
+
+// Preserve fresh rays, replays, direct evaluations and requests outside
+// the warmed pool. Only reconstruction may change.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
 		t.Skip("set KAIJU_GI_MOTION=1 to compare reconstruction at identical ray counts")
@@ -197,7 +201,7 @@ func (p *budgetPath) pose(s *solution, c *surfaceCache, j int) {
 func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 	path := newBudgetPath(t, scene, trajectory)
 	refs := path.refs
-	modes := [...]string{"localized", "visibility", "correction", "recovery"}
+	modes := budgetModes
 	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int

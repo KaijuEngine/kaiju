@@ -61,7 +61,7 @@ func (c *surfaceCache) correctionChange(id int) (scalar, bool) {
 	return scalar(bits.OnesCount32(m.opened)-bits.OnesCount32(m.closed)) / scalar(n), true
 }
 
-func (a *correctionCache) filter(f, next fluxPair, late scalar, tr *temporalCache) regionFilter {
+func correctionFilter(f, next fluxPair, late scalar, tr *temporalCache) regionFilter {
 	one := visibilityRatio(f, 0, .001)
 	// Leave part of the moving-edge response to the local RGB correction.
 	drift := visibilityRatio(next, .65*late, .00035)

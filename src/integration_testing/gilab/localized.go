@@ -12,6 +12,7 @@ import (
 const regionLimit = 128
 
 type localizedCache struct {
+	simplified  *simplifiedCache
 	guided      *guidedCache
 	region      []uint8
 	transfer    []scalar
@@ -28,10 +29,19 @@ type lightRegion struct {
 }
 
 func (c *surfaceCache) enableLocalized(s *solution) {
-	c.initRegions(s, false, false)
+	c.initRegions(s, localizedMode)
 }
 
-func (c *surfaceCache) initRegions(s *solution, guided, visibility bool) {
+type regionalMode uint8
+
+const (
+	localizedMode regionalMode = iota
+	guidedMode
+	visibilityMode
+	simplifiedMode
+)
+
+func (c *surfaceCache) initRegions(s *solution, mode regionalMode) {
 	c.enableTemporal(s)
 	start := time.Now()
 	a := &localizedCache{}
@@ -67,18 +77,21 @@ func (c *surfaceCache) initRegions(s *solution, guided, visibility bool) {
 			break
 		}
 	}
-	if visibility {
-		n := len(a.regions)
+	n := len(a.regions)
+	if mode != guidedMode {
 		a.field = make([]fluxPair, n)
 		a.next = make([]fluxPair, n)
+	}
+	switch mode {
+	case simplifiedMode:
+		a.simplified = &simplifiedCache{filters: make([]regionFilter, n)}
+	case visibilityMode:
 		a.guided = newVisibilityCache(n, cap(c.slots))
-	} else if guided {
-		a.guided = newGuidedCache(len(a.regions), cap(c.slots))
-	} else {
+	case guidedMode:
+		a.guided = newGuidedCache(n, cap(c.slots))
+	case localizedMode:
 		c.temporal.confidence = make([]scalar, cap(c.slots))
 		a.drift = make([]scalar, cap(c.slots))
-		a.field = make([]fluxPair, len(a.regions))
-		a.next = make([]fluxPair, len(a.regions))
 	}
 	s.buildTime += time.Since(start)
 }
@@ -91,6 +104,9 @@ func (a *localizedCache) bytes() int {
 	n := storage(a.region) + storage(a.regions) + storage(a.transfer) + storage(a.drift) + storage(a.field) + storage(a.next)
 	if a.guided != nil {
 		n += a.guided.bytes()
+	}
+	if a.simplified != nil {
+		n += storage(a.simplified.filters)
 	}
 	return n
 }
@@ -143,7 +159,7 @@ func (a *localizedCache) project(s *solution, c *surfaceCache, count int) {
 			stored += int(c.predictive.tiles[i].stored)
 		}
 		if stored < 12*count {
-			if a.guided == nil {
+			if a.drift != nil {
 				clear(a.drift[:count])
 			}
 			return
@@ -179,6 +195,12 @@ func (a *localizedCache) project(s *solution, c *surfaceCache, count int) {
 	transferPairs(a.next, a.field, a.transfer)
 	clear(a.field)
 	transferPairs(a.field, a.next, a.transfer)
+	if a.simplified != nil {
+		for i := range a.regions {
+			a.simplified.filters[i] = correctionFilter(a.next[i], a.field[i], 0, c.temporal)
+		}
+		return
+	}
 	for i := range a.regions {
 		f := a.field[i]
 		// Use the brighter midpoint for rising energy. This damps

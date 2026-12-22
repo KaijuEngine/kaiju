@@ -41,10 +41,11 @@ func (l *Lab) openStudy() {
 	correction := l.cache.correctionEnabled()
 	visibility := l.cache.visibilityEnabled()
 	guided := l.cache.guidedEnabled()
-	localized := l.cache.localized != nil && l.cache.localized.guided == nil
+	localized := l.cache.localizedEnabled()
+	simplified := l.cache.simplifiedEnabled()
 	temporal := l.cache.temporal != nil && !confidence && l.cache.localized == nil
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility, correction: correction, recovery: recovery,
+		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility, correction: correction, recovery: recovery, simplified: simplified,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
@@ -75,7 +76,7 @@ func (c canvas) drawStudy() {
 		c.button(x, 16, width, name, help, m.kind == i, func() { o := m.studyConfig; o.kind = i; o.scene = 0; o.rays = 4; start(o) })
 	}
 	if m.kind == scaling {
-		c.button(403, 16, 112, fmt.Sprintf("%d columns", m.columns*m.columns), "Cycle between 1, 16, 64, 144 and 256 columns.", false, func() {
+		c.button(403, 16, 105, fmt.Sprintf("%d columns", m.columns*m.columns), "Cycle between 1, 16, 64, 144 and 256 columns.", false, func() {
 			o := m.studyConfig
 			for i, n := range columnCounts {
 				if o.columns == n {
@@ -86,7 +87,7 @@ func (c canvas) drawStudy() {
 			start(o)
 		})
 	} else if m.kind == convergence {
-		c.button(403, 16, 112, scenes[m.scene], "Run on the next of seven scenes using its standard camera.", false, func() {
+		c.button(403, 16, 105, scenes[m.scene], "Run on the next of seven scenes using its standard camera.", false, func() {
 			o := m.studyConfig
 			o.scene = (o.scene + 1) % len(scenes)
 			start(o)
@@ -101,55 +102,60 @@ func (c canvas) drawStudy() {
 	base.pipeline, base.hold, base.events = false, false, false
 	base.uniform, base.ranked, base.speed = false, false, false
 	base.temporal, base.confidence, base.localized = false, false, false
-	base.guided, base.visibility, base.correction, base.recovery = false, false, false, false
-	c.button(519, 16, 62, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
+	base.guided, base.visibility, base.correction, base.recovery, base.simplified = false, false, false, false, false
+	c.button(511, 16, 60, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
 		start(o)
 	})
-	c.button(585, 16, 59, "Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
+	c.button(574, 16, 56, "Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
 		o := base
 		o.ranked, o.uniform = !m.ranked, m.ranked
 		start(o)
 	})
-	c.button(648, 16, 50, "Speed", speedHelp, m.speed, func() {
+	c.button(633, 16, 49, "Speed", speedHelp, m.speed, func() {
 		o := base
 		o.speed, o.hold = !m.speed, m.speed
 		start(o)
 	})
-	c.button(702, 16, 69, "Temporal", temporalHelp, m.temporal, func() {
+	c.button(685, 16, 68, "Temporal", temporalHelp, m.temporal, func() {
 		o := base
 		o.temporal, o.speed = !m.temporal, m.temporal
 		start(o)
 	})
-	c.button(775, 16, 85, "Confidence", confidenceHelp, m.confidence, func() {
+	c.button(756, 16, 80, "Confidence", confidenceHelp, m.confidence, func() {
 		o := base
 		o.confidence, o.temporal = !m.confidence, m.confidence
 		start(o)
 	})
-	c.button(864, 16, 73, "Localized", localizedHelp, m.localized, func() {
+	c.button(839, 16, 71, "Localized", localizedHelp, m.localized, func() {
 		o := base
 		o.localized, o.confidence = !m.localized, m.localized
 		start(o)
 	})
-	c.button(941, 16, 57, "Guided", guidedHelp, m.guided, func() {
+	c.button(913, 16, 59, "Guided", guidedHelp, m.guided, func() {
 		o := base
 		o.guided, o.localized = !m.guided, m.guided
 		start(o)
 	})
-	c.button(1002, 16, 61, "Visibility", visibilityHelp, m.visibility, func() {
+	c.button(975, 16, 62, "Visibility", visibilityHelp, m.visibility, func() {
 		o := base
 		o.visibility, o.guided = !m.visibility, m.visibility
 		start(o)
 	})
-	c.button(1067, 16, 76, "Correction", correctionHelp, m.correction, func() {
+	c.button(1040, 16, 74, "Correction", correctionHelp, m.correction, func() {
 		o := base
 		o.correction, o.visibility = !m.correction, m.correction
 		start(o)
 	})
-	c.button(1147, 16, 109, "Recovery", recoveryHelp, m.recovery, func() {
+	c.button(1117, 16, 65, "Recovery", recoveryHelp, m.recovery, func() {
 		o := base
 		o.recovery, o.correction = !m.recovery, m.recovery
+		start(o)
+	})
+	c.button(1185, 16, 71, "Simplified", simplifiedHelp, m.simplified, func() {
+		o := base
+		o.simplified, o.recovery = !m.simplified, m.simplified
 		start(o)
 	})
 	for i, name := range []string{"Lighting", "Uncertainty", "Ray share", "Donors"} {
@@ -348,7 +354,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.recovery {
+		if m.simplified {
+			hint = "Choose CPU profile to compare stage times with Recovery. In the live lab try Sweep and Rate to see regional changes."
+		} else if m.recovery {
 			hint = "To inspect recovery in the live lab, choose Rate, run Sweep, pause, turn Sweep off and Step."
 		} else if m.correction {
 			hint = "Try Shutter and Rate in the live lab to see where corrections restore or remove bounce light."
@@ -421,6 +429,13 @@ func (c canvas) rateLegend(a *surfaceCache, sampled int) {
 		c.label(161, 584, 14, amber, "100%")
 		c.label(237, 584, 14, muted, "Dim = no recovery")
 		c.label(398, 584, 14, text, fmt.Sprintf("Recovery strength at stop    /    Update %d", a.recoveryState().step))
+		return
+	}
+	if a.simplifiedEnabled() && a.temporal.active {
+		c.label(24, 584, 14, mint, "Brighter")
+		c.label(108, 584, 14, coral, "Darker")
+		c.label(180, 584, 14, muted, "Dim = little or no signal")
+		c.label(372, 584, 14, text, "Regional change in first bounce lighting")
 		return
 	}
 	if (a.correctionEnabled() || a.recoveryEnabled()) && a.temporal.active {
@@ -514,6 +529,12 @@ func (a *surfaceCache) rateColor(id int) color.RGBA {
 	i := a.lookup[id] - 1
 	if tr := a.temporal; tr != nil && tr.active {
 		if i < 0 || i >= a.gathered || a.batchSize(i) == 0 {
+			return raised
+		}
+		if a.simplifiedEnabled() {
+			if d, ok := a.simplifiedChange(id); ok {
+				return ramp(coral, raised, mint, .5+.5*d/(.05+matrix.Abs(d)))
+			}
 			return raised
 		}
 		if v := a.visibilityState(); v != nil {
@@ -869,6 +890,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.simplified:
+		name = "Simplified"
 	case o.recovery:
 		name = "Recovery"
 	case o.correction:

@@ -26,26 +26,28 @@ func main() {
 	confidence := flag.Bool("confidence", false, "use Experiment 14 confidence-weighted predictive reconstruction")
 	localized := flag.Bool("localized", false, "use Experiment 15 spatially localized predictive light transport")
 	guided := flag.Bool("guided", false, "use Experiment 16 confidence-guided regional propagation")
-	visibility := flag.Bool("visibility", false, "use Experiment 17 visibility-aware predictive light transport")
-	recovery := flag.Bool("recovery", false, "use Experiment 19 motion-aware history recovery")
+	visibility := flag.Bool(gilab.SolverV1, false, "use Experiment 17 visibility-aware predictive light transport")
+	flag.BoolVar(visibility, "v1", false, "use the frozen first-generation solver ("+gilab.SolverV1+")")
 	correction := flag.Bool("correction", false, "use Experiment 18 selective transport correction")
+	recovery := flag.Bool("recovery", false, "use Experiment 19 motion-aware history recovery")
+	simplified := flag.Bool("simplified", false, "use Experiment 20 simplified reconstruction")
 	bounds := flag.String("bounds", "auto", "direct brightness bounds during relighting: auto, on or off")
 	traversal := flag.String("traversal", "auto", "auto, scalar or packed BVH intersection tests")
 	flag.Parse()
 	selected := 0
-	for _, mode := range []bool{*pipeline, *hold, *events, *uniform, *ranked, *speed, *temporal, *confidence, *localized, *guided, *visibility, *correction, *recovery} {
+	for _, mode := range []bool{*pipeline, *hold, *events, *uniform, *ranked, *speed, *temporal, *confidence, *localized, *guided, *visibility, *correction, *recovery, *simplified} {
 		if mode {
 			selected++
 		}
 	}
 	if selected > 1 {
-		fmt.Fprintln(os.Stderr, "select just one of -pipeline, -hold, -events, -uniform, -ranked, -speed, -temporal, -confidence, -localized, -guided, -visibility, -correction and -recovery")
+		fmt.Fprintln(os.Stderr, "select just one of -pipeline, -hold, -events, -uniform, -ranked, -speed, -temporal, -confidence, -localized, -guided, -visibility, -correction, -recovery and -simplified")
 		os.Exit(2)
 	}
 	err := gilab.MeasureWithOptions(os.Stdout, *suite, gilab.MeasureOptions{
 		Adaptive: *adaptive, Spatial: *spatial, Predictive: *predictive, Selective: *selective,
 		Direct: *direct, Pipeline: *pipeline, Hold: *hold, Events: *events, Ranked: *ranked, Uniform: *uniform,
-		Speed: *speed, Temporal: *temporal, Confidence: *confidence, Localized: *localized, Guided: *guided, Visibility: *visibility, Correction: *correction, Recovery: *recovery,
+		Speed: *speed, Temporal: *temporal, Confidence: *confidence, Localized: *localized, Guided: *guided, Visibility: *visibility, Correction: *correction, Recovery: *recovery, Simplified: *simplified,
 		Traversal: *traversal, Bounds: *bounds,
 	})
 	if err != nil {

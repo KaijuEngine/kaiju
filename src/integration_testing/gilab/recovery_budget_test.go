@@ -35,7 +35,7 @@ type recoveryPlan struct {
 
 func measureRecoveryBudget(t *testing.T, scene int, trajectory string) {
 	path := newBudgetPath(t, scene, trajectory)
-	modes := [...]string{"localized", "visibility", "correction", "recovery"}
+	modes := budgetModes
 	const rounds = 2 * len(modes)
 	steps, repeats := recoverySteps, rounds
 	long := os.Getenv("KAIJU_GI_RECOVERY_LONG") == "1"
@@ -159,19 +159,42 @@ func measureRecoveryBudget(t *testing.T, scene int, trajectory string) {
 		}
 	}
 	if long {
-		// Use one threshold per trajectory so a less accurate solver
-		// cannot qualify earlier by setting its own higher error floor.
-		var floor float64
-		for _, series := range results[0] {
-			for _, sample := range series[steps-16:] {
-				floor += float64(sample.mae)
-			}
-		}
-		target := 1.1 * floor / float64(16*len(modes))
+		target := settlingCeiling(results[0])
 		for i, mode := range modes {
 			first := settlingDelay(results[0][i][motionSteps:], target)
 			t.Logf("SETTLING,%s,%s,%s,%.10f,%d", scenes[scene], trajectory, mode, target, first)
 		}
+	}
+}
+
+// Keep Experiment 19's common ceiling for each trajectory. A new solver
+// cannot qualify earlier by raising the pooled error on updates 81–96.
+func settlingCeiling(series [len(budgetModes)][]budgetSample) float64 {
+	const controls, tail = 4, 16
+	var floor float64
+	for _, trace := range series[:controls] {
+		for _, sample := range trace[len(trace)-tail:] {
+			floor += float64(sample.mae)
+		}
+	}
+	return 1.1 * floor / (controls * tail)
+}
+
+func TestRecoverySettlingCeiling(t *testing.T) {
+	var series [len(budgetModes)][]budgetSample
+	for i, mode := range budgetModes {
+		series[i] = make([]budgetSample, 96)
+		series[i][79].mae = 100
+		switch mode {
+		case "localized", "visibility", "correction", "recovery":
+			series[i][80].mae = 4
+			series[i][95].mae = 12
+		default:
+			series[i][95].mae = 100
+		}
+	}
+	if got := settlingCeiling(series); got != 1.1 {
+		t.Fatalf("settling ceiling %g, want 1.1 from the four original controls", got)
 	}
 }
 

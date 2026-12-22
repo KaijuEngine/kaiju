@@ -33,17 +33,18 @@ func MeasurePredictive(out io.Writer, suite, traversal string) error {
 }
 
 // MeasureOptions selects a policy and independent controls for the lab.
-// Each higher policy includes the previous ones. Empty controls mean auto.
+// The selected policy enables its dependencies. Empty controls mean auto.
 type MeasureOptions struct {
-	Speed, Temporal, Confidence, Localized, Guided, Visibility, Correction, Recovery bool
-	Ranked, Uniform                                                                  bool
-	Hold, Events                                                                     bool
-	Adaptive, Spatial, Predictive, Selective, Direct, Pipeline                       bool
-	Traversal, Bounds                                                                string
+	Speed, Temporal, Confidence, Localized, Guided             bool
+	Visibility, Correction, Recovery, Simplified               bool
+	Ranked, Uniform                                            bool
+	Hold, Events                                               bool
+	Adaptive, Spatial, Predictive, Selective, Direct, Pipeline bool
+	Traversal, Bounds                                          string
 }
 
 func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
-	direct := opts.Direct || opts.Pipeline || opts.Hold || opts.Events || opts.Ranked || opts.Uniform || opts.Speed || opts.Temporal || opts.Confidence || opts.Localized || opts.Guided || opts.Visibility || opts.Correction || opts.Recovery
+	direct := opts.Direct || opts.Pipeline || opts.Hold || opts.Events || opts.Ranked || opts.Uniform || opts.Speed || opts.Temporal || opts.Confidence || opts.Localized || opts.Guided || opts.Visibility || opts.Correction || opts.Recovery || opts.Simplified
 	selective := opts.Selective || direct
 	predictive := opts.Predictive || selective
 	spatial := opts.Spatial || predictive
@@ -108,7 +109,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		"selective_direct", "geometry_skips", "blocker_skips",
 		"pipeline", "residency_ms", "direct_ms", "gather_ms", "history_ms", "requests_ms", "resolve_ms",
 		"hold", "events", "held", "event_sources", "event_woken",
-		"uniform", "ranked", "fresh_budget", "schedule_ms", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery",
+		"uniform", "ranked", "fresh_budget", "schedule_ms", "speed", "temporal", "confidence", "localized", "guided", "visibility", "correction", "recovery", "simplified",
 	}); err != nil {
 		return err
 	}
@@ -118,6 +119,8 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		o.selective = selective
 		o.direct = direct
 		switch {
+		case opts.Simplified:
+			o.simplified = true
 		case opts.Recovery:
 			o.recovery = true
 		case opts.Correction:
@@ -183,7 +186,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 			if q := m.c.schedule; q != nil && q.active {
 				budget, cost = n(q.budget), milliseconds(q.elapsed)
 			}
-			row = append(row, strconv.FormatBool(o.uniform), strconv.FormatBool(o.ranked), budget, cost, strconv.FormatBool(o.speed), strconv.FormatBool(o.temporal), strconv.FormatBool(o.confidence), strconv.FormatBool(o.localized), strconv.FormatBool(o.guided), strconv.FormatBool(o.visibility), strconv.FormatBool(o.correction), strconv.FormatBool(o.recovery))
+			row = append(row, strconv.FormatBool(o.uniform), strconv.FormatBool(o.ranked), budget, cost, strconv.FormatBool(o.speed), strconv.FormatBool(o.temporal), strconv.FormatBool(o.confidence), strconv.FormatBool(o.localized), strconv.FormatBool(o.guided), strconv.FormatBool(o.visibility), strconv.FormatBool(o.correction), strconv.FormatBool(o.recovery), strconv.FormatBool(o.simplified))
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)
 				for i, t := range m.crossings[r.phase-1] {

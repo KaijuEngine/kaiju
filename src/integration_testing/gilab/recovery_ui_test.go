@@ -22,11 +22,11 @@ func TestRecoveryControls(t *testing.T) {
 	if !m.recovery || !m.c.recoveryEnabled() || m.correction || m.visibility || m.guided || m.localized || m.hold {
 		t.Fatal("Measure did not preserve Recovery as an exclusive policy")
 	}
-	click(1200, 30)
+	click(1148, 30)
 	if !l.study.previousConfig.recovery || !l.study.c.correctionEnabled() || l.study.recovery {
 		t.Fatal("Recovery should toggle back to Correction")
 	}
-	click(1200, 30)
+	click(1148, 30)
 	click(1032, 30)
 	if !l.study.previousConfig.recovery || !l.study.visibility || l.study.c.recoveryEnabled() {
 		t.Fatal("Visibility did not replace Recovery")
@@ -43,7 +43,7 @@ func TestRecoveryControls(t *testing.T) {
 	if l.Poll() || l.sweeping() || !a.recoveryEnabled() || a.recovering() {
 		t.Fatal("stopping Sweep advanced the paused cache")
 	}
-	click(1194, 541)
+	click(1040, 541)
 	click(807, 80) // Rate
 	if !a.recovering() || a.recoveryState().step != 1 || l.overlay != refreshOverlay {
 		t.Fatal("first stopped frame did not expose recovery")
@@ -69,7 +69,7 @@ func TestRecoveryControls(t *testing.T) {
 	if changed == 0 {
 		t.Fatal("no visible recovery signal")
 	}
-	click(1194, 541)
+	click(1040, 541)
 	if a.recoveryState().step != 2 || l.Poll() {
 		t.Fatal("Step must hold the second stopped frame")
 	}
