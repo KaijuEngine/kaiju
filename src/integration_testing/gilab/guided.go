@@ -41,6 +41,9 @@ func (g *guidedCache) bytes() int {
 	n := storage(g.samples) + storage(g.field) + storage(g.next) + storage(g.trust) + storage(g.filters)
 	if v := g.visibility; v != nil {
 		n += storage(v.samples) + storage(v.regions)
+		if v.correction != nil {
+			n += storage(v.correction.masks)
+		}
 	}
 	return n
 }
@@ -140,6 +143,15 @@ func makeRegionFilter(alpha, mix, local, first, higher, post, drift scalar) regi
 // Keep direct history and adaptive variance in the control's exact order.
 func (g *guidedCache) publish(id uint8, tr *temporalCache, p *surfacePatch, t *adaptiveTile, prev *layers, change vec, paired bool) {
 	r := &g.filters[id]
+	r.publishFirst(tr, p, t, prev, change, paired)
+	for b := 2; b <= bounces; b++ {
+		for k := range 3 {
+			p.history[b][k] = p.history[b][k]*r.old + prev[b][k]*r.resolved + p.fresh[b][k]*r.fresh
+		}
+	}
+}
+
+func (r *regionFilter) publishFirst(tr *temporalCache, p *surfacePatch, t *adaptiveTile, prev *layers, change vec, paired bool) {
 	n := scalar(t.rays)
 	t.change = tr.response
 	delta := indirectY(&p.fresh) - indirectY(&p.history)
@@ -159,8 +171,5 @@ func (g *guidedCache) publish(id uint8, tr *temporalCache, p *surfacePatch, t *a
 	}
 	for b := 2; b <= bounces; b++ {
 		t.weight[b] = n * r.weight
-		for k := range 3 {
-			p.history[b][k] = p.history[b][k]*r.old + prev[b][k]*r.resolved + p.fresh[b][k]*r.fresh
-		}
 	}
 }

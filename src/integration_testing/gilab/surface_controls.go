@@ -66,7 +66,7 @@ func (c canvas) cacheControls() {
 		}
 		l.view = shaded
 	})
-	c.button(783, 67, 49, "Rate", "Show tile updates or the active prediction. In 17 Visibility, turn on Shutter to reveal blocked and reopened paths.", l.overlay == refreshOverlay && l.view == shaded, func() {
+	c.button(783, 67, 49, "Rate", "Show tile updates or the active prediction. Try Shutter with Visibility or Correction to inspect blocked and reopened paths.", l.overlay == refreshOverlay && l.view == shaded, func() {
 		if l.overlay == refreshOverlay && l.view == shaded {
 			l.overlay = none
 			return
@@ -117,7 +117,7 @@ func (a *surfaceCache) confidenceEnabled() bool {
 }
 
 func (a *surfaceCache) guidedEnabled() bool {
-	return a.localized != nil && a.localized.guided != nil && !a.visibilityEnabled()
+	return a.localized != nil && a.localized.guided != nil && a.localized.guided.visibility == nil
 }
 
 // Tile IDs are stable surface addresses. Only the region map is indexed
@@ -182,7 +182,9 @@ func (c canvas) cacheHint() {
 			}
 		}
 	}
-	if a.visibilityEnabled() {
+	if a.correctionEnabled() {
+		hint = "Choose Shutter and Rate to see which surfaces receive corrections as bounce paths change."
+	} else if a.visibilityEnabled() {
 		hint = "Choose Shutter and Rate to see where the moving screen blocks or reveals light paths."
 	} else if a.guidedEnabled() {
 		hint = "Choose Shutter and Rate to see where the solver trusts its regional predictions."
@@ -228,6 +230,7 @@ const speedHelp = "Use Hold's rays and shorten history when the lamp moves quick
 const temporalHelp = "Predict indirect lighting during motion using Hold's rays. Try Flashlight and Sweep in the live lab. Turn off to compare with Speed."
 const confidenceHelp = "Weight the first bounce prediction by confidence. Try Sweep, Shutter and Rate in the live lab. Turn off to compare with Temporal."
 const guidedHelp = "Weight regional light changes by agreement. Choose Shutter and Rate to see regional trust. Turn off to compare with Localized."
+const correctionHelp = "Correct specific bounce paths as they open or close. Try Shutter and Rate in the live lab. Turn off to compare with Visibility."
 const visibilityHelp = "Predict lighting changes when paths close or reopen. Try Shutter and Rate in the live lab. Turn off to compare with Guided."
 const localizedHelp = "Predict bounce light from local changes. Try Shutter and Rate in the live lab. Turn off to compare with Confidence."
 
@@ -237,8 +240,7 @@ func (c canvas) cacheInspector() {
 	if a.paused {
 		name = "Resume"
 	}
-	c.label(960, 515, 17, text, "Cache")
-	c.button(1032, 496, 93, "16 Guided", guidedHelp, a.guidedEnabled(), func() {
+	c.button(960, 496, 78, "16 Guided", guidedHelp, a.guidedEnabled(), func() {
 		a.schedule, a.events = nil, nil
 		if a.guidedEnabled() {
 			a.enableLocalized(l.solution)
@@ -247,12 +249,21 @@ func (c canvas) cacheInspector() {
 		}
 		l.resetHistory()
 	})
-	c.button(1130, 496, 105, "17 Visibility", visibilityHelp, a.visibilityEnabled(), func() {
+	c.button(1042, 496, 87, "17 Visibility", visibilityHelp, a.visibilityEnabled(), func() {
 		a.schedule, a.events = nil, nil
 		if a.visibilityEnabled() {
 			a.enableGuided(l.solution)
 		} else {
 			a.enableVisibility(l.solution)
+		}
+		l.resetHistory()
+	})
+	c.button(1133, 496, 102, "18 Correction", correctionHelp, a.correctionEnabled(), func() {
+		a.schedule, a.events = nil, nil
+		if a.correctionEnabled() {
+			a.enableVisibility(l.solution)
+		} else {
+			a.enableCorrection(l.solution)
 		}
 		l.resetHistory()
 	})
@@ -291,7 +302,12 @@ func (c canvas) cacheInspector() {
 		}
 		if a.localized != nil && a.temporal.active && l.overlay == refreshOverlay {
 			if i := a.lookup[l.picked] - 1; i >= 0 && i < a.gathered && n > 0 {
-				if a.visibilityEnabled() {
+				if a.correctionEnabled() {
+					state = "No paired replay"
+					if d, ok := a.correctionChange(l.picked); ok {
+						state = fmt.Sprintf("Net corrected %+.1f%%    /    %d replays", 100*d, cached)
+					}
+				} else if a.visibilityEnabled() {
 					state = "No visibility prediction"
 					if d, ok := a.visibilityChange(l.picked); ok {
 						state = fmt.Sprintf("Net visibility %+.1f%%    /    %d replays", 100*d, cached)
@@ -491,7 +507,9 @@ func (c canvas) cacheStatus() {
 		name := "Hold"
 		if a.temporal != nil {
 			name = "Temporal"
-			if a.visibilityEnabled() {
+			if a.correctionEnabled() {
+				name = "Correction"
+			} else if a.visibilityEnabled() {
 				name = "Visibility"
 			} else if a.guidedEnabled() {
 				name = "Guided"

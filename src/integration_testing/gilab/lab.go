@@ -151,7 +151,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.visibilityEnabled() {
+			if c.correctionEnabled() {
+				l.cache.enableCorrection(l.solution)
+			} else if c.visibilityEnabled() {
 				l.cache.enableVisibility(l.solution)
 			} else if c.guidedEnabled() {
 				l.cache.enableGuided(l.solution)

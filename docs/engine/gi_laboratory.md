@@ -29,6 +29,8 @@ Choose **16 Guided → Flashlight → Shutter → Rate** to see where
 two sets of surface samples agree on the lighting change.
 Choose **17 Visibility → Flashlight → Shutter → Rate** to see
 which cached paths the moving shutter blocks or reopens.
+Choose **18 Correction → Flashlight → Shutter → Rate** to see which
+of those paths receive local repairs for later bounces.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -138,6 +140,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -confidence | Set-Co
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -localized | Set-Content -Encoding ascii gi-localized.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -guided | Set-Content -Encoding ascii gi-guided.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -visibility | Set-Content -Encoding ascii gi-visibility.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -correction | Set-Content -Encoding ascii gi-correction.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -2835,6 +2838,292 @@ simultaneous-motion errors. Include the transition to rest.
 The shutter absorbs light and stays invisible to camera probes.
 Real moving meshes, multiple emitters, full frame cost on a 2020
 phone and matched Unity or Unreal runs remain untested.
+
+## Experiment 18 · Selective transport correction
+
+**What if a red path closes just as a green path opens?** The number
+of open paths stays the same. A receiver still needs to lose red light
+and gain green. Visibility already lets those changes affect a whole
+region. Correction also revisits the individual paths that changed and
+adjusts the color of the light retained from previous updates.
+
+In **18 Correction → Flashlight → Shutter → Rate**, mint means more
+paths reopened than closed, coral means more closed, and blue means
+equal counts. Dim tiles have no usable pair. Select a tile to see
+the net fraction of its replay batch. The overlay counts directions,
+so the red and green example above can look blue on the map even
+when the resulting light changes. Toggle **18 Correction** again to
+return to Visibility. In **Measure**, Restart is next to the update
+counter.
+
+### What the solver does
+
+1. Keep the warmed receiver pool, samples, cached hits, direct-light
+   work and shutter tests from Visibility. On a complete replay batch,
+   record openings and closures in two 32-bit masks. A bit selects an
+   index in this batch, never a persistent slot address. Omit escapes,
+   missing donors, donors with no history and covered hits. This costs
+   eight extra bytes per allocated receiver with a regional map.
+2. Keep Visibility's regional forecast, including its 40% ceiling for
+   paired observations. Use 65% of the regional signed change from
+   the shutter in the later bounce forecast. Refresh first and higher
+   bounces more rapidly where the corresponding predicted brightness
+   changes. Quiet regions keep more history.
+3. For a complete pair, mix 38% of the measured first-bounce change
+   into the first prediction. Reduce its influence when its luminance
+   is large relative to prior brightness. The same gain applies to
+   all three channels. With no complete pair, use the regional estimate.
+4. Blend bounces two through five together. Visit only the set bits
+   in the two masks. Follow the original virtual hit through the
+   donor map and read the previous **resolved** RGB for bounces one
+   through four. Add newly visible paths, subtract newly blocked ones,
+   multiply by receiver reflectance and divide by the full replay
+   count. Apply a quarter of that estimate to the retained fraction,
+   then clamp at zero. The fresh fraction already saw the shutter.
+   Reading the previous resolve avoids a race with current publication
+   and new donor requests.
+
+The masks are scratch for one update. The solver keeps aggregate
+lighting per receiver, so the repair estimates how much of that
+history belongs to each affected direction. It cannot recover an
+individual path's exact contribution across multiple frames.
+The method still updates the shared regional prediction on unchanged
+paths. Fragmented maps retain the existing fallback.
+
+### Equal-work comparison
+
+One pass through the fourteen 32-frame sequences cost **734,012 fresh
+rays, 5,290,564 replays, 1,567,385 direct evaluations and three dropped
+requests per solver**. All counts and receiver addresses matched at
+every pose. Eight rotating runs yielded 14,336 measured updates. The
+three older solvers reproduced their Experiment 17 errors and counts.
+Timing is Windows amd64 CPU cache time. It excludes display and
+reference tracing. Each accuracy score uses the independent path
+reference. Change MAE compares consecutive RGB differences, excluding
+each sequence's first frame. Lower is better for all columns.
+
+| Policy | RGB MAE | Change MAE | Worst frame MAE | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Localized | .00360807 | .00230341 | .011031 | .725 | .967 |
+| Guided | .00362063 | .00172557 | .008619 | .682 | .911 |
+| Visibility | .00357667 | .00164548 | .008954 | .698 | .929 |
+| Correction | .00363090 | .00148655 | .009303 | .702 | .947 |
+
+Correction won change error on all 14 sequences. Compared with
+Visibility, change error fell 9.7%, mean lighting error rose 1.5%,
+and mean time rose .6%. The small time gap is inconclusive. Correction
+won mean accuracy only on the Two rooms fixed-lamp crossing and the
+Flashlight reversal. The largest increase against Visibility was the
+fixed-lamp crossing in Flashlight, from .003545 to .003833.
+
+| Motion | Localized MAE | Guided MAE | Visibility MAE | Correction MAE |
+|---|---:|---:|---:|---:|
+| Lamp only, five paths | .00347210 | .00346973 | .00346317 | .00349818 |
+| Lamp and shutter | .00348202 | .00362984 | .00333408 | .00343666 |
+| Shutter only | .00441399 | .00436594 | .00438674 | .00448874 |
+
+Three exploratory sweeps tested 68 settings on forward, reverse,
+simultaneous motion and the sealed fixture. We chose a compromise
+between absolute and change error before measuring the other paths.
+On the eight excluded sequences (jittered, eased, reversal and
+crossing in both scenes), Correction scored .00391267 mean error
+and .00167062 change error versus .00387060 and .00184477 for
+Visibility. The trade-off carried over.
+
+### Sealed rooms
+
+All 1,024 updates matched. Each pass used 70,612 fresh rays,
+393,772 replays, 269,099 direct evaluations and zero drops. As in
+Experiment 17, spill compares the right room under two identical
+motions, one with the shutter above the ceiling.
+
+| Policy | Left MAE | Left change | Right MAE | Right change | Spill | Mean ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Localized | .011807 | .007683 | .013284 | .005682 | 0 | 1.174 |
+| Guided | .012270 | .006415 | .012438 | .003681 | 0 | 1.065 |
+| Visibility | .011184 | .006625 | .013115 | .003754 | 0 | 1.078 |
+| Correction | .010994 | .006387 | .013073 | .003364 | 0 | 1.204 |
+
+Correction reduced left mean error 1.7% versus Visibility and had the
+lowest change error in both rooms. Guided remained most accurate in
+the untouched room. All four showed zero measured spill.
+
+### Which part helped?
+
+The diagnostic replay counted **3,234 changed paths out of 752,888**
+when the lamp and shutter moved together. They reached 3,184 of
+215,168 receiver updates (1.48%). Moving only the shutter changed
+6,240 of 749,744 paths across 6,018 receiver updates (2.80%). On 145
+affected receiver updates across both paths, the counts of opened
+and closed links were equal. The lamp-only paths had no local
+visibility repairs.
+
+A separate single pass varied the components while checking the
+same per-pose counts and reproducing the four original scores.
+Regional uses the new region weights without local outlier damping
+or later-bounce repair. Sparse adds the repair alone. Robust adds
+only damping to Regional. Full applies damping and repairs the
+entire retained fraction. Correction repairs a quarter.
+
+| Variant | RGB MAE | Change MAE | Worst frame MAE | Sealed left MAE |
+|---|---:|---:|---:|---:|
+| Visibility | .00357667 | .00164548 | .008954 | .011184 |
+| Regional | .00362825 | .00151996 | .008219 | .011316 |
+| Sparse | .00362604 | .00152128 | .008212 | .011271 |
+| Robust | .00363317 | .00148529 | .009309 | .011045 |
+| Full | .00363109 | .00149380 | .009280 | .010903 |
+| Correction | .00363090 | .00148655 | .009303 | .010994 |
+
+The new regional weights alone explain about **79% of the change
+error reduction** from Visibility to Correction. Against Robust,
+the sparse repair improved mean accuracy by only 0.06% and raised
+change error by 0.08%. Full repair helped the sealed room more, but
+raised change error under simultaneous motion. Sparse had the
+smallest worst-frame error of these variants. On the fixed-lamp
+crossing, adding damping to Sparse increased mean error from
+.004266 to .004489. A large brightness change can be real.
+
+### Is the smoother lighting late?
+
+Compare updates 4 through 29 with the same probes at offsets of
+up to three steps either way. Across all paths the current reference
+gave the lowest error for Visibility and Correction. Averages hide
+several delays. Two rooms matched one frame earlier under simultaneous
+motion for both solvers. Its eased motion went from one frame earlier
+for Visibility to two for Correction. Forward motion went from two
+frames earlier to three. Three is the edge of the tested range.
+This diagnostic measures lighting alignment. Display latency is outside
+the test.
+
+### Four additional scenes
+
+The two shutter paths in Cornell box, Hidden emitter, Sun shaft and
+Thin wall contributed 8,192 more matched updates. These fixtures were
+excluded from calibration. Timing is omitted because other verification
+jobs were running. They share the laboratory's analytic geometry.
+
+| Policy | RGB MAE | Change MAE | Worst frame MAE |
+|---|---:|---:|---:|
+| Localized | .00408919 | .00287227 | .007170 |
+| Guided | .00440778 | .00204398 | .009141 |
+| Visibility | .00420494 | .00195723 | .008476 |
+| Correction | .00430480 | .00175888 | .009033 |
+
+Correction won change error in all eight sequences. With only the
+shutter moving, it improved mean accuracy over Visibility in all four
+scenes and beat all controls in three. With both moving, Localized
+won all four. The two largest simultaneous-motion failures from
+Experiment 17 got worse. In Cornell box the error rose from .006047
+to .006344 and in Hidden emitter from .005752 to .006114.
+
+An independent edge-only test added just the sparse repair to
+Visibility. Mean simultaneous-motion error in the extra scenes fell
+from .004737 to .004715, but change error rose from .001398 to
+.001402. On the two primary scenes, mean error moved from .003334
+to .003335. Both filters reproduced their original lamp-only results
+exactly when toggling the repair. This rules out the mask operation
+as the cause of the stability gain on lamp-only paths.
+
+### Stationary tests, transitions and CPU cost
+
+- The seven stationary scenes gave all four policies .001582 settled
+  MAE and mean cache times between .343 and .348 ms. The independent
+  holdout scored .002153 at update 32 and .001794 at update 96.
+- Five free-residency forward sweeps gave Correction .003199 MAE in
+  Two rooms and .002730 in Flashlight. Disabling brightness bounds
+  changed these to .003280 and .002730. Reverse sweeps scored .003906
+  and .002822 with bounds. Over the 16 updates after forward motion
+  stopped, Correction averaged .003889 and .003280 versus .003693
+  and .003240 for Visibility. Fresh counts can diverge here, including
+  40,363 versus 40,971 in Two rooms after stopping. The matched
+  motion test above is the primary comparison.
+- With default Go concurrency, twelve paired lamp sweeps per scene
+  gave Correction .867 and .751 ms versus Hold's .773 and .714 ms.
+  At one Go processor the comparison was 2.502 and 1.695 versus
+  2.326 and 1.560 ms. At four it was 1.225 and 1.005 versus 1.130
+  and .911 ms. In a separate lamp profile 47.5% of CPU samples
+  included gather and 6.7% included Correction's publication step.
+- Correction used 2,489,859 bytes of tracked solver storage in Replay,
+  38,504 more than Visibility. The most fragmented scaling workload
+  used the fallback. The peak across the standard suite for both
+  was 4,978,304 bytes. These estimates count backing storage and
+  exclude allocator overhead.
+
+The twelve standard exports covered 64,800 updates. All stage times
+summed to cache time within CSV precision. All prior controls matched.
+Switching to scalar traversal preserved counts and lighting. These
+tests use stationary poses or large changes where the gradual-motion
+predictor is bypassed. All four scored .008144 Replay MAE, .002959
+Light switch MAE and .004415 Scaling MAE. The lamp turned off in one
+update and reached 50%, 90% and 99% after 1, 5 and 10 updates when
+turned on. Ten rotating Replay repeats per solver gave median cache
+times of .647, .646, .645 and .644 ms for Localized, Guided,
+Visibility and Correction. That spread is smaller than run variation.
+
+On the Ryzen 9 5950X, the new amd64 SSE2 path uses three packed
+four-float operations per blend stage for the four RGB bounces.
+Median time across three trials fell from 12.92 ns to 4.99 ns per
+blend with zero allocations in both. The portable implementation
+covers ARM64, double precision and the Go-only test modes.
+
+In 72 alternating lamp sweeps the whole update went from .6560 ms
+in Go to .6518 ms with SSE2, a .6% reduction with 55 wins. A second
+72-pair test moved the lamp and shutter together. Sharing the
+intersection point for both shutter poses took .7060 ms versus
+.7155 ms for two separate tests, a 1.3% reduction with 65 wins.
+Both tests checked matching lighting at the end of each sweep.
+
+The portable transfers and blend reproduced all non-timing fields
+in 14,336 motion and 1,024 isolation updates. The lab tests, vet,
+focused race, pure Go and double-precision checks passed. Android
+ARM64 lab package builds passed with the default traversal and with
+`gilab_neon`. Both Android builds use Go for the new blend.
+
+### Reproduction
+
+From `src`, repeat Experiment 17's test commands. The matched tests now
+compare Localized, Guided, Visibility and Correction. For full exports,
+use each flag separately with `-suite all`, then repeat with
+`-traversal scalar` and `-bounds off` separately. For the native
+controls use the launch instructions above.
+
+```powershell
+go test -count=3 -run '^TestCorrectionBlend$' -bench '^BenchmarkCorrectionBlend$' -benchtime=250ms -benchmem ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_PROFILE = 'paired-correction'
+    go test -count=1 -v -run '^TestPipelineStages$' ./integration_testing/gilab
+    $env:KAIJU_GI_PROFILE = 'correction'
+    go test -count=1 -run '^TestTransportProfile$' -cpuprofile correction.pprof ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_PROFILE -ErrorAction SilentlyContinue
+}
+```
+
+### Decision
+
+Keep Visibility as the mean-accuracy baseline on the main set,
+Localized for simultaneous motion in the additional rooms, and
+Correction for frame-to-frame stability. The sparse adjustment has
+too little effect to justify making it the default. The simpler
+Regional variant deserves a comparison when worst-frame error matters.
+
+**Experiment 19 focuses on motion-aware history recovery.** Test one
+bounded change to how stale lighting is refreshed when motion stops.
+Compare error over the first four stopped updates and the full 16-update
+window at matched ray counts. Check brief pauses and reversals for
+flicker and track peak update time. Only investigate double counting
+of brightness and visibility changes if it explains a measured recovery
+failure. That hypothesis does not need a separate solver iteration.
+
+**Experiment 20 simplifies and freezes the first-generation solver.**
+Remove work that cannot justify its cost in the selected configuration.
+Keep the research controls for comparison. Record remaining failures
+and move to arbitrary triangle meshes in Experiment 21 even if some
+laboratory cases remain unsolved.
+
+The lab still uses a single emitter and an absorbing screen. There
+is no matched Unity or Unreal run, production frame measurement or
+timing on a physical 2020 phone.
 
 ## Experiment 2 · Surface cache
 

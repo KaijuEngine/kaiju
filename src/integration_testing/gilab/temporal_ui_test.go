@@ -87,7 +87,7 @@ func TestTemporalControls(t *testing.T) {
 }
 
 func TestTemporalExport(t *testing.T) {
-	for _, options := range []MeasureOptions{{Speed: true}, {Temporal: true}, {Confidence: true}, {Localized: true}, {Guided: true}, {Visibility: true}} {
+	for _, options := range []MeasureOptions{{Speed: true}, {Temporal: true}, {Confidence: true}, {Localized: true}, {Guided: true}, {Visibility: true}, {Correction: true}} {
 		var buf bytes.Buffer
 		if err := MeasureWithOptions(&buf, "replay", options); err != nil {
 			t.Fatal(err)
@@ -98,7 +98,7 @@ func TestTemporalExport(t *testing.T) {
 		}
 		for key, expected := range map[string]bool{
 			"speed": options.Speed, "temporal": options.Temporal, "confidence": options.Confidence,
-			"localized": options.Localized, "guided": options.Guided, "visibility": options.Visibility,
+			"localized": options.Localized, "guided": options.Guided, "visibility": options.Visibility, "correction": options.Correction,
 			"hold": false, "ranked": false, "uniform": false, "events": false,
 			"predictive": true, "selective_direct": true,
 		} {

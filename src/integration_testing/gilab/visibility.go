@@ -4,8 +4,9 @@ package gilab
 // replayed links give a second estimate under the actual shutter. Combine
 // them before advancing one more bounce, without scheduling new rays.
 type visibilityCache struct {
-	samples []visibilitySample
-	regions []visibilityRegion
+	correction *correctionCache
+	samples    []visibilitySample
+	regions    []visibilityRegion
 }
 
 type visibilitySample struct {
@@ -25,7 +26,15 @@ type visibilityRegion struct {
 func (c *surfaceCache) enableVisibility(s *solution) { c.initRegions(s, true, true) }
 
 func (c *surfaceCache) visibilityEnabled() bool {
-	return c.localized != nil && c.localized.guided != nil && c.localized.guided.visibility != nil
+	v := c.visibilityState()
+	return v != nil && v.correction == nil
+}
+
+func (c *surfaceCache) visibilityState() *visibilityCache {
+	if l := c.localized; l != nil && l.guided != nil {
+		return l.guided.visibility
+	}
+	return nil
 }
 
 func newVisibilityCache(n, capacity int) *guidedCache {
@@ -136,7 +145,11 @@ func (v *visibilityCache) project(l *localizedCache, tr *temporalCache, count in
 	clear(l.field)
 	transferPairs(l.field, l.next, l.transfer)
 	for i, f := range l.next {
-		g.filters[i] = visibilityFilter(f, l.field[i], v.regions[i].late, tr)
+		if v.correction != nil {
+			g.filters[i] = v.correction.filter(f, l.field[i], v.regions[i].late, tr)
+		} else {
+			g.filters[i] = visibilityFilter(f, l.field[i], v.regions[i].late, tr)
+		}
 	}
 }
 

@@ -74,7 +74,7 @@ func TestLocalizedIsolation(t *testing.T) {
 	}
 	type work struct{ fresh, cached, direct, dropped int }
 	type score struct{ left, leftChange, right, rightChange, spill, bias scalar }
-	modes := [...]string{"confidence", "localized", "guided", "visibility"}
+	modes := [...]string{"localized", "guided", "visibility", "correction"}
 	const rounds = 2 * len(modes)
 	var budget [motionSteps]work
 	var quality [len(modes)][motionSteps]score
@@ -124,7 +124,7 @@ func TestLocalizedIsolation(t *testing.T) {
 				}
 				q.bias /= scalar(len(right[j]))
 				q.spill /= scalar(3 * len(right[j]))
-				if mode != "confidence" && q.spill != 0 {
+				if q.spill != 0 {
 					t.Fatalf("%s leaked across sealed divider on frame %d", mode, j+1)
 				}
 				if round == 0 {

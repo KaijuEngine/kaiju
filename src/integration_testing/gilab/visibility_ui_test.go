@@ -12,7 +12,7 @@ func TestVisibilityControls(t *testing.T) {
 			t.Fatalf("missing control at %d,%d", x, y)
 		}
 	}
-	click(1181, 509) // Visibility
+	click(1085, 509) // Visibility
 	click(286, 620)  // Rebuild the door.
 	if !l.cache.visibilityEnabled() || l.cache.guidedEnabled() {
 		t.Fatal("door rebuild lost Visibility")
@@ -66,11 +66,11 @@ func TestVisibilityControls(t *testing.T) {
 	if _, ok := a.visibilityChange(l.picked); ok || a.rateColor(l.picked) != raised {
 		t.Fatal("untrained map displayed stale visibility")
 	}
-	click(1181, 509)
+	click(1085, 509)
 	if !a.guidedEnabled() || !a.shutter {
 		t.Fatal("live toggle must return to Guided without dropping the shutter")
 	}
-	click(1181, 509)
+	click(1085, 509)
 	click(1181, 680)
 	if a.visibilityEnabled() || a.guidedEnabled() || a.localized == nil {
 		t.Fatal("live Localized did not replace Visibility")

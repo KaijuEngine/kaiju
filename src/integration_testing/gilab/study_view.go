@@ -37,12 +37,13 @@ func (l *Lab) StudyLampMoved() bool {
 func (l *Lab) openStudy() {
 	speed := l.cache.hold != nil && l.cache.hold.speedResponse
 	confidence := l.cache.confidenceEnabled()
+	correction := l.cache.correctionEnabled()
 	visibility := l.cache.visibilityEnabled()
 	guided := l.cache.guidedEnabled()
 	localized := l.cache.localized != nil && l.cache.localized.guided == nil
 	temporal := l.cache.temporal != nil && !confidence && l.cache.localized == nil
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility,
+		speed: speed, temporal: temporal, confidence: confidence, localized: localized, guided: guided, visibility: visibility, correction: correction,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
@@ -98,7 +99,8 @@ func (c canvas) drawStudy() {
 	base := m.studyConfig
 	base.pipeline, base.hold, base.events = false, false, false
 	base.uniform, base.ranked, base.speed = false, false, false
-	base.temporal, base.confidence, base.localized, base.guided, base.visibility = false, false, false, false, false
+	base.temporal, base.confidence, base.localized = false, false, false
+	base.guided, base.visibility, base.correction = false, false, false
 	c.button(519, 16, 62, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
@@ -139,22 +141,27 @@ func (c canvas) drawStudy() {
 		o.visibility, o.guided = !m.visibility, m.visibility
 		start(o)
 	})
+	c.button(1067, 16, 76, "Correction", correctionHelp, m.correction, func() {
+		o := base
+		o.correction, o.visibility = !m.correction, m.correction
+		start(o)
+	})
 	pause := "Pause"
 	if m.paused {
 		pause = "Resume"
 	}
 	done := r.frame == m.length()
 	if done {
-		pause = "Run again"
+		pause = "Rerun"
 	}
-	c.button(1067, 16, 76, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
+	c.button(1147, 16, 63, pause, "Freeze the plot and the current batch of rays. Completed runs stop automatically.", m.paused, func() {
 		if done {
 			start(m.studyConfig)
 		} else {
 			m.paused = !m.paused
 		}
 	})
-	c.button(1147, 16, 42, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
+	c.button(1214, 16, 42, "Step", "Pause and advance a single update. At the end, return to update one.", false, func() {
 		if done {
 			start(m.studyConfig)
 		} else {
@@ -162,7 +169,6 @@ func (c canvas) drawStudy() {
 		}
 		l.study.paused = true
 	})
-	c.button(1193, 16, 63, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
 	for i, name := range []string{"Lighting", "Uncertainty", "Ray share", "Donors"} {
 		help := []string{"Filtered illumination with patch shadows. The graph measures indirect light only.", "Standard deviation of fresh indirect brightness over recent updates. Changing lighting also raises it.", "Fraction of each tile's incoming bounce light supplied by its strongest ray. The bars below show individual contributions.", "Sum of fresh indirect brightness sent to other patches in this batch. This is sampled influence, not physical power."}[i]
 		x := [...]int{24, 95, 251, 408}[i]
@@ -215,6 +221,7 @@ func (c canvas) drawStudy() {
 	})
 	c.studyImage(m)
 	c.studyInspector(m, r)
+	c.button(956, 114, 63, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
 	rayLabel := fmt.Sprintf("%d rays", m.rays)
 	if m.adaptive {
 		rayLabel = fmt.Sprintf("Max %d", m.rays)
@@ -335,7 +342,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.visibility {
+		if m.correction {
+			hint = "Try Shutter and Rate in the live lab to see where corrections restore or remove bounce light."
+		} else if m.visibility {
 			hint = "Choose Shutter and Rate in the live lab to see newly blocked and reopened bounce paths."
 		} else if m.guided {
 			hint = "Use Shutter and Rate in the live lab to inspect regional trust. These studies measure fixed poses."
@@ -398,6 +407,14 @@ func (c canvas) studyImage(m *study) {
 }
 
 func (c canvas) rateLegend(a *surfaceCache, sampled int) {
+	if a.correctionEnabled() && a.temporal.active {
+		c.label(24, 584, 14, coral, "Net loss")
+		c.label(144, 584, 14, sky, "No net change")
+		c.label(269, 584, 14, mint, "Net gain")
+		c.label(361, 584, 14, muted, "Dim = no pair")
+		c.label(502, 584, 14, text, "Replayed rays corrected for opening or closing paths")
+		return
+	}
 	if a.visibilityEnabled() && a.temporal.active {
 		c.label(24, 584, 14, coral, "Newly blocked")
 		c.label(144, 584, 14, sky, "No net change")
@@ -477,8 +494,14 @@ func (a *surfaceCache) rateColor(id int) color.RGBA {
 		if i < 0 || i >= a.gathered || a.batchSize(i) == 0 {
 			return raised
 		}
-		if a.visibilityEnabled() {
-			d, ok := a.visibilityChange(id)
+		if v := a.visibilityState(); v != nil {
+			var d scalar
+			var ok bool
+			if v.correction != nil {
+				d, ok = a.correctionChange(id)
+			} else {
+				d, ok = a.visibilityChange(id)
+			}
 			if !ok {
 				return raised
 			}
@@ -618,7 +641,6 @@ func (m *study) tileRays() int {
 func (c canvas) studyInspector(m *study, r measurement) {
 	const x = 960
 	c.rect(942, 112, 314, 592, panel)
-	c.label(x, 135, 17, text, "Cache")
 	c.label(1032, 135, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
 	stat := func(y int, title, val, tip string) {
 		c.label(x, y, 14, muted, title)
@@ -824,6 +846,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.correction:
+		name = "Correction"
 	case o.visibility:
 		name = "Visibility"
 	case o.guided:

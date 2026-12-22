@@ -121,7 +121,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 				}
 				p.age++
 				if l := c.localized; l != nil && l.guided != nil && l.ready {
-					l.guided.publish(l.region[p.id], tr, p, t, &s.values[p.id], change, tile.reused > 0)
+					if v := l.guided.visibility; v != nil && v.correction != nil {
+						v.correction.publish(c, s, i, p, t, tile, change)
+					} else {
+						l.guided.publish(l.region[p.id], tr, p, t, &s.values[p.id], change, tile.reused > 0)
+					}
 				} else if tr.confidence != nil {
 					drift := tr.drift
 					if c.localized != nil {
@@ -226,9 +230,14 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 	paired := c.temporal != nil && c.temporal.active
 	weighted := paired && c.temporal.confidence != nil
 	var edge *visibilitySample
-	if paired && c.visibilityEnabled() && len(c.localized.regions) > 0 {
-		edge = &c.localized.guided.visibility.samples[i]
+	var mask *correctionMask
+	if v := c.visibilityState(); paired && v != nil && len(v.samples) > 0 {
+		edge = &v.samples[i]
 		edge.late, edge.net = 0, 0
+		if v.correction != nil {
+			mask = &v.correction.masks[i]
+			*mask = correctionMask{}
+		}
 	}
 	for j := range hits {
 		hits[j] = -1
@@ -246,6 +255,9 @@ func (c *surfaceCache) replayBatch(s *solution, i int, t *predictiveTile, batch 
 			blocked, wasBlocked := c.blockedReplay(s, p.id, id, j, t.reused, paired)
 			if blocked != wasBlocked && edge != nil {
 				edge.cross(c, slot, blocked, rho, s.covered[id])
+				if mask != nil && slot >= 0 && !s.covered[id] && c.slots[slot].age > 0 {
+					mask.mark(j, blocked)
+				}
 			}
 			if wasBlocked {
 				prior = vec{}
