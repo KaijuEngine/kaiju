@@ -35,12 +35,13 @@ func MeasurePredictive(out io.Writer, suite, traversal string) error {
 // MeasureOptions selects a policy and independent controls for the lab.
 // Each higher policy includes the previous ones. Empty controls mean auto.
 type MeasureOptions struct {
-	Adaptive, Spatial, Predictive, Selective bool
-	Traversal, Bounds                        string
+	Adaptive, Spatial, Predictive, Selective, Direct bool
+	Traversal, Bounds                                string
 }
 
 func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error {
-	predictive := opts.Predictive || opts.Selective
+	selective := opts.Selective || opts.Direct
+	predictive := opts.Predictive || selective
 	spatial := opts.Spatial || predictive
 	bounds := boundsMode(opts.Bounds)
 	if bounds == "auto" {
@@ -50,7 +51,7 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		return fmt.Errorf("unknown brightness bounds %q", bounds)
 	}
 	if bounds != boundsAuto && !spatial {
-		return fmt.Errorf("brightness overrides require spatial, predictive or selective sampling")
+		return fmt.Errorf("brightness overrides require spatial sampling or a later policy")
 	}
 	traversal := opts.Traversal
 	if traversal == "" {
@@ -100,13 +101,15 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 		"spatial", "reused_tiles", "merged_addresses", "packed_traversal",
 		"predictive", "predicted_intersections", "transport_samples", "direct_evaluations",
 		"selective", "fallback_tiles", "brightness_bounds",
+		"selective_direct", "geometry_skips", "blocker_skips",
 	}); err != nil {
 		return err
 	}
 	n := strconv.Itoa
 	for _, o := range configs {
 		o.adaptive = opts.Adaptive || spatial
-		o.selective = opts.Selective
+		o.selective = selective
+		o.direct = opts.Direct
 		o.bounds = bounds
 		o.spatial = spatial
 		o.predictive = predictive
@@ -125,8 +128,9 @@ func MeasureWithOptions(out io.Writer, suite string, opts MeasureOptions) error 
 				"", "", "", n(r.faint), decimal(r.deviation), decimal(r.donorShare),
 				strconv.FormatBool(o.adaptive), n(r.gathered), n(r.rejected),
 				strconv.FormatBool(spatial), n(r.reused), n(r.merged), strconv.FormatBool(m.s.transport.accel.packets != nil),
-				strconv.FormatBool(predictive), n(r.predicted), n(r.traced + r.predicted), n(m.c.diagnostics.directSamples),
+				strconv.FormatBool(predictive), n(r.predicted), n(r.traced + r.predicted), n(r.directSamples),
 				strconv.FormatBool(o.selective), n(r.fallbacks), strconv.FormatBool(m.c.clamp),
+				strconv.FormatBool(o.direct), n(m.c.diagnostics.geometrySkips), n(m.c.diagnostics.blockerSkips),
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)

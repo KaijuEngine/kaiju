@@ -23,6 +23,7 @@ const (
 )
 
 type studyConfig struct {
+	direct                     bool
 	selective                  bool
 	bounds                     boundsMode
 	predictive                 bool
@@ -37,6 +38,7 @@ type probe struct {
 }
 
 type measurement struct {
+	directSamples                              int
 	fallbacks                                  int
 	predicted                                  int
 	reused, merged                             int
@@ -63,6 +65,7 @@ type study struct {
 	previousSpatial    bool
 	previousPredictive bool
 	previousSelective  bool
+	previousDirect     bool
 	target             scalar
 	crossings          [2][3]int
 	picked, mode       int
@@ -129,6 +132,9 @@ func (o studyConfig) pose(phase int) (settings, camera) {
 }
 
 func newStudy(o studyConfig) *study {
+	if o.direct {
+		o.selective = true
+	}
 	if o.selective {
 		o.predictive = true
 	}
@@ -149,7 +155,9 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 		m.c.bounds = m.bounds
 		if m.spatial {
 			m.c.initSpatial(m.s, m.traversal != "scalar")
-			if m.selective {
+			if m.direct {
+				m.c.enableDirect(m.s)
+			} else if m.selective {
 				m.c.enableSelective(m.s)
 			} else if m.predictive {
 				m.c.enablePredictive(m.s)
@@ -265,6 +273,7 @@ func (m *study) next() bool {
 		}
 	}
 	d := c.diagnostics
+	r.directSamples = d.directSamples
 	r.slots, r.visible, r.active, r.evictions, r.dropped = s.count, len(c.visible), len(c.slots), c.evicted, c.dropped
 	r.traced, r.lookups, r.misses, r.escapes, r.positive = c.traced, d.lookups, d.misses, d.escapes, d.positive
 	r.bytes, r.scratch = cacheBytes(s, c), storage(d.tiles)+storage(d.samples)

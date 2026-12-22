@@ -74,6 +74,7 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	direct     *directCache
 	bounds     boundsMode
 	clamp      bool
 	boundUntil int
@@ -152,6 +153,9 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.direct != nil {
+		c.direct.blockers[len(c.slots)-1] = 0
+	}
 	if c.predictive != nil {
 		c.predictive.tiles[len(c.slots)-1] = predictiveTile{}
 	}
@@ -204,6 +208,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			t.change = 0
 		}
 		if c.spatial != nil && !c.spatial.refresh(c, s, index, picked) {
+			c.spatial.tiles[index].work = directWork{}
 			t.rays = 0
 			return
 		}
@@ -237,6 +242,19 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			plan.plan(p.id, c.frame, count)
 		}
 	}
+	var work directWork
+	var skipLocal bool
+	if plan != nil {
+		work.evaluated = uint8(min(4, c.rays))
+		if c.direct != nil {
+			work = c.spatial.tiles[index].work
+		}
+	} else if c.direct != nil {
+		f := &w.faces[h.face]
+		skipLocal = c.direct.excluded(w.light, f, f.offset(h.pos))
+	} else {
+		work.evaluated = uint8(count)
+	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
 	hits := c.hits[index*c.rays : index*c.rays+count]
 	var sum layers
@@ -257,7 +275,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 				shared = true
 			} else {
 				q := s.origins[id]
-				direct = w.direct(q, r.next(), r.next())
+				direct = work.correction(w, q, r.next(), r.next(), c.direct)
 				if c.clamp {
 					direct = w.boundDirect(q, direct)
 				}
@@ -265,7 +283,15 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 		} else {
 			if plan == nil {
 				u, v := r.next(), r.next()
-				local := w.direct(h, u, v)
+				var local vec
+				if skipLocal {
+					work.geometry++
+				} else if c.direct != nil {
+					f := &w.faces[h.face]
+					local = work.sample(w, f, f.offset(h.pos), u, v, &c.direct.blockers[index])
+				} else {
+					local = w.direct(h, u, v)
+				}
 				sum[0] = sum[0].Add(local)
 				if moving {
 					change = max(change, relativeChange(local, old.direct(h, u, v)))
@@ -282,7 +308,7 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 			}
 			// Fresh corrections always evaluate the exact point.
 			u, v := r.next(), r.next()
-			direct = w.direct(q, u, v)
+			direct = work.correction(w, q, u, v, c.direct)
 			if plan == nil && moving {
 				change = max(change, relativeChange(direct, old.direct(q, u, v)))
 			}
@@ -319,6 +345,12 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	}
 	if moving {
 		c.adaptive.tiles[index].change = change
+		if plan == nil {
+			work.evaluated *= 2
+		}
+	}
+	if c.spatial != nil {
+		c.spatial.tiles[index].work = work
 	}
 	if plan == nil {
 		p.fresh[0] = sum[0].Scale(inv)
@@ -329,6 +361,19 @@ func (c *surfaceCache) gather(s *solution, index, picked int) {
 	for n := 1; n <= bounces; n++ {
 		p.fresh[n] = sum[n].Multiply(rho).Scale(inv)
 	}
+}
+
+// Adjacent slots share cache lines in the sample counters and occluder
+// hints. Distribute blocks, keeping neighbors on the same worker. All
+// policies use the same layout for the measured passes.
+func parallelTiles(n int, fn func(int)) {
+	const block = 64
+	parallel((n+block-1)/block, func(k int) {
+		first := k * block
+		for i := first; i < min(first+block, n); i++ {
+			fn(i)
+		}
+	})
 }
 
 func (c *surfaceCache) advance(s *solution, picked int) {
@@ -355,6 +400,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.direct != nil {
+				c.direct.blockers[i] = c.direct.blockers[last]
+			}
 			if c.predictive != nil {
 				c.predictive.tiles[i] = c.predictive.tiles[last]
 			}
@@ -395,15 +443,18 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 			c.spatial.refreshUntil = c.frame + bounces - 1
 		}
 	}
+	if c.direct != nil {
+		c.direct.begin(s.light)
+	}
 	c.prepareRelighting(s, count)
-	parallel(count, func(i int) { c.gather(s, i, picked) })
+	parallelTiles(count, func(i int) { c.gather(s, i, picked) })
 	if a := c.adaptive; a != nil {
 		var shift scalar
 		if c.predictive != nil && a.moving {
 			shift = a.previous.center.Subtract(s.light.center).Length()/max(s.light.width, s.light.height, 2*s.opts.size) + a.previous.normal.Subtract(s.light.normal).Length()
 		}
 		a.previous = s.light
-		parallel(count, func(i int) {
+		parallelTiles(count, func(i int) {
 			p := &c.slots[i]
 			if a.tiles[i].rays == 0 {
 				return
@@ -466,7 +517,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 // A compact, face-local spatial filter. Reduce smoothing as history fills.
 // Reject missing and embedded centers and never blur across a thin wall.
 func (c *surfaceCache) resolve(s *solution) {
-	parallel(len(c.slots), func(i int) {
+	parallelTiles(len(c.slots), func(i int) {
 		p := &c.slots[i]
 		if p.age == 0 {
 			return

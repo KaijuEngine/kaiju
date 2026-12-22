@@ -15,6 +15,7 @@ Choose **5 Spatial** to share hidden lighting and vary the refresh rate
 across each surface. It includes adaptive sampling.
 Choose **6 Predictive** and **Sweep** to relight stored paths as the lamp moves.
 Choose **7 Selective** to let each tile decide when to trace fresh directions.
+Choose **8 Direct** to skip lamp samples that cannot supply light.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -112,6 +113,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -adaptive | Set-Cont
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -spatial | Set-Content -Encoding ascii gi-spatial.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -predictive | Set-Content -Encoding ascii gi-predictive.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -selective | Set-Content -Encoding ascii gi-selective.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -direct | Set-Content -Encoding ascii gi-direct.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -654,6 +656,195 @@ $env:KAIJU_GI_MOTION = '1'
 try {
     go test -count=5 -v -run '^TestPredictive(Motion|Clipping)$' ./integration_testing/gilab
     go test -count=1 -v -run '^TestSelectiveMotionHoldout$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION
+}
+```
+
+## Experiment 8 · Selective direct-light evaluation
+
+A flashlight points at one wall. Experiment 7 can reuse the paths that
+bring bounced light to the rest of the room, but it still asks every
+resident tile about the flashlight. Experiment 8 first checks where the
+light could reach. It also remembers which surface last cast a shadow
+on each receiver. It never assumes that the shadow stayed in place.
+
+### Watch the lamp move
+
+1. Open **2.5 Measure**, choose **Replay** with four samples and run
+   **7 Selective** to completion. Choose **Lamp map** and enable
+   **8 Direct**. The plot compares the previous total in blue with
+   the new total in green.
+2. Pause before update 49 and step through the lamp move. The map counts
+   evaluations in the shared direct-light pass, from zero to four per
+   tile. Select a tile to see its count. A zero means every sample could
+   be ruled out. A nonzero count can still produce a shadow.
+3. The plot also includes exact hits and corrections outside the shared
+   pass. At update 49 the solver avoided 3,644 evaluations using geometry
+   and 3,621 by checking known blockers. That left 8,397 of 15,662.
+   After update 53 the map turns gray while the plot keeps counting.
+4. Compare **Lighting** and **Reuse**. Experiment 8 should follow the
+   same curves as Experiment 7. Try **8 Direct** with **Flashlight**
+   and **Sweep** in the live view.
+
+### How the solver skips work
+
+- Check the entire area source against the receiver and emitter planes.
+  For spotlights, expand the cone by the emitter radius and allow for
+  its depth along the beam. A point that might see even a corner survives.
+  Test individual samples against the beam before tracing shadows.
+- Keep one candidate blocker per receiver. For each new lamp sample,
+  intersect the current segment with that rectangle. Check its orientation,
+  distance and edges. If it still blocks the light, skip the scene search.
+  Otherwise the regular evaluator runs and can supply a new blocker.
+  The hint follows its physical slot on eviction and is cleared on reuse.
+  Geometry changes rebuild the cache.
+- A skipped sample contributes zero with its original weight. Keep the
+  same sample positions, sequence, denominator, brightness bounds, adaptive
+  budgets and history as Experiment 7. There is no extra frame of lag.
+- The CSV adds `selective_direct`, `geometry_skips` and `blocker_skips`.
+  Each row's skips plus `direct_evaluations` match the original sample
+  count. Evaluations count calls reaching the full lamp evaluator, which
+  can still reject a back-facing sample. Skips also cost work. None of
+  these counters directly measures the number of BVH traversals.
+- All four policies use the same 64-slot work blocks in the measured
+  cache passes to keep adjacent counters on one worker. Timings below
+  use freshly rerun controls. Experiment 8 adds five bytes per allocated
+  slot for a blocker index and the shared sample count, or 40 KiB at
+  capacity. The per-tile work counters fit existing padding on AMD64.
+
+### Moving light comparison
+
+These are CPU cache updates on a Windows Ryzen 9 5950X. Five repeat
+runs used the original four-ray jump, sweep and stop sequences. The
+timers exclude display preparation, rendering and reference work.
+The same deterministic scenes and probes repeat across runs.
+
+| Mean absolute indirect RGB error | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms jump | 0.006684 | 0.006002 | 0.005531 | 0.005531 |
+| Two rooms sweep | 0.003735 | 0.003773 | 0.003668 | 0.003668 |
+| Two rooms stopped | 0.003543 | 0.003581 | 0.003401 | 0.003401 |
+| Flashlight jump | 0.014844 | 0.005652 | 0.004630 | 0.004630 |
+| Flashlight sweep | 0.007600 | 0.005833 | 0.005221 | 0.005221 |
+| Flashlight stopped | 0.008980 | 0.004098 | 0.003792 | 0.003792 |
+
+| Mean cache ms | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms jump | 0.769 | 0.706 | 0.868 | 0.813 |
+| Two rooms sweep | 1.338 | 1.011 | 1.020 | 0.865 |
+| Two rooms stopped | 0.696 | 0.741 | 0.777 | 0.733 |
+| Flashlight jump | 0.775 | 0.797 | 0.868 | 0.772 |
+| Flashlight sweep | 1.346 | 1.048 | 0.995 | 0.970 |
+| Flashlight stopped | 0.764 | 0.842 | 0.829 | 0.758 |
+
+| Direct evaluations over each phase | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms jump | 170,481 | 168,440 | 162,295 | 95,416 |
+| Two rooms sweep | 1,534,386 | 512,789 | 467,585 | 207,103 |
+| Two rooms stopped | 118,096 | 140,638 | 128,891 | 72,793 |
+| Flashlight jump | 191,803 | 157,703 | 150,923 | 7,557 |
+| Flashlight sweep | 1,527,962 | 515,727 | 473,438 | 14,510 |
+| Flashlight stopped | 130,124 | 182,067 | 181,048 | 5,597 |
+
+Compared with Experiment 7, the sweeps saved 55.7% and 96.9% of full
+evaluations. Mean cache time fell by 15.2% and 2.6% respectively. The
+smaller timing difference is sensitive to run-to-run variation. Both
+solvers still traced 49,800 and 53,000 fresh hemisphere rays, read the
+same histories and performed the same filtering.
+
+The reverse sweep with new probes and path seeds produced the same errors
+for Experiments 7 and 8 in all six phases. Mean sweep errors were 0.003686
+and 0.004722. The unbounded variants also matched each other.
+
+### Direct-light reference
+
+A separate check traced 1,024 jittered area samples with brute-force
+visibility at every visible patch center for each of 32 sweep positions.
+It scores raw direct RGB before filtering and bouncing. Each patch has
+equal weight. There were 2,606 centers in Two rooms and 2,786 in
+Flashlight.
+
+| Mean absolute direct RGB error | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Two rooms | 0.0077578 | 0.0043708 | 0.0043708 | 0.0043708 |
+| Flashlight | 0.0013111 | 0.0007033 | 0.0007033 | 0.0007033 |
+
+### Standard suite
+
+The standard suite ran 12 configurations of 5,400 rows. Each solver
+ran with scalar and SSE2 traversal, plus an SSE2 run with the opposite
+brightness-bound setting. Scalar and SSE2 agreed on all non-timing
+results except the traversal flag and storage. The three controls
+matched their earlier default recordings. Experiments 7 and 8 matched
+on every lighting and hemisphere-sampling metric, including the runs
+with bounds disabled.
+
+| Four-ray metric | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Convergence error at update 96 | 0.0045688 | 0.0045688 | 0.0045688 | 0.0045688 |
+| Replay mean error | 0.0083288 | 0.0082815 | 0.0081416 | 0.0081416 |
+| Lamp move first error | 0.0105964 | 0.0103590 | 0.0101195 | 0.0101195 |
+| Lamp move 24-update mean error | 0.0094900 | 0.0092539 | 0.0085540 | 0.0085540 |
+| Lamp off to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 |
+| Lamp on to 50%, 90%, 99% | 1, 4, 7 | 2, 5, 15 | 1, 4, 7 | 1, 4, 7 |
+| Light switch mean error | 0.0030124 | 0.0029946 | 0.0030124 | 0.0030124 |
+| Scaling mean error | 0.0044109 | 0.0044109 | 0.0044109 | 0.0044109 |
+| Scaling peak residency | 6,467 | 6,467 | 6,467 | 6,467 |
+| Scaling skipped requests | 0 | 0 | 0 | 0 |
+| Scaling peak solver bytes, SSE2 | 4,091,392 | 4,812,288 | 4,812,288 | 4,853,248 |
+
+| Four-ray direct evaluations | 5 Spatial | 6 Predictive | 7 Selective | 8 Direct |
+| --- | ---: | ---: | ---: | ---: |
+| Convergence | 5,216,424 | 5,216,424 | 5,216,424 | 2,918,049 |
+| Replay | 1,430,385 | 1,404,521 | 1,400,695 | 947,632 |
+| Lamp move within replay | 287,292 | 261,428 | 257,602 | 172,276 |
+| Light switch | 2,400,150 | 2,361,122 | 2,400,150 | 1,616,243 |
+| Scaling | 4,719,385 | 4,719,385 | 4,719,385 | 3,559,014 |
+
+| Four-ray mean cache ms | 5 SSE2 | 6 SSE2 | 7 SSE2 | 8 SSE2 | 5 scalar | 6 scalar | 7 scalar | 8 scalar |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Convergence | 0.666 | 0.653 | 0.718 | 0.645 | 0.782 | 0.807 | 0.686 | 0.724 |
+| Replay | 0.815 | 0.716 | 0.909 | 0.850 | 0.994 | 0.976 | 0.998 | 0.948 |
+| Light switch | 0.336 | 0.318 | 0.346 | 0.329 | 0.387 | 0.366 | 0.404 | 0.384 |
+| Scaling | 0.981 | 1.005 | 0.999 | 1.007 | 1.506 | 1.470 | 1.513 | 1.425 |
+
+The 4,096-path independent static check matched for Experiments 5–8.
+Mean error at update 96 was 0.0017775 and static flicker was 0.0000936.
+Ten additional SSE2 replays per solver in rotating order averaged 0.807,
+0.773, 0.835 and 0.787 ms. The ranges overlapped. The full replay and
+scaling runs show why sample counts alone cannot establish a speedup.
+
+For a closer look, the isolated test freezes receiver membership after
+96 warmup updates and times 12 paired sweeps, alternating order. It
+clears blocker hints at the start of each Experiment 8 sweep. For 3,344
+Two rooms receivers, the shared pass took 0.203 ms in Experiment 7 and
+0.175 ms in Experiment 8. For 3,380 Flashlight receivers it took 0.195
+and 0.085 ms. This measures the shared pass alone. The complete update
+also has to gather paths, read history, allocate slots and filter the
+result. These runs establish neither mobile frame times nor performance
+against other engines.
+
+### Reproduce Experiment 8
+
+From `src`, run the following and the static holdout above. For an
+uncontended timing run, run the timing test separately from other work.
+
+```powershell
+foreach ($mode in 'spatial','predictive','selective','direct') {
+    foreach ($traversal in 'auto','scalar') {
+        go run ./integration_testing/gilab/cmd/gimeasure -suite all "-$mode" -traversal $traversal |
+            Set-Content -Encoding ascii "gi-$mode-$traversal.csv"
+    }
+    $bounds = if ($mode -eq 'spatial') { 'on' } else { 'off' }
+    go run ./integration_testing/gilab/cmd/gimeasure -suite all "-$mode" -bounds $bounds |
+        Set-Content -Encoding ascii "gi-$mode-$bounds.csv"
+}
+$env:KAIJU_GI_MOTION = '1'
+try {
+    go test -count=5 -v -run '^TestPredictive(Motion|Clipping)$' ./integration_testing/gilab
+    go test -count=1 -v -run '^Test(SelectiveMotionHoldout|DirectMotionQuality)$' ./integration_testing/gilab
+    go test -count=1 -v -run '^TestDirectPassTiming$' ./integration_testing/gilab
 } finally {
     Remove-Item Env:KAIJU_GI_MOTION
 }

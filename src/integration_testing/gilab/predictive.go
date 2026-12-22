@@ -86,10 +86,21 @@ func (a *predictiveCache) prepare(s *solution, c *surfaceCache, count int) {
 		return
 	}
 	c.clamp = c.bounds != boundsOff
-	parallel(count, func(i int) {
+	if c.direct != nil {
+		c.direct.active = true
+	}
+	parallelTiles(count, func(i int) {
 		p := &c.slots[i]
 		h := s.origins[p.id]
-		d := s.transport.area(h, min(4, c.rays), uint32(p.id+1)*2654435769+uint32(c.frame))
+		seed := uint32(p.id+1)*2654435769 + uint32(c.frame)
+		var d vec
+		if c.direct != nil {
+			var work directWork
+			d = c.direct.area(s.transport, h, min(4, c.rays), seed, i, &work)
+			c.spatial.tiles[i].work = work
+		} else {
+			d = s.transport.area(h, min(4, c.rays), seed)
+		}
 		if c.clamp {
 			d = s.transport.boundDirect(h, d)
 		}

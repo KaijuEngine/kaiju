@@ -36,21 +36,29 @@ func (l emitter) sample(u, v scalar) vec {
 // already includes the receiver's Lambertian reflectance / pi.
 func (w *world) direct(h hit, u, v scalar) vec {
 	f := &w.faces[h.face]
-	l := w.light
-	q := l.sample(u, v)
 	p := f.offset(h.pos)
-	d := q.Subtract(p)
+	value, _ := w.directSegment(f, p, w.light.sample(u, v).Subtract(p))
+	return value
+}
+
+// Return the blocking rectangle as a hint. The reference tracer never
+// consults a hint and still traces every eligible segment independently.
+func (w *world) directSegment(f *face, p, d vec) (vec, int) {
+	l := w.light
 	a := d[f.axis] * f.sign
 	b := -d.Dot(l.normal)
-	if a <= .001 || b <= 0 || w.trace(p, d, .99999).face >= 0 {
-		return vec{}
+	if a <= .001 || b <= 0 {
+		return vec{}, -1
+	}
+	if id := w.trace(p, d, .99999).face; id >= 0 {
+		return vec{}, id
 	}
 	r2 := d.Dot(d)
 	gain := a * b * l.width * l.height / (math.Pi * r2 * r2)
 	if l.spot {
 		gain *= min(1, max(0, (b/matrix.Sqrt(r2)-.96)*40))
 	}
-	return l.power.Multiply(f.rho).Scale(gain)
+	return l.power.Multiply(f.rho).Scale(gain), -1
 }
 
 func (w *world) emitted(h hit) vec {

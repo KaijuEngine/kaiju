@@ -19,6 +19,7 @@ type spatialCache struct {
 type spatialTile struct {
 	first  uint32 // sequence start of the most recent batch
 	period uint8
+	work   directWork
 }
 
 func (c *surfaceCache) sampledTiles() int {

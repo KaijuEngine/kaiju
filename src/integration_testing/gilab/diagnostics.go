@@ -23,6 +23,7 @@ type tileStats struct {
 func (t tileStats) deviation() scalar { return matrix.Sqrt(max(0, t.variance)) }
 
 type diagnostics struct {
+	geometrySkips, blockerSkips        int
 	directSamples                      int
 	samples                            []rayRecord
 	tiles                              []tileStats
@@ -106,6 +107,15 @@ func (d *diagnostics) observe(c *surfaceCache) {
 	if !predicting && c.adaptive != nil && c.adaptive.moving {
 		d.directSamples *= 2 // paired evaluation at the previous pose
 	}
+	d.geometrySkips, d.blockerSkips = 0, 0
+	if c.direct != nil {
+		for i := range c.gathered {
+			work := c.spatial.tiles[i].work
+			d.geometrySkips += int(work.geometry)
+			d.blockerSkips += int(work.blocked)
+		}
+		d.directSamples -= d.geometrySkips + d.blockerSkips
+	}
 	d.meanDeviation /= scalar(max(1, c.sampledTiles()))
 }
 
@@ -125,6 +135,9 @@ func cacheBytes(s *solution, c *surfaceCache) int {
 	}
 	if c.predictive != nil {
 		extra += storage(c.predictive.tiles)
+	}
+	if c.direct != nil {
+		extra += storage(c.direct.samples) + storage(c.direct.blockers)
 	}
 	return extra + b.simdBytes() + storage(c.hits) + storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
 		storage(s.covered) + storage(s.values) + storage(s.origins) + storage(s.faces) +

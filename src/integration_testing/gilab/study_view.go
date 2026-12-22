@@ -16,6 +16,7 @@ const (
 	budgetMap
 	rateMap
 	reuseMap
+	directMap
 )
 
 func (l *Lab) Measuring() bool { return l.study != nil }
@@ -36,6 +37,7 @@ func (l *Lab) openStudy() {
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
+		direct: l.cache.direct != nil,
 	})
 }
 
@@ -47,13 +49,14 @@ func (c canvas) drawStudy() {
 		if o.kind == m.kind {
 			l.study.mode = m.mode
 		}
-		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial || m.predictive != o.predictive || m.selective != o.selective) {
+		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial || m.predictive != o.predictive || m.selective != o.selective || m.direct != o.direct) {
 			l.study.previous = m.series
 			l.study.previousRays = m.rays
 			l.study.previousAdaptive = m.adaptive
 			l.study.previousSpatial = m.spatial
 			l.study.previousPredictive = m.predictive
 			l.study.previousSelective = m.selective
+			l.study.previousDirect = m.direct
 		}
 	}
 	c.button(24, 16, 123, "<  Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
@@ -131,24 +134,30 @@ func (c canvas) drawStudy() {
 	c.button(522, 67, 76, "Budget", "Sample count relative to the ceiling, including reused intersections. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
 	c.button(604, 67, 107, "3  Adaptive", "Toggle adaptive budgets. Turning this off also disables spatial sampling and prediction. The last curve stays blue.", m.adaptive, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive, o.selective = !o.adaptive, false, false, false
+		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = !o.adaptive, false, false, false, false
 		start(o)
 	})
 	c.button(717, 67, 90, "5  Spatial", "Share off-screen lighting and stagger surface updates. Choose Rate to inspect the schedule. Turn off to disable prediction and compare with Experiment 3.", m.spatial, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive, o.selective = true, !o.spatial, false, false
+		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, !o.spatial, false, false, false
 		start(o)
 	})
 	c.button(813, 67, 107, "6  Predictive", "Reuse known intersections and evaluate their lighting again. Choose Reuse to inspect fresh work. Turn off to compare with Experiment 5.", m.predictive, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive, o.selective = true, true, !o.predictive, false
+		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, !o.predictive, false, false
 		start(o)
 	})
 	c.button(926, 67, 107, "7  Selective", "Let tiles reject cached paths and trace every direction again. Choose Replay and Reuse to spot these tiles in coral. Turn off to compare with Experiment 6.", m.selective, func() {
 		o := m.studyConfig
-		o.adaptive, o.spatial, o.predictive, o.selective = true, true, true, !o.selective
+		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, true, !o.selective, false
 		start(o)
 	})
+	c.button(1039, 67, 100, "8  Direct", "Skip lamp samples that cannot light a surface. Choose Replay and Lamp map to see the work per tile. Turn off to compare with Experiment 7.", m.direct, func() {
+		o := m.studyConfig
+		o.adaptive, o.spatial, o.predictive, o.selective, o.direct = true, true, true, true, !o.direct
+		start(o)
+	})
+	c.button(1145, 67, 111, "Lamp map", "Colors show the shared direct-light samples evaluated at each tile. The plot counts all lamp evaluations, including exact ray hits.", m.mode == directMap, func() { m.mode = directMap })
 	c.studyImage(m)
 	c.studyInspector(m, r)
 	c.studyPlot(m, r)
@@ -158,7 +167,8 @@ func (c canvas) studyImage(m *study) {
 	s, a := m.s, m.c
 	d := a.diagnostics
 	// Per-frame scales are displayed alongside the legend.
-	if m.mode == litMap {
+	showLighting := m.mode == litMap || m.mode == directMap && !a.sharingLamp()
+	if showLighting {
 		a.prepare(s, bounces, false, m.kind != response)
 	}
 	// Sum once per receiver rather than once per pixel. Two tiles can
@@ -177,12 +187,21 @@ func (c canvas) studyImage(m *study) {
 				continue
 			}
 			var col color.RGBA
-			if m.mode == litMap {
+			if showLighting {
 				light := a.estimate(s, h)
 				if m.kind != response {
 					light = light.Add(s.emitted(h))
 				}
 				col = cacheTone(light, 4)
+				if m.mode == directMap {
+					v := (int(col.R) + int(col.G) + int(col.B)) / 6
+					col = color.RGBA{byte(v), byte(v), byte(v), 255}
+				}
+			} else if m.mode == directMap {
+				col = panel
+				if n := a.lampSamples(s.patch(h)); n >= 0 {
+					col = lampColors[n]
+				}
 			} else {
 				id := s.patch(h)
 				t := d.tiles[id]
@@ -252,7 +271,22 @@ func (c canvas) studyImage(m *study) {
 		if m.selective {
 			hint = "Choose Replay, then Reuse. At update 49, coral marks tiles that rejected cached paths and traced every ray again."
 		}
+		if m.direct {
+			hint = "Choose Replay, then Lamp map. At update 49, the lamp moves and each tile can skip unnecessary samples."
+		}
 		c.label(24, 584, 14, muted, hint)
+	} else if m.mode == directMap {
+		if a.sharingLamp() {
+			c.label(24, 584, 14, text, "Lamp samples per tile")
+			for i, ink := range lampColors {
+				x := 195 + i*55
+				c.rect(x, 572, 14, 14, ink)
+				c.label(x+21, 584, 14, text, fmt.Sprint(i))
+			}
+			c.label(480, 584, 14, muted, "0 means all skipped. The plot includes exact hits too.")
+		} else {
+			c.label(24, 584, 14, muted, "Gray means no shared lamp pass. Choose 8 Direct and Replay, then step to update 49 to see the samples.")
+		}
 	} else if m.mode == reuseMap {
 		c.label(24, 584, 14, amber, "Fresh paths")
 		c.label(118, 584, 14, sky, "Mixed")
@@ -286,6 +320,29 @@ func (c canvas) studyImage(m *study) {
 		}
 		c.label(136, 584, 14, muted, key)
 	}
+}
+
+var lampColors = [...]color.RGBA{raised, sky, mint, amber, coral}
+
+func (a *surfaceCache) sharingLamp() bool {
+	if a.direct != nil {
+		return a.direct.active
+	}
+	return a.predictive != nil && a.gathered > 0 && a.frame <= a.predictive.until
+}
+
+// A zero means every sample was skipped. Missing receivers and
+// inactive passes have no sample count.
+func (a *surfaceCache) lampSamples(id int) int {
+	if id >= 0 && a.sharingLamp() {
+		if k := a.lookup[id]; k > 0 && k <= a.gathered {
+			if a.direct != nil {
+				return int(a.direct.samples[k-1])
+			}
+			return min(4, a.rays)
+		}
+	}
+	return -1
 }
 
 // Cached directions occupy the prefix of the batch. Use their actual
@@ -338,9 +395,9 @@ func (m *study) tileRays() int {
 
 func (c canvas) studyInspector(m *study, r measurement) {
 	const x = 960
-	c.label(1114, 87, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
 	c.rect(942, 112, 314, 592, panel)
 	c.label(x, 137, 17, text, "Cache activity")
+	c.label(1114, 137, 14, mint, fmt.Sprintf("Update %d / %d", r.frame, m.length()))
 	stat := func(y int, title, val, tip string) {
 		c.label(x, y, 14, muted, title)
 		c.label(1114, y, 14, text, val)
@@ -366,7 +423,9 @@ func (c canvas) studyInspector(m *study, r measurement) {
 		stat(378, "Variation", fmt.Sprintf("%.6f", t.deviation()), "Weighted standard deviation of fresh indirect luminance. The averaging weight reaches 1/32 after 32 updates.")
 		stat(404, "Received / sent", fmt.Sprintf("%.4f / %.4f", t.received, t.sent), "Fresh indirect luminance received and the sum of contributions to sampled receivers.")
 		n := m.tileRays()
-		if m.mode == reuseMap && m.selective && n > 0 && m.c.predictive.tiles[m.c.lookup[m.picked]-1].fallback {
+		if m.mode == directMap {
+			c.label(x, 435, 14, text, "Shared lamp samples on this tile")
+		} else if m.mode == reuseMap && m.selective && n > 0 && m.c.predictive.tiles[m.c.lookup[m.picked]-1].fallback {
 			c.label(x, 435, 14, coral, "Reuse rejected · all directions fresh")
 		} else if m.mode == reuseMap {
 			c.label(x, 435, 14, text, "Sample directions this update")
@@ -374,7 +433,23 @@ func (c canvas) studyInspector(m *study, r measurement) {
 			c.label(x, 435, 14, text, fmt.Sprintf("Light per sample    /    %d samples", n))
 		}
 		c.rect(x, 447, 274, 56, bg)
-		if m.mode == reuseMap && n > 0 {
+		if m.mode == directMap {
+			samples := m.c.lampSamples(m.picked)
+			if samples < 0 {
+				c.label(x+12, 480, 14, muted, "No shared samples here")
+			} else {
+				limit := min(4, m.rays)
+				for i := range limit {
+					ink := raised
+					if i < samples {
+						ink = lampColors[samples]
+					}
+					c.rect(x+274*i/limit+2, 458, 274/limit-4, 34, ink)
+				}
+				c.label(x, 524, 14, text, fmt.Sprintf("%d evaluated    /    %d skipped", samples, limit-samples))
+			}
+			c.tip(image.Rect(x, 447, x+274, 532), "Lamp samples", "Each colored block is one direct-light evaluation shared with other tiles. Skipped samples do not contribute light.")
+		} else if m.mode == reuseMap && n > 0 {
 			cached := 0
 			if m.c.predictive != nil {
 				cached = m.c.predictive.tiles[m.c.lookup[m.picked]-1].reused
@@ -441,7 +516,11 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	title := "Indirect error"
 	value := func(v measurement) scalar { return v.mae }
 	format := "%.5f"
-	if m.mode == reuseMap {
+	if m.mode == directMap {
+		title = "Lamp samples"
+		value = func(v measurement) scalar { return scalar(v.directSamples) }
+		format = "%.0f"
+	} else if m.mode == reuseMap {
 		title = "Fresh rays"
 		value = func(v measurement) scalar { return scalar(v.traced) }
 		format = "%.0f"
@@ -459,7 +538,10 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.label(24, 616, 17, text, title)
 	c.label(24, 644, 23, mint, fmt.Sprintf(format, value(r)))
 	if len(m.previous) > 0 {
-		policy := func(adaptive, spatial, predictive, selective bool, n int) string {
+		policy := func(adaptive, spatial, predictive, selective, direct bool, n int) string {
+			if direct {
+				return fmt.Sprintf("Direct max %d", n)
+			}
 			if selective {
 				return fmt.Sprintf("Selective max %d", n)
 			}
@@ -474,8 +556,11 @@ func (c canvas) studyPlot(m *study, r measurement) {
 			}
 			return fmt.Sprintf("Fixed × %d", n)
 		}
-		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.selective, m.rays))
-		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousSelective, m.previousRays))
+		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.predictive, m.selective, m.direct, m.rays))
+		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousPredictive, m.previousSelective, m.previousDirect, m.previousRays))
+	} else if m.mode == directMap {
+		c.label(24, 673, 14, muted, "Per update")
+		c.label(24, 696, 14, muted, "All lamp evaluations")
 	} else if m.mode == reuseMap {
 		c.label(24, 673, 14, muted, "Per update")
 		c.label(24, 696, 14, muted, "Hemisphere rays")
