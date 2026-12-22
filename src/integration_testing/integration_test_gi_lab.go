@@ -207,7 +207,9 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"uncertainty", 302, 82}, {"usefulness", 434, 82}, {"donors", 400, 30},
 				{"settle", 0, 0}, {"response", 668, 80}, {"settle", 0, 0}, {"adaptive-response", 520, 30},
 				{"settle", 0, 0}, {"replay", 634, 30}, {"settle", 0, 0}, {"scaling", 555, 80},
-				{"budget", 70, 30}, {"back", 680, 680}, {"adaptive-live", 0, 0},
+				{"budget", 220, 30}, {"settle", 0, 0}, {"adaptive-convergence", 782, 80},
+				{"settle", 0, 0}, {"spatial-convergence", 489, 80}, {"spatial-rate", 70, 30},
+				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)

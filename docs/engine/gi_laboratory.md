@@ -11,6 +11,8 @@ stages or material assets. Running the lab leaves game lighting unchanged.
 
 On Windows, double-click `tools\gi-lab.cmd` to build and launch Experiment 2.
 Click **3 Adaptive** to try the new sampling and history controls.
+Choose **5 Spatial** to share hidden lighting and vary the refresh rate
+across each surface. It includes adaptive sampling.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -105,6 +107,7 @@ The last three use four rays per tile in the automated suite.
 ```powershell
 go run ./integration_testing/gilab/cmd/gimeasure -suite all | Set-Content -Encoding ascii gi-study.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -adaptive | Set-Content -Encoding ascii gi-adaptive.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -spatial | Set-Content -Encoding ascii gi-spatial.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -207,6 +210,141 @@ Fewer rays also mean fewer requests for off-screen tiles, so the lower
 skip count alone cannot demonstrate better coverage. Thin wall and Hidden
 emitter both had about 5% more final error at four rays. These are useful
 cases for testing the next change to sampling.
+
+## Experiment 5 · Spatial resolution and staggered updates
+
+The [Experiment 4 research note](gi_experiment_4.md) records why we
+retired directional guiding. Experiment 5 changes where and when we
+spend rays. Imagine a painted wall with sunlight leaking through a
+doorway. The smooth stretch of wall can take turns refreshing while the
+edge of the doorway needs frequent updates.
+
+1. Open **2.5 Measure**, select **3 Adaptive** and wait for convergence.
+   Click **5 Spatial**. The previous run stays blue. Green shows the
+   new run. Click **5 Spatial** again to switch back to Experiment 3.
+2. Click **Rate**. Gold updates every time, mint every second update and
+   blue every fourth. A dimmer tile kept its previous result. Pause and
+   step through four updates to watch the positions rotate. **Budget**
+   shows how many rays each tile actually traced. **Ray share** is empty
+   for a reused tile. It has no new sample.
+3. Try **Scaling** with 256 columns, then compare **Replay** just after
+   the cut to the left camera. Sharing hidden lighting saves space but
+   newly exposed areas may need several updates to fill in.
+
+### What changes in the solver
+
+- During discovery, each fully hidden, uncovered group of up to 2 × 2
+  patches on one face shares a donor for higher bounces. The first bounce
+  still evaluates the lamp at the exact hit. A visible group uses fine
+  addresses again. The finest tile remains 20 cm in the suite. The
+  prototype coarsens hidden tiles and varies visible sampling density
+  over time. It cannot resolve geometry finer than the original grid.
+- The first eight batches run at full density. Indirect contrast,
+  uncertainty and missing neighbors determine the next refresh rate.
+  Each patch advances its own low-discrepancy sequence only when traced.
+  Skipping a turn preserves its sample weight, age and resolved lighting.
+  The live selection and raw view request full refreshes. Measurement
+  selection never changes the schedule.
+- As light travels through the cache, early estimates of longer paths
+  are often incomplete. For the first twice as many batches as the
+  bounce depth, each update halves the prior weight for depths 2–5.
+  Lamp movement restores dense refreshes for five updates. A power
+  change clears history. Geometry changes still rebuild the whole cache.
+- Four-wide SIMD tests eliminate unlikely rectangle hits before exact
+  intersection. Ordinary AMD64 float32 builds use SSE2 for Experiment 5.
+  ARM64 NEON is opt-in via `-tags gilab_neon` pending hardware testing.
+  Other builds, including `purego` and `F64`, retain scalar traversal.
+  Pass `-traversal scalar` or `-traversal packed` to gimeasure to isolate
+  this effect on any solver. An unavailable explicit packed request fails.
+- The CSV adds `spatial`, `reused_tiles`, `merged_addresses` and
+  `packed_traversal`. Merged addresses count potential shared addresses,
+  including ones that were never requested. Sampled plus reused tiles
+  exclude brand-new allocations waiting for the next update. All modes
+  now size request scratch space to the chosen ray ceiling, saving 112
+  bytes per slot at four rays compared with the old 32-entry array.
+
+### Results and controls
+
+One Windows Ryzen 9 5950X run covered 5,400 updates in each of five
+configurations. All reported lighting, history and ray measurements
+matched between scalar and SIMD runs of each solver. The two controls
+also matched the earlier fixed and adaptive recordings except for
+timing and the reduced scratch allocation. These times cover CPU cache
+updates, excluding camera discovery, drawing, upload and presentation.
+They do not measure a mobile renderer or compare against another engine.
+
+| Four-ray policy | Mean convergence ms | Replay ms | Scaling ms |
+| --- | ---: | ---: | ---: |
+| Fixed | 1.954 | 2.248 | 5.392 |
+| Adaptive scalar | 1.233 | 1.724 | 3.186 |
+| Adaptive SIMD | 1.067 | 1.176 | 2.015 |
+| Spatial scalar | 0.726 | 1.077 | 1.396 |
+| Spatial SIMD | 0.652 | 0.853 | 0.961 |
+
+The next table sums rays across 672 updates per row. Error is the
+mean across seven scenes at update 96 on the standard 256-path probes.
+
+| Ceiling | Adaptive rays | Spatial rays | Adaptive error | Spatial error |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2,587,563 | 1,113,054 | 0.005045 | 0.004859 |
+| 2 | 4,189,793 | 1,803,213 | 0.004766 | 0.004629 |
+| 4 | 6,228,029 | 2,964,862 | 0.004684 | 0.004569 |
+| 8 | 8,215,674 | 4,449,875 | 0.004656 | 0.004546 |
+| 16 | 10,932,620 | 6,632,011 | 0.004626 | 0.004508 |
+| 32 | 15,419,583 | 10,327,250 | 0.004627 | 0.004470 |
+
+| Four-ray stress metric | Adaptive | Spatial SIMD |
+| --- | ---: | ---: |
+| Lamp off, updates to 50%, 90%, 99% | 1, 1, 1 | 1, 1, 1 |
+| Lamp on, updates to 50%, 90%, 99% | 2, 6, 46 | 1, 4, 7 |
+| Replay mean error | 0.009547 | 0.008329 |
+| First update after camera cut | 0.005175 | 0.005965 |
+| Scaling mean error | 0.004604 | 0.004411 |
+| Scaling peak residency | 8,192 | 6,467 |
+| Scaling skipped requests | 8,133 | 0 |
+| Scaling peak allocated solver bytes | 3,930,848 | 4,091,392 |
+
+The first update after the camera cut was 15% worse despite better
+average replay quality. The standard Sun shaft final error also rose
+slightly. Lower residency leaves more room for requests, but the pool
+is preallocated. Mapping and schedule arrays plus SIMD bounds increased
+peak solver storage 4.1% over the updated adaptive control.
+
+### Stronger reference
+
+From `src`, run this separate quality check in PowerShell.
+
+```powershell
+$env:KAIJU_GI_HOLDOUT = '1'
+try {
+    go test -count=1 -v -run '^TestSpatialHoldout$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_HOLDOUT
+}
+```
+
+Three jittered grids supplied 8,192 visible points across the scenes,
+each with 4,096 reference paths. One grid exposed a bug where narrow
+silhouettes between discovery samples had no lighting. The final test
+retains that grid alongside two fresh grids. Missing fine samples now
+read their group donor when available. Separate 512-path estimates at
+nearby points classify the highest and lowest contrast quartiles within
+each scene. Each scene contributes equally to the following averages.
+
+| Four-ray metric | Adaptive | Spatial |
+| --- | ---: | ---: |
+| Mean absolute RGB error at 32 | 0.002828 | 0.002153 |
+| Mean absolute RGB error at 96 | 0.002164 | 0.001778 |
+| High contrast at 96 | 0.003353 | 0.002911 |
+| Low contrast at 96 | 0.001252 | 0.001008 |
+| Signed brightness bias at 96 | −0.000922 | −0.000269 |
+| Mean absolute RGB change over final 16 transitions | 0.000181 | 0.000094 |
+
+This last measure detects flicker under static lighting. A sparse
+schedule can reduce it simply by holding old values, so read it with
+the switch and replay tests. The next challenge is preserving detail
+on sudden disocclusion and measuring sustained whole-frame performance
+on an actual phone with matched scenes, lights and rendering budgets.
 
 ## Experiment 2 · Surface cache
 

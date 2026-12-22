@@ -19,6 +19,20 @@ func Measure(out io.Writer, suite string) error {
 
 // MeasureCache applies the same stimuli, seeds and reference to either policy.
 func MeasureCache(out io.Writer, suite string, adaptive bool) error {
+	return MeasureTraversal(out, suite, adaptive, false, "auto")
+}
+
+// MeasureTraversal can hold intersection code constant across solver modes.
+func MeasureTraversal(out io.Writer, suite string, adaptive, spatial bool, traversal string) error {
+	switch traversal {
+	case "auto", "scalar":
+	case "packed":
+		if !packedSlabs {
+			return fmt.Errorf("packed traversal unavailable for this build")
+		}
+	default:
+		return fmt.Errorf("unknown traversal %q", traversal)
+	}
 	var configs []studyConfig
 	if suite == "all" || suite == "convergence" {
 		for scene := range scenes {
@@ -51,12 +65,15 @@ func MeasureCache(out io.Writer, suite string, adaptive bool) error {
 		"graph_mae", "graph_build_ms", "graph_relight_ms",
 		"faint_positive_rays", "mean_tile_stddev", "peak_donor_share",
 		"adaptive", "sampled_tiles", "rejected_histories",
+		"spatial", "reused_tiles", "merged_addresses", "packed_traversal",
 	}); err != nil {
 		return err
 	}
 	n := strconv.Itoa
 	for _, o := range configs {
-		o.adaptive = adaptive
+		o.adaptive = adaptive || spatial
+		o.spatial = spatial
+		o.traversal = traversal
 		m := newStudy(o)
 		var graph *Lab
 		var graphError scalar
@@ -69,7 +86,8 @@ func MeasureCache(out io.Writer, suite string, adaptive bool) error {
 				n(r.traced), n(r.lookups), n(r.misses), n(r.escapes), n(r.positive),
 				n(r.bytes), n(r.scratch), milliseconds(r.elapsed), milliseconds(r.build), milliseconds(r.discovery),
 				"", "", "", n(r.faint), decimal(r.deviation), decimal(r.donorShare),
-				strconv.FormatBool(adaptive), n(r.gathered), n(r.rejected),
+				strconv.FormatBool(o.adaptive), n(r.gathered), n(r.rejected),
+				strconv.FormatBool(spatial), n(r.reused), n(r.merged), strconv.FormatBool(m.s.transport.accel.packets != nil),
 			}
 			if o.kind == response && r.phase > 0 && m.target > 0 {
 				row[9] = decimal(r.progress)

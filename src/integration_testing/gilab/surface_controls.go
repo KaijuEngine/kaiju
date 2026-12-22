@@ -115,7 +115,7 @@ func (c canvas) cacheInspector() {
 	}
 	c.label(960, 616, 14, muted, state)
 	c.label(960, 644, 14, text, fmt.Sprintf("%d new     /     %d retired     /     %d skipped", a.added, a.evicted, a.dropped))
-	c.tip(image.Rect(952, 572, 1240, 656), "Tile history", "Age counts updates since allocation. New and retired count tiles this frame. Skipped counts requests over the cache budget.")
+	c.tip(image.Rect(952, 572, 1240, 656), "Tile history", "Age counts traced batches. New and retired count tiles this frame. Skipped counts requests over the cache budget.")
 	state = fmt.Sprintf("Filtered    /    History limit %d updates", a.historyLimit())
 	if a.adaptive != nil {
 		n := 0
@@ -141,20 +141,33 @@ func (c canvas) cacheStatus() {
 		if a.rays > maxGather {
 			a.rays = 1
 		}
+		a.hits = make([]int32, cap(a.slots)*a.rays)
 		l.resetHistory()
 	})
 	c.button(773, 663, 147, "2.5  Measure", "Run a controlled test with error plots, per-ray energy, light response and cache pressure.", false, l.openStudy)
-	c.button(624, 663, 140, "3  Adaptive", "Toggle Experiment 3. Stable tiles trace fewer rays. Lamp changes reduce or discard stale history. Switching starts cold.", a.adaptive != nil, func() {
+	c.button(501, 663, 114, "5  Spatial", "Share hidden donors and refresh smooth surfaces in rotating groups. Includes adaptive ray counts. Open Measure and choose Rate to see the schedule.", a.spatial != nil, func() {
+		if a.spatial == nil {
+			a.enableSpatial(l.solution)
+		} else {
+			l.disableSpatial()
+		}
+		l.resetHistory()
+	})
+	c.button(624, 663, 140, "3  Adaptive", "Stable tiles trace fewer rays. Turning this off also disables spatial sampling. Switching starts cold.", a.adaptive != nil, func() {
 		if a.adaptive == nil {
 			a.enableAdaptive()
 		} else {
+			l.disableSpatial()
 			a.adaptive = nil
 		}
 		l.resetHistory()
 	})
-	c.tip(image.Rect(24, 654, 620, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
-	c.label(24, 677, 14, text, fmt.Sprintf("CPU   /   %d of %d tiles   /   %d rays   /   Cache %.2f ms   /   View %.1f ms", len(a.slots), l.count, a.traced, float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
-	note := "Switch between Graph and Cache to compare solvers. Camera motion keeps surface history."
+	c.tip(image.Rect(24, 654, 496, 685), "CPU update", "Cache time includes allocation, tracing, history and the patch filter. View time is the last full camera and direct shadow pass. Neither includes drawing the window or tracing the reference.")
+	c.label(24, 677, 13, text, fmt.Sprintf("%d/%d tiles   /   %d rays   /   Cache %.2f ms   /   View %.1f ms", len(a.slots), l.count, a.traced, float64(a.elapsed.Microseconds())/1000, float64(l.viewTime.Microseconds())/1000))
+	note := "Camera motion keeps surface history. Use Measure to compare solvers."
+	if a.spatial != nil {
+		note = fmt.Sprintf("Spatial    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", a.sampledTiles(), a.spatial.reused, a.spatial.merged)
+	}
 	if l.preview {
 		note = "Flight preview    /    Release to restore full resolution and per-pixel shadows."
 	} else if l.view >= referenceView {
@@ -163,5 +176,12 @@ func (c canvas) cacheStatus() {
 			note = fmt.Sprintf("Reference %d / 256 paths per pixel. Mean absolute RGB error %.5f in linear light.", l.ref.samples, l.meanError)
 		}
 	}
-	c.label(24, 701, 14, muted, note)
+	c.label(24, 710, 14, muted, note)
+}
+
+func (l *Lab) disableSpatial() {
+	if l.cache.spatial != nil {
+		l.cache.spatial = nil
+		l.transport.accel = buildBVH(l.world)
+	}
 }

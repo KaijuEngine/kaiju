@@ -87,7 +87,7 @@ func relativeChange(now, old vec) scalar {
 	return matrix.Abs(x-y) / (.002 + max(x, y))
 }
 
-func (a *adaptiveCache) accumulate(p *surfacePatch, i int) {
+func (a *adaptiveCache) accumulate(p *surfacePatch, i int, spatial bool) {
 	t := &a.tiles[i]
 	n := scalar(t.rays)
 	if t.change >= .5 {
@@ -106,6 +106,11 @@ func (a *adaptiveCache) accumulate(p *surfacePatch, i int) {
 	}
 	for depth, v := range p.fresh {
 		mass := t.weight[depth]
+		if spatial && depth > 1 && p.age <= 2*depth {
+			// Early donors are still missing long paths. Fade out
+			// incomplete samples as those paths become available.
+			mass *= .5
+		}
 		if a.moving {
 			mass = min(mass, n*max(1, 6-10*t.change))
 		}

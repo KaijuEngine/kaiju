@@ -76,6 +76,10 @@ func (d *diagnostics) observe(c *surfaceCache) {
 	// changing lamp raises this signal too. It isn't a confidence interval.
 	for i := range c.gathered {
 		p := &c.slots[i]
+		if c.batchSize(i) == 0 {
+			d.maxDeviation = max(d.maxDeviation, d.tiles[p.id].deviation())
+			continue
+		}
 		t := &d.tiles[p.id]
 		alpha := 1 / scalar(min(32, p.age))
 		delta := t.received - t.mean
@@ -89,7 +93,7 @@ func (d *diagnostics) observe(c *surfaceCache) {
 			}
 		}
 	}
-	d.meanDeviation /= scalar(max(1, c.gathered))
+	d.meanDeviation /= scalar(max(1, c.sampledTiles()))
 }
 
 func storage[T any](s []T) int { return cap(s) * int(reflect.TypeFor[T]().Size()) }
@@ -103,7 +107,10 @@ func cacheBytes(s *solution, c *surfaceCache) int {
 	if c.adaptive != nil {
 		extra = storage(c.adaptive.tiles)
 	}
-	return extra + storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
+	if c.spatial != nil {
+		extra += storage(c.spatial.donor) + storage(c.spatial.tiles)
+	}
+	return extra + b.simdBytes() + storage(c.hits) + storage(c.slots) + storage(c.seen) + storage(c.visible) + storage(c.lookup) +
 		storage(s.covered) + storage(s.values) + storage(s.origins) + storage(s.faces) +
 		storage(s.solids) + storage(b.nodes) + storage(b.ids)
 }

@@ -14,6 +14,7 @@ const (
 	rayMap
 	donorMap
 	budgetMap
+	rateMap
 )
 
 func (l *Lab) Measuring() bool { return l.study != nil }
@@ -23,7 +24,7 @@ func (l *Lab) StudyComplete() bool {
 }
 
 func (l *Lab) openStudy() {
-	l.study = newStudy(studyConfig{scene: l.opts.scene, rays: l.cache.rays, columns: 12, adaptive: l.cache.adaptive != nil})
+	l.study = newStudy(studyConfig{scene: l.opts.scene, rays: l.cache.rays, columns: 12, adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil})
 }
 
 func (c canvas) drawStudy() {
@@ -34,10 +35,11 @@ func (c canvas) drawStudy() {
 		if o.kind == m.kind {
 			l.study.mode = m.mode
 		}
-		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive) {
+		if m.kind == o.kind && m.scene == o.scene && m.columns == o.columns && (m.rays != o.rays || m.adaptive != o.adaptive || m.spatial != o.spatial) {
 			l.study.previous = m.series
 			l.study.previousRays = m.rays
 			l.study.previousAdaptive = m.adaptive
+			l.study.previousSpatial = m.spatial
 		}
 	}
 	c.button(24, 16, 123, "<  Back to lab", "Return to your previous solver and selection.", false, func() { l.study = nil })
@@ -64,6 +66,9 @@ func (c canvas) drawStudy() {
 			o.scene = (o.scene + 1) % len(scenes)
 			start(o)
 		})
+	}
+	if m.kind == response || m.kind == replay {
+		c.label(697, 36, 14, mint, m.event(r.phase))
 	}
 	rayLabel := fmt.Sprintf("%d rays", m.rays)
 	if m.adaptive {
@@ -103,11 +108,20 @@ func (c canvas) drawStudy() {
 	c.button(1150, 16, 106, "Restart", "Repeat this measurement with identical starting conditions.", false, func() { start(m.studyConfig) })
 	for i, name := range []string{"Lighting", "Uncertainty", "Ray share", "Donors"} {
 		help := []string{"Filtered illumination with patch shadows. The graph measures indirect light only.", "Standard deviation of fresh indirect brightness over recent updates. Changing lighting also raises it.", "Fraction of each tile's incoming bounce light supplied by its strongest ray. The bars below show individual contributions.", "Sum of fresh indirect brightness sent to other patches in this batch. This is sampled influence, not physical power."}[i]
-		c.button(24+122*i, 67, 116, name, help, m.mode == i, func() { m.mode = i })
+		c.button(24+109*i, 67, 103, name, help, m.mode == i, func() { m.mode = i })
 	}
-	c.button(512, 67, 95, "Budget", "Ray count relative to the ceiling. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
-	c.button(613, 67, 112, "3  Adaptive", "Run this case with the other policy. The previous curve stays blue. In adaptive mode the ray setting is a ceiling.", m.adaptive, func() { o := m.studyConfig; o.adaptive = !o.adaptive; start(o) })
-	c.label(737, 87, 13, mint, m.event(r.phase))
+	c.button(460, 67, 60, "Rate", "Refresh schedule on each surface. Dim tiles reused their last estimate. Pause and step to watch the pattern rotate.", m.mode == rateMap, func() { m.mode = rateMap })
+	c.button(526, 67, 81, "Budget", "Ray count relative to the ceiling. Coral means local history was rejected this update.", m.mode == budgetMap, func() { m.mode = budgetMap })
+	c.button(613, 67, 112, "3  Adaptive", "Toggle adaptive budgets. Turning this off also disables spatial sampling. The last curve stays blue.", m.adaptive, func() {
+		o := m.studyConfig
+		o.adaptive, o.spatial = !o.adaptive, false
+		start(o)
+	})
+	c.button(731, 67, 106, "5  Spatial", "Share off-screen lighting and stagger surface updates. Choose Rate to inspect the schedule. Turn off to compare with Experiment 3.", m.spatial, func() {
+		o := m.studyConfig
+		o.adaptive, o.spatial = true, !o.spatial
+		start(o)
+	})
 	c.label(852, 87, 13, text, fmt.Sprintf("%d / %d", r.frame, m.length()))
 	c.studyImage(m)
 	c.studyInspector(m, r)
@@ -151,6 +165,20 @@ func (c canvas) studyImage(m *study) {
 					}
 				}
 				col = heat(v)
+				if m.mode == rateMap {
+					col = amber
+					if k := a.lookup[id]; a.spatial != nil && k > 0 {
+						switch a.spatial.tiles[k-1].period {
+						case 2:
+							col = mint
+						case 4:
+							col = sky
+						}
+						if a.batchSize(k-1) == 0 {
+							col.R, col.G, col.B = col.R/3, col.G/3, col.B/3
+						}
+					}
+				}
 				if m.mode != donorMap && a.age(id) == 0 {
 					col = raised
 				}
@@ -178,6 +206,12 @@ func (c canvas) studyImage(m *study) {
 			hint = "Watch skipped requests as the cache fills. Use the column count above to change the scene density."
 		}
 		c.label(24, 584, 14, muted, hint)
+	} else if m.mode == rateMap {
+		r := m.series[len(m.series)-1]
+		c.label(24, 584, 14, amber, "Every update")
+		c.label(132, 584, 14, mint, "Every 2")
+		c.label(205, 584, 14, sky, "Every 4")
+		c.label(282, 584, 14, muted, fmt.Sprintf("Dim = reused    /    %d refreshed    /    %d reused    /    %d hidden addresses merged", r.gathered, r.reused, r.merged))
 	} else {
 		for i := range 100 {
 			c.rect(24+i, 574, 1, 10, heat(scalar(i)/99))
@@ -258,7 +292,11 @@ func (c canvas) studyInspector(m *study, r measurement) {
 			}
 			c.label(x, 524, 14, amber, fmt.Sprintf("Largest share   %.1f%%", 100*t.peakRay/t.received))
 		} else {
-			c.label(x+12, 480, 14, muted, "No light in this batch")
+			status := "No light in this batch"
+			if n == 0 && m.c.age(m.picked) > 0 {
+				status = "Reused prior lighting"
+			}
+			c.label(x+12, 480, 14, muted, status)
 		}
 	}
 	c.rect(x, 540, 275, 1, raised)
@@ -303,14 +341,17 @@ func (c canvas) studyPlot(m *study, r measurement) {
 	c.label(24, 616, 17, text, title)
 	c.label(24, 644, 23, mint, fmt.Sprintf("%.5f", value(r)))
 	if len(m.previous) > 0 {
-		policy := func(adaptive bool, n int) string {
+		policy := func(adaptive, spatial bool, n int) string {
+			if spatial {
+				return fmt.Sprintf("Spatial max %d", n)
+			}
 			if adaptive {
 				return fmt.Sprintf("Adaptive max %d", n)
 			}
 			return fmt.Sprintf("Fixed × %d", n)
 		}
-		c.label(24, 673, 14, mint, policy(m.adaptive, m.rays))
-		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousRays))
+		c.label(24, 673, 14, mint, policy(m.adaptive, m.spatial, m.rays))
+		c.label(24, 696, 14, sky, policy(m.previousAdaptive, m.previousSpatial, m.previousRays))
 	} else {
 		c.label(24, 673, 14, muted, "Per update")
 		c.label(24, 696, 14, muted, "Linear light")

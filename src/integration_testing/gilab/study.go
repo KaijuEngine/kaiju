@@ -25,6 +25,8 @@ const (
 type studyConfig struct {
 	kind, scene, rays, columns int
 	adaptive                   bool
+	spatial                    bool
+	traversal                  string
 }
 type probe struct {
 	h   hit
@@ -32,6 +34,7 @@ type probe struct {
 }
 
 type measurement struct {
+	reused, merged                             int
 	gathered, rejected                         int
 	frame, phase, update                       int
 	mae, brightness, progress                  scalar
@@ -52,6 +55,7 @@ type study struct {
 	previous         []measurement
 	previousRays     int
 	previousAdaptive bool
+	previousSpatial  bool
 	target           scalar
 	crossings        [2][3]int
 	picked, mode     int
@@ -129,8 +133,17 @@ func (m *study) setPose(phase int) (build, discovery time.Duration) {
 	o, cam := m.pose(phase)
 	if m.s == nil || m.s.opts.closed != o.closed {
 		m.s, m.c = newSurface(o, m.rays)
-		if m.adaptive {
-			m.c.enableAdaptive()
+		if m.spatial {
+			m.c.initSpatial(m.s, m.traversal != "scalar")
+		} else {
+			if m.adaptive {
+				m.c.enableAdaptive()
+			}
+			if m.traversal == "packed" {
+				start := time.Now()
+				m.s.transport.accel.enableSIMD()
+				m.s.buildTime += time.Since(start)
+			}
 		}
 		monitor(m.s, m.c)
 		build = m.s.buildTime
@@ -241,7 +254,10 @@ func (m *study) next() bool {
 		r.donorShare = d.maxSent / d.total
 	}
 	r.elapsed = c.elapsed
-	r.gathered = c.gathered
+	r.gathered = c.sampledTiles()
+	if c.spatial != nil {
+		r.reused, r.merged = c.spatial.reused, c.spatial.merged
+	}
 	if c.adaptive != nil {
 		r.rejected = c.adaptive.rejected
 	}

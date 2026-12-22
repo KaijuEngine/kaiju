@@ -71,11 +71,12 @@ type surfacePatch struct {
 	id, last, age  int
 	history, fresh layers
 	display        vec
-	// Scratch for requesting off-screen history after the parallel gather.
-	hits [maxGather]int32
 }
 
 type surfaceCache struct {
+	// Scratch for deferred requests. Reserve only the chosen ray ceiling.
+	hits                                         []int32
+	spatial                                      *spatialCache
 	adaptive                                     *adaptiveCache
 	gathered                                     int
 	diagnostics                                  *diagnostics
@@ -99,6 +100,7 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 	s.transport = &tracing
 	c := &surfaceCache{
 		rays: rays, lookup: make([]int, s.count), seen: make([]bool, s.count),
+		hits:  make([]int32, min(s.count, cacheCapacity)*rays),
 		slots: make([]surfacePatch, 0, min(s.count, cacheCapacity)),
 	}
 	s.buildTime = time.Since(start)
@@ -128,6 +130,9 @@ func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
 			}
 		}
 	}
+	if c.spatial != nil {
+		c.spatial.mapDonors(s, c.seen)
+	}
 }
 
 func (c *surfaceCache) request(id int) {
@@ -143,6 +148,9 @@ func (c *surfaceCache) request(id int) {
 		return
 	}
 	c.slots = append(c.slots, surfacePatch{id: id, last: c.frame})
+	if c.spatial != nil {
+		c.spatial.tiles[len(c.slots)-1] = spatialTile{}
+	}
 	if c.adaptive != nil {
 		c.adaptive.tiles[len(c.slots)-1] = adaptiveTile{}
 	}
@@ -155,12 +163,16 @@ func (c *surfaceCache) request(id int) {
 func (c *surfaceCache) direction(s *solution, id, k, count int) (vec, vec) {
 	h := s.origins[id]
 	f := s.faces[h.face]
+	if c.spatial != nil {
+		t := &c.spatial.tiles[c.lookup[id]-1]
+		return f.offset(h.pos), spatialDirection(f, id, t.first+uint32(k))
+	}
 	seed := uint32(id+1)*2654435769 + uint32(c.frame)*2246822519
 	r := rng(seed | 1)
 	return f.offset(h.pos), hemisphere(f, (scalar(k)+r.next())/scalar(count), r.next()+scalar(k)*.61803399)
 }
 
-func (c *surfaceCache) gather(s *solution, index int) {
+func (c *surfaceCache) gather(s *solution, index, picked int) {
 	p := &c.slots[index]
 	w := s.transport
 	h := s.origins[p.id]
@@ -170,6 +182,10 @@ func (c *surfaceCache) gather(s *solution, index int) {
 		t := &a.tiles[index]
 		if a.previous.power == s.light.power {
 			t.change = 0
+		}
+		if c.spatial != nil && !c.spatial.refresh(c, s, index, picked) {
+			t.rays = 0
+			return
 		}
 		if !a.moving {
 			count = t.budget(p, c.rays, c.seen[p.id])
@@ -190,6 +206,7 @@ func (c *surfaceCache) gather(s *solution, index int) {
 		clear(batch)
 	}
 	r := rng((uint32(p.id+1)*3266489917 + uint32(c.frame)*668265263) | 1)
+	hits := c.hits[index*c.rays : index*c.rays+count]
 	var sum layers
 	for i := range count {
 		u, v := r.next(), r.next()
@@ -200,7 +217,7 @@ func (c *surfaceCache) gather(s *solution, index int) {
 		}
 		start, d := c.direction(s, p.id, i, count)
 		q := w.trace(start, d, 100)
-		p.hits[i] = -1
+		hits[i] = -1
 		if q.face < 0 {
 			continue
 		}
@@ -219,7 +236,10 @@ func (c *surfaceCache) gather(s *solution, index int) {
 		if s.covered[id] {
 			continue
 		}
-		p.hits[i] = int32(id)
+		if c.spatial != nil {
+			id = int(c.spatial.donor[id])
+		}
+		hits[i] = int32(id)
 		if slot := c.lookup[id]; slot != 0 {
 			prev := &c.slots[slot-1].history
 			for n := 2; n <= bounces; n++ {
@@ -256,7 +276,11 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 	c.added, c.evicted, c.dropped = 0, 0, 0
 	for i := 0; i < len(c.slots); {
 		p := &c.slots[i]
-		if c.frame-p.last <= keepFrames {
+		retention := keepFrames
+		if c.spatial != nil && int(c.spatial.donor[p.id]) == p.id && len(c.slots) < cap(c.slots) {
+			retention *= 4
+		}
+		if c.frame-p.last <= retention {
 			i++
 			continue
 		}
@@ -265,6 +289,9 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		last := len(c.slots) - 1
 		if i != last {
 			*p = c.slots[last]
+			if c.spatial != nil {
+				c.spatial.tiles[i] = c.spatial.tiles[last]
+			}
 			if c.adaptive != nil {
 				c.adaptive.tiles[i] = c.adaptive.tiles[last]
 			}
@@ -291,18 +318,33 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 	}
 	// Read the old history throughout the gather. Publishing a patch early
 	// would make both the bounce order and the result depend on worker order.
-	parallel(count, func(i int) { c.gather(s, i) })
+	if c.spatial != nil {
+		c.spatial.reused = 0
+		if c.adaptive.moving {
+			// Propagate the new lamp pose one bounce per update
+			// before resuming the staggered schedule.
+			c.spatial.refreshUntil = c.frame + bounces - 1
+		}
+	}
+	parallel(count, func(i int) { c.gather(s, i, picked) })
 	if a := c.adaptive; a != nil {
 		a.previous = s.light
 		parallel(count, func(i int) {
 			p := &c.slots[i]
+			if a.tiles[i].rays == 0 {
+				return
+			}
 			p.age++
-			a.accumulate(p, i)
+			a.accumulate(p, i, c.spatial != nil)
 		})
 	}
 	for i := range count {
 		p := &c.slots[i]
 		if a := c.adaptive; a != nil {
+			if a.tiles[i].rays == 0 {
+				c.spatial.reused++
+				continue
+			}
 			c.traced += a.tiles[i].rays
 			if a.tiles[i].change >= .5 {
 				a.rejected++
@@ -318,7 +360,7 @@ func (c *surfaceCache) advance(s *solution, picked int) {
 		// Only visible receivers drive further allocation. Off-screen patches
 		// cannot keep each other resident forever after a camera cut.
 		if c.seen[p.id] || p.id == picked {
-			for _, id := range p.hits[:c.batchSize(i)] {
+			for _, id := range c.hits[i*c.rays : i*c.rays+c.batchSize(i)] {
 				c.request(int(id))
 			}
 		}
@@ -342,6 +384,9 @@ func (c *surfaceCache) resolve(s *solution) {
 			s.values[p.id] = p.fresh
 			return
 		}
+		if c.spatial != nil && c.batchSize(i) == 0 {
+			return
+		}
 		light := p.history
 		f := s.faces[s.origins[p.id].face]
 		x, y := (p.id-f.base)%f.cols, (p.id-f.base)/f.cols
@@ -362,6 +407,11 @@ func (c *surfaceCache) resolve(s *solution) {
 				w := scalar(.65) / scalar(dx*dx+dy*dy)
 				w *= min(1, scalar(q.age)/scalar(min(p.age, historyFrames)))
 				w /= 1 + scalar(min(p.age, c.historyLimit()))*.055
+				if c.spatial != nil {
+					// A rarely sampled neighbor has less evidence.
+					here, there := c.adaptive.tiles[i].weight[1], c.adaptive.tiles[slot-1].weight[1]
+					w *= min(1, there/here)
+				}
 				for n := 1; n <= bounces; n++ {
 					light[n] = light[n].Add(q.history[n].Scale(w))
 				}
@@ -410,6 +460,11 @@ func (c *surfaceCache) estimate(s *solution, h hit) vec {
 	for i, w := range [4]scalar{(1 - a) * (1 - b), a * (1 - b), (1 - a) * b, a * b} {
 		id := f.index(x+i%2, y+i/2)
 		slot := c.lookup[id]
+		// A subpixel sliver can be visible between discovery samples.
+		// Reconstruct it from the same face-local donor used by transport.
+		if c.spatial != nil && (slot == 0 || c.slots[slot-1].age == 0) {
+			slot = c.lookup[c.spatial.donor[id]]
+		}
 		if slot == 0 || c.slots[slot-1].age == 0 {
 			continue
 		}

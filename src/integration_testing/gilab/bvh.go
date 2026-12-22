@@ -10,8 +10,10 @@ import (
 // A software BVH over the lab's analytic rectangles. Keep the reference
 // tracer independent, including its brute-force intersection tests.
 type faceBVH struct {
-	nodes []boundsNode
-	ids   []int
+	nodes   []boundsNode
+	ids     []int
+	faces   []face
+	packets []slab4
 }
 type boundsNode struct {
 	lo, hi     vec
@@ -20,7 +22,7 @@ type boundsNode struct {
 }
 
 func buildBVH(w *world) *faceBVH {
-	b := &faceBVH{ids: make([]int, len(w.faces))}
+	b := &faceBVH{ids: make([]int, len(w.faces)), faces: w.faces}
 	for i := range b.ids {
 		b.ids[i] = i
 	}
@@ -90,12 +92,18 @@ func (b *faceBVH) trace(faces []face, p, d vec, limit scalar) hit {
 	h := hit{face: -1}
 	for k := 0; k < len(b.nodes); {
 		node := &b.nodes[k]
-		if !node.intersects(p, inv, limit) {
+		if !(k == 0 && b.packets != nil && node.end != 0) && !node.intersects(p, inv, limit) {
 			k = node.skip
 			continue
 		}
 		k++
-		for _, id := range b.ids[node.first:node.end] {
+		ids := b.ids[node.first:node.end]
+		if b.packets != nil && node.end > 0 {
+			var scratch [64]int
+			k = node.skip
+			ids = b.candidates(node, &p, &inv, limit, scratch[:0])
+		}
+		for _, id := range ids {
 			f := &faces[id]
 			if d[f.axis]*f.sign >= 0 {
 				continue
