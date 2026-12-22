@@ -18,6 +18,7 @@ type transportPipeline struct {
 }
 
 func (c *surfaceCache) enablePipeline(s *solution) {
+	c.localized = nil
 	c.enableDirect(s)
 	start := time.Now()
 	c.pipeline = &transportPipeline{blocks: make([]pipelineBlock, (cap(c.slots)+63)/64)}
@@ -48,7 +49,7 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 			c.hold.blocks[k] = held
 		}
 		blocks[k] = b
-		if tr := c.temporal; movingBlocker && tr != nil && tr.active && tr.confidence != nil {
+		if tr := c.temporal; movingBlocker && c.localized == nil && tr != nil && tr.active && tr.confidence != nil {
 			tr.observeBlock(c.slots[k*64:min(count, k*64+64)], k)
 		}
 	})
@@ -63,7 +64,9 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 		}
 		if c.temporal != nil && c.temporal.active {
 			c.temporal.configure(shift)
-			if c.temporal.confidence != nil {
+			if c.localized != nil {
+				c.localized.project(s, c, count)
+			} else if c.temporal.confidence != nil {
 				c.temporal.reduce(count, movingBlocker)
 			}
 		}
@@ -110,7 +113,11 @@ func (c *surfaceCache) runPipeline(s *solution, count, picked int) {
 				}
 				p.age++
 				if tr.confidence != nil {
-					tr.reconstruct(i, p, t, &s.values[p.id], change, tile.reused > 0)
+					drift := tr.drift
+					if c.localized != nil {
+						drift = c.localized.drift[i]
+					}
+					tr.reconstruct(i, p, t, &s.values[p.id], change, tile.reused > 0, drift)
 				} else {
 					tr.publish(p, t, &s.values[p.id], change)
 				}

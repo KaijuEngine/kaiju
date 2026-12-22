@@ -224,16 +224,18 @@ func giLaboratory(host *engine.Host, surface bool) {
 				{"pipeline-replay", 1010, 177}, {"pipeline-profile", 1145, 80}, {"settle", 0, 0},
 				{"hold-profile", 489, 80}, {"hold-rate", 1210, 80}, {"move", 0, 0},
 				{"events-jump", 1070, 30}, {"settle", 0, 0}, {"events-replay", 1010, 177}, {"events-profile", 570, 30}, {"settle", 0, 0},
-				{"uniform-profile", 646, 30}, {"settle", 0, 0}, {"ranked-profile", 715, 30},
-				{"settle", 0, 0}, {"speed-profile", 791, 30}, {"settle", 0, 0}, {"temporal-profile", 898, 30},
-				{"settle", 0, 0}, {"confidence-profile", 70, 30},
+				{"uniform-profile", 638, 30}, {"settle", 0, 0}, {"ranked-profile", 697, 30},
+				{"settle", 0, 0}, {"speed-profile", 762, 30}, {"settle", 0, 0}, {"temporal-profile", 845, 30},
+				{"settle", 0, 0}, {"confidence-profile", 931, 30}, {"settle", 0, 0}, {"localized-profile", 70, 30},
 				{"back", 680, 680}, {"adaptive-live", 556, 680}, {"spatial-live", 430, 680},
 				{"predictive-live", 396, 620}, {"predictive-sweep", 305, 680}, {"selective-sweep", 245, 680},
 				{"direct-sweep", 170, 680}, {"pipeline-sweep", 130, 680}, {"hold-sweep", 65, 680},
 				{"events-sweep", 807, 80}, {"events-rate", 1020, 680}, {"uniform-rate", 1078, 680}, {"ranked-rate", 807, 80}, {"ranked-sweep", 994, 648},
 				{"speed-sweep", 1078, 648}, {"temporal-sweep", 807, 80}, {"temporal-rate", 1181, 648},
-				{"confidence-rate", 502, 30}, {"confidence-flashlight", 1181, 680},
-				{"confidence-shutter-rate", 807, 80}, {"confidence-sweep", 0, 0},
+				{"confidence-rate", 502, 30}, {"confidence-flashlight", 337, 620},
+				{"confidence-shutter-rate", 807, 80}, {"confidence-sweep", 1181, 680},
+				{"localized-sweep", 807, 80}, {"localized-shutter-rate", 266, 30},
+				{"localized-rooms", 337, 620}, {"localized-rooms-rate", 807, 80}, {"localized-rooms-sweep", 0, 0},
 			}
 		}
 		deadline := time.Now().Add(5 * time.Minute)
@@ -288,7 +290,8 @@ func giLaboratory(host *engine.Host, surface bool) {
 			win.Mouse.SetDown(hid.MouseButtonLeft)
 			host.RunAfterFrames(1, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
 			switch route[i+1].name {
-			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep", "confidence-rate", "confidence-shutter-rate":
+			case "events-sweep", "uniform-rate", "ranked-rate", "speed-sweep", "temporal-sweep", "confidence-rate", "confidence-shutter-rate",
+				"localized-sweep", "localized-rooms-rate":
 				// Let the event graph subscribe to a full window of paths.
 				host.RunAfterFrames(48, func() { capture(i + 1) })
 				return

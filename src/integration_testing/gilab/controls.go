@@ -136,11 +136,15 @@ func (c canvas) sceneControls() {
 	}
 	c.button(24, 604, 126, "Paint: "+paints[o.paint], "Cycle the paint color. Watch the reflected light tint nearby surfaces.", false, func() { o.paint = (o.paint + 1) % len(paints); l.configure(o) })
 	if o.scene == 0 || o.scene == 6 {
+		width := 89
+		if l.cache != nil {
+			width = 63 // Leave room for the moving shutter beside Sweep.
+		}
 		for i, name := range []string{"Open", "Closed", "Stale links"} {
 			if l.cache != nil && i == 2 {
 				break
 			}
-			c.button(164+94*i, 604, 89, name, doorTips[i], (!o.closed && i == 0) || (o.closed && !o.stale && i == 1) || o.stale && i == 2, func() {
+			c.button(164+(width+5)*i, 604, width, name, doorTips[i], (!o.closed && i == 0) || (o.closed && !o.stale && i == 1) || o.stale && i == 2, func() {
 				o.closed, o.stale = i != 0, i == 2
 				l.configure(o)
 			})

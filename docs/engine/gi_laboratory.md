@@ -23,6 +23,8 @@ Choose **13 Temporal → Sweep → Rate** to see which cached paths gained or lo
 Switch to **Speed** for the simpler motion response.
 Choose **14 Confidence → Shutter → Rate** to see how much each tile
 trusts its prediction while a moving screen blocks the light.
+Choose **15 Localized → Flashlight → Shutter → Rate** to see which
+parts of the room are predicted to brighten or darken together.
 Click **2.5 Measure** at the bottom right of the scene for the experiments
 below, or **1 Graph** for the original walkthrough. The
 launcher uses a separate executable so it leaves your editor build intact.
@@ -129,6 +131,7 @@ go run ./integration_testing/gilab/cmd/gimeasure -suite all -ranked | Set-Conten
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -speed | Set-Content -Encoding ascii gi-speed.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -temporal | Set-Content -Encoding ascii gi-temporal.csv
 go run ./integration_testing/gilab/cmd/gimeasure -suite all -confidence | Set-Content -Encoding ascii gi-confidence.csv
+go run ./integration_testing/gilab/cmd/gimeasure -suite all -localized | Set-Content -Encoding ascii gi-localized.csv
 ```
 
 The CSV records one row per update. Compare matching experiments, events,
@@ -2006,6 +2009,248 @@ Measure false darkening in the untouched room. Compare the current
 shared signal to a separate signal per light or connected region and
 a fixed-gain control. The speed target is Temporal's cache time at the
 same error and ray budget as Confidence.
+
+## Experiment 15 · Spatially localized predictive light transport
+
+**Which part of a scene should react to a shadow?** Imagine a flashlight
+sweeping from a red wall to a white wall. The total amount of light can
+stay nearly constant while one side of the room gets darker and the other
+gets brighter. Experiment 14 gives the whole cache one correction when a
+shutter moves. Localized predicts a separate change for each group of
+surfaces, including when just the lamp moves.
+
+In the live lab select **15 Localized → Flashlight → Shutter → Rate**.
+The blue outline is the screen. Mint predicts a gain, coral a loss and
+dark tiles little change. Select a patch to see the signed percentage.
+Turn off Rate to view the lighting. Click Shutter again to keep just
+the lamp moving. Click **15 Localized** again to return to Confidence.
+The sealed-room test below is a separate automated fixture.
+
+### The predictor
+
+1. Partition each face into regions with a target width of two metres.
+   Double the target until the scene fits 128 regions. A region never
+   crosses a face boundary. If even one region per face would exceed
+   the cap, keep the receiver's own confidence correction only.
+2. Wait for an average of 12 stored directions per resident. On the first
+   eligible update, count up to 16 of the most recent intersections per
+   receiver. A hit on B from A connects donor B to receiver A. Divide by
+   all sampled directions at A, including escapes and covered hits that
+   contribute zero, then multiply by A's reflectance luminance. This
+   builds a small matrix from the normal Hold samples. No room labels,
+   extra training rays or reference lighting enter the predictor.
+3. Average the previous and current direct luminance of mature samples
+   within each region, excluding new tiles without history. Pass both
+   fields through the same matrix twice. This estimates how a change at
+   one surface affects another through an intermediate bounce. The matrix
+   stores permanent geometry behind the shutter. Actual direct lighting
+   and the full gather still test moving visibility every update.
+4. For projected values old and new, let d be new minus old. Use
+   `min(1, d / (old + .5 × max(0, d) + .00035))` as the regional change.
+   The dark floor suppresses noise, and the midpoint damps brightening.
+   Substitute this signal for D in Experiment 14's confidence reconstruction.
+   Direct lighting, the RGB donor differences and the ray scheduler are
+   unchanged. Rediscovering the view or resetting the live history
+   invalidates training.
+
+The matrix is a fixed estimate for one set of visible receivers. During
+motion, temporarily blocked links can still influence the projected
+ratio. The dense design caps the transfer weights at 64 KiB in float32,
+plus the region map, paired fields, per-slot display values and metadata.
+A highly fragmented scene can lose the regional benefit altogether.
+
+### Equal-ray comparison
+
+We repeated Experiment 14's 14 sequences with the same 4,096 reference
+paths per probe per pose. Each sequence has 32 updates and eight rotating
+runs. Forward, reverse and the moving-lamp shutter informed the choice
+of propagation depth and response. Jitter, easing, reversal and the
+fixed-lamp crossing were left out of tuning. Repeats reuse the same
+lighting samples. Timings are for the CPU cache on a Windows Ryzen 9
+5950X. They exclude view preparation, rendering and the reference tracer.
+
+| Policy | Mean RGB MAE | Worst frame MAE | Change MAE | Mean ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Hold | .00505886 | .01411124 | .00264300 | .8782 | 1.218 |
+| Temporal | .00461180 | .01330746 | .00255098 | .9029 | 1.227 |
+| Confidence | .00411959 | .01165552 | .00236802 | .9249 | 1.255 |
+| Localized | .00360807 | .01103102 | .00230341 | .9967 | 1.358 |
+
+All 14,336 measured updates matched per pose for resident set, fresh
+rays, cached directions, direct evaluations and dropped requests. One
+pass through the 448 poses per solver used 734,012 fresh rays, 5,290,564
+replays and 1,567,385 direct evaluations. Each solver dropped three
+requests under frozen residency. All earlier control errors reproduced
+exactly. Change MAE measures error in the frame-to-frame RGB difference
+and excludes the first update of each sequence. Lower is better.
+
+| Motion | Hold MAE | Temporal MAE | Confidence MAE | Localized MAE |
+|---|---:|---:|---:|---:|
+| Lamp alone, five paths | .00449911 | .00416543 | .00404807 | .00347210 |
+| Moving lamp and shutter | .00629224 | .00570014 | .00403245 | .00348202 |
+| Fixed lamp and crossing shutter | .00662421 | .00575526 | .00456431 | .00441399 |
+
+Localized won 11 sequences. The largest gains were in Flashlight,
+where mean error fell 22.1% against Confidence. Two rooms improved
+2.9% on average, but its change error rose from .001823 to .001842.
+In Two rooms, Hold won jitter and easing, and Confidence won reversal.
+Localized's first update including training averaged 1.281 ms versus
+.969 ms for Confidence. The remaining updates averaged .988 versus
+.924 ms. The history stage including projection accounted for most of
+the difference, .250 versus .178 ms across all poses. Compare timings
+within this run because desktop load varies between experiments.
+
+### Can a moving shadow affect a sealed room?
+
+A closed wall splits one uniform ceiling emitter into two independently
+visible 80 cm panels. A shade crosses only the left panel. The control
+moves the same shade above the ceiling to preserve the motion signal.
+The right-hand reference stays identical, and its direct field and
+ray choices match the control. Spill measures the absolute difference
+between the two right-room indirect estimates. Zero means the left
+shutter caused no measurable change at the right probes. It does
+not imply perfect lighting or zero noise.
+
+| Policy | Left MAE | Left change MAE | Right MAE | Mean spill | Peak spill | Cache ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Hold | .014437 | .005445 | .013516 | 0 | 0 | 1.041 |
+| Temporal | .013899 | .006378 | .013322 | 0 | 0 | 1.047 |
+| Confidence | .012583 | .006074 | .013665 | .002307 | .008176 | 1.107 |
+| Localized | .011807 | .007683 | .013284 | 0 | 0 | 1.152 |
+
+Across 37 left and 56 right probes, the four methods matched all
+1,024 measured updates. Each 32-frame pass used 70,612 fresh rays,
+393,772 replays and 269,099 direct evaluations, with zero drops.
+Localized removed the false response in the sealed room and reduced
+left-room mean error 6.2% versus Confidence. **Left-room change error
+rose 26.5%.** A spatially correct prediction can still react too
+strongly to a noisy measurement.
+
+### Component checks
+
+The pilot runs scanned 49 combinations of propagation depth, dark
+floor, gain and confidence on six of the 14 sequences. On the other
+eight sequences, mean error went from .004345 for Confidence to .003857
+for Localized, an 11.2% reduction. These paths use the same two scenes.
+A broader test needs genuinely different geometry and lighting.
+
+An independent overlay kept the ray schedule and direct work fixed.
+The pooled control averages regional direct observations before applying
+the same response curve and supplies that value everywhere. One and
+three passes change only the number of matrix applications. Fixed .5
+uses constant confidence for paired corrections.
+
+| Variant | Mean MAE | Change MAE | Lamp and shutter | Fixed lamp crossing |
+|---|---:|---:|---:|---:|
+| Pooled | .00446449 | .00245080 | .00409195 | .00460171 |
+| One pass | .00406359 | .00268500 | .00383644 | .00460670 |
+| Three passes | .00375112 | .00230609 | .00366557 | .00446407 |
+| Two passes, fixed .5 | .00363856 | .00234879 | .00351039 | .00416593 |
+| Two passes, Localized | .00360807 | .00230341 | .00348202 | .00441399 |
+
+The fixed response was only 0.85% worse overall and had a smaller
+worst frame (.007645 versus .011031). In the separate sealed fixture
+it preserved zero spill but increased left-room change error to .008067.
+One and three passes there scored .008708 and .007893. Keep fixed
+confidence as a control. It cannot by itself address the shaded side's
+frame-to-frame error.
+
+### Performance and regression checks
+
+The standard harness runs Convergence with six ceilings plus Replay,
+Light switch and Scaling. We ran packed traversal, scalar traversal
+and packed traversal without brightness bounds for all four solvers.
+The standard scenes contain jumps and stops. Use the continuous motion
+tests for the regional predictor.
+
+| Four-ray study | Hold ms | Temporal ms | Confidence ms | Localized ms | Localized scalar traversal ms | Mean MAE with bounds |
+|---|---:|---:|---:|---:|---:|---:|
+| Convergence | .551 | .533 | .554 | .552 | .663 | .005186 |
+| Replay | .814 | .739 | .796 | .815 | 1.098 | .008144 |
+| Light switch | .284 | .273 | .282 | .279 | .351 | .002959 |
+| Scaling | 1.090 | 1.052 | 1.071 | 1.097 | 1.613 | .004415 |
+
+- All 64,800 stage sums passed. The prior controls reproduced their
+  lighting and work counts. Ten rotating Replay runs per solver gave
+  median cache times of .841, .845, .828 and .841 ms in table order.
+  The first lamp jump scored .010092 for all four. Lamp off took
+  1/1/1 updates to t50/t90/t99 and lamp on took 1/5/10.
+- The seven stationary fixtures averaged .001582 settled error and
+  .002153 / .001794 on the independent 32 / 96 update holdout for all
+  four policies. Localized used 2,368,467 solver bytes at peak in Replay,
+  65,793 more than Confidence. Scaling peaked at 5,043,840 bytes in
+  Localized. The largest column grids triggered the region cap.
+- The five forward motion runs with unfrozen residency scored .003118
+  and .002881 on the Two rooms and Flashlight sweeps. Without brightness
+  bounds these became .003189 and .002881. Separate reverse sweeps
+  scored .003674 and .003022 with bounds. Existing control results
+  matched Experiment 14, including work counts.
+- Twelve paired sweeps per scene gave Localized .995 and .911 ms versus
+  Hold's .857 and .801 at default concurrency. At one Go processor,
+  Localized took 3.187 and 2.096 ms versus 2.792 and 1.766. At four,
+  it took 1.161 and 1.352 versus 1.012 and 1.140. The separate CPU
+  profile attributed 43% of samples to gather including its callees.
+  Profile samples across workers are distinct from elapsed stage times.
+
+### SIMD and portability
+
+The amd64 float32 build adds SSE2 for paired propagation. It reads
+contiguous receiver weights for each donor, processes old and new values
+together and handles the remaining receivers individually. This keeps
+the same summation order as Go. The existing packed ray traversal is
+a separate kernel. The optional temporal blend remains independent.
+
+| Regions | Go ns per pass | SSE2 ns per pass | Speedup |
+|---:|---:|---:|---:|
+| 32 | 766 | 228 | 3.36× |
+| 64 | 3,126 | 850 | 3.68× |
+| 128 | 12,004 | 3,341 | 3.59× |
+
+Medians of three 250 ms runs, zero allocations.
+The portable path is selected by `gilab_local_go`, `purego`, `F64` or
+other architectures. The GI package cross-compiled for Android ARM64
+with and without the existing `gilab_neon` traversal option. Regional
+propagation on ARM64 uses Go. No mobile hardware was timed.
+
+The portable transfer reproduced every non-timing field on 14,336
+motion and 1,024 isolation updates. A separate overlay alternated
+both implementations within the same process and checked the resolved
+fields after each sweep. SSE2 won 43 of 72 pairs. Mean full cache time
+went from 1.102 to 1.095 ms in Two rooms and .967 to .957 ms in
+Flashlight. That is only 0.8% faster on average. Static pairs, with
+the predictor inactive, also varied by several microseconds. Treat
+the complete-update difference as small and noisy.
+
+### Reproduction
+
+Use the Experiment 12 commands from `src` with `hold`, `temporal`,
+`confidence` and `localized` for the standard exports and transport
+profiles. Use `paired-temporal`, `paired-confidence`, `paired-localized`
+and `settled` for the stage tests. The standard CSV adds a `localized`
+flag. Run timing comparisons separately from other CPU work.
+
+```powershell
+go test -count=1 ./integration_testing/gilab/...
+go test -count=3 -run '^TestLocalizedTransfer$' -bench '^BenchmarkLocalizedTransfer$' -benchtime=250ms -benchmem ./integration_testing/gilab
+try {
+    $env:KAIJU_GI_MOTION = '1'
+    go test -count=1 -v -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+    go test -count=1 -v -tags gilab_local_go -run '^Test(EqualBudget|LocalizedIsolation)$' ./integration_testing/gilab
+} finally {
+    Remove-Item Env:KAIJU_GI_MOTION
+}
+```
+
+### Decision
+
+Keep Localized available for quality comparisons. Hold remains the
+lower-cost baseline. In a follow-up, test whether the darkening and
+brightening measured by a region persist across independent subsets of
+its donors. Reduce gain when the subsets disagree. Score the affected
+side of the sealed fixture first, and require the other side to remain
+unchanged. Measure the cost of collecting regional totals in parallel
+during gather. The present results establish neither mobile frame rate
+nor an advantage over Unity or Unreal.
 
 ## Experiment 2 · Surface cache
 

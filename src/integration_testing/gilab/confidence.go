@@ -64,7 +64,7 @@ func (e confidenceEvidence) weight() scalar {
 	return (agreement + support) * .5
 }
 
-func (a *temporalCache) reconstruct(i int, p *surfacePatch, t *adaptiveTile, prev *layers, change vec, paired bool) {
+func (a *temporalCache) reconstruct(i int, p *surfacePatch, t *adaptiveTile, prev *layers, change vec, paired bool, drift scalar) {
 	// Downweight surprises large relative to the previous resolved bounce.
 	// Temporal halves the incoming correction in publish. Restore up to
 	// the entire correction for a coherent batch, preserving its RGB hue.
@@ -75,7 +75,7 @@ func (a *temporalCache) reconstruct(i int, p *surfacePatch, t *adaptiveTile, pre
 	}
 	a.confidence[i] = conf
 	change.ScaleAssign(2 * conf)
-	if a.drift == 0 {
+	if drift == 0 {
 		a.publish(p, t, prev, change)
 		return
 	}
@@ -83,13 +83,13 @@ func (a *temporalCache) reconstruct(i int, p *surfacePatch, t *adaptiveTile, pre
 	// prior. Later bounces also read one-frame-old donors. Correct that
 	// delay after blending, without changing the sampled direct field.
 	var predicted layers
-	predicted[1] = prev[1].Scale(1 + a.drift*(1-conf))
-	history := min(2, max(.05, 1+1.5*a.drift))
+	predicted[1] = prev[1].Scale(1 + drift*(1-conf))
+	history := min(2, max(.05, 1+1.5*drift))
 	for n := 2; n <= bounces; n++ {
 		predicted[n] = prev[n].Scale(history)
 	}
 	a.publish(p, t, &predicted, change)
 	for n := 2; n <= bounces; n++ {
-		p.history[n].ScaleAssign(1 + .75*a.drift)
+		p.history[n].ScaleAssign(1 + .75*drift)
 	}
 }

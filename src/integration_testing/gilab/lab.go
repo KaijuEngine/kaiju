@@ -151,7 +151,9 @@ func (l *Lab) configure(o settings) {
 		}
 		if c := l.cache; c != nil {
 			l.solution, l.cache = newSurface(o, c.rays)
-			if c.confidenceEnabled() {
+			if c.localized != nil {
+				l.cache.enableLocalized(l.solution)
+			} else if c.confidenceEnabled() {
 				l.cache.enableConfidence(l.solution)
 			} else if c.temporal != nil {
 				l.cache.enableTemporal(l.solution)

@@ -9,12 +9,12 @@ import (
 	"kaijuengine.com/matrix"
 )
 
-// Hold supplies the actual budget at each pose. Only Ranked needs the
-// batch count. Temporal and Confidence retain Hold's rays. Direct light
-// evaluations depend on where Ranked's fresh rays land, so count them too.
+// Hold supplies the actual budget at each pose. Temporal, Confidence
+// and Localized must preserve fresh rays, replays, direct evaluations
+// and requests outside the warmed pool. Only reconstruction may change.
 func TestEqualBudget(t *testing.T) {
 	if os.Getenv("KAIJU_GI_MOTION") != "1" {
-		t.Skip("set KAIJU_GI_MOTION=1 to compare schedulers at identical ray counts")
+		t.Skip("set KAIJU_GI_MOTION=1 to compare reconstruction at identical ray counts")
 	}
 	for _, scene := range []int{0, 2} {
 		for _, trajectory := range []string{"forward", "reverse", "jittered", "eased", "reversal", "shutter", "crossing"} {
@@ -144,7 +144,7 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 		}
 	}
 
-	modes := [...]string{"hold", "ranked", "temporal", "confidence"}
+	modes := [...]string{"hold", "temporal", "confidence", "localized"}
 	const rounds = 2 * len(modes)
 	var results [rounds][len(modes)][motionSteps]budgetSample
 	var residency [motionSteps][]int
@@ -214,6 +214,9 @@ func measureEqualBudget(t *testing.T, scene int, trajectory string) {
 				}
 				if c.schedule == nil && row.direct != base.direct {
 					t.Fatalf("%s step %d direct evaluations %d, Hold %d", modes[i], j+1, row.direct, base.direct)
+				}
+				if c.schedule == nil && row.dropped != base.dropped {
+					t.Fatalf("%s step %d dropped requests %d, Hold %d", modes[i], j+1, row.dropped, base.dropped)
 				}
 				if row.fresh%c.rays != 0 || row.fresh+row.cached != c.gathered*c.rays ||
 					row.fresh != base.fresh || row.cached != base.cached {

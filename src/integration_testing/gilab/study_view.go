@@ -37,9 +37,10 @@ func (l *Lab) StudyLampMoved() bool {
 func (l *Lab) openStudy() {
 	speed := l.cache.hold != nil && l.cache.hold.speedResponse
 	confidence := l.cache.confidenceEnabled()
-	temporal := l.cache.temporal != nil && !confidence
+	localized := l.cache.localized != nil
+	temporal := l.cache.temporal != nil && !confidence && !localized
 	l.study = newStudy(studyConfig{
-		speed: speed, temporal: temporal, confidence: confidence,
+		speed: speed, temporal: temporal, confidence: confidence, localized: localized,
 		scene: l.opts.scene, rays: l.cache.rays, columns: 12,
 		adaptive: l.cache.adaptive != nil, spatial: l.cache.spatial != nil,
 		predictive: l.cache.predictive != nil, selective: l.cache.selective(),
@@ -92,39 +93,45 @@ func (c canvas) drawStudy() {
 	}
 	rayLabel := fmt.Sprintf("%d rays", m.rays)
 	if m.adaptive {
-		rayLabel = fmt.Sprintf("Max %d rays", m.rays)
+		rayLabel = fmt.Sprintf("Max %d", m.rays)
 	}
 	// Switching solvers clears all mutually exclusive policies. Retain the
 	// scene, ray limit and lower-level features for the next comparison.
 	base := m.studyConfig
 	base.pipeline, base.hold, base.events = false, false, false
-	base.uniform, base.ranked, base.speed, base.temporal, base.confidence = false, false, false, false, false
+	base.uniform, base.ranked, base.speed = false, false, false
+	base.temporal, base.confidence, base.localized = false, false, false
 	c.button(539, 16, 65, "Uniform", "Stagger fresh rays across moving-light updates. Try Sweep in the live lab. Turn off to return to Hold.", m.uniform, func() {
 		o := base
 		o.uniform, o.hold = !m.uniform, m.uniform
 		start(o)
 	})
-	c.button(609, 16, 76, "12 Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
+	c.button(609, 16, 58, "Ranked", "Use lighting changes to prioritize fresh rays. Try Sweep and Rate in the live lab. Turn off to compare with Uniform.", m.ranked, func() {
 		o := base
 		o.ranked, o.uniform = !m.ranked, m.ranked
 		start(o)
 	})
-	c.button(690, 16, 52, "Speed", speedHelp, m.speed, func() {
+	c.button(672, 16, 50, "Speed", speedHelp, m.speed, func() {
 		o := base
 		o.speed, o.hold = !m.speed, m.speed
 		start(o)
 	})
-	c.button(747, 16, 90, "13 Temporal", temporalHelp, m.temporal, func() {
+	c.button(727, 16, 70, "Temporal", temporalHelp, m.temporal, func() {
 		o := base
 		o.temporal, o.speed = !m.temporal, m.temporal
 		start(o)
 	})
-	c.button(842, 16, 106, "14 Confidence", confidenceHelp, m.confidence, func() {
+	c.button(802, 16, 86, "Confidence", confidenceHelp, m.confidence, func() {
 		o := base
 		o.confidence, o.temporal = !m.confidence, m.confidence
 		start(o)
 	})
-	c.button(953, 16, 88, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
+	c.button(893, 16, 76, "Localized", localizedHelp, m.localized, func() {
+		o := base
+		o.localized, o.confidence = !m.localized, m.localized
+		start(o)
+	})
+	c.button(974, 16, 67, rayLabel, "Change rays per resident tile and restart the run. Each count uses the same reference.", false, func() {
 		o := m.studyConfig
 		o.rays *= 2
 		if o.rays > maxGather {
@@ -316,7 +323,9 @@ func (c canvas) studyImage(m *study) {
 		if m.pipeline {
 			hint = "Click CPU profile on the right to compare average time for each stage of the lighting update."
 		}
-		if m.confidence {
+		if m.localized {
+			hint = "The studies use fixed poses. Choose Shutter and Rate in the live lab to see local predictions during motion."
+		} else if m.confidence {
 			hint = "These studies use fixed geometry. In the live lab choose Shutter and Rate to see confidence under moving shadows."
 		} else if m.temporal || m.speed {
 			hint = "Try Flashlight and Sweep in the live lab. Compare how quickly indirect light catches up with a moving lamp."
@@ -373,6 +382,13 @@ func (c canvas) studyImage(m *study) {
 }
 
 func (c canvas) rateLegend(a *surfaceCache, sampled int) {
+	if a.localized != nil && a.temporal.active {
+		c.label(24, 584, 14, mint, "Brighter")
+		c.label(108, 584, 14, coral, "Darker")
+		c.label(180, 584, 14, muted, "Dim = little change")
+		c.label(349, 584, 14, text, "Local change in lighting used for prediction")
+		return
+	}
 	if a.confidenceEnabled() && a.temporal.active {
 		c.label(24, 584, 14, coral, "Low confidence")
 		c.label(159, 584, 14, sky, "Medium")
@@ -428,6 +444,11 @@ func (a *surfaceCache) rateColor(id int) color.RGBA {
 	if tr := a.temporal; tr != nil && tr.active {
 		if i < 0 || i >= a.gathered || a.batchSize(i) == 0 {
 			return raised
+		}
+		if a.localized != nil {
+			// Both fresh and replayed receivers can use the local signal.
+			d := a.localized.drift[i]
+			return ramp(coral, raised, mint, .5+.5*d/(.05+matrix.Abs(d)))
 		}
 		if a.predictive.tiles[i].reused == 0 {
 			return amber
@@ -757,6 +778,8 @@ func (c canvas) studyProfile(m *study) {
 func (o studyConfig) policyLabel() string {
 	var name string
 	switch {
+	case o.localized:
+		name = "Localized"
 	case o.confidence:
 		name = "Confidence"
 	case o.temporal:

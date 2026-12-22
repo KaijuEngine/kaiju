@@ -86,6 +86,7 @@ type surfacePatch struct {
 }
 
 type surfaceCache struct {
+	localized       *localizedCache
 	shutter         bool
 	previousShutter shutter
 	temporal        *temporalCache
@@ -134,6 +135,9 @@ func newSurface(o settings, rays int) (*solution, *surfaceCache) {
 }
 
 func (c *surfaceCache) discover(s *solution, hits []hit, preview bool) {
+	if c.localized != nil {
+		c.localized.ready = false
+	}
 	if c.temporal != nil {
 		c.temporal.active = false
 	}
