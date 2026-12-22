@@ -7,6 +7,8 @@ composition. The same Lua runs in `execute`, `kaiju eval` and `kaiju run`.
 
 For a game asset, use [Motion Content assets](motion.md#motion-content-assets)
 with `motion.open{path=...}`, `motion.patch` and `motion.save{path=...}`.
+Use [Stage component fields](motion.md#editing-through-mcp) to place it on
+a HUD or mesh and change an instance without editing the shared asset.
 The examples below use standalone names and leave Content untouched.
 
 ## Save and edit a composition

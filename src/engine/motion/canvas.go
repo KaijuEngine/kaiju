@@ -52,6 +52,21 @@ func (c *Canvas) Hide() {
 	}
 }
 
+// ReuseRenderer takes ownership of the previous canvas's screen drawing
+// and scratch buffers when replacing a composition. The last submitted
+// frame stays visible until the next draw. Call on the host thread.
+func (c *Canvas) ReuseRenderer(previous *Canvas) {
+	if c == previous {
+		return
+	}
+	c.gpu.close()
+	c.gpu, previous.gpu = previous.gpu, gpuRenderer{}
+	c.tris, previous.tris = previous.tris, nil
+	c.planes, previous.planes = previous.planes, nil
+	c.clipIn, previous.clipIn = previous.clipIn, nil
+	c.clipOut, previous.clipOut = previous.clipOut, nil
+}
+
 // Close removes the canvas from the UI pass and releases its dynamic meshes.
 func (c *Canvas) Close() {
 	c.gpu.close()

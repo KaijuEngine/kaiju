@@ -32,6 +32,11 @@ func (e *motionDropEditor) Cache() *content_database.Cache { return e.project.Ca
 
 func TestMotionStageDrop(t *testing.T) {
 	w, base := newHierarchyWorkspace(t)
+	banner := []byte(`{"version":1,"width":320,"height":180,"duration":2,
+		"parameters":{"radius":{"type":"number","default":4,"min":1,"max":8},"title":{"type":"text","default":"A"},"ink":{"type":"color","default":"#0066ff"}},
+		"shapes":[{"id":"dot","type":"circle","radius":{"param":"radius"},"fill":{"param":"ink"}}]}`)
+	w.Host.AssetDatabase().Cache("banner", banner)
+	w.Host.AssetDatabase().Cache("alert", []byte(`{"version":1,"width":320,"height":180,"duration":1,"shapes":[]}`))
 	ed := &motionDropEditor{propertyEditor: base}
 	ed.project.LoadBuiltInBindings()
 	w.ed = ed
@@ -82,8 +87,30 @@ func TestMotionStageDrop(t *testing.T) {
 		t.Fatal("asset drop did not update the component")
 	}
 	ed.History().Undo()
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	id = rows[0].Children[8].Children[0]
 	if config.Id != "banner" || id.InnerLabel().Text() != "Banner" {
 		t.Fatal("asset undo did not restore the original binding")
+	}
+	if config.Output != "screen" || rows[6].UI.IsActive() {
+		t.Fatal("screen playback showed texture controls")
+	}
+	rows[5].Children[7].Children[0].UI.ToSelect().PickOptionByLabel("texture")
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	if config.Output != "texture" || !rows[6].UI.IsActive() || config.Width != 1024 || config.Height != 512 {
+		t.Fatal("texture controls not restored", config)
+	}
+	width := rows[6].Children[1].Children[0].UI
+	width.ToInput().SetTextWithoutEvent("256")
+	width.ExecuteEvent(ui.EventTypeChange)
+	if config.Width != 256 {
+		t.Fatal("texture width did not change", config)
+	}
+	ed.History().Undo()
+	ed.History().Undo()
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	if config.Output != "screen" || config.Width != 1024 || rows[6].UI.IsActive() {
+		t.Fatal("undo of output mode failed", config)
 	}
 	input := rows[2].Children[1].Children[0].UI
 	input.ToInput().SetTextWithoutEvent("2")
@@ -91,15 +118,54 @@ func TestMotionStageDrop(t *testing.T) {
 	if config.Speed != 2 {
 		t.Fatal("inspector did not apply speed")
 	}
-	h := engine.NewHost("play", nil, assets.NewMockDB(map[string][]byte{"banner": []byte(`{"version":1,"width":320,"height":180,"duration":2,"shapes":[]}`)}))
+	if len(rows) != len(entries[0].Fields)+3 {
+		t.Fatalf("expected three Motion parameters, got %d rows", len(rows))
+	}
+	ink, radius, title := rows[len(rows)-3], rows[len(rows)-2], rows[len(rows)-1]
+	if ink.Attribute("data-motion") != "color" || radius.Attribute("data-motion") != "number" || title.Attribute("data-motion") != "text" {
+		t.Fatal("missing typed parameter controls")
+	}
+	number := radius.Children[1].Children[0].UI
+	number.ToInput().SetTextWithoutEvent("25")
+	number.ExecuteEvent(ui.EventTypeSubmit)
+	if config.Parameters != "" || number.ToInput().Text() != "4" {
+		t.Fatal("out-of-bounds parameter committed")
+	}
+	number.ToInput().SetTextWithoutEvent("6")
+	number.ExecuteEvent(ui.EventTypeSubmit)
+	if config.Parameters != `{"radius":6}` {
+		t.Fatal("expected sparse override", config.Parameters)
+	}
+	reset := radius.Children[len(radius.Children)-1]
+	reset.UI.ExecuteEvent(ui.EventTypeClick)
+	if config.Parameters != "" {
+		t.Fatal("reset failed", config.Parameters)
+	}
+	ed.History().Undo()
+	text := title.Children[1].Children[0].UI
+	text.ToInput().SetTextWithoutEvent("B")
+	text.ExecuteEvent(ui.EventTypeSubmit)
+	color := ink.Children[6].Children[0]
+	setColorField(color, matrix.ColorRed())
+	w.detailsUI.commonChangeData(color, false)
+	h := engine.NewHost("play", nil, assets.NewMockDB(map[string][]byte{"banner": banner}))
 	e := h.NewEntity()
 	config.Init(e, h)
 	h.AdvanceSimulation(.25)
 	if p := motion.PlayerFor(e); p == nil || p.Time() != .5 {
 		t.Fatal("playback did not respect inspector speed", p)
 	}
+	if params := motion.PlaybackFor(e).Parameters(); params["radius"] != float64(6) || params["ink"] != "#ff0000ff" || params["title"] != "B" {
+		t.Fatal(params)
+	}
 	h.DestroyEntity(e)
 	h.AdvanceSimulation(0)
+	for range 3 {
+		ed.History().Undo()
+	}
+	if config.Parameters != "" {
+		t.Fatal("undo did not restore asset defaults", config.Parameters)
+	}
 	ed.History().Undo()
 	if config.Speed != 1 {
 		t.Fatal("undo did not restore speed")

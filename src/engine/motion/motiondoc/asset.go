@@ -109,8 +109,16 @@ func Upgrade(data []byte) ([]byte, error) {
 	return out, nil
 }
 
+type cachedSource struct {
+	doc  Document
+	size int
+}
+
 type assetLoader struct {
-	db                       assets.Database
+	db assets.Database
+	// A playback instance retains decoded source for rebinding parameters.
+	// resolve always makes a private copy before lowering or expanding IDs.
+	documents                map[string]cachedSource
 	inspect                  bool
 	textures, motions, stack []string
 	bytes, shapes            int

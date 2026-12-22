@@ -1,7 +1,8 @@
-// Package engine_entity_data_motion binds screen-space Motion assets to Stage entities.
+// Package engine_entity_data_motion binds Motion assets to Stage entities.
 package engine_entity_data_motion
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -10,21 +11,41 @@ import (
 	"kaijuengine.com/engine/encoding/pod"
 	"kaijuengine.com/engine/motion"
 	"kaijuengine.com/engine/motion/motiondoc"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/engine_entity_data/content_id"
 )
 
 // MotionEntityData is the saved configuration. Each attachment has its own
 // canvas and player, even when several entities use the same asset.
 type MotionEntityData struct {
-	Id        content_id.Motion `tip:"Motion composition to draw over the game screen."`
-	Autoplay  bool              `default:"true" tip:"Advance when active. Otherwise hold the starting pose."`
-	Speed     float64           `default:"1" tip:"Playback rate. Use a negative speed for reverse playback from a later start time."`
-	Mode      string            `default:"inherit" options:"inherit,once,loop,pingpong" tip:"Use the asset settings or override how playback repeats."`
-	StartTime float64           `tip:"Starting position in seconds, clamped to the composition duration."`
+	Id         content_id.Motion `tip:"Motion composition to play on this entity."`
+	Autoplay   bool              `default:"true" tip:"Advance when active. Otherwise hold the starting pose."`
+	Speed      float64           `default:"1" tip:"Playback rate. Use a negative speed for reverse playback from a later start time."`
+	Mode       string            `default:"inherit" options:"inherit,once,loop,pingpong" tip:"Use the asset settings or override how playback repeats."`
+	StartTime  float64           `tip:"Starting position in seconds, clamped to the composition duration."`
+	Output     string            `default:"screen" options:"screen,texture" tip:"Draw over the screen or into a texture slot on this entity's material."`
+	Width      int               `default:"1024" tip:"Texture width in pixels."`
+	Height     int               `default:"512" tip:"Texture height in pixels."`
+	Slot       int               `tip:"Texture slot on this entity's material, starting at 0."`
+	Parameters string            `visible:"false"`
 }
 
 func init()              { engine.RegisterEntityData(MotionEntityData{}) }
 func BindingKey() string { return pod.QualifiedNameForLayout(MotionEntityData{}) }
+
+func (d MotionEntityData) UsesDynamicTextures() bool { return d.Output == "texture" }
+
+// Overrides decodes the sparse per-entity parameter object.
+func Overrides(raw string) (map[string]any, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	var values map[string]any
+	if err := json.Unmarshal([]byte(raw), &values); err != nil || values == nil {
+		return nil, errors.New("motion parameters must be a JSON object")
+	}
+	return values, nil
+}
 
 func (d MotionEntityData) Validate() error {
 	if d.Id == "" {
@@ -38,17 +59,38 @@ func (d MotionEntityData) Validate() error {
 	}
 	switch d.Mode {
 	case "inherit", "once", "loop", "pingpong":
-		return nil
+	default:
+		return fmt.Errorf("unknown motion playback mode %q", d.Mode)
 	}
-	return fmt.Errorf("unknown motion playback mode %q", d.Mode)
+	switch d.Output {
+	case "", "screen":
+	case "texture":
+		if d.Slot < 0 {
+			return errors.New("motion texture slot cannot be negative")
+		}
+		if err := motion.ValidateOutputSize(d.Width, d.Height); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("unknown motion output %q", d.Output)
+	}
+	return nil
 }
 
-// PlayerFor returns the first screen playhead attached to e, if any.
+// PlayerFor returns the first playhead attached to e, if any.
 // Control it on the host thread. The Stage advances it automatically.
 func PlayerFor(e *engine.Entity) *motion.Player {
+	if p := PlaybackFor(e); p != nil {
+		return &p.Player
+	}
+	return nil
+}
+
+// PlaybackFor exposes runtime parameters and event callbacks on the Stage player.
+func PlaybackFor(e *engine.Entity) *motiondoc.Playback {
 	if e != nil {
 		for _, v := range e.NamedData(BindingKey()) {
-			if p, ok := v.(*motion.Player); ok {
+			if p, ok := v.(*motiondoc.Playback); ok {
 				return p
 			}
 		}
@@ -61,13 +103,41 @@ func (d MotionEntityData) Init(e *engine.Entity, h *engine.Host) {
 		slog.Error("invalid Motion component", "entity", e.Name(), "error", err)
 		return
 	}
-	composition, err := motiondoc.Load(h.AssetDatabase(), string(d.Id), nil)
+	values, err := Overrides(d.Parameters)
+	if err != nil {
+		slog.Error("invalid Motion parameters", "entity", e.Name(), "error", err)
+		return
+	}
+	p, err := motiondoc.NewPlayback(h, string(d.Id), values)
 	if err != nil {
 		slog.Error("loading Motion asset", "id", d.Id, "error", err)
 		return
 	}
-	c := composition.Canvas
-	p := c.Player()
+	if d.UsesDynamicTextures() {
+		out, err := p.RenderToTexture(d.Width, d.Height)
+		if err == nil {
+			bind, bindErr := stages.BindTextureSlot(e, h, d.Slot)
+			err = bindErr
+			if err == nil {
+				out.OnTextureChanged(bind)
+			}
+		}
+		if err != nil {
+			p.Close()
+			slog.Error("binding Motion output", "entity", e.Name(), "error", err)
+			return
+		}
+	}
+	d.Configure(p)
+	e.AddNamedData(BindingKey(), p)
+	p.SetActive(e.IsActive())
+	e.OnActivate.Add(func() { p.SetActive(true) })
+	e.OnDeactivate.Add(func() { p.SetActive(false) })
+	e.OnDestroy.Add(p.Close)
+}
+
+// Configure applies authored timing to a newly loaded playback.
+func (d MotionEntityData) Configure(p *motiondoc.Playback) {
 	if d.Mode != "inherit" {
 		p.Loop = d.Mode != "once"
 		p.PingPong = d.Mode == "pingpong"
@@ -76,38 +146,7 @@ func (d MotionEntityData) Init(e *engine.Entity, h *engine.Host) {
 	p.Seek(d.StartTime)
 	if d.Autoplay {
 		p.Play()
+	} else {
+		p.Pause()
 	}
-	e.AddNamedData(BindingKey(), &p)
-	// Sample after gameplay so paused players also respond to an explicit
-	// seek. Avoid compiling unchanged frames unless the viewport resized.
-	last, width, height := -1.0, 0, 0
-	tick := func(dt float64) {
-		if !e.IsActive() || e.IsDestroyed() {
-			if last >= 0 {
-				c.Hide()
-				last = -1
-			}
-			return
-		}
-		p.Advance(dt)
-		if !h.HasRenderer() {
-			return
-		}
-		t, w, ht := p.Time(), h.Window.Width(), h.Window.Height()
-		if w <= 0 || ht <= 0 || (t == last && w == width && ht == height) {
-			return
-		}
-		last, width, height = t, w, ht
-		if err := c.DrawAt(h, t); err != nil {
-			p.Pause()
-			c.Hide()
-			slog.Error("drawing Motion asset", "id", d.Id, "time", t, "error", err)
-		}
-	}
-	cancel := h.AddPoseFollower(tick)
-	e.OnDestroy.Add(func() {
-		cancel()
-		c.Close()
-	})
-	tick(0)
 }

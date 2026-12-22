@@ -15,13 +15,25 @@ type linkedGroup struct {
 }
 
 func (l *assetLoader) expand(data []byte, overrides map[string]any, prefix string) (Document, *Composition, error) {
-	l.bytes += len(data)
+	id := ""
+	if len(l.stack) > 0 {
+		id = l.stack[len(l.stack)-1]
+	}
+	cached := l.documents[id]
+	l.bytes += max(len(data), cached.size)
 	if len(l.stack) > maxDepth || l.bytes > 32<<20 {
 		return nil, nil, errors.New("motion: linked compositions exceed depth or expanded source budget")
 	}
-	source, err := Decode(data)
-	if err != nil {
-		return nil, nil, err
+	source := cached.doc
+	if source == nil {
+		var err error
+		source, err = Decode(data)
+		if err != nil {
+			return nil, nil, err
+		}
+		if l.documents != nil {
+			l.documents[id] = cachedSource{source, len(data)}
+		}
 	}
 	if _, ok := source["version"]; !ok {
 		return nil, nil, errors.New("expected a versioned .kmotion document")
@@ -94,9 +106,12 @@ func (l *assetLoader) expand(data []byte, overrides map[string]any, prefix strin
 		if slices.Contains(l.stack, link.asset) {
 			return nil, nil, fmt.Errorf("cyclic motion reference %q", link.asset)
 		}
-		childData, err := l.db.Read(link.asset)
-		if err != nil {
-			return nil, nil, fmt.Errorf("instance %q: %w", link.id, err)
+		var childData []byte
+		if l.documents[link.asset].doc == nil {
+			childData, err = l.db.Read(link.asset)
+			if err != nil {
+				return nil, nil, fmt.Errorf("instance %q: %w", link.id, err)
+			}
 		}
 		l.stack = append(l.stack, link.asset)
 		child, _, err := l.expand(childData, link.overrides, prefix+link.id+"/")

@@ -23,15 +23,16 @@ import (
 )
 
 type Material struct {
-	orderedUI     *Material
-	programConfig *materialProgramConfig
-	Id            string
-	shaderInfo    ShaderDataCompiled
-	renderPass    *RenderPass
-	pipelineInfo  ShaderPipelineDataCompiled
-	Shader        *Shader
-	Textures      []*Texture
-	Instances     map[MaterialInstanceKey]*Material
+	dynamicTextures *dynamicTextures
+	orderedUI       *Material
+	programConfig   *materialProgramConfig
+	Id              string
+	shaderInfo      ShaderDataCompiled
+	renderPass      *RenderPass
+	pipelineInfo    ShaderPipelineDataCompiled
+	Shader          *Shader
+	Textures        []*Texture
+	Instances       map[MaterialInstanceKey]*Material
 	// A removed slot can leave multiple live objects with the same key.
 	// Keep their bindings current without retaining abandoned instances.
 	aliases                   map[weak.Pointer[Material]]MaterialInstanceKey
@@ -164,23 +165,25 @@ func newMaterialInstanceKey(textures, defaults []*Texture) MaterialInstanceKey {
 
 // CreateInstance returns the instance of m's root material that samples
 // textures, creating it on first use. Instances are shared by every caller
-// asking for the same texture objects.
+// asking for the same texture objects, except for ephemeral UI previews.
 func (m *Material) CreateInstance(textures []*Texture) *Material {
 	defer tracing.NewRegion("Material.CreateInstance").End()
 	m = m.SelectRoot()
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
+	// Panels already retain their drawing until the attachment changes.
+	// Caching it on the root would pin every retired preview and resize.
+	if len(textures) == 1 && textures[0] != nil && strings.HasPrefix(textures[0].Key, renderTargetPrefix) {
+		switch m.Id {
+		case assets.MaterialDefinitionUI, assets.MaterialDefinitionUITransparent, assets.MaterialDefinitionCSSPanel:
+			return m.instance(slices.Clone(textures))
+		}
+	}
 	key := newMaterialInstanceKey(textures, m.Textures)
 	if found := m.Instances[key]; found != nil && slices.Equal(found.Textures, textures) {
 		return found
 	}
-	// Keep the mutex and variant caches owned by the root.
-	instance := &Material{
-		Id: m.Id, shaderInfo: m.shaderInfo, renderPass: m.renderPass, pipelineInfo: m.pipelineInfo,
-		Shader: m.Shader, Textures: slices.Clone(textures), Root: weak.Make(m),
-		ViewModeOverrides: m.ViewModeOverrides, IsLit: m.IsLit,
-		ReceivesShadows: m.ReceivesShadows, CastsShadows: m.CastsShadows,
-	}
+	instance := m.instance(slices.Clone(textures))
 	if pre := m.PrepassMaterial.Value(); pre != nil {
 		instance.PrepassMaterial = weak.Make(pre.CreateInstance(textures))
 	}
@@ -189,6 +192,16 @@ func (m *Material) CreateInstance(textures []*Texture) *Material {
 	}
 	m.Instances[key] = instance
 	return instance
+}
+
+// Keep the mutex and variant caches owned by the root.
+func (m *Material) instance(textures []*Texture) *Material {
+	return &Material{
+		Id: m.Id, shaderInfo: m.shaderInfo, renderPass: m.renderPass, pipelineInfo: m.pipelineInfo,
+		Shader: m.Shader, Textures: textures, Root: weak.Make(m),
+		ViewModeOverrides: m.ViewModeOverrides, IsLit: m.IsLit,
+		ReceivesShadows: m.ReceivesShadows, CastsShadows: m.CastsShadows,
+	}
 }
 
 func (d *MaterialTextureData) FilterToVK() textures.Filter {

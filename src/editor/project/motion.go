@@ -23,8 +23,13 @@ type MotionSources struct {
 // Validate checks an indexed source and its links using the same restricted
 // resolver as the packager, without opening a draft or evaluating any scripts.
 func (s *MotionSources) Validate(id string) error {
+	return s.ValidateOverrides(id, nil)
+}
+
+// ValidateOverrides checks an instance against its indexed source and links.
+func (s *MotionSources) ValidateOverrides(id string, overrides map[string]any) error {
 	s.Inputs = nil
-	c, err := motiondoc.Load(&motionLinks{sources: s, seen: map[string]bool{}}, id, nil)
+	c, err := motiondoc.Load(&motionLinks{sources: s, seen: map[string]bool{}}, id, overrides)
 	if err != nil {
 		return err
 	}

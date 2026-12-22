@@ -71,7 +71,7 @@ func stageHelp(query string) []Args {
 			spec["notes"] = "Parameters also accepts a Lua table with overrides for the assigned effect."
 		case "motion":
 			example = "return s:create('motion',{name='Banner',fields={Id=kaiju.params().asset,Autoplay=true,Mode='inherit'}})"
-			spec["notes"] = "Choose an imported .kmotion asset. This component draws a screen overlay in Play. Mode accepts inherit, once, loop or pingpong. StartTime is in seconds. Speed may be negative for reverse playback."
+			spec["notes"] = "Choose an imported .kmotion asset. Output='screen' draws an overlay. For Output='texture' attach motion to a mesh and choose Width, Height and zero-based Slot on its own material. Mode accepts inherit, once, loop or pingpong. StartTime is in seconds. Speed may be negative for reverse playback. Parameters replaces the table of overrides by parameter name (numbers, text, hex colors). Read the current table before editing. Omit a key to restore its default."
 		}
 		if strings.EqualFold(query, kind) {
 			options := entityOptions()

@@ -20,7 +20,17 @@ type Input struct {
 	Location, Format, Slot, Offset uint32
 }
 
+// UI blend modes use coverage alpha, unlike additive world particles.
+type UIBlend uint8
+
+const (
+	UIOver UIBlend = iota
+	UIAdd
+	UIMultiply
+)
+
 type Program struct {
+	UIBlend                                          UIBlend
 	mipFormat                                        uint32
 	Lines, Wireframe                                 bool
 	DepthCompare                                     uint32
@@ -64,6 +74,7 @@ const (
 // Cache only immutable layout and shader identity. Resource content, including
 // the identities of material textures, can change on every draw.
 type pipelineKey struct {
+	uiBlend                                             UIBlend
 	paged                                               bool
 	mipFormat                                           uint32
 	lines, wireframe                                    bool
@@ -91,6 +102,7 @@ func (g *graphicsCache) keyFor(p *Program, b Bindings) (pipelineKey, error) {
 	k.motion = p.Motion
 	k.selection = p.Selection
 	k.additive = p.Additive
+	k.uiBlend = p.UIBlend
 	k.distortion = p.Distortion
 	k.blend, k.noDepthWrite, k.noDepthTest, k.cull, k.frontCCW = p.Blend, p.NoDepthWrite, p.NoDepthTest, p.Cull, p.FrontCCW
 	k.inputCount = copy(k.inputs[:], p.Inputs)
@@ -249,6 +261,14 @@ func (d *Device) graphicsPipeline(k *pipelineKey, p *Program) (pipeline, error) 
 	desc.targets[0] = targetBlend{src: 2, dst: 1, op: 1, srcAlpha: 2, dstAlpha: 1, opAlpha: 1, mask: 0xf}
 	if p.Blend {
 		desc.targets[0] = targetBlend{blend: 1, src: 5, dst: 6, op: 1, srcAlpha: 2, dstAlpha: 6, opAlpha: 1, mask: 0xf}
+		switch p.UIBlend {
+		case UIAdd:
+			desc.targets[0].dst = 2 // SRC_ALPHA, ONE
+		case UIMultiply:
+			// DEST_COLOR, INV_SRC_ALPHA with unchanged destination coverage.
+			desc.targets[0].src = 9
+			desc.targets[0].srcAlpha, desc.targets[0].dstAlpha = 1, 2
+		}
 	}
 	if p.Additive {
 		desc.targets[0] = targetBlend{blend: 1, src: 2, dst: 2, op: 1, srcAlpha: 1, dstAlpha: 2, opAlpha: 1, mask: 7}

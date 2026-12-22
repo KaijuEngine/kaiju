@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
@@ -69,10 +70,11 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			for _, id := range e.Textures {
 				v.asset(at, id, "Texture")
 			}
+			slots := map[int]bool{}
 			for _, b := range e.DataBinding {
 				r.Components++
 				at.Component = b.RegistraionKey
-				v.binding(at, b, ids)
+				v.binding(at, b, ids, e, slots)
 			}
 			visit(e.Children)
 		}
@@ -80,7 +82,7 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 	visit(s.Entities)
 }
 
-func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool) {
+func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, e *entity, slots map[int]bool) {
 	key := b.RegistraionKey
 	if alias, ok := componentNames[key]; ok {
 		key = alias
@@ -131,6 +133,17 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 		if err := config.Validate(); err != nil {
 			loc.Field = ""
 			v.issue(loc, "motion.binding", "%v", err)
+		} else if err := v.doc.checkMotionParameters(string(config.Id), config.Parameters); err != nil {
+			loc.Field = "Parameters"
+			v.issue(loc, "motion.binding", "%v", err)
+		} else if config.UsesDynamicTextures() {
+			loc.Field = "Slot"
+			if slots[config.Slot] {
+				v.issue(loc, "motion.binding", "Texture slot %d is already bound.", config.Slot)
+			} else if err := v.doc.checkMotionSlot(e, config.Slot); err != nil {
+				v.issue(loc, "motion.binding", "%v", err)
+			}
+			slots[config.Slot] = true
 		}
 	}
 	if key == "sprite" {
@@ -161,6 +174,35 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			}
 		}
 	}
+}
+
+func (d *Document) checkMotionSlot(e *entity, slot int) error {
+	if e.Mesh == "" || e.Material == "" {
+		return errors.New("texture output requires a mesh with a material on this entity")
+	}
+	n := max(1, len(e.Textures))
+	switch {
+	case SingleTextureMaterial(e.Material):
+		n = 1
+	case e.Material == assets.MaterialDefinitionPBROpaque:
+		n = 4
+	default:
+		if cc, err := d.asset(e.Material, "Material"); err == nil {
+			var m rendering.MaterialData
+			if err := d.readAssetDocument(cc, &m); err != nil {
+				return err
+			}
+			if m.Program != nil {
+				n = len(m.Textures)
+			} else {
+				n = max(n, len(m.Textures))
+			}
+		}
+	}
+	if slot >= n {
+		return fmt.Errorf("material has %d texture slots, cannot bind slot %d", n, slot)
+	}
+	return nil
 }
 
 func probeStage(s stages.StageJson) error {

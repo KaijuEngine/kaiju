@@ -241,8 +241,17 @@ func (r *RenderPass) nextOpaqueTiming(g *GPUDevice, cmd vk.CommandBuffer, name s
 }
 
 func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
+	r.finishSubpasses(g, view, nil)
+}
+
+func (r *RenderPass) finishSubpasses(g *GPUDevice, view RenderViewFrame, color *Texture) {
 	cmd := r.activePrimaryCommand()
 	vk.CmdEndRenderPass(cmd.buffer)
+	if color != nil {
+		g.TransitionImageLayout(&color.TextureId, gpu_types.ImageLayoutShaderReadOnlyOptimal,
+			gpu_types.ImageAspectColorBit, gpu_types.AccessShaderReadBit, cmd)
+		color.contentRevision++
+	}
 	r.opaqueTiming.end()
 	r.opaqueTiming = gpuTimingScope{}
 	r.queries = gpuDrawQueries{}
@@ -253,6 +262,10 @@ func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 }
 
 func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+	r.beginSubpass(g, extent, clearColors, compute, uiAttachment{})
+}
+
+func (r *RenderPass) beginSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute, attachment uiAttachment) {
 	currentFrame := g.Painter.currentFrame
 	r.frame = currentFrame
 	viewport := vk.Viewport{
@@ -283,10 +296,19 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		}
 		cmd := r.activePrimaryCommand()
 		cmd.Begin()
+		if attachment.color != nil {
+			r.beginInfo.Framebuffer = vk.Framebuffer(attachment.buffer.Handle)
+			g.TransitionImageLayout(&attachment.color.TextureId, gpu_types.ImageLayoutColorAttachmentOptimal,
+				gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
+		}
 		if len(g.vfx.jobs) > 0 {
 			g.vfx.record(g, cmd.buffer)
 		}
-		r.timing = g.static.casters.begin(g, r, cmd.buffer)
+		if attachment.color != nil {
+			r.timing = g.beginGPUTiming(cmd.buffer, "ui_target")
+		} else {
+			r.timing = g.static.casters.begin(g, r, cmd.buffer)
+		}
 		if name := r.construction.Name; name == "opaque" || r.IsShadowPass() ||
 			name == "transparent" || name == "vfx_additive" || name == distortionPass || name == reducedPass {
 			r.queries = g.beginDrawStatistics(cmd.buffer)

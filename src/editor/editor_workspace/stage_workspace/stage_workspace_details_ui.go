@@ -34,6 +34,7 @@ import (
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
 	"kaijuengine.com/engine_entity_data/content_id"
+	motionComponent "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -80,6 +81,7 @@ var fieldMap = map[copyPasteKind]reflect.Kind{
 }
 
 type WorkspaceDetailsUI struct {
+	motionPreview              motionPreview
 	workspace                  weak.Pointer[StageWorkspace]
 	doc                        *document.Document
 	detailsArea                *document.Element
@@ -205,6 +207,7 @@ func (dui *WorkspaceDetailsUI) setup(w *StageWorkspace) {
 	defer tracing.NewRegion("WorkspaceDetailsUI.setup").End()
 	dui.workspace = weak.Make(w)
 	dui.doc = w.detailsDoc
+	dui.motionPreview.init(dui.doc)
 	dui.TargetedElementValueReload = make(map[reflect.Value]func())
 	dui.detailsArea, _ = dui.doc.GetElementById("detailsArea")
 	dui.detailsBody, _ = dui.doc.GetElementById("detailsBody")
@@ -599,6 +602,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		return
 	}
 	dui.effectParameterRows(g, fieldDiv, bindIdx)
+	dui.motionParameterRows(g, fieldDiv, bindIdx)
 	for i := range g.Fields {
 		for _, c := range fields[i].Children {
 			c.UI.Hide()
@@ -606,7 +610,7 @@ func (dui *WorkspaceDetailsUI) createDataBindingEntry(g *entity_data_binding.Ent
 		fields[i].SetAttribute("data-fieldidx", strconv.Itoa(i))
 		fields[i].SetAttribute("data-bindidx", strconv.Itoa(bindIdx))
 		field := g.Fields[i].Schema
-		if field.Hidden {
+		if field.Hidden || motionFieldHidden(g, field.Name) {
 			fields[i].UI.Hide()
 			continue
 		}
@@ -1268,7 +1272,7 @@ func (dui *WorkspaceDetailsUI) reloadTargetedValues() {
 func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderData bool) bool {
 	root := e.Parent.Value().Parent.Value()
 	if !isShaderData && root.Attribute("data-parameter") != "" {
-		return dui.changeEffectParameter(root, e)
+		return dui.changeParameter(root, e)
 	}
 	w := dui.workspace.Value()
 	sel := dui.selection()
@@ -1309,6 +1313,7 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 				return false
 			}
 			field := target.Fields[idx]
+			rebuild := motionLayoutField(target, field.Name)
 			version := target.Version
 			v := reflect.ValueOf(target.BoundData).Elem().Field(field.Idx)
 			h.ValueChangeProcedure = func(newVal reflect.Value) {
@@ -1318,7 +1323,7 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 					return
 				}
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
-				if reload, ok := dui.TargetedElementValueReload[v]; ok {
+				if reload, ok := dui.TargetedElementValueReload[v]; ok && !rebuild {
 					reload()
 				} else {
 					dui.reload()
@@ -1329,6 +1334,9 @@ func (dui *WorkspaceDetailsUI) commonChangeData(e *document.Element, isShaderDat
 				data_binding_renderer.Updated(target, weak.Make(w.Host), entity)
 				success = true
 				h.To = v.Interface()
+				if rebuild && h.From != h.To {
+					dui.reload()
+				}
 			}
 		}
 	}
@@ -1401,6 +1409,7 @@ func enumOptionName(fieldName, enumName string) string {
 
 func (dui *WorkspaceDetailsUI) reload() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.reload").End()
+	dui.motionPreview.close()
 	dui.workspace.Value().tooltips.Hide()
 	dui.workspace.Value().StopAudioPreview()
 	sel := dui.selection()
@@ -1553,6 +1562,9 @@ func (dui *WorkspaceDetailsUI) removeEntityData(e *document.Element) {
 }
 
 func componentTitle(name string, g codegen.GeneratedType) string {
+	if g.RegisterKey == motionComponent.BindingKey() {
+		return "Motion FX"
+	}
 	if g.Lua != nil {
 		return name + " (Lua)"
 	}
@@ -1644,6 +1656,7 @@ func (dui *WorkspaceDetailsUI) entityDataForElement(e *document.Element) (*edito
 func (dui *WorkspaceDetailsUI) update() {
 	defer tracing.NewRegion("WorkspaceDetailsUI.update").End()
 	sel := dui.selection()
+	dui.motionPreview.update(dui.workspace.Value(), sel)
 	if len(sel) == 0 {
 		return
 	}

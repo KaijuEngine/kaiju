@@ -218,12 +218,90 @@ kaiju validate --project DIR
 ```
 
 In Content, **Open in editor** opens the JSON in your configured code editor.
-Drop the asset into Stage to attach a screen overlay. Select the entity to
-change its asset, Autoplay, Speed, StartTime (seconds) or Mode (`inherit`,
-`once`, `loop`, `pingpong`). Negative speed plays backwards from a later
-starting pose. Deactivating the entity hides the overlay and pauses its
-clock. The component owns playback and cleanup. From Go, use
-`engine_entity_data_motion.PlayerFor(entity)` to pause, play or seek it.
+Drop the asset into Stage to attach a screen overlay. In Details, choose
+Autoplay, Speed, Start Time (seconds) and Mode (`inherit`, `once`, `loop`,
+`pingpong`). For reverse playback choose a later starting pose and a
+negative speed. Turn off Autoplay to inspect a specific time. The preview
+shows the first Motion component on the selected entity, before material
+shading, scaled to a maximum side of 512 pixels.
+
+Choose **Output → texture** on an entity with a mesh and material. Set the
+pixel dimensions and the material's zero-based texture slot. The default
+is 1024 by 512 at slot 0. Check this index after reordering material inputs.
+Each display gets private texture bindings. Other users of the material
+keep their original textures. Check the shaded result in Play.
+
+Number, text and color fields inherit their defaults from the asset. Edit a
+field to override it for this entity or reset it to resume inheritance.
+Stage owns the player and suspends it when the entity is inactive. Use
+`engine_entity_data_motion.PlaybackFor(entity)` to access its runtime
+parameters and events, or `PlayerFor(entity)` for just the playhead.
+
+### Play from Go
+
+`motiondoc.NewPlayback` loads by Content ID and starts paused. The host
+advances and draws the instance. Call its methods on the host thread and
+call `Close` on teardown. For example, use the Signal asset above on the
+screen or on a mesh with a single texture slot.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine"
+    "kaijuengine.com/engine/motion/motiondoc"
+    "kaijuengine.com/rendering"
+)
+
+func Overlay(h *engine.Host, id string, ready func()) (*motiondoc.Playback, error) {
+    p, err := motiondoc.NewPlayback(h, id, map[string]any{"strength": 87})
+    if err != nil { return nil, err }
+    if err := p.OnEvent("ready", ready); err != nil {
+        p.Close()
+        return nil, err
+    }
+    p.Play()
+    return p, nil
+}
+
+// Use the returned material in the mesh's rendering.Drawing.
+func Display(h *engine.Host, id string, mat *rendering.Material,
+    fallback *rendering.Texture) (*motiondoc.Playback, *rendering.Material, error) {
+    surface := mat.DynamicInstance([]*rendering.Texture{fallback})
+    bind, err := h.Drawings.BindTextureSlot(surface, 0)
+    if err != nil { return nil, nil, err }
+    p, err := motiondoc.NewPlayback(h, id, nil)
+    if err != nil { return nil, nil, err }
+    out, err := p.RenderToTexture(1024, 576)
+    if err != nil {
+        p.Close()
+        return nil, nil, err
+    }
+    out.OnTextureChanged(bind)
+    p.SetLoop(true)
+    p.Play()
+    return p, surface, nil
+}
+```
+
+- `p.Set(map[string]any{"strength": 42})` updates the instance atomically.
+  Check its error. `p.Parameters()` returns a copy including inherited values.
+  Changes leave the source and other instances untouched.
+- `Pause`, `Play`, `Restart`, `Seek(seconds)` and `SeekFrame(n)` control
+  playback. Seeking is silent. Playback delivers markers in travel order,
+  including crossed loops and reversals. A fresh start includes the starting
+  boundary. Pass nil to `OnEvent` to remove a callback. Check `p.Err()` if a
+  frame fails and playback pauses.
+- Call `RenderToTexture` again to resize or `RenderToScreen` to release the
+  target. The player owns the output. Each dimension must be 1–8192 with
+  at most 16,777,216 pixels total. The GPU publishes the attachment after
+  creation. The callback receives nil on detachment so the binding can
+  restore the fallback. Do not cache a retired attachment. Use a material
+  compatible with premultiplied alpha for translucent overlays.
+- For a code-driven canvas, create a `motion.NewOutput`, call `Refresh`
+  each update, and call `out.DrawAt(canvas, seconds)` on changes or when
+  refresh requests a redraw. Call `out.Close()` when done. An unchanged
+  output retains its last frame.
 
 For a separate canvas, pass the Content ID and optional instance overrides.
 Call the returned functions on the host thread, advancing once per update
@@ -273,7 +351,8 @@ an exact frame. Playback remains continuous in seconds.
   includes the last unit's duration.
 - Events carry `id` and either `time` or `at` (moment ID) with optional
   `offset`. Read the resolved schedule in `clip.Events` and named times in
-  `clip.Moments`. Event dispatch belongs to the caller. Sampling is silent.
+  `clip.Moments`. Raw canvas sampling is silent. Use `Playback.OnEvent`
+  for automatic dispatch.
 - An instance such as `{"type":"instance","id":"left","asset":"card-id","x":50,"overrides":{"strength":30}}`
   places another composition in its own clipped logical rectangle. Children
   inherit the parent's clock and use IDs such as `left/value` when sampled.
@@ -287,6 +366,22 @@ an exact frame. Playback remains continuous in seconds.
   deterministic order. The original document stays untouched.
 
 ### Editing through MCP
+
+Stage uses the same component fields as Details. For a saved Motion ID,
+create a display with the following Lua. When editing one override, read
+the current sparse `Parameters` table first. Assigning that field replaces
+the table. Removing a key restores inheritance.
+
+```lua
+local stage = kaiju.stage.current()
+local display = stage:create("cube", {name="Signal", components={motion={
+    Id=id, Output="texture", Width=1024, Height=576, Slot=0,
+    Parameters={title="LINK RESTORED", strength=87}
+}}})
+local params = display:describe().components.motion.Parameters
+params.strength = 42
+display.components = {motion={Parameters=params}}
+```
 
 Check for the `motion.content` capability. Open by `path` or `id`. A
 `draftRevision` protects the session's source edits. A separate `revision`

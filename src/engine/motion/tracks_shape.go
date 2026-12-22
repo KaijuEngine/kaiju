@@ -129,55 +129,6 @@ func (s *Shape) sampleTracks(t float64) {
 		c, v := ch.at(t, 0)
 		n := v[0]
 		switch ch.property {
-		case "x":
-			s.x = n
-		case "y":
-			s.y = n
-		case "position":
-			s.At(n, v[1])
-		case "pivot":
-			s.Pivot(n, v[1])
-		case "scaleX":
-			s.scale[0] = n
-		case "scaleY":
-			s.scale[1] = n
-		case "scale":
-			s.Scale(n, v[1])
-		case "opacity":
-			s.Opacity(n)
-		case "rotation":
-			s.Rotate(n)
-		case "fill", "stroke":
-			var color matrix.Color
-			for i, val := range v {
-				color[i] = float32(matrix.Clamp(val, 0, 1))
-			}
-			if ch.property == "fill" {
-				s.fill = Solid(color)
-			} else {
-				s.stroke = Solid(color)
-			}
-		case "strokeWidth":
-			s.width = max(0, n)
-		case "blur":
-			s.blur = max(0, n)
-		case "width":
-			s.w = max(0, n)
-		case "height":
-			s.h = max(0, n)
-		case "radius":
-			if s.kind == iRect {
-				s.Radius(n)
-			} else {
-				s.w = max(0, 2*n)
-				s.h = s.w
-			}
-		case "size":
-			s.text.size = max(0, n)
-		case "tracking":
-			s.Tracking(n)
-		case "number":
-			s.text.value = strconv.Itoa(int(matrix.Round(n)))
 		case "trimStart":
 			from = matrix.Clamp(n, 0, 1)
 		case "trimEnd":
@@ -188,44 +139,105 @@ func (s *Shape) sampleTracks(t float64) {
 			if c.orient {
 				s.Rotate(matrix.Rad2Deg(matrix.Atan2(dir[1], dir[0])))
 			}
+		default:
+			s.applyValue(ch.property, v)
 		}
 	}
 	if from > 0 || to < 1 {
 		s.path = s.path.Trim(from, to)
 	}
 	if glyphs {
-		each, channels := s.text.each, s.tracks
-		s.text.each = func(g *Glyph) {
-			if each != nil {
-				each(g)
+		s.sampleGlyphs(t)
+	}
+}
+
+func (s *Shape) applyValue(property string, v matrix.Vec4) {
+	n := v[0]
+	switch property {
+	case "x":
+		s.x = n
+	case "y":
+		s.y = n
+	case "position":
+		s.At(n, v[1])
+	case "pivot":
+		s.Pivot(n, v[1])
+	case "scaleX":
+		s.scale[0] = n
+	case "scaleY":
+		s.scale[1] = n
+	case "scale":
+		s.Scale(n, v[1])
+	case "opacity":
+		s.Opacity(n)
+	case "rotation":
+		s.Rotate(n)
+	case "fill", "stroke":
+		var color matrix.Color
+		for i, val := range v {
+			color[i] = float32(matrix.Clamp(val, 0, 1))
+		}
+		if property == "fill" {
+			s.fill = Solid(color)
+		} else {
+			s.stroke = Solid(color)
+		}
+	case "strokeWidth":
+		s.width = max(0, n)
+	case "blur":
+		s.blur = max(0, n)
+	case "width":
+		s.w = max(0, n)
+	case "height":
+		s.h = max(0, n)
+	case "radius":
+		if s.kind == iRect {
+			s.Radius(n)
+		} else {
+			s.w = max(0, 2*n)
+			s.h = s.w
+		}
+	case "size":
+		s.text.size = max(0, n)
+	case "tracking":
+		s.Tracking(n)
+	case "number":
+		s.text.value = strconv.Itoa(int(matrix.Round(n)))
+	}
+}
+
+func (s *Shape) sampleGlyphs(t float64) {
+	each, channels := s.text.each, s.tracks
+	s.text.each = func(g *Glyph) {
+		if each != nil {
+			each(g)
+		}
+		for _, ch := range channels {
+			if ch.unit == "" {
+				continue
 			}
-			for _, ch := range channels {
-				if ch.unit == "" {
-					continue
-				}
-				index := g.Index
-				if ch.unit == "word" {
-					index = g.Word
-				}
-				_, v := ch.at(t, index)
-				switch ch.property {
-				case "position":
-					g.Offset = matrix.Vec2{v[0], v[1]}
-				case "x":
-					g.Offset[0] = v[0]
-				case "y":
-					g.Offset[1] = v[0]
-				case "scale":
-					g.Scale = matrix.Vec2{v[0], v[1]}
-				case "scaleX":
-					g.Scale[0] = v[0]
-				case "scaleY":
-					g.Scale[1] = v[0]
-				case "opacity":
-					g.Opacity = matrix.Clamp(v[0], 0, 1)
-				case "rotation":
-					g.Rotation = v[0]
-				}
+			index := g.Index
+			if ch.unit == "word" {
+				index = g.Word
+			}
+			_, v := ch.at(t, index)
+			switch ch.property {
+			case "position":
+				g.Offset = matrix.Vec2{v[0], v[1]}
+			case "x":
+				g.Offset[0] = v[0]
+			case "y":
+				g.Offset[1] = v[0]
+			case "scale":
+				g.Scale = matrix.Vec2{v[0], v[1]}
+			case "scaleX":
+				g.Scale[0] = v[0]
+			case "scaleY":
+				g.Scale[1] = v[0]
+			case "opacity":
+				g.Opacity = matrix.Clamp(v[0], 0, 1)
+			case "rotation":
+				g.Rotation = v[0]
 			}
 		}
 	}

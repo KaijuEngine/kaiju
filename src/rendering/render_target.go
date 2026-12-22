@@ -52,6 +52,7 @@ const (
 )
 
 type RenderTarget struct {
+	uiBuffer     gpu_types.FrameBuffer
 	privateDepth backendResource
 	manager      *RenderTargetManager
 	options      RenderTargetOptions
@@ -255,6 +256,12 @@ func (t *RenderTarget) ensureRealized(device *GPUDevice) error {
 }
 
 func (t *RenderTarget) releaseOutputsLocked(device *GPUDevice) {
+	if device != nil && t.uiBuffer.IsValid() {
+		device.LogicalDevice.WaitIdle()
+		device.DestroyFrameBuffer(t.uiBuffer)
+		device.LogicalDevice.dbg.remove(t.uiBuffer.Handle)
+		t.uiBuffer.Reset()
+	}
 	if device != nil && t.privateDepth != nil {
 		t.privateDepth.Close()
 		t.privateDepth = nil
@@ -358,8 +365,10 @@ func newRenderTargetDepthTexture(device *GPUDevice, options RenderTargetOptions,
 	return tex, nil
 }
 
+const renderTargetPrefix = "render-target:"
+
 func renderTargetTextureKey(targetName, outputName string) string {
-	return "render-target:" + targetName + "." + outputName
+	return renderTargetPrefix + targetName + "." + outputName
 }
 
 type RenderTargetManager struct {

@@ -563,6 +563,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		return err
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
+	if view.Options.NativeUI {
+		uiCamera = viewCamera
+	}
 	profile := view.Options.Lighting
 	viewCamera = state.lights.profileCamera.configure(viewCamera, profile, g.shadowCapacity)
 	state.lights.sunOverride = matrix.Vec3{}

@@ -313,7 +313,11 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				world = true
 			}
 			if pass.renderPass.construction.Name == "ui_css" {
-				b.markPass("ui_css")
+				if view.Options.NativeUI {
+					b.markPass("ui_target")
+				} else {
+					b.markPass("ui_css")
+				}
 				if err := b.drawUI(device, pass, view); err != nil && first == nil {
 					first = err
 				}
@@ -350,6 +354,9 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 		if color != nil {
 			if err := b.EndTarget(color, depth); err != nil {
 				return err
+			}
+			if view.Options.NativeUI {
+				view.finishUI()
 			}
 		} else if r := view.GameArea; !r.Empty() {
 			if err := b.EndGameArea(r.Min.X, r.Min.Y); err != nil {
@@ -655,7 +662,18 @@ func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
 		ccw = !ccw
 	}
 	oit := name == "transparent" || name == "ui_transparent" || name == "vfx_reduced"
+	uiBlend := d3d12.UIOver
+	if name == "ui_css" && len(pipe.ColorBlendAttachments) == 1 {
+		a := pipe.ColorBlendAttachments[0]
+		switch {
+		case a.SrcColorBlendFactor == gpu_enums.BlendFactorSrcAlpha && a.DstColorBlendFactor == gpu_enums.BlendFactorOne:
+			uiBlend = d3d12.UIAdd
+		case a.SrcColorBlendFactor == gpu_enums.BlendFactorDstColor && a.DstColorBlendFactor == gpu_enums.BlendFactorOneMinusSrcAlpha:
+			uiBlend = d3d12.UIMultiply
+		}
+	}
 	return d3d12.Program{VS: shader.frameProgram.vertex, PS: shader.frameProgram.fragment, Inputs: inputs,
+		UIBlend:  uiBlend,
 		Additive: name == "vfx_additive", Distortion: name == "vfx_distortion", Integer: isEditorIDPass(name),
 		Wireframe:    wireframe || raster.PolygonMode == gpu_enums.PolygonModeLine,
 		Lines:        pipe.InputAssembly.Topology == gpu_enums.PrimitiveTopologyLineList,

@@ -63,6 +63,13 @@ func TestMeshCacheRemoveMeshQueuesCreatedHandleForFree(t *testing.T) {
 	if !cache.pendingFree[0].IsValid() {
 		t.Fatalf("pendingFree handle is not valid")
 	}
+	if !mesh.IsReady() {
+		t.Fatal("mesh retired before render-thread handoff")
+	}
+	cache.pendingFree[0].invalidate()
+	if mesh.IsReady() {
+		t.Fatal("retained draw can still bind a freed buffer")
+	}
 }
 
 func TestMeshCacheRemovePendingMeshDropsCreation(t *testing.T) {

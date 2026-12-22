@@ -375,11 +375,11 @@ func (d *Document) editComponents(e *entity, a args) error {
 			if !ok || value == nil {
 				return fmt.Errorf("invalid field %s.%s", name, key)
 			}
-			if schema.ID == effect.BindingKey() && key == "Parameters" {
+			if (schema.ID == effect.BindingKey() || schema.ID == motion.BindingKey()) && key == "Parameters" {
 				if table, ok := value.(args); ok {
 					data, err := json.Marshal(table)
 					if err != nil {
-						return fmt.Errorf("effect.Parameters: %w", err)
+						return fmt.Errorf("%s.Parameters: %w", name, err)
 					}
 					value = string(data)
 				}
@@ -389,6 +389,13 @@ func (d *Document) editComponents(e *entity, a args) error {
 				return fmt.Errorf("%s.%s: %w", name, key, err)
 			}
 			binding.Fields[key] = converted
+		}
+		if schema.ID == motion.BindingKey() {
+			raw, _ := binding.Fields["Parameters"].(string)
+			id, _ := binding.Fields["Id"].(content_id.Motion)
+			if err := d.checkMotionParameters(string(id), raw); err != nil {
+				return fmt.Errorf("motion.Parameters: %w", err)
+			}
 		}
 		if schema.ID == effect.BindingKey() {
 			if raw, _ := binding.Fields["Parameters"].(string); raw != "" && raw != "{}" {
@@ -413,6 +420,15 @@ func (d *Document) editComponents(e *entity, a args) error {
 		}
 	}
 	return nil
+}
+
+func (d *Document) checkMotionParameters(id, raw string) error {
+	values, err := motion.Overrides(raw)
+	if err != nil || len(values) == 0 {
+		return err
+	}
+	sources := project.MotionSources{Files: d.Files, Index: d.Cache}
+	return sources.ValidateOverrides(id, values)
 }
 
 func (d *Document) fieldValue(t reflect.Type, value any) (any, error) {

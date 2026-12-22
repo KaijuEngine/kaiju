@@ -41,3 +41,37 @@ func TestMotionStagePlayback(t *testing.T) {
 	h.DestroyEntity(first)
 	h.AdvanceSimulation(0)
 }
+
+func TestMotionStageTextureValidation(t *testing.T) {
+	cfg := MotionEntityData{Id: "banner", Speed: 1, Mode: "inherit", Output: "texture", Width: 1024, Height: 512}
+	if err := cfg.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []func(*MotionEntityData){
+		func(c *MotionEntityData) { c.Output = "missing" },
+		func(c *MotionEntityData) { c.Slot = -1 },
+		func(c *MotionEntityData) { c.Width = 0 },
+		func(c *MotionEntityData) { c.Height = 8193 },
+		func(c *MotionEntityData) { c.Height = 8192; c.Width = 4096 },
+	} {
+		c := cfg
+		change(&c)
+		if c.Validate() == nil {
+			t.Fatal("accepted", c)
+		}
+	}
+	for _, raw := range []string{"null", "[]", `{"duplicate":1,"duplicate":2}`} {
+		if _, err := Overrides(raw); err == nil {
+			t.Fatal("accepted malformed parameters", raw)
+		}
+	}
+	db := assets.NewMockDB(map[string][]byte{"banner": []byte(`{"version":1,"width":32,"height":16,"duration":1,"shapes":[]}`)})
+	h := engine.NewHost("motion", nil, db)
+	e := h.NewEntity()
+	views, targets := len(h.RenderViews.Views()), len(h.RenderTargets.Targets())
+	cfg.Init(e, h)
+	h.AdvanceSimulation(.25)
+	if PlaybackFor(e) != nil || len(h.RenderViews.Views()) != views || len(h.RenderTargets.Targets()) != targets {
+		t.Fatal("missing mesh left a live output or a screen overlay")
+	}
+}

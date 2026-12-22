@@ -22,7 +22,7 @@ type MeshCache struct {
 	assetDatabase    assets.Database
 	meshes           map[string]*Mesh
 	pendingMeshes    []*Mesh
-	pendingFree      []MeshId
+	pendingFree      []retiredMesh
 	geometrySettings vg.Settings
 	refresh          map[*Mesh]*Mesh
 	mutex            sync.Mutex
@@ -35,7 +35,6 @@ func NewMeshCache(device *GPUDevice, assetDatabase assets.Database) MeshCache {
 		assetDatabase:    assetDatabase,
 		meshes:           make(map[string]*Mesh),
 		pendingMeshes:    make([]*Mesh, 0),
-		pendingFree:      make([]MeshId, 0),
 		mutex:            sync.Mutex{},
 	}
 }
@@ -157,10 +156,24 @@ func (m *MeshCache) SetVirtualizedGeometry(key string, verts []Vertex, indexes [
 	m.refresh[mesh] = prepareGeometryMesh(key, verts, indexes, h)
 }
 
+// An update can retire a mesh after the renderer captured its final UI run.
+// Invalidate that run's mesh on the render thread before freeing the buffers.
+// A hot refresh may already have replaced the contents at the same address.
+type retiredMesh struct {
+	MeshId
+	mesh *Mesh
+}
+
+func (r retiredMesh) invalidate() {
+	if r.mesh.MeshId.vertexBuffer == r.vertexBuffer && r.mesh.MeshId.native == r.native {
+		r.mesh.MeshId = MeshId{}
+	}
+}
+
 func (m *MeshCache) release(mesh *Mesh) {
 	if mesh.MeshId.IsValid() {
 		mesh.cleanup.Stop()
-		m.pendingFree = append(m.pendingFree, mesh.MeshId)
+		m.pendingFree = append(m.pendingFree, retiredMesh{mesh.MeshId, mesh})
 	}
 	if mesh.virtual != nil && mesh.virtual.original != nil {
 		m.release(mesh.virtual.original)
@@ -224,9 +237,11 @@ func (m *MeshCache) ProcessPending() {
 		m.pendingMeshes = append(m.pendingMeshes, mesh)
 	}
 	clear(m.refresh)
-	for i := range m.pendingFree {
-		m.device.destroyMeshHandle(m.pendingFree[i])
+	for _, old := range m.pendingFree {
+		old.invalidate()
+		m.device.destroyMeshHandle(old.MeshId)
 	}
+	clear(m.pendingFree)
 	m.pendingFree = klib.WipeSlice(m.pendingFree)
 	uploads := meshUploadBatch{device: m.device, target: meshStagingSize(m.pendingMeshes)}
 	for _, mesh := range m.pendingMeshes {
@@ -253,8 +268,9 @@ func (m *MeshCache) Destroy() {
 	for _, mesh := range m.meshes {
 		m.release(mesh)
 	}
-	for _, id := range m.pendingFree {
-		m.device.destroyMeshHandle(id)
+	for _, old := range m.pendingFree {
+		old.invalidate()
+		m.device.destroyMeshHandle(old.MeshId)
 	}
 	m.pendingFree = nil
 	clear(m.refresh)

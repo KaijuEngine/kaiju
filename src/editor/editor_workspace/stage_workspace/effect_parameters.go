@@ -9,6 +9,7 @@ import (
 	"weak"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
+	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/engine/effects"
 	"kaijuengine.com/engine/ui"
@@ -127,22 +128,20 @@ func parameterText(n matrix.Float) string {
 }
 
 func (dui *WorkspaceDetailsUI) resetEffectParameter(button *document.Element) {
-	dui.changeEffectParameter(button.Parent.Value(), nil)
+	dui.changeParameter(button.Parent.Value(), nil)
 }
 
-func (dui *WorkspaceDetailsUI) changeEffectParameter(row, input *document.Element) bool {
+func (dui *WorkspaceDetailsUI) changeParameter(row, input *document.Element) bool {
+	if row.Attribute("data-motion") != "" {
+		return dui.changeMotionParameter(row, input)
+	}
 	entity, g, ok := dui.entityDataForElement(row)
 	if !ok || g.Gen.RegisterKey != effect.BindingKey() {
 		return false
 	}
 	w := dui.workspace.Value()
 	field := reflect.ValueOf(g.BoundData).Elem().FieldByName("Parameters")
-	reload := func() {
-		if refresh := dui.TargetedElementValueReload[field]; refresh != nil {
-			refresh()
-		}
-	}
-	defer reload()
+	defer dui.refreshParameters(field)
 	id, _ := g.FieldValueByName("Id").(content_id.Effect)
 	plan, err := effects.Load(w.Host, string(id))
 	if err != nil {
@@ -179,6 +178,17 @@ func (dui *WorkspaceDetailsUI) changeEffectParameter(row, input *document.Elemen
 		slog.Warn("editing effect parameter", "error", err)
 		return false
 	}
+	return dui.commitParameters(entity, g, field, overrides)
+}
+
+func (dui *WorkspaceDetailsUI) refreshParameters(field reflect.Value) {
+	if refresh := dui.TargetedElementValueReload[field]; refresh != nil {
+		refresh()
+	}
+}
+
+func (dui *WorkspaceDetailsUI) commitParameters(entity *editor_stage_manager.StageEntity, g *entity_data_binding.EntityDataEntry, field reflect.Value, overrides map[string]any) bool {
+	w := dui.workspace.Value()
 	next := ""
 	if len(overrides) != 0 {
 		raw, err := json.Marshal(overrides, json.Deterministic(true))
@@ -193,7 +203,7 @@ func (dui *WorkspaceDetailsUI) changeEffectParameter(row, input *document.Elemen
 	h := &detailsDataChangeHistory{From: field.String(), To: next, ValueChangeProcedure: func(v reflect.Value) {
 		field.Set(v)
 		data_binding_renderer.Updated(g, weak.Make(w.Host), entity)
-		reload()
+		dui.refreshParameters(field)
 	}}
 	h.Redo()
 	w.ed.History().Add(h)

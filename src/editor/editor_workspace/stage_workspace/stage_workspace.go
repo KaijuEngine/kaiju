@@ -148,6 +148,7 @@ func (w *StageWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface
 	w.effectSavedSubID = ed.Events().OnContentChangesSaved.Add(func(id string) {
 		w.refreshModel(id)
 		w.refreshEffect(id)
+		w.refreshMotion(id)
 		w.refreshSprite(id)
 		if w.isOpen && w.stageView.Navigation.State().Options.Visible {
 			w.stageView.Navigation.Bake(false)
@@ -233,6 +234,7 @@ func (w *StageWorkspace) panelDocuments() []*document.Document {
 }
 
 func (w *StageWorkspace) Shutdown() {
+	w.detailsUI.motionPreview.close()
 	w.tooltips.Hide()
 	w.tooltips = common_workspace.RowTooltips{}
 	w.StopLiveGame()
@@ -298,6 +300,7 @@ func (w *StageWorkspace) Blur() {
 }
 
 func (w *StageWorkspace) Close() {
+	w.detailsUI.motionPreview.close()
 	w.tooltips.Hide()
 	w.StopLiveGame()
 	w.StopAudioPreview()
