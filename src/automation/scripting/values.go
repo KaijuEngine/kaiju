@@ -24,6 +24,7 @@ type decoder struct {
 	path  []int
 	items int
 	bytes int
+	slots int
 }
 
 func newDecoder(L *lua.State) *decoder {
@@ -76,6 +77,31 @@ func (d *decoder) table(idx int) (any, error) {
 	if len(d.path) >= maxDepth || lua.CheckStack(L, 4) == 0 {
 		return nil, errors.New("Lua table nesting limit exceeded")
 	}
+	// Hot path for vectors, path commands and other short scalar lists.
+	// The same expansion, UTF-8 and finite-number checks apply.
+	if values := lua.SmallTuple(L, idx); values != nil {
+		d.items -= len(values)
+		if d.items < 0 {
+			return nil, errors.New("Lua data exceeds item limit")
+		}
+		for _, v := range values {
+			switch x := v.(type) {
+			case string:
+				d.bytes -= len(x)
+				if d.bytes < 0 {
+					return nil, errors.New("Lua data exceeds 8 MiB")
+				}
+				if !utf8.ValidString(x) {
+					return nil, errors.New("Lua data contains invalid UTF-8")
+				}
+			case float64:
+				if math.IsNaN(x) || math.IsInf(x, 0) {
+					return nil, errors.New("Lua data contains a non-finite number")
+				}
+			}
+		}
+		return values, nil
+	}
 	for _, parent := range d.path {
 		if lua.RawEqual(L, parent, idx) != 0 {
 			return nil, errors.New("cannot serialize a cyclic Lua table")
@@ -102,11 +128,8 @@ func (d *decoder) table(idx int) (any, error) {
 		lua.Pop(L, 2)
 	}
 	var object map[string]any
-	type element struct {
-		i int64
-		v any
-	}
-	var array []element
+	var array []any
+	count := 0
 	lua.PushNil(L)
 	for lua.Next(L, idx) != 0 {
 		v, err := d.read(-1)
@@ -124,27 +147,38 @@ func (d *decoder) table(idx int) (any, error) {
 			}
 			object[key] = v
 		case lua.IsInteger(L, -2) != 0 && object == nil:
-			// Iteration order isn't guaranteed. Recover elements in index
-			// order below, after validating the entire key set.
+			// A contiguous table has exactly one Lua length. For sparse
+			// tables the length can be any boundary, so verify that every
+			// distinct key is in range and that all slots were populated.
 			i := lua.ToIntegerX(L, -2, nil)
-			if i < 1 || i > maxItems {
+			if array == nil {
+				n := lua.RawLen(L, idx)
+				// Count reservations as well as decoded items. A malicious
+				// nested sparse table can report a large length at every level.
+				if n > uint64(maxItems-d.slots) {
+					return nil, errors.New("Lua data exceeds item limit")
+				}
+				d.slots += int(n)
+				if n == 0 {
+					return nil, errors.New("array indices must be contiguous from 1")
+				}
+				array = make([]any, n)
+			}
+			if i < 1 || i > int64(len(array)) {
 				return nil, errors.New("array indices must be contiguous from 1")
 			}
-			array = append(array, element{i, v})
+			array[i-1] = v
+			count++
 		default:
 			return nil, errors.New("Lua tables must be objects or arrays")
 		}
 		lua.Pop(L, 1)
 	}
 	if array != nil {
-		result := make([]any, len(array))
-		for _, p := range array {
-			if p.i > int64(len(array)) {
-				return nil, errors.New("array indices must be contiguous from 1")
-			}
-			result[p.i-1] = p.v
+		if count != len(array) {
+			return nil, errors.New("array indices must be contiguous from 1")
 		}
-		return result, nil
+		return array, nil
 	}
 	if object == nil && isArray {
 		return []any{}, nil

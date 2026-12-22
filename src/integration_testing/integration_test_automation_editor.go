@@ -201,6 +201,20 @@ func exerciseContent(ctx context.Context, h mcp.Handler, root string) {
 		check(err)
 		return string(raw)
 	}
+	// Exercise the live writer grant, editor snapshot and multi-frame commit
+	// through MCP. An unrelated Stage must keep its current undo history.
+	run(example("motion-showcase") + "\nkaiju.motion.save{name='Showcase'}")
+	run(`local m=kaiju.motion
+      m.open{name='Showcase'}
+      assert(m.validate{times={2.5,18.5},width=384,height=216}.valid)
+      m.export{name='Poses',time=2.5,frames=2,fps=1,width=384,height=216}`)
+	pose, err := h(ctx, "capture", json.RawMessage(`{"target":"motion","time":3.5,"width":384,"height":216}`))
+	check(err)
+	exported, err := os.ReadFile(filepath.Join(root, "Motion", "Poses", "000001.png"))
+	check(err)
+	if !bytes.Equal(pose.PNG, exported) {
+		panic("live Motion export differs from capture after reopen")
+	}
 	run(`kaiju.stage.current():get('Courtyard'):delete()`)
 	run(example("moving_platform"))
 	run(`kaiju.animation.seek{id='Lift',time=1}

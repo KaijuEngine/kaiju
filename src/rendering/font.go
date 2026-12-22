@@ -73,6 +73,7 @@ type fontBinChar struct {
 }
 
 type fontBin struct {
+	atlasKey                          string
 	strikes                           *fontStrikeSet
 	ligatures                         *strings.Replacer
 	controlWidths                     [2]float32
@@ -257,9 +258,13 @@ func (c fontBinChar) AtlasHeight() float32 {
 }
 
 func findBinChar(font fontBin, letter rune) fontBinChar {
-	cached, ok := font.letters[letter]
+	return lookupGlyph(font.letters, letter)
+}
+
+func lookupGlyph(letters map[rune]fontBinChar, letter rune) fontBinChar {
+	cached, ok := letters[letter]
 	if !ok {
-		cached = font.letters[invalidRuneProxy]
+		cached = letters[invalidRuneProxy]
 	}
 	return cached
 }
@@ -372,7 +377,7 @@ func (cache *FontCache) createLetterMesh(font fontBin, key rune, c fontBinChar, 
 // there is no atlas or glyph mesh to draw it with.
 func (cache *FontCache) initFont(face FontFace, adb assets.Database) bool {
 	defer tracing.NewRegion("FontCache.initFont").End()
-	bin := fontBin{}
+	bin := fontBin{atlasKey: face.string() + ".png"}
 	renders := cache.renderCaches != nil
 	out, _ := adb.Read(face.string() + ".bin")
 	if len(out) == 0 {

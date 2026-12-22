@@ -66,6 +66,37 @@ func ToGoString(L *State, idx int) string {
 	return bytesToString(p, size)
 }
 
+// SmallTuple copies a compact array of numbers and short strings without
+// pushing each key and value through the stack. A nil result requires
+// normal traversal. In particular, never hide hash keys or metatables.
+func SmallTuple(L *State, idx int) []any {
+	o := index2value(L, idx)
+	if !ttistable(o) {
+		return nil
+	}
+	t := hvalue(o)
+	if t.Asize == 0 || t.Asize > 8 || t.Metatable != nil || !isdummy(t) {
+		return nil
+	}
+	values := make([]any, t.Asize)
+	for i := range t.Asize {
+		var v TValue
+		arr2obj(t, i, &v)
+		switch ttypetag(&v) {
+		case LUA_VNUMINT:
+			values[i] = ivalue(&v)
+		case LUA_VNUMFLT:
+			values[i] = fltvalue(&v)
+		case LUA_VSHRSTR:
+			s := tsvalue(&v)
+			values[i] = bytesToString(getstr(s), uint64(s.Shrlen))
+		default:
+			return nil
+		}
+	}
+	return values
+}
+
 // PushGoBoolean pushes a Go bool using Lua's boolean type.
 func PushGoBoolean(L *State, value bool) {
 	if value {

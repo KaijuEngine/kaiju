@@ -8,6 +8,7 @@ the agent loads on demand.
 | Skill | Folder | What it does |
 |-------|--------|--------------|
 | `kaijuengine-automation` | [`kaijuengine-automation/`](kaijuengine-automation/SKILL.md) | Author stages, assets, layouts and animations through editor MCP or headless Lua. Inspect state and verify changes with captures. |
+| `kaijuengine-motion` | [`kaijuengine-motion/`](kaijuengine-motion/SKILL.md) | Draw, animate and export screen graphics and presentations with Go, Lua or MCP. |
 | `kaijuengine-game-dev` | [`kaijuengine-game-dev/`](kaijuengine-game-dev/) | Building games/tools on the engine: `GameInterface` bootstrap, `Host` runtime, entities & the custom `matrix` library, the Vulkan Drawing system, the HTML/CSS-like UI, build tags, testing. |
 | `kaijuengine-aidriver` | [`kaijuengine-aidriver/`](kaijuengine-aidriver/) | Attach to Kaiju MCP over stdio or authenticated localhost HTTP. Inspect live entities, capture images, send input, and run Lua playtests in instrumented games. |
 
@@ -29,6 +30,7 @@ Run these examples from the repository root to link the desired skills on your m
 ```bash
 mkdir -p ~/.claude/skills
 ln -s "$PWD/agent_skill/kaijuengine-automation" ~/.claude/skills/kaijuengine-automation
+ln -s "$PWD/agent_skill/kaijuengine-motion" ~/.claude/skills/kaijuengine-motion
 ln -s "$PWD/agent_skill/kaijuengine-game-dev"   ~/.claude/skills/kaijuengine-game-dev
 ln -s "$PWD/agent_skill/kaijuengine-aidriver"   ~/.claude/skills/kaijuengine-aidriver
 ```

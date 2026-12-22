@@ -29,12 +29,13 @@ import (
 )
 
 type editorMCP struct {
-	tools  session.Toolbox
-	server *http.Server
-	config editor_settings.MCPSettings
-	cancel context.CancelFunc
-	local  mcp.Handler
-	unlock func()
+	tools    session.Toolbox
+	server   *http.Server
+	config   editor_settings.MCPSettings
+	cancel   context.CancelFunc
+	local    mcp.Handler
+	shutdown func()
+	unlock   func()
 }
 
 func (ed *Editor) initializeMCP() {
@@ -56,6 +57,10 @@ func (state *editorMCP) stop() {
 	if state.server != nil {
 		state.server.Close()
 		state.server = nil
+	}
+	if state.shutdown != nil {
+		state.shutdown()
+		state.shutdown = nil
 	}
 	state.local = nil
 }
@@ -91,7 +96,8 @@ func (ed *Editor) updateMCP() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	state.cancel = cancel
-	state.local = ed.automationSession().Handler()
+	s := ed.automationSession()
+	state.shutdown, state.local = s.Shutdown, s.Handler()
 	srv, err := session.Listen(ctx, int(cfg.Port), cfg.APIKey, state.local)
 	if err != nil {
 		cancel()
@@ -134,7 +140,8 @@ func (ed *Editor) RunAutomationScript(script string, done func(any, error)) func
 		ed.initializeMCP()
 	}
 	if ed.mcpServer.local == nil {
-		ed.mcpServer.local = ed.automationSession().Handler()
+		s := ed.automationSession()
+		ed.mcpServer.shutdown, ed.mcpServer.local = s.Shutdown, s.Handler()
 	}
 	h := ed.mcpServer.local
 	ctx, cancel := context.WithCancel(context.Background())
@@ -307,17 +314,32 @@ func (l *liveAdapter) CheckUIWrite(path string) error {
 	return nil
 }
 
+// Long offline renders check grants on both sides of the render without
+// running the renderer or FFmpeg on the editor thread.
+func (l *liveAdapter) CheckProjectWrite(ctx context.Context, before *authoring.Document) error {
+	_, err := l.main(ctx, func() (any, error) { return nil, l.checkProjectWrite(before) })
+	return err
+}
+
+func (l *liveAdapter) checkProjectWrite(before *authoring.Document) error {
+	ed := l.ed
+	if !l.permissions.Save || !ed.settings.MCP.AllowSave {
+		return errors.New("save permission required")
+	}
+	if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
+		return errors.New("project changed or no editor write lock")
+	}
+	if ed.history.IsInTransaction() {
+		return errors.New("finish the current editor operation first")
+	}
+	return nil
+}
+
 func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Document, write automation.ContentWrite) (session.Args, error) {
 	v, err := l.main(ctx, func() (any, error) {
 		ed := l.ed
-		if !l.permissions.Save || !ed.settings.MCP.AllowSave {
-			return nil, errors.New("save permission required")
-		}
-		if ed.mcpServer == nil || ed.mcpServer.unlock == nil || before.Files != ed.ProjectFileSystem() || before.Cache != ed.Cache() {
-			return nil, errors.New("project changed or no editor write lock")
-		}
-		if ed.history.IsInTransaction() {
-			return nil, errors.New("finish the current editor operation first")
+		if err := l.checkProjectWrite(before); err != nil {
+			return nil, err
 		}
 		if before.Lighting.Default.MemoryMiB != 0 && !reflect.DeepEqual(before.Lighting, ed.host.LightingProfiles) {
 			return nil, errors.New("lighting changed while script ran, inspect and retry")

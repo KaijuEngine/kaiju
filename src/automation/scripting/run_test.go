@@ -63,6 +63,14 @@ func TestEmptyArrays(t *testing.T) {
 	}
 }
 
+func TestTupleDecode(t *testing.T) {
+	got, _, err := Run(t.Context(), "return {{'M',1,2.5},{[3]=1,[2]=2,[1]=3},{4,true}}", "", nil)
+	want := []any{[]any{"M", int64(1), 2.5}, []any{int64(3), int64(2), int64(1)}, []any{int64(4), true}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %#v, %v", got, err)
+	}
+}
+
 func TestErrors(t *testing.T) {
 	for _, tc := range []struct{ script, part string }{
 		{"error('failed')", "failed"},
@@ -72,6 +80,11 @@ func TestErrors(t *testing.T) {
 		{"local x={}; x.x=x; return x", "cyclic"},
 		{"return {[1]=2,k=3}", "objects or arrays"},
 		{"return {[3]=1}", "contiguous"},
+		{"return {1,nil,3}", "contiguous"},
+		{"return {1,2,[1000000]=3}", "contiguous"},
+		{"return {1,2,name='mixed'}", "objects or arrays"},
+		{"return {'M',1,0/0}", "non-finite"},
+		{"return {string.char(255),1,2}", "UTF-8"},
 		{"return 0/0", "non-finite"},
 		{"return string.char(255)", "UTF-8"},
 		{"print(string.rep('x',65536))", "output limit"},

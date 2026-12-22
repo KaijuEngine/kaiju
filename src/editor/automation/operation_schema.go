@@ -41,6 +41,59 @@ func describeOperation(op session.Operation) session.Schema {
 	id, name, revision := field("id", "string"), field("name", "string"), field("revision", "string")
 	query, limit := opt("query", "string"), opt("limit", "integer")
 	switch op.Name {
+	case "motion.list":
+		d.Example = "return kaiju.motion.list()"
+		d.ResultFields = []luaField{field("items", "table[]"), field("total", "integer")}
+	case "motion.probe":
+		d.Example = "return kaiju.motion.probe{name='Intro.mp4'}"
+		d.ResultFields = []luaField{field("name", "string"), field("path", "string"), field("codec", "string"), field("width", "integer"), field("height", "integer"), field("fps", "number"), field("frames", "integer"), field("duration", "number"), field("bytes", "integer")}
+	case "motion.status", "motion.cancel":
+		d.Example = "return kaiju." + op.Name + "{jobId='...'}"
+		d.ResultFields = []luaField{field("jobId", "string"), field("path", "string"), field("state", "string"), field("completed", "integer"), field("frames", "integer"), opt("error", "string")}
+	case "motion.open":
+		d.Example = `return kaiju.motion.open{name="Intro"}`
+		d.ResultFields = []luaField{revision, field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
+	case "motion.save":
+		d.Example = `return kaiju.motion.save{name="Intro"}`
+		d.ResultFields = []luaField{field("path", "string")}
+	case "motion.export":
+		d.Example = `return kaiju.motion.export{name="Intro.mp4",fps=30,frames=90}`
+		d.ResultFields = []luaField{field("path", "string")}
+	case "motion.validate":
+		d.Example = `return kaiju.motion.validate{times={0,.5,1}}`
+		d.ResultFields = []luaField{field("valid", "boolean"), field("frames", "table[]"), field("tracks", "integer"), field("width", "integer"), field("height", "integer"), field("duration", "number")}
+	case "motion.draw":
+		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
+		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number")}
+	case "motion.inspect", "motion.play", "motion.pause", "motion.seek", "motion.set", "motion.animate", "motion.sample":
+		d.ResultFields = []luaField{field("time", "number"), field("duration", "number"), field("playing", "boolean"), field("speed", "number"), field("loop", "boolean"), field("pingPong", "boolean")}
+		switch op.Name {
+		case "motion.inspect":
+			d.Example = "return kaiju.motion.inspect()"
+			for i := range d.ResultFields {
+				d.ResultFields[i].Optional = true
+			}
+			d.ResultFields = append(d.ResultFields, field("ready", "boolean"), opt("drawing", "KaijuMotionCanvas"))
+		case "motion.sample":
+			d.Example = "return kaiju.motion.sample{time=.5}"
+			d.ResultFields = append(d.ResultFields, field("objects", "table<string, table>"))
+		case "motion.animate":
+			d.Example = `return kaiju.motion.animate{target="dot",property="opacity",from=0,to=1,duration=.5}`
+		case "motion.set":
+			d.Example = "return kaiju.motion.set{parameters={goal=550}}"
+		case "motion.seek":
+			d.Example = "return kaiju.motion.seek{time=.5}"
+		case "motion.play":
+			d.Example = "return kaiju.motion.play{speed=1,loop=true}"
+		case "motion.pause":
+			d.Example = "return kaiju.motion.pause()"
+		}
+	case "motion.path":
+		d.Example = `return kaiju.motion.path{commands={{"M",0,0},{"L",30,40}},t=.5}`
+		d.ResultFields = []luaField{field("length", "number"), field("point", "number[]"), field("tangent", "number[]")}
+	case "motion.measure":
+		d.Example = `return kaiju.motion.measure{text="Hello",size=24}`
+		d.ResultFields = []luaField{field("width", "number"), field("height", "number")}
 	case "sdk.search":
 		d.Example = `return kaiju.sdk.search{query="dynamic mesh",limit=5}`
 		d.Defaults = session.Args{"limit": 10}

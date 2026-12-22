@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync"
 
 	"kaijuengine.com/automation/components"
 	"kaijuengine.com/automation/mcp"
@@ -30,6 +31,7 @@ type Document = authoring.Document
 
 type Adapter interface {
 	Snapshot(context.Context) (*Document, error)
+	CheckProjectWrite(context.Context, *Document) error
 	WriteContent(context.Context, *Document, ContentWrite) (Args, error)
 	Apply(ctx context.Context, before, after *Document, save, frame bool) error
 	Invoke(context.Context, string, Args) (any, error)
@@ -102,7 +104,10 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	for _, m := range lightMethods {
 		register(m)
 	}
-	caps = append(caps, "render.regression", "sdk")
+	caps = append(caps, "render.regression", "sdk", "motion", "motion.animation", "motion.production", "motion.review", "motion.jobs")
+	for _, m := range slices.Concat(motionMethods, motionReviewMethods, motionJobMethods) {
+		register(m)
+	}
 	for _, m := range documentMethods {
 		register(m)
 	}
@@ -136,6 +141,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 	w := &workspace{a: a, p: p, variants: map[string]variation{}, methods: methods, display: rendering.DefaultViewportDisplay()}
 	w.live = mode == "editor"
 	s := session.Session{Mode: mode, Capabilities: caps, Operations: ops, Begin: func(ctx context.Context) session.Batch { return &batch{workspace: w, ctx: ctx} }}
+	s.Shutdown = w.jobs.shutdown
 	s.Describe = describeOperation
 	s.HelpTopics = func(op, q string) []Args {
 		if op == "stage.create" {
@@ -182,6 +188,7 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 		s.Capabilities = append(s.Capabilities, "vfx.direction", "vfx.temporal")
 		for i := range s.Operations {
 			if s.Operations[i].Name == "capture" {
+				s.Operations[i].Usage += " Target motion captures the private motion.draw composition at optional absolute time in seconds. Use target motion_review with name to decode an exported video. Use times and columns for a sheet of 1..16 frames. Width and height apply to the entire PNG, up to 4096 per axis."
 				s.Operations[i].Usage += " Target animation renders a sampled .kanim preview at time in seconds using owner (Stage entity), optional path or id and isolated=true to show only its hierarchy. Use times and columns for a contact sheet or against for paired frames. Named variations prefer private, then shared. Use shared=true or false to force a scope and againstShared to override it for the candidate."
 				s.Operations[i].Usage += " Target ui renders a private ui.preview, named variation or saved .kui path. Use a saved scenario or data at width, height, dpr and time in seconds."
 				s.Operations[i].Usage += " Target studio captures the live Material Studio preview. Headless renders the preview or a named material variation on a temporary Vulkan stage. Use shots={{rig='daylight'},{variation='Frost',rig='night'}} and columns for up to eight headless studio views."
@@ -191,6 +198,12 @@ func Session(mode string, a Adapter, p Permissions) session.Session {
 			}
 		}
 		s.Capture = func(ctx context.Context, a Args) (mcp.Result, error) {
+			if a["target"] == "motion_review" {
+				return w.captureMotionReview(ctx, a)
+			}
+			if a["target"] == "motion" {
+				return w.captureMotion(ctx, a)
+			}
 			if a["target"] == "navigation" && !w.live {
 				return w.captureNavigation(ctx, a)
 			}
@@ -217,6 +230,8 @@ type variation struct {
 	source, version string
 }
 type workspace struct {
+	jobs              motionJobs
+	motionPreview     *motionPreview
 	overlay           navpreview.State
 	navigation        navlab.Simulation
 	sdkCache          sdkdoc.Cache
@@ -235,9 +250,11 @@ type workspace struct {
 	methods           map[string]method
 }
 type batch struct {
-	navDraft *navlab.Simulation
-	sdk      *sdkdoc.Index
-	material materialDraft
+	motionDraft *motionPreview
+	longCommit  bool
+	navDraft    *navlab.Simulation
+	sdk         *sdkdoc.Index
+	material    materialDraft
 	// A draft can queue one publication, executed only after a successful script.
 	publish          func() (any, error)
 	viewport         *viewportDraft
@@ -261,7 +278,9 @@ type batch struct {
 	params                                   Args
 }
 
-func (b *batch) SetSource(s string) { b.source = s }
+func (b *batch) LongCommit() bool                     { return b.longCommit }
+func (b *batch) SetCommitContext(ctx context.Context) { b.ctx = ctx }
+func (b *batch) SetSource(s string)                   { b.source = s }
 func (b *batch) load() error {
 	if b.base != nil {
 		return nil
@@ -437,6 +456,9 @@ func (b *batch) Commit() error {
 	if b.navDraft != nil {
 		b.navigation = *b.navDraft
 	}
+	if b.motionDraft != nil {
+		b.motionPreview = b.motionDraft
+	}
 	return nil
 }
 
@@ -552,6 +574,8 @@ func (b *batch) Details() Args {
 }
 
 type Offline struct {
+	OneShot    bool       // CLI invocations cannot retain background jobs.
+	currentMu  sync.Mutex // A background export rechecks project identity before publish.
 	Current    *Document
 	undo, redo []*Document
 }
@@ -577,12 +601,23 @@ func (o *Offline) Apply(ctx context.Context, before, after *Document, save, fram
 		}
 		o.redo = nil
 	}
+	o.currentMu.Lock()
+	defer o.currentMu.Unlock()
 	o.Current = after
 	return nil
 }
-func (o *Offline) WriteContent(ctx context.Context, before *Document, write ContentWrite) (Args, error) {
+func (o *Offline) CheckProjectWrite(ctx context.Context, before *Document) error {
+	o.currentMu.Lock()
+	defer o.currentMu.Unlock()
 	if o.Current != before {
-		return nil, errors.New("project changed during script")
+		return errors.New("project changed during script")
+	}
+	return ctx.Err()
+}
+
+func (o *Offline) WriteContent(ctx context.Context, before *Document, write ContentWrite) (Args, error) {
+	if err := o.CheckProjectWrite(ctx, before); err != nil {
+		return nil, err
 	}
 	v, err := write(ctx, before)
 	if err != nil {
@@ -608,6 +643,8 @@ func (o *Offline) Invoke(_ context.Context, k string, _ Args) (any, error) {
 	}
 	*to = append(*to, o.Current)
 	i := len(*from) - 1
+	o.currentMu.Lock()
+	defer o.currentMu.Unlock()
 	o.Current = (*from)[i]
 	*from = (*from)[:i]
 	return true, nil
