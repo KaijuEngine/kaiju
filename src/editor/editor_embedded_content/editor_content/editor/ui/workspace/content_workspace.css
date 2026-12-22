@@ -88,6 +88,9 @@
 .properties { flex: 1; overflow-y: auto; padding: 8px; }
 .hero { height: 120px; background-color: var(--base); padding: 6px; }
 #sourcePath, #emptyHint { overflow-wrap: anywhere; }
+#svgMetadata, #svgDimensions, #svgViewBox, #svgError { width: 100%; }
+#svgDimensions, #svgViewBox, #svgError { overflow-wrap: anywhere; user-select: text; }
+#svgError { margin-top: 6px; color: var(--hot); }
 #sourcePath, .stat span:last-child, #textureFilterStatus, #meshGeometryStatus, .entryTag span, #tagError { user-select: text; }
 .label { color: var(--subtle); margin: 6px 0 3px; }
 .stats { margin-top: 6px; border-bottom: 1px solid var(--line); }

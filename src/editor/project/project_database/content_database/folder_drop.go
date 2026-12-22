@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -45,7 +46,7 @@ func (c *Cache) AddFolder(root *pfs.FileSystem, src string) ([]string, error) {
 		if !d.Type().IsRegular() {
 			return nil
 		}
-		_, supported := selectCategoryForFile(path)
+		cat, supported := selectCategoryForFile(path)
 		if !supported {
 			switch strings.ToLower(filepath.Ext(path)) {
 			case ".bin", ".mtl", ".glsl", ".vert", ".frag", ".comp":
@@ -58,7 +59,18 @@ func (c *Cache) AddFolder(root *pfs.FileSystem, src string) ([]string, error) {
 			return fmt.Errorf("invalid path %s", path)
 		}
 		dest := filepath.Join(dir, rel)
-		if !local {
+		if vector, ok := cat.(SVG); !local && ok {
+			// Folder drops copy sources before Import sees them. Apply the
+			// same check as a single-file drop and keep valid siblings.
+			checked, err := vector.Import(path, root)
+			if err != nil {
+				slog.Error("skipping invalid SVG", "path", path, "error", err)
+				return nil
+			}
+			if err := writeNew(root, filepath.ToSlash(dest), checked.Variants[0].Data); err != nil {
+				return err
+			}
+		} else if !local {
 			if err := root.MkdirAll(filepath.Dir(dest), 0755); err != nil {
 				return err
 			}

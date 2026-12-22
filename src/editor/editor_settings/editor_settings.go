@@ -7,6 +7,7 @@
 package editor_settings
 
 import (
+	"cmp"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -36,6 +37,7 @@ type Settings struct {
 	BatteryRefreshRate    int32    `default:"30" clamp:"30,0,320" label:"Battery Refresh Rate"`
 	CodeEditor            string   `default:"code"`
 	ImageEditor           string
+	SVGEditor             string
 	MeshEditor            string
 	AudioEditor           string
 	UIScrollSpeed         float32                   `default:"20" label:"UI Scroll Speed"`
@@ -60,6 +62,11 @@ type Settings struct {
 	// reflection-rendered settings UI because the Workspaces panel renders
 	// it with a bespoke drag-to-reorder + toggle layout.
 	Workspaces []WorkspaceConfig `visible:"false"`
+}
+
+// EffectiveSVGEditor keeps source editing available before a vector tool is configured.
+func (s *Settings) EffectiveSVGEditor() string {
+	return cmp.Or(strings.TrimSpace(s.SVGEditor), s.CodeEditor)
 }
 
 // WorkspaceConfig is a single workspace's persisted state.

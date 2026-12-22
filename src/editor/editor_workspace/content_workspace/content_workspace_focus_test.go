@@ -9,6 +9,7 @@ package content_workspace
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/editor_events"
@@ -44,7 +45,8 @@ func (e *focusTestEditor) ContentPreviewer() *content_previews.ContentPreviewer 
 	return &e.previewer
 }
 
-func TestFocusContentRevealsFolderFilterAndSubmesh(t *testing.T) {
+func newFocusWorkspace(t *testing.T, cache *content_database.Cache) *ContentWorkspace {
+	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"Content/Models", "Content/Other"} {
 		if err := os.MkdirAll(filepath.Join(root, dir), 0755); err != nil {
@@ -70,6 +72,67 @@ func TestFocusContentRevealsFolderFilterAndSubmesh(t *testing.T) {
 	t.Cleanup(host.UIThreads().Stop)
 	t.Cleanup(host.Threads().Stop)
 
+	ed := &focusTestEditor{host: host, pfs: &pfs, cache: cache}
+	var w ContentWorkspace
+	if err := w.Initialize(ed); err != nil {
+		t.Fatal(err)
+	}
+	w.contentLoader.Stop()
+	t.Cleanup(w.Shutdown)
+	w.Open()
+	return &w
+}
+
+func TestSVGContentInspector(t *testing.T) {
+	cache := content_database.New()
+	w := newFocusWorkspace(t, &cache)
+	src := filepath.Join(t.TempDir(), "Badge.svg")
+	if err := os.WriteFile(src, []byte(`<svg width="12mm" height="75%" viewBox="-2 0 20 9"/>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	ids := ImportPaths([]string{src}, w.pfs, w.cache)
+	if len(ids) != 1 {
+		t.Fatalf("expected one SVG, got %v", ids)
+	}
+	id := ids[0]
+	w.addContentBatch(ids)
+	w.focusContent(id)
+	checkDetails := func(size, box string) {
+		t.Helper()
+		if len(w.selectedContent) != 1 || w.contentEntryId(w.selectedContent[0]) != id || !w.el("svgMetadata").UI.IsActive() || w.el("svgError").UI.IsActive() {
+			t.Fatal("expected valid SVG to stay selected with details visible")
+		}
+		if got := w.el("svgDimensions").InnerLabel().Text(); got != size {
+			t.Errorf("SVG dimensions %q, want %q", got, size)
+		}
+		if got := w.el("svgViewBox").InnerLabel().Text(); got != box {
+			t.Errorf("SVG viewBox %q, want %q", got, box)
+		}
+	}
+	checkDetails("12mm × 75%", "-2 0 20 9")
+	if icon := w.el("detailIcon").InnerLabel().Text(); icon != TypeIcon("SVG") || icon == TypeIcon("") {
+		t.Errorf("unexpected SVG glyph %q", icon)
+	}
+	// An external edit should update the visible inspector without losing focus.
+	path := w.pfs.FullPath(w.cache.SourcePath(id))
+	if err := os.WriteFile(path, []byte(`<svg viewBox="oops"/>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.cache.Build(w.pfs); err != nil {
+		t.Fatal(err)
+	}
+	w.editor.Events().OnContentRefreshed.Execute(ids)
+	if !w.el("svgError").UI.IsActive() || !strings.Contains(w.el("svgError").InnerLabel().Text(), "viewBox") || w.el("svgMetadata").UI.IsActive() {
+		t.Fatal("bad edit should replace stale metadata with the parse diagnostic")
+	}
+	if err := os.WriteFile(path, []byte(`<svg height="80"/>`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w.clickReimport(nil)
+	checkDetails("auto × 80", "Unspecified")
+}
+
+func TestFocusContentRevealsFolderFilterAndSubmesh(t *testing.T) {
 	var cache content_database.Cache
 	const meshID = "mesh-focus-1"
 	const otherID = "tex-other-1"
@@ -98,14 +161,7 @@ func TestFocusContentRevealsFolderFilterAndSubmesh(t *testing.T) {
 	cache.IndexCachedContent(meshCC)
 	cache.IndexCachedContent(otherCC)
 
-	ed := &focusTestEditor{host: host, pfs: &pfs, cache: &cache}
-	var w ContentWorkspace
-	if err := w.Initialize(ed); err != nil {
-		t.Fatal(err)
-	}
-	w.contentLoader.Stop()
-	t.Cleanup(w.Shutdown)
-	w.Open()
+	w := newFocusWorkspace(t, &cache)
 
 	// Create entries directly so the test avoids launching the GPU previewer goroutine.
 	meshEl := w.Doc.DuplicateElementWithoutApplyStyles(w.entryTemplate)

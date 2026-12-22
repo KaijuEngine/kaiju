@@ -14,6 +14,7 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/systems/events"
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
@@ -41,7 +42,12 @@ type CachedContent struct {
 	Virtual       bool
 	Missing       bool
 	conversionErr error
+	svgMetadata   *svg.Metadata
 }
+
+// ImportError reports the latest failure for a present source. A failed
+// import keeps its identity so editing the original can repair references.
+func (cc CachedContent) ImportError() error { return cc.conversionErr }
 
 func (cc CachedContent) ContentPath() string {
 	if cc.Product != "" {

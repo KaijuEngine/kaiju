@@ -52,6 +52,27 @@ converter for projects with the former paired content and configuration folders.
   model and reappear when it is processed. Generated editable materials are
   ordinary project files.
 
+## SVG source assets
+
+Drop a self-contained `.svg` into **Content** or save it under `Content/`.
+Search for `type:SVG` and select the tile to inspect the authored width, height,
+units and `viewBox`. The shape icon identifies the file type. SVG artwork
+previews and texture rendering are not supported yet.
+
+Set **Settings → External editors → SVG editor** to your preferred application.
+**Open in editor** uses the code editor when that field is empty. Edit the
+project copy. Kaiju refreshes the details after an external save. If the file
+becomes invalid, its tile keeps the same ID and shows a diagnostic. Fix the
+source and save again to clear the error. You can also use **Reimport**.
+
+Kaiju stores the original XML byte for byte. The folder manifest holds the
+asset ID. There is no companion image or separate texture ID. Keep references
+inside the document, for example `href="#mark"` and `fill="url(#paint)"`.
+Use UTF-8 and keep the source at or below 16 MiB. The static format excludes
+external files, data URLs, scripts, event handlers, animation, XML directives
+and CSS at-rules. Validation checks the document structure and root dimensions.
+It does not interpret drawing commands or resolve fragment IDs.
+
 ## Folder settings
 
 Select a folder and choose **Folder settings** to set its texture filter
@@ -108,6 +129,28 @@ path such as `Characters/Knight/Armor.png`. Use forward slashes and match case.
 Release packaging follows the entry stage, exported IDs, literal references
 in game source and dependencies. Expose content selected dynamically at runtime
 so it is included even when the path is assembled in code.
+
+To read an SVG in a game, expose it to Go and pass its generated ID to a
+function like this one. The same code works with the debug database and a
+release archive. Use `doc.Metadata()` for the authored dimensions and
+`doc.Source()` for a copy of the original XML.
+
+```go
+package example
+
+import (
+    "kaijuengine.com/engine/assets"
+    "kaijuengine.com/engine/assets/svg"
+)
+
+func LoadSVG(db assets.Database, id string) (*svg.Document, error) {
+    data, err := db.Read(id)
+    if err != nil {
+        return nil, err
+    }
+    return svg.Parse(data)
+}
+```
 
 ## Recover missing files
 

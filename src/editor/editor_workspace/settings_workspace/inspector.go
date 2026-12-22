@@ -121,6 +121,7 @@ func editorGroups(e *editor_settings.Settings) []inspectorGroup {
 		{"external", "External editors", []inspectorField{
 			{"CodeEditor", "Code editor", "Sets the command used to open the project and source files. The editor appends the folder or file path to the command.", e.CodeEditor, ""},
 			{"ImageEditor", "Image editor", "Sets the external program that opens a texture’s source image from Content. Enter its command or executable path.", e.ImageEditor, ""},
+			{"SVGEditor", "SVG editor", "Opens SVG sources from Content. Enter a command or executable path, or leave blank to use the code editor.", e.SVGEditor, ""},
 			{"MeshEditor", "Mesh editor", "Sets the external program that opens a mesh’s source file from Content. Enter its command or executable path.", e.MeshEditor, ""},
 			{"AudioEditor", "Audio editor", "Sets the external program that opens music and sound source files from Content. Enter its command or executable path.", e.AudioEditor, ""},
 		}},

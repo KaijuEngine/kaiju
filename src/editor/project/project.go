@@ -471,9 +471,6 @@ func (p *Project) StageSaved(id string) error {
 }
 
 func (p *Project) PackageDebug() error {
-	if err := p.cacheDatabase.CheckConversions(); err != nil {
-		return err
-	}
 	return p.cacheDatabase.WriteDebugIndex(&p.fileSystem, stages.EntryPointAssetKey, p.Settings.EntryPointStage)
 }
 
@@ -516,6 +513,14 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case (content_database.SVG{}).TypeName():
+			// An external editor may have replaced the source since discovery.
+			// Ship exactly the snapshot that passed validation.
+			doc, err := content_database.ReadSVG(&p.fileSystem, relPath)
+			if err != nil {
+				return fmt.Errorf("package SVG %s: %w", relPath, err)
+			}
+			sc.RawData = doc.Source()
 		case "Material":
 			sc.RawData = materials.programs[sc.Key]
 			if len(sc.RawData) > 0 {

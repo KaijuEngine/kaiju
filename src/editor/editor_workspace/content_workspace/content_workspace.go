@@ -343,11 +343,8 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-mesh-key", "")
 		cpys[i].SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 		cpys[i].SetAttribute("data-expanded", "false")
-		lbl := cpys[i].Children[1].InnerLabel()
-		if cc.Missing {
-			lbl.SetText("Missing · " + cc.Config.Name)
-		} else {
-			lbl.SetText(cc.Config.Name)
+		setEntryName(cpys[i], *cc)
+		if !cc.Missing {
 			w.loadEntryImage(cpys[i], cc)
 		}
 		w.setEntryType(cpys[i], cc.Config.Type)
@@ -361,11 +358,21 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 	w.runFilter()
 	previewIDs := make([]string, 0, len(ccAll))
 	for _, cc := range ccAll {
-		if !cc.Missing {
+		if !cc.Missing && cc.Config.Type != (content_database.SVG{}).TypeName() {
 			previewIDs = append(previewIDs, cc.Id())
 		}
 	}
 	w.editor.ContentPreviewer().GeneratePreviews(previewIDs)
+}
+
+func setEntryName(entry *document.Element, cc content_database.CachedContent) {
+	name := cc.Config.Name
+	if cc.Missing {
+		name = "Missing · " + name
+	} else if cc.Config.Type == (content_database.SVG{}).TypeName() && cc.ImportError() != nil {
+		name = "Invalid · " + name
+	}
+	entry.Children[1].InnerLabel().SetText(name)
 }
 
 func (w *ContentWorkspace) focusContent(id string) {
@@ -662,13 +669,13 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 	}
 	ids := w.selectedIds()
 	for _, id := range ids {
-		_, err := w.cache.Rename(id, name, w.pfs)
+		cc, err := w.cache.Rename(id, name, w.pfs)
 		if err != nil {
 			slog.Warn("renaming Content", "id", id, "error", err)
 			continue
 		}
 		if entry, ok := w.Doc.GetElementById(id); ok {
-			entry.Children[1].InnerLabel().SetText(name)
+			setEntryName(entry, cc)
 		}
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
@@ -680,6 +687,14 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 	defer tracing.NewRegion("ContentWorkspace.clickReimport").End()
 	for i, id := range w.selectedIds() {
 		res, err := content_database.Reimport(id, w.pfs, w.cache)
+		if entry, ok := w.Doc.GetElementById(id); ok && entry.Attribute("data-type") == "svg" {
+			if cc, readErr := w.cache.Read(id); readErr == nil {
+				setEntryName(entry, cc)
+				if len(w.selectedContent) == 1 {
+					w.showRightPanel()
+				}
+			}
+		}
 		if err != nil {
 			slog.Error("failed to re-import the content", "error", err)
 			continue
@@ -696,7 +711,7 @@ func (w *ContentWorkspace) clickReimport(*document.Element) {
 		} else if cc.Config.Type == (content_database.Mesh{}).TypeName() {
 			editor_workspace.RefreshParticleMeshes(w.Host, cc)
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
-		} else if content_previews.HasSourcePreview(cc) {
+		} else if content_previews.HasSourcePreview(cc) || cc.Config.Type == (content_database.SVG{}).TypeName() {
 			w.editor.Events().OnContentChangesSaved.Execute(cc.Id())
 		}
 		w.loadEntryImage(w.selectedContent[i], &cc)
@@ -823,6 +838,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 			}
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
+			cc.Config.Type == (content_database.SVG{}).TypeName() ||
 			cc.Config.Type == (content_database.Kui{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
@@ -1099,6 +1115,8 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().AudioEditor
 	case content_database.Texture{}.TypeName():
 		ed = w.editor.Settings().ImageEditor
+	case content_database.SVG{}.TypeName():
+		ed = w.editor.Settings().EffectiveSVGEditor()
 	case content_database.Animation{}.TypeName():
 		if err := w.editor.SelectWorkspace("animation"); err != nil {
 			slog.Warn("Animation unavailable", "error", err)

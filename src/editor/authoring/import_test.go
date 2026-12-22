@@ -117,6 +117,37 @@ func TestEffectImportAndStageRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSVGAutomationImport(t *testing.T) {
+	root := fixture(t)
+	const source = `<svg width="24px" viewBox="-1 2 24 12"><path id="line"/><use href="#line"/></svg>`
+	write(t, root, "icon.svg", source)
+	d := open(t, root, "")
+	a := args{"source": "icon.svg", "path": "Content/Icons/icon.svg"}
+	plan, err := d.PlanImport(a)
+	if err != nil || plan["kind"] != "SVG" || d.Files.Exists("Content/Icons/icon.svg") {
+		t.Fatal(plan, err)
+	}
+	a["revision"] = plan["revision"]
+	result, err := d.ImportAsset(t.Context(), a)
+	if err != nil || result["kind"] != "SVG" || len(result["ids"].([]string)) != 1 {
+		t.Fatal(result, err)
+	}
+	reopened := open(t, root, "")
+	lookup := args{"id": result["id"]}
+	for _, doc := range []*Document{d, reopened} {
+		details := call(t, doc, "assets.get", lookup).(args)
+		meta, ok := details["svg"].(args)
+		if !ok || meta["widthUnit"] != "px" || meta["height"] != nil || meta["viewBox"] == nil {
+			t.Fatal(details)
+		}
+	}
+	write(t, root, "Content/Icons/icon.svg", `<svg><use href="other.svg#x"/></svg>`)
+	broken := open(t, root, "")
+	if details := call(t, broken, "assets.get", lookup).(args); details["importError"] == nil || details["svg"] != nil {
+		t.Fatal(details)
+	}
+}
+
 func TestImportRejectsActiveOrExternalContent(t *testing.T) {
 	root := fixture(t)
 	d := open(t, root, "")

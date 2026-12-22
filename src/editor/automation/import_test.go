@@ -82,4 +82,14 @@ func TestAssetImportSession(t *testing.T) {
 	if err != nil || string(raw) != "div { color: #eee; }" {
 		t.Fatal("source changed after conflict", err)
 	}
+
+	write("Imports/Logo.svg", `<svg width="25%" viewBox="-2 0 48 32"/>`)
+	run(t, granted, `local a={source="Imports/Logo.svg"}
+ local plan=kaiju.assets.plan_import(a)
+ assert(plan.kind=="SVG")
+ a.revision=plan.revision
+ return kaiju.assets.import(a)`)
+	run(t, readonly, `local a=kaiju.assets.get("Logo.svg")
+ assert(a.kind=="SVG" and a.svg.width==25 and a.svg.widthUnit=="%")
+ assert(a.svg.height==nil and a.svg.viewBox[1]==-2 and a.svg.viewBox[4]==32)`)
 }

@@ -54,9 +54,17 @@ func (ed *Editor) pollContent(dt float64) {
 			return
 		}
 		scan.pending = ""
-		if err := ed.refreshBuildContent(); err != nil {
+		if err := ed.refreshContentIndex(); err != nil {
 			slog.Error("refreshing Content", "error", err)
 			return
+		}
+		if err := ed.project.PackageDebug(); err != nil {
+			slog.Error("updating debug content", "error", err)
+			// A failed import is already visible in the new index. Wait for
+			// a source edit before reporting it again. Retry transient I/O.
+			if ed.Cache().CheckConversions() == nil {
+				return
+			}
 		}
 		scan.stamp = stamp
 	default:
@@ -65,6 +73,13 @@ func (ed *Editor) pollContent(dt float64) {
 
 // Builds cannot wait for the poller's two stable observations.
 func (ed *Editor) refreshBuildContent() error {
+	if err := ed.refreshContentIndex(); err != nil {
+		return err
+	}
+	return ed.project.PackageDebug()
+}
+
+func (ed *Editor) refreshContentIndex() error {
 	root := ed.project.FileSystem()
 	cache := ed.project.CacheDatabase()
 	before := map[string]db.CachedContent{}
@@ -121,5 +136,5 @@ func (ed *Editor) refreshBuildContent() error {
 		ed.events.OnContentAdded.Execute(added)
 	}
 	ed.events.OnContentRefreshed.Execute(changed)
-	return ed.project.PackageDebug()
+	return nil
 }

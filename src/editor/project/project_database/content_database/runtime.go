@@ -69,6 +69,9 @@ func (c *Cache) WriteDebugIndex(root *pfs.FileSystem, entryKey, stage string) er
 // WriteDebugIndexWithProducts publishes target-specific, content-addressed
 // products before replacing the index consumed by a debug game.
 func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stage string, products map[string][]byte) error {
+	if err := c.CheckConversions(); err != nil {
+		return err
+	}
 	lights, err := lighting.ReadProject(root)
 	if err != nil {
 		return fmt.Errorf("read %s: %w", lighting.ProjectPath, err)

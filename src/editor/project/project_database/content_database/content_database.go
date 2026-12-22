@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets/svg"
 	"kaijuengine.com/engine/systems/crashreport"
 )
 
@@ -95,9 +96,13 @@ func saveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.F
 		if cc.Virtual || cc.Missing || cc.Product != "" || cc.Config.Type != cat.TypeName() {
 			return cc, fmt.Errorf("cannot overwrite %s", cc.Path)
 		}
-		return cc, c.WriteDocument(root, id, data)
+		if err := c.WriteDocument(root, id, data); err != nil {
+			return cc, err
+		}
+		return c.Read(id)
 	}
-	data, err := documentBytes(cat.TypeName(), id, data)
+	cc := sourceEntry(name, ContentConfig{ID: id}, FolderDefaults{}, cat)
+	data, err := cc.documentSource(data)
 	if err != nil {
 		return CachedContent{}, err
 	}
@@ -106,7 +111,7 @@ func saveDocument(name, id string, data []byte, cat ContentCategory, root *pfs.F
 		return CachedContent{}, err
 	}
 	defaults, err := folderDefaults(root, filepath.Dir(path))
-	cc := sourceEntry(path, ContentConfig{ID: id}, defaults, cat)
+	cc.Path, cc.Config.Name, cc.Defaults = path, fileNameNoExt(path), defaults
 	if err == nil {
 		err = WriteConfig(path, cc.Config, root)
 	}
@@ -134,26 +139,46 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 	}
 	crashreport.Breadcrumb("Importing " + cat.TypeName())
 	rel := root.NormalizePath(path)
-	if _, ok := cat.(Animation); ok && inContent(rel) {
-		data, err := root.ReadFile(rel)
-		if err != nil {
-			return nil, err
+	// Validate before writing a source or a manifest entry. Copy the exact
+	// snapshot we checked even if an external editor replaces the original.
+	var data []byte
+	var meta *svg.Metadata
+	var err error
+	local := inContent(rel)
+	switch cat.(type) {
+	case SVG:
+		if local {
+			if existing := c.SearchSources(cat.TypeName(), rel); len(existing) > 0 {
+				result, err := Reimport(existing[0].Id(), root, c)
+				if err != nil {
+					return nil, err
+				}
+				return []ImportResult{result}, nil
+			}
+			data, err = readSVGSource(root.Open, rel)
+		} else {
+			data, err = readSVGSource(os.Open, path)
 		}
-		if err := validateAnimation(data); err != nil {
-			return nil, err
+		meta, err = inspectSVG(data, err)
+	case Animation:
+		if local {
+			data, err = root.ReadFile(rel)
+		} else {
+			data, err = os.ReadFile(path)
+		}
+		if err == nil {
+			err = validateAnimation(data)
+		}
+	default:
+		if !local {
+			data, err = os.ReadFile(path)
 		}
 	}
-	if !inContent(rel) {
+	if err != nil {
+		return nil, fmt.Errorf("import %s: %w", path, err)
+	}
+	if !local {
 		// Bring the source into the project once. Retain relative companion paths.
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return nil, err
-		}
-		if _, ok := cat.(Animation); ok {
-			if err := validateAnimation(data); err != nil {
-				return nil, err
-			}
-		}
 		dir := c.Destination()
 		if _, mesh := cat.(Mesh); mesh {
 			dir = filepath.ToSlash(filepath.Join(dir, fileNameNoExt(path)))
@@ -192,6 +217,7 @@ func Import(path string, root *pfs.FileSystem, c *Cache, group string) ([]Import
 		return nil, err
 	}
 	cc := sourceEntry(rel, cfg, defaults, cat)
+	cc.svgMetadata = meta
 	if err := WriteConfig(rel, cc.Config, root); err != nil {
 		return nil, err
 	}
@@ -348,6 +374,14 @@ func Reimport(id string, root *pfs.FileSystem, c *Cache) (ImportResult, error) {
 	}
 	if !root.FileExists(cc.Path) {
 		return ImportResult{}, ReimportSourceMissingError{id}
+	}
+	if _, ok := cat.(SVG); ok {
+		cc.Missing = false
+		cc.inspectSVG(root)
+		if cc.conversionErr != nil {
+			c.IndexCachedContent(cc)
+			return ImportResult{}, cc.conversionErr
+		}
 	}
 	items, err := process(cc, cat, root, c)
 	if err != nil {

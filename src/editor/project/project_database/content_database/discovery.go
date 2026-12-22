@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets/svg"
 )
 
 const historyPath = pfs.EditorCache + "/index.json"
@@ -25,6 +26,10 @@ type fingerprint struct {
 	Path           string
 	Folder         string
 	info           os.FileInfo
+	// Never trust a serialized index for source validation. Only reuse
+	// metadata from an identical document parsed in this process.
+	svgMetadata *svg.Metadata
+	svgErr      error
 }
 
 func fingerprintFile(root *pfs.FileSystem, path string, old fingerprint) (fingerprint, error) {
@@ -33,7 +38,8 @@ func fingerprintFile(root *pfs.FileSystem, path string, old fingerprint) (finger
 		return fingerprint{}, err
 	}
 	fp := fingerprint{Path: path, Size: fi.Size(), Modified: fi.ModTime().UnixNano(), info: fi}
-	if old.Hash != "" && old.Path == path && old.Size == fp.Size && old.Modified == fp.Modified {
+	isSVG := strings.EqualFold(filepath.Ext(path), ".svg")
+	if !isSVG && old.Hash != "" && old.Path == path && old.Size == fp.Size && old.Modified == fp.Modified {
 		fp.Hash = old.Hash
 		fp.Image = old.Image
 		return fp, nil
@@ -44,6 +50,26 @@ func fingerprintFile(root *pfs.FileSystem, path string, old fingerprint) (finger
 	}
 	defer f.Close()
 	h := sha256.New()
+	if isSVG {
+		// Parse the same snapshot we hash. Keep the error on the entry so
+		// a broken external edit cannot prevent discovery or change its ID.
+		data, err := io.ReadAll(io.LimitReader(io.TeeReader(f, h), svg.MaxSourceBytes+1))
+		if err != nil {
+			return fp, err
+		}
+		if len(data) > svg.MaxSourceBytes {
+			if _, err := io.Copy(h, f); err != nil {
+				return fp, err
+			}
+		}
+		fp.Hash = fmt.Sprintf("%x", h.Sum(nil))
+		if old.Hash == fp.Hash && (old.svgMetadata != nil || old.svgErr != nil) {
+			fp.svgMetadata, fp.svgErr = old.svgMetadata, old.svgErr
+		} else {
+			fp.svgMetadata, fp.svgErr = inspectSVG(data, nil)
+		}
+		return fp, nil
+	}
 	if _, err = io.Copy(h, f); err != nil {
 		return fp, err
 	}
@@ -245,6 +271,7 @@ func (c *Cache) Build(root *pfs.FileSystem) error {
 			dir.dirty = true
 		}
 		cc := sourceEntry(f.path, cfg, dir.inherited, f.cat)
+		cc.svgMetadata, cc.conversionErr = f.fp.svgMetadata, f.fp.svgErr
 		f.fp.Folder = dir.ID
 		next.history[cc.Id()] = f.fp
 		byPath[cc.Path] = cc.Id()
