@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"time"
 
 	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/matrix"
@@ -106,7 +107,34 @@ func (w *Workspace) timingPress(e *element) {
 			break
 		}
 	}
+	if d.mode == "fold" {
+		w.collapseTracks(d.id, !t.collapsed[d.id])
+		return
+	}
+	if d.kind == "track" && x >= t.left && (d.mode == "scrub" || d.mode == "move") {
+		if t.lastLane == d.id && time.Since(t.lastPress) < 350*time.Millisecond && math.Abs(float64(x-t.lastX)) <= float64(t.row)/4 {
+			t.lastLane = ""
+			w.seek(w.timingSnap(t.seconds(x)))
+			if err := w.keyTrackAt(d.id, nil); err != nil {
+				w.message(err.Error())
+			}
+			return
+		}
+		t.lastLane, t.lastX, t.lastPress = d.id, x, time.Now()
+	} else {
+		t.lastLane = ""
+	}
 	if d.mode == "scrub" {
+		if d.kind == "track" {
+			if tr := mtFind(w.source, "track", d.id); tr != nil {
+				id := str(tr["target"])
+				if !slices.Contains(w.selection, id) {
+					w.selectShapes(id)
+				}
+				w.track = d.id
+				w.refresh()
+			}
+		}
 		t.drag = d
 		w.seek(w.timingSnap(t.seconds(x)))
 		return
@@ -153,6 +181,9 @@ func (w *Workspace) timingDragOps(d *timingDrag, at float64) ([]edit, error) {
 				}
 			}
 			if anchor != "" {
+				if mtBoundStart(d.item) {
+					return nil, fmt.Errorf("start is parameter driven")
+				}
 				return []edit{mtLink("track", d.item, d.mode+"/"+anchor, 0)}, nil
 			}
 		}
@@ -165,7 +196,7 @@ func (w *Workspace) timingDragOps(d *timingDrag, at float64) ([]edit, error) {
 			}
 			op, err = mtStretch(d.item, span, duration)
 			if err == nil && d.item["endAt"] != nil {
-				if mtBind(d.item["offset"]) {
+				if keyBound(d.item["offset"]) {
 					return nil, fmt.Errorf("offset is parameter driven")
 				}
 				op.Values["offset"] = at - w.comp.Moments[str(d.item["endAt"])]
@@ -176,7 +207,7 @@ func (w *Workspace) timingDragOps(d *timingDrag, at float64) ([]edit, error) {
 	case "move":
 		op, err = mtMove(d.kind, d.item, at, span.Duration+span.Spread, w.comp.Moments)
 	case "key":
-		if mtBind(mtKeys(d.item)[d.key].(fields)["time"]) {
+		if keyBound(mtKeys(d.item)[d.key].(fields)["time"]) {
 			return nil, fmt.Errorf("key time is parameter driven")
 		}
 		op = mtKeyEdit(d.item, d.key, "time", at-span.Start)
@@ -240,6 +271,7 @@ func (w *Workspace) moveTiming(x int, release bool) {
 		w.seek(w.timingSnap(t.seconds(x)))
 		if release {
 			t.drag = nil
+			w.refresh()
 		}
 		return
 	}

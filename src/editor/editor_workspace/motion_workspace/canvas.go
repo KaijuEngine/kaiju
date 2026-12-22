@@ -12,6 +12,10 @@ import (
 )
 
 type canvasState struct {
+	autoKey         bool
+	poseCanvas      *motion.Canvas
+	poseTime        float64
+	pose            fields
 	area, size, pan matrix.Vec2
 	scale, dpi      matrix.Float
 	manual, snap    bool
@@ -40,7 +44,7 @@ type canvasDrag struct {
 }
 
 func (w *Workspace) initCanvas()      { w.canvas.snap = true }
-func (w *Workspace) canvasBusy() bool { return w.canvas.drag != nil }
+func (w *Workspace) canvasBusy() bool { return w.canvas.drag != nil || w.inspector.pathDrag != nil }
 
 func (c *canvasState) origin() matrix.Vec2 {
 	return c.area.Subtract(c.size.Scale(c.scale)).Scale(.5).Add(c.pan)
@@ -186,6 +190,18 @@ func (c *canvasState) handles(id string) (scale, rot, pivot matrix.Vec2, ok bool
 	return
 }
 
+// Select menus float outside their controls. The canvas polls the mouse
+// directly, so it must yield to the menu even before an option is clicked.
+func (w *Workspace) overSelectMenu(point matrix.Vec2) bool {
+	for _, e := range w.Doc.GetElementsByTagName("select") {
+		s := e.UI.ToSelect()
+		if s.IsOpen() && s.OptionsPanel().Base().PaintContainsPoint(point) {
+			return true
+		}
+	}
+	return false
+}
+
 func (w *Workspace) updateCanvas() {
 	c := &w.canvas
 	pane := w.el("canvasPane").UI
@@ -209,7 +225,12 @@ func (w *Workspace) updateCanvas() {
 	p, ok := pane.CursorPositionInBox()
 	p = p.Multiply(area)
 	m, k := &w.Host.Window.Mouse, &w.Host.Window.Keyboard
-	inside := ok && !w.IsBlurred && pane.PaintContainsPoint(m.CenteredPosition())
+	cursor := m.CenteredPosition()
+	inside := ok && !w.IsBlurred && pane.PaintContainsPoint(cursor) && !w.overSelectMenu(cursor)
+	if w.editPath(p, inside) {
+		w.paintCanvas()
+		return
+	}
 	c.hover = ""
 	if w.IsBlurred || k.KeyDown(hid.KeyboardKeyEscape) {
 		if c.drag != nil {
@@ -285,7 +306,7 @@ func (w *Workspace) canvasPress(p matrix.Vec2, k *hid.Keyboard) {
 		}
 	}
 	d := &canvasDrag{before: c.geometry, start: p, last: p, ids: ids, mode: mode, restore: w.time, playAt: w.time, guides: matrix.Vec2{-1, -1}}
-	if mode == "motion" {
+	if mode == "motion" && !w.canvas.autoKey {
 		if !w.canvasChooseKey(d) {
 			return
 		}
@@ -380,6 +401,7 @@ func (w *Workspace) paintCanvas() {
 		}
 		w.canvasPlace(id, pt, size, show)
 	}
+	w.paintPath()
 	if w.playing {
 		w.el("mcStatus").UI.Hide()
 		return
@@ -388,6 +410,8 @@ func (w *Workspace) paintCanvas() {
 	tip := "Wheel zoom  ·  Middle drag pan  ·  Shift add"
 	if w.mode == "enter" || w.mode == "exit" {
 		tip = "Pull a starting or ending pose  ·  Release to play"
+	} else if c.autoKey {
+		tip = "Auto Key  ·  Drag to record at this frame"
 	} else if w.mode == "motion" {
 		tip = "Drag the selected position track’s nearest key"
 	} else if handles {

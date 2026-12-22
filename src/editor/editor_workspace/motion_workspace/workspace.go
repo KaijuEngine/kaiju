@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/motion"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/ui"
@@ -37,6 +38,9 @@ type Workspace struct {
 	canvas                   canvasState
 	timing                   timingState
 	inspector                inspectorState
+	lesson                   lessonState
+	production               productionState
+	outputSerial             uint64
 	asset                    authoring.MotionSource
 	draft                    *motiondoc.Draft
 	baseline                 string
@@ -45,7 +49,9 @@ type Workspace struct {
 	parents                  map[string]string
 	comp, original           *runtime.Composition
 	proposal                 *motiondoc.Draft
+	links, proposalLinks     project.MotionRevisions
 	after                    bool
+	viewingChanges           bool
 	output                   *motion.Output
 	placeholder              *rendering.Texture
 	player                   motion.Player
@@ -79,8 +85,11 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 			}
 			w.zoomCanvas(z)
 		},
-		"motionSnap": func(*element) { w.canvas.snap = !w.canvas.snap; w.refresh() },
-		"motionPlay": func(*element) { w.toggle() },
+		"motionSnap":   func(*element) { w.canvas.snap = !w.canvas.snap; w.refresh() },
+		"motionAuto":   func(*element) { w.setAutoKey(!w.canvas.autoKey) },
+		"motionLesson": w.lessonAction,
+		"motionOutput": w.productionAction,
+		"motionPlay":   func(*element) { w.toggle() },
 		"motionStep": func(e *element) {
 			switch e.Attribute("id") {
 			case "previousFrame":
@@ -106,7 +115,11 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		},
 		"motionLoop": func(*element) { w.loop = !w.loop; w.player.Loop = w.loop; w.refresh() },
 		"motionReview": func(e *element) {
-			if err := w.review(e.Attribute("data-review")); err != nil {
+			action := e.Attribute("data-review")
+			if action == "changes" && w.viewingChanges {
+				action = "canvas"
+			}
+			if err := w.review(action); err != nil {
 				w.message(err.Error())
 			}
 		},
@@ -163,13 +176,16 @@ func (w *Workspace) Open() {
 	w.opened = true
 	if w.draft == nil {
 		w.newAsset()
+		w.message("First animation? Click Learn to move a rectangle in six steps.")
 	}
 	w.refresh()
 	w.redraw = true
 }
-func (w *Workspace) stopGesture() { w.cancelCanvas(); w.cancelTiming() }
+func (w *Workspace) stopGesture() { w.cancelCanvas(); w.cancelTiming(); w.cancelPath() }
 func (w *Workspace) Blur()        { w.stopGesture(); w.tooltips.Hide(); w.CommonWorkspace.Blur() }
 func (w *Workspace) Close() {
+	w.closeChanges()
+	w.closeProduction()
 	w.stopGesture()
 	w.pause()
 	w.tooltips.Hide()
@@ -247,22 +263,44 @@ func (w *Workspace) Update(dt float64) {
 		return
 	}
 	w.tooltips.Update(dt)
+	w.advanceLesson()
 	if w.pending {
 		w.pending = false
-		w.refreshInspector()
 		w.refreshTiming()
+		w.refreshInspector()
 		for _, mode := range []string{"design", "enter", "motion", "exit"} {
 			w.active("mode"+mode, w.mode == mode)
 		}
 		w.active("motionSnap", w.canvas.snap)
+		w.active("moAuto", w.canvas.autoKey)
+		w.refreshLesson()
+		w.display("moOutputPanel", w.production.open)
+		w.display("moStop", w.production.cancel != nil)
 		w.active("motionLoop", w.loop)
 		w.el("motionProposal").UI.SetVisibility(w.proposal != nil)
+		w.display("moChanges", w.viewingChanges)
+		w.active("changesMotion", w.viewingChanges)
 		w.active("beforeMotion", !w.after)
 		w.active("afterMotion", w.after)
 		w.Doc.ApplyStyles()
 		w.Doc.SetupInputTabIndexs()
 	}
-	if !w.IsFocusedOnInput() && !ui.AnyInputFocused() && !w.canvasBusy() && !w.timingBusy() {
+	if w.production.open {
+		w.pollProduction()
+		if w.production.cancel == nil && w.Host.Window.Keyboard.KeyDown(hid.KeyboardKeyEscape) {
+			w.closeProduction()
+		}
+		return
+	}
+	if w.viewingChanges {
+		for _, p := range w.Host.Window.Keyboard.KeyPresses() {
+			if p.Key == hid.KeyboardKeyEscape {
+				w.closeChanges()
+			}
+		}
+		return
+	}
+	if !w.inspector.editSource && !w.IsFocusedOnInput() && !ui.AnyInputFocused() && !w.canvasBusy() && !w.timingBusy() {
 		for _, p := range w.Host.Window.Keyboard.KeyPresses() {
 			switch p.Key {
 			case hid.KeyboardKeySpace:
@@ -276,6 +314,7 @@ func (w *Workspace) Update(dt float64) {
 			case hid.KeyboardKeyF:
 				w.fitCanvas()
 			case hid.KeyboardKeyEscape:
+				w.stopGesture()
 				w.setMode("design")
 				w.scope = ""
 				w.selectShapes()
@@ -307,6 +346,7 @@ func (w *Workspace) Update(dt float64) {
 	if !w.inspector.editSource {
 		w.updateTiming()
 		w.updateCanvas()
+		w.updateInspectorPose()
 	}
 	if err := w.draw(); err != nil {
 		w.pause()

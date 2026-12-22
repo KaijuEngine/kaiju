@@ -1,5 +1,5 @@
 <div class="mtRow">
-    <button id="mtView" onclick="mtCommand" class="hint" title="Toggle between selected objects and all tracks">Selection</button>
+    <button id="mtView" onclick="mtCommand" class="hint" title="Toggle selected tracks or all objects. Click an object row to fold its tracks.">Selection</button>
     <button id="mtMinus" onclick="mtCommand">-</button>
     <button id="mtFit" onclick="mtCommand">Fit</button>
     <button id="mtPlus" onclick="mtCommand">+</button>
@@ -15,7 +15,7 @@
 </div>
 <div id="mtStage">
     <div id="mtChart" onmousedown="mtPress" onmousewheel="mtWheel"></div>
-    <div id="mtHead"></div>
+    <div id="mtHead"><div id="mtGrip"></div></div>
 </div>
 <div class="mtRow">
     <span id="mtLabel" class="mtGrow">Add a moment or select a track</span>
@@ -40,9 +40,12 @@
     <span id="mtKey">Key</span>
     <button id="mtNext" onclick="mtCommand" class="hint" title="Next key">Next</button>
     <span>Time</span><input id="mtAt" type="text" onsubmit="mtEdit" class="hint" title="Seconds from the start of this track"/>
-    <span>Value</span><input id="mtValue" type="text" onsubmit="mtEdit" class="hint" title="Number, [x,y], #hex or $parameter"/>
+    <span id="mtValueLabel">Value</span><input id="mtValue" type="text" onsubmit="mtEdit" class="hint" title="Number, #hex or $parameter"/>
+    <span id="mtXLabel" class="moOff">X</span><input id="mtX" type="text" onsubmit="mtEdit" class="hint moOff" title="Key X value or $parameter"/>
+    <span id="mtYLabel" class="moOff">Y</span><input id="mtY" type="text" onsubmit="mtEdit" class="hint moOff" title="Key Y value or $parameter"/>
     <select id="mtEase" onchange="mtEdit" class="hint" title="Outgoing segment easing"></select>
-    <button id="mtInsert" onclick="mtCommand" class="hint" title="Insert at the playhead with the value entered here">+ Key</button>
+    <button id="mtInsert" onclick="mtCommand" class="hint" title="Sample at the playhead, even beyond either end. Or double-click a lane.">+ Key</button>
     <button id="mtDrop" onclick="mtCommand" class="hint" title="Remove this key">- Key</button>
+    <button id="mtUnlink" onclick="mtCommand" class="hint moOff" title="Replace this key's time and value bindings with their current values">Unlink</button>
     <span class="mtGrow"></span>
 </div>

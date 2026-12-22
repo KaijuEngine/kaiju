@@ -17,7 +17,7 @@ type Geometry struct {
 type pickObject struct {
 	first, end              int
 	lo, hi, pivot, position matrix.Vec2
-	parent                  basis
+	parent, local           basis
 }
 
 // GeometryAt samples absolute time and runs the normal painter with the same
@@ -49,7 +49,7 @@ func (g *Geometry) record(s *Shape, parent, m basis, first int) {
 			hi = matrix.Vec2Max(hi, v.pos)
 		}
 	}
-	g.objects[s.id] = pickObject{first, end, lo, hi, m.point(s.pivot), matrix.Vec2{s.x, s.y}, parent}
+	g.objects[s.id] = pickObject{first, end, lo, hi, m.point(s.pivot), matrix.Vec2{s.x, s.y}, parent, m}
 	if s.kind != iGroup {
 		g.order = append(g.order, s.id)
 	}
@@ -99,7 +99,26 @@ func determinant(a, b matrix.Vec2) matrix.Float { return a[0]*b[1] - a[1]*b[0] }
 
 // ParentDelta converts canvas displacement through all animated ancestors.
 func (g *Geometry) ParentDelta(id string, delta matrix.Vec2) (matrix.Vec2, bool) {
-	b := g.objects[id].parent
+	return g.PathDelta(id, delta, true)
+}
+
+// PathPoint maps an authored point into canvas space. Follow tracks are
+// specified in parent space, while shape commands are in local space.
+func (g *Geometry) PathPoint(id string, p matrix.Vec2, follow bool) (matrix.Vec2, bool) {
+	obj, ok := g.objects[id]
+	if follow {
+		return obj.parent.point(p), ok
+	}
+	return obj.local.point(p), ok
+}
+
+// PathDelta is the displacement inverse of PathPoint for a nonsingular basis.
+func (g *Geometry) PathDelta(id string, delta matrix.Vec2, follow bool) (matrix.Vec2, bool) {
+	obj := g.objects[id]
+	b := obj.local
+	if follow {
+		b = obj.parent
+	}
 	d := determinant(b.x, b.y)
 	if d == 0 {
 		return matrix.Vec2{}, false

@@ -115,6 +115,49 @@ times. The remaining examples use standalone names and leave Content untouched.
 
 ## Save and edit a composition
 
+### Live artist controls
+
+For the hands-on [rectangle lesson](../editor/motion_fx.md#move-your-first-rectangle),
+use these two **separate** execute calls with Motion FX open. Replace
+`rect1` with the live rectangle ID. The first pauses at one second and turns
+on Auto Key. The second writes a position key at that playhead. Both edit
+the live workspace immediately. For a proposed change, patch the private
+document and use the review flow above.
+
+~~~lua
+local m = kaiju.motion
+local d = m.current()
+return m.workspace{editorRevision=d.editorRevision,select="rect1",time=1,autoKey=true}
+~~~
+
+~~~lua
+local m = kaiju.motion
+local d = m.current()
+assert(d.autoKey and d.time==1 and d.selection[1]=="rect1")
+return m.workspace{editorRevision=d.editorRevision,
+    keyAt={id="rect1",property="position",value={736,270}}}
+~~~
+
+Queue a single editing command last, always with a fresh `editorRevision`.
+After another collaborator changes the selection or paused time, check
+the new target and pose before retrying. Read `m.current()` after commit.
+The same key can now be edited by the artist in **X** and **Y**.
+
+| Workspace option | Effect |
+| --- | --- |
+| `tutorial="start",lesson="move"` | Highlight the first lesson. Also supports `type`, `sync`, `reuse`, `review`. Read `tutorial.instruction` and use `next`, `back` or `close`. |
+| `track="rise",key=2` | Select and seek to a one-based key. Use `moment="Impact"` or `event="ding"` to seek to a marker. |
+| `keyAt={track="rise"}` | Sample at the playhead. Include `value` to supply a new value. A new channel keyed after zero preserves the initial pose. |
+| `unlinkKey={track="rise",key=2}` | Explicitly replace time and value bindings with their resolved defaults. |
+| `animate="pop"` | Add editable tracks to the selection. Other presets are `move`, `fade`, `scale`, `rotate`, `slideIn` and `slideOut`. |
+| `detail="commands",detailIndex=2` | Show a path command. Also supports `path` for a follow route, `fill`, `stroke`, `background`, `glow`, `shadow`, `glyphs`, `clip`, `uv`, `overrides` and `""` to close. Use `inputPage=1` for exposed parameters. |
+| `timelineStart=0,timelineSpan=2,timelineScroll=0` | Set seconds visible and scroll by lanes. In all-tracks mode use `collapse="rect1"` or `expand="rect1"`. |
+| `reparent={id="rect1",parent="card"}` | Move into a group. An empty parent moves to root. Use `ungroup=true` on a selected group when its transform can be preserved. |
+| `review="changes"` | Show the structured `proposalChanges` list. Use `review="canvas"` to return. Linked Motion source changes invalidate publication and acceptance. A stale proposal can still be discarded. |
+| `output="open"` | Show Output. Read `d.output.busy`, `completed`, `frames` and `status`. Use `output="cancel"` for the artist's active job or `output="close"` when idle. MCP exports use the save-authorized operations below. |
+
+### Standalone files
+
 Run this script with save permission. In a headless session that means
 `--allow-save` and an available project writer lock. If the project is
 open, attach to the editor with its save grant enabled.
@@ -158,6 +201,11 @@ and resubmit with `draw`. Remove references to deleted IDs too. Use `animate`
 to append a track directly. Each successful `draw` or `open` starts at zero.
 
 ## Check frames
+
+Use `m.profile{times={0,.5,1},width=640,height=360}` for the same validation
+plus `animated` and `procedural` flags and per-frame `cpuMs`, `triangles`
+and `batches`. CPU times include loading and rasterization. Batches are
+estimates from the compiled triangles. Neither measures GPU time.
 
 `motion.validate` runs the CPU renderer at up to 16 nonnegative timestamps.
 By default it checks the first, middle and final poses, or just zero for

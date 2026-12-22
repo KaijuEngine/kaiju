@@ -18,7 +18,10 @@ import (
 var liveMotionMethods = []method{
 	table("motion.current", session.Read, "kaiju.motion.current() reads the unsaved Motion FX workspace including drawing, editorRevision and draftRevision. In execute this seeds a private draft. Patch that draft, then compare capture target motion with against='current' before publishing.", currentMotion),
 	table("motion.preview", session.Command, "kaiju.motion.preview{time=.8,playing=false,select='title'} publishes the versioned private draft to Motion FX in one undo step. Use propose=true for artist review. Call motion.current before editing an open draft. Queue last, inspect action.editorRevision. No save.", motionCall),
-	table("motion.workspace", session.Command, "kaiju.motion.workspace{editorRevision=rev,selection={'title'},mode='enter'} controls the open workspace. Optional time, playing, loop, select, track, scope, mode (design/enter/exit/motion), fit, frame (ID), zoom factor, pan={x,y} in UI pixels, snap, panel (details/objects/inputs), allTracks, lock/hide/solo (toggle ID), history (undo/redo) or review (before/after/accept/discard). Queue last. Refresh motion.current before further edits.", controlMotion),
+	table("motion.workspace", session.Command, `kaiju.motion.workspace{editorRevision=rev,select='title',time=1,autoKey=true} controls the open workspace. Queue last. Refresh motion.current before further edits.
+Select track + key (1-based), moment or event to seek. timelineStart and timelineSpan use seconds, timelineScroll counts lanes. collapse/expand by shape ID in allTracks. lock/hide/solo toggle by ID.
+Issue each editing command separately with editorRevision. Use keyAt={id='title',property='position',value={100,80}} or keyAt={track='rise'} at the paused playhead. unlinkKey={track='rise',key=1} resolves bindings. animate='move'|'fade'|'scale'|'rotate'|'slideIn'|'slideOut'|'pop' or ungroup=true act on the selection. reparent={id='title',parent=''} moves to root.
+Open detail='commands' with optional detailIndex=2, or use detail='' to return. inputPage is 1-based. tutorial='start'|'next'|'back'|'close' with optional start lesson 'move'|'type'|'sync'|'reuse'|'review'. review='changes'|'canvas'|'before'|'after'|'accept'|'discard' controls a proposal. output='open'|'close'|'cancel' controls the artist panel. Use motion.profile for frame costs and motion.export to render.`, controlMotion),
 }
 
 // MotionWorkspace is accessed only during WriteContent, on the editor thread
@@ -29,6 +32,9 @@ type MotionWorkspace interface {
 }
 
 func (p *motionPreview) writeContent(ctx context.Context, adapter Adapter, doc *Document, src authoring.MotionSource, data []byte) (Args, error) {
+	if err := p.links.Check(doc.Files, doc.Cache); err != nil {
+		return nil, err
+	}
 	var w MotionWorkspace
 	if live, ok := adapter.(interface{ MotionWorkspace() MotionWorkspace }); ok {
 		w = live.MotionWorkspace()
@@ -40,7 +46,7 @@ func (p *motionPreview) writeContent(ctx context.Context, adapter Adapter, doc *
 		return doc.SaveMotionAsset(ctx, src, data)
 	}
 	var result Args
-	err := w.Publish(src, data, p.editorRevision, nil, func() (authoring.MotionSource, error) {
+	err := w.Publish(src, data, p.editorRevision, Args{"_links": p.links}, func() (authoring.MotionSource, error) {
 		var err error
 		result, err = doc.SaveMotionAsset(ctx, src, data)
 		if err != nil {
@@ -62,6 +68,9 @@ func motionViewFields(extra ...luaField) []luaField {
 		opt("track", "string"), opt("scope", "string"), opt("mode", "'design'|'motion'|'enter'|'exit'"),
 		opt("frame", "string"), opt("zoom", "number"), opt("pan", "number[]"), opt("fit", "boolean"), opt("snap", "boolean"),
 		opt("panel", "'details'|'objects'|'inputs'"), opt("allTracks", "boolean"),
+		opt("autoKey", "boolean"), opt("key", "integer"), opt("moment", "string"), opt("event", "string"),
+		opt("timelineStart", "number"), opt("timelineSpan", "number"), opt("timelineScroll", "integer"),
+		opt("collapse", "string"), opt("expand", "string"),
 		opt("lock", "string"), opt("hide", "string"), opt("solo", "string"))
 }
 
@@ -97,16 +106,32 @@ func currentMotion(b *batch, _ string, a Args) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	out := maps.Clone(state)
+	delete(out, "data")
+	out["drawing"] = Args(source)
+	p.describeDraft(out)
 	if err = p.rebuild(b.ctx, source); err != nil {
+		if state["proposal"] == true && b.ctx.Err() == nil {
+			// A missing link must not strand an artist in review. The
+			// caller can still inspect the diff and discard this proposal.
+			out["previewError"] = err.Error()
+			return out, nil
+		}
 		return nil, err
 	}
+	if reviewed, ok := state["linkedRevisions"].(map[string]string); ok && !maps.Equal(p.links, reviewed) {
+		p.canvas.Close()
+		const stale = "linked Motion changed, reopen the workspace document before editing"
+		if state["proposal"] == true {
+			out["previewError"] = stale
+			return out, nil
+		}
+		return nil, errors.New(stale)
+	}
+	p.beforeLinks = p.links
 	at, _ := state["time"].(float64)
 	p.player.Seek(at)
 	b.motionDraft = p
-	out := maps.Clone(state)
-	delete(out, "data")
-	out["drawing"] = p.drawing
-	p.describeDraft(out)
 	return out, nil
 }
 
@@ -116,10 +141,26 @@ func motionOptions(a Args, preview bool) (Args, error) {
 	for k, v := range a {
 		if k == "mode" && v != "design" && v != "motion" && v != "enter" && v != "exit" ||
 			k == "history" && v != "undo" && v != "redo" ||
-			k == "review" && v != "before" && v != "after" && v != "accept" && v != "discard" {
+			k == "review" && v != "before" && v != "after" && v != "accept" && v != "discard" && v != "changes" && v != "canvas" {
 			return nil, fmt.Errorf("invalid Motion FX %s", k)
 		}
 		switch k {
+		case "detail":
+			if value, ok := v.(string); ok && !preview {
+				opts[k] = value
+				continue
+			}
+		case "output":
+			if !preview && (v == "open" || v == "close" || v == "cancel") {
+				opts[k] = v
+				continue
+			}
+		case "detailIndex", "inputPage":
+			var n int
+			if !preview && readNumber(v, &n) == nil && n >= 1 && n <= 1e6 {
+				opts[k] = n
+				continue
+			}
 		case "panel":
 			if v == "details" || v == "objects" || v == "inputs" {
 				opts[k] = v
@@ -131,17 +172,17 @@ func motionOptions(a Args, preview bool) (Args, error) {
 				opts[k] = matrix.Vec2(xy)
 				continue
 			}
-		case "playing", "loop", "fit", "snap", "propose", "allTracks":
+		case "playing", "loop", "fit", "snap", "propose", "allTracks", "autoKey":
 			if value, ok := v.(bool); ok && (preview || k != "propose") {
 				opts[k] = value
 				continue
 			}
-		case "select", "track", "scope", "frame", "lock", "hide", "solo", "mode":
+		case "select", "track", "scope", "frame", "lock", "hide", "solo", "mode", "moment", "event", "collapse", "expand":
 			if value, ok := v.(string); ok {
 				opts[k] = value
 				continue
 			}
-		case "editorRevision", "review", "history":
+		case "editorRevision", "review", "history", "animate", "tutorial", "lesson":
 			if value, ok := v.(string); ok && !preview && value != "" {
 				opts[k] = value
 				continue
@@ -152,9 +193,47 @@ func motionOptions(a Args, preview bool) (Args, error) {
 				opts[k] = ids
 				continue
 			}
-		case "time", "zoom":
+		case "ungroup":
+			if !preview && v == true {
+				opts[k] = true
+				continue
+			}
+		case "keyAt":
+			var arg struct {
+				ID, Property, Track string
+				Value               any
+			}
+			if !preview && materialDecode(v, &arg) == nil && (arg.Track != "" && arg.ID == "" && arg.Property == "" || arg.Track == "" && arg.ID != "" && arg.Property != "") {
+				opts[k] = Args{"id": arg.ID, "property": arg.Property, "track": arg.Track, "value": arg.Value}
+				continue
+			}
+		case "unlinkKey":
+			var arg struct {
+				Track string
+				Key   int
+			}
+			if !preview && materialDecode(v, &arg) == nil && arg.Track != "" && arg.Key > 0 {
+				opts[k] = Args{"track": arg.Track, "key": arg.Key}
+				continue
+			}
+		case "reparent":
+			var arg struct {
+				ID     string
+				Parent *string
+			}
+			if !preview && materialDecode(v, &arg) == nil && arg.ID != "" && arg.Parent != nil {
+				opts[k] = Args{"id": arg.ID, "parent": *arg.Parent}
+				continue
+			}
+		case "key", "timelineScroll":
+			var n int
+			if readNumber(v, &n) == nil && n >= 0 && n <= 1e6 && (k != "key" || n > 0) {
+				opts[k] = n
+				continue
+			}
+		case "time", "zoom", "timelineStart", "timelineSpan":
 			var n float64
-			if readNumber(v, &n) == nil && n >= 0 && (k != "zoom" || n > 0 && n <= 1e6) {
+			if readNumber(v, &n) == nil && n >= 0 && (k != "zoom" || n > 0 && n <= 1e6) && (k != "timelineSpan" || n > 0) {
 				opts[k] = n
 				continue
 			}
@@ -164,8 +243,32 @@ func motionOptions(a Args, preview bool) (Args, error) {
 	if opts["select"] != nil && opts["selection"] != nil {
 		return nil, errors.New("use select or selection")
 	}
-	if (opts["history"] != nil || opts["review"] != nil) && len(opts) != 2 {
-		return nil, errors.New("issue history or review separately with editorRevision")
+	if opts["key"] != nil && (opts["track"] == nil || opts["track"] == "") {
+		return nil, errors.New("key requires a track ID")
+	}
+	if opts["moment"] != nil && (opts["track"] != nil || opts["event"] != nil) || opts["event"] != nil && opts["track"] != nil {
+		return nil, errors.New("select one track, moment or event")
+	}
+	if opts["lesson"] != nil && opts["tutorial"] != "start" {
+		return nil, errors.New("lesson requires tutorial='start'")
+	}
+	if opts["collapse"] != nil && opts["expand"] != nil {
+		return nil, errors.New("use collapse or expand")
+	}
+	if opts["detailIndex"] != nil && (opts["detail"] == nil || opts["detail"] == "") {
+		return nil, errors.New("detailIndex requires a detail field")
+	}
+	for _, k := range []string{"history", "review", "keyAt", "unlinkKey", "animate", "reparent", "ungroup", "tutorial", "detail", "inputPage", "output"} {
+		want := 2
+		if k == "detail" && opts["detailIndex"] != nil {
+			want++
+		}
+		if k == "tutorial" && opts["lesson"] != nil {
+			want++
+		}
+		if opts[k] != nil && (len(opts) != want || opts["editorRevision"] == nil) {
+			return nil, fmt.Errorf("issue %s separately with editorRevision", k)
+		}
 	}
 	return opts, nil
 }
@@ -183,7 +286,11 @@ func controlMotion(b *batch, name string, a Args) (any, error) {
 		return nil, errors.New("provide editorRevision from motion.current and a workspace control")
 	}
 	delete(opts, "editorRevision")
-	b.action, b.params = name, Args{"editorRevision": rev, "opts": opts}
+	doc, err := b.projectSnapshot()
+	if err != nil {
+		return nil, err
+	}
+	b.action, b.params = name, Args{"editorRevision": rev, "opts": opts, "project": doc}
 	return true, nil
 }
 
@@ -199,6 +306,7 @@ func (p *motionPreview) publishMotion(b *batch, a Args) (any, error) {
 		return nil, err
 	}
 	b.publish = func() (any, error) {
+		opts["_links"] = p.links
 		raw, err := b.a.Invoke(b.ctx, "motion.preview", Args{"project": p.doc, "data": p.draft.Data(), "source": p.source, "editorRevision": p.editorRevision, "opts": opts})
 		if err != nil {
 			return nil, err
@@ -273,6 +381,9 @@ func (p motionPreview) compare(ctx context.Context, a Args) (mcp.Result, error) 
 		return mcp.Result{}, err
 	}
 	defer baseline.canvas.Close()
+	if !maps.Equal(baseline.links, p.beforeLinks) {
+		return mcp.Result{}, errors.New("linked Motion changed since motion.current, reopen before comparing")
+	}
 	n := len(opts.Times)
 	if a["columns"] == nil {
 		a = maps.Clone(a)

@@ -47,8 +47,12 @@ func describeOperation(op session.Operation) session.Schema {
 			field("drawing", "KaijuMotionCanvas"), field("time", "number"), field("playing", "boolean"), field("loop", "boolean"),
 			field("dirty", "boolean"), field("selection", "string[]"), field("track", "string"), field("mode", "string"), field("scope", "string"), field("snap", "boolean"),
 			field("panel", "string"), field("allTracks", "boolean"), field("pan", "number[]"), field("scale", "number"),
-			field("locked", "string[]"), field("hidden", "string[]"), field("solo", "string"), field("proposal", "boolean"), field("after", "boolean"),
-			opt("proposedDrawing", "KaijuMotionCanvas")}
+			field("autoKey", "boolean"), opt("key", "integer"), opt("moment", "string"), opt("event", "string"), field("tutorial", "KaijuMotionTutorial"),
+			field("detail", "string"), field("detailIndex", "integer"), field("inputPage", "integer"), field("output", "table"),
+			field("timelineStart", "number"), field("timelineSpan", "number"), field("timelineScroll", "integer"), field("collapsed", "string[]"),
+			field("locked", "string[]"), field("hidden", "string[]"), field("solo", "string"), field("proposal", "boolean"), field("after", "boolean"), field("viewingChanges", "boolean"),
+			field("linkedRevisions", "table<string, string>"), opt("proposalLinkedRevisions", "table<string, string>"),
+			opt("proposedDrawing", "KaijuMotionCanvas"), opt("proposalChanges", "KaijuMotionChange[]"), opt("previewError", "string")}
 	case "motion.workspace":
 		d.Example = "local m=kaiju.motion; return m.workspace{editorRevision=m.current().editorRevision,fit=true}"
 	case "motion.preview":
@@ -80,6 +84,9 @@ func describeOperation(op session.Operation) session.Schema {
 	case "motion.validate":
 		d.Example = `return kaiju.motion.validate{times={0,.5,1}}`
 		d.ResultFields = []luaField{field("valid", "boolean"), field("frames", "table[]"), field("tracks", "integer"), field("width", "integer"), field("height", "integer"), field("duration", "number")}
+	case "motion.profile":
+		d.Example = `return kaiju.motion.profile{times={0,.5,1}}`
+		d.ResultFields = []luaField{field("valid", "boolean"), field("frames", "KaijuMotionProfileFrame[]"), field("tracks", "integer"), field("width", "integer"), field("height", "integer"), field("duration", "number"), field("animated", "boolean"), field("procedural", "boolean")}
 	case "motion.draw":
 		d.Example = `return kaiju.motion.draw{width=640,height=360,parameters={goal=500},shapes={{id="dot",type="circle",radius=40,x=320,y=180}},tracks={{target="dot",property="x",from=320,to="$goal",duration=1}}}`
 		d.ResultFields = []luaField{field("width", "integer"), field("height", "integer"), field("target", "string"), field("duration", "number"), opt("draftRevision", "string")}

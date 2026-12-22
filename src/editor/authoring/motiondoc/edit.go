@@ -67,6 +67,20 @@ func (d *Draft) Apply(revision string, edits []Edit) (*Draft, error) {
 	if d.Revision() != revision {
 		return nil, errors.New("motion: draft changed, inspect and retry")
 	}
+	doc, err := d.Preview(edits)
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return nil, err
+	}
+	return d.Replace(revision, data)
+}
+
+// Preview applies a gesture to a private tree without serializing it or
+// creating history. Compile before drawing. Commit through Apply on release.
+func (d *Draft) Preview(edits []Edit) (runtime.Document, error) {
 	if len(edits) == 0 || len(edits) > 1024 {
 		return nil, errors.New("motion: expected 1..1024 edits")
 	}
@@ -79,11 +93,7 @@ func (d *Draft) Apply(revision string, edits []Edit) (*Draft, error) {
 			return nil, fmt.Errorf("edits[%d]: %w", i+1, err)
 		}
 	}
-	data, err := json.Marshal(doc)
-	if err != nil {
-		return nil, err
-	}
-	return d.Replace(revision, data)
+	return doc, nil
 }
 
 // Replace commits a reviewed source (including a multi-edit AI proposal) as

@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/motiondoc"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine/motion"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/matrix"
@@ -28,6 +29,7 @@ var motionMethods = []method{
 	table("motion.undo", session.Draft, "kaiju.motion.undo{revision=kaiju.motion.inspect().draftRevision} undoes one versioned draft transaction.", motionCall),
 	table("motion.redo", session.Draft, "kaiju.motion.redo{revision=kaiju.motion.inspect().draftRevision} redoes one versioned draft transaction.", motionCall),
 	table("motion.validate", session.Read, "kaiju.motion.validate{times={0,.5,1},width=640,height=360} checks up to 16 absolute frames without moving playback. Defaults to start, midpoint and end at canvas size. Inspect valid and frames[].error.", motionCall),
+	table("motion.profile", session.Read, "kaiju.motion.profile{times={0,.5,1},width=640,height=360} validates up to 16 frames and reports CPU milliseconds, triangles and estimated batches per frame, plus animated and procedural flags.", motionCall),
 	table("motion.export", session.Save, "kaiju.motion.export{name='Intro.mp4',width=1280,height=720,time=0,fps=30,frames=120} writes a new file under Motion/ after script success. Use .mp4 or .webm for FFmpeg, omit extension for numbered PNGs, or use .png without fps and frames for a still. Default time 0. Set async=true for a background job. Poll motion.status with action.jobId. Queue last with save permission.", motionCall),
 	table("motion.draw", session.Draft, `kaiju.motion.draw{width=640,height=360,background="#101826",shapes={{type="circle",x=320,y=180,radius=80,fill={radial={"#88ffff","#0055cc"}}}}} replaces a private canvas on script success. Capture target motion. In painter order use rect(width,height,radius), ellipse(rx,ry), circle(radius), line(x2,y2), arc(radius,start,sweep), path(commands,trim), text(text,size,font,align,bold,tracking,glyphs), image(key, width,height,uv) or group(children). Common x,y,rotation,pivot,scale,clip,opacity,order. Use fill, stroke, strokeWidth, roundCaps, roundJoins, shadow or glow, blend. Paint is hex or a linear/radial pair. Image keys are imported texture IDs or bundled textures. Name shapes with id. For Content use version=1, IDs on every shape and track, optional fps, moments={{id='land',time=1}}, events={{id='done',at='land'}}, parameters={ink={type='color',default='#f00'}} and fill={param='ink'}. Use instance(id,asset,overrides) to link another declarative Motion by Content ID. Optional duration, loop, pingPong, numeric parameters, tracks (see motion.animate), seed and script (bounded Lua returning extra shapes using time, parameters, width and height). Capture at time in seconds or use motion.play and motion.seek. See docs/engine/motion.md.`, motionCall),
 	table("motion.inspect", session.Read, "kaiju.motion.inspect() returns ready, the original drawing with tracks and parameters for resubmission with motion.draw, and current time, duration, playing, speed, loop and pingPong. Use draftRevision for versioned edits and revision to update an opened Content asset.", motionCall),
@@ -42,17 +44,18 @@ var motionMethods = []method{
 }
 
 type motionPreview struct {
-	composition    *runtime.Composition
-	editorRevision string
-	before         *motiondoc.Draft
-	source         authoring.MotionSource
-	draft          *motiondoc.Draft
-	canvas         *motion.Canvas
-	media          *motionMedia
-	drawing        Args
-	doc            *Document
-	player         motion.Player
-	anchor         time.Time
+	links, beforeLinks project.MotionRevisions
+	composition        *runtime.Composition
+	editorRevision     string
+	before             *motiondoc.Draft
+	source             authoring.MotionSource
+	draft              *motiondoc.Draft
+	canvas             *motion.Canvas
+	media              *motionMedia
+	drawing            Args
+	doc                *Document
+	player             motion.Player
+	anchor             time.Time
 }
 
 // The session clock advances lazily. Reads and speculative edits operate on a
@@ -205,6 +208,8 @@ func motionCall(b *batch, name string, a Args) (any, error) {
 		return p.bounds(b.ctx, a)
 	case "motion.preview":
 		return p.publishMotion(b, a)
+	case "motion.profile":
+		return p.profile(b.ctx, a)
 	case "motion.validate":
 		return p.validate(b.ctx, a)
 	case "motion.save", "motion.export":

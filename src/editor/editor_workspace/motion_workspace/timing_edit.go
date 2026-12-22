@@ -90,7 +90,10 @@ func mtKeyEdit(tr fields, idx int, field string, value any) edit {
 }
 
 func mtStretch(tr fields, timing motiondoc.TrackTiming, duration float64) (edit, error) {
-	if mtBind(tr["duration"]) {
+	if timing.Duration <= 0 {
+		return edit{}, fmt.Errorf("add a second key to set the duration")
+	}
+	if keyBound(tr["duration"]) {
 		return edit{}, fmt.Errorf("duration is parameter driven")
 	}
 	if tr["keyframes"] == nil {
@@ -99,7 +102,7 @@ func mtStretch(tr fields, timing motiondoc.TrackTiming, duration float64) (edit,
 	keys := mtKeys(tr)
 	for i, k := range keys {
 		val := maps.Clone(k.(fields))
-		if mtBind(val["time"]) {
+		if keyBound(val["time"]) {
 			return edit{}, fmt.Errorf("key time is parameter driven")
 		}
 		val["time"] = timing.Keys[i] / timing.Duration * duration
@@ -125,10 +128,14 @@ func mtMove(kind string, item fields, start, span float64, moments map[string]fl
 			break
 		}
 	}
-	if mtBind(item[field]) {
+	if keyBound(item[field]) {
 		return edit{}, fmt.Errorf("%s is parameter driven", field)
 	}
 	return mtUpdate(kind, item, fields{field: start}), nil
+}
+
+func mtBoundStart(item fields) bool {
+	return keyBound(item["time"]) || keyBound(item["start"]) || keyBound(item["offset"])
 }
 
 func mtLink(kind string, item fields, link string, at float64) edit {
@@ -203,7 +210,7 @@ func mtUnit(tr, shape fields, unit string, spread float64) (edit, error) {
 		values = fields{}
 		unset = []string{"stagger", "unit", "spread", "reverse"}
 	}
-	if mtBind(tr["spread"]) || mtBind(tr["stagger"]) {
+	if keyBound(tr["spread"]) || keyBound(tr["stagger"]) {
 		return edit{}, fmt.Errorf("spread is parameter driven")
 	}
 	// Individual letter translations are offsets in Motion. Whole-object
@@ -224,7 +231,7 @@ func mtUnit(tr, shape fields, unit string, spread float64) (edit, error) {
 				}
 				v, ok := val[j].(float64)
 				base, _ := shape[axis].(float64)
-				if !ok || mtBind(shape[axis]) {
+				if !ok || keyBound(shape[axis]) {
 					return edit{}, fmt.Errorf("cannot convert bound position")
 				}
 				if unit != "" {
@@ -258,9 +265,16 @@ func mtNewTrack(shape fields, prop string, start float64) fields {
 	switch prop {
 	case "x", "y", "tracking", "width", "height", "radius", "size", "strokeWidth":
 		to = defaults(prop, 100.0)
-	case "position", "pivot":
+	case "position":
+		x, y := defaults("x", 0.), defaults("y", 0.)
+		from = []any{x, y}
+		to = []any{x, y}
+		if n, ok := x.(float64); ok {
+			to = []any{n + 100, y}
+		}
+	case "pivot":
 		from = []any{0.0, 0.0}
-		to = []any{defaults("x", 0.0), defaults("y", 0.0)}
+		to = defaults("pivot", []any{.5, .5})
 	case "scale":
 		from = []any{.8, .8}
 		to = defaults("scale", []any{1.0, 1.0})

@@ -7,6 +7,42 @@ import (
 	"kaijuengine.com/matrix"
 )
 
+func TestHoldAndSampleChannel(t *testing.T) {
+	c := New(120, 80)
+	defer c.Close()
+	s := c.Rect(0, 0, 10, 10).ID("box").Animate(
+		Track{Start: .5, Property: "position", Keyframes: []Keyframe{{Value: matrix.Vec2{20, 40}}}},
+		Track{Property: "fill", From: "#FF0000", To: "#0000FF", Duration: 1},
+		Track{Property: "rotation", From: 0, To: 80, Ease: InCubic, Duration: 1},
+	)
+	if err := c.ValidateAnimation(); err != nil {
+		t.Fatal(err)
+	}
+	for _, at := range []float64{0, .5, 1} {
+		pose, err := c.AtTime(at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		box := pose.Find("box")
+		p, ok := s.SampleChannel("position", "", at)
+		if !ok || box.x != 20 || box.y != 40 || p.([]any)[0] != 20. || p.([]any)[1] != 40. {
+			t.Fatal(at, p)
+		}
+		v, _ := s.SampleChannel("fill", "", at)
+		r, _ := s.SampleChannel("rotation", "", at)
+		if v != box.fill.a.Hex() || r != float64(box.rotation) || float32(box.rotation) != 80*EaseAt(InCubic, float32(at)) {
+			t.Fatal(at, v, r)
+		}
+		pose.Close()
+	}
+	if _, ok := s.SampleChannel("rotation", "word", 0); ok {
+		t.Fatal("sampled the wrong channel")
+	}
+	if err := (Track{Property: "x", Keyframes: []Keyframe{}}).Validate(); err == nil {
+		t.Fatal("empty keys")
+	}
+}
+
 func TestTrackSequenceStagger(t *testing.T) {
 	c := New(160, 90)
 	a := c.Rect(0, 0, 8, 8).ID("a")

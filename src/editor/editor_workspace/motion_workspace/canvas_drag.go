@@ -128,12 +128,36 @@ func (w *Workspace) canvasEdits(d *canvasDrag, p matrix.Vec2, k *hid.Keyboard) (
 		}
 		var e edit
 		var err error
+		if c.autoKey && d.mode != "enter" && d.mode != "exit" {
+			property := "position"
+			a, _ := d.before.Origin(id)
+			a = a.Add(shift)
+			var value any = []any{float64(a.X()), float64(a.Y())}
+			if d.mode == "rotation" || d.mode == "scale" {
+				property = d.mode
+				sampled, err := w.sampledValue(id, property)
+				if err != nil {
+					return nil, err
+				}
+				e, err = w.transformGesture(d, fields{"id": id, property: sampled}, nil, p, k)
+				if err != nil {
+					return nil, err
+				}
+				value = e.Values[property]
+			}
+			edits, key, err := w.recordKeys(id, property, value, i)
+			if err != nil {
+				return nil, err
+			}
+			if i == 0 {
+				d.key = key
+			}
+			out = append(out, edits...)
+			continue
+		}
 		switch d.mode {
 		case "scale", "rotation":
-			_, pivot := d.before.Origin(id)
-			a, _ := d.before.ParentDelta(id, c.point(d.start).Subtract(pivot))
-			b, _ := d.before.ParentDelta(id, c.point(p).Subtract(pivot))
-			e, err = canvasTransform(s, tracks, d.mode, a, b, k.HasShift())
+			e, err = w.transformGesture(d, s, tracks, p, k)
 		case "motion":
 			e, err = canvasMoveTrack(d.track, shift, d.key)
 		case "enter", "exit":
@@ -149,6 +173,16 @@ func (w *Workspace) canvasEdits(d *canvasDrag, p matrix.Vec2, k *hid.Keyboard) (
 					if t["target"] == id && t["property"] == "position" && t["unit"] == nil && w.timing.times[str(t["id"])].End() > d.playAt {
 						return nil, errors.New("place Exit after the previous movement")
 					}
+				}
+				// A revised final position key supersedes the base shape. Start
+				// the exit from that key, including after a timeline edit.
+				if tr := w.trackAt(id, "position"); tr != nil {
+					keys := mtKeys(tr)
+					pos := list(keys[len(keys)-1].(fields)["value"])
+					if len(pos) != 2 || keyBound(pos) {
+						return nil, errBoundTransform
+					}
+					s = fields{"id": id, "x": pos[0], "y": pos[1]}
 				}
 			}
 			e, err = canvasPull(s, tracks, w.unique(fmt.Sprintf("%s%d_", d.mode, i+1)), d.mode, shift, d.playAt, n)
@@ -171,6 +205,15 @@ func (w *Workspace) canvasEdits(d *canvasDrag, p matrix.Vec2, k *hid.Keyboard) (
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+func (w *Workspace) transformGesture(d *canvasDrag, s fields, tracks []any, p matrix.Vec2, k *hid.Keyboard) (edit, error) {
+	c := &w.canvas
+	id := str(s["id"])
+	_, pivot := d.before.Origin(id)
+	a, _ := d.before.ParentDelta(id, c.point(d.start).Subtract(pivot))
+	b, _ := d.before.ParentDelta(id, c.point(p).Subtract(pivot))
+	return canvasTransform(s, tracks, d.mode, a, b, k.HasShift())
 }
 
 func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
@@ -199,7 +242,7 @@ func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
 				// Show the pulled endpoint on release from the design position.
 				if d.mode == "exit" {
 					w.seek(d.playAt + edits[0].Values["duration"].(float64))
-				} else if d.mode == "enter" || d.mode == "motion" {
+				} else if d.mode == "enter" || d.mode == "motion" && !c.autoKey {
 					w.seek(d.playAt)
 				}
 			}
@@ -233,6 +276,11 @@ func (w *Workspace) canvasMove(p matrix.Vec2, k *hid.Keyboard, m *hid.Mouse) {
 		w.seek(d.playAt)
 		w.play()
 		w.message("Pull applied • edit timing below or choose Letters and drag Spread")
+	} else if c.autoKey {
+		w.track = d.edits[0].ID
+		w.timing.previous, w.timing.key = w.track, d.key
+		w.revealTrack()
+		w.message(fmt.Sprintf("Auto Key   •   Frame %.0f   •   Drag at another frame to animate", w.time*w.comp.FPS))
 	} else if d.mode == "motion" {
 		w.timing.key = d.key
 		w.seek(d.playAt)

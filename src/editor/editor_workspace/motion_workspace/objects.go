@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"kaijuengine.com/matrix"
 )
 
 func (w *Workspace) addMotion(_ *element) {
@@ -165,6 +167,14 @@ func (w *Workspace) objectAction(action string) {
 		return
 	}
 	switch action {
+	case "inputsNext", "inputsPrev":
+		if action == "inputsNext" {
+			w.inspector.inputOffset++
+		} else {
+			w.inspector.inputOffset--
+		}
+		w.refresh()
+		return
 	case "next":
 		w.inspector.offset++
 		w.refresh()
@@ -197,6 +207,17 @@ func (w *Workspace) objectAction(action string) {
 		}
 		w.scope = id
 		w.selectShapes()
+		return
+	case "reparent", "ungroup":
+		var err error
+		if action == "ungroup" {
+			err = w.ungroup()
+		} else {
+			err = w.reparent(id, w.el("moParent").UI.ToSelect().Value())
+		}
+		if err != nil {
+			w.message(err.Error())
+		}
 		return
 	case "group", "back", "front":
 		siblings := list(w.source["shapes"])
@@ -308,4 +329,117 @@ func (w *Workspace) objectAction(action string) {
 	if len(edits) > 0 && w.apply(edits...) {
 		w.selectShapes(selectNext...)
 	}
+}
+
+func (w *Workspace) canParent(id, parent string) bool {
+	if parent != "" && w.shape(parent)["type"] != "group" {
+		return false
+	}
+	for p := parent; p != ""; p = w.parents[p] {
+		if p == id {
+			return false
+		}
+	}
+	return true
+}
+
+func (w *Workspace) showParents(id string) {
+	w.display("moParentRow", id != "" && len(w.selection) == 1)
+	w.display("moUngroup", w.shape(id)["type"] == "group")
+	if id == "" || len(w.selection) != 1 {
+		return
+	}
+	sel := w.el("moParent").UI.ToSelect()
+	sel.ClearOptions()
+	sel.AddOption("Root", "")
+	selected, count := 0, 1
+	walkShapes(w.source["shapes"], "", func(s fields, _ string) {
+		parent := str(s["id"])
+		if s["type"] != "group" || !w.canParent(id, parent) {
+			return
+		}
+		if w.parents[id] == parent {
+			selected = count
+		}
+		sel.AddOption(parent, parent)
+		count++
+	})
+	sel.PickOptionWithoutEvent(selected)
+}
+
+func (w *Workspace) commitObjectEdit(edits []edit) error {
+	if w.inspector.editSource || w.canvasBusy() || w.timingBusy() {
+		return fmt.Errorf("finish the active edit first")
+	}
+	d, c, err := w.prepare(edits)
+	if err != nil {
+		return err
+	}
+	w.install(d, c)
+	return nil
+}
+
+// Reparent retains local coordinates, key values and links even when the
+// destination animates. Ungroup bakes a static translation to retain placement.
+func (w *Workspace) reparent(id, parent string) error {
+	if w.shape(id) == nil || !w.canParent(id, parent) {
+		return fmt.Errorf("choose a valid object and destination group")
+	}
+	if w.parents[id] == parent {
+		return nil
+	}
+	if err := w.commitObjectEdit([]edit{{Op: "shape.move", ID: id, Parent: parent}}); err != nil {
+		return err
+	}
+	w.scope = parent
+	w.selectShapes(id)
+	return nil
+}
+
+func (w *Workspace) ungroup() error {
+	s, id := w.subject()
+	if len(w.selection) != 1 || s["type"] != "group" {
+		return fmt.Errorf("select a single group to ungroup")
+	}
+	for _, raw := range list(w.source["tracks"]) {
+		if raw.(fields)["target"] == id {
+			return fmt.Errorf("remove group tracks before ungrouping")
+		}
+	}
+	for k, neutral := range map[string]string{"rotation": "0", "scale": "[1,1]", "opacity": "1", "clip": "", "order": "0"} {
+		if s[k] != nil && fieldText(s[k]) != neutral {
+			return fmt.Errorf("reset group %s before ungrouping or move children individually", k)
+		}
+	}
+	x, err := canvasShiftNumber(s["x"], 0)
+	if err != nil {
+		return err
+	}
+	y, err := canvasShiftNumber(s["y"], 0)
+	if err != nil {
+		return err
+	}
+	delta := matrix.Vec2{matrix.Float(x.(float64)), matrix.Float(y.(float64))}
+	parent := w.parents[id]
+	var edits []edit
+	var children []string
+	for _, raw := range list(s["children"]) {
+		child := raw.(fields)
+		cid := str(child["id"])
+		if delta != (matrix.Vec2{}) {
+			changes, err := canvasTranslate(child, list(w.source["tracks"]), delta)
+			if err != nil {
+				return err
+			}
+			edits = append(edits, changes...)
+		}
+		edits = append(edits, edit{Op: "shape.move", ID: cid, Parent: parent, Before: id})
+		children = append(children, cid)
+	}
+	if err := w.commitObjectEdit(append(edits, edit{Op: "shape.remove", ID: id})); err != nil {
+		return err
+	}
+	w.scope = parent
+	w.selectShapes(children...)
+	return nil
 }

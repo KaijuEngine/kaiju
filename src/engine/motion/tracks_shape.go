@@ -60,6 +60,30 @@ func (s *Shape) Animate(tracks ...Track) *Shape {
 // ValidateTracks reports the first invalid animation on this shape.
 func (s *Shape) ValidateTracks() error { return s.trackErr }
 
+// SampleChannel returns the interpolated document value before glyph/word
+// staggering. It shares clip selection and easing with sampleTracks.
+func (s *Shape) SampleChannel(property, unit string, t float64) (any, bool) {
+	for _, ch := range s.tracks {
+		if ch.property != property || ch.unit != unit {
+			continue
+		}
+		_, v := ch.at(t, 0, 0)
+		switch property {
+		case "position", "pivot", "scale":
+			return []any{float64(v[0]), float64(v[1])}, true
+		case "fill", "stroke":
+			var c matrix.Color
+			for i, n := range v {
+				c[i] = float32(matrix.Clamp(n, 0, 1))
+			}
+			return c.Hex(), true
+		default:
+			return float64(v[0]), true
+		}
+	}
+	return nil, false
+}
+
 func (s *Shape) lastUnit(unit string) int {
 	n := 0
 	switch unit {

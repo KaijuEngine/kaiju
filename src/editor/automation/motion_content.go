@@ -33,7 +33,13 @@ func (p *motionPreview) compile(drawing Args, accept func(string) bool) (*motion
 	if err != nil {
 		return nil, err
 	}
-	p.composition = comp
+	for id, rev := range p.links {
+		if next, ok := sources.Linked[id]; ok && next != rev {
+			comp.Canvas.Close()
+			return nil, fmt.Errorf("linked Motion %q changed, reopen before editing", id)
+		}
+	}
+	p.composition, p.links = comp, sources.Linked
 	return comp.Canvas, nil
 }
 

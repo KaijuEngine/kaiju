@@ -100,6 +100,8 @@ func (w *Workspace) load(src authoring.MotionSource, data []byte) error {
 func (w *Workspace) reset(src authoring.MotionSource, base string) {
 	w.asset, w.baseline = src, base
 	w.selection = nil
+	w.canvas.autoKey, w.timing.collapsed, w.lesson = false, nil, lessonState{cue: w.lesson.cue}
+	w.timing.previous, w.timing.key, w.timing.start = "", 0, 0
 	w.timing.kind, w.timing.mark, w.timing.span, w.timing.scroll = "", "", 0, 0
 	w.time = 0
 	w.track, w.scope, w.mode, w.solo = "", "", "design", ""
@@ -120,6 +122,9 @@ func (w *Workspace) Save(copyAs bool) error {
 func (w *Workspace) save(copyAs bool) error {
 	if w.draft == nil || w.proposal != nil || w.original != nil || w.inspector.editSource {
 		return errors.New("finish editing or reviewing before saving")
+	}
+	if err := w.checkLinks(); err != nil {
+		return err
 	}
 	src := w.asset
 	if copyAs || src.ID == "" {
@@ -156,14 +161,27 @@ func (w *Workspace) ContentGuidChanged(c project.ContentGuidChange) {
 		w.refresh()
 	}
 }
-func (w *Workspace) compile(d *motiondoc.Draft) (*runtime.Composition, error) {
+
+type compiledDraft struct {
+	*runtime.Composition
+	links project.MotionRevisions
+}
+
+func (w *Workspace) checkLinks() error {
+	if len(w.links) == 0 {
+		return nil
+	}
+	return w.links.Check(w.ed.ProjectFileSystem(), w.ed.Cache())
+}
+
+func (w *Workspace) compile(d *motiondoc.Draft) (*compiledDraft, error) {
 	sources := project.MotionSources{Files: w.ed.ProjectFileSystem(), Index: w.ed.Cache()}
 	c, err := sources.Compile(d.Data(), nil)
 	if err != nil {
 		return nil, err
 	}
 	c.Canvas.SetAssets(w.Host.AssetDatabase())
-	return c, nil
+	return &compiledDraft{c, sources.Linked}, nil
 }
 func list(v any) []any { a, _ := v.([]any); return a }
 func str(v any) string { s, _ := v.(string); return s }
@@ -203,12 +221,12 @@ func (w *Workspace) indexSource(d *motiondoc.Draft) {
 	w.canvas.owners = nil
 }
 
-func (w *Workspace) install(d *motiondoc.Draft, c *runtime.Composition) {
+func (w *Workspace) install(d *motiondoc.Draft, c *compiledDraft) {
 	w.endPreview()
 	if w.comp != nil {
 		w.comp.Canvas.Close()
 	}
-	w.draft, w.comp = d, c
+	w.draft, w.comp, w.links = d, c.Composition, c.links
 	w.indexSource(d)
 	w.selection = slices.DeleteFunc(w.selection, func(id string) bool { return w.shape(id) == nil })
 	if w.shape(w.scope) == nil {
@@ -292,7 +310,7 @@ func (w *Workspace) endPreview() {
 		w.redraw = true
 	}
 }
-func (w *Workspace) prepare(edits []edit) (*motiondoc.Draft, *runtime.Composition, error) {
+func (w *Workspace) prepare(edits []edit) (*motiondoc.Draft, *compiledDraft, error) {
 	if w.proposal != nil {
 		return nil, nil, errors.New("accept or discard the proposal first")
 	}
@@ -306,12 +324,31 @@ func (w *Workspace) prepare(edits []edit) (*motiondoc.Draft, *runtime.Compositio
 	c, err := w.compile(d)
 	return d, c, err
 }
+func (w *Workspace) previewComposition(edits []edit) (*runtime.Composition, error) {
+	// A local drag needs only a sampled canvas. Linked assets, non-stock
+	// media and locked subtrees still go through the project checks.
+	if w.proposal == nil && len(w.links) == 0 && len(w.locked) == 0 {
+		doc, err := w.draft.Preview(edits)
+		if err != nil {
+			return nil, err
+		}
+		if c, err := doc.Compile(nil, nil); err == nil {
+			c.Canvas.SetAssets(w.Host.AssetDatabase())
+			return c, nil
+		}
+	}
+	_, c, err := w.prepare(edits)
+	if err != nil {
+		return nil, err
+	}
+	return c.Composition, nil
+}
 func (w *Workspace) previewEdits(edits ...edit) error {
 	if len(edits) == 0 {
 		w.endPreview()
 		return nil
 	}
-	_, c, err := w.prepare(edits)
+	c, err := w.previewComposition(edits)
 	if err != nil {
 		return err
 	}
@@ -350,6 +387,9 @@ func (w *Workspace) history(redo bool) error {
 		d, err = w.draft.Undo()
 	}
 	if err != nil {
+		return err
+	}
+	if err = w.checkLocks(d); err != nil {
 		return err
 	}
 	c, err := w.compile(d)

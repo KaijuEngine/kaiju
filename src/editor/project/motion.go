@@ -1,6 +1,7 @@
 package project
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"strings"
@@ -18,6 +19,23 @@ type MotionSources struct {
 	Files  *pfs.FileSystem
 	Index  *db.Cache
 	Inputs []string
+	// Linked pins the exact transitive Motion sources used by Compile. Texture
+	// bytes remain the responsibility of the texture cache.
+	Linked MotionRevisions
+}
+
+type MotionRevisions map[string]string
+
+// Check compares a reviewed snapshot to the current Content graph by ID.
+func (r MotionRevisions) Check(files *pfs.FileSystem, index *db.Cache) error {
+	m := motionLinks{sources: &MotionSources{Files: files, Index: index}, seen: map[string]bool{}}
+	for id, rev := range r {
+		data, err := m.Read(id)
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != rev {
+			return fmt.Errorf("linked Motion %q changed, reopen and review before applying", id)
+		}
+	}
+	return nil
 }
 
 // Validate checks an indexed source and its links using the same restricted
@@ -29,6 +47,7 @@ func (s *MotionSources) Validate(id string) error {
 // ValidateOverrides checks an instance against its indexed source and links.
 func (s *MotionSources) ValidateOverrides(id string, overrides map[string]any) error {
 	s.Inputs = nil
+	s.Linked = nil
 	c, err := motiondoc.Load(&motionLinks{sources: s, seen: map[string]bool{}}, id, overrides)
 	if err != nil {
 		return err
@@ -39,7 +58,8 @@ func (s *MotionSources) ValidateOverrides(id string, overrides map[string]any) e
 
 func (s *MotionSources) Compile(data []byte, overrides map[string]any) (*motiondoc.Composition, error) {
 	s.Inputs = nil
-	links := &motionLinks{sources: s, seen: map[string]bool{}}
+	s.Linked = nil
+	links := &motionLinks{sources: s, seen: map[string]bool{}, archive: map[string][]byte{}, record: true}
 	c, err := motiondoc.CompileAsset(data, links, overrides)
 	if err != nil {
 		return nil, err
@@ -55,6 +75,7 @@ type motionLinks struct {
 	sources *MotionSources
 	seen    map[string]bool
 	archive map[string][]byte
+	record  bool
 }
 
 func (m *motionLinks) resolve(id, kind string) (string, error) {
@@ -101,6 +122,12 @@ func (m *motionLinks) Read(id string) ([]byte, error) {
 	}
 	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, (8<<20)+1))
+	if err == nil && m.record {
+		if m.sources.Linked == nil {
+			m.sources.Linked = MotionRevisions{}
+		}
+		m.sources.Linked[id] = fmt.Sprintf("%x", sha256.Sum256(data))
+	}
 	if err == nil && m.archive != nil {
 		m.archive[id] = data
 	}

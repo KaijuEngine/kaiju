@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +57,8 @@ func (s motionSession) Invoke(_ context.Context, name string, a fields) (any, er
 	return state, err
 }
 
-func TestMotionFXArtistRoundTrip(t *testing.T) {
+func motionFixture(t *testing.T) (string, *Workspace, motionSession) {
+	t.Helper()
 	root := t.TempDir()
 	for _, dir := range []string{"database", "Content"} {
 		if err := os.Mkdir(filepath.Join(root, dir), 0755); err != nil {
@@ -70,12 +72,17 @@ func TestMotionFXArtistRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer doc.Close()
+	t.Cleanup(func() { doc.Close() })
 	w := &Workspace{ed: motionTestEditor{doc: doc}}
 	w.Host = engine.NewHost("Motion FX", nil, assets.NewMockDB(nil))
 	w.newAsset()
-	defer func() { w.comp.Canvas.Close() }()
+	t.Cleanup(func() { w.endPreview(); w.comp.Canvas.Close() })
 	live := motionSession{&automation.Offline{Current: doc}, w}
+	return root, w, live
+}
+
+func TestMotionFXArtistRoundTrip(t *testing.T) {
+	root, w, live := motionFixture(t)
 	h := automation.Session("editor", live, automation.Permissions{Save: true}).Handler()
 	call := func(code, wantError string) {
 		t.Helper()
@@ -139,8 +146,11 @@ func TestMotionFXArtistRoundTrip(t *testing.T) {
 	if w.proposal == nil || !w.after || w.draft.Revision() != artist {
 		t.Fatal("proposal must remain separate")
 	}
+	call(`m.workspace{editorRevision=m.current().editorRevision,review="changes"}`, "")
+	call(`local d=m.current();assert(d.viewingChanges);m.workspace{editorRevision=d.editorRevision,review="canvas"}`, "")
 	call(`local d=m.current()
 	assert(d.proposedDrawing.shapes[1].radius==13 and d.drawing.shapes[1].radius==9)
+	assert(#d.proposalChanges==2 and d.proposalChanges[1].id=="dot" and d.proposalChanges[1].before==9 and d.proposalChanges[1].after==13)
 	m.workspace{editorRevision=d.editorRevision,time=.25}`, "")
 	call(`local d=m.current(); assert(d.time==.25)
 	m.workspace{editorRevision=d.editorRevision,review="before"}`, "")
@@ -155,6 +165,9 @@ func TestMotionFXArtistRoundTrip(t *testing.T) {
 		t.Fatal("one undo must restore the artist's exact revision")
 	}
 	call(`m.workspace{editorRevision=m.current().editorRevision,history="redo"}`, "")
+	call(`m.workspace{editorRevision=m.current().editorRevision,lock="dot"}`, "")
+	call(`m.workspace{editorRevision=m.current().editorRevision,history="undo"}`, "unlock")
+	call(`m.workspace{editorRevision=m.current().editorRevision,lock="dot"}`, "")
 	call(`m.workspace{editorRevision=m.current().editorRevision,panel="objects",allTracks=true,pan={15,-10}}`, "")
 	call(`local d=m.current();assert(d.panel=="objects" and d.allTracks and d.pan[1]==15 and d.pan[2]==-10)`, "")
 	call(`local d=m.current()
@@ -217,5 +230,119 @@ func TestMotionFXArtistRoundTrip(t *testing.T) {
 	example(3)
 	if w.asset.Path != "Content/Motion/Signal.kmotion" || w.Dirty() || w.shape("heading")["y"] != float64(249) {
 		t.Fatal("Signal lost artist edits or failed to save")
+	}
+}
+
+func TestMotionWorkspaceControls(t *testing.T) {
+	_, w, live := motionFixture(t)
+	h := automation.Session("editor", live, automation.Permissions{}).Handler()
+	run := func(code string, wantError string) {
+		t.Helper()
+		raw, _ := json.Marshal(fields{"script": "local m=kaiju.motion; local d=m.current(); local function control(o) o.editorRevision=d.editorRevision; m.workspace(o) end; " + code})
+		_, err := h(t.Context(), "execute", raw)
+		if wantError == "" && err != nil || wantError != "" && (err == nil || !strings.Contains(err.Error(), wantError)) {
+			t.Fatalf("%s: got %v, want %q", code, err, wantError)
+		}
+	}
+	run(`m.draw{version=1,width=100,height=100,duration=4,shapes={{type="rect",id="box",x=10,y=10,width=10,height=10,fill="#fff"},{type="group",id="parent",children={}}},
+		moments={{id="land",time=1}},events={{id="end",at="land",offset=.5}}}
+		m.preview{select="box",autoKey=true,moment="land",timelineStart=.5,timelineSpan=2}`, "")
+	run(`assert(d.autoKey and d.time==1 and d.moment=="land" and d.timelineStart==.5 and d.timelineSpan==2)
+		control{keyAt={id="box",property="position",value={50,80}}}`, "")
+	run(`assert(d.key==2 and d.drawing.tracks[1].keyframes[2].value[1]==50)
+		control{track=d.track,key=3,autoKey=false}`, "missing key")
+	run(`assert(d.autoKey); control{event="end",allTracks=true,collapse="box"}`, "")
+	run(`assert(d.time==1.5 and d.event=="end" and d.collapsed[1]=="box")
+		control{track=d.drawing.tracks[1].id,key=1,expand="box",autoKey=false}`, "")
+	run(`assert(d.key==1 and d.time==0 and not d.autoKey)
+		control{keyAt={track=d.track,value={20,30}}}`, "")
+	run(`assert(d.drawing.tracks[1].keyframes[1].value[2]==30)
+		local p=m.profile{times={0,1}}; assert(p.valid and p.animated and p.frames[1].cpuMs>=0 and p.frames[1].triangles>0)
+		control{animate="fade"}`, "")
+	run(`assert(#d.drawing.tracks==2);control{tutorial="start",lesson="move"}`, "")
+	run(`assert(d.tutorial.active and d.tutorial.step==1 and d.tutorial.instruction);control{tutorial="next"}`, "")
+	run(`assert(d.tutorial.step==2);control{tutorial="back"}`, "")
+	run(`assert(d.tutorial.step==1);control{tutorial="close"}`, "")
+	run(`assert(not d.tutorial.active);control{reparent={id="box",parent="parent"}}`, "")
+	if w.parents["box"] != "parent" {
+		t.Fatal("reparent did not reach workspace")
+	}
+	run(`control{select="parent"}`, "")
+	run(`control{ungroup=true}`, "")
+	if w.shape("parent") != nil || w.shape("box") == nil {
+		t.Fatal("ungroup did not preserve children")
+	}
+	run(`control{keyAt={id="box",property="position"},time=2}`, "separately")
+	run(`control{keyAt={id="box",property="position",unknown=7}}`, "invalid")
+	stale := w.revision()
+	w.seek(.5)
+	if err := w.Publish(w.asset, nil, stale, fields{"keyAt": fields{"id": "box", "property": "position"}}, nil); err == nil || !strings.Contains(err.Error(), "changed") {
+		t.Fatalf("stale playhead was not rejected: %v", err)
+	}
+}
+
+func TestMotionProposalPinsLinkedAssets(t *testing.T) {
+	_, w, live := motionFixture(t)
+	doc := live.Current
+	save := func(src authoring.MotionSource, data string) authoring.MotionSource {
+		t.Helper()
+		result, err := doc.SaveMotionAsset(t.Context(), src, []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		src.ID, src.Revision = str(result["id"]), str(result["revision"])
+		return src
+	}
+	child := save(authoring.MotionSource{Path: "Content/Child.kmotion"}, `{"version":1,"width":10,"height":10,"shapes":[]}`)
+	instance := func(id string) string {
+		return fmt.Sprintf(`{"version":1,"width":100,"height":100,"shapes":[{"type":"instance","id":"nested","asset":%q}]}`, id)
+	}
+	parent := save(authoring.MotionSource{Path: "Content/Parent.kmotion"}, instance(child.ID))
+	artist := w.draft.Revision()
+	if err := w.Publish(w.asset, []byte(instance(parent.ID)), w.revision(), fields{"propose": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(w.proposalLinks) != 2 {
+		t.Fatalf("missing reviewed dependencies: %v", w.proposalLinks)
+	}
+	child = save(child, `{"version":1,"width":12,"height":12,"shapes":[]}`)
+	for _, action := range []string{"after", "accept"} {
+		if err := w.review(action); err == nil || !strings.Contains(err.Error(), "changed") {
+			t.Fatalf("%s accepted changed dependency: %v", action, err)
+		}
+	}
+	if err := w.review("discard"); err != nil || w.draft.Revision() != artist {
+		t.Fatal("cannot recover from stale proposal", err)
+	}
+	// Also pin the accepted graph when a proposal removes the link.
+	if err := w.load(authoring.MotionSource{}, []byte(instance(parent.ID))); err != nil {
+		t.Fatal(err)
+	}
+	h := automation.Session("editor", live, automation.Permissions{}).Handler()
+	call := func(code string, wantError string) {
+		t.Helper()
+		raw, _ := json.Marshal(fields{"script": "local m=kaiju.motion; " + code})
+		_, err := h(t.Context(), "execute", raw)
+		if wantError == "" && err != nil || wantError != "" && (err == nil || !strings.Contains(err.Error(), wantError)) {
+			t.Fatalf("%s: got %v, want %q", code, err, wantError)
+		}
+	}
+	call(fmt.Sprintf(`local d=m.current()
+		assert(d.linkedRevisions[%q] and d.linkedRevisions[%q])
+		m.patch{revision=d.draftRevision,edits={{op="shape.remove",id="nested"}}}
+		m.preview{propose=true}`, parent.ID, child.ID), "")
+	save(child, `{"version":1,"width":14,"height":14,"shapes":[]}`)
+	call(`local d=m.current();assert(d.previewError);m.workspace{editorRevision=d.editorRevision,review="accept"}`, "changed")
+	call(`local d=m.current();m.workspace{editorRevision=d.editorRevision,review="discard"}`, "")
+	call(`m.current()`, "changed")
+}
+
+func TestMotionReviewIncludesEveryField(t *testing.T) {
+	previous := fields{"shapes": []any{fields{"id": "a", "x": 0, "y": 2, "width": 3, "height": 4, "opacity": 1}}}
+	next := fields{"shapes": []any{fields{"id": "a", "x": 2, "y": 3, "width": 4, "height": 5, "opacity": 0}}}
+	changes := proposalChanges(previous, next)
+	text, spans := changeLines(changes)
+	if len(changes) != 5 || len(spans) != 15 || !strings.Contains(text, "shape   /   a   /   y\n  −  2\n  +  3") {
+		t.Fatalf("incomplete review %q", text)
 	}
 }

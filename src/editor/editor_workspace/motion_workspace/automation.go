@@ -1,6 +1,7 @@
 package motion_workspace
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 
 	"kaijuengine.com/editor/authoring"
 	"kaijuengine.com/editor/authoring/motiondoc"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/matrix"
 )
 
@@ -19,7 +21,15 @@ func (w *Workspace) revision() string {
 	if w.proposal != nil {
 		proposal = w.proposal.Revision()
 	}
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%q %q %q %s %s", w.asset.ID, w.asset.Path, w.asset.Revision, w.draft.Revision(), proposal))))
+	// Presets act on the selection and keys use the paused playhead. A
+	// running transport must not churn revisions on every rendered frame.
+	at := w.time
+	if w.playing {
+		at = -1
+	}
+	snapshot := fmt.Sprintf("%q %q %q %s %s %q %q %q %g", w.asset.ID, w.asset.Path, w.asset.Revision, w.draft.Revision(), proposal, w.links, w.proposalLinks, w.selection, at)
+	snapshot += fmt.Sprintf(" %t %d", w.production.open, w.outputSerial)
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(snapshot)))
 }
 
 // AutomationState is a snapshot. Native controls, renderer and history are
@@ -36,9 +46,25 @@ func (w *Workspace) AutomationState() (map[string]any, error) {
 		"editorRevision": w.revision(), "data": w.draft.Data(), "id": w.asset.ID, "path": w.asset.Path, "revision": w.asset.Revision,
 		"time": w.time, "playing": w.playing, "loop": w.loop, "dirty": w.Dirty(), "selection": slices.Clone(w.selection), "track": w.track,
 		"mode": w.mode, "snap": w.canvas.snap, "locked": slices.Sorted(maps.Keys(w.locked)), "hidden": slices.Sorted(maps.Keys(w.hidden)),
-		"solo": w.solo, "scope": w.scope, "proposal": w.proposal != nil, "after": w.after,
+		"solo": w.solo, "scope": w.scope, "proposal": w.proposal != nil, "after": w.after, "viewingChanges": w.viewingChanges,
 		"panel":     map[string]string{"properties": "details", "objects": "objects", "parameters": "inputs"}[w.inspector.page],
 		"allTracks": w.timing.showAll, "pan": w.canvas.pan.Scale(1 / dpi), "scale": w.canvas.scale / dpi,
+		"autoKey": w.canvas.autoKey, "tutorial": w.tutorialState(),
+		"detail": w.inspector.detail, "detailIndex": w.inspector.index + 1, "inputPage": w.inspector.inputOffset + 1,
+		"output":          fields{"open": w.production.open, "busy": w.production.cancel != nil, "completed": w.production.shown, "frames": w.production.total, "status": w.production.status},
+		"linkedRevisions": map[string]string(maps.Clone(w.links)),
+		"timelineStart":   w.timing.start, "timelineSpan": w.timing.span, "timelineScroll": w.timing.scroll,
+		"collapsed": slices.Sorted(maps.Keys(w.timing.collapsed)),
+	}
+	if w.timing.span <= 0 {
+		out["timelineSpan"] = max(.001, w.duration())
+	}
+	if kind, item := w.timingItem(); item != nil {
+		if kind == "track" {
+			out["key"] = min(max(w.timing.key, 0)+1, len(mtKeys(item)))
+		} else {
+			out[kind] = item["id"]
+		}
 	}
 	if w.proposal != nil {
 		candidate, err := w.proposal.Source()
@@ -46,49 +72,73 @@ func (w *Workspace) AutomationState() (map[string]any, error) {
 			return nil, err
 		}
 		out["proposedDrawing"] = fields(candidate)
+		accepted, err := w.draft.Source()
+		if err != nil {
+			return nil, err
+		}
+		out["proposalChanges"] = proposalChanges(accepted, candidate)
+		out["proposalLinkedRevisions"] = map[string]string(maps.Clone(w.proposalLinks))
 	}
 	return out, nil
 }
 
 // List authored fields, never sampled differences. The same before/after
 // pose can hide a meaningful change to a key, timing anchor or binding.
-func changedFields(a, b fields) string {
-	flatten := func(doc fields) fields {
-		out := maps.Clone(doc)
-		for _, kind := range []string{"shapes", "tracks", "moments", "events"} {
-			delete(out, kind)
+func proposalChanges(a, b fields) []fields {
+	type path struct{ kind, id, field string }
+	flatten := func(doc fields) map[path]any {
+		out := map[path]any{}
+		for key, v := range doc {
+			out[path{"document", "", key}] = v
+		}
+		for _, kind := range []string{"shape", "track", "moment", "event"} {
+			delete(out, path{"document", "", kind + "s"})
 			var visit func(any, string)
 			visit = func(raw any, parent string) {
 				for i, item := range list(raw) {
 					f := item.(fields)
-					key := kind + "/" + str(f["id"])
-					out[key] = []any{parent, i}
+					id := str(f["id"])
+					out[path{kind, id, "placement"}] = fields{"parent": parent, "index": i + 1}
 					for name, v := range f {
 						if name == "children" {
-							visit(v, key)
+							visit(v, id)
 						} else if name != "id" {
-							out[key+"."+name] = v
+							out[path{kind, id, name}] = v
 						}
 					}
 				}
 			}
-			visit(doc[kind], "")
+			visit(doc[kind+"s"], "")
 		}
 		return out
 	}
 	left, right := flatten(a), flatten(b)
-	var changes []string
+	var keys []path
 	for k, v := range left {
 		if !reflect.DeepEqual(v, right[k]) {
-			changes = append(changes, k)
+			keys = append(keys, k)
 		}
 	}
 	for k := range right {
 		if _, ok := left[k]; !ok {
-			changes = append(changes, k)
+			keys = append(keys, k)
 		}
 	}
-	slices.Sort(changes)
+	slices.SortFunc(keys, func(a, b path) int {
+		return cmp.Or(cmp.Compare(a.kind, b.kind), cmp.Compare(a.id, b.id), cmp.Compare(a.field, b.field))
+	})
+	changes := make([]fields, 0, len(keys))
+	for _, k := range keys {
+		changes = append(changes, fields{"kind": k.kind, "id": k.id, "field": k.field, "before": left[k], "after": right[k]})
+	}
+	return changes
+}
+
+func changedFields(a, b fields) string {
+	var changes []string
+	for _, v := range proposalChanges(a, b) {
+		changes = append(changes, strings.TrimPrefix(str(v["id"])+"."+str(v["field"]), "."))
+	}
 	if len(changes) > 4 {
 		changes = append(changes[:4], fmt.Sprintf("+%d more", len(changes)-4))
 	}
@@ -108,20 +158,48 @@ func (w *Workspace) reviewPlayer() {
 	w.seek(w.time)
 }
 
+// Compare the complete reviewed graph again, including links removed or
+// introduced by the proposal. Discard remains possible even after a conflict.
+func (w *Workspace) compileReview() (*compiledDraft, error) {
+	if w.asset.ID != "" {
+		src, _, err := w.document().OpenMotionAsset("", w.asset.ID)
+		if err != nil || src != w.asset {
+			return nil, errors.New("Motion source changed or moved, discard and reopen before reviewing")
+		}
+	}
+	if err := w.checkLinks(); err != nil {
+		return nil, err
+	}
+	c, err := w.compile(w.proposal)
+	if err != nil {
+		return nil, err
+	}
+	if !maps.Equal(c.links, w.proposalLinks) {
+		c.Canvas.Close()
+		return nil, errors.New("linked Motion changed, discard and review a new proposal")
+	}
+	return c, nil
+}
+
 func (w *Workspace) review(action string) error {
 	if w.proposal == nil {
 		return errors.New("no Motion proposal is pending")
 	}
 	candidate := w.proposal
 	switch action {
+	case "changes":
+		return w.showChanges()
+	case "canvas":
+		w.closeChanges()
+		return nil
 	case "accept":
 		// Publish checked the locks against the accepted source. Both source
 		// edits and changes to the locks are blocked until review ends.
-		c, err := w.compile(candidate)
+		c, err := w.compileReview()
 		if err != nil {
 			return err
 		}
-		w.proposal = nil
+		w.proposal, w.proposalLinks = nil, nil
 		w.after = false
 		w.install(candidate, c)
 		w.message("Proposal applied as one undo step")
@@ -130,22 +208,23 @@ func (w *Workspace) review(action string) error {
 		w.after = false
 		w.reviewPlayer()
 		if action == "discard" {
-			w.proposal = nil
+			w.proposal, w.proposalLinks = nil, nil
 			w.message("Proposal discarded")
 		}
 	case "after":
-		c, err := w.compile(candidate)
+		c, err := w.compileReview()
 		if err != nil {
 			return err
 		}
 		w.endPreview()
-		w.original, w.comp = w.comp, c
+		w.original, w.comp = w.comp, c.Composition
 		w.after = true
 		w.reviewPlayer()
 		w.visibility()
 	default:
-		return errors.New("expected before, after, accept or discard")
+		return errors.New("expected changes, canvas, before, after, accept or discard")
 	}
+	w.closeChanges()
 	w.redraw = true
 	w.refresh()
 	return nil
@@ -154,6 +233,9 @@ func (w *Workspace) review(action string) error {
 // Publish validates the entire incoming transaction before touching the live
 // source. A disk write happens last among fallible steps, under the save grant.
 func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision string, opts map[string]any, save func() (authoring.MotionSource, error)) error {
+	if w.production.open && opts["output"] == nil {
+		return errors.New("close Motion Output before editing")
+	}
 	if save != nil && revision == "" && (w.draft == nil || src.ID == "" || src.ID != w.asset.ID) {
 		_, err := save()
 		return err
@@ -164,7 +246,7 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 	if w.draft == nil {
 		return errors.New("open Motion FX first")
 	}
-	if w.Doc != nil && (w.opened && (w.IsBlurred || w.IsFocusedOnInput() || w.canvasBusy() || w.timingBusy()) || w.inspector.editSource) {
+	if w.Doc != nil && (w.opened && (w.IsBlurred || w.IsFocusedOnInput() && !w.viewingChanges || w.canvasBusy() || w.timingBusy()) || w.inspector.editSource) {
 		return errors.New("finish the active Motion edit first")
 	}
 	if revision != "" && revision != w.revision() {
@@ -177,7 +259,7 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 		return w.review(action)
 	}
 	if w.proposal != nil {
-		if len(data) != 0 || save != nil {
+		if len(data) != 0 || save != nil || w.viewingChanges {
 			return errors.New("review the pending proposal first")
 		}
 		for k := range opts {
@@ -190,6 +272,17 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 	}
 	if h := str(opts["history"]); h != "" {
 		return w.history(h == "redo")
+	}
+	if action := str(opts["output"]); action != "" {
+		return w.controlOutput(action)
+	}
+	if revision != "" && (len(data) > 0 || save != nil || isAuthorCommand(opts)) {
+		if err := w.checkLinks(); err != nil {
+			return err
+		}
+	}
+	if isAuthorCommand(opts) {
+		return w.authorCommand(opts)
 	}
 	same := revision != "" || src.ID != "" && src == w.asset
 	proposing := opts["propose"] == true
@@ -244,25 +337,37 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 			return fmt.Errorf("missing shape %q", id)
 		}
 	}
-	for _, key := range []string{"scope", "frame", "lock", "hide", "solo"} {
+	for _, key := range []string{"scope", "frame", "lock", "hide", "solo", "collapse", "expand"} {
 		if id := str(opts[key]); id != "" && (shapes[id] == nil || key == "scope" && shapes[id]["type"] != "group") {
 			return fmt.Errorf("invalid %s target %q", key, id)
 		}
 	}
-	if id := str(opts["track"]); id != "" && !slices.ContainsFunc(list(doc["tracks"]), func(raw any) bool { return raw.(fields)["id"] == id }) {
-		return fmt.Errorf("missing track %q", id)
+	for _, kind := range []string{"track", "moment", "event"} {
+		if id := str(opts[kind]); id != "" {
+			item := mtFind(doc, kind, id)
+			if item == nil {
+				return fmt.Errorf("missing %s %q", kind, id)
+			}
+			if key, ok := opts["key"].(int); ok && (key < 1 || key > len(mtKeys(item))) {
+				return fmt.Errorf("missing key %d of %s", key, id)
+			}
+		}
 	}
 	if len(data) > 0 || save != nil {
 		c, err := w.compile(d)
 		if err != nil {
 			return err
 		}
+		if expected, ok := opts["_links"].(project.MotionRevisions); ok && !maps.Equal(c.links, expected) {
+			c.Canvas.Close()
+			return errors.New("linked Motion changed, inspect and retry")
+		}
 		if proposing {
-			w.proposal = d
+			w.proposal, w.proposalLinks = d, c.links
 			if w.Doc != nil {
 				w.label("moDiff", "Review proposal    /    "+changedFields(w.source, doc))
 			}
-			w.original, w.comp = w.comp, c
+			w.original, w.comp = w.comp, c.Composition
 			w.after = true
 			w.reviewPlayer()
 			w.visibility()
@@ -300,9 +405,7 @@ func (w *Workspace) Publish(src authoring.MotionSource, data []byte, revision st
 	if v, ok := opts["scope"].(string); ok {
 		w.scope = v
 	}
-	if v, ok := opts["track"].(string); ok {
-		w.track = v
-	}
+	w.applyTimelineOptions(opts)
 	if v, ok := opts["mode"].(string); ok {
 		w.setMode(v)
 	}

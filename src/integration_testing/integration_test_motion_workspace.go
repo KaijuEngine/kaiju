@@ -15,6 +15,7 @@ import (
 	"kaijuengine.com/engine"
 	runtime "kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/platform/hid"
 )
 
 func init() { tests["motion-workspace"] = testMotionWorkspace }
@@ -96,6 +97,20 @@ func testMotionWorkspace(h *engine.Host) {
 		},
 		func() {
 			capture("review")
+			el("changesMotion").ExecuteEvent(ui.EventTypeClick)
+		},
+		func() {
+			capture("changes")
+			if state()["viewingChanges"] != true {
+				panic("review changes missing")
+			}
+			h.Window.Keyboard.SetKeyDown(hid.KeyboardKeyEscape)
+		},
+		func() {
+			h.Window.Keyboard.SetKeyUp(hid.KeyboardKeyEscape)
+			if state()["viewingChanges"] == true || state()["proposal"] != true {
+				panic("Escape must return to proposal preview")
+			}
 			a := state()
 			must(w.Publish(authoring.MotionSource{}, nil, a["editorRevision"].(string), obj{"review": "accept"}, nil))
 			must(w.Save(false))

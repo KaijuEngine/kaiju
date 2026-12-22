@@ -1,6 +1,8 @@
 package motion_workspace
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"kaijuengine.com/editor/authoring"
@@ -8,6 +10,38 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 )
+
+func BenchmarkMotionGesture(b *testing.B) {
+	w := &Workspace{ed: motionTestEditor{doc: &authoring.Document{}}}
+	w.Host = engine.NewHost("Motion FX", nil, assets.NewMockDB(nil))
+	objects := make([]string, 256)
+	for i := range objects {
+		objects[i] = fmt.Sprintf(`{"type":"rect","id":"r%d","x":%d,"width":8,"height":8}`, i, i)
+	}
+	if err := w.load(authoring.MotionSource{}, []byte(`{"version":1,"width":640,"height":360,"duration":2,"shapes":[`+strings.Join(objects, ",")+`]}`)); err != nil {
+		b.Fatal(err)
+	}
+	defer w.comp.Canvas.Close()
+	edits := []edit{{Op: "shape.update", ID: "r128", Values: fields{"x": 275.}}}
+	b.Run("preview", func(b *testing.B) {
+		for b.Loop() {
+			c, err := w.previewComposition(edits)
+			if err != nil {
+				b.Fatal(err)
+			}
+			c.Canvas.Close()
+		}
+	})
+	b.Run("prepareCommit", func(b *testing.B) {
+		for b.Loop() {
+			_, c, err := w.prepare(edits)
+			if err != nil {
+				b.Fatal(err)
+			}
+			c.Canvas.Close()
+		}
+	})
+}
 
 func TestObjectTransactions(t *testing.T) {
 	w := &Workspace{ed: motionTestEditor{doc: &authoring.Document{}}}

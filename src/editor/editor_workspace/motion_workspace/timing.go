@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"kaijuengine.com/engine/motion/motiondoc"
 )
@@ -17,6 +18,11 @@ type timingState struct {
 	draft                *motiondoc.Composition
 	drag                 *timingDrag
 	showAll              bool
+	collapsed            map[string]bool
+	reveal               string
+	lastPress            time.Time
+	lastLane             string
+	lastX                int
 	kind, mark, previous string
 	key                  int
 	copied               fields
@@ -36,7 +42,7 @@ func (w *Workspace) timingFuncs() map[string]func(*element) {
 
 func (w *Workspace) initTiming() {
 	property := w.el("mtProperty").UI.ToSelect()
-	for _, name := range strings.Fields("opacity position x y rotation pivot scale scaleX scaleY width height radius fill stroke strokeWidth blur trimStart trimEnd follow size tracking number") {
+	for _, name := range strings.Fields("position opacity x y rotation pivot scale scaleX scaleY width height radius fill stroke strokeWidth blur trimStart trimEnd follow size tracking number") {
 		property.AddOption(name, name)
 	}
 	property.PickOptionWithoutEvent(0)
@@ -83,28 +89,40 @@ func (w *Workspace) timingAt(kind string, f fields) float64 {
 
 func mtSeconds(n float64) string { return strconv.FormatFloat(n, 'f', -1, 64) }
 
-func (w *Workspace) refreshTiming() {
+func (w *Workspace) syncTiming() error {
 	t := &w.timing
-	t.dirty = true
 	if t.drag != nil || w.comp == nil || w.original != nil && w.proposal == nil {
-		return
+		return fmt.Errorf("timeline not available during a live edit")
 	}
 	if t.draft != w.comp {
 		times, err := motiondoc.Document(w.source).TrackTimings(w.comp.Parameters)
 		if err != nil {
-			w.message(err.Error())
-			return
+			return err
 		}
 		if t.draft == nil || t.start == 0 && t.span == t.total {
 			t.span = 0
 		}
 		t.total = max(.001, w.duration())
 		t.draft, t.times = w.comp, times
+		t.dirty = true
 		t.thumbs = nil
 	}
 	if t.span <= 0 || t.start+t.span > w.duration() {
 		t.start = 0
 		t.span = max(.001, w.duration())
+	}
+	return nil
+}
+
+func (w *Workspace) refreshTiming() {
+	t := &w.timing
+	if t.drag != nil || w.comp == nil || w.original != nil && w.proposal == nil {
+		return
+	}
+	t.dirty = true
+	if err := w.syncTiming(); err != nil {
+		w.message(err.Error())
+		return
 	}
 	if w.track != "" {
 		t.kind, t.mark = "", ""
@@ -114,13 +132,27 @@ func (w *Workspace) refreshTiming() {
 	}
 	kind, f := w.timingItem()
 	track := kind == "track" && f != nil
+	var keys []any
+	var key fields
+	if track {
+		keys = mtKeys(f)
+		t.key = min(max(t.key, 0), len(keys)-1)
+		key = keys[t.key].(fields)
+	}
 	multi := len(w.selection) > 1
 	spread := multi || track && w.shape(str(f["target"]))["type"] == "text"
 	w.label("mtView", map[bool]string{true: "All tracks", false: "Selection"}[t.showAll])
 	for _, id := range strings.Fields("mtDuration mtUnit mtAt mtValue mtEase mtInsert mtPrev mtNext mtDrop mtCopy") {
 		w.el(id).UI.SetDisabled(!track)
 	}
-	w.el("mtLink").UI.SetDisabled(f == nil || kind == "moment")
+	w.el("mtLink").UI.SetDisabled(f == nil || kind == "moment" || mtBoundStart(f))
+	pair := list(key["value"])
+	w.display("mtUnlink", keyBound(key["value"]) || keyBound(key["time"]))
+	w.display("mtValue", len(pair) != 2)
+	w.display("mtValueLabel", len(pair) != 2)
+	for _, id := range []string{"mtX", "mtY", "mtXLabel", "mtYLabel"} {
+		w.display(id, len(pair) == 2)
+	}
 	for _, id := range strings.Fields("mtDelete mtName mtStart") {
 		w.el(id).UI.SetDisabled(f == nil)
 	}
@@ -178,14 +210,19 @@ func (w *Workspace) refreshTiming() {
 		return
 	}
 	span := t.times[id]
-	if len(span.Keys) < 2 {
+	if len(span.Keys) == 0 {
 		return
 	}
-	t.key = min(max(t.key, 0), len(span.Keys)-1)
-	keys := mtKeys(f)
-	key := keys[t.key].(fields)
 	w.label("mtKey", fmt.Sprintf("%d / %d", t.key+1, len(keys)))
-	w.setInput("mtValue", mtValue(key["value"]))
+	if len(pair) == 2 {
+		for i, id := range []string{"mtX", "mtY"} {
+			w.setInput(id, mtValue(pair[i]))
+			w.el(id).UI.SetDisabled(keyBound(pair[i]))
+		}
+	} else {
+		w.setInput("mtValue", mtValue(key["value"]))
+		w.el("mtValue").UI.SetDisabled(keyBound(key["value"]))
+	}
 	w.setInput("mtAt", mtSeconds(span.Keys[t.key]))
 	w.setInput("mtDuration", mtSeconds(span.Duration))
 	if !multi {
@@ -202,8 +239,9 @@ func (w *Workspace) refreshTiming() {
 		ease = "linear"
 	}
 	w.el("mtEase").UI.ToSelect().PickOptionByLabelWithoutEvent(ease)
-	w.el("mtAt").UI.SetDisabled(t.key == 0)
-	w.el("mtDrop").UI.SetDisabled(t.key == 0 || len(keys) <= 2)
+	w.el("mtAt").UI.SetDisabled(t.key == 0 || keyBound(key["time"]))
+	w.el("mtDuration").UI.SetDisabled(len(keys) < 2)
+	w.el("mtDrop").UI.SetDisabled(t.key == 0 || keyBound(key["value"]) || keyBound(key["time"]))
 	w.el("mtEase").UI.SetDisabled(t.key == len(keys)-1)
 }
 
@@ -286,15 +324,36 @@ func (w *Workspace) timingEdit(e *element) {
 			op = mtUpdate(kind, f, fields{"name": name})
 		}
 	case "mtLink":
+		if mtBoundStart(f) {
+			w.message("Start is parameter driven")
+			return
+		}
 		op = mtLink(kind, f, e.UI.ToSelect().Value(), w.timingAt(kind, f))
 	case "mtUnit":
 		op, err = mtUnit(f, w.shape(str(f["target"])), e.UI.ToSelect().Value(), span.Spread)
 	case "mtEase":
 		op = mtKeyEdit(f, t.key, "ease", e.UI.ToSelect().Value())
-	case "mtValue":
+	case "mtValue", "mtX", "mtY":
+		old := mtKeys(f)[t.key].(fields)["value"]
 		var v any
 		v, err = mtParse(e.UI.ToInput().Text())
 		if err == nil {
+			if id != "mtValue" {
+				pair := slices.Clone(list(old))
+				if len(pair) != 2 {
+					return
+				}
+				idx := 0
+				if id == "mtY" {
+					idx = 1
+				}
+				old, pair[idx] = pair[idx], v
+				v = pair
+			}
+			if keyBound(old) {
+				w.message("Edit Inputs or Unlink this key first")
+				return
+			}
 			op = mtKeyEdit(f, t.key, "value", v)
 		}
 	default:
@@ -309,7 +368,7 @@ func (w *Workspace) timingEdit(e *element) {
 		case "mtStart":
 			op, err = mtMove(kind, f, n, span.Spread+span.Duration, w.comp.Moments)
 		case "mtAt":
-			if t.key == 0 {
+			if t.key == 0 || keyBound(mtKeys(f)[t.key].(fields)["time"]) {
 				return
 			}
 			op = mtKeyEdit(f, t.key, "time", n)
@@ -319,7 +378,9 @@ func (w *Workspace) timingEdit(e *element) {
 		w.message(err.Error())
 		return
 	}
-	w.apply(op)
+	if w.apply(op) && (id == "mtX" || id == "mtY" || id == "mtValue") {
+		w.seek(span.Start + span.Keys[t.key])
+	}
 }
 
 func (w *Workspace) timingCommand(e *element) {
@@ -362,7 +423,7 @@ func (w *Workspace) timingCommand(e *element) {
 			if shape == nil {
 				return
 			}
-			tr := mtNewTrack(shape, prop, w.time)
+			var tr fields
 			if id == "mtPaste" {
 				if t.copied == nil {
 					return
@@ -370,12 +431,18 @@ func (w *Workspace) timingCommand(e *element) {
 				tr = maps.Clone(t.copied)
 				tr["target"] = target
 				delete(tr, "id")
+			} else {
+				tr = mtNewTrack(shape, prop, w.time)
+			}
+			if err := channelSourceError(shape, str(tr["property"])); err != nil {
+				w.message(err.Error())
+				return
 			}
 			edits = append(edits, edit{Op: "track.add", ID: w.unique(fmt.Sprintf("track%d_", i+1)), Values: tr})
 		}
 		if len(edits) > 0 && w.apply(edits...) {
 			w.track = edits[0].ID
-			t.scroll = max(0, len(t.lanes))
+			w.revealTrack()
 		}
 	case "mtCopy":
 		if kind == "track" && f != nil {
@@ -394,23 +461,16 @@ func (w *Workspace) timingCommand(e *element) {
 			t.key = (t.key + delta + len(keys)) % len(keys)
 			w.seek(span.Start + span.Keys[t.key])
 		case "mtInsert":
-			at := w.time - span.Start
-			i, found := slices.BinarySearch(span.Keys, at)
-			if found || i == 0 || i == len(keys) {
-				w.message("Place the playhead between keys first")
-				return
-			}
-			val, err := mtParse(w.el("mtValue").UI.ToInput().Text())
-			if err != nil {
+			if err := w.keyTrackAt(w.track, nil); err != nil {
 				w.message(err.Error())
-				return
 			}
-			keys = slices.Insert(keys, i, any(fields{"time": at, "value": val}))
-			if w.apply(mtReplaceKeys(f, keys)) {
-				t.key = i
+		case "mtUnlink":
+			if err := w.unlinkKey(w.track, t.key); err != nil {
+				w.message(err.Error())
 			}
 		case "mtDrop":
-			if t.key > 0 && len(keys) > 2 && w.apply(mtReplaceKeys(f, slices.Delete(keys, t.key, t.key+1))) {
+			k := keys[t.key].(fields)
+			if t.key > 0 && !keyBound(k["value"]) && !keyBound(k["time"]) && w.apply(mtReplaceKeys(f, slices.Delete(keys, t.key, t.key+1))) {
 				t.key--
 			}
 		}

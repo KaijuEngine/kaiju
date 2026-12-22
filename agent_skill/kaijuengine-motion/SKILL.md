@@ -19,6 +19,15 @@ or `m.preview{}` for an authorized direct publication. Use `motion.workspace`
 with the current `editorRevision` for live controls. On conflict, refresh
 and re-evaluate the edits. Saving Content requires separate authorization.
 
+For direct [live controls](../../docs/engine/motion_automation.md#live-artist-controls),
+read the selection, paused time and `autoKey` before keying. Refresh
+`editorRevision` between commands. Use `keyAt` for a pose or a sampled
+key, `animate` for presets, and `detail` to show an artist a specific
+field. Inspect `proposalChanges` and `previewError` during review. Keep
+bindings unless explicitly asked to unlink them. For interactive guidance
+use `tutorial="start",lesson="move"`. Use `m.profile{times={0,.5,1}}`
+for CPU frame cost and estimated batches.
+
 For a game asset with `motion.content`, use a version 1 drawing with stable
 shape and track IDs. See [Signal](../../docs/examples/automation/motion-content.lua).
 Inspect the private draft before editing. Use `motion.open{path=...}` or

@@ -15,8 +15,13 @@ import (
 )
 
 type inspectorState struct {
+	detailState
+	poseID        string
+	poseTime      float64
+	pathDrag      *pathDrag
 	page          string
 	offset        int
+	inputOffset   int
 	objects, keys []string
 	controls      []runtime.Control
 	editSource    bool
@@ -25,10 +30,19 @@ type inspectorState struct {
 
 func (w *Workspace) inspectorFuncs() map[string]func(*element) {
 	return map[string]func(*element){
-		"addMotion":   w.addMotion,
-		"motionTab":   func(e *element) { w.inspector.page = e.Attribute("id"); w.refresh() },
-		"motionField": w.field,
-		"moExpose":    w.expose,
+		"moKeyField": w.keyField,
+		"moAnimate": func(*element) {
+			if err := w.animationPreset(w.el("moPreset").UI.ToSelect().Value()); err != nil {
+				w.message(err.Error())
+			}
+		},
+		"moDetail":       w.openDetail,
+		"moDetailAction": w.detailAction,
+		"moDetailValue":  w.detailValue,
+		"addMotion":      w.addMotion,
+		"motionTab":      func(e *element) { w.inspector.page = e.Attribute("id"); w.refresh() },
+		"motionField":    w.field,
+		"moExpose":       w.expose,
 		"moChoice": func(e *element) {
 			key := w.inspector.keys[indexOfRow(e)]
 			v, err := fieldValue(key, e.UI.ToSelect().Value())
@@ -139,9 +153,15 @@ func propertyKeys(subject fields) []string {
 		keys += "fill blend "
 		if kind != "text" && kind != "image" {
 			keys += "stroke strokeWidth glow shadow "
+			if subject["glow"] != nil || subject["shadow"] != nil {
+				keys += "blur "
+			}
 		}
 		if kind == "line" || kind == "arc" || kind == "path" {
-			keys += "trim roundCaps roundJoins "
+			if kind != "line" {
+				keys += "trimStart trimEnd "
+			}
+			keys += "roundCaps roundJoins "
 		}
 		if kind == "text" {
 			keys += "glyphs "
@@ -267,6 +287,8 @@ func (w *Workspace) refreshInspector() {
 	}
 	switch i.page {
 	case "objects":
+		_, id := w.subject()
+		w.showParents(id)
 		w.refreshObjects()
 	case "properties":
 		s, id := w.subject()
@@ -278,6 +300,18 @@ func (w *Workspace) refreshInspector() {
 			name = fmt.Sprintf("%s   +%d", id, len(w.selection)-1)
 		}
 		w.label("moTitle", name)
+		if i.detail != "" && (i.detailID != id || i.asset != str(s["asset"]) || (i.detail == "path" && i.detailTrack != w.track)) {
+			i.detailState = detailState{}
+		}
+		w.display("moDetailPanel", i.detail != "")
+		w.display("moMainFields", i.detail == "")
+		if i.detail != "" {
+			w.refreshDetail()
+			return
+		}
+		i.poseTime, i.poseID = w.time, id
+		w.display("moActions", len(w.selection) == 1)
+		w.display("moFollow", id != "" && w.followTrack(id) != nil)
 		w.display("moFreeze", id == "" && s["script"] != nil)
 		w.display("moSelection", id != "")
 		i.keys = propertyKeys(s)
@@ -289,43 +323,101 @@ func (w *Workspace) refreshInspector() {
 			}
 			key := i.keys[n]
 			w.label("propKey"+k, key)
-			w.setInput("propValue"+k, fieldText(s[key]))
+			w.showPose(n, key, s, id)
 			w.showOptions(n, key, s[key])
+			w.display("propPair"+k, pairDefault(key) != nil)
+			canKey := id != "" && animatedField(s, key)
+			w.display("moDiamond"+k, canKey)
+			w.active("moDiamond"+k, canKey && w.fieldTrack(id, key) != nil)
 			t := fieldType(key)
-			w.display("expose"+k, t == "text" || t == "number" || t == "color")
-			w.display("color"+k, t == "color")
-			obj, _ := s[key].(fields)
+			gradient := t == "color" && paintKind(s[key]) != "solid"
+			w.display("expose"+k, !gradient && (t == "text" || t == "number" || t == "color"))
+			w.display("color"+k, t == "color" && !gradient)
+			label := detailLabel(key, s[key])
+			w.display("paint"+k, t == "color" && !gradient)
+			w.display("detail"+k, label != "")
+			if label != "" {
+				w.label("detail"+k, label)
+				w.display("propValue"+k, false)
+			}
+			obj, _ := inspectorValue(s, key).(fields)
 			param := str(obj["param"])
 			w.active("expose"+k, param != "")
-			if t == "color" {
-				ink := fieldText(s[key])
-				if param != "" {
-					ink = str(w.comp.Parameters[param])
-				}
-				c, err := matrix.ColorFromHexString(ink)
-				if err != nil || c.A() == 0 {
-					c = matrix.ColorWhite()
-				}
-				w.el("color" + k).UI.ToPanel().SetColor(c)
+			if param != "" {
+				w.el("expose"+k).SetAttribute("title", "Linked to $"+param+" = "+fieldText(w.comp.Parameters[param])+" • Unlink")
+			} else {
+				w.el("expose"+k).SetAttribute("title", "Expose as input")
 			}
 		}
 	case "parameters":
 		i.controls, _ = runtime.Document(w.source).Controls()
+		pages := max(1, (len(i.controls)+31)/32)
+		i.inputOffset = max(0, min(i.inputOffset, pages-1))
+		w.display("moInputPages", pages > 1)
+		w.label("moInputPage", fmt.Sprintf("%d / %d", i.inputOffset+1, pages))
+		i.controls = i.controls[i.inputOffset*32 : min(len(i.controls), i.inputOffset*32+32)]
 		for n := range 32 {
 			k := strconv.Itoa(n)
 			w.display("inputRow"+k, n < len(i.controls))
+			w.display("inputRange"+k, n < len(i.controls) && i.controls[n].Type == "number")
 			if n >= len(i.controls) {
 				continue
 			}
 			c := i.controls[n]
 			w.label("inputKey"+k, c.Name)
 			w.setInput("inputValue"+k, fieldText(c.Default))
+			if c.Type == "number" {
+				spec, _ := w.source["parameters"].(fields)[c.Name].(fields)
+				w.setInput("inputMin"+k, fieldText(spec["min"]))
+				w.setInput("inputMax"+k, fieldText(spec["max"]))
+			}
 		}
 	}
 }
 func indexOfRow(e *element) int { n, _ := strconv.Atoi(e.Attribute("data-index")); return n }
+func effectField(s fields) string {
+	if s["glow"] != nil {
+		return "glow"
+	}
+	return "shadow"
+}
+func inspectorValue(s fields, key string) any {
+	switch key {
+	case "trimStart", "trimEnd":
+		a := list(s["trim"])
+		if len(a) != 2 {
+			a = []any{0, 1}
+		}
+		if key == "trimEnd" {
+			return a[1]
+		}
+		return a[0]
+	case "blur":
+		obj, _ := s[effectField(s)].(fields)
+		return obj["blur"]
+	}
+	return s[key]
+}
 func (w *Workspace) propertyEdit(key string, val any) edit {
-	_, id := w.subject()
+	s, id := w.subject()
+	switch key {
+	case "trimStart", "trimEnd":
+		pair := []any{inspectorValue(s, "trimStart"), inspectorValue(s, "trimEnd")}
+		index := 0
+		if key == "trimEnd" {
+			index = 1
+		}
+		if val == nil {
+			val = index
+		}
+		pair[index] = val
+		key, val = "trim", pair
+	case "blur":
+		key = effectField(s)
+		obj := maps.Clone(s[key].(fields))
+		obj["blur"] = val
+		val = obj
+	}
 	op := "shape.update"
 	if id == "" {
 		op = "document.update"
@@ -347,21 +439,35 @@ func (w *Workspace) field(e *element) {
 	raw := e.UI.ToInput().Text()
 	var val any
 	var err error
-	if raw != "" {
+	if pair := pairDefault(key); pair != nil {
+		for j, prefix := range []string{"propValue", "propPair"} {
+			v := strings.TrimSpace(w.el(prefix + strconv.Itoa(n)).UI.ToInput().Text())
+			if v != "" {
+				pair[j], err = fieldValue("number", v)
+				if err != nil {
+					break
+				}
+			}
+		}
+		val = pair
+	} else if raw != "" {
 		val, err = fieldValue(key, raw)
 	}
 	if err != nil {
 		w.message(err.Error())
 		return
 	}
-	if w.apply(w.propertyEdit(key, val)) {
-		w.message("Updated " + key)
-	}
+	w.writeProperty(key, val)
 }
 func (w *Workspace) color(e *element) {
 	key := w.inspector.keys[indexOfRow(e)]
-	s, _ := w.subject()
+	s, id := w.subject()
 	ink := fieldText(s[key])
+	if id != "" && w.fieldTrack(id, key) != nil {
+		if value, err := w.sampledValue(id, key); err == nil {
+			ink = str(value)
+		}
+	}
 	param := ""
 	if binding, bound := s[key].(fields); bound {
 		param = str(binding["param"])
@@ -371,6 +477,15 @@ func (w *Workspace) color(e *element) {
 		}
 		ink = str(w.comp.Parameters[param])
 	}
+	w.pickInk(ink, func(hex string) {
+		if param != "" {
+			w.setParameter(param, hex)
+			return
+		}
+		w.writeProperty(key, hex)
+	})
+}
+func (w *Workspace) pickInk(ink string, apply func(string)) {
 	c, err := matrix.ColorFromHexString(ink)
 	if err != nil {
 		c = matrix.ColorWhite()
@@ -378,11 +493,7 @@ func (w *Workspace) color(e *element) {
 	w.ed.BlurInterface()
 	_, err = color_picker.Show(w.Host, color_picker.Config{Color: c, OnCancel: w.ed.FocusInterface, OnAccept: func(v matrix.Color) {
 		w.ed.FocusInterface()
-		if param != "" {
-			w.setParameter(param, v.Hex())
-			return
-		}
-		w.apply(w.propertyEdit(key, v.Hex()))
+		apply(v.Hex())
 	}})
 	if err != nil {
 		w.ed.FocusInterface()
@@ -392,13 +503,14 @@ func (w *Workspace) color(e *element) {
 func (w *Workspace) expose(e *element) {
 	key := w.inspector.keys[indexOfRow(e)]
 	s, id := w.subject()
-	if current, ok := s[key].(fields); ok {
+	value := inspectorValue(s, key)
+	if current, ok := value.(fields); ok {
 		if name := str(current["param"]); name != "" {
 			w.apply(w.propertyEdit(key, w.comp.Parameters[name]))
 			return
 		}
 	}
-	if s[key] == nil {
+	if value == nil {
 		w.message("Enter a value before exposing it")
 		return
 	}
@@ -410,7 +522,7 @@ func (w *Workspace) expose(e *element) {
 		w.message("Use $" + name + " to link the existing input")
 		return
 	}
-	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": fieldType(key), "default": s[key]}}, w.propertyEdit(key, fields{"param": name})) {
+	if w.apply(edit{Op: "parameter.set", ID: name, Values: fields{"type": fieldType(key), "default": value}}, w.propertyEdit(key, fields{"param": name})) {
 		w.message("Exposed $" + name + "   •   Edit its default in Inputs")
 	}
 }
@@ -440,6 +552,27 @@ func (w *Workspace) parameter(e *element) {
 		return
 	}
 	var val any = e.UI.ToInput().Text()
+	if action := e.Attribute("data-action"); action == "min" || action == "max" {
+		params := maps.Clone(w.source["parameters"].(fields))
+		spec, _ := params[c.Name].(fields)
+		spec = maps.Clone(spec)
+		if spec == nil {
+			spec = fields{"type": "number", "default": c.Default}
+		}
+		if val == "" {
+			delete(spec, action)
+		} else {
+			v, err := strconv.ParseFloat(val.(string), 64)
+			if err != nil {
+				w.message("Enter a number or clear the range")
+				return
+			}
+			spec[action] = v
+		}
+		params[c.Name] = spec
+		w.apply(edit{Op: "document.update", Values: fields{"parameters": params}})
+		return
+	}
 	if c.Type == "number" {
 		v, err := strconv.ParseFloat(val.(string), 64)
 		if err != nil {

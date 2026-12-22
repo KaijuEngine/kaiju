@@ -117,6 +117,23 @@ func testMotionLive(host *engine.Host) {
 			if !bytes.Equal(before, capture(frame)) {
 				panic("saved frame changed")
 			}
+			// Author through live controls, then let the artist change the
+			// generated key and inspect the result over MCP.
+			run(`m.workspace{editorRevision=m.current().editorRevision,select="heading",time=1,autoKey=true}`)
+			run(`local d=m.current();assert(d.autoKey and d.time==1)
+				m.workspace{editorRevision=d.editorRevision,keyAt={id="heading",property="position",value={360,150}}}`)
+			artist("mtX", "408")
+			run(`local d=m.current();assert(d.key==2 and d.drawing.tracks[2].keyframes[2].value[1]==408)
+				assert(m.profile{times={0,.5,1}}.valid)
+				m.workspace{editorRevision=d.editorRevision,detail="fill"}`)
+			artist("mo_linear", "")
+			run(`local d=m.current();assert(d.detail=="fill" and d.drawing.shapes[1].fill.linear[1]=="#44DDCC")
+				m.workspace{editorRevision=d.editorRevision,detail=""}`)
+			run(`local d=m.current();assert(d.detail==""); m.workspace{editorRevision=d.editorRevision,inputPage=1}`)
+			run(`local d=m.current();assert(d.inputPage==1 and d.panel=="inputs");m.workspace{editorRevision=d.editorRevision,output="open"}`)
+			run(`local d=m.current();assert(d.output.open and not d.output.busy);m.workspace{editorRevision=d.editorRevision,output="close"}`)
+			run(`local d=m.current();assert(not d.output.open);m.workspace{editorRevision=d.editorRevision,tutorial="start",lesson="type"}`)
+			run(`local d=m.current();assert(d.tutorial.lesson=="type");m.workspace{editorRevision=d.editorRevision,tutorial="close"}`)
 			cancel()
 			host.RunOnMainThread(func() {
 				cleanup()

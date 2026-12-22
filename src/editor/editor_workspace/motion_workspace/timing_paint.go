@@ -9,10 +9,12 @@ import (
 	"math"
 	"slices"
 
+	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/gofont/goregular"
 	"golang.org/x/image/font/opentype"
 	"golang.org/x/image/math/fixed"
+	"kaijuengine.com/engine/motion"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -50,7 +52,7 @@ func (c *timingChart) resize(width, height, row int) {
 			c.face.Close()
 		}
 		src, _ := opentype.Parse(goregular.TTF)
-		c.face, _ = opentype.NewFace(src, &opentype.FaceOptions{Size: float64(row) * .52, DPI: 72, Hinting: font.HintingFull})
+		c.face, _ = opentype.NewFace(src, &opentype.FaceOptions{Size: math.Round(float64(row) * .56), DPI: 72, Hinting: font.HintingFull})
 		c.thumbs = nil
 	}
 	c.width, c.height, c.row, c.left, c.right = width, height, row, min(width/4, 8*row), width-row/2
@@ -87,11 +89,71 @@ func (c *timingChart) hit(x, y, w, h int, mode, kind, id string, key int) {
 	}
 }
 
+func (w *Workspace) collapseTracks(id string, on bool) {
+	t := &w.timing
+	if t.collapsed == nil {
+		t.collapsed = map[string]bool{}
+	}
+	if on {
+		t.collapsed[id] = true
+	} else {
+		delete(t.collapsed, id)
+	}
+	t.dirty = true
+}
+
+func (w *Workspace) revealTrack() {
+	t := &w.timing
+	t.reveal = w.track
+	tr := mtFind(w.source, "track", w.track)
+	delete(t.collapsed, str(tr["target"]))
+	if t.span > 0 && (w.time < t.start || w.time > t.start+t.span) {
+		t.start = max(0, min(w.time-.5*t.span, w.duration()-t.span))
+	}
+	t.dirty = true
+}
+
+// Folded rows are a view only. Preserve source order within each object
+// and keep the selection view compact, with no extra heading rows.
+func (w *Workspace) gatherLanes(page int) {
+	t := &w.timing
+	t.lanes = t.lanes[:0]
+	var order []string
+	groups := map[string][]fields{}
+	for _, raw := range list(w.source["tracks"]) {
+		tr := raw.(fields)
+		id := str(tr["target"])
+		if t.showAll {
+			if groups[id] == nil {
+				order = append(order, id)
+			}
+			groups[id] = append(groups[id], tr)
+		} else if slices.Contains(w.selection, id) {
+			t.lanes = append(t.lanes, tr)
+		}
+	}
+	for _, id := range order {
+		t.lanes = append(t.lanes, fields{"object": id, "count": len(groups[id])})
+		if !t.collapsed[id] {
+			t.lanes = append(t.lanes, groups[id]...)
+		}
+	}
+	if t.reveal != "" {
+		for i, tr := range t.lanes {
+			if tr["id"] == t.reveal {
+				t.scroll = max(i-page+1, min(i, t.scroll))
+				break
+			}
+		}
+		t.reveal = ""
+	}
+	t.scroll = max(0, min(t.scroll, len(t.lanes)-page))
+}
+
 func (w *Workspace) drawTiming() {
 	t := &w.timing
 	r := t.row
 	t.hits = t.hits[:0]
-	t.lanes = t.lanes[:0]
 	t.box(0, 0, t.width, t.height, 0x191b21)
 	t.box(0, 0, t.width, 3*r, 0x232630)
 	t.text(10, r/2, t.left-12, fmt.Sprintf("FRAMES    %g fps", w.comp.FPS), 0xaeb6c1)
@@ -144,15 +206,22 @@ func (w *Workspace) drawTiming() {
 				t.box(x, r, 1, t.height-r, 0x4f433e)
 				// Cache small contact-sheet frames. Render at most one new
 				// frame per update and none during live drag transactions.
-				if end-textX >= 2*r && t.drag == nil {
+				if end-textX >= 4*r && t.drag == nil {
 					img, seen := t.thumbs[id]
 					if !seen && !t.dirty && len(t.thumbs) < 128 {
-						img, _ = w.comp.Canvas.PreviewAt(context.Background(), 2*r, r, w.timingAt(kind, f))
+						// Downsample once per marker. At native thumbnail size a
+						// text stroke may otherwise fall entirely between pixels.
+						if frame, err := w.comp.Canvas.PreviewAt(context.Background(), 6*r, 3*r, w.timingAt(kind, f)); err == nil {
+							img = image.NewRGBA(image.Rect(0, 0, 2*r-4, r-4))
+							xdraw.CatmullRom.Scale(img, img.Bounds(), frame, frame.Bounds(), draw.Src, nil)
+						}
 						t.thumbs[id] = img
 						t.dirty = true
 					}
 					if img != nil {
-						dst := image.Rect(textX, y-r/2, textX+2*r, y-r/2+r)
+						dst := img.Bounds().Add(image.Pt(textX+1, y-r/2+2))
+						t.box(textX, y-r/2+1, dst.Dx()+2, dst.Dy()+2, 0x56606c)
+						t.box(dst.Min.X, dst.Min.Y, dst.Dx(), dst.Dy(), 0x0e1117)
 						draw.Draw(t.img, dst, img, image.Point{}, draw.Over)
 						textX += 2*r + 4
 					}
@@ -172,16 +241,10 @@ func (w *Workspace) drawTiming() {
 			t.hit(x-r/3, y-r/2, max(2*r/3, end-x+r/3), r, "move", kind, id, 0)
 		}
 	}
-	for _, raw := range list(w.source["tracks"]) {
-		f := raw.(fields)
-		if t.showAll || slices.Contains(w.selection, str(f["target"])) {
-			t.lanes = append(t.lanes, f)
-		}
-	}
 	page := max(1, (t.height-3*r)/r)
-	t.scroll = max(0, min(t.scroll, len(t.lanes)-page))
+	w.gatherLanes(page)
 	if len(t.lanes) == 0 {
-		t.text(t.left+8, 3*r+r/2, t.right-t.left-8, "Select an object and pull an entrance or add a track", 0xa3adbc)
+		t.text(t.left+8, 3*r+r/2, t.right-t.left-8, "Move a shape with Auto Key on, or choose a property and click + Track", 0xa3adbc)
 	}
 	for i := t.scroll; i < min(len(t.lanes), t.scroll+page); i++ {
 		w.paintLane(t.lanes[i], 3*r+(i-t.scroll)*r)
@@ -199,6 +262,20 @@ func (w *Workspace) paintLane(tr fields, y int) {
 	a := t.times[id]
 	r := t.row
 	y += r / 2
+	if obj := str(tr["object"]); obj != "" {
+		label := str(w.shape(obj)["name"])
+		if label == "" {
+			label = obj
+		}
+		icon := "-"
+		if t.collapsed[obj] {
+			icon = "+"
+		}
+		t.box(0, y-r/2, t.width, r, 0x272d39)
+		t.text(10, y, t.width-20, fmt.Sprintf("%s   %s    (%d)", icon, label, tr["count"]), 0xb4dedc)
+		t.hit(0, y-r/2, t.width, r, "fold", "shape", obj, 0)
+		return
+	}
 	label := str(tr["name"])
 	if label == "" {
 		label = str(tr["property"])
@@ -213,12 +290,23 @@ func (w *Workspace) paintLane(tr fields, y int) {
 	}
 	t.text(10, y, t.left-r, label, col)
 	t.hit(0, y-r/2, t.left-r/2, r, "pick", "track", id, 0)
+	t.hit(t.left, y-r/2, t.right-t.left+1, r, "scrub", "track", id, 0)
 	left, right := max(t.left, t.x(a.Start)), min(t.right, t.x(a.End()))
 	if left > right {
 		return
 	}
 	t.box(left, y-r/3, max(2, right-left), 2*r/3, bar)
 	t.hit(left, y-r/2, right-left, r, "move", "track", id, 0)
+	if id == w.track {
+		keys := mtKeys(tr)
+		for j := 1; j < len(a.Keys); j++ {
+			ease := str(keys[j-1].(fields)["ease"])
+			if ease == "" {
+				ease = str(tr["ease"])
+			}
+			t.easeCurve(y, a.Start+a.Keys[j-1], a.Start+a.Keys[j], ease)
+		}
+	}
 	if a.Spread > 0 {
 		for i := range 4 {
 			x := a.Start + a.Spread*float64(i)/3
@@ -261,6 +349,29 @@ func (w *Workspace) paintLane(tr fields, y int) {
 	}
 }
 
+// The in-lane curve is normalized progress for the outgoing easing, so
+// colors and multi-axis values can use exactly the same visualization.
+func (t *timingState) easeCurve(y int, start, end float64, ease string) {
+	left, right := max(t.left, t.x(start)), min(t.right, t.x(end))
+	if right-left < t.row {
+		return
+	}
+	var prev int
+	ink := color.RGBA{155, 224, 221, 255}
+	for x := left; x <= right; x++ {
+		u := float32(max(0, min(1, (t.seconds(x)-start)/(end-start))))
+		v := float64(motion.EaseAt(ease, u))
+		cy := y + int(math.Round((.5-v)*float64(t.row)*.43))
+		if x == left {
+			prev = cy
+		}
+		for j := min(cy, prev); j <= max(cy, prev); j++ {
+			t.img.SetRGBA(x, j, ink)
+		}
+		prev = cy
+	}
+}
+
 // Like the native Animation timeline, reuse host-owned texture buckets.
 // The playhead is a separate translated panel and does not upload this chart.
 func (w *Workspace) presentTiming() {
@@ -274,12 +385,13 @@ func (w *Workspace) presentTiming() {
 	}
 	cache := w.Host.TextureCache()
 	key := fmt.Sprintf("__editor/motion/timing/%dx%d", tw, th)
-	tex, ok := cache.Find(key, textures.TextureFilterNearest)
+	// Fractional UI sizing can drop entire rows of text with point filtering.
+	tex, ok := cache.Find(key, textures.TextureFilterLinear)
 	if !ok {
 		img := image.NewRGBA(image.Rect(0, 0, tw, th))
 		draw.Draw(img, c.img.Bounds(), c.img, image.Point{}, draw.Src)
 		var err error
-		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterNearest)
+		tex, err = cache.InsertRawTexture(key, img.Pix, tw, th, textures.TextureFilterLinear)
 		if err != nil {
 			w.message(err.Error())
 			return

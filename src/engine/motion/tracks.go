@@ -9,8 +9,9 @@ import (
 )
 
 // Track animates one property in seconds. Specify either From, To and
-// Duration, or two or more Keyframes starting at zero. Ease defaults to
-// linear. Units "glyph" and "word" apply transforms after text layout.
+// Duration, or one or more Keyframes starting at zero. A lone key holds
+// its value across the clip. Ease defaults to linear. Units "glyph" and
+// "word" apply transforms after text layout.
 type Track struct {
 	Property        string
 	From, To        any
@@ -189,8 +190,8 @@ func (t Track) compile() (compiledTrack, error) {
 	frames := t.Keyframes
 	if frames == nil {
 		frames = []Keyframe{{Value: t.From}, {Time: t.Duration, Value: t.To}}
-	} else if len(frames) < 2 || t.From != nil || t.To != nil || t.Duration != 0 {
-		return c, fmt.Errorf("use at least two keyframes instead of from, to and duration")
+	} else if len(frames) == 0 || t.From != nil || t.To != nil || t.Duration != 0 {
+		return c, fmt.Errorf("use at least one keyframe instead of from, to and duration")
 	}
 	c.keys = make([]trackKey, len(frames))
 	for i, k := range frames {
@@ -212,6 +213,14 @@ func (t Track) compile() (compiledTrack, error) {
 		c.keys[i] = trackKey{k.Time, value, easing}
 	}
 	return c, nil
+}
+
+// EaseAt uses the playback easing for a normalized segment in the editor.
+func EaseAt(name string, t float32) float32 {
+	if ease, ok := trackEasing[name]; ok {
+		return ease.Apply(t)
+	}
+	return t
 }
 
 func (c compiledTrack) sample(t float64) matrix.Vec4 {

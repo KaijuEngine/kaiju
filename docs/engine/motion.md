@@ -152,7 +152,9 @@ last unit. This retains the track duration, spread and end anchor.
 
 Each track takes `Property`, optional `Start` and `Ease`, and either
 `From`, `To`, `Duration` or a list of `Keyframes`. The keys start at zero
-relative to the track and increase strictly. A key's ease controls the
+relative to the track and increase strictly. A single key holds its value,
+so [Auto Key](../editor/motion_fx.md#move-your-first-rectangle) can record
+a starting pose before the next pose exists. A key's ease controls the
 segment that follows. The first and last keys hold outside the track.
 For the same property and unit the most recently started track wins.
 Distinct properties apply in declaration order, so avoid combining
