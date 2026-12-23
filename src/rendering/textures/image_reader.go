@@ -48,7 +48,7 @@ func ReadImage(mem []byte, pathOrFileFormat string) (TextureData, error) {
 		return readKTX(mem)
 	}
 	// Project content IDs are opaque and can name converted textures.
-	if len(mem) >= 8 && string(mem[:8]) == "\x89PNG\r\n\x1a\n" {
+	if isWebP(mem) || len(mem) >= 8 && string(mem[:8]) == "\x89PNG\r\n\x1a\n" {
 		pathOrFileFormat = ".png"
 	}
 	defer tracing.NewRegion("textures.ReadImage").End()

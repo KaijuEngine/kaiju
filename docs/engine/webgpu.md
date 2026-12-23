@@ -1,0 +1,101 @@
+# Export a WebGPU game
+
+1. Open a project with a saved entry Stage. For an older managed SDK, use
+   **File → Project engine** to update to a runtime with WebGPU support.
+2. Choose **File → Build for Web**. The editor saves pending changes,
+   resolves components for Go's `js/wasm` target, cooks the selected
+   Material Studio programs and exports the game to `build/web`.
+3. From the project root, start a local static server and visit
+   [localhost](http://localhost:8080) in a WebGPU-enabled browser.
+
+```sh
+python -m http.server 8080 --bind 127.0.0.1 --directory build/web
+```
+
+To build the saved project from the command line, close the project in the
+editor and run `kaiju build --project DIR --target web`. In a live editor,
+use the `editor.buildWeb` action with save and build grants. Poll
+`actions.status` with the returned job ID. A web build always packages
+release assets and leaves desktop Play and the native executable untouched.
+
+## Hosting
+
+Publish the five files together on HTTPS. The editor copies `wasm_exec.js`
+from the game's Go toolchain and writes precompressed `game.wasm.gz` and
+`game.dat.gz`. A static server can serve these files as ordinary binary
+downloads. The loader uses the browser's gzip decompressor and streams the
+module into WebAssembly. If the server supplies `Content-Encoding: gzip`,
+the browser already decodes the response. Avoid compressing these files
+a second time.
+
+The page downloads both files in parallel.
+The archive stays in a browser byte array. Go reads the index and copies
+individual assets into WASM memory as needed. Allow enough memory for the
+decompressed archive, decoded resources and GPU uploads. Test
+startup with an empty cache. Opening `index.html` directly from disk
+doesn't provide the required server environment.
+
+## Lossless texture compression
+
+If FFmpeg with libwebp is on PATH or configured via `KAIJU_FFMPEG`, the
+editor tries lossless WebP for 8-bit RGB and RGBA textures, font atlases
+and grayscale glyph masks. The editor checks every decoded channel against
+the source, including RGB at zero alpha. It keeps the original when the
+candidate differs, is larger or fails to encode. All font sizes and layout
+metrics remain available. This adds export time and requires no additional
+server software. Without FFmpeg the build still uses gzip and retains PNGs.
+The project files and desktop builds keep their original formats.
+
+Read textures through the engine texture API or Go's `image.Decode`. A
+packaged asset retains its key even when its encoding changes.
+
+## Runtime
+
+- The canvas receives keyboard, mouse, touch, stylus and gamepad input.
+  Click in the game to resume browser audio. The animation loop follows
+  the browser frame clock and resets elapsed time when a hidden tab resumes.
+- Keep gameplay code and bindings in the game project. Native file dialogs,
+  external programs and platform-specific libraries need browser alternatives.
+  Use build constraints such as `//go:build !js` and `_js.go` for those paths.
+- Author surfaces in Material Studio. The web cook retains editable source
+  graphs in the project, uses the existing instance property layout and
+  links WGSL with the web mesh and lighting code. Materials can use up to
+  eight texture/sampler pairs. The browser backend uses ordinary meshes,
+  raster lighting, cascaded directional shadows and CPU particle simulation.
+  Point and spot lights do not cast shadows. Transparent surfaces blend
+  in draw order, so overlapping layers can differ from desktop rendering.
+- The built-in camera filters run in order. Custom graphics stages and
+  custom camera shaders need separate WebGPU support. Geometry and
+  tessellation stages, hardware ray tracing, temporal upscaling and
+  virtualized geometry are outside this target.
+- For standalone compute shaders, put Tint on PATH or set `KAIJU_TINT`
+  to its executable. The editor translates SPIR-V to WGSL at export.
+  Use a single writable storage buffer at group 0, binding 0 with no push
+  constants. Read back results after the queued frame completes.
+
+## Browser checks
+
+From the engine checkout, with Python Playwright and a browser installed,
+run the smoke test against the exported folder. It serves only on loopback,
+captures the first frame and reports runtime and WebGPU errors. For
+headless software rendering use `--software` with Playwright Chromium.
+
+```sh
+python tools/web_smoke.py DIR/build/web --output .cache/web --channel msedge --resize
+```
+
+Use `--key w`, `--click X Y` or `--hold X Y` for a project's controls.
+After a gesture, `--audio` also checks the WebAudio mixer.
+
+Run the renderer checks independently of a game to verify texture updates,
+offscreen rendering, pixel readback, bind group reuse and compute dispatch.
+
+```sh
+python tools/web_renderer_test.py --channel msedge
+python tools/web_renderer_test.py --software
+```
+
+To check a project's surface and shadow shaders offline, put Tint on PATH,
+set `KAIJU_WEB_MATERIALS` to the absolute path of the project's `Content`
+directory and run `go test -count=1 -run '^TestWebProjectMaterials$' ./rendering`
+from `src`.

@@ -43,6 +43,7 @@ func AutomationUsage() {
                                     Connect to a game launched by editor MCP
   test FILE.lua --project DIR       Run Lua assertions (--launch builds and runs a game)
   build --project DIR               Build and package a game
+  build --project DIR --target web  Export a WebGPU game to build/web
 
 Headless edits expire on exit. Saving requires --allow-save and a script save call.
 Use COMMAND --help for flags. Without a command Kaiju opens the editor.
@@ -92,7 +93,7 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 	save := fs.Bool("allow-save", false, "permit stage, UI and VFX saves and asset imports")
 	release := fs.Bool("release", false, "package a release build")
 	instrument := fs.Bool("ai-driver", false, "include game MCP in a development build")
-	target := fs.String("target", "", "editor, viewport, ui, studio, vfx, game or a headless pass such as production, geometry or material")
+	target := fs.String("target", "", "desktop or web for build. For render use editor, viewport, ui, studio, vfx, game or a headless pass such as production, geometry or material")
 	effect := fs.String("effect", "", "headless VFX source under Content/ to capture")
 	uiPath := fs.String("ui", "", "render a .kui source under Content/ with optional --params binding data")
 	scenario := fs.String("scenario", "", "name of a pinned UI scenario to replay with --ui")
@@ -231,6 +232,15 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 		}
 		if *release && *instrument {
 			return errors.New("instrumentation is for development builds only")
+		}
+		if *target == "web" {
+			if *instrument {
+				return errors.New("web builds do not support --ai-driver")
+			}
+			return buildTarget(*root, true, false, nil, true)
+		}
+		if *target != "" && *target != "desktop" {
+			return errors.New("build target must be desktop or web")
 		}
 		return buildProject(*root, *release, *instrument, nil)
 	}
@@ -385,6 +395,10 @@ func runAutomationCLI(cmd string, args []string, in io.Reader, out io.Writer) er
 }
 
 func buildProject(root string, release, instrument bool, start func(string) error) error {
+	return buildTarget(root, release, instrument, start, false)
+}
+
+func buildTarget(root string, release, instrument bool, start func(string) error, web bool) error {
 	unlock, err := authoring.AcquireEditorLock(root)
 	if err != nil {
 		return err
@@ -397,6 +411,10 @@ func buildProject(root string, release, instrument bool, start func(string) erro
 	defer p.FileSystem().Close()
 	if p.Settings.EntryPointStage == "" {
 		return errors.New("configure an entry point stage before building")
+	}
+	if web {
+		_, err := p.BuildWeb(&editor_embedded_content.EditorContent{Pfs: p.FileSystem()})
+		return err
 	}
 	var tags []string
 	if !release {

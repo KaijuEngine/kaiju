@@ -58,16 +58,16 @@ type computeRevision struct {
 
 func (b *ComputeShaderBuffer) initFrameCompute(size uintptr) error {
 	if b.Shader == nil || b.Shader.Type != ShaderTypeCompute || size == 0 || size%4 != 0 || size > 1<<29 {
-		return errors.New("invalid D3D12 compute buffer")
+		return errors.New("invalid compute buffer")
 	}
 	layout := b.Shader.data.SelectLayout("Compute")
 	if layout == nil || len(layout.Layouts) != 1 || layout.PushConstant != nil {
-		return errors.New("D3D12 ComputeShaderBuffer requires one storage buffer without push constants")
+		return errors.New("ComputeShaderBuffer requires one storage buffer without push constants")
 	}
 	l := layout.Layouts[0]
 	if l.Kind != spirv.StorageBuffer || l.Set != 0 || l.Binding != 0 || l.Count != 1 || l.NonWritable ||
 		(l.Block != nil && uint64(size) < l.Block.End) {
-		return errors.New("D3D12 ComputeShaderBuffer requires a writable storage buffer at set 0 binding 0")
+		return errors.New("ComputeShaderBuffer requires a writable storage buffer at set 0 binding 0")
 	}
 	b.size = size
 	b.host = &computeHost{current: &computeRevision{data: make([]byte, size)}}
@@ -81,7 +81,7 @@ func (b *ComputeShaderBuffer) WriteData(device *GPUDevice, src []byte) error {
 }
 
 // Readback copies the last completed output. Call after the queued frame
-// has been rendered. Direct3D reports an error if a dispatch is pending.
+// has been rendered. Frame backends report an error if a dispatch is pending.
 func (b *ComputeShaderBuffer) Readback(device *GPUDevice, dst []byte) error {
 	return b.transfer(device, dst, true)
 }
@@ -150,7 +150,7 @@ func (q *frameComputeQueue) enqueue(b *ComputeShaderBuffer, groups [3]uint32) er
 	p := b.Shader.frameProgram
 	h := b.host
 	if h == nil || p == nil || len(p.compute) == 0 {
-		return errors.New("D3D12 compute buffer or shader not initialized")
+		return errors.New("compute buffer or shader not initialized")
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -176,7 +176,7 @@ func (g *GPUDevice) executeFrameCompute() {
 		if r.err == nil {
 			r.err = g.LogicalDevice.backend.Dispatch(job.code, r.data, job.groups)
 			if r.err != nil {
-				slog.Error("D3D12 compute dispatch", "error", r.err)
+				slog.Error("compute dispatch", "error", r.err)
 			}
 		}
 		job.host.mu.Lock()

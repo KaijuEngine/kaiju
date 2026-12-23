@@ -1,0 +1,262 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package rendering
+
+// Offsets follow kaiju.glsl. Each GPULight occupies 26 columns, each
+// GPULightInfo seven. Keep the same support radius and falloff as native.
+const webLightingInputs = `
+struct KaijuLight { direction: vec3f, intensity: vec3f }
+fn readLight(p:vec3f,k:u32)->KaijuLight {
+    let kind = bitcast<i32>(g[k+5u].w);
+    let delta = select(g[k].xyz-p,-g[k+1u].xyz,kind==0);
+    let d = length(delta);
+    let l = unit(delta,vec3f(0,1,0));
+    var power = max(g[k].w,0.0);
+    if (kind!=0) {
+        let radius = g[k+6u].y;
+        if (g[686].x>0.0 && radius>0.0) {power *= 1.0-smoothstep(0.9*radius,radius,d);}
+        power /= max(0.0001,g[k+3u].w+g[k+4u].w*d+g[k+5u].x*d*d);
+        if (kind==2) {
+            let theta = dot(unit(g[k+1u].xyz,-l),-l);
+            power *= saturate((theta-g[k+2u].w)/max(0.0001,g[k+1u].w-g[k+2u].w));
+        }
+    }
+    return KaijuLight(l,max(g[k+3u].rgb,vec3f(0))*power);
+}
+fn incidentLight(p:vec3f)->KaijuLight {
+    for(var i=0u;i<20u;i++) {
+        let k=540u+i*7u;
+        if(g[k].w>0.0) {return readLight(p,k);}
+    }
+    return KaijuLight(vec3f(0,1,0),vec3f(0));
+}
+`
+
+const webLighting = `
+@group(0) @binding(19) var cascade0: texture_depth_2d;
+@group(0) @binding(20) var cascade1: texture_depth_2d;
+@group(0) @binding(21) var cascade2: texture_depth_2d;
+@group(0) @binding(22) var shadowSampler: sampler_comparison;
+
+fn shadowVisibility(p:vec3f,light:u32,ndotl:f32)->f32 {
+    let depth = -(globalsMatrix(0u)*vec4f(p,1)).z;
+    let count = min(bitcast<u32>(g[18].z),3u);
+    var layer = 0u;
+    while (layer<count && depth>g[19][layer]) {layer++;}
+    if (layer>=count || depth<0.0) {return 1.0;}
+    let m = globalsMatrix(20u+26u*light+layer*4u);
+    let q = m*vec4f(p,1);
+    let uv = q.xy*0.5+0.5;
+    if(any(uv<vec2f(0))||any(uv>vec2f(1))||q.z<0.0||q.z>1.0) {return 1.0;}
+    let axes = transpose(m);
+    let slope = 2.0 * length(axes[2].xyz) / max(length(axes[0].xyz), 1e-6);
+    let bias = slope * (0.25+1.5*(1.0-saturate(ndotl))) / f32(textureDimensions(cascade0).x);
+    switch layer {
+        case 0u: {return textureSampleCompareLevel(cascade0,shadowSampler,uv,q.z-bias);}
+        case 1u: {return textureSampleCompareLevel(cascade1,shadowSampler,uv,q.z-bias);}
+        default: {return textureSampleCompareLevel(cascade2,shadowSampler,uv,q.z-bias);}
+    }
+}
+
+fn materialNormal(sampled:vec3f,n:vec3f,p:vec3f,uv:vec2f)->vec3f {
+    let px=dpdx(p); let py=dpdy(p);
+    let ux=dpdx(uv); let uy=dpdy(uv);
+    if (all(sampled>vec3f(.999))) { return n; }
+    let orientation=sign(ux.x*uy.y-ux.y*uy.x);
+    let tangent=(px*uy.y-py*ux.y)*orientation;
+    let bitangent=(py*ux.x-px*uy.x)*orientation;
+    let t=unit(tangent-n*dot(n,tangent),vec3f(0));
+    let crossT=cross(n,t);
+    let b=crossT*sign(dot(crossT,bitangent));
+    return unit(mat3x3f(t,b,n)*(sampled*2.0-1.0),n);
+}
+
+fn irradiance(y:f32)->vec3f {
+    let even=mix(0.21220659,1.0/3.0,y*y);
+    return g[680].rgb*(even+y/3.0)+g[682].rgb*(even-y/3.0)+g[681].rgb*(1.0-2.0*even);
+}
+fn clusterMask(p:vec3f)->u32 {
+    let params=g[686];
+    let globalMask=u32(params.w);
+    if(params.x<2.0){return globalMask;}
+    let eye=globalsMatrix(0u)*vec4f(p,1);
+    let clip=globalsMatrix(4u)*eye;
+    let tile=vec2u(clamp((clip.xy/clip.w*0.5+0.5)*vec2f(16,8),vec2f(0),vec2f(15,7)));
+    let z=select(-eye.z,log2(max(-eye.z,1e-30)),g[16].w==0.0);
+    let slice=u32(clamp(z*params.y+params.z,0.0,7.0));
+    let x=bitcast<u32>(g[687u+tile.x/4u][tile.x%4u]);
+    let y=bitcast<u32>(g[691u+tile.y/4u][tile.y%4u]);
+    let d=bitcast<u32>(g[693u+slice/4u][slice%4u]);
+    return globalMask | (x&y&d);
+}
+
+// reflectionUniforms already carries RGB9E5 octahedral grids and a
+// split-sum BRDF LUT. Interpolate the packed levels just as in reflection.glsl.
+fn mapUV(axis:vec3f,settings:vec4f)->vec2f {
+    var uv=mat2x2f(vec2f(settings.z,-settings.y),settings.yz)*axis.xz;
+    uv/=max(abs(uv.x)+abs(uv.y)+abs(axis.y),1e-6);
+    if(axis.y<0.0){uv=(1.0-abs(uv.yx))*select(vec2f(-1),vec2f(1),uv>=vec2f(0));}
+    return saturate(0.5+0.5*uv);
+}
+fn mapRGB(i:u32)->vec3f {
+    let packed=bitcast<u32>(g[705u+i/4u][i%4u]);
+    let channels=(vec3u(packed)>>vec3u(0,9,18)) & vec3u(511);
+    return vec3f(channels)*bitcast<f32>(((packed>>27u)+103u)<<23u);
+}
+fn mapLevel(start:u32,side:u32,uv:vec2f)->vec3f {
+    let coord=uv*f32(side-1u);
+    let cell=min(vec2u(coord),vec2u(side-2u));
+    let t=coord-vec2f(cell);
+    let i=start+cell.y*side+cell.x;
+    return mix(mix(mapRGB(i),mapRGB(i+1u),t.x),mix(mapRGB(i+side),mapRGB(i+side+1u),t.x),t.y);
+}
+fn brdfAt(i:u32)->vec2f {return unpack2x16unorm(bitcast<u32>(g[849u+i/4u][i%4u]));}
+fn envFresnel(f0:vec3f,nv:f32,rough:f32)->vec3f {
+    let coord=vec2f(sqrt(nv)*15.0,rough*7.0);
+    let cell=min(vec2u(coord),vec2u(14,6));
+    let i=cell.y*16u+cell.x;
+    let t=coord-vec2f(cell);
+    let ab=mix(mix(brdfAt(i),brdfAt(i+1u),t.x),mix(brdfAt(i+16u),brdfAt(i+17u),t.x),t.y);
+    let average=f0+(1.0-f0)/21.0;
+    return saturate((f0*ab.x+ab.y)/max(vec3f(1e-5),1.0-average*max(0.0,1.0-ab.x-ab.y)));
+}
+struct Environment { diffuse:vec3f, specular:vec3f }
+fn mapLighting(start:u32,settings:vec4f,n:vec3f,ray:vec3f,rough:f32,transmission:f32)->Environment {
+    let uv=mapUV(ray,settings);
+    let middle=mapLevel(start+100u,8u,uv);
+    var spec:vec3f;
+    if(rough<0.6) {
+        spec=mix(mapLevel(start,10u,uv),middle,max(0.0,(rough-0.24)/0.36));
+    } else {
+        spec=mix(middle,mapLevel(start+164u,5u,uv),(rough-0.6)/0.4);
+    }
+    var diff=mapLevel(start+164u,5u,mapUV(n,settings));
+    if(transmission>0.0){diff=mix(diff,mapLevel(start+164u,5u,mapUV(-n,settings)),transmission);}
+    return Environment(diff,spec);
+}
+fn localEnvironment(p:vec3f,n:vec3f,ray:vec3f,rough:f32,transmission:f32,sky:Environment)->Environment {
+    var env=sky;
+    if(g[700].w>0.0){env=mapLighting(0u,g[700],n,ray,rough,transmission);}
+    var total=Environment(vec3f(0),vec3f(0));
+    var weight=0.0;
+    for(var i=0u; i<min(2u,u32(g[699].w));i++) {
+        let sphere=g[701u+i];
+        let d=distance(p,sphere.xyz);
+        if(d>=sphere.w){continue;}
+        let w=1.0-smoothstep(0.5,1.0,d/sphere.w);
+        let settings=g[703u+i];
+        let sample=mapLighting(192u*(i+1u),settings,n,ray,rough,transmission);
+        total.diffuse+=sample.diffuse*(w*settings.x);
+        total.specular+=sample.specular*(w*settings.x);
+        weight+=w;
+    }
+    let scale=max(0.0,1.0-weight)*g[700].x;
+    let gain=g[700].x/max(1.0,weight);
+    return Environment(scale*env.diffuse+gain*total.diffuse,scale*env.specular+gain*total.specular);
+}
+fn fog(p:vec3f,color:vec3f)->vec3f {
+    let params=g[881];
+    if(params.w<=0.0){return color;}
+    let eye=g[16].xyz;
+    let len=length(p-eye);
+    let ray=(p-eye)/max(1e-6,len);
+    let d=max(0.0,len-g[882].a);
+    let low=eye.y-params.y+ray.y*g[882].a+min(ray.y*d,0.0);
+    let span=abs(ray.y)*d;
+    let below=saturate(-low/max(span,1e-5));
+    let delta=params.z*span*(1.0-below);
+    let mean=select(1.0-0.5*delta,(1.0-exp(-delta))/max(delta,1e-6),delta>=0.001);
+    var tau=d*params.x*mix(exp(-params.z*max(0.0,low))*mean,1.0,below);
+    if((u32(g[883].w)&1u)!=0u){tau*=tau;}
+    var scatter=g[882].rgb*tau;
+    for(var i=0u;i<min(4u,u32(g[883].z));i++){
+        let sphere=g[884u+i];
+        let v=sphere.xyz-eye;
+        let closest=dot(v,ray);
+        let off=v-ray*closest;
+        let rr=sphere.w*sphere.w;
+        let h2=rr-dot(off,off);
+        if(h2<=0.0){continue;}
+        let h=sqrt(h2);
+        let a=max(-h,-closest);
+        let b=min(h,len-closest);
+        let medium=g[888u+i];
+        let w=medium.a*max(0.0,b-a)*max(0.0,h2-(a*a+a*b+b*b)/3.0)/rr;
+        tau+=w;
+        scatter+=medium.rgb*w;
+    }
+    return mix(scatter/max(1e-6,tau),color,exp(-tau));
+}
+fn shade(p:vec3f,n:vec3f,color:vec3f,metallic:f32,roughness:f32,ao:f32,emission:vec3f,transmission:f32)->vec3f {
+    let albedo=saturate(color);
+    let metal=saturate(metallic);
+    let rough=clamp(roughness,0.045,1.0);
+    let v=unit(g[16].xyz-p,n);
+    let nv=clamp(dot(n,v),1e-4,1.0);
+    let f0=mix(vec3f(.04),albedo,metal);
+    let sky=g[680].w>0.0;
+    var ambient=.03*albedo;
+    if (sky) {
+        let front=irradiance(n.y);
+        let y=reflect(-v,n).y;
+        let reflected=mix(mix(g[681].rgb,select(g[682].rgb,g[680].rgb,y>0.0),abs(y)),front,rough*rough);
+        let r=rough*vec4f(-1,-.0275,-.572,.022)+vec4f(1,.0425,1.04,-.04);
+        let a=min(r.x*r.x,exp2(-9.28*nv))*r.x+r.y;
+        let ab=vec2f(-1.04,1.04)*a+r.zw;
+        var spec=saturate(f0*ab.x+ab.y);
+        var env=Environment(mix(front,irradiance(-n.y),transmission),reflected);
+        if(g[699].x>0.0) {
+            spec=envFresnel(f0,nv,rough);
+            env=localEnvironment(p,n,reflect(-v,n),rough,transmission,env);
+        }
+        ambient=(1.0-spec)*(1.0-metal)*albedo*env.diffuse+spec*env.specular;
+    }
+    ambient*=saturate(ao);
+    if(g[697].x>0.0){
+        let field=skyVisibility(p,n);
+        let bent=normalize(field.xyz*2.0-1.0);
+        let directional=saturate(field.w+dot(n.xz,bent.xz)*min(field.w,1.0-field.w));
+        let visibility=mix(1.0,directional,g[697].y);
+        let light=mix(g[697].z,g[697].w,visibility);
+        let gain=select(min(g[697].w,light/max(ao,1e-5)),light,light>=g[697].w);
+        ambient*=g[698].rgb*gain;
+        if(g[698].w==1.0){return vec3f(field.w);}
+        if(g[698].w==2.0){return bent*0.5+0.5;}
+        if(g[698].w>0.0){return vec3f(1.0-min(visibility,ao));}
+    }
+    var radiance = ambient+emission;
+    let a2=rough*rough*rough*rough;
+    var mask=clusterMask(p)&0xfffffu;
+    while(mask!=0u) {
+        let i=firstTrailingBit(mask);
+        mask &= mask-1u;
+        let k=540u+i*7u;
+        if(!sky) {radiance+=max(g[k+2u].rgb,vec3f(0))*albedo*ao;}
+        if(g[k].w<=0.0) {continue;}
+        let light=readLight(p,k);
+        let l=light.direction;
+        let nl=dot(n,l);
+        if(nl<=0.0 && transmission<=0.0){continue;}
+        var visibility=1.0;
+        if(bitcast<i32>(g[k+5u].w)==0 && bitcast<i32>(g[k+6u].x)>=0){
+            visibility=shadowVisibility(p,i,abs(nl));
+        }
+        if (nl<=0.0) {
+            radiance+=albedo*light.intensity*(visibility*transmission*(1.0-metal)*.96*(-nl)/3.14159265);
+            continue;
+        }
+        let h=unit(v+l,n);
+        let nh=saturate(dot(n,h));
+        let d=1.0-nh*nh+nh*nh*a2;
+        let lambdaV=nl*sqrt(nv*nv*(1.0-a2)+a2);
+        let lambdaL=nv*sqrt(nl*nl*(1.0-a2)+a2);
+        let ggx=(.5*a2)/(3.14159265*d*d*max(lambdaV+lambdaL,1e-6));
+        let fresnel=f0+(1.0-f0)*pow(1.0-saturate(dot(h,v)),5.0);
+        let diffuse=(1.0-fresnel)*(1.0-metal)*(1.0-transmission)*albedo/3.14159265;
+        radiance+=(diffuse+ggx*fresnel)*light.intensity*(nl*visibility);
+    }
+    if(sky){return clamp(fog(p,radiance),vec3f(0),vec3f(65504));}
+    let mapped=saturate((radiance*(2.51*radiance+0.03))/(radiance*(2.43*radiance+0.59)+0.14));
+    return select(1.055*pow(mapped,vec3f(1.0/2.4))-0.055,12.92*mapped,mapped<=vec3f(0.0031308));
+}
+`

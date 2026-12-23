@@ -11,6 +11,7 @@ import (
 	"slices"
 	"unsafe"
 
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/rendering/gpu_enums"
 	"kaijuengine.com/rendering/internal/d3d12"
 	"kaijuengine.com/rendering/spirv"
@@ -18,6 +19,9 @@ import (
 )
 
 type frameInputs = []d3d12.Input
+
+func (*direct3D) backendName() string                             { return BackendD3D12 }
+func (*direct3D) loadProgram(s *Shader, db assets.Database) error { return s.loadFrameProgram(db) }
 
 func (s *Shader) setFrameProgram(v, f []byte) error {
 	inputs, err := directInputs(&s.data)

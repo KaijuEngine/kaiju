@@ -40,20 +40,7 @@ type Archive struct {
 
 func OpenArchiveFile(path string, key []byte) (*Archive, error) {
 	defer tracing.NewRegion("content_archive.OpenArchiveFile").End()
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		file.Close()
-		return nil, err
-	}
-	archive, err := openArchive(file, info.Size(), key)
-	if err != nil {
-		file.Close()
-	}
-	return archive, err
+	return openPlatformArchive(path, key)
 }
 
 func OpenArchiveFromBytes(data []byte, key []byte) (*Archive, error) {

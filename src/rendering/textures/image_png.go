@@ -7,10 +7,8 @@
 package textures
 
 import (
-	"bytes"
 	"image"
 	"image/draw"
-	"image/png"
 	"path/filepath"
 	"strings"
 )
@@ -23,13 +21,13 @@ func (r ImagePng) CanRead(path string) bool { return filepath.Ext(path) == pngEx
 func (r ImagePng) FileFormat() string       { return FileFormatPng }
 
 func (r ImagePng) IsMyType(pathOrKey string, mem []byte) bool {
-	return strings.HasSuffix(strings.ToLower(pathOrKey), pngExtension) ||
+	return isWebP(mem) || strings.HasSuffix(strings.ToLower(pathOrKey), pngExtension) ||
 		(len(mem) > 4 && mem[0] == '\x89' && mem[1] == 'P' && mem[2] == 'N' && mem[3] == 'G')
 }
 
 func (r ImagePng) Read(mem []byte) TextureData {
 	res := TextureData{}
-	img, err := png.Decode(bytes.NewReader(mem))
+	img, err := decodeRaster(mem)
 	if err != nil {
 		return res
 	}

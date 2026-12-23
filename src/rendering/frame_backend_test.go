@@ -3,11 +3,19 @@
 package rendering
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
 
 func TestConfiguredBackend(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Setenv("KAIJU_RENDERER", BackendD3D12)
+		if configuredBackend() != BackendWebGPU {
+			t.Fatal("web builds must always use WebGPU")
+		}
+		return
+	}
 	t.Setenv("KAIJU_RENDERER", "")
 	if configuredBackend() != BackendVulkan {
 		t.Fatal("the default renderer must be Vulkan")
@@ -25,6 +33,9 @@ func TestConfiguredBackend(t *testing.T) {
 }
 
 func TestUnknownRendererFailsBeforeDeviceCreation(t *testing.T) {
+	if runtime.GOOS == "js" {
+		t.Skip("web uses an implicit renderer")
+	}
 	t.Setenv("KAIJU_RENDERER", "unknown")
 	var app GPUApplication
 	if _, err := app.CreateInstance(nil, nil); err == nil || !strings.Contains(err.Error(), "KAIJU_RENDERER") {

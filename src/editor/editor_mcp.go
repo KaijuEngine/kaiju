@@ -636,7 +636,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 	switch id {
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
-	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
+	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true
 	case ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true

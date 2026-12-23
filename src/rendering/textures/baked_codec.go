@@ -59,7 +59,7 @@ func BakedHeader(r io.Reader) (width, height int, format string, err error) {
 		h, err := parseKTX(r)
 		return h.w, h.h, h.name, err
 	}
-	cfg, err := png.DecodeConfig(r)
+	cfg, err := rasterConfig(id[:], r)
 	if err != nil {
 		return 0, 0, "", err
 	}

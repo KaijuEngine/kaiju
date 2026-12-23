@@ -51,6 +51,8 @@ The first stage you save becomes the game's **entry point**. When you have more 
 
 Games use **Vulkan** by default. For a Windows x64 game, you can select [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) in **Settings → Project → General → Renderer**. Leave Settings to save the choice, then press **F5**.
 
+Choose **File → Build for Web** to [export a WebGPU game](../engine/webgpu.md) to `build/web`. Your desktop renderer selection stays in effect for Play.
+
 | Shortcut | What runs |
 | --- | --- |
 | **F5** | The stage open in the editor, in debug mode |

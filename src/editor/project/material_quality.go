@@ -11,6 +11,7 @@ import (
 	ms "kaijuengine.com/editor/authoring/materialstudio"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/assets/content_archive"
+	"kaijuengine.com/materials"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/textures"
@@ -19,6 +20,7 @@ import (
 // Resolve the chosen program once, before chasing its references. Stage
 // serialization must use the exact same reflection that the game will load.
 type archiveMaterials struct {
+	web        bool
 	reader     content_archive.FileReader
 	programs   map[string][]byte
 	camera     map[string]bool
@@ -138,6 +140,17 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 	src.Program.Picking = nil
 	if err := src.ValidateProgram(); err != nil {
 		return nil, err
+	}
+	if a.web {
+		program, err := materials.Compile(src.Studio.Doc)
+		if err != nil {
+			return nil, fmt.Errorf("compile WebGPU material %s: %w", cc.Path, err)
+		}
+		opts := materials.MeshWGSL{Skinned: src.Studio.Skinned, PBR: src.Studio.PBR, TwoSided: src.Studio.TwoSided,
+			Blend: src.Studio.Blend, AlphaCutoff: src.Studio.Cutoff}
+		if err := rendering.CookWebMaterial(src.Program, program, opts); err != nil {
+			return nil, fmt.Errorf("cook WebGPU material %s: %w", cc.Path, err)
+		}
 	}
 	// A private painted mask is a valid in-memory texture. Deduplicate it in
 	// the archive instead of making the game parse base64 for every draw.

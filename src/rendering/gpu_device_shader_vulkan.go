@@ -59,7 +59,7 @@ func (sd *ShaderDataCompiled) readStage(db assets.Database, stage, path string) 
 
 func (g *GPUDevice) CreateShader(shader *Shader, assetDB assets.Database) error {
 	if g != nil && g.LogicalDevice.backend != nil {
-		if err := shader.loadFrameProgram(assetDB); err != nil {
+		if err := g.LogicalDevice.backend.loadProgram(shader, assetDB); err != nil {
 			return err
 		}
 		if backend, ok := g.LogicalDevice.backend.(interface{ prepareTranslucent(*Shader) error }); ok && warmTranslucentPipelines && !shader.data.IsCompute() {

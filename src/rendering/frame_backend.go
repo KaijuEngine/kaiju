@@ -14,11 +14,13 @@ import (
 	"kaijuengine.com/rendering/textures"
 )
 
-// The first alternate backend consumes the same captured draws and cache
+// Alternate backends consume the same captured draws and cache
 // uploads as Vulkan. Keep native objects out of game code and never pretend
 // a foreign resource is a valid Vulkan handle.
 type frameBackend interface {
 	frameDispatcher
+	backendName() string
+	loadProgram(*Shader, assets.Database) error
 	shadowSignature(DescriptorWriteSignature, *DrawInstanceGroup) (DescriptorWriteSignature, bool)
 	PrepareParticles(string) error
 	AdapterName() string
@@ -46,7 +48,7 @@ func isEditorIDPass(name string) bool {
 
 func (g *GPUDevice) Backend() string {
 	if g.LogicalDevice.backend != nil {
-		return BackendD3D12
+		return g.LogicalDevice.backend.backendName()
 	}
 	return BackendVulkan
 }
@@ -63,24 +65,33 @@ func (g *GPUApplicationInstance) Initialize(window RenderingContainer, app *GPUA
 	switch name := configuredBackend(); name {
 	case BackendVulkan:
 		return g.initializeVulkan(window, app, db)
-	case BackendD3D12:
+	case BackendD3D12, BackendWebGPU:
 		w, h := window.GetDrawableSize()
-		warp := os.Getenv("KAIJU_D3D12_WARP") == "1"
-		backend, err := newD3D12(window, w, h, warp)
+		var backend frameBackend
+		var err error
+		if name == BackendWebGPU {
+			backend, err = newWebGPU(window)
+		} else {
+			backend, err = newD3D12(window, w, h, os.Getenv("KAIJU_D3D12_WARP") == "1")
+		}
 		if err != nil {
-			return fmt.Errorf("initializing D3D12: %w", err)
+			return fmt.Errorf("initializing %s: %w", name, err)
 		}
 		g.Devices = make([]GPUDevice, 1)
 		device := g.PrimaryDevice()
 		device.PhysicalDevice.Properties.DeviceName = backend.AdapterName()
-		device.PhysicalDevice.Features.FillModeNonSolid = true
+		device.PhysicalDevice.Features.FillModeNonSolid = name == BackendD3D12
 		device.PhysicalDevice.Properties.Limits.MaxColorAttachments = 8
 		device.LogicalDevice.backend = backend
 		g.GPUInstance.requestRays(app, backend.DXRSupported)
 		device.LogicalDevice.configureDXR(&g.GPUInstance)
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)
 		device.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
-		slog.Info("Initialized Direct3D 12", "adapter", backend.AdapterName(), "warp", warp)
+		if name == BackendD3D12 {
+			slog.Info("Initialized Direct3D 12", "adapter", backend.AdapterName(), "warp", os.Getenv("KAIJU_D3D12_WARP") == "1")
+		} else {
+			slog.Info("Initialized WebGPU", "adapter", backend.AdapterName())
+		}
 		return nil
 	default:
 		return fmt.Errorf("unknown KAIJU_RENDERER %q (expected vulkan or d3d12)", name)

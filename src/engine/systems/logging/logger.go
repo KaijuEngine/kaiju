@@ -78,6 +78,10 @@ func (l *LogStream) Close() {
 }
 
 func setupLogHistory(l *LogStream) error {
+	if runtime.GOOS == "js" {
+		// Browser games log to the console. There is no local log directory.
+		return nil
+	}
 	logsDir, err := selectLogsFolder()
 	if err != nil {
 		return err

@@ -483,17 +483,23 @@ func (p *Project) Package(reader content_archive.FileReader) error {
 }
 
 func (p *Project) packageTo(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, includeDXIL bool) error {
+	return p.packageTarget(reader, bindings, outPath, archiveTarget{dxil: includeDXIL})
+}
+
+type archiveTarget struct{ dxil, web bool }
+
+func (p *Project) packageTarget(reader content_archive.FileReader, bindings []codegen.GeneratedType, outPath string, target archiveTarget) error {
 	defer tracing.NewRegion("Project.Package").End()
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
-	materials := &archiveMaterials{reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
+	materials := &archiveMaterials{web: target.web, reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
 	motions := map[string][]byte{}
 	allReferencedContent, err := p.collectContent(materials, motions)
 	if err != nil {
 		return err
 	}
 	files := make([]content_archive.SourceContent, 0, len(allReferencedContent))
-	if includeDXIL {
+	if target.dxil {
 		products, err := p.cookDXIL(allReferencedContent, materials.programs)
 		if err != nil {
 			return err
@@ -511,6 +517,7 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 	}
 	aliases := map[string]string{}
 	embedded := map[string]bool{}
+	var webTextures []int
 	for i := range allReferencedContent {
 		relPath := allReferencedContent[i].ContentPath()
 		sc := content_archive.SourceContent{
@@ -518,6 +525,10 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case "Texture":
+			if target.web {
+				webTextures = append(webTextures, len(files))
+			}
 		case (content_database.Motion{}).TypeName():
 			sc.RawData = motions[sc.Key]
 		case (content_database.SVG{}).TypeName():
@@ -528,6 +539,13 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 				return fmt.Errorf("package SVG %s: %w", relPath, err)
 			}
 			sc.RawData = doc.Source()
+		case "Shader":
+			if target.web {
+				sc.RawData, err = p.webShader(relPath)
+				if err != nil {
+					return fmt.Errorf("cook WebGPU shader %s: %w", relPath, err)
+				}
+			}
 		case "Material":
 			sc.RawData = materials.programs[sc.Key]
 			if len(sc.RawData) > 0 {
@@ -578,7 +596,7 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		files = append(files, sc)
 		// Preserve the original product for source queries and legacy draws.
 		// Ship independently addressable groups for the streaming draw path.
-		if allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
+		if !target.web && allReferencedContent[i].Config.Type == (content_database.Mesh{}).TypeName() {
 			raw, err := p.fileSystem.ReadFile(relPath)
 			if err != nil {
 				return err
@@ -650,7 +668,11 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		}
 		files = append(files, content_archive.SourceContent{Key: textures.ProjectPPUKey, RawData: data})
 	}
-	geometrySettings, err := json.Marshal(p.Settings.VirtualizedGeometry.Normalized())
+	geometry := p.Settings.VirtualizedGeometry.Normalized()
+	if target.web {
+		geometry.Enabled = false
+	}
+	geometrySettings, err := json.Marshal(geometry)
 	if err != nil {
 		return err
 	}
@@ -665,6 +687,14 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			continue
 		}
 		name := stock[i].Name()
+		if target.web {
+			// Font atlases have matching metrics. Keep unrelated stock PNGs
+			// intact for callers that read their original file format.
+			stem, png := strings.CutSuffix(name, ".png")
+			if strings.HasSuffix(name, ".strikes.zip") || png && p.fileSystem.Exists(filepath.Join(project_file_system.StockFolder, stem+".bin")) {
+				webTextures = append(webTextures, len(files))
+			}
+		}
 		files = append(files, content_archive.SourceContent{
 			Key:      name,
 			FullPath: p.fileSystem.FullPath(filepath.Join(project_file_system.StockFolder, name)),
@@ -674,6 +704,9 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 		Key:     stages.EntryPointAssetKey,
 		RawData: []byte(p.Settings.EntryPointStage),
 	})
+	if len(webTextures) > 0 {
+		cookWebTextures(files, webTextures)
+	}
 	err = content_archive.CreateArchiveFromFiles(materials, outPath,
 		files, []byte(p.Settings.ArchiveEncryptionKey))
 	if err != nil {

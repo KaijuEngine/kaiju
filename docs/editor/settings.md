@@ -18,7 +18,7 @@ Project Settings are specific to the current project and affect how the project 
 ### General Settings
 - **Name**: The display name of the project.
 - Choose the **Entry point stage** by name. Select **None** to clear it. The project stores the stage ID.
-- **Renderer** selects **Vulkan** (the default) or [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) for Windows x64 games. Leave Settings to save, then use Play or rebuild the game. The editor keeps its own renderer. Other platforms use Vulkan.
+- **Renderer** selects **Vulkan** (the default) or [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) for Windows x64 games. Leave Settings to save, then use Play or rebuild the game. The editor keeps its own renderer. [Web exports](../engine/webgpu.md) use WebGPU automatically.
 - **Archive Encryption Key**: Optional key for encrypting archived builds.
 
 ### Android Settings

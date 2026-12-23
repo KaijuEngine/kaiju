@@ -134,7 +134,7 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 
 func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platformState any) error {
 	params := engine.LaunchParams
-	if params.IntegrationTest == "" && !params.AutoTest && !build.Ai_driver {
+	if runtime.GOOS != "js" && params.IntegrationTest == "" && !params.AutoTest && !build.Ai_driver {
 		c, title := crashreport.Game, build.Title.String()
 		if editor, ok := game.(interface{ CrashReporting() crashreport.Config }); build.Editor && ok {
 			c = editor.CrashReporting()

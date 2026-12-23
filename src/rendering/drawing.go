@@ -570,7 +570,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	defer clear(views)
 	if backend := device.LogicalDevice.backend; backend != nil {
 		if err := backend.render(d, device, views); err != nil {
-			slog.Error("Rendering D3D12 views", "error", err)
+			slog.Error("Rendering views", "backend", device.Backend(), "error", err)
 		}
 		return
 	}

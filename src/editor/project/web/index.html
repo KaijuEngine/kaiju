@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{.}}</title>
+<link rel="icon" href="data:,">
+<style>
+html,body,canvas{margin:0;display:block;width:100%;height:100%;overflow:hidden;background:#101113;color:#fff}
+canvas{outline:0;touch-action:none}
+#status{position:fixed;inset:0;display:grid;place-items:center;font:16px system-ui;text-align:center;pointer-events:none;padding:1rem}
+</style>
+<script defer src="wasm_exec.js"></script>
+<script defer src="main.js"></script>
+</head>
+<body><canvas id="kaiju" tabindex="0" aria-label="{{.}}"></canvas><div id="status" role="status">Loading {{.}}…</div></body>
+</html>
