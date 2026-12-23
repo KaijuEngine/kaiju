@@ -7,9 +7,11 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"time"
 	"unsafe"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/rendering/gi"
 	"kaijuengine.com/rendering/gi/raster"
 	"kaijuengine.com/rendering/offscreen"
@@ -22,6 +24,18 @@ var path []byte
 
 //go:embed resolve.spv
 var resolve []byte
+
+//go:generate glslc -O --target-env=vulkan1.1 primary.comp -o primary.spv
+//go:generate glslc -O --target-env=vulkan1.1 diffuse.comp -o diffuse.spv
+//go:generate glslc -O --target-env=vulkan1.1 filtered.comp -o filtered.spv
+//go:embed primary.spv
+var primary []byte
+
+//go:embed diffuse.spv
+var diffuse []byte
+
+//go:embed filtered.spv
+var filtered []byte
 
 type vec = matrix.Vec3
 type Draw func(raster.Camera, []gi.Triangle, gi.Lighting, int, bool) ([]uint32, error)
@@ -82,17 +96,75 @@ func energy(v vec) bool   { return valid(v, 0, 1e10) }
 // Session lends the renderer to a serial callback. Copy returned pixels before
 // drawing the next pose. The buffer expires when the callback returns.
 func Session(w, h, n int, run func(Render) error) error {
+	return execute(w, h, n, Policy{}, run)
+}
+
+// Policy selects opt-in storage and sampling for the hardware comparison.
+// Sparse requires Split. Report is optional and runs synchronously on submission.
+type Policy struct {
+	Info                          *offscreen.ResidentInfo
+	Resident, Split, Sparse, RGBA bool
+	Report                        func(Cost)
+}
+type Cost struct {
+	Upload, Readback, Nodes int
+	Prepare, Dispatch, Copy time.Duration
+}
+
+// Execute runs a configured trace session. A failure to open the resident
+// backend can fall back before the caller receives the draw function.
+func Execute(w, h, n int, policy Policy, run func(Render) error) error {
+	if policy.Sparse && !policy.Split {
+		return errors.New("trace: sparse requires split")
+	}
+	if !policy.Resident {
+		return execute(w, h, n, policy, run)
+	}
+	entered := false
+	if run == nil {
+		return errors.New("trace: no driver")
+	}
+	err := execute(w, h, n, policy, func(draw Render) error { entered = true; return run(draw) })
+	if err == nil || entered {
+		return err
+	}
+	if policy.Info != nil {
+		policy.Info.Fallback = true
+	}
+	policy.Resident = false
+	return execute(w, h, n, policy, run)
+}
+
+func execute(w, h, n int, policy Policy, run func(Render) error) error {
 	words := size(w, h, n)
 	if words == 0 || run == nil {
 		return errors.New("trace: invalid configuration")
 	}
+	if policy.Split {
+		words += w * h
+		if words > 1<<25 {
+			return errors.New("trace: split storage exceeds cap")
+		}
+	}
 	data := make([]uint32, words)
 	history := header + (16+stride)*n
-	pixels := history + w*h*pixel
+	pixels := words - w*h
 	copy(data, []uint32{uint32(w), uint32(h), uint32(header + 16*n), uint32(history), uint32(pixels)})
 	groupsX, groupsY := uint32((w+7)/8), uint32((h+7)/8)
 	passes := []offscreen.Pass{{SPIRV: path, GroupsX: groupsX, GroupsY: groupsY}, {SPIRV: resolve, GroupsX: groupsX, GroupsY: groupsY}}
-	return offscreen.RunMappedSequence(passes, data, func(mapped []uint32, submit func() error) error {
+	if policy.Split {
+		x, y := groupsX, groupsY
+		if policy.Sparse {
+			x = (x + 1) / 2
+			y = (y + 1) / 2
+			data[33] = 1
+		}
+		passes = []offscreen.Pass{{SPIRV: primary, GroupsX: groupsX, GroupsY: groupsY}, {SPIRV: diffuse, GroupsX: x, GroupsY: y}, {SPIRV: filtered, GroupsX: groupsX, GroupsY: groupsY}}
+	}
+	if policy.RGBA && policy.Split {
+		data[34] = 1
+	}
+	replay := func(mapped []uint32, submit func(int) error) error {
 		defer func() { mapped = nil }()
 		var camera raster.Camera
 		var prev Options
@@ -101,6 +173,11 @@ func Session(w, h, n int, run func(Render) error) error {
 		lights := gi.Lighting{Points: make([]gi.Light, 0, 32), Emission: make([]vec, 0, n)}
 		b := builder{items: make([]item, 0, n), nodes: data[header : header+16*n], faces: data[header+16*n : history]}
 		return run(func(cam raster.Camera, t []gi.Triangle, l gi.Lighting, m int, reset bool, opt Options) ([]uint32, error) {
+			var timer chrono.HighResolutionTimer
+			if policy.Report != nil {
+				timer.Start()
+			}
+			upload := header
 			if mapped == nil || len(t) == 0 || len(t) > n || len(l.Points) > 32 || len(l.Emission) != 0 && len(l.Emission) != len(t) || m < 0 || m > 2 || !(opt.Range >= 0 && opt.Range <= 1e5) || !energy(l.Sky) || !energy(l.Sun) || !position(l.SunDirection) || l.Sun != (vec{}) && l.SunDirection.LengthSquared() < 1e-10 {
 				return nil, errors.New("trace: invalid frame")
 			}
@@ -131,7 +208,12 @@ func Session(w, h, n int, run func(Render) error) error {
 				b.build(t, l.Emission)
 				data[5] = uint32(b.count)
 				copy(mapped[header:], b.nodes[:8*b.count])
-				copy(mapped[header+16*n:], b.faces[:stride*len(b.items)])
+				// Place the active triangles directly behind the occupied nodes.
+				// No per-edit copy of the gallery capacity for a small scene.
+				start := header + 8*b.count
+				data[2] = uint32(start)
+				upload = start + stride*len(b.items)
+				copy(mapped[start:upload], b.faces[:stride*len(b.items)])
 			}
 			if geometry || reset || cam != camera || m != mode || opt != prev || l.Sun != lights.Sun || l.Sky != lights.Sky || l.SunDirection != lights.SunDirection || !slices.Equal(lights.Points, l.Points) {
 				frame = 0
@@ -168,14 +250,35 @@ func Session(w, h, n int, run func(Render) error) error {
 				store(data[39+i*6:], p.Power)
 			}
 			copy(mapped[:header], data[:header])
-			if err := submit(); err != nil {
+			var prep, dispatch time.Duration
+			if policy.Report != nil {
+				prep = timer.Elapsed()
+			}
+			if err := submit(upload); err != nil {
+				// Device state is uncertain. Reject retries with cached snapshots.
+				mapped = nil
 				return nil, err
 			}
+			if policy.Report != nil {
+				dispatch = timer.Elapsed() - prep
+			}
 			copy(data[pixels:], mapped[pixels:])
+			if policy.RGBA && !policy.Split {
+				for i, v := range data[pixels:] {
+					data[pixels+i] = v&0xff00ff00 | v<<16&0xff0000 | v>>16&255
+				}
+			}
+			if policy.Report != nil {
+				policy.Report(Cost{4 * upload, 4 * w * h, b.count, prep, dispatch, timer.Elapsed() - prep - dispatch})
+			}
 			frame++
 			return data[pixels:], nil
 		})
-	})
+	}
+	if policy.Resident {
+		return offscreen.RunResidentSequenceInfo(passes, data, replay, pixels, policy.Info)
+	}
+	return offscreen.RunMappedSequence(passes, data, func(m []uint32, submit func() error) error { return replay(m, func(int) error { return submit() }) })
 }
 
 // Preorder with an escape index per subtree. A miss jumps directly to the

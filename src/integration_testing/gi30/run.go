@@ -22,6 +22,11 @@ type Pose struct {
 type Draw func(Pose) ([]uint32, error)
 
 func Run(w, h int, galleryPath string, run func(Draw) error) error {
+	return RunWithPolicy(w, h, galleryPath, trace.Policy{}, run)
+}
+
+// RunWithPolicy preserves the exact fixture across hardware comparisons.
+func RunWithPolicy(w, h int, galleryPath string, policy trace.Policy, run func(Draw) error) error {
 	if run == nil {
 		return errors.New("missing GI30 driver")
 	}
@@ -34,7 +39,7 @@ func Run(w, h int, galleryPath string, run func(Draw) error) error {
 	city := NewCity(32)
 	capTris := max(len(gallery), city.Stats().Triangles)
 	fmt.Fprintf(os.Stderr, "GI30 gallery=%d import=%v buffers=%d city=%+v\n", len(gallery), time.Since(start), trace.Bytes(w, h, capTris), city.Stats())
-	return trace.Session(w, h, capTris, func(render trace.Render) error {
+	return trace.Execute(w, h, capTris, policy, func(render trace.Render) error {
 		return run(func(p Pose) ([]uint32, error) {
 			var cam raster.Camera
 			var triangles []gi.Triangle

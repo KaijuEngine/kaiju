@@ -1,0 +1,37 @@
+#version 450
+// Test-only CPU visibility / Vulkan lighting split. The CPU traces one
+// primary and hard-shadow queries. Only IDs, distance and masks cross over.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) buffer Frame { uint a[]; };
+vec3 read3(uint i) { return uintBitsToFloat(uvec3(a[i],a[i+1],a[i+2])); }
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uint id=xy.y*320+xy.x;
+    uint hit=224+3*id;
+    uint tag=a[hit], mask=a[hit+1];
+    vec3 rgb=vec3(0.);
+    if(tag!=0){
+        uint face=a[20]+9*((tag&0x3fffffffu)-1);
+        vec3 n=read3(face);
+        if((tag&0x80000000u)!=0)n=-n;
+        vec2 offset=vec2(xy)+.5-vec2(160,100);
+        vec3 d=normalize(read3(3)+offset.x*read3(6)+offset.y*read3(9));
+        vec3 p=read3(0)+uintBitsToFloat(a[hit+2])*d;
+        p+=n*max(1e-5,2e-7*max(abs(p.x),max(abs(p.y),abs(p.z))));
+        vec3 sum=vec3(0.);
+        if((tag&0x40000000u)!=0)sum=read3(15)*clamp(dot(n,read3(12)),0.,1.);
+        float r=uintBitsToFloat(a[19]);
+        while(mask!=0){
+            uint j=24+6*findLSB(mask);
+            mask&=mask-1;
+            vec3 delta=read3(j)-p;
+            float r2=dot(delta,delta),t=sqrt(max(r2,1e-20));
+            float gain=clamp(dot(n,delta)/t,0.,1.)/max(.04,r2);
+            if(r>0.)gain*=1.-smoothstep(r*.666667,r,t);
+            sum+=read3(j+3)*gain;
+        }
+        rgb=read3(face+6)+read3(face+3)*sum;
+    }
+    rgb=pow(rgb/(1.+rgb),vec3(1./2.2));
+    a[a[21]+id]=packUnorm4x8(vec4(rgb.bgr,1.));
+}

@@ -32,3 +32,7 @@ Keep selective visibility repair B for the [dynamic room](experiments/29-dynamic
 ## 30 selection
 
 Keep [30](experiments/30-scale.md) as the reference for visible detail, geometric shadow edges and bounded streaming. A single portable compute architecture was enough for this milestone. The failed same-face-only filter was corrected in place. B, C and synthesis unused. The result restores gallery detail and prevents the measured thin-wall leak. It scales with the active window, but spends most of the mobile frame tracing it. Retain 29 for motion and cost comparisons. For 31 preserve per-hit direct visibility and test whether indirect work can be distributed more cheaply while maintaining detail and stability. A faster presentation bridge alone cannot close a 151.511 ms phone travel draw.
+
+## 31 selection
+
+Keep [31 Full and Fast](experiments/31-hardware.md). Select C with resident storage for the demo, preserving A, mapped fallback and 30. Use Full for motion quality and time to settled quality. Use Fast to reduce complex city travel time, the default benchmark. Sparse updates save little in the phone room and miss isolated thin surfaces. This is not a universal quality win. Keep B for SIMD and device-placement diagnostics. No synthesis used. For 32 measure a real integrated direct-only frame before choosing a shipping tier. Avoid charging an entire standalone primary and display renderer to GI. Preserve the cost of all genuinely incremental visibility and presentation work.

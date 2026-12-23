@@ -51,3 +51,7 @@ Use [29 reproduction](experiments/29-dynamic.md#reproduction) and retain the nin
 ## Quality and scalability
 
 Use [30 reproduction](experiments/30-scale.md#reproduction). Run the same six blocks with 320×200 internal rendering on both platforms. Distinguish the first 32 measured accumulating updates from the final 88 cached updates in the two held blocks. Preserve identical seeds, imported placement, matched movement, independent visible-hit references, the divider and the full-route return. Repeat the 96×60 paired local edit test for small, medium and large cities. Include discovery, active geometry, materialization, acceleration structure, coherent memory copies, GPU work, readback and presentation in the appropriate timing boundaries. Avoid extrapolating a component or low-resolution result to production.
+
+## Hardware optimization
+
+Use the [31 procedure](experiments/31-hardware.md#reproduction) and [summary tool](../../../tools/gi31/summary.py). Keep the measured profile, bridge format, storage flags and SIMD backend with each result. Confirm 912 ordered Android requests or 720 timed desktop rows per launch. Retain per-update quality at identical poses. Compare the same error as well as the same update count. Measure continuously changing foreground travel for 1,800 seconds after warmup. Keep frame intervals, draw, transfers, power scope, thermal measurements and device availability separate. Repeat the run if interrupted. Do not combine partial trials. Charge device-to-host readback even with a resident history buffer.

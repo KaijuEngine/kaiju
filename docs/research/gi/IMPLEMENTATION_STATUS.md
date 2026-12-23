@@ -1,8 +1,22 @@
 # Kaiju GI implementation
 
+## Run 31 — Hardware optimization
+
+Launch one demo at a time in PowerShell from the checkout root. The desktop defaults to 640×400. Use -Small for the 320×200 phone workload. Android installs **Kaiju GI 31** alongside the earlier demos. The [hardware report](experiments/31-hardware.md) includes the controls, quality curves, sustained tests and reproduction commands.
+
+```powershell
+./tools/gi31-desktop.ps1
+./tools/gi31-desktop.ps1 -Small -Profile full
+./tools/gi31-android.ps1 -Install
+```
+
+Use **C** then **T** for city traversal, **R** then **Space** for room motion and **G** for the imported gallery. **1/2/3** select combined, direct and indirect. See the controls table below. On Android choose Fast, Full or E30. To compare on Windows relaunch with -Profile fast, full or base. Profiles staged, mapped and direct are diagnostic controls. Direct locks the view to direct plus sky. The default Fast updates one quarter of the diffuse paths per frame and computes every visible point and sun shadow. Full traces all pixels and is recommended for the room and close inspection. Stop and wait for 32 updates. Fast only gets eight paths per pixel then. Edits invalidate history, so small surfaces can be underlit during motion.
+
+Matched city travel fell from 9.820 to 2.887 ms on desktop and 168.326 to 65.328 ms per paced Android frame. The phone room stayed near 55 ms. In uninterrupted 30-minute travel tests the desktop averaged 2.691 ms and the phone 67.693 ms. A dedicated Vulkan compute demo still reads back pixels on both machines. No production Stage switch, shipping mobile swapchain, measured 2020 phone or competitive verdict exists.
+
 ## Run 30 — Quality and scalability
 
-**30 delivered.** At 320×200 internal resolution, mixed room motion measured 6.081 ms per desktop frame and 54.324 ms per paced Android submission. City traversal measured 9.820 and 168.326 ms respectively. Local frames stayed identical when growing the city from 64 to 4,096 buildings. Both devices passed the divider, full traversal and independent shadow tests. The phone's approximately six city updates per second and the noisy first sample are serious limitations. Continue with 31, Hardware optimization.
+**30 delivered.** At 320×200 internal resolution, mixed room motion measured 6.081 ms per desktop frame and 54.324 ms per paced Android submission. City traversal measured 9.820 and 168.326 ms respectively. Local frames stayed identical when growing the city from 64 to 4,096 buildings. Both devices passed the divider, full traversal and independent shadow tests. The phone's approximately six city updates per second and the noisy first sample are serious limitations. See 31 above for the hardware comparison.
 
 Use PowerShell at the repository root. Start one launcher at a time. Close the window before rebuilding.
 

@@ -478,6 +478,10 @@ func TestThinWall(t *testing.T) {
 	if os.Getenv("KAIJU_GI30_REFERENCE") != "1" {
 		t.Skip("set KAIJU_GI30_REFERENCE=1 for the Vulkan divider")
 	}
+	checkDivider(t, trace.Run)
+}
+
+func checkDivider(t *testing.T, session func(int, int, int, func(trace.Draw) error) error) {
 	var tris []gi.Triangle
 	quad := func(a, b, c, d qV) {
 		for _, p := range [][3]qV{{a, b, c}, {a, c, d}} {
@@ -502,7 +506,7 @@ func TestThinWall(t *testing.T) {
 		return
 	}
 	old := newOracle(t, tris, l, cam).lattice(t, gi29.N, gi29.Directions)
-	err := trace.Run(qW, qH, len(tris), func(draw trace.Draw) error {
+	err := session(qW, qH, len(tris), func(draw trace.Draw) error {
 		for _, mode := range []int{0, 2} {
 			control := old.combined
 			if mode == 2 {
@@ -520,7 +524,7 @@ func TestThinWall(t *testing.T) {
 					t.Errorf("divider mode=%d frame=%d lit=%d leaked=%d", mode, i, lit, escaped)
 				}
 			}
-			t.Logf("divider mode=%d dark_pixels=%d leaked29=%d leaked30=%d lit30=%d", mode, qW*qH/2, leaks, escaped, lit)
+			t.Logf("divider mode=%d dark_pixels=%d leaked29=%d leaked=%d lit=%d", mode, qW*qH/2, leaks, escaped, lit)
 		}
 		pixels, err := draw(cam, tris[:4], l, 2, false)
 		if err != nil {

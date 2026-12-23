@@ -10,7 +10,7 @@ These five milestones are the complete remaining program. Only the user may add,
 | 31 — Hardware optimization | Sustained end-to-end runs on target hardware. Compare GPU residency, Vulkan compute, CPU/GPU division, SIMD/NEON, transfers, power and thermal behavior. Publish paired quality and cost curves. |
 | 32 — Competitive qualification | Production integration, tooling, authoring, quality tiers and matched comparison to Unity and Unreal. Evaluate glossy transport separately. Publish supported configurations, production pass/miss matrix and an evidence-based verdict even if the competitive goal fails. |
 
-[28](experiments/28-functional.md), [29](experiments/29-dynamic.md) and [30](experiments/30-scale.md) delivered their opt-in demos. Continue with 31 using the measured quality and motion controls. See [implementation status](IMPLEMENTATION_STATUS.md) for commands.
+[28](experiments/28-functional.md), [29](experiments/29-dynamic.md) and [30](experiments/30-scale.md) delivered their opt-in demos. [31](experiments/31-hardware.md) delivered Full and Fast with sustained desktop and physical Android tests. Continue with **32 — Competitive qualification**. Carry the measured mobile cost, quality and target-device gaps into the production verdict. See [implementation status](IMPLEMENTATION_STATUS.md) for commands.
 
 ## Historical evidence
 

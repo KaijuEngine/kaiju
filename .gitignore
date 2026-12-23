@@ -70,3 +70,8 @@ package-lock.json
 
 !tools/gi30-android.ps1
 !tools/gi30-desktop.ps1
+
+!tools/gi31-android.ps1
+!tools/gi31-desktop.ps1
+!tools/gi31/checks.ps1
+!tools/gi31/measure.ps1

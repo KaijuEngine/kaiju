@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/engine"
 	"kaijuengine.com/integration_testing/gi30"
 	"kaijuengine.com/integration_testing/gi30/present"
+	"kaijuengine.com/integration_testing/gi31"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/chrono"
 	"kaijuengine.com/platform/hid"
@@ -23,14 +24,21 @@ func init() { tests["gi30"] = startGI30 }
 
 type frame30 struct{ draw, upload time.Duration }
 
-func startGI30(host *engine.Host) {
+func startGI30(host *engine.Host) { startTraceDemo(host, "30", gi30.Run) }
+
+func startTraceDemo(host *engine.Host, version string, launch func(int, int, string, func(gi30.Draw) error) error) {
+	key := "GI" + version
+	label := "Kaiju GI " + version
+	if version == "31" {
+		label += " " + gi31.Profile()
+	}
 	w, h := 640, 400
-	if os.Getenv("KAIJU_GI30_SMALL") == "1" {
+	if os.Getenv("KAIJU_"+key+"_SMALL") == "1" {
 		w, h = 320, 200
 	}
 	upload, err := present.Bind(host, w, h)
 	meshMust(err)
-	path := os.Getenv("GI30_GALLERY")
+	path := os.Getenv(key + "_GALLERY")
 	if path == "" {
 		path = "docs/examples/velvet/Content/models/Nocturne.glb"
 	}
@@ -40,7 +48,7 @@ func startGI30(host *engine.Host) {
 	frames := make(chan []uint32)
 	done := make(chan error, 1)
 	go func() {
-		done <- gi30.Run(w, h, path, func(draw gi30.Draw) error {
+		done <- launch(w, h, path, func(draw gi30.Draw) error {
 			for pose := range requests {
 				pixels, err := draw(pose)
 				if err != nil {
@@ -75,9 +83,13 @@ func startGI30(host *engine.Host) {
 			panic("GI30 renderer closed")
 		}
 	}
-	fmt.Printf("GI30 render=%dx%d staging=%d\n", w, h, 4*w*h)
-	if dir := os.Getenv("KAIJU_GI30_CAPTURE"); dir != "" {
-		measure30(host, dir, w, h, update)
+	fmt.Printf(key+" render=%dx%d staging=%d\n", w, h, 4*w*h)
+	if dir := os.Getenv("KAIJU_" + key + "_CAPTURE"); dir != "" {
+		if version == "31" && os.Getenv("GI31_SECONDS") != "" {
+			sustain31(host, dir, update)
+			return
+		}
+		measure30(host, dir, w, h, update, key)
 		return
 	}
 	host.SetFrameRateLimit(60)
@@ -181,7 +193,7 @@ func startGI30(host *engine.Host) {
 			if travel {
 				state = "Travel"
 			}
-			host.Window.SetTitle(fmt.Sprintf("Kaiju GI 30  |  %s  %s  %s  |  G Gallery   R Room   C City   L Local   1/2/3 View   Space Play   T Travel   Arrows Move/Turn   Home Reset", [...]string{"Gallery", "Room", "City (32)", "City (1)"}[pose.Scene], [...]string{"Combined", "Direct", "Indirect"}[pose.Mode], state))
+			host.Window.SetTitle(fmt.Sprintf(label+"  |  %s  %s  %s  |  G Gallery   R Room   C City   L Local   1/2/3 View   Space Play   T Travel   Arrows Move/Turn   Home Reset", [...]string{"Gallery", "Room", "City (32)", "City (1)"}[pose.Scene], [...]string{"Combined", "Direct", "Indirect"}[pose.Mode], state))
 		}
 		p := pose
 		p.Reset = reset || playing != wasPlaying
@@ -192,7 +204,7 @@ func startGI30(host *engine.Host) {
 
 // Mirror the Android Activity trajectory. Costs include host scheduling,
 // compute, readback, presentation transfer and the native draw.
-func measure30(host *engine.Host, dir string, w, h int, update func(gi30.Pose) frame30) {
+func measure30(host *engine.Host, dir string, w, h int, update func(gi30.Pose) frame30, key string) {
 	const warm, frames = 32, 120
 	blocks := [...]string{"still", "mixed", "local", "crowd", "travel", "gallery"}
 	scenes := [...]int{1, 1, 3, 2, 2, 0}
@@ -253,7 +265,7 @@ func measure30(host *engine.Host, dir string, w, h int, update func(gi30.Pose) f
 			prev = now
 			last = update(p)
 			if index == 0 {
-				fmt.Printf("GI30 first %s draw_us=%d\n", blocks[block], last.draw.Microseconds())
+				fmt.Printf(key+" first %s draw_us=%d\n", blocks[block], last.draw.Microseconds())
 			}
 			index++
 			return
@@ -268,7 +280,7 @@ func measure30(host *engine.Host, dir string, w, h int, update func(gi30.Pose) f
 			index = 0
 			if block == len(blocks)+len(shots) {
 				meshMust(os.WriteFile(filepath.Join(dir, "frames.csv"), csv.Bytes(), 0644))
-				fmt.Printf("GI30 complete backend=%s viewport=%dx%d %s\n", dev.Backend(), extent.Width(), extent.Height(), dir)
+				fmt.Printf(key+" complete backend=%s viewport=%dx%d %s\n", dev.Backend(), extent.Width(), extent.Height(), dir)
 				host.Close()
 			}
 			return

@@ -12,6 +12,8 @@ For 29 verify rigid motion, deformation, disappearing and returning geometry, di
 
 For 30 compare direct shadows at actual visible hits and edges, visible detail on imported geometry, a continuous receiver cut by a thin divider, lit and unlit controls, motion, stops, camera cuts and returning views. Measure a connected indoor and outdoor route with loading and eviction. Hold the visible workload fixed while growing the city and report full local frame cost, candidate discovery and memory separately. Include 32 moving objects and lights selected from thousands. Separate active accumulation, cache replay and presentation, and disclose finite residency and quality regression during motion. See [30 evidence](experiments/30-scale.md).
 
+For 31 compare the same interactive travel, mixed motion and held views on both devices. Include storage placement, actual transfer volumes, per-hit shadows, path rate, reconstruction, CPU SIMD and GPU lighting division. Measure cumulative time and reference error in the same trials. Test odd extents, edit recovery, divider integrity, lifetime and presentation. Collect sustained elapsed frames, tails, memory, power where accessible and thermal state on the available hardware. Record the 2020 device gap explicitly. See [hardware evidence](experiments/31-hardware.md).
+
 ## Final production qualification
 
 The following targets govern production qualification. Earlier shortfalls go to [engineering debt](ENGINEERING_DEBT.md). A component win or cross-compile cannot qualify a whole system.

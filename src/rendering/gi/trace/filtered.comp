@@ -1,0 +1,60 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) buffer Frame { uint a[]; };
+vec3 read3(uint i){return uintBitsToFloat(uvec3(a[i],a[i+1],a[i+2]));}
+const uint mask=0x3fffffffu;
+// Each group loads its four-pixel halo once. A missing sample may be
+// traversed on a connected row but contributes no estimator weight.
+shared vec4 indirect[256];
+shared uint face[256];
+void main(){
+    ivec2 size=ivec2(a[0],a[1]);
+    for(int k=int(gl_LocalInvocationIndex);k<256;k+=64){
+        ivec2 q=ivec2(gl_WorkGroupID.xy)*8+ivec2(k%16,k/16)-4;
+        face[k]=0;
+        indirect[k]=vec4(0);
+        if(all(greaterThanEqual(q,ivec2(0)))&&all(lessThan(q,size))){
+            uint b=a[3]+11*(q.y*size.x+q.x);
+            face[k]=a[b+9];
+            uint phase=uint((q.x&1)+2*(q.y&1));
+            if(a[33]==0||phase<=a[6]){
+                vec3 sky=a[7]==2?vec3(0):read3(b+3);
+                indirect[k]=vec4(sky+read3(b+6),1.);
+            }
+        }
+    }
+    barrier();
+    ivec2 xy=ivec2(gl_GlobalInvocationID.xy);
+    if(any(greaterThanEqual(xy,size)))return;
+    uint id=xy.y*size.x+xy.x;
+    int center=68+16*int(gl_LocalInvocationID.y)+int(gl_LocalInvocationID.x);
+    uint surface=face[center]&mask;
+    vec3 rgb=a[7]==2?vec3(0):read3(a[3]+11*id);
+    if(surface!=0){
+        int radius=a[11]!=0?0:((a[6]<8||a[33]!=0)?4:2);
+        vec4 sum=vec4(0);
+        for(int dy=-1;dy<=1;dy+=2){
+            int row=center;
+            for(int y=0;y<=radius;y++){
+                if(y!=0){
+                    int next=row+dy*16;
+                    if((face[min(row,next)]&0x40000000u)!=0||(face[next]&mask)!=surface)break;
+                    row=next;
+                }else if(dy>0)continue;
+                sum+=indirect[row]/(1.+.12*float(y*y));
+                for(int dx=-1;dx<=1;dx+=2){
+                    int j=row;
+                    for(int x=1;x<=radius;x++){
+                        int next=j+dx;
+                        if((face[min(j,next)]&0x80000000u)!=0||(face[next]&mask)!=surface)break;
+                        j=next;
+                        sum+=indirect[j]/(1.+.12*float(x*x+y*y));
+                    }
+                }
+            }
+        }
+        if(sum.w>0.)rgb+=sum.rgb/sum.w;
+    }
+    rgb=pow(rgb/(1.+rgb),vec3(1./2.2));
+    a[a[4]+id]=packUnorm4x8(vec4(a[34]!=0?rgb:rgb.bgr,1.));
+}

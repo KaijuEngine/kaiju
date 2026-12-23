@@ -87,6 +87,25 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		}
 		largest = max(largest, uint64(len(words))*4)
 	}
+	// Try other devices only for setup errors. A user callback can have
+	// side effects and must never be replayed on another device.
+	started := false
+	if replay != nil {
+		run := replay
+		replay = func(data []T, submit func() error) error {
+			started = true
+			return run(data, submit)
+		}
+	}
+
+	return withDevice(passes, largest, len(bindings), &started, func(dev vk.Device, pd vk.PhysicalDevice, family uint32, alignment vk.DeviceSize) error {
+		return runMappedDevice(dev, pd, family, passes, bindings, readback, alignment, pushes, replay)
+	})
+}
+
+type deviceRun func(vk.Device, vk.PhysicalDevice, uint32, vk.DeviceSize) error
+
+func withDevice(passes []Pass, largest uint64, bindingCount int, started *bool, run deviceRun) error {
 	var groupsX, groupsY uint32
 	for _, pass := range passes {
 		if len(pass.SPIRV) < 20 || len(pass.SPIRV)%4 != 0 || binary.LittleEndian.Uint32(pass.SPIRV) != 0x07230203 {
@@ -126,22 +145,12 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 		return err
 	}
 	last := errors.New("no Vulkan compute queue with sufficient storage and dispatch limits")
-	// Try other devices only for setup errors. A user callback can have
-	// side effects and must never be replayed on another device.
-	started := false
-	if replay != nil {
-		run := replay
-		replay = func(data []T, submit func() error) error {
-			started = true
-			return run(data, submit)
-		}
-	}
 	for _, pd := range physical[:n] {
 		var props vk.PhysicalDeviceProperties
 		vk.GetPhysicalDeviceProperties(pd, &props)
 		limits := props.Limits
 		if largest > uint64(limits.MaxStorageBufferRange) || groupsX > limits.MaxComputeWorkGroupCount[0] || groupsY > limits.MaxComputeWorkGroupCount[1] ||
-			len(bindings) > int(min(limits.MaxPerStageDescriptorStorageBuffers, limits.MaxDescriptorSetStorageBuffers)) {
+			bindingCount > int(min(limits.MaxPerStageDescriptorStorageBuffers, limits.MaxDescriptorSetStorageBuffers)) {
 			continue
 		}
 		var count uint32
@@ -152,8 +161,8 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 			if q.QueueCount == 0 || q.QueueFlags&vk.QueueFlags(c.QueueComputeBit) == 0 {
 				continue
 			}
-			last = runDevice(pd, uint32(i), passes, bindings, readback, limits.MinStorageBufferOffsetAlignment, pushes, replay)
-			if last == nil || started {
+			last = runDevice(pd, uint32(i), limits.MinStorageBufferOffsetAlignment, run)
+			if last == nil || *started {
 				return last
 			}
 			break
@@ -162,7 +171,7 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay func([]T, func() error) error) error {
+func runDevice(pd vk.PhysicalDevice, family uint32, alignment vk.DeviceSize, run deviceRun) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -181,6 +190,10 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 	}
 	defer vk.DestroyDevice(dev, nil)
 
+	return run(dev, pd, family, alignment)
+}
+
+func runMappedDevice[T uint32 | float32](dev vk.Device, pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay func([]T, func() error) error) error {
 	// Keep a single coherent allocation and align each binding's range.
 	infos := make([]vk.DescriptorBufferInfo, len(bindings))
 	var size vk.DeviceSize
@@ -249,7 +262,7 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 			return replay(mapped[:n:n], submit)
 		}
 	}
-	if err := runPipeline(dev, family, passes, infos, pushes, frame); err != nil {
+	if err := runPipeline(dev, family, passes, infos, pushes, frame, nil); err != nil {
 		return err
 	}
 	for i, words := range bindings[:readback] {
@@ -258,7 +271,7 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 	return nil
 }
 
-func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, pushes []uint32, replay Replay) error {
+func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.DescriptorBufferInfo, pushes []uint32, replay Replay, resident *residentSession) error {
 	const storage = c.DescriptorTypeStorageBuffer
 	n := uint32(len(infos))
 	bindings := make([]vk.DescriptorSetLayoutBinding, n)
@@ -306,6 +319,9 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 	defer vk.DestroyPipelineLayout(dev, pl, nil)
 	var commands vk.CommandPool
 	ci := vk.CommandPoolCreateInfo{SType: c.StructureTypeCommandPoolCreateInfo, QueueFamilyIndex: family}
+	if resident != nil {
+		ci.Flags = vk.CommandPoolCreateFlags(c.CommandPoolCreateResetCommandBufferBit)
+	}
 	if err := vk.Error(vk.CreateCommandPool(dev, &ci, nil, &commands)); err != nil {
 		return err
 	}
@@ -345,6 +361,9 @@ func runPipeline(dev vk.Device, family uint32, passes []Pass, infos []vk.Descrip
 	}
 	var queue vk.Queue
 	vk.GetDeviceQueue(dev, family, 0, &queue)
+	if resident != nil {
+		return resident.run(dev, queue, commands, cmd)
+	}
 	submit := vk.SubmitInfo{SType: c.StructureTypeSubmitInfo, CommandBufferCount: 1, PCommandBuffers: &cmd}
 	frame := func() error {
 		if err := vk.Error(vk.QueueSubmit(queue, 1, &submit, vk.NullFence)); err != nil {

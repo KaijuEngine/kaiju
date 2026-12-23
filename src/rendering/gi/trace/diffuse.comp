@@ -1,0 +1,45 @@
+#version 450
+#include "rays.glsl"
+// Compact the work into contiguous GPU invocations. Four phases cover
+// a 2x2 tile, with no duplicated or out-of-range boundary samples.
+void main(){
+    uvec2 xy=gl_GlobalInvocationID.xy,size=uvec2(a[0],a[1]);
+    uint batch=a[6];
+    if(a[33]!=0){
+        xy=2*xy+uvec2(batch&1,(batch>>1)&1);
+        batch>>=2;
+    }
+    if(any(greaterThanEqual(xy,size)))return;
+    uint id=xy.y*size.x+xy.x,b=a[3]+11*id;
+    uint i=a[b+9]&0x3fffffffu;
+    if(i==0)return;
+    seed=(id+1)*2654435761u+batch*2246822519u;
+    vec2 offset=vec2(xy)+.5-.5*vec2(size);
+    vec3 d=normalize(read3(15)+offset.x*read3(18)+offset.y*read3(21));
+    vec3 p=read3(12)+uintBitsToFloat(a[b+10])*d;
+    vec3 sky=vec3(0),bounce=vec3(0),weight=vec3(1);
+    for(uint order=0;order<=3;order++){
+        vec3 n=normalize(cross(read3(i+3),read3(i+6)));
+        if(dot(n,d)>=0.){
+            if(a[10]==0)break;
+            n=-n;
+        }
+        p+=n*max(1e-5,2e-7*max(abs(p.x),max(abs(p.y),abs(p.z))));
+        if(order!=0)bounce+=weight*read3(i+12);
+        weight*=read3(i+9);
+        if(order!=0)bounce+=weight*direct(p,n);
+        d=cosineRay(n);
+        float t=farT;
+        i=hit(p,d,t,false,false);
+        if(i==0){
+            if(order==0)sky=weight*read3(24);
+            else bounce+=weight*read3(24);
+            break;
+        }
+        if(a[7]==1)break;
+        p+=d*t;
+    }
+    float u=1./float(1+batch);
+    write3(b+3,mix(read3(b+3),sky,u));
+    write3(b+6,mix(read3(b+6),bounce,u));
+}

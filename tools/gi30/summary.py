@@ -37,12 +37,12 @@ def desktop(path, width=320):
             yield name+"-cached", [mean(frame[32:]), mean(draw[32:])]
 
 
-def android(path):
+def android(path, version=30):
     # Android may pause at startup. Interrupted samples are never spliced.
     text = read(path).rsplit("benchmark interrupted", 1)[-1]
     if "benchmark complete" not in text:
         raise ValueError(f"incomplete Android trial {path}")
-    rows = re.findall(r"GI30 frame=(\d+) scene=(\d+) draw_us=(\d+) pipe_us=(\d+)", text)
+    rows = re.findall(rf"GI{version} frame=(\d+) scene=(\d+) draw_us=(\d+) pipe_us=(\d+)", text)
     size = WARM + N
     if [(int(i), int(scene)) for i, scene, *_ in rows] != [(i, SCENES[i//size]) for i in range(size*len(BLOCKS))]:
         raise ValueError(f"missing or unexpected renderer frames {path}")

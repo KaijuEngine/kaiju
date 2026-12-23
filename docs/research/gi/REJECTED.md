@@ -33,3 +33,7 @@
 | One local RGB gain over a coarser response | [Spatial test](experiments/regional.md#spatial-sharing-and-exceptions). Disconnected children push estimated storage to 26.94 MB, and even an exact lamp at the parent passes just 9/17 with gains. | Corrections stay sparse when lamp-dependent visibility changes and all supporting indices and sites are counted. |
 
 Failures are scoped to the implementation, workloads and budgets tested. Record a revival hypothesis before repeating a discarded experiment.
+
+## 31 hardware scope
+
+The [measurements](experiments/31-hardware.md) reject relying on staging or removal of one Android array to solve mobile travel by itself. Full staging remained at 168.322 ms on the phone. Reject unconditional sparse sampling as a time-to-quality optimization. Four Fast updates reached the same motion-pose error as one Full and cost more. Keep sparse as a responsive complex-scene tier. CPU visibility plus Vulkan shading helped a mobile direct-only control, but the CPU path has no complete indirect equivalent and lost the desktop comparison. Revisit only with a matched, integrated cost boundary.
