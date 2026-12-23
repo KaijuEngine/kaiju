@@ -1,4 +1,4 @@
-// Package surface binds static world triangles to a Kaiju opaque GI draw.
+// Package surface binds world triangles to a Kaiju opaque GI draw.
 // It is opt-in and does not change standard material pipelines.
 package surface
 
@@ -34,20 +34,38 @@ const (
 )
 
 type Surface struct {
-	Mesh     *rendering.Mesh
-	Material *rendering.Material
-	Instance *rendering.PropertyDrawInstance
-	texture  *rendering.Texture
-	pixels   []byte
-	count    int
+	Mesh          *rendering.Mesh
+	Material      *rendering.Material
+	Instance      *rendering.PropertyDrawInstance
+	texture       *rendering.Texture
+	pixels        []byte
+	count         int
+	vertices      []rendering.Vertex
+	geometryDirty bool
 }
 
 // New binds one immutable snapshot under a unique cache key. Keep the entity
 // transform identity. The caches own its mesh, program and texture. Destroy
 // Instance when removing the draw. Leave existing draws intact on error.
 func New(key string, tris []gi.Triangle, n int, meshes *rendering.MeshCache, materials *rendering.MaterialCache, tex *rendering.TextureCache) (*Surface, error) {
+	return bind(key, tris, n, meshes, materials, tex, false)
+}
+
+// NewDynamic reserves stable triangle slots in a single dynamic mesh. Call
+// SetGeometry before Pack and Upload for a new pose, using the same transform
+// and resource ownership rules as New. Zeroed position triples are inactive.
+func NewDynamic(key string, tris []gi.Triangle, n int, meshes *rendering.MeshCache, materials *rendering.MaterialCache, tex *rendering.TextureCache) (*Surface, error) {
+	return bind(key, tris, n, meshes, materials, tex, true)
+}
+
+func bind(key string, tris []gi.Triangle, n int, meshes *rendering.MeshCache, materials *rendering.MaterialCache, tex *rendering.TextureCache, dynamic bool) (*Surface, error) {
 	if key == "" || n < 1 || n > 128 || len(tris) < 1 || len(tris) > (1<<18)/gi.Stride(n) {
 		return nil, errors.New("GI: invalid surface")
+	}
+	if dynamic {
+		if err := checkGeometry(tris); err != nil {
+			return nil, err
+		}
 	}
 	if _, ok := meshes.FindMesh(key); ok {
 		return nil, errors.New("GI: surface key already bound")
@@ -76,15 +94,75 @@ func New(key string, tris []gi.Triangle, n int, meshes *rendering.MeshCache, mat
 	verts := make([]rendering.Vertex, 0, len(tris)*3)
 	indices := make([]uint32, 0, len(tris)*3)
 	for i, t := range tris {
-		normal := t.P[1].Subtract(t.P[0]).Cross(t.P[2].Subtract(t.P[0])).Normal()
+		normal := faceNormal(t.P)
 		for j, uv := range [...]matrix.Vec2{{0, 0}, {1, 0}, {0, 1}} {
 			indices = append(indices, uint32(len(verts)))
 			verts = append(verts, rendering.Vertex{Position: t.P[j], Normal: normal, UV0: uv, Color: matrix.Color{float32(i * gi.Stride(n)), 0, 0, 1}})
 		}
 	}
-	s.Mesh = meshes.Mesh(key, verts, indices)
+	if dynamic {
+		s.vertices = verts
+		s.Mesh = meshes.DynamicMesh(key, verts, indices)
+	} else {
+		s.Mesh = meshes.Mesh(key, verts, indices)
+	}
 	return s, nil
 }
+
+func faceNormal(p [3]matrix.Vec3) matrix.Vec3 {
+	if p == ([3]matrix.Vec3{}) {
+		return matrix.Vec3{}
+	}
+	return p[1].Subtract(p[0]).Cross(p[2].Subtract(p[0])).Normal()
+}
+
+func checkGeometry(tris []gi.Triangle) error {
+	for _, t := range tris {
+		if t.P == ([3]matrix.Vec3{}) {
+			continue
+		}
+		for _, v := range t.P {
+			for _, x := range v {
+				if !(x >= -1e6 && x <= 1e6) {
+					return errors.New("GI: invalid position")
+				}
+			}
+		}
+		if t.P[1].Subtract(t.P[0]).Cross(t.P[2].Subtract(t.P[0])).LengthSquared() < 1e-20 {
+			return errors.New("GI: degenerate face")
+		}
+	}
+	return nil
+}
+
+// SetGeometry validates the whole pose before staging any changes. The mesh
+// owns three independent vertices per triangle so normals can change without
+// altering the lookup address or index buffer.
+func (s *Surface) SetGeometry(tris []gi.Triangle) error {
+	if len(s.vertices) == 0 || len(tris) != len(s.vertices)/3 {
+		return errors.New("GI: wrong dynamic face count")
+	}
+	if err := checkGeometry(tris); err != nil {
+		return err
+	}
+	for i, t := range tris {
+		v := s.vertices[3*i : 3*i+3]
+		if v[0].Position == t.P[0] && v[1].Position == t.P[1] && v[2].Position == t.P[2] {
+			continue
+		}
+		normal := faceNormal(t.P)
+		for j := range v {
+			v[j].Position = t.P[j]
+			v[j].Normal = normal
+		}
+		s.geometryDirty = true
+	}
+	return nil
+}
+
+// GeometryBytes is the GPU vertex payload per changed pose. The eight
+// interleaved attributes occupy 108 bytes even in an F64 host build.
+func (s *Surface) GeometryBytes() int { return len(s.vertices) * 108 }
 
 func program(cache *rendering.MaterialCache) (*rendering.Material, error) {
 	const name = "material/kaiju-gi-lattice"
@@ -139,5 +217,16 @@ func (s *Surface) UploadBytes() int { return len(s.pixels) }
 
 // Upload runs synchronously on the render thread, between Pack calls.
 func (s *Surface) Upload(d *rendering.GPUDevice) {
+	if s.geometryDirty {
+		// The dynamic buffer is mapped in place. A synchronous call on the
+		// render thread alone does not retire a previous frame's vertex reads.
+		// Drain outstanding GPU work only for changed poses.
+		if s.Mesh.IsReady() {
+			d.LogicalDevice.WaitIdle()
+		}
+		s.Mesh.SetPendingVertices(s.vertices)
+		s.Mesh.DelayedCreate(d)
+		s.geometryDirty = false
+	}
 	d.TextureWritePixels(s.texture, []rendering.GPUImageWriteRequest{{Region: matrix.Vec4i{0, 0, width, int32(len(s.pixels) / (4 * width))}, Pixels: s.pixels}})
 }

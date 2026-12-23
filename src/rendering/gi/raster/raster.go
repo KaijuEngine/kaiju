@@ -8,6 +8,7 @@ import (
 	_ "embed"
 	"errors"
 	"math"
+	"unsafe"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gi"
@@ -63,6 +64,47 @@ func Bytes(faceCount, n, width, height int) int {
 // Modes 0, 1 and 2 select combined, direct and indirect outgoing radiance.
 // Geometry must remain unchanged for the session.
 func Run(tris []gi.Triangle, n, width, height int, run func(draw func(Camera, []gi.Sample, int) ([]uint32, error)) error) error {
+	if run == nil {
+		return errors.New("GI raster: missing callback")
+	}
+	return runFrames(tris, n, width, height, false, func(draw func(Camera, []gi.Triangle, []gi.Sample, int) ([]uint32, error)) error {
+		return run(func(cam Camera, samples []gi.Sample, mode int) ([]uint32, error) {
+			return draw(cam, tris, samples, mode)
+		})
+	})
+}
+
+// DynamicBytes includes a snapshot of positions for identifying camera-
+// independent changes, in addition to the static staging and mapped buffers.
+func DynamicBytes(faceCount, n, width, height int) int {
+	total := Bytes(faceCount, n, width, height)
+	if total == 0 {
+		return 0
+	}
+	return total + faceCount*int(unsafe.Sizeof([3]matrix.Vec3{}))
+}
+
+// RunDynamic binds a fixed number of mutable slots. Supply the current
+// triangle snapshot and lighting together at each draw. A zeroed position
+// triple disables that face, preserving the lattice address of every other
+// face. The same slice may be edited in place between synchronous draws.
+// Camera, output ownership and lifetime rules are the same as for Run.
+func RunDynamic(tris []gi.Triangle, n, width, height int, run func(draw func(Camera, []gi.Triangle, []gi.Sample, int) ([]uint32, error)) error) error {
+	return runFrames(tris, n, width, height, true, run)
+}
+
+func validPositions(tris []gi.Triangle) bool {
+	for i := range tris {
+		for _, p := range tris[i].P {
+			if !inRange(p) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func runFrames(tris []gi.Triangle, n, width, height int, dynamic bool, run func(draw func(Camera, []gi.Triangle, []gi.Sample, int) ([]uint32, error)) error) error {
 	a, err := plan(len(tris), n, width, height)
 	if err != nil {
 		return err
@@ -70,29 +112,43 @@ func Run(tris []gi.Triangle, n, width, height int, run func(draw func(Camera, []
 	if run == nil {
 		return errors.New("GI raster: missing callback")
 	}
-	for _, t := range tris {
-		for _, p := range t.P {
-			if !inRange(p) {
-				return errors.New("GI raster: invalid geometry")
-			}
-		}
+	if !validPositions(tris) {
+		return errors.New("GI raster: invalid geometry")
 	}
+	var positions [][3]matrix.Vec3
+	if dynamic {
+		positions = make([][3]matrix.Vec3, len(tris))
+	}
+	count := len(tris)
 	data := make([]uint32, a.end)
 	copy(data, []uint32{uint32(width), uint32(height), uint32(n), uint32(gi.Stride(n)), uint32(a.maskWords), uint32(a.tilesX), uint32(a.planes), uint32(a.light), uint32(a.pixels)})
 	pass := offscreen.Pass{SPIRV: shader, GroupsX: uint32((width + 7) / 8), GroupsY: uint32((height + 7) / 8)}
 	return offscreen.RunMappedSequence([]offscreen.Pass{pass}, data, func(mapped []uint32, submit func() error) error {
 		var previous Camera
 		defer func() { mapped = nil }()
-		return run(func(cam Camera, samples []gi.Sample, mode int) ([]uint32, error) {
-			if mapped == nil || mode < 0 || mode > 2 || len(samples) != len(tris)*gi.Stride(n) {
+		return run(func(cam Camera, tris []gi.Triangle, samples []gi.Sample, mode int) ([]uint32, error) {
+			if mapped == nil || len(tris) != count || mode < 0 || mode > 2 || len(samples) != len(tris)*gi.Stride(n) {
 				return nil, errors.New("GI raster: invalid draw")
 			}
-			if cam != previous || previous.FovY == 0 {
+			refresh := cam != previous || previous.FovY == 0
+			for i, p := range positions {
+				if p != tris[i].P {
+					refresh = true
+					break
+				}
+			}
+			if refresh {
+				if dynamic && !validPositions(tris) {
+					return nil, errors.New("GI raster: invalid geometry")
+				}
 				if err := a.project(data, tris, cam); err != nil {
 					return nil, err
 				}
 				copy(mapped[:a.light], data[:a.light])
 				previous = cam
+				for i := range positions {
+					positions[i] = tris[i].P
+				}
 			}
 			// Select the linear signal before upload. All three modes use
 			// the same interpolation and exposure on the GPU.
@@ -149,6 +205,9 @@ func (a layout) project(data []uint32, tris []gi.Triangle, cam Camera) error {
 	data[9] = bits(focal)
 	clear(data[header:a.planes])
 	for id, t := range tris {
+		if t.P == ([3]matrix.Vec3{}) {
+			continue
+		}
 		var p [3]matrix.Vec3
 		for i, v := range t.P {
 			v = v.Subtract(cam.Eye)

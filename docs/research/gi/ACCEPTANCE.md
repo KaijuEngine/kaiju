@@ -8,6 +8,8 @@ Require finite outputs, nonnegative reflected energy with bounded gain, bounded 
 
 The [roadmap](ROADMAP.md) defines each exit. For 28 demonstrate real Kaiju Vulkan integration, arbitrary triangles, indirect illumination and color bleeding, off-screen contributions, spatial and temporal reconstruction, moving light and camera disocclusion. Run the interactive demo on desktop and Android. Document direct-only, indirect-only and combined views, controls, visual evidence, measured frame cost, memory and quality against a reference. Identify emulator vs physical hardware, timing boundaries and unsupported inputs.
 
+For 29 verify rigid motion, deformation, disappearing and returning geometry, direct shadow changes, receiving and reflecting on movers, material edits, multiple points, sun, sky and emission. Check independent changes, broad edits, disocclusion, stops and blackout. Compare selective repair with matched exhaustive visibility, a cold restart and independent radiance references on desktop and Android. Report the costs of maintaining visibility even in direct mode. See the [29 results](experiments/29-dynamic.md).
+
 ## Final production qualification
 
 The following targets govern production qualification. Earlier shortfalls go to [engineering debt](ENGINEERING_DEBT.md). A component win or cross-compile cannot qualify a whole system.

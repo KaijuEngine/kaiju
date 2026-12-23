@@ -128,3 +128,81 @@ func TestReadback(t *testing.T) {
 		t.Fatal("retained Vulkan mapping after Run")
 	}
 }
+
+func TestDynamicReadback(t *testing.T) {
+	if os.Getenv("KAIJU_TEST_VULKAN") == "" {
+		t.Skip("set KAIJU_TEST_VULKAN=1 for synchronized readback")
+	}
+	const w, h, n = 65, 41, 1
+	const center = h/2*w + w/2
+	near := gi.Triangle{P: [3]matrix.Vec3{{-1, -1, -2}, {1, -1, -2}, {0, 1, -2}}}
+	far := near
+	for i, v := range near.P {
+		far.P[i] = v.Scale(2)
+	}
+	tris := []gi.Triangle{near, far}
+	samples := make([]gi.Sample, len(tris)*gi.Stride(n))
+	for i := range samples {
+		samples[i].Direct[i/gi.Stride(n)] = 1
+	}
+	cam := Camera{Target: matrix.Vec3{0, 0, -1}, FovY: 90}
+	var retained func(Camera, []gi.Triangle, []gi.Sample, int) ([]uint32, error)
+	err := RunDynamic(tris, n, w, h, func(draw func(Camera, []gi.Triangle, []gi.Sample, int) ([]uint32, error)) error {
+		retained = draw
+		frame := func() []uint32 {
+			p, err := draw(cam, tris, samples, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return slices.Clone(p)
+		}
+		first := frame()
+		if first[center]&0xff0000 == 0 || first[center]&0xff00 != 0 {
+			t.Fatal("front face missing")
+		}
+		if _, err := draw(cam, tris[:1], samples, 1); err == nil {
+			t.Fatal("wrong face count accepted")
+		}
+		tris[0].P[1][2] = matrix.Float(math.NaN())
+		if _, err := draw(cam, tris, samples, 1); err == nil {
+			t.Fatal("invalid geometry accepted")
+		}
+		tris[0] = near
+		if !slices.Equal(first, frame()) {
+			t.Fatal("rejected edit damaged previous geometry")
+		}
+		// The caller intentionally mutates the same slice without moving the camera.
+		for i := range tris[0].P {
+			tris[0].P[i][0] += 2
+		}
+		moved := frame()
+		if moved[center]&0xff00 == 0 || moved[center]&0xff0000 != 0 || moved[center+20]&0xff0000 == 0 {
+			t.Fatal("translation did not reveal background or update bins")
+		}
+		tris[0].P[2][0] -= 1
+		if slices.Equal(moved, frame()) {
+			t.Fatal("deformation was ignored")
+		}
+		tris[0] = gi.Triangle{}
+		hidden := frame()
+		if hidden[center]&0xff00 == 0 || hidden[center+20] != 0xff000000 {
+			t.Fatal("stale face after removal")
+		}
+		tris[0] = near
+		tris[0].P[1], tris[0].P[2] = tris[0].P[2], tris[0].P[1]
+		if !slices.Equal(frame(), hidden) {
+			t.Fatal("winding change did not hide backface")
+		}
+		tris[0] = near
+		if !slices.Equal(first, frame()) {
+			t.Fatal("reinsertion changed the image")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := retained(cam, tris, samples, 1); err == nil {
+		t.Fatal("retained dynamic mapping")
+	}
+}

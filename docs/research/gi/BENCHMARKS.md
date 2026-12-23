@@ -43,3 +43,7 @@ Follow [reproduction](experiments/shared.md#reproduction). Keep the two dense im
 ## Functional renderer
 
 Follow the [28 commands](experiments/28-functional.md#reproduction). Compare the unmodified interactive configuration across platforms. Report desktop engine intervals, Android request-to-bitmap and paced intervals separately. Compare first, repeat and static blocks. Never subtract unmatched mobile blocks as a precise GI cost. Measure solver storage, staging, display copies and process overhead separately. Keep the prior laboratory suites as diagnostics under the [current contract](ACCEPTANCE.md).
+
+## Dynamic geometry and lighting
+
+Use [29 reproduction](experiments/29-dynamic.md#reproduction) and retain the nine blocks, six temporal replays, independent camera-hit paths, readback, pure-emission and blackout checks. Preserve the full retrace and cold reconstruction controls. Count changed receiver rows, potential dependencies scanned, links actually retraced, direct rays, filter work, memory and uploads when testing scalability. A drop in hemisphere traces alone cannot establish a frame-time win.

@@ -2,6 +2,16 @@
 
 Use a hybrid of persistent world-space illumination for hidden donors, live direct visibility and spatial reconstruction at rasterized surfaces. Accumulate valid history, spend work on changes and keep camera motion independent of the world cache. Bound memory and respect disconnected geometry. Consider screen-space gathering, confidence filtering, hierarchical visibility and resident GPU reconstruction where supported by measured benefit. Preserve an opt-in direct path. Defer learned prediction pending evidence. See [implementation status](IMPLEMENTATION_STATUS.md) for actual support.
 
+## 29 implementation
+
+[Dynamic](../../../src/rendering/gi/lighting.go) accepts a fixed-size triangle array with a static prefix and mutable suffix. Albedo can change anywhere. All-zero vertex positions disable a slot. Keep identity stable across removal and return. A size change or a fixed position edit requires a new graph. Validate inputs before mutation. The solver owns its snapshots and lends its output until the next update. Use serially.
+
+[Motion](../../../src/rendering/gi/motion.go) refits the Wide8 tree. Full repair retraces all active rows. Selective repair uses the padded union of changed faces in their old and new poses. Retrace changed receivers and paths that could cross the edit. Include escape rays, old hits and segments from the lifted hit to a candidate donor, even when the previous guard rejected it. Retest affected spatial filter edges. All descriptors are scanned. Above 2,097,152 links use full repair to bound the extra cache. The original hard limits still apply.
+
+Each site sums separately shadowed contributions from up to 32 points and one sun with uniform sky weighted by the fraction of escaping rays. Add face emission to reflected direct light. Apply receiver reflectance once per diffuse exchange. This allows a black emitting face to light its neighbors. Any change to sources, albedo, geometry or order count starts a fresh temporal pair. Camera changes preserve the solution. Direct mode skips propagation and filtering, retaining visibility for sky and toggling.
+
+The desktop dynamic surface refreshes the mesh synchronously on geometry changes and uploads new light samples through the atlas. The Android raster invalidates projected bins on either pose or camera changes. The [29 report](experiments/29-dynamic.md) covers the storage trade and tests. Retain the 28 entry points for static use.
+
 ## 28 implementation
 
 [gi.New](../../../src/rendering/gi/solver.go) accepts a static world-space triangle snapshot, with the reflective front defined by its winding and both sides occluding. Rebuild after material or geometry edits. The identity draw has private face vertices carrying barycentrics, face normal and the base address of a triangular lattice. A face with n intervals stores (n+1)(n+2)/2 sites. Each site traces two cosine-weighted sets into TinyBVH once. Store a donor selected by barycentric probability on the actual hit microtriangle. Test the finite segment from the hit to the lifted donor. Missing support, back faces and escapes contribute zero.

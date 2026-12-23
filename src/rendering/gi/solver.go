@@ -350,7 +350,8 @@ func (s *Solver) Filtered() []Sample {
 	}
 	copy(s.filtered, s.samples)
 	s.filterValid = true
-	if s.orders == 0 || s.last.Power == (matrix.Vec3{}) {
+	// A dynamic scene can be lit by emissive surfaces or sky alone.
+	if s.orders == 0 {
 		return s.filtered
 	}
 	src, dst := s.a, s.b

@@ -24,3 +24,7 @@ The user approved five delivery milestones. Eight investigations from E27 throug
 ## 28 selection
 
 Ship the opt-in [working demo](experiments/28-functional.md) as the reference for 29. The first build proved live arbitrary triangles, Vulkan compute presentation and color transfer. A native opaque material then supplied the desktop draw. Use three indirect orders and visibility-aware smoothing by default. Three orders reduced primary indirect L1 from 40.10% at one raw order to 7.79% raw. Smoothing lowered that to 5.75% and helped the two other views. Preserve the cheaper and raw controls. Renderer integration, credible response and debuggability justify this choice for 28. Do not infer that E27 gallery, 2020-class performance or shipping goals passed. Reconsider the representation using real moving participants in 29 and quality scaling in 30.
+
+## 29 selection
+
+Keep selective visibility repair B for the [dynamic room](experiments/29-dynamic.md). Its output matched exhaustive A on 156 replay steps per device. The extra 2.25 MB reduced simultaneous-motion frame intervals from 16.877 to 10.301 ms on desktop and 51.624 to 45.981 ms on Android. Keep A for parity and as the automatic large-graph fallback. Slots C and synthesis unused. Scanning the entire graph for every motion event and allocating lighting by triangle count are poor fits for large worlds. Revisit residency and spatial detail together in 30. Compare replacement behavior on these moving objects before changing defaults.
