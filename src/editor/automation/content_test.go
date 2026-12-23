@@ -136,6 +136,48 @@ func TestLayoutPermissionAndCommit(t *testing.T) {
 	run(t, h, `assert(kaiju.ui.inspect{path="Content/Menu.html",id="test"}.text=="ok")`)
 }
 
+func TestAlwaysPackageSession(t *testing.T) {
+	root, o := contentProject(t)
+	d := o.Current
+	if err := d.Files.WriteFile("Content/icon.png", []byte("pixels"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Files.WriteFile("Content/.kaiju.json", []byte(`{"id":"root","files":{"icon.png":{"id":"icon"}}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Cache.Build(d.Files); err != nil {
+		t.Fatal(err)
+	}
+	read := Session("headless", o, Permissions{}).Handler()
+	save := Session("headless", o, Permissions{Save: true}).Handler()
+	const pin = `kaiju.assets.set_always_package{id="icon",enabled=true}`
+	for _, tc := range []struct {
+		call         mcp.Handler
+		script, want string
+	}{
+		{read, pin, "permission"}, {save, pin + `;error("abort")`, "abort"},
+		{save, `kaiju.assets.set_always_package{folder="Content/../database",enabled=true}`, "Content folder"},
+		{save, `kaiju.assets.set_always_package{id="icon"}`, "enabled"},
+	} {
+		raw, _ := json.Marshal(Args{"script": tc.script})
+		if _, err := tc.call(t.Context(), "execute", raw); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatal(tc.script, err)
+		}
+	}
+	run(t, read, `assert(#kaiju.assets.always_package().assets==0)`)
+	run(t, save, pin)
+	run(t, save, `kaiju.assets.set_always_package{folder="Content",enabled=true}`)
+	reopened, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	h := Session("headless", &Offline{Current: reopened}, Permissions{Save: true}).Handler()
+	run(t, h, `local a=kaiju.assets.always_package().assets[1]; assert(a.asset and a.id=="icon" and a.folders[1]=="Content")`)
+	run(t, h, `kaiju.assets.set_always_package{id="icon",enabled=false}`)
+	run(t, h, `local a=kaiju.assets.always_package().assets[1]; assert(not a.asset and a.folders[1]=="Content")`)
+}
+
 func TestTextureFilterSession(t *testing.T) {
 	root, o := contentProject(t)
 	d := o.Current

@@ -24,6 +24,12 @@ Project Settings are specific to the current project and affect how the project 
 
 ### Release content
 
+In **Content**, right-click one or more assets and choose **Always package**. To include every source in a folder, open **Folder settings**, check **Always package this folder and its subfolders** and save. New imports inherit the folder rule. The editor stores both kinds of rules in the folder’s `.kaiju.json` manifest. An individual rule follows its file when renamed or moved. Embedded variants use their source file.
+
+In **Settings → Project**, click **Show always packaged content** to review the current expression and all explicit rules. Search by path, ID or rule and filter by source. A row can have multiple badges. Hover to see the exact expressions, ancestor folders or Go export. Double-click to reveal a project asset, or right-click to edit a folder rule, remove the individual rule or copy a path. Stock files have no Content entry.
+
+The count includes each explicit match once. Dependencies and ordinary Stage references can still keep an asset in the archive after its last explicit rule is removed. Malformed or unmatched expressions appear as warnings here and block release packaging.
+
 Desktop, Android and Web releases start with the entry Stage, lighting profiles, explicitly exported content, references from game Go source and **Always package**. The packer follows dependencies through child assets, materials, UI, fonts and renderer resources. It retains runtime fallbacks and license files. The build log reports the number of project and stock entries included and stock entries skipped. Debug builds retain access to the full content database.
 
 The scan recognizes Go string literals and SDK asset constants, skips comments and test files, and conservatively includes references in inactive game code. A name assembled from variables, supplied by a network service or loaded by an external package can escape static discovery. Add such assets to **Always package** or expose them in Content. Check a release build after changing runtime lookups.

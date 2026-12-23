@@ -494,15 +494,9 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	toc := content_database.TableOfContents{}
 	materials := &archiveMaterials{web: target.web, reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
 	motions := map[string][]byte{}
-	stock, err := p.fileSystem.ReadDir(project_file_system.StockFolder)
+	keep, err := stockFiles(&p.fileSystem)
 	if err != nil {
 		return err
-	}
-	keep := make(map[string]bool, len(stock))
-	for _, file := range stock {
-		if !file.IsDir() {
-			keep[file.Name()] = false
-		}
 	}
 	allReferencedContent, err := p.collectContent(materials, motions, keep)
 	if err != nil {
@@ -688,8 +682,7 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	}
 	files = append(files, content_archive.SourceContent{Key: vg.SettingsKey, RawData: geometrySettings})
 	packedStock := 0
-	for i := range stock {
-		name := stock[i].Name()
+	for _, name := range slices.Sorted(maps.Keys(keep)) {
 		if !keep[name] {
 			continue
 		}

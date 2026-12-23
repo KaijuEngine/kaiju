@@ -204,6 +204,12 @@ func (w *SettingsWorkspace) Update(dt float64) {
 		w.tooltips.Hide()
 		return
 	}
+	if w.packageDelay > 0 {
+		w.packageDelay -= dt
+		if w.packageDelay <= 0 {
+			w.reviewPackaging()
+		}
+	}
 	if w.reloadRequested && !w.isSettingKeybinding && (w.page == "plugin" || w.page == "keyboard" ||
 		w.element("settingsSearch").UI.ToInput().Text() != "") {
 		w.refreshPluginSettings()

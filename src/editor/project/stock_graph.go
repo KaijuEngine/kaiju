@@ -4,7 +4,6 @@ package project
 
 import (
 	"encoding/json"
-	"fmt"
 	"go/scanner"
 	"go/token"
 	"path"
@@ -75,9 +74,6 @@ func (p *Project) indexStock(g *contentGraph, ids map[string]string, stock map[s
 		}
 	}
 	for name := range stock {
-		if ids[name] == "" {
-			ids[name] = stockKey(name)
-		}
 		if strings.HasPrefix(name, "LICENSE") || (!web && (strings.HasSuffix(name, ".comp.spv") || strings.HasPrefix(name, "ray_") && strings.HasSuffix(name, ".spv"))) {
 			root(name)
 		}
@@ -93,9 +89,6 @@ func (p *Project) indexStock(g *contentGraph, ids map[string]string, stock map[s
 			// FontCache falls back to the regular face for missing styles.
 			link("OpenSans-Regular.bin")
 			face := strings.TrimSuffix(name, ".bin")
-			if ids[face] == "" {
-				ids[face] = stockKey(name)
-			}
 			link(face + ".png")
 			link(face + ".strikes.zip")
 			link(face + ".css.bin")
@@ -140,30 +133,6 @@ func (p *Project) indexStock(g *contentGraph, ids map[string]string, stock map[s
 			if _, ok := stock[name]; ok {
 				ids["#go/"+string(m[1])] = stockKey(name)
 			}
-		}
-	}
-	// Computed paths cannot in general be inferred by a static packer.
-	for _, pattern := range strings.Split(p.Settings.KeepAssets, ",") {
-		pattern = strings.TrimSpace(pattern)
-		if pattern == "" {
-			continue
-		}
-		found := false
-		for name, id := range ids {
-			if strings.HasPrefix(name, "#go/") {
-				continue
-			}
-			match, err := path.Match(pattern, name)
-			if err != nil {
-				return fmt.Errorf("always package %q: %w", pattern, err)
-			}
-			if name == pattern || match {
-				g.roots[id] = true
-				found = true
-			}
-		}
-		if !found {
-			return fmt.Errorf("always package %q matches no content or stock assets", pattern)
 		}
 	}
 	return nil

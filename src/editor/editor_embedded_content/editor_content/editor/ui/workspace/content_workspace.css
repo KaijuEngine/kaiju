@@ -73,11 +73,14 @@
 .entry.selected .check, .meshExpand { display: flex; align-items: center; justify-content: center; }
 .meshExpand { position: absolute; left: 4px; background-color: var(--edge); font-size: 14px; cursor: pointer; }
 .meshExpand:hover { background-color: var(--red); }
+.packageFlag { background-color: var(--edge); border-radius: var(--radius); pointer-events: none; position: absolute; top: 4px; right: 26px; width: 18px; height: 19px; color: var(--hot); font-size: 16px; }
+.wide .packageFlag { top: 5px; right: 154px; }
+.meshChild .packageFlag { display: none; }
 .meshChild { margin-left: 12px; }
 #contentList.wide { grid-template-columns: 1fr; gap: 1px; }
 .wide .entry { height: 30px; }
 .wide .entry .art { padding: 0; background-color: transparent; top: 1px; left: 24px; width: 26px; height: 26px; }
-.wide .entryLabel { left: 56px; top: 5px; width: calc(100% - 210px); }
+.wide .entryLabel { left: 56px; top: 5px; width: calc(100% - 234px); }
 .wide .typeIcon { left: calc(100% - 150px); top: 5px; }
 .wide .kind { left: calc(100% - 132px); top: 5px; width: 100px; }
 .wide .check, .wide .meshExpand { top: 5px; }

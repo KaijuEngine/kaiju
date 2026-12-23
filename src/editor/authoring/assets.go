@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"kaijuengine.com/editor/project"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/rendering"
 )
@@ -102,6 +103,44 @@ func (d *Document) assetDetails(cc db.CachedContent) (args, error) {
 		result[strings.ToLower(cc.Config.Type)] = target
 	}
 	return result, nil
+}
+
+func (d *Document) AlwaysPackage() (args, error) {
+	if d.Files == nil || d.Cache == nil {
+		return nil, errors.New("project assets unavailable")
+	}
+	review, err := project.ReviewAlwaysPackage(d.Files, d.Cache, d.KeepAssets)
+	if err != nil {
+		return nil, err
+	}
+	rows := []args{}
+	for _, id := range slices.Sorted(maps.Keys(review.Assets)) {
+		r := review.Assets[id]
+		rows = append(rows, args{"id": r.ID, "path": r.Path, "asset": r.Asset, "folders": r.Folders, "expressions": r.Expressions, "export": r.Export, "stock": r.Stock})
+	}
+	return args{"assets": rows, "warnings": review.Warnings}, nil
+}
+
+func (d *Document) SetAlwaysPackage(a args) (args, error) {
+	if d.Files == nil || d.Cache == nil {
+		return nil, errors.New("project assets unavailable")
+	}
+	id, _ := a["id"].(string)
+	dir, _ := a["folder"].(string)
+	enabled, ok := a["enabled"].(bool)
+	if !ok || (id == "") == (dir == "") {
+		return nil, errors.New("provide enabled and either an asset id or a Content folder")
+	}
+	var err error
+	if dir != "" {
+		err = db.EditFolderDefaults(d.Files, dir, func(defaults *db.FolderDefaults) { defaults.AlwaysPackage = enabled })
+	} else {
+		err = d.Cache.SetAlwaysPackage(d.Files, []string{id}, enabled)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return args{"packaging": true, "id": id, "folder": dir, "enabled": enabled}, nil
 }
 
 // SetTextureFilter runs at commit, under the editor or headless project lock.

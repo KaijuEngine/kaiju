@@ -23,6 +23,7 @@ import (
 
 type Document struct {
 	ProjectPPU float32
+	KeepAssets string
 	// Live settings share immutable override maps with the editor.
 	Lighting, SavedLighting lighting.Config
 	// The live editor supplies its current snapshot. Offline scripts discover
@@ -62,6 +63,7 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	var config struct {
 		PixelsPerUnit   *float32
 		EntryPointStage string
+		KeepAssets      string
 		EditorSettings  struct{ LatestOpenStage string }
 	}
 	data, err := fs.ReadFile(pfs.ProjectConfigFile)
@@ -75,7 +77,7 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Document{Cache: cache, Files: fs, source: &stageFile{}, ProjectPPU: textures.DefaultPixelsPerUnit}
+	d := &Document{KeepAssets: config.KeepAssets, Cache: cache, Files: fs, source: &stageFile{}, ProjectPPU: textures.DefaultPixelsPerUnit}
 	if config.PixelsPerUnit != nil {
 		if !textures.ValidPPU(*config.PixelsPerUnit) {
 			return nil, errors.New("pixels per unit must be finite and positive")

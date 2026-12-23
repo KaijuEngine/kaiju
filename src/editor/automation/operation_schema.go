@@ -183,6 +183,13 @@ func describeOperation(op session.Operation) session.Schema {
 	case "assets.reimport":
 		d.Parameters = append(classes["KaijuModelReview"], revision)
 		d.Returns = "boolean"
+	case "assets.always_package":
+		d.Parameters = []luaField{}
+		d.Returns = "table"
+		d.ResultFields = []luaField{field("assets", "table[]"), field("warnings", "string[]")}
+	case "assets.set_always_package":
+		d.Parameters = []luaField{opt("id", "string"), opt("folder", "string"), field("enabled", "boolean")}
+		d.Returns = "boolean"
 	case "assets.set_texture_filter":
 		d.Parameters = []luaField{id, field("mode", "'Nearest'|'Linear'|'Inherit'")}
 		d.Returns = "boolean"

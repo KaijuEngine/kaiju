@@ -14,7 +14,10 @@ type Tooltip struct {
 	label *ui.Label
 }
 
-func (t *Tooltip) Init(man *ui.Manager) {
+func (t *Tooltip) Init(man *ui.Manager) { t.InitAt(man, 20) }
+
+// InitAt places tooltips above the owning modal.
+func (t *Tooltip) InitAt(man *ui.Manager, z float32) {
 	t.panel = man.Add().ToPanel()
 	t.panel.Init(nil, ui.ElementTypePanel)
 	t.panel.EnableMarkupOrder()
@@ -29,7 +32,7 @@ func (t *Tooltip) Init(man *ui.Manager) {
 	t.panel.SetBorderColor(edge, edge, edge, edge)
 	layout := t.panel.Base().Layout()
 	layout.SetPositioning(ui.PositioningAbsolute)
-	layout.SetZ(20)
+	layout.SetZ(z)
 	t.label = man.Add().ToLabel()
 	t.label.Init("")
 	t.label.SetFontSize(man.Host.Window.ScalePixels(12))

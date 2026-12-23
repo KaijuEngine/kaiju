@@ -36,6 +36,7 @@
 					<input id="{{.Path}}" type="text" value="{{.Value}}" data-page="{{$.ID}}" data-path="{{.Path}}" onchange="valueChanged" onfocus="fieldHelp" />
 					{{end}}
 				</div>
+				{{if eq .Path "KeepAssets"}}<button id="showPackaging" onclick="showPackaging">Show always packaged content</button>{{end}}
 			</div>
 			{{end}}
 			{{if eq .ID "crashReporting"}}

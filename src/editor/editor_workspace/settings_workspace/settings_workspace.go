@@ -58,6 +58,8 @@ type editorWorkspaceController interface {
 type SettingsWorkspace struct {
 	common_workspace.CommonWorkspace
 	tooltips            common_workspace.RowTooltips
+	packageDialog       *packageDialog
+	packageDelay        float64
 	page                string
 	collapsed           map[string]bool
 	editor              editor_workspace.WorkspaceEditorInterface
@@ -127,6 +129,7 @@ func (w *SettingsWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterf
 
 func (w *SettingsWorkspace) Shutdown() {
 	defer tracing.NewRegion("SettingsWorkspace.Shutdown").End()
+	w.closePackageDialog()
 	w.stopShortcutCapture()
 	w.tooltips = common_workspace.RowTooltips{}
 	w.CommonShutdown()
@@ -155,11 +158,13 @@ func (w *SettingsWorkspace) Open() {
 	w.syncToggle(grid)
 	w.refreshMCPStatus()
 	w.refreshStages()
+	w.reviewPackaging()
 	w.showPage(w.element("navProject"))
 }
 
 func (w *SettingsWorkspace) Close() {
 	defer tracing.NewRegion("SettingsWorkspace.Close").End()
+	w.closePackageDialog()
 	w.stopShortcutCapture()
 	w.tooltips.Hide()
 	w.maskSecrets()
@@ -333,6 +338,9 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 			} else {
 				w.fieldHelp(e)
 			}
+		}
+		if path == "KeepAssets" {
+			w.packageDelay = .18
 		}
 		if path == "Name" && w.page == "project" && w.element("settingsSearch").UI.ToInput().Text() == "" {
 			w.element("scope").InnerLabel().SetText(w.projectSettings.Name)
@@ -625,6 +633,7 @@ func (w *SettingsWorkspace) funcMap() map[string]func(*document.Element) {
 		"fieldHelp":              w.fieldHelp,
 		"toggleSecret":           w.toggleSecret,
 		"valueChanged":           w.valueChanged,
+		"showPackaging":          w.showPackaging,
 		"previewCrash":           w.previewCrash,
 		"openPluginWebsite":      w.openPluginWebsite,
 		"togglePlugin":           w.togglePlugin,

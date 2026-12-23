@@ -41,6 +41,7 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 	d.manager.Init(w.Host)
 	d.doc, err = markup.DocumentFromHTMLAsset(&d.manager, "editor/ui/overlay/folder_settings.go.html",
 		struct{ Path string }{dir}, map[string]func(*document.Element){
+			"togglePackage":  func(e *document.Element) { d.draft.AlwaysPackage = e.UI.ToCheckbox().IsChecked() },
 			"selectFilter":   d.selectFilter,
 			"selectGeometry": d.selectGeometry,
 			"addTag":         d.addTag,
@@ -56,6 +57,7 @@ func (w *ContentWorkspace) folderSettings(*document.Element) {
 	w.settings = d
 	w.editor.BlurInterface()
 	d.el("saveError").UI.Hide()
+	d.el("alwaysPackage").UI.ToCheckbox().SetCheckedWithoutEvent(d.draft.AlwaysPackage)
 	d.updateOptions("filter", d.draft.Filter)
 	d.updateOptions("geometry", d.draft.VirtualizedGeometry)
 	d.showTags()
@@ -154,7 +156,7 @@ func (w *ContentWorkspace) PrepareForClose() func() {
 
 func (w *ContentWorkspace) UnsavedChanges() []editor_workspace.PendingChange {
 	d := w.settings
-	if d == nil || d.draft.Filter == d.saved.Filter && d.draft.VirtualizedGeometry == d.saved.VirtualizedGeometry &&
+	if d == nil || d.draft.AlwaysPackage == d.saved.AlwaysPackage && d.draft.Filter == d.saved.Filter && d.draft.VirtualizedGeometry == d.saved.VirtualizedGeometry &&
 		maps.Equal(d.draft.Tags, d.saved.Tags) && strings.TrimSpace(d.el("tagInput").UI.ToInput().Text()) == "" {
 		return nil
 	}
@@ -173,6 +175,9 @@ func (d *folderSettingsDialog) save() error {
 		return err
 	}
 	// Discovery also writes manifests. Release the manifest lock first.
+	if d.saved.AlwaysPackage != d.draft.AlwaysPackage {
+		d.workspace.refreshPackaging()
+	}
 	if d.geometryChanged {
 		w := d.workspace
 		if err := editor_workspace.RebuildFolderGeometry(w.editor, d.dir); err != nil {
@@ -193,20 +198,14 @@ func (d *folderSettingsDialog) save() error {
 }
 
 func (d *folderSettingsDialog) writeDefaults() error {
-	// Re-read under the same lock as asset edits. Files can change while
-	// the settings dialog is open.
-	fs := d.workspace.pfs
-	key := db.ManifestPath(d.dir)
-	fs.Lock(key)
-	defer fs.Unlock(key)
-	m, err := db.ReadManifest(fs, d.dir)
-	if err != nil {
-		return err
-	}
 	if len(d.draft.Tags) == 0 {
 		d.draft.Tags = nil
 	}
-	d.geometryChanged = d.geometryChanged || m.Defaults.VirtualizedGeometry != d.draft.VirtualizedGeometry
-	m.Defaults = d.draft
-	return db.WriteManifest(fs, d.dir, m)
+	return db.EditFolderDefaults(d.workspace.pfs, d.dir, func(current *db.FolderDefaults) {
+		d.geometryChanged = d.geometryChanged || current.VirtualizedGeometry != d.draft.VirtualizedGeometry
+		if d.saved.AlwaysPackage == d.draft.AlwaysPackage {
+			d.draft.AlwaysPackage = current.AlwaysPackage
+		}
+		*current = d.draft
+	})
 }

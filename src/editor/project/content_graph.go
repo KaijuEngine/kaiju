@@ -46,18 +46,18 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 	if err != nil {
 		return nil, err
 	}
-	ids := map[string]string{}
+	review, ids, err := resolveAlwaysPackage(&p.fileSystem, list, stock, p.Settings.KeepAssets)
+	if err != nil {
+		return nil, err
+	}
+	// Debug tombstone checks have no stock index. Only release packaging
+	// can reject unmatched expressions.
+	if stock != nil && len(review.Warnings) > 0 {
+		return nil, errors.New(strings.Join(review.Warnings, "\n"))
+	}
 	graph := contentGraph{edges: map[string]map[string]bool{}, roots: map[string]bool{}}
-	for _, cc := range list {
-		id := cc.Id()
-		ids[id] = id
-		if !cc.Virtual {
-			ids[cc.Path] = id
-			ids[strings.TrimPrefix(cc.Path, "Content/")] = id
-		}
-		if cc.Config.Export != "" {
-			graph.roots[id] = true
-		}
+	for id := range review.Assets {
+		graph.roots[id] = true
 	}
 	if stock != nil {
 		if err := p.indexStock(&graph, ids, stock, materials.web); err != nil {

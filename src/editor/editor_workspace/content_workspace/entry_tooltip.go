@@ -48,6 +48,9 @@ func (t *EntryTooltip) Enter(e *document.Element) {
 	} else if len(cc.Config.Tags) > 0 {
 		text += "\nTags: " + strings.Join(cc.Config.Tags.ToSlice(), ",")
 	}
+	if reason := e.Attribute("data-packaging"); reason != "" {
+		text += "\nAlways packaged\n" + reason
+	}
 	t.owner = e
 	t.tip.Show(text, 0)
 }
