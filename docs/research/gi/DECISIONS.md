@@ -2,6 +2,8 @@
 
 ## Production review after E31
 
+The [P1 recovery](p1/recovery.md) keeps mixed area sampling as a diagnostic, with all previous cosine constructors unchanged. It restores the finite donor but misses the Gallery floor and allocates almost the entire mobile budget to the first term. Reconsider it for production only with a different storage and visibility strategy that passes the same tests, including moving light, blackout and peak memory.
+
 | Choice and authority | Evidence and reason | Reconsider when |
 |---|---|---|
 | Owner selected 2020 midrange qualification. | The Fold 4 is the development phone. [No sustained 2020 evidence](HISTORICAL_AUDIT.md) exists. | Show real hardware results and obtain approval to change objectives. |

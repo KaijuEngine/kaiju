@@ -32,8 +32,11 @@ type SurfaceGISettings struct {
 	// per mesh and a compatible opaque shader. Failure disables this view's GI.
 	VertexLattice bool
 	// Adaptive replaces Subdivisions with world-area levels shared across
-	// coplanar charts. Requires VertexLattice and 32 directions.
+	// coplanar charts. The cosine control requires VertexLattice and 32 directions.
 	Adaptive bool
+	// AreaSampling mixes facing surface samples with cosine directions.
+	// This diagnostic requires Adaptive. Directions is the total per site.
+	AreaSampling bool
 }
 
 type SurfaceGIStats struct {

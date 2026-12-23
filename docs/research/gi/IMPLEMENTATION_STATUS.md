@@ -1,5 +1,7 @@
 # Implementation status
 
+The [P1 recovery trial](p1/recovery.md) adds opt-in mixed area sampling to the desktop game. At 168 rays all finite donor cases passed. Two Gallery floor poses exceeded the brightness screen. The shared path reported 32.925 MB before build scratch. The separate shader trial preserves original coverage in the desktop replay but only displays a fixed input. Its disabled opaque cost on the Duo 2 exceeded the ordinary session. Two off captures on Android differed.
+
 **P1 remains open.** The owner approved P1–P6. [Afterlight](../../../tools/gi-production/PLAY.md) runs on desktop and native Android with opt-in surface GI. [Adaptive results](p1/adaptive.md) include paired trials on the RTX 4070 and Duo 2, [moving footage](p1/adaptive.mp4) and [independent lighting errors](p1/truth.md). No physical 2020 midrange or competitive qualification yet. [CURRENT](CURRENT.md) records progress.
 
 | Capability | Verified scope | Gap |

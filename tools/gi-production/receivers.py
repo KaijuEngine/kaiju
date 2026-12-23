@@ -10,13 +10,15 @@ ARMS = (("off", "spatial"), ("lookup", "spatial"), ("lookup", "lattice"),
         ("shared", "lattice"), ("shared", "spatial"))
 
 
-def compare(game, out, route, reuse, adaptive=False, filtered=False):
+def compare(game, out, route, reuse, adaptive=False, filtered=False, area=False):
     arms = ARMS
     if filtered:
         arms = tuple((mode, "filtered") for mode in ("off", "live", "lookup", "shared"))
     if adaptive:
         arms = (("off", "spatial"), ("lookup", "adaptive"), ("shared", "adaptive"),
                 ("shared", "lattice6"), ("shared", "lattice13"))
+    if area:
+        arms = tuple((mode, "adaptive") for mode in ("off", "lookup", "shared", "live"))
     runs = {key: [] for key in arms}
     for trial in range(3):
         order = arms if trial % 2 == 0 else arms[::-1]
@@ -26,6 +28,7 @@ def compare(game, out, route, reuse, adaptive=False, filtered=False):
             log = file.with_suffix(".log")
             if not reuse:
                 env = dict(os.environ, AFTERLIGHT_MODE=mode, AFTERLIGHT_RECEIVER=receiver,
+                           AFTERLIGHT_SAMPLER="area" if area else "cosine",
                            AFTERLIGHT_ROUTE=route, AFTERLIGHT_MEASURE=str(file))
                 if adaptive:
                     env["AFTERLIGHT_SUBDIVISIONS"] = "13" if label == "lattice13" else "6"
@@ -47,6 +50,11 @@ def compare(game, out, route, reuse, adaptive=False, filtered=False):
                     raise ValueError(f"unexpected site count for {file.name}")
             if filtered and mode != "off" and ("Sites:828 " not in state[0] or "Updates:1 " not in state[0]):
                 raise ValueError(f"invalid frozen diagnostic {file.name}")
+            if area and mode != "off":
+                frozen = mode == "lookup" or route == "idle"
+                if ("Sites:6228 " not in state[0] or "area directions=168" not in lines
+                        or ("Updates:1 " in state[0]) != frozen or "Updates:0 " in state[0]):
+                    raise ValueError(f"invalid area field {file.name}")
             if "size=1280x720 raster=1280x720" not in file.read_text().splitlines()[0]:
                 raise ValueError(f"resolution mismatch in {file.name}")
             runs[mode, label].extend(measure.read(file))
@@ -73,9 +81,10 @@ if __name__ == "__main__":
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--adaptive", action="store_true", help="Compare selective detail to both uniform controls")
     variant.add_argument("--filtered", action="store_true", help="Only for the isolated filtered.py diagnostic executable")
+    variant.add_argument("--area", action="store_true", help="Adaptive lattice with 168 mixed area and cosine directions")
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=args.reuse)
-    summary = {route: compare(args.game.resolve(), out, route, args.reuse, args.adaptive, args.filtered)
+    summary = {route: compare(args.game.resolve(), out, route, args.reuse, args.adaptive, args.filtered, args.area)
                for route in ("idle", "tour")}
     (out / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")

@@ -13,6 +13,7 @@ def main():
     parser.add_argument("mode", choices=["original", "off", "lookup", "live", "indirect", "shared", "shared-indirect", "audit"])
     parser.add_argument("--route", choices=["tour", "idle", "vault", "lamp"], default="tour")
     parser.add_argument("--receiver", choices=["spatial", "lattice", "adaptive"], default="spatial")
+    parser.add_argument("--sampler", choices=["cosine", "area"], default="cosine")
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
     parser.add_argument("--engine", type=Path, help="Checkout containing src/go.mod")
     parser.add_argument("--project", type=Path)
@@ -20,6 +21,8 @@ def main():
     parser.add_argument("--build-only", action="store_true")
     args = parser.parse_args()
     original = args.mode == "original"
+    if args.sampler == "area" and (original or args.receiver != "adaptive"):
+        parser.error("Area sampling requires the adaptive receiver on a current build")
     checkout = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
     project = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
     game = project / "build/game.exe"
@@ -31,7 +34,8 @@ def main():
                         HERE / "android/archive.go", project, *tags], cwd=checkout / "src", check=True)
     if not args.build_only:
         env = dict(os.environ, AFTERLIGHT_MODE=args.mode, AFTERLIGHT_ROUTE=args.route,
-                   AFTERLIGHT_RECEIVER=args.receiver, AFTERLIGHT_SUBDIVISIONS=args.subdivisions)
+                   AFTERLIGHT_RECEIVER=args.receiver, AFTERLIGHT_SUBDIVISIONS=args.subdivisions,
+                   AFTERLIGHT_SAMPLER=args.sampler)
         subprocess.run([game], cwd=project, env=env, check=True)
 
 

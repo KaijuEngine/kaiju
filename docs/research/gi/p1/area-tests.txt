@@ -1,0 +1,60 @@
+=== RUN   TestAreaMarginals
+--- PASS: TestAreaMarginals (0.23s)
+=== RUN   TestAreaTilted
+    area_test.go:66: h=0.4 actual=0.085820645 integral=0.08567653912935896
+    area_test.go:66: h=1.3 actual=0.025739962 integral=0.02577429189805336
+--- PASS: TestAreaTilted (0.01s)
+=== RUN   TestAreaLimits
+--- PASS: TestAreaLimits (0.00s)
+=== RUN   TestAreaFiniteDonor
+=== RUN   TestAreaFiniteDonor/n4
+=== RUN   TestAreaFiniteDonor/n4/open
+    independent_test.go:165: site (-0.25,-0.25) got 0.021498, 0.009554, 0.017915 reference [0.021412868148050972 0.009516830288022655 0.017844056790042476] worst RGB error 0.3953%
+    independent_test.go:165: site (0.25,-0.25) got 0.027688, 0.012306, 0.023073 reference [0.027543858563590443 0.012241714917151307 0.0229532154696587] worst RGB error 0.5216%
+    independent_test.go:165: site (0,0.5) got 0.021587, 0.009594, 0.017989 reference [0.021617079927198295 0.009607591078754798 0.018014233272665246] worst RGB error 0.1374%
+=== RUN   TestAreaFiniteDonor/n4/sampled_donor
+    independent_test.go:165: site (-0.25,-0.25) got 0.021498, 0.009554, 0.013084 reference [0.021412868148050972 0.009516830288022655 0.013017576675844963] worst RGB error 0.5081%
+    independent_test.go:165: site (0.25,-0.25) got 0.027688, 0.012306, 0.019322 reference [0.027543858563590443 0.012241714917151307 0.019210018537199454] worst RGB error 0.5838%
+    independent_test.go:165: site (0,0.5) got 0.021587, 0.009594, 0.014080 reference [0.021617079927198295 0.009607591078754798 0.014100000199444988] worst RGB error 0.1431%
+=== RUN   TestAreaFiniteDonor/n4/half_screen
+    independent_test.go:165: site (-0.25,-0.25) got 0.012825, 0.005700, 0.010687 reference [0.012704264659581844 0.005646339848703042 0.010586887216318204] worst RGB error 0.9468%
+    independent_test.go:165: site (0.25,-0.25) got 0.025245, 0.011220, 0.021038 reference [0.025127979018966337 0.01116799067509615 0.02093998251580528] worst RGB error 0.4665%
+    independent_test.go:165: site (0,0.5) got 0.016896, 0.007509, 0.014080 reference [0.016920000239333984 0.00752000010637066 0.014100000199444988] worst RGB error 0.1432%
+=== RUN   TestAreaFiniteDonor/n4/lamp_shadow
+    independent_test.go:165: site (-0.25,-0.25) got 0.009159, 0.004071, 0.007633 reference [0.009156719398569272 0.004069653066030788 0.007630599498807728] worst RGB error 0.0303%
+    independent_test.go:165: site (0.25,-0.25) got 0.015094, 0.006709, 0.012579 reference [0.015070864824473186 0.006698162144210305 0.012559054020394322] worst RGB error 0.1549%
+    independent_test.go:165: site (0,0.5) got 0.010392, 0.004618, 0.008660 reference [0.010399738576648797 0.004622106034066132 0.008666448813873998] worst RGB error 0.0781%
+=== RUN   TestAreaFiniteDonor/n4/sealed
+=== RUN   TestAreaFiniteDonor/n6
+=== RUN   TestAreaFiniteDonor/n6/open
+    independent_test.go:165: site (-0.3333333333333333,0) got 0.020589, 0.009150, 0.017157 reference [0.02054241931781563 0.009129964141251392 0.01711868276484636] worst RGB error 0.2243%
+    independent_test.go:165: site (0.3333333333333333,0) got 0.028678, 0.012746, 0.023898 reference [0.028595375067515742 0.012709055585562552 0.023829479222929786] worst RGB error 0.2877%
+    independent_test.go:165: site (0.16666666666666666,0.5) got 0.023109, 0.010271, 0.019258 reference [0.02314828541161296 0.01028812684960576 0.019290237843010802] worst RGB error 0.1676%
+=== RUN   TestAreaFiniteDonor/n6/sampled_donor
+    independent_test.go:165: site (-0.3333333333333333,0) got 0.020589, 0.009150, 0.012151 reference [0.02054241931781563 0.009129964141251392 0.012115021372924776] worst RGB error 0.2990%
+    independent_test.go:165: site (0.3333333333333333,0) got 0.028678, 0.012746, 0.020326 reference [0.028595375067515742 0.012709055585562552 0.020260463549593218] worst RGB error 0.3252%
+    independent_test.go:165: site (0.16666666666666666,0.5) got 0.023109, 0.010271, 0.015718 reference [0.02314828541161296 0.01028812684960576 0.015744990467099713] worst RGB error 0.1702%
+=== RUN   TestAreaFiniteDonor/n6/half_screen
+    independent_test.go:165: site (-0.3333333333333333,0) got 0.010682, 0.004748, 0.008902 reference [0.010661084279496996 0.0047382596797764425 0.00888423689958083] worst RGB error 0.1999%
+    independent_test.go:165: site (0.3333333333333333,0) got 0.026879, 0.011946, 0.022399 reference [0.026799482440315704 0.011910881084584757 0.02233290203359642] worst RGB error 0.2949%
+    independent_test.go:165: site (0.16666666666666666,0.5) got 0.020215, 0.008984, 0.016845 reference [0.020254258307083356 0.009001892580925937 0.016878548589236132] worst RGB error 0.1959%
+=== RUN   TestAreaFiniteDonor/n6/lamp_shadow
+    independent_test.go:165: site (-0.3333333333333333,0) got 0.008377, 0.003723, 0.006981 reference [0.008378700475157767 0.0037238668778478965 0.006982250395964806] worst RGB error 0.0148%
+    independent_test.go:165: site (0.3333333333333333,0) got 0.016195, 0.007198, 0.013496 reference [0.016183135817303494 0.007192504807690441 0.013485946514419577] worst RGB error 0.0742%
+    independent_test.go:165: site (0.16666666666666666,0.5) got 0.012038, 0.005350, 0.010032 reference [0.012049992063312786 0.005355552028139016 0.010041660052760654] worst RGB error 0.0980%
+=== RUN   TestAreaFiniteDonor/n6/sealed
+--- PASS: TestAreaFiniteDonor (0.07s)
+    --- PASS: TestAreaFiniteDonor/n4 (0.03s)
+        --- PASS: TestAreaFiniteDonor/n4/open (0.01s)
+        --- PASS: TestAreaFiniteDonor/n4/sampled_donor (0.01s)
+        --- PASS: TestAreaFiniteDonor/n4/half_screen (0.01s)
+        --- PASS: TestAreaFiniteDonor/n4/lamp_shadow (0.01s)
+        --- PASS: TestAreaFiniteDonor/n4/sealed (0.00s)
+    --- PASS: TestAreaFiniteDonor/n6 (0.04s)
+        --- PASS: TestAreaFiniteDonor/n6/open (0.01s)
+        --- PASS: TestAreaFiniteDonor/n6/sampled_donor (0.01s)
+        --- PASS: TestAreaFiniteDonor/n6/half_screen (0.01s)
+        --- PASS: TestAreaFiniteDonor/n6/lamp_shadow (0.01s)
+        --- PASS: TestAreaFiniteDonor/n6/sealed (0.00s)
+PASS
+ok  	kaijuengine.com/rendering/gi/incident	1.971s

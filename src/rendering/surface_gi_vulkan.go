@@ -60,9 +60,12 @@ func (s *surfaceGPU) build() error {
 	}
 	s.stats.Faces = len(faces)
 	n := s.settings.Subdivisions
+	if s.settings.AreaSampling && !s.settings.Adaptive {
+		return errors.New("surface GI area sampling requires adaptive levels")
+	}
 	if s.settings.Adaptive {
-		if !s.settings.VertexLattice || s.settings.Directions != 32 {
-			return errors.New("adaptive surface GI requires the vertex lattice and 32 directions")
+		if !s.settings.VertexLattice || (!s.settings.AreaSampling && s.settings.Directions != 32) {
+			return errors.New("adaptive surface GI requires the vertex lattice and 32 directions for cosine sampling")
 		}
 		s.lattice.levels, err = incident.AdaptiveLevels(faces)
 		if err != nil {
@@ -86,7 +89,9 @@ func (s *surfaceGPU) build() error {
 		return donors[face].reflectance(u, v)
 	}
 	var field *incident.Field
-	if s.settings.Adaptive {
+	if s.settings.AreaSampling {
+		field, err = incident.NewAreaLevels(faces, s.lattice.levels, s.settings.Directions, sample)
+	} else if s.settings.Adaptive {
 		field, err = incident.NewSampledLevels(faces, s.lattice.levels, s.settings.Directions, sample)
 	} else {
 		field, err = incident.NewSampled(faces, n, s.settings.Directions, sample)

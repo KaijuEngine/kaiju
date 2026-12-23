@@ -109,6 +109,10 @@ func sceneCenter(faces []Triangle) (matrix.Vec3, error) {
 // face. Pack gi.Stride(levels[i]) sites per face without padding. Connected
 // coplanar faces must have matching levels, as returned by AdaptiveLevels.
 func NewSampledLevels(faces []Triangle, levels []uint8, directions int, sample func(face int, u, v matrix.Float) matrix.Vec3) (*Field, error) {
+	return newField(faces, levels, directions, sample, false)
+}
+
+func newField(faces []Triangle, levels []uint8, directions int, sample func(face int, u, v matrix.Float) matrix.Vec3, area bool) (*Field, error) {
 	if len(faces) == 0 || len(faces) != len(levels) || len(faces) > (1<<16)/3 || directions < 1 || directions > 4096 {
 		return nil, errors.New("incident: invalid geometry or sampling settings")
 	}
@@ -156,14 +160,19 @@ func NewSampledLevels(faces []Triangle, levels []uint8, directions int, sample f
 		hits: make([]hit, size*directions), counts: make([]uint16, size),
 		values: make([]matrix.Vec3, size),
 	}
-	if sample != nil {
+	if sample != nil || area {
 		f.sampled = make([]matrix.Vec3, len(f.hits))
+	}
+	var patches []areaPatch
+	if area {
+		patches = donorPatches(verts, edges)
 	}
 	origins := make([]matrix.Vec3, size)
 	var invalid atomic.Bool
 	parallel(len(faces), func(first, end int) {
+		proposals := make([]areaProposal, len(patches))
 		for face := first; face < end; face++ {
-			if !f.build(verts, origins, face, int(levels[face]), offsets[face], sample) {
+			if !f.build(verts, origins, face, int(levels[face]), offsets[face], sample, patches, proposals) {
 				invalid.Store(true)
 				return
 			}
@@ -186,7 +195,7 @@ func parallel(size int, run func(int, int)) {
 	group.Wait()
 }
 
-func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3) bool {
+func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3, patches []areaPatch, proposals []areaProposal) bool {
 	p := verts[face*3:]
 	a := p[0]
 	u, v := p[1].Subtract(a), p[2].Subtract(a)
@@ -212,32 +221,64 @@ func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample 
 			// face uses a different number of sites before this one.
 			seed := face*gi.Stride(n) + local
 			phase := matrix.Float((uint32(seed)*0x9e3779b9)>>8) * (2 * math.Pi / (1 << 24))
-			for ray := range f.directions {
-				r2 := (matrix.Float(ray) + .5) / matrix.Float(f.directions)
+			cosine := f.directions
+			if patches != nil {
+				cosine = f.allocateArea(origin, face, patches, proposals)
+				for k, prop := range proposals {
+					if prop.count == 0 || patches[k].other < k {
+						continue
+					}
+					for i := range prop.count {
+						d := patches[k].point(i, prop.count).Subtract(origin)
+						if s.normal.Dot(d) > 0 && !f.link(verts, site, origin, d, s.normal, sample, patches, proposals, cosine, k) {
+							return false
+						}
+					}
+				}
+			}
+			for ray := range cosine {
+				r2 := (matrix.Float(ray) + .5) / matrix.Float(cosine)
 				radius := matrix.Sqrt(r2)
 				d := tangent.Scale(radius * matrix.Cos(phase)).Add(bitangent.Scale(radius * matrix.Sin(phase))).Add(s.normal.Scale(matrix.Sqrt(1 - r2)))
 				phase += 2.39996322973
-				h, ok := f.tree.Intersect(tinybvh.Ray{Origin: origin, Direction: d, Limit: matrix.FloatMax})
-				if !ok || f.surfaces[h.Prim].normal.Dot(d) >= 0 {
-					continue
+				if !f.link(verts, site, origin, d, s.normal, sample, patches, proposals, cosine, -1) {
+					return false
 				}
-				// Reconstruct on the actual donor plane, independent of the
-				// receiving lattice. The light ray will start just above it.
-				q := verts[h.Prim*3:]
-				point := q[0].Add(q[1].Subtract(q[0]).Scale(h.U)).Add(q[2].Subtract(q[0]).Scale(h.V))
-				index := site*f.directions + int(f.counts[site])
-				f.hits[index] = hit{point, h.Prim}
-				if sample != nil {
-					albedo := sample(int(h.Prim), h.U, h.V)
-					if !within(albedo, 0, 1) {
-						return false
-					}
-					f.sampled[index] = albedo
-				}
-				f.counts[site]++
 			}
 		}
 	}
+	return true
+}
+
+func (f *Field) link(verts []matrix.Vec3, site int, origin, d, normal matrix.Vec3, sample func(int, matrix.Float, matrix.Float) matrix.Vec3, patches []areaPatch, proposals []areaProposal, cosine, target int) bool {
+	h, ok := f.tree.Intersect(tinybvh.Ray{Origin: origin, Direction: d, Limit: matrix.FloatMax})
+	if !ok || f.surfaces[h.Prim].normal.Dot(d) >= 0 {
+		return true
+	}
+	if target >= 0 && int(h.Prim) != target && int(h.Prim) != patches[target].other {
+		return true // Blocked. Never credit an intervening surface with a different proposal's weight.
+	}
+	// Reconstruct on the actual donor plane, independent of the
+	// receiving lattice. The light ray will start just above it.
+	q := verts[h.Prim*3:]
+	point := q[0].Add(q[1].Subtract(q[0]).Scale(h.U)).Add(q[2].Subtract(q[0]).Scale(h.V))
+	index := site*f.directions + int(f.counts[site])
+	f.hits[index] = hit{point, h.Prim}
+	if f.sampled != nil {
+		albedo := f.surfaces[h.Prim].reflectance
+		if sample != nil {
+			albedo = sample(int(h.Prim), h.U, h.V)
+			if !within(albedo, 0, 1) {
+				return false
+			}
+		}
+		if patches != nil {
+			weight := areaWeight(point.Subtract(origin), normal, f.surfaces[h.Prim].normal, patches[h.Prim].area, proposals[h.Prim].count, cosine)
+			albedo.ScaleAssign(weight * matrix.Float(f.directions))
+		}
+		f.sampled[index] = albedo
+	}
+	f.counts[site]++
 	return true
 }
 

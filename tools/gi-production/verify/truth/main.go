@@ -17,16 +17,16 @@ import (
 
 const batches = 8
 
-var labels = [...]string{"6/live", "6/shared", "13/live", "13/shared", "adaptive/live", "adaptive/shared"}
+var labels = [...]string{"6/live", "6/shared", "13/live", "13/shared", "adaptive/live", "adaptive/shared", "area168/live", "area168/shared"}
 
 type probe struct {
 	name, object    string
 	frame, face, id int
 	point           vec
 	vault, sealed   bool
-	candidate       [6]vec
-	filtered        [6]vec
-	mismatch        [6]int
+	candidate       [len(labels)]vec
+	filtered        [len(labels)]vec
+	mismatch        [len(labels)]int
 }
 
 func (p probe) lamp() lamp {
@@ -104,12 +104,16 @@ func (s *scene) reference(p probe, n int) samples {
 
 func rgb(v vec) string { return fmt.Sprintf("%.7f %.7f %.7f", v[0], v[1], v[2]) }
 
-func (s *scene) report(probes []probe, authored bool) {
+func (s *scene) report(probes []probe, authored, area bool) {
 	for i := range probes {
 		s.validate(&probes[i])
 	}
-	if err := s.compare(probes, authored); err != nil {
+	if err := s.compare(probes, authored, area); err != nil {
 		log.Fatal(err)
+	}
+	arms := len(labels)
+	if !area {
+		arms -= 2
 	}
 	var prev samples
 	var before probe
@@ -133,7 +137,7 @@ func (s *scene) report(probes []probe, authored bool) {
 		fmt.Printf("\n%s frame=%d XYZ=(%s) lampZ=%.7f %s\n", p.name, p.frame, rgb(p.point), p.lamp().p[2], status)
 		fmt.Printf("  coarse          %s  Y=%.8f SE=%.3g\n", rgb(a.rgb), Y(a.rgb), ase)
 		fmt.Printf("  fine            %s  Y=%.8f SE=%.3g drift=%+.3g panelY=%.8f\n", rgb(b.rgb), y, se, y-Y(a.rgb), b.panel)
-		for j, c := range p.candidate {
+		for j, c := range p.candidate[:arms] {
 			fmt.Printf("  %-15s %s  Y=%.8f", labels[j], rgb(c), Y(c))
 			if y > 0 {
 				fmt.Printf(" bias=%+.2f%%", 100*(Y(c)/y-1))
@@ -165,7 +169,7 @@ func (s *scene) report(probes []probe, authored bool) {
 			}
 			change, uncertainty := delta.stats()
 			fmt.Printf("  101->102 paired deltaY=%+.8f SE=%.3g\n", Y(change.rgb), uncertainty)
-			for j, c := range p.candidate {
+			for j, c := range p.candidate[:arms] {
 				fmt.Printf("  %-15s deltaY=%+.8f", labels[j], Y(c.Subtract(before.candidate[j])))
 				if p.mismatch[j] == 0 && before.mismatch[j] == 0 {
 					fmt.Printf(" bilinear deltaY=%+.8f", Y(p.filtered[j].Subtract(before.filtered[j])))
@@ -180,6 +184,7 @@ func (s *scene) report(probes []probe, authored bool) {
 func main() {
 	log.SetFlags(0)
 	atlas := flag.String("atlas", "", "export idle RGBA8 diagnostic atlas")
+	area := flag.Bool("area", false, "include adaptive 168-ray area sampling")
 	flag.Parse()
 	var s scene
 	if err := json.NewDecoder(os.Stdin).Decode(&s); err != nil {
@@ -218,8 +223,8 @@ func main() {
 		{name: "Partition-room", object: "Partition", frame: 1, face: -1, point: vec{4, 1.5, -1.85}},
 		{name: "Partition-vault", object: "Partition", frame: 1, face: 1, point: vec{4.2, 1.5, .1}, vault: true, sealed: true},
 		{name: "Control-sealed", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true, sealed: true},
-	}, true)
+	}, true, *area)
 	fmt.Println("\nOpened partition (+10 m Y)")
 	s.prepare(true)
-	s.report([]probe{{name: "Control-open", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true}}, false)
+	s.report([]probe{{name: "Control-open", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true}}, false, *area)
 }

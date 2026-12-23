@@ -1,0 +1,35 @@
+{'off': 'normal', 'live': 'remapped geometry without lighting', 'lookup': 'texture read', 'shared': 'zero texture blackout on frame 1'}
+idle paired ms, forward and reverse halves in chronological order
+opaque/combine off    0.94881 0.94805 0.95052 0.95443 0.95490 0.94929
+opaque/combine live   0.94724 0.95451 0.95231 0.94952 0.95292 0.95045
+opaque/combine lookup 0.94793 0.95014 0.95414 0.95208 0.95522 0.95442
+opaque/combine shared 0.94884 0.94945 0.95296 0.95231 0.95071 0.95138
+host    live   - off  mean +0.03399 +0.07214 -0.04937 +0.02505 +0.09694 +0.03384 +0.02536
+host    lookup - off  mean +0.05861 +0.06076 +0.09524 +0.02671 +0.06732 +0.06870 +0.03291
+host    lookup - live mean +0.02461 -0.01138 +0.14461 +0.00165 -0.02962 +0.03486 +0.00756
+host    shared - live mean -0.02597 -0.07328 +0.03515 -0.07093 -0.05568 -0.03355 +0.04247
+opaque  live   - off  mean +0.01816 +0.02545 +0.02244 +0.02351 +0.01137 +0.00421 +0.02200
+opaque  lookup - off  mean +0.03901 +0.02707 +0.05566 +0.04202 +0.01710 +0.03623 +0.05599
+opaque  lookup - live mean +0.02085 +0.00162 +0.03322 +0.01852 +0.00573 +0.03202 +0.03399
+opaque  shared - live mean -0.01497 -0.02348 -0.02092 -0.03172 -0.00801 -0.03486 +0.02915
+combine live   - off  mean +0.01679 +0.05016 -0.07217 -0.00166 +0.08471 +0.03364 +0.00608
+combine lookup - off  mean +0.02143 +0.04156 +0.02752 -0.00932 +0.05278 +0.03313 -0.01707
+combine lookup - live mean +0.00464 -0.00860 +0.09969 -0.00766 -0.03194 -0.00051 -0.02315
+combine shared - live mean -0.01262 -0.04865 +0.05304 -0.04293 -0.04990 -0.00402 +0.01673
+tour paired ms, forward and reverse halves in chronological order
+opaque/combine off    1.04668 1.05074 1.04486 1.04834 1.04766 1.04799
+opaque/combine live   1.04873 1.04329 1.04846 1.04627 1.04606 1.05282
+opaque/combine lookup 1.05707 1.05415 1.04774 1.05527 1.05166 1.05231
+opaque/combine shared 1.04354 1.04715 1.03930 1.05093 1.05073 1.04721
+host    live   - off  mean +0.04556 +0.05551 +0.07916 +0.03862 +0.05288 +0.06827 -0.02105
+host    lookup - off  mean +0.12178 +0.08801 +0.10207 +0.24200 +0.12953 +0.12177 +0.04729
+host    lookup - live mean +0.07622 +0.03250 +0.02291 +0.20339 +0.07665 +0.05350 +0.06834
+host    shared - live mean +0.02300 +0.01022 -0.01973 +0.13094 +0.01154 -0.02339 +0.02844
+opaque  live   - off  mean +0.01981 +0.03863 -0.01134 +0.04548 +0.01045 +0.01898 +0.01664
+opaque  lookup - off  mean +0.09572 +0.11442 +0.07646 +0.14618 +0.10877 +0.07937 +0.04912
+opaque  lookup - live mean +0.07591 +0.07579 +0.08780 +0.10070 +0.09832 +0.06039 +0.03247
+opaque  shared - live mean +0.00571 -0.02850 +0.02057 +0.00435 +0.03706 +0.02249 -0.02168
+combine live   - off  mean +0.02038 +0.00934 +0.08944 -0.00500 +0.03783 +0.03959 -0.04891
+combine lookup - off  mean +0.01985 -0.03032 +0.02715 +0.10087 +0.01075 +0.02186 -0.01119
+combine lookup - live mean -0.00053 -0.03967 -0.06229 +0.10587 -0.02707 -0.01773 +0.03772
+combine shared - live mean +0.02081 +0.04288 -0.03241 +0.12843 -0.02723 -0.04131 +0.05452

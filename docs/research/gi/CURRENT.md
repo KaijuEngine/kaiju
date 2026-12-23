@@ -2,6 +2,14 @@
 
 **Owner authorization.** Brent approved the complete [P1–P6 roadmap](ROADMAP.md) with automatic continuation between independently verified, runnable outcomes. Work through them in order. Keep the [architecture](ARCHITECTURE.md), [budget](BUDGET.md), [acceptance contract](ACCEPTANCE.md) and [protocol](RESEARCH_PROTOCOL.md). Preserve mandatory stops for failed dependencies, changes to scope or targets, glossy target review and authoring exceptions. Experiment 32 remains superseded.
 
+## P1 continuation from fadc0d798
+
+Brent reconfirmed execution through P6. Codex owns P1 recovery on the RTX 4070 and authorized Surface Duo 2. Keep Afterlight and the earlier APK as controls. Before changing the solver, retest the independent donor with area sampling of facing surfaces under the existing ray cap. Test an original-triangle receiver that moves mode and address decisions out of fragment shading and shares material evaluation. Reject a quality ceiling failure or a display lower bound without headroom. Each comparison gets at most two matched rounds or one engineering day, whichever comes first. Preserve the 5% donor limit, sealed and reopened controls, idle and motion targets, coverage, peak memory and authoring requirements. See [recovery trial](p1/recovery.md) for commands and evidence.
+
+Both area comparisons are closed. The [final result](p1/recovery.md) passes the finite donor but misses two floor poses, memory and desktop moving P95 with sharing. The live [motion replay](p1/area-motion.mp4) pairs off on the left with area sharing on the right. It uses the prior adaptive mesh for diagnosis only.
+
+The local `.cache/Afterlight-Area-Windows.zip` contains the measured binary and archive. Extract and run `shared.cmd` or `off.cmd`. The [separate shader test](p1/recovery.md#surface-duo-2) averaged 27.643 ms idle versus 27.585 ms with the new shader disabled and 25.830 ms with the ordinary session disabled. The last comparison spans APKs. A repeated off image differed by 160 pixels on Android. Keep both new paths diagnostic. The [review](p1/recovery.md#review) explains what evidence would reopen the design.
+
 ## P1 verdict
 
 **P1 remains open.** [Afterlight](../../../tools/gi-production/PLAY.md) demonstrates runtime first-bounce lighting through the ordinary renderer on desktop and Android. The [P1 report](p1/README.md) records two blockers for P2. Displaying the light exceeds the mobile idle allowance, and the sampled field misses important lighting paths. Keep GI disabled by default. All comparisons below are closed.

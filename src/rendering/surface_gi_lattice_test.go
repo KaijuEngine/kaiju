@@ -76,6 +76,25 @@ func TestSurfaceGIAdaptiveLattice(t *testing.T) {
 	}
 }
 
+func TestSurfaceGIAreaSampling(t *testing.T) {
+	s := latticeFixture(6)
+	s.settings.AreaSampling = true
+	s.settings.Directions = 168
+	if err := s.build(); err == nil {
+		t.Fatal("accepted area sampling without adaptive levels")
+	}
+	s.settings.Adaptive = true
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.update(LightsForRender{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.stats.Sites != 4*gi.Stride(4) || s.stats.Updates != 1 {
+		t.Fatalf("unexpected publication: %+v", s.stats)
+	}
+}
+
 func TestSurfaceGIAdaptiveFallback(t *testing.T) {
 	for _, vertex := range []bool{false, true} {
 		s := latticeFixture(6)

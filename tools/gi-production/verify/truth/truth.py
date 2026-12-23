@@ -39,6 +39,7 @@ def main():
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Run the analytic tests only")
     mode.add_argument("--atlas", type=Path, help="Export the fixed idle lower-bound atlas")
+    mode.add_argument("--area", action="store_true", help="Include the adaptive 168-ray area estimator")
     args = ap.parse_args()
     files = [HERE / n for n in ("main.go", "reference.go", "candidate.go", "floor.go", "atlas.go")]
     tests = subprocess.run(["go", "test", "-count=1", *files, HERE / "truth_test.go"], cwd=SRC,
@@ -59,6 +60,8 @@ def main():
         print(name, digest.hexdigest())
     print("analytic checks passed", flush=True)
     options = ["-atlas", str(args.atlas.resolve())] if args.atlas else []
+    if args.area:
+        options.append("-area")
     subprocess.run(["go", "run", *files, *options], input=scene(), text=True, cwd=SRC, check=True)
 
 

@@ -106,6 +106,15 @@ default subdivision selector with one interval and uses 32 directions.
 Each active arm must report 276 faces, 828 sites and one update. This is
 a receiver cost diagnostic. Exclude it from GI quality and sustained claims.
 
+For a separate display check on the authorized Duo 2, run
+`python -B tools/gi-production/android/receiver_pixels.py --serial $serial --apk $apk`
+after short trials with the filtered session APK still installed. The script
+launches each idle control and checks the foreground app before and after
+capture. It compares the centered 1280 × 720 region with FFmpeg and retains
+only hashes and aggregate differences. Remapping and the black atlas should
+match off. The filled texture should change the displayed image. This check
+leaves the final test running. Stop Afterlight after capture.
+
 ## Separate builds and original control
 
 ```powershell

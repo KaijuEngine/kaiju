@@ -8,6 +8,7 @@ from unittest.mock import Mock
 
 import long
 import passes
+import receiver_pixels
 import session
 
 TOKEN = "a"*16
@@ -24,6 +25,19 @@ LOG = "\n".join([READY, VIEW, STATE, HEADER, COLUMNS,
 
 
 class Tests(unittest.TestCase):
+    def test_receiver_bounds(self):
+        device = Mock()
+        focus = f"  Window #22 Window{{abc u0 {session.PACKAGE}/{session.PACKAGE}.MainActivity}}:\n"
+        frame = "    mFrame=[306,312][1586,1032] last=[0,0][0,0]\n"
+        other = "  Window #23 Window{abc u0 other}:\n    mFrame=[0,0][1892,2754]\n"
+        device.call.return_value = other + focus + frame + other
+        self.assertEqual(receiver_pixels.window(device), (306, 312))
+        for invalid in (other, focus + other, (focus + frame)*2,
+                        focus + frame.replace("1586", "1585")):
+            device.call.return_value = invalid
+            with self.assertRaises(ValueError):
+                receiver_pixels.window(device)
+
     def test_fields(self):
         for position, invalid in enumerate(("shell", "original", "random", "../spatial", "13", "z"*16)):
             parts = SPEC.split(":")

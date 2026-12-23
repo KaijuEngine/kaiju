@@ -33,6 +33,15 @@ The two independent estimates use eight PCG streams per count. Each stream jitte
 
 Each uniform or adaptive field uses 32 cosine directions. The live arm traces exact lamp segments from those hits. The shared arm applies the 35 cm donor cache to the same field. Bilinear uses four unchanged taps from the square chart. Any unequal diagonal RGB tap rejects that chart at that pose. The reported mismatched count is the union over the inspected poses. Equality alone cannot prove a seam physically valid under all future lighting.
 
+To compare area sampling against the same reference and all six controls, run
+
+```powershell
+python -B tools/gi-production/verify/truth/truth.py --area > .cache/gi-area-truth.txt
+if ($LASTEXITCODE) { throw 'Area comparison failed to complete' }
+```
+
+The two added arms use the adaptive chart with 168 directions at each of 6,228 sites, or 1,046,304 possible rays. The exact and shared arms use identical receiver samples. Each reports the retained CPU field size after the last probe. Builder scratch, GPU storage and the rest of the game require separate measurements. Interpret the reported biases as errors at selected points. They cannot establish whole-image brightness or a timing verdict.
+
 [floor.go](floor.go) independently integrates the four surrounding chart taps in world space and compares their triangular and bilinear combinations to direct integration at the probe. All four sit strictly inside the same triangle, so neither a boundary inset nor a seam average is needed. The code rejects a moved cell outside that domain or a buried tap.
 
 [Tests](truth_test.go) cover the analytic infinite-plane limit 2/(3+k) for attenuation d⁻ᵏ with k = 0, 1 and 2, its half-plane counterpart, a blocker visible only on the lamp segment, signed face normals, finite segment endpoints, chart coordinates, mismatched diagonal rejection and floor weights. Exit success indicates a complete diagnostic. Inspect individual biases, leakage and uncertainty separately.

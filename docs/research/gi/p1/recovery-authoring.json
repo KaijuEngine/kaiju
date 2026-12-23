@@ -1,0 +1,130 @@
+[
+  {
+    "play": {
+      "Track lamp": {
+        "active": true,
+        "position": [
+          -3,
+          2.35,
+          2.4497867
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "Visitor": {
+        "active": true,
+        "position": [
+          0.5754719,
+          1.55,
+          3.2557266
+        ],
+        "rotation": [
+          -8,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "check": {
+      "filter": "Nearest",
+      "key": "M",
+      "offset": -1.3,
+      "roughness": 0.38,
+      "stroke": 0.35,
+      "validation": {
+        "animations": 0,
+        "components": 4,
+        "editableMaterials": 5,
+        "entities": 25,
+        "issues": [],
+        "materials": 5,
+        "sourceRoundTrips": [
+          "Content/Finishes/Gunmetal.material",
+          "Content/Gallery.stage"
+        ],
+        "stages": 1,
+        "templates": 0,
+        "valid": true
+      }
+    },
+    "steps": 45,
+    "changed": true
+  },
+  {
+    "play": {
+      "Track lamp": {
+        "active": true,
+        "position": [
+          -3,
+          2.35,
+          3.3492384
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "Visitor": {
+        "active": true,
+        "position": [
+          0.5754719,
+          1.55,
+          3.2557266
+        ],
+        "rotation": [
+          -8,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    "check": {
+      "filter": "Inherit",
+      "key": "Space",
+      "offset": -0.95,
+      "roughness": 0.86,
+      "stroke": 1.25,
+      "validation": {
+        "animations": 0,
+        "components": 4,
+        "editableMaterials": 5,
+        "entities": 25,
+        "issues": [],
+        "materials": 5,
+        "sourceRoundTrips": [
+          "Content/Finishes/Gunmetal.material",
+          "Content/Gallery.stage"
+        ],
+        "stages": 1,
+        "templates": 0,
+        "valid": true
+      }
+    },
+    "steps": 45,
+    "changed": false
+  }
+]

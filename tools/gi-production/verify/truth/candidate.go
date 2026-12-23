@@ -189,18 +189,24 @@ func (s *scene) inputs(authored bool) ([]incident.Triangle, func(int, matrix.Flo
 	return faces, sample, nil
 }
 
-func (s *scene) compare(probes []probe, authored bool) error {
+func (s *scene) compare(probes []probe, authored, area bool) error {
 	faces, sample, err := s.inputs(authored)
 	if err != nil {
 		return err
 	}
-	for layout, n := range []uint8{6, 13, 0} {
+	for layout, n := range []uint8{6, 13, 0, 0} {
+		areaArm := layout == 3
+		if areaArm && !area {
+			break
+		}
 		levels := make([]uint8, len(faces))
 		var field *incident.Field
 		var err error
 		if n == 0 {
 			levels, err = incident.AdaptiveLevels(faces)
-			if err == nil {
+			if err == nil && areaArm {
+				field, err = incident.NewAreaLevels(faces, levels, 168, sample)
+			} else if err == nil {
 				field, err = incident.NewSampledLevels(faces, levels, 32, sample)
 			}
 		} else {
@@ -252,9 +258,12 @@ func (s *scene) compare(probes []probe, authored bool) error {
 					fmt.Printf(" %s/%s", s.Parts[q/6].Name, [6]string{"-X", "+X", "-Y", "+Y", "-Z", "+Z"}[q%6])
 				}
 			}
+			if areaArm {
+				fmt.Printf(" retainedBytes=%d", field.Bytes())
+			}
 			fmt.Println()
 		}
-		if authored && field.Donors() != [3]int{8522, 13705, 7512}[layout] {
+		if authored && !areaArm && field.Donors() != [3]int{8522, 13705, 7512}[layout] {
 			return fmt.Errorf("donor count mismatch for %s", labels[2*layout+1])
 		}
 	}

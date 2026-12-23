@@ -2,6 +2,10 @@
 
 ## Production generation
 
+- **A varying enable flag as a cheap disabled path.** The [fused probe](p1/recovery.md) kept the lookup and off timings close but raised the absolute opaque cost compared with the ordinary session. Keep the compiled disabled material separate in any successor. Require a stable off image on Android before claiming coverage parity.
+
+- **Dense 168-ray area rows as the production transport.** The [two comparisons](p1/recovery.md) recovered the small finite donor. Two floor poses still missed the brightness screen, direct shading was expensive, and retaining hits plus sharing exceeded the memory target before scratch. Keep the integrated area game as a control. A future mechanism must account for the memory required to refresh those paths.
+
 - **Tessellation for the visible receiver.** The [selective layout](p1/adaptive.md) shifts edge coverage and its stationary mobile price exceeds the entire allowance. Original triangle coverage survives a [frozen texture test](p1/filtered.md). Reconsider only with equivalent coverage, a verified stationary budget and active update costs.
 - **Promoting the static filtered probe to production.** Its idle increment missed on the Duo 2 with no dynamic updates. Phone timings varied significantly. Require a different mechanism that demonstrates room for the material cost and publication while preserving existing shadow resources.
 - **Increasing all direction counts within the ray cap.** The measured adaptive site count allows 168 directions. The [independent diagnostic](p1/directions-168.txt) still misses 5% at that count. Test coverage of high-impact paths and source visibility separately from [ideal chart reconstruction](p1/truth.md).

@@ -3,6 +3,8 @@ from pathlib import Path
 import argparse
 import shutil
 import subprocess
+import tarfile
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / ".cache"
@@ -17,8 +19,18 @@ def change(file, old, new):
     file.write_text(text.replace(old, new), encoding="utf8")
 
 
-def engine():
-    shutil.copytree(ROOT / "src", SRC)
+def engine(fused=False):
+    if fused:
+        # Keep the display trial independent of concurrent transport changes.
+        SRC.parent.mkdir()
+        with tempfile.TemporaryFile() as stream:
+            subprocess.run(["git", "archive", "fadc0d798", "src"], cwd=ROOT,
+                           stdout=stream, check=True)
+            stream.seek(0)
+            with tarfile.open(fileobj=stream) as archive:
+                archive.extractall(SRC.parent, filter="data")
+    else:
+        shutil.copytree(ROOT / "src", SRC)
     rendering = SRC / "rendering"
     change(rendering/"surface_gi.go", "Adaptive bool", """Adaptive bool
     ProbeMap *Texture
@@ -81,7 +93,54 @@ def engine():
         if (surfaceGI.words[3] == 2u) {
             incident = textureLod(shadowMap[MAX_LIGHTS-1],giVertexIncident.xy,0.0).rgb;
         }""")
+    if fused:
+        fuse(shade)
     subprocess.run(["go","build","-tags=debug,editor,filedrop,rawsrc","-o","../probe.exe","./"],cwd=SRC,check=True)
+
+
+def fuse(shade):
+    """Fixed lookup probe only. No fragment storage reads or spatial fallback."""
+    change(SRC/"rendering/surface_gi.go", "if !mat.shaderInfo.surfaceGI {", "if !mat.shaderInfo.surfaceGIVertex {")
+    draw = SRC/"rendering/gpu_device_drawing_vulkan.go"
+    change(draw, "sd.surfaceGI && u != nil && u.surface", "sd.surfaceGIVertex && u != nil && u.surface")
+    change(draw, "s.data.surfaceGI && s.data.surfaceGIVertex", "s.data.surfaceGIVertex")
+    vertex = shade.with_name("surface_gi_vertex.glsl")
+    change(vertex, "return uintBitsToFloat(uvec3(surfaceGI.words[a], surfaceGI.words[a+1], surfaceGI.words[a+2]));",
+           """vec2 uv = uintBitsToFloat(uvec2(surfaceGI.words[a],surfaceGI.words[a+1]));
+    return vec3(uv, surfaceGI.words[3] == 2u ? 1.0 : 0.0);""")
+    lighting = shade.with_name("pbr_lighting.glsl")
+    change(lighting, """float metallic, float roughness, float occlusion, float transmission) {
+	if (sceneSky.w <= 0.0) return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;""",
+           """float metallic, float roughness, float occlusion, float transmission, bool enabled, out vec3 response) {
+    response = vec3(0.0);
+    if (sceneSky.w <= 0.0) {
+        if (enabled) {
+            vec3 F = pbrEnvironmentFresnel(mix(vec3(.04), albedo, metallic),
+                clamp(dot(normal, viewDirection), 0.0, 1.0), roughness);
+            response = (1.0 - F) * (1.0 - metallic) * albedo;
+        }
+        return vec3(PBR_DEFAULT_AMBIENT_STRENGTH) * albedo * occlusion;
+    }""")
+    change(lighting, "return (diffuse * irradiance + specular * reflected) * occlusion;",
+           """response = diffuse;
+    return (diffuse * irradiance + specular * reflected) * occlusion;""")
+    change(shade, "vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);",
+           """vec3 response;
+#ifdef KAIJU_SURFACE_LATTICE
+bool enabled = giVertexIncident.z > 0.5;
+#else
+bool enabled = false;
+#endif
+vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission, enabled, response);""")
+    text = shade.read_text(encoding="utf8")
+    start = text.index("if (surfaceGI.words.length()")
+    end = text.index("#endif\nvec3 color", start)
+    change(shade, text[start:end], """#ifdef KAIJU_SURFACE_LATTICE
+if (enabled) {
+    ambient += textureLod(shadowMap[MAX_LIGHTS-1],giVertexIncident.xy,0.0).rgb * response;
+}
+#endif
+""")
 
 
 def gameplay():
@@ -91,6 +150,10 @@ def gameplay():
         raise ValueError("Expected a 256x256 RGBA8 atlas")
     (game/"lookup.rgba").write_bytes(atlas)
     file=game/"surface.go"
+    if SRC.parent.name == "gi-fused-display":
+        # Use the matching settings schema from the same revision as the SDK.
+        file.write_bytes(subprocess.check_output(
+            ["git", "show", "fadc0d798:tools/gi-production/gameplay/surface.go"], cwd=ROOT))
     change(file,'import (','import (\n    _ "embed"\n    "kaijuengine.com/rendering/textures"')
     change(file,'var Receiver = "spatial"', '''//go:embed lookup.rgba
 var samples []byte
@@ -120,8 +183,12 @@ var Receiver = "spatial"''')
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("step",choices=["engine","gameplay"])
+    p.add_argument("--fused",action="store_true",help="Isolate vertex mode selection and shared PBR response")
     args=p.parse_args()
+    if args.fused:
+        SRC = CACHE / "gi-fused-display/src"
+        GAME = CACHE / "gi-fused-game"
     if args.step=="engine":
-        engine()
+        engine(args.fused)
     else:
         gameplay()

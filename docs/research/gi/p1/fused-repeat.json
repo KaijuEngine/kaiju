@@ -1,0 +1,61 @@
+{
+  "apk": "655d46e3a79f5ab71ab9d366fb00f3e7b2cb32997d51e176c64c2c3d68f82b28",
+  "archive": "4c9e038284e2a386a7cd2ee3e66dc02db4acc4d1bafa625b96789e0966dfa453",
+  "modes": {
+    "off": {
+      "sha256": "476681030aa6a1af1e1efa96613ec15aafdee5f559d6f95314a64c1ea6cb14e4",
+      "changed": 0,
+      "above_one": 0,
+      "bounds_above_one": null,
+      "max_delta": 0
+    },
+    "live": {
+      "sha256": "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+      "changed": 170,
+      "above_one": 144,
+      "bounds_above_one": [
+        288,
+        432,
+        351,
+        434
+      ],
+      "max_delta": 168
+    },
+    "shared": {
+      "sha256": "aa93ab41472de6c89ab0b9b2a7ac488eb7a85e49a6d8b88e88368b7e079a8f36",
+      "changed": 250,
+      "above_one": 224,
+      "bounds_above_one": [
+        288,
+        432,
+        1103,
+        441
+      ],
+      "max_delta": 168
+    },
+    "lookup": {
+      "sha256": "127e79fa0e02225c1916b0922c79cbb8f8bad3588fdf86ec4fa49ce281cec353",
+      "changed": 895638,
+      "above_one": 892650,
+      "bounds_above_one": [
+        0,
+        0,
+        1279,
+        719
+      ],
+      "max_delta": 187
+    },
+    "repeat_off": {
+      "sha256": "31374d3062602d9d8bd0427adf5453a754eea70806a02e4fd2614e317d4206af",
+      "changed": 160,
+      "above_one": 160,
+      "bounds_above_one": [
+        1088,
+        432,
+        1103,
+        441
+      ],
+      "max_delta": 107
+    }
+  }
+}

@@ -33,6 +33,8 @@ python -B tools/gi-production/desktop.py original
 
 ## Controls
 
+For the [area sampling trial](../../docs/research/gi/p1/recovery.md), build a current SDK and game. Run `python -B tools/gi-production/desktop.py shared --receiver adaptive --sampler area --reuse` for the 168-direction field. Select `live` for exact lighting at those hits. The default is the original cosine sampler. The area mode is a diagnostic and still uses the adaptive mesh. Time the two paths with `python -B tools/gi-production/receivers.py .cache/gi-live/build/game.exe .cache/area-trial --area` in a fresh directory. Use the same executable and archive for every arm.
+
 The [adaptive comparison](../../docs/research/gi/p1/adaptive.md) uses the same editable Gallery. With a freshly exported project run `python -B tools/gi-production/desktop.py shared --receiver adaptive`. Use `--receiver lattice` and `--subdivisions 6` or `13` for uniform controls. Adaptive chooses the density from world area, with 32 directions per site. The older spatial control remains the script default. For captures set `AFTERLIGHT_CAPTURE` to an empty absolute directory. The tour saves frames 010 through 372. Clear this environment variable before measuring. [Frozen lookup testing](../../docs/research/gi/p1/filtered.md) requires its own disposable build.
 
 The release tour takes 12 seconds. The camera travels inward, turns 155 degrees and returns. The lamp crosses the hidden reflector twice per cycle and switches off for the last tenth. Debug Play, timing and capture advance by one tick per update with 360 ticks per loop. Use `--route idle` for the authored view, `--route lamp` to freeze the camera while the lamp travels or `--route vault` for the sealed receiver.

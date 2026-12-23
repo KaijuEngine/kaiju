@@ -1,0 +1,30 @@
+{
+  "apk": "655d46e3a79f5ab71ab9d366fb00f3e7b2cb32997d51e176c64c2c3d68f82b28",
+  "archive": "4c9e038284e2a386a7cd2ee3e66dc02db4acc4d1bafa625b96789e0966dfa453",
+  "modes": {
+    "off": {
+      "sha256": "aa93ab41472de6c89ab0b9b2a7ac488eb7a85e49a6d8b88e88368b7e079a8f36",
+      "changed": 0,
+      "above_one": 0,
+      "max_delta": 0
+    },
+    "live": {
+      "sha256": "de66eca18bd8d16a9a71877d24d034bce31912844288dcf0dbb9803392873a96",
+      "changed": 187,
+      "above_one": 172,
+      "max_delta": 107
+    },
+    "shared": {
+      "sha256": "3a62d6300331d6ce44c5237420a80f150ea9eba22130e08609e1c7a1fbc73b79",
+      "changed": 172,
+      "above_one": 157,
+      "max_delta": 107
+    },
+    "lookup": {
+      "sha256": "b6b3516dd66803e59a262975f10f8774eb72fa178cae66b34743dca70dc5922c",
+      "changed": 895638,
+      "above_one": 892650,
+      "max_delta": 168
+    }
+  }
+}

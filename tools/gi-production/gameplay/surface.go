@@ -54,6 +54,14 @@ func configure(host *engine.Host) {
 	}
 	s.VertexLattice = Receiver != "spatial" && Mode != "off"
 	s.Adaptive = Receiver == "adaptive" && Mode != "off"
+	if os.Getenv("AFTERLIGHT_SAMPLER") == "area" && Mode != "off" {
+		if !s.Adaptive {
+			panic("area sampling requires the adaptive receiver")
+		}
+		s.AreaSampling = true
+		s.Directions = 168
+		fmt.Fprintf(os.Stderr, "area directions=%d\n", s.Directions)
+	}
 	switch Mode {
 	case "shared", "audit", "shared-indirect":
 		s.DonorCell = .35
