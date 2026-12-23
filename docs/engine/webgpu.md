@@ -29,6 +29,9 @@ the browser already decodes the response. Avoid compressing these files
 a second time.
 
 The page downloads both files in parallel.
+Release packaging [follows project and stock dependencies](../editor/settings.md#release-content).
+WebGPU uses stock shader metadata and WGSL, so native-only SPIR-V files
+are excluded unless referenced separately.
 The archive stays in a browser byte array. Go reads the index and copies
 individual assets into WASM memory as needed. Allow enough memory for the
 decompressed archive, decoded resources and GPU uploads. Test

@@ -494,7 +494,17 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 	toc := content_database.TableOfContents{}
 	materials := &archiveMaterials{web: target.web, reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
 	motions := map[string][]byte{}
-	allReferencedContent, err := p.collectContent(materials, motions)
+	stock, err := p.fileSystem.ReadDir(project_file_system.StockFolder)
+	if err != nil {
+		return err
+	}
+	keep := make(map[string]bool, len(stock))
+	for _, file := range stock {
+		if !file.IsDir() {
+			keep[file.Name()] = false
+		}
+	}
+	allReferencedContent, err := p.collectContent(materials, motions, keep)
 	if err != nil {
 		return err
 	}
@@ -677,16 +687,13 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 		return err
 	}
 	files = append(files, content_archive.SourceContent{Key: vg.SettingsKey, RawData: geometrySettings})
-	stock, err := p.fileSystem.ReadDir(project_file_system.StockFolder)
-	if err != nil {
-		return err
-	}
+	packedStock := 0
 	for i := range stock {
-		if stock[i].IsDir() {
-			slog.Warn("the stock directory shouldn't have any subfolders")
+		name := stock[i].Name()
+		if !keep[name] {
 			continue
 		}
-		name := stock[i].Name()
+		packedStock++
 		if target.web {
 			// Font atlases have matching metrics. Keep unrelated stock PNGs
 			// intact for callers that read their original file format.
@@ -700,6 +707,7 @@ func (p *Project) packageTarget(reader content_archive.FileReader, bindings []co
 			FullPath: p.fileSystem.FullPath(filepath.Join(project_file_system.StockFolder, name)),
 		})
 	}
+	slog.Info("Release dependencies", "project", len(allReferencedContent), "stock", packedStock, "stockPruned", len(keep)-packedStock)
 	files = append(files, content_archive.SourceContent{
 		Key:     stages.EntryPointAssetKey,
 		RawData: []byte(p.Settings.EntryPointStage),

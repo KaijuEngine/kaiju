@@ -30,6 +30,7 @@ type Settings struct {
 	Renderer             string
 	ArchiveEncryptionKey string
 	MaterialQuality      string // Blank ships the authored material. See Studio > Quality.
+	KeepAssets           string `json:"KeepAssets,omitempty"` // Additional release roots for runtime lookups.
 	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings

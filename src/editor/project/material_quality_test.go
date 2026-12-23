@@ -85,6 +85,8 @@ func TestMaterialQualityArchive(t *testing.T) {
 	stageData, err := json.Marshal(stage.ToMinimized())
 	must(err)
 	p.Settings.EntryPointStage = "scene"
+	guidWrite(t, p, "database/stock/rigid_motion.renderpass", "{}")
+	guidWrite(t, p, "database/stock/rigid_motion.shaderpipeline", "{}")
 	guidAsset(t, p, "Stage", "scene", string(stageData), "")
 	for _, profile := range []string{"", "Handheld", "Desktop", "Mobile"} {
 		func() {
@@ -109,6 +111,9 @@ func TestMaterialQualityArchive(t *testing.T) {
 			}
 			if mat.Program.Motion == nil || !mat.Program.MotionTime || mat.Program.Motion.Shader.Name != mat.Program.Surface.Shader.Name+"/motion" {
 				t.Fatal("lost the motion companion or shipped it under the candidate's name")
+			}
+			if !archive.Exists("rigid_motion.renderpass") || !archive.Exists("rigid_motion.shaderpipeline") {
+				t.Fatal("missing implicit motion companion dependencies")
 			}
 			expected, excluded := "fulltex", "lowtex"
 			if profile == "Mobile" {

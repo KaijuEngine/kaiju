@@ -30,10 +30,10 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 }
 
 func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedContent, error) {
-	return p.collectContent(materials, map[string][]byte{})
+	return p.collectContent(materials, map[string][]byte{}, nil)
 }
 
-func (p *Project) collectContent(materials *archiveMaterials, motions map[string][]byte) ([]db.CachedContent, error) {
+func (p *Project) collectContent(materials *archiveMaterials, motions map[string][]byte, stock map[string]bool) ([]db.CachedContent, error) {
 	switch p.Settings.MaterialQuality {
 	case "", "Desktop", "Handheld", "Mobile":
 	default:
@@ -57,6 +57,11 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		}
 		if cc.Config.Export != "" {
 			graph.roots[id] = true
+		}
+	}
+	if stock != nil {
+		if err := p.indexStock(&graph, ids, stock, materials.web); err != nil {
+			return nil, err
 		}
 	}
 	if id := p.Settings.EntryPointStage; id != "" {
@@ -124,7 +129,11 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		if cc.Config.Mesh != nil {
 			for _, sub := range cc.Config.Mesh.Submeshes {
 				if !sub.Missing && sub.Material != "" {
-					refs[sub.Material] = true
+					if id := ids[sub.Material]; id != "" {
+						refs[id] = true
+					} else {
+						refs[sub.Material] = true
+					}
 				}
 			}
 		}
@@ -142,7 +151,11 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		if err != nil {
 			return nil, err
 		}
+		if stock != nil && cc.Config.Type != "Material" && cc.Config.Type != "Shader" {
+			scanFontUse(string(data), refs)
+		}
 		if cc.Config.Type == "Kui" {
+			refs[stockKey("OpenSans-Regular.bin")] = true
 			// Resolve authored component and stylesheet IDs, including inactive
 			// branches. Only reachable documents can fail a game build.
 			textures, validationErr := kui.StaticAssets(string(data), func(id, ext string) (string, error) {
@@ -180,6 +193,7 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 				}
 				continue
 			}
+			motionDependencies(data, refs)
 		}
 		scan(data, refs)
 	}
@@ -198,14 +212,14 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || filepath.Ext(path) != ".go" {
+		if d.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
 		data, err := p.fileSystem.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		scan(data, graph.roots)
+		scanSource(path, data, ids, graph.roots, scan)
 		return nil
 	})
 	if err != nil {
@@ -229,6 +243,15 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 				return
 			}
 			composition.Canvas.Close()
+			if stock != nil {
+				// Motion text can name a bundled face without a project ID.
+				visit(stockKey("OpenSans-Regular.bin"))
+				for _, part := range contentTokens.FindAll(motions[id], -1) {
+					if key := ids[strings.Trim(string(part), "\"'\x60")]; strings.HasPrefix(key, stockKey("")) {
+						visit(key)
+					}
+				}
+			}
 			for _, key := range sources.Inputs {
 				visit(key)
 			}
@@ -239,6 +262,12 @@ func (p *Project) collectContent(materials *archiveMaterials, motions map[string
 	}
 	for id := range graph.roots {
 		visit(id)
+	}
+	if stock != nil {
+		selectFontStyles(seen, visit)
+		for name := range stock {
+			stock[name] = seen[stockKey(name)]
+		}
 	}
 	var out []db.CachedContent
 	for _, cc := range list {

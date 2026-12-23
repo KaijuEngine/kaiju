@@ -172,6 +172,9 @@ func (p *Project) materialForArchive(a *archiveMaterials, cc db.CachedContent, r
 		a.references = map[string][]string{}
 	}
 	a.references[cc.Id()] = []string{src.ShaderPipeline, src.RenderPass, src.PrepassMaterial}
+	if src.Program.Motion != nil {
+		a.references[cc.Id()] = append(a.references[cc.Id()], "rigid_motion.renderpass", "rigid_motion.shaderpipeline")
+	}
 	for _, v := range src.ViewModeOverrides {
 		a.references[cc.Id()] = append(a.references[cc.Id()], v)
 	}
