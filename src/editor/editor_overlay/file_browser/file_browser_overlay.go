@@ -78,6 +78,7 @@ type QuickAccessFolder struct {
 type browserEntry struct {
 	name     string
 	dir      bool
+	symlink  bool
 	modified time.Time
 }
 
@@ -356,10 +357,41 @@ func (fb *FileBrowser) currentFolder() string {
 	return fb.history[fb.historyIdx]
 }
 
+func (c Config) readFolder(folder string) ([]browserEntry, error) {
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]browserEntry, 0, len(entries))
+	for _, e := range entries {
+		item := browserEntry{name: e.Name(), dir: e.IsDir(), symlink: e.Type()&os.ModeSymlink != 0}
+		if item.symlink {
+			// Follow the target for classification only. Navigation and selection
+			// keep the link's name and path, including for relative links.
+			target, err := os.Stat(filepath.Join(folder, item.name))
+			if err != nil {
+				continue // Broken, inaccessible or cyclic link.
+			}
+			item.dir = target.IsDir()
+			item.modified = target.ModTime()
+		}
+		if !item.dir && (c.OnlyFolders || !c.matchesFile(item.name)) {
+			continue
+		}
+		if !item.symlink {
+			if info, err := e.Info(); err == nil {
+				item.modified = info.ModTime()
+			}
+		}
+		items = append(items, item)
+	}
+	return items, nil
+}
+
 func (fb *FileBrowser) openFolder(folder string) bool {
 	defer tracing.NewRegion("FileBrowser.openFolder").End()
 	folder = filepath.Clean(folder)
-	entries, err := os.ReadDir(folder)
+	entries, err := fb.config.readFolder(folder)
 	if err != nil {
 		slog.Error("Failed to read directory", "folder", folder, "error", err)
 		fb.showError("Cannot open folder")
@@ -370,17 +402,7 @@ func (fb *FileBrowser) openFolder(folder string) bool {
 		fb.historyIdx++
 	}
 	fb.clearSelection()
-	fb.entries = make([]browserEntry, 0, len(entries))
-	for _, e := range entries {
-		if !e.IsDir() && (fb.config.OnlyFolders || !fb.config.matchesFile(e.Name())) {
-			continue
-		}
-		item := browserEntry{name: e.Name(), dir: e.IsDir()}
-		if info, err := e.Info(); err == nil {
-			item.modified = info.ModTime()
-		}
-		fb.entries = append(fb.entries, item)
-	}
+	fb.entries = entries
 	fb.updateNavigation()
 	fb.renderEntries()
 	return true
@@ -544,6 +566,11 @@ func (fb *FileBrowser) renderEntries() {
 		item := fb.entries[i]
 		path := filepath.Join(fb.currentFolder(), item.name)
 		row.SetAttribute("data-path", path)
+		if item.symlink {
+			row.SetAttribute("data-symlink", "true")
+		} else {
+			row.RemoveAttribute("data-symlink")
+		}
 		glyph := "\ue873"
 		if item.dir {
 			glyph = "\ue2c8"
@@ -733,6 +760,7 @@ func (fb *FileBrowser) openEntry(e *document.Element) {
 	path := e.Attribute("data-path")
 	if s, err := os.Stat(path); err != nil {
 		slog.Error("unknown path has been selected", "path", path, "error", err)
+		fb.showError("Item unavailable")
 		return
 	} else if s.IsDir() {
 		fb.openFolder(path)
@@ -750,10 +778,15 @@ func (fb *FileBrowser) confirmSelection(*document.Element) {
 		return
 	}
 	paths := make([]string, 0, len(fb.selected))
-	for i := range fb.selected {
-		p := fb.selected[i].Attribute("data-path")
-		if fb.config.OnlyFiles {
-			if s, err := os.Stat(p); err != nil || s.IsDir() {
+	for _, row := range fb.selected {
+		p := row.Attribute("data-path")
+		if fb.config.OnlyFiles || row.HasAttribute("data-symlink") {
+			s, err := os.Stat(p)
+			if err != nil || s.IsDir() != row.HasAttribute("data-dir") {
+				fb.showError("Item changed or unavailable")
+				return
+			}
+			if fb.config.OnlyFiles && s.IsDir() {
 				continue
 			}
 		}
@@ -764,7 +797,12 @@ func (fb *FileBrowser) confirmSelection(*document.Element) {
 		return
 	}
 	if len(paths) == 0 && fb.config.OnlyFolders {
-		paths = append(paths, fb.currentFolder())
+		folder := fb.currentFolder()
+		if s, err := os.Stat(folder); err != nil || !s.IsDir() {
+			fb.showError("Folder unavailable")
+			return
+		}
+		paths = append(paths, folder)
 	}
 	if len(paths) == 0 {
 		return

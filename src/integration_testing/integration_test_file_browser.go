@@ -20,7 +20,73 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-func init() { tests["file-browser"] = testFileBrowser }
+func init() {
+	tests["file-browser"] = testFileBrowser
+	tests["file-browser-symlinks"] = testFileBrowserSymlinks
+}
+
+func testFileBrowserSymlinks(host *engine.Host) {
+	cleanup := isolateEditorSettings()
+	root, err := os.MkdirTemp("", "kaiju-browser-links-*")
+	if err != nil {
+		panic(err)
+	}
+	textures := filepath.Join(root, "Textures")
+	alias := filepath.Join(root, "Art")
+	if err := os.Mkdir(textures, 0700); err != nil {
+		panic(err)
+	}
+	if err := os.WriteFile(filepath.Join(textures, "sprite.png"), nil, 0600); err != nil {
+		panic(err)
+	}
+	if err := os.Symlink("Textures", alias); err != nil {
+		panic(err)
+	}
+	if err := os.Symlink(filepath.Join("Art", "sprite.png"), filepath.Join(root, "Character.png")); err != nil {
+		panic(err)
+	}
+	var selected []string
+	var doc *document.Document
+	previous := markup.InspectDocument
+	markup.InspectDocument = func(_ string, d *document.Document) { doc = d }
+	_, err = file_browser.Show(host, file_browser.Config{
+		OnlyFiles: true, StartingPath: root, ExtFilter: []string{"png"},
+		OnConfirm: func(paths []string) { selected = paths },
+	})
+	markup.InspectDocument = previous
+	if err != nil {
+		panic(err)
+	}
+	list, _ := doc.GetElementById("entryList")
+	kb := &host.Window.Keyboard
+	host.RunAfterFrames(10, func() {
+		takeScreenshotToFile(host, "integration_test_file_browser_symlinks.png")
+		rows := list.Children[1:]
+		if len(rows) != 3 || rows[0].Attribute("data-path") != alias || !rows[0].HasAttribute("data-dir") ||
+			rows[0].Generated[1] == nil || rows[1].Generated[1] != nil || rows[2].Generated[1] == nil {
+			panic("expected shortcut badges on Art and Character.png only")
+		}
+		kb.SetKeyDownUp(hid.KeyboardKeyA)
+	})
+	host.RunAfterFrames(13, func() { kb.SetKeyDown(hid.KeyboardKeyEnter) })
+	host.RunAfterFrames(15, func() { kb.SetKeyUp(hid.KeyboardKeyEnter) })
+	host.RunAfterFrames(23, func() {
+		rows := list.Children[1:]
+		if len(rows) != 1 || rows[0].Generated[1] != nil || rows[0].HasAttribute("data-symlink") {
+			panic("ordinary file inherited a shortcut badge")
+		}
+		kb.SetKeyDownUp(hid.KeyboardKeyS)
+	})
+	host.RunAfterFrames(27, func() { kb.SetKeyDown(hid.KeyboardKeyEnter) })
+	host.RunAfterFrames(30, func() {
+		if !slices.Equal(selected, []string{filepath.Join(alias, "sprite.png")}) {
+			panic(fmt.Errorf("expected selection through folder link, got %v", selected))
+		}
+		os.RemoveAll(root)
+		cleanup()
+		os.Exit(0)
+	})
+}
 
 func testFileBrowser(host *engine.Host) {
 	cleanup := isolateEditorSettings()

@@ -70,6 +70,12 @@
 			.byDate { margin-left: auto; margin-right: 22px; }
 			.sort .icon { font-size: 14px; }
 			#entryList { width: 100%; height: calc(100% - var(--field)); padding: 3px 6px; overflow-y: auto; }
+			.entry[data-symlink] { position: relative; }
+			.entry[data-symlink]::after {
+				content: "\e0b2"; font-family: 'MaterialIcons-Regular'; font-size: 11px; line-height: 1;
+				position: absolute; left: 3px; bottom: 1px; width: 11px; height: 11px; pointer-events: none;
+				background-color: var(--text); color: var(--base); border-radius: 2px;
+			}
 			.date { width: 138px; text-align: right; }
 			.entry .check { color: transparent; }
 			.selected .check { color: var(--hot); }
