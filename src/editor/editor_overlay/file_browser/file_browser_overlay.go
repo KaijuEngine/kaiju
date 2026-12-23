@@ -320,7 +320,14 @@ func (fb *FileBrowser) update(float64) {
 
 func (fb *FileBrowser) Close() {
 	defer tracing.NewRegion("FileBrowser.Close").End()
+	if len(fb.doc.Elements) == 0 {
+		return
+	}
 	fb.doc.Destroy()
+	// A nested system picker pauses this manager, so it may never paint
+	// again to retire the browser's drawings. Shut it down after the
+	// document's destroy callbacks have finished using the host.
+	fb.uiMan.Host.RunNextFrame(fb.uiMan.Shutdown)
 }
 
 func (fb *FileBrowser) element(id string) *document.Element {
