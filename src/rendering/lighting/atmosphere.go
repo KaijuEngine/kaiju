@@ -43,6 +43,8 @@ func AtmospherePreset(name string) Atmosphere {
 		FogDensity: .0006, FogFalloff: .03, FogStart: 5,
 		FogColor: matrix.Vec3{.34, .43, .54}, Samples: 8}
 	switch name {
+	case "2d":
+		a.Enabled, a.FogDensity = false, 0
 	case "ultra":
 		a.Shafts, a.Samples = .65, 16
 	case "performance":

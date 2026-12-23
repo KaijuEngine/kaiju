@@ -53,7 +53,8 @@
  <div id="controls">
  <div id="profilePanel" class="group hidden">
  <div class="propertyHeading">Replace profile</div>
- <div class="help">Presets replace this scope, including any imported maps, grading and local volumes.</div>
+ <div class="help">Presets replace this profile, including imported maps, grading, camera passes and local volumes.</div>
+ <div class="propertyRow" title="Replaces the selected profile with neutral camera settings and no tone curve, shadows, fog or reflections. To keep other settings, choose None under Camera instead."><button onclick="preset" data-preset="2d" id="preset2d">2D</button></div>
  <div class="propertyRow" title="Replaces the entire selected profile, including imports and local settings. Fast favors speed, Balanced uses the defaults and Ultra extends shadow range and detail."><button onclick="preset" data-preset="performance" id="performance">Fast</button><button onclick="preset" data-preset="balanced">Balanced</button><button onclick="preset" data-preset="ultra" id="ultra">Ultra</button></div>
  <div class="propertyRow" title="Reload discards unsaved edits and history. Reset removes the selected override or restores Balanced for the game default."><button onclick="reload">Reload</button><button onclick="reset" id="reset">Reset</button></div>
  <div class="help">Reload discards previews. Reset removes this override or restores the game default.</div>

@@ -44,6 +44,9 @@ type PostVolume struct {
 
 func PostPreset(name string) Post {
 	p := Post{Enabled: name != "off", ToneMap: "aces", Exposure: 1, Threshold: 1, Saturation: 1, Contrast: 1, Tint: matrix.Vec3One(), LUTStrength: 1}
+	if name == "2d" {
+		p.ToneMap = "none"
+	}
 	if name == "ultra" {
 		p.Bloom = .12
 		p.AutoExposure = true
@@ -62,9 +65,9 @@ func (p Post) Validate() error {
 		return err
 	}
 	switch p.ToneMap {
-	case "aces", "neutral", "reinhard":
+	case "aces", "neutral", "reinhard", "none":
 	default:
-		return errors.New("toneMap must be aces, neutral or reinhard")
+		return errors.New("toneMap must be aces, neutral, reinhard or none")
 	}
 	if !(p.Bloom >= 0 && p.Bloom <= 4 && p.Threshold >= 0 && p.Threshold <= 64 && p.Contrast >= 0 && p.Contrast <= 4 && p.LUTStrength >= 0 && p.LUTStrength <= 1 && p.Vignette >= 0 && p.Vignette <= 1) {
 		return errors.New("invalid bloom, threshold, contrast, LUT strength or vignette")

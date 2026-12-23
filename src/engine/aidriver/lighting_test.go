@@ -77,6 +77,12 @@ func TestGameLightingPatchAndReset(t *testing.T) {
 	if do("reset", nil).(session.Args)["preview"] != false || v.Lighting() != (lighting.Profile{}) {
 		t.Fatal("reset lost legacy settings")
 	}
+	do("configure", session.Args{"preset": "2d", "post": session.Args{"exposure": 1.5}})
+	sprite, _ := lighting.Preset("2d")
+	sprite.Post.Exposure = 1.5
+	if v.Lighting() != sprite {
+		t.Fatal("2D did not accept an exposure override")
+	}
 	do("configure", session.Args{"preset": "performance"})
 	stage := lighting.Default().Default
 	stage.MemoryMiB = 64

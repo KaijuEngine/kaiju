@@ -46,6 +46,9 @@ vec3 cameraDisplay(vec3 radiance, vec2 uv) {
        float roll=1.-.0625/(peak-.5);
        c=mix(c*(roll/peak),vec3(roll),1.-1./(1.+.12*(peak-roll)));
     }
+ } else if(postGrade.w==4.) {
+    // None keeps the display conversion and grading, clipping only out-of-range light.
+    c=clamp(c,0.,1.);
  } else c=c/(1.+c);
  c=pbrLinearToSrgb(c);
  c=mix(vec3(dot(c,indirectLuma)),c,postGrade.y);

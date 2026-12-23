@@ -130,7 +130,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 		catalog.AddOption(effect.Label, effect.Key)
 	}
 	catalog.PickOptionWithoutEvent(0)
-	options("toneMap", []string{"ACES", "Reinhard", "Neutral"}, toneMaps)
+	options("toneMap", []string{"ACES", "Reinhard", "Neutral", "None"}, toneMaps)
 	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
 	for _, form := range forms {
 		if form.Slots == 0 {

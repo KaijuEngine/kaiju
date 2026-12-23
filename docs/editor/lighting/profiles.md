@@ -38,7 +38,7 @@ performance on the target device before choosing a budget.
 
 ## Choose a starting point
 
-**Profile → Fast**, **Balanced** and **Ultra** replace the entire selected
+The **2D**, **Fast**, **Balanced** and **Ultra** buttons in **Profile** replace the entire selected
 profile. This includes imported panoramas and grading tables, local volumes,
 sun overrides, camera passes and ray settings. To change just one setting,
 edit it in its own tab. Use **Undo** immediately if you replace a profile
@@ -46,9 +46,15 @@ by mistake.
 
 | Preset | Shadow distance | Depth budget | Sky grids | Other changes |
 | --- | ---: | ---: | --- | --- |
+| 2D | Off | 0 MiB | Off | Uses None with neutral camera settings and disables atmosphere, fog, reflections and ray tracing |
 | Fast | 128 m | 64 MiB | Two at 16³ | Disables environment reflections and sets screen strength to zero |
 | Balanced | 320 m | 96 MiB | Two at 32³ | Default profile with reflections and a thin layer of fog |
 | Ultra | 1,024 m | 96 MiB | Two at 48³ | Adds contact shadows, light shafts, bloom and auto exposure |
+
+Choose **2D** for an unlit sprite scene. The camera stays enabled so you
+can add effects later. To preserve an existing profile's lighting, maps
+and camera passes, change only [Camera → Tone map](camera.md#preserve-sprite-colors)
+to **None**. Preview the result and use **Save** to keep it.
 
 ## Keep or discard changes
 

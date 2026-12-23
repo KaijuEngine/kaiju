@@ -6,8 +6,9 @@ description: Adjust exposure and tone mapping, import a color grade and order bu
 # Camera and effects
 
 **Lighting → Camera** controls the image after the scene has been lit.
-Choose a [profile](profiles.md) and check **Enabled**. Clearing **Enabled**
-returns to the default ACES display transform. To compare just the
+Choose a [profile](profiles.md) and check **Enabled**. With the camera disabled,
+the linear scene still uses ACES when the sky, atmosphere or reflections
+keep that rendering path active. To compare just the
 full-screen effects while keeping the grade, use **Bypass all passes**.
 
 ## Set exposure and tone mapping
@@ -16,13 +17,31 @@ full-screen effects while keeping the grade, use **Bypass all passes**.
    start with **Exposure** at 1. A value of 2 doubles scene brightness before
    tone mapping and 0.5 halves it.
 2. Choose a **Tone map**. **ACES** adds film-like contrast, **Reinhard**
-   compresses each color channel and **Neutral** preserves midtones.
+   compresses each color channel, **Neutral** preserves midtones and rolls
+   off highlights, and **None** skips the tone curve.
 3. If the camera travels between bright and dark areas, enable **Auto
    exposure** and move through the doorway. **Exposure** still multiplies
    the result as the camera adapts.
 4. Raise **Bloom** for glow around highlights. Raise **Bloom threshold**
    if the wall starts glowing too. **Vignette** darkens the corners,
    from 0 for no change to 1 for the strongest effect.
+
+## Preserve sprite colors
+
+For an existing scene, leave **Enabled** checked and choose **Tone map → None**.
+This applies to the whole camera image. The renderer still converts linear
+colors to sRGB. Each channel clips at its maximum value, so very bright
+3D surfaces can lose detail.
+
+For a new scene, [Profile → 2D](profiles.md#choose-a-starting-point) sets
+neutral camera controls and disables fog and other lighting effects.
+It replaces the entire selected profile.
+
+To check a texture, use a white tint on an unlit sprite and compare an
+opaque area at native resolution. Set sky and camera exposure, saturation
+and contrast to 1. Disable auto exposure, bloom, vignette, grading tables,
+local effects and camera passes. Transparent edges blend with the scene
+and filtered samples can mix neighboring pixels.
 
 ## Grade the image
 

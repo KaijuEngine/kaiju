@@ -161,6 +161,29 @@ func init() {
 				p.Post.ToneMap != "neutral" || p.Post.Bloom != .16 || p.Post.Volumes[0].Exposure != 1.2 {
 				panic("lighting effects did not survive save and reload")
 			}
+			pick("toneMap", 3)
+			click("save")
+			saved, err := lighting.ReadProject(fs)
+			p.Post.ToneMap = "none"
+			if err != nil || saved.Default != p {
+				panic("None changed unrelated settings or did not persist")
+			}
+			click("profileTab")
+			click("preset2d")
+			click("save")
+			saved, err = lighting.ReadProject(fs)
+			sprite, _ := lighting.Preset("2d")
+			if err != nil || saved.Default != sprite || saved.Resolve("", "windows") != cfg.Resolve("", "windows") {
+				panic("2D did not replace only the default profile")
+			}
+			click("undo")
+			click("undo")
+			click("save")
+			saved, err = lighting.ReadProject(fs)
+			if err != nil || saved.Default != cfg.Default {
+				panic("undo did not restore original lighting")
+			}
+			click("postTab")
 			host.RunAfterTime(650*time.Millisecond, func() {
 				if t := host.Window.GpuInstance.PrimaryDevice().GPUTiming(); t.Supported && (t.Sequence == 0 || t.Duration == 0) {
 					panic("missing completed editor timing")
@@ -208,10 +231,12 @@ func init() {
 								panic("saved advanced profile did not render in stage viewport")
 							}
 							pick("platform", 0)
+							click("profileTab")
 							host.RunAfterFrames(8, func() {
 								if verify && device.RayTracingStats().Dispatched {
 									panic("preview retained previous platform lighting")
 								}
+								takeScreenshotToFile(host, ".cache/lighting/profile.png")
 								w.Close()
 								w.Shutdown()
 								ed.cleanup()

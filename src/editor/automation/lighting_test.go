@@ -25,6 +25,33 @@ func TestOfflineLightingRefreshesDebugBeforeReply(t *testing.T) {
 	}
 }
 
+func TestLightingSpriteProfile(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.stage.current():save("Sprites")`)
+	run(t, h, `
+local r=kaiju.render
+r.configure{stage=true,post={bloom=.25, passes={{id="lens",effect="lensDistortion"},{id="grain",effect="filmGrain"}}}}
+r.configure{stage=true,post={toneMap="none"}}
+local post=r.settings().effective.post
+assert(post.toneMap=="none" and post.bloom==.25)
+assert(post.passes[1].id=="lens" and post.passes[2].id=="grain")
+r.configure{stage=true,preset="2d"}
+r.save{}`)
+	d, err := authoring.Open(root, "Sprites")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	run(t, Session("headless", &Offline{Current: d}, Permissions{}).Handler(), `
+local s=kaiju.render.settings()
+local p=s.effective
+assert(p.post.enabled and p.post.toneMap=="none" and p.post.bloom==0)
+assert(not p.post.passes or #p.post.passes==0)
+assert(not p.atmosphere.enabled and not p.reflections.enabled)
+assert(s.config.default.post.toneMap=="aces")`)
+}
+
 func TestLightingEnvironmentAuthoring(t *testing.T) {
 	root, o := contentProject(t)
 	for file, data := range map[string]string{

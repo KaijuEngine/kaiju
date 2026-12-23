@@ -3,11 +3,13 @@ package lighting
 import (
 	"encoding/json"
 	"testing"
+
+	"kaijuengine.com/matrix"
 )
 
 func TestProfiles(t *testing.T) {
 	c := Default()
-	for _, name := range []string{"performance", "balanced", "ultra", "off"} {
+	for _, name := range []string{"performance", "balanced", "ultra", "off", "2d"} {
 		p, err := Preset(name)
 		if err != nil || p.Validate() != nil {
 			t.Fatal(name)
@@ -30,5 +32,38 @@ func TestProfiles(t *testing.T) {
 	resolved, err := Decode(raw)
 	if err != nil || resolved.Resolve("A", "android") != ultra {
 		t.Fatal(err)
+	}
+}
+
+func TestSpriteProfile(t *testing.T) {
+	p, err := Preset("2d")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, _ := Preset("off")
+	want.Atmosphere.FogDensity = 0
+	want.Post.Enabled = true
+	want.Post.ToneMap = "none"
+	if p != want || p.Post.AutoExposure || p.Post.Exposure != 1 || p.Post.Bloom != 0 ||
+		p.Post.Saturation != 1 || p.Post.Contrast != 1 || p.Post.Tint != matrix.Vec3One() {
+		t.Fatal("2D must enable only a neutral camera over the off profile")
+	}
+	c := Config{Default: p}
+	if c.CapacityFor("windows") != 0 {
+		t.Fatal("2D reserved directional shadows")
+	}
+	balanced := Default().Default
+	if balanced.Post.ToneMap != "aces" {
+		t.Fatal("default tone map changed")
+	}
+	c = c.With("Courtyard", "windows", balanced, false)
+	raw, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Decode(raw)
+	if err != nil || got.Default != p || got.Resolve("Courtyard", "windows") != balanced ||
+		got.CapacityFor("windows") != balanced.Cascades() || got.CapacityFor("linux") != 0 {
+		t.Fatalf("2D profile or override changed on reload: %v", err)
 	}
 }

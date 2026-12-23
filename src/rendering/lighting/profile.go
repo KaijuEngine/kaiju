@@ -60,7 +60,7 @@ func Preset(name string) (Profile, error) {
 	case "ultra":
 		p.MinRadius = 0
 		p.Near, p.Distance, p.Contact, p.Pages = 128, 1024, .35, 0
-	case "off":
+	case "off", "2d":
 		p.Enabled = false
 	default:
 		return Profile{}, fmt.Errorf("unknown lighting preset %q", name)

@@ -32,7 +32,7 @@ func SkyPreset(name string) Skylight {
 		s.Resolution, s.Distance, s.Interval, s.ScreenStrength = 16, 16, 4, 0
 	case "ultra":
 		s.Resolution, s.Distance = 48, 32
-	case "off":
+	case "off", "2d":
 		s.Mode = "off"
 	}
 	return s

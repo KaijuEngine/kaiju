@@ -13,6 +13,7 @@ Choose the game default, one platform, the current saved stage, or a stage on on
 
 | Preset | Near coverage | Total range | Active D16 depth | Contact reach | Shadow detail | Far cutoff |
 |---|---:|---:|---:|---:|---:|---:|
+| 2D (`2d`) | — | — | 0 | — | — | — |
 | Fast (`performance`) | 32 m | 128 m | 64 MiB | 0 | 0.50 | 10 texels |
 | Balanced (`balanced`, default) | 44 m | 320 m | 96 MiB | 0 | 0.65 | 18 texels |
 | Ultra (`ultra`) | 128 m | 1,024 m | 96 MiB | 0.35 m | 1.00 | 0 |
@@ -114,7 +115,27 @@ For an indoor area, select one of the eight local probes, place it, then import 
 
 ## Camera
 
-Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES, Neutral and Reinhard. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+Tune **Exposure** manually or enable **Auto exposure** and use the exposure multiplier to bias it. Available tone maps are ACES (default), Neutral, Reinhard and None. Raise **Bloom** above zero for glow and set the threshold to isolate bright areas. Use **Vignette** to darken the corners. **Tint RGB** multiplies linear light. Contrast and saturation apply after display conversion.
+
+### Color-accurate 2D sprites
+
+To keep the rest of a profile, use `kaiju.render.configure{post={enabled=true,toneMap="none"}}`.
+None preserves linear RGB in the display range, clips values outside it and applies the usual sRGB conversion.
+The setting affects the whole view. Exposure, bloom, color grading and camera passes still run as configured.
+
+For a fresh profile, use `lighting.Preset("2d")` in Go or preview `kaiju.render.configure{preset="2d"}` in Lua.
+This replaces the selected profile, including map references, volumes and passes.
+It disables directional shadows, skylight, reflections, rays, atmosphere and fog.
+It enables the camera with None, white tint, unit exposure, saturation and contrast, and no automatic exposure, bloom or vignette.
+The game can still supply a sky and its own exposure. Use sky exposure 1 when comparing source colors.
+Sample opaque interiors on a white-tinted unlit sprite to avoid filtering and alpha blending at edges.
+
+Inspect `kaiju.render.settings().effective` and save the chosen profile with `kaiju.render.save{}` in an authoring session. Game driver changes last only for the preview.
+
+Run `kaijuengine.com.exe -integrationtest=sprite-colors` from the checkout root with a debug editor build.
+It checks the game and editor composites with and without a camera pass. Each sampled channel must match the expected 8-bit value within one level.
+
+### Color grading
 
 For a custom look, import a red-fastest 3D `.cube` file from `Content/`. Use **LUT strength** from 0 to 1 to mix the result. The importer resamples tables with 2 to 128 entries per axis onto a 6 × 6 × 6 display-space lattice. Use smooth grades and verify the result in the viewport. Two local camera grades blend exposure, saturation and tint as the camera enters a sphere. Overlapping grades apply in slot order.
 

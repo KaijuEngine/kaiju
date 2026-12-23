@@ -101,7 +101,9 @@ func TestEmbeddedRecipes(t *testing.T) {
 		for _, g := range d.LayoutGroups {
 			for _, l := range g.Layouts {
 				if l.Kind == spirv.UniformBuffer {
-					checkGlobalLayout(t, d.Name+" "+g.Type, l.Block)
+					// These fragments define KAIJU_PIXEL_GRID before including kaiju.glsl.
+					pixelGrid := g.Type == "Fragment" && (d.Fragment == "unlit.frag" || d.Fragment == "combine.frag")
+					checkGlobalLayout(t, d.Name+" "+g.Type, l.Block, pixelGrid)
 				}
 			}
 		}
@@ -147,7 +149,7 @@ func uniformSize(typ reflect.Type) uintptr {
 
 // Use declaration order because optimized modules do not keep member names.
 // Compare each stock stage independently, including stages using inc_vertex.inl.
-func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
+func checkGlobalLayout(t *testing.T, name string, block *spirv.Block, pixelGrid bool) {
 	t.Helper()
 	var g rendering.GlobalShaderData
 	// GLSL declares the cluster, reflection, atmosphere and camera fields
@@ -161,6 +163,9 @@ func checkGlobalLayout(t *testing.T, name string, block *spirv.Block) {
 	host := reflect.TypeOf(g)
 	for i := range host.NumField() {
 		f := host.Field(i)
+		if f.Name == "PixelRect" && !pixelGrid {
+			continue
+		}
 		if f.Type.Kind() == reflect.Struct {
 			for j := range f.Type.NumField() {
 				field(f.Type.Field(j))

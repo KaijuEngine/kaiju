@@ -11,7 +11,7 @@ import (
 	"kaijuengine.com/rendering/lighting"
 )
 
-var toneMaps = []string{"aces", "reinhard", "neutral"}
+var toneMaps = []string{"aces", "reinhard", "neutral", "none"}
 var rayQualities = []string{"low", "medium", "high", "advanced"}
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
@@ -124,7 +124,7 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 		}},
 		{"post", "Camera", "Grade", len(c.Volumes), []field{
 			control("postEnabled", "Enabled", &c.Enabled,
-				"Enables exposure, tone mapping controls, grading, bloom, vignette and the camera pass stack. Off uses the default ACES display transform."),
+				"Enables exposure, tone mapping, grading, bloom, vignette and camera passes. Leave enabled and choose None to skip just the tone curve."),
 			control("bypassPasses", "Bypass all passes", &c.BypassPasses,
 				"Skips all full-screen passes while keeping exposure, grading and other camera settings active. Each pass retains its own enabled state."),
 			{Kind: "cameraPasses"},
@@ -134,7 +134,7 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			control("exposure", "Exposure", &c.Exposure,
 				"Multiplies scene brightness before tone mapping. A value of 2 doubles it and 0.5 halves it, including with auto exposure."),
 			control("toneMap", "Tone map", &c.ToneMap,
-				"Chooses how bright scene colors fit the display. ACES adds film-like contrast, Reinhard compresses each channel, and Neutral preserves midtones."),
+				"ACES adds film-like contrast, Reinhard compresses each channel and Neutral preserves midtones. None clips highlights and keeps exposure, grading and effects active."),
 			control("bloom", "Bloom", &c.Bloom,
 				"Scales the glow around bright areas of the image. Zero turns off bloom."),
 			control("threshold", "Bloom threshold", &c.Threshold,

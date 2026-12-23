@@ -55,6 +55,8 @@ func (c *gradeCache) apply(u *GlobalShaderData, p lighting.Profile) {
 		mode = 2
 	case "reinhard":
 		mode = 3
+	case "none":
+		mode = 4
 	}
 	u.Post.Grade = matrix.Vec4{s.Exposure, s.Saturation, s.Contrast, mode}
 	u.Post.Tint = s.Tint.AsVec4WithW(s.Vignette)
