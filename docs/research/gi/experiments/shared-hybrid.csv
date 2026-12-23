@@ -1,0 +1,9 @@
+device,group,solver,hits,fallback,direct
+desktop,project,hybrid32,474,14913,6346
+desktop,project,hybrid128,474,60417,26136
+desktop,project,hybrid512,474,242433,104813
+desktop,project,hybrid1024,474,485118,209552
+android,project,hybrid32,474,14913,6346
+android,project,hybrid128,474,60417,26136
+android,project,hybrid512,474,242433,104813
+android,project,hybrid1024,474,485118,209552

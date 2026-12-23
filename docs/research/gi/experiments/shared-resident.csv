@@ -1,0 +1,3 @@
+device,group,hits,sites,bytes,index_ms,fill_ms,brightness,error
+desktop,pages,474,474,15168,0.4359,388.2101,1.00061691,0.05418979
+android,pages,474,474,15168,1.037135,1047.639062,1.00061703,0.0541897751

@@ -5,7 +5,7 @@ param(
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('areahidden','areamotion','areagpu','areatable','arearate','areaimages','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
+    [ValidateSet('shareddense','sharededge','sharedimages','sharedstream','sharedtier','sharedgpu','shared','sharedrepeat','sharedcost','sharedaudit','sharedmotion','sharedpages','sharedcut','areahidden','areamotion','areagpu','areatable','arearate','areaimages','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -15,6 +15,19 @@ $target = if ($Phone) {'android'} else {'desktop'}
 $dir = (New-Item -Type Directory -Force "$Output/$target").FullName
 $scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
 $match = switch($Suite) {
+    'sharedstream' {'^TestSharedStream$'}
+    'sharedtier' {'^TestSharedTierDemand$'}
+    'shareddense' {'^TestSharedDense$'}
+    'sharededge' {'^TestSharedEdge$'}
+    'sharedimages' {'^TestSharedImages$'}
+    'sharedgpu' {'^TestSharedGPU$'}
+    'shared' {'^TestSharedQuality$'}
+    'sharedrepeat' {'^TestSharedRepeat$'}
+    'sharedcost' {'^TestSharedCost$'}
+    'sharedaudit' {'^TestSharedAudit$'}
+    'sharedmotion' {'^TestSharedMotion$'}
+    'sharedpages' {'^TestSharedPages$'}
+    'sharedcut' {'^TestSharedCut$'}
     'areagpu' {'^TestAreaGPU$'}
     'areatable' {'^TestAreaTableQuality$'}
     'arearate' {'^TestAreaTableSpeed$'}
@@ -80,7 +93,17 @@ try {
         $env:GOARCH = 'arm64'
         $env:CGO_ENABLED = '0'
     }
-    if ($Suite -in 'areagpu','areaimages') {
+    if ($Suite -eq 'sharedimages') {
+        if ($Phone) {throw 'Use desktop for image diagnostics'}
+        $env:KAIJU_GI_GPU = $dir
+        go test -c -o $binary .
+    } elseif ($Suite -eq 'sharedgpu') {
+        if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
+        $env:KAIJU_GI_GPU = $dir
+        glslc --target-env=vulkan1.1 -O shared.comp -o "$dir/shared.spv"
+        if ($LASTEXITCODE) {throw 'Failed to build the shared visibility shader'}
+        go test -tags gisplit -c -o $binary .
+    } elseif ($Suite -in 'areagpu','areaimages') {
         if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
         $env:KAIJU_GI_GPU = $dir
         if ($Suite -eq 'areagpu') {

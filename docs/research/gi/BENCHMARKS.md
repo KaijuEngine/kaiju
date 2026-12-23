@@ -31,3 +31,7 @@ See [verified reuse](experiments/reuse.md#reproduce). Preserve both exact receiv
 ## Finite-area controls
 
 See [commands and tables](experiments/area.md#reproduce). Preserve the analytic masks, nearest-depth overlap, partial coverage, 17 views, shifted hidden-wall intervention, return step, paired reference streams and continuous-face divider. Compare arbitrary queries with Tight at the same actual hits. Use the same independently seeded reference before any display filtering. Include every preparation and replay cost. A trajectory mask needs future lamp positions and is a diagnostic only. Report both GPU orders and retain solver-only labels on synchronized offscreen timings.
+
+## Shared visibility controls
+
+Follow [reproduction](experiments/shared.md#reproduction). Keep the two dense image grids, shutter motion, hidden-material pair, lit side and dark side of a continuous face, alternate GPU order, working-set trace and all source-cell transitions. Separate GPU connection replay from full solve cost. A resident blend and a one-cell miss trace answer different questions. Report both. Include useful records versus requested pages, replacement tails, geometry classification, RGB response after quantization and measured coverage at cuts.

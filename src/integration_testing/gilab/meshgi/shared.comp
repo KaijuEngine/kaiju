@@ -1,0 +1,16 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) buffer Data { uint d[]; };
+#include "splitbvh.glsl"
+
+void main() {
+    uint serial = d[0], view = serial & 1u;
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= d[1u + view]) return;
+    uint at = d[3u + view] + 6u * i;
+    bool blocked = splitBlocked(splitBVHRead(at), splitBVHRead(at + 3u));
+    // Stamp every result so the parity checks cannot accept stale visibility.
+    d[d[5] + i] = (serial << 1u) | uint(blocked);
+}
