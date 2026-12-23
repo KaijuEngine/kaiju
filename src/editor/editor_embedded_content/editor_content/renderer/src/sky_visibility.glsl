@@ -1,4 +1,7 @@
 // RGBA8 bent direction and unoccluded solid angle, two camera-centred cascades.
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED)
+#include "surface_gi.glsl"
+#endif
 layout(std430, set=0, binding=8) readonly buffer SkyProbes {
 	uint probes[];
 } skyProbes;

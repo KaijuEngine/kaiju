@@ -135,9 +135,14 @@ func isJointBlock(b *spirv.Block) bool {
 }
 
 const (
-	skyProbeBinding = 8
-	postDataBinding = 9
+	skyProbeBinding  = 8
+	postDataBinding  = 9
+	surfaceGIBinding = 12
 )
+
+func (l *ShaderLayout) isSurfaceGI() bool {
+	return l.isViewBuffer(surfaceGIBinding, "surfaceGI")
+}
 
 func (l *ShaderLayout) isSkyField() bool {
 	return l.isViewBuffer(skyProbeBinding, "skyProbes")
@@ -172,7 +177,7 @@ func (l *ShaderLayout) IsBuffer() bool {
 		return l.Kind == spirv.StorageBuffer && l.Set == 0 && l.Binding == jointBinding && isJointBlock(l.Block)
 	}
 	// Preserve legacy serialized field lists.
-	if l.isSkyField() || l.isPostField() {
+	if l.isSkyField() || l.isPostField() || l.isSurfaceGI() {
 		return false
 	}
 	if l.Type == "StorageBuffer" || l.Source == "buffer" {

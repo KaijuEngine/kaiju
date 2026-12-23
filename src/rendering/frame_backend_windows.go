@@ -502,7 +502,7 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 			}
 			switch l.Kind {
 			case spirv.StorageBuffer:
-				if l.isSkyField() || l.isPostField() {
+				if l.isSkyField() || l.isPostField() || l.isSurfaceGI() {
 					if l.isSkyField() {
 						bindings.Sky = b.skylight.current
 					}

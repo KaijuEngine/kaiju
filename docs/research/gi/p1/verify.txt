@@ -1,0 +1,60 @@
+python -B tools/gi-production/verify/verify.py --tour
+Audit 101 relative error 8.230901%
+Audit 102 relative error 8.029206%
+Audit 334 lit rows, mean 8.960817%, peak 9.481721% at 158
+original to off n=921600 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+indirect sealed Control n=52770 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+indirect opening Control n=52770 changed=52770 alpha=0 above1=100.00% max=79 meanRGB=[ 43.20  33.88  29.33]
+indirect hidden donor Plinth n=28530 changed=26803 alpha=0 above1=93.91% max=30 meanRGB=[ 21.38   1.86   0.67]
+indirect hidden donor Monolith n=15950 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+indirect hidden donor FootLeft n=1451 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+indirect hidden donor FootRight n=3024 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+indirect sealed pixels above 1 also present when disabled=3
+shared-indirect sealed Control n=52770 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+shared-indirect opening Control n=52770 changed=52770 alpha=0 above1=100.00% max=81 meanRGB=[ 43.31  33.79  29.23]
+shared-indirect hidden donor Plinth n=28530 changed=26804 alpha=0 above1=93.91% max=31 meanRGB=[ 21.74   1.89   0.69]
+shared-indirect hidden donor Monolith n=15950 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+shared-indirect hidden donor FootLeft n=1451 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+shared-indirect hidden donor FootRight n=3024 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+shared-indirect sealed pixels above 1 also present when disabled=3
+off to shared frame 12 Plinth n=28530 changed=28530 alpha=0 above1=100.00% max=36 meanRGB=[ 24.51  18.80  17.10]
+off to shared frame 12 Monolith n=15950 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to shared frame 12 FootLeft n=1451 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to shared frame 12 FootRight n=3024 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to shared frame 310 Plinth n=31754 changed=31754 alpha=0 above1=100.00% max=45 meanRGB=[ 31.66  25.13  22.63]
+off to shared frame 310 Monolith n=16616 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to shared frame 310 FootLeft n=2563 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to shared frame 310 FootRight n=4304 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off WestPier diagonal n=237 p95=1 max=1 offset n=237 p95=1 max=1
+off EastPier diagonal n=320 p95=1 max=1 offset n=320 p95=1 max=1
+off Plinth diagonal n=119 p95=1 max=1 offset n=119 p95=1 max=1
+live WestPier diagonal n=237 p95=1 max=1 offset n=237 p95=1 max=1
+live EastPier diagonal n=320 p95=1 max=1 offset n=320 p95=1 max=1
+live Plinth diagonal n=119 p95=1 max=1 offset n=119 p95=1 max=1
+indirect WestPier diagonal n=237 p95=1 max=1 offset n=237 p95=1 max=1
+indirect EastPier diagonal n=320 p95=1 max=1 offset n=320 p95=1 max=1
+indirect Plinth diagonal n=119 p95=1 max=1 offset n=119 p95=1 max=1
+shared WestPier diagonal n=237 p95=1 max=1 offset n=237 p95=1 max=1
+shared EastPier diagonal n=320 p95=1 max=1 offset n=320 p95=1 max=1
+shared Plinth diagonal n=119 p95=1 max=1 offset n=119 p95=1 max=1
+shared-indirect WestPier diagonal n=237 p95=1 max=1 offset n=237 p95=1 max=1
+shared-indirect EastPier diagonal n=320 p95=1 max=1 offset n=320 p95=1 max=1
+shared-indirect Plinth diagonal n=119 p95=1 max=1 offset n=119 p95=1 max=1
+Shared indirect blackout RGB <= 1 on frames 325–360
+tour-off 101 EastPier (868,117) meanRGB=[139.00 142.00 140.00]
+tour-off 102 EastPier (869,117) meanRGB=[139.00 142.00 140.00]
+tour-off EastPier absolute RGB step n=42000 p95=1 max=1
+replay-live 101 EastPier (868,117) meanRGB=[168.00 164.00 160.00]
+replay-live 102 EastPier (869,117) meanRGB=[168.00 164.00 160.00]
+replay-live EastPier absolute RGB step n=42000 p95=1 max=1
+replay-indirect 101 EastPier (868,117) meanRGB=[ 91.00  75.00  66.33]
+replay-indirect 102 EastPier (869,117) meanRGB=[ 90.67  75.00  66.00]
+replay-indirect EastPier absolute RGB step n=42000 p95=1 max=2
+tour-shared 101 EastPier (868,117) meanRGB=[165.00 161.00 157.89]
+tour-shared 102 EastPier (869,117) meanRGB=[168.67 165.00 161.00]
+tour-shared EastPier absolute RGB step n=42000 p95=3 max=5
+tour-shared-indirect 101 EastPier (868,117) meanRGB=[ 82.00  66.00  58.00]
+tour-shared-indirect 102 EastPier (869,117) meanRGB=[ 92.00  76.56  68.00]
+tour-shared-indirect EastPier absolute RGB step n=42000 p95=8 max=14
+Tour hashes match at the return, blackout and loop boundaries.
+Exit code 0

@@ -2,7 +2,9 @@
 
 **Keep illumination on surfaces in the world. Shade the actual game through Kaiju's rasterizer.** Each resident object gets a small map of incoming bounced light. Think of a lightmap that the GPU updates as the world changes, including patches behind the player. A camera turn looks up a different part of the map. A door changes which parts can exchange light.
 
-This is the proposed design for review. [What runs today](IMPLEMENTATION_STATUS.md) is different. Performance and quality are unverified. The risk is whether a small surface map can capture the right paths through a changing world. Test that before building an elaborate scheduler.
+**P1 evidence.** [Adaptive receiver costs](p1/adaptive.md) and the [static texture test](p1/filtered.md) fail the mobile idle screen. [Accurate illumination at the taps](p1/truth.md) largely restores the tested floor point. The evidence separates the cost of material integration from errors in the 32-direction estimator. Neither tested display implementation is approved as the basis for later transport.
+
+This is the approved direction. The [first playable implementation](p1/README.md) covers a fixed scene with CPU first-bounce updates and Vulkan surface lookup. [Implementation status](IMPLEMENTATION_STATUS.md) distinguishes that evidence from the remaining design. The risk is whether a small surface map can capture the right paths through a changing world. Test that before building an elaborate scheduler.
 
 ```mermaid
 flowchart TD

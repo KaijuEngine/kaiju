@@ -1,0 +1,48 @@
+// Matches surfaceAtlas in rendering/surface_gi_atlas.go. The disabled
+// descriptor exposes at most four words. Never dereference its contents.
+layout(std430, set=0, binding=12) readonly buffer SurfaceIllumination {
+    uint words[];
+} surfaceGI;
+
+vec3 giVector(int a) {
+    return uintBitsToFloat(uvec3(surfaceGI.words[a], surfaceGI.words[a+1], surfaceGI.words[a+2]));
+}
+
+// Each triangle owns its taps, including all three boundaries. Coordinates
+// are measured in lattice intervals. Flip the upper half of each rhombus.
+vec3 giInterpolate(int base, vec2 p, int n) {
+    vec2 q = max(p, vec2(0));
+    q *= float(n) / max(1.0, q.x + q.y);
+    ivec2 ij = ivec2(q);
+    if (ij.x + ij.y >= n) {
+        if (ij.x > 0) ij.x--;
+        else ij.y--;
+    }
+    vec2 f = q - vec2(ij);
+    int a = base + 3 * (ij.x * (2*n+3-ij.x) / 2 + ij.y);
+    int b = a + 3 * (n + 1 - ij.x);
+    vec3 u = giVector(b);
+    vec3 v = giVector(a + 3);
+    if (ij.x + ij.y < n - 1 && f.x + f.y > 1.0)
+        return giVector(b+3) * (f.x+f.y-1.0) + u*(1.0-f.y) + v*(1.0-f.x);
+    return giVector(a) * max(0.0,1.0-f.x-f.y) + u*f.x + v*f.y;
+}
+
+vec3 giIncident(vec3 world, vec3 normal) {
+    int dim = int(surfaceGI.words[2]);
+    vec3 p = (world - giVector(4)) * giVector(8);
+    if (any(lessThan(p,vec3(0))) || any(greaterThanEqual(p,vec3(dim)))) return vec3(0);
+    ivec3 c = ivec3(p);
+    int cell = 12 + c.x + dim * (c.y + dim * c.z);
+    int end = int(surfaceGI.words[cell+1]);
+    for (int k = int(surfaceGI.words[cell]); k < end; ++k) {
+        int a = int(surfaceGI.words[k]);
+        vec3 delta = world - giVector(a);
+        vec3 face = giVector(a+4);
+        if (dot(face,normal) <= 0.0 || abs(dot(face,delta)) > 0.0002) continue;
+        vec2 uv = vec2(dot(delta,giVector(a+8)),dot(delta,giVector(a+12)));
+        if (min(uv.x,uv.y) >= -0.00001 && uv.x+uv.y <= 1.00001)
+            return giInterpolate(int(surfaceGI.words[a+3]), uv, int(surfaceGI.words[1]));
+    }
+    return vec3(0);
+}

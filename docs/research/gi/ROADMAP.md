@@ -1,8 +1,10 @@
-# Production GI roadmap for review
+# Production GI roadmap
 
-This replaces the five-experiment sequence and its proposed Experiment 32. These six outcomes are a proposal awaiting owner review. After approval, adding, splitting or materially changing one needs owner approval. No implementation has started. The next action is in [CURRENT](CURRENT.md).
+The owner approved P1 through P6 in sequence with automatic continuation after each verified exit. Adding, splitting or materially changing an outcome still needs owner approval. [CURRENT](CURRENT.md) records the active work. This replaces the former Experiment 32.
 
 **Each exit is a playable result.** Use the same opt-in production path on desktop and native Android throughout. Ship a versioned demo, exact launch and replay commands, original/off/on captures, moving footage, paired timings, peak ledger, reference comparison, regressions, independent verdict and debt record at every exit. Apply [acceptance](ACCEPTANCE.md), [benchmarks](BENCHMARKS.md) and the [protocol](RESEARCH_PROTOCOL.md). A milestone can demonstrate progress before full qualification. Stop if a miss invalidates the next investment.
+
+The owner switched development hardware during P1. Use the Surface Duo 2 for the Fold 4 iteration checks below and preserve the earlier Fold 4 evidence. The physical 2020 midrange objective remains unchanged.
 
 ## P1 · Bounced light in a real game
 

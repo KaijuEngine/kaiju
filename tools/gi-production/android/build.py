@@ -1,0 +1,139 @@
+"""Build a local ARM64 NativeActivity APK. Does not install or start it."""
+import argparse
+import hashlib
+import os
+from pathlib import Path
+import subprocess
+import uuid
+from tempfile import TemporaryDirectory
+import zipfile
+
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+CACHE = ROOT / ".cache" / "gi-android"
+ABI = "arm64-v8a"
+
+
+def run(*args, **kwargs):
+    subprocess.run(list(map(str, args)), check=True, **kwargs)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["original", "off", "lookup", "live", "indirect", "shared", "shared-indirect", "session"])
+    parser.add_argument("--output-dir", type=Path, help="Use a separate directory for this APK")
+    parser.add_argument("--route", choices=["tour", "idle", "vault", "lamp"], default="tour")
+    parser.add_argument("--receiver", choices=["spatial", "lattice"], default="spatial")
+    parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
+    run_mode = parser.add_mutually_exclusive_group()
+    run_mode.add_argument("--measure", action="store_true", help="Report the 120-frame timing block and quit")
+    run_mode.add_argument("--sustain", action="store_true", help="Run a 30-minute tour and report batches via logcat")
+    parser.add_argument("--project", type=Path)
+    parser.add_argument("--engine", type=Path, help="Kaiju checkout matching the game's exported SDK")
+    parser.add_argument("--ndk", type=Path, default=CACHE / "android-ndk-r27d")
+    parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
+    parser.add_argument("--reuse-archive", action="store_true", help="Use an existing matching release game.dat and bindings")
+    parser.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
+    args = parser.parse_args()
+    session = args.mode == "session"
+    if args.filtered and not session:
+        parser.error("--filtered requires session")
+    if session and (args.measure or args.sustain or args.route != "tour" or args.receiver != "spatial" or args.subdivisions != "6"):
+        parser.error("Choose the session mode, route and receiver at launch")
+    if args.sustain and (args.mode not in ("off", "shared") or args.route != "tour"):
+        parser.error("--sustain requires off or shared on the tour route")
+    original = args.mode == "original"
+    engine = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
+    game = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
+    tools = args.sdk.resolve() / "build-tools/36.0.0"
+    android = args.sdk.resolve() / "platforms/android-37.0/android.jar"
+    glue = args.ndk.resolve() / "sources/android/native_app_glue"
+    llvm = args.ndk.resolve() / "toolchains/llvm/prebuilt/windows-x86_64/bin"
+    clang = llvm / "clang.exe"
+    for path in [clang, android, tools / "aapt2.exe", game / "database/project.json"]:
+        if not path.is_file():
+            parser.error(f"Missing {path}")
+    tags = [] if original else ["surfacegi"]
+    if not args.reuse_archive:
+        run("go", "run", "-tags=editor,debug,rawsrc,filedrop", HERE / "archive.go",
+            game, *tags, cwd=engine / "src")
+    archive = game / "build/game.dat"
+    if not archive.is_file():
+        parser.error(f"Missing {archive}")
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    key = CACHE / "afterlight-debug.p12"
+    suffix = "-long" if args.sustain else "-log" if args.measure else ""
+    output = CACHE if args.receiver == "spatial" else CACHE / "lattice"
+    if args.subdivisions != "6":
+        output = output / ("n" + args.subdivisions)
+    output = args.output_dir.resolve() if args.output_dir else output
+    output.mkdir(parents=True, exist_ok=True)
+    identity = ("session-filtered-" if args.filtered else "session-") + uuid.uuid4().hex
+    apk = output / (f"afterlight-{identity}.apk" if session else f"{args.mode}-{args.route}{suffix}.apk")
+    if session and apk.exists():
+        parser.error("Preserve prior session builds. Choose a new --output-dir")
+    with TemporaryDirectory(dir=CACHE) as tmp:
+        work = Path(tmp)
+        lib = work / "lib" / ABI
+        lib.mkdir(parents=True)
+        target = "aarch64-linux-android28"
+        env = dict(os.environ, GOOS="android", GOARCH="arm64", CGO_ENABLED="1",
+                   CC=(llvm / f"{target}-clang.cmd").as_posix(),
+                   CXX=(llvm / f"{target}-clang++.cmd").as_posix(),
+                   CGO_CFLAGS=f'-D__android__=1 "-I{glue.as_posix()}"',
+                   CGO_LDFLAGS="-landroid -llog -Wl,-z,max-page-size=16384")
+        flags = f"-X game/gameplay.Mode={args.mode} -X game/gameplay.Route={args.route}"
+        if not original:
+            flags += f" -X game/gameplay.Receiver={args.receiver}"
+            flags += f" -X game/gameplay.Subdivisions={args.subdivisions}"
+        if args.measure:
+            flags += " -X game/gameplay.Measure=log"
+        elif args.sustain:
+            flags += " -X game/gameplay.Sustain=log"
+        if session:
+            tags.append("afterlight_session")
+            flags = "-X game/gameplay.Mode=off"
+            if args.filtered:
+                if "sessionDiagnostic" not in (game / "src/gameplay/session_android.go").read_text(encoding="utf-8"):
+                    parser.error("Copy the diagnostic session gameplay files into the project before building")
+                flags += " -X game/gameplay.sessionDiagnostic=filtered"
+        run("go", "build", "-buildmode=c-shared", "-tags=" + ",".join(tags),
+            "-ldflags", flags, "-o", lib / "libkaiju_android.so", ".", env=env, cwd=game / "src")
+        bridge = engine / "src/editor/project_templates/android/app/src/main/cpp/native-lib.cpp"
+        if session:
+            bridge = HERE / "session/native.cpp"
+        run(clang, "--target=" + target, "-fPIC", "-c", glue / "android_native_app_glue.c",
+            "-o", work / "glue.o")
+        run(clang, "--target=" + target, "-fPIC", "-shared", "-I", glue, "-I", lib,
+            bridge, work / "glue.o", "-L", lib, "-lkaiju_android", "-landroid", "-llog",
+            "-Wl,-z,defs,-z,max-page-size=16384", "-o", lib / "libkaijuengine.so")
+        version = ["--version-name", identity] if session else []
+        run(tools / "aapt2.exe", "link", *version, "-I", android, "--manifest", HERE / "AndroidManifest.xml",
+            "-o", work / "raw.apk")
+        activity = HERE / ("session/MainActivity.java" if session else "MainActivity.java")
+        run("javac", "--release", "11", "-classpath", android, "-d", work, activity)
+        run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "28",
+            "--lib", android, "--output", work, work / "org/kaiju/afterlight/MainActivity.class")
+        with zipfile.ZipFile(work / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+            z.write(archive, "assets/game.dat")
+            for path in [work / "classes.dex", *sorted(lib.glob("*.so"))]:
+                z.write(path, path.relative_to(work).as_posix())
+        run(tools / "zipalign.exe", "-f", "4", work / "raw.apk", work / "aligned.apk")
+        if not key.exists():
+            run("keytool", "-genkeypair", "-keystore", key, "-storepass", "android",
+                "-keypass", "android", "-alias", "afterlight", "-keyalg", "RSA", "-validity",
+                "3650", "-dname", "CN=Afterlight Local Test")
+        signer = tools / "lib/apksigner.jar"
+        run("java", "-jar", signer, "sign", "--ks", key, "--ks-pass", "pass:android",
+            "--out", work / "signed.apk", work / "aligned.apk")
+        run("java", "-jar", signer, "verify", work / "signed.apk")
+        (work / "signed.apk").replace(apk)
+    for path in [archive, apk]:
+        with path.open("rb") as stream:
+            print(hashlib.file_digest(stream, "sha256").hexdigest(), path)
+
+
+if __name__ == "__main__":
+    main()

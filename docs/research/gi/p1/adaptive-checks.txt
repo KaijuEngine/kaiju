@@ -1,0 +1,57 @@
+gi-duo01 tour 2 mirrored rounds, 120 ticks per block
+Earlier spatial receiver. Round 2 was interrupted and resumed after hours.
+Times in ms. Absolute host/GPU/opaque, paired host mean/P95, paired GPU/record and host trial means
+original 72.70030 72.69283 33.34934 0.48218 1.55875 0.48325 0.12471 0.47493 0.48943
+off 72.21812 72.20958 33.10444 0.00000 0.00000 0.00000 0.00000 0.00000 0.00000
+lookup 93.92239 93.89028 54.36020 21.70427 27.45213 21.68071 0.22028 20.57074 22.83780
+shared 92.75010 92.74297 53.66442 20.53198 22.44948 20.53340 8.11569 20.51000 20.55396
+live 94.49049 94.49371 54.74422 22.27237 32.22068 22.28413 30.52195 24.01322 20.53152
+gi-adaptive-trial idle 3 mirrored rounds, 120 ticks per block
+Times in ms. Absolute host/GPU/opaque, paired host mean/P95, paired GPU/record and host trial means
+off-spatial 0.41576 0.40081 0.14397 0.00000 0.00000 0.00000 0.00000 0.00000 0.00000 0.00000
+lookup-adaptive 0.49772 0.48520 0.22619 0.08196 0.36380 0.08439 0.00306 0.07311 0.08659 0.08619
+shared-adaptive 0.49808 0.48310 0.22392 0.08233 0.33610 0.08229 0.00427 0.07623 0.09308 0.07767
+shared-lattice6 0.50196 0.48693 0.23023 0.08620 0.37270 0.08612 0.00338 0.06745 0.09462 0.09654
+shared-lattice13 0.69948 0.68380 0.43038 0.28372 0.60840 0.28299 0.00587 0.26128 0.29615 0.29372
+gi-adaptive-trial tour 3 mirrored rounds, 120 ticks per block
+Times in ms. Absolute host/GPU/opaque, paired host mean/P95, paired GPU/record and host trial means
+off-spatial 0.42568 0.41091 0.15382 0.00000 0.00000 0.00000 0.00000 0.00000 0.00000 0.00000
+lookup-adaptive 0.50569 0.49165 0.23278 0.08002 0.32960 0.08074 0.00413 0.06571 0.07931 0.09502
+shared-adaptive 0.76109 0.49013 0.22472 0.33541 0.49550 0.07922 0.50386 0.33803 0.33368 0.33452
+shared-lattice6 0.88343 0.49524 0.23143 0.45776 0.66410 0.08433 0.62408 0.44683 0.46793 0.45851
+shared-lattice13 1.63299 0.68254 0.41356 1.20732 1.48200 0.27162 1.36086 1.20464 1.23550 1.18182
+Audit 101 relative error 4.857660%
+Audit 102 relative error 4.763331%
+Audit 334 lit rows, mean 4.984291%, peak 5.305474% at 366
+Verified 6 x 363 PNGs, loop and return identity, no adjacent repeats. Audit matches shared.
+original to adaptive off n=921600 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+exact lookup to shared n=921600 changed=414493 alpha=0 above1=2.50% max=8 meanRGB=[  0.00   0.03   0.02]
+exact lookup to live return n=921600 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to adaptive 12 Plinth n=28530 changed=28530 alpha=0 above1=100.00% max=37 meanRGB=[ 24.53  18.95  17.26]
+off to adaptive 12 Monolith n=15950 changed=19 alpha=0 above1=0.00% max=1 meanRGB=[  0.00   0.00   0.00]
+off to adaptive 12 FootLeft n=1451 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to adaptive 12 FootRight n=3024 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to adaptive 310 Plinth n=31754 changed=31754 alpha=0 above1=100.00% max=38 meanRGB=[ 31.85  25.49  23.00]
+off to adaptive 310 Monolith n=16616 changed=4 alpha=0 above1=0.00% max=1 meanRGB=[ -0.00  -0.00  -0.00]
+off to adaptive 310 FootLeft n=2563 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off to adaptive 310 FootRight n=4304 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+sealed interior n=52770 above1=0
+tour-off 101 EastPier (868,117) meanRGB=[139.00 142.00 140.00]
+tour-off 102 EastPier (869,117) meanRGB=[139.00 142.00 140.00]
+tour-off EastPier absolute RGB step n=42000 p95=1 max=1
+tour-live 101 EastPier (868,117) meanRGB=[168.00 164.00 160.00]
+tour-live 102 EastPier (869,117) meanRGB=[168.00 164.00 160.00]
+tour-live EastPier absolute RGB step n=42000 p95=1 max=1
+tour-indirect 101 EastPier (868,117) meanRGB=[ 91.00  75.00  66.33]
+tour-indirect 102 EastPier (869,117) meanRGB=[ 90.67  75.00  66.00]
+tour-indirect EastPier absolute RGB step n=42000 p95=1 max=2
+tour-shared 101 EastPier (868,117) meanRGB=[168.00 164.00 160.00]
+tour-shared 102 EastPier (869,117) meanRGB=[168.00 164.00 160.00]
+tour-shared EastPier absolute RGB step n=42000 p95=1 max=1
+tour-shared-indirect 101 EastPier (868,117) meanRGB=[ 91.00  75.00  66.22]
+tour-shared-indirect 102 EastPier (869,117) meanRGB=[ 91.33  75.00  67.00]
+tour-shared-indirect EastPier absolute RGB step n=42000 p95=1 max=2
+tour-shared vs tour-live tracked steps=6214750 residual>2=109 >8=0 max=3 at 86->87 [2.45 2.477 -2.325] sharedStep=2 exactStep=1
+tour-shared-indirect vs tour-indirect tracked steps=6214750 residual>2=9989 >8=0 max=8 at 32->33 [2.59 3.737 -2.325] sharedStep=1 exactStep=7
+blackout n=33177600 RGB changes=162703 above1=151 framesAbove1=35 above8=123 max=112 at frame 326 (613,219)
+above8 on off edges=117 matching a neighbor within 2 codes=107; indirect above1=0 live vs shared changed=0

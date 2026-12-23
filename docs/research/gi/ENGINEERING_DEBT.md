@@ -2,6 +2,8 @@
 
 All entries are open. Each milestone lead owns its closure and records actual measurements, independent verification and remaining exposure. A missing remedy for a critical dependency stops advancement.
 
+**P1 blockers owned by Codex.** [Matched trials](p1/adaptive.md) failed mobile idle at 720p and motion on the full panel. Original triangles restored desktop coverage in the [static probe](p1/filtered.md). [Independent integration](p1/truth.md) shows that more accurate taps could recover floor brightness. Simply increasing global direction count to [168](p1/directions-168.txt) still missed the finite-donor threshold. Preserve both exact and shared runs and all failed cases. Require a receiver within budget and a verified estimator before expanding transport. Verify presentation response, direct point shadows, cold build and retirement peaks, device loss, recovery, mobile image parity and sustained performance on a viable configuration. The Duo 2 replaces the Fold 4 for iteration only.
+
 | Risk | Owner | Evidence needed to retire or pivot |
 |---|---|---|
 | Critical · ordinary game cost, vertex layout and stationary atlas lookup | P1 | Measure original, disabled, lookup and live at 720p on textured scenes. Include overdraw, AA, additional bytes and native presentation. Revisit representation if even ideal charts fail. |

@@ -1,12 +1,14 @@
 # Implementation status
 
-**Production GI pivot — design review only.** No P1 implementation, matched game cost, physical midrange result or competitive qualification exists. [CURRENT](CURRENT.md) controls authorization.
+**P1 remains open.** The owner approved P1–P6. [Afterlight](../../../tools/gi-production/PLAY.md) runs on desktop and native Android with opt-in surface GI. [Adaptive results](p1/adaptive.md) include paired trials on the RTX 4070 and Duo 2, [moving footage](p1/adaptive.mp4) and [independent lighting errors](p1/truth.md). No physical 2020 midrange or competitive qualification yet. [CURRENT](CURRENT.md) records progress.
 
 | Capability | Verified scope | Gap |
 |---|---|---|
-| Production renderer | [Source audit](RENDERER_AUDIT.md) identified the native Android Vulkan path, PBR hook, shadow pages, temporal path and existing optional indirect effects. | No integrated surface transport or measured ability to meet [budget](BUDGET.md). |
+| Receiver | Uniform and selective per-face lattices with shared coplanar edges. 6,228 sites for adaptive Gallery. [Filtered diagnostic](p1/filtered.md) uses the original triangles and an isolated frozen texture. | Adaptive exceeds mobile idle and shifts edge coverage. Frozen maps omit publication and cannot serve as production transport. |
+| Verification | Hash-checked APK with runtime-selected controls, validated launch identities, CPU and GPU intervals, per-pass totals and rejected runs. Independent FP64 box integration checks full-scene incident light at selected points. | No mobile scanout timing, final-image reference sequence or proven memory peak. Ordinary direct point shadows remain unverified. |
+| Production renderer | Static opaque PBR with a moving point lamp, captured before view culling. CPU visibility and direct shading, per-frame Vulkan storage buffer and shared opaque material lookup. Disabled by default. | View-selected lights, limited graph factors, no dynamic or streamed geometry support. No full [budget](BUDGET.md) verdict. |
 | Generations through 31 | 31 is committed at `db5510ed2`. Desktop and physical Fold 4 verification suites reran successfully. [Replay](REPLAY.md) confirms moving frames match resets on desktop. | Standalone diagnostics, restricted geometry and material model, readback, no continuous quality qualification. |
-| Proposed generation | [Architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [benchmarks](BENCHMARKS.md) and [debt](ENGINEERING_DEBT.md) describe the work. | Approval required before P1. No game, asset, material, shader or renderer changes in this review. |
+| Production generation | [Architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [benchmarks](BENCHMARKS.md) and [debt](ENGINEERING_DEBT.md) describe the work. | P1 integration and qualification in progress. |
 
 ## Historical runbook
 

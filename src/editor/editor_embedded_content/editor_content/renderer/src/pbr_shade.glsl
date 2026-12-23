@@ -22,6 +22,29 @@ if (skyParams.x > 0.0) {
 	diagnostic = skyTint.w == 1.0 ? vec3(field.w) :
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED)
+if (surfaceGI.words.length() > 4) {
+	vec3 f0 = mix(vec3(0.04), albedo, metallic);
+	vec3 spec = pbrEnvironmentFresnel(f0, clamp(dot(N,V), 0.0, 1.0), roughness);
+	vec3 incident;
+#ifdef KAIJU_SURFACE_LATTICE
+	if (surfaceGI.words[2] == 0u) {
+		incident = giVertexIncident;
+	} else
+#endif
+	{
+		incident = giIncident(fragPos, N);
+	}
+	vec3 bounced = incident * (1.0-spec) * (1.0-metallic) * albedo;
+	if (surfaceGI.words[0] == 3u) {
+		ambient = bounced;
+		Lo = vec3(0);
+		emission = vec3(0);
+	} else {
+		ambient += bounced;
+	}
+}
+#endif
 vec3 color = skyTint.w > 0.0 ? diagnostic : pbrFinalColor(ambient, Lo, emission);
 #if !defined(OIT) && !defined(KAIJU_ADDITIVE)
 outNormal.w = indirectMaterial(ambient, color, albedo * ((1.0 - metallic) * occlusion), localResponse);

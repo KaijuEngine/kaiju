@@ -17,6 +17,7 @@ const skyClusterIndices = 3 * 48
 type skySurface struct {
 	picking  surfaceCache
 	rayUV    []matrix.Vec2
+	corners  []surfaceCorner
 	points   []matrix.Vec3
 	indices  []uint32
 	clusters []geometry.AABB

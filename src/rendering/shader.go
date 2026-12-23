@@ -94,6 +94,8 @@ type ShaderDataCompiled struct {
 	drawInputs             []shaderDrawInput
 	samplesScene           bool
 	skyField               bool
+	surfaceGI              bool
+	surfaceGIVertex        bool
 	postField              bool
 }
 
@@ -193,11 +195,21 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 	}
 	compiled.descriptors, compiled.layoutError = mergeDescriptorLayouts(d.LayoutGroups)
 	compiled.drawBuffers = compiled.DrawBuffers()
+	if vertex := compiled.SelectLayout("Vertex"); vertex != nil {
+		for i := range vertex.Layouts {
+			if vertex.Layouts[i].isSurfaceGI() {
+				compiled.surfaceGIVertex = true
+			}
+		}
+	}
 	if fragment := compiled.SelectLayout("Fragment"); fragment != nil {
 		for i := range fragment.Layouts {
 			l := &fragment.Layouts[i]
 			if l.isSkyField() {
 				compiled.skyField = true
+			}
+			if l.isSurfaceGI() {
+				compiled.surfaceGI = true
 			}
 			if l.isPostField() {
 				compiled.postField = true

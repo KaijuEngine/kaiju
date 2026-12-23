@@ -167,8 +167,22 @@ func runProduction(ctx context.Context, req productionRequest) (mcp.Result, erro
 // build or execute project code or resolve absolute workstation paths.
 type previewAssets struct {
 	editor_embedded_content.EditorContent
-	config lighting.Config
-	studio *studioShot
+	config      lighting.Config
+	studio      *studioShot
+	meshProduct func(string) ([]byte, error)
+	meshIDs     map[string]bool
+}
+
+func (a *previewAssets) setProject(d *Document) {
+	a.Pfs = d.Files
+	a.SetProjectContentIndex(d.Cache.List())
+	// A headless document deliberately indexes raw sources. Stage expects the
+	// same converted mesh bytes used by Play and the navigation cooker.
+	a.meshProduct = d.NavigationReader()
+	a.meshIDs = make(map[string]bool)
+	for _, mesh := range d.Cache.ListByType("Mesh") {
+		a.meshIDs[mesh.Id()] = true
+	}
 }
 
 func (a *previewAssets) Read(k string) ([]byte, error) {
@@ -188,6 +202,9 @@ func (a *previewAssets) Read(k string) ([]byte, error) {
 	}
 	if !filepath.IsLocal(k) {
 		return nil, fmt.Errorf("invalid asset key %q", k)
+	}
+	if a.meshIDs[k] {
+		return a.meshProduct(k)
 	}
 	return a.EditorContent.Read(k)
 }
@@ -238,8 +255,7 @@ func RunProductionWorker() error {
 		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
 	assets := &previewAssets{config: cfg, studio: r.Studio}
-	assets.Pfs = d.Files
-	assets.SetProjectContentIndex(d.Cache.List())
+	assets.setProject(d)
 	host := engine.NewHost("Kaiju lighting capture", nil, assets)
 	host.HiddenWindow = true
 	if err = host.Initialize(r.Width, r.Height, 0, 0, nil); err != nil {

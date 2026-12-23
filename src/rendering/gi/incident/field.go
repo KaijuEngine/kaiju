@@ -1,0 +1,335 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+// Package incident computes first-bounce diffuse irradiance divided by pi on
+// fixed, opaque triangles. A Field owns its geometry and all visibility links.
+// Rebuild after changing geometry or material. Camera changes need no work.
+package incident
+
+import (
+	"errors"
+	"math"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi"
+	"kaijuengine.com/tinybvh"
+)
+
+// Triangle reflects on the side pointed to by (P1-P0) cross (P2-P0).
+// Both sides block. Albedo is effective linear diffuse reflectance.
+type Triangle struct {
+	P      [3]matrix.Vec3
+	Albedo matrix.Vec3
+}
+
+// Point.Radiance is linear light color times intensity. Pass ClusterRange
+// only for clustered lighting, or zero for unbounded lights.
+type Point struct {
+	Position, Radiance                        matrix.Vec3
+	Constant, Linear, Quadratic, ClusterRange matrix.Float
+}
+
+type surface struct {
+	normal, lift, reflectance matrix.Vec3
+}
+
+type hit struct {
+	position matrix.Vec3
+	face     uint32
+}
+
+// Field must be updated serially. The zero value is uninitialized.
+type Field struct {
+	tree       *tinybvh.BVH
+	center     matrix.Vec3
+	surfaces   []surface
+	hits       []hit
+	sampled    []matrix.Vec3
+	counts     []uint16
+	seams      []uint16
+	cache      *donorCache
+	directions int
+	values     []matrix.Vec3
+	lights     []Point
+	valid      bool
+}
+
+func within(v matrix.Vec3, lo, hi matrix.Float) bool {
+	for _, x := range v {
+		if !(x >= lo && x <= hi) {
+			return false
+		}
+	}
+	return true
+}
+
+// New captures a geometry snapshot in local world coordinates within ±1e6.
+// Each triangle has gi.Stride(n) sites, each with directions cosine samples.
+// The ray cap bounds the visibility table to 16 MiB at float32 precision.
+func New(faces []Triangle, n, directions int) (*Field, error) {
+	return NewSampled(faces, n, directions, nil)
+}
+
+// NewSampled resolves spatially varying donor reflectance at each visible
+// front hit. If non-nil, sample replaces Triangle.Albedo with a linear RGB
+// value in [0,1] at P0 + u*(P1-P0) + v*(P2-P0). It must be safe for
+// concurrent use during construction. Only the results are retained.
+// Sampled materials require an additional Vec3 per visibility ray.
+func NewSampled(faces []Triangle, n, directions int, sample func(face int, u, v matrix.Float) matrix.Vec3) (*Field, error) {
+	if n < 1 || n > 128 || len(faces) > (1<<16)/gi.Stride(n) {
+		return nil, errors.New("incident: invalid geometry or sampling settings")
+	}
+	levels := make([]uint8, len(faces))
+	for i := range levels {
+		levels[i] = uint8(n)
+	}
+	return NewSampledLevels(faces, levels, directions, sample)
+}
+
+func sceneCenter(faces []Triangle) (matrix.Vec3, error) {
+	// Keep precision proportional to the local scene size. A large world
+	// translation must not move an offset ray origin through a nearby wall.
+	lo, hi := faces[0].P[0], faces[0].P[0]
+	for _, face := range faces {
+		for _, p := range face.P {
+			if !within(p, -1e6, 1e6) {
+				return matrix.Vec3{}, errors.New("incident: invalid position")
+			}
+			lo, hi = matrix.Vec3Min(lo, p), matrix.Vec3Max(hi, p)
+		}
+	}
+	return lo.Add(hi).Scale(.5), nil
+}
+
+// NewSampledLevels works like NewSampled with a subdivision count for each
+// face. Pack gi.Stride(levels[i]) sites per face without padding. Connected
+// coplanar faces must have matching levels, as returned by AdaptiveLevels.
+func NewSampledLevels(faces []Triangle, levels []uint8, directions int, sample func(face int, u, v matrix.Float) matrix.Vec3) (*Field, error) {
+	if len(faces) == 0 || len(faces) != len(levels) || len(faces) > (1<<16)/3 || directions < 1 || directions > 4096 {
+		return nil, errors.New("incident: invalid geometry or sampling settings")
+	}
+	size := 0
+	offsets := make([]int, len(faces))
+	for i, level := range levels {
+		if level < 1 || level > 128 {
+			return nil, errors.New("incident: invalid subdivision count")
+		}
+		offsets[i] = size
+		size += gi.Stride(int(level))
+		if size > 1<<16 || size > (1<<20)/directions {
+			return nil, errors.New("incident: exceeds 65536 sites or 1048576 visibility rays")
+		}
+	}
+	center, err := sceneCenter(faces)
+	if err != nil {
+		return nil, err
+	}
+	verts := make([]matrix.Vec3, 0, len(faces)*3)
+	surfaces := make([]surface, len(faces))
+	for i, face := range faces {
+		a, b, c := face.P[0].Subtract(center), face.P[1].Subtract(center), face.P[2].Subtract(center)
+		norm := b.Subtract(a).Cross(c.Subtract(a))
+		if norm.LengthSquared() < 1e-20 || sample == nil && !within(face.Albedo, 0, 1) {
+			return nil, errors.New("incident: degenerate face or invalid reflectance")
+		}
+		norm.Normalize()
+		scale := norm.Abs().Dot(matrix.Vec3Max(a.Abs(), b.Abs(), c.Abs()))
+		surfaces[i] = surface{norm, norm.Scale(max(1e-6, scale*16*matrix.FloatEpsilon)), face.Albedo}
+		verts = append(verts, a, b, c)
+	}
+	edges := coplanarEdges(faces, func(i int) matrix.Vec3 { return surfaces[i].normal })
+	for _, e := range edges {
+		if levels[e.a/3] != levels[e.b/3] {
+			return nil, errors.New("incident: incompatible subdivisions at shared edge")
+		}
+	}
+	tree, err := tinybvh.New(verts, nil, tinybvh.Options{Layout: tinybvh.Wide8})
+	if err != nil {
+		return nil, err
+	}
+	f := &Field{
+		tree: tree, center: center, surfaces: surfaces, directions: directions,
+		hits: make([]hit, size*directions), counts: make([]uint16, size),
+		values: make([]matrix.Vec3, size),
+	}
+	if sample != nil {
+		f.sampled = make([]matrix.Vec3, len(f.hits))
+	}
+	origins := make([]matrix.Vec3, size)
+	var invalid atomic.Bool
+	parallel(len(faces), func(first, end int) {
+		for face := first; face < end; face++ {
+			if !f.build(verts, origins, face, int(levels[face]), offsets[face], sample) {
+				invalid.Store(true)
+				return
+			}
+		}
+	})
+	if invalid.Load() {
+		return nil, errors.New("incident: invalid sampled reflectance")
+	}
+	f.buildSeams(edges, origins, levels, offsets)
+	return f, nil
+}
+
+func parallel(size int, run func(int, int)) {
+	workers := min(4, runtime.GOMAXPROCS(0), size)
+	var group sync.WaitGroup
+	for w := 1; w < workers; w++ {
+		group.Go(func() { run(w*size/workers, (w+1)*size/workers) })
+	}
+	run(0, size/workers)
+	group.Wait()
+}
+
+func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3) bool {
+	p := verts[face*3:]
+	a := p[0]
+	u, v := p[1].Subtract(a), p[2].Subtract(a)
+	s := f.surfaces[face]
+	tangent := s.normal.Orthogonal().Normal()
+	bitangent := s.normal.Cross(tangent)
+	for i := 0; i <= n; i++ {
+		for j := 0; j <= n-i; j++ {
+			local := gi.Index(n, i, j)
+			site := offset + local
+			x, y, size := matrix.Float(i), matrix.Float(j), matrix.Float(n)
+			// Keep boundary samples just inside their own face at a seam.
+			if i == 0 || j == 0 || i+j == n {
+				x += .01
+				y += .01
+				size += .03
+			}
+			origin := a.Add(u.Scale(x / size)).Add(v.Scale(y / size)).Add(s.lift)
+			origins[site] = origin
+			// Rotate a Fibonacci disk per site. Equal projected areas give
+			// equal cosine weights. World state never depends on a frame seed.
+			// Match the uniform control at this resolution even when another
+			// face uses a different number of sites before this one.
+			seed := face*gi.Stride(n) + local
+			phase := matrix.Float((uint32(seed)*0x9e3779b9)>>8) * (2 * math.Pi / (1 << 24))
+			for ray := range f.directions {
+				r2 := (matrix.Float(ray) + .5) / matrix.Float(f.directions)
+				radius := matrix.Sqrt(r2)
+				d := tangent.Scale(radius * matrix.Cos(phase)).Add(bitangent.Scale(radius * matrix.Sin(phase))).Add(s.normal.Scale(matrix.Sqrt(1 - r2)))
+				phase += 2.39996322973
+				h, ok := f.tree.Intersect(tinybvh.Ray{Origin: origin, Direction: d, Limit: matrix.FloatMax})
+				if !ok || f.surfaces[h.Prim].normal.Dot(d) >= 0 {
+					continue
+				}
+				// Reconstruct on the actual donor plane, independent of the
+				// receiving lattice. The light ray will start just above it.
+				q := verts[h.Prim*3:]
+				point := q[0].Add(q[1].Subtract(q[0]).Scale(h.U)).Add(q[2].Subtract(q[0]).Scale(h.V))
+				index := site*f.directions + int(f.counts[site])
+				f.hits[index] = hit{point, h.Prim}
+				if sample != nil {
+					albedo := sample(int(h.Prim), h.U, h.V)
+					if !within(albedo, 0, 1) {
+						return false
+					}
+					f.sampled[index] = albedo
+				}
+				f.counts[site]++
+			}
+		}
+	}
+	return true
+}
+
+// Update returns a borrowed read-only slice in face then gi.Index order.
+// Apply the receiver's diffuse reflectance exactly once in material shading.
+// Invalid inputs leave the last successful solution intact.
+func (f *Field) Update(lights []Point) ([]matrix.Vec3, bool, error) {
+	if f.tree == nil || len(lights) > 32 {
+		return nil, false, errors.New("incident: uninitialized field or more than 32 lights")
+	}
+	var local [32]Point
+	for i, l := range lights {
+		if !within(l.Position, -1e6, 1e6) || !within(l.Radiance, 0, 1e12) ||
+			!within(matrix.Vec3{l.Constant, l.Linear, l.Quadratic}, 0, 1e12) ||
+			!(l.ClusterRange >= 0 && l.ClusterRange <= 1e12) {
+			return nil, false, errors.New("incident: invalid point light")
+		}
+		l.Position = l.Position.Subtract(f.center)
+		local[i] = l
+	}
+	if f.valid && slices.Equal(local[:len(lights)], f.lights) {
+		return f.values, false, nil
+	}
+	f.lights = append(f.lights[:0], local[:len(lights)]...)
+	f.valid = true
+	if len(lights) == 0 {
+		clear(f.values)
+	} else {
+		if f.cache != nil {
+			f.shadeCached()
+		} else {
+			parallel(len(f.values), f.shade)
+		}
+		f.resolveSeams()
+	}
+	return f.values, true, nil
+}
+
+func (f *Field) shade(first, end int) {
+	// Lambert donor BRDF contributes 1/pi. The cosine sampling density
+	// cancels the receiving cosine/pi. Misses remain in the denominator.
+	weight := 1 / (math.Pi * matrix.Float(f.directions))
+	for i := first; i < end; i++ {
+		var sum matrix.Vec3
+		start := i * f.directions
+		for k, h := range f.hits[start : start+int(f.counts[i])] {
+			s := f.surfaces[h.face]
+			if f.sampled != nil {
+				s.reflectance = f.sampled[start+k]
+			}
+			if s.reflectance == (matrix.Vec3{}) {
+				continue
+			}
+			sum.AddAssign(f.direct(h, s).Multiply(s.reflectance))
+		}
+		f.values[i] = sum.Scale(weight)
+	}
+}
+
+// Bytes reports retained storage, excluding temporary builder memory,
+// worker stacks, allocator overhead and GPU publication.
+func (f *Field) Bytes() int {
+	return f.cache.bytes() + int(unsafe.Sizeof(*f)+unsafe.Sizeof(*f.tree)) + f.tree.StorageBytes() +
+		cap(f.surfaces)*int(unsafe.Sizeof(surface{})+3*unsafe.Sizeof(matrix.Vec3{})) +
+		cap(f.hits)*int(unsafe.Sizeof(hit{})) + (cap(f.counts)+cap(f.seams))*2 +
+		(cap(f.values)+cap(f.sampled))*int(unsafe.Sizeof(matrix.Vec3{})) + cap(f.lights)*int(unsafe.Sizeof(Point{}))
+}
+
+func (f *Field) direct(h hit, s surface) matrix.Vec3 {
+	var sum matrix.Vec3
+	for _, l := range f.lights {
+		delta := l.Position.Subtract(h.position)
+		projected := delta.Dot(s.normal)
+		if projected <= 0 || l.Radiance == (matrix.Vec3{}) {
+			continue
+		}
+		d := delta.Length()
+		if d == 0 || l.ClusterRange > 0 && d >= l.ClusterRange {
+			continue
+		}
+		p := h.position.Add(s.lift)
+		if f.tree.IsOccluded(tinybvh.Ray{Origin: p, Direction: l.Position.Subtract(p), Limit: 1}) {
+			continue
+		}
+		influence := matrix.Float(1)
+		if l.ClusterRange > 0 && d > 0.9*l.ClusterRange {
+			t := (d/l.ClusterRange - .9) * 10
+			influence = max(0, 1-t*t*(3-2*t))
+		}
+		cosine := min(1, projected/d)
+		falloff := max(.0001, l.Constant+l.Linear*d+l.Quadratic*d*d)
+		sum.AddAssign(l.Radiance.Scale(cosine * influence / falloff))
+	}
+	return sum
+}

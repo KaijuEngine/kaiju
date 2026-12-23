@@ -1,0 +1,57 @@
+gallery.py 4a39c31f0c26647a225ed3ad179ffa3bd1fdb4c289945f3a337f4ad002b36843
+stage.lua 489de6bdb4141c50b5d0cd6c058de5d329f4fd7e9c7ac9a782f052448b1195a1
+material.lua f18dc860fa5e0f16356238df9f35b4f8fde0cd2a93c7259cedd5805d5b98cb70
+gameplay/tour.go 9e33f720d843cd041dee8aed256310851374a4a527f130439e1ad144be2b6f80
+verify/ideal/main.go 74e998b730e18b0ddbf98f769447ed2bbc0b93fcbabb9bba4f562e32a71cbbfb
+Bilinear paired faces
+subdivisions 6
+adaptive Plinth triangle area 0.45000 n=4
+Plinth samples=400 buried=0
+Plinth lampZ=2.10 PASS meanY=0.020555339 brightness=1.00053 absErr=0.00070 deficit=0.00008 excess=0.00062
+  drift(ref,chart) mid=[3.541232e-06 3.545493e-06] gauss=[1.180375e-06 1.181796e-06] coarsePass=[true true]
+  maeRGB=[5.423311e-05 3.873793e-06 1.31113e-06] p95Y=2.943331e-05 maxY=5.573671e-05 at=[-1.44441 0.822287 0.1]
+Plinth lampZ=0.85 PASS meanY=0.013208993 brightness=1.00117 absErr=0.00126 deficit=0.00004 excess=0.00122
+  drift(ref,chart) mid=[5.231521e-06 5.238819e-06] gauss=[1.744198e-06 1.746631e-06] coarsePass=[true true]
+  maeRGB=[6.27815e-05 4.484393e-06 1.517795e-06] p95Y=3.0294e-05 maxY=4.357137e-05 at=[-0.575055 0.890433 0.1]
+Plinth lampZ=3.35 PASS meanY=0.018304545 brightness=0.99985 absErr=0.00042 deficit=0.00028 excess=0.00014
+  drift(ref,chart) mid=[3.398147e-06 3.398287e-06] gauss=[1.132676e-06 1.132722e-06] coarsePass=[true true]
+  maeRGB=[2.892576e-05 2.066126e-06 6.993041e-07] p95Y=2.41953e-05 maxY=3.928481e-05 at=[-1.44441 0.822287 0.1]
+adaptive EastPier triangle area 5.60000 n=6
+EastPier samples=1120 buried=0
+EastPier lampZ=2.10 PASS meanY=0.0050338698 brightness=0.99273 absErr=0.01263 deficit=0.00995 excess=0.00268
+  drift(ref,chart) mid=[0.0009960174 0.0005226426] gauss=[0.0009914867 0.000679396] coarsePass=[true true]
+  maeRGB=[0.0002395769 1.711264e-05 5.791969e-06] p95Y=0.0002629697 maxY=0.0004352454 at=[2.78294 0.395857 -2.325]
+EastPier lampZ=0.85 PASS meanY=0.0030669312 brightness=0.99784 absErr=0.01250 deficit=0.00733 excess=0.00517
+  drift(ref,chart) mid=[0.001388313 0.0009141234] gauss=[0.001373136 0.001036016] coarsePass=[true true]
+  maeRGB=[0.0001443843 1.031317e-05 3.49061e-06] p95Y=0.000130709 maxY=0.0004937753 at=[1.29274 0.229266 -2.325]
+EastPier lampZ=3.35 PASS meanY=0.0050903866 brightness=0.99039 absErr=0.01240 deficit=0.01100 excess=0.00140
+  drift(ref,chart) mid=[0.0005704441 0.0003327366] gauss=[0.0005776691 0.0004138118] coarsePass=[true true]
+  maeRGB=[0.0002377859 1.69847e-05 5.748669e-06] p95Y=0.0002460885 maxY=0.0004807739 at=[2.69426 0.455836 -2.325]
+adaptive Atrium triangle area 40.00000 n=13
+Atrium samples=1746 buried=254
+Atrium lampZ=2.10 PASS meanY=0.011717501 brightness=0.97631 absErr=0.05148 deficit=0.03759 excess=0.01390
+  drift(ref,chart) mid=[4.943024e-05 3.613548e-05] gauss=[4.330075e-05 3.128054e-05] coarsePass=[true true]
+  maeRGB=[0.002272797 0.0001623427 5.494675e-05] p95Y=0.002423986 maxY=0.01987906 at=[-3.66859 0 2.43652]
+Atrium lampZ=0.85 PASS meanY=0.0077647295 brightness=0.97328 absErr=0.05808 deficit=0.04240 excess=0.01568
+  drift(ref,chart) mid=[5.831773e-05 5.010918e-05] gauss=[5.220299e-05 4.588537e-05] coarsePass=[true true]
+  maeRGB=[0.00169913 0.0001213664 4.107786e-05] p95Y=0.001796344 maxY=0.01917605 at=[-3.68577 0 1.17359]
+Atrium lampZ=3.35 PASS meanY=0.010898614 brightness=0.97576 absErr=0.04838 deficit=0.03631 excess=0.01207
+  drift(ref,chart) mid=[3.949247e-05 2.789136e-05] gauss=[3.305616e-05 2.010489e-05] coarsePass=[true true]
+  maeRGB=[0.001986584 0.0001418989 4.802731e-05] p95Y=0.0020153 maxY=0.0199442 at=[-3.71276 0 3.88747]
+adaptive Control triangle area 0.45000 n=4
+Control samples=400 buried=0
+Control lampZ=2.10 maxRGB(mid,gauss,fine)=[0 0 0] sealedPass=true
+Control lampZ=0.85 maxRGB(mid,gauss,fine)=[0 0 0] sealedPass=true
+Control lampZ=3.35 maxRGB(mid,gauss,fine)=[0 0 0] sealedPass=true
+adaptive Control triangle area 0.45000 n=4
+ControlOpen samples=400 buried=0
+ControlOpen lampZ=2.10 PASS meanY=0.0019788312 brightness=1.00034 absErr=0.00044 deficit=0.00005 excess=0.00039
+  drift(ref,chart) mid=[3.026949e-06 3.028046e-06] gauss=[1.008922e-06 1.009287e-06] coarsePass=[true true]
+  maeRGB=[3.291427e-06 2.351019e-07 7.957295e-08] p95Y=1.868236e-06 maxY=2.669527e-06 at=[6.07495 0.890433 0.1]
+ControlOpen lampZ=0.85 PASS meanY=0.001057069 brightness=1.00036 absErr=0.00046 deficit=0.00005 excess=0.00041
+  drift(ref,chart) mid=[4.429421e-06 4.431178e-06] gauss=[1.476719e-06 1.477305e-06] coarsePass=[true true]
+  maeRGB=[1.848954e-06 1.320681e-07 4.469998e-08] p95Y=1.037336e-06 maxY=1.478834e-06 at=[6.07495 0.890433 0.1]
+ControlOpen lampZ=3.35 PASS meanY=0.0023311294 brightness=1.00030 absErr=0.00040 deficit=0.00005 excess=0.00035
+  drift(ref,chart) mid=[3.26883e-06 3.269856e-06] gauss=[1.089606e-06 1.089948e-06] coarsePass=[true true]
+  maeRGB=[3.540337e-06 2.528812e-07 8.559057e-08] p95Y=2.029564e-06 maxY=2.945282e-06 at=[6.07495 0.890433 0.1]
+Missed or unresolved cases: 0 / 15

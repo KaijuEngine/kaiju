@@ -1,0 +1,94 @@
+=== RUN   TestIndependentFiniteDonor
+=== RUN   TestIndependentFiniteDonor/n4
+=== RUN   TestIndependentFiniteDonor/n4/open
+    independent_test.go:144: site [1 1] channel 0: got 0.02307501, want 0.021412868148050972 ±5%
+    independent_test.go:144: site [1 1] channel 1: got 0.010255563, want 0.009516830288022655 ±5%
+    independent_test.go:144: site [1 1] channel 2: got 0.019229176, want 0.017844056790042476 ±5%
+    independent_test.go:147: site (-0.25,-0.25) got 0.023075, 0.010256, 0.019229 reference [0.021412868148050972 0.009516830288022655 0.017844056790042476] worst RGB error 7.7624%
+    independent_test.go:147: site (0.25,-0.25) got 0.028734, 0.012771, 0.023945 reference [0.027543858563590443 0.012241714917151307 0.0229532154696587] worst RGB error 4.3226%
+    independent_test.go:147: site (0,0.5) got 0.022638, 0.010061, 0.018865 reference [0.021617079927198295 0.009607591078754798 0.018014233272665246] worst RGB error 4.7210%
+=== RUN   TestIndependentFiniteDonor/n4/sampled_donor
+    independent_test.go:144: site [1 1] channel 0: got 0.02307501, want 0.021412868148050972 ±5%
+    independent_test.go:144: site [1 1] channel 1: got 0.010255563, want 0.009516830288022655 ±5%
+    independent_test.go:144: site [1 1] channel 2: got 0.014002583, want 0.013017576675844963 ±5%
+    independent_test.go:147: site (-0.25,-0.25) got 0.023075, 0.010256, 0.014003 reference [0.021412868148050972 0.009516830288022655 0.013017576675844963] worst RGB error 7.7624%
+    independent_test.go:144: site [2 1] channel 2: got 0.02031148, want 0.019210018537199454 ±5%
+    independent_test.go:147: site (0.25,-0.25) got 0.028734, 0.012771, 0.020311 reference [0.027543858563590443 0.012241714917151307 0.019210018537199454] worst RGB error 5.7338%
+    independent_test.go:144: site [1 2] channel 2: got 0.015040958, want 0.014100000199444988 ±5%
+    independent_test.go:147: site (0,0.5) got 0.022638, 0.010061, 0.015041 reference [0.021617079927198295 0.009607591078754798 0.014100000199444988] worst RGB error 6.6735%
+=== RUN   TestIndependentFiniteDonor/n4/half_screen
+    independent_test.go:144: site [1 1] channel 0: got 0.014100218, want 0.012704264659581844 ±5%
+    independent_test.go:144: site [1 1] channel 1: got 0.006266764, want 0.005646339848703042 ±5%
+    independent_test.go:144: site [1 1] channel 2: got 0.011750182, want 0.010586887216318204 ±5%
+    independent_test.go:147: site (-0.25,-0.25) got 0.014100, 0.006267, 0.011750 reference [0.012704264659581844 0.005646339848703042 0.010586887216318204] worst RGB error 10.9881%
+    independent_test.go:144: site [2 1] channel 0: got 0.026680235, want 0.025127979018966337 ±5%
+    independent_test.go:144: site [2 1] channel 1: got 0.01185788, want 0.01116799067509615 ±5%
+    independent_test.go:144: site [2 1] channel 2: got 0.022233529, want 0.02093998251580528 ±5%
+    independent_test.go:147: site (0.25,-0.25) got 0.026680, 0.011858, 0.022234 reference [0.025127979018966337 0.01116799067509615 0.02093998251580528] worst RGB error 6.1774%
+    independent_test.go:144: site [1 2] channel 0: got 0.018049143, want 0.016920000239333984 ±5%
+    independent_test.go:144: site [1 2] channel 1: got 0.008021841, want 0.00752000010637066 ±5%
+    independent_test.go:144: site [1 2] channel 2: got 0.015040953, want 0.014100000199444988 ±5%
+    independent_test.go:147: site (0,0.5) got 0.018049, 0.008022, 0.015041 reference [0.016920000239333984 0.00752000010637066 0.014100000199444988] worst RGB error 6.6734%
+=== RUN   TestIndependentFiniteDonor/n4/lamp_shadow
+    independent_test.go:144: site [1 1] channel 0: got 0.010982156, want 0.009156719398569272 ±5%
+    independent_test.go:144: site [1 1] channel 1: got 0.0048809587, want 0.004069653066030788 ±5%
+    independent_test.go:144: site [1 1] channel 2: got 0.009151797, want 0.007630599498807728 ±5%
+    independent_test.go:147: site (-0.25,-0.25) got 0.010982, 0.004881, 0.009152 reference [0.009156719398569272 0.004069653066030788 0.007630599498807728] worst RGB error 19.9355%
+    independent_test.go:144: site [2 1] channel 0: got 0.016507128, want 0.015070864824473186 ±5%
+    independent_test.go:144: site [2 1] channel 1: got 0.007336501, want 0.006698162144210305 ±5%
+    independent_test.go:144: site [2 1] channel 2: got 0.013755941, want 0.012559054020394322 ±5%
+    independent_test.go:147: site (0.25,-0.25) got 0.016507, 0.007337, 0.013756 reference [0.015070864824473186 0.006698162144210305 0.012559054020394322] worst RGB error 9.5301%
+    independent_test.go:144: site [1 2] channel 0: got 0.011634844, want 0.010399738576648797 ±5%
+    independent_test.go:144: site [1 2] channel 1: got 0.005171042, want 0.004622106034066132 ±5%
+    independent_test.go:144: site [1 2] channel 2: got 0.009695705, want 0.008666448813873998 ±5%
+    independent_test.go:147: site (0,0.5) got 0.011635, 0.005171, 0.009696 reference [0.010399738576648797 0.004622106034066132 0.008666448813873998] worst RGB error 11.8763%
+=== RUN   TestIndependentFiniteDonor/n4/sealed
+=== RUN   TestIndependentFiniteDonor/n6
+=== RUN   TestIndependentFiniteDonor/n6/open
+    independent_test.go:147: site (-0.3333333333333333,0) got 0.020411, 0.009072, 0.017009 reference [0.02054241931781563 0.009129964141251392 0.01711868276484636] worst RGB error 0.6393%
+    independent_test.go:147: site (0.3333333333333333,0) got 0.029340, 0.013040, 0.024450 reference [0.028595375067515742 0.012709055585562552 0.023829479222929786] worst RGB error 2.6057%
+    independent_test.go:144: site [2 3] channel 0: got 0.021341579, want 0.02314828541161296 ±5%
+    independent_test.go:144: site [2 3] channel 1: got 0.009485147, want 0.01028812684960576 ±5%
+    independent_test.go:144: site [2 3] channel 2: got 0.017784646, want 0.019290237843010802 ±5%
+    independent_test.go:147: site (0.16666666666666666,0.5) got 0.021342, 0.009485, 0.017785 reference [0.02314828541161296 0.01028812684960576 0.019290237843010802] worst RGB error 7.8049%
+=== RUN   TestIndependentFiniteDonor/n6/sampled_donor
+    independent_test.go:147: site (-0.3333333333333333,0) got 0.020411, 0.009072, 0.011800 reference [0.02054241931781563 0.009129964141251392 0.012115021372924776] worst RGB error 2.6040%
+    independent_test.go:147: site (0.3333333333333333,0) got 0.029340, 0.013040, 0.021100 reference [0.028595375067515742 0.012709055585562552 0.020260463549593218] worst RGB error 4.1420%
+    independent_test.go:144: site [2 3] channel 0: got 0.021341579, want 0.02314828541161296 ±5%
+    independent_test.go:144: site [2 3] channel 1: got 0.009485147, want 0.01028812684960576 ±5%
+    independent_test.go:144: site [2 3] channel 2: got 0.014373923, want 0.015744990467099713 ±5%
+    independent_test.go:147: site (0.16666666666666666,0.5) got 0.021342, 0.009485, 0.014374 reference [0.02314828541161296 0.01028812684960576 0.015744990467099713] worst RGB error 8.7080%
+=== RUN   TestIndependentFiniteDonor/n6/half_screen
+    independent_test.go:147: site (-0.3333333333333333,0) got 0.010265, 0.004562, 0.008554 reference [0.010661084279496996 0.0047382596797764425 0.00888423689958083] worst RGB error 3.7194%
+    independent_test.go:147: site (0.3333333333333333,0) got 0.027688, 0.012306, 0.023073 reference [0.026799482440315704 0.011910881084584757 0.02233290203359642] worst RGB error 3.3156%
+    independent_test.go:144: site [2 3] channel 0: got 0.018481314, want 0.020254258307083356 ±5%
+    independent_test.go:144: site [2 3] channel 1: got 0.008213919, want 0.009001892580925937 ±5%
+    independent_test.go:144: site [2 3] channel 2: got 0.015401095, want 0.016878548589236132 ±5%
+    independent_test.go:147: site (0.16666666666666666,0.5) got 0.018481, 0.008214, 0.015401 reference [0.020254258307083356 0.009001892580925937 0.016878548589236132] worst RGB error 8.7534%
+=== RUN   TestIndependentFiniteDonor/n6/lamp_shadow
+    independent_test.go:147: site (-0.3333333333333333,0) got 0.008283, 0.003682, 0.006903 reference [0.008378700475157767 0.0037238668778478965 0.006982250395964806] worst RGB error 1.1373%
+    independent_test.go:144: site [3 2] channel 0: got 0.018211784, want 0.016183135817303494 ±5%
+    independent_test.go:144: site [3 2] channel 1: got 0.008094125, want 0.007192504807690441 ±5%
+    independent_test.go:144: site [3 2] channel 2: got 0.015176484, want 0.013485946514419577 ±5%
+    independent_test.go:147: site (0.3333333333333333,0) got 0.018212, 0.008094, 0.015176 reference [0.016183135817303494 0.007192504807690441 0.013485946514419577] worst RGB error 12.5356%
+    independent_test.go:144: site [2 3] channel 0: got 0.011271604, want 0.012049992063312786 ±5%
+    independent_test.go:144: site [2 3] channel 1: got 0.005009602, want 0.005355552028139016 ±5%
+    independent_test.go:144: site [2 3] channel 2: got 0.009393004, want 0.010041660052760654 ±5%
+    independent_test.go:147: site (0.16666666666666666,0.5) got 0.011272, 0.005010, 0.009393 reference [0.012049992063312786 0.005355552028139016 0.010041660052760654] worst RGB error 6.4597%
+=== RUN   TestIndependentFiniteDonor/n6/sealed
+--- FAIL: TestIndependentFiniteDonor (0.06s)
+    --- FAIL: TestIndependentFiniteDonor/n4 (0.03s)
+        --- FAIL: TestIndependentFiniteDonor/n4/open (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n4/sampled_donor (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n4/half_screen (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n4/lamp_shadow (0.01s)
+        --- PASS: TestIndependentFiniteDonor/n4/sealed (0.00s)
+    --- FAIL: TestIndependentFiniteDonor/n6 (0.03s)
+        --- FAIL: TestIndependentFiniteDonor/n6/open (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n6/sampled_donor (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n6/half_screen (0.01s)
+        --- FAIL: TestIndependentFiniteDonor/n6/lamp_shadow (0.01s)
+        --- PASS: TestIndependentFiniteDonor/n6/sealed (0.00s)
+FAIL
+FAIL	kaijuengine.com/rendering/gi/incident	1.980s
+FAIL

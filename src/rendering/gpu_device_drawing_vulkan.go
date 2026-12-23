@@ -540,7 +540,7 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		set := state.InstanceDriverData.descriptorSets[g.Painter.currentFrame]
 		var globalBuffer gpu_types.Buffer
-		if hasGlobal || sd.skyField || sd.postField {
+		if hasGlobal || sd.skyField || sd.postField || sd.surfaceGI || sd.surfaceGIVertex {
 			var err error
 			globalBuffer, err = g.globalUniformBuffer(view.Key(), frame, material.renderPass.construction.Name == "gizmo_overlay")
 			if err != nil {
@@ -619,6 +619,21 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			}
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
+		giBuffer, giSize := globalBuffer, 16
+		state.lattice = nil
+		if sd.surfaceGI || sd.surfaceGIVertex {
+			if u := g.globalUniformsForView(view.Key()); sd.surfaceGI && u != nil && u.surface != nil && u.surface.ready {
+				s := u.surface
+				if s.settings.VertexLattice && sd.surfaceGIVertex && state.visibleCount == 1 {
+					state.lattice = s.lattice.draws[group.Mesh.sky]
+				}
+				if !s.settings.VertexLattice || state.lattice != nil {
+					b := s.slots[frame].block
+					giBuffer, giSize = b.buffer, b.capacity
+				}
+			}
+			seed.AddHandle(giBuffer.GpuHandle)
+		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
 		shouldDraw = true
@@ -633,6 +648,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if sd.surfaceGI || sd.surfaceGIVertex {
+			batch.addBuffer(ds, surfaceGIBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(giBuffer.Handle), vk.DeviceSize(giSize)))
+		}
 		if sd.postField {
 			batch.addBuffer(ds, postDataBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(postBuffer.Handle), vk.DeviceSize(postSize)))
 		}
@@ -965,6 +983,12 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			vk.CmdBindIndexBuffer(cmd, indices, 0, vulkan_const.IndexTypeUint32)
 		}
 		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
+			if d := state.lattice; d != nil && s.data.surfaceGI && s.data.surfaceGIVertex {
+				buffer := vk.Buffer(d.block.buffer.Handle)
+				bindMesh(buffer, buffer)
+				vk.CmdDrawIndexed(cmd, d.count, 1, d.first, 0, first)
+				continue
+			}
 			meshId := group.Mesh.MeshId
 			if state.geometry.original != nil {
 				meshId = state.geometry.original.MeshId

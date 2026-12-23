@@ -1,0 +1,19 @@
+Audit 101 relative error 8.230901%
+Audit 102 relative error 8.029206%
+Audit 334 lit rows, mean 8.960817%, peak 9.481721% at 158
+off spatial n=921600 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+off lattice n=921600 changed=0 alpha=0 above1=0.00% max=0 meanRGB=[  0.00   0.00   0.00]
+lookup n=921600 changed=11604 alpha=0 above1=0.02% max=27 meanRGB=[  0.00   0.00   0.00]
+shared n=921600 changed=11617 alpha=0 above1=0.02% max=27 meanRGB=[  0.00   0.00   0.00]
+shared-indirect n=921600 changed=9196 alpha=0 above1=0.02% max=129 meanRGB=[  0.01   0.00   0.00]
+tour-shared 101 EastPier (868,117) meanRGB=[165.00 161.00 157.89]
+tour-shared 102 EastPier (869,117) meanRGB=[168.67 165.00 161.00]
+tour-shared EastPier absolute RGB step n=42000 p95=3 max=5
+tour-shared-indirect 101 EastPier (868,117) meanRGB=[ 82.00  66.00  58.00]
+tour-shared-indirect 102 EastPier (869,117) meanRGB=[ 92.00  76.56  68.00]
+tour-shared-indirect EastPier absolute RGB step n=42000 p95=8 max=14
+sealed interior 52770
+frame 101 n=921600 changed=7157 alpha=0 above1=0.01% max=139 meanRGB=[  0.00   0.00   0.00]
+frame 325 n=921600 changed=6822 alpha=0 above1=0.00% max=50 meanRGB=[ -0.00  -0.00  -0.00]
+frame 361 n=921600 changed=11617 alpha=0 above1=0.02% max=27 meanRGB=[  0.00   0.00   0.00]
+all tour pixels 334540800 mean max-channel difference 0.006289 above1 29668 max 173

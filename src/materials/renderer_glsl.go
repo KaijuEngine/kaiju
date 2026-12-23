@@ -111,11 +111,20 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	}
 	// Transport only parameters actually consumed by the pixel shader.
 	_, normalMap := fragment.Outputs["normal_map"]
+	// Subdivision preserves ordinary mesh interpolants. Custom vertex
+	// outputs can move the surface or change nonlinear shading at new sites.
+	rigid := len(p.Reflection.Varyings) == 0
+	for name, id := range p.Modules[0].Outputs {
+		if name != "position" || id < 0 || id >= len(p.Modules[0].Instructions) || p.Modules[0].Instructions[id].Op != "position" {
+			rigid = false
+		}
+	}
 	active := meshInterface{
-		fields: map[string]bool{},
-		world:  !b.coverageOnly() && (!IsBlended(b.Blend) || b.PBR || b.DiagnosticOutput != nil),
-		normal: !b.coverageOnly(),
-		uv:     normalMap || b.DiagnosticOutput != nil,
+		fields:  map[string]bool{},
+		lattice: b.PBR && !b.coverageOnly() && !b.Skinned && rigid && b.DiagnosticOutput == nil && (b.Blend == "" || b.Blend == "opaque"),
+		world:   !b.coverageOnly() && (!IsBlended(b.Blend) || b.PBR || b.DiagnosticOutput != nil),
+		normal:  !b.coverageOnly(),
+		uv:      normalMap || b.DiagnosticOutput != nil,
 	}
 	for _, ins := range fragment.Instructions {
 		switch ins.Op {
@@ -208,8 +217,8 @@ type rendererEmitter struct {
 }
 
 type meshInterface struct {
-	fields                    map[string]bool
-	normal, uv, object, world bool
+	fields                             map[string]bool
+	normal, uv, object, world, lattice bool
 }
 
 // Multiline helpers also count towards the source map.
@@ -274,6 +283,15 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		location++
 	}
 	e.write("#include \"kaiju.glsl\"")
+	if active.lattice {
+		if vertex {
+			e.write("#include \"surface_gi_vertex.glsl\"")
+		} else {
+			e.write("#define KAIJU_SURFACE_LATTICE")
+		}
+		e.write("layout(location = %d) FRAG_INOUT vec3 giVertexIncident;", location)
+		location++
+	}
 	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
 		e.write("layout(location = 3) out vec4 probeMaterial;")
 		e.write("layout(location = 4) out vec4 probeTangent;")
@@ -459,6 +477,9 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 			e.write("    probeUV = meshUV;")
 		}
 		e.write("    vec4 point = world * vec4(%s, 1.0);", pos)
+		if active.lattice {
+			e.write("    giVertexIncident = giVertexLookup();")
+		}
 		if active.world {
 			e.write("    fragPos = point.xyz;")
 		}

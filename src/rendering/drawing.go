@@ -366,6 +366,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 	if d.omitNext != nil {
 		defer d.omitForCapture()()
 	}
+	frameViews := views
 	d.captureViews = appendDrawViews(d.captureViews[:0], views)
 	views = d.captureViews
 	defer clear(views)
@@ -379,6 +380,15 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 		layerMask := views[i].LayerMask()
 		cascades := views[i].shadowCascadeCount()
 		var scene *skyScene
+		var capture *surfaceCapture
+		if v := views[i].Key(); v != nil {
+			if views[i].Options.surfaceGI.Mode != SurfaceGIOff && !views[i].Options.UIIsolation {
+				capture = &v.surfaceCapture
+				capture.begin()
+			} else if v.surfaceCapture.last != nil {
+				v.surfaceCapture = surfaceCapture{}
+			}
+		}
 		if s := views[i].Options.Lighting.Skylight; s.Active() && s.Mode != "baked" && views[i].Key() != nil {
 			scene = &views[i].Key().skyScene
 			scene.begin()
@@ -403,10 +413,21 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 						if scene != nil && !step.shadow {
 							scene.add(group)
 						}
+						if capture != nil && !step.shadow {
+							capture.add(group, views[i].Options.surfaceGI.VertexLattice)
+						}
 						if step.cascade == 0 && len(group.Instances) < before {
 							retireShadows = true
 						}
 					}
+				}
+			}
+		}
+		if capture != nil {
+			for j := range frameViews {
+				if frameViews[j].Key() == views[i].Key() {
+					frameViews[j].surface = capture.snapshot()
+					break
 				}
 			}
 		}
@@ -621,6 +642,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		if state := device.globalUniformsForView(view.Key()); state != nil {
 			viewLights.Lights = state.lights.values[:state.lights.count]
 			device.prepareSkylight(state, view)
+			if state.surface != nil || view.Options.surfaceGI.Mode != SurfaceGIOff {
+				device.prepareSurfaceGI(state, view, viewLights)
+			}
 		}
 		if v := view.Key(); v != nil {
 			projection := view.geometryProjection()

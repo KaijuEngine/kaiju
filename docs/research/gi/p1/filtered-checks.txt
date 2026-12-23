@@ -1,0 +1,37 @@
+Idle original = off = remap = zero. Both controls matched 363/363 moving off frames.
+Frozen lookup differs at all 363 frames including blackout. Return matches idle.
+{'off': 'normal', 'live': 'remapped geometry without lighting', 'lookup': 'texture read', 'shared': 'zero texture blackout on frame 1'}
+idle paired ms, forward and reverse halves in chronological order
+opaque/combine off    0.82049 0.79981 0.80352 0.79949 0.81741 0.81957
+opaque/combine live   0.81755 0.81857 0.81911 0.81687 0.81867 0.82726
+opaque/combine lookup 0.88765 0.88418 0.90061 0.89826 0.89729 0.88557
+opaque/combine shared 0.88178 0.88375 0.88978 0.89465 0.89500 0.89686
+host    live   - off  mean -1.24795 -3.84075 +0.08475 +0.13122 +0.08938 -1.76530 -2.18702
+host    lookup - off  mean +0.57137 -2.91579 +1.07756 +3.71720 +3.09327 +1.06731 -2.61132
+host    lookup - live mean +1.81933 +0.92497 +0.99281 +3.58597 +3.00389 +2.83261 -0.42430
+host    shared - live mean +3.23539 +0.87580 +0.85880 +2.08973 +6.95569 +6.37843 +2.25391
+opaque  live   - off  mean -0.48345 -1.74025 +0.18495 +0.18306 +0.17575 -0.78028 -0.92392
+opaque  lookup - off  mean +0.91827 -0.78013 +1.13972 +2.47507 +2.20707 +1.14160 -0.67372
+opaque  lookup - live mean +1.40172 +0.96012 +0.95477 +2.29200 +2.03132 +1.92188 +0.25020
+opaque  shared - live mean +2.05718 +0.88954 +0.89021 +1.51737 +3.86141 +3.58762 +1.59690
+combine live   - off  mean -0.75743 -2.07051 -0.09917 -0.04538 -0.08703 -0.97632 -1.26616
+combine lookup - off  mean -0.34545 -2.10255 -0.06456 +1.22529 +0.89547 -0.06877 -1.95755
+combine lookup - live mean +0.41198 -0.03205 +0.03461 +1.27066 +0.98250 +0.90756 -0.69139
+combine shared - live mean +1.17761 -0.01849 -0.03164 +0.58702 +3.08895 +2.80707 +0.63274
+tour paired ms, forward and reverse halves in chronological order
+opaque/combine off    0.86536 0.89186 0.87695 0.87749 0.89579 0.88222
+opaque/combine live   0.91442 0.89301 0.90436 0.91509 0.91261 0.91251
+opaque/combine lookup 0.96767 0.96691 0.97073 0.96729 0.97187 0.94221
+opaque/combine shared 0.97691 0.97056 0.97978 0.96732 0.96530 0.98633
+host    live   - off  mean +0.25766 -6.09841 -1.60403 +2.62952 +3.38287 +0.41233 +2.82365
+host    lookup - off  mean +1.96955 -8.08108 -0.50121 +8.68246 +1.40087 -1.38223 +11.69848
+host    lookup - live mean +1.71189 -1.98267 +1.10281 +6.05294 -1.98200 -1.79457 +8.87483
+host    shared - live mean +0.52696 -0.35309 +2.32288 +3.85671 -1.75072 -1.88031 +0.96628
+opaque  live   - off  mean +0.35172 -2.39357 -0.74690 +1.44722 +1.89821 +0.32594 +1.57943
+opaque  lookup - off  mean +1.60858 -2.94920 +0.32115 +4.92031 +1.33179 -0.07905 +6.10649
+opaque  lookup - live mean +1.25686 -0.55562 +1.06805 +3.47309 -0.56642 -0.40499 +4.52705
+opaque  shared - live mean +0.78115 +0.33083 +1.69677 +2.50516 -0.44134 -0.47886 +1.07434
+combine live   - off  mean -0.08841 -3.65481 -0.85574 +1.17076 +1.49241 +0.06719 +1.24970
+combine lookup - off  mean +0.34691 -5.09170 -0.83386 +3.69964 +0.06220 -1.31300 +5.55818
+combine lookup - live mean +0.43533 -1.43689 +0.02188 +2.52888 -1.43021 -1.38019 +4.30848
+combine shared - live mean -0.23682 -0.66412 +0.61632 +1.37582 -1.30128 -1.35853 -0.08910

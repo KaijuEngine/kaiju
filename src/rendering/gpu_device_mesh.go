@@ -84,7 +84,10 @@ func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 	// A formerly shared shadow vertex may split. Keep the allocation
 	// until retirement, but use the updated interleaved mesh for depth.
 	mesh.MeshId.shadow.offset = 0
-	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+	if (g.surfaceInputs.Load() || g.rays != nil && g.rays.foliage) && mesh.sky != nil {
+		// The lattice is immutable. A vertex update invalidates its captured
+		// attributes and disables that receiver until a full mesh upload.
+		mesh.sky.corners = nil
 		mesh.sky.captureUV(verts)
 	}
 }
@@ -158,7 +161,7 @@ func (g *GPUDevice) uploadMesh(mesh *Mesh, verts []Vertex, indices []uint32) boo
 	if err := g.LogicalDevice.backend.uploadMesh(mesh, verts, indices); err != nil {
 		slog.Error("Failed to upload mesh", "mesh", mesh.key, "error", err)
 		return false
-	} else if g.rays != nil && g.rays.foliage && !mesh.dynamic && mesh.sky != nil {
+	} else if (g.surfaceInputs.Load() || g.rays != nil && g.rays.foliage) && !mesh.dynamic && mesh.sky != nil {
 		mesh.sky.captureUV(verts)
 	}
 	return true
@@ -169,8 +172,11 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		return g.uploadMesh(mesh, verts, indices)
 	}
 	defer tracing.NewRegion("GPUDevice.CreateMesh").End()
-	if g.rays != nil && g.rays.foliage && mesh.sky != nil {
+	if (g.surfaceInputs.Load() || g.rays != nil && g.rays.foliage) && mesh.sky != nil {
 		mesh.sky.captureUV(verts)
+		if g.surfaceInputs.Load() && !mesh.dynamic {
+			mesh.sky.captureCorners(verts)
+		}
 	}
 	id := &mesh.MeshId
 	vNum := uint32(len(verts))

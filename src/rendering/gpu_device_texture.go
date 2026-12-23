@@ -68,17 +68,18 @@ func (g *GPUDevice) SetupTexture(texture *Texture, data *textures.TextureData) e
 }
 
 func (g *GPUDevice) captureRayTexture(texture *Texture, data *textures.TextureData, width, height int) {
-	if g.rays == nil {
+	surface := g.surfaceInputs.Load()
+	if g.rays == nil && !surface {
 		return
 	}
 	texture.rayImage, texture.rayMask = nil, nil
 	if data.InternalFormat != textures.TextureInputTypeRgba8 {
 		return
 	}
-	if g.rays.advanced {
+	if surface || g.rays.advanced {
 		texture.rayImage = newRayImage(width, height, data.Mem)
 	}
-	if g.rays.foliage {
+	if g.rays != nil && g.rays.foliage {
 		texture.rayMask = rayAlphaMask(width, height, data.Mem)
 	}
 }

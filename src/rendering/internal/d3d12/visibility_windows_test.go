@@ -148,7 +148,7 @@ func TestWARPPagedPBR(t *testing.T) {
 		{8, 42, 1, 0}, {12, 2, 2, 0}, {13, 2, 2, 16}, {14, 42, 2, 32},
 		{15, 43, 2, 36}, {16, 43, 2, 40}, {17, 43, 2, 44}, {18, 43, 2, 48},
 	}}
-	b := Bindings{placementSource: 1, Textures: map[uint32][]*Texture{1: make([]*Texture, 4), 2: make([]*Texture, 20)}, Cubes: map[uint32]int{3: 20}, Buffers: map[uint32][]byte{8: nil}}
+	b := Bindings{placementSource: 1, Textures: map[uint32][]*Texture{1: make([]*Texture, 4), 2: make([]*Texture, 20)}, Cubes: map[uint32]int{3: 20}, Buffers: map[uint32][]byte{8: nil, 12: nil}}
 	for _, name := range []string{"pbr", "pbr_opaque", "pbr_masked", "ray_pbr", "ray_pbr_opaque", "ray_pbr_masked"} {
 		p.PS = dxil.LookupName(name + ".frag.spv")
 		k, err := d.graphics.keyFor(&p, b)

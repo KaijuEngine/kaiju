@@ -99,6 +99,9 @@ func TestSkinnedPBRSeparatesSkyFromJointStorage(t *testing.T) {
 	if !sd.skyField || sd.DescriptorCount(skyProbeBinding, vc.DescriptorTypeStorageBuffer) != 1 {
 		t.Fatal("missing view-owned sky probe binding")
 	}
+	if !sd.surfaceGI || sd.DescriptorCount(surfaceGIBinding, vc.DescriptorTypeStorageBuffer) != 1 {
+		t.Fatal("missing view-owned surface illumination binding")
+	}
 	if buffers := sd.DrawBuffers(); len(buffers) != 1 || buffers[0].Binding != jointBinding {
 		t.Fatal("only the joint block belongs to each instance")
 	}

@@ -40,6 +40,7 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
+	surfaceGI   SurfaceGISettings
 	viewport    *viewportState
 	skyBake     *lighting.Bake
 	skyVersion  uint64
@@ -75,18 +76,21 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
-	skyScene    skyScene
-	skyStats    SkylightStats
-	shadowLimit *int // Immutable depth allocation for packaged games.
-	geometry    geometryViewState
-	options     RenderViewOptions
-	order       uint64
-	enabled     bool
-	destroyed   bool
-	mutex       sync.RWMutex
+	surfaceStats   SurfaceGIStats
+	surfaceCapture surfaceCapture
+	skyScene       skyScene
+	skyStats       SkylightStats
+	shadowLimit    *int // Immutable depth allocation for packaged games.
+	geometry       geometryViewState
+	options        RenderViewOptions
+	order          uint64
+	enabled        bool
+	destroyed      bool
+	mutex          sync.RWMutex
 }
 
 type RenderViewFrame struct {
+	surface *surfaceSnapshotGI
 	// Only the game output can be fitted. Offscreen views keep their own extents.
 	GameArea             image.Rectangle
 	SceneSize            image.Point

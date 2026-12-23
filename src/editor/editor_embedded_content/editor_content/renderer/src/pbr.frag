@@ -29,6 +29,10 @@ layout(early_fragment_tests) in;
 #endif
 
 layout(location = 8) in flat ivec4 fragLightIds;
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED)
+#define KAIJU_SURFACE_LATTICE
+layout(location = 9) in vec3 giVertexIncident;
+#endif
 
 vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, inout float variance) {
 	vec3 normalSample = textureGrad(textures[1], fragTexCoords, duvdx, duvdy).rgb;

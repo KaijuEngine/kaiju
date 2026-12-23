@@ -15,7 +15,7 @@
 | Multi-bounce appearance and energy | independent reference equivalent | independent reference equivalent |
 | Sustained qualification on real hardware | ≥30 min per trial | ≥30 min per trial |
 
-Mobile must sustain representative gameplay at a minimum initial objective of 30 FPS, preferably 60 or higher where practical. Assess final output at least 1280×720. Report actual internal and displayed resolution. Lower internal GI is allowed only with convincing reconstructed output. Exercise modern desktop resolutions and scalable tiers. The Fold 4 is an intermediate device. Require a physical 2020 midrange device for the target claim. No hardware tracing dependency.
+Mobile must sustain representative gameplay at a minimum initial objective of 30 FPS, preferably 60 or higher where practical. Assess final output at least 1280×720. Report actual internal and displayed resolution. Lower internal GI is allowed only with convincing reconstructed output. Exercise modern desktop resolutions and scalable tiers. The Duo 2 and earlier Fold 4 are intermediate devices. Require a physical 2020 midrange device for the target claim. No hardware tracing dependency.
 
 Charge diffuse for all shared requirements. Measure glossy increment over diffuse and combined increment over off, with independent glossy appearance and cost gates set from evidence. Do not move required diffuse costs into another feature. Explicit bounce counts remain reference diagnostics. Match actual transport, including later-order color and energy, regardless of the solver's iteration count.
 

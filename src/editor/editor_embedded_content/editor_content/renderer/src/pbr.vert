@@ -18,8 +18,19 @@
 #include "kaiju.glsl"
 
 layout(location = 8) out flat ivec4 fragLightIds;
+layout(location = 9) out vec3 giVertexIncident;
+#ifndef SKINNING
+// Paged draws share the rigid pipeline layout. They use the short fallback
+// descriptor since the lattice only admits ordinary single placements.
+#include "surface_gi_vertex.glsl"
+#endif
 
 void main() {
+#ifndef SKINNING
+	giVertexIncident = giVertexLookup();
+#else
+	giVertexIncident = vec3(0);
+#endif
 	fragMetallic = meRoEmAo.r;
 	fragRoughness = meRoEmAo.g;
 	fragEmissive = meRoEmAo.b;

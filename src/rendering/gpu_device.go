@@ -22,6 +22,7 @@ import (
 )
 
 type GPUDevice struct {
+	surfaceInputs              atomic.Bool
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
 	cameraShader               *Shader
@@ -63,6 +64,7 @@ type globalUniformBufferSet struct {
 	post     *postGPU
 	grade    gradeCache
 	sky      *skyGPU
+	surface  *surfaceGPU
 	lights   viewLights
 	viewUniforms
 }
@@ -324,6 +326,7 @@ func (g *GPUDevice) destroyGlobalUniformBufferSet(state *globalUniformBufferSet)
 		return
 	}
 	g.releaseSky(state, false)
+	g.releaseSurfaceGI(state, false)
 	g.releaseTemporal(state, false)
 	g.releasePost(state, false)
 	g.destroyViewUniforms(&state.viewUniforms)
@@ -365,6 +368,7 @@ func (g *GPUDevice) deferGlobalUniformBufferSetDestroy(state *globalUniformBuffe
 		return
 	}
 	g.releaseSky(state, true)
+	g.releaseSurfaceGI(state, true)
 	g.releaseTemporal(state, true)
 	g.releasePost(state, true)
 	g.retireViewUniforms(&state.viewUniforms)

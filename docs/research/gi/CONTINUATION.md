@@ -4,7 +4,7 @@ Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARC
 
 ## Prompt for a fresh thread after approval
 
-> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. Work only on the approved roadmap outcome. Preserve the prior runnable control, use independent challenge and verification, and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Stop at the review boundary. Do not revive Experiment 32.
+> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome and continue automatically after each independently verified, runnable exit. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect failed dependencies and reserved owner decisions. Do not revive Experiment 32.
 
 ## Major review record
 

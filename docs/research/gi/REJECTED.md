@@ -2,6 +2,10 @@
 
 ## Production generation
 
+- **Tessellation for the visible receiver.** The [selective layout](p1/adaptive.md) shifts edge coverage and its stationary mobile price exceeds the entire allowance. Original triangle coverage survives a [frozen texture test](p1/filtered.md). Reconsider only with equivalent coverage, a verified stationary budget and active update costs.
+- **Promoting the static filtered probe to production.** Its idle increment missed on the Duo 2 with no dynamic updates. Phone timings varied significantly. Require a different mechanism that demonstrates room for the material cost and publication while preserving existing shadow resources.
+- **Increasing all direction counts within the ray cap.** The measured adaptive site count allows 168 directions. The [independent diagnostic](p1/directions-168.txt) still misses 5% at that count. Test coverage of high-impact paths and source visibility separately from [ideal chart reconstruction](p1/truth.md).
+
 - **E31 as the shipping foundation.** The [reset replay](REPLAY.md) and [cost boundary](HISTORICAL_AUDIT.md) rule out further local tuning as the main strategy. Keep its independent controls. A future tracer would have to demonstrate stable moving quality, integrated raster reuse and matched cost.
 - **Screen-only transport.** A never-visible source can change with every visible input fixed. Screen work remains useful for refinement with independent hidden supply.
 - **Fixed few-direction reuse without repair.** Repeatedly integrating missed light cannot recover it. Require bright-opening, energy and moving-shadow evidence before trusting sparse links. See [architecture](ARCHITECTURE.md).
