@@ -220,33 +220,23 @@ func (o *SpriteEditorOverlay) layoutCanvas() {
 		o.overlayDirty = true
 	}
 
-	// Layout nine-slice guide lines (visible in Nine-Slice tab when enabled).
-	ns := *o.activeNineSlicePtr()
-	showGuides := o.tab == TabNineSlice && ns.HasBorders()
-	for _, id := range []string{"sliceLineTop", "sliceLineBottom", "sliceLineLeft", "sliceLineRight"} {
-		o.el(id).UI.SetVisibility(showGuides)
-	}
-	if showGuides {
-		b := o.activeNineSliceBounds()
-		bx := tx + float32(b.Min.X)*o.zoom
-		by := ty + float32(b.Min.Y)*o.zoom
-		bw := float32(b.Dx()) * o.zoom
-		bh := float32(b.Dy()) * o.zoom
-
-		topY := by + float32(ns.Top)*o.zoom
-		botY := by + bh - float32(ns.Bottom)*o.zoom
-		leftX := bx + float32(ns.Left)*o.zoom
-		rightX := bx + bw - float32(ns.Right)*o.zoom
-
-		placeGuide := func(id string, gx, gy, gw, gh float32) {
-			el := o.el(id)
-			el.UI.Layout().Scale(gw, gh)
-			el.UI.Layout().SetOffset(gx, gy)
+	// Zero-width borders sit on the source edges, ready for the first drag.
+	for _, g := range o.sliceGuides(tx, ty) {
+		line := o.el("sliceLine" + g.side).UI
+		handle := o.el("sliceHandle" + g.side).UI
+		line.SetVisibility(o.tab == TabNineSlice)
+		handle.SetVisibility(o.tab == TabNineSlice)
+		if o.tab != TabNineSlice {
+			continue
 		}
-		placeGuide("sliceLineTop", bx, topY-1, bw, 2)
-		placeGuide("sliceLineBottom", bx, botY-1, bw, 2)
-		placeGuide("sliceLineLeft", leftX-1, by, 2, bh)
-		placeGuide("sliceLineRight", rightX-1, by, 2, bh)
+		line.Layout().Scale(g.w, g.h)
+		line.Layout().SetOffset(g.x-g.w/2, g.y-g.h/2)
+		w, h := float32(24), float32(10)
+		if g.vertical() {
+			w, h = h, w
+		}
+		handle.Layout().Scale(w, h)
+		handle.Layout().SetOffset(g.x-w/2, g.y-h/2)
 	}
 }
 
@@ -470,6 +460,16 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 	m := &o.host.Window.Mouse
 	local, inside := o.viewportLocalMouse(m)
 
+	if o.sliceDrag != nil {
+		if m.Held(hid.MouseButtonLeft) || m.Released(hid.MouseButtonLeft) {
+			o.dragSliceGuide(local)
+		}
+		if !m.Held(hid.MouseButtonLeft) {
+			o.finishSliceDrag(m.Released(hid.MouseButtonLeft))
+		}
+		return
+	}
+
 	// Scroll wheel zoom toward the mouse cursor inside canvas viewport.
 	if inside && m.Scrolled() {
 		if m.Scroll().Y() > 0 {
@@ -512,8 +512,13 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 		}
 		if o.tab == TabNineSlice {
 			if hit := o.hitTestSliceGuide(local); hit != "" {
-				o.pushUndo("drag nine-slice")
+				ns := o.currentSlice()
+				if !ns.HasBorders() {
+					ns = o.sliceOptions()
+				}
+				o.sliceDrag = &sliceDrag{start: ns, current: ns}
 				o.dragMode = hit
+				o.dragStart = local
 				return
 			}
 		}
@@ -548,17 +553,6 @@ func (o *SpriteEditorOverlay) handleCanvasPointer() {
 				return
 			}
 		}
-	}
-
-	// Active nine-slice guide drag.
-	if o.dragMode == "sliceTop" || o.dragMode == "sliceRight" || o.dragMode == "sliceBottom" || o.dragMode == "sliceLeft" {
-		if m.Held(hid.MouseButtonLeft) {
-			o.dragSliceGuide(local)
-		} else {
-			o.dragMode = ""
-			o.updateNineSlicePreview()
-		}
-		return
 	}
 
 	// Active manual sprite box draw, Shift+drag select, or Ctrl+drag deselect.
@@ -712,65 +706,102 @@ func (o *SpriteEditorOverlay) selectSpritesInRect(sel image.Rectangle) {
 	}
 }
 
-func (o *SpriteEditorOverlay) hitTestSliceGuide(local matrix.Vec2) string {
-	ns := *o.activeNineSlicePtr()
-	if !ns.HasBorders() {
-		return ""
-	}
-	tx, ty, _, _ := o.texRectInViewport()
+// Keep the live preview separate from metadata until the pointer is released.
+type sliceDrag struct {
+	start, current textures.NineSlice
+}
+
+type sliceGuide struct {
+	side       string
+	x, y, w, h float32 // Center and dimensions in canvas pixels.
+}
+
+func (g sliceGuide) vertical() bool { return g.side == "Left" || g.side == "Right" }
+
+func (o *SpriteEditorOverlay) sliceGuides(tx, ty float32) [4]sliceGuide {
 	b := o.activeNineSliceBounds()
-	bx := tx + float32(b.Min.X)*o.zoom
-	by := ty + float32(b.Min.Y)*o.zoom
-	bw := float32(b.Dx()) * o.zoom
-	bh := float32(b.Dy()) * o.zoom
-	const grab = float32(7)
+	ns := o.currentSlice()
+	x := tx + float32(b.Min.X)*o.zoom
+	y := ty + float32(b.Min.Y)*o.zoom
+	w, h := float32(b.Dx())*o.zoom, float32(b.Dy())*o.zoom
+	return [4]sliceGuide{
+		{"Left", x + float32(ns.Left)*o.zoom, y + h/2, 2, h},
+		{"Right", x + w - float32(ns.Right)*o.zoom, y + h/2, 2, h},
+		{"Top", x + w/2, y + float32(ns.Top)*o.zoom, w, 2},
+		{"Bottom", x + w/2, y + h - float32(ns.Bottom)*o.zoom, w, 2},
+	}
+}
 
-	topY := by + float32(ns.Top)*o.zoom
-	botY := by + bh - float32(ns.Bottom)*o.zoom
-	leftX := bx + float32(ns.Left)*o.zoom
-	rightX := bx + bw - float32(ns.Right)*o.zoom
-
-	if local.X() >= matrix.Float(bx)-matrix.Float(grab) && local.X() <= matrix.Float(bx+bw+grab) {
-		if matrix.Abs(local.Y()-matrix.Float(topY)) <= matrix.Float(grab) {
-			return "sliceTop"
+func (o *SpriteEditorOverlay) hitTestSliceGuide(local matrix.Vec2) string {
+	tx, ty, _, _ := o.texRectInViewport()
+	best, hit := float32(7), ""
+	for _, g := range o.sliceGuides(tx, ty) {
+		along, across, length := float32(local.X())-g.x, float32(local.Y())-g.y, g.w
+		if g.vertical() {
+			along, across, length = across, along, g.h
 		}
-		if matrix.Abs(local.Y()-matrix.Float(botY)) <= matrix.Float(grab) {
-			return "sliceBottom"
+		if matrix.Abs(along) > max(length/2+7, 12) {
+			continue
+		}
+		// At a crossing take the closest line. If opposing guides coincide,
+		// grab from the corresponding side to separate them again.
+		distance := matrix.Abs(across)
+		if distance < best || distance == best && (hit == "" || across > 0) {
+			best, hit = distance, "slice"+g.side
 		}
 	}
-	if local.Y() >= matrix.Float(by)-matrix.Float(grab) && local.Y() <= matrix.Float(by+bh+grab) {
-		if matrix.Abs(local.X()-matrix.Float(leftX)) <= matrix.Float(grab) {
-			return "sliceLeft"
-		}
-		if matrix.Abs(local.X()-matrix.Float(rightX)) <= matrix.Float(grab) {
-			return "sliceRight"
-		}
-	}
-	return ""
+	return hit
 }
 
 func (o *SpriteEditorOverlay) dragSliceGuide(local matrix.Vec2) {
-	ns := *o.activeNineSlicePtr()
-	if ns == nil {
-		return
-	}
-	px, py := o.screenToTexPixel(local)
+	// Round the total displacement so grabbing off-center doesn't move the
+	// guide on press or accumulate rounding errors at fractional zoom.
+	delta := local.Subtract(o.dragStart)
+	dx := int(matrix.Round(delta.X() / matrix.Float(o.zoom)))
+	dy := int(matrix.Round(delta.Y() / matrix.Float(o.zoom)))
 	b := o.activeNineSliceBounds()
+	ns := o.sliceDrag.start
 	switch o.dragMode {
 	case "sliceLeft":
-		ns.Left = max(0, min(b.Dx()-ns.Right, px-b.Min.X))
+		ns.Left = max(0, min(b.Dx()-ns.Right, ns.Left+dx))
 	case "sliceRight":
-		ns.Right = max(0, min(b.Dx()-ns.Left, b.Max.X-px))
+		ns.Right = max(0, min(b.Dx()-ns.Left, ns.Right-dx))
 	case "sliceTop":
-		ns.Top = max(0, min(b.Dy()-ns.Bottom, py-b.Min.Y))
+		ns.Top = max(0, min(b.Dy()-ns.Bottom, ns.Top+dy))
 	case "sliceBottom":
-		ns.Bottom = max(0, min(b.Dy()-ns.Top, b.Max.Y-py))
+		ns.Bottom = max(0, min(b.Dy()-ns.Top, ns.Bottom-dy))
 	}
-	o.el("nsLeft").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Left))
-	o.el("nsRight").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Right))
-	o.el("nsTop").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Top))
-	o.el("nsBottom").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Bottom))
+	if ns == o.sliceDrag.current {
+		return
+	}
+	o.sliceDrag.current = ns
+	o.syncSliceBorders(ns)
 	o.layoutCanvas()
+	o.updateNineSlicePreview()
+}
+
+func (o *SpriteEditorOverlay) finishSliceDrag(commit bool) {
+	drag := o.sliceDrag
+	o.sliceDrag = nil
+	o.dragMode = ""
+	if drag.start == drag.current {
+		return
+	}
+	if commit {
+		o.pushUndo("drag nine-slice")
+		ptr := o.activeNineSlicePtr()
+		if drag.current.HasBorders() {
+			*ptr = drag.current.Clone()
+			o.setStatus("Nine-slice borders updated")
+		} else {
+			*ptr = nil
+			o.setStatus("Nine-slice borders cleared")
+		}
+	} else {
+		o.layoutCanvas()
+		o.refreshNineSliceUI()
+		o.setStatus("Canceled border adjustment")
+	}
 }
 
 func (o *SpriteEditorOverlay) spriteIndexAtPixel(px, py int) int {

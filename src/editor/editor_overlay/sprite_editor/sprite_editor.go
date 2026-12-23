@@ -7,12 +7,10 @@
 package sprite_editor
 
 import (
-	"bytes"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
-	"image/png"
 	"log/slog"
 	"slices"
 	"strconv"
@@ -75,6 +73,7 @@ type SpriteEditorOverlay struct {
 	pan            matrix.Vec2
 	showChecker    bool
 	sliceScope     string // "texture" or "sprite"
+	sliceDrag      *sliceDrag
 	previewPreset  string // "wide", "tall", "box"
 	selectedSprite int
 	spritePage     int
@@ -285,6 +284,10 @@ func (o *SpriteEditorOverlay) onKey(key int, state hid.KeyState) {
 		return
 	}
 	if key == hid.KeyboardKeyEscape {
+		if o.sliceDrag != nil {
+			o.finishSliceDrag(false)
+			return
+		}
 		if o.eyedropperOn {
 			o.eyedropperOn = false
 			o.updateCanvasHint()
@@ -293,7 +296,7 @@ func (o *SpriteEditorOverlay) onKey(key int, state hid.KeyState) {
 		o.clickCancel(nil)
 		return
 	}
-	if o.uiMan.Group.IsFocusedOnInput() {
+	if o.sliceDrag != nil || o.uiMan.Group.IsFocusedOnInput() {
 		return
 	}
 	kb := &o.host.Window.Keyboard
@@ -340,6 +343,9 @@ func (o *SpriteEditorOverlay) SetTab(tab TabMode) {
 }
 
 func (o *SpriteEditorOverlay) setTab(tab TabMode) {
+	if o.sliceDrag != nil {
+		o.finishSliceDrag(false)
+	}
 	o.tab = tab
 	o.eyedropperOn = false
 	for _, pair := range []struct {
@@ -373,7 +379,7 @@ func (o *SpriteEditorOverlay) updateCanvasHint() {
 	hint := ""
 	switch o.tab {
 	case TabNineSlice:
-		hint = "Drag the 4 red slice lines to set corner borders. Middle-drag or right-drag to pan."
+		hint = "Drag red handles inward to set borders, or back to the edge to clear. Middle-drag or right-drag to pan."
 	case TabSprites:
 		if o.eyedropperOn {
 			hint = "Click any pixel on the texture to sample the background color (Esc to cancel)."
@@ -485,6 +491,17 @@ func (o *SpriteEditorOverlay) toggleNineSlice(e *document.Element) {
 	o.layoutCanvas()
 }
 
+func (o *SpriteEditorOverlay) sliceOptions() textures.NineSlice {
+	repeat := o.el("nsRepeat").UI.ToSelect().Value()
+	if repeat == "stretch" {
+		repeat = ""
+	}
+	return textures.NineSlice{
+		OmitCenter: !o.el("nsFill").UI.ToCheckbox().IsChecked(),
+		Repeat:     repeat,
+	}
+}
+
 func (o *SpriteEditorOverlay) changeNineSliceInput(*document.Element) {
 	o.pushUndo("edit nine-slice")
 	b := o.activeNineSliceBounds()
@@ -492,20 +509,14 @@ func (o *SpriteEditorOverlay) changeNineSliceInput(*document.Element) {
 		v, _ := strconv.Atoi(strings.TrimSpace(o.el(id).UI.ToInput().Text()))
 		return max(0, min(limit, v))
 	}
-	ns := &textures.NineSlice{
-		Left:       parseInt("nsLeft", b.Dx()),
-		Right:      parseInt("nsRight", b.Dx()),
-		Top:        parseInt("nsTop", b.Dy()),
-		Bottom:     parseInt("nsBottom", b.Dy()),
-		OmitCenter: !o.el("nsFill").UI.ToCheckbox().IsChecked(),
-		Repeat:     o.el("nsRepeat").UI.ToSelect().Value(),
-	}
-	if ns.Repeat == "stretch" {
-		ns.Repeat = ""
-	}
+	ns := o.sliceOptions()
+	ns.Left = parseInt("nsLeft", b.Dx())
+	ns.Right = parseInt("nsRight", b.Dx())
+	ns.Top = parseInt("nsTop", b.Dy())
+	ns.Bottom = parseInt("nsBottom", b.Dy())
 	ptr := o.activeNineSlicePtr()
 	if ns.HasBorders() {
-		*ptr = ns
+		*ptr = &ns
 	} else {
 		*ptr = nil
 	}
@@ -537,37 +548,42 @@ func (o *SpriteEditorOverlay) refreshNineSliceUI() {
 	if !hasSprite {
 		o.sliceScope = "texture"
 	}
-	ns := *o.activeNineSlicePtr()
-	enabled := ns.HasBorders()
-	o.el("nsEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(enabled)
-	if enabled {
-		o.el("nsLeft").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Left))
-		o.el("nsRight").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Right))
-		o.el("nsTop").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Top))
-		o.el("nsBottom").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Bottom))
-		o.el("nsFill").UI.ToCheckbox().SetCheckedWithoutEvent(!ns.OmitCenter)
-		rep := ns.Repeat
-		if rep == "" {
-			rep = "stretch"
-		}
-		o.el("nsRepeat").UI.ToSelect().PickOptionByLabelWithoutEvent(strings.ToUpper(rep[:1]) + rep[1:])
-	} else {
-		o.el("nsLeft").UI.ToInput().SetTextWithoutEvent("0")
-		o.el("nsRight").UI.ToInput().SetTextWithoutEvent("0")
-		o.el("nsTop").UI.ToInput().SetTextWithoutEvent("0")
-		o.el("nsBottom").UI.ToInput().SetTextWithoutEvent("0")
-		o.el("nsFill").UI.ToCheckbox().SetCheckedWithoutEvent(true)
+	ns := o.currentSlice()
+	o.syncSliceBorders(ns)
+	o.el("nsFill").UI.ToCheckbox().SetCheckedWithoutEvent(!ns.OmitCenter)
+	rep := ns.Repeat
+	if rep == "" {
+		rep = "stretch"
 	}
+	o.el("nsRepeat").UI.ToSelect().PickOptionByLabelWithoutEvent(rep)
 	o.updateNineSlicePreview()
+}
+
+func (o *SpriteEditorOverlay) currentSlice() textures.NineSlice {
+	if o.sliceDrag != nil {
+		return o.sliceDrag.current
+	}
+	if ns := *o.activeNineSlicePtr(); ns != nil {
+		return *ns
+	}
+	return textures.NineSlice{}
+}
+
+func (o *SpriteEditorOverlay) syncSliceBorders(ns textures.NineSlice) {
+	o.el("nsEnabled").UI.ToCheckbox().SetCheckedWithoutEvent(ns.HasBorders())
+	o.el("nsLeft").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Left))
+	o.el("nsRight").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Right))
+	o.el("nsTop").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Top))
+	o.el("nsBottom").UI.ToInput().SetTextWithoutEvent(strconv.Itoa(ns.Bottom))
 }
 
 func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 	prevEl := o.el("nineSlicePreview")
 	noteEl := o.el("nsPreviewNote")
-	ns := *o.activeNineSlicePtr()
+	ns := o.currentSlice()
 	if !ns.HasBorders() {
 		prevEl.UI.Hide()
-		noteEl.InnerLabel().SetText("Set any border > 0 px to preview nine-slicing.")
+		noteEl.InnerLabel().SetText("Drag a red handle inward to preview nine-slicing.")
 		return
 	}
 	pw, ph := float32(236), float32(64)
@@ -602,22 +618,30 @@ func (o *SpriteEditorOverlay) updateNineSlicePreview() {
 		noteEl.InnerLabel().SetText("Preview error: " + err.Error())
 		return
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, raster); err != nil {
-		return
+	// Reuse the preview texture while dragging instead of caching a new image
+	// for every source pixel the pointer crosses.
+	w, h := raster.Rect.Dx(), raster.Rect.Dy()
+	tex := o.previewTex
+	if tex == nil || tex.Width != w || tex.Height != h {
+		tex, err = o.host.TextureCache().InsertRawTexture(textures.GenerateUniqueTextureKey, raster.Pix, w, h, o.config.Filter)
+		if err != nil {
+			return
+		}
+		o.previewTex = tex
+		o.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+			tex.DelayedCreate(device)
+		})
+		prevEl.UIPanel.SetBackground(tex)
+		prevEl.UI.ShaderData().BorderLen = matrix.Vec2Zero()
+	} else {
+		o.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
+			tex.WritePixels(device, []rendering.GPUImageWriteRequest{{
+				Region: matrix.Vec4i{0, 0, int32(w), int32(h)}, Pixels: raster.Pix,
+			}})
+		})
 	}
-	tex, err := o.host.TextureCache().InsertRawTexture(textures.GenerateUniqueTextureKey, buf.Bytes(), 0, 0, o.config.Filter)
-	if err != nil {
-		return
-	}
-	o.previewTex = tex
-	o.host.RunOnRenderThread(func(device *rendering.GPUDevice) {
-		tex.DelayedCreate(device)
-	})
 	prevEl.UI.Show()
 	prevEl.UI.Layout().Scale(pw, ph)
-	prevEl.UIPanel.SetBackground(tex)
-	prevEl.UI.ShaderData().BorderLen = matrix.Vec2Zero()
 	noteEl.InnerLabel().SetText(fmt.Sprintf("CSS: border-image-slice: %s", ns.BorderImageSliceCSS()))
 }
 
