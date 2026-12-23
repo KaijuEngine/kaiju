@@ -1,0 +1,32 @@
+// Expects a linear RGBA8 sampler2D probeDepth. Never filter packed bytes.
+// Keep the depth and address arithmetic at high precision on mobile.
+highp float pointShadowVisibility(highp vec3 delta, highp vec3 normal) {
+    highp vec3 a = abs(delta);
+    int k = (a.x >= a.y && a.x >= a.z) ? 0 : (a.y >= a.z ? 1 : 2);
+    highp float z = a[k];
+    if (!(z > 0.015625)) return 1.0;
+    highp vec2 uv = k == 0 ? delta.yz : (k == 1 ? delta.zx : delta.xy);
+    ivec2 pixel = clamp(ivec2((uv / z + 1.0) * 128.0), ivec2(0), ivec2(255));
+    ivec2 origin = 256 * ivec2(k, delta[k] < 0.0 ? 1 : 0);
+    highp vec3 bytes = round(texelFetch(probeDepth, origin + pixel, 0).rgb * 255.0);
+    highp float code = dot(bytes,vec3(1.0,256.0,65536.0));
+    // Reproject a flat receiver to the center of the sampled texel. Bound
+    // the correction at silhouettes. Without a normal use one texel of bias.
+    highp vec2 st = (vec2(pixel) + 0.5) / 128.0 - 1.0;
+    highp float side = sign(delta[k]);
+    highp vec3 ray = k == 0 ? vec3(side,st) : (k == 1 ? vec3(st.y,side,st.x) : vec3(st,side));
+    highp float denom = dot(ray,normal);
+    highp float receiver = z - min(0.04,z/128.0);
+    // For a normalized normal the half-texel angular displacement is at
+    // most sqrt(2)/256. At |denom| >= 1/16 this bounds the axial change
+    // to less than 9%. A silhouette has no stable projected plane.
+    if (abs(denom) >= 0.0625) {
+        highp float limit = 0.09*z;
+        receiver = z + clamp(dot(delta,normal)/denom-z,-limit,limit);
+    }
+    // One code of rounding margin plus a sub-millimeter world-space guard.
+    return (receiver - 0.0005) * max(0.0,code-1.0) > 262143.984375 ? 0.0 : 1.0;
+}
+highp float pointShadowVisibility(highp vec3 delta) {
+    return pointShadowVisibility(delta,vec3(0.0));
+}

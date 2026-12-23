@@ -1,0 +1,33 @@
+package rendering
+
+import (
+ "testing"
+ "os"
+ "crypto/sha256"
+ "fmt"
+)
+
+type Texture struct {Key string}
+
+func TestWhite(t *testing.T) {
+ for _, variant := range [][3]string{FIXTURES} {
+   raw,err:=os.ReadFile(variant[0]+".spv")
+   if err!=nil {t.Fatal(err)}
+   pair:=galleryDefaults(raw)
+   for name,key:=range map[string]stringNAMES {
+     want:=variant[1]
+     if key=="square.png" {want=variant[2]}
+     if galleryBaseKey(name)!=key || fmt.Sprintf("%x", sha256.Sum256(galleryWhiteBase(name,pair)))!=want {t.Fatalf("%q %q wrong choice",variant[0],name)}
+     textures:=[]*Texture{{key},{"blank_square.png"},{"pbr_default_normal.png"},{"square.png"}}
+     checkGalleryTextures(name,textures)
+     for i:=range textures {
+      func(){
+        defer func(){ if recover()==nil {t.Errorf("accepted changed key %d",i)} }()
+        changed:=append([]*Texture{},textures...)
+        changed[i]=&Texture{"unknown"}
+        checkGalleryTextures(name,changed)
+      }()
+     }
+   }
+ }
+}

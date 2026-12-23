@@ -69,6 +69,7 @@ type RenderViewOptions struct {
 	ShaderTime          matrix.Float
 	OverrideShaderTime  bool
 	temporalRevision    uint64
+	surfaceRevision     uint64
 	incrementalShadows  bool
 	shadowRing          bool
 	shadowReceivers     bool
@@ -90,7 +91,8 @@ type RenderView struct {
 }
 
 type RenderViewFrame struct {
-	surface *surfaceSnapshotGI
+	surfaceSources *SurfaceSources
+	surface        *surfaceSnapshotGI
 	// Only the game output can be fitted. Offscreen views keep their own extents.
 	GameArea             image.Rectangle
 	SceneSize            image.Point
@@ -407,7 +409,11 @@ func (v *RenderView) setOptions(options RenderViewOptions) {
 		options.Lighting = v.options.Lighting
 		options.skyBake = v.options.skyBake
 	}
+	// The default view can be reused with fresh or previously saved options.
+	// Its publication sequence belongs to the view, not the caller's copy.
+	options.surfaceRevision = v.options.surfaceRevision
 	v.options = options
+	v.invalidateSurfaceGIStatsLocked()
 	if options.Lighting.MemoryMiB != 0 {
 		v.options.Lighting = lighting.Profile{}
 		v.applyLightingLocked(options.Lighting)

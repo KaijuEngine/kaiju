@@ -125,7 +125,7 @@ func lightingKey(name string, tag reflect.StructTag) (string, bool) {
 	if key == "" {
 		key = name
 	}
-	return key, options == "omitempty"
+	return key, options == "omitempty" || options == "omitzero"
 }
 
 // Follow only the structured fields that will be emitted. This avoids copying

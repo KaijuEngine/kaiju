@@ -1,0 +1,46 @@
+Gallery b102e785ec07d6d320ac1f0894770b53125a97a63b0927c1bf3491890e35dac3 roughness {'Limestone': 0.72, 'Plaster': 0.86, 'Vermilion': 0.75, 'Gunmetal': 0.24}
+analytic furnace 0.3068528195 direct lobes checked, oblique RGB L2 difference 6.40296e-06
+  runtime material hash matched f50872303bc87bc9aede75943ca10fc70c8c8b0e70ab959a79dde4216e16070a
+  runtime geometry hash matched 8deea71e805c62924cd12b5bd03f31ad0a02061ba672c64bcd850441439bbd4f
+triangle control: vertices=828 bvhStorage=36188 bytes
+FP64 box reference 8 batches, coarse 64² fine 128². RGB and Y are linear.
+tour   1 polished  directSpecY=0 glossyRGB=0.0035624 0.0004144 0.0002497 Y=0.0010717524 drift=-5.56e-05 SE=1.9e-06 panelY=0 MAE1=0.002477 MAE8=0.000354 MAE32=0.0001625
+tour   1 authored  directSpecY=0 glossyRGB=0.0027665 0.0021304 0.0020198 Y=0.0022576469 drift=+6.06e-05 SE=3.84e-05 panelY=2.0255074e-06 MAE1=0.001943 MAE8=0.001685 MAE32=0.0008666
+tour   1 gunmetal  directSpecY=0 glossyRGB=0.0220145 0.0039023 0.0031908 Y=0.0077015537 drift=-0.000124 SE=4.1e-05 panelY=0 MAE1=0.0105 MAE8=0.003566 MAE32=0.00137
+tour  46 polished  directSpecY=0 glossyRGB=0.0037198 0.0003980 0.0002276 Y=0.0010918842 drift=+3.5e-06 SE=1.99e-06 panelY=0 MAE1=0.002009 MAE8=0.0002326 MAE32=0.0001257
+tour  46 authored  directSpecY=0 glossyRGB=0.0021452 0.0015852 0.0015101 Y=0.0016988324 drift=-7.96e-05 SE=2.4e-05 panelY=6.8693632e-07 MAE1=0.001494 MAE8=0.001762 MAE32=0.0007644
+tour  46 gunmetal  directSpecY=0 glossyRGB=0.0208766 0.0030884 0.0023350 Y=0.0068157777 drift=+9.51e-05 SE=1.65e-05 panelY=0 MAE1=0.008887 MAE8=0.002112 MAE32=0.001166
+tour 101 polished  directSpecY=0 glossyRGB=0.0041323 0.0004466 0.0002573 Y=0.0012165177 drift=-3.03e-06 SE=1.07e-06 panelY=0 MAE1=0.001936 MAE8=0.000185 MAE32=9.682e-05
+tour 101 authored  directSpecY=0 glossyRGB=0.0025179 0.0020398 0.0019269 Y=0.0021332583 drift=+2.43e-05 SE=3.9e-05 panelY=2.171413e-06 MAE1=0.001531 MAE8=0.001408 MAE32=0.0009245
+tour 101 gunmetal  directSpecY=0 glossyRGB=0.0201315 0.0032849 0.0026083 Y=0.0068176233 drift=-5.45e-06 SE=5.2e-05 panelY=0 MAE1=0.009627 MAE8=0.0004642 MAE32=0.001107
+fixed   1 polished  directSpecY=0.00014515752 glossyRGB=0.0099028 0.0094864 0.0088529 Y=0.0095291582 drift=+1.11e-05 SE=2.13e-06 panelY=1.1861444e-05 MAE1=0.0007522 MAE8=0.0002473 MAE32=0.0001714
+fixed   1 authored  directSpecY=0.014081843 glossyRGB=0.0123237 0.0087101 0.0079852 Y=0.0094259938 drift=+1.34e-05 SE=2.89e-06 panelY=0.0010380587 MAE1=0.01261 MAE8=0.002117 MAE32=0.0006882
+fixed   1 gunmetal  directSpecY=0.0073746572 glossyRGB=0.0776941 0.0825278 0.0900802 Y=0.082045428 drift=-0.000172 SE=3.18e-05 panelY=0.00053512038 MAE1=0.01691 MAE8=0.006174 MAE32=0.003901
+fixed  46 polished  directSpecY=4.3861697e-05 glossyRGB=0.0045110 0.0043203 0.0040323 Y=0.0043400132 drift=+5.75e-06 SE=3.14e-06 panelY=5.9014504e-06 MAE1=0.0003081 MAE8=0.0001089 MAE32=0.0001158
+fixed  46 authored  directSpecY=0.006087828 glossyRGB=0.0078105 0.0056503 0.0051889 Y=0.0060762422 drift=+4.02e-06 SE=2.49e-06 panelY=0.00062115944 MAE1=0.005316 MAE8=0.001794 MAE32=0.001059
+fixed  46 gunmetal  directSpecY=0.0022435212 glossyRGB=0.0361435 0.0383347 0.0418463 Y=0.038122398 drift=-6.26e-06 SE=2.35e-05 panelY=0.0002705047 MAE1=0.006649 MAE8=0.003328 MAE32=0.002167
+fixed 101 polished  directSpecY=0.00025680004 glossyRGB=0.0135144 0.0129534 0.0120881 Y=0.013010226 drift=+1.05e-05 SE=2.53e-06 panelY=1.3659315e-05 MAE1=0.001076 MAE8=0.0003779 MAE32=0.0002207
+fixed 101 authored  directSpecY=0.019086826 glossyRGB=0.0142746 0.0103483 0.0095032 Y=0.011122047 drift=+2.07e-05 SE=3.18e-06 panelY=0.0011182659 MAE1=0.01629 MAE8=0.002027 MAE32=0.0006102
+fixed 101 gunmetal  directSpecY=0.012949718 glossyRGB=0.1050721 0.1119387 0.1221956 Y=0.11121941 drift=-0.000211 SE=3.41e-05 panelY=0.00062536359 MAE1=0.0246 MAE8=0.008624 MAE32=0.00525
+sealed   1 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed   1 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed   1 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed  46 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed  46 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed  46 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed 101 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed 101 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+sealed 101 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout   1 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout   1 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout   1 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout  46 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout  46 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout  46 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout 101 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout 101 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+blackout 101 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+reference fine {proposals:3538944 nearest:3055059 shadows:2901899 lit:1311357 panel:24697} sumY=0.31569576 maxDrift=0.0002111 maxSE=5.201e-05
+paths=1 {proposals:216 nearest:186 shadows:183 lit:89 panel:6} normalizedMAE=39.57218% worstAbsY=0.059641597 missingPanel=66/72
+paths=8 {proposals:1728 nearest:1507 shadows:1431 lit:657 panel:12} normalizedMAE=11.58330% worstAbsY=0.016600412 missingPanel=60/72
+paths=32 {proposals:6912 nearest:5992 shadows:5674 lit:2552 panel:52} normalizedMAE=6.57798% worstAbsY=0.008605553 missingPanel=45/72

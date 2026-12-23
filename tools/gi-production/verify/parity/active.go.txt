@@ -1,0 +1,62 @@
+// Diagnostic-only auxiliary output and resident texture checks.
+package rendering
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"sync/atomic"
+)
+
+const activeSource = "SOURCE_SHA"
+const activeProbe = "PROBE_SHA"
+
+var activeUses atomic.Int32
+var activeTextures [3]atomic.Pointer[Texture]
+
+func activeParityModule(original []byte) []byte {
+	if fmt.Sprintf("%x", sha256.Sum256(original)) != activeSource {
+		return original
+	}
+	patched, err := base64.StdEncoding.DecodeString("PROBE_BASE64")
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(patched)) != activeProbe {
+		panic("invalid active shader")
+	}
+	activeUses.Add(1)
+	return patched
+}
+
+func parityImages(atlas, base *Texture) {
+	activeTextures[0].Store(atlas)
+	if base == nil {
+		return
+	}
+	if base.Key == "square.png" {
+		activeTextures[1].Store(base)
+	} else {
+		activeTextures[2].Store(base)
+	}
+}
+
+func (g *GPUDevice) ParityInputs() (string, []byte, error) {
+	info := fmt.Sprintf("source=%s probe=%s modules=%d", activeSource, activeProbe, activeUses.Load())
+	var atlas []byte
+	for i, k := range []string{"atlas", "white", "floor"} {
+		t := activeTextures[i].Load()
+		if !textureDescriptorReady(t) {
+			return "", nil, fmt.Errorf("%s texture missing", k)
+		}
+		data, err := g.TextureRead(t)
+		if err != nil || len(data) == 0 {
+			return "", nil, fmt.Errorf("read %s: %v", k, err)
+		}
+		if i == 0 {
+			if t.Key != "afterlight-filtered" || len(data) != 256*256*4 {
+				return "", nil, fmt.Errorf("unexpected atlas")
+			}
+			atlas = data
+		}
+		info += fmt.Sprintf(" %s=%x", k, sha256.Sum256(data))
+	}
+	return info, atlas, nil
+}

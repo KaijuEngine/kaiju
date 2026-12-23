@@ -54,13 +54,16 @@ func configure(host *engine.Host) {
 	}
 	s.VertexLattice = Receiver != "spatial" && Mode != "off"
 	s.Adaptive = Receiver == "adaptive" && Mode != "off"
-	if os.Getenv("AFTERLIGHT_SAMPLER") == "area" && Mode != "off" {
+	sampler := os.Getenv("AFTERLIGHT_SAMPLER")
+	multi := sampler == "orders16" || sampler == "temporal16"
+	if (sampler == "area" || sampler == "refined" || sampler == "compact" || multi) && Mode != "off" {
 		if !s.Adaptive {
 			panic("area sampling requires the adaptive receiver")
 		}
 		s.AreaSampling = true
+		s.RefinedSampling = sampler != "area"
 		s.Directions = 168
-		fmt.Fprintf(os.Stderr, "area directions=%d\n", s.Directions)
+		fmt.Fprintf(os.Stderr, "%s directions=%d\n", sampler, s.Directions)
 	}
 	switch Mode {
 	case "shared", "audit", "shared-indirect":
@@ -76,6 +79,18 @@ func configure(host *engine.Host) {
 	case "indirect":
 		s.Mode = rendering.SurfaceGIIndirect
 	}
+	if multi && Mode != "off" {
+		if Mode != "shared" && Mode != "shared-indirect" && Mode != "lookup" {
+			panic("propagation requires shared or frozen lookup")
+		}
+		s.Orders = 16
+		s.GuideOpenings = true
+		s.TemporalPropagation = sampler == "temporal16" && Mode != "lookup"
+	}
+	if (sampler == "compact" || multi) && !s.AuditDonors && (s.DonorCell != 0 || Mode == "lookup") {
+		s.DonorCell = .35
+		s.CompactDonors = true
+	}
 	v.SetSurfaceGI(s)
 	if Mode == "audit" {
 		for tick := 3; tick <= 372; tick++ {
@@ -87,7 +102,11 @@ func configure(host *engine.Host) {
 			})
 		}
 	}
-	for _, tick := range []int{10, 60, 180} {
+	ticks := []int{10, 60, 180}
+	if Route == "door" && Measure == "" && Sustain == "" {
+		ticks = []int{10, 39, 40, 41, 42, 60, 79, 80, 81, 82, 120, 121, 122, 150}
+	}
+	for _, tick := range ticks {
 		host.RunAfterFrames(tick, func() {
 			line := fmt.Sprintf("Afterlight tick=%d mode=%s route=%s receiver=%s GI=%+v", tick, Mode, Route, Receiver, v.SurfaceGIStats())
 			if Measure == "log" || Sustain == "log" {

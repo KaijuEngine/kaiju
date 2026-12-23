@@ -1,6 +1,6 @@
 # What current GI techniques establish
 
-Reviewed 2026-12-23 for the [architecture](ARCHITECTURE.md) and [benchmark plan](BENCHMARKS.md). The first comparison is dynamic diffuse lighting on opaque surfaces. Glossy transport has a separate comparison. None of the sources below establishes Kaiju's combined quality, response, memory and sustained cost targets on a 2020 midrange phone.
+Reviewed 2026-12-23 for the [architecture](ARCHITECTURE.md) and [benchmark plan](BENCHMARKS.md). The first comparison is dynamic diffuse lighting on opaque surfaces. Glossy transport has a separate comparison. None of the sources below establishes Kaiju's combined quality, response, memory and sustained cost targets on the Surface Duo 2.
 
 The strongest mobile precedents combine sparse world data with cheaper evaluation for the current view. The decisive question for Kaiju is what it costs to keep that data **correct when the camera cannot see the change**. Close a door behind the player, switch off the hidden lamp and turn back. Check for light through the door, stale energy after blackout, missing detail on first sight and a burst of work on return.
 

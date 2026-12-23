@@ -47,6 +47,13 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
+	// Keep shader eligibility and the cooked sampler slots in agreement.
+	for i := range program.Reflection.Resources {
+		r := &program.Reflection.Resources[i]
+		if filter, ok := opt.Filters[r.Name]; ok && r.Type == materials.Sampler {
+			r.Asset = filter
+		}
+	}
 	layout, err := program.RendererLayout()
 	if err != nil {
 		return empty, err
@@ -83,6 +90,11 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	}
 	if opt.PBR {
 		name += "/pbr"
+		// ReloadProgram retains the original material's shader metadata.
+		// Never reuse its view buffer bindings across a capability change.
+		if opt.Blend == "opaque" && !program.MatchesStockPBR() {
+			name += "/custom"
+		}
 	}
 	if opt.ReceiverPlane {
 		name += "/receiver-plane"
@@ -121,9 +133,6 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 			return empty, fmt.Errorf("parameters/%s: missing texture asset", id)
 		}
 		filter := pair.Sampler.Asset
-		if v, ok := opt.Filters[pair.Sampler.Name]; ok {
-			filter = v
-		}
 		switch strings.ToLower(filter) {
 		case "linear", "":
 			filter = "Linear"

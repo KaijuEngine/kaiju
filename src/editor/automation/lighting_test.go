@@ -104,6 +104,64 @@ func TestLightingRayTracingReport(t *testing.T) {
 	}
 }
 
+func TestLightingSurfaceGI(t *testing.T) {
+	root, o := contentProject(t)
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `kaiju.stage.current():save("SurfaceRoom")`)
+	run(t, h, `
+local off=kaiju.render.settings().effective.surfaceGI
+assert(off.version==0 and off.orders==0 and not off.indirectOnly)
+kaiju.render.configure{platform="android",surfaceGI={orders=16,guideOpenings=true,temporal=true}}
+kaiju.render.configure{stage=true,platform="android",surfaceGI={indirectOnly=true}}
+kaiju.render.configure{stage=true,platform="android",post={exposure=1.25}}
+local s=kaiju.render.settings{platform="android"}
+local g=s.effective.surfaceGI
+assert(g.version==1 and g.orders==16 and g.temporal and g.guideOpenings and g.indirectOnly)
+assert(not s.config.overrides["@android"].surfaceGI.indirectOnly)
+assert(s.config.default.surfaceGI.orders==0)
+kaiju.render.save{}`)
+	debug, err := os.ReadFile(filepath.Join(root, ".kaiju", "debug", lighting.AssetKey))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := lighting.Decode(debug)
+	if err != nil || !cfg.RequiresSurfaceGI("android") || cfg.RequiresSurfaceGI("windows") {
+		t.Fatal("incorrect debug settings", err)
+	}
+	reopen := func() *Offline {
+		d, err := authoring.Open(root, "SurfaceRoom")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { d.Close() })
+		return &Offline{Current: d}
+	}
+	h = Session("headless", reopen(), Permissions{Save: true}).Handler()
+	for _, patch := range []string{`orders=17`, `orders=1.5`, `orders=1,temporal=true`, `version=2`, `orders=0,indirectOnly=true`, `debug=true`, `temporal=1`, `guideOpenings="yes"`} {
+		raw, _ := json.Marshal(Args{"script": `kaiju.render.configure{stage=true,platform="android",surfaceGI={` + patch + `}}`})
+		if _, err := h(t.Context(), "execute", raw); err == nil {
+			t.Errorf("accepted %s", patch)
+		}
+	}
+	run(t, h, `
+local p=kaiju.render.settings{platform="android"}.effective
+assert(p.surfaceGI.orders==16 and p.surfaceGI.temporal and p.surfaceGI.indirectOnly and p.surfaceGI.guideOpenings)
+assert(p.post.exposure==1.25)
+local one=kaiju.render.configure{stage=true,platform="android",surfaceGI={orders=1}}.surfaceGI
+assert(one.orders==1 and not one.temporal and one.guideOpenings and one.indirectOnly)
+kaiju.render.configure{stage=true,platform="android",surfaceGI={orders=0}}
+kaiju.render.save{}`)
+	h = Session("headless", reopen(), Permissions{}).Handler()
+	run(t, h, `
+local p=kaiju.render.settings{platform="android"}.effective
+local g=p.surfaceGI
+assert(g.orders==0 and g.version==0 and not g.indirectOnly and not g.guideOpenings and not g.temporal)
+assert(p.post.exposure==1.25)
+kaiju.render.configure{stage=true,platform="android",remove=true}
+local inherited=kaiju.render.settings{platform="android"}.effective.surfaceGI
+assert(inherited.orders==16 and inherited.temporal and not inherited.indirectOnly)`)
+}
+
 func TestLightingRayTracing(t *testing.T) {
 	root, o := contentProject(t)
 	h := Session("headless", o, Permissions{Save: true}).Handler()

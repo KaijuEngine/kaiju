@@ -65,6 +65,11 @@ func TestExtensionAPI(t *testing.T) {
 	if !strings.Contains(lua, "---@field rayTracing? KaijuRayTracing") {
 		t.Fatal("missing ray tracing configuration")
 	}
+	for _, field := range []string{"surfaceGI? KaijuSurfaceGI", "orders? 0|1|16", "guideOpenings? boolean", "indirectOnly? boolean", "temporal? boolean"} {
+		if !strings.Contains(lua, "---@field "+field) {
+			t.Errorf("missing surface lighting declaration %s", field)
+		}
+	}
 	if !strings.Contains(lua, "---@field quality? 'off'|'low'|'medium'|'high'|'advanced'") {
 		t.Fatal("missing ray tracing quality options")
 	}

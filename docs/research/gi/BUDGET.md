@@ -1,10 +1,10 @@
 # Mobile execution and preliminary cost model
 
-**These are engineering limits to test, not predicted timings.** No paired production measurement yet exists. The old [Direct control](HISTORICAL_AUDIT.md) alone used 47.978 ms per short Fold 4 travel interval. Saving all bounce work in that renderer still misses a 33.33 ms game frame. Reusing normal rendering removes that duplicated workload from the design. Its actual replacement cost is unknown.
+**These figures are engineering allocations.** The [historical direct control](HISTORICAL_AUDIT.md) used 47.978 ms per short Fold 4 travel interval. Use [matched production trials](p1/qualification.md) for the current cost on the target device.
 
 ## Hardware and operating points
 
-Use the Fold 4 and RTX 4070 to iterate. Candidate 2020 checks are the original [OnePlus Nord](https://www.oneplus.com/uk/nord-specs) with Adreno 620 and [Galaxy A51](https://news.samsung.com/za/samsung-galaxy-a51-the-mid-range-smartphone-that-feels-like-a-premium-device) with [Exynos 9611 and Mali-G72 MP3](https://semiconductor.samsung.com/processor/mobile-processor/exynos-9611/). Verify regional variant, driver, features and cooling on each. Start with one physical midrange device, seek a second architecture before generalizing. No equivalent performance is assumed. Neither was connected for the review.
+Use the physical Microsoft Surface Duo 2 as the mobile target and the RTX 4070 as the desktop reference. Record the driver, features, thermal conditions, display configuration and actual raster size. The mobile budget applies to the Duo 2. Qualifying it establishes no claim for another device.
 
 At 720p output, 30 FPS leaves 30.33 ms for everything else at a 3 ms incremental mean. At 60 FPS it leaves 13.67 ms. Test the unmodified game first. A slow base renderer remains a game delivery problem even if GI meets its target. Measure desktop at specified modern extents including 1440p and a 4K scaling run.
 

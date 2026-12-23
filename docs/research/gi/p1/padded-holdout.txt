@@ -1,0 +1,175 @@
+gallery.py 4a39c31f0c26647a225ed3ad179ffa3bd1fdb4c289945f3a337f4ad002b36843
+stage.lua 489de6bdb4141c50b5d0cd6c058de5d329f4fd7e9c7ac9a782f052448b1195a1
+material.lua f18dc860fa5e0f16356238df9f35b4f8fde0cd2a93c7259cedd5805d5b98cb70
+gameplay/tour.go 9e33f720d843cd041dee8aed256310851374a4a527f130439e1ad144be2b6f80
+truth 20e2396dbdd1f7d242071590237169ecf6e28dc01c24e591fb9aab773d6abe66
+incident e79ce0216aef419999a2c9619ea0f6f1e40a98a4da4a8747f6cd175222735d64
+analytic checks passed
+Linear RGB incident irradiance/pi. 8 batches, coarse 131072 rays, fine 2097152 rays per probe.
+Held-out Gallery probes
+  runtime material hash matched f50872303bc87bc9aede75943ca10fc70c8c8b0e70ab959a79dde4216e16070a
+  runtime geometry hash matched 8deea71e805c62924cd12b5bd03f31ad0a02061ba672c64bcd850441439bbd4f
+  6/live sites=7728 donors=0 mismatched quads=0/138
+  6/shared sites=7728 donors=8522 mismatched quads=0/138
+  13/live sites=28980 donors=0 mismatched quads=3/138 Step/-X Step/+X Bench/-Y
+  13/shared sites=28980 donors=13705 mismatched quads=3/138 Step/-X Step/+X Bench/-Y
+  adaptive/live sites=6228 donors=0 mismatched quads=0/138
+  adaptive/shared sites=6228 donors=7512 mismatched quads=0/138
+  refined168/live sites=6228 donors=0 mismatched quads=0/138 retainedBytes=29446548
+  compact constructor Go allocation delta=10782632 bytes
+  compact/shared sites=6228 donors=10026 mismatched quads=0/138 retainedBytes=7961772 denseBytes=31839796 matchedVectors=56052
+
+Tile-near frame=64 XYZ=(0.2000000 0.0000000 -1.3000000) lampZ=3.1112712 resolved
+  coarse          0.0773808 0.0729292 0.0678641  Y=0.07350991 SE=8.34e-05
+  fine            0.0773046 0.0728570 0.0677970  Y=0.07343724 SE=1.01e-05 drift=-7.27e-05 panelY=0.00000000
+  6/live          0.0713116 0.0622542 0.0576928  Y=0.06385048 bias=-13.05% bilinearY=0.06764248 bias=-7.89%
+  6/shared        0.0721735 0.0629658 0.0583501  Y=0.06459011 bias=-12.05% bilinearY=0.06833817 bias=-6.94%
+  13/live         0.0731731 0.0683570 0.0635832  Y=0.06903625 bias=-5.99% bilinearY=0.06748170 bias=-8.11%
+  13/shared       0.0718418 0.0670700 0.0623840  Y=0.06774618 bias=-7.75% bilinearY=0.06596951 bias=-10.17%
+  adaptive/live   0.0731731 0.0683570 0.0635832  Y=0.06903625 bias=-5.99% bilinearY=0.06748170 bias=-8.11%
+  adaptive/shared 0.0718418 0.0670700 0.0623840  Y=0.06774618 bias=-7.75% bilinearY=0.06596951 bias=-10.17%
+  refined168/live 0.0833994 0.0787616 0.0733028  Y=0.07935344 bias=+8.06% bilinearY=0.07606331 bias=+3.58%
+  compact/shared  0.0834177 0.0782240 0.0727673  Y=0.07893418 bias=+7.49% bilinearY=0.07556091 bias=+2.89%
+  floor tap 0   XYZ=(-0.3076923 0.0000000 -1.9230769) Y=0.05312327 SE=5e-06 weights=0.1750000/0.0332500
+  floor tap 1   XYZ=(-0.3076923 0.0000000 -1.1538462) Y=0.05943372 SE=4.99e-06 weights=0.0000000/0.1417500
+  floor tap 2   XYZ=(0.3076923 0.0000000 -1.9230769) Y=0.05706758 SE=1.14e-05 weights=0.0150000/0.1567500
+  floor tap 3   XYZ=(0.3076923 0.0000000 -1.1538462) Y=0.08052123 SE=9.7e-06 weights=0.8100000/0.6682500
+  ideal triangle coarse 0.0795256 0.0749105 0.0697063 Y=0.07551591 SE=5.06e-05 bias=+2.729% errorY=+0.00200601 pairedSE=8.88e-05
+  ideal triangle fine   0.0793798 0.0747697 0.0695750 Y=0.07537479 SE=8.15e-06 bias=+2.638% errorY=+0.00193754 pairedSE=1.58e-05 errorDrift=-6.85e-05 resolved
+  ideal bilinear coarse 0.0768058 0.0724996 0.0674701 Y=0.07305195 SE=4.93e-05 bias=-0.623% errorY=-0.00045795 pairedSE=8.47e-05
+  ideal bilinear fine   0.0766989 0.0723916 0.0673692 Y=0.07294474 SE=6.39e-06 bias=-0.671% errorY=-0.00049251 pairedSE=1.45e-05 errorDrift=-3.46e-05 resolved
+
+Tile-step frame=110 XYZ=(0.1000000 0.0000000 -2.0000000) lampZ=1.3304232 resolved
+  coarse          0.1051344 0.0962547 0.0891175  Y=0.09762719 SE=8.2e-05
+  fine            0.1051381 0.0962272 0.0890896  Y=0.09760635 SE=1.25e-05 drift=-2.08e-05 panelY=0.00137315
+  6/live          0.0732296 0.0676777 0.0627653  Y=0.06850338 bias=-29.82% bilinearY=0.06928160 bias=-29.02%
+  6/shared        0.0717486 0.0663068 0.0614907  Y=0.06711600 bias=-31.24% bilinearY=0.06785371 bias=-30.48%
+  13/live         0.0838631 0.0805038 0.0748904  Y=0.08081273 bias=-17.21% bilinearY=0.08520923 bias=-12.70%
+  13/shared       0.0841748 0.0807803 0.0751014  Y=0.08109197 bias=-16.92% bilinearY=0.08595896 bias=-11.93%
+  adaptive/live   0.0838631 0.0805038 0.0748904  Y=0.08081273 bias=-17.21% bilinearY=0.08520923 bias=-12.70%
+  adaptive/shared 0.0841748 0.0807803 0.0751014  Y=0.08109197 bias=-16.92% bilinearY=0.08595896 bias=-11.93%
+  refined168/live 0.1051568 0.0990675 0.0920692  Y=0.09985680 bias=+2.31% bilinearY=0.09985680 bias=+2.31%
+  compact/shared  0.1017872 0.0958880 0.0891796  Y=0.09665779 bias=-0.97% bilinearY=0.09665779 bias=-0.97%
+  floor tap 0   XYZ=(-0.3076923 0.0000000 -2.6923077) inside Step original weights=0.1000000/0.0337500
+  floor tap 2   XYZ=(0.3076923 0.0000000 -2.6923077) inside Step original weights=0.0000000/0.0662500
+  Diagnostic only. Renormalizing exposed taps.
+  floor tap 1   XYZ=(-0.3076923 0.0000000 -1.9230769) Y=0.11330280 SE=6.83e-06 weights=0.2638889/0.3375000
+  floor tap 3   XYZ=(0.3076923 0.0000000 -1.9230769) Y=0.09246289 SE=1.3e-05 weights=0.7361111/0.6625000
+  ideal triangle coarse 0.1050696 0.0964967 0.0895167 Y=0.09781535 SE=8.04e-05 bias=+0.193% errorY=+0.00018816 pairedSE=0.000115
+  ideal triangle fine   0.1053296 0.0966144 0.0896202 Y=0.09796231 SE=9.62e-06 bias=+0.365% errorY=+0.00035596 pairedSE=1.59e-05 errorDrift=+0.000168 resolved
+  ideal bilinear coarse 0.1069865 0.0979520 0.0908273 Y=0.09935833 SE=7.5e-05 bias=+1.773% errorY=+0.00173114 pairedSE=0.000113
+  ideal bilinear fine   0.1072262 0.0980638 0.0909260 Y=0.09949636 SE=8.76e-06 bias=+1.936% errorY=+0.00189001 pairedSE=1.55e-05 errorDrift=+0.000159 resolved
+
+Pier-inner frame=39 XYZ=(1.6200000 2.3000000 -2.3250000) lampZ=3.3128697 resolved
+  coarse          0.1245650 0.0966332 0.0881707  Y=0.10196054 SE=4.2e-05
+  fine            0.1245809 0.0966173 0.0881567  Y=0.10195147 SE=6.97e-06 drift=-9.06e-06 panelY=0.00676813
+  6/live          0.1328220 0.1029445 0.0938803  Y=0.10864199 bias=+6.56% bilinearY=0.10782652 bias=+5.76%
+  6/shared        0.1293600 0.1019832 0.0931536  Y=0.10716598 bias=+5.11% bilinearY=0.10614508 bias=+4.11%
+  13/live         0.1445877 0.0884139 0.0790179  Y=0.09967806 bias=-2.23% bilinearY=0.09968254 bias=-2.23%
+  13/shared       0.1455099 0.0889244 0.0794415  Y=0.10026984 bias=-1.65% bilinearY=0.10024712 bias=-1.67%
+  adaptive/live   0.1328220 0.1029445 0.0938803  Y=0.10864199 bias=+6.56% bilinearY=0.10782652 bias=+5.76%
+  adaptive/shared 0.1395349 0.1045386 0.0951163  Y=0.11129852 bias=+9.17% bilinearY=0.11030897 bias=+8.20%
+  refined168/live 0.1170913 0.0941699 0.0861101  Y=0.09846109 bias=-3.42% bilinearY=0.09816145 bias=-3.72%
+  compact/shared  0.1173921 0.0944709 0.0864083  Y=0.09876186 bias=-3.13% bilinearY=0.09850799 bias=-3.38%
+
+Pier-inner frame=40 XYZ=(1.6200000 2.3000000 -2.3250000) lampZ=3.3226845 resolved
+  coarse          0.1244617 0.0965766 0.0881207  Y=0.10189443 SE=4.64e-05
+  fine            0.1244754 0.0965586 0.0881048  Y=0.10188334 SE=6.82e-06 drift=-1.11e-05 panelY=0.00675552
+  6/live          0.1325695 0.1028648 0.0938160  Y=0.10852667 bias=+6.52% bilinearY=0.10772241 bias=+5.73%
+  6/shared        0.1291146 0.1019096 0.0930949  Y=0.10705696 bias=+5.08% bilinearY=0.10604966 bias=+4.09%
+  13/live         0.1446363 0.0883339 0.0789375  Y=0.09962537 bias=-2.22% bilinearY=0.09962717 bias=-2.21%
+  13/shared       0.1455671 0.0888401 0.0793569  Y=0.10021559 bias=-1.64% bilinearY=0.10019099 bias=-1.66%
+  adaptive/live   0.1325695 0.1028648 0.0938160  Y=0.10852667 bias=+6.52% bilinearY=0.10772241 bias=+5.73%
+  adaptive/shared 0.1392480 0.1044667 0.0950612  Y=0.11118212 bias=+9.13% bilinearY=0.11020704 bias=+8.17%
+  refined168/live 0.1169517 0.0940830 0.0860321  Y=0.09836360 bias=-3.45% bilinearY=0.09806598 bias=-3.75%
+  compact/shared  0.1172560 0.0943829 0.0863290  Y=0.09866423 bias=-3.16% bilinearY=0.09841282 bias=-3.41%
+  39->40 paired deltaY=-0.00006814 SE=1.47e-06
+  6/live          deltaY=-0.00011531 bilinear deltaY=-0.00010412
+  6/shared        deltaY=-0.00010902 bilinear deltaY=-0.00009542
+  13/live         deltaY=-0.00005269 bilinear deltaY=-0.00005537
+  13/shared       deltaY=-0.00005425 bilinear deltaY=-0.00005613
+  adaptive/live   deltaY=-0.00011531 bilinear deltaY=-0.00010412
+  adaptive/shared deltaY=-0.00011640 bilinear deltaY=-0.00010192
+  refined168/live deltaY=-0.00009749 bilinear deltaY=-0.00009547
+  compact/shared  deltaY=-0.00009763 bilinear deltaY=-0.00009517
+
+Pier-lower frame=92 XYZ=(3.1000000 1.1800000 -2.3250000) lampZ=2.0563756 resolved
+  coarse          0.0980628 0.0784020 0.0720684  Y=0.08212458 SE=6.7e-05
+  fine            0.0979689 0.0782845 0.0719555  Y=0.08201244 SE=3.45e-06 drift=-0.000112 panelY=0.00468998
+  6/live          0.1041634 0.0777881 0.0709314  Y=0.08290041 bias=+1.08% bilinearY=0.08295815 bias=+1.15%
+  6/shared        0.1051351 0.0797569 0.0727842  Y=0.08464889 bias=+3.21% bilinearY=0.08456069 bias=+3.11%
+  13/live         0.1073091 0.0721066 0.0654665  Y=0.07911124 bias=-3.54% bilinearY=0.07964548 bias=-2.89%
+  13/shared       0.1188332 0.0746714 0.0674379  Y=0.08353791 bias=+1.86% bilinearY=0.08360191 bias=+1.94%
+  adaptive/live   0.1041634 0.0777881 0.0709314  Y=0.08290041 bias=+1.08% bilinearY=0.08295815 bias=+1.15%
+  adaptive/shared 0.1033385 0.0785150 0.0716653  Y=0.08329793 bias=+1.57% bilinearY=0.08312730 bias=+1.36%
+  refined168/live 0.0960081 0.0757436 0.0695199  Y=0.07960251 bias=-2.94% bilinearY=0.07955423 bias=-3.00%
+  compact/shared  0.0969066 0.0761823 0.0698948  Y=0.08013433 bias=-2.29% bilinearY=0.08006497 bias=-2.37%
+
+Pier-west frame=16 XYZ=(-2.8000000 2.0000000 -2.3250000) lampZ=2.7250000 resolved
+  coarse          0.2021222 0.1642493 0.1495714  Y=0.17124136 SE=3.73e-05
+  fine            0.2020497 0.1641099 0.1494376  Y=0.17111658 SE=8.12e-06 drift=-0.000125 panelY=0.00864410
+  6/live          0.1752499 0.1477365 0.1350821  Y=0.15267221 bias=-10.78% bilinearY=0.15267221 bias=-10.78%
+  6/shared        0.1756624 0.1496449 0.1369073  Y=0.15425660 bias=-9.85% bilinearY=0.15425660 bias=-9.85%
+  13/live         0.1726659 0.1604860 0.1478769  Y=0.16216507 bias=-5.23% bilinearY=0.16161731 bias=-5.55%
+  13/shared       0.1757547 0.1625741 0.1497705  Y=0.16445185 bias=-3.89% bilinearY=0.16476781 bias=-3.71%
+  adaptive/live   0.1752499 0.1477365 0.1350821  Y=0.15267221 bias=-10.78% bilinearY=0.15267221 bias=-10.78%
+  adaptive/shared 0.1777055 0.1508492 0.1379823  Y=0.15562987 bias=-9.05% bilinearY=0.15562987 bias=-9.05%
+  refined168/live 0.2134282 0.1610092 0.1458832  Y=0.17106138 bias=-0.03% bilinearY=0.17106138 bias=-0.03%
+  compact/shared  0.2182774 0.1662329 0.1507665  Y=0.17618088 bias=+2.96% bilinearY=0.17618088 bias=+2.96%
+
+Pedestal frame=60 XYZ=(-0.6700000 0.6100000 0.1000000) lampZ=3.2036845 resolved
+  coarse          0.2719368 0.1984412 0.1782199  Y=0.21260641 SE=7.58e-05
+  fine            0.2720099 0.1985412 0.1783122  Y=0.21270012 SE=9.19e-06 drift=+9.37e-05 panelY=0.01818031
+  6/live          0.2694759 0.2031485 0.1824936  Y=0.21575840 bias=+1.44% bilinearY=0.21531280 bias=+1.23%
+  6/shared        0.2652938 0.2001201 0.1797544  Y=0.21250566 bias=-0.09% bilinearY=0.21176214 bias=-0.44%
+  13/live         0.2943654 0.2059684 0.1848394  Y=0.22323606 bias=+4.95% bilinearY=0.22230253 bias=+4.51%
+  13/shared       0.2917324 0.2069814 0.1858663  Y=0.22347496 bias=+5.07% bilinearY=0.22299807 bias=+4.84%
+  adaptive/live   0.2645492 0.1888931 0.1688460  Y=0.20353020 bias=-4.31% bilinearY=0.20382998 bias=-4.17%
+  adaptive/shared 0.2591284 0.1891163 0.1692977  Y=0.20256996 bias=-4.76% bilinearY=0.20302490 bias=-4.55%
+  refined168/live 0.2733709 0.1972713 0.1770881  Y=0.21199286 bias=-0.33% bilinearY=0.21206873 bias=-0.30%
+  compact/shared  0.2732897 0.1975775 0.1774148  Y=0.21221815 bias=-0.23% bilinearY=0.21220026 bias=-0.24%
+
+Seat frame=80 XYZ=(2.2300000 0.6500000 -0.6000000) lampZ=2.5682582 resolved
+  coarse          0.1074541 0.0912819 0.0844613  Y=0.09422767 SE=3.84e-05
+  fine            0.1074382 0.0912713 0.0844517  Y=0.09421602 SE=4.5e-06 drift=-1.16e-05 panelY=0.00356036
+  6/live          0.1049714 0.1008278 0.0939218  Y=0.10121011 bias=+7.42% bilinearY=0.10089581 bias=+7.09%
+  6/shared        0.1042426 0.1001278 0.0932697  Y=0.10050742 bias=+6.68% bilinearY=0.10020807 bias=+6.36%
+  13/live         0.1191990 0.0954727 0.0880273  Y=0.09997938 bias=+6.12% bilinearY=0.10158127 bias=+7.82%
+  13/shared       0.1164927 0.0945438 0.0872416  Y=0.09868292 bias=+4.74% bilinearY=0.10045008 bias=+6.62%
+  adaptive/live   0.1116319 0.1034912 0.0962249  Y=0.10469729 bias=+11.12% bilinearY=0.10342885 bias=+9.78%
+  adaptive/shared 0.1101483 0.1025897 0.0954100  Y=0.10367827 bias=+10.04% bilinearY=0.10244527 bias=+8.73%
+  refined168/live 0.1077266 0.0873626 0.0806113  Y=0.09120456 bias=-3.20% bilinearY=0.09173798 bias=-2.63%
+  compact/shared  0.1091914 0.0884053 0.0815651  Y=0.09233054 bias=-2.00% bilinearY=0.09289648 bias=-1.40%
+
+Vault-dark frame=91 XYZ=(5.9000000 0.3600000 0.1000000) lampZ=2.1000000 sealed
+  coarse          0.0000000 0.0000000 0.0000000  Y=0.00000000 SE=0
+  fine            0.0000000 0.0000000 0.0000000  Y=0.00000000 SE=0 drift=+0 panelY=0.00000000
+  6/live          0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  6/shared        0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  13/live         0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  13/shared       0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  adaptive/live   0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  adaptive/shared 0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  refined168/live 0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  compact/shared  0.0000000 0.0000000 0.0000000  Y=0.00000000 bilinearY=0.00000000
+  6/live sites=7728 donors=0 mismatched quads=0/138
+  6/shared sites=7728 donors=8442 mismatched quads=0/138
+  13/live sites=28980 donors=0 mismatched quads=3/138 Step/-X Step/+X Bench/-Y
+  13/shared sites=28980 donors=13873 mismatched quads=3/138 Step/-X Step/+X Bench/-Y
+  adaptive/live sites=6228 donors=0 mismatched quads=0/138
+  adaptive/shared sites=6228 donors=7572 mismatched quads=0/138
+  refined168/live sites=6228 donors=0 mismatched quads=0/138 retainedBytes=29450724
+  compact constructor Go allocation delta=11358920 bytes
+  compact/shared sites=6228 donors=10585 mismatched quads=0/138 retainedBytes=8426480 denseBytes=31850680 matchedVectors=6228
+
+Vault-open frame=91 XYZ=(5.9000000 0.3600000 0.1000000) lampZ=2.1000000 resolved
+  coarse          0.0427172 0.0347416 0.0320172  Y=0.03624048 SE=3.1e-05
+  fine            0.0427197 0.0347805 0.0320538  Y=0.03627153 SE=4.2e-06 drift=+3.1e-05 panelY=0.00185972
+  6/live          0.0546317 0.0354621 0.0321714  Y=0.03929997 bias=+8.35% bilinearY=0.03929711 bias=+8.34%
+  6/shared        0.0587542 0.0359017 0.0324140  Y=0.04050836 bias=+11.68% bilinearY=0.04061188 bias=+11.97%
+  13/live         0.0395737 0.0380116 0.0354081  Y=0.03815573 bias=+5.19% bilinearY=0.03703741 bias=+2.11%
+  13/shared       0.0409206 0.0393054 0.0366132  Y=0.03945440 bias=+8.78% bilinearY=0.03889484 bias=+7.23%
+  adaptive/live   0.0378702 0.0363627 0.0338465  Y=0.03650154 bias=+0.63% bilinearY=0.03554782 bias=-2.00%
+  adaptive/shared 0.0378358 0.0363288 0.0338130  Y=0.03646754 bias=+0.54% bilinearY=0.03519444 bias=-2.97%
+  refined168/live 0.0374379 0.0338162 0.0313165  Y=0.03440569 bias=-5.14% bilinearY=0.03445561 bias=-5.01%
+  compact/shared  0.0380548 0.0341683 0.0316347  Y=0.03481166 bias=-4.02% bilinearY=0.03484358 bias=-3.94%

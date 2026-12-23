@@ -11,7 +11,7 @@ import gallery
 HERE = Path(__file__).resolve().parent
 
 
-def author(editor, root):
+def author(editor, root, door=False):
     if root.exists() and any(root.iterdir()):
         raise SystemExit(f"Choose an unused project directory. Keeping {root} intact.")
     for attempt in range(3):
@@ -30,6 +30,15 @@ def author(editor, root):
         cli = [editor, *args, "--project", root]
         if params:
             cli.extend(["--params", json.dumps(params, separators=(",", ":"))])
+        # A fresh SDK may still be warming the Go cache. Only retry a
+        # read-only validation on the editor's explicit deadline error.
+        if args == ("validate",):
+            for attempt in range(3):
+                result = subprocess.run(cli, cwd=editor.parent, capture_output=True)
+                if not result.returncode:
+                    return json.loads(result.stdout)
+                if attempt == 2 or result.stderr.strip() != b"context deadline exceeded":
+                    raise RuntimeError((result.stderr + result.stdout).decode(errors="replace"))
         data = subprocess.check_output(cli, cwd=editor.parent)
         return json.loads(data)
 
@@ -68,7 +77,8 @@ m.save{revision=t.revision}
 """, "--allow-save", path=filename)
 
     src = root / "src"
-    shutil.copytree(HERE / "gameplay", src / "gameplay")
+    shutil.copytree(HERE / "gameplay", src / "gameplay",
+                    ignore=None if door else shutil.ignore_patterns("door.go"))
     entry = src / "game.go"
     template = entry.read_text(encoding="utf-8")
     setup = "startStage := engine.LaunchParams.StartStage"
@@ -79,7 +89,7 @@ m.save{revision=t.revision}
     subprocess.run(["gofmt", "-w", entry], check=True)
     command("run", HERE / "input.lua", "--allow-save")
     parts = [dict(name=n, finish=m, position=p) for n, m, p, _ in gallery.parts]
-    print(command("run", HERE / "stage.lua", "--allow-save", parts=parts)["value"])
+    print(command("run", HERE / "stage.lua", "--allow-save", parts=parts, door=door)["value"])
     print(command("validate"))
     check = command("eval", "return kaiju.project.validate()")["value"]
     if not check["valid"] or check["editableMaterials"] != check["materials"]:
@@ -90,5 +100,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("editor", type=Path)
     parser.add_argument("project", type=Path)
+    parser.add_argument("--door", action="store_true", help="Attach the editable vault partition to Gallery")
     args = parser.parse_args()
-    author(args.editor.resolve(), args.project.resolve())
+    author(args.editor.resolve(), args.project.resolve(), args.door)

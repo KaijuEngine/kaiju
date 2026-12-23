@@ -625,7 +625,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			if u := g.globalUniformsForView(view.Key()); sd.surfaceGI && u != nil && u.surface != nil && u.surface.ready {
 				s := u.surface
 				if s.settings.VertexLattice && sd.surfaceGIVertex && state.visibleCount == 1 {
-					state.lattice = s.lattice.draws[group.Mesh.sky]
+					if d := s.lattice.draws[group.Mesh.sky]; d != nil && !d.black {
+						state.lattice = d
+					}
 				}
 				if !s.settings.VertexLattice || state.lattice != nil {
 					b := s.slots[frame].block
@@ -986,7 +988,13 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			if d := state.lattice; d != nil && s.data.surfaceGI && s.data.surfaceGIVertex {
 				buffer := vk.Buffer(d.block.buffer.Handle)
 				bindMesh(buffer, buffer)
-				vk.CmdDrawIndexed(cmd, d.count, 1, d.first, 0, first)
+				if len(d.spans) == 0 {
+					vk.CmdDrawIndexed(cmd, d.count, 1, d.first, 0, first)
+				} else {
+					for _, part := range d.spans {
+						vk.CmdDrawIndexed(cmd, part.count, 1, part.first, 0, first)
+					}
+				}
 				continue
 			}
 			meshId := group.Mesh.MeshId

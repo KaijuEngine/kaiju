@@ -13,6 +13,7 @@ import (
 
 var toneMaps = []string{"aces", "reinhard", "neutral"}
 var rayQualities = []string{"low", "medium", "high", "advanced"}
+var surfaceOrders = []string{"0", "1", "16"}
 
 // Bind the markup and edits to the same fields on a temporary profile copy.
 // Only the currently selected volume in each tab needs a set of controls.
@@ -43,6 +44,7 @@ func control(id, label string, value any, help string) field {
 func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 	a, r, c := &p.Atmosphere, &p.Reflections, &p.Post
 	rt := &p.RayTracing
+	gi := &p.SurfaceGI
 	fog, probe, grade := &a.Volumes[w.slots[0]], &r.Probes[w.slots[1]], &c.Volumes[w.slots[2]]
 	return [4]form{
 		{"atmosphere", "Air & fog", "Fog", len(a.Volumes), []field{
@@ -98,6 +100,16 @@ func (w *Workspace) environmentForms(p *lighting.Profile) [4]form {
 			{Kind: "heading", Label: "Direct lighting"},
 			control("clustered", "Clustered lighting", &p.Clustered,
 				"Select lights per screen region and depth. Keeps local lights visible when more than four lights compete for the camera's nearest slots. Supports up to 20 lights per view."),
+			{Kind: "heading", Label: "Surface GI (experimental)"},
+			{ID: "surfaceOrders", Label: "Diffuse bounce", Kind: "choice", value: &gi.Orders,
+				Help: "Choose a single bounce or propagate indirect light through 16 orders. Off clears all surface GI options."},
+			control("surfaceTemporal", "Reuse propagation", &gi.Temporal,
+				"Reuse earlier lighting between small changes. Available with 16 orders. Turn off to recompute all orders each update."),
+			control("surfaceGuide", "Guide openings", &gi.GuideOpenings,
+				"Focus samples through gaps between parallel opaque surfaces to help light reach adjoining areas."),
+			control("surfaceIndirect", "Indirect only", &gi.IndirectOnly,
+				"Inspect just the bounced light on participating materials. Clear this diagnostic before saving a normal shaded view."),
+			{Kind: "help", Label: "Save and relaunch to reserve resources. Check the result on supported materials."},
 			{Kind: "heading", Label: "Reflections and surface detail"},
 			control("reflectionEnabled", "Enabled", &r.Enabled,
 				"Enables environment lighting from the sky or imported maps, local reflection probes, normal filtering and leaf scattering."),
@@ -241,6 +253,9 @@ func editableRays(r lighting.RayTracing) lighting.RayTracing {
 
 func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 	p.RayTracing = editableRays(p.RayTracing)
+	w.el("surfaceTemporal").UI.SetDisabled(p.SurfaceGI.Orders != 16)
+	w.el("surfaceGuide").UI.SetDisabled(!p.SurfaceGI.Enabled())
+	w.el("surfaceIndirect").UI.SetDisabled(!p.SurfaceGI.Enabled())
 	if p.Post == (lighting.Post{}) {
 		p.Post = lighting.PostPreset("off")
 	}
@@ -253,7 +268,11 @@ func (w *Workspace) refreshEnvironment(p lighting.Profile) {
 			case *matrix.Float:
 				set(f.ID, *v)
 			case *int:
-				w.el(f.ID).UI.ToInput().SetTextWithoutEvent(strconv.Itoa(*v))
+				if f.ID == "surfaceOrders" {
+					w.el(f.ID).UI.ToSelect().PickOptionWithoutEvent(slices.Index(surfaceOrders, strconv.Itoa(*v)))
+				} else {
+					w.el(f.ID).UI.ToInput().SetTextWithoutEvent(strconv.Itoa(*v))
+				}
 			case *matrix.Vec3:
 				for i, x := range v {
 					set(f.ID+strconv.Itoa(i), x)
@@ -299,7 +318,13 @@ func (w *Workspace) readField(f field) error {
 	case *matrix.Float:
 		return read(f.ID, v)
 	case *int:
-		n, err := strconv.Atoi(w.el(f.ID).UI.ToInput().Text())
+		var text string
+		if f.Kind == "choice" {
+			text = w.el(f.ID).UI.ToSelect().Value()
+		} else {
+			text = w.el(f.ID).UI.ToInput().Text()
+		}
+		n, err := strconv.Atoi(text)
 		if err != nil {
 			return fmt.Errorf("enter a whole number for %s", f.Label)
 		}
@@ -347,6 +372,9 @@ func (w *Workspace) editEnvironment(id string) {
 				return
 			}
 		}
+	}
+	if id == "reflections" {
+		p.SurfaceGI = p.SurfaceGI.WithOrders(p.SurfaceGI.Orders)
 	}
 	if err := p.Validate(); err != nil {
 		w.status(err.Error())

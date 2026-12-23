@@ -1,6 +1,6 @@
 # Kaiju production renderer audit
 
-Source review against the Experiment 31 tree (`db5510ed2`). The integration points below exist in code. Native game performance, feature support on the Fold 4 and 2020 midrange phones, and the visual quality of the proposed path remain unverified. No device run or implementation is part of this review.
+Source review against the Experiment 31 tree (`db5510ed2`). The integration points below exist in code. This review predates the first native trials. Use the [current acceptance contract](ACCEPTANCE.md) for the Surface Duo 2 target and the [handoff](CURRENT.md) for measured behavior.
 
 **Recommendation.** Prove a bounded world lighting update and a diffuse lookup in the existing Vulkan opaque pass. Keep primary visibility, direct lighting, shadows, camera processing and presentation in Kaiju. Preserve the material and visibility inputs that a separately qualified glossy solution will need. A diffuse irradiance value alone cannot reconstruct a directional reflection.
 
@@ -52,4 +52,4 @@ Use [lighting profiles](../../../src/rendering/lighting/profile.go) and [Stage r
 
 Repeat matched off/on/on/off blocks with the same simulation frames, jitter, camera, materials, light list, shadow state, output extent and quality tier. Use the [mesh benchmark](../../../src/integration_testing/integration_test_gi_mesh_benchmark.go) as a scheduling example only. Keep capture and end-of-block drains outside steady-state timing and report drain latency separately. Compare the disabled feature against the original renderer to expose hidden baseline cost.
 
-Collect [ordered GPU samples and CPU checkpoints](../../../src/rendering/gpu_timing_vulkan.go) plus host frame intervals, update-thread work and available display timing. Reject incomplete samples and report unavailable timestamps. GPU spans exclude presentation, passes can overlap and `QueuePresent` return does not prove display. Report matched per-frame deltas and full distributions separately. Record early response, continuous motion, settled cost, peak memory and sustained thermal behavior. Fold 4 evidence cannot qualify a 2020 midrange device.
+Collect [ordered GPU samples and CPU checkpoints](../../../src/rendering/gpu_timing_vulkan.go) plus host frame intervals, update-thread work and available display timing. Reject incomplete samples and report unavailable timestamps. GPU spans exclude presentation, passes can overlap and `QueuePresent` return does not prove display. Report matched per-frame deltas and full distributions separately. Record early response, continuous motion, settled cost, peak memory and sustained thermal behavior. Use the Surface Duo 2 for the mobile verdict.

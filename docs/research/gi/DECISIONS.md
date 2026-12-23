@@ -1,18 +1,28 @@
 # Decisions
 
+## Production integration on Surface Duo 2
+
+The owner changed the qualification phone to the physical Microsoft Surface Duo 2 on 2026-12-23. Keep elapsed time, thermal, quality, incremental cost and memory requirements unchanged. Revisit the device only on another owner decision.
+
+Use [guided sampling and bounded feedback](p1/transport.md) for the opt-in desktop profile. It retains the original first-hit visibility checks. Force a fresh solve on stop, switch, large light changes or lost face support. Revoke feedback if an independent motion check finds stale contribution. Keep a [second exact scene](p1/door-verification.md) only under the cache ceiling and matching material identities. Publish new GPU storage on return. Withhold a dynamic tier until first visits and continuous changes pass.
+
+Keep the [experimental phone cook](p1/qualification.md) separate from normal materials. Reconsider general deployment only after device-level parity and normal content timing. The [glossy trial](p1/glossy.md) and [external scorer](../../../tools/gi-production/verify/comparison/README.md) establish evaluation controls only.
+
 ## Production review after E31
+
+Retain the compact field and guarded display padding as opt-in fixed-geometry controls. [Independent checks](p1/padded-verification.md) found no blackout differences, but low-amplitude changes can vanish after quantization. Reject the [first live shader](p1/published.md) as the production basis. Reopen when matched mobile opaque and full-frame costs fit the idle allowance, hidden and visible lighting survive reference checks, and disabled Android replay is stable.
 
 The [P1 recovery](p1/recovery.md) keeps mixed area sampling as a diagnostic, with all previous cosine constructors unchanged. It restores the finite donor but misses the Gallery floor and allocates almost the entire mobile budget to the first term. Reconsider it for production only with a different storage and visibility strategy that passes the same tests, including moving light, blackout and peak memory.
 
 | Choice and authority | Evidence and reason | Reconsider when |
 |---|---|---|
-| Owner selected 2020 midrange qualification. | The Fold 4 is the development phone. [No sustained 2020 evidence](HISTORICAL_AUDIT.md) exists. | Show real hardware results and obtain approval to change objectives. |
+| Owner selected Microsoft Surface Duo 2 for mobile qualification during P1 on 2026-12-23. | This replaces the original 2020 midrange device requirement. The Duo 2 is the available test phone. The [performance and quality targets](ACCEPTANCE.md) and sustained trial lengths remain unchanged. | Obtain owner approval to change the target again. |
 | Owner selected diffuse first, with provision for separate glossy transport. | Diffuse lighting does not encode reflection direction. Charge shared costs to diffuse and report combined cost. | Set incremental glossy targets from measurements with the owner. |
 | Owner selected reference-equivalent multi-bounce quality. | Explicit iteration counts cannot prove energy or response. [Acceptance](ACCEPTANCE.md) retains independent depth controls. | Owner approval required to change the quality contract. |
 | Owner authorized [P1 through P6](ROADMAP.md) with automatic continuation. | The first game establishes native integration and the cost of the receiver before additional bounces. | Continue after verified exits. Material changes to milestones or targets still require approval. |
 | Owner requires [automatic recovery after failure](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) through P6. | The [P1 trials](p1/recovery.md) exhausted individual comparisons while the required outcome remained open. Recalculate, change the mechanism and retest until it passes. | Apply time limits to each approach. Preserve the acceptance criteria and independent verification. |
 | Retain exact first-hit lighting as a diagnostic control. Keep spatial reuse experimental. | [Afterlight](p1/README.md) shows a large timing benefit with 35 cm cells and a measurable temporal discontinuity. | Require independent accuracy, local stability and native costs before adopting a default. |
-| Owner replaced the development phone with Surface Duo 2. | The Fold 4 was returned after native launch. The Duo 2 supplied the first matched mobile blocks. | The 2020 midrange qualification target remains unchanged. |
+| Preserve Fold 4 evidence as historical controls. | The owner returned to the Duo 2 for development and then designated it the qualification target. | Compare another device only with separately identified builds and measurements. |
 | Reject both uniform layouts as production defaults. | [Receiver evidence](p1/README.md) shows poor floor detail at six subdivisions and excessive desktop work at thirteen. | Require matched quality, stable coverage and measured native costs with selective allocation before reconsidering. |
 | Retain adaptive resolution as a diagnostic. Reject tessellating the visible mesh for default lighting. | [Mobile and desktop results](p1/adaptive.md) show idle overruns and 151 blackout pixels changing by more than one code. The original triangles preserve coverage in a separate [probe](p1/filtered.md). | Require accurate taps, unchanged coverage, full update cost and working memory within budget. |
 | Reject raising the uniform ray count to the present cap as a sufficient fix. | Even 168 directions miss all eight lit [finite-donor cases](p1/directions-168.txt). The [floor ceiling](p1/truth.md) separates interpolation error from incident light error. | Require independent tests of a materially different sampling method, with unchanged caps and sealed, open and hidden-source controls. |

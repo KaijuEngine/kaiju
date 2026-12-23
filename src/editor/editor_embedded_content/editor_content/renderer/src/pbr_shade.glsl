@@ -22,7 +22,7 @@ if (skyParams.x > 0.0) {
 	diagnostic = skyTint.w == 1.0 ? vec3(field.w) :
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
-#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED)
+#if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED) && !defined(KAIJU_NO_SURFACE_GI)
 if (surfaceGI.words.length() > 4) {
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 spec = pbrEnvironmentFresnel(f0, clamp(dot(N,V), 0.0, 1.0), roughness);

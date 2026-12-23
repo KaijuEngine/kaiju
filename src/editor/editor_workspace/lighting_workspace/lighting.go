@@ -11,6 +11,8 @@ import (
 	"strconv"
 
 	"kaijuengine.com/editor/authoring"
+	"kaijuengine.com/editor/automation"
+	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace/viewport_display"
@@ -132,6 +134,7 @@ func (w *Workspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) err
 	catalog.PickOptionWithoutEvent(0)
 	options("toneMap", []string{"ACES", "Reinhard", "Neutral"}, toneMaps)
 	options("rayQuality", []string{"Low", "Medium", "High", "Advanced"}, rayQualities)
+	options("surfaceOrders", []string{"Off", "Single bounce", "16 orders"}, surfaceOrders)
 	for _, form := range forms {
 		if form.Slots == 0 {
 			continue
@@ -463,7 +466,18 @@ func (w *Workspace) Update(dt float64) {
 		w.delay = .3
 		device := w.Host.Window.GpuInstance.PrimaryDevice()
 		t := device.GPUTiming()
-		_, platform := w.scope()
+		stage, platform := w.scope()
+		if w.el("reflectionsTab").HasClass("active") {
+			if gi := w.config.Resolve(stage, platform).SurfaceGI; gi.Enabled() {
+				view := v.ViewportRenderView(editor_stage_view.StageViewportPerspective)
+				label := "Surface GI waiting for the perspective view"
+				if view != nil {
+					label = surfaceStatus(gi, view.SurfaceGIStats())
+				}
+				w.el("timing").InnerLabel().SetText(label)
+				return
+			}
+		}
 		if platform == "" {
 			platform = runtime.GOOS
 		}
@@ -496,6 +510,14 @@ func (w *Workspace) Update(dt float64) {
 		}
 		w.el("timing").InnerLabel().SetText(fmt.Sprintf("%s   /   %.2f ms GPU   /   %d pages   /   %d cached   /   %d deferred   /   depth %d MiB   /   sky %d KiB   /   %d probes updated", platform, float64(t.Duration)/1e6, t.ShadowPagesUpdated, cached, deferred, w.config.CapacityFor(platform)*32, t.Skylight.BufferBytes/1024, t.Skylight.Updated))
 	}
+}
+
+func surfaceStatus(gi lighting.SurfaceGI, stats rendering.SurfaceGIStats) string {
+	if reason := automation.SurfaceGIFallback(gi, stats); reason != "" {
+		return "Surface GI unavailable · " + reason
+	}
+	return fmt.Sprintf("Surface GI   /   %d orders   /   %d sites   /   %d lights   /   %d skipped   /   %d updates",
+		stats.Orders, stats.Sites, stats.Lights, stats.Skipped, stats.Updates)
 }
 
 func rayTiming(enabled bool, stats rendering.RayTracingStats, passes []rendering.GPUPassTiming) string {

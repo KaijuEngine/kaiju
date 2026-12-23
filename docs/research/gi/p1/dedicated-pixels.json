@@ -1,0 +1,111 @@
+{
+  "apk": "46564a5745db18466bdbf40936b8102e04a089cdd29ae42e421ef6b8c1a1d109",
+  "archive": "4e4bd345f4ef025bc5cb471751d82423bc6a8998311b6977746f41e9553a35aa",
+  "modes": {
+    "off": {
+      "sha256": "f8153d8cf499860e3824ac5f6e21540f5188d6784e2c765e8fb5d6518402532a",
+      "changed": 0,
+      "above_one": 0,
+      "bounds_above_one": null,
+      "max_delta": 0,
+      "renderer": {
+        "60": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+        "90": "94a0fd282153dbb7efa780274442c123924c48ac4d3760db0364b2dca184ad7c",
+        "120": "1c0bfdaf5ab3ec2a446db7c08fa52ef493f9891780b28181916092258f3601ef"
+      },
+      "display": [
+        "f8153d8cf499860e3824ac5f6e21540f5188d6784e2c765e8fb5d6518402532a",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "fa9b21c1e71d9ff35ea6adba26f23d5e8da101fdd0663f13b2c20ac27ed8bb44"
+      ]
+    },
+    "live": {
+      "sha256": "6eb1c985439fb8be9c37ffdd1cb2628d9aba0491acbcdac8d8a6453446f05dca",
+      "changed": 265,
+      "above_one": 255,
+      "bounds_above_one": [
+        576,
+        404,
+        1135,
+        464
+      ],
+      "max_delta": 131,
+      "renderer": {
+        "60": "c5d7a0c63f5ccf8c9aff47caa22065d9a76bc4bcc33fd7d647b94f93f6013d43",
+        "90": "1c0bfdaf5ab3ec2a446db7c08fa52ef493f9891780b28181916092258f3601ef",
+        "120": "613a5b88f2cf6c2728b57ac3c2a18087ce83ef44b12765dcf65ab6ac8f7fcb21"
+      },
+      "display": [
+        "6eb1c985439fb8be9c37ffdd1cb2628d9aba0491acbcdac8d8a6453446f05dca",
+        "94b46660258155ca5277990ff44c71aa826d5f5efead8bfaea799456499eb682",
+        "89cd4dbf11e69324b7763c91b98b3ba4f0cb60442adef58c9fd1cf8e0242b297"
+      ]
+    },
+    "shared": {
+      "sha256": "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+      "changed": 140,
+      "above_one": 123,
+      "bounds_above_one": [
+        740,
+        404,
+        855,
+        455
+      ],
+      "max_delta": 90,
+      "renderer": {
+        "60": "eb4e37c0aa7dc70b416f01b9da27bd96d78aa4b63aa11376db6a9ebb2d645cfa",
+        "90": "a1b8c8f408056a946205ae2dd0b0f96292ddba3a174bdd592bcf96be15d1fa15",
+        "120": "4bfc44fab68fb47a52b954ed6dccf1449a29f2e425ea255fdfd2dbd48745d1b1"
+      },
+      "display": [
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "f0fa9737386738d283124e9afbcfd7ebfc7a45ff8a62e8d7912a48d4e2b1346f",
+        "82792d5c944dbd7a9aec1efc7045e1aa681feb18efeea2c9ebb98bcdfcc54562"
+      ]
+    },
+    "lookup": {
+      "sha256": "127e79fa0e02225c1916b0922c79cbb8f8bad3588fdf86ec4fa49ce281cec353",
+      "changed": 895638,
+      "above_one": 892650,
+      "bounds_above_one": [
+        0,
+        0,
+        1279,
+        719
+      ],
+      "max_delta": 105,
+      "renderer": {
+        "60": "83924e568fdb280921a9c7415cbed7e25acce1708aed04e2623bc969d7fec2ce",
+        "90": "83924e568fdb280921a9c7415cbed7e25acce1708aed04e2623bc969d7fec2ce",
+        "120": "1dc5fafc7b7f47e97c4790da70b3ca1441930eb93f8fada31520d0342f59c680"
+      },
+      "display": [
+        "127e79fa0e02225c1916b0922c79cbb8f8bad3588fdf86ec4fa49ce281cec353",
+        "127e79fa0e02225c1916b0922c79cbb8f8bad3588fdf86ec4fa49ce281cec353",
+        "d931386bbf2c3bdde7be8cfd2680e10f027a79ae0a28222443c7e55cb3f3bff3"
+      ]
+    },
+    "repeat_off": {
+      "sha256": "c344fe75b1a4e6fb66da897497d77b30770f063ad2cb439c8ad66c060d0e9638",
+      "changed": 295,
+      "above_one": 277,
+      "bounds_above_one": [
+        740,
+        404,
+        1135,
+        455
+      ],
+      "max_delta": 125,
+      "renderer": {
+        "60": "097d5907749ee1dff8f2f9a2777a5934ea1fe90d67b8fd1f50a10a6d99983d5e",
+        "90": "2ee4889bebc522696930e48c3363545bd6d846d5ea5ab6edf8d610cac8831eaf",
+        "120": "94a0fd282153dbb7efa780274442c123924c48ac4d3760db0364b2dca184ad7c"
+      },
+      "display": [
+        "c344fe75b1a4e6fb66da897497d77b30770f063ad2cb439c8ad66c060d0e9638",
+        "26df4968dd0b79bfb3172d71e80bd7b749e3922c7d2b9df39bfd05b0a4350fed",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906"
+      ]
+    }
+  }
+}

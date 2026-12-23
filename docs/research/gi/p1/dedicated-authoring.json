@@ -1,0 +1,120 @@
+{
+  "procedure": "tools/gi-production/PLAY.md#authoring-evidence",
+  "editor": ".cache/gi-dedicated-display/probe.exe",
+  "editorSHA256": "a15973c061393c40a7cb3f5df16f3ea845feae48eb1d8e9b529a7da6e9b5aa15",
+  "source": ".cache/gi-dedicated-game",
+  "disposableCopy": ".cache/gi-dedicated-authoring",
+  "validationBeforeAndAfter": {
+    "valid": true,
+    "stages": 1,
+    "templates": 0,
+    "entities": 25,
+    "components": 4,
+    "animations": 0,
+    "materials": 5,
+    "editableMaterials": 5,
+    "sourceRoundTrips": [
+      "Content/Finishes/Gunmetal.material",
+      "Content/Gallery.stage"
+    ],
+    "issues": []
+  },
+  "inspector": {
+    "id": "gallery-lamp",
+    "name": "GalleryLamp",
+    "version": 1,
+    "language": "go",
+    "fields": [
+      {
+        "name": "stroke",
+        "type": "float",
+        "default": 1.25
+      },
+      {
+        "name": "period",
+        "type": "int",
+        "default": 360
+      }
+    ]
+  },
+  "affected": [
+    "Content/Finishes/Plaster.material",
+    "Content/Gallery.stage",
+    "Content/Stone.png",
+    "src/game_host/input_actions.json"
+  ],
+  "play": "debug,ai_driver control with no optional GI tag. Used roundtrip.lua with fresh processes and verify.lua at 1280 x 720.",
+  "rounds": [
+    {
+      "changed": true,
+      "savedAndReopened": {
+        "filter": "Nearest",
+        "key": "M",
+        "offset": -1.3,
+        "roughness": 0.38,
+        "stroke": 0.35
+      },
+      "headlessProjectValidate": true,
+      "tick": 45,
+      "lampStartZ": 2.1244147,
+      "lampZ": 2.4491472,
+      "visitorStart": [
+        0.0279196,
+        1.55,
+        3.4995127
+      ],
+      "visitor": [
+        0.58508295,
+        1.55,
+        3.2455988
+      ],
+      "captureSHA256": "45ce6ce7ab132497867d12520c4782c37e39121ae3bc84345ac14e4bb210ff28"
+    },
+    {
+      "changed": false,
+      "savedAndReopened": {
+        "filter": "Inherit",
+        "key": "Space",
+        "offset": -0.95,
+        "roughness": 0.86,
+        "stroke": 1.25
+      },
+      "headlessProjectValidate": true,
+      "tick": 45,
+      "lampStartZ": 2.1871955,
+      "lampZ": 3.346955,
+      "visitorStart": [
+        0.0279196,
+        1.55,
+        3.4995127
+      ],
+      "visitor": [
+        0.58508295,
+        1.55,
+        3.2455988
+      ],
+      "captureSHA256": "b6f80dd25d392f1c87e8369e3b19efaf5b98dc214ad73f61e006df82da8b2abd"
+    }
+  ],
+  "restoration": "All 25 resolved Stage entities match the source after resolving reordered mesh and material indices with controls.entities. Other Content files and input_actions.json match byte for byte.",
+  "previewSHA256": "9a197a0dde67887bbea40a2f1e273bba7a8017a584f751f93dcffa5d68b6c1c2",
+  "visualReview": "Production preview from Visitor and both Play captures show the floor, doorway, red panel, sculpture, plinth and bench. The edited plinth moves left and the nearest texture loses distant grout detail. Restoration recovers both. The moving Play camera differs from the Stage pose.",
+  "limits": "Headless inspector schema, saved Stage and instrumented Play only. Manual editor UI and touch behavior remain unverified.",
+  "cook": {
+    "verifier": "tools/gi-production/verify/dedicated.py",
+    "beforeStartupFixSHA256": "c65f3b92997e576d957bb8be53cbb958f724f71ab30327595dd9eb52c687f5fe",
+    "apk": "afterlight-session-filtered-ace60ad7df40468b8c68a56100106da5.apk",
+    "apkSHA256": "46564a5745db18466bdbf40936b8102e04a089cdd29ae42e421ef6b8c1a1d109",
+    "commonGameDatSHA256": "4e4bd345f4ef025bc5cb471751d82423bc6a8998311b6977746f41e9553a35aa",
+    "verified": "Five Studio materials, each with ordinary pre-P1 shader bytes and complete Surface, ProbeRemap and ProbeLookup modules. Both Android archives match desktop."
+  },
+  "desktopStartupRegression": {
+    "failure": "A visible receiver required the lookup descriptor in frame one before GalleryCamera.Start installed the settings. Reproduced the crash on desktop and moved receiver setup into Prepare before Stage loading.",
+    "buildFromProjectSrc": "go build -tags=surfacegi -o ../build/smoke.exe .",
+    "exeSHA256": "b7151093c5c83a1f085e68dd9b7e18a8cb3e596233b53e5d9c69c5c5e31b7e03",
+    "capture": "Run a fresh process for each AFTERLIGHT_MODE with AFTERLIGHT_ROUTE=idle, AFTERLIGHT_RECEIVER=filtered and a separate AFTERLIGHT_CAPTURE directory. Compare 012.png.",
+    "preP1OffLiveSharedSHA256": "64c0cb8242e341734a3b374eecbd06bf496033819503548c8d600bda3631c2d6",
+    "lookupSHA256": "f4c63011080ebde3892dee81e34b2ee638e90ace146158774f4f0e2cd0073480",
+    "result": "All four sessions ran. Disabled, remap (live) and black atlas (shared) match the pre-P1 image. The frozen lookup changes the image. The three enabled modes reported 276 faces, 828 sites and one update with zero skipped and no fallback at tick 10."
+  }
+}

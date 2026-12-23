@@ -40,6 +40,8 @@ def main():
     mode.add_argument("--check", action="store_true", help="Run the analytic tests only")
     mode.add_argument("--atlas", type=Path, help="Export the fixed idle lower-bound atlas")
     mode.add_argument("--area", action="store_true", help="Include the adaptive 168-ray area estimator")
+    mode.add_argument("--compact", action="store_true", help="Compare refined sampling and verify compact storage against dense sharing")
+    mode.add_argument("--holdout", action="store_true", help="Run the frozen additional Gallery probes with compact sharing")
     args = ap.parse_args()
     files = [HERE / n for n in ("main.go", "reference.go", "candidate.go", "floor.go", "atlas.go")]
     tests = subprocess.run(["go", "test", "-count=1", *files, HERE / "truth_test.go"], cwd=SRC,
@@ -62,6 +64,10 @@ def main():
     options = ["-atlas", str(args.atlas.resolve())] if args.atlas else []
     if args.area:
         options.append("-area")
+    if args.compact:
+        options.append("-compact")
+    if args.holdout:
+        options.append("-holdout")
     subprocess.run(["go", "run", *files, *options], input=scene(), text=True, cwd=SRC, check=True)
 
 

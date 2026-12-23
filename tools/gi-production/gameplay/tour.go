@@ -103,7 +103,7 @@ func (c *GalleryCamera) Update(ctx engine.Context, dt matrix.Float) {
 	}
 	p, r := c.start, c.rotation
 	u := phase(&c.tick, c.Period, dt)
-	if c.vault || Route == "vault" {
+	if c.vault || Route == "vault" || Route == "door" {
 		p = matrix.Vec3{5.7, 1.55, 2.6}
 	} else if c.manual {
 		p, r = t.Position(), t.Rotation()
@@ -156,7 +156,7 @@ func (l *GalleryLamp) Start(ctx engine.Context) {
 
 func (l *GalleryLamp) Update(ctx engine.Context, dt matrix.Float) {
 	button, _, _ := touchControls(ctx.Host)
-	if Sustain == "" && Measure == "" && (ctx.Host.Input.Pressed("switch") || button == 3) {
+	if Route != "door" && Sustain == "" && Measure == "" && (ctx.Host.Input.Pressed("switch") || button == 3) {
 		l.off = !l.off
 	}
 	p := l.start

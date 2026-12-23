@@ -46,13 +46,23 @@ func TestSurfaceGIPublicationLifetime(t *testing.T) {
 		}
 		return stats
 	}
-	if prepare().Fallback == "" {
+	failed := prepare()
+	if failed.Fallback == "" || failed.GPUBytes != 0 || failed.UploadedBytes != 0 {
 		t.Fatal("geometry allocation failure went unnoticed")
 	}
+	field := state.surface.field
+	before := field.Bytes()
 	fail = false
-	view.surface = &surfaceSnapshotGI{objects: s.scene.objects}
-	if got := prepare(); got.Updates != 1 || got.UploadedBytes == 0 || got.Fallback != "" {
-		t.Fatal(got)
+	// Keep the original snapshot. Recovery must not require a scene edit.
+	first := prepare()
+	if state.surface.field != field || first.Updates != 1 || first.UploadedBytes == 0 || first.Fallback != "" {
+		t.Fatal("lattice allocation retry", first)
+	}
+	if delta := field.Bytes() - before; delta <= 0 || first.CPUBytes != failed.CPUBytes+delta {
+		t.Fatal("unaccounted current light storage", delta, failed, first)
+	}
+	if len(blocks) != 2 || first.GPUBytes != blocks[0].capacity+blocks[1].capacity || first.UploadedBytes != first.GPUBytes {
+		t.Fatal("incorrect initial allocation ledger", first)
 	}
 	original := bytes.Clone(state.surface.slots[0].block.mapped)
 	if bytes.Equal(original[16:], make([]byte, len(original)-16)) {
@@ -60,8 +70,8 @@ func TestSurfaceGIPublicationLifetime(t *testing.T) {
 	}
 	g.Painter.currentFrame = 1
 	fail = true
-	if got := prepare(); got.Fallback == "" {
-		t.Fatal("stale descriptor after failed slot allocation")
+	if got := prepare(); got.Fallback == "" || got.GPUBytes != first.GPUBytes || got.UploadedBytes != 0 {
+		t.Fatal("stale descriptor or forgotten storage after failed slot allocation", got)
 	}
 	fail = false
 	for i := 1; i < maxFramesInFlight; i++ {
@@ -71,16 +81,28 @@ func TestSurfaceGIPublicationLifetime(t *testing.T) {
 		}
 	}
 	g.Painter.currentFrame = 0
-	if got := prepare(); got.UploadedBytes != 0 {
+	if got := prepare(); got.UploadedBytes != 0 || got.GPUBytes != blocks[0].capacity+maxFramesInFlight*len(original) {
 		t.Fatal("stationary republish", got)
 	}
 	lights.Lights[0].intensity = 0
-	if got := prepare(); got.Updates != 2 || got.UploadedBytes != len(original)-16 || !bytes.Equal(state.surface.slots[0].block.mapped[16:], make([]byte, len(original)-16)) || !bytes.Equal(state.surface.slots[1].block.mapped, original) {
+	if got := prepare(); got.Updates != 2 || got.CPUBytes != first.CPUBytes || got.UploadedBytes != len(original)-16 || !bytes.Equal(state.surface.slots[0].block.mapped[16:], make([]byte, len(original)-16)) || !bytes.Equal(state.surface.slots[1].block.mapped, original) {
 		t.Fatal("blackout did not respect frame slots", got)
 	}
 	lights.Lights[0].intensity = 1
-	if got := prepare(); got.Updates != 3 || !bytes.Equal(state.surface.slots[0].block.mapped, original) {
+	if got := prepare(); got.Updates != 3 || got.CPUBytes != first.CPUBytes || !bytes.Equal(state.surface.slots[0].block.mapped, original) {
 		t.Fatal("light reinsertion", got)
+	}
+	oneLight := field.Bytes()
+	for len(lights.Lights) < MaxLocalLights {
+		lights.Lights = append(lights.Lights, lights.Lights[0])
+	}
+	many := prepare()
+	if delta := field.Bytes() - oneLight; delta <= 0 || many.CPUBytes != first.CPUBytes+delta || many.Fallback != "" {
+		t.Fatal("light growth accounting", delta, many)
+	}
+	lights.Lights = lights.Lights[:1]
+	if got := prepare(); got.CPUBytes != many.CPUBytes || got.Lights != 1 {
+		t.Fatal("lost retained light storage", got)
 	}
 	for _, isolate := range []bool{true, false} {
 		generation := g.descriptorGeneration
@@ -113,4 +135,95 @@ func TestSurfaceGIPublicationLifetime(t *testing.T) {
 	if count != len(blocks) {
 		t.Fatalf("retired %d of %d", count, len(blocks))
 	}
+}
+
+func TestSurfaceGILatticeRetrySpans(t *testing.T) {
+	g := &GPUDevice{}
+	fixture := latticeFixture(6)
+	view := RenderViewFrame{View: newRenderView(RenderViewOptions{}, 0), surface: fixture.scene}
+	view.Options.surfaceGI = SurfaceGISettings{Mode: SurfaceGILive, Directions: 32, VertexLattice: true,
+		Adaptive: true, AreaSampling: true, RefinedSampling: true, CompactDonors: true, DonorCell: .1, Orders: 1}
+	state := &globalUniformBufferSet{}
+	calls := 0
+	alloc := func(_ *GPUDevice, size int, _ gpu_types.BufferUsageFlags) *geometryBlock {
+		calls++
+		if calls <= 2 {
+			return nil
+		}
+		return &geometryBlock{capacity: size, mapped: make([]byte, size)}
+	}
+	prepare := func() SurfaceGIStats {
+		g.prepareSurfaceBlocks(state, view, LightsForRender{}, alloc)
+		return view.View.SurfaceGIStats()
+	}
+	failed := prepare()
+	if got := prepare(); calls != 2 || got != failed || got.Fallback == "" || state.surface.ready {
+		t.Fatal("repeated failure grew the ledger or disabled retries", calls, failed, got)
+	}
+	for _, d := range state.surface.lattice.draws {
+		if d.spans != nil {
+			t.Fatal("retained unpublished spans")
+		}
+	}
+	mesh := fixture.scene.objects[0].mesh
+	corners := mesh.corners
+	mesh.corners = nil
+	if got := prepare(); calls != 2 || got.Fallback == "" || state.surface.ready {
+		t.Fatal("retried stale geometry", calls, got)
+	}
+	mesh.corners = corners
+	got := prepare()
+	if calls != 4 || !state.surface.ready || got.Fallback != "" || got.CPUBytes != failed.CPUBytes+got.Faces*int(unsafe.Sizeof(surfaceSpan{})) {
+		t.Fatal("span accounting after retry", calls, failed, got)
+	}
+	if stable := prepare(); calls != 4 || stable.CPUBytes != got.CPUBytes || stable.GPUBytes != got.GPUBytes || stable.UploadedBytes != 0 {
+		t.Fatal("changed storage on stationary frame", calls, stable)
+	}
+}
+
+func TestSurfaceGIDiffuseOwnership(t *testing.T) {
+	g := &GPUDevice{rays: &rayRenderer{}}
+	v := newRenderView(RenderViewOptions{}, 0)
+	g.rays.view = v
+	g.rays.pending = true
+	g.rays.settings.GlobalIllumination = true
+	s := latticeFixture(3)
+	view := RenderViewFrame{View: v, surface: s.scene}
+	view.Options.surfaceGI = s.settings
+	u := GlobalShaderData{}
+	state := &globalUniformBufferSet{}
+	state.mapped[0] = unsafe.Pointer(&u)
+	fail := false
+	alloc := func(_ *GPUDevice, n int, _ gpu_types.BufferUsageFlags) *geometryBlock {
+		if fail {
+			return nil
+		}
+		return &geometryBlock{capacity: n, mapped: make([]byte, n)}
+	}
+	run := func(ok bool) {
+		t.Helper()
+		want := matrix.Vec4{.5, .4, .3, .2}
+		u.SceneIndirect = want
+		g.prepareSurfaceBlocks(state, view, LightsForRender{}, alloc)
+		if ok {
+			want[2] = 0
+		}
+		if (state.surface != nil && state.surface.ready) != ok || u.SceneIndirect != want {
+			t.Fatalf("publication=%t lighting=%v want %v", ok, u.SceneIndirect, want)
+		}
+	}
+	run(false)
+	if v.SurfaceGIStats().Fallback == "" {
+		t.Fatal("no reason for conflicting diffuse passes")
+	}
+	g.rays.settings.GlobalIllumination = false
+	g.rays.settings.Reflections = true
+	fail = true
+	run(false)
+	fail = false
+	run(true)
+	run(true)
+	g.rays.settings.GlobalIllumination = true
+	g.rays.view = newRenderView(RenderViewOptions{}, 0)
+	run(true)
 }

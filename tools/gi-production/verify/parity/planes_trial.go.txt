@@ -1,0 +1,88 @@
+//go:build surfacegi
+
+package gameplay
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"fmt"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/systems/logging"
+	"kaijuengine.com/rendering"
+)
+
+func startParity(host *engine.Host) {
+	fixedStep = true
+	var first [4][]byte
+	for tick := 41; tick <= 228; tick += 17 {
+		host.RunAfterFrames(tick, func() {
+			var current [4][]byte
+			var passes int
+			var err error
+			host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+				passes, current, err = g.ParityCapture()
+			})
+			view, _ := host.RenderViews.Default()
+			stats := view.SurfaceGIStats()
+			if err != nil || stats.Sites != 0 || stats.Faces != 0 || stats.Updates != 0 || stats.Fallback != "" {
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_INVALID planes tick=%d err=%v GI=%+v", tick, err, stats))
+				return
+			}
+			if first[0] == nil {
+				first = current
+			}
+			line := fmt.Sprintf("AFTERLIGHT_PLANES %s tick=%d passes=%d", sessionID, tick, passes)
+			logging.ExtPlatformLogInfo(line + " " + planeChanges(first, current))
+		})
+	}
+}
+
+func planeChanges(first, current [4][]byte) string {
+	changed, peak, index := 0, 0, 0
+	x0, y0, x1, y1 := 1280, 720, -1, -1
+	var counts, overlap [6]int
+	// Record per-plane changes, plus the intersection with visible RGB changes.
+	// Split flags and indirect response from position and normal.
+	for i := range len(first[0]) / 3 {
+		d := 0
+		for c := range 3 {
+			delta := int(first[0][i*3+c]) - int(current[0][i*3+c])
+			d = max(d, delta, -delta)
+		}
+		if d > 0 {
+			changed++
+			if d > peak {
+				index = i
+				peak = d
+			}
+			x, y := i%1280, i/1280
+			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		}
+		for k, plane := range [...]int{1, 1, 2, 2, 3, 3} {
+			unit := 2
+			if plane == 2 {
+				unit = 4
+			}
+			start, end := i*4*unit, (i*4+3)*unit
+			if k%2 == 1 {
+				start, end = end, end+unit
+			}
+			if !bytes.Equal(first[plane][start:end], current[plane][start:end]) {
+				counts[k]++
+				if d > 0 {
+					overlap[k]++
+				}
+			}
+		}
+	}
+	line := fmt.Sprintf("changed=%d peak=%d bounds=%d,%d,%d,%d at=%d,%d", changed, peak, x0, y0, x1, y1, index%1280, index/1280)
+	for k, name := range []string{"rgb", "color", "position", "normal"} {
+		stride := []int{3, 8, 16, 8}[k]
+		start, end := index*stride, (index+1)*stride
+		line += fmt.Sprintf(" %s=%x %s_pair=%x,%x", name, sha256.Sum256(current[k]), name, first[k][start:end], current[k][start:end])
+	}
+	for k, name := range []string{"hdr", "alpha", "xyz", "flags", "normal_xyz", "response"} {
+		line += fmt.Sprintf(" %s=%d,%d", name, counts[k], overlap[k])
+	}
+	return line
+}

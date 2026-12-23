@@ -63,6 +63,37 @@ if err := view.SetTemporalScale(.75); err != nil {
 
 This saves scene shading work while retaining full-size attachments and history allocations. The full-resolution depth pyramid and extra stationary editor sample window are bypassed during upscaling. Thin features and transparent edges can lose detail at low scales. Use native resolution for precision editing.
 
+## Experimental surface GI
+
+Select a scope in **Lighting → Materials → Surface GI**. Choose **Single bounce** for direct light reflected once from a nearby surface, or **16 orders** for repeated diffuse transport. **Off** clears the controls. All lighting presets and projects created before this feature start with surface GI off.
+
+| Control | Effect |
+| --- | --- |
+| Reuse propagation | Reuses earlier indirect lighting during small lamp movements. Available only with 16 orders. Switching to a single bounce clears it. |
+| Guide openings | Focuses samples through gaps between parallel opaque surfaces. Available with either active mode. |
+| Indirect only | Shows the diffuse bounce contribution on participating materials. Clear this diagnostic before saving a normally shaded view. |
+
+Save lighting and relaunch the game so the host can retain surface inputs before mesh and texture upload. An active stage override can require these inputs even when the game default is off. Check the actual game view with `view.SurfaceGIStats()` for `Fallback`, `Skipped`, `Sites`, `Orders` and `Updates`. The profile reports the settings requested for a scope. It does not establish renderer coverage or performance.
+
+The current Vulkan experiment supports up to 20 active world lights (directional, point and spot) with fixed opaque PBR geometry. Participating materials need a compatible vertex shader and uploaded base and ORM texture data. Each mesh must have one placement, flat face normals and no depth prepass. Skinned, dynamic and virtual meshes cannot participate. The field is limited to 4,096 faces and 65,536 surface samples. Unsupported inputs can cause a view to fall back to ordinary shading. Leave other sources of indirect diffuse light off when isolating this contribution.
+
+For an enabled profile, the Materials footer shows the perspective view's field counts or a fallback reason. Save and reopen the editor to capture project assets that were already loaded. A headless production preview passes its draft through a fresh renderer startup. In Lua, inspect `kaiju.render.profile{frames=12}.surfaceGI` after committing the preview. The latest view reports `requested`, `active`, `fallback`, `sites`, `lights`, `skipped`, `updates` and field byte counts. An active field can still skip unsupported materials or have no eligible lights. These counters cover one view and do not measure incremental frame cost or total memory.
+
+The following Lua draft edits only the current saved stage on Android. Change the scope to match the intended project, stage or platform. Omit any unchanged controls when patching. Use `kaiju.render.save{}` with save permission to persist the draft.
+
+```lua
+kaiju.render.configure{stage=true, platform="android",
+  surfaceGI={orders=16, temporal=true, guideOpenings=true}}
+local gi = kaiju.render.settings{platform="android"}.effective.surfaceGI
+assert(gi.version == 1 and gi.orders == 16 and gi.temporal)
+-- Inspect the bounce contribution, then return to shaded output.
+kaiju.render.configure{stage=true, platform="android", surfaceGI={indirectOnly=true}}
+kaiju.render.configure{stage=true, platform="android", surfaceGI={indirectOnly=false}}
+-- To disable this scope, use surfaceGI={orders=0}.
+```
+
+The editor supplies version 1 when enabling either mode. In Go, set `p.SurfaceGI = p.SurfaceGI.WithOrders(16)` on a lighting profile before editing the other flags. The decoder rejects unsupported versions, order counts and invalid temporal settings. A disabled profile stores no `surfaceGI` field in `database/lighting.json`. Older strict SDKs can therefore read the unchanged defaults. Packaging an enabled profile requires a compatible SDK. A full stage override can disable an enabled default by omitting this field.
+
 ## Rays
 
 Choose the platform and stage first. Open **Rays**, check **Enabled**, and select **Base quality**. Changing quality resets the ray controls below it. Clearing **Enabled** preserves custom values. Preview in Lighting, then save and relaunch the game to request hardware support. Unsupported devices keep the raster path. Existing lighting profiles leave ray tracing unconfigured.

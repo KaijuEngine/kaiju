@@ -1,0 +1,60 @@
+=== RUN   TestDynamicVisibilitySegments
+--- PASS: TestDynamicVisibilitySegments (0.07s)
+=== RUN   TestDynamicReceiverAndReflector
+--- PASS: TestDynamicReceiverAndReflector (0.06s)
+=== RUN   TestDynamicEditStream
+    dynamic_test.go:265: 96 edits, warm pair retained 50112 bytes
+--- PASS: TestDynamicEditStream (0.12s)
+=== RUN   TestDynamicSnapshotBudget
+    dynamic_test.go:336: budget 287296 bytes, builds 2, returns 8
+    dynamic_test.go:336: budget 177376 bytes, builds 10, returns 0
+--- PASS: TestDynamicSnapshotBudget (0.13s)
+=== RUN   TestDynamicRejectedEdits
+--- PASS: TestDynamicRejectedEdits (0.03s)
+=== RUN   TestDynamicConfigLimits
+--- PASS: TestDynamicConfigLimits (0.00s)
+PASS
+ok  	kaijuengine.com/rendering/gi/incident	2.248s
+
+goos: windows
+goarch: amd64
+pkg: kaijuengine.com/rendering/gi/incident
+cpu: AMD Ryzen 9 5950X 16-Core Processor
+BenchmarkDynamic/Idle-2    	     120	       113.3 ns/op	         0 builds/op	       100.0 p95-ns/op	    109984 retained-B	         0 returns/op	        77.50 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/Idle-2    	     120	       110.0 ns/op	         0 builds/op	       100.0 p95-ns/op	    109984 retained-B	         0 returns/op	        76.67 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/Idle-2    	     120	       109.2 ns/op	         0 builds/op	       100.0 p95-ns/op	    109984 retained-B	         0 returns/op	        77.50 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/Lamp-2    	     120	    126100 ns/op	         0 builds/op	    178300 p95-ns/op	    109984 retained-B	         0 returns/op	    125935 wall-ns/op	    1144 B/op	      37 allocs/op
+BenchmarkDynamic/Lamp-2    	     120	    125508 ns/op	         0 builds/op	    182500 p95-ns/op	    109984 retained-B	         0 returns/op	    125348 wall-ns/op	    1140 B/op	      37 allocs/op
+BenchmarkDynamic/Lamp-2    	     120	    128251 ns/op	         0 builds/op	    177600 p95-ns/op	    109984 retained-B	         0 returns/op	    128082 wall-ns/op	    1120 B/op	      37 allocs/op
+BenchmarkDynamic/DoorCached-2         	     120	       120.0 ns/op	         0 builds/op	       100.0 p95-ns/op	    287296 retained-B	         1.000 returns/op	        85.83 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/DoorCached-2         	     120	       118.3 ns/op	         0 builds/op	       100.0 p95-ns/op	    287296 retained-B	         1.000 returns/op	        84.17 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/DoorCached-2         	     120	       119.2 ns/op	         0 builds/op	       100.0 p95-ns/op	    287296 retained-B	         1.000 returns/op	        85.00 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamic/DoorEvicted-2        	     120	   2985023 ns/op	         1.000 builds/op	   4144400 p95-ns/op	    177376 retained-B	         0 returns/op	   2984406 wall-ns/op	  420483 B/op	     155 allocs/op
+BenchmarkDynamic/DoorEvicted-2        	     120	   3068530 ns/op	         1.000 builds/op	   4573500 p95-ns/op	    177376 retained-B	         0 returns/op	   3067759 wall-ns/op	  411475 B/op	     154 allocs/op
+BenchmarkDynamic/DoorEvicted-2        	     120	   3101551 ns/op	         1.000 builds/op	   4240100 p95-ns/op	    177376 retained-B	         0 returns/op	   3100796 wall-ns/op	  419666 B/op	     155 allocs/op
+BenchmarkDynamic/DoorSweep-2          	     120	   3784302 ns/op	         1.000 builds/op	   4234200 p95-ns/op	    395264 retained-B	         0 returns/op	   3783566 wall-ns/op	  626001 B/op	     177 allocs/op
+BenchmarkDynamic/DoorSweep-2          	     120	   3802820 ns/op	         1.000 builds/op	   4460700 p95-ns/op	    395264 retained-B	         0 returns/op	   3801921 wall-ns/op	  625152 B/op	     177 allocs/op
+BenchmarkDynamic/DoorSweep-2          	     120	   3779982 ns/op	         1.000 builds/op	   4270300 p95-ns/op	    395264 retained-B	         0 returns/op	   3779112 wall-ns/op	  621874 B/op	     177 allocs/op
+BenchmarkDynamic/ReceiverBend-2       	     120	   2308912 ns/op	         1.000 builds/op	   2727000 p95-ns/op	    219808 retained-B	         0 returns/op	   2308431 wall-ns/op	  223067 B/op	     139 allocs/op
+BenchmarkDynamic/ReceiverBend-2       	     120	   2297952 ns/op	         1.000 builds/op	   2680300 p95-ns/op	    219808 retained-B	         0 returns/op	   2297442 wall-ns/op	  223069 B/op	     139 allocs/op
+BenchmarkDynamic/ReceiverBend-2       	     120	   2246069 ns/op	         1.000 builds/op	   2583500 p95-ns/op	    219808 retained-B	         0 returns/op	   2245583 wall-ns/op	  223067 B/op	     139 allocs/op
+BenchmarkDynamicShared/Idle-2         	     120	       114.2 ns/op	         0 builds/op	       100.0 p95-ns/op	     89760 retained-B	         0 returns/op	        80.00 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/Idle-2         	     120	       144.2 ns/op	         0 builds/op	       100.0 p95-ns/op	     89760 retained-B	         0 returns/op	       101.7 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/Idle-2         	     120	       139.2 ns/op	         0 builds/op	       200.0 p95-ns/op	     89760 retained-B	         0 returns/op	       100.8 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/Lamp-2         	     120	     81532 ns/op	         0 builds/op	    101600 p95-ns/op	     89760 retained-B	         0 returns/op	     81324 wall-ns/op	    1024 B/op	      33 allocs/op
+BenchmarkDynamicShared/Lamp-2         	     120	     83780 ns/op	         0 builds/op	    108200 p95-ns/op	     89760 retained-B	         0 returns/op	     83558 wall-ns/op	    1024 B/op	      33 allocs/op
+BenchmarkDynamicShared/Lamp-2         	     120	     80920 ns/op	         0 builds/op	    105400 p95-ns/op	     89760 retained-B	         0 returns/op	     80719 wall-ns/op	    1024 B/op	      33 allocs/op
+BenchmarkDynamicShared/DoorCached-2   	     120	       150.8 ns/op	         0 builds/op	       200.0 p95-ns/op	    178592 retained-B	         1.000 returns/op	       112.5 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/DoorCached-2   	     120	       183.3 ns/op	         0 builds/op	       200.0 p95-ns/op	    178592 retained-B	         1.000 returns/op	       129.2 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/DoorCached-2   	     120	       184.2 ns/op	         0 builds/op	       200.0 p95-ns/op	    178592 retained-B	         1.000 returns/op	       136.7 wall-ns/op	       0 B/op	       0 allocs/op
+BenchmarkDynamicShared/DoorEvicted-2  	     120	   2332398 ns/op	         1.000 builds/op	   3040900 p95-ns/op	     88896 retained-B	         0 returns/op	   2331919 wall-ns/op	  122145 B/op	     138 allocs/op
+BenchmarkDynamicShared/DoorEvicted-2  	     120	   2391642 ns/op	         1.000 builds/op	   3052700 p95-ns/op	     88896 retained-B	         0 returns/op	   2391059 wall-ns/op	  122146 B/op	     138 allocs/op
+BenchmarkDynamicShared/DoorEvicted-2  	     120	   2460432 ns/op	         1.000 builds/op	   3237500 p95-ns/op	     88896 retained-B	         0 returns/op	   2459793 wall-ns/op	  122146 B/op	     138 allocs/op
+BenchmarkDynamicShared/DoorSweep-2    	     120	   2718383 ns/op	         1.000 builds/op	   3022100 p95-ns/op	    213120 retained-B	         0 returns/op	   2717628 wall-ns/op	  150680 B/op	     157 allocs/op
+BenchmarkDynamicShared/DoorSweep-2    	     120	   2764342 ns/op	         1.000 builds/op	   3258700 p95-ns/op	    213120 retained-B	         0 returns/op	   2762722 wall-ns/op	  150697 B/op	     157 allocs/op
+BenchmarkDynamicShared/DoorSweep-2    	     120	   2900564 ns/op	         1.000 builds/op	   3370300 p95-ns/op	    213120 retained-B	         0 returns/op	   2899669 wall-ns/op	  150660 B/op	     157 allocs/op
+BenchmarkDynamicShared/ReceiverBend-2 	     120	   2180836 ns/op	         1.000 builds/op	   2569500 p95-ns/op	    179776 retained-B	         0 returns/op	   2180074 wall-ns/op	  111798 B/op	     127 allocs/op
+BenchmarkDynamicShared/ReceiverBend-2 	     120	   2017021 ns/op	         1.000 builds/op	   2334400 p95-ns/op	    179776 retained-B	         0 returns/op	   2016565 wall-ns/op	  111798 B/op	     127 allocs/op
+BenchmarkDynamicShared/ReceiverBend-2 	     120	   1981451 ns/op	         1.000 builds/op	   2255800 p95-ns/op	    179776 retained-B	         0 returns/op	   1981017 wall-ns/op	  111797 B/op	     127 allocs/op
+PASS
+ok  	kaijuengine.com/rendering/gi/incident	11.213s

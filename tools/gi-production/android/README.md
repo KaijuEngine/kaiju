@@ -115,6 +115,66 @@ only hashes and aggregate differences. Remapping and the black atlas should
 match off. The filled texture should change the displayed image. This check
 leaves the final test running. Stop Afterlight after capture.
 
+For repeated checks, include the current `gameplay/pixels_android.go` and
+`gameplay/session_android.go` in the diagnostic project. Add `--verify-pixels`
+to the filtered session build and run the installed APK with
+`python -B tools/gi-production/android/receiver_pixels.py --paired --serial $serial --apk $apk`.
+Only 720p diagnostic idle play enables synchronous readback. Timed runs skip it.
+
+Each launch hashes the renderer's composite RGB at ticks 60, 90 and 120 and
+then hashes three successive RGB crops from the displayed window. The script
+checks each source separately because Android may transform the display.
+It rejects changes during a launch or across repeated off launches, a
+remap or zero atlas that differs from off, or a filled atlas that matches
+off. A stable renderer with varying display hashes calls for inspection of
+presentation and capture. Varying renderer hashes require investigation
+before drawing conclusions about display parity.
+
+## Published surface illumination
+
+Start with a working [dedicated shader build](../filtered.py) and its
+matching archive. [publish.py](../publish.py) copies that cook into a fresh
+project and replaces the static texture with runtime publication. Keep the
+generated gameplay sources and SDK together.
+
+```powershell
+python -B tools/gi-production/publish.py .cache/gi-published-game
+python -B tools/gi-production/android/build.py session --published --verify-pixels --project .cache/gi-published-game --reuse-archive --output-dir .cache/gi-published-apks
+# Set $apk to the printed APK path.
+$runner = 'tools/gi-production/android/session.py'
+$phone = @('--serial', $serial, '--model', $model, '--apk', $apk)
+python -B $runner install @phone
+python -B tools/gi-production/android/receiver_pixels.py --receiver published --paired --serial $serial --apk $apk
+python -B $runner short @phone --receiver published --size 720p --output .cache/duo-published
+python -B tools/gi-production/android/passes.py .cache/duo-published
+```
+
+The APK version starts with `session-published-`. The game reports that exact
+version and the launch token for comparison with the manifest. Use the runner
+to launch this build. The updated session supports `published` play, short
+and sustained off/shared tour requests. Rebuild the session to enable the
+long route. The first diagnostic APKs accepted play and short only.
+Off uses the ordinary shader. Lookup freezes the first lit field update. Shared
+publishes changes as the lamp moves. Both active modes use 168 directions
+and 6,228 sites on 276 original faces. Require one lamp and a positive
+donor count in the tick 60 launch check and in every paired renderer sample.
+Check idle lookup and shared against
+each other, then check that both differ from off. Run the paired image
+check separately from timings. The installed APK hash, game archive hash,
+configuration and per-launch log identities guard against mixing trials.
+
+The physical Surface Duo 2 is the mobile qualification device. For a
+sustained comparison use the same verified package, display configuration
+and launch identity for the pair. Each arm warms up before collecting at
+least 30 minutes of motion. No still-image capture runs in this mode.
+
+```powershell
+python -B $runner long @phone --receiver published --size 720p --output .cache/duo-published-long
+```
+
+The frozen filtered diagnostic remains excluded. Sustained timing alone
+cannot establish quality, repeatability or the scope of material support.
+
 ## Separate builds and original control
 
 ```powershell

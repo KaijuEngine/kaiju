@@ -120,12 +120,33 @@ func TestLightingInspectorControls(t *testing.T) {
 		bindings["localTint"] != &p.Post.Volumes[1].Tint || bindings["grade"] != &p.Post.LUT || bindings["world"] != &p.Reflections.Map {
 		t.Fatal("wrong selected slot or import target")
 	}
+	if bindings["surfaceOrders"] != &p.SurfaceGI.Orders || bindings["surfaceTemporal"] != &p.SurfaceGI.Temporal ||
+		bindings["surfaceGuide"] != &p.SurfaceGI.GuideOpenings || bindings["surfaceIndirect"] != &p.SurfaceGI.IndirectOnly ||
+		p != lighting.Default().Default {
+		t.Fatal("surface GI controls must bind to the selected profile without enabling it")
+	}
 	if bindings["rayEnabled"] != &p.RayTracing.Enabled || bindings["rayQuality"] != &p.RayTracing.Quality ||
 		bindings["rayReflections"] != &p.RayTracing.Reflections || bindings["rayGI"] != &p.RayTracing.GlobalIllumination ||
 		bindings["rayGIStrength"] != &p.RayTracing.GIStrength || bindings["rayIndirectSamples"] != &p.RayTracing.IndirectSamples ||
 		bindings["rayAnimated"] != &p.RayTracing.Animated || bindings["rayLocal"] != &p.RayTracing.LocalShadows ||
 		bindings["rayHistory"] != &p.RayTracing.HistoryWeight || bindings["rayMaxLights"] != &p.RayTracing.MaxLights {
 		t.Fatal("ray tracing controls must edit the selected profile")
+	}
+}
+
+func TestSurfaceGIInspectorStatus(t *testing.T) {
+	g := lighting.SurfaceGI{Version: 1, Orders: 16}
+	s := rendering.SurfaceGIStats{Applied: g, Sites: 4, Orders: 16, Updates: 2, Skipped: 1}
+	if label := surfaceStatus(g, s); !strings.Contains(label, "4 sites") || !strings.Contains(label, "1 skipped") {
+		t.Fatal(label)
+	}
+	s.Fallback = "unsupported placement"
+	if label := surfaceStatus(g, s); !strings.Contains(label, s.Fallback) || strings.Contains(label, "4 sites") {
+		t.Fatal(label)
+	}
+	g.IndirectOnly = true
+	if label := surfaceStatus(g, s); strings.Contains(label, s.Fallback) || strings.Contains(label, "4 sites") {
+		t.Fatal("stale inspector status", label)
 	}
 }
 

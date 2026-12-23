@@ -1,10 +1,23 @@
 # Production risks and ownership
 
+## Active production gaps
+
+- **Renderer and materials.** Keep stock GI opt-in. The mobile cook verifies a small set of exactly uniform texture inputs. Resolve variation in the underlying sampling path and independently validate general material, shadow, AA, idle and no-GI baselines. Track point shadows and the debug inspector's Vulkan shutdown messages separately. [Evidence](p1/qualification.md)
+- **Transport.** Current lights come from a bounded view list. Build world-level source selection and material evaluation with alpha, animation and deforming geometry. Measure source edits, including emissive map changes that currently rebuild the entire field. Check small support changes within one face against the [feedback audit](p1/temporal-verification.md).
+- **Runtime.** The [first opening](p1/door-verification.md) stalls even after parallel construction. Bound repair and total temporary memory for unseen edits. A CPU-only, declared-isolated region cache does not supply connected-world lighting. Audit actual host allocations, GPU staging and retirement before tier selection.
+- **Evaluation.** Retain separate [glossy](p1/glossy.md) work and resolve the moving reflector misses before proposing an owner gate. Obtain matched external builds and actual trajectories before [competitive scoring](../../../tools/gi-production/verify/comparison/README.md). All unsupported verdicts remain open.
+
+## Earlier controls
+
+The [live image comparison](p1/published.md) passes desktop blackout and point checks, with a lost small change after quantization. Mobile opaque cost alone is too high. Verify renderer repeatability before disabled parity, remap and shadow checks. Include per-slot staging capacity and transient slabs even when absent from the GI statistics.
+
+Codex is testing [compact visibility and separate shader selection](p1/compact.md). Include texture upload staging rings, retained texture data, separate shader payloads and build and retirement overlap. Verify same-frame publication, original triangle coverage and Android baseline instability. Guarded display padding must remain outside recursive transport. Exact source shadows at material and visibility discontinuities remain open.
+
 Codex owns [P1 recovery](p1/recovery.md). The adaptive area field fixes the finite emitter test. It still overlights two floor poses and exceeds the working set with sharing before build scratch. The vertex flag and fused response require comparison to the original disabled shader. Charge any cost moved into the disabled game. The fixed texture still occupies a diagnostic shadow slot and cannot respond to edits.
 
 All entries are open. Each milestone lead owns its closure and records actual measurements, independent verification and remaining exposure. A critical dependency without a working remedy triggers immediate [reassessment and another attempt](RESEARCH_PROTOCOL.md#recover-from-a-failed-check). Keep it open until verified.
 
-**P1 blockers owned by Codex.** [Matched trials](p1/adaptive.md) failed mobile idle at 720p and motion on the full panel. Original triangles restored desktop coverage in the [static probe](p1/filtered.md). [Independent integration](p1/truth.md) shows that more accurate taps could recover floor brightness. Simply increasing global direction count to [168](p1/directions-168.txt) still missed the finite-donor threshold. Preserve both exact and shared runs and all failed cases. Require a receiver within budget and a verified estimator before expanding transport. Verify presentation response, direct point shadows, cold build and retirement peaks, device loss, recovery, mobile image parity and sustained performance on a viable configuration. The Duo 2 replaces the Fold 4 for iteration only.
+**P1 blockers owned by Codex.** [Matched trials](p1/adaptive.md) failed mobile idle at 720p and motion on the full panel. Original triangles restored desktop coverage in the [static probe](p1/filtered.md). [Independent integration](p1/truth.md) shows that more accurate taps could recover floor brightness. Simply increasing global direction count to [168](p1/directions-168.txt) still missed the finite-donor threshold. Preserve both exact and shared runs and all failed cases. Require a receiver within budget and a verified estimator before expanding transport. Verify presentation response, direct point shadows, cold build and retirement peaks, device loss, recovery, mobile image parity and sustained performance on a viable configuration. Qualify on the Surface Duo 2.
 
 | Risk | Owner | Evidence needed to retire or pivot |
 |---|---|---|
@@ -12,7 +25,7 @@ All entries are open. Each milestone lead owns its closure and records actual me
 | Critical · missing hidden lights or double counting | P1–P2 | Compare source registry with the 20-light view list, shadow coverage and duplicate probe fill. Check metal, hidden lamp and true blackout. |
 | Critical · sparse links, normals and missing energy | P2 | Bound chart, sampling, donor and tail errors separately. Check tiny openings, changing direct visibility and high gain. Measure refresh cost. |
 | Critical · repair and temporal lag | P3 | Verify swept occluders, opacity, skinning, deletion, disocclusion and two/four-frame residuals against fresh truth. Measure broad repair, dark fallback and trails. |
-| Critical · real-device and streaming budget | P1 starts, P4 owns | Obtain physical 2020 midrange traces, peak memory including CPU and retired bytes, sustainable thermals and meaningful power evidence where available. Stress large active scenes and IO. |
+| Critical · real-device and streaming budget | P1 starts, P4 owns | Obtain physical Surface Duo 2 traces, peak memory including CPU and retired bytes, sustainable thermals and meaningful power evidence where available. Stress large active scenes and IO. |
 | High · material fidelity, editor and glossy | P1 starts, P5 owns | Show editable graphs, instance and Play response, authoring parity, fallback and independently budgeted directional response. |
 | High · unmatched competition or weak references | P1 starts, P6 owns | Independent held-out evidence, matched competitor runs and explicit unsupported configurations. No unearned claims. |
 

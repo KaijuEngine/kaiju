@@ -7,6 +7,7 @@ import (
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gi/incident"
+	"kaijuengine.com/rendering/lighting"
 )
 
 type SurfaceGIMode uint8
@@ -18,7 +19,7 @@ const (
 	SurfaceGIIndirect // Show reflected diffuse only on participating opaque materials.
 )
 
-// SurfaceGISettings opts one Vulkan view into first-bounce lighting of
+// SurfaceGISettings opts one Vulkan view into diffuse lighting of
 // fixed, opaque PBR geometry. Zero settings leave the feature off.
 type SurfaceGISettings struct {
 	Mode                     SurfaceGIMode
@@ -37,6 +38,17 @@ type SurfaceGISettings struct {
 	// AreaSampling mixes facing surface samples with cosine directions.
 	// This diagnostic requires Adaptive. Directions is the total per site.
 	AreaSampling bool
+	// RefinedSampling integrates geometric weights over nearby donor cells.
+	// CompactDonors discards individual hit positions after sharing.
+	// Both require AreaSampling. AuditDonors requires the dense control.
+	RefinedSampling, CompactDonors bool
+	// Orders enables finite diffuse transport on the refined compact field.
+	// Zero retains the original first-bounce path. Valid depths are 1..16.
+	// GuideOpenings clips rectangular proposals at opaque parallel strips.
+	// TemporalPropagation reuses the previous unpadded field during small
+	// light movements and settles to the full depth when movement stops.
+	Orders                             int
+	GuideOpenings, TemporalPropagation bool
 }
 
 type SurfaceGIStats struct {
@@ -45,6 +57,11 @@ type SurfaceGIStats struct {
 	Fallback                                                         string
 	Donors                                                           int
 	RelativeError                                                    float64
+	Orders, FeedbackAge                                              int
+	Restored                                                         bool
+	// Applied identifies the profile used for this attempt, even on failure.
+	// Explicit diagnostic settings outside the profile leave it zero.
+	Applied lighting.SurfaceGI
 }
 
 // EnableSurfaceGIInputs retains UVs, lattice corner attributes and bounded
@@ -76,20 +93,48 @@ func (v *RenderView) SetSurfaceGI(s SurfaceGISettings) {
 	}
 	if s != v.options.surfaceGI {
 		v.options.surfaceGI = s
+		v.invalidateSurfaceGIStatsLocked()
 		v.options.temporalRevision++
 	}
 }
 
+func (v *RenderView) invalidateSurfaceGIStatsLocked() {
+	v.options.surfaceRevision++
+	v.surfaceStats = SurfaceGIStats{}
+}
+
+// A captured frame can finish after another profile has been selected, even
+// after switching away and back. Never let that frame replace current results.
+func (v *RenderView) publishSurfaceGIStats(o *RenderViewOptions, stats SurfaceGIStats) {
+	v.mutex.Lock()
+	defer v.mutex.Unlock()
+	if o.surfaceRevision != v.options.surfaceRevision {
+		return
+	}
+	stats.Applied = lighting.SurfaceGI{}
+	if g := o.Lighting.SurfaceGI; !o.UIIsolation && g.Enabled() && o.surfaceGI == profileSurfaceGI(g) {
+		stats.Applied = g
+	}
+	v.surfaceStats = stats
+}
+
 func (v *RenderView) SurfaceGIStats() SurfaceGIStats {
+	_, stats := v.SurfaceGIStatus()
+	return stats
+}
+
+// SurfaceGIStatus reads the requested profile and latest result together.
+func (v *RenderView) SurfaceGIStatus() (lighting.SurfaceGI, SurfaceGIStats) {
 	v.mutex.RLock()
 	defer v.mutex.RUnlock()
-	return v.surfaceStats
+	return v.options.Lighting.SurfaceGI, v.surfaceStats
 }
 
 type surfaceMaterial struct {
-	tint      matrix.Vec3
-	metal     matrix.Float
-	base, orm *rayImage
+	tint                matrix.Vec3
+	metal               matrix.Float
+	base, orm, emission *rayImage
+	strength            matrix.Float
 }
 
 type surfacePlacement struct {
@@ -162,14 +207,14 @@ func (c *surfaceCapture) add(g *DrawInstanceGroup, lattice bool) {
 func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 	var m surfaceMaterial
 	var color matrix.Color
-	base, orm := 0, 2
+	base, orm, emissive := 0, 2, 3
 	switch s := item.(type) {
 	case interface {
 		RayPBRFactors() (matrix.Color, matrix.Vec4)
 	}:
 		var factors matrix.Vec4
 		color, factors = s.RayPBRFactors()
-		m.metal = factors[0]
+		m.metal, m.strength = factors[0], factors[2]
 	case *PropertyDrawInstance:
 		tint, _ := s.Property("tint")
 		metallic, _ := s.Property("metallic")
@@ -182,11 +227,20 @@ func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 			return m, false
 		}
 		m.metal = matrix.Float(metal)
-		base, orm = -1, -1
+		if value, found := s.Property("emissive"); found {
+			scale, ok := value.(float32)
+			if !ok {
+				return m, false
+			}
+			m.strength = matrix.Float(scale)
+		}
+		base, orm, emissive = -1, -1, -1
 		for i, name := range mat.shaderInfo.SamplerLabels {
 			switch name {
 			case "baseMap":
 				base = i
+			case "emissiveMap":
+				emissive = i
 			case "ormMap":
 				orm = i
 			}
@@ -196,6 +250,8 @@ func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 				switch t.Label {
 				case "baseMap":
 					base = i
+				case "emissiveMap":
+					emissive = i
 				case "ormMap":
 					orm = i
 				}
@@ -207,6 +263,12 @@ func surfaceFactors(mat *Material, item DrawInstance) (surfaceMaterial, bool) {
 	m.tint = matrix.Vec3{matrix.Float(color[0]), matrix.Float(color[1]), matrix.Float(color[2])}
 	if base < 0 || orm < 0 || max(base, orm) >= len(mat.Textures) || mat.Textures[base] == nil || mat.Textures[orm] == nil {
 		return m, false
+	}
+	if m.strength > 0 {
+		if emissive < 0 || emissive >= len(mat.Textures) || mat.Textures[emissive] == nil || mat.Textures[emissive].rayImage == nil {
+			return m, false
+		}
+		m.emission = mat.Textures[emissive].rayImage
 	}
 	m.base, m.orm = mat.Textures[base].rayImage, mat.Textures[orm].rayImage
 	return m, m.base != nil && m.orm != nil
@@ -231,21 +293,23 @@ func surfaceTexel(img *rayImage, uv matrix.Vec2) matrix.Vec3 {
 }
 
 type surfaceDonor struct {
+	// Offsets from white let unpainted legacy geometry retain unit tint.
+	paint    [3]matrix.Vec3
 	material surfaceMaterial
 	uv       [3]matrix.Vec2
 }
 
+func (d *surfaceDonor) texCoord(u, v matrix.Float) matrix.Vec2 {
+	return d.uv[0].Scale(1 - u - v).Add(d.uv[1].Scale(u)).Add(d.uv[2].Scale(v))
+}
+
 func (d *surfaceDonor) reflectance(u, v matrix.Float) matrix.Vec3 {
-	uv := d.uv[0].Scale(1 - u - v).Add(d.uv[1].Scale(u)).Add(d.uv[2].Scale(v))
+	uv := d.texCoord(u, v)
 	rgb := surfaceTexel(d.material.base, uv)
 	metal := min(1, max(0, d.material.metal*surfaceTexel(d.material.orm, uv)[2]))
-	for k, x := range rgb {
-		if x <= .04045 {
-			x /= 12.92
-		} else {
-			x = matrix.Pow((x+.055)/1.055, 2.4)
-		}
-		rgb[k] = min(1, max(0, x*d.material.tint[k])) * .96 * (1 - metal)
+	for k, x := range linearSurfaceColor(rgb) {
+		paint := 1 + d.paint[0][k] + (d.paint[1][k]-d.paint[0][k])*u + (d.paint[2][k]-d.paint[0][k])*v
+		rgb[k] = min(1, max(0, x*d.material.tint[k]*paint)) * .96 * (1 - metal)
 	}
 	return rgb
 }
@@ -277,10 +341,33 @@ func (s *surfaceSnapshotGI) triangles() ([]incident.Triangle, []surfaceDonor, er
 			for k, id := range o.mesh.indices[i : i+3] {
 				t.P[k] = placement.point(o.mesh.points[id])
 				d.uv[k] = o.mesh.rayUV[id]
+				if len(o.mesh.corners) == len(o.mesh.points) {
+					c := o.mesh.corners[id].color
+					d.paint[k] = matrix.Vec3{matrix.Float(c[0]) - 1, matrix.Float(c[1]) - 1, matrix.Float(c[2]) - 1}
+				}
 			}
 			faces = append(faces, t)
 			donors = append(donors, d)
 		}
 	}
 	return faces, donors, nil
+}
+
+func linearSurfaceColor(rgb matrix.Vec3) matrix.Vec3 {
+	for k, x := range rgb {
+		if x <= .04045 {
+			x /= 12.92
+		} else {
+			x = matrix.Pow((x+.055)/1.055, 2.4)
+		}
+		rgb[k] = x
+	}
+	return rgb
+}
+
+func (d *surfaceDonor) emitted(u, v matrix.Float) matrix.Vec3 {
+	if d.material.emission == nil {
+		return matrix.Vec3{}
+	}
+	return linearSurfaceColor(surfaceTexel(d.material.emission, d.texCoord(u, v))).Scale(d.material.strength)
 }

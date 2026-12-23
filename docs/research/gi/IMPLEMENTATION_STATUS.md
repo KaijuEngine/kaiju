@@ -1,8 +1,29 @@
 # Implementation status
 
+## Current renderer and evidence
+
+See the [qualification ledger](p1/qualification.md) and [handoff](CURRENT.md). The opt-in Lighting profile runs in Play, packaged Vulkan games and the editor. Existing projects default to off. The actual implementation uses a CPU transport field and frame-local GPU storage. The separate original-triangle Android test uses a specialized cooked material set and a dynamically published image. Neither is a shipping tier.
+
+| Outcome | Demonstrated | Remaining |
+|---|---|---|
+| P1 | [Playable desktop and phone](p1/README.md), [verified constant inputs](p1/parity.md), [sustained phone evidence](p1/qualification.md) | Ordinary point shadows, general mobile material parity, idle, pacing and peak memory |
+| P2 | [Guided quadrature and feedback](p1/transport.md), [sun and spot conversion](p1/sources.md), emissive source integration | Off-screen source selection beyond the view list, dense moving reference, arbitrary graph evaluation |
+| P3 | [Moving partition and two cached solutions](p1/door-verification.md), [independent edit checks](p1/dynamic-verification.md) | Cold stalls, continuous deformation, alpha and disocclusion confidence |
+| P4 | [Isolated region cache](p1/residency.md), [bounded parallel construction](p1/cold.md) | Connected streamed world, full transient peak and repeated sustained qualification |
+| P5 | [Artist profile](../../engine/lighting.md), [guided glossy reference](p1/glossy.md) | Full material and character support, runtime glossy increment and owner-approved targets |
+| P6 | [Paired comparison tooling](../../../tools/gi-production/verify/comparison/README.md) | Matched external games, held-out independent play and quality versus cost curves |
+
+## Earlier first-bounce comparisons
+
+The [balanced desktop trial](p1/balanced.md) meets short host timing targets with opt-in fixed geometry. The [Duo 2 material replay](p1/parity.md) traced unstable pixels to two nominally uniform texture inputs. A separate test substituting their verified values and a white ORM restores repeatable disabled rendering at the measured pose. Validate the full pair before drawing conclusions about game costs.
+
+The [padded trial](p1/published.md) uses a runtime image on both platforms. It passed desktop blackout and the independent lit point screen. Desktop moving P95 and mobile mean and idle missed. The [CPU gather](p1/compact-cpu.md) matches the dense shared control. Neither the phone display nor the full memory peak has qualified.
+
+The [compact recovery](p1/compact.md) adds streamed construction of visible links and integration of geometric weights within selected rectangular cells. A separate experimental cook selects the original shader, remapped vertices or a dedicated texture. The [first live publication](p1/published-verification.md) runs on original triangles with frame-local light updates. Its quad topology, linear range, material permutations and one-view runner limit this diagnostic. The reference remains the measured area build.
+
 The [P1 recovery trial](p1/recovery.md) adds opt-in mixed area sampling to the desktop game. At 168 rays all finite donor cases passed. Two Gallery floor poses exceeded the brightness screen. The shared path reported 32.925 MB before build scratch. The separate shader trial preserves original coverage in the desktop replay but only displays a fixed input. Its disabled opaque cost on the Duo 2 exceeded the ordinary session. Two off captures on Android differed.
 
-**P1 remains open.** The owner approved P1–P6. [Afterlight](../../../tools/gi-production/PLAY.md) runs on desktop and native Android with opt-in surface GI. [Adaptive results](p1/adaptive.md) include paired trials on the RTX 4070 and Duo 2, [moving footage](p1/adaptive.mp4) and [independent lighting errors](p1/truth.md). No physical 2020 midrange or competitive qualification yet. [CURRENT](CURRENT.md) records progress.
+**P1 remains open.** The owner approved P1–P6. [Afterlight](../../../tools/gi-production/PLAY.md) runs on desktop and native Android with opt-in surface GI. [Adaptive results](p1/adaptive.md) include paired trials on the RTX 4070 and Duo 2, [moving footage](p1/adaptive.mp4) and [independent lighting errors](p1/truth.md). The Surface Duo 2 is now the mobile qualification target. Sustained and competitive qualification remain open. [CURRENT](CURRENT.md) records progress.
 
 | Capability | Verified scope | Gap |
 |---|---|---|

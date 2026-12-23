@@ -17,9 +17,34 @@ import measure
 PACKAGE = long.PACKAGE
 MODES = ("off", "lookup", "shared", "live", "indirect", "shared-indirect")
 ROUTES = ("tour", "idle", "vault", "lamp")
-RECEIVERS = ("spatial", "lattice", "adaptive", "filtered")
+RECEIVERS = ("spatial", "lattice", "adaptive", "filtered", "published")
 FILTERED = {"off": "normal", "live": "remapped geometry without lighting",
             "lookup": "texture read", "shared": "zero texture blackout on frame 1"}
+PUBLISHED = {"off": "normal", "lookup": "first update frozen", "shared": "updating compact field"}
+DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED}
+PUBLISHED_CONFIG = dict(published_diagnostic=PUBLISHED, sites=6228, directions=168)
+
+
+def apk_version(info, receiver, install=False):
+    identity = re.search(r"versionName='(session-(?:(filtered|published)-)?[0-9a-f]{32})'", info)
+    if f"package: name='{PACKAGE}'" not in info or not identity:
+        raise ValueError("Expected a reusable Afterlight APK")
+    if (receiver in DIAGNOSTICS or (not install and identity[2] == "published")) and receiver != identity[2]:
+        raise ValueError(f"Session APK does not match receiver {receiver}")
+    return identity[1]
+
+
+def diagnostic_markers(lines, receiver, token, version):
+    expected = [f"AFTERLIGHT_DIAGNOSTIC {receiver} {token}"] if receiver in DIAGNOSTICS else []
+    if [s for s in lines if s.startswith("AFTERLIGHT_DIAGNOSTIC ")] != expected:
+        raise ValueError("Wrong diagnostic receiver or token")
+    builds = [s for s in lines if s.startswith("AFTERLIGHT_BUILD ")]
+    if receiver == "published":
+        if (not re.fullmatch(r"session-published-[0-9a-f]{32}", version or "")
+                or builds != [f"AFTERLIGHT_BUILD {version} {token}"]):
+            raise ValueError("Missing or mismatched published session build")
+    elif builds:
+        raise ValueError("Unexpected published session build")
 
 
 class ReviewRequired(Exception):
@@ -30,7 +55,8 @@ def request(action, mode, route, receiver, subdivisions, token):
     if (action not in ("short", "long", "play") or mode not in MODES or route not in ROUTES
             or receiver not in RECEIVERS or subdivisions not in ("6", "13")
             or (receiver == "adaptive" and subdivisions != "6")
-            or (receiver == "filtered" and (subdivisions != "6" or mode not in FILTERED or action == "long"))
+            or (receiver in DIAGNOSTICS and (subdivisions != "6" or mode not in DIAGNOSTICS[receiver]))
+            or (receiver == "filtered" and action == "long")
             or (action == "long" and (route != "tour" or mode not in long.MODES))
             or not re.fullmatch("[0-9a-f]{16}", token)):
         raise ValueError("Unsupported Afterlight launch")
@@ -47,12 +73,7 @@ class Device:
             self.archive = hashlib.file_digest(data, "sha256").hexdigest()
         info = subprocess.check_output([args.sdk / "build-tools/36.0.0/aapt2.exe", "dump", "badging",
                                         self.apk], text=True, errors="replace")
-        identity = re.search(r"versionName='session-(filtered-)?[0-9a-f]{32}'", info)
-        if f"package: name='{PACKAGE}'" not in info or not identity:
-            raise ValueError("Expected a reusable Afterlight APK")
-        self.filtered = bool(identity[1])
-        if args.receiver == "filtered" and not self.filtered:
-            raise ValueError("Use an explicitly marked session --filtered APK")
+        self.version = apk_version(info, args.receiver, getattr(args, "action", "") == "install")
 
     def call(self, *cmd):
         return subprocess.check_output([*self.adb, *cmd], text=True, errors="replace", timeout=30).strip()
@@ -118,11 +139,19 @@ class Device:
         if "Status: ok" not in text:
             self.focused()
             raise RuntimeError("Afterlight launch failed")
-        pid = self.call("shell", "pidof", PACKAGE)
+        pid = self.pid()
         if not pid.isdecimal():
             self.focused()
             raise RuntimeError("Afterlight process missing")
         return pid, spec
+
+    def pid(self):
+        try:
+            return self.call("shell", "pidof", PACKAGE)
+        except subprocess.CalledProcessError as exc:
+            if exc.returncode == 1:
+                return ""
+            raise
 
     def log(self, pid):
         return self.call("logcat", "-d", "-v", "raw", "--pid="+pid, "-s", "KaijuEngineLog:I")
@@ -145,7 +174,7 @@ class Device:
         self.check()
         if not seen:
             raise RuntimeError("Unconfirmed foreground")
-        rows, passes = validate_short(log, spec, self.args.size, self.args.model)
+        rows, passes = validate_short(log, spec, self.args.size, self.args.model, self.version)
         tmp = path.with_suffix(".partial")
         tmp.write_text("\n".join(rows)+"\n")
         validate_passes(measure.read(tmp), passes)
@@ -164,16 +193,18 @@ def validate_passes(ticks, passes):
         raise ValueError("Pass report does not match the timing block")
 
 
-def validate_launch(lines, spec, size, model):
+def validate_published_light(state):
+    # A field can have sites and one update yet have frozen the unlit startup frame.
+    if " Lights:1 " not in state or not re.search(r" Donors:[1-9][0-9]*(?: |})", state):
+        raise ValueError("Published field has no Gallery lamp or active donors")
+
+
+def validate_launch(lines, spec, size, model, version=None):
     _, mode, route, receiver, subdivisions, token = spec.split(":")
-    sites = 6228 if receiver == "adaptive" else {"6": 7728, "13": 28980}[subdivisions]
-    diagnostic = [s for s in lines if s.startswith("AFTERLIGHT_DIAGNOSTIC ")]
+    sites = 6228 if receiver in ("adaptive", "published") else {"6": 7728, "13": 28980}[subdivisions]
+    diagnostic_markers(lines, receiver, token, version)
     if receiver == "filtered":
         sites = 828
-        if diagnostic != ["AFTERLIGHT_DIAGNOSTIC filtered " + token]:
-            raise ValueError("Missing filtered diagnostic runtime marker")
-    elif diagnostic:
-        raise ValueError("Unexpected diagnostic run")
     faces = 276
     if mode == "off":
         faces = sites = 0
@@ -182,6 +213,10 @@ def validate_launch(lines, spec, size, model):
             or f"Faces:{faces} Sites:{sites} " not in states[0] or "Skipped:0 " not in states[0]
             or not re.search(r"Fallback:(?: [A-Z]\w*:|})", states[0])):
         raise ValueError("Unexpected GI state")
+    if receiver == "published" and mode != "off":
+        validate_published_light(states[0])
+        if "EarlySolves:" in states[0] and " Recomputed:0 " not in states[0]:
+            raise ValueError("Unexpected second field solve")
     # At tick 60 the authored lamp has moved on every non-idle update.
     # The renderer can be one tick behind. Reject stale or rebuilding fields.
     expected = {59, 60}
@@ -195,11 +230,13 @@ def validate_launch(lines, spec, size, model):
     return view_dimensions(lines, size, model)
 
 
-def validate_short(log, spec, size, model):
+def validate_short(log, spec, size, model, version=None):
     marker = "AFTERLIGHT_SESSION " + spec
     if log.count(marker) != 1:
         raise ValueError("Missing or repeated launch marker")
-    _, mode, route, _, _, token = spec.split(":")
+    action, mode, route, receiver, subdiv, token = spec.split(":")
+    if action != "short" or request(action, mode, route, receiver, subdiv, token) != spec:
+        raise ValueError("Unexpected short request")
     lines = log.split(marker)[1].splitlines()
     if (lines.count("AFTERLIGHT_DONE " + token) != 1 or
             any(line.startswith(("AFTERLIGHT_INVALID", "AFTERLIGHT_SESSION ")) for line in lines)):
@@ -211,7 +248,7 @@ def validate_short(log, spec, size, model):
                if s.startswith("AFTERLIGHT_PASSES ")]
     if len(reports) != 1 or reports[0]["Frames"] != 120:
         raise ValueError("Expected pass statistics for 120 frames")
-    if dimensions(rows[0], size, model) != validate_launch(lines, spec, size, model):
+    if dimensions(rows[0], size, model) != validate_launch(lines, spec, size, model, version):
         raise ValueError("Window changed during trial")
     return rows, reports[0]
 
@@ -232,16 +269,30 @@ def dimensions(header, size, model):
     return tuple(dims)
 
 
+def validate_published_manifest(manifest, mode, route):
+    modes = manifest.get("modes", [])
+    if (any(manifest.get(k) != v for k, v in PUBLISHED_CONFIG.items())
+            or "filtered_diagnostic" in manifest or manifest.get("action") != "short"
+            or manifest.get("subdivisions") != "6" or manifest.get("receiver") != "published"
+            or not re.fullmatch(r"session-published-[0-9a-f]{32}", manifest.get("version", ""))
+            or any(not re.fullmatch("[0-9a-f]{64}", manifest.get(k, "")) for k in ("archive", "apk_sha256"))
+            or not set(modes) <= PUBLISHED.keys() or len(set(modes)) != len(modes)
+            or "off" not in modes or mode not in modes or route not in manifest.get("routes", [])):
+        raise ValueError("Invalid published session manifest")
+
+
 def read_capture(path, manifest, mode, route):
     if manifest["receiver"] == "filtered" and manifest.get("filtered_diagnostic") != FILTERED:
         raise ValueError("Expected a marked filtered diagnostic manifest")
+    if manifest["receiver"] == "published":
+        validate_published_manifest(manifest, mode, route)
     log = path.with_suffix(".log").read_text()
     markers = re.findall(r"^AFTERLIGHT_SESSION (\S+)$", log, re.MULTILINE)
     if not markers:
         raise ValueError(f"No launch identity for {path.name}")
     token = markers[-1].split(":")[-1]
     spec = request("short", mode, route, manifest["receiver"], manifest["subdivisions"], token)
-    rows, passes = validate_short(log, spec, manifest["size"], manifest["model"])
+    rows, passes = validate_short(log, spec, manifest["size"], manifest["model"], manifest.get("version"))
     if (rows != path.read_text().splitlines()
             or json.loads(path.with_suffix(".passes.json").read_text()) != passes):
         raise ValueError(f"Log, CSV and pass metadata disagree for {path.name}")
@@ -264,8 +315,7 @@ def run(args):
                 if "AFTERLIGHT_INVALID" in log:
                     raise RuntimeError("Invalid launch")
                 if "AFTERLIGHT_VIEW " in log:
-                    if args.receiver == "filtered" and "AFTERLIGHT_DIAGNOSTIC filtered " + spec.split(":")[-1] not in log:
-                        raise RuntimeError("Expected a filtered diagnostic launch")
+                    diagnostic_markers(log.splitlines(), args.receiver, spec.split(":")[-1], device.version)
                     print("Playing", spec, view_dimensions(log.splitlines(), args.size, args.model))
                     return
             time.sleep(.25)
@@ -282,6 +332,8 @@ def run(args):
         manifest["filtered_diagnostic"] = FILTERED
         manifest["effective_subdivisions"] = 1
         manifest["directions"] = 32
+    elif args.receiver == "published":
+        manifest.update(PUBLISHED_CONFIG, version=device.version)
     if info.exists() and json.loads(info.read_text()) != manifest:
         raise ValueError("Cannot resume with a changed configuration")
     info.write_text(json.dumps(manifest, indent=2)+"\n")
@@ -295,7 +347,8 @@ def run(args):
                 try:
                     pair = long.collect(device.adb, device.call, device.check, None, mode, out,
                                         launch_session=device.launch,
-                                        validate_session=lambda lines, spec: validate_launch(lines, spec, args.size, args.model))
+                                          validate_session=lambda lines, spec: validate_launch(
+                                              lines, spec, args.size, args.model, device.version))
                     break
                 except (RuntimeError, ValueError, TimeoutError, subprocess.SubprocessError) as exc:
                     if attempt == 2 or time.monotonic()-started > 150:
@@ -361,7 +414,7 @@ if __name__ == "__main__":
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
     parser.add_argument("--mode", choices=MODES, default="shared", help="Interactive mode")
     parser.add_argument("--route", choices=ROUTES, default="tour", help="Interactive route")
-    parser.add_argument("--modes", choices=MODES, nargs="+", default=list(MODES[:4]), help="Mirrored short trials")
+    parser.add_argument("--modes", choices=MODES, nargs="+", help="Mirrored short trials")
     parser.add_argument("--routes", choices=ROUTES, nargs="+", default=["tour","idle"])
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     args = parser.parse_args()
@@ -369,12 +422,18 @@ if __name__ == "__main__":
         parser.error("Supply the exact serial and model")
     if args.action in ("short", "long") and not args.output:
         parser.error("Use --output DIR for timing data")
+    if args.modes is None:
+        args.modes = list(PUBLISHED if args.receiver == "published" else MODES[:4])
     if args.receiver == "adaptive" and args.subdivisions != "6":
         parser.error("Adaptive selects its own refinement, use subdivisions 6")
-    if args.receiver == "filtered":
+    if args.receiver in DIAGNOSTICS:
         modes = args.modes if args.action == "short" else [args.mode]
-        if args.action == "long" or args.subdivisions != "6" or any(m not in FILTERED for m in modes):
-            parser.error("Filtered uses its own refinement and supports only play or short with off, live, lookup, shared")
+        if args.action == "long":
+            if args.receiver == "filtered":
+                parser.error("Frozen filtered textures cannot measure sustained updates")
+            modes = long.MODES
+        if args.subdivisions != "6" or any(m not in DIAGNOSTICS[args.receiver] for m in modes):
+            parser.error(f"{args.receiver} requires subdivisions 6 and {list(DIAGNOSTICS[args.receiver])}")
     if args.resume and args.action != "short":
         parser.error("Only short trials support resuming")
     if "off" not in args.modes or len(set(args.modes)) != len(args.modes):

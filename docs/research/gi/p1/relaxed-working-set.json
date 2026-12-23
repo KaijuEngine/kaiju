@@ -1,0 +1,54 @@
+{
+  "gameSHA256": "C60EE778A03E2782026D19E3ADDC0EB0D5A973EBE29B53DD6ECB64DD64E89A68",
+  "archiveSHA256": "8C2A45C4137682507D57269CE26BC166B07B3ADC535C703E7E42F23DFAB944AA",
+  "runs": [
+    {
+      "mode": "off",
+      "samples": 31,
+      "peakWorkingSet": 134066176,
+      "sampledPrivate": 435896320
+    },
+    {
+      "mode": "shared",
+      "samples": 52,
+      "peakWorkingSet": 151281664,
+      "sampledPrivate": 455081984
+    },
+    {
+      "mode": "shared",
+      "samples": 54,
+      "peakWorkingSet": 152412160,
+      "sampledPrivate": 457527296
+    },
+    {
+      "mode": "off",
+      "samples": 29,
+      "peakWorkingSet": 134328320,
+      "sampledPrivate": 439918592
+    },
+    {
+      "mode": "shared",
+      "samples": 55,
+      "peakWorkingSet": 150917120,
+      "sampledPrivate": 455483392
+    },
+    {
+      "mode": "off",
+      "samples": 31,
+      "peakWorkingSet": 134299648,
+      "sampledPrivate": 441094144
+    },
+    {
+      "mode": "off",
+      "samples": 34,
+      "peakWorkingSet": 134270976,
+      "sampledPrivate": 438542336
+    },
+    {
+      "mode": "shared",
+      "samples": 53,
+      "peakWorkingSet": 151883776,
+      "sampledPrivate": 458080256
+    }
+  ]
+}

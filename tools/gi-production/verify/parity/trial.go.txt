@@ -1,0 +1,69 @@
+//go:build surfacegi
+
+package gameplay
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/systems/logging"
+	"kaijuengine.com/rendering"
+)
+
+func startParity(host *engine.Host) {
+	fixedStep = true
+	for block, mode := range []int{0, 1, 2, 0} {
+		var first []byte
+		base := 130 * block
+		host.RunAfterFrames(base+1, func() {
+			host.RunOnRenderThread(func(g *rendering.GPUDevice) { g.ParityMode(mode) })
+		})
+		// Unequal offsets alternate the frame slots. Keep clear of regular checks at 60,90,120.
+		for _, offset := range []int{33, 46, 59, 72, 85, 98, 111, 124} {
+			tick := base + offset
+			host.RunAfterFrames(tick, func() {
+				var pixels []byte
+				var err error
+				var actual, passes, barriers int
+				host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+					actual, passes, barriers = g.ParityCounts()
+					pixels, err = g.ScreenshotRGBA()
+				})
+				view, _ := host.RenderViews.Default()
+				stats := view.SurfaceGIStats()
+				if actual != mode || passes < 1 || err != nil || len(pixels) != 1280*720*4 || stats.Sites != 0 || stats.Faces != 0 || stats.Updates != 0 || stats.Fallback != "" {
+					logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_INVALID parity tick=%d mode=%d passes=%d size=%d err=%v GI=%+v", tick, actual, passes, len(pixels), err, stats))
+					return
+				}
+				for i := range 1280 * 720 {
+					copy(pixels[i*3:i*3+3], pixels[i*4:i*4+3])
+				}
+				pixels = pixels[:1280*720*3]
+				if first == nil {
+					first = pixels
+				}
+				changed, peak, x0, y0, x1, y1 := 0, 0, 1280, 720, -1, -1
+				before, after := "-", "-"
+				for i := 0; i < len(pixels); i += 3 {
+					d := 0
+					for c := range 3 {
+						delta := int(first[i+c]) - int(pixels[i+c])
+						d = max(d, delta, -delta)
+					}
+					if d == 0 {
+						continue
+					}
+					changed++
+					if d > peak {
+						peak = d
+						before = fmt.Sprintf("%x", first[i:i+3])
+						after = fmt.Sprintf("%x", pixels[i:i+3])
+					}
+					x, y := (i/3)%1280, (i/3)/1280
+					x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+				}
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_PARITY %s block=%d mode=%d tick=%d passes=%d barriers=%d rgb=%x changed=%d peak=%d bounds=%d,%d,%d,%d before=%s after=%s", sessionID, block, mode, tick, passes, barriers, sha256.Sum256(pixels), changed, peak, x0, y0, x1, y1, before, after))
+			})
+		}
+	}
+}

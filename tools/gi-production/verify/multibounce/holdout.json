@@ -1,0 +1,6 @@
+[
+ {"name":"Freestanding","object":"Plinth","frame":71,"face":3,"point":[-0.8,0.64,0.1]},
+ {"name":"Limestone","object":"Atrium","frame":62,"face":2,"point":[0.14,0,-1.42]},
+ {"name":"Reveal","object":"EastPier","frame":88,"face":3,"point":[2.93,1.79,-2.325]},
+ {"name":"Beyond","object":"Control","vault":true,"open":true,"frame":44,"face":3,"point":[5.77,0.39,0.1]}
+]

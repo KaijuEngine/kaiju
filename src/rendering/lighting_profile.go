@@ -50,6 +50,12 @@ func (v *RenderView) applyLightingLocked(p lighting.Profile) {
 	if v.options.Lighting == p {
 		return
 	}
+	// Unrelated edits preserve an explicit per-view diagnostic override.
+	// A changed profile must clear the old solver even when disabling.
+	if v.options.Lighting.SurfaceGI != p.SurfaceGI {
+		v.options.surfaceGI = profileSurfaceGI(p.SurfaceGI)
+		v.invalidateSurfaceGIStatsLocked()
+	}
 	v.options.Lighting = p
 	v.options.incrementalShadows = p.Cache
 	v.options.shadowRing = p.Cache
@@ -130,4 +136,20 @@ func receiverNear(s [4]float32, first float32, i int) float32 {
 		start = s[i-2]
 	}
 	return max(first, s[i-1]+min(0, s[3])*(s[i-1]-start))
+}
+
+// Keep experimental solver details private to the versioned profile.
+func profileSurfaceGI(p lighting.SurfaceGI) SurfaceGISettings {
+	if !p.Enabled() {
+		return SurfaceGISettings{}
+	}
+	mode := SurfaceGILive
+	if p.IndirectOnly {
+		mode = SurfaceGIIndirect
+	}
+	return SurfaceGISettings{
+		Mode: mode, Subdivisions: 6, Directions: 168, DonorCell: .35,
+		Adaptive: true, VertexLattice: true, AreaSampling: true, RefinedSampling: true, CompactDonors: true,
+		Orders: p.Orders, GuideOpenings: p.GuideOpenings, TemporalPropagation: p.Temporal,
+	}
 }

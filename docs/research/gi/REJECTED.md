@@ -1,5 +1,13 @@
 # Rejections and conditions for reconsideration
 
+## Production recovery comparisons
+
+- [Periodic rebasing](p1/transport.md) caused recurring spikes. Global energy alone also missed a newly dark room. Reopen only with a proven local error bound and matched moving costs.
+- [One-level sampler changes](p1/stable.md) left unstable pixels. White-only overrides apply only to verified constant assets. Do not generalize the substitution to real texture detail.
+- [Per-object coverage alone](p1/door-verification.md) left two large sealed edge changes. Per-face handling removed them. Reopen if exact coverage survives on mixed meshes.
+- [Synchronous full rebuild](p1/cold.md) is a correctness control for novel opaque edits. Even parallel construction misses real-time timing. Reconsider for gameplay only after bounding the first changed interval.
+- [CPU depth atlas](p1/point.md) is too expensive as a default. The [guided glossy estimator](p1/glossy.md) fails on moving reflector energy. Preserve both controls pending a different design.
+
 ## Production generation
 
 - **A varying enable flag as a cheap disabled path.** The [fused probe](p1/recovery.md) kept the lookup and off timings close but raised the absolute opaque cost compared with the ordinary session. Keep the compiled disabled material separate in any successor. Require a stable off image on Android before claiming coverage parity.

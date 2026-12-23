@@ -1,0 +1,31 @@
+// Diagnostic-only Vulkan module override in the scratch SDK.
+package rendering
+
+import (
+	"crypto/sha256"
+	"encoding/base64"
+	"fmt"
+	"sync/atomic"
+)
+
+const inlineSource = "SOURCE_SHA"
+const inlineProbe = "PROBE_SHA"
+
+var inlineUses atomic.Int32
+
+func parityInlineModule(original []byte) []byte {
+	if fmt.Sprintf("%x", sha256.Sum256(original)) != inlineSource {
+		return original
+	}
+	patched, err := base64.StdEncoding.DecodeString("PROBE_BASE64")
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(patched)) != inlineProbe {
+		panic("invalid diagnostic shader")
+	}
+	inlineUses.Add(1)
+	return patched
+}
+
+func ParityInlineSummary(token string, tick int) string {
+	return fmt.Sprintf("AFTERLIGHT_INLINE %s tick=%d source=%s probe=%s modules=%d",
+		token, tick, inlineSource, inlineProbe, inlineUses.Load())
+}

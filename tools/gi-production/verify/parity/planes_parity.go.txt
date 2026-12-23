@@ -1,0 +1,56 @@
+// Diagnostic scratch SDK only. Called exclusively on the render thread.
+package rendering
+
+import (
+	"bytes"
+	"fmt"
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+)
+
+var parityOpaquePasses int
+
+func parityBefore(_ vk.CommandBuffer, pass string) {
+	if pass == "opaque" {
+		parityOpaquePasses++
+	}
+}
+func parityAfter(_ vk.CommandBuffer) {}
+
+// No new draw can be recorded between these four reads. Read composite again
+// to catch a readback changing the frame it is meant to observe.
+func (g *GPUDevice) ParityCapture() (int, [4][]byte, error) {
+	var data [4][]byte
+	pass := g.LogicalDevice.renderPassCache["opaque"]
+	if pass == nil {
+		return 0, data, fmt.Errorf("no opaque pass")
+	}
+	before := parityOpaquePasses
+	pixels, err := g.ScreenshotRGBA()
+	if err != nil || len(pixels) != 1280*720*4 {
+		return 0, data, fmt.Errorf("invalid screenshot %v", err)
+	}
+	for i, name := range []string{"opaque.color", "opaque.position", "opaque.normal"} {
+		texture, ok := pass.findTextureByName(name)
+		format := gpu_types.FormatR16g16b16a16Sfloat
+		if i == 1 {
+			format = gpu_types.FormatR32g32b32a32Sfloat
+		}
+		if !ok || texture.Width != 1280 || texture.Height != 720 || texture.Format != format {
+			return 0, data, fmt.Errorf("unexpected attachment %s", name)
+		}
+		data[i+1], err = g.TextureRead(texture)
+		if err != nil || len(data[i+1]) != 1280*720*textureReadBytesPerPixel(format) {
+			return 0, data, fmt.Errorf("bad attachment %s %v", name, err)
+		}
+	}
+	repeated, err := g.ScreenshotRGBA()
+	if err != nil || !bytes.Equal(pixels, repeated) || before != parityOpaquePasses {
+		return 0, data, fmt.Errorf("composite changed during readback %v", err)
+	}
+	for i := range 1280 * 720 {
+		copy(pixels[i*3:i*3+3], pixels[i*4:i*4+3])
+	}
+	data[0] = pixels[:1280*720*3]
+	return before, data, nil
+}

@@ -2,13 +2,41 @@ package project
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/rendering/lighting"
 )
+
+func TestEngineCompatibilitySurfaceGIOptIn(t *testing.T) {
+	src := engineFixture(t)
+	profile, err := os.ReadFile("../../rendering/lighting/profile.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := bytes.Replace(profile, []byte(`json:"surfaceGI,omitzero"`), []byte(`json:"-"`), 1)
+	src["rendering/lighting/profile.go"] = &fstest.MapFile{Data: old}
+	p := testEngineProject(t)
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal("disabled surface GI required an upgrade", err)
+	}
+	cfg := lighting.Default()
+	cfg.Default.SurfaceGI = lighting.SurfaceGI{Version: lighting.SurfaceGIVersion, Orders: 1}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = p.fileSystem.WriteFile(lighting.ProjectPath, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), "default.surfaceGI") {
+		t.Fatal("opted-in project should require a compatible runtime", err)
+	}
+}
 
 func TestEngineCompatibilityRequiresExplicitUpgrade(t *testing.T) {
 	src := engineFixture(t)

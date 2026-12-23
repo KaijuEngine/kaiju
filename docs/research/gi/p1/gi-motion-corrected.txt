@@ -1,0 +1,8 @@
+tick 0 error 0 brightness 1
+tick 60 error 0.000783377 brightness 0.999799
+tick 120 error 0.00125102 brightness 0.999089
+tick 180 error 0.00296641 brightness 1.00232
+tick 240 error 0.000783377 brightness 0.999799
+tick 300 error 0.00125101 brightness 0.999089
+tick 360 error 0 brightness 1
+363 ticks sites=6228 donors=10048 worst relative absolute Y=0.00340669 brightness=0.998512..1.00285 peak linear RGB delta=0.0136365

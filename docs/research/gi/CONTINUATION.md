@@ -1,5 +1,7 @@
 # Recovery and handoff
 
+Use the physical Microsoft Surface Duo 2 for mobile development and qualification. Follow the [current acceptance contract](ACCEPTANCE.md) when interpreting historical device references.
+
 Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARCH_PROTOCOL.md) including its six-record reread. Confirm branch and dirty files, approved outcome, artifact revisions, device availability, pending processes, run interruptions and last verified command. Restore missing controls from recorded revisions. Carry forward existing test splits, exploration deadlines and unresolved failures. A stale historical instruction cannot authorize a new milestone or a commit.
 
 When recovering a failed attempt, carry forward the measured gap, rejected assumption, revised budget and next test. If the previous session ended with a failure report, start the [recovery loop](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) immediately. An expired comparison closes that approach only.

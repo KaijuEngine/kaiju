@@ -115,3 +115,27 @@ func TestSurfaceGIReflectance(t *testing.T) {
 		t.Fatal("metal reflected diffuse", got)
 	}
 }
+
+func TestSurfaceGIPaintedDonor(t *testing.T) {
+	s := latticeFixture(3)
+	mesh := s.scene.objects[0].mesh
+	for i := range mesh.corners {
+		mesh.corners[i].color = matrix.Color{0, 0, 0, 1}
+	}
+	faces, black, err := s.scene.triangles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x := black[0].reflectance(.2, .3); x != (matrix.Vec3{}) {
+		t.Fatalf("painted black gave %v", x)
+	}
+	key := surfaceSolution{faces: faces, donors: black}
+	mesh.corners[1].color = matrix.Color{1, 0, 0, 1}
+	_, red, err := s.scene.triangles()
+	if err != nil || key.matches(faces, red) {
+		t.Fatal("paint edit reused lighting", err)
+	}
+	if x := red[0].reflectance(.25, .25); x != (matrix.Vec3{.24, 0, 0}) {
+		t.Fatalf("painted red gave %v", x)
+	}
+}

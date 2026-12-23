@@ -1,0 +1,191 @@
+{
+  "scope": "Ordinary editor Play with AFTERLIGHT_ROUTE=door and surface GI off",
+  "editorSHA256": "89712c9774c5832f6d41f02c4d2f846486b21fe96a4b9a2e470830ef7d8965ee",
+  "stageSHA256": "a72f97e7a1f7727e7cc0301ab040743037530823fccef45f4e06319bcf96ad72",
+  "inspectorSchema": {
+    "id": "gallery-partition",
+    "name": "GalleryPartition",
+    "version": 1,
+    "language": "go",
+    "fields": [
+      {
+        "name": "lift",
+        "type": "float",
+        "default": 10
+      },
+      {
+        "name": "switchEvery",
+        "type": "int",
+        "default": 40
+      }
+    ]
+  },
+  "initial": {
+    "fields": {
+      "lift": 10,
+      "switchEvery": 40
+    },
+    "position": [
+      4.1,
+      2,
+      0
+    ],
+    "validation": {
+      "animations": 0,
+      "components": 5,
+      "editableMaterials": 5,
+      "entities": 25,
+      "issues": [],
+      "materials": 5,
+      "sourceRoundTrips": [
+        "Content/Finishes/Gunmetal.material",
+        "Content/Gallery.stage"
+      ],
+      "stages": 1,
+      "templates": 0,
+      "valid": true
+    }
+  },
+  "sampleUpdates": [
+    10,
+    30,
+    50,
+    90,
+    130
+  ],
+  "edited": {
+    "fields": {
+      "lift": 2.5,
+      "switchEvery": 20
+    },
+    "otherInputs": {
+      "filter": "Nearest",
+      "key": "M",
+      "offset": -1.3,
+      "roughness": 0.38,
+      "stroke": 0.35
+    },
+    "validation": {
+      "animations": 0,
+      "components": 5,
+      "editableMaterials": 5,
+      "entities": 25,
+      "issues": [],
+      "materials": 5,
+      "sourceRoundTrips": [
+        "Content/Finishes/Gunmetal.material",
+        "Content/Gallery.stage"
+      ],
+      "stages": 1,
+      "templates": 0,
+      "valid": true
+    },
+    "wallY": [
+      2,
+      4.5,
+      2,
+      2,
+      2
+    ]
+  },
+  "restored": {
+    "fields": {
+      "lift": 10,
+      "switchEvery": 40
+    },
+    "otherInputs": {
+      "filter": "Inherit",
+      "key": "Space",
+      "offset": -0.95,
+      "roughness": 0.86,
+      "stroke": 1.25
+    },
+    "validation": {
+      "animations": 0,
+      "components": 5,
+      "editableMaterials": 5,
+      "entities": 25,
+      "issues": [],
+      "materials": 5,
+      "sourceRoundTrips": [
+        "Content/Finishes/Gunmetal.material",
+        "Content/Gallery.stage"
+      ],
+      "stages": 1,
+      "templates": 0,
+      "valid": true
+    },
+    "wallY": [
+      2,
+      2,
+      12,
+      2,
+      12
+    ]
+  },
+  "viewport": [
+    {
+      "tick": 50,
+      "width": 1280,
+      "height": 720,
+      "cameraMatched": true,
+      "positions": {
+        "Partition": [
+          4.1,
+          12,
+          0
+        ],
+        "Track lamp": [
+          -3,
+          2.35,
+          2.1
+        ],
+        "Visitor": [
+          5.7,
+          1.55,
+          2.6
+        ]
+      },
+      "changedRGBPixels": 0,
+      "rgb24SHA256": "2098f9b6be13b54e6bd948db58fc74dc1cc17b4190b6c62fd1d4755cb4f7d0f9"
+    },
+    {
+      "tick": 90,
+      "width": 1280,
+      "height": 720,
+      "cameraMatched": true,
+      "positions": {
+        "Partition": [
+          4.1,
+          2,
+          0
+        ],
+        "Track lamp": [
+          -3,
+          2.35,
+          2.1
+        ],
+        "Visitor": [
+          5.7,
+          1.55,
+          2.6
+        ]
+      },
+      "changedRGBPixels": 0,
+      "rgb24SHA256": "0f50261af7f050e6dfc22e2883f628ebd2e9167799780dd5c86fe48c3edec8c0"
+    }
+  ],
+  "liveInspector": {
+    "method": "Temporary editor overlay, isolated copy, restored profile. Component edits used headless Stage automation.",
+    "checks": [
+      "time=2026-12-23T12:36:25.193-06:00 level=INFO msg=\"Inspecting Partition\" components=1",
+      "time=2026-12-23T12:36:25.218-06:00 level=INFO msg=\"Authoring check · 0 issues · 5/5 editable materials · 5 components · 1 stages\""
+    ],
+    "teardownErrors": [
+      "VK_OBJECT_TYPE_BUFFER",
+      "VK_OBJECT_TYPE_BUFFER",
+      "VK_OBJECT_TYPE_DEVICE_MEMORY",
+      "VK_OBJECT_TYPE_DEVICE_MEMORY"
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+AFTERLIGHT_SESSION play:off:idle:published:6:3cc28fa57df93c53
+AFTERLIGHT_DIAGNOSTIC published 3cc28fa57df93c53
+AFTERLIGHT_BUILD session-published-161aaed32e66480e856527666510c298 3cc28fa57df93c53
+AFTERLIGHT_VIEW 720p size=1280x720 raster=1280x720
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=33 passes=32 barriers=0 rgb=3371b76437ed9d0a5a9b41a1ef055f111949bac2dc29125e65ffcf9dbdd507a3 changed=0 peak=0 bounds=1280,720,-1,-1 before=- after=-
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=46 passes=45 barriers=0 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=80 peak=19 bounds=1096,432,1103,441 before=93928e after=808383
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=59 passes=58 barriers=0 rgb=e489950a45f76d8d1cfc1b8911d740a42fd3b08fdcff2da3791ddb73c9258bac changed=110 peak=130 bounds=304,432,855,455 before=dfe0df after=5d6569
+AFTERLIGHT_PIXELS 3cc28fa57df93c53 tick=60 rgb=a061aa202a1ad21dc0be09601b6f6aa994ceb8b9682098261881afb62ae95ace mode=off GI={Faces:0 Sites:0 Lights:0 CPUBytes:0 GPUBytes:0 UploadedBytes:0 Skipped:0 Updates:0 Fallback: Donors:0 RelativeError:0}
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=72 passes=71 barriers=0 rgb=c6032de55818483414e52184db11993a31d6c189f0983b994394dc03a7aa70ca changed=305 peak=125 bounds=769,432,1135,455 before=7f8281 after=040505
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=85 passes=84 barriers=0 rgb=7edac741120072e329bfb5066a220a5433573608a378801a9d2bb094f5315440 changed=242 peak=88 bounds=740,404,1103,455 before=949694 after=ececec
+AFTERLIGHT_DELTA 3cc28fa57df93c53 tick=90 changed=220 peak=90 bounds=320,432,1103,455
+AFTERLIGHT_PIXELS 3cc28fa57df93c53 tick=90 rgb=4c07748a9c28c63a3cc3b49762cab1e1c7a390deca8d2ce6c25c6a35fbf15978 mode=off GI={Faces:0 Sites:0 Lights:0 CPUBytes:0 GPUBytes:0 UploadedBytes:0 Skipped:0 Updates:0 Fallback: Donors:0 RelativeError:0}
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=98 passes=97 barriers=0 rgb=9417f861e8e75fe0e11437ce3f28373fb106c81b84c163d708302dc218ca8cbf changed=258 peak=125 bounds=747,403,1135,455 before=7f8281 after=040505
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=111 passes=110 barriers=0 rgb=2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4 changed=136 peak=90 bounds=848,432,1103,455 before=ececec after=929493
+AFTERLIGHT_DELTA 3cc28fa57df93c53 tick=120 changed=206 peak=90 bounds=320,432,855,455
+AFTERLIGHT_PIXELS 3cc28fa57df93c53 tick=120 rgb=c88468520eb100ab1c1e1ebc730f21bef53cf9c9b3459ee8d22b005df7c5ccb9 mode=off GI={Faces:0 Sites:0 Lights:0 CPUBytes:0 GPUBytes:0 UploadedBytes:0 Skipped:0 Updates:0 Fallback: Donors:0 RelativeError:0}
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=0 mode=0 tick=124 passes=123 barriers=0 rgb=94a0fd282153dbb7efa780274442c123924c48ac4d3760db0364b2dca184ad7c changed=136 peak=230 bounds=848,432,1103,455 before=ececec after=060607
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=163 passes=32 barriers=32 rgb=03835e8966f898ad8c15a243fba6496ed1a605562df2fa21ba5a81b86977073f changed=0 peak=0 bounds=1280,720,-1,-1 before=- after=-
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=176 passes=45 barriers=45 rgb=4c07748a9c28c63a3cc3b49762cab1e1c7a390deca8d2ce6c25c6a35fbf15978 changed=147 peak=87 bounds=740,404,1103,441 before=525c61 after=a9aaa7
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=189 passes=58 barriers=58 rgb=f2e822cc550eecd787ac86abfe9d1e063aa2eef2d172b768e57cb02f0a9e74b7 changed=141 peak=125 bounds=740,404,1135,441 before=7f8281 after=040505
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=202 passes=71 barriers=71 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=123 peak=90 bounds=740,404,855,455 before=929493 after=ececec
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=215 passes=84 barriers=84 rgb=4eaf08ec0f07736beb91f33b45c90a840b7f47a6ef4fbfa72a1a111a0d50a793 changed=130 peak=90 bounds=740,404,855,455 before=929493 after=ececec
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=228 passes=97 barriers=97 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=123 peak=90 bounds=740,404,855,455 before=929493 after=ececec
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=241 passes=110 barriers=110 rgb=2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4 changed=67 peak=87 bounds=740,404,749,415 before=525c61 after=a9aaa7
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=1 mode=1 tick=254 passes=123 barriers=123 rgb=df942c35239b3a0c24f502937469f93dafad8d741c7d1283e11ada7c9ee1a256 changed=162 peak=90 bounds=740,391,855,455 before=929493 after=ececec
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=293 passes=32 barriers=128 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=0 peak=0 bounds=1280,720,-1,-1 before=- after=-
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=306 passes=45 barriers=180 rgb=a7bba3b329aefd5bc9f17ac2b2666d59d27091f26b3dc5bc98699c1761f8523a changed=201 peak=90 bounds=288,432,855,455 before=ececec after=929493
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=319 passes=58 barriers=232 rgb=94a0fd282153dbb7efa780274442c123924c48ac4d3760db0364b2dca184ad7c changed=56 peak=230 bounds=848,449,855,455 before=ececec after=060607
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=332 passes=71 barriers=284 rgb=8c8cc16722552ff3300690fe3ba6ca06c3dc8d5617ef363f7b6fda46116dea94 changed=24 peak=69 bounds=320,432,327,434 before=b2b2af after=6d6f6d
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=345 passes=84 barriers=336 rgb=c9e27136808277614db0f8acff2f040891c3205abc6cd97a786779cbff5aaf3c changed=273 peak=19 bounds=560,432,1135,447 before=7f8281 after=92918d
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=358 passes=97 barriers=388 rgb=e3c7b5767f1f3396d8df2ee573c46f119cf01b1687063ef15d091f2e223f9b96 changed=154 peak=125 bounds=1096,432,1135,441 before=7f8281 after=040505
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=371 passes=110 barriers=440 rgb=836a853e0168ad474a2b7a2e7cf7d1cf3ef618829f65791cb1240271dd0f7822 changed=157 peak=90 bounds=747,403,855,455 before=ececec after=929493
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=2 mode=2 tick=384 passes=123 barriers=492 rgb=62472ad89f58679fcd0030704d53907cbbff1510da08e0b47e6e4159ebbf2fef changed=61 peak=130 bounds=766,433,855,455 before=dfe0df after=5d6569
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=423 passes=32 barriers=0 rgb=f2e822cc550eecd787ac86abfe9d1e063aa2eef2d172b768e57cb02f0a9e74b7 changed=0 peak=0 bounds=1280,720,-1,-1 before=- after=-
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=436 passes=45 barriers=0 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=130 peak=125 bounds=848,432,1135,455 before=040505 after=7f8281
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=449 passes=58 barriers=0 rgb=73cd616ac20e50af1a3e84e26e9a76b8e78af507ca4fce42a15e0b2515dad5f8 changed=152 peak=90 bounds=288,432,855,455 before=929493 after=ececec
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=462 passes=71 barriers=0 rgb=1afc98dc93b36dd8bec4ae2b9ca8ee152f383b868db8fab3bf04743f5accbb50 changed=207 peak=125 bounds=776,432,1135,455 before=040505 after=7f8281
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=475 passes=84 barriers=0 rgb=2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4 changed=74 peak=125 bounds=1128,432,1135,441 before=040505 after=7f8281
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=488 passes=97 barriers=0 rgb=2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4 changed=74 peak=125 bounds=1128,432,1135,441 before=040505 after=7f8281
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=501 passes=110 barriers=0 rgb=fbc36d4cb9aa0a5060776845445565e11b9ed374ab345bf02200cd918e65764a changed=188 peak=125 bounds=304,405,1135,455 before=040505 after=7f8281
+AFTERLIGHT_PARITY 3cc28fa57df93c53 block=3 mode=0 tick=514 passes=123 barriers=0 rgb=3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8 changed=130 peak=125 bounds=848,432,1135,455 before=040505 after=7f8281

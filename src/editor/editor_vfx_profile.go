@@ -132,6 +132,17 @@ func (l *liveAdapter) profileGPU(ctx context.Context, a session.Args, vfx bool) 
 		}
 		result["capabilities"] = gpu.RayTracingCapabilities()
 		result["rayTracing"] = automation.RayTracingReport(gpu)
+		surface, err := l.main(ctx, func() (any, error) {
+			kind, ok := l.ed.stageView.ActiveViewportKind()
+			if !ok {
+				return automation.SurfaceGIReport(nil), nil
+			}
+			return automation.SurfaceGIReport(l.ed.stageView.ViewportRenderView(kind)), nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		result["surfaceGI"] = surface
 		result["measurement"] = "Completed GPU timestamps across editor views. Shadow counters are totals for sampled frames."
 		result["skyUpdated"], result["skyUploadBytes"], result["skyBufferBytes"] = probes, upload, skyBytes
 		result["pages"], result["fullCascades"], result["cachedCascades"], result["deferredCascades"] = pages, full, cached, deferred

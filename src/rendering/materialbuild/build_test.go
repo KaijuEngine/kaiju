@@ -132,6 +132,47 @@ func TestCookedMotion(t *testing.T) {
 	}
 }
 
+func TestSurfaceGICookedGraph(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	opt := Options{ID: "stone", IncludeDir: renderer + "/src", PBR: true,
+		Textures: map[string]string{"baseMap": "stone.png"}}
+	cook := func(doc materials.Document, want bool) string {
+		t.Helper()
+		data, err := Build(t.Context(), doc, opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !data.IsLit || !data.ReceivesShadows {
+			t.Fatal("lost ordinary PBR lighting")
+		}
+		verifyModule(t, data.Program.Surface, data.RenderPass, data.ShaderPipeline)
+		s := data.Program.Surface.Shader
+		for _, group := range s.LayoutGroups {
+			found := false
+			for _, slot := range group.Layouts {
+				if slot.Set == 0 && slot.Binding == 12 && slot.Source == "buffer" {
+					found = true
+				}
+			}
+			if found != want {
+				t.Fatalf("%s %s GI binding=%v, want %v", s.Name, group.Type, found, want)
+			}
+		}
+		return s.Name
+	}
+	d := materials.StockPBR()
+	stock := cook(d, true)
+	d.Nodes = append(d.Nodes, materials.Apply("boost", "mul", "radiance", "roughness"))
+	d.Outputs["emission"] = "boost"
+	if cook(d, false) == stock {
+		t.Fatal("stock and custom graphs reused the same live material")
+	}
+	opt.Filters = map[string]string{"linear": "Nearest"}
+	cook(materials.StockPBR(), false)
+}
+
 func TestCookedMeshVariants(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")

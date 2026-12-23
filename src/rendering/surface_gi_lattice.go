@@ -28,9 +28,15 @@ func (m *skySurface) captureCorners(v []Vertex) {
 	}
 }
 
+type surfaceSpan struct{ first, count uint32 }
+
 type surfaceLatticeDraw struct {
+	spans        []surfaceSpan
+	face         int
 	block        *geometryBlock
 	first, count uint32
+	begin, end   int
+	black        bool
 }
 
 type surfaceLattice struct {
@@ -64,7 +70,7 @@ func (s *surfaceGPU) latticeAtlas() (surfaceAtlas, error) {
 	// Indices follow the vertex array and address sites globally. This keeps
 	// gl_VertexIndex identical to the field's tap index across every draw.
 	first := sites * geometryStride / 4
-	face := 0
+	face, site := 0, 0
 	for _, o := range s.scene.objects {
 		m := o.mesh
 		if len(m.corners) != len(m.points) {
@@ -80,13 +86,14 @@ func (s *surfaceGPU) latticeAtlas() (surfaceAtlas, error) {
 				return surfaceAtlas{}, errors.New("surface GI lattice requires flat face normals")
 			}
 		}
-		count := 0
+		count, begin, start := 0, site, face
 		for range len(m.indices) / 3 {
 			n := s.subdivisions(face)
 			count += 3 * n * n
+			site += gi.Stride(n)
 			face++
 		}
-		s.lattice.draws[m] = &surfaceLatticeDraw{first: uint32(first), count: uint32(count)}
+		s.lattice.draws[m] = &surfaceLatticeDraw{first: uint32(first), count: uint32(count), begin: begin, end: site, face: start}
 		first += count
 		s.stats.CPUBytes += int(unsafe.Sizeof(surfaceLatticeDraw{}) + 2*unsafe.Sizeof(m))
 	}
@@ -101,6 +108,13 @@ func (s *surfaceGPU) latticeAtlas() (surfaceAtlas, error) {
 
 func (s *surfaceGPU) uploadLattice(g *GPUDevice, allocate surfaceBlockAllocator) error {
 	size := s.stats.Sites*geometryStride + s.lattice.indices*4
+	if s.settings.Orders != 0 {
+		size += s.stats.Faces * 3 * 4
+		for mesh, draw := range s.lattice.draws {
+			draw.spans = make([]surfaceSpan, 0, len(mesh.indices)/3)
+			s.stats.CPUBytes += cap(draw.spans) * int(unsafe.Sizeof(surfaceSpan{}))
+		}
+	}
 	b := allocate(g, size, gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndexBufferBit)
 	if b == nil {
 		return errors.New("surface GI lattice buffer allocation failed")
@@ -122,6 +136,14 @@ func (s *surfaceGPU) writeLattice(b *geometryBlock) {
 		out := indices[draw.first : draw.first+draw.count]
 		for k := 0; k < len(m.indices); k += 3 {
 			n := s.subdivisions(face)
+			if draw.spans != nil {
+				// The three original corners still address valid sites. Append
+				// one immutable alternative triangle per face to this block.
+				at := s.originalTriangle(face)
+				indices[at] = uint32(base)
+				indices[at+1] = uint32(base + gi.Index(n, n, 0))
+				indices[at+2] = uint32(base + gi.Index(n, 0, n))
+			}
 			face++
 			ids := m.indices[k : k+3]
 			for i := 0; i <= n; i++ {
@@ -156,4 +178,51 @@ func (s *surfaceGPU) writeLattice(b *geometryBlock) {
 			base += gi.Stride(n)
 		}
 	}
+}
+
+// A black field is the identity operation for combined shading. Keep the
+// original vertices and short descriptor in that case. Splitting even one
+// triangle can otherwise change fixed-point coverage along its boundaries.
+// Indirect-only inspection must still draw black, including unlit objects.
+func (s *surfaceGPU) updateLatticeCoverage(values []matrix.Vec3) {
+	for mesh, d := range s.lattice.draws {
+		d.black = s.settings.Mode != SurfaceGIIndirect && blackSites(values[d.begin:d.end])
+		if d.spans == nil {
+			continue
+		}
+		d.spans = d.spans[:0]
+		if d.black || s.settings.Mode == SurfaceGIIndirect {
+			continue
+		}
+		site, first := d.begin, d.first
+		for i := range len(mesh.indices) / 3 {
+			face := d.face + i
+			n := s.subdivisions(face)
+			end := site + gi.Stride(n)
+			part := surfaceSpan{first, uint32(3 * n * n)}
+			first += part.count
+			if blackSites(values[site:end]) {
+				part = surfaceSpan{uint32(s.originalTriangle(face)), 3}
+			}
+			site = end
+			if j := len(d.spans) - 1; j >= 0 && d.spans[j].first+d.spans[j].count == part.first {
+				d.spans[j].count += part.count
+			} else {
+				d.spans = append(d.spans, part)
+			}
+		}
+	}
+}
+
+func blackSites(values []matrix.Vec3) bool {
+	for _, v := range values {
+		if v != (matrix.Vec3{}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *surfaceGPU) originalTriangle(face int) int {
+	return s.stats.Sites*geometryStride/4 + s.lattice.indices + 3*face
 }

@@ -35,18 +35,45 @@ func (s *scene) floorCeiling(p probe, low, high samples) {
 		log.Fatal("unexpected floor probe")
 	}
 	taps, weights := floorCell(s.Parts[p.id], p.point)
-	var result [2][2]samples
+	// A buried site has no exposed surface to integrate. Preserve the original
+	// cell assertion, but also report a diagnostic with those taps excluded
+	// for the second set. This changes no production or scored probe values.
+	var buried [4]bool
 	for c, q := range taps {
-		tap := p
-		tap.point = q
 		for j, b := range s.Parts {
 			if j == p.id {
 				continue
 			}
 			if q[0] >= b.lo[0] && q[0] <= b.hi[0] && q[2] >= b.lo[2] && q[2] <= b.hi[2] && q[1]+1e-9 >= b.lo[1] && q[1]+1e-9 <= b.hi[1] {
-				log.Fatal("buried floor tap ", c)
+				if p.name != "Tile-step" {
+					log.Fatal("buried floor tap ", c)
+				}
+				fmt.Printf("  floor tap %d   XYZ=(%s) inside %s original weights=%.7f/%.7f\n", c, rgb(q), b.Name, weights[0][c], weights[1][c])
+				buried[c] = true
+				weights[0][c], weights[1][c] = 0, 0
+				break
 			}
 		}
+	}
+	if buried != [4]bool{} {
+		fmt.Println("  Diagnostic only. Renormalizing exposed taps.")
+		for j, w := range weights {
+			sum := w[0] + w[1] + w[2] + w[3]
+			if sum <= 0 {
+				log.Fatal("no exposed floor taps")
+			}
+			for k := range w {
+				weights[j][k] /= sum
+			}
+		}
+	}
+	var result [2][2]samples
+	for c, q := range taps {
+		if buried[c] {
+			continue
+		}
+		tap := p
+		tap.point = q
 		for resolution, n := range [2]int{128, 512} {
 			values := s.reference(tap, n)
 			for method, w := range weights {

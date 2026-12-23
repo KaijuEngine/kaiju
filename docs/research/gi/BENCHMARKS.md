@@ -1,5 +1,7 @@
 # Production benchmark playbook
 
+Use the physical Microsoft Surface Duo 2 for mobile development and qualification. Follow the [current acceptance contract](ACCEPTANCE.md) when interpreting historical device references.
+
 The historical recipes below reproduce controls. Use this section for production decisions. Follow [acceptance](ACCEPTANCE.md) and record an immutable manifest with each milestone.
 
 ## Matched workload

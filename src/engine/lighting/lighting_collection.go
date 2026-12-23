@@ -122,3 +122,10 @@ func (c *LightCollection) findLocalLights(point matrix.Vec3, writeTo []rendering
 		writeTo[i] = c.itrDists[i].Light
 	}
 }
+
+// CaptureSurfaceSources reads the whole pool on the simulation thread.
+// Reset the frame slot before reuse, including a formerly overflowing slot.
+func (c *LightCollection) CaptureSurfaceSources(dst *rendering.SurfaceSources) {
+	*dst = rendering.SurfaceSources{}
+	c.pools.Each(func(e *LightEntry) { dst.Add(&e.Light) })
+}

@@ -40,10 +40,11 @@ type renderWindowSnapshot struct {
 // A single owner holds the CPU snapshot through command recording. GPU data
 // lives separately in the renderer's per-swapchain-frame buffers.
 type renderFrameStorage struct {
-	frame       RenderFrame
-	window      renderWindowSnapshot
-	primary, ui cameras.SnapshotCamera
-	viewCameras []cameras.SnapshotCamera
+	surfaceSources *rendering.SurfaceSources
+	frame          RenderFrame
+	window         renderWindowSnapshot
+	primary, ui    cameras.SnapshotCamera
+	viewCameras    []cameras.SnapshotCamera
 }
 
 func (w renderWindowSnapshot) GetDrawableSize() (int32, int32) { return w.width, w.height }
@@ -82,6 +83,17 @@ func (host *Host) captureRenderFrame(slot *renderFrameStorage) {
 	host.lighting.Update(slot.primary.Position())
 	lights := host.captureRenderLights(slot.frame.Lights.Lights)
 	views := host.captureRenderViews(slot)
+	var world *rendering.SurfaceSources
+	for i := range views {
+		if views[i].SetSurfaceSources(world) && world == nil {
+			if slot.surfaceSources == nil {
+				slot.surfaceSources = new(rendering.SurfaceSources)
+			}
+			world = slot.surfaceSources
+			host.lighting.Lights.CaptureSurfaceSources(world)
+			views[i].SetSurfaceSources(world)
+		}
+	}
 	slot.frame = RenderFrame{
 		ID:            host.Frame(),
 		Window:        &slot.window,

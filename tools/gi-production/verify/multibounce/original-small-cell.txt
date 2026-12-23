@@ -1,0 +1,56 @@
+Gallery b102e785ec07d6d320ac1f0894770b53125a97a63b0927c1bf3491890e35dac3
+probes a5338d955b09046ec0b16f3a9625b7955c763aae07dc722e474e6078745f932f
+incident 7540fa5b49a3af1e6b5d9a8f7aedfe5ee8bad965bdbcde3ec6eee924b2f74e6f
+compiled controls 9218f358bfb8ddb2f466956a6f0defe1543d0189dec962f72e57857abc3e590e
+  runtime material hash matched f50872303bc87bc9aede75943ca10fc70c8c8b0e70ab959a79dde4216e16070a
+  runtime geometry hash matched 8deea71e805c62924cd12b5bd03f31ad0a02061ba672c64bcd850441439bbd4f
+Linear incident irradiance/pi. 8 batches. 2048 paths at depth 32 and 8192 independent paths at depth 64.
+Uniform 80% cavity, source removal, black wall, hidden lamp, aperture Y=0.00543845867 vs area integral 0.00543752596 passed
+
+Aperture-sealed frame=0 face=-1 XYZ=(2.0000000 0.0000000 0.0000000) lamp=(-1.0000000 0.7000000 0.0000000)
+  d=01 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=02 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=04 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=08 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=16 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=32 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  d=64 RGB=(0.0000000 0.0000000 0.0000000) Y=0 SE=0 coarseY=0 coarseSE=0 resolved
+  laterY=0 panelRGB=(0.0000000 0.0000000 0.0000000)
+  production d=01 RGB=(0.0000000 0.0000000 0.0000000) Y=0 triY=0 laterY=0 donors=5365 bytes=938336
+  production d=02 RGB=(0.0000000 0.0000000 0.0000000) Y=0 triY=0 laterY=0 donors=5365 bytes=1063764
+  production d=04 RGB=(0.0000000 0.0000000 0.0000000) Y=0 triY=0 laterY=0 donors=5365 bytes=1063764
+  production d=08 RGB=(0.0000000 0.0000000 0.0000000) Y=0 triY=0 laterY=0 donors=5365 bytes=1063764
+  production d=16 RGB=(0.0000000 0.0000000 0.0000000) Y=0 triY=0 laterY=0 donors=5365 bytes=1063764
+  cell=0.01 cold/idle/removal/return passed
+
+Aperture-open frame=0 face=-1 XYZ=(2.0000000 0.0000000 0.0000000) lamp=(-1.0000000 0.7000000 0.0000000)
+  d=01 RGB=(0.0054463 0.0054463 0.0054463) Y=0.00544634531 SE=6.57e-06 coarseY=0.00542796382 coarseSE=1.94e-05 resolved
+  d=02 RGB=(0.0054463 0.0054463 0.0054463) Y=0.00544634531 SE=6.57e-06 coarseY=0.00542796382 coarseSE=1.94e-05 resolved
+  d=04 RGB=(0.0054464 0.0054464 0.0054464) Y=0.0054463909 SE=6.57e-06 coarseY=0.00542800905 coarseSE=1.94e-05 resolved
+  d=08 RGB=(0.0054464 0.0054464 0.0054464) Y=0.0054463909 SE=6.57e-06 coarseY=0.00542800905 coarseSE=1.94e-05 resolved
+  d=16 RGB=(0.0054464 0.0054464 0.0054464) Y=0.0054463909 SE=6.57e-06 coarseY=0.00542800905 coarseSE=1.94e-05 resolved
+  d=32 RGB=(0.0054464 0.0054464 0.0054464) Y=0.0054463909 SE=6.57e-06 coarseY=0.00542800905 coarseSE=1.94e-05 resolved
+  d=64 RGB=(0.0054464 0.0054464 0.0054464) Y=0.0054463909 SE=6.57e-06 coarseY=0.00542800905 coarseSE=1.94e-05 resolved
+  laterY=4.55881082e-08 panelRGB=(0.0000000 0.0000000 0.0000000)
+  production d=01 RGB=(0.0063562 0.0063562 0.0063562) Y=0.00635620952 triY=0.00635620952 laterY=0 donors=5922 bytes=907932 depthBias=+16.71% longBias=+16.70% MISS
+  production d=02 RGB=(0.0063562 0.0063562 0.0063562) Y=0.00635620952 triY=0.00635620952 laterY=0 donors=5922 bytes=1042772 depthBias=+16.71% longBias=+16.70% MISS
+  production d=04 RGB=(0.0063563 0.0063563 0.0063563) Y=0.00635625608 triY=0.00635625608 laterY=4.65661287e-08 donors=5922 bytes=1042772 depthBias=+16.71% longBias=+16.71% MISS
+  production d=08 RGB=(0.0063563 0.0063563 0.0063563) Y=0.00635625608 triY=0.00635625608 laterY=4.65661287e-08 donors=5922 bytes=1042772 depthBias=+16.71% longBias=+16.71% MISS
+  production d=16 RGB=(0.0063563 0.0063563 0.0063563) Y=0.00635625608 triY=0.00635625608 laterY=4.65661287e-08 donors=5922 bytes=1042772 depthBias=+16.71% longBias=+16.71% MISS
+  cell=0.01 cold/idle/removal/return passed
+
+Cavity frame=0 face=-1 XYZ=(1.0000000 0.0000000 0.0000000) lamp=(0.0000000 0.0000000 0.0000000)
+  d=01 RGB=(1.4783716 1.4783716 1.4783716) Y=1.47837164 SE=0.000802 coarseY=1.47746839 coarseSE=0.00345 resolved
+  d=02 RGB=(2.5950749 2.5950749 2.5950749) Y=2.59507492 SE=0.00208 coarseY=2.60857192 coarseSE=0.00603 resolved
+  d=04 RGB=(4.1754494 4.1754494 4.1754494) Y=4.17544935 SE=0.00467 coarseY=4.19885543 coarseSE=0.00841 resolved
+  d=08 RGB=(5.8342672 5.8342672 5.8342672) Y=5.83426723 SE=0.00612 coarseY=5.85993571 coarseSE=0.0104 resolved
+  d=16 RGB=(6.7890834 6.7890834 6.7890834) Y=6.78908343 SE=0.00644 coarseY=6.81758748 coarseSE=0.0104 resolved
+  d=32 RGB=(6.9764179 6.9764179 6.9764179) Y=6.9764179 SE=0.00646 coarseY=7.0055259 coarseSE=0.0102 resolved
+  d=64 RGB=(6.9818451 6.9818451 6.9818451) Y=6.98184511 SE=0.00646 coarseY=7.0055259 coarseSE=0.0102 resolved
+  laterY=5.50347347 panelRGB=(0.0000000 0.0000000 0.0000000)
+  production d=01 RGB=(1.4852450 1.4852450 1.4852450) Y=1.48524499 triY=1.48524499 laterY=0 donors=29285 bytes=2271456 depthBias=+0.46% longBias=-78.73%
+  production d=02 RGB=(2.6013064 2.6013064 2.6013064) Y=2.60130644 triY=2.60130644 laterY=1.11606145 donors=29285 bytes=2880276 depthBias=+0.24% longBias=-62.74%
+  production d=04 RGB=(4.1650324 4.1650324 4.1650324) Y=4.16503239 triY=4.16503239 laterY=2.6797874 donors=29285 bytes=2880276 depthBias=-0.25% longBias=-40.34%
+  production d=08 RGB=(5.7888856 5.7888856 5.7888856) Y=5.78888559 triY=5.78888559 laterY=4.3036406 donors=29285 bytes=2880276 depthBias=-0.78% longBias=-17.09%
+  production d=16 RGB=(6.7284050 6.7284050 6.7284050) Y=6.728405 triY=6.728405 laterY=5.24316001 donors=29285 bytes=2880276 depthBias=-0.89% longBias=-3.63%
+  cell=0.01 cold/idle/removal/return passed

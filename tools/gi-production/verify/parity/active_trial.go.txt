@@ -1,0 +1,121 @@
+//go:build surfacegi
+
+package gameplay
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/systems/logging"
+	"kaijuengine.com/rendering"
+	"math"
+)
+
+func startParity(host *engine.Host) {
+	fixedStep = true
+	var first [4][]byte
+	var firstAtlas []byte
+	for tick := 41; tick <= 228; tick += 17 {
+		host.RunAfterFrames(tick, func() {
+			var current [4][]byte
+			var passes int
+			var err error
+			var info string
+			var atlas []byte
+			host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+				passes, current, err = g.ParityCapture()
+				if err == nil {
+					info, atlas, err = g.ParityInputs()
+				}
+			})
+			view, _ := host.RenderViews.Default()
+			stats := view.SurfaceGIStats()
+			if err != nil || stats.Sites != 6228 || stats.Faces != 276 || stats.Updates != 1 || stats.Fallback != "" || stats.Skipped != 0 || stats.Lights != 1 || stats.Donors <= 0 {
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_INVALID active tick=%d err=%v GI=%+v", tick, err, stats))
+				return
+			}
+			if first[0] == nil {
+				first = current
+				firstAtlas = atlas
+			}
+			line := fmt.Sprintf("AFTERLIGHT_ACTIVE %s tick=%d passes=%d mode=%s %s", sessionID, tick, passes, Mode, info)
+			logging.ExtPlatformLogInfo(line + " " + activeChanges(first, current, firstAtlas, atlas))
+		})
+	}
+}
+
+// Read four resident RGBA8 texels around the exact atlas coordinate. Replay
+// them independently on the host to compare the fetch to bilinear filtering.
+func atlasQuad(uv, atlas []byte) []byte {
+	x := int(math.Floor(float64(math.Float32frombits(binary.LittleEndian.Uint32(uv)))*256 - .5))
+	y := int(math.Floor(float64(math.Float32frombits(binary.LittleEndian.Uint32(uv[4:])))*256 - .5))
+	var result []byte
+	for j := range 2 {
+		for i := range 2 {
+			p := 4 * (max(0, min(255, y+j))*256 + max(0, min(255, x+i)))
+			result = append(result, atlas[p:p+4]...)
+		}
+	}
+	return result
+}
+
+func activeChanges(first, current [4][]byte, firstAtlas, atlas []byte) string {
+	var counts [3]int
+	var histogram [8]int
+	changed, peak, index, score := 0, 0, 0, -1
+	x0, y0, x1, y1 := 1280, 720, -1, -1
+	for i := range 1280 * 720 {
+		a, b := 16*i, 8*i
+		mask := 0
+		if !bytes.Equal(first[2][a:a+8], current[2][a:a+8]) {
+			mask |= 1
+			counts[0]++
+		}
+		if !bytes.Equal(first[2][a+8:a+16], current[2][a+8:a+16]) || !bytes.Equal(first[3][b+6:b+8], current[3][b+6:b+8]) {
+			mask |= 2
+			counts[1]++
+		}
+		if !bytes.Equal(first[3][b:b+6], current[3][b:b+6]) {
+			mask |= 4
+			counts[2]++
+		}
+		hdr := !bytes.Equal(first[1][b:b+6], current[1][b:b+6])
+		if hdr {
+			histogram[mask]++
+		}
+		delta := 0
+		for ch := range 3 {
+			d := int(first[0][3*i+ch]) - int(current[0][3*i+ch])
+			delta = max(delta, d, -d)
+		}
+		if delta > 0 {
+			changed++
+			peak = max(peak, delta)
+			x, y := i%1280, i/1280
+			x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
+		}
+		priority := delta
+		if mask != 0 {
+			priority += 256
+		}
+		if hdr {
+			priority += 512
+		}
+		if priority > score {
+			score = priority
+			index = i
+		}
+	}
+	line := fmt.Sprintf("changed=%d peak=%d bounds=%d,%d,%d,%d at=%d,%d uv=%d base=%d fetch=%d hdr_masks=%d,%d,%d,%d,%d,%d,%d,%d",
+		changed, peak, x0, y0, x1, y1, index%1280, index/1280, counts[0], counts[1], counts[2],
+		histogram[0], histogram[1], histogram[2], histogram[3], histogram[4], histogram[5], histogram[6], histogram[7])
+	for k, name := range []string{"rgb", "color", "position", "normal"} {
+		size := []int{3, 8, 16, 8}[k]
+		start, end := index*size, (index+1)*size
+		line += fmt.Sprintf(" %s=%x %s_pair=%x,%x", name, sha256.Sum256(current[k]), name, first[k][start:end], current[k][start:end])
+	}
+	p := 16 * index
+	return line + fmt.Sprintf(" quads=%x,%x", atlasQuad(first[2][p:], firstAtlas), atlasQuad(current[2][p:], atlas))
+}

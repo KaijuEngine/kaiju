@@ -2,7 +2,46 @@
 
 package materials
 
-import "kaijuengine.com/matrix"
+import (
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+
+	"kaijuengine.com/matrix"
+)
+
+var compiledStockPBR = sync.OnceValues(func() (Program, error) {
+	return Compile(StockPBR())
+})
+
+// MatchesStockPBR checks the executable graph assumed by surface GI. Slot
+// names alone cannot distinguish a rotated UV, a different ORM channel or
+// a custom emission expression. Ignore source locations, instance defaults
+// and texture identities. The CPU donor sampler requires linear filtering.
+func (p Program) MatchesStockPBR() bool {
+	stock, err := compiledStockPBR()
+	if err != nil || p.Domain != stock.Domain || len(p.Modules) != len(stock.Modules) ||
+		len(p.Reflection.Varyings) != 0 {
+		return false
+	}
+	for _, r := range p.Reflection.Resources {
+		if r.Type == Sampler && r.Asset != "" && !strings.EqualFold(r.Asset, "linear") {
+			return false
+		}
+	}
+	for i, m := range p.Modules {
+		ref := stock.Modules[i]
+		if m.Stage != ref.Stage || !maps.Equal(m.Outputs, ref.Outputs) ||
+			!slices.EqualFunc(m.Instructions, ref.Instructions, func(a, b Instruction) bool {
+				return a.Op == b.Op && a.Type == b.Type && a.Name == b.Name &&
+					slices.Equal(a.Args, b.Args) && slices.Equal(a.Value, b.Value)
+			}) {
+			return false
+		}
+	}
+	return true
+}
 
 // StockUnlit returns a fresh editable mesh material with the engine's white
 // texture, vertex colors, tint and opacity. All mesh and blend permutations

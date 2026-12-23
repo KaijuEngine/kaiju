@@ -1,0 +1,51 @@
+{
+  "apk": "261ce533031aedba8725492753759b4c942e9e80525a276c4dad7352899b0683",
+  "spec": "play:off:idle:published:6:44192c8ad2d18de1",
+  "version": "session-published-171ccdab1bc444dfa895ef1ad5bec949",
+  "archive": "4e4bd345f4ef025bc5cb471751d82423bc6a8998311b6977746f41e9553a35aa",
+  "regular": {
+    "60": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+    "90": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+    "120": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4"
+  },
+  "unique": {
+    "rgb": 1,
+    "color": 1,
+    "position": 1,
+    "normal": 1
+  },
+  "total_changed": 0,
+  "total_by_channel_and_intersection": {
+    "hdr": [
+      0,
+      0
+    ],
+    "alpha": [
+      0,
+      0
+    ],
+    "xyz": [
+      0,
+      0
+    ],
+    "flags": [
+      0,
+      0
+    ],
+    "normal_xyz": [
+      0,
+      0
+    ],
+    "response": [
+      0,
+      0
+    ]
+  },
+  "changes": [],
+  "inline": {
+    "source": "a6fc2dfc2bb50224afeb025d57b69a207891c3232bfef0e9feef5850e626b1ee",
+    "probe": "2d9a29e61cbc4a88825186064b03bfda0c61d14056d39e811af6eec63677e896",
+    "modules": 4,
+    "stable": true
+  }
+}

@@ -50,4 +50,4 @@ The Windows test executable SHA-256 is `4aeac1d3e603013d7eae44f11e9c735d8a10a3d5
 
 The later checkout adds a regression test for failure of geometry and per-frame allocation, recovery, unchanged updates, blackout and reinsertion with separate frame slots, UI isolation, disable and deferred retirement. It uses injected mapped blocks. It does not inject a live Vulkan out-of-memory fault. Switching to UI isolation now releases stale GI state. The current opt-in driver tests, renderer, incident, material, shader, editor preview and selected F64 checks passed.
 
-These are development measurements on the Duo 2. They establish neither sustained mobile performance nor qualification on a physical 2020 midrange phone. Scanout latency, peak memory, moving occluders, later bounces and competitive comparisons remain open.
+These short measurements predate the selection of the Duo 2 for qualification. Sustained mobile performance, scanout latency, peak memory, moving occluders, later bounces and competitive comparisons remain open.

@@ -1,6 +1,6 @@
 # Afterlight · First bounce in the Kaiju renderer
 
-**P1 remains open.** Afterlight demonstrates dynamic bounce from a hidden reflector on desktop and the Surface Duo 2. The measured mobile idle cost and lighting accuracy require a different approach before this design can support multi-bounce lighting. Continue [recovery](../RESEARCH_PROTOCOL.md#recover-from-a-failed-check) within P1. GI remains opt-in.
+**P1 remains open.** Afterlight demonstrates dynamic bounce from a hidden reflector on desktop and the Surface Duo 2. The [current ledger](qualification.md) includes the Surface Duo 2 sustained run and [sixteen-order prototype](transport.md). Watch the [moving partition](door-final.mp4) and inspect the [independent checks](door-verification.md). The first-bounce trials below remain controls. GI remains opt-in.
 
 [Watch the desktop comparison](adaptive.mp4) · [Build and play](../../../../tools/gi-production/PLAY.md) · [Android runner](../../../../tools/gi-production/android/README.md) · [Current handoff](../CURRENT.md)
 
@@ -17,7 +17,7 @@ The [adaptive trials](adaptive.md) measured the same game with GI disabled and u
 - **Display cost.** The Duo 2 cleared 30 updates per second in the short 720p test. Idle exceeded the 0.3 ms allowance. At full panel size, compositing alone cost 38.896 ms with GI off. [Pass timings](duo-native-passes.json)
 - **Coverage.** [Independent review](adaptive-checks.md) found the earlier EastPier jump absent on this replay, with residual edge changes during blackout. A [frozen texture on the original triangles](filtered.md) restored exact zero-light coverage on desktop. Its 720p phone idle increment averaged 0.571 ms with substantial timing drift, before any dynamic updates.
 - **Accuracy.** At floor frame 101, [independent integration](truth.md) found a 1.90% deficit with ideal bilinear taps and 15.58% with sampled shared illumination. Raising the global direction count to the ray cap [still missed the finite-donor tolerance](directions-168.txt). These are separate diagnostics.
-- **Qualification.** The Duo 2 is a development device. Sustained mobile performance, physical 2020 midrange hardware, complete memory peaks, ordinary point shadows, presentation latency and mobile image parity remain open. See [remaining work](../ENGINEERING_DEBT.md).
+- **Qualification.** The owner selected the Surface Duo 2 for development and qualification. Sustained mobile performance, complete memory peaks, ordinary point shadows, presentation latency and mobile image parity remain open. See [remaining work](../ENGINEERING_DEBT.md).
 
 ## Initial spatial and uniform controls
 
@@ -143,4 +143,4 @@ The regular suites passed. The older SDK SPIRV-Cross failed baseline translation
 
 ## Exit decision
 
-Retain the integrated renderer, exact first-hit control and replays. Codex owns the [open dependencies](../ENGINEERING_DEBT.md). Device review enabled new [matched trials](adaptive.md). Use the [latest results](recovery.md) to revise the receiver and sampling methods and retest both. Physical 2020 target and competitive evaluations remain open.
+Retain the integrated renderer, exact first-hit control and replays. Codex owns the [open dependencies](../ENGINEERING_DEBT.md). Device review enabled new [matched trials](adaptive.md). Use the [latest results](relaxed.md) to revise the receiver and sampling methods and retest both. Sustained Duo 2 qualification and competitive evaluations remain open.

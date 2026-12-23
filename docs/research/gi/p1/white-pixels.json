@@ -1,0 +1,86 @@
+{
+  "apk": "8fbda5c5f3ed5d08726f51b80addda45ed4b38ced79b1b5f63d5bdb880932161",
+  "archive": "8c2a45c4137682507d57269ce26bc166b07b3adc535c703e7e42f23dfab944aa",
+  "version": "session-published-bc1cc5a2c9ad4394b990a2b059531aa3",
+  "receiver": "published",
+  "modes": {
+    "off": {
+      "sha256": "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+      "changed": 0,
+      "above_one": 0,
+      "bounds_above_one": null,
+      "max_delta": 0,
+      "renderer": {
+        "60": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+        "90": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+        "120": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4"
+      },
+      "display": [
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906"
+      ]
+    },
+    "shared": {
+      "sha256": "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+      "changed": 896547,
+      "above_one": 894243,
+      "bounds_above_one": [
+        0,
+        0,
+        1279,
+        719
+      ],
+      "max_delta": 43,
+      "renderer": {
+        "60": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594",
+        "90": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594",
+        "120": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594"
+      },
+      "display": [
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66"
+      ]
+    },
+    "lookup": {
+      "sha256": "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+      "changed": 896547,
+      "above_one": 894243,
+      "bounds_above_one": [
+        0,
+        0,
+        1279,
+        719
+      ],
+      "max_delta": 43,
+      "renderer": {
+        "60": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594",
+        "90": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594",
+        "120": "d908360e9dd554c7d5ad9f708385c3be81321680132e89de097ae511080d4594"
+      },
+      "display": [
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66",
+        "95068451ef6827903b400593503b4a32032d6d13ac1c39af50684b244fa80d66"
+      ]
+    },
+    "repeat_off": {
+      "sha256": "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+      "changed": 0,
+      "above_one": 0,
+      "bounds_above_one": null,
+      "max_delta": 0,
+      "renderer": {
+        "60": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+        "90": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4",
+        "120": "2089838d3bc735add77d81922adce8310c18e7fcac53df22de98b55718e509e4"
+      },
+      "display": [
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906",
+        "145a84b8e9f0aca210eb84448beeac7ac29160487a81f6a1ab0f1f600b2e3906"
+      ]
+    }
+  }
+}

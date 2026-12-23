@@ -1,0 +1,67 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"errors"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+// Diagnostic for an imported quad fan. Only used in the isolated display
+// build. Every cell has a one-texel margin, and UVs end at texel centers.
+type publishedAtlas struct {
+	levels []uint8
+	scatter []uint32
+	pixels []byte
+}
+
+func newPublishedAtlas(faces []incident.Triangle) (*publishedAtlas, error) {
+	if len(faces) == 0 || len(faces)%2 != 0 || len(faces)>512 {
+		return nil, errors.New("unsupported quad atlas size")
+	}
+	levels, err := incident.AdaptiveLevels(faces)
+	if err != nil { return nil, err }
+	count := 0
+	for _, n := range levels {count += gi.Stride(int(n))}
+	a := &publishedAtlas{levels:levels, scatter:make([]uint32,count),
+		pixels:make([]byte, ((len(faces)+31)/32)*16*256*4)}
+	base := 0
+	for face, level := range levels {
+		n, q := int(level), face/2
+		first, second := faces[2*q].P, faces[2*q+1].P
+		if n>13 || level != levels[2*q] || first[0]!=second[0] || first[2]!=second[1] {
+			return nil, errors.New("invalid fan topology")
+		}
+		// A common diagonal alone does not imply compatible interpolation.
+		// Both triangles must describe the same affine chart.
+		u, v := first[1].Subtract(first[0]), second[2].Subtract(first[0])
+		errorVector := first[2].Subtract(first[0]).Subtract(u).Subtract(v)
+		if errorVector.LengthSquared() > 1e-10*min(u.LengthSquared(),v.LengthSquared()) {
+			return nil, errors.New("non-affine quad atlas")
+		}
+		for i:=0;i<=n;i++ {
+			for j:=0;i+j<=n;j++ {
+				x,y:=i+j,j
+				if face%2!=0 {x,y=i,i+j}
+				a.scatter[base+gi.Index(n,i,j)] = uint32(4*((16*(q/16)+y+1)*256+16*(q%16)+x+1))
+			}
+		}
+		base+=gi.Stride(n)
+	}
+	return a,nil
+}
+
+func (a *publishedAtlas) pack(values []matrix.Vec3) error {
+	if len(values)!=len(a.scatter) {return errors.New("incomplete atlas")}
+	for i,v:=range values {
+		at:=a.scatter[i]
+		for ch,x:=range v {
+			if !(x>=0 && x<=1) {return errors.New("incident light outside linear RGBA8 range")}
+			a.pixels[int(at)+ch]=byte(x*255+.5)
+		}
+		a.pixels[at+3]=255
+	}
+	return nil
+}

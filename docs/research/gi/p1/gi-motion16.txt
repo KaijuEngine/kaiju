@@ -1,0 +1,8 @@
+tick 0 error 0 brightness 1
+tick 60 error 0.00188862 brightness 0.999286
+tick 120 error 0.00283396 brightness 0.997933
+tick 180 error 0.00539893 brightness 1.00359
+tick 240 error 0.00188862 brightness 0.999286
+tick 300 error 0.00283396 brightness 0.997933
+tick 360 error 0 brightness 1
+363 ticks sites=6228 donors=10048 worst relative absolute Y=0.00613863 brightness=0.996962..1.00451 max individual code linear delta=0.02841

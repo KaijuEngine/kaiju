@@ -216,6 +216,24 @@ func (a *previewAssets) Exists(k string) bool {
 	return k == studioPreviewAsset && a.studio != nil || k == lighting.AssetKey || filepath.IsLocal(k) && a.EditorContent.Exists(k)
 }
 
+// Pass the requested scope through the normal startup asset, including
+// unsaved overrides. InitializeRenderer reserves surface inputs from this
+// configuration before the worker creates any Stage drawings.
+func (r *productionRequest) previewLighting() (lighting.Config, error) {
+	if err := r.Profile.Validate(); err != nil {
+		return lighting.Config{}, err
+	}
+	cfg := lighting.Config{Default: r.Profile}
+	if r.Profile.Skylight.Mode == "baked" {
+		if r.Stage.Id == "" || !r.Bake.Matches(r.Profile.Skylight) {
+			return lighting.Config{}, errors.New("missing or outdated visibility bake, run render.bake")
+		}
+		cfg.Default.Skylight.Mode = "off"
+		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
+	}
+	return cfg, nil
+}
+
 func RunProductionWorker() error {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
@@ -243,16 +261,9 @@ func RunProductionWorker() error {
 			return err
 		}
 	}
-	if err = r.Profile.Validate(); err != nil {
+	cfg, err := r.previewLighting()
+	if err != nil {
 		return err
-	}
-	cfg := lighting.Config{Default: r.Profile}
-	if r.Profile.Skylight.Mode == "baked" {
-		if r.Stage.Id == "" || !r.Bake.Matches(r.Profile.Skylight) {
-			return errors.New("missing or outdated visibility bake, run render.bake")
-		}
-		cfg.Default.Skylight.Mode = "off"
-		cfg = cfg.With(r.Stage.Id, "", r.Profile, false).WithBake(r.Stage.Id, "", r.Bake)
 	}
 	assets := &previewAssets{config: cfg, studio: r.Studio}
 	assets.setProject(d)
@@ -506,6 +517,7 @@ func RunProductionWorker() error {
 		return err
 	}
 	latest := RayTracingReport(device)
+	surface := SurfaceGIReport(v)
 	caps := device.RayTracingCapabilities()
 	if len(r.Shots) > 0 {
 		for range len(device.LogicalDevice.SwapChain.Images) {
@@ -519,6 +531,7 @@ func RunProductionWorker() error {
 		data["camera"] = Args{"view": c.View(), "projection": c.Projection()}
 	}
 	data["rayTracing"] = latest
+	data["surfaceGI"] = surface
 	data["capabilities"] = caps
 	if len(r.Shots) > 0 {
 		report, err := renderdiag.Report(samples, rays, r.Budgets)

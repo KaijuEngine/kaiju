@@ -104,15 +104,15 @@ func (s *scene) reference(p probe, n int) samples {
 
 func rgb(v vec) string { return fmt.Sprintf("%.7f %.7f %.7f", v[0], v[1], v[2]) }
 
-func (s *scene) report(probes []probe, authored, area bool) {
+func (s *scene) report(probes []probe, authored, area, compact bool) {
 	for i := range probes {
 		s.validate(&probes[i])
 	}
-	if err := s.compare(probes, authored, area); err != nil {
+	if err := s.compare(probes, authored, area, compact); err != nil {
 		log.Fatal(err)
 	}
 	arms := len(labels)
-	if !area {
+	if !area && !compact {
 		arms -= 2
 	}
 	var prev samples
@@ -159,16 +159,16 @@ func (s *scene) report(probes []probe, authored, area bool) {
 		if p.name == "Plinth" && b.panel == 0 {
 			log.Fatal("no transfer from hidden panel")
 		}
-		if p.name == "Floor" {
+		if p.name == "Floor" || p.name == "Tile-near" || p.name == "Tile-step" {
 			s.floorCeiling(p, low, high)
 		}
-		if p.name == "EastPier" && before.name == "EastPier" {
+		if (p.name == "EastPier" || p.name == "Pier-inner") && before.name == p.name {
 			var delta samples
 			for i := range delta {
 				delta[i].rgb = high[i].rgb.Subtract(prev[i].rgb)
 			}
 			change, uncertainty := delta.stats()
-			fmt.Printf("  101->102 paired deltaY=%+.8f SE=%.3g\n", Y(change.rgb), uncertainty)
+			fmt.Printf("  %d->%d paired deltaY=%+.8f SE=%.3g\n", before.frame, p.frame, Y(change.rgb), uncertainty)
 			for j, c := range p.candidate[:arms] {
 				fmt.Printf("  %-15s deltaY=%+.8f", labels[j], Y(c.Subtract(before.candidate[j])))
 				if p.mismatch[j] == 0 && before.mismatch[j] == 0 {
@@ -185,7 +185,15 @@ func main() {
 	log.SetFlags(0)
 	atlas := flag.String("atlas", "", "export idle RGBA8 diagnostic atlas")
 	area := flag.Bool("area", false, "include adaptive 168-ray area sampling")
+	compact := flag.Bool("compact", false, "compare refined sampling with compact sharing")
+	holdout := flag.Bool("holdout", false, "test compact sharing on the frozen second set of Gallery probes")
 	flag.Parse()
+	if *holdout {
+		*compact = true
+	}
+	if *compact {
+		labels[6], labels[7] = "refined168/live", "compact/shared"
+	}
 	var s scene
 	if err := json.NewDecoder(os.Stdin).Decode(&s); err != nil {
 		log.Fatal(err)
@@ -212,6 +220,10 @@ func main() {
 		return
 	}
 	fmt.Println("Linear RGB incident irradiance/pi. 8 batches, coarse 131072 rays, fine 2097152 rays per probe.")
+	if *holdout {
+		s.holdout()
+		return
+	}
 	fmt.Println("Authored scene")
 	s.report([]probe{
 		{name: "Plinth", object: "Plinth", frame: 1, face: 3, point: vec{-.95, .54, .1}},
@@ -223,8 +235,29 @@ func main() {
 		{name: "Partition-room", object: "Partition", frame: 1, face: -1, point: vec{4, 1.5, -1.85}},
 		{name: "Partition-vault", object: "Partition", frame: 1, face: 1, point: vec{4.2, 1.5, .1}, vault: true, sealed: true},
 		{name: "Control-sealed", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true, sealed: true},
-	}, true, *area)
+	}, true, *area, *compact)
 	fmt.Println("\nOpened partition (+10 m Y)")
 	s.prepare(true)
-	s.report([]probe{{name: "Control-open", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true}}, false, *area)
+	s.report([]probe{{name: "Control-open", object: "Control", frame: 1, face: 3, point: vec{5.7, .55, .1}, vault: true}}, false, *area, *compact)
+}
+
+// Keep the held-out inputs separate from solver and reference code. Only
+// change a probe if visibility or scene geometry invalidates the test.
+func (s *scene) holdout() {
+	fmt.Println("Held-out Gallery probes")
+	control := probe{name: "Vault-dark", object: "Control", frame: 91, face: 3, point: vec{5.9, .36, .1}, vault: true, sealed: true}
+	s.report([]probe{
+		{name: "Tile-near", object: "Atrium", frame: 64, face: 2, point: vec{.2, 0, -1.3}},
+		{name: "Tile-step", object: "Atrium", frame: 110, face: 2, point: vec{.1, 0, -2}},
+		{name: "Pier-inner", object: "EastPier", frame: 39, face: 3, point: vec{1.62, 2.3, -2.325}},
+		{name: "Pier-inner", object: "EastPier", frame: 40, face: 3, point: vec{1.62, 2.3, -2.325}},
+		{name: "Pier-lower", object: "EastPier", frame: 92, face: 3, point: vec{3.1, 1.18, -2.325}},
+		{name: "Pier-west", object: "WestPier", frame: 16, face: 3, point: vec{-2.8, 2, -2.325}},
+		{name: "Pedestal", object: "Plinth", frame: 60, face: 3, point: vec{-.67, .61, .1}},
+		{name: "Seat", object: "Bench", frame: 80, face: 2, point: vec{2.23, .65, -.6}},
+		control,
+	}, true, false, true)
+	s.prepare(true)
+	control.name, control.sealed = "Vault-open", false
+	s.report([]probe{control}, false, false, true)
 }

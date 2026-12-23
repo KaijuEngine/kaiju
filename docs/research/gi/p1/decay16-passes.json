@@ -1,0 +1,238 @@
+{
+  "manifest": {
+    "model": "Surface Duo 2",
+    "os": "12",
+    "apk_sha256": "25616bc23328abca18f5e7d7bafdd17e69c75a0accaaf8f5dd49c7d9b92514da",
+    "archive": "8c2a45c4137682507d57269ce26bc166b07b3adc535c703e7e42f23dfab944aa",
+    "receiver": "published",
+    "subdivisions": "6",
+    "size": "720p",
+    "action": "short",
+    "modes": [
+      "off",
+      "lookup",
+      "shared"
+    ],
+    "routes": [
+      "tour",
+      "idle"
+    ],
+    "published_diagnostic": {
+      "off": "normal",
+      "lookup": "first update frozen",
+      "shared": "updating compact field"
+    },
+    "sites": 6228,
+    "directions": 168,
+    "version": "session-published-1638f97d3cb348c0b5de6610040b5685"
+  },
+  "routes": {
+    "tour": {
+      "complete_trials": [
+        0,
+        1,
+        2
+      ],
+      "complete": true,
+      "modes": {
+        "off": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 28.083756,
+            "outside_opaque": 11.879058,
+            "gpu_minus_pass_sum": 0.013763,
+            "pass/blit": 0.090243,
+            "pass/combine": 11.775053,
+            "pass/opaque": 16.204698
+          },
+          "increment_ms": {
+            "gpu": 0.0,
+            "gpu_minus_pass_sum": 0.0,
+            "outside_opaque": 0.0,
+            "pass/blit": 0.0,
+            "pass/combine": 0.0,
+            "pass/opaque": 0.0
+          }
+        },
+        "lookup": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 28.537721,
+            "outside_opaque": 11.484703,
+            "gpu_minus_pass_sum": 0.013823,
+            "pass/blit": 0.088133,
+            "pass/combine": 11.382746,
+            "pass/opaque": 17.053018
+          },
+          "increment_ms": {
+            "gpu": 0.453965,
+            "gpu_minus_pass_sum": 6e-05,
+            "outside_opaque": -0.394355,
+            "pass/blit": -0.00211,
+            "pass/combine": -0.392307,
+            "pass/opaque": 0.84832
+          }
+        },
+        "shared": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 23.972685,
+            "outside_opaque": 9.737978,
+            "gpu_minus_pass_sum": 0.011425,
+            "pass/blit": 0.078761,
+            "pass/combine": 9.647792,
+            "pass/opaque": 14.234707
+          },
+          "increment_ms": {
+            "gpu": -4.111071,
+            "gpu_minus_pass_sum": -0.002338,
+            "outside_opaque": -2.14108,
+            "pass/blit": -0.011482,
+            "pass/combine": -2.127261,
+            "pass/opaque": -1.969991
+          }
+        }
+      }
+    },
+    "idle": {
+      "complete_trials": [
+        0,
+        1,
+        2
+      ],
+      "complete": true,
+      "modes": {
+        "off": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 26.143776,
+            "outside_opaque": 11.685816,
+            "gpu_minus_pass_sum": 0.013513,
+            "pass/blit": 0.090933,
+            "pass/combine": 11.58137,
+            "pass/opaque": 14.45796
+          },
+          "increment_ms": {
+            "gpu": 0.0,
+            "gpu_minus_pass_sum": 0.0,
+            "outside_opaque": 0.0,
+            "pass/blit": 0.0,
+            "pass/combine": 0.0,
+            "pass/opaque": 0.0
+          }
+        },
+        "lookup": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 25.935189,
+            "outside_opaque": 11.078865,
+            "gpu_minus_pass_sum": 0.013275,
+            "pass/blit": 0.088354,
+            "pass/combine": 10.977236,
+            "pass/opaque": 14.856324
+          },
+          "increment_ms": {
+            "gpu": -0.208587,
+            "gpu_minus_pass_sum": -0.000238,
+            "outside_opaque": -0.606951,
+            "pass/blit": -0.002579,
+            "pass/combine": -0.604134,
+            "pass/opaque": 0.398364
+          }
+        },
+        "shared": {
+          "frames": 720,
+          "shadow_totals": {
+            "ShadowPagesUpdated": 0,
+            "ShadowDispatches": 0,
+            "FullCascades": 0,
+            "Cached": 0,
+            "Deferred": 0
+          },
+          "calls": {
+            "blit": 720,
+            "combine": 720,
+            "opaque": 720
+          },
+          "mean_frame_ms": {
+            "gpu": 25.451185,
+            "outside_opaque": 10.913262,
+            "gpu_minus_pass_sum": 0.012791,
+            "pass/blit": 0.089252,
+            "pass/combine": 10.811219,
+            "pass/opaque": 14.537924
+          },
+          "increment_ms": {
+            "gpu": -0.692591,
+            "gpu_minus_pass_sum": -0.000722,
+            "outside_opaque": -0.772554,
+            "pass/blit": -0.001681,
+            "pass/combine": -0.770151,
+            "pass/opaque": 0.079964
+          }
+        }
+      }
+    }
+  },
+  "extent": "1280x720"
+}

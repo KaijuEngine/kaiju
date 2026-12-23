@@ -1,0 +1,41 @@
+package rendering
+
+import (
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// Diagnostic-only, single GPU and exclusively on the render thread.
+var parityTrial struct{ mode, passes, barriers int }
+
+func (g *GPUDevice) ParityMode(mode int) {
+	parityTrial.mode, parityTrial.passes, parityTrial.barriers = mode, 0, 0
+}
+
+func (g *GPUDevice) ParityCounts() (int, int, int) {
+	return parityTrial.mode, parityTrial.passes, parityTrial.barriers
+}
+
+func parityBefore(cmd vk.CommandBuffer, pass string) {
+	if pass == "opaque" {
+		parityTrial.passes++
+		if parityTrial.mode == 1 {
+			tests := vk.PipelineStageFlags(vc.PipelineStageEarlyFragmentTestsBit | vc.PipelineStageLateFragmentTestsBit)
+			depth := vk.AccessFlags(vc.AccessDepthStencilAttachmentReadBit | vc.AccessDepthStencilAttachmentWriteBit)
+			parityBarrier(cmd, tests, depth)
+		}
+	}
+	parityAfter(cmd)
+}
+
+func parityAfter(cmd vk.CommandBuffer) {
+	if parityTrial.mode == 2 {
+		parityBarrier(cmd, vk.PipelineStageFlags(vc.PipelineStageAllCommandsBit), vk.AccessFlags(vc.AccessMemoryReadBit|vc.AccessMemoryWriteBit))
+	}
+}
+
+func parityBarrier(cmd vk.CommandBuffer, stages vk.PipelineStageFlags, access vk.AccessFlags) {
+	barrier := vk.MemoryBarrier{SType: vc.StructureTypeMemoryBarrier, SrcAccessMask: access, DstAccessMask: access}
+	vk.CmdPipelineBarrier(cmd, stages, stages, 0, 1, &barrier, 0, nil, 0, nil)
+	parityTrial.barriers++
+}

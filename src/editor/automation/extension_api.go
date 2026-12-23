@@ -76,7 +76,7 @@ func entityOptions() []luaField {
 }
 
 func extensionClasses() map[string][]luaField {
-	lightingPatch := []luaField{opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing")}
+	lightingPatch := []luaField{opt("preset", "'off'|'performance'|'balanced'|'ultra'"), opt("shadows", "table"), opt("skylight", "table"), opt("atmosphere", "table"), opt("reflections", "table"), opt("post", "KaijuPost"), opt("rayTracing", "KaijuRayTracing"), opt("surfaceGI", "KaijuSurfaceGI")}
 	renderOptions := []luaField{opt("width", "integer"), opt("height", "integer"), opt("camera", "string"), opt("eye", "number[]"), opt("lookAt", "number[]"), opt("time", "number"), opt("frames", "integer"), opt("settle", "integer"), opt("budgets", "table<string, number>")}
 	transform := []luaField{opt("position", "KaijuVec3"), opt("rotation", "KaijuVec3"), opt("scale", "KaijuVec3")}
 	options := entityOptions()
@@ -160,6 +160,10 @@ func extensionClasses() map[string][]luaField {
 		"KaijuRenderProfile":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]")),
 		"KaijuRenderRoute":    append(slices.Clone(renderOptions), field("poses", "KaijuRenderPose[]")),
 		"KaijuRenderCompare":  append(slices.Clone(renderOptions), opt("poses", "KaijuRenderPose[]"), opt("before", "KaijuLightingPatch"), field("after", "KaijuLightingPatch"), opt("maxRMSE", "number")),
+		"KaijuSurfaceGI": {
+			opt("version", "integer"), opt("orders", "0|1|16"), opt("temporal", "boolean"),
+			opt("guideOpenings", "boolean"), opt("indirectOnly", "boolean"),
+		},
 		"KaijuRayTracing": {
 			opt("backend", "'auto'|'query'|'pipeline'"), opt("debug", "'off'|'shadows'|'ao'|'reflections'|'gi'|'raw'|'filtered'"),
 			opt("enabled", "boolean"), opt("quality", "'off'|'low'|'medium'|'high'|'advanced'"),

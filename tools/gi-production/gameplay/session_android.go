@@ -16,8 +16,12 @@ import (
 	"kaijuengine.com/rendering"
 )
 
-// Only the explicitly marked test package can select the filtered diagnostic.
+// Only marked test packages can select a diagnostic receiver.
 var sessionDiagnostic string
+var sessionBuild string
+
+// Only the afterlightpixels diagnostic build registers this readback.
+var verifyPixels func(*engine.Host)
 
 // NativeActivity writes exactly one request to app-private storage before
 // spawning AndroidMain. Read it before mesh uploads or any simulation ticks.
@@ -31,8 +35,15 @@ func loadSession(host *engine.Host) {
 			size, request, found := strings.Cut(rest, "\n")
 			if found && pid == strconv.Itoa(os.Getpid()) && (size == "native" || size == "720p") && applySession(request) {
 				logging.ExtPlatformLogInfo("AFTERLIGHT_SESSION " + request)
-				if Receiver == "filtered" {
-					logging.ExtPlatformLogInfo("AFTERLIGHT_DIAGNOSTIC filtered " + sessionID)
+				if Receiver == "filtered" || Receiver == "published" {
+					logging.ExtPlatformLogInfo("AFTERLIGHT_DIAGNOSTIC " + Receiver + " " + sessionID)
+					if Receiver == "published" {
+						logging.ExtPlatformLogInfo("AFTERLIGHT_BUILD " + sessionBuild + " " + sessionID)
+					}
+					if verifyPixels != nil && size == "720p" && Route == "idle" && Measure == "" && Sustain == "" {
+						fixedStep = true
+						verifyPixels(host)
+					}
 				}
 				host.RunAfterFrames(12, func() {
 					w, h := host.Window.Width(), host.Window.Height()
@@ -63,7 +74,10 @@ func applySession(request string) bool {
 	if !slices.Contains([]string{"play", "short", "long"}, action) ||
 		!slices.Contains([]string{"off", "lookup", "live", "shared", "indirect", "shared-indirect"}, mode) ||
 		!slices.Contains([]string{"tour", "idle", "lamp", "vault"}, route) ||
-		!slices.Contains([]string{"spatial", "lattice", "adaptive", "filtered"}, receiver) ||
+		!slices.Contains([]string{"spatial", "lattice", "adaptive", "filtered", "published"}, receiver) ||
+		(sessionDiagnostic == "published" && receiver != "published") ||
+		(receiver == "published" && (sessionDiagnostic != "published" || !strings.HasPrefix(sessionBuild, "session-published-") ||
+			subdiv != "6" || !slices.Contains([]string{"off", "lookup", "shared"}, mode))) ||
 		(receiver == "filtered" && (sessionDiagnostic != "filtered" || action == "long" ||
 			subdiv != "6" || !slices.Contains([]string{"off", "lookup", "live", "shared"}, mode))) ||
 		(subdiv != "6" && subdiv != "13") || (receiver == "adaptive" && subdiv != "6") ||

@@ -2,6 +2,7 @@
 import io
 import json
 import queue
+import subprocess
 import threading
 import unittest
 from unittest.mock import Mock
@@ -25,6 +26,34 @@ LOG = "\n".join([READY, VIEW, STATE, HEADER, COLUMNS,
 
 
 class Tests(unittest.TestCase):
+    def test_renderer_samples(self):
+        spec = session.request("play", "off", "idle", "filtered", "6", TOKEN)
+        state = "GI={Faces:0 Sites:0 Lights:0 Skipped:0 Updates:0 Fallback: Donors:0}"
+        digest = "b" * 64
+        lines = [f"AFTERLIGHT_SESSION {spec}", f"AFTERLIGHT_DIAGNOSTIC filtered {TOKEN}", VIEW]
+        for tick in (60, 90, 120):
+            lines.append(f"AFTERLIGHT_PIXELS {TOKEN} tick={tick} rgb={digest} mode=off {state}")
+        log = "\n".join(lines)
+        self.assertEqual(receiver_pixels.renderer_samples(log, spec), dict.fromkeys(("60", "90", "120"), digest))
+        for bad in (log + "\n" + lines[-1], "\n".join(lines[:-1]), log + "\nAFTERLIGHT_INVALID paused",
+                    log.replace("PIXELS a", "PIXELS b"), log.replace("mode=off", "mode=live"),
+                    log.replace("Fallback:", "Fallback:error"), log.replace("Updates:0", "Updates:1"),
+                    log.replace("tick=90", "tick=91"), log.replace(digest, "b")):
+            with self.assertRaises(ValueError):
+                receiver_pixels.renderer_samples(bad, spec)
+
+    def test_paired_images(self):
+        modes = {}
+        for arm in ("off", "live", "shared", "lookup", "repeat_off"):
+            val = "light" if arm == "lookup" else "black"
+            modes[arm] = dict(renderer=dict.fromkeys(("60", "90", "120"), val), display=[val] * 3)
+        self.assertEqual(receiver_pixels.paired_errors(modes), [])
+        modes["off"]["display"][2] = "tear"
+        self.assertEqual(receiver_pixels.paired_errors(modes), ["display unstable within off"])
+        modes["off"]["display"][2] = "black"
+        modes["repeat_off"]["renderer"] = dict.fromkeys(("60", "90", "120"), "changed")
+        self.assertEqual(receiver_pixels.paired_errors(modes), ["renderer repeat_off differs from off"])
+
     def test_receiver_bounds(self):
         device = Mock()
         focus = f"  Window #22 Window{{abc u0 {session.PACKAGE}/{session.PACKAGE}.MainActivity}}:\n"
@@ -90,6 +119,83 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 session.request(action, mode, "tour", "filtered", "6", TOKEN)
 
+    def test_published_modes(self):
+        version = "session-published-" + "b" * 32
+        diagnostic = f"AFTERLIGHT_DIAGNOSTIC published {TOKEN}"
+        build = f"AFTERLIGHT_BUILD {version} {TOKEN}"
+        for mode, updates in (("off", 0), ("lookup", 1), ("shared", 60)):
+            spec = session.request("short", mode, "tour", "published", "6", TOKEN)
+            log = LOG.replace(SPEC, spec).replace("adaptive", "published").replace("mode=shared", "mode="+mode)
+            log = log.replace(VIEW, "\n".join((diagnostic, build, VIEW))).replace("Updates:60", f"Updates:{updates}")
+            if mode == "off":
+                log = log.replace("Faces:276 Sites:6228", "Faces:0 Sites:0")
+            else:
+                log = log.replace("Sites:6228 ", "Sites:6228 Lights:1 ")
+                for bad in (log.replace("Lights:1", "Lights:0"), log.replace("Donors:12", "Donors:0"),
+                            log.replace("Lights:1", "Lights:11"), log.replace("Donors:12", "")):
+                    with self.assertRaises(ValueError):
+                        session.validate_short(bad, spec, "720p", "Surface Duo 2", version)
+            session.validate_short(log, spec, "720p", "Surface Duo 2", version)
+            for bad in (log.replace(diagnostic, ""), log.replace(build, ""), log.replace(version, version + "0"),
+                        log.replace(diagnostic, "AFTERLIGHT_DIAGNOSTIC filtered " + TOKEN),
+                        log.replace("Sites:", "Sites:828"), log.replace("Updates:", "Updates:2")):
+                with self.assertRaises(ValueError):
+                    session.validate_short(bad, spec, "720p", "Surface Duo 2", version)
+        for action, mode, n in (("long", "lookup", "6"), ("short", "live", "6"), ("play", "lookup", "13")):
+            with self.assertRaises(ValueError):
+                session.request(action, mode, "tour", "published", n, TOKEN)
+
+    def test_published_manifest(self):
+        version = "session-published-" + "b" * 32
+        info = f"package: name='{session.PACKAGE}' versionName='{version}'"
+        self.assertEqual(session.apk_version(info, "published"), version)
+        for bad in (info.replace("published-", ""), info.replace("published-", "filtered-"),
+                    info.replace("published-", "published-0"), info.replace(session.PACKAGE, "other")):
+            with self.assertRaises(ValueError):
+                session.apk_version(bad, "published")
+        with self.assertRaises(ValueError):
+            session.apk_version(info, "adaptive")
+        manifest = dict(session.PUBLISHED_CONFIG, receiver="published", version=version,
+                        action="short", subdivisions="6", modes=["off", "shared"], routes=["tour"],
+                        apk_sha256="1"*64, archive="2"*64)
+        session.validate_published_manifest(manifest, "shared", "tour")
+        for key in manifest:
+            bad = manifest.copy()
+            del bad[key]
+            with self.assertRaises(ValueError):
+                session.validate_published_manifest(bad, "shared", "tour")
+
+    def test_published_pixels(self):
+        version = "session-published-" + "c"*32
+        spec = session.request("play", "shared", "idle", "published", "6", TOKEN)
+        lines = [f"AFTERLIGHT_SESSION {spec}", f"AFTERLIGHT_DIAGNOSTIC published {TOKEN}",
+                 f"AFTERLIGHT_BUILD {version} {TOKEN}", VIEW]
+        state = "GI={Faces:276 Sites:6228 Lights:1 Skipped:0 Updates:1 Fallback: Donors:12}"
+        for tick in (60, 90, 120):
+            lines.append(f"AFTERLIGHT_PIXELS {TOKEN} tick={tick} rgb={'b'*64} mode=shared {state}")
+        log = "\n".join(lines)
+        self.assertEqual(len(receiver_pixels.renderer_samples(log, spec, version)), 3)
+        for bad in (log.replace("6228", "828"), log.replace("Updates:1", "Updates:60"),
+                    log.replace(version, "other"), log.replace("Lights:1", "Lights:0"),
+                    log.replace("Donors:12", "Donors:0")):
+            with self.assertRaises(ValueError):
+                receiver_pixels.renderer_samples(bad, spec, version)
+        modes = {}
+        for arm in ("off", "shared", "lookup", "repeat_off"):
+            value = "lit" if arm in ("shared", "lookup") else "off"
+            modes[arm] = dict(renderer=dict.fromkeys(("60", "90", "120"), value), display=[value]*3)
+        self.assertEqual(receiver_pixels.paired_errors(modes, "published"), [])
+        modes["shared"]["display"] = ["off"]*3
+        self.assertEqual(receiver_pixels.paired_errors(modes, "published"), ["display shared differs from lookup"])
+
+    def test_exited_process(self):
+        device = Mock()
+        device.call.side_effect = subprocess.CalledProcessError(1, "pidof")
+        self.assertEqual(session.Device.pid(device), "")
+        device.call.side_effect = subprocess.CalledProcessError(2, "pidof")
+        with self.assertRaises(subprocess.CalledProcessError):
+            session.Device.pid(device)
+
     def test_pass_report(self):
         report = json.loads(PASSES.removeprefix("AFTERLIGHT_PASSES "))
         rows = [dict(tick=34+i, sequence=33+i, gpu_ns=1, opaque_ns=1) for i in range(120)]
@@ -129,6 +235,22 @@ class Tests(unittest.TestCase):
         device.call = Mock(side_effect=[f"package:{session.PACKAGE}", "package:"+path,
                                         device.digest+"  "+path])
         self.assertTrue(device.installed())
+
+    def test_long_published_identity(self):
+        version = "session-published-" + "1"*32
+        spec = session.request("long", "shared", "tour", "published", "6", TOKEN)
+        state = STATE.replace("adaptive", "published").replace("Sites:6228 ", "Sites:6228 Lights:1 ")
+        stream = io.StringIO(f"AFTERLIGHT_SESSION {spec}\nAFTERLIGHT_DIAGNOSTIC published {TOKEN}\n"
+                             f"AFTERLIGHT_BUILD {version} {TOKEN}\n{VIEW}\n{state}\n")
+        messages = queue.Queue()
+        long.pump(stream, messages, threading.Event(), spec)
+        metadata = [messages.get_nowait().removeprefix("meta ") for _ in range(4)]
+        session.validate_launch(metadata, spec, "720p", "Surface Duo 2", version)
+        for i in range(4):
+            with self.assertRaises(ValueError):
+                session.validate_launch(metadata[:i]+metadata[i+1:], spec, "720p", "Surface Duo 2", version)
+        with self.assertRaises(ValueError):
+            session.validate_launch(metadata, spec, "720p", "Surface Duo 2", version+"0")
 
     def test_long_launch(self):
         spec = session.request("long", "shared", "tour", "adaptive", "6", TOKEN)

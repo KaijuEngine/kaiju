@@ -95,6 +95,37 @@ func TestSurfaceGIAreaSampling(t *testing.T) {
 	}
 }
 
+func TestSurfaceGICompactDonors(t *testing.T) {
+	s := latticeFixture(6)
+	s.settings.Adaptive = true
+	s.settings.Directions = 168
+	s.settings.AreaSampling = true
+	s.settings.RefinedSampling = true
+	s.settings.CompactDonors = true
+	s.settings.DonorCell = .35
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.update(LightsForRender{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if s.stats.Sites != 4*gi.Stride(4) || s.stats.Updates != 1 {
+		t.Fatalf("unexpected publication: %+v", s.stats)
+	}
+	for _, change := range []func(*SurfaceGISettings){
+		func(x *SurfaceGISettings) { x.AuditDonors = true },
+		func(x *SurfaceGISettings) { x.DonorCell = 0 },
+		func(x *SurfaceGISettings) { x.AreaSampling, x.Directions = false, 32 },
+	} {
+		invalid := latticeFixture(6)
+		invalid.settings = s.settings
+		change(&invalid.settings)
+		if err := invalid.build(); err == nil || invalid.field != nil {
+			t.Fatal("accepted incompatible compact settings")
+		}
+	}
+}
+
 func TestSurfaceGIAdaptiveFallback(t *testing.T) {
 	for _, vertex := range []bool{false, true} {
 		s := latticeFixture(6)
@@ -265,5 +296,250 @@ func TestSurfaceGILatticeDescriptor(t *testing.T) {
 	s := d.Compile()
 	if !s.surfaceGI || !s.surfaceGIVertex || s.DescriptorCount(surfaceGIBinding, vc.DescriptorTypeStorageBuffer) != 1 || len(s.DrawBuffers()) != 0 {
 		t.Fatal("vertex and fragment stages must share a single view-owned descriptor")
+	}
+}
+
+// Exercise a lit chart through the real view path, including a first frame
+// before the stage light becomes visible, repeated input and switch-off.
+func TestSurfaceGIPropagation(t *testing.T) {
+	build := func() *surfaceGPU {
+		s := latticeFixture(6)
+		s.settings = SurfaceGISettings{Mode: SurfaceGILive, VertexLattice: true, Adaptive: true,
+			Directions: 64, AreaSampling: true, RefinedSampling: true, CompactDonors: true,
+			DonorCell: .1, Orders: 16, GuideOpenings: true, TemporalPropagation: true}
+		s.scene.objects[1].mesh.indices = []uint32{0, 2, 1, 3, 1, 2}
+		return s
+	}
+	missing := LightsForRender{}
+	lamp := NewLight(&GPUDevice{}, nil, nil, LightTypePoint)
+	lamp.position = matrix.Vec3{.5, .5, .5}
+	lamp.diffuse = matrix.Vec3One()
+	lamp.intensity = 2
+	lamp.constant = 1
+	live := LightsForRender{Lights: []Light{lamp}}
+	s := build()
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	update := func(l LightsForRender, revision uint64, age int) {
+		t.Helper()
+		if err := s.update(l, false); err != nil {
+			t.Fatal(err)
+		}
+		if s.revision != revision || s.stats.Orders != 16 || s.stats.FeedbackAge != age {
+			t.Fatalf("unexpected publication %+v", s.stats)
+		}
+	}
+	update(missing, 1, 0)
+	black := slices.Clone(s.atlas.words)
+	update(live, 2, 0)
+	if slices.Equal(s.atlas.words, black) {
+		t.Fatal("no illumination")
+	}
+	live.Lights[0].position[0] += .05
+	update(live, 3, 1)
+	update(live, 4, 0)
+	update(live, 4, 0)
+	update(missing, 5, 0)
+	if !slices.Equal(black, s.atlas.words) {
+		t.Fatal("stale lighting")
+	}
+	s = build()
+	s.settings.Mode = SurfaceGILookup
+	s.settings.TemporalPropagation = false
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	update(missing, 1, 0)
+	update(live, 2, 0)
+	update(missing, 2, 0)
+	for _, invalid := range []func(*SurfaceGISettings){
+		func(c *SurfaceGISettings) { c.Orders = 17 },
+		func(c *SurfaceGISettings) { c.Orders = 0 },
+		func(c *SurfaceGISettings) { c.CompactDonors = false },
+		func(c *SurfaceGISettings) { c.RefinedSampling = false },
+		func(c *SurfaceGISettings) { c.Mode = SurfaceGILookup },
+	} {
+		s = build()
+		invalid(&s.settings)
+		if s.build() == nil || s.field != nil {
+			t.Fatalf("unsupported configuration accepted %+v", s.settings)
+		}
+	}
+}
+
+// A static two-state change may reuse CPU links only. Never republish a
+// previous frame's descriptors or transfer history on a different mesh.
+func TestSurfaceGIReturningScene(t *testing.T) {
+	fixture := latticeFixture(6)
+	fixture.scene.objects[1].mesh.indices = []uint32{0, 2, 1, 3, 1, 2}
+	settings := SurfaceGISettings{Mode: SurfaceGILive, VertexLattice: true, Adaptive: true,
+		Directions: 32, AreaSampling: true, RefinedSampling: true, CompactDonors: true,
+		DonorCell: .1, Orders: 16, GuideOpenings: true, TemporalPropagation: true}
+	lamp := LightsForRender{Lights: []Light{{device: &GPUDevice{}, lightType: LightTypePoint, intensity: 1, constant: 1, diffuse: matrix.Vec3One(), position: matrix.Vec3{.5, .5, .5}}}}
+	next := func(z matrix.Float, prior *surfaceGPU, edit bool, lights LightsForRender) *surfaceGPU {
+		t.Helper()
+		scene := &surfaceSnapshotGI{objects: slices.Clone(fixture.scene.objects)}
+		scene.objects[1].model[14] = z
+		if edit {
+			scene.objects[1].material.tint[1] = .15
+		}
+		s := &surfaceGPU{settings: settings, scene: scene}
+		var recent, older *surfaceSolution
+		if prior != nil {
+			recent, older = prior.current, prior.previous
+		}
+		if err := s.rebuild(recent, older); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.update(lights, false); err != nil {
+			t.Fatal(err)
+		}
+		if s.revision != 1 || s.stats.Updates != 1 || s.lattice.block != nil {
+			t.Fatal("missing fresh publication")
+		}
+		return s
+	}
+	first := next(0, nil, false, lamp)
+	second := next(.25, first, false, lamp)
+	if second.previous == nil || second.field == first.field || second.stats.CPUBytes <= first.stats.CPUBytes {
+		t.Fatal("incorrect retained solution accounting")
+	}
+	back := next(0, second, false, lamp)
+	if !back.stats.Restored || back.field != first.field || !slices.Equal(back.atlas.words, first.atlas.words) {
+		t.Fatal("unchanged solution was not republished")
+	}
+	changed := next(.25, back, false, LightsForRender{})
+	fresh := next(.25, nil, false, LightsForRender{})
+	if !changed.stats.Restored || !slices.Equal(fresh.atlas.words, changed.atlas.words) {
+		t.Fatal("return with changed light differs from fresh")
+	}
+	edited := next(0, changed, true, lamp)
+	if edited.stats.Restored || edited.previous != nil {
+		t.Fatal("reused prior material generation")
+	}
+}
+
+func TestSurfaceGIDirectionalAndSpot(t *testing.T) {
+	s := latticeFixture(3)
+	s.settings.Mode = SurfaceGILive
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	sun := NewLight(&GPUDevice{}, nil, nil, LightTypeDirectional)
+	sun.direction = matrix.Vec3{0, 0, 1}
+	spot := NewLight(&GPUDevice{}, nil, nil, LightTypeSpot)
+	spot.position = matrix.Vec3{0, 0, .5}
+	sun.intensity, spot.intensity = 2, 2
+	run := func(revision uint64, lights ...Light) {
+		t.Helper()
+		if err := s.update(LightsForRender{Lights: lights}, true); err != nil {
+			t.Fatal(err)
+		}
+		if s.revision != revision || s.stats.Lights != len(lights) {
+			t.Fatalf("unexpected revision %d stats %+v", s.revision, s.stats)
+		}
+	}
+	run(1, sun, spot)
+	sun.position = matrix.Vec3{13, 5, 2}
+	run(1, sun, spot)
+	sun.direction = matrix.Vec3{1, 0, 1}
+	run(2, sun, spot)
+	spot.direction = matrix.Vec3{1, 0, 0}
+	run(3, sun, spot)
+	run(4)
+}
+
+func TestSurfaceGIZeroCoverage(t *testing.T) {
+	s := latticeFixture(3)
+	s.settings.Mode = SurfaceGILive
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	a := s.lattice.draws[s.scene.objects[0].mesh]
+	b := s.lattice.draws[s.scene.objects[1].mesh]
+	v := make([]matrix.Vec3, s.stats.Sites)
+	if a.begin != 0 || a.end != b.begin || b.end != len(v) {
+		t.Fatal("lattice sites do not cover the field")
+	}
+	for _, i := range []int{0, a.end - 1, b.begin, len(v) - 1} {
+		clear(v)
+		v[i][2] = 1e-25
+		s.updateLatticeCoverage(v)
+		if a.black != (i >= a.end) || b.black == (i >= b.begin) {
+			t.Fatalf("lost light at %d", i)
+		}
+	}
+	clear(v)
+	s.updateLatticeCoverage(v)
+	if !a.black || !b.black {
+		t.Fatal("black field changed coverage")
+	}
+	s.settings.Mode = SurfaceGIIndirect
+	s.updateLatticeCoverage(v)
+	if a.black || b.black {
+		t.Fatal("indirect view fell back to combined shading")
+	}
+}
+
+func TestSurfaceGIEmissiveEdit(t *testing.T) {
+	build := func(strength matrix.Float, prior *surfaceSolution) *surfaceGPU {
+		s := latticeFixture(6)
+		s.settings = SurfaceGISettings{Mode: SurfaceGILive, VertexLattice: true, Adaptive: true, AreaSampling: true, RefinedSampling: true, CompactDonors: true, Directions: 168, DonorCell: .35, Orders: 16, GuideOpenings: true}
+		obj := &s.scene.objects[1]
+		obj.mesh.indices = []uint32{0, 2, 1, 3, 1, 2}
+		obj.material.metal = 1
+		obj.material.strength = strength
+		obj.material.emission = newRayImage(1, 1, []byte{128, 0, 0, 255})
+		if err := s.rebuild(nil, prior); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.update(LightsForRender{}, false); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	lit := build(3, nil)
+	dark := build(0, lit.current)
+	if dark.stats.Restored {
+		t.Fatal("restored stale emitter")
+	}
+	if !slices.ContainsFunc(lit.atlas.words[4:], func(v uint32) bool { return v != 0 }) || slices.ContainsFunc(dark.atlas.words[4:], func(v uint32) bool { return v != 0 }) {
+		t.Fatal("emitter did not switch")
+	}
+	donor := lit.current.donors[2]
+	if e := donor.emitted(.1, .2); matrix.Abs(e[0]-.64758) > 1e-4 || e[1] != 0 || e[2] != 0 {
+		t.Fatal("wrong emitted color", e)
+	}
+}
+
+func TestSurfaceGIOriginalFaceIndices(t *testing.T) {
+	s := latticeFixture(3)
+	s.settings.Mode = SurfaceGILive
+	if err := s.build(); err != nil {
+		t.Fatal(err)
+	}
+	s.settings.Orders = 1
+	b := &geometryBlock{mapped: make([]byte, s.stats.Sites*geometryStride+4*(s.lattice.indices+3*s.stats.Faces))}
+	for _, d := range s.lattice.draws {
+		d.spans = make([]surfaceSpan, 0, 2)
+	}
+	s.writeLattice(b)
+	indices := unsafe.Slice((*uint32)(unsafe.Pointer(&b.mapped[0])), len(b.mapped)/4)
+	d := s.lattice.draws[s.scene.objects[1].mesh]
+	v := make([]matrix.Vec3, s.stats.Sites)
+	v[len(v)-1][0] = 1
+	s.updateLatticeCoverage(v)
+	offset := s.originalTriangle(2)
+	if !slices.Equal(d.spans, []surfaceSpan{{uint32(offset), 3}, {d.first + 27, 27}}) {
+		t.Fatal(d.spans)
+	}
+	if !slices.Equal(indices[offset:offset+3], []uint32{20, 29, 23}) {
+		t.Fatal(indices[offset : offset+3])
+	}
+	v[d.begin][0] = 1
+	s.updateLatticeCoverage(v)
+	if !slices.Equal(d.spans, []surfaceSpan{{d.first, 54}}) {
+		t.Fatal(d.spans)
 	}
 }

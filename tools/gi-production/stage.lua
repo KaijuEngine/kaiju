@@ -10,6 +10,9 @@ for _,part in ipairs(kaiju.params().parts) do
     local e=stage:create("mesh",{name=part.name, mesh=imported.id.."#mesh="..string.lower(part.name),
         material=materials[part.finish], position=part.position})
     assert(e:describe().material==materials[part.finish])
+    if kaiju.params().door and part.name=="Partition" then
+        e.components={["gallery-partition"]={lift=10,switchEvery=40}}
+    end
 end
 local lamp=stage:create("light",{name="Track lamp",position={-3,2.35,2.10},
     fields={Type=1,Intensity=12,Constant=1,Linear=.05,Quadratic=.45,

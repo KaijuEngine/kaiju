@@ -1,0 +1,51 @@
+// Diagnostic-only Vulkan module override in the scratch SDK.
+package rendering
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"fmt"
+	"sync/atomic"
+)
+
+const gatherSource = "SOURCE_SHA"
+const gatherProbe = "PROBE_SHA"
+
+var gatherUses atomic.Int32
+
+func parityGatherModule(original []byte) []byte {
+	if fmt.Sprintf("%x", sha256.Sum256(original)) != gatherSource {
+		return original
+	}
+	patched, err := base64.StdEncoding.DecodeString("PROBE_BASE64")
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(patched)) != gatherProbe {
+		panic("invalid diagnostic shader")
+	}
+	gatherUses.Add(1)
+	return patched
+}
+
+// Preserve a separate count of raw sample changes coincident with HDR
+// changes. Composite deltas can also arise from consuming auxiliary planes.
+func ParityGatherSummary(token string, tick int, first, current [4][]byte) string {
+	neutral, changed, coincident := 0, 0, 0
+	for i := range 1280 * 720 {
+		a, b := 16*i, 8*i
+		p := current[2][a : a+16]
+		// Require actual flat-normal inputs near (128/255, 128/255, 1).
+		x := binary.LittleEndian.Uint32(p)
+		if x >= 0x3f000000 && x <= 0x3f010000 && x == binary.LittleEndian.Uint32(p[4:]) && binary.LittleEndian.Uint32(p[8:]) == 0x3f800000 {
+			neutral++
+		}
+		if !bytes.Equal(p, first[2][a:a+16]) || !bytes.Equal(current[3][b:b+8], first[3][b:b+8]) {
+			changed++
+			if !bytes.Equal(current[1][b:b+6], first[1][b:b+6]) {
+				coincident++
+			}
+		}
+	}
+	return fmt.Sprintf("AFTERLIGHT_GATHER %s tick=%d source=%s probe=%s modules=%d neutral=%d changed=%d hdr_overlap=%d",
+		token, tick, gatherSource, gatherProbe, gatherUses.Load(), neutral, changed, coincident)
+}

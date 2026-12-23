@@ -291,6 +291,11 @@ func (host *Host) InitializeRenderer() error {
 		slog.Error("failed to initialize the renderer", "error", err)
 		return err
 	}
+	// Reserve mesh and material inputs before any Stage is loaded.
+	// A stage override may turn GI on even if the default view is off.
+	if hasProfiles && host.LightingProfiles.RequiresSurfaceGI(runtime.GOOS) {
+		gpuDevice.EnableSurfaceGIInputs()
+	}
 	if err := host.FontCache().Init(host); err != nil {
 		slog.Error("failed to initialize the font cache", "error", err)
 		return err

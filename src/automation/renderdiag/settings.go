@@ -25,6 +25,7 @@ type Options struct {
 	Reflections Args   `json:"reflections"`
 	Post        Args   `json:"post"`
 	RayTracing  Args   `json:"rayTracing"`
+	SurfaceGI   Args   `json:"surfaceGI"`
 }
 
 func Patch(p lighting.Profile, fields Args) (lighting.Profile, error) {
@@ -49,6 +50,15 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 	if len(opts.Post) > 0 && p.Post == (lighting.Post{}) {
 		p.Post = lighting.PostPreset("off")
 	}
+	if orders, ok := opts.SurfaceGI["orders"]; ok {
+		// Apply the mode first so a downgrade clears inherited flags,
+		// while invalid flags explicitly supplied below still fail.
+		var mode struct{ Orders int }
+		if err := Decode(Args{"orders": orders}, &mode); err != nil {
+			return lighting.Profile{}, err
+		}
+		p.SurfaceGI = p.SurfaceGI.WithOrders(mode.Orders)
+	}
 	if len(opts.RayTracing) > 0 {
 		if quality, ok := opts.RayTracing["quality"].(string); ok {
 			preset, err := lighting.RayTracingPreset(quality)
@@ -71,6 +81,7 @@ func (opts Options) Apply(p lighting.Profile) (lighting.Profile, error) {
 	}{
 		{"shadows", opts.Shadows, &p}, {"skylight", opts.Skylight, &p.Skylight},
 		{"rayTracing", opts.RayTracing, &p.RayTracing},
+		{"surfaceGI", opts.SurfaceGI, &p.SurfaceGI},
 		{"atmosphere", opts.Atmosphere, &p.Atmosphere}, {"reflections", opts.Reflections, &p.Reflections}, {"post", opts.Post, &p.Post},
 	} {
 		if err := PatchGroup(block.key, block.patch, block.dst); err != nil {
@@ -165,6 +176,9 @@ type probeReport struct {
 }
 type profileReport struct {
 	lighting.Profile
+	// Always expose the disabled controls to scripts, even when the
+	// corresponding saved profile predates surface GI.
+	SurfaceGI   lighting.SurfaceGI `json:"surfaceGI"`
 	Reflections struct {
 		lighting.Reflections
 		Map    bool          `json:"map"`
@@ -177,7 +191,7 @@ type profileReport struct {
 }
 
 func Settings(p lighting.Profile) any {
-	r := profileReport{Profile: p}
+	r := profileReport{Profile: p, SurfaceGI: p.SurfaceGI}
 	r.Post.Post, r.Post.LUT = p.Post, p.Post.LUT != ""
 	r.Reflections.Reflections, r.Reflections.Map = p.Reflections, p.Reflections.Map != ""
 	for _, probe := range p.Reflections.Probes {

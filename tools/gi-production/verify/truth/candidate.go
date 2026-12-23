@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"runtime"
+	"slices"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gi"
@@ -189,14 +191,14 @@ func (s *scene) inputs(authored bool) ([]incident.Triangle, func(int, matrix.Flo
 	return faces, sample, nil
 }
 
-func (s *scene) compare(probes []probe, authored, area bool) error {
+func (s *scene) compare(probes []probe, authored, area, compact bool) error {
 	faces, sample, err := s.inputs(authored)
 	if err != nil {
 		return err
 	}
 	for layout, n := range []uint8{6, 13, 0, 0} {
 		areaArm := layout == 3
-		if areaArm && !area {
+		if areaArm && !area && !compact {
 			break
 		}
 		levels := make([]uint8, len(faces))
@@ -204,7 +206,9 @@ func (s *scene) compare(probes []probe, authored, area bool) error {
 		var err error
 		if n == 0 {
 			levels, err = incident.AdaptiveLevels(faces)
-			if err == nil && areaArm {
+			if err == nil && areaArm && compact {
+				field, err = incident.NewRefinedLevels(faces, levels, 168, sample)
+			} else if err == nil && areaArm {
 				field, err = incident.NewAreaLevels(faces, levels, 168, sample)
 			} else if err == nil {
 				field, err = incident.NewSampledLevels(faces, levels, 32, sample)
@@ -230,14 +234,36 @@ func (s *scene) compare(probes []probe, authored, area bool) error {
 					return err
 				}
 			}
+			var packed *incident.Field
+			if areaArm && compact && arm == 1 {
+				var start, end runtime.MemStats
+				runtime.ReadMemStats(&start)
+				packed, err = incident.NewCompactLevels(faces, levels, 168, sample, .35, true)
+				runtime.ReadMemStats(&end)
+				if err != nil {
+					return err
+				}
+				fmt.Printf("  compact constructor Go allocation delta=%d bytes\n", end.TotalAlloc-start.TotalAlloc)
+			}
 			for i, p := range probes {
 				l := p.lamp()
 				position := fp(l.p)
 				position[2] = 2.1 + 1.25*matrix.Sin(4*matrix.Deg2Rad(180)*(matrix.Float(p.frame-1)/360))
-				values, _, err := field.Update([]incident.Point{{Position: position, Radiance: matrix.Vec3One().Scale(matrix.Float(l.power)),
-					Constant: matrix.Float(l.constant), Linear: matrix.Float(l.linear), Quadratic: matrix.Float(l.quadratic)}})
+				points := []incident.Point{{Position: position, Radiance: matrix.Vec3One().Scale(matrix.Float(l.power)),
+					Constant: matrix.Float(l.constant), Linear: matrix.Float(l.linear), Quadratic: matrix.Float(l.quadratic)}}
+				values, _, err := field.Update(points)
 				if err != nil {
 					return err
+				}
+				if packed != nil {
+					got, _, err := packed.Update(points)
+					if err != nil {
+						return err
+					}
+					if packed.Donors() != field.Donors() || !slices.Equal(got, values) {
+						return fmt.Errorf("compact mismatch at %s frame %d", p.name, p.frame)
+					}
+					values = got
 				}
 				if len(values) != sites {
 					return fmt.Errorf("got %d of %d sites", len(values), sites)
@@ -258,7 +284,9 @@ func (s *scene) compare(probes []probe, authored, area bool) error {
 					fmt.Printf(" %s/%s", s.Parts[q/6].Name, [6]string{"-X", "+X", "-Y", "+Y", "-Z", "+Z"}[q%6])
 				}
 			}
-			if areaArm {
+			if packed != nil {
+				fmt.Printf(" retainedBytes=%d denseBytes=%d matchedVectors=%d", packed.Bytes(), field.Bytes(), sites*len(probes))
+			} else if areaArm {
 				fmt.Printf(" retainedBytes=%d", field.Bytes())
 			}
 			fmt.Println()

@@ -8,6 +8,7 @@ package editor
 
 import (
 	"log/slog"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -655,6 +656,11 @@ func (ed *Editor) loadLighting() error {
 	cfg, err := profiles.ReadProject(ed.ProjectFileSystem())
 	if err != nil {
 		return err
+	}
+	// The editor host starts with editor assets. Its project lighting is
+	// available only now, before the Stage loads project meshes and textures.
+	if cfg.RequiresSurfaceGI(runtime.GOOS) {
+		ed.host.RunOnRenderThread((*rendering.GPUDevice).EnableSurfaceGIInputs)
 	}
 	ed.host.LightingProfiles = cfg
 	ed.stageView.SavedLighting = cfg

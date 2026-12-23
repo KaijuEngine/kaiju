@@ -1,0 +1,36 @@
+{
+  "spec": "play:off:idle:published:6:3cc28fa57df93c53",
+  "version": "session-published-161aaed32e66480e856527666510c298",
+  "archive": "4e4bd345f4ef025bc5cb471751d82423bc6a8998311b6977746f41e9553a35aa",
+  "regular": {
+    "60": "a061aa202a1ad21dc0be09601b6f6aa994ceb8b9682098261881afb62ae95ace",
+    "90": "4c07748a9c28c63a3cc3b49762cab1e1c7a390deca8d2ce6c25c6a35fbf15978",
+    "120": "c88468520eb100ab1c1e1ebc730f21bef53cf9c9b3459ee8d22b005df7c5ccb9"
+  },
+  "blocks": {
+    "control": {
+      "unique": 8,
+      "first": "3371b76437ed9d0a5a9b41a1ef055f111949bac2dc29125e65ffcf9dbdd507a3",
+      "peak": 230,
+      "max_changed": 305
+    },
+    "depth": {
+      "unique": 7,
+      "first": "03835e8966f898ad8c15a243fba6496ed1a605562df2fa21ba5a81b86977073f",
+      "peak": 125,
+      "max_changed": 162
+    },
+    "full": {
+      "unique": 8,
+      "first": "3f0fdd3edec1b66798b6f729b7c448df3e019f0070a1daee527f805f0238bca8",
+      "peak": 230,
+      "max_changed": 273
+    },
+    "restored": {
+      "unique": 6,
+      "first": "f2e822cc550eecd787ac86abfe9d1e063aa2eef2d172b768e57cb02f0a9e74b7",
+      "peak": 125,
+      "max_changed": 207
+    }
+  }
+}

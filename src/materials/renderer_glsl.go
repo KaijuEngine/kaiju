@@ -111,17 +111,14 @@ func (b RendererGLSL) Emit(p Program) ([]Source, error) {
 	}
 	// Transport only parameters actually consumed by the pixel shader.
 	_, normalMap := fragment.Outputs["normal_map"]
-	// Subdivision preserves ordinary mesh interpolants. Custom vertex
-	// outputs can move the surface or change nonlinear shading at new sites.
-	rigid := len(p.Reflection.Varyings) == 0
-	for name, id := range p.Modules[0].Outputs {
-		if name != "position" || id < 0 || id >= len(p.Modules[0].Instructions) || p.Modules[0].Instructions[id].Op != "position" {
-			rigid = false
-		}
-	}
+	// The GI builder only evaluates the stock PBR graph. Omit both the
+	// lattice and the spatial lookup so the renderer sees an unsupported
+	// lit draw and falls back for the view, preserving ordinary lighting.
+	customPBR := b.PBR && !b.coverageOnly() && (b.Blend == "" || b.Blend == "opaque") && !p.MatchesStockPBR()
 	active := meshInterface{
 		fields:  map[string]bool{},
-		lattice: b.PBR && !b.coverageOnly() && !b.Skinned && rigid && b.DiagnosticOutput == nil && (b.Blend == "" || b.Blend == "opaque"),
+		custom:  customPBR,
+		lattice: b.PBR && !b.coverageOnly() && !b.Skinned && !customPBR && b.DiagnosticOutput == nil && (b.Blend == "" || b.Blend == "opaque"),
 		world:   !b.coverageOnly() && (!IsBlended(b.Blend) || b.PBR || b.DiagnosticOutput != nil),
 		normal:  !b.coverageOnly(),
 		uv:      normalMap || b.DiagnosticOutput != nil,
@@ -219,6 +216,7 @@ type rendererEmitter struct {
 type meshInterface struct {
 	fields                             map[string]bool
 	normal, uv, object, world, lattice bool
+	custom                             bool
 }
 
 // Multiline helpers also count towards the source map.
@@ -259,6 +257,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		if lit {
 			e.write("#define SHADOW_SAMPLERS")
 			e.write("#define KAIJU_MATERIAL_LIGHT_MASK")
+			if active.custom {
+				e.write("#define KAIJU_NO_SURFACE_GI")
+			}
 			if e.ReceiverPlane {
 				e.write("#define KAIJU_OPAQUE")
 				e.write("layout(early_fragment_tests) in;")

@@ -6,7 +6,7 @@ Compete with the best comparable Unity and Unreal real-time lighting. Seek highe
 
 ## Owner decisions for the production generation
 
-- **2020 midrange phones carry the mobile objectives.** The owner switched the development device from the Galaxy Z Fold 4 to the Surface Duo 2. Use the Duo 2 for iteration. Qualify on real target hardware. Scale down for less capable phones and up to modern desktop GPUs. Hardware rays are optional.
+- **The physical Microsoft Surface Duo 2 is the mobile qualification target.** Use it for development, sustained gameplay and matched comparisons. Scale down for less capable phones and up to modern desktop GPUs. Hardware rays are optional.
 - **Deliver diffuse first and design for glossy.** Charge every required shared cost to diffuse. Determine an additional glossy budget from evidence and report combined cost. Keep existing reflections working.
 - **Match independent multi-bounce references in appearance and energy.** Use explicit depth sweeps as diagnostics. The production test is the resulting light through time.
 - **Support arbitrary geometry and dynamic worlds.** Cover indoor and outdoor transitions, procedural and imported assets, moving and deforming objects, off-screen occlusion and emitters, deletion, large edits and continuous streaming. Bound memory and frame work. Optional geometry preparation must have a runtime path. Account for preparation, invalidation and storage. Dynamic lighting must work without a bake.

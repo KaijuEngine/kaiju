@@ -1,0 +1,157 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"encoding/binary"
+	"errors"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+const (
+	PointShadowFace   = 256
+	PointShadowWidth  = 3 * PointShadowFace
+	PointShadowHeight = 2 * PointShadowFace
+	PointShadowBytes  = 4 * PointShadowWidth * PointShadowHeight
+	pointShadowNear   = 1.0 / 64
+	pointShadowScale  = 0xffffff * pointShadowNear
+)
+
+// RasterPointShadow fills one raw linear RGBA8 atlas for an opaque point
+// light. Row 0 holds +X,+Y,+Z and row 1 the negatives. Face coordinates
+// cycle through the remaining axes, e.g. (Y,Z) on either X face. RGB stores
+// round(0xffffff / (64 * axialDepth)), least significant byte first. A
+// clear texel is zero. Geometry closer than the axial near plane is clipped.
+// Validate the entire input before invalidating the previous image.
+func RasterPointShadow(dst []byte, faces []incident.Triangle, lamp matrix.Vec3) error {
+	valid := func(p matrix.Vec3) bool {
+		for _, x := range p {
+			if !(x >= -1e6 && x <= 1e6) {
+				return false
+			}
+		}
+		return true
+	}
+	if len(dst) != PointShadowBytes || !valid(lamp) || len(faces) > (1<<16)/3 {
+		return errors.New("invalid point shadow extent, lamp or face count")
+	}
+	for _, face := range faces {
+		a, b, c := face.P[0], face.P[1], face.P[2]
+		if !valid(a) || !valid(b) || !valid(c) || b.Subtract(a).Cross(c.Subtract(a)).LengthSquared() < 1e-20 {
+			return errors.New("invalid point shadow triangle")
+		}
+	}
+	clear(dst)
+	for _, face := range faces {
+		a, b, c := face.P[0].Subtract(lamp), face.P[1].Subtract(lamp), face.P[2].Subtract(lamp)
+		for k := range 3 {
+			u, v := (k+1)%3, (k+2)%3
+			for side := range 2 {
+				sign := matrix.Float(1 - 2*side)
+				if max(a[k]*sign, b[k]*sign, c[k]*sign) < pointShadowNear {
+					continue
+				}
+				pointShadowPolygon(dst, k, side, matrix.Vec3{a[u], a[v], a[k] * sign},
+					matrix.Vec3{b[u], b[v], b[k] * sign}, matrix.Vec3{c[u], c[v], c[k] * sign})
+			}
+		}
+	}
+	return nil
+}
+
+func pointShadowPlane(p matrix.Vec3, plane int) matrix.Float {
+	switch plane {
+	case 0:
+		return p[2] - pointShadowNear
+	case 1:
+		return p[2] + p[0]
+	case 2:
+		return p[2] - p[0]
+	case 3:
+		return p[2] + p[1]
+	default:
+		return p[2] - p[1]
+	}
+}
+
+// Clip before projection. Each plane adds at most one vertex to a convex
+// polygon. Retain the original plane for affine inverse-depth interpolation.
+func pointShadowPolygon(dst []byte, column, row int, a, b, c matrix.Vec3) {
+	n := b.Subtract(a).Cross(c.Subtract(a))
+	d := n.Dot(a)
+	if d == 0 {
+		return
+	}
+	var scratch [2][8]matrix.Vec3
+	src, out := &scratch[0], &scratch[1]
+	src[0], src[1], src[2] = a, b, c
+	count := 3
+	for plane := range 5 {
+		last := src[count-1]
+		prev := pointShadowPlane(last, plane)
+		size := 0
+		for _, p := range src[:count] {
+			dist := pointShadowPlane(p, plane)
+			if prev < 0 && dist > 0 || prev > 0 && dist < 0 {
+				out[size] = last.Add(p.Subtract(last).Scale(prev / (prev - dist)))
+				size++
+			}
+			if dist >= 0 {
+				out[size] = p
+				size++
+			}
+			prev, last = dist, p
+		}
+		if size < 3 {
+			return
+		}
+		count, src, out = size, out, src
+	}
+	const half = PointShadowFace / 2
+	const edge = 0.0001 // Small shared-edge allowance in pixels.
+	var lo, hi matrix.Float = PointShadowFace, -1
+	for i, p := range src[:count] {
+		if !(p[2] > 0) {
+			return
+		}
+		x, y := half*(1+p[0]/p[2])-.5, half*(1+p[1]/p[2])-.5
+		src[i] = matrix.Vec3{x, y, 0}
+		lo, hi = min(lo, y), max(hi, y)
+	}
+	dx, dy := n[0]/d*(pointShadowScale/half), n[1]/d*(pointShadowScale/half)
+	base := n[2]/d*pointShadowScale - (half-.5)*(dx+dy)
+	for y, end := max(0, int(matrix.Ceil(lo-edge))), min(PointShadowFace-1, int(matrix.Floor(hi+edge))); y <= end; y++ {
+		var left, right matrix.Float = PointShadowFace, -1
+		last := src[count-1]
+		for _, p := range src[:count] {
+			if matrix.Float(y) >= min(last[1], p[1])-edge && matrix.Float(y) <= max(last[1], p[1])+edge {
+				if p[1] == last[1] {
+					left, right = min(left, last[0], p[0]), max(right, last[0], p[0])
+				} else {
+					t := max(0, min(1, (matrix.Float(y)-last[1])/(p[1]-last[1])))
+					x := last[0] + t*(p[0]-last[0])
+					left, right = min(left, x), max(right, x)
+				}
+			}
+			last = p
+		}
+		start, end := max(0, int(matrix.Ceil(left-edge))), min(PointShadowFace-1, int(matrix.Floor(right+edge)))
+		if start > end {
+			continue
+		}
+		line := base + dy*matrix.Float(y)
+		offset := 4 * ((row*PointShadowFace+y)*PointShadowWidth + column*PointShadowFace)
+		buf := dst[offset+4*start : offset+4*(end+1)]
+		for x := start; len(buf) >= 4; x++ {
+			z := line + dx*matrix.Float(x)
+			if z >= .5 {
+				depth := uint32(min(matrix.Float(0xffffff), z+.5)) | 0xff000000
+				if depth > binary.LittleEndian.Uint32(buf) {
+					binary.LittleEndian.PutUint32(buf, depth)
+				}
+			}
+			buf = buf[4:]
+		}
+	}
+}

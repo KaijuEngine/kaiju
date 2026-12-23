@@ -19,8 +19,8 @@ def change(file, old, new):
     file.write_text(text.replace(old, new), encoding="utf8")
 
 
-def engine(fused=False):
-    if fused:
+def engine(fused=False, dedicated=False, late=False, relaxed=False, point=False):
+    if fused or dedicated:
         # Keep the display trial independent of concurrent transport changes.
         SRC.parent.mkdir()
         with tempfile.TemporaryFile() as stream:
@@ -35,6 +35,30 @@ def engine(fused=False):
     change(rendering/"surface_gi.go", "Adaptive bool", """Adaptive bool
     ProbeMap *Texture
     ProbeMode uint32""")
+    if not dedicated:
+        shadow_slot(rendering)
+    texture(rendering)
+    shade=SRC/"editor/editor_embedded_content/editor_content/renderer/src/pbr_shade.glsl"
+    if dedicated:
+        from dedicated import prepare
+        if late:
+            from dedicated import late_environment
+            late_environment(shade, change)
+        prepare(SRC, shade, change)
+        if relaxed:
+            from dedicated import compact_response
+            compact_response(SRC, shade, change)
+        if point:
+            from point import prepare_engine
+            prepare_engine(SRC, shade, change)
+    else:
+        shadow_sample(shade)
+        if fused:
+            fuse(shade)
+    subprocess.run(["go","build","-tags=debug,editor,filedrop,rawsrc","-o","../probe.exe","./"],cwd=SRC,check=True)
+
+
+def shadow_slot(rendering):
     # Measure the cheapest plausible lookup in a separate game build. In
     # this fixture the final 2D shadow slot is unused. Retain all other
     # bindings. This is not a production descriptor allocation strategy.
@@ -54,6 +78,9 @@ def engine(fused=False):
             if count!=MaxLocalLights {panic("unexpected shadow slot count")}
             infos[count-1]=imageInfoVk(vk.ImageView(t.View.Handle),vk.Sampler(t.Sampler.Handle))
         }""")
+
+
+def texture(rendering):
     sampler=rendering/"gpu_device_image_vulkan.go"
     change(sampler, "var localSampler vk.Sampler", """if mipLevels==0 {
         samplerInfo.AnisotropyEnable=vulkan_const.False
@@ -87,15 +114,14 @@ def engine(fused=False):
                 }
             }
         }""")
-    shade=SRC/"editor/editor_embedded_content/editor_content/renderer/src/pbr_shade.glsl"
+
+
+def shadow_sample(shade):
     change(shade, "if (surfaceGI.words.length() > 4) {", "if (surfaceGI.words.length() > 4 && surfaceGI.words[3] != 1u) {")
     change(shade,"incident = giVertexIncident;", """incident = giVertexIncident;
         if (surfaceGI.words[3] == 2u) {
             incident = textureLod(shadowMap[MAX_LIGHTS-1],giVertexIncident.xy,0.0).rgb;
         }""")
-    if fused:
-        fuse(shade)
-    subprocess.run(["go","build","-tags=debug,editor,filedrop,rawsrc","-o","../probe.exe","./"],cwd=SRC,check=True)
 
 
 def fuse(shade):
@@ -150,7 +176,7 @@ def gameplay():
         raise ValueError("Expected a 256x256 RGBA8 atlas")
     (game/"lookup.rgba").write_bytes(atlas)
     file=game/"surface.go"
-    if SRC.parent.name == "gi-fused-display":
+    if SRC.parent.name in ("gi-fused-display", "gi-dedicated-display", "gi-late-display", "gi-relaxed-display", "gi-point2-display"):
         # Use the matching settings schema from the same revision as the SDK.
         file.write_bytes(subprocess.check_output(
             ["git", "show", "fadc0d798:tools/gi-production/gameplay/surface.go"], cwd=ROOT))
@@ -177,18 +203,49 @@ var Receiver = "spatial"''')
         if Mode=="live" {s.ProbeMode=1}
     }
     v.SetSurfaceGI(s)''')
+    if SRC.parent.name in ("gi-dedicated-display", "gi-late-display", "gi-relaxed-display", "gi-point2-display"):
+        change(file, "data:=samples", """host.Window.GpuInstance.PrimaryDevice().SelectProbeShader(Mode != "live")
+            data:=samples""")
+        # GalleryCamera.Start runs after the first frame is captured. The
+        # dedicated shader requires its descriptor on that first frame too.
+        change(file, "if err!=nil{panic(err)}", """if err!=nil{panic(err)}
+            configureReceiver(host)""")
+        change(file, "func configure(host *engine.Host) {", "func configureReceiver(host *engine.Host) {")
+        change(file, "v.SetSurfaceGI(s)", """v.SetSurfaceGI(s)
+}
+func configure(host *engine.Host) {
+    configureReceiver(host)
+    v, _ := host.RenderViews.Default()""")
     subprocess.run(["gofmt","-w",file],check=True)
 
 
 if __name__ == "__main__":
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("step",choices=["engine","gameplay"])
-    p.add_argument("--fused",action="store_true",help="Isolate vertex mode selection and shared PBR response")
+    variant=p.add_mutually_exclusive_group()
+    variant.add_argument("--fused",action="store_true",help="Isolate vertex mode selection and shared PBR response")
+    variant.add_argument("--dedicated",action="store_true",help="Cook ordinary, remap and dedicated atlas shader variants")
+    variant.add_argument("--late", action="store_true", help="Evaluate the environment after the direct light loop in the atlas shader")
+    variant.add_argument("--relaxed", action="store_true", help="Late shader with relaxed GI response precision")
+    variant.add_argument("--point",action="store_true",help="Add a separate point shadow binding to both relaxed Studio variants")
     args=p.parse_args()
     if args.fused:
         SRC = CACHE / "gi-fused-display/src"
         GAME = CACHE / "gi-fused-game"
+    if args.dedicated:
+        SRC = CACHE / "gi-dedicated-display/src"
+        GAME = CACHE / "gi-dedicated-game"
+    if args.late:
+        SRC = CACHE / "gi-late-display/src"
+        GAME = CACHE / "gi-late-game"
+    if args.relaxed:
+        SRC = CACHE / "gi-relaxed-display/src"
+        GAME = CACHE / "gi-relaxed-game"
+    if args.point:
+        SRC = CACHE / "gi-point2-display/src"
+        GAME = CACHE / "gi-point2-game"
+        args.relaxed = True
     if args.step=="engine":
-        engine(args.fused)
+        engine(args.fused, args.dedicated or args.late or args.relaxed, args.late or args.relaxed, args.relaxed, args.point)
     else:
         gameplay()

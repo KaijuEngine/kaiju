@@ -11,9 +11,9 @@ ROOT = HERE.parents[1]
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=["original", "off", "lookup", "live", "indirect", "shared", "shared-indirect", "audit"])
-    parser.add_argument("--route", choices=["tour", "idle", "vault", "lamp"], default="tour")
+    parser.add_argument("--route", choices=["tour", "idle", "vault", "lamp", "door"], default="tour")
     parser.add_argument("--receiver", choices=["spatial", "lattice", "adaptive"], default="spatial")
-    parser.add_argument("--sampler", choices=["cosine", "area"], default="cosine")
+    parser.add_argument("--sampler", choices=["cosine", "area", "refined", "compact", "orders16", "temporal16"], default="cosine")
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
     parser.add_argument("--engine", type=Path, help="Checkout containing src/go.mod")
     parser.add_argument("--project", type=Path)
@@ -21,13 +21,15 @@ def main():
     parser.add_argument("--build-only", action="store_true")
     args = parser.parse_args()
     original = args.mode == "original"
-    if args.sampler == "area" and (original or args.receiver != "adaptive"):
+    if args.sampler != "cosine" and (original or args.receiver != "adaptive"):
         parser.error("Area sampling requires the adaptive receiver on a current build")
     checkout = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
     project = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
     game = project / "build/game.exe"
     if not (project / "database/project.json").is_file():
         parser.error(f"Author a Gallery at {project} first")
+    if args.route == "door" and not (project / "src/gameplay/door.go").is_file():
+        parser.error("Author this route with author.py --door in a new project")
     if not args.reuse:
         tags = [] if original else ["surfacegi"]
         subprocess.run(["go", "run", "-tags=editor,debug,rawsrc,filedrop",

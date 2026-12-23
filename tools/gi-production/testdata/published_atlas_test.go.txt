@@ -1,0 +1,62 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+    "math"
+    "testing"
+    "kaijuengine.com/matrix"
+    "kaijuengine.com/rendering/gi"
+    "kaijuengine.com/rendering/gi/incident"
+)
+
+func TestPublishedAtlas(t *testing.T) {
+    var faces []incident.Triangle
+    // Cross the 16-tile row boundary. Use several real adaptive levels.
+    for q:=0; q<17; q++ {
+        a:=matrix.Vec3{matrix.Float(10*q),0,0}
+        side:=[]matrix.Float{.5,1,3,6}[q%4]
+        b:=a.Add(matrix.Vec3{side,0,0})
+        d:=a.Add(matrix.Vec3{0,side,0})
+        c:=d.Add(matrix.Vec3{side,0,0})
+        faces=append(faces,incident.Triangle{P:[3]matrix.Vec3{a,b,c}},incident.Triangle{P:[3]matrix.Vec3{a,c,d}})
+    }
+    atlas,err:=newPublishedAtlas(faces)
+    if err!=nil {t.Fatal(err)}
+    if len(atlas.pixels)!=32*256*4 {t.Fatal("wrong staging extent")}
+    start:=0
+    seen:=make(map[uint32]int)
+    for face,level:=range atlas.levels {
+        n:=int(level)
+        for i:=0;i<=n;i++ {
+            for j:=0;i+j<=n;j++ {
+                offset:=atlas.scatter[start+gi.Index(n,i,j)]
+                x,y:=int(offset/4)%256,int(offset/4)/256
+                if offset%4!=0 || int(offset)+4>len(atlas.pixels) || (y/16)*16+x/16!=face/2 ||
+                    x%16<1 || y%16<1 || x%16>n+1 || y%16>n+1 {
+                    t.Fatalf("out of chart at face %d, (%d,%d)",face,x,y)
+                }
+                seen[offset]++
+                want:=1
+                if face%2==1 && j==0 {want=2}
+                if seen[offset]!=want {t.Fatalf("incorrect sharing on face %d at %d,%d",face,i,j)}
+            }
+        }
+        start+=gi.Stride(n)
+    }
+    values:=make([]matrix.Vec3,start)
+    for i:=range values {values[i]=matrix.Vec3{1,.5,0}}
+    if err:=atlas.pack(values);err!=nil {t.Fatal(err)}
+    for at:=range seen {
+        if [4]byte(atlas.pixels[at:at+4])!=[4]byte{255,128,0,255} {t.Fatal("wrong linear encoding")}
+    }
+    if atlas.pack(values[1:])==nil {t.Fatal("accepted partial map")}
+    for _,x:=range []matrix.Float{-1,1.01,matrix.Float(math.NaN()),matrix.Float(math.Inf(1))} {
+        values[0][0]=x
+        if atlas.pack(values)==nil {t.Fatal("accepted invalid light",x)}
+    }
+    for _,bad:=range [][]incident.Triangle{nil,faces[:1],faces[1:3],make([]incident.Triangle,514)} {
+        if _,err:=newPublishedAtlas(bad);err==nil {t.Fatal("accepted invalid geometry")}
+    }
+    faces[1].P[2][2]=.01
+    if _,err:=newPublishedAtlas(faces[:2]);err==nil {t.Fatal("accepted folded chart")}
+}

@@ -1,5 +1,11 @@
 # Afterlight
 
+## Desktop test packages
+
+Extract the local `.cache/Afterlight-Gallery-Windows.zip` to an empty directory. Launch `tour-shared.cmd` to follow the camera and lamp, or `door-shared.cmd` to see the partition alternate. Each has matching `-off.cmd` and `-shared-indirect.cmd` controls. The tour uses 16 orders and temporal reuse. The partition recomputes all orders when required. [See timings and limitations](../../docs/research/gi/p1/qualification.md).
+
+Rebuild with the [optional partition](#optional-moving-partition) enabled. Pass `--receiver adaptive --sampler temporal16` to desktop.py for the moving lamp and `--route door --receiver adaptive --sampler orders16` for the partition. Run `python -B tools/gi-production/receivers.py PROJECT/build/game.exe OUT --temporal16` for the matched tour and idle screens. Use a fresh OUT directory. To try the [saved profile](../../docs/research/gi/p1/transport.md) without benchmark options, extract `.cache/Afterlight-Profile16-Windows.zip` separately and run game.exe.
+
 Afterlight is a saved Stage game for testing indirect light. Its source is here. The generated project, SDK and captures live under `.cache`. Each authoring run allocates new asset IDs. Keep the generated project fixed when comparing runs.
 
 ## Build and play
@@ -47,6 +53,50 @@ The release tour takes 12 seconds. The camera travels inward, turns 155 degrees 
 | Move and turn in manual mode | W/S and A/D | Hold below the top fifth and move away from the centre of that area |
 
 The manual camera is a free inspection camera. It can pass through walls. The two components on Visitor and Track lamp expose travel, turn, speed, stroke and loop length. The vault view uses the test layout's fixed inspection position.
+
+## Optional moving partition
+
+Author a separate project with `--door` to add **GalleryPartition** to **Partition** in Stage. Existing routes keep the partition in its saved position. The door route holds the camera in the vault and leaves the lamp at its start position. It moves the wall instantly between two poses to expose stale lighting. The inspector's `lift` adds metres to the starting Y and `switchEvery` sets updates between switches, with a minimum of one update. This route counts updates regardless of display rate.
+
+```powershell
+$k = (Resolve-Path ./gi-profile-editor.exe).Path
+$p = Join-Path $PWD '.cache/gi-door16'
+$g = (Resolve-Path tools/gi-production).Path
+python -B "$g/author.py" $k $p --door
+if ($LASTEXITCODE) { throw "Choose an unused project directory" }
+& $k inspect stage.components --project $p --params '{"query":"gallery-partition"}'
+python -B "$g/desktop.py" shared --receiver adaptive --sampler orders16 --route door --project $p --build-only
+```
+
+For separate captures use a fresh absolute `AFTERLIGHT_CAPTURE` directory for each mode. The door route records updates 010 through 160. With the default 10 m lift and 40-update interval, the first 40 updates are sealed, the next 40 open, followed by another sealed and open hold. Check the transitions as well as the held poses. For timing, clear `AFTERLIGHT_CAPTURE` first and set `AFTERLIGHT_MEASURE` to a fresh absolute CSV path. Use the same executable and archive for all modes.
+
+```powershell
+python -B "$g/desktop.py" shared-indirect --receiver adaptive --sampler orders16 --route door --project $p --reuse
+```
+
+For the authoring check, run these edits **only on a disposable copy**. The two passes tune and then restore the wall. Ordinary editor Play checks the component behavior without enabling the release solver. The older material, input, texture and Stage checks below also work on this project.
+
+```powershell
+$previousRoute = $env:AFTERLIGHT_ROUTE
+$env:AFTERLIGHT_ROUTE = 'door'
+try {
+    foreach ($changed in $true,$false) {
+        foreach ($edit in $true,$false) {
+            $params = @{changed=$changed; edit=$edit} | ConvertTo-Json -Compress
+            & $k run "$g/door_check.lua" --project $p --params $params --allow-save
+            if ($LASTEXITCODE) { throw "Door save or readback failed" }
+        }
+        & $k validate --project $p
+        if ($LASTEXITCODE) { throw "Authoring failed" }
+        & $k test "$g/door_play.lua" --project $p --launch --checkpoints "$p/build/door-$changed" --update-checkpoints
+        if ($LASTEXITCODE) { throw "Door Play failed" }
+    }
+} finally {
+    $env:AFTERLIGHT_ROUTE = $previousRoute
+}
+```
+
+The [saved results](../../docs/research/gi/p1/door-authoring.json) record height changes at updates 10, 30, 50, 90 and 130. The [live inspector](../../docs/research/gi/p1/door-inspector.png) shows the restored values. The Stage edits used editor automation. A disposable Go overlay selected the entity in an isolated editor and invoked Validate Authoring. Manual typing into the live inspector remains unverified. In this GI-off run, production previews with the same camera and wall poses matched the open and resealed Play checkpoints pixel for pixel. Lifting the original wall exposes a gap between the two authored floor slabs. The separate debug inspector reported two live buffers and two live memory allocations during Vulkan device teardown. The Play and production preview logs did not show that error.
 
 ## Compare desktop releases
 

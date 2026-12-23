@@ -34,11 +34,19 @@ def main():
     parser.add_argument("--ndk", type=Path, default=CACHE / "android-ndk-r27d")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     parser.add_argument("--reuse-archive", action="store_true", help="Use an existing matching release game.dat and bindings")
-    parser.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
+    diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument("--published", action="store_true", help="Enable only the compact atlas publication receiver")
+    diagnostic.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
+    parser.add_argument("--verify-pixels", action="store_true", help="Hash pre-present RGB at fixed ticks in diagnostic 720p idle play only")
     args = parser.parse_args()
     session = args.mode == "session"
-    if args.filtered and not session:
-        parser.error("--filtered requires session")
+    receiver = "published" if args.published else "filtered" if args.filtered else ""
+    if receiver and not session:
+        parser.error(f"--{receiver} requires session")
+    if args.published and not args.reuse_archive:
+        parser.error("--published uses the dedicated cook, supply --reuse-archive")
+    if args.verify_pixels and not receiver:
+        parser.error("--verify-pixels requires session --filtered or --published")
     if session and (args.measure or args.sustain or args.route != "tour" or args.receiver != "spatial" or args.subdivisions != "6"):
         parser.error("Choose the session mode, route and receiver at launch")
     if args.sustain and (args.mode not in ("off", "shared") or args.route != "tour"):
@@ -46,12 +54,23 @@ def main():
     original = args.mode == "original"
     engine = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
     game = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
+    if args.verify_pixels and not (game / "src/gameplay/pixels_android.go").is_file():
+        parser.error("Copy pixels_android.go and session_android.go from tools/gi-production/gameplay into the test project")
+    if args.published:
+        for name in ("session_android.go", "pixels_android.go") if args.verify_pixels else ("session_android.go",):
+            src = game / "src/gameplay" / name
+            if not src.is_file() or src.read_bytes() != (HERE.parent / "gameplay" / name).read_bytes():
+                parser.error(f"Copy {name} from tools/gi-production/gameplay into the published project")
+        surface = (game / "src/gameplay/surface.go").read_text(encoding="utf8")
+        if ('Receiver == "published"' not in surface or "go:embed" in surface
+                or not (game / "kaiju/rendering/published_atlas.go").is_file()):
+            parser.error("Expected the compact transport and texture publication project from publish.py")
     tools = args.sdk.resolve() / "build-tools/36.0.0"
     android = args.sdk.resolve() / "platforms/android-37.0/android.jar"
     glue = args.ndk.resolve() / "sources/android/native_app_glue"
     llvm = args.ndk.resolve() / "toolchains/llvm/prebuilt/windows-x86_64/bin"
     clang = llvm / "clang.exe"
-    for path in [clang, android, tools / "aapt2.exe", game / "database/project.json"]:
+    for path in [clang, android, tools / "aapt2.exe", game / ("src/go.mod" if args.published else "database/project.json")]:
         if not path.is_file():
             parser.error(f"Missing {path}")
     tags = [] if original else ["surfacegi"]
@@ -70,7 +89,7 @@ def main():
         output = output / ("n" + args.subdivisions)
     output = args.output_dir.resolve() if args.output_dir else output
     output.mkdir(parents=True, exist_ok=True)
-    identity = ("session-filtered-" if args.filtered else "session-") + uuid.uuid4().hex
+    identity = (f"session-{receiver}-" if receiver else "session-") + uuid.uuid4().hex
     apk = output / (f"afterlight-{identity}.apk" if session else f"{args.mode}-{args.route}{suffix}.apk")
     if session and apk.exists():
         parser.error("Preserve prior session builds. Choose a new --output-dir")
@@ -94,11 +113,15 @@ def main():
             flags += " -X game/gameplay.Sustain=log"
         if session:
             tags.append("afterlight_session")
+            if args.verify_pixels:
+                tags.append("afterlightpixels")
             flags = "-X game/gameplay.Mode=off"
-            if args.filtered:
+            if receiver:
                 if "sessionDiagnostic" not in (game / "src/gameplay/session_android.go").read_text(encoding="utf-8"):
                     parser.error("Copy the diagnostic session gameplay files into the project before building")
-                flags += " -X game/gameplay.sessionDiagnostic=filtered"
+                flags += f" -X game/gameplay.sessionDiagnostic={receiver}"
+                if args.published:
+                    flags += f" -X game/gameplay.sessionBuild={identity}"
         run("go", "build", "-buildmode=c-shared", "-tags=" + ",".join(tags),
             "-ldflags", flags, "-o", lib / "libkaiju_android.so", ".", env=env, cwd=game / "src")
         bridge = engine / "src/editor/project_templates/android/app/src/main/cpp/native-lib.cpp"

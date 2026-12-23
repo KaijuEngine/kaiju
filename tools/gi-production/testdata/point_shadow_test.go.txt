@@ -1,0 +1,141 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"bytes"
+	"math"
+	"testing"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+func pointTestQuad(a, b, c, d matrix.Vec3) []incident.Triangle {
+	return []incident.Triangle{{P: [3]matrix.Vec3{a, b, c}}, {P: [3]matrix.Vec3{a, c, d}}}
+}
+
+// Two-sided Moller-Trumbore intersections at actual pixel centers. This
+// reference does not use the rasterizer's clipping, scanlines or plane math.
+func pointTestTrace(faces []incident.Triangle, lamp, ray matrix.Vec3) matrix.Float {
+	near := matrix.Float(1 << 24)
+	for _, f := range faces {
+		u, v := f.P[1].Subtract(f.P[0]), f.P[2].Subtract(f.P[0])
+		p := ray.Cross(v)
+		det := u.Dot(p)
+		if matrix.Abs(det) < 1e-8 {
+			continue
+		}
+		offset := lamp.Subtract(f.P[0])
+		q := offset.Cross(u)
+		s, t := offset.Dot(p)/det, ray.Dot(q)/det
+		depth := v.Dot(q) / det
+		if s >= -1e-6 && t >= -1e-6 && s+t <= 1+1e-6 && depth >= 1.0/64 {
+			near = min(near, depth)
+		}
+	}
+	return near
+}
+
+func pointTestDecode(buf []byte, axis, side, x, y int) matrix.Float {
+	offset := 4 * ((side*256+y)*768 + axis*256 + x)
+	depth := int(buf[offset]) | int(buf[offset+1])<<8 | int(buf[offset+2])<<16
+	return matrix.Float(depth)
+}
+
+func TestPointShadowFaces(t *testing.T) {
+	lamp := matrix.Vec3{.25, .75, -1.25}
+	var faces []incident.Triangle
+	// An asymmetric room. Each major axis has distinct depth. Include
+	// rays just inside every corner and edge of every face.
+	for k := range 3 {
+		for side := range 2 {
+			var p [4]matrix.Vec3
+			for j, xy := range [4][2]matrix.Float{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}} {
+				p[j] = lamp
+				p[j][k] += matrix.Float(1-2*side) * matrix.Float(2+2*k+side)
+				p[j][(k+1)%3] += 8 * xy[0]
+				p[j][(k+2)%3] += 8 * xy[1]
+			}
+			faces = append(faces, pointTestQuad(p[0], p[1], p[2], p[3])...)
+		}
+	}
+	// Oblique occluder spans multiple faces. Reverse its winding to check
+	// two-sided blocking. All its vertices lie outside the +Z face.
+	faces = append(faces, incident.Triangle{P: [3]matrix.Vec3{
+		lamp.Add(matrix.Vec3{-4, -3, 1}), lamp.Add(matrix.Vec3{0, 4, 1.5}), lamp.Add(matrix.Vec3{4, -3, 2}),
+	}})
+	pixels := make([]byte, PointShadowBytes)
+	if err := RasterPointShadow(pixels, faces, lamp); err != nil {
+		t.Fatal(err)
+	}
+	for k := range 3 {
+		for side := range 2 {
+			for y := range 256 {
+				for x := range 256 {
+					u, v := (matrix.Float(x)+.5)/128-1, (matrix.Float(y)+.5)/128-1
+					s := matrix.Float(1 - 2*side)
+					ray := [3]matrix.Vec3{{s, u, v}, {v, s, u}, {u, v, s}}[k]
+					want := matrix.Float(16777215.0/64) / pointTestTrace(faces, lamp, ray)
+					got := pointTestDecode(pixels, k, side, x, y)
+					if matrix.Abs(got-want) > 1 {
+						t.Fatalf("axis %d side %d pixel %d,%d got %g want %g", k, side, x, y, got, want)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestPointShadowOpening(t *testing.T) {
+	pixels := make([]byte, PointShadowBytes)
+	wall := func(z matrix.Float) []incident.Triangle {
+		return pointTestQuad(matrix.Vec3{-2, -2, z}, matrix.Vec3{2, -2, z}, matrix.Vec3{2, 2, z}, matrix.Vec3{-2, 2, z})
+	}
+	for _, trial := range []struct {
+		faces []incident.Triangle
+		depth matrix.Float
+	}{
+		{append(wall(1), wall(3)...), 1}, {wall(3), 3}, {append(wall(3), wall(1)...), 1},
+		{wall(1.0 / 64), 1.0 / 64}, {wall(.01), 0}, {nil, 0},
+	} {
+		if err := RasterPointShadow(pixels, trial.faces, matrix.Vec3{}); err != nil {
+			t.Fatal(err)
+		}
+		got := pointTestDecode(pixels, 2, 0, 128, 128)
+		var want matrix.Float
+		if trial.depth != 0 {
+			want = 16777215.0 / 64 / trial.depth
+		}
+		if matrix.Abs(got-want) > 1 {
+			t.Fatalf("depth %g got %g want %g", trial.depth, got, want)
+		}
+		// Project a receiver at Z=3 using the shader's depth guard.
+		shadow := (3-.0005)*max(0, got-1) > 16777215.0/64
+		if shadow != (trial.depth > 0 && trial.depth < 3) {
+			t.Fatalf("shadow at depth %g", trial.depth)
+		}
+		if pointTestDecode(pixels, 2, 1, 128, 128) != 0 {
+			t.Fatal("leaked onto opposite face")
+		}
+	}
+}
+
+func TestPointShadowInvalid(t *testing.T) {
+	old := bytes.Repeat([]byte{77}, PointShadowBytes)
+	pixels := bytes.Clone(old)
+	bad := matrix.Vec3{matrix.Float(math.NaN()), 1, 1}
+	for _, trial := range []struct {
+		buf   []byte
+		lamp  matrix.Vec3
+		faces []incident.Triangle
+	}{
+		{pixels[:len(pixels)-1], matrix.Vec3{}, nil},
+		{pixels, bad, nil},
+		{pixels, matrix.Vec3{}, []incident.Triangle{{}}},
+		{pixels, matrix.Vec3{}, []incident.Triangle{{P: [3]matrix.Vec3{bad, {1, 1, 1}, {0, 1, 0}}}}},
+	} {
+		if RasterPointShadow(trial.buf, trial.faces, trial.lamp) == nil || !bytes.Equal(old, pixels) {
+			t.Fatal("failed to reject invalid input atomically")
+		}
+	}
+}

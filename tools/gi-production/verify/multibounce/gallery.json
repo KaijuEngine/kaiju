@@ -1,0 +1,7 @@
+[
+  {"name":"Plinth","object":"Plinth","frame":1,"face":3,"point":[-0.95,0.54,0.1]},
+  {"name":"Floor","object":"Atrium","frame":46,"face":2,"point":[0.3,0,-1.6]},
+  {"name":"EastPier","object":"EastPier","frame":101,"face":3,"point":[2.5,2.7,-2.325]},
+  {"name":"Control-sealed","object":"Control","frame":1,"face":3,"point":[5.7,0.55,0.1],"vault":true},
+  {"name":"Control-open","object":"Control","frame":1,"face":3,"point":[5.7,0.55,0.1],"vault":true,"open":true}
+]

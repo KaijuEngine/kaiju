@@ -110,7 +110,8 @@ def pump(stream, messages, finished, spec=None):
             if spec and line.startswith(("AFTERLIGHT_INVALID", "AFTERLIGHT_SESSION")):
                 messages.put("invalid " + line.strip())
                 break
-            if spec and line.startswith(("AFTERLIGHT_VIEW ", "Afterlight tick=60 ")):
+            if spec and line.startswith(("AFTERLIGHT_DIAGNOSTIC ", "AFTERLIGHT_BUILD ",
+                                         "AFTERLIGHT_VIEW ", "Afterlight tick=60 ")):
                 messages.put("meta " + line.strip())
             if line.startswith(PREFIX):
                 if line.startswith(PREFIX + "done "):
@@ -176,7 +177,7 @@ def collect(adb, call, check, apk, mode, out, launch_session=None, validate_sess
                         if tour.dims:
                             raise ValueError("Late startup metadata")
                         metadata.append(line[5:])
-                        if len(metadata) >= 2:
+                        if line.startswith("meta Afterlight tick=60 "):
                             validate_session(metadata, spec)
                         continue
                     print(PREFIX + line, file=log, flush=True)

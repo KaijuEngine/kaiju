@@ -1,5 +1,7 @@
 # Production architecture recommendation
 
+**Implementation update.** The [current prototype](p1/transport.md) traces and integrates on the CPU. It stores first-hit relationships, applies up to sixteen diffuse orders and publishes to the Vulkan receiver. [Rigid returns](p1/door-verification.md) can reuse one prior complete CPU solution when identity, transforms, materials and settings match. Only black triangles can use their original three corners in a partially lit mesh without discarding spatial detail. The [separate phone experiment](p1/qualification.md) retains original triangles throughout. The GPU solver, general material evaluation, regional repairs and connected streaming described below remain design work.
+
 **Keep illumination on surfaces in the world. Shade the actual game through Kaiju's rasterizer.** Each resident object gets a small map of incoming bounced light. Think of a lightmap that the GPU updates as the world changes, including patches behind the player. A camera turn looks up a different part of the map. A door changes which parts can exchange light.
 
 **P1 evidence.** [Adaptive receiver costs](p1/adaptive.md) and the [static texture test](p1/filtered.md) fail the mobile idle screen. [Accurate illumination at the taps](p1/truth.md) largely restores the tested floor point. The evidence separates the cost of material integration from errors in the 32-direction estimator. Neither tested display implementation is approved as the basis for later transport.

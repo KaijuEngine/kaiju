@@ -39,14 +39,20 @@ func donorIntegral(rx, ry, uMin float64, steps int) float64 {
 }
 
 func TestIndependentFiniteDonor(t *testing.T) {
-	finiteDonor(t, false)
+	finiteDonor(t, nil)
 }
 
 func TestAreaFiniteDonor(t *testing.T) {
-	finiteDonor(t, true)
+	finiteDonor(t, incident.NewAreaLevels)
 }
 
-func finiteDonor(t *testing.T, area bool) {
+func TestRefinedFiniteDonor(t *testing.T) {
+	finiteDonor(t, incident.NewRefinedLevels)
+}
+
+type areaConstructor func([]incident.Triangle, []uint8, int, func(int, matrix.Float, matrix.Float) matrix.Vec3) (*incident.Field, error)
+
+func finiteDonor(t *testing.T, area areaConstructor) {
 	t.Run("n4", func(t *testing.T) {
 		checkFiniteDonor(t, 4, [3][2]int{{1, 1}, {2, 1}, {1, 2}}, area)
 	})
@@ -55,7 +61,7 @@ func finiteDonor(t *testing.T, area bool) {
 	})
 }
 
-func checkFiniteDonor(t *testing.T, n int, sites [3][2]int, area bool) {
+func checkFiniteDonor(t *testing.T, n int, sites [3][2]int, area areaConstructor) {
 	// Rotate and translate the complete scene. Reference clipping and
 	// integration remain in the original coordinate system.
 	world := func(x, y, z matrix.Float) matrix.Vec3 {
@@ -102,12 +108,12 @@ func checkFiniteDonor(t *testing.T, n int, sites [3][2]int, area bool) {
 			}
 			var f *incident.Field
 			var err error
-			if area {
+			if area != nil {
 				levels := make([]uint8, len(faces))
 				for i := range levels {
 					levels[i] = uint8(n)
 				}
-				f, err = incident.NewAreaLevels(faces, levels, 168, sample)
+				f, err = area(faces, levels, 168, sample)
 			} else {
 				f, err = incident.NewSampled(faces, n, *referenceRays, sample)
 			}
