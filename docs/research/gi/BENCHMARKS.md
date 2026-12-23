@@ -35,3 +35,7 @@ See [commands and tables](experiments/area.md#reproduce). Preserve the analytic 
 ## Shared visibility controls
 
 Follow [reproduction](experiments/shared.md#reproduction). Keep the two dense image grids, shutter motion, hidden-material pair, lit side and dark side of a continuous face, alternate GPU order, working-set trace and all source-cell transitions. Separate GPU connection replay from full solve cost. A resident blend and a one-cell miss trace answer different questions. Report both. Include useful records versus requested pages, replacement tails, geometry classification, RGB response after quantization and measured coverage at cuts.
+
+## Regional response controls
+
+[Reproduction](experiments/regional.md#reproduction) includes both the raw 720p Vulkan page test and a paired GLES raster path using a real desktop import. Preserve the rejected dark Velvet case as an absolute check, near-wall clearances, strip, camera return, matched low-direction quality, high-direction repeat and gain exceptions. Account for the extra subdivided vertices, display buffers, CPU copies, initial transfers, dropped energy and the missing surface guard in the raster variant. Keep import and initially empty operation separate. A paired cost on already subdivided geometry understates the cost relative to the original mesh.

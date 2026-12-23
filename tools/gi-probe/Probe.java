@@ -39,7 +39,7 @@ public final class Probe extends Activity {
         try (PrintStream out = new PrintStream(new File(root,"log.txt"))) {
             try {
                 for (String name : getAssets().list("")) {
-                    if (!name.endsWith(".glb") && !name.endsWith(".spv")) continue;
+                    if (!name.endsWith(".glb") && !name.endsWith(".spv") && !name.equals("regional.bin")) continue;
                     try (InputStream in = getAssets().open(name);
                          OutputStream dest = new FileOutputStream(new File(root,name))) {
                         byte[] buf = new byte[65536];
@@ -59,11 +59,13 @@ public final class Probe extends Activity {
                 job.environment().put("KAIJU_GI_DETAIL","team");
                 PowerManager pm = getSystemService(PowerManager.class);
                 boolean path = getString(R.string.tests).contains("PathDisplay");
-                boolean raster = path || getString(R.string.tests).contains("ResponseRaster");
+                boolean regional = getString(R.string.tests).contains("RegionalDisplay");
+                boolean raster = path || regional || getString(R.string.tests).contains("ResponseRaster");
+                if (regional && getString(R.string.modes).equals("pairs")) job.environment().put("KAIJU_GI_PAIRS","1");
                 if (raster) job.environment().put("KAIJU_GI_RASTER","1");
                 Process child = job.start();
                 if (raster) {
-                    try { new Raster().measure(root,child,out,path); }
+                    try { new Raster().measure(root,child,out,path,regional); }
                     catch (Throwable error) { child.destroy(); throw error; }
                 }
                 boolean foreground = true;

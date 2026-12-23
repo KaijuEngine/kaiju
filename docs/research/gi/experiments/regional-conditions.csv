@@ -1,0 +1,14 @@
+group,start_c,end_c,thermal_before,thermal_after
+source,34.7,35.6,0,0
+quality,35.6,36.1,0,0
+gpu,36.1,36.9,0,0
+black,36.8,36.8,0,0
+check,36.8,36.9,0,0
+cold,36.9,37.0,0,0
+audit,37.1,37.1,0,0
+motion,37.1,37.3,0,0
+near,37.8,37.7,0,0
+matched,37.3,37.2,0,0
+staged,37.3,37.7,0,0
+gain,37.7,37.8,0,0
+display,37.6,37.5,0,0

@@ -1,0 +1,71 @@
+#version 450
+layout(local_size_x=8, local_size_y=8) in;
+layout(std430,binding=0) buffer B {uint d[];};
+
+vec3 rgb(uint x){
+ return vec3(x&511u,(x>>9)&511u,(x>>18)&511u)*exp2(float(x>>27)-24.);
+}
+
+float scaleAt(uint base,uint knot){
+ uint bit=80+3*knot, sh=bit&31, word=base+bit/32;
+ uint idx=d[word]>>sh;
+ if(sh>29) idx|=d[word+1]<<(32-sh);
+ idx&=7;
+ if(idx==0)return 0.;
+ if(idx==7)return 1.;
+ --idx;
+ float s=float((d[base+1+idx/4]>>(8*(idx%4)))&255u)/255.;
+ return s*s;
+}
+
+vec3 decode(uint base){
+ float w=0.;
+ for(uint k=0;k<8;++k)w+=scaleAt(base,d[16+k])*uintBitsToFloat(d[24+k]);
+ return rgb(d[base])*w*uintBitsToFloat(uvec3(d[4],d[5],d[6]));
+}
+
+#ifndef PASS
+#define PASS 0
+#endif
+void main(){
+#if PASS == 1
+ uint i=64*gl_WorkGroupID.x+gl_LocalInvocationIndex;
+ if(i>=d[7])return;
+ uint id=d[d[8]+i],page=d[32+(id>>6)];
+ vec3 v=vec3(0.);
+ if(page!=0u && d[3]!=0) v=decode(page+16*(id&63));
+ uint addr=d[9]+id*3;
+ d[addr]=floatBitsToUint(v.r);
+ d[addr+1]=floatBitsToUint(v.g);
+ d[addr+2]=floatBitsToUint(v.b);
+#else
+ uint px=gl_GlobalInvocationID.x+1280*gl_GlobalInvocationID.y;
+ uint a=d[1]+2*px;
+ uint id=d[a];
+ vec3 v=vec3(0.);
+ bool hit=false;
+ if(id!=0u && d[3]!=0){
+  --id;
+  uint page=d[32+(id>>6)];
+  if(page!=0u){
+#if PASS == 2
+   uint addr=d[9]+id*3;
+   v=uintBitsToFloat(uvec3(d[addr],d[addr+1],d[addr+2]));
+#else
+   uint base=page+16*(id&63);
+   float w=0.;
+   for(uint k=0;k<8;++k)w+=scaleAt(base,d[16+k])*uintBitsToFloat(d[24+k]);
+   v=rgb(d[base])*w*rgb(d[a+1])*uintBitsToFloat(uvec3(d[4],d[5],d[6]));
+#endif
+#if PASS == 2
+   v*=rgb(d[a+1]);
+#endif
+   hit=true;
+  }
+ }
+ uint o=d[13]+2*px;
+ d[o]=packHalf2x16(v.xy);
+ d[o+1]=packHalf2x16(vec2(v.z,float(hit)));
+ if(px==0u)d[0]++;
+#endif
+}

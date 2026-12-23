@@ -5,7 +5,7 @@ param(
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('shareddense','sharededge','sharedimages','sharedstream','sharedtier','sharedgpu','shared','sharedrepeat','sharedcost','sharedaudit','sharedmotion','sharedpages','sharedcut','areahidden','areamotion','areagpu','areatable','arearate','areaimages','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
+    [ValidateSet('shareddense','sharededge','sharedimages','sharedstream','regional','regionalverify','regionalgpu','regionalio','regionalcold','regionalaudit','regionalimport','regionalhybrid','sharedtier','sharedgpu','shared','sharedrepeat','sharedcost','sharedaudit','sharedmotion','sharedpages','sharedcut','areahidden','areamotion','areagpu','areatable','arearate','areaimages','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -20,6 +20,14 @@ $match = switch($Suite) {
     'shareddense' {'^TestSharedDense$'}
     'sharededge' {'^TestSharedEdge$'}
     'sharedimages' {'^TestSharedImages$'}
+    'regional' {'^TestRegional$'}
+    'regionalverify' {'^TestRegionalVerify$'}
+    'regionalgpu' {'^TestRegionalGPU$'}
+    'regionalcold' {'^TestRegionalIOCold$'}
+    'regionalio' {'^TestRegionalIO$'}
+    'regionalaudit' {'^TestRegionalAudit$'}
+    'regionalimport' {'^TestRegionalImport$'}
+    'regionalhybrid' {'^TestRegionalHybrid$'}
     'sharedgpu' {'^TestSharedGPU$'}
     'shared' {'^TestSharedQuality$'}
     'sharedrepeat' {'^TestSharedRepeat$'}
@@ -97,6 +105,20 @@ try {
         if ($Phone) {throw 'Use desktop for image diagnostics'}
         $env:KAIJU_GI_GPU = $dir
         go test -c -o $binary .
+    } elseif ($Suite -eq 'regionalimport') {
+        if ($Phone) {throw 'Import on desktop'}
+        $env:KAIJU_GI_GPU = $dir
+        go test -tags gisplit -c -o $binary .
+    } elseif ($Suite -eq 'regionalgpu') {
+        if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
+        $env:KAIJU_GI_GPU = $dir
+        glslc --target-env=vulkan1.1 -O regional.comp -o "$dir/regional.spv"
+        if ($LASTEXITCODE) {throw 'Failed to build the regional shader'}
+        foreach ($i in 1..2) {
+            glslc --target-env=vulkan1.1 -O "-DPASS=$i" regional.comp -o "$dir/regional$i.spv"
+            if ($LASTEXITCODE) {throw 'Failed to build the staged regional shader'}
+        }
+        go test -tags gisplit -c -o $binary .
     } elseif ($Suite -eq 'sharedgpu') {
         if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
         $env:KAIJU_GI_GPU = $dir

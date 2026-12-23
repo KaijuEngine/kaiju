@@ -12,8 +12,8 @@ import java.nio.file.Files;
 // and trajectories across all arms. The app never reads the phone display.
 final class Raster {
     private static final int W=1280,H=720;
-    private int vertices,rows;
-    private boolean path;
+    private int vertices,rows,regionalBuffer;
+    private boolean path,regional;
     private DataInputStream input;
     private OutputStream commands;
     private byte[] table;
@@ -53,6 +53,24 @@ final class Raster {
         "float f=w.x*w.y/(.015+max(0.,dot(e,e)+4.*abs(dot(e,q))+.5*(1.-c)));sum+=f*readSlot(i+2).rgb;den+=f;}}\n"+
         "return den>0.?sum/den:vec3(0);}\n"+
         DIRECT+"#ifdef GI\nif(indirect)rgb=vec3(0);rgb+=gatherLight(q);\n#endif\npixel=vec4(sqrt(a*rgb),1);}";
+    // Each vertex carries two oriented microtriangle addresses. The
+    // imported RGB scale and 3-bit source indices occupy four RGBA32UI
+    // texels per record. Select the visible side before interpolation.
+    private static final String REGION_VS =
+        "layout(location=0) in vec3 pos;layout(location=1) in vec3 normal;layout(location=2) in vec3 rho;\n"+
+        "layout(location=3) in vec2 address;uniform vec3 eye,lamp;out vec3 p,n,a,front,back;\n"+
+        "#ifdef GI\nuniform highp usampler2D atlas;\n"+
+        "vec3 response(int id){ivec2 uv=ivec2((id%64)*4,id/64);uvec4 t[4];"+
+        "for(int j=0;j<4;j++)t[j]=texelFetch(atlas,uv+ivec2(j,0),0);"+
+        "uint e=t[0].x;vec3 color=vec3(e&511u,(e>>9)&511u,(e>>18)&511u)*exp2(float(e>>27)-24.);"+
+        "vec3 x=(lamp-vec3(-3.6,.8,-3.4))*vec3(7./7.2,1.,1.);ivec3 b=ivec3(floor(x));vec3 f=fract(x);float sum=0.;"+
+        "for(int i=0;i<8;i++){ivec3 c=ivec3(i&1,(i>>1)&1,i>>2);ivec3 s=b+c;"+
+        "int bit=80+3*(s.x+8*s.y+24*s.z),j=bit/32,k=bit%32;uint q=t[j/4][j%4]>>k;"+
+        "if(k>29){j++;q|=t[j/4][j%4]<<(32-k);}int index=int(q&7u);float v=float(index==7);"+
+        "if(index>0&&index<7){int m=index-1;v=float((t[0][1+m/4]>>(8*(m%4)))&255u)/255.;}"+
+        "vec3 w=mix(1.-f,f,vec3(c));sum+=w.x*w.y*w.z*v*v;}return color*sum*vec3(16,14,12);}\n#endif\n"+
+        PROJECTION+"#ifdef GI\nfront=response(int(dot(normal,eye-pos)>0.?address.x:address.y));back=front;\n#endif\n}";
+
     private static int shader(int kind,String source,boolean gi) {
         int handle=glCreateShader(kind);
         glShaderSource(handle,"#version 300 es\n"+(gi?"#define GI\n":"")+source);
@@ -69,7 +87,7 @@ final class Raster {
     private void setup(File root) throws IOException {
         for(int i=0;i<2;i++){
             int p=programs[i]=glCreateProgram();
-            glAttachShader(p,shader(GL_VERTEX_SHADER,path?PATH_VS:VS,i==1));
+            glAttachShader(p,shader(GL_VERTEX_SHADER,regional?REGION_VS:path?PATH_VS:VS,i==1));
             glAttachShader(p,shader(GL_FRAGMENT_SHADER,path?PATH_FS:FS,i==1));
             glLinkProgram(p);
             int[] ok=new int[1];
@@ -82,6 +100,7 @@ final class Raster {
         vertices=mesh.length/44;
         int[] id=new int[1];
         glGenBuffers(1,id,0);
+        regionalBuffer=id[0];
         glBindBuffer(GL_ARRAY_BUFFER,id[0]);
         glBufferData(GL_ARRAY_BUFFER,mesh.length,ByteBuffer.allocateDirect(mesh.length).put(mesh).rewind(),GL_STATIC_DRAW);
         for(int i=0;i<4;i++){
@@ -90,16 +109,26 @@ final class Raster {
         }
         glGenTextures(1,id,0);
         glBindTexture(GL_TEXTURE_2D,id[0]);
-        glTexStorage2D(GL_TEXTURE_2D,1,GL_RGBA32F,256,rows);
+        glTexStorage2D(GL_TEXTURE_2D,1,regional?GL_RGBA32UI:GL_RGBA32F,256,rows);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
         glEnable(GL_DEPTH_TEST);
         glViewport(0,0,W,H);
-        table=new byte[rows*4096];
-        pixels=ByteBuffer.allocateDirect(table.length).order(ByteOrder.LITTLE_ENDIAN);
+        if(!regional)table=new byte[rows*4096];
+        pixels=ByteBuffer.allocateDirect(rows*4096).order(ByteOrder.LITTLE_ENDIAN);
+        if(regional){
+            long start=System.nanoTime();
+            byte[] data=Files.readAllBytes(new File(root,"regional.bin").toPath());
+            pixels.put(data).rewind();
+            glTexSubImage2D(GL_TEXTURE_2D,0,0,0,256,rows,GL_RGBA_INTEGER,GL_UNSIGNED_INT,pixels);
+            glFinish();
+            uploadNs=System.nanoTime()-start;
+        }
         check();
     }
+    private long uploadNs;
     private void update(int i) throws IOException {
+        if(regional)return;
         commands.write(i);
         commands.flush();
         input.readFully(table);
@@ -134,8 +163,39 @@ final class Raster {
             Bitmap.createBitmap(bmp,0,0,W,H,flip,false).compress(Bitmap.CompressFormat.PNG,100,f);
         }
     }
+    // Extra order control. Charge subdivision against the original direct
+    // mesh and alternate which arm runs first at each camera/light pose.
+    private void paired(File root,PrintStream out) throws IOException {
+        byte[] mesh=Files.readAllBytes(new File(root,"original.bin").toPath());
+        int[] original=new int[1];
+        glGenBuffers(1,original,0);
+        glBindBuffer(GL_ARRAY_BUFFER,original[0]);
+        glBufferData(GL_ARRAY_BUFFER,mesh.length,ByteBuffer.allocateDirect(mesh.length).put(mesh).rewind(),GL_STATIC_DRAW);
+        int splitVertices=vertices;
+        for(int run=0;run<3;run++)for(int orbit=0;orbit<2;orbit++){
+            long[][] times=new long[3][120];
+            for(int j=-32;j<120;j++){
+                int i=(j+120)%120;
+                for(int k=0;k<3;k++){
+                    int arm=(i+run+(i%2==0?k:2-k))%3;
+                    vertices=arm==0?mesh.length/44:splitVertices;
+                    glBindBuffer(GL_ARRAY_BUFFER,arm==0?original[0]:regionalBuffer);
+                    for(int attr=0;attr<4;attr++)glVertexAttribPointer(attr,attr==3?2:3,GL_FLOAT,false,44,12*attr);
+                    long start=System.nanoTime();
+                    draw(arm==2?1:0,i,orbit==1);
+                    if(j>=0)times[arm][i]=System.nanoTime()-start;
+                }
+            }
+            check();
+            for(int i=0;i<120;i++)out.println("RPAIR,"+run+","+orbit+","+i+","+times[0][i]+","+times[1][i]+","+times[2][i]);
+        }
+        vertices=splitVertices;
+        glBindBuffer(GL_ARRAY_BUFFER,regionalBuffer);
+        for(int i=0;i<4;i++)glVertexAttribPointer(i,i==3?2:3,GL_FLOAT,false,44,12*i);
+    }
     @SuppressWarnings("deprecation")
-    void measure(File root,Process job,PrintStream out,boolean paths) throws IOException {
+    void measure(File root,Process job,PrintStream out,boolean paths,boolean region) throws IOException {
+        regional=region;
         path=paths;
         input=new DataInputStream(job.getInputStream());
         commands=job.getOutputStream();
@@ -155,9 +215,11 @@ final class Raster {
         if(!eglMakeCurrent(display,surface,surface,context))throw new IOException("eglMakeCurrent");
         try {
             setup(root);
+            if(regional)out.println("RUPLOAD,"+uploadNs+","+pixels.capacity());
             glFinish();
             out.println("RASTERGL,"+glGetString(GL_RENDERER)+","+vertices+","+(System.nanoTime()-start));
-            for(int run=0;run<3;run++){
+            if(regional&&new File(root,"original.bin").isFile())paired(root,out);
+            else for(int run=0;run<3;run++){
                 // Paired direct/relight and direct/orbit blocks, reversed on run 2.
                 for(int block=0;block<4;block++){
                     int arm=run==1?3-block:block;
@@ -172,10 +234,10 @@ final class Raster {
                         long b=System.nanoTime();
                         draw(gi,i,orbit);
                         long end=System.nanoTime();
-                        if(j>=0){elapsed[j]=end-a;send[j]=b-a;if(gi==1)solve[j]=Integer.toUnsignedLong(pixels.getInt(12));}
+                        if(j>=0){elapsed[j]=end-a;send[j]=b-a;if(gi==1&&!regional)solve[j]=Integer.toUnsignedLong(pixels.getInt(12));}
                     }
                     check();
-                    if(arm==1)for(int j=0;j<120;j++)out.println("SOLVEPACK,"+run+","+j+","+solve[j]+","+send[j]);
+                    if(arm==1&&!regional)for(int j=0;j<120;j++)out.println("SOLVEPACK,"+run+","+j+","+solve[j]+","+send[j]);
                     if(path&&arm==3)for(int j=0;j<120;j++)out.println("ORBITPACK,"+run+","+j+","+solve[j]+","+send[j]);
                     for(int j=0;j<120;j++)out.println("RASTER,"+run+","+arm+","+j+","+elapsed[j]+","+send[j]);
                 }

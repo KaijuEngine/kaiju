@@ -1,0 +1,4 @@
+device,group,step,hits,saturated,parity
+android,display,29,474,0,0.0169164333
+android,display,89,474,0,0.0209849142
+android,display,59,484,0,0.0220118351
