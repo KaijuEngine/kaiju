@@ -63,3 +63,5 @@ package-lock.json
 !tools/gi-mesh-android.ps1
 !tools/gi-mesh-tests-android.ps1
 !tools/gi-operators.ps1
+!tools/gi28-android.ps1
+!tools/gi28-desktop.ps1

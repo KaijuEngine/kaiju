@@ -16,3 +16,11 @@
 | Regional response stop | [Study](experiments/regional.md). Two codecs and a hybrid miss the first-order gates even before real display. Splitting known partitions helps. Staged Vulkan display reduces moving phone cost from 11.07 to 6.05 ms. Empty refill misses 95.79% of energy at frame four. Keep GPU and divider controls, hold E28 and require a renderer-first feasibility decision. |
 
 Append decisions with evidence, uncertainty, rejected alternatives and what would change the decision. Keep prior failures accessible.
+
+## Engineering transition
+
+The user approved five delivery milestones. Eight investigations from E27 through regional improved understanding but left no usable system. Supersede all E28 holds. Incorporate renderer feasibility into the interactive implementation. Keep controls, archive rejected approaches and measure any proposed replacement against a functioning path. Production misses have named owners in [debt](ENGINEERING_DEBT.md).
+
+## 28 selection
+
+Ship the opt-in [working demo](experiments/28-functional.md) as the reference for 29. The first build proved live arbitrary triangles, Vulkan compute presentation and color transfer. A native opaque material then supplied the desktop draw. Use three indirect orders and visibility-aware smoothing by default. Three orders reduced primary indirect L1 from 40.10% at one raw order to 7.79% raw. Smoothing lowered that to 5.75% and helped the two other views. Preserve the cheaper and raw controls. Renderer integration, credible response and debuggability justify this choice for 28. Do not infer that E27 gallery, 2020-class performance or shipping goals passed. Reconsider the representation using real moving participants in 29 and quality scaling in 30.

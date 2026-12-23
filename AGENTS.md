@@ -2,14 +2,16 @@
 
 This file provides essential information for AI agents working with the Kaiju Engine codebase.
 
-## GI research program
+## GI engineering program
 
-For Kaiju global illumination research, including after context compaction,
+For Kaiju global illumination work, including after context compaction,
 read [the research protocol](docs/research/gi/RESEARCH_PROTOCOL.md) and its
 linked records, starting with [CURRENT](docs/research/gi/CURRENT.md).
-Own whole milestones, use competing subagents and independent verification
-for architectural research, keep durable checkpoints and preserve controls.
-Recheck the mission before changing architecture or declaring qualification.
+Deliver one working milestone at a time. Use subagents and independent
+verification within the protocol's exploration limits. Preserve controls
+and the best runnable path. Never add milestones without user approval.
+After compaction and before architecture or handoff decisions, revisit
+the mission, roadmap and [implementation status](docs/research/gi/IMPLEMENTATION_STATUS.md).
 See [continuation](docs/research/gi/CONTINUATION.md) for recovery and handoff.
 
 ## Mandatory authoring requirements

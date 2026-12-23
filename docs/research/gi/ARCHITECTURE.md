@@ -1,4 +1,20 @@
-# Architecture and invariants
+# Working architecture
+
+Use a hybrid of persistent world-space illumination for hidden donors, live direct visibility and spatial reconstruction at rasterized surfaces. Accumulate valid history, spend work on changes and keep camera motion independent of the world cache. Bound memory and respect disconnected geometry. Consider screen-space gathering, confidence filtering, hierarchical visibility and resident GPU reconstruction where supported by measured benefit. Preserve an opt-in direct path. Defer learned prediction pending evidence. See [implementation status](IMPLEMENTATION_STATUS.md) for actual support.
+
+## 28 implementation
+
+[gi.New](../../../src/rendering/gi/solver.go) accepts a static world-space triangle snapshot, with the reflective front defined by its winding and both sides occluding. Rebuild after material or geometry edits. The identity draw has private face vertices carrying barycentrics, face normal and the base address of a triangular lattice. A face with n intervals stores (n+1)(n+2)/2 sites. Each site traces two cosine-weighted sets into TinyBVH once. Store a donor selected by barycentric probability on the actual hit microtriangle. Test the finite segment from the hit to the lifted donor. Missing support, back faces and escapes contribute zero.
+
+A point-light edit retraces finite shadow segments. Store direct outgoing radiance, then for each indirect order gather the preceding order through the links, divide by the full sample count and multiply by receiver albedo once. Nonnegative gains have row sum at most the receiver reflectance per channel. The finite order cap is five. There is no global flux conservation claim. The first frame uses half the directions, the second accumulates the remaining estimate with sample-count weighting. A changed lamp or bounce count discards history immediately. The static camera-independent solution survives cuts. Two optional spatial exchanges use visibility-checked edges, area weights and an indirect contrast guard. They leave direct light intact. The signal has no dependence on future frames or offline references.
+
+[Desktop](../../../src/rendering/gi/surface/surface.go) uses the engine's opaque material, an RGB plus shared exponent atlas and a fragment lookup in one of the two possible microtriangles. The mesh, texture and program live in host caches. Destroy the draw instance with its entity. Only upload changes synchronously. [Android](../../../src/rendering/gi/raster/raster.go) uses the same solver with a Kaiju offscreen Vulkan compute pass, projected triangle bins and perspective interpolation. The Activity displays the resulting ARGB bitmap. Its single outstanding request bounds buffering. The mapped GPU view expires at callback exit. Both apply the same display transform. Direct-only skips transfer and filtering. Feature setup is opt-in and leaves unrelated material paths unchanged.
+
+Rooms require 9,792 sites. The solver refuses more than 262,144 sites or 16,777,216 links before allocating. Reject invalid mesh requests and keep the caller's ordinary drawing. Invalid lights return black. Do not assume the face lattice is a shipping scalability solution. The E27 failures still apply, particularly when a partition cuts between adjacent shading sites. No learned or screen-space-only lighting estimator was needed to establish the baseline.
+
+## Archived research and invariants
+
+The hypotheses below document earlier decisions. The [current roadmap](ROADMAP.md) supersedes their sequencing.
 
 The research code lives in [gilab](../../../src/integration_testing/gilab). Frozen v1 is E17 Visibility as selected at E20. The mesh fixture uses triangle instances, TinyBVH, dot-product cosine sampling, bounded surface storage, fine and persistent lighting layers, and a five-bounce reference. E26 indexes visibility. Its region graph corrects a fine solver that still visits thousands of histories.
 

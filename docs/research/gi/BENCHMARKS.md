@@ -39,3 +39,7 @@ Follow [reproduction](experiments/shared.md#reproduction). Keep the two dense im
 ## Regional response controls
 
 [Reproduction](experiments/regional.md#reproduction) includes both the raw 720p Vulkan page test and a paired GLES raster path using a real desktop import. Preserve the rejected dark Velvet case as an absolute check, near-wall clearances, strip, camera return, matched low-direction quality, high-direction repeat and gain exceptions. Account for the extra subdivided vertices, display buffers, CPU copies, initial transfers, dropped energy and the missing surface guard in the raster variant. Keep import and initially empty operation separate. A paired cost on already subdivided geometry understates the cost relative to the original mesh.
+
+## Functional renderer
+
+Follow the [28 commands](experiments/28-functional.md#reproduction). Compare the unmodified interactive configuration across platforms. Report desktop engine intervals, Android request-to-bitmap and paced intervals separately. Compare first, repeat and static blocks. Never subtract unmatched mobile blocks as a precise GI cost. Measure solver storage, staging, display copies and process overhead separately. Keep the prior laboratory suites as diagnostics under the [current contract](ACCEPTANCE.md).

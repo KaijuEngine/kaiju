@@ -1,0 +1,61 @@
+#version 450
+
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Buffer word offsets and tile size match layout in raster.go.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) buffer Frame { uint words[]; };
+vec3 read3(uint address) {
+    return uintBitsToFloat(uvec3(words[address],words[address+1],words[address+2]));
+}
+vec3 site(uint base,uint n,uint i,uint j) {
+    return read3(base + 3u*(i*(2u*n+3u-i)/2u+j));
+}
+
+// Reconstruct the two possible subtriangles of one lattice cell.
+// Clamp coordinates BEFORE indexing, including exactly on the outer edge.
+vec3 reconstruct(uint face,vec2 uv) {
+    uint n=words[2];
+    uint base=words[7]+3u*face*words[3];
+    vec2 p=clamp(uv,0.0,1.0)*float(n);
+    uint i=min(uint(p.x),n-1u);
+    uint j=min(uint(p.y),n-1u-i);
+    vec2 f=clamp(p-vec2(i,j),0.0,1.0);
+    vec3 b=site(base,n,i+1u,j);
+    vec3 c=site(base,n,i,j+1u);
+    float s=f.x+f.y;
+    if(s>1.0 && i+j+2u<=n) {
+        return (s-1.0)*site(base,n,i+1u,j+1u)+(1.0-f.y)*b+(1.0-f.x)*c;
+    }
+    f/=max(1.0,s);
+    return max(0.0,1.0-s)*site(base,n,i,j)+f.x*b+f.y*c;
+}
+void main() {
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uvec2 size=uvec2(words[0],words[1]);
+    if(any(greaterThanEqual(xy,size))) return;
+    vec3 ray=vec3(vec2(xy)+0.5-0.5*vec2(size),uintBitsToFloat(words[9]));
+    uvec2 tile=xy/16u;
+    uint count=words[4];
+    uint masks=10u+count*(tile.y*words[5]+tile.x);
+    uint winner=0u;
+    vec2 uv=vec2(0.0);
+    float nearest=0.0;
+    for(uint k=0u;k<count;++k){
+        uint mask=words[masks+k];
+        while(mask!=0u){
+            uint face=32u*k+uint(findLSB(mask));
+            mask&=mask-1u;
+            uint b=words[6]+9u*face;
+            vec3 h=vec3(dot(read3(b),ray),dot(read3(b+3u),ray),dot(read3(b+6u),ray));
+            float depth=h.x+h.y+h.z;
+            if(depth>nearest && all(greaterThanEqual(h,vec3(-1e-6*depth)))){
+                winner=face;
+                uv=h.yz/depth;
+                nearest=depth;
+            }
+        }
+    }
+    vec3 rgb=nearest>0.0 ? reconstruct(winner,uv) : vec3(0.0);
+    rgb=pow(rgb/(1.0+rgb),vec3(1.0/2.2));
+    words[words[8]+xy.y*size.x+xy.x]=packUnorm4x8(vec4(rgb.bgr,1.0));
+}
