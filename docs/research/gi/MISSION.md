@@ -1,9 +1,15 @@
-# Kaiju GI engineering mission
+# Dynamic light in playable Kaiju games
 
-Deliver dynamic, energy-respecting global illumination for games on **2020-class phones** through modern PCs. Pursue higher image quality **and** lower total cost than comparable Unity and Unreal offerings. No superiority claim until measured on matching content and hardware.
+A player should see light spill from a sunlit room onto the hall floor, change color as a character passes and disappear when the door closes. Turning away must not erase the room. Returning through a streamed world should reveal stable, detailed light. The test is a beautiful game running smoothly on an affordable phone.
 
-A moving light, character or door must change bounced light, including on off-screen surfaces. Preserve spatial detail, color bleeding, stability, strong light changes and recovery. Support arbitrary meshes, indoor and outdoor scenes, runtime-only operation and bounded working memory. Optional import or streaming precomputation is welcome. Charge its bytes, latency and invalidation. Keep performance proportional to lighting change wherever possible. A sustained interactive game is the final test.
+Compete with the best comparable Unity and Unreal real-time lighting. Seek higher quality at equal cost and lower cost at equal quality. Demonstrate either claim on matching content and hardware. Judge the final picture as well as the isolated contribution. Fix relevant shadow, exposure, material and antialiasing faults and price them separately.
 
-The primary engineering objective is a working, interactive Kaiju implementation. Ship something evaluable at each milestone, measure it and improve it. Preserve the best functioning path while testing challengers. Production targets remain ambitious throughout. Only milestone requirements and mandatory correctness gate development handoffs before competitive qualification.
+## Owner decisions for the production generation
 
-The user delegates whole milestones and encourages competing designs, assembly, GPU research and throwing away failed prototypes. Protect the mission when an implementation becomes a dead end. Preserve user work, engine independence and historical controls. [Acceptance](ACCEPTANCE.md) defines success and [Current](CURRENT.md) identifies the next action.
+- **2020 midrange phones carry the mobile objectives.** Use the Galaxy Z Fold 4 (SM-F936U1, Adreno 730) for iteration. Qualify on real target hardware. Scale down for less capable phones and up to modern desktop GPUs. Hardware rays are optional.
+- **Deliver diffuse first and design for glossy.** Charge every required shared cost to diffuse. Determine an additional glossy budget from evidence and report combined cost. Keep existing reflections working.
+- **Match independent multi-bounce references in appearance and energy.** Use explicit depth sweeps as diagnostics. The production test is the resulting light through time.
+- **Support arbitrary geometry and dynamic worlds.** Cover indoor and outdoor transitions, procedural and imported assets, moving and deforming objects, off-screen occlusion and emitters, deletion, large edits and continuous streaming. Bound memory and frame work. Optional geometry preparation must have a runtime path. Account for preparation, invalidation and storage. Dynamic lighting must work without a bake.
+- **Make it a renderer feature artists can use.** Keep existing projects stable when disabled. Integrate with Stage, Material Studio, lighting, materials, shadows, camera processing and native presentation. Keep demos and gameplay in their projects.
+
+The [targets](ACCEPTANCE.md) remain aspirations until measured. Only the owner can accept changed targets. Prior work is [evidence](HISTORICAL_AUDIT.md). Preserve reproducibility and the best runnable path. See [current authority](CURRENT.md) before acting.

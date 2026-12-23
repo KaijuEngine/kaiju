@@ -1,4 +1,16 @@
-# Kaiju GI implementation
+# Implementation status
+
+**Production GI pivot — design review only.** No P1 implementation, matched game cost, physical midrange result or competitive qualification exists. [CURRENT](CURRENT.md) controls authorization.
+
+| Capability | Verified scope | Gap |
+|---|---|---|
+| Production renderer | [Source audit](RENDERER_AUDIT.md) identified the native Android Vulkan path, PBR hook, shadow pages, temporal path and existing optional indirect effects. | No integrated surface transport or measured ability to meet [budget](BUDGET.md). |
+| Generations through 31 | 31 is committed at `db5510ed2`. Desktop and physical Fold 4 verification suites reran successfully. [Replay](REPLAY.md) confirms moving frames match resets on desktop. | Standalone diagnostics, restricted geometry and material model, readback, no continuous quality qualification. |
+| Proposed generation | [Architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [benchmarks](BENCHMARKS.md) and [debt](ENGINEERING_DEBT.md) describe the work. | Approval required before P1. No game, asset, material, shader or renderer changes in this review. |
+
+## Historical runbook
+
+Use a separate checkout at `db5510ed2` if future work changes these commands. These demos do not determine production defaults. References below to missing native integration concern the demo, since the ordinary game backend already has native presentation.
 
 ## Run 31 — Hardware optimization
 

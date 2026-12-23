@@ -1,4 +1,15 @@
-# Rejected or deferred approaches
+# Rejections and conditions for reconsideration
+
+## Production generation
+
+- **E31 as the shipping foundation.** The [reset replay](REPLAY.md) and [cost boundary](HISTORICAL_AUDIT.md) rule out further local tuning as the main strategy. Keep its independent controls. A future tracer would have to demonstrate stable moving quality, integrated raster reuse and matched cost.
+- **Screen-only transport.** A never-visible source can change with every visible input fixed. Screen work remains useful for refinement with independent hidden supply.
+- **Fixed few-direction reuse without repair.** Repeatedly integrating missed light cannot recover it. Require bright-opening, energy and moving-shadow evidence before trusting sparse links. See [architecture](ARCHITECTURE.md).
+- **Assuming a published phone result transfers.** Require [matched measurements](BENCHMARKS.md) of dynamic maintenance on target hardware. Baked or cached controls remain useful when labelled.
+
+## Historical evidence through E31
+
+Earlier decisions concern specific implementations and evidence. No old experiment hold or next step governs the new program.
 
 | Approach | Evidence | Revisit if |
 |---|---|---|

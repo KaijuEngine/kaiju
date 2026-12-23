@@ -1,4 +1,42 @@
-# Benchmark playbook
+# Production benchmark playbook
+
+The historical recipes below reproduce controls. Use this section for production decisions. Follow [acceptance](ACCEPTANCE.md) and record an immutable manifest with each milestone.
+
+## Matched workload
+
+1. Save the game revision, scene and asset hashes, tier, actual output and internal extents, build tags, compiler, CPU/GPU, driver, OS, seed, display mode and deterministic simulation ticks. Freeze camera, animation, lights, shadow cache policy, material values, exposure, AA, jitter, streaming schedule and post chain. Replay identical inputs independent of frame rate. Test wall-clock traversal separately.
+2. Capture the unchanged shipping profile. Compare the unmodified engine with an equivalent newly disabled build to expose extra vertex streams, allocations or lost batching. Define A as production with all competing diffuse bounce disabled, B as A plus new diffuse and C as B plus glossy. Verify off actually skips work. Retain reflections and unrelated lighting settings. Report B−A, C−B and C−A and the full difference versus the unmodified equivalent, including required baseline changes. Separate an artist migration that replaces overlapping ambient fill.
+3. Alternate A/B/B/A and reverse order across at least three independent short trials. Start with 32 warm and 120 measured ticks per block, extend until variation can resolve the decision. Report cold start, first update, continuous motion, settled idle and return separately. Restore equivalent cache conditions. Capture footage and counters in separate matched runs when they perturb timing. Never count an idle, missing or dropped update as a cheap successful frame.
+4. Match simulation tick IDs within trials. Use paired end-to-end frame deltas and report mean, P50, P95, P99, worst and distributions of both arms. Also report differences of whole-run statistics, trial spread and uncertainty across trials. A percentile of paired differences differs from a difference of percentiles. Correlate CPU, ordered GPU timestamps, queue waits, submit intervals and actual presentation where available. Separate uncapped throughput, input-to-display latency and paced gameplay. A frame cap can hide extra work. Record timestamp period, valid bits, missing samples and drains. Never add overlapping spans.
+5. Include discovery, state capture, geometry builds and refits, source visibility, update scheduling, transfers, shading, propagation, reconstruction, new material and camera work, synchronization and allocation. Count host and GPU resident, peak transient, staging and retired bytes, per-frame allocation and memory trends. Measure import and procedural startup, storage, IO and refill. Report logical bytes separately from external traffic. Use allocation and query counters as well as process totals.
+
+## Error, response and temporal behavior
+
+Build independent high-sample sequences from source geometry and materials using separate visibility and random streams. Check units, sidedness, opacity, normals, camera, emissive and sky conventions against analytical cases. Increase path samples and depth until two independent estimates and a deeper run agree within a preregistered tolerance smaller than the decision. Split direct, indirect, first bounce, later orders, material response and final output. Use linear HDR before display, plus displayed comparisons. E31's display-code oracle covers a limited diffuse model.
+
+Freeze development and withheld projects, trajectories, poses and seeds separately. An independent verifier holds the evaluation inputs and records hashes. Do not tune on them or feed their reference data to the renderer. Retire exposed holdouts for future tuning and reserve fresh unseen ones. Use full frames or randomized stratified samples across all pixel phases, orientations, edges, thin surfaces, distances, brightness and spatial frequencies. Weight estimates by sampling probability. Report strata and worst patches separately. Independent shadows and divider controls remain mandatory.
+
+- For estimate E and reference R, report linear brightness sum(E)/sum(R), normalized sum(abs(E−R))/sum(R), RGB error, percentiles and worst values by region. Count unsupported output as missing energy. Separate deficit, excess, invalid support and coverage. Use absolute residuals for black regions.
+- For an isolated change compare against synchronized before and after truth. Index the first presented frame reflecting the new simulation state as 1, including stale GI. Require a correct-sign response above noise on that frame. Proposed major-response screen: residual error in the changed component ≤10% of the reference change by frame 4 mobile or 2 desktop, remaining there for the next four held frames. Measure absolute error independently. Freeze region masks and noise floors before evaluation. Record wall time and recovery after oscillating changes as well. Report partial and total blackout separately.
+- For motion, follow reference surface IDs with independent correspondence. Report frame-to-frame change of the estimation error on persistent surfaces, high-percentile flicker, wrong-side energy, trail length and age, missing coverage and recovery by disocclusion age. Evaluate new pixels separately. Test AA off and on. Keep native footage, aligned crops and frame indices. Blurring a signal can reduce flicker while increasing bias and lag.
+- Plot quality at the same cost and cost to reach the same quality with all overhead. Reject a faster first image that never meets quality. Compare brightness, detail, motion and tails together. Record reviewer verdicts and unresolved attribution.
+
+## Workload and hardware matrix
+
+| Set | Stress and evidence |
+|---|---|
+| Analytical controls | Sealed and open rooms, bright tiny source, black receiver, uniform furnace, thin divider crossing a single face, occlusion between static endpoints, unseen donor, removal and return. |
+| Imported gameplay | Detailed interior, exterior, connected building and streamed district. Real textures and material graphs. Pan, turn rapidly, walk, run, cut, revisit, change rooms, cross thresholds and uncover surfaces. |
+| Dynamics | Animate characters, skinning and deformation, lights, doors, emitters, object entry and removal. Combine camera and object motion. Change sky, switch one light off, then all. Test unvisited and evicted rooms. |
+| Scaling | Vary visible triangles, coverage, overdraw, material diversity, contributing and registered lights, shadow casters, movers, light-path complexity, resident bytes, IO and eviction independently and jointly. Count candidates, selected, updated, dropped, backlogged and visible work. Include broad edits and teleports. |
+| Sustained | At early integrated, stress and final qualification points repeat ≥30 uninterrupted minutes per arm on physical hardware. Log thermal state, clocks if exposed, power rails or external meter where possible, frame pacing, drops, percentile tails, memory and first versus last five minutes on matching route segments. Report interruptions and repeat. No device setting changes. USB battery current alone cannot establish system power. |
+| Competition | Use [verified configurations](PRIOR_ART.md). Freeze engine version and trace mode, renderer, assets, camera, exposure, material response, lights, resolution, shadows and upscaling. Compare overlapping supported features on identical hardware. Report baseline taxes, setup, runtime-only versus prepared data and differences. Mark unavailable configurations separately. A compatibility gap is no speed or quality win. |
+
+Keep one timing job per device. Preserve manifest, commands, ordered frame data or verifiable archive hashes, compact results and clips in durable evidence. A local temporary folder is insufficient as the only record.
+
+---
+
+# Historical control recipes through E31
 
 Start from [E26 commands and fixtures](../../engine/gi_indexed_experiment.md#reproduce), [Android](../../../tools/gi-mesh-android.md) and [Vulkan](../../../src/integration_testing/gilab/meshgi/RENDERER.md). Record commit, local changes, compiler, build tags, CPU, OS, device, workers, configuration, test order and all log locations. Store raw logs outside git and publish compact evidence and regeneration commands in the milestone report. Temp archives are disposable. Preserve durable findings here.
 

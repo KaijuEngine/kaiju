@@ -1,4 +1,20 @@
-# GI engineering debt
+# Production risks and ownership
+
+All entries are open. Each milestone lead owns its closure and records actual measurements, independent verification and remaining exposure. A missing remedy for a critical dependency stops advancement.
+
+| Risk | Owner | Evidence needed to retire or pivot |
+|---|---|---|
+| Critical · ordinary game cost, vertex layout and stationary atlas lookup | P1 | Measure original, disabled, lookup and live at 720p on textured scenes. Include overdraw, AA, additional bytes and native presentation. Revisit representation if even ideal charts fail. |
+| Critical · missing hidden lights or double counting | P1–P2 | Compare source registry with the 20-light view list, shadow coverage and duplicate probe fill. Check metal, hidden lamp and true blackout. |
+| Critical · sparse links, normals and missing energy | P2 | Bound chart, sampling, donor and tail errors separately. Check tiny openings, changing direct visibility and high gain. Measure refresh cost. |
+| Critical · repair and temporal lag | P3 | Verify swept occluders, opacity, skinning, deletion, disocclusion and two/four-frame residuals against fresh truth. Measure broad repair, dark fallback and trails. |
+| Critical · real-device and streaming budget | P1 starts, P4 owns | Obtain physical 2020 midrange traces, peak memory including CPU and retired bytes, sustainable thermals and meaningful power evidence where available. Stress large active scenes and IO. |
+| High · material fidelity, editor and glossy | P1 starts, P5 owns | Show editable graphs, instance and Play response, authoring parity, fallback and independently budgeted directional response. |
+| High · unmatched competition or weak references | P1 starts, P6 owns | Independent held-out evidence, matched competitor runs and explicit unsupported configurations. No unearned claims. |
+
+## Historical debt ledger through E31
+
+The assignments to 32 below have been superseded by the table above. Historical closures are limited to their original workloads.
 
 Severity reflects risk to a production game. The owning milestone must address the item and record a closure test or a measured residual. Preserve prior measurements. An open production target does not create another milestone. See [28 evidence](experiments/28-functional.md).
 

@@ -4,15 +4,19 @@ This file provides essential information for AI agents working with the Kaiju En
 
 ## GI engineering program
 
-For Kaiju global illumination work, including after context compaction,
-read [the research protocol](docs/research/gi/RESEARCH_PROTOCOL.md) and its
-linked records, starting with [CURRENT](docs/research/gi/CURRENT.md).
-Deliver one working milestone at a time. Use subagents and independent
-verification within the protocol's exploration limits. Preserve controls
-and the best runnable path. Never add milestones without user approval.
-After compaction and before architecture or handoff decisions, revisit
-the mission, roadmap and [implementation status](docs/research/gi/IMPLEMENTATION_STATUS.md).
-See [continuation](docs/research/gi/CONTINUATION.md) for recovery and handoff.
+Start with [CURRENT](docs/research/gi/CURRENT.md) and the
+[research protocol](docs/research/gi/RESEARCH_PROTOCOL.md). After compaction,
+before substantial design decisions and at handoff, reread the mission,
+roadmap, architecture, implementation status, acceptance and current state.
+Experiments 1–31 are historical controls. The old Experiment 32 is superseded.
+Respect the review boundary in CURRENT. Deliver one approved, runnable
+milestone at a time. Get owner approval to add, split or materially change
+major milestones or change targets.
+
+Measure GI on and off in the same production game during continuous motion.
+Keep a runnable control, time-box alternatives and use independent subagents
+for challenge and verification. Track evidence, limits and debt. Follow
+[continuation](docs/research/gi/CONTINUATION.md) for recovery and handoff.
 
 ## Mandatory authoring requirements
 

@@ -1,5 +1,20 @@
 # Decisions
 
+## Production review after E31
+
+| Choice and authority | Evidence and reason | Reconsider when |
+|---|---|---|
+| Owner selected 2020 midrange qualification. | The Fold 4 is the development phone. [No sustained 2020 evidence](HISTORICAL_AUDIT.md) exists. | Show real hardware results and obtain approval to change objectives. |
+| Owner selected diffuse first, with provision for separate glossy transport. | Diffuse lighting does not encode reflection direction. Charge shared costs to diffuse and report combined cost. | Set incremental glossy targets from measurements with the owner. |
+| Owner selected reference-equivalent multi-bounce quality. | Explicit iteration counts cannot prove energy or response. [Acceptance](ACCEPTANCE.md) retains independent depth controls. | Owner approval required to change the quality contract. |
+| Owner authorized replacing the roadmap and protocol. | The old sequence put real renderer integration last. The [new proposal](ROADMAP.md) starts there and includes repeated qualification. | Await review before implementation. Future material milestone changes need approval. |
+| Recommend persistent surface lighting in ordinary raster shading. | [Continuous replay](REPLAY.md) showed 120/120 resets per profile. [Source audit](RENDERER_AUDIT.md) found a common material hook and native presentation. | Change course if lookup cost, coverage, hidden visibility or chart resolution fails the P1 controls. |
+| Test bounded links separately from the choice of receiver. | [Earlier evidence](HISTORICAL_AUDIT.md) favors reusing stable visibility but exposes expensive scans and biased transfer. No measured advantage yet for this layout. | Compare exact hits, fresh active rays and sparse directional support. Retain only a measured advantage under motion. |
+
+## Historical decisions through E31
+
+All sequencing, experiment holds and slot counts below are superseded. Retain the evidence and conditions for retest.
+
 | Decision | Evidence and consequence |
 |---|---|
 | E20 freeze | Visibility balanced motion error and stopping. Keep its analytical fixtures and avoid changing v1. |

@@ -1,35 +1,38 @@
-# Acceptance and measurement contract
+# Production acceptance contract
 
-## Mandatory correctness at every handoff
+[Milestone exits](ROADMAP.md) establish specific working capabilities. Qualification means the same configuration passes correctness, sustained gameplay, visual review and the relevant performance targets. Report pass, miss, unsupported or unmeasured per scene, feature, device and tier. Unknown never counts as pass.
 
-Require finite outputs, nonnegative reflected energy with bounded gain, bounded storage and safe resource lifetimes. Validate bad input and fallback, disabled behavior and regression coverage. Exercise blackout, positive illumination and disconnected controls. Supply reproducible commands, configuration, honest costs and scope. Always disclose untested conditions. Correctness defects in supported behavior must be fixed.
+## Owner targets for diffuse GI
 
-## Milestone deliverables
-
-The [roadmap](ROADMAP.md) defines each exit. For 28 demonstrate real Kaiju Vulkan integration, arbitrary triangles, indirect illumination and color bleeding, off-screen contributions, spatial and temporal reconstruction, moving light and camera disocclusion. Run the interactive demo on desktop and Android. Document direct-only, indirect-only and combined views, controls, visual evidence, measured frame cost, memory and quality against a reference. Identify emulator vs physical hardware, timing boundaries and unsupported inputs.
-
-For 29 verify rigid motion, deformation, disappearing and returning geometry, direct shadow changes, receiving and reflecting on movers, material edits, multiple points, sun, sky and emission. Check independent changes, broad edits, disocclusion, stops and blackout. Compare selective repair with matched exhaustive visibility, a cold restart and independent radiance references on desktop and Android. Report the costs of maintaining visibility even in direct mode. See the [29 results](experiments/29-dynamic.md).
-
-For 30 compare direct shadows at actual visible hits and edges, visible detail on imported geometry, a continuous receiver cut by a thin divider, lit and unlit controls, motion, stops, camera cuts and returning views. Measure a connected indoor and outdoor route with loading and eviction. Hold the visible workload fixed while growing the city and report full local frame cost, candidate discovery and memory separately. Include 32 moving objects and lights selected from thousands. Separate active accumulation, cache replay and presentation, and disclose finite residency and quality regression during motion. See [30 evidence](experiments/30-scale.md).
-
-For 31 compare the same interactive travel, mixed motion and held views on both devices. Include storage placement, actual transfer volumes, per-hit shadows, path rate, reconstruction, CPU SIMD and GPU lighting division. Measure cumulative time and reference error in the same trials. Test odd extents, edit recovery, divider integrity, lifetime and presentation. Collect sustained elapsed frames, tails, memory, power where accessible and thermal state on the available hardware. Record the 2020 device gap explicitly. See [hardware evidence](experiments/31-hardware.md).
-
-## Final production qualification
-
-The following targets govern production qualification. Earlier shortfalls go to [engineering debt](ENGINEERING_DEBT.md). A component win or cross-compile cannot qualify a whole system.
-
-| Metric | 2020 mobile | Modern desktop |
+| Increment over matched production GI off | 2020 midrange mobile | Modern desktop |
 |---|---:|---:|
-| Mean incremental frame cost | ≤3 ms | ≤1 ms |
-| p95 | ≤5 ms | ≤1.5 ms |
-| Stationary | ≤0.3 ms | ≤0.1 ms |
-| GI working set | ≤32 MB | ≤128 MB |
-| Initial response | 1 frame | 1 frame |
-| Major convergence | ≤4 frames | ≤2 frames |
-| Bounces | 3–5 | ≥5 |
-| Sustained trial | 30 minutes | 30 minutes |
+| Mean | ≤3 ms | ≤1 ms |
+| P95 | ≤5 ms | ≤1.5 ms |
+| Stationary incremental cost | ≤0.3 ms | ≤0.1 ms |
+| Working memory | about 32 MB or less | about 128 MB or less |
+| Initial response | first changed frame | first changed frame |
+| Major convergence | within 4 frames | within 2 frames |
+| Multi-bounce appearance and energy | independent reference equivalent | independent reference equivalent |
+| Sustained qualification on real hardware | ≥30 min per trial | ≥30 min per trial |
 
-Include discovery, visibility, propagation, packing, uploads, reconstruction, shading and waits. Report p99, peak, warm-up, frame pacing, allocations (goal zero steady-state), bandwidth, power, thermal state and content build cost. Track static and dynamic layers, instances and CPU/GPU residency. Test at least one actual 2020 device. Compare feature-matched Unity URP Surface Cache GI, baked APV where applicable, Unreal Lumen software and hardware on supported devices, and mobile alternatives. Label unsupported cases. Match materials, resolution, trajectories and exposure. Run quality-at-time and time-at-quality comparisons with indirect-only, final images and offline references. See [method](BENCHMARKS.md).
+Mobile must sustain representative gameplay at a minimum initial objective of 30 FPS, preferably 60 or higher where practical. Assess final output at least 1280×720. Report actual internal and displayed resolution. Lower internal GI is allowed only with convincing reconstructed output. Exercise modern desktop resolutions and scalable tiers. The Fold 4 is an intermediate device. Require a physical 2020 midrange device for the target claim. No hardware tracing dependency.
+
+Charge diffuse for all shared requirements. Measure glossy increment over diffuse and combined increment over off, with independent glossy appearance and cost gates set from evidence. Do not move required diffuse costs into another feature. Explicit bounce counts remain reference diagnostics. Match actual transport, including later-order color and energy, regardless of the solver's iteration count.
+
+## Required correctness at every handoff
+
+- Finite nonnegative radiance, bounded gain and storage, valid lifetimes, safe failure and disable, regression parity. Test black reflectors, positive illumination, disconnected rooms, removal, reinsertion and blackout. Test invalid inputs, saturation, resource failure and teardown. No stale identity reuse or unbounded queues.
+- For supported cases, a sealed partition must block exchange through transport **and** reconstruction. Test the same receiver lit with the blocker removed. Declare a black-level tolerance from numerical precision and independent reference uncertainty before measuring. Never hide missing positive light by zeroing output.
+- Keep the ordinary renderer and editable assets intact. Validate any created or changed game content per [AGENTS.md](../../../AGENTS.md), including disk and live checks, graph and inspector round trips, Play and captures. Report untested features explicitly.
+
+## Judging quality
+
+Review indirect-only, direct-only and combined moving footage at speed and frame by frame against synchronized references. Inspect color bleeding, contact light, surface continuity, fine geometry, leaks, interior and exterior levels, distance transitions, noise, crawling, patches, bands, ghosting, disocclusion and visible resolution. Judge material response, shadow softness and penumbrae, exposure, AA and overall artistic credibility. Assign surrounding defects separately and fix those that spoil the final image. A numerical pass alone cannot qualify a visibly poor game.
+
+Use [the benchmark definitions](BENCHMARKS.md). Initial engineering screens for non-dark reference regions are ≤15% normalized absolute indirect luminance error and 95–105% brightness per view, with no persistent holes or visible instability. These are proposed diagnostic tripwires inherited from E27, **not a definition of perceptual equivalence**. Calibrate tighter per-content tolerances, reference noise, allowed temporal residuals and visual review criteria on development material before revealing held-out cases. Report misses and worst regions separately. No target change without explicit owner approval.
+
+At every gate show the [cost ledger](BUDGET.md), unresolved errors, credible route to remaining targets and what would falsify it. If a goal appears infeasible, present controlled evidence and tradeoffs to the owner. Preserve the original target and failure record.
+
 
 ## Historical Experiment 27 controls
 

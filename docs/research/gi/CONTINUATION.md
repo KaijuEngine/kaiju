@@ -1,7 +1,19 @@
-# Continuation
+# Recovery and handoff
 
-> Continue Kaiju GI under AGENTS.md and docs/research/gi/RESEARCH_PROTOCOL.md. Review and commit completed prior GI work, preserving unrelated work. Resume the active milestone or take the next numbered milestone with subagents. Deliver the runnable implementation on desktop and Android, verify mandatory requirements, measure alternatives within the recorded cap, update status and debt, and stop at handoff. Report commands, visual evidence, results, limitations and the next numbered milestone.
+Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARCH_PROTOCOL.md) including its six-record reread. Confirm branch and dirty files, approved outcome, artifact revisions, device availability, pending processes, run interruptions and last verified command. Restore missing controls from recorded revisions. Carry forward existing test splits, exploration deadlines and unresolved failures. A stale historical instruction cannot authorize a new milestone or a commit.
 
-After interruption, reread all protocol records starting at CURRENT. Verify git status, artifacts, pending jobs, devices and actual completed tests. Resume the recorded candidate count. Rebuild missing artifacts from the report. Historical holds and unpassed production goals never authorize another intermediate milestone.
+## Prompt for a fresh thread after approval
 
-Keep owners, build IDs, active commands, evidence, failures and the exact next action current. Distinguish a device blocker from an optimization miss. Preserve controls and the best working implementation. At 32 present a verdict and await user direction.
+> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. Work only on the approved roadmap outcome. Preserve the prior runnable control, use independent challenge and verification, and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Stop at the review boundary. Do not revive Experiment 32.
+
+## Major review record
+
+State what is running, how to reproduce it, command and build IDs, device and settings, what changed, measured costs and uncertainty, failed checks, owner and next action. Link comparable motion sequences and raw data locations. Include answers with evidence even when unfavorable.
+
+1. Are we materially closer to the original mission?
+2. What looks or performs better in an actual game?
+3. Did quality improve at equal cost or cost at equal quality?
+4. Did we address the main remaining bottleneck?
+5. Would we pick this design with no existing code?
+6. Which implementation survives on merit, and which only because of prior investment?
+7. Does evidence justify another pivot? State what could overturn this answer.

@@ -1,6 +1,98 @@
-# Working architecture
+# Production architecture recommendation
 
-Use a hybrid of persistent world-space illumination for hidden donors, live direct visibility and spatial reconstruction at rasterized surfaces. Accumulate valid history, spend work on changes and keep camera motion independent of the world cache. Bound memory and respect disconnected geometry. Consider screen-space gathering, confidence filtering, hierarchical visibility and resident GPU reconstruction where supported by measured benefit. Preserve an opt-in direct path. Defer learned prediction pending evidence. See [implementation status](IMPLEMENTATION_STATUS.md) for actual support.
+**Keep illumination on surfaces in the world. Shade the actual game through Kaiju's rasterizer.** Each resident object gets a small map of incoming bounced light. Think of a lightmap that the GPU updates as the world changes, including patches behind the player. A camera turn looks up a different part of the map. A door changes which parts can exchange light.
+
+This is the proposed design for review. [What runs today](IMPLEMENTATION_STATUS.md) is different. Performance and quality are unverified. The risk is whether a small surface map can capture the right paths through a changing world. Test that before building an elaborate scheduler.
+
+```mermaid
+flowchart TD
+    A[World changes and streaming] --> B[Resident surface pages and geometry]
+    B --> C[Repair blocked and opened paths]
+    S[Ordinary light and shadow updates] --> D[Refresh light at donor surfaces]
+    B --> D
+    C --> E[Gather first bounce and update later bounces]
+    D --> E
+    E --> F[Publish valid indirect light in surface atlas]
+    F --> G[Forward material shading]
+    S --> G
+    R[Camera and rasterized meshes] --> G
+    G --> H[Existing temporal resolve and native present]
+    H -. optional demand and confidence .-> B
+```
+
+The dashed feedback requests future detail. Off-screen supply and correctness must survive with it disconnected. [Renderer evidence](RENDERER_AUDIT.md) identifies the exact source hooks. [Execution and memory](BUDGET.md) puts limits on every stage.
+
+## Why change the unit of work?
+
+| Event | E31 Full and Fast | Recommended behavior |
+|---|---|---|
+| New view | Recompute primary rays, direct shadows and paths. Restart camera history. | Rasterize as usual. Reuse valid light on resident surfaces. Demand missing detail without invalidating the world. |
+| Lamp moves | Restart sampling at every pixel. | Update affected source shading and light visibility. Keep surface connections where geometry is unchanged. |
+| Object crosses an opening | Rebuild trace data and restart. | Repair the changed geometry, rays crossing its swept volume, shadows and dependent light. Include newly opened paths. |
+| Still view | Accumulate up to a cap, then reuse an image. | Skip converged world updates. Pay for the ordinary material lookup, bounded maintenance and any real edits. |
+| Presentation | Wait and copy to host, then upload or submit a bitmap. | Publish GPU resources to the existing opaque pass, temporal resolve and native swapchain. |
+
+The [replay](REPLAY.md) verifies why accumulating camera samples fails. [Earlier studies](HISTORICAL_AUDIT.md) also rule out assuming that a complete surface grid, more graph iterations or smoother interpolation is sufficient.
+
+## Ownership and inputs
+
+1. **World.** A renderer-owned scene per world receives immutable change records at frame capture. Use stable IDs and generations for placements, geometry, pose, topology, material parameters and texture contents, emitters, lights and streamed regions. Record old and new bounds plus swept bounds for motion. Keep a spatial influence index independent of draw culling and the camera's 20-light selection. Reconcile the list with actual receiver lighting. Log influence omitted by either path. Separate preview worlds and UI. Multiple cameras share one update per world tick.
+2. **Geometry.** Generate small, nonoverlapping surface charts with a second coordinate per vertex or equivalent primitive mapping, independent of overlapping material UVs. Split sides, discontinuities and incompatible normals. Share mesh topology across instances and assign separate lighting addresses. Use chart-local coordinates, gutters and stable parent addresses. The current vertex layout already uses locations 0–7 and has only UV0. Budget a versioned stream or indexed side table and include the change versus the unmodified game. Test mesh splits, skin weights, draw counts and seams. Import can cache charts, compact triangle blocks and a mesh hierarchy. A procedural mesh gets the same runtime builder, starting coarse. Measure both. Never require precomputed light.
+3. **Residency.** Allocate pages from fixed pools. Start with coarse coverage for relevant receivers, shadow casters, hidden lit donors, portals where known and the region around the player. Add detail from projected footprint, local contrast, geometry and uncertainty. Walk beyond the visible set using source influence and actual path hits. Reserve space for hidden, new and long-unvisited surfaces. Pin outstanding dependencies only within a hard quota. Evict by age and contribution with hysteresis. Farther levels use larger footprints. Test cross-region light and keep a coarse boundary representation where needed. A missing region is unknown, never automatically open sky.
+4. **Material.** Resolve linear diffuse reflectance, emissive radiance, geometric normal, shading frame, opacity and face orientation at the surface. Keep sampled texture footprint and material generation. Start with stock and graph-authored opaque PBR. Support alpha coverage, two-sided leaves, skinned and deformed geometry explicitly. Recompute moved frames and bounds, rebuild topology changes and invalidate displaced surfaces. For a graph that cannot supply a faithful off-screen evaluation, report the limitation and expose an editable approximation with the owner's authoring rules. Never silently replace artist materials with flat colors.
+5. **Lifetime.** A page handle includes its generation. Every cached hit also validates mesh, instance and triangle identity before using local coordinates. Invalidate consumers before recycling, handle generation wrap, retire after the last GPU reader and account for retired bytes. On surface loss discard view history and rebuild any lost resources. On disable, failure or unsupported devices use the original renderer and expose the reason.
+
+## Transport update
+
+A **site** stores incoming diffuse light at a chart location. A **link** caches the first surface reached by one direction from a site, or a classified miss. These are bounded samples of visibility, independent of current lamp intensity. The proposed split keeps fine first-hit lighting distinct from the smoother contribution of subsequent bounces.
+
+**Visibility.** Start with a compact two-level hierarchy over active mesh clusters and instances. Use conservative bounds, exact triangle tests at ambiguous and thin hits, material-aware opacity, refit for motion and rebuild on topology or degraded traversal. Profile a CPU-built top level and GPU traversal against CPU SIMD repair batches. Use existing mesh data only where retained and accessible on baseline Vulkan. Count all extra geometry and CPU copies. No per-pixel primary traversal. Missing occluders, query limits and failed guards return unknown with a retry, never unobstructed. Cache blocked, escaped and failed paths too.
+
+**Source shading.** Reuse current shadow pages only with valid owner, revision, projection and coverage. Otherwise issue a bounded source-to-hit visibility test including hidden lights. Evaluate direct energy and emission at first hits. Cache a donor estimate where a validated footprint has similar direct illumination, material and visibility. Split or evaluate the exact hit at shadow, albedo and emission edges. Price that fraction. Never use a final camera color as the source. Moving a light can change visibility without changing a single surface link.
+
+**Estimator.** Let `D(y)` be outgoing emitted plus directly reflected diffuse radiance at hit y, including direct sky. Let `ρ(y)` be the diffuse share and `B(x)` be indirect incident irradiance divided by π at receiver x. For a Lambertian control with normalized cosine sampling:
+
+```text
+first(x)  = mean over directions of D(hit)
+next B(x) = first(x) + mean over directions of ρ(hit) × previous B(hit)
+out(x)    = direct and emission at x + ρ(x) × B(x) + separate specular
+```
+
+Direct sky escaping from x already belongs to the base renderer. It contributes zero to this added term. Count an emissive path once if also explicitly sampled. Keep the full denominator including zero contributions. Resolve the incident field at the hit before applying its own reflectance once. Track missing probability mass, clamp no error away and validate energy against independent walks. Use consistent units for artist light conversions. A uniform sky and white furnace, black reflector, sealed rooms and exposure sweep catch unit mistakes.
+
+**Sampling.** Compare stratified cosine links against a mixture with directions toward small bright regions and emissive area. For a mixture use the full directional density including the area-to-solid-angle conversion and multiply by cosine divided by π and that density. Maintain full support. Freeze proposal weights with the draw or rebuild on distribution change. Do not normalize over just the bright surviving hits. Use independent validation directions and bounded rotation of low-confidence links. Stop rotating converged sites except for a measured audit quota. Eight independent cosine samples miss an opening with 1% of cosine probability mass about 92% of the time. Persistent bad links freeze bias. More propagation cannot recover a missing connection.
+
+**Later bounces.** Use equal-weight cosine links with convex interpolation for the recursive term. Limit importance sampling to the first term initially and charge extra proposals separately. A fixed row of importance weights can have gain above one even when each sample is unbiased in expectation. Check the actual row norms after packing and bound or solve lossless cycles explicitly. Read a previous valid incident buffer and write the next revision. Gather only dirty receiver batches, preserving identical clean values. Start with one batched pass and measure extra local passes versus the reference. Propagate signed change or recompute dependent rows, including decreases. Treat residual magnitude, variance, missing support and age separately. Check finite nonnegative light, bounded gain, total flux and convergence. Four iterations with a uniform gain of 0.8 retain 41% of the initial error. A four-frame target cannot be inferred from iteration count.
+
+## Invalidation under a hard work cap
+
+Invalidate rows originating at a moved or deformed receiver. Treat opacity and mask edits as changes to visibility even at fixed geometry. Record spatial clusters of links with conservative swept segment bounds, including rays to sources, escapes to the residency boundary and failed guards. Intersect dirty regions against these batches and refine candidate segments. Compare with a flat bounded scan when overlap is broad. Maintain page-level reverse dependencies for radiance. Avoid an unbounded per-cell list. Check every rejection against exhaustive replay, including rays that used to miss. Track source influence and the old and new light volumes independently of geometry.
+
+- **Turn or cut.** Preserve world state. Reject only incompatible view samples. Queue missing pages from the new view and nearby hidden sources. Keep a separate cold-start measurement.
+- **Door closes behind the player.** Invalidate crossing segments and donor shadow tests before shading. Mark affected downstream values unsafe even if their endpoints did not move. Recompute direct supply, then the first bounce, then residuals. Reopening must revisit blocked paths. Test a divider across one continuous receiving face.
+- **Lamp switches off.** Remove its direct supply immediately. Dirty the full dependent region including later bounces. Where dependency precision is lost, reject the affected coarse region and recompute. A known all-source blackout can zero the entire indirect term directly. Test one lamp off while another stays on to expose shortcuts.
+- **Overflow.** Prioritize removal and invalidation, then newly exposed and high-energy changes, then uncertain detail. Reserve work for the oldest hidden queue each update. Bound nodes, links, page admissions, queue entries and dispatches. On dependency overflow use a conservative region epoch and escalate to broad repair when physically necessary. Display a validated coarser estimate or flag absent support. A dark hole counts as error. Never silently leave stale light, increase memory or reset all history on ordinary motion. Report oldest debt, dropped work, confidence and visible area affected.
+
+## Reconstruction and presentation
+
+Publish an atlas of incident RGB with a validity or confidence channel. Aim for a known chart transform and one coherent filtered lookup per ordinary opaque fragment. Precompute filter-safe interiors and gutters. At boundaries reject disconnected taps using side, overlap and actual segment guards. Rebuild the safe footprint when a wall moves. Never infer connection from matching normals or object IDs alone. Reject unsafe parent fallback, quantify exceptional taps and check thin-feature coverage at final resolution. Interpolate levels only while both revisions are valid.
+
+Use Kaiju's shared forward PBR hook before tone mapping. Apply the local material response once. An RGB chart at the geometric normal cannot encode arbitrary normal maps. Test that loss with high-sample chart values and compare a small directional correction only where needed. Keep direct light, sky, emission and glossy terms separate. Turn off competing diffuse bounce in both matched arms. Assign authored probe fill explicitly as a replacement or fallback for overlapping paths, keep reflection response, and report changes against the untouched game. Check AO, ambient shares and contact shadows for double attenuation.
+
+Fast motion must work with camera history disabled. The current resolve has no dedicated GI confidence input. Price any packed signal or new attachment. Feed local change confidence, depth, normals, disocclusion and available object motion into the existing temporal path. Reject stale samples even at zero velocity, bound history by neighborhood and variance, and test jitter, cuts, animated edges and upscaling. Prefer local corrections before adding a separate screen pass. Retain hit identity, direction, roughness and material access for glossy queries. Glossy needs directional radiance and independent rejection. It cannot be reconstructed from diffuse RGB.
+
+## What would change this recommendation?
+
+1. Populate the proposed charts with independent high-sample truth for diagnosis only. Run the real shader and test seams, blockers, normal detail, 720p stationary cost and residency. If that fails, change lookup or representation first. Reference data must never enter the scored runtime.
+2. Compare sampled links with exact first-hit shading, cached sources and reused tails in turn. Check narrow openings, moving shadows, returns and unseen geometry. Reject link persistence if it freezes visible bias or if maintenance costs more than freshly sampling active sites at matched error.
+3. The first challenger keeps the renderer and receiver comparison fixed but uses fresh first hits on active receivers and a coarser directional world field for later bounces. This relieves link memory and repair at the cost of variance, probe leakage and refresh. If receiver charts themselves fail, compare sparse world bricks with screen probes under the same hidden-source and cut tests. These are bounded alternatives inside [the roadmap](ROADMAP.md), not extra milestones.
+4. A screen-only solution cannot recover a never-visible lamp. Dense uniform probes pay for empty space and interpolate across partitions. A full camera tracer repeats visibility and loses history. Retain these as controls where useful. See [prior art](PRIOR_ART.md) and [failure evidence](REJECTED.md).
+
+---
+
+# Historical architecture notes through E31
+
+The rest of this file records the old implementations and hypotheses. Any holds, next steps or roadmap instructions below are historical.
 
 ## 31 hardware profiles
 
