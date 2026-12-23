@@ -6,7 +6,11 @@
 
 package ui
 
-import "testing"
+import (
+	"testing"
+
+	"kaijuengine.com/platform/hid"
+)
 
 func testInput(inputType InputType, text string, required bool) *Input {
 	input := (*Input)(&UI{})
@@ -92,5 +96,59 @@ func TestPasswordInputMasksDisplayText(t *testing.T) {
 	text := testInput(InputTypeText, "", false)
 	if got := text.displayText("secret"); got != "secret" {
 		t.Fatalf("text input displayText() = %q, want %q", got, "secret")
+	}
+}
+
+// Tab moves the focus a frame after the press. The focused field, or the one
+// that would get the focus, can be destroyed in between.
+func TestTabWithDestroyedField(t *testing.T) {
+	addInput := func(man *Manager) (*UI, func(*UI)) {
+		input := man.Add().ToInput()
+		input.Init("")
+		return input.Base(), input.SetNextFocusedElement
+	}
+	addTextArea := func(man *Manager) (*UI, func(*UI)) {
+		textarea := man.Add().ToTextArea()
+		textarea.Init("")
+		return textarea.Base(), textarea.SetNextFocusedElement
+	}
+	tests := []struct {
+		name            string
+		add             func(man *Manager) (*UI, func(*UI))
+		shift           bool
+		destroyNeighbor bool
+	}{
+		{name: "input", add: addInput},
+		{name: "input backwards", add: addInput, shift: true},
+		{name: "input neighbor", add: addInput, destroyNeighbor: true},
+		{name: "textarea", add: addTextArea},
+		{name: "textarea backwards", add: addTextArea, shift: true},
+		{name: "textarea neighbor", add: addTextArea, destroyNeighbor: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			host := newHeadlessUIHost(t)
+			man := &Manager{}
+			man.Init(host)
+			field, linkField := tt.add(man)
+			neighbor, linkNeighbor := tt.add(man)
+			linkField(neighbor)
+			linkNeighbor(field)
+			man.Group.Focus(field)
+			destroyed, wantFocus := field, (*UI)(nil)
+			if tt.destroyNeighbor {
+				destroyed, wantFocus = neighbor, field
+			}
+			kb := &host.Window.Keyboard
+			if tt.shift {
+				kb.SetKeyDown(hid.KeyboardKeyLeftShift)
+			}
+			kb.SetKeyDownUp(hid.KeyboardKeyTab)
+			host.DestroyEntity(destroyed.Entity())
+			host.Update(uiPerfFrameDelta)
+			if got := man.Group.Focused(); got != wantFocus {
+				t.Fatalf("focus is on %p, want %p", got, wantFocus)
+			}
+		})
 	}
 }

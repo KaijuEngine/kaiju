@@ -5,16 +5,210 @@ import (
 
 	"kaijuengine.com/editor/editor_controls"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/memento"
+	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/geometry"
+	"kaijuengine.com/engine/ui"
+	"kaijuengine.com/engine/ui/markup"
+	"kaijuengine.com/engine_entity_data/content_id"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/hid"
+	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
 )
+
+type motionDropEditor struct {
+	*propertyEditor
+	project  project.Project
+	view     motionDropView
+	selected string
+}
+
+type motionDropView struct {
+	editor_workspace.Workspace
+	opened string
+}
+
+func (v *motionDropView) OpenAsset(id string)               { v.opened = id }
+func (e *motionDropEditor) SelectWorkspace(id string) error { e.selected = id; return nil }
+func (e *motionDropEditor) Workspace(id string) (editor_workspace.Workspace, bool) {
+	return &e.view, id == "motion" && e.selected == id
+}
+
+func (e *motionDropEditor) Project() *project.Project      { return &e.project }
+func (e *motionDropEditor) Cache() *content_database.Cache { return e.project.CacheDatabase() }
+
+func TestMotionStageDrop(t *testing.T) {
+	w, base := newHierarchyWorkspace(t)
+	banner := []byte(`{"version":1,"width":320,"height":180,"duration":2,
+		"parameters":{"radius":{"type":"number","default":4,"min":1,"max":8},"title":{"type":"text","default":"A"},"ink":{"type":"color","default":"#0066ff"}},
+		"shapes":[{"id":"dot","type":"circle","radius":{"param":"radius"},"fill":{"param":"ink"}}]}`)
+	w.Host.AssetDatabase().Cache("banner", banner)
+	w.Host.AssetDatabase().Cache("alert", []byte(`{"version":1,"width":320,"height":180,"duration":1,"shapes":[]}`))
+	ed := &motionDropEditor{propertyEditor: base}
+	ed.project.LoadBuiltInBindings()
+	w.ed = ed
+	cc := content_database.CachedContent{
+		Path:   "Content/Banner.kmotion",
+		Config: content_database.ContentConfig{ID: "banner", Type: "Motion", Name: "Banner"},
+	}
+	ed.Cache().IndexCachedContent(cc)
+	w.UiMan.Init(w.Host)
+	var err error
+	w.detailsDoc, err = markup.DocumentFromHTMLAssetWithCSS(&w.UiMan, "editor/ui/workspace/stage_workspace_details.go.html",
+		":root { --ed-menu-bar-height: 0px; --ed-status-bar-height: 0px; }", nil, w.detailsUI.setupFuncs(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.detailsUI.setup(w)
+	w.detailsUI.open()
+	camera := w.stageView.Camera()
+	camera.SetViewportBounds(0, 0, 1280, 720)
+	camera.SetModeForRenderView(editor_controls.EditorCameraMode2d, w.Host)
+	mouse := hid.NewMouse()
+	mouse.SetPosition(640, 360, 1280, 720)
+	w.spawnContentAtMouse(&cc, &mouse)
+	man := w.stageView.Manager()
+	if len(man.List()) != 1 {
+		t.Fatal("missing Motion entity")
+	}
+	entries := man.List()[0].DataBindingsByKey(motion.BindingKey())
+	if len(entries) != 1 {
+		t.Fatal("missing Motion component")
+	}
+	config := entries[0].BoundData.(*motion.MotionEntityData)
+	if config.Id != content_id.Motion("banner") || config.Speed != 1 || !config.Autoplay {
+		t.Fatal(config)
+	}
+	rows := w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	id := rows[0].Children[8].Children[0]
+	if id.Attribute("data-type") != "Motion" || id.InnerLabel().Text() != "Banner" {
+		t.Fatal("asset picker did not resolve Motion ID")
+	}
+	id.UI.ExecuteEvent(ui.EventTypeRightClick)
+	if ed.view.opened != "banner" {
+		t.Fatal("Motion asset field did not open Motion FX")
+	}
+	ed.Cache().IndexCachedContent(content_database.CachedContent{
+		Path:   "Content/Alert.kmotion",
+		Config: content_database.ContentConfig{ID: "alert", Type: "Motion", Name: "Alert"},
+	})
+	windowing.SetDragData(StageDragContent{id: "alert"})
+	w.detailsUI.contentIdDrop(id)
+	if config.Id != "alert" {
+		t.Fatal("asset drop did not update the component")
+	}
+	for _, button := range w.detailsUI.boundEntityDataList.Children[1].Children[0].Children[1].Children {
+		if button.HasClass("motionButton") && button.UI.IsActive() {
+			button.UI.ExecuteEvent(ui.EventTypeClick)
+		}
+	}
+	if ed.view.opened != "alert" {
+		t.Fatal("Open in Motion FX did not follow the edited binding")
+	}
+	ed.History().Undo()
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	id = rows[0].Children[8].Children[0]
+	if config.Id != "banner" || id.InnerLabel().Text() != "Banner" {
+		t.Fatal("asset undo did not restore the original binding")
+	}
+	if config.Output != "screen" || rows[6].UI.IsActive() {
+		t.Fatal("screen playback showed texture controls")
+	}
+	rows[5].Children[7].Children[0].UI.ToSelect().PickOptionByLabel("texture")
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	if config.Output != "texture" || !rows[6].UI.IsActive() || config.Width != 1024 || config.Height != 512 {
+		t.Fatal("texture controls not restored", config)
+	}
+	width := rows[6].Children[1].Children[0].UI
+	width.ToInput().SetTextWithoutEvent("256")
+	width.ExecuteEvent(ui.EventTypeChange)
+	if config.Width != 256 {
+		t.Fatal("texture width did not change", config)
+	}
+	ed.History().Undo()
+	ed.History().Undo()
+	rows = w.detailsUI.boundEntityDataList.Children[1].Children[1].Children
+	if config.Output != "screen" || config.Width != 1024 || rows[6].UI.IsActive() {
+		t.Fatal("undo of output mode failed", config)
+	}
+	input := rows[2].Children[1].Children[0].UI
+	input.ToInput().SetTextWithoutEvent("2")
+	input.ExecuteEvent(ui.EventTypeChange)
+	if config.Speed != 2 {
+		t.Fatal("inspector did not apply speed")
+	}
+	if len(rows) != len(entries[0].Fields)+3 {
+		t.Fatalf("expected three Motion parameters, got %d rows", len(rows))
+	}
+	ink, radius, title := rows[len(rows)-3], rows[len(rows)-2], rows[len(rows)-1]
+	if ink.Attribute("data-motion") != "color" || radius.Attribute("data-motion") != "number" || title.Attribute("data-motion") != "text" {
+		t.Fatal("missing typed parameter controls")
+	}
+	number := radius.Children[1].Children[0].UI
+	number.ToInput().SetTextWithoutEvent("25")
+	number.ExecuteEvent(ui.EventTypeSubmit)
+	if config.Parameters != "" || number.ToInput().Text() != "4" {
+		t.Fatal("out-of-bounds parameter committed")
+	}
+	number.ToInput().SetTextWithoutEvent("6")
+	number.ExecuteEvent(ui.EventTypeSubmit)
+	if config.Parameters != `{"radius":6}` {
+		t.Fatal("expected sparse override", config.Parameters)
+	}
+	reset := radius.Children[len(radius.Children)-1]
+	reset.UI.ExecuteEvent(ui.EventTypeClick)
+	if config.Parameters != "" {
+		t.Fatal("reset failed", config.Parameters)
+	}
+	ed.History().Undo()
+	text := title.Children[1].Children[0].UI
+	text.ToInput().SetTextWithoutEvent("B")
+	text.ExecuteEvent(ui.EventTypeSubmit)
+	color := ink.Children[6].Children[0]
+	setColorField(color, matrix.ColorRed())
+	w.detailsUI.commonChangeData(color, false)
+	h := engine.NewHost("play", nil, assets.NewMockDB(map[string][]byte{"banner": banner}))
+	e := h.NewEntity()
+	config.Init(e, h)
+	h.AdvanceSimulation(.25)
+	if p := motion.PlayerFor(e); p == nil || p.Time() != .5 {
+		t.Fatal("playback did not respect inspector speed", p)
+	}
+	if params := motion.PlaybackFor(e).Parameters(); params["radius"] != float64(6) || params["ink"] != "#ff0000ff" || params["title"] != "B" {
+		t.Fatal(params)
+	}
+	h.DestroyEntity(e)
+	h.AdvanceSimulation(0)
+	for range 3 {
+		ed.History().Undo()
+	}
+	if config.Parameters != "" {
+		t.Fatal("undo did not restore asset defaults", config.Parameters)
+	}
+	ed.History().Undo()
+	if config.Speed != 1 {
+		t.Fatal("undo did not restore speed")
+	}
+	restored := h.NewEntity()
+	config.Init(restored, h)
+	h.AdvanceSimulation(.25)
+	if p := motion.PlayerFor(restored); p == nil || p.Time() != .25 {
+		t.Fatal("undo did not restore playback timing", p)
+	}
+	h.DestroyEntity(restored)
+	h.AdvanceSimulation(0)
+	ed.History().Undo()
+	if len(man.List()) != 0 {
+		t.Fatal("undo did not remove dropped Motion")
+	}
+}
 
 func TestSVGStageDrop(t *testing.T) {
 	const id = "heart-id"

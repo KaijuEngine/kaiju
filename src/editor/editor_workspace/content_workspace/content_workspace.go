@@ -368,7 +368,7 @@ func setEntryName(entry *document.Element, cc content_database.CachedContent) {
 	name := cc.Config.Name
 	if cc.Missing {
 		name = "Missing · " + name
-	} else if cc.Config.Type == (content_database.SVG{}).TypeName() && cc.ImportError() != nil {
+	} else if (cc.Config.Type == "SVG" || cc.Config.Type == "Motion") && cc.ImportError() != nil {
 		name = "Invalid · " + name
 	}
 	entry.Children[1].InnerLabel().SetText(name)
@@ -837,6 +837,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		}
 		isEditableText := cc.Config.Type == (content_database.Html{}).TypeName() ||
 			cc.Config.Type == (content_database.SVG{}).TypeName() ||
+			cc.Config.Type == (content_database.Motion{}).TypeName() ||
 			cc.Config.Type == (content_database.Kui{}).TypeName() ||
 			cc.Config.Type == (content_database.Css{}).TypeName()
 		if cc.Config.Type == (content_database.TableOfContents{}).TypeName() {
@@ -1115,12 +1116,13 @@ func (w *ContentWorkspace) openInEditor(cc content_database.CachedContent) {
 		ed = w.editor.Settings().ImageEditor
 	case content_database.SVG{}.TypeName():
 		ed = w.editor.Settings().EffectiveSVGEditor()
-	case content_database.Animation{}.TypeName():
-		if err := w.editor.SelectWorkspace("animation"); err != nil {
-			slog.Warn("Animation unavailable", "error", err)
+	case content_database.Motion{}.TypeName(), content_database.Animation{}.TypeName():
+		workspace := strings.ToLower(cc.Config.Type)
+		if err := w.editor.SelectWorkspace(workspace); err != nil {
+			slog.Warn("Asset workspace unavailable", "workspace", workspace, "error", err)
 			return
 		}
-		if view, ok := w.editor.Workspace("animation"); ok {
+		if view, ok := w.editor.Workspace(workspace); ok {
 			if animator, ok := view.(interface{ OpenAsset(string) }); ok {
 				animator.OpenAsset(cc.Id())
 			}

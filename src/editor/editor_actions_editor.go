@@ -11,6 +11,7 @@ import (
 	"kaijuengine.com/editor/editor_overlay/content_selector"
 	aw "kaijuengine.com/editor/editor_workspace/animation_workspace"
 	"kaijuengine.com/editor/editor_workspace/material_workspace"
+	mw "kaijuengine.com/editor/editor_workspace/motion_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
 	"kaijuengine.com/editor/editor_workspace/vfx_workspace"
 	"kaijuengine.com/editor/project/project_database/content_database"
@@ -32,6 +33,21 @@ func init() {
 }
 
 func registerEditorActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: "motion.saveAsset", Label: "Save Motion", Category: "Motion FX", Visible: true,
+		Description:       "Save the current Motion composition in Content.",
+		RequiredWorkspace: mw.ID, UndoPolicy: editor_action.UndoPolicyNone,
+		DefaultBindings: []editor_action.ActionBinding{{Action: "motion.saveAsset", Enabled: true, Chord: editor_action.KeyChord{Keys: []int{int(hid.KeyboardKeyS)}, CtrlOrMeta: true}}},
+	}, func(editor_action.Context, editor_action.Request) editor_action.Result {
+		w, ok := ed.currentWorkspace.(*mw.Workspace)
+		if !ok {
+			return editor_action.Failure("Open Motion FX first")
+		}
+		if err := w.Save(false); err != nil {
+			return editor_action.Failure(err.Error())
+		}
+		return editor_action.Success("Motion saved")
+	}, nil)
 	mustRegister(editor_action.Definition{
 		ID: "stage.animateSelection", Label: "Animate Selection", Category: "Stage", Visible: true,
 		Description:       "Open Animation with the selected Stage object as the player.",
@@ -204,6 +220,10 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 }
 
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*mw.Workspace); ok {
+		w.Undo()
+		return editor_action.Success("Undo Motion edit")
+	}
 	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
 		w.Undo()
 		return editor_action.Success("undo animation edit")
@@ -221,6 +241,10 @@ func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) edito
 }
 
 func (ed *Editor) actionRedo(editor_action.Context, editor_action.Request) editor_action.Result {
+	if w, ok := ed.currentWorkspace.(*mw.Workspace); ok {
+		w.Redo()
+		return editor_action.Success("Redo Motion edit")
+	}
 	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
 		w.Redo()
 		return editor_action.Success("redo animation edit")

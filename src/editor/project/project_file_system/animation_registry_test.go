@@ -70,12 +70,16 @@ func (l *LED) TurnOff(k.Context) {l.Enabled=false}
 		t.Fatal(err)
 	}
 	env := append(os.Environ(), "CGO_ENABLED=0", "GOFLAGS=", "GOWORK="+filepath.Join(p.Name(), ProjectWorkFile))
-	g, err := codegen.Discover(p.Name(), []string{"./src/fixture"}, nil, env)
-	if err != nil || len(g) != 1 {
+	const motionPackage = "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
+	g, err := codegen.Discover(p.Name(), []string{"./src/fixture", motionPackage}, nil, env)
+	if err != nil || len(g) != 2 {
 		t.Fatalf("discovery: %v, %v", g, err)
 	}
 	if err = p.WriteDataBindingRegistryInit(g); err != nil {
 		t.Fatal(err)
+	}
+	if src, err := p.ReadFile(EntityDataBindingInit); err != nil || !strings.Contains(string(src), motionPackage) {
+		t.Fatalf("Motion package missing from generated Stage registry: %v\n%s", err, src)
 	}
 	const test = `package main
 import (
@@ -87,8 +91,19 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	player "kaijuengine.com/engine_entity_data/engine_entity_data_animation"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/matrix"
 )
+func TestMotion(t *testing.T) {
+	const source = ` + "`" + `{"version":1,"width":64,"height":64,"duration":1,"shapes":[]}` + "`" + `
+	h:=k.NewHost("test",nil,assets.NewMockDB(map[string][]byte{"banner":[]byte(source)}))
+	e:=h.NewEntity()
+	var load k.ComponentLoad
+	if !load.Bind(h,e,motion.MotionEntityData{Id:"banner",Mode:"inherit",Autoplay:true,Speed:2}) {t.Fatal("cannot bind Motion")}
+	load.Finish(h)
+	h.AdvanceSimulation(.25)
+	if p:=motion.PlayerFor(e);p==nil || p.Time()!=.5 {t.Fatal("Motion playback",p)}
+}
 func TestPlayer(t *testing.T) {
 	const source = ` + "`" + `{"name":"Pulse","duration":1,"tracks":[
 		{"component":"test-led","property":"value","keys":[{"time":0,"value":0},{"time":1,"value":1}]}

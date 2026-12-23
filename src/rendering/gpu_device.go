@@ -564,6 +564,9 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
 	pixels := cameras.LayoutOf(viewCamera)
+	if view.Options.NativeUI {
+		uiCamera = viewCamera
+	}
 	profile := view.Options.Lighting
 	viewCamera = state.lights.profileCamera.configure(viewCamera, profile, g.shadowCapacity)
 	state.lights.sunOverride = matrix.Vec3{}
@@ -574,7 +577,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	state.lights.atmosphere.prepare(profile, matrix.Float(runtime), lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
-	if pixels.Active() {
+	if pixels.Active() && !view.Options.NativeUI {
 		// Fit the world within the game area. UI keeps its independent projection.
 		r := pixels.Rect()
 		ubo.PixelRect = r

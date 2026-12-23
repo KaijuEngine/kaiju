@@ -1731,9 +1731,9 @@ func (textarea *TextArea) keyPressed(keyId int, keyState hid.KeyState) {
 				textarea.InsertText("\n")
 			case hid.KeyboardKeyTab:
 				if host.Window.Keyboard.HasShift() {
-					host.RunAfterFrames(1, textarea.focusPrevious)
+					textarea.Base().moveFocusNextFrame(textarea.focusPrevious)
 				} else {
-					host.RunAfterFrames(1, textarea.focusNext)
+					textarea.Base().moveFocusNextFrame(textarea.focusNext)
 				}
 			}
 		}

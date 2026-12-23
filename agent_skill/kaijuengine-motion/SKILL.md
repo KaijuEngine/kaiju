@@ -7,12 +7,51 @@ description: Create, preview and export Kaiju Motion screen graphics, animated c
 
 ## Choose the source
 
+When attached with `motion.live`, inspect `motion.current` for an open
+Motion FX asset. For [collaborative editing](../../docs/engine/motion_automation.md#collaborate-in-motion-fx),
+start the edit in `execute` with `local m=kaiju.motion; local d=m.current()`.
+This copies the artist's unsaved revision. Preserve locks and bindings. Use
+`m.patch{revision=d.draftRevision,edits=...}` for targeted changes. Review
+`motion.bounds` and capture `target="motion",against="current",times=[...]`
+for up to eight matching before/after pairs. Keep edits private until
+requested. Use `m.preview{propose=true}` last to offer an artist review,
+or `m.preview{}` for an authorized direct publication. Use `motion.workspace`
+with the current `editorRevision` for live controls. On conflict, refresh
+and re-evaluate the edits. Saving Content requires separate authorization.
+
+For direct [live controls](../../docs/engine/motion_automation.md#live-artist-controls),
+read the selection, paused time and `autoKey` before keying. Refresh
+`editorRevision` between commands. Use `keyAt` for a pose or a sampled
+key, `animate` for presets, and `detail` to show an artist a specific
+field. Inspect `proposalChanges` and `previewError` during review. Keep
+bindings unless explicitly asked to unlink them. For interactive guidance
+use `tutorial="start",lesson="move"`. Use `m.profile{times={0,.5,1}}`
+for CPU frame cost and estimated batches.
+
+For a game asset with `motion.content`, use a version 1 drawing with stable
+shape and track IDs. See [Signal](../../docs/examples/automation/motion-content.lua).
+Inspect the private draft before editing. Use `motion.open{path=...}` or
+`motion.open{id=...}` for a saved Content asset, `motion.patch` with the
+current `draftRevision` for atomic edits, then validate and capture.
+With permission, save last using `motion.save{path="Content/Intro.kmotion"}`
+for a new asset. To update, include its saved `revision`. Verify by reopening.
+Use `stage.create.motion` for screen playback. For in-world playback attach
+`components.motion` to an entity with a mesh and material. Set `Output="texture"`,
+`Width`, `Height` and the zero-based `Slot`. Read the current instance
+`Parameters` before changing its overrides. Preserve unrelated values and
+remove only the keys that should inherit asset defaults. Verify the preview
+in Stage Details and the shaded result in Play. Prefer declarative tracks
+for editable graphics. Keep standalone outputs under `Motion/`.
+
 For an editable, portable composition keep the table passed to
 `kaiju.motion.draw` as the source. It maps to a Go `motiondoc.Document`.
 Use a persistent session to iterate. A one-shot CLI invocation needs the
 draw or open call in the same script as the operation.
 
-For a running game use `motion.New(w,h)` and `c.DrawAt(host,t)` on the
+For game assets use [motiondoc.NewPlayback](../../docs/engine/motion.md#play-from-go)
+or the Stage component's `PlaybackFor(entity)`. Use `Set` for runtime instance
+updates and `OnEvent` for markers. Seeking is silent. Close caller-owned
+players on teardown. For code-driven graphics use `motion.New(w,h)` and `c.DrawAt(host,t)` on the
 host thread. Keep the canvas across frames and close it on teardown.
 Go callbacks and live 3D backgrounds stay in the application. A headless
 export includes just the canvas. Capture the running renderer for a composite.

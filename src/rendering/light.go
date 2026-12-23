@@ -283,7 +283,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 	// Compiled materials share the surface record, including skinning and
 	// displacement inputs. The shadow program recomputes the same coverage.
 	if variant := drawing.Material.SelectRoot().shadowVariants[cascade]; variant != nil {
-		copy.Material = variant.CreateInstance(drawing.Material.Textures)
+		copy.Material = drawing.Material.variantInstance(variant, drawing.Material.Textures)
 		copy.SkipShadows = true
 		return copy
 	}
@@ -304,7 +304,7 @@ func lightTransformDrawingToDepth(drawing *Drawing, cascade uint8, shared DrawIn
 	masked := lightMaskedDepthMaterial[cascade].Value()
 	cutout := masked != nil && drawing.Material.shaderInfo.Name == "pbr_masked" && len(drawing.Material.Textures) > 0
 	if cutout {
-		copy.Material = masked.CreateInstance(drawing.Material.Textures[:1])
+		copy.Material = drawing.Material.variantInstance(masked, drawing.Material.Textures[:1])
 	}
 	// Older asset packs may have only some of the cutout passes. Never
 	// share a masked instance buffer layout with an opaque depth shader.

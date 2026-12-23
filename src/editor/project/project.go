@@ -39,6 +39,7 @@ import (
 	gameplay "kaijuengine.com/engine_entity_data/engine_entity_data_gameplay"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_material"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	navdata "kaijuengine.com/engine_entity_data/engine_entity_data_navigation"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_physics"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_skin_animation"
@@ -486,7 +487,8 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 	byID := bindingsByID(bindings)
 	toc := content_database.TableOfContents{}
 	materials := &archiveMaterials{reader: reader, programs: map[string][]byte{}, embedded: map[string][]byte{}}
-	allReferencedContent, err := p.collectMaterials(materials)
+	motions := map[string][]byte{}
+	allReferencedContent, err := p.collectContent(materials, motions)
 	if err != nil {
 		return err
 	}
@@ -516,6 +518,8 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			FullPath: filepath.Join(p.fileSystem.FullPath(relPath)),
 		}
 		switch allReferencedContent[i].Config.Type {
+		case (content_database.Motion{}).TypeName():
+			sc.RawData = motions[sc.Key]
 		case (content_database.SVG{}).TypeName():
 			// An external editor may have replaced the source since discovery.
 			// Ship exactly the snapshot that passed validation.
@@ -813,6 +817,7 @@ func (p *Project) ensureBuiltInEntityDataBindings() {
 		codegen.GeneratedTypeFromValue(engine_entity_data_light.BindingKey(), engine_entity_data_light.LightEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_material.BindingKey(), engine_entity_data_material.MaterialResponse{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_effect.BindingKey(), engine_entity_data_effect.EffectEntityData{}),
+		codegen.GeneratedTypeFromValue(engine_entity_data_motion.BindingKey(), engine_entity_data_motion.MotionEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_sprite.BindingKey(), engine_entity_data_sprite.SpriteEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_physics.BindingKey(), engine_entity_data_physics.Box3DBodyEntityData{}),
 		codegen.GeneratedTypeFromValue(engine_entity_data_tween_transform.TimelineBindingKey(), engine_entity_data_tween_transform.TimelineEntityData{}),

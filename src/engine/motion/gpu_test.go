@@ -29,6 +29,16 @@ func TestGPUPaintRuns(t *testing.T) {
 	}
 }
 
+func TestHideRetainsCanvas(t *testing.T) {
+	c := New(64, 64)
+	c.Circle(30, 30, 5).ID("dot")
+	c.gpu.batches = []gpuBatch{{instance: &gpuInstance{}}, {instance: &gpuInstance{}}}
+	c.Hide()
+	if c.Find("dot") == nil || len(c.gpu.batches) != 2 || c.gpu.batches[0].instance.IsInView() || c.gpu.batches[1].instance.IsInView() {
+		t.Fatal("hide should retain the shapes and deactivate all batches")
+	}
+}
+
 func TestGPUReuse(t *testing.T) {
 	b := gpuBatch{vertices: make([]rendering.Vertex, 6)}
 	tris := []triangle{

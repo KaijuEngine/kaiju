@@ -10,6 +10,7 @@ import (
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/ui/kui"
 	"kaijuengine.com/rendering/lighting"
 )
@@ -29,6 +30,10 @@ func (p *Project) packageContent() ([]db.CachedContent, error) {
 }
 
 func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedContent, error) {
+	return p.collectContent(materials, map[string][]byte{})
+}
+
+func (p *Project) collectContent(materials *archiveMaterials, motions map[string][]byte) ([]db.CachedContent, error) {
 	switch p.Settings.MaterialQuality {
 	case "", "Desktop", "Handheld", "Mobile":
 	default:
@@ -36,6 +41,7 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 	}
 	materialErrors := map[string]error{}
 	uiErrors := map[string]error{}
+	motionAssets := map[string]bool{}
 	list, err := p.cacheDatabase.Snapshot()
 	if err != nil {
 		return nil, err
@@ -123,6 +129,11 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 			}
 		}
 		switch cc.Config.Type {
+		case "Motion":
+			// Resolve only reachable compositions. Titles, scripts and local
+			// object identities are not reliable Content references.
+			motionAssets[cc.Id()] = true
+			continue
 		// Self-contained SVG IDs and text never name other project assets.
 		case "SVG", "Sound", "Music", "Texture", "Font", "Spv", "Mesh", "Animation":
 			continue
@@ -201,12 +212,27 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		return nil, err
 	}
 	seen := map[string]bool{}
+	motionErrors := map[string]error{}
 	var visit func(string)
 	visit = func(id string) {
 		if seen[id] {
 			return
 		}
 		seen[id] = true
+		if motionAssets[id] {
+			// Keep the exact bytes that passed validation, including links.
+			sources := MotionSources{Files: &p.fileSystem, Index: &p.cacheDatabase}
+			links := motionLinks{sources: &sources, seen: map[string]bool{}, archive: motions}
+			composition, err := motiondoc.Load(&links, id, nil)
+			if err != nil {
+				motionErrors[id] = err
+				return
+			}
+			composition.Canvas.Close()
+			for _, key := range sources.Inputs {
+				visit(key)
+			}
+		}
 		for dep := range graph.edges[id] {
 			visit(dep)
 		}
@@ -224,6 +250,9 @@ func (p *Project) collectMaterials(materials *archiveMaterials) ([]db.CachedCont
 		}
 		if err := uiErrors[cc.Id()]; err != nil {
 			return nil, fmt.Errorf("package UI %s: %w", cc.Path, err)
+		}
+		if err := motionErrors[cc.Id()]; err != nil {
+			return nil, fmt.Errorf("package Motion %s: %w", cc.Path, err)
 		}
 		if cc.Missing {
 			return nil, fmt.Errorf("required content missing or invalid: %s (%s)", cc.Path, cc.Id())

@@ -24,6 +24,43 @@ type schedule struct {
 	steps                       []float64
 }
 
+// EventSchedule uses the clip cue clock for other time-based content without
+// requiring component bindings, transform channels or a particular frame rate.
+type EventSchedule struct {
+	duration float64
+	clock    schedule
+}
+
+// NewEventSchedule registers bidirectional events. Simultaneous occurrences
+// retain input order, including during reverse playback.
+func NewEventSchedule(duration float64, times []float64) (*EventSchedule, error) {
+	if !(duration > 0) || math.IsInf(duration, 0) || len(times) > MaxCues {
+		return nil, errors.New("invalid event duration or count")
+	}
+	clip := Clip{Duration: duration, Cues: make([]Cue, len(times))}
+	for i, t := range times {
+		if !(t >= 0 && t <= duration) {
+			return nil, errors.New("event outside duration")
+		}
+		clip.Cues[i] = Cue{Time: t, Reverse: true}
+	}
+	s := &EventSchedule{duration: duration}
+	s.clock.compile(clip)
+	return s, nil
+}
+
+// Crossings visits (departure, arrival] in travel order. Loop and pingpong
+// accept signed intervals so a player may wrap backwards from zero.
+func (s *EventSchedule) Crossings(from, to float64, mode string, visit func(int)) error {
+	if visit == nil || math.IsNaN(from) || math.IsNaN(to) || math.IsInf(from, 0) || math.IsInf(to, 0) {
+		return errors.New("expected finite event interval and visitor")
+	}
+	if mode == "once" || mode == "" {
+		from, to = max(0, from), max(0, to)
+	}
+	return s.clock.visit(s.duration, from, to, mode, func(i int, _ float64) { visit(i) })
+}
+
 func (s *schedule) compile(c Clip) {
 	d := c.Duration
 	for _, track := range c.Tracks {
@@ -149,8 +186,18 @@ func (p *Plan) VisitCrossings(from, to float64, mode string, visit func(index in
 	if !(from >= 0 && to >= 0) || math.IsInf(from, 0) || math.IsInf(to, 0) {
 		return errors.New("animation clock requires finite nonnegative times")
 	}
-	d := p.clip.Duration
-	s := &p.schedule
+	if visit == nil {
+		return errors.New("animation crossing visitor is required")
+	}
+	return p.schedule.visit(p.clip.Duration, from, to, mode, func(index int, elapsed float64) {
+		if mode == "" || mode == "once" {
+			elapsed = p.clip.Cues[index].Time
+		}
+		visit(index, elapsed)
+	})
+}
+
+func (s *schedule) visit(d, from, to float64, mode string, visit func(int, float64)) error {
 	reverse := to < from
 	var events []occurrence
 	var period float64
@@ -178,9 +225,6 @@ func (p *Plan) VisitCrossings(from, to float64, mode string, visit func(index in
 	if from == to || len(events) == 0 {
 		return nil
 	}
-	if visit == nil {
-		return errors.New("animation crossing visitor is required")
-	}
 	// Leave headroom for both sub-frame precision and the signed index
 	// calculation (at most 2*MaxCues occurrences per period).
 	if period > 0 && max(math.Abs(from), math.Abs(to))/period >= 1<<48 {
@@ -198,12 +242,9 @@ func (p *Plan) VisitCrossings(from, to float64, mode string, visit func(index in
 			cycle--
 		}
 		o := events[index]
-		elapsed := p.clip.Cues[o.index].Time
-		if period > 0 {
-			elapsed = float64(cycle)*period + o.time
-			if reverse {
-				elapsed = -elapsed
-			}
+		elapsed := float64(cycle)*period + o.time
+		if reverse {
+			elapsed = -elapsed
 		}
 		visit(o.index, elapsed)
 	}

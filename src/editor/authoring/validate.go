@@ -41,6 +41,7 @@ type ValidationReport struct {
 	Entities          int               `json:"entities"`
 	Components        int               `json:"components"`
 	Animations        int               `json:"animations"`
+	Motions           int               `json:"motions"`
 	Materials         int               `json:"materials"`
 	EditableMaterials int               `json:"editableMaterials"`
 	RoundTrips        []string          `json:"sourceRoundTrips"`
@@ -110,6 +111,12 @@ func (d *Document) ValidateProject(ctx context.Context) (ValidationReport, error
 			continue
 		}
 		switch cc.Config.Type {
+		case "Motion":
+			r.Motions++
+			sources := project.MotionSources{Files: d.Files, Index: d.Cache}
+			if err := sources.Validate(cc.Id()); err != nil {
+				v.issue(loc, "motion.invalid", "%v", err)
+			}
 		case "Material":
 			v.material(loc)
 		case "Animation":

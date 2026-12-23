@@ -7,10 +7,12 @@ import (
 
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
 	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	motion "kaijuengine.com/engine_entity_data/engine_entity_data_motion"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
@@ -71,10 +73,11 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			for _, id := range e.Textures {
 				v.asset(at, id, "Texture")
 			}
+			slots := map[int]bool{}
 			for _, b := range e.DataBinding {
 				r.Components++
 				at.Component = b.RegistraionKey
-				v.binding(at, b, ids, &pixels)
+				v.binding(at, b, ids, e, slots, &pixels)
 			}
 			visit(e.Children)
 		}
@@ -97,7 +100,7 @@ func (p *pixelCheck) warn(loc ValidationIssue, code, message string) {
 	p.warnings = append(p.warnings, loc)
 }
 
-func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, pixels *pixelCheck) {
+func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, e *entity, slots map[int]bool, pixels *pixelCheck) {
 	key := b.RegistraionKey
 	if alias, ok := componentNames[key]; ok {
 		key = alias
@@ -142,6 +145,23 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.asset(loc, id, f.ContentType)
 		} else if id != "" && !ids[id] && key != "reference" {
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
+		}
+	}
+	if config, ok := instance.Interface().(motion.MotionEntityData); ok {
+		if err := config.Validate(); err != nil {
+			loc.Field = ""
+			v.issue(loc, "motion.binding", "%v", err)
+		} else if err := v.doc.checkMotionParameters(string(config.Id), config.Parameters); err != nil {
+			loc.Field = "Parameters"
+			v.issue(loc, "motion.binding", "%v", err)
+		} else if config.UsesDynamicTextures() {
+			loc.Field = "Slot"
+			if slots[config.Slot] {
+				v.issue(loc, "motion.binding", "Texture slot %d is already bound.", config.Slot)
+			} else if err := v.doc.checkMotionSlot(e, config.Slot); err != nil {
+				v.issue(loc, "motion.binding", "%v", err)
+			}
+			slots[config.Slot] = true
 		}
 	}
 	if c, ok := instance.Interface().(camera.CameraEntityData); ok && c.PixelPerfect {
@@ -195,6 +215,35 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			}
 		}
 	}
+}
+
+func (d *Document) checkMotionSlot(e *entity, slot int) error {
+	if e.Mesh == "" || e.Material == "" {
+		return errors.New("texture output requires a mesh with a material on this entity")
+	}
+	n := max(1, len(e.Textures))
+	switch {
+	case SingleTextureMaterial(e.Material):
+		n = 1
+	case e.Material == assets.MaterialDefinitionPBROpaque:
+		n = 4
+	default:
+		if cc, err := d.asset(e.Material, "Material"); err == nil {
+			var m rendering.MaterialData
+			if err := d.readAssetDocument(cc, &m); err != nil {
+				return err
+			}
+			if m.Program != nil {
+				n = len(m.Textures)
+			} else {
+				n = max(n, len(m.Textures))
+			}
+		}
+	}
+	if slot >= n {
+		return fmt.Errorf("material has %d texture slots, cannot bind slot %d", n, slot)
+	}
+	return nil
 }
 
 func probeStage(s stages.StageJson) error {

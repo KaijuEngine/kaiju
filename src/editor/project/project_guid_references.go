@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	db "kaijuengine.com/editor/project/project_database/content_database"
+	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
 	"kaijuengine.com/vfx"
 )
@@ -41,7 +42,7 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 	switch cc.Config.Type {
 	case "Html", "Kui", "Css":
 		out = change.rewriteMarkup(data, cc.Config.Type != "Css")
-	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass":
+	case "Stage", "Template", "Shader", "Material", "TableOfContents", "ShaderPipeline", "RenderPass", "Motion":
 		var root map[string]any
 		dec := json.NewDecoder(bytes.NewReader(data))
 		dec.UseNumber()
@@ -62,6 +63,11 @@ func (p *Project) guidReferenceEdit(cc db.CachedContent, change ContentGuidChang
 		out, err = json.Marshal(root)
 		if err != nil {
 			return edit, false, err
+		}
+		if cc.Config.Type == "Motion" {
+			if _, _, err := motiondoc.References(out); err != nil {
+				return edit, false, err
+			}
 		}
 	default:
 		blocked, err := unsupportedGuidReference(cc.Config.Type, data, from)
@@ -116,6 +122,12 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 		w.fields(root, "ContentID")
 	}
 	switch kind {
+	case "Motion":
+		if script, _ := root["script"].(string); strings.Contains(script, w.change.From) {
+			// Lua is source code. Do not silently rename literals inside it.
+			w.unknown = true
+		}
+		objects(root["shapes"], w.motionShape)
 	case "Stage":
 		if own {
 			w.fields(root, "Id")
@@ -149,6 +161,24 @@ func (w *guidFields) visit(root map[string]any, kind string, own bool) {
 			obj, _ := entry.(map[string]any)
 			w.fields(obj, "Id")
 		}
+	}
+}
+
+func (w *guidFields) motionShape(obj map[string]any) {
+	switch obj["type"] {
+	case "image":
+		if key, _ := obj["key"].(string); key == w.change.From && !motiondoc.StockImage(key) {
+			// Stock media would take precedence over the renamed project ID.
+			if motiondoc.StockImage(w.change.To) {
+				w.unknown = true
+				return
+			}
+			w.fields(obj, "key")
+		}
+	case "instance":
+		w.fields(obj, "asset")
+	case "group":
+		objects(obj["children"], w.motionShape)
 	}
 }
 

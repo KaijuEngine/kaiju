@@ -11,7 +11,6 @@ import (
 	"kaijuengine.com/automation/mcp"
 	"kaijuengine.com/automation/session"
 	"kaijuengine.com/editor/authoring"
-	"kaijuengine.com/editor/authoring/motiondoc"
 	"kaijuengine.com/engine/motion/motionexport"
 )
 
@@ -103,7 +102,7 @@ func (jobs *motionJobs) start(request context.Context, adapter Adapter, p *motio
 	}
 	doc := p.doc
 	db, accept := motionAssets(doc)
-	canvas, err := motiondoc.BuildWithImages(p.drawing, accept)
+	canvas, err := p.compile(p.drawing, accept)
 	if err != nil {
 		return nil, err
 	}

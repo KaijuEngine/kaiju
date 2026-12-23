@@ -57,7 +57,18 @@ func Build(a map[string]any) (*motion.Canvas, error) {
 
 // BuildWithImages also accepts project image IDs validated by accept.
 func BuildWithImages(a map[string]any, accept func(string) bool) (*motion.Canvas, error) {
-	o := read(a)
+	if _, versioned := a["version"]; versioned {
+		c, err := Document(a).Compile(nil, accept)
+		if err != nil {
+			return nil, err
+		}
+		return c.Canvas, nil
+	}
+	return buildResolved(a, nil, accept)
+}
+
+func buildResolved(d Document, params map[string]any, accept func(string) bool) (*motion.Canvas, error) {
+	o := read(map[string]any(d))
 	w, h := matrix.Float(o.integer("width", 1, 8192)), matrix.Float(o.integer("height", 1, 8192))
 	b := builder{canvas: motion.New(w, h), accept: accept, ids: make(map[string]*motion.Shape)}
 	if o.has("background") {
@@ -73,7 +84,7 @@ func BuildWithImages(a map[string]any, accept func(string) bool) (*motion.Canvas
 	if err := b.add(items, 1, 1); err != nil {
 		return nil, fmt.Errorf("shapes%w", err)
 	}
-	if err := b.animation(o); err != nil {
+	if err := b.animation(o, params); err != nil {
 		return nil, err
 	}
 	return b.canvas, nil

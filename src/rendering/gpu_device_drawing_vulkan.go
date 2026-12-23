@@ -98,6 +98,30 @@ func (g *GPUDevice) refreshShadowFeedback(view RenderViewFrame, pass *RenderPass
 	return true
 }
 
+// Native UI views use a single compatible color attachment. Its framebuffer
+// lives exactly as long as the target image, independent of the swapchain size.
+type uiAttachment struct {
+	color  *Texture
+	buffer gpu_types.FrameBuffer
+}
+
+func (t *RenderTarget) uiAttachment(g *GPUDevice, pass *RenderPass) (uiAttachment, error) {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	color := t.outputs[RenderTargetOutputColor]
+	if color == nil || !color.IsValid() {
+		return uiAttachment{}, ErrRenderTargetNotRealized
+	}
+	if !t.uiBuffer.IsValid() {
+		fb, err := g.CreateFrameBuffer(pass, []gpu_types.ImageView{color.View}, int32(color.Width), int32(color.Height))
+		if err != nil {
+			return uiAttachment{}, err
+		}
+		t.uiBuffer = fb
+	}
+	return uiAttachment{color, t.uiBuffer}, nil
+}
+
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
 	if view.Target() != nil {
@@ -169,7 +193,17 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	if renderPass.construction.Name == reducedPass {
 		renderPass.reduction.prepare(drawings, view, ext)
 	}
-	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
+	var attachment uiAttachment
+	if view.Options.NativeUI {
+		var err error
+		attachment, err = view.Target().uiAttachment(g, renderPass)
+		if err != nil {
+			slog.Error("preparing isolated UI framebuffer", "error", err)
+			return
+		}
+		ext = vk.Extent2D{Width: uint32(attachment.color.Width), Height: uint32(attachment.color.Height)}
+	}
+	renderPass.beginSubpass(g, ext, clears, &g.geometry.compute, attachment)
 	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
 		// Reserve the primary's place in submission order now. The render
 		// thread closes it after joining the independent depth recorders.
@@ -271,7 +305,10 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		vk.CmdDrawIndexed(cmd.buffer, mid.indexCount, 1, 0, 0, 0)
 		renderPass.ExecuteSecondaryCommands()
 	}
-	renderPass.endSubpasses(g, view)
+	renderPass.finishSubpasses(g, view, attachment.color)
+	if attachment.color != nil {
+		view.finishUI()
+	}
 	if renderPass.construction.Name == "transparent" && slices.Contains(doDrawings, true) {
 		if s := g.globalUniformsForView(view.Key()); s != nil && s.temporal != nil && s.temporal.active {
 			s.temporal.captureReveal(renderPass)
@@ -375,6 +412,9 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 }
 
 func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *RenderTarget, view RenderViewFrame) {
+	if view.Options.NativeUI {
+		return // The UI pass rendered into the target itself.
+	}
 	defer tracing.NewRegion("GPUDevice.blitTargetsToRenderTargetImpl").End()
 	if err := target.ensureRealized(g); err != nil {
 		slog.Error("failed to realize render target", "target", target.Name(), "error", err)

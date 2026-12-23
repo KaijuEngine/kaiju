@@ -1,5 +1,6 @@
 #detailsArea { right: 0; width: var(--stage-details); border-left: 1px solid var(--line); }
 #detailsEmpty { padding: 8px; width: 100%; color: var(--subtle); }
+#motionPreview { width: 100%; height: 144px; object-fit: contain; }
 #detailsBody { width: 100%; height: calc(100% - var(--bar)); padding-bottom: 8px; overflow-y: auto; }
 .identity, .groupTitle, .dataControls, .dataActions, .entityLink { display: flex; align-items: center; }
 .identity, .dataTable, .dataBindingBlock, .groupRows, #boundEntityDataList, #shaderInstanceDataList, .dataActions { width: 100%; }

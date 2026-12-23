@@ -13,11 +13,13 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/component_schema"
+	"kaijuengine.com/engine/motion/motiondoc"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
@@ -135,6 +137,12 @@ func (p *Project) findContentReferences(id string, onFound func(ContentReference
 				return err
 			}
 			found = bytes.Contains(data, []byte(id))
+			if cc.Config.Type == "Motion" && (found || bytes.Contains(data, []byte(`\u`))) {
+				// Retain a conservative match for a broken document under repair.
+				if images, links, err := motiondoc.References(data); err == nil {
+					found = slices.Contains(images, id) || slices.Contains(links, id)
+				}
+			}
 		}
 		if found {
 			onFound(ContentReference{Id: cc.Id(), Name: cc.Config.Name, Source: cc.Config.Type})

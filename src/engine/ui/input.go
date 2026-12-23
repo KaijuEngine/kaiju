@@ -644,8 +644,21 @@ func focusEditableElement(target *UI) {
 	}
 }
 
+// moveFocusNextFrame runs move on the next frame, so the key press that asked
+// for it can't reach the newly focused element too. The element can be
+// destroyed before then, and its pooled slot reused, in which case there is no
+// focus left to move.
+func (ui *UI) moveFocusNextFrame(move func()) {
+	data := ui.elmData
+	ui.Host().RunAfterFrames(1, func() {
+		if ui.elmData == data {
+			move()
+		}
+	})
+}
+
 func nextEnabledFocusable(start, target *UI, forward bool) *UI {
-	for target != nil && target != start {
+	for target != nil && target != start && target.IsValid() {
 		if target.entity.IsActive() && !target.IsDisabled() {
 			return target
 		}
@@ -1031,9 +1044,9 @@ func (input *Input) keyPressed(keyId int, keyState hid.KeyState) {
 				case hid.KeyboardKeyTab:
 					// Delay a frame so we don't hit a loop of going to next
 					if host.Window.Keyboard.HasShift() {
-						host.RunAfterFrames(1, input.focusPrevious)
+						input.Base().moveFocusNextFrame(input.focusPrevious)
 					} else {
-						host.RunAfterFrames(1, input.focusNext)
+						input.Base().moveFocusNextFrame(input.focusNext)
 					}
 				}
 			}

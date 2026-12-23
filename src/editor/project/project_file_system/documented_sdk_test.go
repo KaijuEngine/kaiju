@@ -56,7 +56,7 @@ func TestDocumentedSDKExamples(t *testing.T) {
 		{"docs/engine/surface_queries.md", 1},
 		{"docs/engine/procedural_animation.md", 1},
 		{"docs/engine/runtime_drawing.md", 1},
-		{"docs/engine/motion.md", 3},
+		{"docs/engine/motion.md", 5},
 		{"docs/engine/motion_export.md", 1},
 		{"docs/engine/ui/kui.md", 1},
 		{"docs/engine/stage_references.md", 1},

@@ -20,6 +20,7 @@ const batchTriangles = 2048
 
 type gpuRenderer struct {
 	host      *engine.Host
+	view      *rendering.RenderView
 	id        uint64
 	batches   []gpuBatch
 	materials [Multiply + 1]*rendering.Material
@@ -132,18 +133,22 @@ func (g *gpuRenderer) prepare(tris []triangle) error {
 }
 
 func (g *gpuRenderer) draw(h *engine.Host, tris []triangle) error {
+	return g.drawTo(h, nil, h.Window.Width(), h.Window.Height(), tris)
+}
+
+func (g *gpuRenderer) drawTo(h *engine.Host, view *rendering.RenderView, width, height int, tris []triangle) error {
 	if !h.HasRenderer() {
 		return errors.New("motion: drawing requires a rendering host")
 	}
-	if g.host != h {
+	if g.host != h || g.view != view {
 		g.close()
-		g.host, g.id = h, canvasSequence.Add(1)
+		g.host, g.view, g.id = h, view, canvasSequence.Add(1)
 	}
 	if err := g.prepare(tris); err != nil {
 		return err
 	}
 	model := matrix.Mat4Identity()
-	model.Translate(matrix.Vec3{-matrix.Float(h.Window.Width()) * .5, matrix.Float(h.Window.Height()) * .5, 0})
+	model.Translate(matrix.Vec3{-matrix.Float(width) * .5, matrix.Float(height) * .5, 0})
 	used := 0
 	for len(tris) > 0 {
 		if used == len(g.batches) {
@@ -195,6 +200,7 @@ func (g *gpuRenderer) submit(slot int, tris []triangle, model matrix.Mat4) {
 		// UI managers also count up from one. Reserve the high bit so
 		// their draws cannot interleave a canvas at the same root depth.
 		b.instance = &gpuInstance{placement: rendering.UIPaintPlacement{
+			View:  g.view,
 			RootZ: 1, Manager: 1<<63 | g.id, Order: uint64(slot),
 		}}
 		b.instance.SetModel(model)

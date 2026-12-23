@@ -31,7 +31,7 @@ func (c *Cache) SourceGaps(root *pfs.FileSystem, missing func(file, id string), 
 			}
 		} else if !indexed[file] {
 			switch strings.ToLower(path.Ext(file)) {
-			case ".stage", ".material", ".template", ".kanim":
+			case ".stage", ".material", ".template", ".kanim", ".kmotion":
 				unindexed(file)
 			}
 		}

@@ -44,6 +44,29 @@ func (c *Canvas) Reset() {
 	c.current = &c.root
 }
 
+// Hide removes the last drawing from the UI pass. Draw or DrawAt shows it
+// again, reusing the canvas and its GPU buffers. Call on the host thread.
+func (c *Canvas) Hide() {
+	for i := range c.gpu.batches {
+		c.gpu.batches[i].instance.Deactivate()
+	}
+}
+
+// ReuseRenderer takes ownership of the previous canvas's screen drawing
+// and scratch buffers when replacing a composition. The last submitted
+// frame stays visible until the next draw. Call on the host thread.
+func (c *Canvas) ReuseRenderer(previous *Canvas) {
+	if c == previous {
+		return
+	}
+	c.gpu.close()
+	c.gpu, previous.gpu = previous.gpu, gpuRenderer{}
+	c.tris, previous.tris = previous.tris, nil
+	c.planes, previous.planes = previous.planes, nil
+	c.clipIn, previous.clipIn = previous.clipIn, nil
+	c.clipOut, previous.clipOut = previous.clipOut, nil
+}
+
 // Close removes the canvas from the UI pass and releases its dynamic meshes.
 func (c *Canvas) Close() {
 	c.gpu.close()
@@ -74,7 +97,16 @@ func (c *Canvas) Preview(ctx context.Context, w, h int) (*image.RGBA, error) {
 	return raster(ctx, w, h, c.tris)
 }
 
+// SetHiddenIDs replaces the preview visibility filter. Hiding a group hides
+// its entire subtree independently of animated opacity. Pass nil to reset.
+func (c *Canvas) SetHiddenIDs(hidden map[string]bool) {
+	for s := range c.root.descendants {
+		s.hidden = hidden[s.id]
+	}
+}
+
 type Shape struct {
+	hidden                bool
 	id                    string
 	tracks                []trackChannel
 	trackErr              error
