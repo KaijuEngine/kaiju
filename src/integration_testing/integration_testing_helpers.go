@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"runtime"
 
 	"kaijuengine.com/engine"
@@ -27,6 +28,23 @@ import (
 const (
 	standardScreenshotOutput = "integration_test.png"
 )
+
+// Integration tests run in their own process. Keep editor history out of
+// the user's settings directory, including Windows' sibling Local folder.
+func isolateEditorSettings() func() {
+	root, err := os.MkdirTemp("", "kaiju-editor-settings-*")
+	if err != nil {
+		panic(err)
+	}
+	for key, value := range map[string]string{
+		"APPDATA": filepath.Join(root, "Roaming"), "HOME": root, "XDG_CONFIG_HOME": root,
+	} {
+		if err := os.Setenv(key, value); err != nil {
+			panic(err)
+		}
+	}
+	return func() { os.RemoveAll(root) }
+}
 
 // readSettledMemStats brackets complete host and render thread submissions.
 // Use it for both endpoints so warmup work stays outside the interval and

@@ -44,7 +44,18 @@
 			}
 			.group, .sort, .summaryLabel, .date, .place .icon, .entry .icon { color: var(--subtle); }
 			.group { height: var(--field); padding: 4px 6px; font-weight: 600; }
-			.drives { margin-top: 4px; border-top: 1px solid var(--line); }
+			.drives, #recentFolders { margin-top: 4px; border-top: 1px solid var(--line); }
+			#recentFolders .group { display: flex; align-items: center; padding-right: 0; }
+			#clearRecent {
+				margin-left: auto; height: 20px; padding: 0 4px; color: var(--subtle);
+				background-color: transparent; border: none; font-size: 11px;
+			}
+			#clearRecent:hover { background-color: var(--hover); color: var(--text); }
+			#recentPath {
+				position: absolute; bottom: 6px; left: 6px; max-width: calc(100% - 12px);
+				pointer-events: none; padding: 4px 6px; overflow-wrap: anywhere;
+				background-color: var(--header); border: 1px solid var(--edge); border-radius: var(--radius);
+			}
 			.place, .entry, .sort { height: var(--row); gap: 6px; cursor: pointer; padding: 0 6px; }
 			.place:hover, .entry:hover, .crumb:hover, .sort:hover { background-color: var(--hover); }
 			.place.active, .entry.selected, .entry.selected:hover {
@@ -118,6 +129,17 @@
 						<span class="placeName">{{.Name}}</span>
 					</div>
 					{{end}}
+					{{if .RecentFolders}}
+					<div id="recentFolders">
+						<div class="group">Recent folders<button id="clearRecent" onclick="clearRecent">Clear</button></div>
+						{{range .RecentFolders}}
+						<div class="place" data-path="{{.Path}}" onclick="selectQuickAccess" onmouseenter="showRecentPath" onmouseleave="hideRecentPath">
+							<span class="icon">&#xE889;</span>
+							<span class="placeName">{{.Name}}</span>
+						</div>
+						{{end}}
+					</div>
+					{{end}}
 					{{if .Drives}}<div class="group drives">Drives</div>{{end}}
 					{{range .Drives}}
 					<div class="place" data-path="{{.Path}}" onclick="selectQuickAccess">
@@ -140,6 +162,7 @@
 							<span class="icon check">&#xE5CA;</span>
 						</div>
 					</div>
+					{{if .RecentFolders}}<div id="recentPath">Folder path</div>{{end}}
 				</div>
 			</div>
 			<div class="modalFooter">

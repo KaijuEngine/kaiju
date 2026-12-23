@@ -66,6 +66,8 @@ Use **Behind geometry** to decide how walls and other surfaces affect icons.
 ### File Browser
 Kaiju opens its own file browser by default. Choose **Use System Browser…** in the browser header to open your system's picker in the current folder. Cancelling that picker returns you to Kaiju with your selection intact.
 
+**Recent folders** in the sidebar lists the last five folders you selected or opened files from, including selections made through the system picker. Click a folder to navigate there or hover to see its full path. **Clear** removes the list without affecting recent projects.
+
 Enable **Use System File Browser** to open system dialogs directly for subsequent requests, including project selection at startup. Kaiju still opens when the requested mode is unavailable. For mixed file and folder imports on systems that require separate dialogs, use the header button to choose **Select Files…** or **Select Folder…**. Linux requires KDialog or Zenity for system dialogs.
 
 ### External Editors

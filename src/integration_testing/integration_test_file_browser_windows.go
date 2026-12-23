@@ -32,6 +32,7 @@ func (ed *pickerEditor) Settings() *editor_settings.Settings { return &ed.settin
 
 // Respond only to this test's named dialogs on the engine's own window thread.
 func testSystemBrowser(host *engine.Host) {
+	cleanup := isolateEditorSettings()
 	const title = "Kaiju system browser test"
 	tid := windows.GetCurrentThreadId()
 	user := windows.NewLazySystemDLL("user32.dll")
@@ -162,6 +163,7 @@ func testSystemBrowser(host *engine.Host) {
 		if !bytes.Equal(background, img.Pix) {
 			panic("Kaiju browser still visible after accepting a system folder")
 		}
+		cleanup()
 		os.Exit(0)
 	})
 }

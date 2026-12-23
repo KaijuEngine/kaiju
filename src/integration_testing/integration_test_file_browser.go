@@ -23,6 +23,7 @@ import (
 func init() { tests["file-browser"] = testFileBrowser }
 
 func testFileBrowser(host *engine.Host) {
+	cleanup := isolateEditorSettings()
 	start := filepath.Join("src", "editor", "editor_overlay", "file_browser")
 	var selected []string
 	var doc *document.Document
@@ -111,9 +112,14 @@ func testFileBrowser(host *engine.Host) {
 			panic("selected folder name missing")
 		}
 	})
+	var recent string
 	host.RunAfterFrames(45, func() {
 		if len(selected) != 1 || filepath.Dir(selected[0]) != filepath.Dir(start) || selected[0] == start {
 			panic(fmt.Errorf("expected a sibling folder after navigating up and selecting the first row, got %v", selected))
+		}
+		recent, err = filepath.Abs(selected[0])
+		if err != nil {
+			panic(err)
 		}
 		selected = nil
 		start, err = filepath.Abs(filepath.Join("src", "editor", "editor_embedded_content", "editor_content", "editor", "ui", "overlay"))
@@ -141,6 +147,11 @@ func testFileBrowser(host *engine.Host) {
 		}
 		if !element("summaryValue").InnerLabel().IsSelectable() {
 			panic("file selection summary should be copyable")
+		}
+		list := element("recentFolders")
+		if len(list.Children) != 2 || list.Children[1].Attribute("data-path") != recent ||
+			!stageTrayHasInk(img, bounds(list.Children[1].Children[1])) {
+			panic("missing recent folder after folder selection")
 		}
 		for i := range beforeSort {
 			if !highlighted(img, i) {
@@ -219,6 +230,7 @@ func testFileBrowser(host *engine.Host) {
 			panic(fmt.Errorf("expected Enter to open the typed folder, got %v", selected))
 		}
 		if !hasSystem {
+			cleanup()
 			os.Exit(0)
 		}
 		win.SetSize(int(640*scale), int(620*scale))
@@ -255,7 +267,39 @@ func testFileBrowser(host *engine.Host) {
 			if !stageTrayHasInk(hover, bounds(element("systemHint"))) {
 				panic("missing compact browser tooltip")
 			}
-			os.Exit(0)
+			list := element("recentFolders")
+			if len(list.Children) != 4 || list.Children[2].Attribute("data-path") != start {
+				panic("file selection should add its parent folder once")
+			}
+			moveToPaintedCenter(host, list.Children[1].UI)
+			host.RunAfterFrames(8, func() {
+				img, err := captureScreenshotImage(host)
+				if err != nil {
+					panic(err)
+				}
+				if err := writeScreenshotImage(img, "integration_test_file_browser_recent.png"); err != nil {
+					panic(err)
+				}
+				hint := element("recentPath")
+				if hint.InnerLabel().Text() != list.Children[1].Attribute("data-path") || !stageTrayHasInk(img, bounds(hint)) {
+					panic("missing recent folder path on hover")
+				}
+				win.Mouse.SetDown(hid.MouseButtonLeft)
+				host.RunAfterFrames(2, func() { win.Mouse.SetUp(hid.MouseButtonLeft) })
+				host.RunAfterFrames(6, func() {
+					if element("summaryValue").InnerLabel().Text() != "engine_entity_data" {
+						panic("recent folder did not open")
+					}
+				})
+				click(8, "clearRecent", 0)
+				host.RunAfterFrames(18, func() {
+					if _, ok := doc.GetElementById("recentFolders"); ok {
+						panic("recent folders still visible after clearing")
+					}
+					cleanup()
+					os.Exit(0)
+				})
+			})
 		})
 	}
 	host.RunAfterFrames(168, func() {

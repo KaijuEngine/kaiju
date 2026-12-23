@@ -64,6 +64,7 @@ type FileBrowserData struct {
 	SystemBrowser      bool
 	Title              string
 	QuickAccessFolders []QuickAccessFolder
+	RecentFolders      []QuickAccessFolder
 	CurrentPath        string
 	Drives             []QuickAccessFolder
 }
@@ -105,6 +106,7 @@ func placeIcon(name string) string {
 // Both paths deliver the result through config's callbacks.
 func Show(host *engine.Host, config Config) (*FileBrowser, error) {
 	defer tracing.NewRegion("file_browser.Show").End()
+	config = config.withRecentFolders()
 	options := config.dialogOptions()
 	if preferSystem(host.Game()) && filesystem.DialogAvailable(options) {
 		// UI managers defer DisableUpdate until the next frame. Wait for it
@@ -151,8 +153,14 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 		config:     config,
 	}
 	fb.uiMan.Init(host)
-	var err error
 	data := FileBrowserData{Title: config.Title, CurrentPath: startPath, SystemBrowser: config.hasSystemBrowser()}
+	folders, err := recentFolders(nil)
+	if err != nil {
+		slog.Warn("Cannot load recent folders", "error", err)
+	}
+	for _, path := range folders {
+		data.RecentFolders = append(data.RecentFolders, QuickAccessFolder{Name: folderName(path), Path: path})
+	}
 	knownDirs := filesystem.KnownDirectories()
 	for _, name := range klib.MapKeysSorted(knownDirs) {
 		path := knownDirs[name]
@@ -166,6 +174,9 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	fb.doc, err = markup.DocumentFromHTMLAsset(&fb.uiMan, "editor/ui/overlay/file_browser.go.html",
 		data, map[string]func(*document.Element){
 			"selectQuickAccess": fb.selectQuickAccess,
+			"clearRecent":       fb.clearRecent,
+			"showRecentPath":    fb.showRecentPath,
+			"hideRecentPath":    func(*document.Element) { fb.element("recentPath").UI.Hide() },
 			"upFolder":          fb.upFolder,
 			"back":              fb.back,
 			"forward":           fb.forward,
@@ -191,6 +202,9 @@ func showKaiju(host *engine.Host, config Config) (*FileBrowser, error) {
 	fb.entryListElm = fb.element("entryList")
 	fb.crumbs = fb.element("crumbs")
 	fb.filePath = fb.element("filePath")
+	if hint := fb.element("recentPath"); hint != nil {
+		hint.UI.Hide()
+	}
 	fb.finishEditing(nil)
 	fb.entryListElm.Children[0].UI.Hide()
 	fb.crumbs.Children[0].UI.Hide()
@@ -565,6 +579,23 @@ func (fb *FileBrowser) selectQuickAccess(e *document.Element) {
 	} else {
 		fb.editPath(e)
 	}
+}
+
+func (fb *FileBrowser) showRecentPath(e *document.Element) {
+	hint := fb.element("recentPath")
+	hint.InnerLabel().SetText(e.Attribute("data-path"))
+	hint.UI.Show()
+}
+
+func (fb *FileBrowser) clearRecent(*document.Element) {
+	if _, err := recentFolders(func([]string) []string { return []string{} }); err != nil {
+		slog.Warn("Cannot clear recent folders", "error", err)
+		return
+	}
+	fb.element("recentPath").UI.Hide()
+	fb.doc.RemoveElementWithoutApplyStyles(fb.element("recentFolders"))
+	fb.updateNavigation()
+	fb.doc.ApplyStyles()
 }
 
 func (fb *FileBrowser) upFolder(*document.Element) {
