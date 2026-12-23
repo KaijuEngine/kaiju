@@ -5,7 +5,7 @@ param(
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
+    [ValidateSet('budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -15,6 +15,12 @@ $target = if ($Phone) {'android'} else {'desktop'}
 $dir = (New-Item -Type Directory -Force "$Output/$target").FullName
 $scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
 $match = switch($Suite) {
+    'budget' {'^TestPathBudget$'}
+    'reuse' {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestResponseBlind|TestPathTerms|TestPathCut)$'}
+    'verify' {'^TestPathVerify$'}
+    'pathgpu' {'^TestPathGPU$'}
+    'allocation' {'^TestPathAllocation$'}
+    'pathceiling' {'^TestPathCeiling$'}
     'response' {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestSplitTerms|TestResponseBlind)$'}
     'extra' {'^TestResponseBlind$'}
     'rank' {'^TestResponseRank$'}
@@ -53,7 +59,7 @@ function Get-OperatorConditions {
     Invoke-OperatorDevice shell dumpsys battery | Select-String '^\s*(level:|temperature:)' | ForEach-Object Line
     Invoke-OperatorDevice shell dumpsys thermalservice | Select-String 'Thermal Status' | ForEach-Object Line
 }
-$keys = 'GOOS','GOARCH','CGO_ENABLED','KAIJU_GI_27','KAIJU_GI_27_MODES','KAIJU_GI_27_PILOT','KAIJU_GI_27_DEEP','KAIJU_GI_BENCH_GLB'
+$keys = 'GOOS','GOARCH','CGO_ENABLED','KAIJU_GI_GPU','KAIJU_GI_27','KAIJU_GI_27_MODES','KAIJU_GI_27_PILOT','KAIJU_GI_27_DEEP','KAIJU_GI_BENCH_GLB'
 $saved = @{}
 foreach ($key in $keys) {$saved[$key] = [Environment]::GetEnvironmentVariable($key)}
 Push-Location "$PSScriptRoot/../src/integration_testing/gilab/meshgi"
@@ -63,7 +69,15 @@ try {
         $env:GOARCH = 'arm64'
         $env:CGO_ENABLED = '0'
     }
-    go test -c -o $binary .
+    if ($Suite -eq 'pathgpu') {
+        if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
+        $env:KAIJU_GI_GPU = $dir
+        glslc --target-env=vulkan1.1 -O path.comp -o "$dir/path.spv"
+        if ($LASTEXITCODE) {throw 'Failed to build the path shader'}
+        go test -tags gisplit -c -o $binary .
+    } else {
+        go test -c -o $binary .
+    }
     if ($LASTEXITCODE) {throw 'Failed to build the operator tests'}
     if ($Phone) {
         Invoke-OperatorDevice shell mkdir $remote

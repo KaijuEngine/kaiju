@@ -47,4 +47,21 @@ void main() {
 	if !slices.Equal(data, []uint32{4, 7, 10, 13, 16, 19}) {
 		t.Fatalf("got %v", data)
 	}
+	// Reuse a recorded dispatch, replacing one input between submissions.
+	err = RunMappedSequence([]Pass{{spirv, 3, 2}}, data, func(mapped []uint32, submit func() error) error {
+		if err := submit(); err != nil {
+			return err
+		}
+		if !slices.Equal(mapped, []uint32{5, 9, 13, 17, 21, 25}) {
+			t.Fatalf("first readback %v", mapped)
+		}
+		mapped[1] = 42
+		return submit()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(data, []uint32{6, 44, 16, 21, 26, 31}) {
+		t.Fatalf("mapped readback %v", data)
+	}
 }

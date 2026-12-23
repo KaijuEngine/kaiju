@@ -30,7 +30,7 @@ SCHEMAS = {
 }
 
 
-def read(folder, groups, tag):
+def read(folder, groups, tag, schemas=SCHEMAS, fifth_tolerance=0):
     rows = []
     for group in groups:
         path = folder / (group + ".txt")
@@ -40,10 +40,12 @@ def read(folder, groups, tag):
             key, *values = line.rsplit(": ", 1)[-1].split(",")
             if key != tag:
                 continue
-            row = dict(zip(SCHEMAS[tag].split(), values, strict=True))
-            for col in row.keys() - {"solver", "view", "term", "phase"}:
+            row = dict(zip(schemas[tag].split(), values, strict=True))
+            for col in row.keys() - {"solver", "view", "term", "phase", "side", "scene", "kind"}:
                 x = float(row[col])
-                base.require(x >= 0 and math.isfinite(x), line)
+                # Fifth is the difference of independently accumulated sums.
+                tolerance = fifth_tolerance if col == "brightness" and row.get("term") == "fifth" else 0
+                base.require(x >= -tolerance and math.isfinite(x), line)
                 row[col] = int(x) if x.is_integer() else x
             rows.append(row)
     return rows
@@ -121,9 +123,15 @@ def source(folder):
 
 
 def display(folder):
+    conditions_table(folder, ("team", "controls", "trial", "combined", "stream", "rank", "repeat", "blind",
+                  "raster-exchange", "raster-exchangehq", "profile"))
+    cooperative(folder)
+    raster(folder)
+
+
+def conditions_table(folder, groups):
     conditions = []
-    for group in ("team", "controls", "trial", "combined", "stream", "rank", "repeat", "blind",
-                  "raster-exchange", "raster-exchangehq", "profile"):
+    for group in groups:
         path = folder / group
         log = (path / "log.txt").read_text(encoding="ascii").splitlines()
         base.require(log[-1] == "COMPLETE" and log[-2].startswith("FOREGROUND,true,") and
@@ -138,8 +146,6 @@ def display(folder):
                 conditions.append(dict(group=group, start_c=start/10, end_c=end/10,
                                        thermal_before=values[0], thermal_after=values[1]))
     base.save(folder, "conditions", conditions)
-    cooperative(folder)
-    raster(folder)
 
 
 def cooperative(folder):

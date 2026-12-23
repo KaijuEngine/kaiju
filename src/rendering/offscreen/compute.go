@@ -62,10 +62,21 @@ type Replay func(submit func() error) error
 // A nil replay submits once. Each submission waits for completion.
 // words is uploaded once before replay and read back once after the last frame.
 func RunSequence(passes []Pass, words []uint32, replay Replay) error {
+	if replay == nil {
+		return RunMappedSequence(passes, words, nil)
+	}
+	return RunMappedSequence(passes, words, func(_ []uint32, submit func() error) error { return replay(submit) })
+}
+
+// RunMappedSequence exposes the coherent storage buffer for synchronous
+// updates between completed submissions. Only use mapped and submit on the
+// calling goroutine during replay. Never retain either after returning.
+// As with RunSequence, a nil replay submits once, with final readback to words.
+func RunMappedSequence(passes []Pass, words []uint32, replay func(mapped []uint32, submit func() error) error) error {
 	return runSequence(passes, [][]uint32{words}, 1, nil, replay)
 }
 
-func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int, pushes []uint32, replay Replay) error {
+func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int, pushes []uint32, replay func([]T, func() error) error) error {
 	if len(bindings) == 0 || len(passes) == 0 {
 		return errors.New("empty compute buffer or dispatch")
 	}
@@ -120,9 +131,9 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 	started := false
 	if replay != nil {
 		run := replay
-		replay = func(submit func() error) error {
+		replay = func(data []T, submit func() error) error {
 			started = true
-			return run(submit)
+			return run(data, submit)
 		}
 	}
 	for _, pd := range physical[:n] {
@@ -151,7 +162,7 @@ func runSequence[T uint32 | float32](passes []Pass, bindings [][]T, readback int
 	return fmt.Errorf("offscreen compute: %w", last)
 }
 
-func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay Replay) error {
+func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes []Pass, bindings [][]T, readback int, alignment vk.DeviceSize, pushes []uint32, replay func([]T, func() error) error) error {
 	priority := float32(1)
 	info := vk.DeviceCreateInfo{
 		SType: c.StructureTypeDeviceCreateInfo, QueueCreateInfoCount: 1,
@@ -231,7 +242,14 @@ func runDevice[T uint32 | float32](pd vk.PhysicalDevice, family uint32, passes [
 		infos[i].Buffer = buffer
 		copy(mapped[infos[i].Offset/4:], words)
 	}
-	if err := runPipeline(dev, family, passes, infos, pushes, replay); err != nil {
+	var frame Replay
+	if replay != nil {
+		frame = func(submit func() error) error {
+			n := len(bindings[0])
+			return replay(mapped[:n:n], submit)
+		}
+	}
+	if err := runPipeline(dev, family, passes, infos, pushes, frame); err != nil {
 		return err
 	}
 	for i, words := range bindings[:readback] {

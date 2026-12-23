@@ -1,0 +1,44 @@
+#version 450
+// One packed static primary hit per pixel. The renderer can produce
+// this instead of tracing it. The only moving input is packSlots.
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) buffer Data { uint d[]; };
+vec3 read3(uint i) {
+    return uintBitsToFloat(uvec3(d[i],d[i+1u],d[i+2u]));
+}
+void main() {
+    uvec2 pix=gl_GlobalInvocationID.xy;
+    uint i=pix.y*1280u+pix.x;
+    if(i==0u) d[0]++;
+    uint g=d[2]+3u*i;
+    uint id=d[g+1u]>>24u;
+    vec3 sum=vec3(0);
+    float den=0.;
+    if(id!=0u) {
+        // The projection offset in splitGBuffer puts probe centers at
+        // integer coordinates (20,20), (60,20) ... (1260,700).
+        vec2 uv=vec2(pix)/vec2(1280,720);
+        vec3 n=normalize(unpackSnorm4x8(d[g+1u]).xyz);
+        vec3 ray=read3(19u)+read3(22u)*(uv.x-.5)+read3(25u)*(.5-uv.y);
+        vec3 p=read3(16u)+uintBitsToFloat(d[g])*ray;
+        vec2 t=uv*vec2(28,16)-.5;
+        ivec2 base=ivec2(floor(t));
+        for(int k=0;k<4;k++) {
+            ivec2 tap=base+ivec2(k%2,k/2);
+            ivec2 q=clamp(tap,ivec2(0),ivec2(27,15));
+            uint b=d[1]+4u+12u*uint(q.y*28+q.x);
+            if(uintBitsToFloat(d[b+3u])!=float(id)) continue;
+            float c=dot(n,read3(b+4u));
+            if(c<.68) continue;
+            vec3 delta=p-read3(b);
+            vec2 f=vec2(1)-abs(t-vec2(tap));
+            float weight=f.x*f.y/(.015+max(0.,dot(delta,delta)+4.*abs(dot(delta,n))+.5*(1.-c)));
+            sum+=weight*read3(b+8u);
+            den+=weight;
+        }
+        if(den>0.) sum*=unpackUnorm4x8(d[g+2u]).xyz/den;
+    }
+    uint dest=d[13]+2u*i;
+    d[dest]=packHalf2x16(sum.xy);
+    d[dest+1u]=packHalf2x16(vec2(sum.z,den>0.?1.:0.));
+}

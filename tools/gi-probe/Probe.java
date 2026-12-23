@@ -58,11 +58,12 @@ public final class Probe extends Activity {
                 job.environment().put("KAIJU_GI_GPU",root.toString());
                 job.environment().put("KAIJU_GI_DETAIL","team");
                 PowerManager pm = getSystemService(PowerManager.class);
-                boolean raster = getString(R.string.tests).contains("ResponseRaster");
+                boolean path = getString(R.string.tests).contains("PathDisplay");
+                boolean raster = path || getString(R.string.tests).contains("ResponseRaster");
                 if (raster) job.environment().put("KAIJU_GI_RASTER","1");
                 Process child = job.start();
                 if (raster) {
-                    try { new Raster().measure(root,child,out); }
+                    try { new Raster().measure(root,child,out,path); }
                     catch (Throwable error) { child.destroy(); throw error; }
                 }
                 boolean foreground = true;

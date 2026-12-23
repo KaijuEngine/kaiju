@@ -77,7 +77,7 @@ def limits(row, key, samples, prefix=""):
 
 
 def device(folder, groups=("controls", "mesh", "world", "strata"), controls=CONTROLS, new=NEW,
-           required_repeats=frozenset(("mesh", "world"))):
+           required_repeats=frozenset(("mesh", "world")), path_terms=None):
     paths = [folder / f"{group}.txt" for group in groups]
     data, config = base.read(paths)
     repeat, other = base.read([folder / "repeat.txt"])
@@ -93,7 +93,7 @@ def device(folder, groups=("controls", "mesh", "world", "strata"), controls=CONT
     held = extra["HELDOUT"]
     blind = extra["SPLITBLIND"]
     hidden = extra["SPLITHIDDEN"]
-    terms = extra["TERMS"]
+    terms = extra["TERMS"] if path_terms is None else path_terms
     base.unique(held, "solver view", [(n, v) for n in names for v in VIEWS])
     base.unique(blind, "solver view step", [(n, v, k) for n in names for v, k in STEPS])
     donor = base.unique(hidden, "solver", [(n,) for n in names])
@@ -103,7 +103,7 @@ def device(folder, groups=("controls", "mesh", "world", "strata"), controls=CONT
     check_pairs(held, "ref noise first_ref first_noise")
     check_pairs(blind, "ref noise first_ref tail_ref")
     check_pairs(hidden, "ref")
-    check_pairs(terms, "hits visible_brightness visible_error")
+    check_pairs(terms, "hits visible_brightness visible_error" if path_terms is None else "hits first_ref tail_ref")
     for label, rows in (("held", held), ("blind", blind), ("hidden", hidden), ("terms", terms)):
         base.save(folder, label, rows)
 

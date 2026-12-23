@@ -28,6 +28,8 @@ func NewOperator27(mode string, scene *Scene, cfg Config) Operator27 {
 		cfg.Rays = d.Rays
 	}
 	switch mode {
+	case "solo", "solohq", "swap", "swaphq", "knot", "knothq", "bridge", "bridgehq":
+		return newPathSolver(scene, mode)
 	case "exchange", "exchangehq":
 		return newExchange(scene, cfg, mode == "exchangehq")
 	case "factor", "factorhq":

@@ -1,0 +1,17 @@
+group,start_c,end_c,thermal_before,thermal_after
+budget,37.7,37.6,0,0
+controls,37.6,38.7,0,0
+trial,38.2,38.8,0,0
+verify,38.8,38.8,0,0
+stream,38.8,38.7,0,0
+combo,38.7,38.9,0,0
+check,38.9,38.9,0,0
+replace,38.9,38.8,0,0
+recheck,38.8,38.7,0,0
+repeat,38.8,38.9,0,0
+blind,38.9,38.8,0,0
+draw-solo,39.0,38.9,0,0
+draw-knot,38.9,38.8,0,0
+draw-bridge,38.8,38.7,0,0
+draw-knothq,38.7,38.9,0,0
+vk,38.9,38.7,0,0
