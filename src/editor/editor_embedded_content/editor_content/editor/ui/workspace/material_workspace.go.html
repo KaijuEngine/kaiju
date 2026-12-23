@@ -26,6 +26,7 @@
  #properties { height:calc(100% - 27px); }
  #inspector { left:calc(100% - 288px); width:288px; }
  #center { left:226px; width:calc(100% - 514px); background-color:var(--base); }
+ #orbit, #spin, #frame { width:46px; }
  #preview { position:absolute; top:var(--bar); left:0; width:100%; height:calc(100% - var(--bar) - var(--bar)); }
  #tabs { position:absolute; bottom:0; left:0; }
  #lower { position:absolute; left:0; width:100%; }
@@ -71,8 +72,8 @@
  </div>
  <div id="center">
   <div class="strip">
-   <select class="medium" id="mesh" title="Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker." onchange="mesh"></select>
-   <select class="medium" id="rig" title="Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview." onchange="rig"></select>
+   <select class="wide" id="mesh" title="Choose the mesh used to preview the material. Selected uses a Stage selection and Project opens the mesh picker." onchange="mesh"></select>
+   <select class="wide" id="rig" title="Choose local Studio, Daylight or Night lighting, or use the current Stage lighting profile. This only changes the preview." onchange="rig"></select>
    <button id="orbit" title="Rotate the preview camera around the mesh automatically. Click again to stop." onclick="action">Orbit</button><button id="spin" title="Rotate the sun around the preview mesh to inspect changing highlights and shading in the local lighting rigs." onclick="action">Sun</button>
    <button id="frame" title="Reset the preview camera angle, distance and focus point." onclick="action">Reset</button><button id="compare" class="medium" onclick="action">Compare</button>
   </div>
