@@ -28,6 +28,12 @@ func NewOperator27(mode string, scene *Scene, cfg Config) Operator27 {
 		cfg.Rays = d.Rays
 	}
 	switch mode {
+	case "strata":
+		return newStratified(scene, cfg)
+	case "world", "worldhq":
+		return newWorldSplit(scene, cfg, mode == "worldhq")
+	case "mesh", "meshhq":
+		return newConnected(scene, cfg, mode == "meshhq")
 	case "indexed", "energy", "differential", "selective":
 		cfg.Indexed, cfg.Energy, cfg.Differential, cfg.Selective = mode == "indexed", mode == "energy", mode == "differential", mode == "selective"
 		return &control27{NewSolver(scene, cfg)}

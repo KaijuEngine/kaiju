@@ -14,5 +14,8 @@
 | E27 isolated high-flux repair | 64 fresh paths per update leave side error at 47.33%. | Changes are shared across receivers, with independent energy controls. |
 | More first-hit samples on the same grid | [Fixed layer](experiments/fixed-layer.md). Even 768 fresh directions at every site leave 50% reverse error. | A new receiver representation handles curved surfaces and disocclusion. |
 | Triangle flux with visibility between representatives | Dense scatter recovers only 12.6% primary brightness. Lifting both endpoints recovers 25.3% and costs 23.59 ms per lamp update on the phone. | Connectivity and finite-area visibility conserve the deposited power across small triangles without leaks. |
+| Surface coverage as proof of accurate transfer | [Split report](experiments/split.md). Dense connected transport covered 447/452 reverse samples and predicted 230% brightness. | Preserve orientation and verify the integrated response across inaccessible regions independently. |
+| Rebuilding complete screen visibility rows on camera change | 460,800 directions cost 332 ms for the Android Strata primary shot. A view-independent lattice removes these rays but fails image quality. | A stable receiver basis handles new views without a full trace. Charge invalidation and display. |
+| Long per-receiver loops as the mobile execution model | [Split profiles](experiments/split.md). Replaying high-density graphs exceeds budget even with resident data. | Compare compressed multi-order response against a cooperative GPU control with real foreground contention. |
 
 Failures are scoped to the implementation, workloads and budgets tested. Record a revival hypothesis before repeating a discarded experiment.

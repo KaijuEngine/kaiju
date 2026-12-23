@@ -1,0 +1,189 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// One resident buffer, no per-frame CPU constants or readbacks.
+// PASS 0 advances the reproducible lamp trajectory. Passes 2..5 each
+// gather one more bounce while leaving the unreflected direct field intact.
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) buffer Data { uint d[]; };
+#include "splitbvh.glsl"
+vec3 rgb(uint i) {return splitBVHRead(i);}
+void save(uint i,vec3 v) {
+    d[i]=floatBitsToUint(v.x);
+    d[i+1]=floatBitsToUint(v.y);
+    d[i+2]=floatBitsToUint(v.z);
+}
+uint idAt(uint base,uint i) {
+    return (d[base+i/2u]>>((i&1u)*16u))&65535u;
+}
+vec3 albedo(uint id) {return rgb(d[4]+(id-1u)*9u+6u);}
+// d[28] points to per-oriented-primitive triangular address grids.
+uint cell(uint base,uint n,uvec2 q){
+    return d[base+q.x*(2u*n+3u-q.x)/2u+q.y];
+}
+void triangle(uint key,vec2 uv,out uvec3 ids,out vec3 weights){
+    uint info=d[d[28]+key], base=d[28]+(info&0xffffffu), n=info>>24;
+    if(n==0u){
+        ids=uvec3(info==0u ? 0u : d[base]);
+        weights=vec3(1,0,0);
+        return;
+    }
+    vec2 t=uv*float(n);
+    uvec2 q=uvec2(t);
+    if(q.x+q.y>=n){
+        ids=uvec3(cell(base,n,q));
+        weights=vec3(1,0,0);
+        return;
+    }
+    vec2 a=fract(t);
+    bool upper=a.x+a.y>1.0 && q.x+q.y+2u<=n;
+    ids.x=cell(base,n,q+(upper?uvec2(1):uvec2(0)));
+    ids.y=cell(base,n,q+uvec2(1,0));
+    ids.z=cell(base,n,q+uvec2(0,1));
+    weights=upper?vec3(a.x+a.y-1.,1.-a.y,1.-a.x):vec3(max(0.,1.-a.x-a.y),a);
+}
+#if defined(TEAM) && PASS >= 2 && PASS <= 6
+shared vec3 partial[64];
+#if PASS == 6
+shared vec3 front[64];
+#endif
+#endif
+void main(){
+    uint i=gl_GlobalInvocationID.x;
+    uint sites=d[1], rows=d[2], stride=d[3], groupSize=sites/rows;
+    uint width=d[16], height=d[17], pitch=d[14], nx=width/pitch;
+#if PASS == 0
+    if(i==0u) {
+        uint f=d[0]++;
+        d[21]=floatBitsToUint(uintBitsToFloat(d[22])+uintBitsToFloat(d[19])*sin(6.28318530718*float(1u+f%120u)/120.0));
+    }
+#elif PASS == 1
+    if(i>=sites)return;
+    uint pos=d[4]+9u*i;
+    vec3 n=rgb(pos+3u), start=rgb(pos)+n*0.0002;
+    vec3 to=vec3(uintBitsToFloat(d[21]),uintBitsToFloat(d[23]),uintBitsToFloat(d[24]))-start;
+    float r2=max(0.01,dot(to,to)), a=dot(n,to);
+    vec3 light=vec3(0);
+    if(a>0.0 && !splitBlocked(start,to))
+        light=rgb(25u)*rgb(pos+6u)*(a/(3.14159265359*r2*sqrt(r2)));
+    save(d[6]+3u*i,light);
+#elif PASS >= 2 && PASS <= 6
+#ifdef TEAM
+    // One group per receiver reads consecutive transport taps. No
+    // subgroup width assumptions and no change to the estimator.
+    i=gl_WorkGroupID.x;
+    uint lane=gl_LocalInvocationIndex;
+#else
+    uint lane=0u;
+#endif
+#if PASS == 6
+    bool atlas=d[28]!=0u;
+    if(i>=(atlas?rows:nx*(height/pitch)))return;
+    if(!atlas)stride=d[15];
+    uint base=atlas?d[5]:d[9];
+#else
+    if(i>=rows)return;
+    uint base=d[5];
+#endif
+    uint start=i*stride;
+    vec3 sum=vec3(0), first=vec3(0);
+#ifdef TEAM
+    const uint stepSize=64u;
+#else
+    const uint stepSize=1u;
+#endif
+    for(uint j=lane;j<stride;j+=stepSize){
+        uint id=idAt(base,start+j);
+        if(id==0u)continue;
+        vec3 v=rgb(d[6]+3u*(id-1u));
+        first+=v;
+#if PASS > 2
+        uint readAt=d[7+(PASS%2==0?1:0)];
+        v+=albedo(id)*rgb(readAt+3u*((id-1u)/groupSize));
+#endif
+        sum+=v;
+    }
+#ifdef TEAM
+    partial[lane]=sum;
+#if PASS == 6
+    front[lane]=first;
+#endif
+    barrier();
+    for(uint span=32u;span!=0u;span>>=1u){
+        if(lane<span){
+            partial[lane]+=partial[lane+span];
+#if PASS == 6
+            front[lane]+=front[lane+span];
+#endif
+        }
+        barrier();
+    }
+    if(lane!=0u)return;
+    sum=partial[0];
+#if PASS == 6
+    first=front[0];
+#endif
+#endif
+#if PASS == 6
+    save(d[11]+6u*i,sum/float(stride));
+    save(d[11]+6u*i+3u,first/float(stride));
+#else
+    save(d[7+PASS%2]+3u*i,sum/float(stride));
+#endif
+#else
+    uint x=i%width,y=i/width;
+    if(y>=height)return;
+    uint p=d[12]+3u*i;
+    float z=uintBitsToFloat(d[p]);
+    uint encoded=d[p+1u];
+    vec3 normal=unpackSnorm4x8(encoded).xyz;
+    vec3 color=unpackUnorm4x8(d[p+2u]).xyz;
+    ivec2 center=ivec2(x/pitch,y/pitch);
+    vec3 v=vec3(0), first=vec3(0);
+    float mass=0.0;
+    if(d[28]!=0u) {
+        if(d[p]!=0u){
+            uvec3 ids;
+            vec3 weights;
+            triangle(d[p]-1u,unpackUnorm2x16(d[p+1u]),ids,weights);
+            for(uint k=0u;k<3u;k++){
+                if(ids[k]==0u)continue;
+                uint at=d[11]+6u*((ids[k]-1u)/groupSize);
+                v+=weights[k]*rgb(at);
+                first+=weights[k]*rgb(at+3u);
+                mass+=weights[k];
+            }
+            v*=color;
+            first*=color;
+        }
+    } else {
+    if(z>0.)for(int dy=-1;dy<=1;dy++)for(int dx=-1;dx<=1;dx++){
+        ivec2 q=center+ivec2(dx,dy);
+        if(q.x<0||q.y<0||q.x>=int(nx)||q.y>=int(height/pitch))continue;
+        uvec2 pix=uvec2(q)*pitch+pitch/2u+d[29];
+        uint a=d[12]+3u*(pix.y*width+pix.x);
+        if(((encoded^d[a+1u])>>24u)!=0u)continue;
+        float c=dot(normal,unpackSnorm4x8(d[a+1u]).xyz);
+        if(c<0.75)continue;
+        vec2 diff=(vec2(pix)-vec2(x,y))/float(pitch);
+        float dz=abs(uintBitsToFloat(d[a])-z)/max(.03,z*.04);
+        float w=exp2(-1.45*dot(diff,diff)-dz-12.0*(1.0-c));
+        uint b=d[11]+6u*(uint(q.y)*nx+uint(q.x));
+        v+=w*rgb(b);
+        first+=w*rgb(b+3u);
+        mass+=w;
+    }
+    if(mass>0.0001){v*=color/mass;first*=color/mass;}
+    else {v=vec3(0);first=vec3(0);}
+    }
+    uint dst=d[13]+2u*i;
+    d[dst]=packHalf2x16(v.xy);
+    d[dst+1u]=packHalf2x16(vec2(v.z,mass));
+    // Detailed readings for comparisons only, sampled from the rendered image.
+    if(x%40u==20u && y%40u==20u){
+        uint j=(y/40u)*32u+x/40u;
+        save(d[20]+6u*j,v);
+        save(d[20]+6u*j+3u,first);
+    }
+    if(i==width*height/2u+width/2u) d[d[18]+(d[0]-1u)%120u]=floatBitsToUint(v.x+v.y+v.z);
+#endif
+}
