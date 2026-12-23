@@ -12,5 +12,7 @@
 | E27 fixed donor as the sole first-hit sample | [E27 report](experiments/27-transport-architecture.md). Even 12,288 sites and 384 directions miss the side and reverse views. | Visibility is integrated over lit geometry and unseen surfaces have coverage. |
 | E27 stationary anchor plus sparse changes | 64.79% worst motion error and 33.1 ms median Android stop. | A new representation transports moving shadow boundaries and avoids full refresh. |
 | E27 isolated high-flux repair | 64 fresh paths per update leave side error at 47.33%. | Changes are shared across receivers, with independent energy controls. |
+| More first-hit samples on the same grid | [Fixed layer](experiments/fixed-layer.md). Even 768 fresh directions at every site leave 50% reverse error. | A new receiver representation handles curved surfaces and disocclusion. |
+| Triangle flux with visibility between representatives | Dense scatter recovers only 12.6% primary brightness. Lifting both endpoints recovers 25.3% and costs 23.59 ms per lamp update on the phone. | Connectivity and finite-area visibility conserve the deposited power across small triangles without leaks. |
 
 Failures are scoped to the implementation, workloads and budgets tested. Record a revival hypothesis before repeating a discarded experiment.

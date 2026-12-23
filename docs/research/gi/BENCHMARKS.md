@@ -11,3 +11,5 @@ Use E26 as the exhaustive output comparison for fixed geometry, E25 for unindexe
 ## Stored transport
 
 Use the [E27 report](experiments/27-transport-architecture.md) for PowerShell commands and the data dictionary. Retain the second 8,192-walk stream as a sensitivity check near the target. Report camera reversal and first stopped frame explicitly. A no-op orbit can be evidence of a coverage failure. Inspect missing energy and compare independent views before accepting it as a speed win. Require lit and covered controls in both disconnected rooms. Use the repeat results to challenge any noisy speed ranking.
+
+See [fixed-layer commands and evidence](experiments/fixed-layer.md#reproduce) for the blind scene, first and later energy split, visibility support and Vulkan frame comparison. Preserve these tests alongside E27. Count lamp emission rays in addition to the existing hemisphere gate, show shadow and support costs separately, and compare retained lighting against a forced refresh. Split camera reversal from relighting.

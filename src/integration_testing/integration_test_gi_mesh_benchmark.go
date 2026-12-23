@@ -22,7 +22,7 @@ import (
 // ABBA order, same camera path in every block. GPU timestamps bracket the
 // renderer. The CPU interval includes presentation and the last interval
 // also includes the final queue drain. Readback happens outside all blocks.
-func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *meshgi.Scene, solver *meshgi.Solver, camera meshgi.Camera, cfg meshgi.Config) {
+func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *meshgi.Scene, solver meshLighting, camera meshgi.Camera, cfg meshgi.Config) {
 	const warmup, n = 32, 96
 	order := [...]int{0, 1, 1, 0}
 	meshMust(os.MkdirAll(dir, 0755))
@@ -134,7 +134,7 @@ func meshBenchmark(host *engine.Host, dir string, advance meshAdvance, scene *me
 // including the table upload, interpolation, shader and display mapping.
 // Quantized samples, rasterized silhouettes and ray hits need not agree
 // exactly. Report the actual errors rather than comparing image hashes.
-func meshVerify(cam meshgi.Camera, scene *meshgi.Scene, solver *meshgi.Solver, captures [3]*image.RGBA) {
+func meshVerify(cam meshgi.Camera, scene *meshgi.Scene, solver meshLighting, captures [3]*image.RGBA) {
 	direct, combined, indirect := captures[0], captures[1], captures[2]
 	changed := 0
 	for i := 0; i < len(direct.Pix); i += 4 {

@@ -1,11 +1,11 @@
-# E27 standalone measurement. Start from the repository root, in PowerShell.
+# E27 and fixed-layer standalone measurement. Start from the repository root, in PowerShell.
 [CmdletBinding()]
 param(
     [switch]$Phone,
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('all','quality','speed','audit','resolve','sensitivity')][string]$Suite = 'all',
+    [ValidateSet('all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -15,6 +15,11 @@ $target = if ($Phone) {'android'} else {'desktop'}
 $dir = (New-Item -Type Directory -Force "$Output/$target").FullName
 $scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
 $match = switch($Suite) {
+    'fixed'   {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst)$'}
+    'lifted'  {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestFluxSupport)$'}
+    'visible' {'^Test(VisibleFirst|FluxSupport)$'}
+    'ceiling' {'^TestFirstCeiling$'}
+    'held'    {'^TestHeldOutFirst$'}
     'all'     {'^TestOperator27(Gallery|Audit|Driver)$'}
     'speed'   {'^TestOperator27Driver$'}
     'quality' {'^TestOperator27Gallery$'}

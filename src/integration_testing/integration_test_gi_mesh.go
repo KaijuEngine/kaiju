@@ -91,6 +91,28 @@ type meshFrame struct {
 
 type meshAdvance func(phase matrix.Float, mode int, refresh bool) meshFrame
 
+// The fixture can consume a fixed operator using the existing irradiance
+// texture format. Its contents survive camera motion and direct-only blocks.
+type meshLighting interface {
+	Update(meshgi.Camera, meshgi.Light) meshgi.Stats
+	Lookup(meshgi.Hit) (matrix.Vec3, bool)
+	Samples([]meshgi.Sample) []meshgi.Sample
+	CoarseSamples([]meshgi.Sample) ([]meshgi.Sample, matrix.Float)
+}
+type meshFixed struct {
+	meshgi.Operator27
+}
+
+func (m meshFixed) Update(c meshgi.Camera, l meshgi.Light) meshgi.Stats {
+	return m.Operator27.Update(c, l, meshgi.Screen{})
+}
+func (m meshFixed) Samples(dst []meshgi.Sample) []meshgi.Sample {
+	return m.Operator27.(interface {
+		Samples([]meshgi.Sample) []meshgi.Sample
+	}).Samples(dst)
+}
+func (m meshFixed) CoarseSamples(dst []meshgi.Sample) ([]meshgi.Sample, matrix.Float) { return dst, 0 }
+
 func integrationTestGIMesh(host *engine.Host) {
 	var setup chrono.HighResolutionTimer
 	setup.Start()
@@ -113,7 +135,19 @@ func integrationTestGIMesh(host *engine.Host) {
 		panic("select a single GI solver")
 	}
 	fmt.Printf("GI mesh persistent=%t energy=%t differential=%t selective=%t indexed=%t\n", cfg.Persistent, cfg.Energy, cfg.Differential, cfg.Selective, cfg.Indexed)
-	solver := meshgi.NewSolver(scene, cfg)
+	var solver meshLighting
+	fixed := os.Getenv("KAIJU_GI_MESH_FIXED")
+	force := os.Getenv("KAIJU_GI_FORCE_UPLOAD") == "1"
+	if fixed != "" {
+		if selected > 0 {
+			panic("fixed layer requires no other GI mode")
+		}
+		cfg.Energy = true
+		solver = meshFixed{meshgi.NewOperator27(fixed, scene, cfg)}
+		fmt.Printf("GI mesh fixed=%s force_upload=%v\n", fixed, force)
+	} else {
+		solver = meshgi.NewSolver(scene, cfg)
+	}
 	table := newMeshTable(cfg)
 	texture := func(key string, pixels []byte, width int) *rendering.Texture {
 		tex, err := host.TextureCache().InsertRawLinearTextureWithPriority(key+".raw", pixels, width, len(pixels)/4/width, textures.TextureFilterNearest, rendering.TextureUploadPriorityNormal)
@@ -151,6 +185,10 @@ func integrationTestGIMesh(host *engine.Host) {
 			timer.Start()
 			f.stats = solver.Update(cam, light)
 			f.solve = timer.Elapsed()
+			// Only this fixture's point light, material and geometry remain fixed.
+			if fixed != "" && !force && f.stats.Rebuilt == 0 && f.stats.Active == 0 {
+				return f
+			}
 			table.samples = solver.Samples(table.samples)
 			fine := len(table.samples)
 			table.samples, _ = solver.CoarseSamples(table.samples)

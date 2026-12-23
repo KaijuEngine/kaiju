@@ -13,3 +13,9 @@ Measure construction at runtime with no external bake. A later optional serializ
 ## After E27
 
 Keep the tested operators as controls in [meshgi](../../../src/integration_testing/gilab/meshgi/operator27.go). The [diagnostic](../../../src/integration_testing/gilab/meshgi/resolve27_test.go) evaluates a sampled hit with its own direct term plus the donor's remaining radiance after removing the donor's direct term. With a missing donor the tail is zero. This avoids double counting. It improves the side and oblique views in two reference streams. The next architecture should share this first-bounce information over visible regions, account for hidden receivers and measure approximation error separately from coverage and lag. No candidate is enabled in the shipping renderer.
+
+## Fixed layer outcome
+
+[First-hit alternatives](experiments/fixed-layer.md) share a world grid for incoming light. The first term F includes lamp illumination reflected by the first hit, before final receiver albedo. Propagate F four more times with a cosine operator containing each donor albedo. Preserve zeros for escapes and unsupported paths. Apply the final receiver albedo once. Reuse the texture across camera changes only while the lighting and layout are invariant. The test fixture rebuilds on geometry or screen change.
+
+Separate two requirements in the next design. Hidden reflectors need stable energy transfer on connected mesh surfaces, including both sides of thin partitions. Visible receivers need accurate location, normal and material at the actual hit. Test per-order energy and visibility independently before combining them. Keep arbitrary hit lookup and include off-screen paths even with screen-assisted display. The high-sample diagnostic in visiblefirst_test.go is an offline intervention only.

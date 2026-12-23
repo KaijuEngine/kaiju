@@ -31,6 +31,8 @@ func NewOperator27(mode string, scene *Scene, cfg Config) Operator27 {
 	case "indexed", "energy", "differential", "selective":
 		cfg.Indexed, cfg.Energy, cfg.Differential, cfg.Selective = mode == "indexed", mode == "energy", mode == "differential", mode == "selective"
 		return &control27{NewSolver(scene, cfg)}
+	case "geometry", "geometryhq", "flux", "fluxhq", "wide", "surface", "lifted":
+		return &fixedTransport{scene: scene, cfg: cfg, mode: mode, wide: mode == "wide" || mode == "surface"}
 	case "residual":
 		return &residual27{sparse27: newSparse27(scene, cfg).(*sparse27)}
 	case "cascade":
