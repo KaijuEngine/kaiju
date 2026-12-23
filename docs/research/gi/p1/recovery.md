@@ -83,7 +83,7 @@ The 720p production preview and restored Play checkpoint both showed the entranc
 4. Dense first-hit storage, lamp visibility and absolute opaque cost still prevent qualification. The regular game needs better contact shading and verified point shadows.
 5. Preserve ordinary rasterization and world-space illumination. A clean design should avoid charging every pixel for an inactive branch or reserving storage for every missed ray.
 6. Keep the original and disabled builds, area and cosine controls, independent integrals and the original-triangle coverage check. Keep GI disabled by default.
-7. A further change of mechanism is justified. Codex owns the open dependency. Before another comparison, establish a new bound for compact visible paths with source-aware refinement and a separately selected material pipeline. Include construction peaks, exact shadows at discontinuities and the actual disabled cost. Do not expand transport until one integrated path passes the P1 checks.
+7. A further change of mechanism is justified. Codex owns the open dependency. Establish a new bound for compact visible paths with source-aware refinement and a separately selected material pipeline. Include construction peaks, exact shadows at discontinuities and the actual disabled cost. [Implement and retest alternatives](../RESEARCH_PROTOCOL.md#recover-from-a-failed-check) until an integrated path passes the P1 checks, then continue automatically to P2.
 
 ## Reproduction
 

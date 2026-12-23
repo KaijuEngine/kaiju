@@ -9,9 +9,12 @@ Start with [CURRENT](docs/research/gi/CURRENT.md) and the
 before substantial design decisions and at handoff, reread the mission,
 roadmap, architecture, implementation status, acceptance and current state.
 Experiments 1–31 are historical controls. The old Experiment 32 is superseded.
-Respect the review boundary in CURRENT. Deliver one approved, runnable
-milestone at a time. Get owner approval to add, split or materially change
-major milestones or change targets.
+P1–P6 are approved. Continue automatically after each independently verified,
+runnable milestone. If a check fails or a comparison reaches its limit,
+follow the [recovery loop](docs/research/gi/RESEARCH_PROTOCOL.md#recover-from-a-failed-check)
+immediately. Reassess the cause, change the approach and retest until the
+dependency passes. Keep the milestone open and keep working. Get owner
+approval to add, split or materially change major milestones or change targets.
 
 Measure GI on and off in the same production game during continuous motion.
 Keep a runnable control, time-box alternatives and use independent subagents

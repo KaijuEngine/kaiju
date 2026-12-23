@@ -1,8 +1,12 @@
 # GI handoff · Production implementation
 
-**Owner authorization.** Brent approved the complete [P1–P6 roadmap](ROADMAP.md) with automatic continuation between independently verified, runnable outcomes. Work through them in order. Keep the [architecture](ARCHITECTURE.md), [budget](BUDGET.md), [acceptance contract](ACCEPTANCE.md) and [protocol](RESEARCH_PROTOCOL.md). Preserve mandatory stops for failed dependencies, changes to scope or targets, glossy target review and authoring exceptions. Experiment 32 remains superseded.
+**Owner authorization.** Brent approved the complete [P1–P6 roadmap](ROADMAP.md) with automatic continuation between independently verified, runnable outcomes. Work through them in order. On failure, immediately run the [recovery loop](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) until the dependency passes. Keep the [architecture](ARCHITECTURE.md), [budget](BUDGET.md) and [acceptance contract](ACCEPTANCE.md) in view. Changes to scope or targets, glossy target review and authoring exceptions remain owner decisions. Experiment 32 remains superseded.
 
-## P1 continuation from fadc0d798
+## Active work after a847b9dea
+
+Resume P1 from the [recovery evidence](p1/recovery.md). The comparison limits below closed the tested designs. Continue with a new approach without waiting for another approval. Recalculate storage and shadow costs from the 32.925 MB shared result. Test compact storage for visible paths and refine sampling where bright sources are missed. Isolate the cost of a separately selected GI shader against the ordinary disabled pipeline. Resolve repeatability of the Android off image before judging parity. Keep the original triangles, replay the two failed floor poses and blackout, and measure the integrated game in motion and at idle. Apply the recovery loop again to any remaining miss.
+
+## Prior comparison from fadc0d798
 
 Brent reconfirmed execution through P6. Codex owns P1 recovery on the RTX 4070 and authorized Surface Duo 2. Keep Afterlight and the earlier APK as controls. Before changing the solver, retest the independent donor with area sampling of facing surfaces under the existing ray cap. Test an original-triangle receiver that moves mode and address decisions out of fragment shading and shares material evaluation. Reject a quality ceiling failure or a display lower bound without headroom. Each comparison gets at most two matched rounds or one engineering day, whichever comes first. Preserve the 5% donor limit, sealed and reopened controls, idle and motion targets, coverage, peak memory and authoring requirements. See [recovery trial](p1/recovery.md) for commands and evidence.
 

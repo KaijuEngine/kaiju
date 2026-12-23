@@ -1,6 +1,6 @@
 # Afterlight · First bounce in the Kaiju renderer
 
-**P1 remains open.** Afterlight demonstrates dynamic bounce from a hidden reflector on desktop and the Surface Duo 2. The measured mobile idle cost and lighting accuracy still block multi-bounce work. GI remains opt-in.
+**P1 remains open.** Afterlight demonstrates dynamic bounce from a hidden reflector on desktop and the Surface Duo 2. The measured mobile idle cost and lighting accuracy require a different approach before this design can support multi-bounce lighting. Continue [recovery](../RESEARCH_PROTOCOL.md#recover-from-a-failed-check) within P1. GI remains opt-in.
 
 [Watch the desktop comparison](adaptive.mp4) · [Build and play](../../../../tools/gi-production/PLAY.md) · [Android runner](../../../../tools/gi-production/android/README.md) · [Current handoff](../CURRENT.md)
 
@@ -143,4 +143,4 @@ The regular suites passed. The older SDK SPIRV-Cross failed baseline translation
 
 ## Exit decision
 
-Retain the integrated renderer, exact first-hit control and replays. Codex owns the [open dependencies](../ENGINEERING_DEBT.md). Device review enabled new [matched trials](adaptive.md). The receiver and sampling checks still block dependent transport work. Physical 2020 target and competitive evaluations remain open.
+Retain the integrated renderer, exact first-hit control and replays. Codex owns the [open dependencies](../ENGINEERING_DEBT.md). Device review enabled new [matched trials](adaptive.md). Use the [latest results](recovery.md) to revise the receiver and sampling methods and retest both. Physical 2020 target and competitive evaluations remain open.

@@ -2,9 +2,11 @@
 
 Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARCH_PROTOCOL.md) including its six-record reread. Confirm branch and dirty files, approved outcome, artifact revisions, device availability, pending processes, run interruptions and last verified command. Restore missing controls from recorded revisions. Carry forward existing test splits, exploration deadlines and unresolved failures. A stale historical instruction cannot authorize a new milestone or a commit.
 
-## Prompt for a fresh thread after approval
+When recovering a failed attempt, carry forward the measured gap, rejected assumption, revised budget and next test. If the previous session ended with a failure report, start the [recovery loop](RESEARCH_PROTOCOL.md#recover-from-a-failed-check) immediately. An expired comparison closes that approach only.
 
-> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome and continue automatically after each independently verified, runnable exit. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect failed dependencies and reserved owner decisions. Do not revive Experiment 32.
+## Prompt for a fresh thread
+
+> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome. On any failed check or exhausted comparison, diagnose the cause, recalculate the budget and implement a different approach immediately. Retest until the requirement passes. Continue automatically after each independently verified, runnable exit through P6. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect reserved owner decisions. Do not revive Experiment 32.
 
 ## Major review record
 

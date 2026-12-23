@@ -2,7 +2,7 @@
 
 The owner approved P1 through P6 in sequence with automatic continuation after each verified exit. Adding, splitting or materially changing an outcome still needs owner approval. [CURRENT](CURRENT.md) records the active work. This replaces the former Experiment 32.
 
-**Each exit is a playable result.** Use the same opt-in production path on desktop and native Android throughout. Ship a versioned demo, exact launch and replay commands, original/off/on captures, moving footage, paired timings, peak ledger, reference comparison, regressions, independent verdict and debt record at every exit. Apply [acceptance](ACCEPTANCE.md), [benchmarks](BENCHMARKS.md) and the [protocol](RESEARCH_PROTOCOL.md). A milestone can demonstrate progress before full qualification. Stop if a miss invalidates the next investment.
+**Each exit is a playable result.** Use the same opt-in production path on desktop and native Android throughout. Ship a versioned demo, exact launch and replay commands, original/off/on captures, moving footage, paired timings, peak ledger, reference comparison, regressions, independent verdict and debt record at every exit. Apply [acceptance](ACCEPTANCE.md), [benchmarks](BENCHMARKS.md) and the [protocol](RESEARCH_PROTOCOL.md). A milestone can demonstrate progress before full qualification. If a miss invalidates later work, keep the current outcome open and immediately [try a different approach](RESEARCH_PROTOCOL.md#recover-from-a-failed-check). Repeat until the dependency passes, then continue automatically.
 
 The owner switched development hardware during P1. Use the Surface Duo 2 for the Fold 4 iteration checks below and preserve the earlier Fold 4 evidence. The physical 2020 midrange objective remains unchanged.
 
@@ -55,7 +55,7 @@ Deliver reproducible supported configurations, representative playable builds, c
 
 **Exit.** Publish per-device and per-feature verdicts, matched quality-at-time and time-at-quality curves, confidence limits, unsupported configurations, unresolved defects and handoff answers. Qualify only demonstrated combinations. A missing comparator leaves that claim open.
 
-**Stop.** If objectives fail, publish the failed outcome and measured alternatives for owner decision. Do not add another milestone automatically.
+**Recovery.** If an objective fails in P6, record the failed verdict, revisit the responsible implementation and rerun the affected comparisons until they pass. Keep the original evidence and scoring criteria. This work remains within P1–P6.
 
 ## Historical evidence
 
