@@ -1,0 +1,16 @@
+group,start_c,end_c,thermal_before,thermal_after
+speed,36.5,36.7,0,0
+high,38.5,38.8,0,0
+quality,37.1,37.6,0,0
+choice,37.6,37.6,0,0
+audit,37.0,37.0,0,0
+extended,37.9,37.9,0,0
+table,37.5,37.8,0,0
+cells,37.8,38.0,0,0
+motion,38.2,38.5,0,0
+rate,37.8,38.1,0,0
+cost,38.0,38.2,0,0
+gpu,37.5,37.5,0,0
+shield,37.9,37.9,0,0
+reverse,38.5,38.5,0,0
+hidden,38.8,38.7,0,0

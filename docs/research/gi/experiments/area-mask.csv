@@ -1,0 +1,4 @@
+device,group,solver,candidates,bytes,build_ms
+desktop,shield,mask,3440640,458768,417.5761
+android,shield,mask,3440640,458768,1197.962968
+android,reverse,mask,3440640,458768,772.14802

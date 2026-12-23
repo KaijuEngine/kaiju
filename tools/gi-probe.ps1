@@ -2,10 +2,20 @@
 [CmdletBinding()]
 param([string]$Adb='adb',[string]$Serial,[string]$Sdk="$env:LOCALAPPDATA/Android/Sdk",
     [string]$Output="$env:TEMP/kaiju-gi-response",[string]$Name='team',
-    [string]$Modes='strata',[ValidateSet('budget','reuse','verify','pathdisplay','pathgpu','pathceiling','team','response','speed','raster','extra','rank','fixed','blind','stream')][string]$Suite='team')
+    [string]$Modes='strata',[ValidateSet('areahidden','areamotion','areagpu','areatable','arearate','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathdisplay','pathgpu','pathceiling','team','response','speed','raster','extra','rank','fixed','blind','stream')][string]$Suite='team')
 $ErrorActionPreference='Stop'
 if ($Modes -notmatch '^[a-z0-9]+(,[a-z0-9]+)*$' -or $Name -notmatch '^[a-zA-Z0-9_-]+$') {throw 'Invalid mode or name'}
 $tests=switch($Suite){
+    'areagpu' {'^TestAreaGPU$'}
+    'areatable' {'^TestAreaTableQuality$'}
+    'arearate' {'^TestAreaTableSpeed$'}
+    'areacost' {'^TestAreaCost$'}
+    'area' {'^TestAreaQuality$'}
+    'areaaudit' {'^TestAreaAudit$'}
+    'areamotion' {'^TestAreaMotion$'}
+    'areahidden' {'^TestAreaHidden$'}
+    'arearef' {'^TestAreaReference$'}
+    'areachoice' {'^TestAreaChoice$'}
     'budget' {'^TestPathBudget$'}
     'reuse' {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestResponseBlind|TestPathTerms|TestPathCut)$'}
     'verify' {'^TestPathVerify$'}
@@ -52,6 +62,11 @@ Push-Location $work.FullName
 try {
     New-Item -ItemType Directory -Path assets/inputs,lib/arm64-v8a,classes,res/values | Out-Null
     Copy-Item -LiteralPath $scene -Destination assets/inputs/gallery.glb
+    if($Suite -eq 'areagpu'){
+        foreach($i in 0..2){
+            Invoke-ProbeCommand glslc --target-env=vulkan1.1 -O "-DPASS=$i" "$lab/area.comp" -o "assets/inputs/a$i.spv"
+        }
+    }
     if($Suite -eq 'pathgpu'){
         Invoke-ProbeCommand glslc --target-env=vulkan1.1 -O "$lab/path.comp" -o assets/inputs/path.spv
     }

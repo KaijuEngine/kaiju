@@ -1,0 +1,64 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x=64) in;
+layout(std430,set=0,binding=0) buffer Data { uint d[]; };
+#include "splitbvh.glsl"
+
+void storeRGB(uint i,vec3 v) {
+    d[i]=floatBitsToUint(v.x);
+    d[i+1u]=floatBitsToUint(v.y);
+    d[i+2u]=floatBitsToUint(v.z);
+}
+
+#if PASS == 2
+shared vec3 partial[64];
+#endif
+
+void main(){
+#if PASS == 0
+    // Three 32+120 blocks, followed by two untimed parity submissions.
+    // Start each timed block on the first sample in the trajectory.
+    if(gl_GlobalInvocationID.x==0u){
+        uint step=d[0]++;
+        uint frame=step<456u ? (88u+step%152u)%120u : (step==456u ? 29u : 89u);
+        d[11]=d[17u+frame];
+        d[138]=frame;
+    }
+#elif PASS == 1
+    // One shadow evaluation per distinct donor. Index zero stays black.
+    uint i=gl_GlobalInvocationID.x+1u;
+    if(i>=d[1])return;
+    uint pos=d[4]+9u*i;
+    vec3 n=splitBVHRead(pos+3u);
+    vec3 origin=splitBVHRead(pos)+n*.0002;
+    vec3 delta=splitBVHRead(11u)-origin;
+    float a=dot(n,delta),r2=max(.01,dot(delta,delta));
+    vec3 direct=vec3(0);
+    bool visible=false;
+    if(a>0.){
+        if(d[137]==0u) visible=!splitBlocked(origin,delta);
+        else visible=(d[d[137]+4u*i+d[138]/32u]&(1u<<(d[138]%32u)))!=0u;
+    }
+    if(visible)
+        direct=splitBVHRead(14u)*splitBVHRead(pos+6u)*(a/(3.14159265359*r2*sqrt(r2)));
+    storeRGB(d[6]+3u*i,direct);
+#elif PASS == 2
+    // One workgroup per receiver. Use the CPU bin weights, including escapes.
+    uint row=gl_WorkGroupID.x, lane=gl_LocalInvocationIndex;
+    uint count=d[3], base=d[5]+row*count;
+    vec3 sum=vec3(0);
+    for(uint j=lane;j<count;j+=64u)
+        sum+=splitBVHRead(d[6]+3u*d[base+j])*uintBitsToFloat(d[d[9]+j]);
+    partial[lane]=sum;
+    barrier();
+    for(uint span=32u;span>0u;span>>=1u){
+        if(lane<span)partial[lane]+=partial[lane+span];
+        barrier();
+    }
+    if(lane==0u){
+        vec3 rho=splitBVHRead(d[7]+3u*row);
+        storeRGB(d[8]+3u*row,rho*partial[0]);
+    }
+#endif
+}

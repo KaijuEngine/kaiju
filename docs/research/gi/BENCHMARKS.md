@@ -27,3 +27,7 @@ Preserve the disjoint pleated scene, separate low and upper Nocturne cameras and
 ## Path and display controls
 
 See [verified reuse](experiments/reuse.md#reproduce). Preserve both exact receiver and actual lookup tests, independent path-count sensitivity, fixed nominal path redistribution, and a dense point control. Measure support with a divider on the same continuous mesh. Compare to a known dark and lit pair even if the path kernel itself passes closure. Include actual readback. Time a moving light on a resident view separately from a full orbit with fresh hit data. Keep synchronized Vulkan replay and live updates, and paired direct and indirect raster blocks in the same foreground activity. Account separately for setup, table copies, solver, presentation exclusions and teardown.
+
+## Finite-area controls
+
+See [commands and tables](experiments/area.md#reproduce). Preserve the analytic masks, nearest-depth overlap, partial coverage, 17 views, shifted hidden-wall intervention, return step, paired reference streams and continuous-face divider. Compare arbitrary queries with Tight at the same actual hits. Use the same independently seeded reference before any display filtering. Include every preparation and replay cost. A trajectory mask needs future lamp positions and is a diagnostic only. Report both GPU orders and retain solver-only labels on synchronized offscreen timings.

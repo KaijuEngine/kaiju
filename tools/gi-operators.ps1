@@ -5,7 +5,7 @@ param(
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
+    [ValidateSet('areahidden','areamotion','areagpu','areatable','arearate','areaimages','areacost','area','areaaudit','arearef','areachoice','budget','reuse','verify','pathgpu','allocation','pathceiling','all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -15,6 +15,17 @@ $target = if ($Phone) {'android'} else {'desktop'}
 $dir = (New-Item -Type Directory -Force "$Output/$target").FullName
 $scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
 $match = switch($Suite) {
+    'areagpu' {'^TestAreaGPU$'}
+    'areatable' {'^TestAreaTableQuality$'}
+    'arearate' {'^TestAreaTableSpeed$'}
+    'areaimages' {'^TestAreaImages$'}
+    'areacost' {'^TestAreaCost$'}
+    'area' {'^TestAreaQuality$'}
+    'areaaudit' {'^TestAreaAudit$'}
+    'areamotion' {'^TestAreaMotion$'}
+    'areahidden' {'^TestAreaHidden$'}
+    'arearef' {'^TestAreaReference$'}
+    'areachoice' {'^TestAreaChoice$'}
     'budget' {'^TestPathBudget$'}
     'reuse' {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestResponseBlind|TestPathTerms|TestPathCut)$'}
     'verify' {'^TestPathVerify$'}
@@ -69,7 +80,17 @@ try {
         $env:GOARCH = 'arm64'
         $env:CGO_ENABLED = '0'
     }
-    if ($Suite -eq 'pathgpu') {
+    if ($Suite -in 'areagpu','areaimages') {
+        if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
+        $env:KAIJU_GI_GPU = $dir
+        if ($Suite -eq 'areagpu') {
+            foreach ($i in 0..2) {
+                glslc --target-env=vulkan1.1 -O "-DPASS=$i" area.comp -o "$dir/a$i.spv"
+                if ($LASTEXITCODE) {throw 'Failed to build the area shader'}
+            }
+        }
+        go test -tags gisplit -c -o $binary .
+    } elseif ($Suite -eq 'pathgpu') {
         if ($Phone) {throw 'Use gi-probe.ps1 for foreground Android GPU work'}
         $env:KAIJU_GI_GPU = $dir
         glslc --target-env=vulkan1.1 -O path.comp -o "$dir/path.spv"
