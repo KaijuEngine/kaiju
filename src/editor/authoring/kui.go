@@ -34,6 +34,7 @@ type StudioDocument struct {
 type studioSnapshot struct {
 	source, revision string
 	deps             map[string]studioSource
+	selection        []string
 }
 
 type studioSource struct {
@@ -49,6 +50,16 @@ func (s *StudioDocument) Source() string   { return s.current.source }
 func (s *StudioDocument) Revision() string { return s.current.revision }
 func (s *StudioDocument) Path() string     { return s.path }
 func (s *StudioDocument) ID() string       { return s.id }
+func (s *StudioDocument) CanUndo() bool    { return len(s.undo) > 0 }
+func (s *StudioDocument) CanRedo() bool    { return len(s.redo) > 0 }
+
+// Selection travels with the source without changing its revision or dirty
+// state. Replace the slice so speculative clones can share the previous keys.
+func (s *StudioDocument) Selection() []string { return slices.Clone(s.current.selection) }
+func (s *StudioDocument) SetSelection(keys []string) {
+	s.current.selection = slices.Clone(keys)
+}
+
 func (s *StudioDocument) Dirty() bool {
 	return s.id == "" || sha256.Sum256([]byte(s.Source())) != s.disk
 }
@@ -150,7 +161,7 @@ func (s *StudioDocument) checkManifest(file, id string) error {
 }
 
 func (s *StudioDocument) snapshot(source string) (studioSnapshot, error) {
-	next := studioSnapshot{source: source, deps: make(map[string]studioSource)}
+	next := studioSnapshot{source: source, deps: make(map[string]studioSource), selection: s.current.selection}
 	if err := checkUISize(source); err != nil {
 		return next, err
 	}

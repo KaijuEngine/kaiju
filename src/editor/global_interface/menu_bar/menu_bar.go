@@ -185,8 +185,6 @@ func (b *MenuBar) renderDocument() error {
 			"clickBuildAndroid":        b.clickBuildAndroid,
 			"clickBuildRunAndroid":     b.clickBuildRunAndroid,
 			"clickExportProject":       b.clickExportProject,
-			"clickUndo":                b.clickUndo,
-			"clickRedo":                b.clickRedo,
 			"clickDuplicate":           b.clickDuplicate,
 			"clickCreateTemplate":      b.clickCreateTemplate,
 			"clickCreateEntityData":    b.clickCreateEntityData,
@@ -198,7 +196,7 @@ func (b *MenuBar) renderDocument() error {
 			"clickNewCamera":           b.clickNewCamera,
 			"clickNewEntity":           b.clickNewEntity,
 			"clickNewLight":            b.clickNewLight,
-			"clickStageAction":         b.clickStageAction,
+			"clickAction":              b.clickAction,
 			"clickCreateSphere":        b.clickCreateSphere,
 			"clickCreateCube":          b.clickCreateCube,
 			"clickCreateCapsule":       b.clickCreateCapsule,
@@ -345,16 +343,6 @@ func (b *MenuBar) clickSaveStage(*document.Element) {
 	defer tracing.NewRegion("MenuBar.clickSaveStage").End()
 	b.hidePopups()
 	b.handler.SaveCurrentStage()
-}
-
-func (b *MenuBar) clickUndo(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickUndo").End()
-	b.handler.History().Undo()
-}
-
-func (b *MenuBar) clickRedo(*document.Element) {
-	defer tracing.NewRegion("MenuBar.clickRedo").End()
-	b.handler.History().Redo()
 }
 
 func (b *MenuBar) clickDuplicate(*document.Element) {
@@ -563,11 +551,9 @@ func (b *MenuBar) clickNewEntity(*document.Element) {
 	b.handler.CreateNewEntity()
 }
 
-func (b *MenuBar) clickStageAction(el *document.Element) {
+func (b *MenuBar) clickAction(el *document.Element) {
 	b.hidePopups()
-	if handler, ok := b.handler.(extensionHandler); ok {
-		handler.Actions().Run(editor_action.Request{ID: editor_action.ActionID(el.Attribute("data-action")), Source: editor_action.SourceMenu})
-	}
+	b.handler.Actions().Run(editor_action.Request{ID: editor_action.ActionID(el.Attribute("data-action")), Source: editor_action.SourceMenu})
 }
 
 func (b *MenuBar) clickNewLight(*document.Element) {

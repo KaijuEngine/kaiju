@@ -7,10 +7,10 @@
 package menu_bar
 
 import (
+	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_events"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager/editor_stage_view"
-	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/editor/project"
 	"kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/rendering"
@@ -29,7 +29,7 @@ type MenuBarHandler interface {
 	FocusInterface()
 	Settings() *editor_settings.Settings
 	Events() *editor_events.EditorEvents
-	History() *memento.History
+	Actions() *editor_action.Service
 	Project() *project.Project
 	ProjectFileSystem() *project_file_system.FileSystem
 	// WorkspaceSelected is invoked when the user clicks a tab. The id is

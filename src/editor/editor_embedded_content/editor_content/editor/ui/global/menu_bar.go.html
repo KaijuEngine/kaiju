@@ -92,8 +92,8 @@
 			<div class="popupEntry" onclick="clickExportProject">Export project template...</div>
 		</div>
 		<div id="editPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickUndo">Undo <span class="shortcut">Ctrl+Z</span></div>
-			<div class="popupEntry" onclick="clickRedo">Redo <span class="shortcut">Ctrl+Y</span></div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.undo">Undo <span class="shortcut">Ctrl+Z</span></div>
+			<div class="popupEntry" onclick="clickAction" data-action="editor.redo">Redo <span class="shortcut">Ctrl+Y</span></div>
 			<div class="popupEntry" onclick="clickDuplicate">Duplicate <span class="shortcut">Ctrl+D</span></div>
 		</div>
 		<div id="createPopup" class="popup" onmiss="popupMiss">
@@ -109,10 +109,10 @@
 			<div class="popupEntry" onclick="clickNewCamera">Camera</div>
 			<div class="popupEntry" onclick="clickNewEntity">Entity</div>
 			<div class="popupEntry" onclick="clickNewLight">Light</div>
-			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnMusic">Music</div>
-			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnSound">Sound</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnMusic">Music</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnSound">Sound</div>
 			<hr />
-			<div class="popupEntry" onclick="clickStageAction" data-action="stage.spawnReference">Stage Reference</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.spawnReference">Stage Reference</div>
 			<hr />
 			<div class="popupEntry" onclick="clickCreateSphere">Sphere</div>
 			<div class="popupEntry" onclick="clickCreateCube">Cube (texturable)</div>
@@ -123,10 +123,10 @@
 			<div class="popupEntry" onclick="clickCreateArrow">Arrow</div>
 		</div>
 		<div id="viewPopup" class="popup" onmiss="popupMiss">
-			<div class="popupEntry" onclick="clickStageAction" data-action="stage.checkReferences">Check Stage References</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.checkReferences">Check Stage References</div>
 			<div class="popupEntry" id="toggleGrid" onclick="clickToggleGrid">{{if .ShowGrid}}Hide Grid{{else}}Show Grid{{end}}</div>
 			<div class="popupEntry" id="viewportDisplay" onclick="clickViewportDisplay">Viewport Display</div>
-			<div class="popupEntry" onclick="clickStageAction" data-action="stage.audioMonitor">Game Audio Monitor</div>
+			<div class="popupEntry" onclick="clickAction" data-action="stage.audioMonitor">Game Audio Monitor</div>
 			<div class="popupEntry" onclick="clickScreenshot">Screenshot</div>
 		</div>
 		{{if .ToolGroups}}

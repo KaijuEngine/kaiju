@@ -24,7 +24,13 @@ Open **UI Studio** to edit a native [`.kui` screen or component](../engine/ui/ku
 | Record a moment, check responsiveness, approve a reference or review agent changes | [Scenarios and review](ui_scenarios.md) |
 | Inspect, edit and exercise a draft with Lua or MCP | [UI automation](../engine/automation_ui.md) |
 
-Use Ctrl+D to duplicate and Delete to remove a selection. Enter edits a selected text leaf. Use Ctrl+Z and Ctrl+Y for document history outside text fields. **Source** exposes the full file and a searchable Native CSS catalog with tested values and known limits.
+Use Ctrl+D to duplicate and Delete to remove a selection. Enter edits a selected text leaf. **Source** exposes the full file and a searchable Native CSS catalog with tested values and known limits.
+
+## Undo and redo
+
+Outside text fields, use **Ctrl+Z** to undo and **Ctrl+Y** or **Ctrl+Shift+Z** to redo. On macOS use Command in place of Ctrl. The **Edit** menu and Studio toolbar use the same history. While typing in Source or Sample data, the shortcuts edit the focused text, even when the markup or JSON is incomplete.
+
+Each screen or component keeps up to 64 document edits, including canvas gestures, applied source changes and accepted automation edits. Undo and redo restore the layer selection and refresh the preview. Saving and switching workspaces keep the history. Opening a document starts a new history. Making a new edit after undo clears redo. Pause Play to use document history.
 
 ## Play and inspect
 
@@ -40,7 +46,7 @@ When you open a screen, Studio fills **Source → Sample data (JSON)** for requi
 
 Edit the JSON to try different values or supply data Studio couldn't infer. Choose **Apply and preview**. Studio keeps your edits through subsequent renders. Generated examples are local to the editor. Games still need to supply all required properties.
 
-Source and sample data can be incomplete while typing. Render or Save checks both. A failed preview shows the error on the canvas and in the footer, keeping the last successful image for that document. **Dismiss** hides the message. A successful render clears it automatically. Use text undo for unsubmitted typing. The toolbar history covers up to 64 document transactions, including edits accepted from automation. Switching workspaces keeps the document in memory. Save before closing the editor.
+Render or Save checks both source and sample data. A failed preview shows the error on the canvas and in the footer, keeping the last successful image for that document. **Dismiss** hides the message. A successful render clears it automatically. Save before closing the editor.
 
 Source files, linked components, CSS and referenced textures are checked for external changes. If a conflict occurs, copy any unsaved source you want to keep, reopen the latest asset and reapply your changes. Studio won't overwrite a file that changed on disk.
 

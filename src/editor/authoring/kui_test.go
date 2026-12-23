@@ -30,6 +30,10 @@ func TestUIStudioSourcePatch(t *testing.T) {
 </body></kui>`
 	s := studioFixture(t, open(t, fixture(t), ""), original)
 	rev := s.Revision()
+	s.SetSelection([]string{"label", "list"})
+	if s.CanUndo() || s.CanRedo() || s.Revision() != rev {
+		t.Fatal("selection alone changed document history")
+	}
 	edits := []StudioEdit{
 		{Op: "css", Selector: ".cost", Name: "color", Value: "var(--accent)"},
 		{Op: "attr", Key: "label", Name: "class", Value: "cost loud"},
@@ -52,15 +56,22 @@ func TestUIStudioSourcePatch(t *testing.T) {
 	if s.Source() != expected {
 		t.Fatalf("unexpected source:\n%s", s.Source())
 	}
+	s.SetSelection([]string{"badge"})
 	if s.Patch(rev, edits) == nil || s.Undo(rev) == nil {
 		t.Fatal("accepted stale revision")
 	}
 	if err := s.Undo(s.Revision()); err != nil || s.Source() != original {
 		t.Fatal(err, s.Source())
 	}
+	if s.CanUndo() || !s.CanRedo() || !slices.Equal(s.Selection(), []string{"label", "list"}) {
+		t.Fatal("undo lost the original multi-selection")
+	}
 	copy := s.Clone()
 	if err := copy.Redo(rev); err != nil || s.Source() != original || copy.Source() != expected {
 		t.Fatal(err)
+	}
+	if !copy.CanUndo() || copy.CanRedo() || !slices.Equal(copy.Selection(), []string{"badge"}) {
+		t.Fatal("redo lost the new selection")
 	}
 	if err := s.Patch(rev, []StudioEdit{{Op: "remove", Key: "details"}}); err != nil || s.Redo(s.Revision()) == nil {
 		t.Fatal("redo survived divergent edit", err)

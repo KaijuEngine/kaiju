@@ -1143,6 +1143,14 @@ func (textarea *TextArea) delete(kb *hid.Keyboard) {
 	textarea.afterEdit(false)
 }
 
+func (textarea *TextArea) CanUndo() bool {
+	return !textarea.IsReadOnly() && len(textarea.Data().doc.undoStack) > 0
+}
+
+func (textarea *TextArea) CanRedo() bool {
+	return !textarea.IsReadOnly() && len(textarea.Data().doc.redoStack) > 0
+}
+
 func (textarea *TextArea) Undo() {
 	if textarea.IsReadOnly() {
 		return
@@ -1694,7 +1702,7 @@ func (textarea *TextArea) keyPressed(keyId int, keyState hid.KeyState) {
 					textarea.pasteFromClipboard()
 				case 'a':
 					textarea.SelectAll()
-				case 'z':
+				case 'z', 'Z':
 					if kb.HasShift() {
 						textarea.Redo()
 					} else {

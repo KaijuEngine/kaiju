@@ -235,7 +235,14 @@ func integrationEditor(host *engine.Host, root string) (*Editor, func(), error) 
 		return nil, nil, err
 	}
 	w.Open()
-	host.Updater.AddUpdate(func(dt float64) { ed.currentWorkspace.Update(dt) })
+	host.Updater.AddUpdate(func(dt float64) {
+		// Exercise UI Studio shortcuts through the editor's normal dispatch
+		// before the workspace gets a chance to handle local gestures.
+		if ed.currentWorkspace == uw && ed.processActionKeyBindings(&host.Window.Keyboard) {
+			return
+		}
+		ed.currentWorkspace.Update(dt)
+	})
 	return ed, func() {
 		ed.currentWorkspace.Close()
 		uw.Shutdown()

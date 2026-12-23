@@ -12,8 +12,21 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/stage_workspace"
+	"kaijuengine.com/editor/editor_workspace/ui_workspace"
 	"kaijuengine.com/platform/hid"
 )
+
+func TestEditorHistoryFollowsActiveWorkspace(t *testing.T) {
+	studio := new(ui_workspace.UIWorkspace)
+	ed := &Editor{currentWorkspace: studio}
+	if ed.activeHistory() != studio {
+		t.Fatal("UI Studio must own undo and redo even before its first edit")
+	}
+	ed.currentWorkspace = new(stage_workspace.StageWorkspace)
+	if ed.activeHistory() != ed.History() {
+		t.Fatal("Stage must retain editor history")
+	}
+}
 
 func TestBindableVariantActionsAreRegistered(t *testing.T) {
 	ed := &Editor{}

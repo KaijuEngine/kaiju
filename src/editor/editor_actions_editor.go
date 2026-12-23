@@ -219,45 +219,27 @@ func (ed *Editor) actionSaveEffect(editor_action.Context, editor_action.Request)
 	return editor_action.Success("effect saved")
 }
 
+type workspaceHistory interface {
+	Undo()
+	Redo()
+}
+
+// A workspace with document history owns both directions even when its
+// stack is empty. Falling through would undo a workspace switch or Stage edit.
+func (ed *Editor) activeHistory() workspaceHistory {
+	if w, ok := ed.currentWorkspace.(workspaceHistory); ok {
+		return w
+	}
+	return &ed.history
+}
+
 func (ed *Editor) actionUndo(editor_action.Context, editor_action.Request) editor_action.Result {
-	if w, ok := ed.currentWorkspace.(*mw.Workspace); ok {
-		w.Undo()
-		return editor_action.Success("Undo Motion edit")
-	}
-	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
-		w.Undo()
-		return editor_action.Success("undo animation edit")
-	}
-	if w, ok := ed.currentWorkspace.(*material_workspace.Workspace); ok {
-		w.Undo()
-		return editor_action.Success("undo material edit")
-	}
-	if w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
-		w.Undo()
-		return editor_action.Success("undo effect edit")
-	}
-	ed.history.Undo()
+	ed.activeHistory().Undo()
 	return editor_action.Success("undo")
 }
 
 func (ed *Editor) actionRedo(editor_action.Context, editor_action.Request) editor_action.Result {
-	if w, ok := ed.currentWorkspace.(*mw.Workspace); ok {
-		w.Redo()
-		return editor_action.Success("Redo Motion edit")
-	}
-	if w, ok := ed.currentWorkspace.(*aw.Workspace); ok {
-		w.Redo()
-		return editor_action.Success("redo animation edit")
-	}
-	if w, ok := ed.currentWorkspace.(*material_workspace.Workspace); ok {
-		w.Redo()
-		return editor_action.Success("redo material edit")
-	}
-	if w, ok := ed.currentWorkspace.(*vfx_workspace.Workspace); ok {
-		w.Redo()
-		return editor_action.Success("redo effect edit")
-	}
-	ed.history.Redo()
+	ed.activeHistory().Redo()
 	return editor_action.Success("redo")
 }
 

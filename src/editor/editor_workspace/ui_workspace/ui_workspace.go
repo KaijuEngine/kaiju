@@ -48,6 +48,7 @@ type UIWorkspace struct {
 	common_workspace.CommonWorkspace
 	ed             editor_workspace.WorkspaceEditorInterface
 	source, sample *ui.TextArea
+	textHistory    *ui.TextArea
 	draft          *authoring.StudioDocument
 	subscription   events.Id
 	cancel         context.CancelFunc
@@ -90,8 +91,8 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 		"open":   func(*document.Element) { w.browse() },
 		"save":   func(*document.Element) { w.save() },
 		"render": func(*document.Element) { w.render() },
-		"undo":   func(*document.Element) { w.travel(false) },
-		"redo":   func(*document.Element) { w.travel(true) },
+		"undo":   func(*document.Element) { w.Undo() },
+		"redo":   func(*document.Element) { w.Redo() },
 		"styles": func(*document.Element) { w.styles() },
 	})
 	if err != nil {
@@ -109,6 +110,11 @@ func (w *UIWorkspace) Initialize(ed editor_workspace.WorkspaceEditorInterface) e
 	w.initTooltips()
 	for _, id := range []string{"source", "sample", "width", "height", "dpr", "seconds"} {
 		w.element(id).UI.AddEvent(ui.EventTypeChange, func() {
+			if id == "source" || id == "sample" {
+				w.textHistory = w.element(id).UI.ToTextArea()
+				w.refreshHistory()
+				w.updateTitle()
+			}
 			if id == "width" || id == "height" {
 				w.shell.customSize = true
 			}
@@ -424,7 +430,38 @@ func (w *UIWorkspace) save() error {
 	w.status("Saved " + s.Path())
 	return nil
 }
+func (w *UIWorkspace) Undo() { w.travel(false) }
+func (w *UIWorkspace) Redo() { w.travel(true) }
+
+// Keep unsubmitted edits on the text area's native history even after
+// clicking a toolbar button moves keyboard focus away from the field.
+func (w *UIWorkspace) refreshHistory() {
+	undo, redo := false, false
+	if t := w.textHistory; t != nil {
+		undo, redo = t.CanUndo(), t.CanRedo()
+	}
+	if w.draft != nil && w.draft.Source() == w.source.Text() {
+		undo = undo || w.draft.CanUndo()
+		redo = redo || w.draft.CanRedo()
+	}
+	w.element("undo").UI.SetDisabled(w.playing || !undo)
+	w.element("redo").UI.SetDisabled(w.playing || !redo)
+}
+
 func (w *UIWorkspace) travel(redo bool) {
+	if w.playing {
+		return
+	}
+	if t := w.textHistory; t != nil {
+		if redo && t.CanRedo() {
+			t.Redo()
+			return
+		}
+		if !redo && t.CanUndo() {
+			t.Undo()
+			return
+		}
+	}
 	if w.draft == nil {
 		w.status("Render or save your first edit to start history.")
 		return
@@ -444,8 +481,16 @@ func (w *UIWorkspace) travel(redo bool) {
 		w.status(err.Error())
 		return
 	}
+	w.closeText()
+	w.shell.audition = false
+	w.design.scrub, w.layers.drop = nil, nil
+	w.selected = s.Selection()
 	w.source.SetTextWithoutEvent(s.Source())
-	w.render()
+	if !w.render() {
+		// A different sample may no longer render this revision. Restore
+		// the hierarchy and history controls even when preview failed.
+		w.refreshStudio()
+	}
 }
 
 func (w *UIWorkspace) stop() {
@@ -457,15 +502,16 @@ func (w *UIWorkspace) stop() {
 	}
 	w.ready = nil
 }
-func (w *UIWorkspace) render() {
+func (w *UIWorkspace) render() bool {
 	w.stop()
 	compiled, err := w.syncSource()
 	if err != nil {
 		w.shell.stale = true
 		w.previewError(err.Error())
-		return
+		return false
 	}
 	w.launchPreview(compiled, false)
+	return true
 }
 func (w *UIWorkspace) launchPreview(compiled *kui.Result, audition bool) {
 	w.stop()

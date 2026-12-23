@@ -62,7 +62,7 @@ func (w *UIWorkspace) initStudio() {
 		w.element(id).UI.AddEvent(ui.EventTypeDown, func() { w.shell.split = i + 1 })
 	}
 	for _, id := range []string{"width", "height", "seconds", "dpr"} {
-		w.element(id).UI.AddEvent(ui.EventTypeSubmit, w.render)
+		w.element(id).UI.AddEvent(ui.EventTypeSubmit, func() { w.render() })
 	}
 	w.element("quickText").UI.AddEvent(ui.EventTypeSubmit, w.commitText)
 	w.display("quickEdit", "none")
@@ -98,6 +98,7 @@ func (w *UIWorkspace) activeTab(id string, active bool) {
 	}
 }
 func (w *UIWorkspace) modes() {
+	w.refreshHistory()
 	w.Doc.PauseKeyboardNavigation(w.playing)
 	w.activeTab("designMode", !w.shell.code && !w.playing)
 	w.activeTab("codeMode", w.shell.code)
@@ -265,6 +266,9 @@ func (w *UIWorkspace) selectKeys(keys ...string) {
 		}
 	}
 	w.selected = valid
+	if w.draft != nil {
+		w.draft.SetSelection(valid)
+	}
 	msg := "Screen"
 	if n := w.node(w.primary()); n != nil {
 		msg = n.Tag + "   /   " + n.Key
@@ -295,12 +299,19 @@ func (w *UIWorkspace) pick(key string, multi bool) {
 	}
 }
 func (w *UIWorkspace) refreshStudio() {
+	w.textHistory = nil
+	w.refreshHistory()
 	w.tree, _ = kui.Parse(w.draft.Source()) // StudioDocument validates every accepted snapshot.
 	w.updateTitle()
 	w.selectKeys(w.selected...)
 }
-func (w *UIWorkspace) busy() bool   { return w.shell.stale || w.ready != nil || w.sc.run != nil }
-func (w *UIWorkspace) typing() bool { return w.shell.quick != "" || w.IsFocusedOnInput() }
+func (w *UIWorkspace) busy() bool { return w.shell.stale || w.ready != nil || w.sc.run != nil }
+func (w *UIWorkspace) typing() bool {
+	return w.shell.quick != "" || w.CommonWorkspace.IsFocusedOnInput()
+}
+
+// Let the running preview receive shortcuts just like a focused text field.
+func (w *UIWorkspace) IsFocusedOnInput() bool { return w.playing || w.typing() }
 
 // A gesture never edits a painted occurrence, or leaves a partially applied
 // change in history. Validate the same dependency graph as ui.apply.
@@ -396,12 +407,7 @@ func (w *UIWorkspace) updateStudio(dt float64) {
 	w.resizeDock()
 	if !w.playing && !w.typing() {
 		if k.HasCtrlOrMeta() {
-			switch {
-			case k.KeyDown(hid.KeyboardKeyZ):
-				w.travel(k.HasShift())
-			case k.KeyDown(hid.KeyboardKeyY):
-				w.travel(true)
-			case k.KeyDown(hid.KeyboardKeyD):
+			if k.KeyDown(hid.KeyboardKeyD) {
 				w.duplicateSelection()
 			}
 		} else {
