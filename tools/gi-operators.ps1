@@ -5,7 +5,7 @@ param(
     [string]$Adb = 'adb',
     [string]$Serial,
     [string]$Modes = 'energy,differential,indexed,sparsefull,sparse,compressed,preview,full,hybrid,fine,cascade,residual',
-    [ValidateSet('all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep')][string]$Suite = 'all',
+    [ValidateSet('all','quality','speed','audit','resolve','sensitivity','fixed','held','ceiling','visible','lifted','split','blind','terms','deep','response','extra','rank','stream','source','atlas','dense')][string]$Suite = 'all',
     [string]$Output = "$env:TEMP/kaiju-gi-27",
     [string]$Name = 'final'
 )
@@ -15,6 +15,13 @@ $target = if ($Phone) {'android'} else {'desktop'}
 $dir = (New-Item -Type Directory -Force "$Output/$target").FullName
 $scene = (Resolve-Path "$PSScriptRoot/../docs/examples/velvet/Content/models/Nocturne.glb").Path
 $match = switch($Suite) {
+    'response' {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestSplitTerms|TestResponseBlind)$'}
+    'extra' {'^TestResponseBlind$'}
+    'rank' {'^TestResponseRank$'}
+    'stream' {'^TestResponseStream$'}
+    'source' {'^TestResponseSource$'}
+    'atlas' {'^TestResponse(Atlas|Divider)$'}
+    'dense' {'^TestResponse(Dense|Divider)$'}
     'split'   {'^(TestOperator27(Gallery|Audit|Driver)|TestHeldOutFirst|TestSplitBlind|TestSplitTerms)$'}
     'blind'   {'^TestSplitBlind$'}
     'terms'   {'^TestSplitTerms$'}

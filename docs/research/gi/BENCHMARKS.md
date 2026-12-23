@@ -17,3 +17,9 @@ See [fixed-layer commands and evidence](experiments/fixed-layer.md#reproduce) fo
 ## Split controls
 
 See [reproduction](experiments/split.md#reproduce). Keep the black-reflector pair, angular substitution test, second walk stream, changed camera and automatic checking of first and later energy. Test spatial grids at independent phases. A grid aligned with every probe can overstate quality. Use synchronized Vulkan timings, stage ablations, direct CPU parity and positive and negative closure captures. Distinguish G-buffer generation, view setup and GPU-only replay in a loaded scene. Record display and power state without altering either. Require foreground measurements before interpreting dozing results as a mobile game cost.
+
+## Bounded response controls
+
+Use [the foreground harness and checks](experiments/response.md#reproduce) for phone work. It builds a temporary package with a child test binary and app-private input data. Record foreground focus, device and thermal conditions. Keep raw test logs plus the app completion marker. A focused activity with an offscreen child measures a component, with no presentation or game contention. Distinguish it from both background ADB timing and a complete displayed frame.
+
+Preserve the disjoint pleated scene, separate low and upper Nocturne cameras and lights, withheld inputs and independent reference walks. Hold the fine graph and first term fixed to isolate compression. Keep the shifted source grid and divider across a cell boundary. Report support discarded by masking. For camera cuts include true hit, vertex interpolation and actual pixel comparisons. A working set limited to one precomputed cell has to charge both misses and replacement time.

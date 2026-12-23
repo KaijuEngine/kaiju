@@ -1,0 +1,12 @@
+group,start_c,end_c,thermal_before,thermal_after
+team,35.5,36.0,0,0
+controls,38.6,38.9,0,0
+trial,37.0,38.6,0,0
+combined,38.9,39.1,0,0
+stream,39.2,39.4,0,0
+rank,39.1,39.1,0,0
+repeat,39.4,39.6,0,0
+blind,39.6,39.6,0,0
+raster-exchange,39.7,39.6,0,0
+raster-exchangehq,39.6,39.6,0,0
+profile,39.5,39.3,0,0

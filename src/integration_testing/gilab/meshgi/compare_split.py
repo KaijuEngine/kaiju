@@ -76,18 +76,19 @@ def limits(row, key, samples, prefix=""):
     return .95 <= lo and hi <= 1.05, worst <= .15
 
 
-def device(folder):
-    paths = [folder / f"{group}.txt" for group in ("controls", "mesh", "world", "strata")]
+def device(folder, groups=("controls", "mesh", "world", "strata"), controls=CONTROLS, new=NEW,
+           required_repeats=frozenset(("mesh", "world"))):
+    paths = [folder / f"{group}.txt" for group in groups]
     data, config = base.read(paths)
     repeat, other = base.read([folder / "repeat.txt"])
     base.require(config == other, "Repeat device mismatch")
     repeated = {r["solver"] for r in repeat["DRIVER27"]}
-    base.require({"mesh", "world"} <= repeated <= set(CONTROLS + NEW), f"Missing repeats {repeated}")
+    base.require(required_repeats <= repeated <= set(controls + new), f"Missing repeats {repeated}")
     base.main(paths)
     with (folder / "results27.csv").open() as f:
         summary = list(csv.DictReader(f))
     names = [r["solver"] for r in summary]
-    base.require(set(names) == set(CONTROLS + NEW), names)
+    base.require(set(names) == set(controls + new), names)
     extra = measurements([*paths, folder / "blind.txt"])
     held = extra["HELDOUT"]
     blind = extra["SPLITBLIND"]
@@ -96,7 +97,7 @@ def device(folder):
     base.unique(held, "solver view", [(n, v) for n in names for v in VIEWS])
     base.unique(blind, "solver view step", [(n, v, k) for n in names for v, k in STEPS])
     donor = base.unique(hidden, "solver", [(n,) for n in names])
-    base.unique(terms, "solver view", [(n, v) for n in NEW for v in (*base.VIEWS, "turn")])
+    base.unique(terms, "solver view", [(n, v) for n in new for v in (*base.VIEWS, "turn")])
     stops = base.unique(data["STOP27"], "solver run step",
                         [(n, j, k) for n in names for j in (1, 2, 3) for k in range(1, 5)])
     check_pairs(held, "ref noise first_ref first_noise")
@@ -133,6 +134,7 @@ def device(folder):
         row["failed_checks"] = " ".join(row["failed_checks"].split() + [k for k, ok in gates.items() if not ok])
         print("CPU", config[0], name, row["failed_checks"] or "checks passed")
     base.save(folder, "split", summary)
+    return summary
 
 
 if __name__ == "__main__":

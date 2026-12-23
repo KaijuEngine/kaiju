@@ -1,0 +1,3 @@
+solver,load_ms,solve_ms,mesh_ms,retained_bytes,geometry_bytes,table_bytes
+exchange,38.497552,230.865312,21.777656,1596320,4792656,36864
+exchangehq,37.116771,2555.766874,24.098333,17368480,4792656,200704
