@@ -98,7 +98,13 @@ func testWorldMarkers(host *engine.Host) {
 		setup func()
 	}{
 		{"sky", func() {}},
+		{"dim", func() {
+			dim := profile
+			dim.Post.Exposure = .1
+			must(view.SetLighting(dim))
+		}},
 		{"far", func() {
+			must(view.SetLighting(profile))
 			checkPick()
 			camera.SetPositionAndLookAt(matrix.Vec3{0, 0, 24}, matrix.Vec3Zero())
 		}},
@@ -176,6 +182,11 @@ func testWorldMarkers(host *engine.Host) {
 func checkMarkerFrames(f map[string]*image.RGBA) {
 	c := f["sky"].Bounds().Max.Div(2)
 	pixel := func(name string) int { return int(f[name].RGBAAt(c.X, c.Y).R) }
+	// The scene must respond to exposure while the marker is composited
+	// in display space after the camera transform.
+	if pixel("sky") != pixel("dim") || cinematicDelta(f["sky"], f["dim"]) < 1 {
+		panic("camera exposure did not affect only the scene behind the marker")
+	}
 	// Compare a whole glyph at three times the camera distance.
 	for y := c.Y - 12; y < c.Y+12; y++ {
 		for x := c.X - 12; x < c.X+12; x++ {

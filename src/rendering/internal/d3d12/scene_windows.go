@@ -172,6 +172,28 @@ func (d *Device) SceneInput(depth bool) (*Texture, error) {
 	return t, nil
 }
 
+// Overlay geometry tests against other gizmos, never against the world.
+// Keep the opaque depth intact for marker occlusion and later passes.
+func (d *Device) BeginOverlay() error {
+	if !d.recording || d.world.active != nil {
+		return errors.New("D3D12 overlay requires a resolved frame")
+	}
+	if err := d.ResolveOIT(); err != nil {
+		return err
+	}
+	dsv, err := d.beginPrivateDepth(d.sceneForView())
+	if err != nil {
+		return err
+	}
+	syscall.SyscallN(method(d.list, 46), d.list, 1, uintptr(unsafe.Pointer(&d.colorRTV)), 0, uintptr(unsafe.Pointer(&dsv)))
+	return nil
+}
+
+func (d *Device) EndOverlay() {
+	d.bindWorld()
+	d.transition(d.scene.pickDepth.image, depthWrite, targetRead)
+}
+
 // Picking uses its own depth buffer while selection tests the opaque depth.
 func (d *Device) BeginIDs(selection bool) (*Target, error) {
 	if !d.recording {

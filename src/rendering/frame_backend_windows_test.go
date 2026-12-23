@@ -84,6 +84,34 @@ func TestDirectTextureWritesOwnPatchesUntilSubmission(t *testing.T) {
 	}
 }
 
+func TestDirectOpaqueDepthInput(t *testing.T) {
+	mat := &Material{renderPass: &RenderPass{}}
+	p := &mat.renderPass.construction
+	p.AttachmentDescriptions = make([]RenderPassAttachmentDescriptionCompiled, 2)
+	p.AttachmentDescriptions[0].Image.ExistingImage = "opaque.color"
+	p.AttachmentDescriptions[1].Image.ExistingImage = "opaque.depth"
+	p.SubpassDescriptions = []RenderPassSubpassDescriptionCompiled{
+		{InputAttachmentReferences: []RenderPassAttachmentReferenceCompiled{{Attachment: 0}}},
+		{InputAttachmentReferences: []RenderPassAttachmentReferenceCompiled{{Attachment: 1}, {Attachment: 2}}},
+	}
+	if directOpaqueDepthInput(mat, 0) {
+		t.Fatal("color input treated as opaque depth")
+	}
+	mat.pipelineInfo.GraphicsPipeline.Subpass = 1
+	if !directOpaqueDepthInput(mat, 0) {
+		t.Fatal("failed to resolve opaque depth in the selected subpass")
+	}
+	for _, index := range []int{-1, 1, 2} {
+		if directOpaqueDepthInput(mat, index) {
+			t.Errorf("accepted invalid input %d", index)
+		}
+	}
+	mat.pipelineInfo.GraphicsPipeline.Subpass = 2
+	if directOpaqueDepthInput(mat, 0) {
+		t.Fatal("accepted missing subpass")
+	}
+}
+
 func TestDirectProgramTranslucentVariants(t *testing.T) {
 	mat := &Material{Shader: &Shader{frameProgram: &frameProgram{}}, renderPass: &RenderPass{}}
 	for _, tc := range []struct {
@@ -92,6 +120,7 @@ func TestDirectProgramTranslucentVariants(t *testing.T) {
 	}{
 		{"transparent", true, false, false},
 		{"vfx_additive", false, true, true},
+		{"gizmo_overlay", false, false, true},
 		{"opaque", false, false, false},
 	} {
 		mat.renderPass.construction.Name = tc.pass

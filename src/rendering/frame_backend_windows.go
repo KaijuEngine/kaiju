@@ -300,17 +300,28 @@ func (b *direct3D) render(d *Drawings, device *GPUDevice, views []RenderViewFram
 				}
 				continue
 			}
-			ui := pass.layers&RenderLayerUI != 0 && pass.layers&^RenderLayerUI == 0
-			if world && ui {
+			overlay := pass.renderPass.construction.Name == "gizmo_overlay"
+			if overlay && !pass.hasVisibleSprites(view, device) {
+				continue
+			}
+			display := overlay || (pass.layers&RenderLayerUI != 0 && pass.layers&^RenderLayerUI == 0)
+			if world && display {
 				if err := b.finishScene(device, state, shadows); err != nil {
 					return err
 				}
 				world = false
-			} else if !world && !ui && resolve {
+			} else if !world && !display && resolve {
 				if err := b.beginScene(); err != nil {
 					return err
 				}
 				world = true
+			}
+			if overlay {
+				b.markPass("gizmo_overlay")
+				if err := b.drawOverlay(pass, view, globals); err != nil {
+					return err
+				}
+				continue
 			}
 			if pass.renderPass.construction.Name == "ui_css" {
 				if view.Options.NativeUI {
@@ -560,7 +571,7 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 				}
 				bindings.Textures[key] = textures
 			case spirv.InputAttachment:
-				if !isVFXVertex(sd.Vertex) || l.InputAttachment != 0 {
+				if !directOpaqueDepthInput(mat, l.InputAttachment) {
 					return fmt.Errorf("unsupported input attachment %d", l.InputAttachment)
 				}
 				depth, err := b.SceneInput(true)
@@ -651,6 +662,23 @@ func (b *direct3D) resolveHistory(t *gpuTemporal, historyOnly bool) error {
 	return nil
 }
 
+// VFX and markers read the same scene depth, even though markers write
+// their own depth. Resolve the attachment through the selected subpass.
+func directOpaqueDepthInput(mat *Material, index int) bool {
+	pass := &mat.renderPass.construction
+	subpass := mat.pipelineInfo.GraphicsPipeline.Subpass
+	if subpass >= uint32(len(pass.SubpassDescriptions)) {
+		return false
+	}
+	inputs := pass.SubpassDescriptions[subpass].InputAttachmentReferences
+	if index < 0 || index >= len(inputs) {
+		return false
+	}
+	ref := inputs[index]
+	return ref.Attachment < uint32(len(pass.AttachmentDescriptions)) &&
+		pass.AttachmentDescriptions[ref.Attachment].Image.ExistingImage == "opaque.depth"
+}
+
 func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
 	shader := mat.Shader
 	name := mat.renderPass.construction.Name
@@ -680,7 +708,8 @@ func directProgram(mat *Material, wireframe bool, cascade int) d3d12.Program {
 		DepthCompare: uint32(pipe.DepthStencil.DepthCompareOp) + 1,
 		Cull:         !wireframe && raster.CullMode != gpu_enums.CullModeNone, FrontCCW: ccw,
 		NoDepthTest: !pipe.DepthStencil.DepthTestEnable, NoDepthWrite: !pipe.DepthStencil.DepthWriteEnable,
-		DepthOnly: cascade >= 0, OIT: oit, Blend: !oit && mat.IsTransparent()}
+		// D3D12 draws the overlay directly onto the resolved display color.
+		DepthOnly: cascade >= 0, OIT: oit, Blend: name == "gizmo_overlay" || (!oit && mat.IsTransparent())}
 }
 
 // Prepare the normal world variant when a translucent shader is loaded.

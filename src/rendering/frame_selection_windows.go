@@ -6,9 +6,25 @@ package rendering
 
 import (
 	"errors"
+	"unsafe"
 
 	"kaijuengine.com/rendering/internal/d3d12"
 )
+
+func (b *direct3D) drawOverlay(pass *RenderPassGroup, view RenderViewFrame, globals *GlobalShaderData) error {
+	if err := b.BeginOverlay(); err != nil {
+		return err
+	}
+	defer b.EndOverlay()
+	// Match the unjittered projection and display extent used for picking.
+	if t := b.temporal; t != nil && t.active {
+		u := *globals
+		u.Projection, u.ScreenSize = t.key.projection, t.key.viewSize
+		globalUniformLayout.pack(unsafe.Pointer(&b.globals[0]), unsafe.Pointer(&u))
+		defer globalUniformLayout.pack(unsafe.Pointer(&b.globals[0]), unsafe.Pointer(globals))
+	}
+	return b.drawPass(pass, view, [MaxCascades]*d3d12.Texture{}, -1)
+}
 
 func (b *direct3D) drawEditorPass(pass *RenderPassGroup, view RenderViewFrame) error {
 	p := pass.renderPass
