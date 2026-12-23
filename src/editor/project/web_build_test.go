@@ -9,35 +9,75 @@ import (
 	"image/png"
 	"io"
 	"io/fs"
+	"math/rand"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/rendering/textures"
 )
 
-func TestWebCompression(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "game.dat")
-	src := bytes.Repeat([]byte("compressed game data"), 1024)
-	if err := os.WriteFile(path, src, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := compressWebFile(path); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(path + ".gz")
-	if err != nil || len(data) >= len(src) {
-		t.Fatal("invalid compressed output", err)
-	}
-	r, err := gzip.NewReader(bytes.NewReader(data))
+func TestWebChunkSetting(t *testing.T) {
+	fs, err := pfs.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
-	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, src) {
-		t.Fatal("gzip round trip", err)
+	defer fs.Close()
+	if err := fs.Mkdir(pfs.DatabaseFolder, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ saved, want uint32 }{{0, 64}, {16, 16}, {64, 64}} {
+		settings := Settings{WebChunkSizeMB: tc.saved}
+		if err := settings.Save(&fs); err != nil {
+			t.Fatal(err)
+		}
+		var loaded Settings
+		if err := loaded.load(&fs); err != nil || loaded.EffectiveWebChunkSizeMB() != tc.want {
+			t.Fatalf("saved %d MB, loaded %d MB: %v", tc.saved, loaded.EffectiveWebChunkSizeMB(), err)
+		}
+	}
+}
+
+func TestWebArchiveParts(t *testing.T) {
+	const stride = 999_000
+	src := make([]byte, 2*stride+1)
+	rand.New(rand.NewSource(42)).Read(src)
+	for _, tc := range []struct{ size, count int }{
+		{stride - 1, 1}, {stride, 1}, {stride + 1, 2}, {2 * stride, 2}, {2*stride + 1, 3},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "game.dat"), src[:tc.size], 0644); err != nil {
+			t.Fatal(err)
+		}
+		parts, err := splitWebArchive(dir, 1)
+		if err != nil || len(parts) != tc.count {
+			t.Fatalf("size %d: got %v, %v", tc.size, parts, err)
+		}
+		if (parts[0].Name == "game.dat.gz") != (tc.count == 1) {
+			t.Fatal("unexpected archive name", parts)
+		}
+		var got bytes.Buffer
+		for _, part := range parts {
+			data, err := os.ReadFile(filepath.Join(dir, part.Name))
+			if err != nil || len(data) > 1_000_000 {
+				t.Fatalf("%s: %d bytes, %v", part.Name, len(data), err)
+			}
+			r, err := gzip.NewReader(bytes.NewReader(data))
+			if err != nil {
+				t.Fatal(err)
+			}
+			n, err := io.Copy(&got, r)
+			r.Close()
+			if err != nil || n != part.Bytes {
+				t.Fatalf("%s: decoded %d bytes, %v", part.Name, n, err)
+			}
+		}
+		if !bytes.Equal(got.Bytes(), src[:tc.size]) {
+			t.Fatal("reassembled archive differs from original")
+		}
 	}
 }
 
@@ -169,22 +209,52 @@ func TestWebPublish(t *testing.T) {
 	write(dir, "game.dat", "old")
 	write(dir, "game.wasm", "original")
 	write(dir, "hosting.conf", "keep")
-	write(stage, "game.dat.gz", "new")
-	if err := publishWeb(stage, dir); err == nil || read("game.dat") != "old" || read("game.wasm") != "original" {
-		t.Fatal("partial build published", err)
+	write(dir, "game.dat.gz", "legacy")
+	write(dir, "game.dat.002.gz", "stale")
+	write(dir, "game.dat.backup.gz", "keep")
+	parts := []webPart{{"game.dat.000.gz", 8}, {"game.dat.001.gz", 3}}
+	prepare := func() {
+		t.Helper()
+		if err := writeWebPage(stage, webPageData{"a < b & c", 123, parts}, []byte("runtime")); err != nil {
+			t.Fatal(err)
+		}
+		write(stage, "game.wasm.gz", "module")
+		write(stage, parts[0].Name, "first")
 	}
-	if err := writeWebPage(stage, "a < b & c", []byte("runtime")); err != nil {
+	prepare()
+	if err := publishWeb(stage, dir, parts); err == nil {
+		t.Fatal("published a build with a missing part")
+	}
+	if read("game.dat") != "old" || read("game.wasm") != "original" || read("game.dat.002.gz") != "stale" || read("game.dat.gz") != "legacy" {
+		t.Fatal("failed to restore old build")
+	}
+	if _, err := os.Stat(filepath.Join(dir, parts[0].Name)); !os.IsNotExist(err) {
+		t.Fatal("partial archive left behind")
+	}
+	prepare()
+	write(stage, parts[1].Name, "last")
+	if err := publishWeb(stage, dir, parts); err != nil {
 		t.Fatal(err)
 	}
-	write(stage, "game.dat.gz", "new")
-	write(stage, "game.wasm.gz", "module")
-	if err := publishWeb(stage, dir); err != nil {
-		t.Fatal(err)
+	for file, want := range map[string]string{
+		"hosting.conf": "keep", "game.dat.backup.gz": "keep",
+		parts[0].Name: "first", parts[1].Name: "last",
+		"game.wasm.gz": "module", "wasm_exec.js": "runtime",
+	} {
+		if read(file) != want {
+			t.Errorf("unexpected contents of %s", file)
+		}
 	}
-	if read("hosting.conf") != "keep" || read("game.dat.gz") != "new" || read("game.wasm.gz") != "module" || read("wasm_exec.js") != "runtime" || !strings.Contains(read("index.html"), "a &lt; b &amp; c") || !strings.Contains(read("main.js"), "game.wasm.gz") {
-		t.Fatal("incomplete web export")
+	html := read("index.html")
+	for _, want := range []string{"a &lt; b &amp; c", `data-wasm-bytes="123"`, `[{"Name":"game.dat.000.gz","Bytes":8},{"Name":"game.dat.001.gz","Bytes":3}]`} {
+		if !strings.Contains(html, want) {
+			t.Errorf("missing %s in export", want)
+		}
 	}
-	for _, n := range []string{"game.dat", "game.wasm"} {
+	if !strings.Contains(read("main.js"), "game.wasm.gz") {
+		t.Fatal("missing WASM loader")
+	}
+	for _, n := range []string{"game.dat", "game.wasm", "game.dat.gz", "game.dat.002.gz"} {
 		if _, err := os.Stat(filepath.Join(dir, n)); !os.IsNotExist(err) {
 			t.Fatalf("stale output %s", n)
 		}

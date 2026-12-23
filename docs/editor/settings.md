@@ -20,6 +20,7 @@ Project Settings are specific to the current project and affect how the project 
 - Choose the **Entry point stage** by name. Select **None** to clear it. The project stores the stage ID.
 - **Renderer** selects **Vulkan** (the default) or [**D3D12**](../engine/direct3d12.md#build-and-run-a-game) for Windows x64 games. Leave Settings to save, then use Play or rebuild the game. The editor keeps its own renderer. [Web exports](../engine/webgpu.md) use WebGPU automatically.
 - **Archive Encryption Key**: Optional key for encrypting archived builds.
+- **Web archive chunk size** sets the maximum size of each compressed content file in [web builds](../engine/webgpu.md#hosting). Enter a positive whole number of MB. New and existing projects default to 64 MB. The project stores overrides in `WebChunkSizeMB`.
 - **Always package** keeps assets selected dynamically at runtime. Enter comma-separated content IDs, paths or stock names. For example, `Music/*.wav, UI/Pause.kui, OpenSans-*.bin` keeps the tracks directly in Music, the Pause document and the matching font faces. Each entry must match. Use forward slashes. The project stores this list in `KeepAssets`.
 
 ### Release content

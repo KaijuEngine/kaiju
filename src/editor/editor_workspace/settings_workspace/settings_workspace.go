@@ -321,7 +321,15 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		if w.projectBeforeEdit == nil {
 			w.projectBeforeEdit = projectGroups(w.projectSettings)
 		}
-		if path == "PixelsPerUnit" {
+		if path == "WebChunkSizeMB" {
+			v, err := strconv.ParseUint(e.UI.ToInput().Text(), 10, 32)
+			if err != nil || v == 0 {
+				w.setHelp("Invalid web archive chunk size", "Enter a positive whole number of megabytes.")
+				e.UI.ToInput().SetTextWithoutEvent(strconv.FormatUint(uint64(w.projectSettings.EffectiveWebChunkSizeMB()), 10))
+				return
+			}
+			w.projectSettings.WebChunkSizeMB = uint32(v)
+		} else if path == "PixelsPerUnit" {
 			v, err := strconv.ParseFloat(e.UI.ToInput().Text(), 32)
 			if err != nil || !textures.ValidPPU(float32(v)) {
 				w.setHelp("Invalid pixels per unit", "Enter a positive number.")

@@ -31,11 +31,19 @@ type Settings struct {
 	ArchiveEncryptionKey string
 	MaterialQuality      string // Blank ships the authored material. See Studio > Quality.
 	KeepAssets           string `json:"KeepAssets,omitempty"` // Additional release roots for runtime lookups.
+	WebChunkSizeMB       uint32 `json:"WebChunkSizeMB,omitempty"`
 	VirtualizedGeometry  vg.Settings
 	EditorSettings       EditorSettings `visible:"false"`
 	Android              AndroidSettings
 	CrashReporting       crashreport.Config
 	EditorVersion        float64 `visible:"false"`
+}
+
+func (c *Settings) EffectiveWebChunkSizeMB() uint32 {
+	if c.WebChunkSizeMB == 0 {
+		return 64
+	}
+	return c.WebChunkSizeMB
 }
 
 type EditorSettings struct {

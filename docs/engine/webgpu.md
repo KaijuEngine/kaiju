@@ -20,19 +20,30 @@ release assets and leaves desktop Play and the native executable untouched.
 
 ## Hosting
 
-Publish the five files together on HTTPS. The editor copies `wasm_exec.js`
-from the game's Go toolchain and writes precompressed `game.wasm.gz` and
-`game.dat.gz`. A static server can serve these files as ordinary binary
+Publish the contents of `build/web` together on HTTPS. The editor copies
+`wasm_exec.js` from the game's Go toolchain and writes `game.wasm.gz` and
+one or more compressed content files. Small archives use `game.dat.gz`.
+Larger archives use `game.dat.000.gz`, `game.dat.001.gz` and so on.
+**Settings → Project → General → Web archive chunk size** limits each
+content file to 64 MB by default (1 MB = 1,000,000 bytes). The exporter
+reserves space for gzip overhead before compressing each part independently.
+
+A static server can serve these files as ordinary binary
 downloads. The loader uses the browser's gzip decompressor and streams the
 module into WebAssembly. If the server supplies `Content-Encoding: gzip`,
 the browser already decodes the response. Avoid compressing these files
 a second time.
 
-The page downloads both files in parallel.
+The page streams the WASM module alongside up to four archive parts at a
+time. The progress bar counts decoded bytes across all downloads. At 100%
+the page shows **Starting…** until the first game frame is ready.
+The loader writes each part directly into its range in a single byte array.
+Smaller parts reduce individual file sizes but the full archive still
+needs to fit in browser memory.
 Release packaging [follows project and stock dependencies](../editor/settings.md#release-content).
 WebGPU uses stock shader metadata and WGSL, so native-only SPIR-V files
 are excluded unless referenced separately.
-The archive stays in a browser byte array. Go reads the index and copies
+Go reads the index and copies
 individual assets into WASM memory as needed. Allow enough memory for the
 decompressed archive, decoded resources and GPU uploads. Test
 startup with an empty cache. Opening `index.html` directly from disk

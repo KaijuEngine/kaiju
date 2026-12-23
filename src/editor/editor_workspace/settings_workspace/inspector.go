@@ -62,6 +62,7 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 			{"KeepAssets", "Always package", "Comma-separated content paths, IDs or stock names selected at runtime. Use * within a folder, e.g. Music/*.wav, OpenSans-*.bin. Dependencies are included.", p.KeepAssets, ""},
+			{"WebChunkSizeMB", "Web archive chunk size", "Maximum size of each downloadable content file in web builds. Defaults to 64 MB.", p.EffectiveWebChunkSizeMB(), "MB"},
 		}},
 		{"sprites2d", "2D", []inspectorField{
 			{"PixelsPerUnit", "Pixels per unit", "Source pixels in one world unit. Textures can override this value. Rebuild to update packaged games.", p.PixelsPerUnit, ""},

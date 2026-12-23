@@ -67,7 +67,7 @@ func TestSettingsRowTooltips(t *testing.T) {
 // The same path drives display, search and writeback. Check that every
 // editable field is represented exactly once and still has its original type.
 func TestInspectorBindings(t *testing.T) {
-	p := project.Settings{Name: "Test"}
+	p := project.Settings{Name: "Test", WebChunkSizeMB: 16}
 	e := editor_settings.Settings{ShowGrid: false, RefreshRate: 0, MCP: editor_settings.MCPSettings{Port: editor_settings.DefaultMCPPort}}
 	for _, page := range []struct {
 		source any

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"kaijuengine.com/editor/internal/gobuild"
@@ -80,16 +81,24 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 	if err != nil {
 		return result, err
 	}
-	if err = writeWebPage(tmp, p.Settings.Name, support); err != nil {
-		return result, err
-	}
 	if err = p.packageTarget(reader, bindings, filepath.Join(tmp, "game.dat"), archiveTarget{web: true}); err != nil {
 		return result, fmt.Errorf("web content: %w", err)
 	}
-	for _, name := range []string{"game.wasm", "game.dat"} {
-		if err := compressWebFile(filepath.Join(tmp, name)); err != nil {
-			return result, fmt.Errorf("compress %s: %w", name, err)
-		}
+	wasm, err := os.Open(filepath.Join(tmp, "game.wasm"))
+	if err != nil {
+		return result, err
+	}
+	wasmBytes, err := compressWebFile(filepath.Join(tmp, "game.wasm.gz"), wasm)
+	wasm.Close()
+	if err != nil {
+		return result, fmt.Errorf("compress game.wasm: %w", err)
+	}
+	parts, err := splitWebArchive(tmp, p.Settings.EffectiveWebChunkSizeMB())
+	if err != nil {
+		return result, fmt.Errorf("split game.dat: %w", err)
+	}
+	if err = writeWebPage(tmp, webPageData{p.Settings.Name, wasmBytes, parts}, support); err != nil {
+		return result, err
 	}
 	if now, err := p.buildRevision(); err != nil {
 		return result, err
@@ -97,36 +106,85 @@ func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, erro
 		return result, errors.New("project changed during web export, retry with the latest content")
 	}
 	out := filepath.Join(dir, "web")
-	if err = publishWeb(tmp, out); err != nil {
+	if err = publishWeb(tmp, out, parts); err != nil {
 		return result, err
 	}
 	slog.Info("Web game exported. Serve this folder on localhost or HTTPS", "path", out)
-	return BuildResult{Executable: filepath.Join(out, "game.wasm.gz"), Archive: filepath.Join(out, "game.dat.gz"), Revision: revision}, nil
+	return BuildResult{Executable: filepath.Join(out, "game.wasm.gz"), Archive: filepath.Join(out, parts[0].Name), Revision: revision}, nil
 }
 
-// Compress in staging, leaving both the game archive and the Go linker unchanged.
-func compressWebFile(path string) error {
-	src, err := os.Open(path)
+type webPageData struct {
+	Title     string
+	WasmBytes int64
+	Parts     []webPart
+}
+
+type webPart struct {
+	Name  string
+	Bytes int64 // Decoded length, independent of the host's Content-Encoding.
+}
+
+// Independently compressed ranges let the browser decode directly into the
+// original archive, even on hosts that automatically decode gzip responses.
+func splitWebArchive(dir string, chunkMB uint32) ([]webPart, error) {
+	src, err := os.Open(filepath.Join(dir, "game.dat"))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer src.Close()
-	dst, err := os.Create(path + ".gz")
+	info, err := src.Stat()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	z := gzip.NewWriter(dst)
-	_, err = io.Copy(z, src)
-	return errors.Join(err, z.Close(), dst.Close())
+	limit := int64(chunkMB) * 1_000_000
+	// Leave room for DEFLATE block headers on already compressed assets.
+	stride := limit - limit/1000
+	if stride == 0 || info.Size() == 0 {
+		return nil, errors.New("empty archive or zero chunk size")
+	}
+	var parts []webPart
+	for remaining := info.Size(); remaining > 0; {
+		name := "game.dat.gz"
+		if info.Size() > stride {
+			name = fmt.Sprintf("game.dat.%03d.gz", len(parts))
+		}
+		path := filepath.Join(dir, name)
+		size := min(stride, remaining)
+		n, err := compressWebFile(path, io.LimitReader(src, size))
+		if err != nil {
+			return nil, err
+		}
+		if n != size {
+			return nil, io.ErrUnexpectedEOF
+		}
+		if file, err := os.Stat(path); err != nil {
+			return nil, err
+		} else if file.Size() > limit {
+			return nil, fmt.Errorf("%s exceeds %d MB", name, chunkMB)
+		}
+		parts = append(parts, webPart{name, size})
+		remaining -= size
+	}
+	return parts, nil
 }
 
-func writeWebPage(dir, title string, support []byte) error {
+func compressWebFile(path string, src io.Reader) (int64, error) {
+	dst, err := os.Create(path)
+	if err != nil {
+		return 0, err
+	}
+	z := gzip.NewWriter(dst)
+	n, err := io.Copy(z, src)
+	return n, errors.Join(err, z.Close(), dst.Close())
+}
+
+func writeWebPage(dir string, data webPageData, support []byte) error {
 	page, err := template.New("index").Parse(webPage)
 	if err != nil {
 		return err
 	}
 	var html bytes.Buffer
-	if err = page.Execute(&html, title); err != nil {
+	if err = page.Execute(&html, data); err != nil {
 		return err
 	}
 	for name, data := range map[string][]byte{"index.html": html.Bytes(), "main.js": webLoader, "wasm_exec.js": support} {
@@ -138,11 +196,25 @@ func writeWebPage(dir, title string, support []byte) error {
 }
 
 // Only replace our outputs, leaving user hosting configuration intact.
-func publishWeb(tmp, out string) error {
+func publishWeb(tmp, out string, parts []webPart) error {
 	if err := os.MkdirAll(out, 0755); err != nil {
 		return err
 	}
-	names := []string{"game.dat.gz", "game.wasm.gz", "wasm_exec.js", "main.js", "index.html"}
+	names := []string{"game.wasm.gz", "wasm_exec.js", "main.js", "index.html"}
+	retire := append([]string{"game.dat", "game.wasm", "game.dat.gz"}, names...)
+	entries, err := os.ReadDir(out)
+	if err != nil {
+		return err
+	}
+	numbered := regexp.MustCompile(`^game\.dat\.[0-9]{3,}\.gz$`)
+	for _, entry := range entries {
+		if numbered.MatchString(entry.Name()) {
+			retire = append(retire, entry.Name())
+		}
+	}
+	for _, part := range parts {
+		names = append(names, part.Name)
+	}
 	var saved, published []string
 	rollback := func(err error) error {
 		for _, n := range published {
@@ -153,8 +225,8 @@ func publishWeb(tmp, out string) error {
 		}
 		return err
 	}
-	// Retire uncompressed outputs from older exports under the same rollback.
-	for _, n := range append(names, "game.dat", "game.wasm") {
+	// Retire legacy files and excess chunks under the same rollback.
+	for _, n := range retire {
 		path := filepath.Join(out, n)
 		if info, err := os.Lstat(path); err == nil {
 			if !info.Mode().IsRegular() {
