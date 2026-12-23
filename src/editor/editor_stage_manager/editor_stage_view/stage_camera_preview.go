@@ -162,6 +162,9 @@ func (v *StageView) updateCameraPreview(entity *editor_stage_manager.StageEntity
 	}
 	// The default pose is immutable. Bound poses can change between frames.
 	if entity != nil || p.camera == nil || p.status != status {
+		if data != nil && previewSettings(data).PixelPerfect {
+			projectionWidth, projectionHeight = float32(targetWidth), float32(targetHeight)
+		}
 		p.camera = v.cameraPreviewCameraFromBinding(entity, data, projectionWidth, projectionHeight)
 	}
 	newView := p.renderView == nil
@@ -279,9 +282,9 @@ func (v *StageView) cameraPreviewCameraFromBinding(entity *editor_stage_manager.
 	if v.cameraPreview.pinnedWidth == 0 && v.projectPreview[0] == 0 {
 		// With no output preset, width and height are already authored
 		// projection extents and may be smaller than one world unit.
-		return c.NewCamera(&entity.Transform, width, height)
+		return c.NewCameraForPPU(&entity.Transform, width, height, v.host.PixelsPerUnit())
 	}
-	return c.NewPreviewCamera(&entity.Transform, width, height)
+	return c.NewPreviewCameraForPPU(&entity.Transform, width, height, v.host.PixelsPerUnit())
 }
 
 func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_data_camera.CameraEntityData {
@@ -296,6 +299,11 @@ func previewSettings(data *entity_data_binding.EntityDataEntry) engine_entity_da
 	c.FarPlane = float32(cameraPreviewFieldFloat(data, "FarPlane", 500))
 	c.Type = engine_entity_data_camera.CameraType(cameraPreviewFieldInt(data, "Type", 0))
 	c.FitViewport, _ = data.FieldValueByName("FitViewport").(bool)
+	c.PixelPerfect, _ = data.FieldValueByName("PixelPerfect").(bool)
+	c.ReferenceWidth = cameraPreviewFieldInt(data, "ReferenceWidth", 320)
+	c.ReferenceHeight = cameraPreviewFieldInt(data, "ReferenceHeight", 180)
+	c.PixelFraming, _ = data.FieldValueByName("PixelFraming").(string)
+	c.PixelSnapping, _ = data.FieldValueByName("PixelSnapping").(string)
 	return c
 }
 

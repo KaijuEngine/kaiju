@@ -13,6 +13,7 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/assets"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
@@ -296,6 +297,13 @@ func colorBlitRegion(src *TextureId, dstWidth, dstHeight int32) (vk.ImageBlit, b
 	return region, true
 }
 
+func presentationFilter(view RenderViewFrame) vulkan_const.Filter {
+	if cameras.LayoutOf(view.Camera()).Active() {
+		return vulkan_const.FilterNearest
+	}
+	return vulkan_const.FilterLinear
+}
+
 func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) {
 	defer tracing.NewRegion("GPUDevice.blitTargetsImpl").End()
 	frame := g.Painter.currentFrame
@@ -351,7 +359,7 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 		fitted := region
 		fitted.DstOffsets[0] = vk.Offset3D{X: int32(r.Min.X), Y: int32(r.Min.Y)}
 		fitted.DstOffsets[1] = vk.Offset3D{X: int32(r.Max.X), Y: int32(r.Max.Y), Z: 1}
-		vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(), vk.Image(dst.Image.Handle), dst.Layout.ToVulkan(), 1, &fitted, vulkan_const.FilterLinear)
+		vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(), vk.Image(dst.Image.Handle), dst.Layout.ToVulkan(), 1, &fitted, presentationFilter(view))
 		g.TransitionImageLayout(dst, gpu_types.ImageLayoutTransferSrcOptimal, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, cmd)
 		source = dst
 		swapChain.fittedActive = true
@@ -359,7 +367,7 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 	g.Painter.drawScratch.blit = region
 	vk.CmdBlitImage(cmd.buffer, vk.Image(source.Image.Handle), source.Layout.ToVulkan(),
 		vk.Image(swapChain.Images[idxSF].Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
-		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+		1, &g.Painter.drawScratch.blit, presentationFilter(view))
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&swapChain.Images[idxSF], gpu_types.ImageLayoutPresentSrc,
@@ -411,7 +419,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	g.Painter.drawScratch.blit = region
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(targetTexture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
-		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+		1, &g.Painter.drawScratch.blit, presentationFilter(view))
 	targetTexture.contentRevision++
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)

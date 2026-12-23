@@ -101,3 +101,38 @@ func TestDisplayRequiresCompatibleRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPPURequiresCompatibleRuntime(t *testing.T) {
+	src := engineFixture(t)
+	p := testEngineProject(t)
+	p.Settings.PixelsPerUnit = 100
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+	p.Settings.PixelsPerUnit = 32
+	if err := p.CheckEngineCompatibility(); err == nil || !strings.Contains(err.Error(), "pixels per unit") {
+		t.Fatal(err)
+	}
+	src["engine/pixels.go"] = &fstest.MapFile{Data: []byte("package engine")}
+	if err := p.configureEngine(EngineConfig{Mode: "managed"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CheckEngineCompatibility(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPixelCameraCompatibility(t *testing.T) {
+	for _, enabled := range []string{"true", "false"} {
+		binding := `{"RegistraionKey":"engine_entity_data_camera.CameraEntityData","Fields":{"PixelPerfect":` + enabled + `}}`
+		for _, template := range []bool{true, false} {
+			raw := `{"Entities":[{"Kids":[{"Data":[` + binding + `]}]}]}`
+			if template {
+				raw = `{"DataBinding":[` + binding + `]}`
+			}
+			if usesPixelCamera([]byte(raw), template) != (enabled == "true") {
+				t.Fatal(raw)
+			}
+		}
+	}
+}

@@ -21,7 +21,9 @@ import (
 	"kaijuengine.com/editor/editor_action"
 	"kaijuengine.com/editor/editor_settings"
 	"kaijuengine.com/editor/editor_stage_manager"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
+	"kaijuengine.com/editor/editor_workspace/settings_workspace"
 	"kaijuengine.com/engine/aidriver"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -198,7 +200,7 @@ func (l *liveAdapter) onEditorThread(ctx context.Context, fn func() (any, error)
 }
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
-	d := &authoring.Document{Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
+	d := &authoring.Document{ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -211,7 +213,7 @@ func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error)
 
 func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) {
-		return &authoring.Document{Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
+		return &authoring.Document{ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -344,9 +346,20 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 		if before.Lighting.Default.MemoryMiB != 0 && !reflect.DeepEqual(before.Lighting, ed.host.LightingProfiles) {
 			return nil, errors.New("lighting changed while script ran, inspect and retry")
 		}
+		previousPPU := before.ProjectPPU
+		if previousPPU != ed.project.Settings.PixelsPerUnit {
+			return nil, errors.New("project PPU changed, inspect and retry")
+		}
 		result, err := write(ctx, before)
 		if err != nil {
 			return nil, err
+		}
+		if before.ProjectPPU != previousPPU {
+			ed.project.Settings.PixelsPerUnit = before.ProjectPPU
+			data_binding_renderer.ApplyProjectPPU(ed.host, ed.stageView.Manager(), before.ProjectPPU)
+			if w, ok := workspaceAs[*settings_workspace.SettingsWorkspace](ed, settings_workspace.ID); ok {
+				w.RequestReload()
+			}
 		}
 		if cfg, ok := result["lighting"].(lighting.Config); ok {
 			ed.stageView.SetLightingProfiles(cfg, true)

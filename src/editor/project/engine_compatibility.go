@@ -1,6 +1,8 @@
 package project
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -14,7 +16,9 @@ import (
 
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/textures"
 )
 
 // CheckEngineCompatibility runs before generating build files. Both debug and
@@ -36,6 +40,25 @@ func (p *Project) CheckEngineCompatibility() error {
 	}
 	// An older runtime can still launch successfully while silently ignoring
 	// the display asset. Check the selected SDK, not the editor's own sources.
+	if ppu := p.Settings.PixelsPerUnit; ppu != 0 && ppu != textures.DefaultPixelsPerUnit {
+		if _, err := fs.ReadEngineFile("engine/pixels.go"); err != nil {
+			return fmt.Errorf("%s SDK at %s lacks project pixels per unit. Upgrade the SDK or select a compatible engine", cfg.Mode, root)
+		}
+	}
+	if _, err := fs.ReadEngineFile("engine/cameras/pixel_layout.go"); err != nil {
+		for _, cc := range p.cacheDatabase.TypeFilter([]string{"Stage", "Template"}) {
+			if cc.Missing {
+				continue
+			}
+			raw, err := fs.ReadFile(cc.ContentPath())
+			if err != nil {
+				return err
+			}
+			if usesPixelCamera(raw, cc.Config.Type == "Template") {
+				return fmt.Errorf("%s SDK at %s lacks pixel-perfect cameras used in %s. Upgrade the SDK or select a compatible engine", cfg.Mode, root, cc.Path)
+			}
+		}
+	}
 	if p.Settings.Display != (display.Settings{}) {
 		if _, err := fs.ReadEngineFile("engine/display/display.go"); err != nil {
 			if cfg.Mode == "managed" {
@@ -173,4 +196,48 @@ func (s lightingSchema) unsupported(v reflect.Value, path string) string {
 		}
 	}
 	return ""
+}
+
+// Only inspect Stage sources when the selected SDK predates pixel cameras.
+// Older projects with disabled camera options can keep their existing pin.
+func usesPixelCamera(raw []byte, template bool) bool {
+	if !bytes.Contains(raw, []byte("PixelPerfect")) {
+		return false
+	}
+
+	type node struct {
+		Data, DataBinding        []stages.EntityDataBinding
+		Kids, Children, Entities []node
+	}
+	var root node
+	if json.Unmarshal(raw, &root) != nil {
+		return false
+	}
+	var visit func(*node) bool
+	visit = func(n *node) bool {
+		bindings, children := n.Data, n.Kids
+		if template {
+			bindings, children = n.DataBinding, n.Children
+		}
+		for _, b := range bindings {
+			if b.RegistraionKey == "engine_entity_data_camera.CameraEntityData" && b.Fields["PixelPerfect"] == true {
+				return true
+			}
+		}
+		for i := range children {
+			if visit(&children[i]) {
+				return true
+			}
+		}
+		return false
+	}
+	if template {
+		return visit(&root)
+	}
+	for i := range root.Entities {
+		if visit(&root.Entities[i]) {
+			return true
+		}
+	}
+	return false
 }

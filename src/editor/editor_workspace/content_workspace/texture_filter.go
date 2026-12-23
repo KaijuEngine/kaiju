@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"kaijuengine.com/editor/editor_embedded_content"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine/ui/markup/document"
 )
@@ -49,21 +48,8 @@ func (w *ContentWorkspace) refreshTextureFilter(id string) {
 	if err != nil || !cc.CanSetTextureFilter() {
 		return
 	}
-	// Local saves update the cache before the next scan. Resolve the new
-	// sampler before requesting another preview, even when the pixels match.
-	if assets, ok := w.Host.AssetDatabase().(*editor_embedded_content.EditorContent); ok {
-		filterChanged := assets.ContentFilter(id) != cc.Filter()
-		metaChanged := assets.TextureMeta(id) != cc.TextureMetaJSON()
-		if filterChanged || metaChanged {
-			assets.SetProjectContentIndex(w.cache.List())
-			if filterChanged {
-				if entry, ok := w.Doc.GetElementById(id); ok {
-					w.loadEntryImage(entry, &cc)
-				}
-			}
-		}
-	}
 	if entry, ok := w.Doc.GetElementById(id); ok {
+		w.loadEntryImage(entry, &cc)
 		hasChildren := HasExpandableSprites(&cc)
 		entry.SetAttribute("data-has-submeshes", fmt.Sprintf("%t", hasChildren))
 		w.setMeshExpandVisible(entry, entry.UI.Entity().IsActive() && hasChildren)

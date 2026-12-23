@@ -38,17 +38,18 @@ func TestGlobalUniformPacking(t *testing.T) {
 	u.LightInfos[2].Direction[1] = 6.25
 	u.LightInfos[2].ShadowIndex = -1
 	u.Post.Cube[215] = 0xaf800004
+	u.PixelRect[2] = 0.75
 	u.display.Background[3] = -1
-	if globalUniformBytes != 16224 || viewportUniformBytes != 16288 {
+	if globalUniformBytes != 16240 || viewportUniformBytes != 16304 {
 		t.Fatalf("global/viewport sizes %d/%d", globalUniformBytes, viewportUniformBytes)
 	}
-	var dst [16288/4 + 1]uint32
-	dst[16288/4] = 0xfeedbeef
+	var dst [16304/4 + 1]uint32
+	dst[16304/4] = 0xfeedbeef
 	viewportUniformLayout.pack(unsafe.Pointer(&dst), unsafe.Pointer(&u))
 	for i, w := range map[int]uint32{
 		60: math.Float32bits(1.125), 260: math.Float32bits(2.5), 284: math.Float32bits(66),
 		300: 0xaffe8000, 320 + 416*20 + 112*2 + 20: math.Float32bits(6.25), 320 + 416*20 + 112*2 + 96: 0xffffffff,
-		16220: 0xaf800004, 16284: math.Float32bits(-1), 16288: 0xfeedbeef,
+		16220: 0xaf800004, 16232: math.Float32bits(0.75), 16300: math.Float32bits(-1), 16304: 0xfeedbeef,
 	} {
 		if dst[i/4] != w {
 			t.Errorf("byte %d: got %#x, want %#x", i, dst[i/4], w)
@@ -81,16 +82,16 @@ func BenchmarkGlobalUniformPacking(b *testing.B) {
 
 func TestUniformMappingFlush(t *testing.T) {
 	var u viewUniforms
-	var packed [16288/4 + 1]uint32
-	packed[16288/4] = 0xfeedbeef
+	var packed [16304/4 + 1]uint32
+	packed[16304/4] = 0xfeedbeef
 	u.mapped[0] = unsafe.Pointer(&packed)
 	u.stageUniforms(0)
 	global := (*GlobalShaderData)(u.mapped[0])
 	global.View[15] = 1.125
 	global.ShadowOrigins = 0xaffe8000
 	u.flushUniforms(0)
-	if packed[60/4] != math.Float32bits(1.125) || packed[300/4] != 0xaffe8000 || packed[16288/4] != 0xfeedbeef {
-		t.Fatalf("mapped uniform data %x, %x, sentinel %x", packed[60/4], packed[300/4], packed[16288/4])
+	if packed[60/4] != math.Float32bits(1.125) || packed[300/4] != 0xaffe8000 || packed[16304/4] != 0xfeedbeef {
+		t.Fatalf("mapped uniform data %x, %x, sentinel %x", packed[60/4], packed[300/4], packed[16304/4])
 	}
 	global.ShadowOrigins = 2
 	u.flushUniforms(0)

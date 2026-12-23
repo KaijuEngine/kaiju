@@ -9,6 +9,7 @@ import (
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/engine/display"
+	"kaijuengine.com/rendering/textures"
 )
 
 func TestContentInDebugAndPackage(t *testing.T) {
@@ -38,6 +39,7 @@ func TestContentInDebugAndPackage(t *testing.T) {
 	if err := p.cacheDatabase.Expose(root, mat.Id(), "Grass"); err != nil {
 		t.Fatal(err)
 	}
+	p.Settings.PixelsPerUnit = 32
 	p.Settings.EntryPointStage = "test"
 	p.Settings.Display = display.Settings{Aspect: "4:3", Locked: true, Startup: "640x480"}
 	p.Settings.PreviewPresets = "Phone=9:20"
@@ -64,6 +66,11 @@ func TestContentInDebugAndPackage(t *testing.T) {
 	}
 	defer archive.Close()
 	for _, reader := range []assets.Database{debug, archive} {
+		pixels, err := reader.Read(textures.ProjectPPUKey)
+		var ppu float32
+		if err != nil || json.Unmarshal(pixels, &ppu) != nil || ppu != 32 {
+			t.Fatalf("%T pixels per unit = %s, %v", reader, pixels, err)
+		}
 		raw, err := reader.Read(display.AssetKey)
 		var cfg display.Settings
 		if err != nil || !reader.Exists(display.AssetKey) || json.Unmarshal(raw, &cfg) != nil || cfg != p.Settings.Display || bytes.Contains(raw, []byte("Phone")) {

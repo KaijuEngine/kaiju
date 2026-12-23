@@ -1,5 +1,6 @@
 #version 460
 #define FRAGMENT_SHADER
+#define KAIJU_PIXEL_GRID
 
 #define SAMPLER_COUNT 1
 
@@ -12,7 +13,16 @@
 #include "kaiju.glsl"
 
 void main() {
-    vec4 texColor = texture(textures[0], fragTexCoords);
+    // Per-view fallback only. Authored texture and folder samplers win.
+    const uint spriteDefaultFilter = 1u << 4;
+    vec4 texColor;
+    if (pixelRect.z > 0.0 && (fragFlags & spriteDefaultFilter) != 0u) {
+        ivec2 size = textureSize(textures[0], 0);
+        texColor = texelFetch(textures[0], clamp(ivec2(fragTexCoords * size), ivec2(0), size-1), 0);
+    } else {
+        texColor = texture(textures[0], fragTexCoords);
+    }
+
     if (sceneSky.w > 0.0) {
         texColor.rgb = pbrSrgbToLinear(texColor.rgb);
     }

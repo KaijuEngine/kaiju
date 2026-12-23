@@ -45,6 +45,8 @@ type GlobalShaderData struct {
 	reflectionUniforms
 	Atmosphere atmosphereUniforms
 	Post       postUniforms
+	// Normalized bounds of a pixel-perfect world view. Empty for regular cameras.
+	PixelRect matrix.Vec4
 }
 
 func (ubo *GlobalShaderData) setSky(env SkyEnvironment) {

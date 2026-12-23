@@ -2,6 +2,8 @@
 
 Use `kaiju.assets.plan_import` to inspect a project file and `kaiju.assets.import` to add it to the content database. Both work in the editor and in [headless sessions](automation.md). Save permission is required for the import. Planning is read-only.
 
+For sprite textures, see [project PPU and texture overrides](pixels_per_unit.md#automation).
+
 ## Import and place a mesh
 
 This PowerShell example starts in the repository root with an [editor build](build_from_source.md). It creates a disposable project and places a sample OBJ in a staging directory. Lua never needs permission to browse the host filesystem.

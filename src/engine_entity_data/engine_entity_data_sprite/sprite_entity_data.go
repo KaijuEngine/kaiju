@@ -72,6 +72,7 @@ type SpriteController struct {
 	frameIdx  int
 	paused    bool
 	activeKey string
+	geometry  spriteGeometry
 }
 
 func (c SpriteEntityData) Init(e *engine.Entity, host *engine.Host) {
@@ -210,7 +211,7 @@ func (s *SpriteController) currentSpriteRect() (*textures.SpriteRect, string) {
 }
 
 func (s *SpriteController) resolveDimensions(rect *textures.SpriteRect) (float32, float32, [2]float32, float32) {
-	ppu := s.meta.EffectivePPU()
+	ppu := s.meta.ResolvePPU(s.host.Value().PixelsPerUnit())
 	pxW := s.texture.Width
 	pxH := s.texture.Height
 	pivot := [2]float32{0.5, 0.5}
@@ -219,29 +220,40 @@ func (s *SpriteController) resolveDimensions(rect *textures.SpriteRect) (float32
 		pxH = rect.Height
 		pivot = rect.EffectivePivot()
 	}
-	w := s.config.Width
-	h := s.config.Height
+	w, h := textures.SpriteSize(s.config.Width, s.config.Height, pxW, pxH, ppu)
 	if w <= 0 {
-		if pxW > 0 {
-			w = float32(pxW) / ppu
-		} else {
-			w = 1
-		}
+		w = 1
 	}
 	if h <= 0 {
-		if pxH > 0 {
-			h = float32(pxH) / ppu
-		} else {
-			h = 1
-		}
+		h = 1
 	}
 	return w, h, pivot, ppu
+}
+
+// Nine-slice UVs are part of the mesh. Ordinary frames with identical
+// dimensions and pivots share a mesh and only need new shader UVs.
+type spriteGeometry struct {
+	width, height, ppu float32
+	pivot              [2]float32
+	slicedKey          string
+	sliced             bool
+}
+
+func (s *SpriteController) frameGeometry(rect *textures.SpriteRect, key string) spriteGeometry {
+	w, h, pivot, ppu := s.resolveDimensions(rect)
+	g := spriteGeometry{width: w, height: h, pivot: pivot, ppu: ppu}
+	if s.config.NineSlice && s.meta.EffectiveNineSlice(key).HasBorders() {
+		g.sliced = true
+		g.slicedKey = key
+	}
+	return g
 }
 
 func (s *SpriteController) buildMeshAndUVs(host *engine.Host) (*rendering.Mesh, matrix.Vec4) {
 	rect, key := s.currentSpriteRect()
 	s.activeKey = key
-	w, h, pivot, ppu := s.resolveDimensions(rect)
+	s.geometry = s.frameGeometry(rect, key)
+	w, h, pivot, ppu := s.geometry.width, s.geometry.height, s.geometry.pivot, s.geometry.ppu
 	ns := s.meta.EffectiveNineSlice(key)
 	if s.config.NineSlice && ns.HasBorders() {
 		mesh := rendering.NewMeshNineSlice(host.MeshCache(), rendering.NineSliceMeshOptions{
@@ -285,6 +297,7 @@ func (s *SpriteController) rebuildDrawing(host *engine.Host, e *engine.Entity) {
 	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName()).(*shader_data_registry.ShaderDataUnlit)
 	sd.Color = s.config.Color
 	mode.Apply(sd)
+	sprite.ConfigureSampling(sd, host.AssetDatabase(), string(s.config.TextureId))
 	sd.UVs = uvs
 	s.drawing = rendering.Drawing{
 		Material:   mat,
@@ -312,13 +325,17 @@ func (s *SpriteController) applyFrame(host *engine.Host, e *engine.Entity, idx i
 	}
 	s.frameIdx = idx
 	rect, key := s.currentSpriteRect()
-	ns := s.meta.EffectiveNineSlice(key)
-	if s.config.NineSlice && ns.HasBorders() {
+	s.activeKey = key
+	if s.frameGeometry(rect, key) != s.geometry {
 		s.rebuildDrawing(host, e)
 		return
 	}
 	if !s.hasDraw || s.drawing.ShaderData == nil {
 		s.rebuildDrawing(host, e)
+		return
+	}
+	if s.geometry.sliced {
+		// Repeated frames share a mesh with the region already baked into its UVs.
 		return
 	}
 	sd := s.drawing.ShaderData.(*shader_data_registry.ShaderDataUnlit)
@@ -328,6 +345,7 @@ func (s *SpriteController) applyFrame(host *engine.Host, e *engine.Entity, idx i
 	} else {
 		sd.UVs = matrix.NewVec4(0, 0, 1, 1)
 	}
+	sd.MarkDataChanged()
 }
 
 func (s *SpriteController) update(deltaTime float64) {

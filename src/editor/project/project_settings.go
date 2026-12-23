@@ -8,6 +8,7 @@ package project
 
 import (
 	"encoding/json"
+	"fmt"
 	"log/slog"
 
 	"kaijuengine.com/editor/editor_controls"
@@ -16,10 +17,12 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
 type Settings struct {
+	PixelsPerUnit        float32 `json:"PixelsPerUnit,omitempty"`
 	Display              display.Settings
 	PreviewPresets       string
 	Name                 string
@@ -49,6 +52,9 @@ func (c *Settings) Save(fs *project_file_system.FileSystem) error {
 	if err := c.ValidateDisplay(); err != nil {
 		return err
 	}
+	if c.PixelsPerUnit != 0 && !textures.ValidPPU(c.PixelsPerUnit) {
+		return fmt.Errorf("invalid pixels per unit: %v", c.PixelsPerUnit)
+	}
 	f, err := fs.Create(project_file_system.ProjectConfigFile)
 	if err != nil {
 		return err
@@ -68,12 +74,16 @@ func (c *Settings) load(fs *project_file_system.FileSystem) error {
 	}
 	// Both new projects and older project files can omit this section. Seed
 	// before decoding so a saved false value overrides the enabled default.
+	c.PixelsPerUnit = textures.DefaultPixelsPerUnit
 	c.VirtualizedGeometry = vg.DefaultSettings()
 	c.Renderer = rendering.BackendVulkan
 	err = json.NewDecoder(f).Decode(c)
 	f.Close()
 	if err != nil {
 		return err
+	}
+	if !textures.ValidPPU(c.PixelsPerUnit) {
+		return fmt.Errorf("invalid pixels per unit: %v", c.PixelsPerUnit)
 	}
 	if c.EditorSettings.CameraMode == 0 {
 		slog.Info("defaulting to 3D camera mode")

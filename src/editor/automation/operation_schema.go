@@ -128,8 +128,13 @@ func describeOperation(op session.Operation) session.Schema {
 		d.ResultFields = []luaField{id, field("min", "number[]"), field("max", "number[]"), field("center", "number[]"), field("size", "number[]")}
 		d.Defaults = session.Args{"descendants": true}
 		d.Example = "return kaiju.stage.bounds{id=kaiju.params().id}"
+	case "project.ppu":
+		d.ResultFields = []luaField{field("pixelsPerUnit", "number")}
+	case "project.set_ppu":
+		d.Parameters = []luaField{field("pixelsPerUnit", "number")}
+		d.Returns = "boolean"
 	case "project.validate":
-		d.ResultFields = []luaField{field("valid", "boolean"), field("stages", "integer"), field("templates", "integer"), field("entities", "integer"), field("components", "integer"), field("materials", "integer"), field("editableMaterials", "integer"), field("sourceRoundTrips", "string[]"), field("issues", "table[]")}
+		d.ResultFields = []luaField{field("valid", "boolean"), field("stages", "integer"), field("templates", "integer"), field("entities", "integer"), field("components", "integer"), field("materials", "integer"), field("editableMaterials", "integer"), field("sourceRoundTrips", "string[]"), field("issues", "table[]"), opt("warnings", "table[]")}
 	case "stage.references":
 		d.ResultFields = []luaField{field("valid", "boolean"), field("roles", "table"), field("issues", "table[]")}
 	case "stage.save":
@@ -148,6 +153,12 @@ func describeOperation(op session.Operation) session.Schema {
 		d.Parameters = []luaField{id, field("mode", "'Nearest'|'Linear'|'Inherit'")}
 		d.Returns = "boolean"
 	case "texture.meta":
+		d.ResultFields = []luaField{
+			field("id", "string"), field("path", "string"), field("name", "string"),
+			field("width", "integer"), field("height", "integer"), field("filter", "string"), field("isSprite", "boolean"),
+			field("pixelsPerUnit", "number"), field("pixelsPerUnitOverride", "number"), field("inheritsPixelsPerUnit", "boolean"),
+			field("spriteCount", "integer"), field("sprites", "table[]"), field("animations", "table[]"), opt("nineSlice", "table"), opt("borderImageSlice", "string"),
+		}
 		d.Parameters = []luaField{opt("id", "string"), opt("path", "string")}
 		d.Returns = "table"
 	case "texture.plan_detect", "texture.detect_sprites":

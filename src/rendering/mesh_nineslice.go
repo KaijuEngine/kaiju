@@ -215,7 +215,7 @@ func NewMeshNineSlice(cache *MeshCache, opts NineSliceMeshOptions) *Mesh {
 	if opts.SubRect != nil {
 		sub = fmt.Sprintf("%d,%d,%d,%d", opts.SubRect.X, opts.SubRect.Y, opts.SubRect.Width, opts.SubRect.Height)
 	}
-	key := fmt.Sprintf("nineslice:%.3f:%.3f:%.3f:%.3f:%d:%d:%s:%d,%d,%d,%d:%t:%.2f:%t:%t:%t",
+	key := fmt.Sprintf("nineslice:%g:%g:%g:%g:%d:%d:%s:%d,%d,%d,%d:%t:%g:%t:%t:%t",
 		opts.Width, opts.Height, opts.Pivot[0], opts.Pivot[1],
 		opts.TexWidth, opts.TexHeight, sub,
 		opts.Borders.Left, opts.Borders.Top, opts.Borders.Right, opts.Borders.Bottom,
@@ -229,7 +229,7 @@ func NewMeshNineSlice(cache *MeshCache, opts NineSliceMeshOptions) *Mesh {
 
 // NewMeshSpriteQuad creates or retrieves a cached sprite quad mesh.
 func NewMeshSpriteQuad(cache *MeshCache, width, height float32, pivot [2]float32, planeXZ, flipX, flipY bool) *Mesh {
-	key := fmt.Sprintf("spritequad:%.3f:%.3f:%.3f:%.3f:%t:%t:%t",
+	key := fmt.Sprintf("spritequad:%g:%g:%g:%g:%t:%t:%t",
 		width, height, pivot[0], pivot[1], planeXZ, flipX, flipY)
 	if mesh, ok := cache.FindMesh(key); ok {
 		return mesh

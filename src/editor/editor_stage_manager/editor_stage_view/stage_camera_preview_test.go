@@ -13,6 +13,7 @@ import (
 	"kaijuengine.com/editor/editor_stage_manager"
 	"kaijuengine.com/editor/memento"
 	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/cameras"
 	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
@@ -283,5 +284,27 @@ func TestCameraPreviewWithoutPresetKeepsWorldExtents(t *testing.T) {
 	cam := view.cameraPreviewCameraFromBinding(entity, &entry, w, h)
 	if cam.Width() != data.Width || cam.Height() != data.Height {
 		t.Fatalf("unexpected camera extents %v x %v", cam.Width(), cam.Height())
+	}
+}
+
+func TestPixelCameraPreviewUsesProjectGrid(t *testing.T) {
+	host := engine.NewHost("preview", nil, nil)
+	host.SetPixelsPerUnit(32)
+	view := StageView{host: host}
+	e := new(editor_stage_manager.StageEntity)
+	e.Transform.SetupRawTransform()
+	c := engine_entity_data_camera.NewCameraDataBinding()
+	c.Type = engine_entity_data_camera.CameraTypeOrthographic
+	c.PixelPerfect, c.PixelFraming, c.PixelSnapping = true, "expand", "screen"
+	c.Width, c.Height = 12, 7
+	entry := entity_data_binding.ToDataBinding("", &c)
+	preview := view.cameraPreviewCameraFromBinding(e, &entry, 1280, 800)
+	want := cameras.FitPixels(1280, 800, 320, 180, 32, true, true)
+	if got := cameras.LayoutOf(preview); got != want {
+		t.Fatalf("preview %+v want %+v", got, want)
+	}
+	entry.SetFieldByName("PixelPerfect", false)
+	if cameras.LayoutOf(view.cameraPreviewCameraFromBinding(e, &entry, 1280, 800)).Active() || entry.FieldValueByName("Width") != float32(12) {
+		t.Fatal("failed to restore authored camera")
 	}
 }

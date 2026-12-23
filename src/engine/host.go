@@ -78,6 +78,7 @@ func (c *hostCameras) NewFrame() {
 // global state. You can have multiple hosts in a program to isolate things like
 // windows and game state.
 type Host struct {
+	projectPPU        float32
 	GameDisplay       *windowing.GameDisplay
 	LightingProfiles  profiles.Config
 	RayTracingPreview bool

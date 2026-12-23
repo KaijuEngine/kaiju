@@ -2,10 +2,9 @@ package rendering
 
 import (
 	"math"
-
-	"kaijuengine.com/matrix"
 	"testing"
 
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -68,5 +67,16 @@ func TestMeshNineSliceDataClampsBordersAndSupportsSubRectXZ(t *testing.T) {
 	}
 	if !approxFloat(verts[0].UV0.X(), 0.5) || !approxFloat(verts[3].UV0.X(), 1.0) {
 		t.Fatalf("expected sub-rect UVs [0.5, 1.0], got [%v, %v]", verts[0].UV0.X(), verts[3].UV0.X())
+	}
+}
+
+func TestNineSliceProjectDensity(t *testing.T) {
+	var meta *textures.TextureMeta
+	for _, ppu := range []float32{32, 64} {
+		opts := NineSliceMeshOptions{Width: 2, Height: 2, TexWidth: 32, TexHeight: 32, Borders: textures.NineSlice{Left: 8}, PixelsPerUnit: meta.ResolvePPU(ppu)}
+		vertices, _ := MeshNineSliceData(opts)
+		if width := vertices[1].Position.X() - vertices[0].Position.X(); width != 8/ppu {
+			t.Errorf("%g PPU: got %g", ppu, width)
+		}
 	}
 }

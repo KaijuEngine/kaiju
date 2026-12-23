@@ -11,15 +11,12 @@ import (
 	"log/slog"
 	"strings"
 
-	"kaijuengine.com/editor/editor_embedded_content"
 	"kaijuengine.com/editor/editor_overlay/sprite_editor"
-	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	db "kaijuengine.com/editor/project/project_database/content_database"
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/ui"
 	"kaijuengine.com/engine/ui/markup/document"
-	"kaijuengine.com/engine_entity_data/content_id"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/textures"
@@ -154,9 +151,6 @@ func (w *ContentWorkspace) saveTextureMeta(id string, meta *textures.TextureMeta
 		slog.Error("saving texture metadata", "id", id, "error", err)
 		return
 	}
-	if assets, ok := w.Host.AssetDatabase().(*editor_embedded_content.EditorContent); ok {
-		assets.SetProjectContentIndex(w.cache.List())
-	}
 	if cc, err := w.cache.Read(id); err == nil {
 		w.showTextureSpriteSettings(cc)
 		if entry, ok := w.Doc.GetElementById(id); ok {
@@ -172,9 +166,6 @@ func (w *ContentWorkspace) saveTextureMeta(id string, meta *textures.TextureMeta
 	}
 	w.editor.Events().OnContentChangesSaved.Execute(id)
 	w.editor.Events().OnContentRefreshed.Execute([]string{id})
-	if sv := w.editor.StageView(); sv != nil {
-		data_binding_renderer.ReloadSprites(w.Host, sv.Manager(), content_id.Texture(id))
-	}
 	w.runFilter()
 }
 

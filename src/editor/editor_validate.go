@@ -19,7 +19,7 @@ func (ed *Editor) ValidateAuthoring() {
 				slog.Error("Authoring validation failed", "error", err)
 				return
 			}
-			for _, issue := range r.Issues {
+			for _, issue := range append(r.Issues, r.Warnings...) {
 				where := issue.Path
 				for _, part := range []string{issue.Name, issue.Component, issue.Field} {
 					if part != "" {
@@ -28,7 +28,7 @@ func (ed *Editor) ValidateAuthoring() {
 				}
 				slog.Warn(fmt.Sprintf("%s [%s] %s", where, issue.Code, issue.Message), "asset", issue.Asset, "entity", issue.Entity)
 			}
-			summary := fmt.Sprintf("Authoring check · %d issues · %d/%d editable materials · %d components · %d stages", len(r.Issues), r.EditableMaterials, r.Materials, r.Components, r.Stages)
+			summary := fmt.Sprintf("Authoring check · %d issues · %d warnings · %d/%d editable materials · %d components · %d stages", len(r.Issues), len(r.Warnings), r.EditableMaterials, r.Materials, r.Components, r.Stages)
 			if r.Valid {
 				slog.Info(summary)
 			} else {

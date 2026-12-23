@@ -48,6 +48,7 @@ import (
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/lighting"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
@@ -634,6 +635,16 @@ func (p *Project) packageTo(reader content_archive.FileReader, bindings []codege
 			return err
 		}
 		files = append(files, content_archive.SourceContent{Key: display.AssetKey, RawData: data})
+	}
+	if ppu := p.Settings.PixelsPerUnit; ppu != 0 {
+		if !textures.ValidPPU(ppu) {
+			return fmt.Errorf("invalid pixels per unit: %v", ppu)
+		}
+		data, err := json.Marshal(ppu)
+		if err != nil {
+			return err
+		}
+		files = append(files, content_archive.SourceContent{Key: textures.ProjectPPUKey, RawData: data})
 	}
 	geometrySettings, err := json.Marshal(p.Settings.VirtualizedGeometry.Normalized())
 	if err != nil {

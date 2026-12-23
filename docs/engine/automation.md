@@ -528,6 +528,9 @@ diagnostic, then fix the source and retry.
 
 ## Sprite render modes
 
+See [Pixels per unit](pixels_per_unit.md) for automatic sizing, texture overrides,
+project settings, pixel-perfect camera modes and Lua examples.
+
 Select **Render Mode** on the Sprite component in Stage. The setting applies
 to the whole sprite, including nine-slice meshes and every animation frame.
 
@@ -658,7 +661,7 @@ Unlit materials expose `Color` and `UVs`.
 
 Bounds report the world-space minimum, maximum, center and size of indexed
 meshes and sprite quads. Sprites use their authored dimensions or the texture's
-pixels per unit and the first frame's pivot. Pass `descendants=false` to measure
+effective PPU (override or project default) and the first frame's pivot. Pass `descendants=false` to measure
 only the selected entity. Use
 the center as the capture target (`lookAt`). In the editor, check
 `actions.can_run` and call `actions.run("stage.selectById",{id=id})`, then

@@ -44,6 +44,7 @@ type ValidationReport struct {
 	Materials         int               `json:"materials"`
 	EditableMaterials int               `json:"editableMaterials"`
 	RoundTrips        []string          `json:"sourceRoundTrips"`
+	Warnings          []ValidationIssue `json:"warnings,omitempty"`
 	Issues            []ValidationIssue `json:"issues"`
 }
 

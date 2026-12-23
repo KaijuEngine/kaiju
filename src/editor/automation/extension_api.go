@@ -238,8 +238,10 @@ func extensionSignatures(op session.Operation) []luaFunction {
 		switch op.Name {
 		case "operations.describe":
 			options, result, optional = "KaijuOperation", "table", false
-		case "project.validate":
-			return []luaFunction{fn("kaiju.project.validate", "table")}
+		case "project.set_ppu":
+			options, result, optional = "table", "boolean", false
+		case "project.validate", "project.ppu":
+			return []luaFunction{fn("kaiju."+op.Name, "table")}
 		case "stage.references":
 			return []luaFunction{fn("kaiju.stage.references", "table")}
 		case "playtest.results":

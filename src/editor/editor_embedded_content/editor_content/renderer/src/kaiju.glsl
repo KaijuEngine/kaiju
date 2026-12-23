@@ -127,6 +127,9 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
  vec4 postTint;
  vec4 postLens;
  uvec4 postCube[54];
+#if defined(KAIJU_PIXEL_GRID) || defined(KAIJU_VIEWPORT_DISPLAY)
+ vec4 pixelRect;
+#endif
 #ifdef KAIJU_VIEWPORT_DISPLAY
 	vec4 viewportGrid;
 	vec4 viewportScale;

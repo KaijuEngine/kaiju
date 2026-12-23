@@ -208,3 +208,50 @@ func TestTextureSpriteAutomationAndValidation(t *testing.T) {
 		assert(m.spriteCount >= 2 and #m.animations == 0)
 	`)
 }
+
+func TestProjectPPUInheritance(t *testing.T) {
+	root, o := contentProject(t)
+	writeSpriteSheetFixture(t, root)
+	d, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	o.Current = d
+	h := Session("headless", o, Permissions{Save: true}).Handler()
+	run(t, h, `assert(kaiju.project.ppu().pixelsPerUnit==100)
+		assert(kaiju.project.set_ppu{pixelsPerUnit=32})`)
+	run(t, h, `local m=kaiju.texture.meta{id="hero-tex"}
+		assert(m.inheritsPixelsPerUnit and m.pixelsPerUnit==32 and m.pixelsPerUnitOverride==0)
+		local s=kaiju.stage.current()
+		local e=s:create("entity",{name="Grid",components={sprite={TextureId=m.id,Height=2}}})
+		local b=kaiju.stage.bounds{id=e.id}
+		assert(b.size[1]==3 and b.size[2]==2)`)
+	run(t, h, `assert(kaiju.texture.set_meta{id="hero-tex",pixelsPerUnit=100})`)
+	run(t, h, `assert(kaiju.project.set_ppu{pixelsPerUnit=64})`)
+	run(t, h, `local m=kaiju.texture.meta{id="hero-tex"}
+		assert(not m.inheritsPixelsPerUnit and m.pixelsPerUnit==100 and m.pixelsPerUnitOverride==100)
+		local c=kaiju.stage.current():create("entity",{name="PixelCam",components={camera={Type=1,PixelPerfect=true,ReferenceWidth=320,ReferenceHeight=180}}})
+		local r=kaiju.project.validate()
+		assert(#r.warnings>=1 and r.warnings[1].code=="sprite.density")
+		c.components={camera={ReferenceWidth=0}}
+		local bad=kaiju.project.validate()
+		local rejected=false
+		for _,issue in ipairs(bad.issues) do if issue.code=="camera.pixel_grid" then rejected=true end end
+		assert(rejected)`)
+	run(t, h, `assert(kaiju.texture.set_meta{id="hero-tex",pixelsPerUnit=0})`)
+	run(t, h, `assert(kaiju.stage.bounds{id="Grid"}.size[1]==1.5)`)
+	reopened, err := authoring.Open(root, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	if reopened.PixelsPerUnit() != 64 {
+		t.Fatal(reopened.PixelsPerUnit())
+	}
+	for _, bad := range []float64{0, -1, 1e90} {
+		if _, err := reopened.SetProjectPPU(Args{"pixelsPerUnit": bad}); err == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}

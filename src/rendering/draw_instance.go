@@ -148,6 +148,7 @@ type ShaderDataBase struct {
 	deactivated     bool
 	entityInactive  bool
 	viewCulled      bool
+	sprite          bool
 	uiPaintReplaced bool // The ordered UI pass owns the visible copy.
 	dataChanged     bool // See MarkDataChanged.
 	viewCullStates  map[*RenderView]bool
@@ -207,6 +208,10 @@ func (s *ShaderDataBase) IsInViewForView(view *RenderView) bool {
 	}
 	return s.IsInView()
 }
+
+// SetSprite opts into per-view pixel snapping without modifying the transform.
+func (s *ShaderDataBase) SetSprite(enabled bool) { s.sprite = enabled }
+
 func (s *ShaderDataBase) Model() matrix.Mat4     { return s.model }
 func (s *ShaderDataBase) ModelPtr() *matrix.Mat4 { return &s.model }
 
@@ -457,6 +462,7 @@ type DrawInstanceGroup struct {
 	hasOrderedUI      bool
 	shadowCaster      bool
 	skipShadows       bool
+	pixelSprites      bool
 	spriteBatch       bool
 	spriteSurface     *VFXSurface
 	spriteLighting    *VFXLighting
@@ -550,6 +556,7 @@ func (d *DrawInstanceGroup) syncViewStateTemplates() {
 }
 
 func (d *DrawInstanceGroup) AddInstance(instance DrawInstance) {
+	d.pixelSprites = d.pixelSprites || instance.Base().sprite
 	if batch, ok := instance.(*SpriteBatch); ok {
 		d.spriteBatch = true
 		d.spriteSurface = batch.Surface
@@ -813,8 +820,14 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 		viewCuller = state.culler.forCamera(view.Camera(), d.viewCuller)
 	}
 	isolated := d.hasOrderedUI && view.Key() != nil && view.Options.UIIsolation
-	if !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
-		d.captureAll(state, view.Key(), isolated, viewCuller, lights)
+	var pixels cameras.PixelLayout
+	var cam cameras.Camera
+	if !d.shadowCaster && d.EffectiveLayer() != RenderLayerUI && d.pixelSprites {
+		cam, _ = view.Camera().(cameras.Camera)
+		pixels = cameras.LayoutOf(cam)
+	}
+	if pixels.Active() || !d.captureRetainedChanges(state, view.Key(), isolated, viewCuller, lights) {
+		d.captureAll(state, view.Key(), isolated, viewCuller, lights, cam, pixels)
 	}
 	d.visibleCount = state.visibleCount
 }
@@ -825,7 +838,7 @@ func (d *DrawInstanceGroup) CaptureDataForView(lights LightsForRender, view Rend
 // changed. A capture that changed nothing leaves the frame slots as they
 // are; any change has every slot rewritten whole (see uploadTracker).
 func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *RenderView,
-	isolated bool, viewCuller ViewCuller, lights LightsForRender) {
+	isolated bool, viewCuller ViewCuller, lights LightsForRender, cam cameras.Camera, pixels cameras.PixelLayout) {
 	size := d.instanceSize
 	state.frameData.uiOrder = state.frameData.uiOrder[:0]
 	state.frameData.uiMoved = state.frameData.uiMoved[:0]
@@ -894,6 +907,15 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 		start := state.visibleCount * size
 		dst := state.frameData.raw[start : start+size]
 		base := instance.Base()
+		snap := base.sprite && pixels.Active()
+		var saved matrix.Mat4
+		if snap {
+			// Only the captured model is offset, never the transform or culling bounds.
+			bounds := d.Mesh.Bounds()
+			anchor := base.model.TransformPoint(bounds.Min())
+			saved = base.model
+			base.model.Translate(pixels.SpriteOffset(cam, anchor))
+		}
 		src := unsafe.Slice((*byte)(state.packer.pointer(instance, size)), size)
 		// Past the previous capture, the bytes are left from an older one.
 		if start >= len(previous) || !bytes.Equal(dst, src) {
@@ -902,6 +924,9 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 			}
 			copy(dst, src)
 			changed = true
+		}
+		if snap {
+			base.model = saved
 		}
 		state.visibleCount++
 		if d.Mesh.virtual != nil {
@@ -925,7 +950,7 @@ func (d *DrawInstanceGroup) captureAll(state *DrawInstanceViewState, view *Rende
 	if d.journal != nil {
 		state.frameData.uiOrderGen = uiOrderGenerations.Add(1)
 	}
-	d.retainCapture(state, retainable && len(state.boundInstanceData) == 0, isolated)
+	d.retainCapture(state, !pixels.Active() && retainable && len(state.boundInstanceData) == 0, isolated)
 }
 
 func (d *DrawInstanceGroup) syncCapturePadding(state *DrawInstanceViewState) {

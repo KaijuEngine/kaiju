@@ -158,13 +158,18 @@ func frustumCamera(host *engine.Host, manager *editor_stage_manager.StageManager
 	c.Width, _ = data.FieldValueByName("Width").(float32)
 	c.Height, _ = data.FieldValueByName("Height").(float32)
 	c.FitViewport, _ = data.FieldValueByName("FitViewport").(bool)
+	c.PixelPerfect, _ = data.FieldValueByName("PixelPerfect").(bool)
+	c.ReferenceWidth, _ = data.FieldValueByName("ReferenceWidth").(int)
+	c.ReferenceHeight, _ = data.FieldValueByName("ReferenceHeight").(int)
+	c.PixelFraming, _ = data.FieldValueByName("PixelFraming").(string)
+	c.PixelSnapping, _ = data.FieldValueByName("PixelSnapping").(string)
 	typ, _ := data.FieldValueByName("Type").(int)
 	c.Type = engine_entity_data_camera.CameraType(typ)
 	c.FOV = data.FieldValueByName("FOV").(float32)
 	c.NearPlane = data.FieldValueByName("NearPlane").(float32)
 	c.FarPlane = data.FieldValueByName("FarPlane").(float32)
 	if manager.CameraViewport[0] > 0 {
-		return c.NewPreviewCamera(&target.Transform, float32(w), float32(h))
+		return c.NewPreviewCameraForPPU(&target.Transform, float32(w), float32(h), host.PixelsPerUnit())
 	}
-	return c.NewCamera(&target.Transform, float32(max(1, w)), float32(max(1, h)))
+	return c.NewCameraForPPU(&target.Transform, float32(max(1, w)), float32(max(1, h)), host.PixelsPerUnit())
 }

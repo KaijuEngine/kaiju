@@ -7,6 +7,7 @@
 package sprite
 
 import (
+	"fmt"
 	"log/slog"
 	"weak"
 
@@ -64,6 +65,49 @@ func (s *Sprite) Init(x, y, width, height matrix.Float, host *engine.Host, textu
 			s.drawings[i].ShaderData.Destroy()
 		}
 	})
+}
+
+// InitAuto sizes the sprite in world units from the texture's override or
+// project PPU. An empty key uses the entire texture; otherwise the named
+// frame supplies the UVs, dimensions and anchor. SetSize remains explicit.
+func (s *Sprite) InitAuto(x, y matrix.Float, host *engine.Host, texture, key string, color matrix.Color) error {
+	tex, err := host.TextureCache().Texture(texture, sFilter)
+	if err != nil {
+		return err
+	}
+	meta, err := assets.ReadTextureMeta(host.AssetDatabase(), texture)
+	if err != nil {
+		return err
+	}
+	px, py := tex.Width, tex.Height
+	var rect textures.SpriteRect
+	if key != "" {
+		var ok bool
+		rect, ok = meta.SpriteByKey(key)
+		if !ok || rect.Width <= 0 || rect.Height <= 0 {
+			return fmt.Errorf("unknown or invalid sprite %q in %q", key, texture)
+		}
+		px, py = rect.Width, rect.Height
+	}
+	w, h := textures.SpriteSize(0, 0, px, py, meta.ResolvePPU(host.PixelsPerUnit()))
+	s.baseInit(x, y, w, h, host)
+	d, err := s.buildDrawing(host, color, tex)
+	if err != nil {
+		return err
+	}
+	if key != "" {
+		d.Mesh = rendering.NewMeshSpriteQuad(host.MeshCache(), 1, 1, rect.EffectivePivot(), false, false, false)
+		uv := rect.ShaderUVs(tex.Width, tex.Height)
+		d.ShaderData.(*shader_data_registry.ShaderDataUnlit).UVs = matrix.NewVec4(uv[0], uv[1], uv[2], uv[3])
+	}
+	s.drawings = []rendering.Drawing{d}
+	host.Drawings.AddDrawing(d)
+	s.Entity.OnDestroy.Add(func() {
+		for i := range s.drawings {
+			s.drawings[i].ShaderData.Destroy()
+		}
+	})
+	return nil
 }
 
 func (s *Sprite) InitFromTexture(x, y, width, height matrix.Float, host *engine.Host, texture *rendering.Texture, color matrix.Color) {
@@ -210,6 +254,7 @@ func (s *Sprite) SetTexture(texture *rendering.Texture) {
 		s.drawings[0].Material = s.drawings[0].Material.SelectRoot().CreateInstance([]*rendering.Texture{texture})
 		host := s.host.Value()
 		debug.EnsureNotNil(host)
+		ConfigureSampling(s.ShaderData(0), host.AssetDatabase(), texture.Key)
 		host.Drawings.AddDrawing(s.drawings[0])
 	}
 }
@@ -399,6 +444,7 @@ func (s *Sprite) buildDrawing(host *engine.Host, color matrix.Color, texture *re
 	sd := shader_data_registry.Create(mat.Shader.DrawInstanceDataName()).(*shader_data_registry.ShaderDataUnlit)
 	sd.Color = color
 	s.renderMode.Apply(sd)
+	ConfigureSampling(sd, host.AssetDatabase(), texture.Key)
 	sd.UVs = matrix.NewVec4(0, 0, 1, 1)
 	d := rendering.Drawing{
 		Material:   mat,

@@ -51,3 +51,14 @@ func (mode RenderMode) Apply(sd *shader_data_registry.ShaderDataUnlit) {
 		sd.Flags |= flagCutout
 	}
 }
+
+// ConfigureSampling lets a pixel-perfect view choose nearest sampling without
+// overriding a file or folder filter or changing a concurrent regular view.
+func ConfigureSampling(sd *shader_data_registry.ShaderDataUnlit, db assets.Database, key string) {
+	const defaultFilter = 1 << 4 // unlit.frag
+	sd.Flags &^= defaultFilter
+	if f, ok := db.(interface{ ContentFilter(string) string }); !ok || f.ContentFilter(key) == "" {
+		sd.Flags |= defaultFilter
+	}
+	sd.SetSprite(true)
+}

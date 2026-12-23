@@ -75,7 +75,7 @@ func (d *Document) saveTextureMetaLocked(id string, meta *textures.TextureMeta) 
 	return d.Cache.SetTextureMeta(d.Files, id, meta)
 }
 
-func textureMetaResponse(cc db.CachedContent, w, h int, meta *textures.TextureMeta) args {
+func (d *Document) textureMetaResponse(cc db.CachedContent, w, h int, meta *textures.TextureMeta) args {
 	if meta == nil {
 		meta = &textures.TextureMeta{}
 	}
@@ -88,17 +88,19 @@ func textureMetaResponse(cc db.CachedContent, w, h int, meta *textures.TextureMe
 		anims = []textures.SpriteAnimation{}
 	}
 	out := args{
-		"id":            cc.Id(),
-		"path":          cc.Path,
-		"name":          cc.Config.Name,
-		"width":         w,
-		"height":        h,
-		"filter":        cc.Filter(),
-		"isSprite":      meta.IsSprite,
-		"pixelsPerUnit": meta.EffectivePPU(),
-		"spriteCount":   len(sprites),
-		"sprites":       sprites,
-		"animations":    anims,
+		"id":                    cc.Id(),
+		"path":                  cc.Path,
+		"name":                  cc.Config.Name,
+		"width":                 w,
+		"height":                h,
+		"filter":                cc.Filter(),
+		"isSprite":              meta.IsSprite,
+		"pixelsPerUnit":         meta.ResolvePPU(d.PixelsPerUnit()),
+		"pixelsPerUnitOverride": meta.PixelsPerUnit,
+		"inheritsPixelsPerUnit": meta.PixelsPerUnit == 0,
+		"spriteCount":           len(sprites),
+		"sprites":               sprites,
+		"animations":            anims,
 	}
 	if meta.NineSlice.HasBorders() {
 		out["nineSlice"] = meta.NineSlice
@@ -116,7 +118,7 @@ func (d *Document) TextureMeta(a args) (args, error) {
 		return nil, err
 	}
 	w, h := d.textureDimensions(cc)
-	return textureMetaResponse(cc, w, h, cc.Config.Texture), nil
+	return d.textureMetaResponse(cc, w, h, cc.Config.Texture), nil
 }
 
 func (d *Document) textureDimensions(cc db.CachedContent) (int, int) {
@@ -241,7 +243,7 @@ func (d *Document) DetectSprites(a args) (args, error) {
 	if err := d.saveTextureMetaLocked(cc.Id(), meta); err != nil {
 		return nil, err
 	}
-	out := textureMetaResponse(cc, img.Bounds().Dx(), img.Bounds().Dy(), meta)
+	out := d.textureMetaResponse(cc, img.Bounds().Dx(), img.Bounds().Dy(), meta)
 	out["updated"] = true
 	return out, nil
 }
@@ -320,7 +322,7 @@ func (d *Document) SliceSpriteGrid(a args) (args, error) {
 	if err := d.saveTextureMetaLocked(cc.Id(), meta); err != nil {
 		return nil, err
 	}
-	out := textureMetaResponse(cc, img.Bounds().Dx(), img.Bounds().Dy(), meta)
+	out := d.textureMetaResponse(cc, img.Bounds().Dx(), img.Bounds().Dy(), meta)
 	out["updated"] = true
 	return out, nil
 }
@@ -340,8 +342,8 @@ func (d *Document) SetTextureMeta(a args) (args, error) {
 		meta.IsSprite = v
 	}
 	if v, ok := argFloat(a, "pixelsPerUnit"); ok {
-		if v < 0 {
-			return nil, errors.New("pixelsPerUnit must be non-negative")
+		if v != 0 && !textures.ValidPPU(float32(v)) {
+			return nil, errors.New("pixelsPerUnit must be finite and positive or zero to inherit")
 		}
 		meta.PixelsPerUnit = float32(v)
 	}
@@ -396,7 +398,7 @@ func (d *Document) SetTextureMeta(a args) (args, error) {
 			w, h = cfg.Width, cfg.Height
 		}
 	}
-	out := textureMetaResponse(cc, w, h, meta)
+	out := d.textureMetaResponse(cc, w, h, meta)
 	out["updated"] = true
 	return out, nil
 }

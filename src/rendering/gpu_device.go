@@ -563,6 +563,7 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		return err
 	}
 	viewCamera := renderViewCameraForGlobals(view, camera)
+	pixels := cameras.LayoutOf(viewCamera)
 	profile := view.Options.Lighting
 	viewCamera = state.lights.profileCamera.configure(viewCamera, profile, g.shadowCapacity)
 	state.lights.sunOverride = matrix.Vec3{}
@@ -573,6 +574,15 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 	state.lights.atmosphere.prepare(profile, matrix.Float(runtime), lights, &state.lights.sunOverride)
 	viewLights := state.lights.captureGrid(viewCamera, lights, view.incrementalShadowView())
 	ubo := globalShaderDataForCamera(viewCamera, uiCamera, viewLights, runtime, screenSize)
+	if pixels.Active() {
+		// Fit the world within the game area. UI keeps its independent projection.
+		r := pixels.Rect()
+		ubo.PixelRect = r
+		ubo.Projection[matrix.Mat4x0y0] *= r[2] - r[0]
+		ubo.Projection[matrix.Mat4x1y1] *= r[3] - r[1]
+		ubo.Projection[matrix.Mat4x0y3] += r[0] + r[2] - 1
+		ubo.Projection[matrix.Mat4x1y3] += r[1] + r[3] - 1
+	}
 	if view.Options.OverrideShaderTime {
 		ubo.Time = float32(view.Options.ShaderTime)
 	}

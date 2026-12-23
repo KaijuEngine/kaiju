@@ -7,6 +7,7 @@
 package data_binding_renderer
 
 import (
+	"kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	"log/slog"
 
 	"kaijuengine.com/editor/codegen/entity_data_binding"
@@ -174,5 +175,28 @@ func ReloadSprites(host *engine.Host, m *editor_stage_manager.StageManager, id c
 			continue
 		}
 		p.rebuild(host, e)
+	}
+}
+
+// ApplyProjectPPU refreshes only previews belonging to the active Stage.
+func ApplyProjectPPU(host *engine.Host, m *editor_stage_manager.StageManager, ppu float32) {
+	if host == nil || host.PixelsPerUnit() == ppu {
+		return
+	}
+	host.SetPixelsPerUnit(ppu)
+	key := engine_entity_data_camera.BindingKey()
+	if r, ok := renderers[key].(*CameraEntityDataRenderer); ok {
+		for e, frustum := range r.Frustums {
+			if frustum.manager == m {
+				for _, binding := range e.DataBindingsByKey(key) {
+					r.Update(host, e, binding)
+				}
+			}
+		}
+	}
+	for e, p := range stageSprites.previews {
+		if p.manager == m {
+			p.rebuild(host, e)
+		}
 	}
 }

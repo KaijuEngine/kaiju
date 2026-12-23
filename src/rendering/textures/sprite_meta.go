@@ -17,6 +17,7 @@ import (
 
 const (
 	DefaultPixelsPerUnit float32 = 100
+	ProjectPPUKey                = ".pixels-per-unit"
 	DefaultAnimationFPS  float32 = 12
 )
 
@@ -244,7 +245,15 @@ func (m *TextureMeta) IsEmpty() bool {
 }
 
 func (m *TextureMeta) EffectivePPU() float32 {
-	if m == nil || m.PixelsPerUnit <= 0 {
+	return m.ResolvePPU(DefaultPixelsPerUnit)
+}
+
+// ResolvePPU preserves explicit overrides even when equal to the current default.
+func (m *TextureMeta) ResolvePPU(project float32) float32 {
+	if m == nil || !ValidPPU(m.PixelsPerUnit) {
+		if ValidPPU(project) {
+			return project
+		}
 		return DefaultPixelsPerUnit
 	}
 	return m.PixelsPerUnit
@@ -319,7 +328,7 @@ func (m *TextureMeta) Validate() error {
 	if m == nil {
 		return nil
 	}
-	if m.PixelsPerUnit < 0 {
+	if m.PixelsPerUnit != 0 && !ValidPPU(m.PixelsPerUnit) {
 		return errors.New("pixelsPerUnit must be non-negative")
 	}
 	if err := m.NineSlice.Validate(); err != nil {
@@ -389,4 +398,17 @@ func ParseTextureMeta(raw string) (*TextureMeta, error) {
 		return nil, err
 	}
 	return &m, nil
+}
+
+func ValidPPU(v float32) bool { return v > 0 && !math.IsInf(float64(v), 0) }
+
+// SpriteSize resolves each authored axis independently.
+func SpriteSize(w, h float32, px, py int, ppu float32) (float32, float32) {
+	if w <= 0 {
+		w = float32(px) / ppu
+	}
+	if h <= 0 {
+		h = float32(py) / ppu
+	}
+	return w, h
 }

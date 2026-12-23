@@ -18,9 +18,11 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/stages"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/textures"
 )
 
 type Document struct {
+	ProjectPPU float32
 	// Live settings share immutable override maps with the editor.
 	Lighting, SavedLighting lighting.Config
 	// The live editor supplies its current snapshot. Offline scripts discover
@@ -58,6 +60,7 @@ func Open(root, selector string) (*Document, error) {
 
 func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	var config struct {
+		PixelsPerUnit   *float32
 		EntryPointStage string
 		EditorSettings  struct{ LatestOpenStage string }
 	}
@@ -72,7 +75,13 @@ func openDocument(fs *pfs.FileSystem, selector string) (*Document, error) {
 	if err != nil {
 		return nil, err
 	}
-	d := &Document{Cache: cache, Files: fs, source: &stageFile{}}
+	d := &Document{Cache: cache, Files: fs, source: &stageFile{}, ProjectPPU: textures.DefaultPixelsPerUnit}
+	if config.PixelsPerUnit != nil {
+		if !textures.ValidPPU(*config.PixelsPerUnit) {
+			return nil, errors.New("pixels per unit must be finite and positive")
+		}
+		d.ProjectPPU = *config.PixelsPerUnit
+	}
 	if selector == "" {
 		selector = config.EntryPointStage
 	}
@@ -227,7 +236,11 @@ func (d *Document) setEntryPoint() error {
 	if err != nil {
 		return err
 	}
-	raw, err = json.Marshal(settings)
+	return d.writeProjectSettings(settings)
+}
+
+func (d *Document) writeProjectSettings(settings map[string]json.RawMessage) error {
+	raw, err := json.Marshal(settings)
 	if err != nil {
 		return err
 	}
@@ -322,4 +335,61 @@ func (d *Document) asset(key, kind string) (db.CachedContent, error) {
 
 func assetInfo(cc db.CachedContent) map[string]any {
 	return map[string]any{"id": cc.Id(), "name": cc.Config.Name, "path": cc.Path, "kind": cc.Config.Type, "missing": cc.Missing, "virtual": cc.Virtual, "dependencies": slices.Clone(cc.Dependencies)}
+}
+
+func (d *Document) PixelsPerUnit() float32 {
+	if textures.ValidPPU(d.ProjectPPU) {
+		return d.ProjectPPU
+	}
+	return textures.DefaultPixelsPerUnit
+}
+
+// SetProjectPPU changes just one field, preserving unknown settings and pending editor changes.
+func (d *Document) SetProjectPPU(a args) (args, error) {
+	v, ok := argFloat(a, "pixelsPerUnit")
+	ppu := float32(v)
+	if !ok || !textures.ValidPPU(ppu) {
+		return nil, errors.New("pixelsPerUnit must be finite and positive")
+	}
+	if d.source != nil {
+		release, err := acquireLock(d.Files.Root)
+		if err != nil {
+			return nil, err
+		}
+		defer release()
+	}
+	raw, err := d.Files.ReadFile(pfs.ProjectConfigFile)
+	if err != nil {
+		return nil, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return nil, err
+	}
+	if fields == nil {
+		return nil, errors.New("expected project settings object")
+	}
+	previous := float32(textures.DefaultPixelsPerUnit)
+	key := "PixelsPerUnit"
+	for k, value := range fields {
+		if strings.EqualFold(k, key) {
+			key = k
+			if err := json.Unmarshal(value, &previous); err != nil {
+				return nil, err
+			}
+			break
+		}
+	}
+	if previous != d.PixelsPerUnit() {
+		return nil, errors.New("project PPU changed or has unsaved edits, reload and retry")
+	}
+	fields[key], err = json.Marshal(ppu)
+	if err != nil {
+		return nil, err
+	}
+	if err = d.writeProjectSettings(fields); err != nil {
+		return nil, err
+	}
+	d.ProjectPPU = ppu
+	return args{"pixelsPerUnit": ppu}, nil
 }

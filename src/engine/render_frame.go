@@ -154,6 +154,12 @@ func (host *Host) captureRenderViews(slot *renderFrameStorage) []rendering.Rende
 			slot.viewCameras[i].Capture(camera)
 			views[i].Options.Camera = &slot.viewCameras[i]
 		}
+		if cameras.LayoutOf(views[i].Options.Camera).Active() {
+			// A lower resolution temporal pass would re-filter the art grid.
+			views[i].SceneSize = image.Point{}
+			views[i].Options.TemporalAA = false
+			views[i].Options.TemporalScale = 1
+		}
 	}
 	return views
 }

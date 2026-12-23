@@ -16,6 +16,7 @@ import (
 )
 
 type StandardCamera struct {
+	pixels           PixelLayout
 	view             matrix.Mat4
 	iView            matrix.Mat4
 	projection       matrix.Mat4
@@ -397,6 +398,13 @@ func (c *StandardCamera) internalRayCast(cursorPosition matrix.Vec2, pos matrix.
 	defer tracing.NewRegion("StandardCamera.internalRayCast").End()
 	x := (2.0*cursorPosition.X())/matrix.Float(c.viewWidth) - 1.0
 	y := 1.0 - (2.0*cursorPosition.Y())/matrix.Float(c.viewHeight)
+	if c.pixels.Active() {
+		point, ok := c.pixels.localPoint(cursorPosition)
+		if !ok {
+			return geometry.Ray{}
+		}
+		x, y = point[0], point[1]
+	}
 	var origin, direction matrix.Vec3
 	if !c.isOrthographic {
 		origin = pos

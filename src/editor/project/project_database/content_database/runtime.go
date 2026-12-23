@@ -14,6 +14,7 @@ import (
 	pfs "kaijuengine.com/editor/project/project_file_system"
 	"kaijuengine.com/engine/display"
 	"kaijuengine.com/rendering/lighting"
+	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
@@ -116,12 +117,24 @@ func (c *Cache) WriteDebugIndexWithProducts(root *pfs.FileSystem, entryKey, stag
 		return err
 	}
 	if raw, e := root.ReadFile(pfs.ProjectConfigFile); e == nil {
-		var cfg struct{ Display display.Settings }
+		var cfg struct {
+			Display       display.Settings
+			PixelsPerUnit *float32
+		}
 		if err := json.Unmarshal(raw, &cfg); err != nil {
 			return err
 		}
 		if _, err := cfg.Display.Parse(); err != nil {
 			return err
+		}
+		if cfg.PixelsPerUnit != nil {
+			if !textures.ValidPPU(*cfg.PixelsPerUnit) {
+				return fmt.Errorf("invalid pixels per unit: %v", *cfg.PixelsPerUnit)
+			}
+			paths[textures.ProjectPPUKey] = pfs.DebugFolder + "/" + textures.ProjectPPUKey
+			if err := writeJSON(root, paths[textures.ProjectPPUKey], *cfg.PixelsPerUnit); err != nil {
+				return err
+			}
 		}
 		if cfg.Display != (display.Settings{}) {
 			paths[display.AssetKey] = pfs.DebugFolder + "/" + display.AssetKey

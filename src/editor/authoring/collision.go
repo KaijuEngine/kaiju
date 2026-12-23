@@ -8,6 +8,7 @@ import (
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/loaders/kaiju_mesh"
+	"kaijuengine.com/rendering/textures"
 )
 
 // Scope the decoded model cache to one placement or fit. Reimporting the
@@ -53,12 +54,7 @@ func (d *Document) spriteQuad(fields args) ([]rendering.Vertex, []uint32, error)
 		} else if w <= 0 || h <= 0 {
 			px, py = d.textureDimensions(cc)
 		}
-		if w <= 0 {
-			w = float32(px) / meta.EffectivePPU()
-		}
-		if h <= 0 {
-			h = float32(py) / meta.EffectivePPU()
-		}
+		w, h = textures.SpriteSize(w, h, px, py, meta.ResolvePPU(d.PixelsPerUnit()))
 		if w <= 0 || h <= 0 {
 			return nil, nil, fmt.Errorf("cannot determine sprite size from %q", cc.Path)
 		}

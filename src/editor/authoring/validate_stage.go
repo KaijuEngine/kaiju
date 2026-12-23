@@ -10,6 +10,8 @@ import (
 	"kaijuengine.com/engine/component_schema"
 	"kaijuengine.com/engine/component_schema/go_binding"
 	"kaijuengine.com/engine/stages"
+	camera "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
+	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 )
 
@@ -46,6 +48,7 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			r.RoundTrips = append(r.RoundTrips, loc.Path)
 		}
 	}
+	var pixels pixelCheck
 	var visit func([]stages.EntityDescription)
 	visit = func(list []stages.EntityDescription) {
 		for i := range list {
@@ -71,15 +74,30 @@ func (v *projectCheck) hierarchy(loc ValidationIssue, s stages.Stage, isStage bo
 			for _, b := range e.DataBinding {
 				r.Components++
 				at.Component = b.RegistraionKey
-				v.binding(at, b, ids)
+				v.binding(at, b, ids, &pixels)
 			}
 			visit(e.Children)
 		}
 	}
 	visit(s.Entities)
+	if pixels.enabled {
+		r.Warnings = append(r.Warnings, pixels.warnings...)
+	}
 }
 
-func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool) {
+// A camera can follow its sprites in the hierarchy. Keep advisories local
+// to this Stage and independent of traversal order.
+type pixelCheck struct {
+	enabled  bool
+	warnings []ValidationIssue
+}
+
+func (p *pixelCheck) warn(loc ValidationIssue, code, message string) {
+	loc.Field, loc.Code, loc.Message = "TextureId", code, message
+	p.warnings = append(p.warnings, loc)
+}
+
+func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, ids map[string]bool, pixels *pixelCheck) {
 	key := b.RegistraionKey
 	if alias, ok := componentNames[key]; ok {
 		key = alias
@@ -126,6 +144,21 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			v.issue(loc, "entity.reference", "Entity %q does not exist in this Stage.", id)
 		}
 	}
+	if c, ok := instance.Interface().(camera.CameraEntityData); ok && c.PixelPerfect {
+		loc.Field = "PixelPerfect"
+		switch {
+		case c.Type != camera.CameraTypeOrthographic:
+			v.issue(loc, "camera.pixel_grid", "Pixel-perfect mode requires an orthographic camera.")
+		case c.ReferenceWidth <= 0 || c.ReferenceHeight <= 0:
+			v.issue(loc, "camera.pixel_grid", "Reference dimensions must be positive integers.")
+		case c.PixelFraming != "fixed" && c.PixelFraming != "expand":
+			v.issue(loc, "camera.pixel_grid", "Choose fixed or expand framing.")
+		case c.PixelSnapping != "reference" && c.PixelSnapping != "screen":
+			v.issue(loc, "camera.pixel_grid", "Choose reference or screen snapping.")
+		default:
+			pixels.enabled = true
+		}
+	}
 	if key == "sprite" {
 		texField := go_binding.FieldValue(instance, "TextureId")
 		spField := go_binding.FieldValue(instance, "SpriteKey")
@@ -134,6 +167,14 @@ func (v *projectCheck) binding(loc ValidationIssue, b stages.EntityDataBinding, 
 			texID := fmt.Sprint(texField.Interface())
 			if texID != "" {
 				if cc, err := v.doc.Cache.Read(texID); err == nil && !cc.Missing {
+					if cc.Filter() == "Linear" {
+						pixels.warn(loc, "sprite.linear", fmt.Sprintf("Linear filtering on %q can soften pixel-perfect sprites.", cc.Path))
+					}
+					projectPPU := v.doc.PixelsPerUnit()
+					ratio := projectPPU / cc.Config.Texture.ResolvePPU(projectPPU)
+					if ratio < 1 || !matrix.ApproxTo(ratio, matrix.Round(ratio), .00001) {
+						pixels.warn(loc, "sprite.density", fmt.Sprintf("At automatic size, each texel of %q spans %g reference pixels. Uneven sampling is possible.", cc.Path, ratio))
+					}
 					if spField.IsValid() {
 						if spKey := fmt.Sprint(spField.Interface()); spKey != "" {
 							if _, ok := cc.Config.Texture.SpriteByKey(spKey); !ok {

@@ -1,6 +1,7 @@
 #version 460
 
 #define FRAGMENT_SHADER
+#define KAIJU_PIXEL_GRID
 #include "kaiju.glsl"
 #include "scene_indirect.glsl"
 
@@ -31,6 +32,13 @@ vec3 cascadeTint(vec4 p) {
 }
 
 void main() {
+	// Clip the world alone. Later UI layers still cover the full display.
+	if (fragColor.a > 1.5 && pixelRect.z > 0.0 &&
+		(any(lessThan(fragTexCoords, pixelRect.xy)) ||
+		 any(greaterThanEqual(fragTexCoords, pixelRect.zw)))) {
+		outColor = vec4(0.0, 0.0, 0.0, 1.0);
+		return;
+	}
 	ivec2 gBufferMax = textureSize(textures[1], 0) - 1;
 	ivec2 texel = clamp(ivec2(gl_FragCoord.xy), ivec2(0), gBufferMax);
 #ifdef VFX_DISTORTION

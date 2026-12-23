@@ -62,6 +62,9 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
 		}},
+		{"sprites2d", "2D", []inspectorField{
+			{"PixelsPerUnit", "Pixels per unit", "Source pixels in one world unit. Textures can override this value. Rebuild to update packaged games.", p.PixelsPerUnit, ""},
+		}},
 		{"gameDisplay", "Display", []inspectorField{
 			{"Display.Aspect", "PC aspect ratio", "Optional width:height, e.g. 16:9. Without a startup size, fit within 80% of the desktop.", p.Display.Aspect, ""},
 			{"Display.Locked", "Lock aspect ratio", "Constrain window resizing and center the game with black bars when needed. Mobile always adapts.", p.Display.Locked, ""},

@@ -37,7 +37,7 @@
 						<input id="isSpriteCheck" type="checkbox" onchange="toggleIsSprite" />
 						<span>Sprite</span>
 					</label>
-					<span class="ppuLabel">PPU</span>
+					<button id="ppuSource" onclick="resetPPU" title="Clear the texture override and use the project pixels per unit">Project PPU</button>
 					<input id="ppuInput" class="ppuInput" type="number" value="100" onchange="changePPU" onsubmit="changePPU" />
 				</div>
 				<div id="canvasViewport" class="canvasViewport">
@@ -278,7 +278,7 @@
 		<div class="modalFooter">
 			<span id="statusText" class="statusText">Ready</span>
 			<button onclick="clickCancel">Cancel</button>
-			<button class="primary" onclick="clickSave">Save</button>
+			<button id="saveSprite" class="primary" onclick="clickSave">Save</button>
 		</div>
 	</div>
 </body>

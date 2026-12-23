@@ -32,6 +32,7 @@ import (
 	cameraData "kaijuengine.com/engine_entity_data/engine_entity_data_camera"
 	effectData "kaijuengine.com/engine_entity_data/engine_entity_data_effect"
 	lights "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/engine_entity_data/engine_entity_data_sprite"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
 	"kaijuengine.com/rendering/lighting"
@@ -241,6 +242,7 @@ func RunProductionWorker() error {
 	assets.Pfs = d.Files
 	assets.SetProjectContentIndex(d.Cache.List())
 	host := engine.NewHost("Kaiju lighting capture", nil, assets)
+	host.SetPixelsPerUnit(d.PixelsPerUnit())
 	host.HiddenWindow = true
 	if err = host.Initialize(r.Width, r.Height, 0, 0, nil); err != nil {
 		return err
@@ -346,6 +348,18 @@ func RunProductionWorker() error {
 				}
 			}
 			for _, b := range s.DataBinding {
+				if b.RegistraionKey == engine_entity_data_sprite.BindingKey() {
+					var cfg engine_entity_data_sprite.SpriteEntityData
+					raw, err := json.Marshal(b.Fields)
+					if err != nil {
+						return err
+					}
+					if err = json.Unmarshal(raw, &cfg); err != nil {
+						return fmt.Errorf("sprite %s: %w", s.Name, err)
+					}
+					cfg.AutoPlay = false // deterministic first frame, as measured by stage.bounds
+					cfg.Init(e, host)
+				}
 				if b.RegistraionKey == cameraData.BindingKey() {
 					if r.StageThumbnail != "" && (s.Id != r.Camera || b.Fields["IsMainCamera"] != true) {
 						continue
@@ -362,7 +376,7 @@ func RunProductionWorker() error {
 						if err := json.Unmarshal(raw, &settings); err != nil {
 							return fmt.Errorf("camera %s: %w", key, err)
 						}
-						stageCameras[key] = settings.NewPreviewCamera(&e.Transform, float32(r.Width), float32(r.Height))
+						stageCameras[key] = settings.NewPreviewCameraForPPU(&e.Transform, float32(r.Width), float32(r.Height), host.PixelsPerUnit())
 					}
 				}
 				if kind, ok := markerKinds[b.RegistraionKey]; ok && markers.Enabled(kind, r.Display.Markers) {

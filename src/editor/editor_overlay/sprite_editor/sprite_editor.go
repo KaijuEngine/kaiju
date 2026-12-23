@@ -219,6 +219,7 @@ func (o *SpriteEditorOverlay) callbacks() map[string]func(*document.Element) {
 		"clickUndo":              func(*document.Element) { o.undo() },
 		"clickRedo":              func(*document.Element) { o.redo() },
 		"toggleIsSprite":         o.toggleIsSprite,
+		"resetPPU":               o.resetPPU,
 		"changePPU":              o.changePPU,
 		"changeSliceScope":       o.changeSliceScope,
 		"toggleNineSlice":        o.toggleNineSlice,
@@ -389,7 +390,7 @@ func (o *SpriteEditorOverlay) updateCanvasHint() {
 
 func (o *SpriteEditorOverlay) syncAllUI() {
 	o.el("isSpriteCheck").UI.ToCheckbox().SetCheckedWithoutEvent(o.meta.IsSprite)
-	o.el("ppuInput").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(o.meta.EffectivePPU()), 'f', -1, 32))
+	o.syncPPU()
 	o.updateDetectModeUI()
 	o.updateBgSwatch()
 	o.rebuildSpriteList()
@@ -408,13 +409,35 @@ func (o *SpriteEditorOverlay) toggleIsSprite(e *document.Element) {
 	}
 }
 
+func (o *SpriteEditorOverlay) syncPPU() {
+	label := "Project PPU"
+	if o.meta.PixelsPerUnit > 0 {
+		label = "Override PPU"
+	}
+	o.el("ppuSource").InnerLabel().SetText(label)
+	value := o.meta.ResolvePPU(o.host.PixelsPerUnit())
+	o.el("ppuInput").UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(value), 'f', -1, 32))
+}
+
+func (o *SpriteEditorOverlay) resetPPU(*document.Element) {
+	if o.meta.PixelsPerUnit != 0 {
+		o.pushUndo("inherit project PPU")
+		o.meta.PixelsPerUnit = 0
+		o.syncPPU()
+		o.setStatus("Using project pixels per unit")
+	}
+}
+
 func (o *SpriteEditorOverlay) changePPU(e *document.Element) {
 	v, err := strconv.ParseFloat(strings.TrimSpace(e.UI.ToInput().Text()), 32)
-	if err == nil && v > 0 {
+	if err != nil || !textures.ValidPPU(float32(v)) {
+		o.setStatus("Pixels per unit must be positive")
+	} else if float32(v) != o.meta.PixelsPerUnit {
 		o.pushUndo("change PPU")
 		o.meta.PixelsPerUnit = float32(v)
-		o.setStatus(fmt.Sprintf("Pixels per unit set to %.0f", v))
+		o.setStatus(fmt.Sprintf("Texture PPU %g. Click Override PPU to restore the project value.", v))
 	}
+	o.syncPPU()
 }
 
 func (o *SpriteEditorOverlay) activeNineSlicePtr() **textures.NineSlice {

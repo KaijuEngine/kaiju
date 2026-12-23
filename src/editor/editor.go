@@ -273,6 +273,14 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		ed.events.OnContentAdded.Add(func(ids []string) {
 			editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List())
 		})
+		// Make the new metadata visible before Stage rebuilds its sprites,
+		// regardless of workspace order or whether Content is open.
+		ed.events.OnContentChangesSaved.Add(func(id string) {
+			cc, err := ed.Cache().Read(id)
+			if err == nil && cc.CanSetTextureFilter() && (editorContent.ContentFilter(id) != cc.Filter() || editorContent.TextureMeta(id) != cc.TextureMetaJSON()) {
+				editorContent.SetProjectContentIndex(ed.Cache().List())
+			}
+		})
 		ed.events.OnContentRenamed.Add(func(string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
 		ed.events.OnContentRemoved.Add(func([]string) { editorContent.SetProjectContentIndex(ed.project.CacheDatabase().List()) })
 		ed.events.OnContentGuidChanged.Add(func(change project.ContentGuidChange) {
@@ -282,6 +290,7 @@ func (ed *Editor) postProjectLoad(blank bool, closeChooser func()) {
 		if err := ed.loadLighting(); err != nil {
 			slog.Error("Loading lighting", "error", err)
 		}
+		ed.host.SetPixelsPerUnit(ed.project.Settings.PixelsPerUnit)
 		ed.host.MeshCache().SetGeometrySettings(ed.project.Settings.VirtualizedGeometry)
 		ed.host.TextureCache().SetUploadBudget(rendering.TextureUploadBudget{
 			MaxCreatesPerFrame: launchMaxTextureCreatesPerFrame,

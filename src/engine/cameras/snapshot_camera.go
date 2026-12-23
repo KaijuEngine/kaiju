@@ -12,6 +12,7 @@ import (
 )
 
 type SnapshotCamera struct {
+	pixels           PixelLayout
 	view             matrix.Mat4
 	iView            matrix.Mat4
 	projection       matrix.Mat4
@@ -59,6 +60,7 @@ func (c *SnapshotCamera) Capture(camera Camera) {
 		}
 	}
 	*c = SnapshotCamera{
+		pixels:           LayoutOf(camera),
 		view:             view,
 		iView:            iView,
 		projection:       camera.Projection(),
@@ -109,6 +111,13 @@ func (c *SnapshotCamera) Up() matrix.Vec3 {
 func (c *SnapshotCamera) RayCast(cursorPosition matrix.Vec2) geometry.Ray {
 	x := (2.0*cursorPosition.X())/c.viewport.Z() - 1.0
 	y := 1.0 - (2.0*cursorPosition.Y())/c.viewport.W()
+	if c.pixels.Active() {
+		point, ok := c.pixels.localPoint(cursorPosition)
+		if !ok {
+			return geometry.Ray{}
+		}
+		x, y = point[0], point[1]
+	}
 	if c.orthographic {
 		origin := c.position.Add(c.Right().Scale(x * matrix.Float(c.width) / 2.0)).Add(c.Up().Scale(y * matrix.Float(c.height) / 2.0))
 		return geometry.Ray{Origin: origin, Direction: c.Forward()}

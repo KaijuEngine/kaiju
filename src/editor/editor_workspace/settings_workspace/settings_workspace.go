@@ -14,6 +14,7 @@ import (
 
 	"kaijuengine.com/editor/editor_plugin"
 	"kaijuengine.com/editor/editor_settings"
+	"kaijuengine.com/editor/editor_stage_manager/data_binding_renderer"
 	"kaijuengine.com/editor/editor_workspace"
 	"kaijuengine.com/editor/editor_workspace/common_workspace"
 	"kaijuengine.com/editor/editor_workspace_registry"
@@ -24,6 +25,7 @@ import (
 	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/textures"
 	vg "kaijuengine.com/rendering/virtual_geometry"
 )
 
@@ -177,6 +179,9 @@ func (w *SettingsWorkspace) saveProjectSettings() error {
 	if err := w.projectSettings.Save(w.editor.ProjectFileSystem()); err != nil {
 		return err
 	}
+	if w.Host != nil && w.Host.PixelsPerUnit() != w.projectSettings.PixelsPerUnit {
+		data_binding_renderer.ApplyProjectPPU(w.Host, w.editor.StageView().Manager(), w.projectSettings.PixelsPerUnit)
+	}
 	w.projectBeforeEdit = nil
 	if w.geometryOnOpen != s {
 		w.Host.MeshCache().SetGeometrySettings(s)
@@ -311,7 +316,17 @@ func (w *SettingsWorkspace) valueChanged(e *document.Element) {
 		if w.projectBeforeEdit == nil {
 			w.projectBeforeEdit = projectGroups(w.projectSettings)
 		}
-		common_workspace.SetObjectValueFromUI(w.projectSettings, e)
+		if path == "PixelsPerUnit" {
+			v, err := strconv.ParseFloat(e.UI.ToInput().Text(), 32)
+			if err != nil || !textures.ValidPPU(float32(v)) {
+				w.setHelp("Invalid pixels per unit", "Enter a positive number.")
+				e.UI.ToInput().SetTextWithoutEvent(strconv.FormatFloat(float64(w.projectSettings.PixelsPerUnit), 'f', -1, 32))
+				return
+			}
+			w.projectSettings.PixelsPerUnit = float32(v)
+		} else {
+			common_workspace.SetObjectValueFromUI(w.projectSettings, e)
+		}
 		if strings.HasPrefix(path, "Display.") || path == "PreviewPresets" {
 			if err := w.projectSettings.ValidateDisplay(); err != nil {
 				w.setHelp("Invalid display settings", err.Error())
