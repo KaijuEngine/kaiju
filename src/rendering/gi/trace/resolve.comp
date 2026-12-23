@@ -1,0 +1,53 @@
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(std430,set=0,binding=0) buffer Frame { uint a[]; };
+vec3 read3(uint i){return uintBitsToFloat(uvec3(a[i],a[i+1],a[i+2]));}
+const uint mask=0x3fffffffu;
+void gather(uint j,float w,inout float total,inout vec3 sky,inout vec3 indirect){
+    total+=w;
+    sky+=w*read3(j+3);
+    indirect+=w*read3(j+6);
+}
+void main(){
+    ivec2 xy=ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size=ivec2(a[0],a[1]);
+    if(any(greaterThanEqual(xy,size)))return;
+    uint id=xy.y*size.x+xy.x;
+    uint b=a[3]+10*id,face=a[b+9]&mask;
+    vec3 exact=read3(b),sky=vec3(0),indirect=vec3(0);
+    float total=0.;
+    // Never filter point/sun shadows, emission or background into neighbours.
+    // Only share diffuse estimates on the same visible primitive.
+    if(face!=0){
+        int radius=a[11]!=0 ? 0 : (a[6]<8 ? 4:2);
+        // Reach a row through unblocked vertical edges, then walk it
+        // horizontally. No crossing hidden dividers or silhouette gaps.
+        for(int dy=-1;dy<=1;dy+=2){
+            int row=int(b);
+            for(int y=0;y<=radius;y++){
+                if(y!=0){
+                    if(xy.y+dy*y<0||xy.y+dy*y>=size.y)break;
+                    int next=row+dy*size.x*10;
+                    if((a[min(row,next)+9]&0x40000000u)!=0||(a[next+9]&mask)!=face)break;
+                    row=next;
+                }else if(dy>0)continue;
+                gather(uint(row),1./(1.+.12*float(y*y)),total,sky,indirect);
+                for(int dx=-1;dx<=1;dx+=2){
+                    int j=row;
+                    for(int x=1;x<=radius;x++){
+                        if(xy.x+dx*x<0||xy.x+dx*x>=size.x)break;
+                        int next=j+dx*10;
+                        if((a[min(j,next)+9]&0x80000000u)!=0||(a[next+9]&mask)!=face)break;
+                        j=next;
+                        gather(uint(j),1./(1.+.12*float(x*x+y*y)),total,sky,indirect);
+                    }
+                }
+            }
+        }
+        sky/=total;
+        indirect/=total;
+    }
+    vec3 rgb=(a[7]==2?vec3(0):exact+sky)+(a[7]==1?vec3(0):indirect);
+    rgb=pow(rgb/(1.+rgb),vec3(1./2.2));
+    a[a[4]+id]=packUnorm4x8(vec4(rgb.bgr,1.));
+}

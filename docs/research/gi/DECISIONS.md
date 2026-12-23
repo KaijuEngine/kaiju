@@ -28,3 +28,7 @@ Ship the opt-in [working demo](experiments/28-functional.md) as the reference fo
 ## 29 selection
 
 Keep selective visibility repair B for the [dynamic room](experiments/29-dynamic.md). Its output matched exhaustive A on 156 replay steps per device. The extra 2.25 MB reduced simultaneous-motion frame intervals from 16.877 to 10.301 ms on desktop and 51.624 to 45.981 ms on Android. Keep A for parity and as the automatic large-graph fallback. Slots C and synthesis unused. Scanning the entire graph for every motion event and allocating lighting by triangle count are poor fits for large worlds. Revisit residency and spatial detail together in 30. Compare replacement behavior on these moving objects before changing defaults.
+
+## 30 selection
+
+Keep [30](experiments/30-scale.md) as the reference for visible detail, geometric shadow edges and bounded streaming. A single portable compute architecture was enough for this milestone. The failed same-face-only filter was corrected in place. B, C and synthesis unused. The result restores gallery detail and prevents the measured thin-wall leak. It scales with the active window, but spends most of the mobile frame tracing it. Retain 29 for motion and cost comparisons. For 31 preserve per-hit direct visibility and test whether indirect work can be distributed more cheaply while maintaining detail and stability. A faster presentation bridge alone cannot close a 151.511 ms phone travel draw.

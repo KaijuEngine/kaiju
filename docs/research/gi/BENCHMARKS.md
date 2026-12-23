@@ -47,3 +47,7 @@ Follow the [28 commands](experiments/28-functional.md#reproduction). Compare the
 ## Dynamic geometry and lighting
 
 Use [29 reproduction](experiments/29-dynamic.md#reproduction) and retain the nine blocks, six temporal replays, independent camera-hit paths, readback, pure-emission and blackout checks. Preserve the full retrace and cold reconstruction controls. Count changed receiver rows, potential dependencies scanned, links actually retraced, direct rays, filter work, memory and uploads when testing scalability. A drop in hemisphere traces alone cannot establish a frame-time win.
+
+## Quality and scalability
+
+Use [30 reproduction](experiments/30-scale.md#reproduction). Run the same six blocks with 320×200 internal rendering on both platforms. Distinguish the first 32 measured accumulating updates from the final 88 cached updates in the two held blocks. Preserve identical seeds, imported placement, matched movement, independent visible-hit references, the divider and the full-route return. Repeat the 96×60 paired local edit test for small, medium and large cities. Include discovery, active geometry, materialization, acceleration structure, coherent memory copies, GPU work, readback and presentation in the appropriate timing boundaries. Avoid extrapolating a component or low-resolution result to production.

@@ -10,6 +10,8 @@ The [roadmap](ROADMAP.md) defines each exit. For 28 demonstrate real Kaiju Vulka
 
 For 29 verify rigid motion, deformation, disappearing and returning geometry, direct shadow changes, receiving and reflecting on movers, material edits, multiple points, sun, sky and emission. Check independent changes, broad edits, disocclusion, stops and blackout. Compare selective repair with matched exhaustive visibility, a cold restart and independent radiance references on desktop and Android. Report the costs of maintaining visibility even in direct mode. See the [29 results](experiments/29-dynamic.md).
 
+For 30 compare direct shadows at actual visible hits and edges, visible detail on imported geometry, a continuous receiver cut by a thin divider, lit and unlit controls, motion, stops, camera cuts and returning views. Measure a connected indoor and outdoor route with loading and eviction. Hold the visible workload fixed while growing the city and report full local frame cost, candidate discovery and memory separately. Include 32 moving objects and lights selected from thousands. Separate active accumulation, cache replay and presentation, and disclose finite residency and quality regression during motion. See [30 evidence](experiments/30-scale.md).
+
 ## Final production qualification
 
 The following targets govern production qualification. Earlier shortfalls go to [engineering debt](ENGINEERING_DEBT.md). A component win or cross-compile cannot qualify a whole system.

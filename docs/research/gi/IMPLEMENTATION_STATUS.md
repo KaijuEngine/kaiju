@@ -1,5 +1,34 @@
 # Kaiju GI implementation
 
+## Run 30 — Quality and scalability
+
+**30 delivered.** At 320×200 internal resolution, mixed room motion measured 6.081 ms per desktop frame and 54.324 ms per paced Android submission. City traversal measured 9.820 and 168.326 ms respectively. Local frames stayed identical when growing the city from 64 to 4,096 buildings. Both devices passed the divider, full traversal and independent shadow tests. The phone's approximately six city updates per second and the noisy first sample are serious limitations. Continue with 31, Hardware optimization.
+
+Use PowerShell at the repository root. Start one launcher at a time. Close the window before rebuilding.
+
+```powershell
+./tools/gi30-desktop.ps1
+./tools/gi30-desktop.ps1 -Small
+./tools/gi30-android.ps1 -Install
+```
+
+Windows opens a Vulkan window with a 640×400 compute image by default. Use -Small for the matched 320×200 mobile workload. The APK installs **Kaiju GI 30** alongside 29. Both read the existing Nocturne GLB. [Requirements, images and results](experiments/30-scale.md).
+
+| Action | Desktop | Android |
+|---|---|---|
+| Imported gallery or dynamic room | G or R | Gallery or Room |
+| City with 32 animated pairs or just one | C or L | City buttons |
+| Combined, direct or indirect | 1, 2 or 3 | View buttons |
+| Play or pause motion | Space | Play |
+| Turn and move | Left/right and up/down | Drag image and step buttons |
+| Follow the street route | T | Travel |
+| Jump 32 units or go to the end | Page Up, Page Down, End | Jump buttons |
+| Reset current scene | Home | Reset |
+
+Press **R**, **2**, then **Space** to examine the gem's shadow. Press **1** to restore bounced light. Try **C** then **T** to leave the first room and walk into the street. Pause and allow 32 samples for a cleaner image. The compute path resets history on every edit. There is visible noise during movement. The city is a procedural stress fixture with a visibly limited draw distance. The demo does not change saved projects, defaults or production materials. Use 29 for separate source toggles and its cheaper moving diffuse estimate.
+
+## Preserved 29 baseline
+
 **29 delivered — Dynamic lighting and geometry.** [Measurements and images](experiments/29-dynamic.md) · [Architecture](ARCHITECTURE.md) · [Debt](ENGINEERING_DEBT.md) · [Roadmap](ROADMAP.md)
 
 ## Run 29
@@ -20,7 +49,7 @@ Try **Space**, then **3**. Watch bounced color move across the floor. Press **R*
 
 This opt-in diffuse renderer uses fixed triangle slots. The two moving objects cast shadows, receive light and reflect it. Sources include two points, a directional sun, uniform sky and an emissive panel. Geometry changes update the desktop Vulkan mesh and invalidate Android compute bins. Android uses an Activity bitmap bridge. These are engine test paths without saved game assets or a Stage switch.
 
-Mixed motion at three bounces measured **10.301 ms** per uncapped desktop frame at 1280×720 and **45.981 ms** per paced Android bitmap at 640×400 on the SM-F936U1. Against full retracing the savings were 39.0% and 10.9%. The solver retains 3,185,450 bytes. On both machines, six replay sequences matched the exhaustive control every step and settled on the second update at the final pose. Against independent reference paths the five settled indirect errors were 8.31–10.17%. The 78-face room leaves scaling, fine shadows, moving illumination stability and game integration unproven. Continue with **30 — Quality and scalability**.
+Mixed motion at three bounces measured **10.301 ms** per uncapped desktop frame at 1280×720 and **45.981 ms** per paced Android bitmap at 640×400 on the SM-F936U1. Against full retracing the savings were 39.0% and 10.9%. The solver retains 3,185,450 bytes. On both machines, six replay sequences matched the exhaustive control every step and settled on the second update at the final pose. Against independent reference paths the five settled indirect errors were 8.31–10.17%. The 78-face room leaves scaling, fine shadows, moving illumination stability and game integration unproven. See 30 above for the next implementation.
 
 ## Preserved 28 baseline
 

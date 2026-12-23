@@ -67,3 +67,6 @@ package-lock.json
 !tools/gi28-desktop.ps1
 !tools/gi29-android.ps1
 !tools/gi29-desktop.ps1
+
+!tools/gi30-android.ps1
+!tools/gi30-desktop.ps1
