@@ -473,20 +473,22 @@ func (input *Input) SelectAll() {
 
 func (input *Input) pointerPosWithin() int {
 	data := input.InputData()
-	ld := data.label.LabelData()
 	if len(data.text) == 0 {
 		return 0
-	} else {
-		host := input.Base().Host()
-		pos := (*UI)(input).cursorPos(&host.Window.Cursor)
-		pos[matrix.Vx] -= matrix.Float(data.labelShift)
-		wp := input.entity.Transform.WorldPosition()
-		ws := input.layout.PixelSize()
-		pos.SetX(pos.X() - (wp.X() - ws.X()*0.5) - input.layout.Border().Left() - input.layout.Padding().Left())
-		pos.SetY(pos.Y() - (wp.Y() - ws.Y()*0.5))
-		return host.FontCache().PointOffsetWithin(
-			ld.fontFace, ld.text, pos, ld.fontSize, data.label.MaxWidth())
 	}
+	// Undo paint transforms (such as a centered dialog) before measuring
+	// the pointer against the horizontally scrolled text.
+	pos, ok := input.Base().CursorPositionInBox()
+	if !ok {
+		return data.cursorOffset
+	}
+	pos = pos.Multiply(input.layout.PixelSize())
+	inset := input.layout.Border().Add(input.layout.Padding())
+	pos[matrix.Vx] -= inset.Left() + matrix.Float(data.labelShift)
+	pos[matrix.Vy] -= inset.Top()
+	ld := data.label.LabelData()
+	return input.Base().Host().FontCache().PointOffsetWithin(
+		ld.fontFace, ld.text, pos, ld.fontSize, data.label.MaxWidth())
 }
 
 func (input *Input) update(deltaTime float64) {
