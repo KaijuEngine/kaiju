@@ -38,6 +38,9 @@ type Shader struct {
 }
 
 type ShaderData struct {
+	// Web exports append the renderer's WGSL companion to the original
+	// reflection so parameter slots and Stage overrides stay identical.
+	WGSL string `visible:"false" json:",omitempty"`
 	// Bound only by MaterialProgram. Ordinary shader assets read stages by ID.
 	modules                     *materialModules `visible:"false"`
 	Name                        string
@@ -71,6 +74,7 @@ type ShaderData struct {
 }
 
 type ShaderDataCompiled struct {
+	WGSL                   string
 	modules                *materialModules
 	Name                   string
 	DrawInstanceData       string
@@ -174,6 +178,7 @@ func (sd *ShaderDataCompiled) ToDescriptorSetLayoutStructure() DescriptorSetLayo
 func (d *ShaderData) Compile() ShaderDataCompiled {
 	defer tracing.NewRegion("Shader.Compile").End()
 	compiled := ShaderDataCompiled{
+		WGSL:                   d.WGSL,
 		modules:                d.modules,
 		Name:                   d.Name,
 		DrawInstanceData:       d.DrawInstanceDataName(),

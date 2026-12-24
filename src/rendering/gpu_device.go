@@ -493,7 +493,7 @@ func (g *GPUDevice) ReadyFrame(inst *GPUApplicationInstance, window RenderingCon
 		}
 		g.LogicalDevice.SwapChain.Extent = matrix.Vec2i{w, h}
 		if err := g.updateGlobalUniformBuffers(views, camera, uiCamera, lights, runtime); err != nil {
-			slog.Error("D3D12 view uniforms", "error", err)
+			slog.Error("Updating view uniforms", "backend", g.Backend(), "error", err)
 			return false
 		}
 		c := g.SwapChainClearColor()
@@ -626,7 +626,8 @@ func (g *GPUDevice) updateGlobalUniformBufferForView(view RenderViewFrame, camer
 		(view.Target() != nil || view.Name() == DefaultRenderViewName) &&
 		viewCamera != nil && !viewCamera.IsOrthographic() &&
 		view.View.GeometryView() == GeometryShaded && !view.View.GeometryFrozen()
-	if spatial || temporal {
+	// A renderer without a temporal resolve must also keep the camera unjittered.
+	if (spatial || temporal) && g.Backend() != BackendWebGPU {
 		view.Options.TemporalAA = temporal
 
 		if state.temporal == nil {

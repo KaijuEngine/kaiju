@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>{{.Title}}</title>
+<link rel="icon" href="data:,">
+<style>
+html,body,canvas{margin:0;display:block;width:100%;height:100%;overflow:hidden;background:#101113;color:#fff}
+canvas{outline:0;touch-action:none}
+#loader{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);width:min(80vw,22rem);font:500 16px system-ui;pointer-events:none}
+#status{overflow-wrap:anywhere}
+#percent{float:right;color:#c6c8cd;font-variant-numeric:tabular-nums}
+progress{display:block;width:100%;height:6px;margin-top:14px;border:0;border-radius:6px;overflow:hidden;background:#32343a;accent-color:#ff806f}
+progress::-webkit-progress-bar{background:#32343a}
+progress::-webkit-progress-value{background:#ff806f}
+</style>
+<script type="application/json" id="parts">{{.Parts}}</script>
+<script defer src="wasm_exec.js"></script>
+<script defer src="main.js"></script>
+</head>
+<body>
+<canvas id="kaiju" tabindex="0" aria-label="{{.Title}}"></canvas>
+<div id="loader" data-wasm-bytes="{{.WasmBytes}}">
+  <span id="percent" aria-hidden="true">0%</span>
+  <div id="status" role="status">Loading {{.Title}}…</div>
+  <progress aria-labelledby="status" max="100" value="0"></progress>
+</div>
+</body>
+</html>

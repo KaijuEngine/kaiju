@@ -4,6 +4,12 @@ Use `kaiju.assets.plan_import` to inspect a project file and `kaiju.assets.impor
 
 For sprite textures, see [project PPU and texture overrides](pixels_per_unit.md#automation).
 
+## Review and change release packaging
+
+Use `kaiju.assets.always_package()` to get explicit release roots and warnings. Each row in `assets` includes the ID, path, individual flag (`asset`), matching folders and expressions, Go export and stock flag. The editor uses the current settings draft. Headless sessions use saved settings.
+
+With save permission, run `kaiju.assets.set_always_package{id="icon", enabled=true}` or `kaiju.assets.set_always_package{folder="Content/Music", enabled=true}` as a separate save. Use `enabled=false` to remove only that rule. See [Release content](../editor/settings.md#release-content).
+
 ## Import and place a mesh
 
 This PowerShell example starts in the repository root with an [editor build](build_from_source.md). It creates a disposable project and places a sample OBJ in a staging directory. Lua never needs permission to browse the host filesystem.

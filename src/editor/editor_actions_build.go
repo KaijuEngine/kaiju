@@ -15,6 +15,7 @@ const (
 	ActionEditorBuild              editor_action.ActionID = "editor.build"
 	ActionEditorBuildDebug         editor_action.ActionID = "editor.buildDebug"
 	ActionEditorBuildRelease       editor_action.ActionID = "editor.buildRelease"
+	ActionEditorBuildWeb           editor_action.ActionID = "editor.buildWeb"
 	ActionEditorBuildAndRun        editor_action.ActionID = "editor.buildAndRun"
 	ActionEditorBuildAndRunDebug   editor_action.ActionID = "editor.buildAndRunDebug"
 	ActionEditorBuildAndRunRelease editor_action.ActionID = "editor.buildAndRunRelease"
@@ -35,6 +36,12 @@ func init() {
 }
 
 func registerBuildActions(ed *Editor, mustRegister editorActionRegistrar) {
+	mustRegister(editor_action.Definition{
+		ID: ActionEditorBuildWeb, Label: "Build for Web",
+		Description: "Save pending changes and export a WebAssembly game with WebGPU to build/web.",
+		Category:    "Editor", Tags: []string{"build", "web", "wasm", "webgpu"},
+		UndoPolicy: editor_action.UndoPolicyNone, Visible: true,
+	}, ed.actionBuild, ed.canBuild)
 	mustRegister(editor_action.Definition{
 		ID: ActionEditorRunPlaytest, Label: "Run Playtest",
 		Description: "Save pending changes, build a private debug game, run a saved Playtest route and collect results.",

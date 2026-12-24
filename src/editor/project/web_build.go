@@ -1,0 +1,250 @@
+package project
+
+import (
+	"bytes"
+	"compress/gzip"
+	_ "embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"kaijuengine.com/editor/internal/gobuild"
+	pfs "kaijuengine.com/editor/project/project_file_system"
+	"kaijuengine.com/engine/assets/content_archive"
+)
+
+//go:embed web/index.html
+var webPage string
+
+//go:embed web/main.js
+var webLoader []byte
+
+// BuildWeb shares discovery, Stage validation and release packaging with desktop.
+// The browser target never changes the project's native renderer preference.
+func (p *Project) BuildWeb(reader content_archive.FileReader) (BuildResult, error) {
+	p.buildMu.Lock()
+	defer p.buildMu.Unlock()
+	var result BuildResult
+	if p.Settings.EntryPointStage == "" {
+		return result, errors.New("save an entry point stage before exporting")
+	}
+	if err := p.cacheDatabase.CheckConversions(); err != nil {
+		return result, err
+	}
+	if _, err := p.fileSystem.ReadEngineFile("rendering/textures/webp.go"); err != nil {
+		return result, fmt.Errorf("web builds require a WebGPU runtime. Update the SDK in File → Project engine: %w", err)
+	}
+	env := append(gobuild.Environment(), "GOOS=js", "GOARCH=wasm", "CGO_ENABLED=0")
+	bindings, err := p.prepareBindings(nil, env)
+	if err != nil {
+		return result, err
+	}
+	if err = p.validateStageReferences(p.Settings.EntryPointStage, bindings); err != nil {
+		return result, err
+	}
+	revision, err := p.buildRevision()
+	if err != nil {
+		return result, err
+	}
+	if err = p.fileSystem.MkdirAll(pfs.ProjectBuildFolder, 0755); err != nil {
+		return result, err
+	}
+	dir, err := filepath.Abs(p.fileSystem.FullPath(pfs.ProjectBuildFolder))
+	if err != nil {
+		return result, err
+	}
+	tmp, err := os.MkdirTemp(dir, ".kaiju-web-")
+	if err != nil {
+		return result, err
+	}
+	defer os.RemoveAll(tmp)
+	cmd := gobuild.Command("build", "-trimpath", "-ldflags=-s -w", "-tags="+strings.Join(gobuild.WithPrecision(nil), ","), "-o", filepath.Join(tmp, "game.wasm"), "./src")
+	cmd.Dir, cmd.Env = p.fileSystem.Name(), p.buildEnvironment(env)
+	slog.Info("Building WebAssembly game")
+	if log, err := cmd.CombinedOutput(); err != nil {
+		return result, fmt.Errorf("compile web game: %w\n%s", err, log)
+	}
+	// Query the project toolchain. The editor can run with a different Go version.
+	root := gobuild.Command("env", "GOROOT")
+	root.Dir, root.Env = cmd.Dir, cmd.Env
+	goroot, err := root.Output()
+	if err != nil {
+		return result, fmt.Errorf("locate Go WASM runtime: %w", err)
+	}
+	support, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", "wasm_exec.js"))
+	if err != nil {
+		return result, err
+	}
+	if err = p.packageTarget(reader, bindings, filepath.Join(tmp, "game.dat"), archiveTarget{web: true}); err != nil {
+		return result, fmt.Errorf("web content: %w", err)
+	}
+	wasm, err := os.Open(filepath.Join(tmp, "game.wasm"))
+	if err != nil {
+		return result, err
+	}
+	wasmBytes, err := compressWebFile(filepath.Join(tmp, "game.wasm.gz"), wasm)
+	wasm.Close()
+	if err != nil {
+		return result, fmt.Errorf("compress game.wasm: %w", err)
+	}
+	parts, err := splitWebArchive(tmp, p.Settings.EffectiveWebChunkSizeMB())
+	if err != nil {
+		return result, fmt.Errorf("split game.dat: %w", err)
+	}
+	if err = writeWebPage(tmp, webPageData{p.Settings.Name, wasmBytes, parts}, support); err != nil {
+		return result, err
+	}
+	if now, err := p.buildRevision(); err != nil {
+		return result, err
+	} else if now != revision {
+		return result, errors.New("project changed during web export, retry with the latest content")
+	}
+	out := filepath.Join(dir, "web")
+	if err = publishWeb(tmp, out, parts); err != nil {
+		return result, err
+	}
+	slog.Info("Web game exported. Serve this folder on localhost or HTTPS", "path", out)
+	return BuildResult{Executable: filepath.Join(out, "game.wasm.gz"), Archive: filepath.Join(out, parts[0].Name), Revision: revision}, nil
+}
+
+type webPageData struct {
+	Title     string
+	WasmBytes int64
+	Parts     []webPart
+}
+
+type webPart struct {
+	Name  string
+	Bytes int64 // Decoded length, independent of the host's Content-Encoding.
+}
+
+// Independently compressed ranges let the browser decode directly into the
+// original archive, even on hosts that automatically decode gzip responses.
+func splitWebArchive(dir string, chunkMB uint32) ([]webPart, error) {
+	src, err := os.Open(filepath.Join(dir, "game.dat"))
+	if err != nil {
+		return nil, err
+	}
+	defer src.Close()
+	info, err := src.Stat()
+	if err != nil {
+		return nil, err
+	}
+	limit := int64(chunkMB) * 1_000_000
+	// Leave room for DEFLATE block headers on already compressed assets.
+	stride := limit - limit/1000
+	if stride == 0 || info.Size() == 0 {
+		return nil, errors.New("empty archive or zero chunk size")
+	}
+	var parts []webPart
+	for remaining := info.Size(); remaining > 0; {
+		name := "game.dat.gz"
+		if info.Size() > stride {
+			name = fmt.Sprintf("game.dat.%03d.gz", len(parts))
+		}
+		path := filepath.Join(dir, name)
+		size := min(stride, remaining)
+		n, err := compressWebFile(path, io.LimitReader(src, size))
+		if err != nil {
+			return nil, err
+		}
+		if n != size {
+			return nil, io.ErrUnexpectedEOF
+		}
+		if file, err := os.Stat(path); err != nil {
+			return nil, err
+		} else if file.Size() > limit {
+			return nil, fmt.Errorf("%s exceeds %d MB", name, chunkMB)
+		}
+		parts = append(parts, webPart{name, size})
+		remaining -= size
+	}
+	return parts, nil
+}
+
+func compressWebFile(path string, src io.Reader) (int64, error) {
+	dst, err := os.Create(path)
+	if err != nil {
+		return 0, err
+	}
+	z := gzip.NewWriter(dst)
+	n, err := io.Copy(z, src)
+	return n, errors.Join(err, z.Close(), dst.Close())
+}
+
+func writeWebPage(dir string, data webPageData, support []byte) error {
+	page, err := template.New("index").Parse(webPage)
+	if err != nil {
+		return err
+	}
+	var html bytes.Buffer
+	if err = page.Execute(&html, data); err != nil {
+		return err
+	}
+	for name, data := range map[string][]byte{"index.html": html.Bytes(), "main.js": webLoader, "wasm_exec.js": support} {
+		if err = os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Only replace our outputs, leaving user hosting configuration intact.
+func publishWeb(tmp, out string, parts []webPart) error {
+	if err := os.MkdirAll(out, 0755); err != nil {
+		return err
+	}
+	names := []string{"game.wasm.gz", "wasm_exec.js", "main.js", "index.html"}
+	retire := append([]string{"game.dat", "game.wasm", "game.dat.gz"}, names...)
+	entries, err := os.ReadDir(out)
+	if err != nil {
+		return err
+	}
+	numbered := regexp.MustCompile(`^game\.dat\.[0-9]{3,}\.gz$`)
+	for _, entry := range entries {
+		if numbered.MatchString(entry.Name()) {
+			retire = append(retire, entry.Name())
+		}
+	}
+	for _, part := range parts {
+		names = append(names, part.Name)
+	}
+	var saved, published []string
+	rollback := func(err error) error {
+		for _, n := range published {
+			err = errors.Join(err, os.Remove(filepath.Join(out, n)))
+		}
+		for _, n := range saved {
+			err = errors.Join(err, os.Rename(filepath.Join(tmp, "old-"+n), filepath.Join(out, n)))
+		}
+		return err
+	}
+	// Retire legacy files and excess chunks under the same rollback.
+	for _, n := range retire {
+		path := filepath.Join(out, n)
+		if info, err := os.Lstat(path); err == nil {
+			if !info.Mode().IsRegular() {
+				return rollback(fmt.Errorf("cannot replace %s", path))
+			}
+			if err = os.Rename(path, filepath.Join(tmp, "old-"+n)); err != nil {
+				return rollback(err)
+			}
+			saved = append(saved, n)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return rollback(err)
+		}
+	}
+	for _, n := range names {
+		if err := os.Rename(filepath.Join(tmp, n), filepath.Join(out, n)); err != nil {
+			return rollback(err)
+		}
+		published = append(published, n)
+	}
+	return nil
+}

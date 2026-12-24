@@ -67,6 +67,8 @@ func testContentLibrary(host *engine.Host) {
 	db := host.AssetDatabase().(*editor_embedded_content.EditorContent)
 	db.Pfs = fs
 	db.SetProjectContentIndex(ed.Cache().List())
+	// Mirror the editor's metadata listener before the workspace refreshes.
+	ed.Events().OnContentChangesSaved.Add(func(string) { db.SetProjectContentIndex(ed.Cache().List()) })
 	must(ed.contentPreview.Initialize(ed))
 	w := &content_workspace.ContentWorkspace{}
 	must(w.Initialize(ed))

@@ -21,6 +21,7 @@ import (
 const ManifestName = ".kaiju.json"
 
 type FolderDefaults struct {
+	AlwaysPackage       bool             `json:"alwaysPackage,omitempty"`
 	Tags                klib.Set[string] `json:"tags,omitempty"`
 	Filter              string           `json:"filter,omitempty"`
 	VirtualizedGeometry string           `json:"virtualizedGeometry,omitempty"`
@@ -28,6 +29,7 @@ type FolderDefaults struct {
 
 func (d FolderDefaults) inherit(child FolderDefaults) FolderDefaults {
 	out := FolderDefaults{
+		AlwaysPackage:       d.AlwaysPackage || child.AlwaysPackage,
 		Filter:              cmp.Or(child.Filter, d.Filter),
 		VirtualizedGeometry: cmp.Or(child.VirtualizedGeometry, d.VirtualizedGeometry),
 		Tags:                make(klib.Set[string]),
@@ -150,6 +152,79 @@ func WriteConfig(path string, cfg ContentConfig, root *pfs.FileSystem) error {
 	}
 	m.Files[name] = cfg
 	return WriteManifest(root, dir, m)
+}
+
+// EditFolderDefaults preserves file metadata published while a dialog was open.
+func EditFolderDefaults(root *pfs.FileSystem, dir string, edit func(*FolderDefaults)) error {
+	dir = filepath.ToSlash(filepath.Clean(dir))
+	if !inContent(dir) || !root.FolderExists(dir) {
+		return fmt.Errorf("expected an existing Content folder, got %q", dir)
+	}
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	if err := regularProjectFile(root, key); err != nil {
+		return err
+	}
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return err
+	}
+	edit(&m.Defaults)
+	return WriteManifest(root, dir, m)
+}
+
+// SetAlwaysPackage updates only source flags, once per affected manifest.
+// Re-read under the manifest lock so a concurrent tag or importer edit survives.
+func (c *Cache) SetAlwaysPackage(root *pfs.FileSystem, ids []string, enabled bool) error {
+	groups := map[string][]CachedContent{}
+	for _, id := range ids {
+		cc, err := c.Read(id)
+		if err != nil {
+			return err
+		}
+		if cc.Virtual {
+			return fmt.Errorf("package the parent of %s", cc.Path)
+		}
+		dir := filepath.Dir(cc.Path)
+		groups[dir] = append(groups[dir], cc)
+	}
+	for dir, files := range groups {
+		if err := c.setFolderAssets(root, dir, files, enabled); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Cache) setFolderAssets(root *pfs.FileSystem, dir string, files []CachedContent, enabled bool) error {
+	key := ManifestPath(dir)
+	root.Lock(key)
+	defer root.Unlock(key)
+	if err := regularProjectFile(root, key); err != nil {
+		return err
+	}
+	m, err := ReadManifest(root, dir)
+	if err != nil {
+		return err
+	}
+	for _, cc := range files {
+		name := filepath.Base(cc.Path)
+		cfg := m.Files[name]
+		if cfg.ID != cc.Id() {
+			return fmt.Errorf("content identity changed for %s", cc.Path)
+		}
+		cfg.AlwaysPackage = enabled
+		m.Files[name] = cfg
+	}
+	if err := WriteManifest(root, dir, m); err != nil {
+		return err
+	}
+	for _, cc := range files {
+		cc.Config.AlwaysPackage = enabled
+		c.IndexCachedContent(cc)
+	}
+	return nil
 }
 
 func (cc CachedContent) CanSetTextureFilter() bool {

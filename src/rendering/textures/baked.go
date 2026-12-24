@@ -7,7 +7,6 @@ import (
 	"errors"
 	"image"
 	"image/draw"
-	"image/png"
 	"strings"
 )
 
@@ -28,14 +27,14 @@ func ReadDataPNG(raw []byte) (TextureData, error) {
 }
 
 func readDataPNG(raw []byte, compact bool) (TextureData, error) {
-	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+	cfg, err := rasterConfig(raw, bytes.NewReader(raw))
 	if err != nil {
 		return TextureData{}, err
 	}
 	if err := checkDimensions(cfg.Width, cfg.Height); err != nil {
 		return TextureData{}, err
 	}
-	img, err := png.Decode(bytes.NewReader(raw))
+	img, err := decodeRaster(raw)
 	if err != nil {
 		return TextureData{}, err
 	}

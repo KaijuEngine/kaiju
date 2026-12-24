@@ -61,6 +61,8 @@ func projectGroups(p *project.Settings) []inspectorGroup {
 			{"Renderer", "Renderer", "Chooses Vulkan or D3D12 for Play and game builds on Windows x64. Other platforms use Vulkan. Rebuild to apply. The editor keeps its own renderer.", p.Renderer, ""},
 			{"ArchiveEncryptionKey", "Archive encryption key", "Obfuscates asset data in game.dat with a key included in the built game. Leave blank to skip obfuscation.", p.ArchiveEncryptionKey, ""},
 			{"MaterialQuality", "Material quality", "Packages approved material alternatives for Desktop, Handheld or Mobile. Leave blank to ship the original materials.", p.MaterialQuality, ""},
+			{"KeepAssets", "Always package", "Comma-separated content paths, IDs or stock names selected at runtime. Use * within a folder, e.g. Music/*.wav, OpenSans-*.bin. Dependencies are included.", p.KeepAssets, ""},
+			{"WebChunkSizeMB", "Web archive chunk size", "Maximum size of each downloadable content file in web builds. Defaults to 64 MB.", p.EffectiveWebChunkSizeMB(), "MB"},
 		}},
 		{"sprites2d", "2D", []inspectorField{
 			{"PixelsPerUnit", "Pixels per unit", "Source pixels in one world unit. Textures can override this value. Rebuild to update packaged games.", p.PixelsPerUnit, ""},
@@ -202,6 +204,12 @@ func (w *SettingsWorkspace) Update(dt float64) {
 	if w.IsBlurred || w.shortcutCapture != nil {
 		w.tooltips.Hide()
 		return
+	}
+	if w.packageDelay > 0 {
+		w.packageDelay -= dt
+		if w.packageDelay <= 0 {
+			w.reviewPackaging()
+		}
 	}
 	if w.reloadRequested && !w.isSettingKeybinding && (w.page == "plugin" || w.page == "keyboard" ||
 		w.element("settingsSearch").UI.ToInput().Text() != "") {

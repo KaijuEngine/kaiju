@@ -32,7 +32,8 @@ func TestManagedSDKRuntimeExport(t *testing.T) {
 	included := []string{
 		"engine/__debug_bin.go", "engine/file.exe123.txt",
 		"vfx/campfire.vfx", "vfx/effect.schema.json", "vfx/library/helix-conduit.vfx", "vfx/textures/flame_turbulent.png",
-		"go.mod", "engine/entity.go", "build/raw_game.go", "main.go", "main.std.go", "main.darwin.go", "main.android.go",
+		"go.mod", "engine/entity.go", "build/raw_game.go", "main.go", "main.std.go", "main_js.go", "main.darwin.go", "main.android.go",
+		"rendering/frame_backend_js.go", "engine/assets/content_archive/source_js.go", "platform/windowing/window_js.go",
 		"platform/dynlib/pthread_linux.go", "platform/dynlib/threads_linux_arm64.s", "platform/dynlib/abi_darwin_amd64.s",
 		"platform/windowing/android.h", "platform/windowing/document_picker_ios.m",
 		"tinybvh/bvh.go", "tinybvh/internal/simd/triangle_amd64.h", "tinybvh/internal/simd/query_arm64.h",

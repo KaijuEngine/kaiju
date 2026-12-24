@@ -86,6 +86,9 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 		slog.Error("Failed to initialize audio", "error", err)
 		//return err
 	}
+	var frames platformFrames
+	frames.init(c.Host)
+	defer frames.close()
 	clock := chrono.HighResolutionTimer{}
 	clock.Start()
 	// Do one clean update and render before opening the prep lock
@@ -113,7 +116,7 @@ func (c *Container) Run(width, height, x, y int, platformState any) error {
 		}
 		r := tracing.NewRegion(name)
 		c.Host.WaitForFrameRate()
-		deltaTime := clock.Stop()
+		deltaTime := frames.next(&clock)
 		clock.Start()
 		c.Host.Update(deltaTime)
 		if !c.Host.Closing {

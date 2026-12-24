@@ -54,10 +54,53 @@ func (p *Project) configureEngine(config EngineConfig, install bool) error {
 	if err != nil {
 		return err
 	}
-	return p.useEngine(config, root)
+	var launcher []engineFile
+	if install {
+		launcher, err = p.webLauncherUpgrade(root)
+		if err != nil {
+			return err
+		}
+	}
+	return p.useEngine(config, root, launcher...)
 }
 
-func (p *Project) useEngine(config EngineConfig, root string) error {
+// Projects own their launcher sources. Only migrate the unchanged, pre-split
+// template on an explicit SDK update, in the same transaction as the SDK pin.
+func (p *Project) webLauncherUpgrade(root string) ([]engineFile, error) {
+	const std = pfs.ProjectCodeFolder + "/main.std.go"
+	const web = pfs.ProjectCodeFolder + "/main_js.go"
+	if _, err := p.fileSystem.Lstat(web); !errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	old, err := p.fileSystem.ReadFile(std)
+	if err != nil || bytes.HasPrefix(old, []byte("//go:build")) {
+		return nil, nil
+	}
+	sdk, err := os.OpenRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	defer sdk.Close()
+	browser, err := sdk.ReadFile("main_js.go")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil // Older or custom SDK without a split launcher.
+	}
+	if err != nil {
+		return nil, err
+	}
+	native, err := sdk.ReadFile("main.std.go")
+	if err != nil {
+		return nil, err
+	}
+	lf := func(b []byte) []byte { return bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")) }
+	previous, ok := bytes.CutPrefix(lf(native), []byte("//go:build !js\n\n"))
+	if !ok || !bytes.Equal(lf(old), previous) {
+		return nil, nil
+	}
+	return []engineFile{{path: std, data: native}, {path: web, data: browser}}, nil
+}
+
+func (p *Project) useEngine(config EngineConfig, root string, launcher ...engineFile) error {
 	fs := &p.fileSystem
 	work, err := fs.Workspace(root)
 	if err != nil {
@@ -68,6 +111,7 @@ func (p *Project) useEngine(config EngineConfig, root string) error {
 		return err
 	}
 	files := []engineFile{{path: pfs.ProjectWorkFile, data: work}}
+	files = append(files, launcher...)
 	files = append(files, p.titleFiles(config)...)
 	files = append(files, engineFile{path: pfs.EngineConfigFile, data: append(data, '\n')})
 	if err := publishEngineFiles(fs, files); err != nil {

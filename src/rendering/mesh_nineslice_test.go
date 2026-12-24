@@ -75,7 +75,7 @@ func TestNineSliceProjectDensity(t *testing.T) {
 	for _, ppu := range []float32{32, 64} {
 		opts := NineSliceMeshOptions{Width: 2, Height: 2, TexWidth: 32, TexHeight: 32, Borders: textures.NineSlice{Left: 8}, PixelsPerUnit: meta.ResolvePPU(ppu)}
 		vertices, _ := MeshNineSliceData(opts)
-		if width := vertices[1].Position.X() - vertices[0].Position.X(); width != 8/ppu {
+		if width := vertices[1].Position.X() - vertices[0].Position.X(); width != 8/matrix.Float(ppu) {
 			t.Errorf("%g PPU: got %g", ppu, width)
 		}
 	}

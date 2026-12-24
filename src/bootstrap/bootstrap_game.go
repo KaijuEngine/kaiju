@@ -23,11 +23,9 @@ import (
 	"kaijuengine.com/engine/systems/crashreport"
 	"kaijuengine.com/engine/systems/logging"
 	"kaijuengine.com/matrix"
-	"kaijuengine.com/platform/profiler"
 	"kaijuengine.com/platform/windowing"
 	"kaijuengine.com/plugins"
 	"kaijuengine.com/rendering/textures"
-	"kaijuengine.com/tools/html_preview"
 )
 
 var containerCleanedUp, hostCleanedUp, windowCleanedUp bool
@@ -112,10 +110,7 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 			startAIDriver(container.Host)
 		}
 		container.Host.PrimaryCamera().SetPosition(matrix.Vec3{0, 0, 5})
-		if build.Debug && container.Host.Window.GpuInstance.PrimaryDevice().SupportsUI() {
-			profiler.SetupConsole(container.Host)
-			html_preview.SetupConsole(container.Host)
-		}
+		setupDebugTools(container.Host)
 		plugins.GamePluginRegistry = append(plugins.GamePluginRegistry, game.PluginRegistry()...)
 		crashreport.Breadcrumb("Launching application")
 		game.Launch(container.Host)
@@ -134,7 +129,7 @@ func bootstrapLoop(logStream *logging.LogStream, game GameInterface, platformSta
 
 func bootstrapInternal(logStream *logging.LogStream, game GameInterface, platformState any) error {
 	params := engine.LaunchParams
-	if params.IntegrationTest == "" && !params.AutoTest && !build.Ai_driver {
+	if runtime.GOOS != "js" && params.IntegrationTest == "" && !params.AutoTest && !build.Ai_driver {
 		c, title := crashreport.Game, build.Title.String()
 		if editor, ok := game.(interface{ CrashReporting() crashreport.Config }); build.Editor && ok {
 			c = editor.CrashReporting()

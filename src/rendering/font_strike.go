@@ -7,7 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
-	"image/png"
+	"image/draw"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -81,6 +81,9 @@ func (set *fontStrikeSet) load(cache *FontCache, size int) (*fontStrike, error) 
 		return nil, err
 	}
 	file, err := set.archive.Open(name + ".png")
+	if errors.Is(err, fs.ErrNotExist) {
+		file, err = set.archive.Open(name + ".webp")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -89,16 +92,20 @@ func (set *fontStrikeSet) load(cache *FontCache, size int) (*fontStrike, error) 
 	if err != nil {
 		return nil, err
 	}
-	config, err := png.DecodeConfig(bytes.NewReader(data))
+	config, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || config.Width != w || config.Height != h {
-		return nil, fmt.Errorf("font strike PNG does not match %dx%d metrics", w, h)
+		return nil, fmt.Errorf("font strike mask does not match %dx%d metrics", w, h)
 	}
-	img, err := png.Decode(bytes.NewReader(data))
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
 	}
-	mask, ok := img.(*image.Gray)
-	if !ok {
+	mask, _ := img.(*image.Gray)
+	if format == "webp" {
+		mask = image.NewGray(img.Bounds())
+		draw.Draw(mask, mask.Bounds(), img, img.Bounds().Min, draw.Src)
+	}
+	if mask == nil {
 		return nil, fmt.Errorf("font strike expected 8-bit grayscale")
 	}
 	// Native raw textures store RGBA. Store the mask as white with glyph coverage in alpha.

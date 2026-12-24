@@ -200,7 +200,7 @@ func (l *liveAdapter) onEditorThread(ctx context.Context, fn func() (any, error)
 }
 func (l *liveAdapter) document() *authoring.Document {
 	m := l.ed.stageView.Manager()
-	d := &authoring.Document{ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
+	d := &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Lighting: l.ed.host.LightingProfiles, SavedLighting: l.ed.stageView.SavedLighting, Stage: m.Snapshot(), Name: m.StageName(), Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem(), Bindings: l.ed.project.EntityData()}
 	return d.Clone()
 }
 func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error) {
@@ -213,7 +213,7 @@ func (l *liveAdapter) Snapshot(ctx context.Context) (*authoring.Document, error)
 
 func (l *liveAdapter) ProjectSnapshot(ctx context.Context) (*authoring.Document, error) {
 	v, err := l.main(ctx, func() (any, error) {
-		return &authoring.Document{ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
+		return &authoring.Document{KeepAssets: l.ed.project.Settings.KeepAssets, ProjectPPU: l.ed.project.Settings.PixelsPerUnit, Cache: l.ed.Cache(), Files: l.ed.ProjectFileSystem()}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -378,6 +378,10 @@ func (l *liveAdapter) WriteContent(ctx context.Context, before *authoring.Docume
 				}
 			}
 			ed.events.OnContentChangesSaved.Execute(id)
+		}
+		if result["packaging"] == true {
+			ed.events.OnContentRefreshed.Execute(nil)
+			return result, nil
 		}
 		if err := ed.project.PackageDebug(); err != nil {
 			return nil, fmt.Errorf("content saved, refreshing debug assets: %w", err)
@@ -636,7 +640,7 @@ func actionAccess(id editor_action.ActionID) (automation.Permissions, bool) {
 	switch id {
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage, ActionEditorRunPlaytest:
 		return automation.Permissions{Launch: true, Build: true, Save: true}, true
-	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
+	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		return automation.Permissions{Build: true, Save: true}, true
 	case ActionEditorSaveStage, ActionVFXSave, "animation.saveClip", "stage.animateSelection", ActionStageCreateTemplate, ActionStageSetGridVisible, ActionEditorOpenWorkspace:
 		return automation.Permissions{Save: true}, true

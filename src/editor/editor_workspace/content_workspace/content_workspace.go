@@ -72,6 +72,7 @@ type ContentWorkspace struct {
 	rightBody          *document.Element
 	tooltip            EntryTooltip
 	settings           *folderSettingsDialog
+	packaging          project.AlwaysPackageReview
 	pageData           WorkspaceUIData
 	isListMode         bool
 	contentLoader      BatchedContentLoader
@@ -195,6 +196,7 @@ func (w *ContentWorkspace) Shutdown() {
 func (w *ContentWorkspace) Open() {
 	defer tracing.NewRegion("ContentWorkspace.Open").End()
 	w.CommonOpen()
+	w.refreshPackaging()
 	w.el("folderHint").UI.Hide()
 	w.entryTemplate.UI.Hide()
 	w.tagFilterTemplate.UI.Hide()
@@ -315,6 +317,9 @@ func (w *ContentWorkspace) toggleListView(e *document.Element) {
 func (w *ContentWorkspace) addContent(ids []string) {
 	defer tracing.NewRegion("ContentWorkspace.addContent").End()
 	w.refreshFolders()
+	if w.Doc.IsActive() {
+		w.refreshPackaging()
+	}
 	w.contentLoader.Enqueue(ids)
 }
 
@@ -343,6 +348,7 @@ func (w *ContentWorkspace) addContentBatch(ids []string) {
 		cpys[i].SetAttribute("data-type", strings.ToLower(cc.Config.Type))
 		cpys[i].SetAttribute("data-expanded", "false")
 		setEntryName(cpys[i], *cc)
+		w.packageIndicator(cpys[i])
 		if !cc.Missing {
 			w.loadEntryImage(cpys[i], cc)
 		}
@@ -677,6 +683,7 @@ func (w *ContentWorkspace) submitName(e *document.Element) {
 		}
 		w.editor.Events().OnContentRenamed.Execute(id)
 	}
+	w.refreshPackaging()
 	w.orderEntries()
 	w.runFilter()
 }
@@ -823,6 +830,7 @@ func (w *ContentWorkspace) rightClickContent(e *document.Element) {
 		},
 	}...)
 	if cc, err := w.cache.Read(id); err == nil {
+		options = append(options, w.packageActions(e)...)
 		if !cc.Virtual {
 			options = append(options, context_menu.ContextMenuOption{Label: "Expose to Go...", Call: func() { w.exportContent(cc) }})
 			if !cc.Missing && cc.Config.Mesh != nil && (strings.EqualFold(filepath.Ext(cc.Path), ".glb") || strings.EqualFold(filepath.Ext(cc.Path), ".gltf")) {
@@ -1230,6 +1238,7 @@ func (w *ContentWorkspace) CheckContentGuidChange(c project.ContentGuidChange) e
 func (w *ContentWorkspace) ContentGuidChanged(c project.ContentGuidChange) {
 	w.tooltip.Hide()
 	w.contentLoader.Remap(w.Doc, c.From, c.To)
+	w.refreshPackaging()
 	if w.audio.lastId == c.From {
 		w.audio.lastId = c.To
 	}

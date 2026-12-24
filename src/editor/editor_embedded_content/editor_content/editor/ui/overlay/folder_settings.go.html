@@ -6,7 +6,7 @@
 	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
 	<style>
 		body { z-index: 100; }
-		#dialog { width: 460px; height: 360px; }
+		#dialog { width: 460px; height: 406px; }
 		.path, .chip { display: flex; align-items: center; gap: 4px; }
 		.path, .help, #tags, #saveError { width: 100%; }
 		.modalHeader { height: 49px; }
@@ -55,6 +55,10 @@
 				<button data-geometry="Disabled" data-help="Use original geometry unless a subfolder or asset overrides this." onclick="selectGeometry">Disabled</button>
 			</div>
 			<div id="geometryHelp" class="help">Use the parent folder’s setting or the project default.</div>
+			<div class="propertyRow">
+				<input id="alwaysPackage" type="checkbox" onchange="togglePackage" />
+				<label for="alwaysPackage">Always package this folder and its subfolders</label>
+			</div>
 			<div class="propertyHeading">Default tags</div>
 			<div class="propertyRow">
 				<input id="tagInput" type="text" placeholder="Enter a tag" onsubmit="addTag" />

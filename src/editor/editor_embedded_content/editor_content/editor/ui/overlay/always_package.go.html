@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html data-kaiju-trim-indent>
+<head>
+	<link rel="stylesheet" href="kaiju:theme" />
+	<link rel="stylesheet" href="editor/ui/base.css" />
+	<link rel="stylesheet" href="editor/ui/overlay/modal.css" />
+	<style>
+		body { z-index: 100; }
+		.modal { width: 780px; height: 510px; }
+		.toolbar, .packageRow { display: flex; width: 100%; align-items: center; gap: 6px; padding: 0 10px; }
+		.toolbar { height: 40px; }
+		#packageSearch, .assetPath, #packageCount { flex: 1; min-width: 0; }
+		#packageSource { width: 150px; }
+		#packageRows { width: 100%; flex: 1; min-height: 0; overflow-y: auto; }
+		.packageRow { height: 30px; border-bottom: 1px solid var(--line); }
+		.packageRow:hover { background-color: var(--hover); }
+		.assetPath, .badge { pointer-events: none; white-space: nowrap; }
+		.assetPath { overflow: hidden; text-overflow: ellipsis; }
+		.badge { padding: 2px 6px; font-size: 11px; background-color: var(--header); border-radius: var(--radius); }
+		#packageCount, #emptyPackages { color: var(--subtle); }
+		#packageWarnings { width: 100%; max-height: 80px; overflow-y: auto; color: var(--hot); }
+		.warning, #emptyPackages { width: 100%; padding: 4px 10px; }
+	</style>
+</head>
+<body>
+	<div class="backdrop"></div>
+	<div class="modal">
+		<div class="edPanelTitle">
+			<div class="modalTitle">Always packaged content</div>
+			<button class="icon" onclick="close" title="Close">&#xE5CD;</button>
+		</div>
+		<div class="toolbar">
+			<input type="text" id="packageSearch" placeholder="Search paths, IDs and rules" onchange="filter" />
+			<select id="packageSource" onchange="filter">
+				<option>All sources</option><option>Expression</option><option>Folder</option><option>Asset</option><option>Exposed to Go</option><option>Stock</option>
+			</select>
+		</div>
+		{{if .Warnings}}<div id="packageWarnings">{{range .Warnings}}<div class="warning">{{.}}</div>{{end}}</div>{{end}}
+		<div id="packageRows">
+			{{range .Rows}}
+			<div class="packageRow" data-id="{{.ID}}" onmouseenter="hint" onmousemove="hint" onmouseleave="hideHint" onrightclick="menu" ondblclick="reveal">
+				<span class="assetPath">{{.Path}}</span>
+				{{if .Expressions}}<span class="badge">Expression</span>{{end}}
+				{{if .Folders}}<span class="badge">Folder</span>{{end}}
+				{{if .Asset}}<span class="badge">Asset</span>{{end}}
+				{{if .Export}}<span class="badge">Exposed to Go</span>{{end}}
+				{{if .Stock}}<span class="badge">Stock</span>{{end}}
+			</div>
+			{{end}}
+			<div id="emptyPackages">No matching content</div>
+		</div>
+		<div class="modalFooter">
+			<span id="packageCount">Content</span>
+			<button id="closePackages" onclick="close">Close</button>
+		</div>
+	</div>
+</body>
+</html>

@@ -131,6 +131,7 @@ func testFolderSettings(host *engine.Host) {
 		}
 		must(db.WriteConfig(dir+"/tree.png", db.ContentConfig{ID: "tree"}, fs))
 	})
+	host.RunAfterFrames(61, func() { el("alwaysPackage").UI.ToCheckbox().SetChecked(true) })
 	click(62, func() *document.Element { return el("tags").Children[2].Children[1] })
 	click(70, func() *document.Element { return el("save") })
 	checkSaved := func() {
@@ -139,14 +140,14 @@ func testFolderSettings(host *engine.Host) {
 		}
 		m, err := db.ReadManifest(fs, dir)
 		must(err)
-		if w.UiMan.IsUpdateDisabled() || m.Files["tree.png"].ID != "tree" || m.Defaults.Filter != "Nearest" || len(m.Defaults.Tags) != 1 || !m.Defaults.Tags.Contains("forest") {
+		if w.UiMan.IsUpdateDisabled() || m.Files["tree.png"].ID != "tree" || !m.Defaults.AlwaysPackage || m.Defaults.Filter != "Nearest" || len(m.Defaults.Tags) != 1 || !m.Defaults.Tags.Contains("forest") {
 			fail(fmt.Sprintf("unexpected settings or focus after closing: %+v", m))
 		}
 	}
 	host.RunAfterFrames(79, checkSaved)
 	click(81, open)
 	host.RunAfterFrames(91, func() {
-		if !el("filterOptions").Children[2].HasClass("selected") || len(el("tags").Children) != 2 {
+		if !el("alwaysPackage").UI.ToCheckbox().IsChecked() || !el("filterOptions").Children[2].HasClass("selected") || len(el("tags").Children) != 2 {
 			fail("did not reload saved settings")
 		}
 	})

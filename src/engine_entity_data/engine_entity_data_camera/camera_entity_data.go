@@ -216,9 +216,10 @@ func applyPose(cam cameras.Camera, t *matrix.Transform) {
 		standard.SetPositionAndLookAtWithUp(pos, at, up)
 		if grid := standard.PixelLayout(); grid.Active() {
 			right, vertical := standard.Right(), standard.Up()
+			ppu := matrix.Float(grid.PPU)
 			snap := func(axis matrix.Vec3) matrix.Vec3 {
-				n := pos.Dot(axis) * grid.PPU
-				return axis.Scale((matrix.Round(n) - n) / grid.PPU)
+				n := pos.Dot(axis) * ppu
+				return axis.Scale((matrix.Round(n) - n) / ppu)
 			}
 			offset := snap(right).Add(snap(vertical))
 			standard.SetPositionAndLookAtWithUp(pos.Add(offset), at.Add(offset), up)

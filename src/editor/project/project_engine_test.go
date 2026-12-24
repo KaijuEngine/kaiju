@@ -116,6 +116,37 @@ func TestNewProjectRejectsOtherEntries(t *testing.T) {
 	}
 }
 
+func TestWebLauncherUpgrade(t *testing.T) {
+	src := engineFixture(t)
+	p := testEngineProject(t)
+	custom := testEngineProject(t)
+	conflict := testEngineProject(t)
+	const std, web = "src/main.std.go", "src/main_js.go"
+	const user = "package main\n// my own launcher\n"
+	for project, path := range map[*Project]string{custom: std, conflict: web} {
+		if err := project.FileSystem().WriteFile(path, []byte(user), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The game was created with a pre-split SDK. Also cover Windows checkouts.
+	const native = "//go:build !js\r\n\r\npackage main\r\n"
+	const browser = "package main\n// web\n"
+	src["main.std.go"].Data = []byte(native)
+	src["main_js.go"] = &fstest.MapFile{Data: []byte(browser)}
+	for _, game := range []*Project{p, custom, conflict} {
+		if err := game.TryUpgrade(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if readProjectFile(t, p, std) != native || readProjectFile(t, p, web) != browser {
+		t.Fatal("stock launcher was not upgraded")
+	}
+	if readProjectFile(t, custom, std) != user || custom.FileSystem().Exists(web) ||
+		readProjectFile(t, conflict, web) != user || readProjectFile(t, conflict, std) != "package main\n" {
+		t.Fatal("custom launcher was modified")
+	}
+}
+
 func TestManagedProjectsShareOnlyRuntime(t *testing.T) {
 	source := engineFixture(t)
 	one, two := testEngineProject(t), testEngineProject(t)

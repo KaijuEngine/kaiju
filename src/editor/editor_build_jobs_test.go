@@ -48,6 +48,13 @@ func TestBuildJobPreflight(t *testing.T) {
 	if data := check("").Data; data["play"] != false || data["mode"] != "release" {
 		t.Fatal(data)
 	}
+	req.ID = ActionEditorBuildWeb
+	if data := check("").Data; data["play"] != false || data["mode"] != "release" {
+		t.Fatal(data)
+	}
+	if access, ok := actionAccess(ActionEditorBuildWeb); !ok || !access.Build || !access.Save || access.Launch {
+		t.Fatal(access)
+	}
 	req.ID = ActionEditorRunCurrentStage
 	check("save a stage")
 	ed.history.Add(&memento.HistoryTransaction{})

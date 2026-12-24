@@ -115,11 +115,16 @@ func (w *ContentWorkspace) newFolder(*document.Element) {
 
 func (w *ContentWorkspace) exportContent(cc db.CachedContent) {
 	w.prompt("Expose to Go", "Enter an exported Go name, or clear it to remove the export.", cc.Config.Export, func(value string) error {
-		return w.cache.Expose(w.pfs, cc.Id(), value)
+		err := w.cache.Expose(w.pfs, cc.Id(), value)
+		if err == nil {
+			w.refreshPackaging()
+		}
+		return err
 	})
 }
 
 func (w *ContentWorkspace) refreshContent(ids []string) {
+	w.refreshPackaging()
 	if !w.pfs.FolderExists(w.cache.Destination()) {
 		w.useFolder("Content")
 	}

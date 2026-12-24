@@ -140,14 +140,14 @@ func (ed *Editor) planBuild(req editor_action.Request) (buildJob, error) {
 	case ActionEditorBuildAndRun, ActionEditorBuildAndRunDebug, ActionEditorBuildAndRunRelease, ActionEditorRunCurrentStage:
 		job.Play = true
 		job.currentStage = args.CurrentStage || req.ID == ActionEditorRunCurrentStage
-	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease:
+	case ActionEditorBuild, ActionEditorBuildDebug, ActionEditorBuildRelease, ActionEditorBuildWeb:
 		if args.CurrentStage {
 			return job, errors.New("currentStage requires a launch action")
 		}
 	default:
 		return job, errors.New("unknown build action")
 	}
-	if req.ID == ActionEditorBuildRelease || req.ID == ActionEditorBuildAndRunRelease {
+	if req.ID == ActionEditorBuildRelease || req.ID == ActionEditorBuildAndRunRelease || req.ID == ActionEditorBuildWeb {
 		job.Mode = "release"
 	}
 	if job.Mode != "debug" && job.Mode != "release" {
@@ -269,6 +269,12 @@ func (ed *Editor) prepareBuild(job buildJob) {
 }
 
 func (ed *Editor) runBuild(job buildJob, token string) {
+	if job.action == ActionEditorBuildWeb {
+		result, err := ed.project.BuildWeb(ed.host.AssetDatabase())
+		job.Revision, job.Executable, job.Archive = result.Revision, result.Executable, result.Archive
+		ed.buildJobs.finish(job, err)
+		return
+	}
 	if job.playtest != nil {
 		err := ed.runPlaytest(&job, token)
 		ed.buildJobs.finish(job, err)
