@@ -10,6 +10,15 @@ for _,part in ipairs(kaiju.params().parts) do
     local e=stage:create("mesh",{name=part.name, mesh=imported.id.."#mesh="..string.lower(part.name),
         material=materials[part.finish], position=part.position})
     assert(e:describe().material==materials[part.finish])
+    local slab=part.name=="VaultFloor" or part.name=="VaultCeiling"
+    local jamb=part.name=="VaultNorth" or part.name=="VaultSouth"
+    if kaiju.params().joined and (slab or jamb) then
+        -- A small lap closes raster cracks without putting the boundary
+        -- samples on the far side of the walls. Meet the atrium at x=4.
+        local lap=slab and .001 or 0
+        e.position={5.6+lap/2,part.position[2],part.position[3]}
+        e.scale={(3.2+lap)/3,1,(6+2*lap)/6}
+    end
     if kaiju.params().door and part.name=="Partition" then
         e.components={["gallery-partition"]={lift=10,switchEvery=40}}
     end

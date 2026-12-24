@@ -2,6 +2,7 @@
 package gameplay
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"image"
 	"image/png"
@@ -18,6 +19,7 @@ func recordGallery(host *engine.Host, dir string) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		panic(err)
 	}
+	digests := os.Getenv("AFTERLIGHT_DIGESTS") == "1"
 	frames := 12
 	if Route == "tour" {
 		frames = 372
@@ -31,14 +33,32 @@ func recordGallery(host *engine.Host, dir string) {
 		host.RunAfterFrames(tick, func() {
 			var pixels []byte
 			var err error
-			var w, h int
+			var w, h, rw, rh int
 			host.RunOnRenderThread(func(g *rendering.GPUDevice) {
 				pixels, err = g.ScreenshotRGBA()
 				e := g.LogicalDevice.SwapChain.Extent
 				w, h = int(e.X()), int(e.Y())
+				if digests {
+					view, _ := host.RenderViews.Default()
+					rw, rh = g.SceneRasterSize(view)
+				}
 			})
 			if err != nil || len(pixels) != w*h*4 {
 				panic(fmt.Sprintf("capture %d: %d bytes, %v", tick, len(pixels), err))
+			}
+			if digests {
+				var sum uint64
+				for i := range w * h {
+					r, g, b := pixels[i*4], pixels[i*4+1], pixels[i*4+2]
+					pixels[i*3], pixels[i*3+1], pixels[i*3+2] = r, g, b
+					sum += uint64(r) + uint64(g) + uint64(b)
+				}
+				fmt.Fprintf(os.Stderr, "AFTERLIGHT_RGB %s %s %d %dx%d %dx%d %x %d\n",
+					Route, Mode, tick, w, h, rw, rh, sha256.Sum256(pixels[:w*h*3]), sum)
+				if tick == frames {
+					host.Close()
+				}
+				return
 			}
 			img := &image.RGBA{Pix: pixels, Stride: w * 4, Rect: image.Rect(0, 0, w, h)}
 			f, err := os.Create(filepath.Join(dir, fmt.Sprintf("%03d.png", tick)))

@@ -10,7 +10,8 @@ ARMS = (("off", "spatial"), ("lookup", "spatial"), ("lookup", "lattice"),
         ("shared", "lattice"), ("shared", "spatial"))
 
 
-def compare(game, out, route, reuse, adaptive=False, filtered=False, area=False, compact=False, published=False, temporal=False):
+def compare(game, out, route, reuse, adaptive=False, filtered=False, area=False, compact=False, published=False, temporal=False,
+            resolution="1280x720"):
     arms = ARMS
     if filtered:
         arms = tuple((mode, "filtered") for mode in ("off", "live", "lookup", "shared"))
@@ -33,7 +34,7 @@ def compare(game, out, route, reuse, adaptive=False, filtered=False, area=False,
             log = file.with_suffix(".log")
             if not reuse:
                 env = dict(os.environ, AFTERLIGHT_MODE=mode, AFTERLIGHT_RECEIVER=receiver,
-                           AFTERLIGHT_SAMPLER=sampler,
+                           AFTERLIGHT_SAMPLER=sampler, AFTERLIGHT_RESOLUTION=resolution,
                            AFTERLIGHT_ROUTE=route, AFTERLIGHT_MEASURE=str(file))
                 if adaptive:
                     env["AFTERLIGHT_SUBDIVISIONS"] = "13" if label == "lattice13" else "6"
@@ -75,7 +76,7 @@ def compare(game, out, route, reuse, adaptive=False, filtered=False, area=False,
                 if ("Sites:6228 " not in state[0] or f"{sampler} directions=168" not in lines
                         or ("Updates:1 " in state[0]) != frozen or "Updates:0 " in state[0]):
                     raise ValueError(f"invalid area field {file.name}")
-            if "size=1280x720 raster=1280x720" not in file.read_text().splitlines()[0]:
+            if f"size={resolution} raster={resolution} " not in file.read_text().splitlines()[0]:
                 raise ValueError(f"resolution mismatch in {file.name}")
             runs[mode, label].extend(measure.read(file))
     result = {}
@@ -98,6 +99,7 @@ if __name__ == "__main__":
     parser.add_argument("game", type=Path)
     parser.add_argument("out", type=Path)
     parser.add_argument("--reuse", action="store_true")
+    parser.add_argument("--resolution", default="1280x720", choices=("1280x720", "2560x1440", "3840x2160"))
     variant = parser.add_mutually_exclusive_group()
     variant.add_argument("--adaptive", action="store_true", help="Compare selective detail to both uniform controls")
     variant.add_argument("--filtered", action="store_true", help="Only for the isolated filtered.py diagnostic executable")
@@ -108,6 +110,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=args.reuse)
-    summary = {route: compare(args.game.resolve(), out, route, args.reuse, args.adaptive, args.filtered, args.area, args.compact, args.published, args.temporal16)
+    summary = {route: compare(args.game.resolve(), out, route, args.reuse, args.adaptive, args.filtered, args.area, args.compact, args.published, args.temporal16, args.resolution)
                for route in ("idle", "tour")}
     (out / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")

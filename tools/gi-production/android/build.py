@@ -7,6 +7,7 @@ import subprocess
 import uuid
 from tempfile import TemporaryDirectory
 import zipfile
+from toolchain import BASE_PACKAGE, PACKAGE, build_tools
 
 
 HERE = Path(__file__).resolve().parent
@@ -34,19 +35,24 @@ def main():
     parser.add_argument("--ndk", type=Path, default=CACHE / "android-ndk-r27d")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     parser.add_argument("--reuse-archive", action="store_true", help="Use an existing matching release game.dat and bindings")
+    parser.add_argument("--uniform-maps", action="store_true", help="Enable the optional uniformmaps Studio cook in the runtime")
     diagnostic = parser.add_mutually_exclusive_group()
+    diagnostic.add_argument("--temporal16", action="store_true", help="Ordinary adaptive materials and 16-order propagation")
     diagnostic.add_argument("--published", action="store_true", help="Enable only the compact atlas publication receiver")
     diagnostic.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
-    parser.add_argument("--verify-pixels", action="store_true", help="Hash pre-present RGB at fixed ticks in diagnostic 720p idle play only")
+    parser.add_argument("--verify-pixels", action="store_true", help="Enable 720p idle hashes and the separate temporal16 tour pixel check")
+    parser.add_argument("--peak", action="store_true", help="Build a temporal16 memory diagnostic accepting only peak launches")
     args = parser.parse_args()
     session = args.mode == "session"
-    receiver = "published" if args.published else "filtered" if args.filtered else ""
+    receiver = "published" if args.published else "filtered" if args.filtered else "temporal16" if args.temporal16 else ""
     if receiver and not session:
         parser.error(f"--{receiver} requires session")
+    if args.peak and (not args.temporal16 or args.verify_pixels):
+        parser.error("--peak requires session --temporal16 without --verify-pixels")
     if args.published and not args.reuse_archive:
         parser.error("--published uses the dedicated cook, supply --reuse-archive")
     if args.verify_pixels and not receiver:
-        parser.error("--verify-pixels requires session --filtered or --published")
+        parser.error("--verify-pixels requires session --filtered, --published or --temporal16")
     if session and (args.measure or args.sustain or args.route != "tour" or args.receiver != "spatial" or args.subdivisions != "6"):
         parser.error("Choose the session mode, route and receiver at launch")
     if args.sustain and (args.mode not in ("off", "shared") or args.route != "tour"):
@@ -54,6 +60,11 @@ def main():
     original = args.mode == "original"
     engine = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
     game = (args.project or ROOT / ".cache" / ("gi-production" if original else "gi-live")).resolve()
+    if args.peak:
+        for name in ("session_android.go", "pressure_android.go", "pressure.go", "door.go", "surface.go"):
+            src = game / "src/gameplay" / name
+            if not src.is_file() or src.read_text(encoding="utf8") != (HERE.parent / "gameplay" / name).read_text(encoding="utf8"):
+                parser.error(f"Copy current {name} into the Gallery diagnostic project before building --peak")
     if args.verify_pixels and not (game / "src/gameplay/pixels_android.go").is_file():
         parser.error("Copy pixels_android.go and session_android.go from tools/gi-production/gameplay into the test project")
     if args.published:
@@ -65,8 +76,11 @@ def main():
         if ('Receiver == "published"' not in surface or "go:embed" in surface
                 or not (game / "kaiju/rendering/published_atlas.go").is_file()):
             parser.error("Expected the compact transport and texture publication project from publish.py")
-    tools = args.sdk.resolve() / "build-tools/36.0.0"
+    tools = build_tools(args.sdk.resolve())
     android = args.sdk.resolve() / "platforms/android-37.0/android.jar"
+    if not android.is_file():
+        android = args.sdk.resolve() / "platforms/android-36/android.jar"
+    print("Android tools:", tools, android, args.ndk.resolve(), PACKAGE, flush=True)
     glue = args.ndk.resolve() / "sources/android/native_app_glue"
     llvm = args.ndk.resolve() / "toolchains/llvm/prebuilt/windows-x86_64/bin"
     clang = llvm / "clang.exe"
@@ -74,6 +88,12 @@ def main():
         if not path.is_file():
             parser.error(f"Missing {path}")
     tags = [] if original else ["surfacegi"]
+    if args.peak:
+        tags.append("gipeak")
+    if args.uniform_maps:
+        if not args.temporal16:
+            parser.error("--uniform-maps requires --temporal16")
+        tags.append("uniformmaps")
     if not args.reuse_archive:
         run("go", "run", "-tags=editor,debug,rawsrc,filedrop", HERE / "archive.go",
             game, *tags, cwd=engine / "src")
@@ -120,7 +140,7 @@ def main():
                 if "sessionDiagnostic" not in (game / "src/gameplay/session_android.go").read_text(encoding="utf-8"):
                     parser.error("Copy the diagnostic session gameplay files into the project before building")
                 flags += f" -X game/gameplay.sessionDiagnostic={receiver}"
-                if args.published:
+                if args.published or args.temporal16:
                     flags += f" -X game/gameplay.sessionBuild={identity}"
         run("go", "build", "-buildmode=c-shared", "-tags=" + ",".join(tags),
             "-ldflags", flags, "-o", lib / "libkaiju_android.so", ".", env=env, cwd=game / "src")
@@ -133,12 +153,17 @@ def main():
             bridge, work / "glue.o", "-L", lib, "-lkaiju_android", "-landroid", "-llog",
             "-Wl,-z,defs,-z,max-page-size=16384", "-o", lib / "libkaijuengine.so")
         version = ["--version-name", identity] if session else []
-        run(tools / "aapt2.exe", "link", *version, "-I", android, "--manifest", HERE / "AndroidManifest.xml",
-            "-o", work / "raw.apk")
+        manifest = HERE / "AndroidManifest.xml"
         activity = HERE / ("session/MainActivity.java" if session else "MainActivity.java")
+        if PACKAGE != BASE_PACKAGE:
+            for source in (manifest, activity):
+                (work / source.name).write_text(source.read_text().replace(BASE_PACKAGE, PACKAGE), encoding="utf8")
+            manifest, activity = work / manifest.name, work / activity.name
+        run(tools / "aapt2.exe", "link", *version, "-I", android, "--manifest", manifest,
+            "-o", work / "raw.apk")
         run("javac", "--release", "11", "-classpath", android, "-d", work, activity)
         run("java", "-cp", tools / "lib/d8.jar", "com.android.tools.r8.D8", "--min-api", "28",
-            "--lib", android, "--output", work, work / "org/kaiju/afterlight/MainActivity.class")
+            "--lib", android, "--output", work, work / PACKAGE.replace(".", "/") / "MainActivity.class")
         with zipfile.ZipFile(work / "raw.apk", "a", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as z:
             z.write(archive, "assets/game.dat")
             for path in [work / "classes.dex", *sorted(lib.glob("*.so"))]:

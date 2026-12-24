@@ -17,6 +17,11 @@ import (
 // Use a fresh process for each arm so that no lookup inherits a warm field.
 var Measure string
 
+// Newer renderer counters are optional so the original SDK control can
+// still compile and run this same measurement loop.
+var reportSceneCounters func([]rendering.GPUFrameTiming)
+var reportMeasurementState func()
+
 func startMeasurement(host *engine.Host) {
 	if path := os.Getenv("AFTERLIGHT_MEASURE"); path != "" {
 		Measure = path
@@ -54,6 +59,9 @@ func startMeasurement(host *engine.Host) {
 			width, height = g.SceneRasterSize(view)
 		})
 		defer host.Close()
+		if reportMeasurementState != nil {
+			reportMeasurementState()
+		}
 		printLine := func(s string) { logging.ExtPlatformLogInfo("AFTERLIGHT " + s) }
 		if Measure != "log" {
 			f, err := os.Create(Measure)
@@ -79,6 +87,9 @@ func startMeasurement(host *engine.Host) {
 				printLine("# skipped tick")
 			}
 			printLine(fmt.Sprintf("%d,%d,%d,%d,%d,%d,%d,%d,%d", ticks[i], times[i+1]-times[i], s.Sequence, s.Duration, s.Dropped, s.CPU.Record, s.CPU.Present, s.CPU.Pacing, opaque))
+		}
+		if reportSceneCounters != nil {
+			reportSceneCounters(gpu[1:])
 		}
 		if sessionID != "" {
 			reportPasses(gpu[1:])

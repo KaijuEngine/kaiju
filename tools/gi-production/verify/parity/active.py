@@ -77,7 +77,12 @@ def decode_quad(position, normal, raw):
     x, y = u*256-.5, v*256-.5
     fx, fy = x-math.floor(x), y-math.floor(y)
     weights = [(1-fx)*(1-fy), fx*(1-fy), (1-fx)*fy, fx*fy]
-    expected = [sum(w * raw[i*4+channel]/255 for i, w in enumerate(weights)) for channel in range(3)]
+    # Reproduce the saved four-tap evaluation in order. Python 3.12+
+    # changed float sum() to compensated summation.
+    expected = [0.0] * 3
+    for i, w in enumerate(weights):
+        for channel in range(3):
+            expected[channel] += w * raw[i*4+channel]/255
     return dict(uv=[u, v], base=[r, g, normal[3]], atlas=normal[:3], bilinear=expected,
                 error=max(abs(a-b) for a,b in zip(normal, expected)))
 

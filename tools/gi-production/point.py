@@ -91,9 +91,15 @@ var PointShadows = "on"''')
     # The shadow image is output-only. Never clone its contents into CPU
     # material pixels or generate mipmaps from packed RGB depth.
     tex = rendering / "gpu_device_texture_vulkan.go"
-    change(tex, "g.captureRayTexture(texture, data, width, height)", '''if texture.Key=="afterlight-point-depth" {
-        texture.MipLevels=1
-    } else {g.captureRayTexture(texture, data, width, height)}''')
+    pending = "u.image, u.mask = g.rayTextureInputs(data, width, height)"
+    if pending in tex.read_text(encoding="utf8"):
+        change(tex, "mip := texture.MipLevels", '''mip := texture.MipLevels
+        if texture.Key=="afterlight-point-depth" {mip=1}''')
+        change(tex, pending, 'if texture.Key!="afterlight-point-depth" {' + pending + '}')
+    else:
+        change(tex, "g.captureRayTexture(texture, data, width, height)", '''if texture.Key=="afterlight-point-depth" {
+            texture.MipLevels=1
+        } else {g.captureRayTexture(texture, data, width, height)}''')
     device = rendering / "gpu_device.go"
     change(device, "type GPUDevice struct {", "type GPUDevice struct {\n    pointCache pointDepthCache")
     change(frame, "g.recordPendingImageWrites(frame)", '''var pointView *RenderView

@@ -25,7 +25,7 @@ func Prepare(host *engine.Host) {
 	if n := os.Getenv("AFTERLIGHT_SUBDIVISIONS"); n != "" {
 		Subdivisions = n
 	}
-	if Receiver != "spatial" && Receiver != "lattice" && Receiver != "adaptive" {
+	if Receiver != "spatial" && Receiver != "lattice" && Receiver != "adaptive" && Receiver != "temporal16" {
 		panic("unknown Afterlight receiver")
 	}
 	if Mode != "off" {
@@ -53,8 +53,11 @@ func configure(host *engine.Host) {
 		panic("unsupported Afterlight subdivisions")
 	}
 	s.VertexLattice = Receiver != "spatial" && Mode != "off"
-	s.Adaptive = Receiver == "adaptive" && Mode != "off"
+	s.Adaptive = (Receiver == "adaptive" || Receiver == "temporal16") && Mode != "off"
 	sampler := os.Getenv("AFTERLIGHT_SAMPLER")
+	if Receiver == "temporal16" {
+		sampler = "temporal16"
+	}
 	multi := sampler == "orders16" || sampler == "temporal16"
 	if (sampler == "area" || sampler == "refined" || sampler == "compact" || multi) && Mode != "off" {
 		if !s.Adaptive {
@@ -92,6 +95,10 @@ func configure(host *engine.Host) {
 		s.CompactDonors = true
 	}
 	v.SetSurfaceGI(s)
+	if pressureTest && Route == "door" {
+		host.RunAfterFrames(100, func() { v.SetSurfaceGI(rendering.SurfaceGISettings{}) })
+		host.RunAfterFrames(120, func() { v.SetSurfaceGI(s) })
+	}
 	if Mode == "audit" {
 		for tick := 3; tick <= 372; tick++ {
 			host.RunAfterFrames(tick, func() {
@@ -106,14 +113,33 @@ func configure(host *engine.Host) {
 	if Route == "door" && Measure == "" && Sustain == "" {
 		ticks = []int{10, 39, 40, 41, 42, 60, 79, 80, 81, 82, 120, 121, 122, 150}
 	}
-	for _, tick := range ticks {
-		host.RunAfterFrames(tick, func() {
-			line := fmt.Sprintf("Afterlight tick=%d mode=%s route=%s receiver=%s GI=%+v", tick, Mode, Route, Receiver, v.SurfaceGIStats())
-			if Measure == "log" || Sustain == "log" {
-				logging.ExtPlatformLogInfo(line)
-			} else {
-				fmt.Fprintln(os.Stderr, line)
+	report := func(tick int, stats rendering.SurfaceGIStats) {
+		line := fmt.Sprintf("Afterlight tick=%d mode=%s route=%s receiver=%s GI=%+v", tick, Mode, Route, Receiver, stats)
+		if Measure == "log" || Sustain == "log" {
+			logging.ExtPlatformLogInfo(line)
+		} else {
+			fmt.Fprintln(os.Stderr, line)
+		}
+	}
+	// configure precedes startMeasurement on desktop. Save the actual
+	// tick snapshot here but keep formatting and IO outside the interval.
+	if Measure != "" || os.Getenv("AFTERLIGHT_MEASURE") != "" {
+		samples := make([]rendering.SurfaceGIStats, len(ticks))
+		count := 0
+		for i, tick := range ticks {
+			host.RunAfterFrames(tick, func() {
+				samples[i] = v.SurfaceGIStats()
+				count = i + 1
+			})
+		}
+		reportMeasurementState = func() {
+			for i := range count {
+				report(ticks[i], samples[i])
 			}
-		})
+		}
+		return
+	}
+	for _, tick := range ticks {
+		host.RunAfterFrames(tick, func() { report(tick, v.SurfaceGIStats()) })
 	}
 }

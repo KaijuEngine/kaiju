@@ -1,0 +1,17 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import "os"
+
+// Preserve the engine's default window unless a scaling test requests one.
+// The benchmark checks the submitted extent and the raster size separately.
+func (Game) WindowGeometry() (int, int, int, int) {
+	switch os.Getenv("AFTERLIGHT_RESOLUTION") {
+	case "2560x1440":
+		return 2560, 1440, -1, -1
+	case "3840x2160":
+		return 3840, 2160, -1, -1
+	default:
+		return 0, 0, -1, -1
+	}
+}

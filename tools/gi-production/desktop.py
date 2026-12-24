@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--project", type=Path)
     parser.add_argument("--reuse", action="store_true", help="Skip building the existing matching release")
     parser.add_argument("--build-only", action="store_true")
+    parser.add_argument("--uniform-maps", action="store_true", help="Enable the optional uniformmaps Studio cook in the runtime")
     args = parser.parse_args()
     original = args.mode == "original"
     if args.sampler != "cosine" and (original or args.receiver != "adaptive"):
@@ -32,6 +33,10 @@ def main():
         parser.error("Author this route with author.py --door in a new project")
     if not args.reuse:
         tags = [] if original else ["surfacegi"]
+        if args.uniform_maps:
+            if original:
+                parser.error("The original game does not support --uniform-maps")
+            tags.append("uniformmaps")
         subprocess.run(["go", "run", "-tags=editor,debug,rawsrc,filedrop",
                         HERE / "android/archive.go", project, *tags], cwd=checkout / "src", check=True)
     if not args.build_only:

@@ -25,7 +25,10 @@ func init() {
 
 // Keep driver, capture and benchmark poses deterministic. In the playable
 // release, a 360-tick tour should take 12 seconds even on an uncapped GPU.
-var fixedStep = build.Debug || Measure != "" || Sustain != "" || os.Getenv("AFTERLIGHT_MEASURE") != "" || os.Getenv("AFTERLIGHT_CAPTURE") != "" || os.Getenv("AFTERLIGHT_SUSTAIN") != ""
+var desktopReplay = os.Getenv("AFTERLIGHT_MEASURE") != "" || os.Getenv("AFTERLIGHT_CAPTURE") != "" || os.Getenv("AFTERLIGHT_SUSTAIN") != ""
+var fixedStep = build.Debug || desktopReplay || Measure != "" || Sustain != ""
+
+func playable() bool { return !desktopReplay && Sustain == "" && Measure == "" }
 
 func phase(tick *matrix.Float, period int, dt matrix.Float) matrix.Float {
 	length := matrix.Float(max(period, 1))
@@ -91,10 +94,10 @@ func (c *GalleryCamera) Update(ctx engine.Context, dt matrix.Float) {
 	t := &ctx.Entity.Transform
 	in := ctx.Host.Input
 	button, turn, walk := touchControls(ctx.Host)
-	if Sustain == "" && Measure == "" && (in.Pressed("manual") || button == 1) {
+	if playable() && (in.Pressed("manual") || button == 1) {
 		c.manual = !c.manual
 	}
-	if Sustain == "" && Measure == "" && (in.Pressed("vault") || button == 2) {
+	if playable() && (in.Pressed("vault") || button == 2) {
 		c.vault = !c.vault
 		if !c.vault {
 			t.SetPosition(c.start)
@@ -156,7 +159,7 @@ func (l *GalleryLamp) Start(ctx engine.Context) {
 
 func (l *GalleryLamp) Update(ctx engine.Context, dt matrix.Float) {
 	button, _, _ := touchControls(ctx.Host)
-	if Route != "door" && Sustain == "" && Measure == "" && (ctx.Host.Input.Pressed("switch") || button == 3) {
+	if Route != "door" && playable() && (ctx.Host.Input.Pressed("switch") || button == 3) {
 		l.off = !l.off
 	}
 	p := l.start

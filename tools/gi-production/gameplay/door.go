@@ -27,6 +27,19 @@ func (d *GalleryPartition) Update(ctx engine.Context, _ matrix.Float) {
 		return
 	}
 	period := max(1, d.SwitchEvery)
+	if pressureTest && d.tick >= period {
+		// Exercise two new transforms before the previous allocations
+		// have drained. The authored lift and interval set the scale.
+		step := d.tick - period
+		lifts := [...]matrix.Float{1, 0, .25, .5, 0}
+		if step < len(lifts) {
+			p := d.closed
+			p[1] += d.Lift * lifts[step]
+			ctx.Entity.Transform.SetPosition(p)
+		}
+		d.tick++
+		return
+	}
 	if d.tick%period == 0 {
 		p := d.closed
 		if (d.tick/period)%2 != 0 {

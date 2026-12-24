@@ -4,6 +4,28 @@
 
 Extract the local `.cache/Afterlight-Gallery-Windows.zip` to an empty directory. Launch `tour-shared.cmd` to follow the camera and lamp, or `door-shared.cmd` to see the partition alternate. Each has matching `-off.cmd` and `-shared-indirect.cmd` controls. The tour uses 16 orders and temporal reuse. The partition recomputes all orders when required. [See timings and limitations](../../docs/research/gi/p1/qualification.md).
 
+### Reproduce the resumed Gallery
+
+The [R4 package](../../docs/research/gi/p1/resume-results.md) uses a matching editor, exported SDK and desktop game. Rebuilding from the latest code includes subsequent changes and generates new asset IDs. Use a fresh project and output directory. Keep the system Go cache on its configured drive.
+
+```powershell
+Push-Location src
+go build -tags="debug,editor,filedrop,rawsrc,uniformmaps" -o ../kaiju-gi-test.exe ./
+Pop-Location
+$dir = '.cache/afterlight-test'
+$tools = 'tools/gi-production'
+python -B "$tools/author.py" kaiju-gi-test.exe $dir --door
+python -B "$tools/desktop.py" shared --receiver adaptive --sampler temporal16 --uniform-maps --project $dir --build-only
+python -B "$tools/package_gallery.py" $dir .cache/Afterlight-test.zip
+foreach ($size in '1280x720','2560x1440','3840x2160') {
+    python -B "$tools/receivers.py" "$dir/build/game.exe" ".cache/trials-$size" --temporal16 --resolution $size
+}
+```
+
+The release window provider requests each size. The receiver runner checks the actual window and submitted raster. Repeat at the default size for comparisons with earlier builds. To test the [floor joint](../../docs/research/gi/p1/threshold.md), add `--joined` alongside `--door` in a separate project. The comparison build keeps the original floor opening.
+
+For the disabled comparison use the older engine procedure below with `--door` and `--build-only`. Capture the door and tour per [the door procedure](../../docs/research/gi/p1/door-verification.md#repeat-the-final-checks) in both projects. Place each set in `PROJECT-images/ROUTE/MODE`, choosing `original` for the pre-GI build and `off` for the current one. Run `python -B tools/gi-production/disabled.py ORIGINAL_PROJECT CURRENT_PROJECT NEW_RESULTS`. It checks the 514 PNGs before launching the paired measurements. Use `--reuse` with the same inputs to replay the measurements.
+
 Rebuild with the [optional partition](#optional-moving-partition) enabled. Pass `--receiver adaptive --sampler temporal16` to desktop.py for the moving lamp and `--route door --receiver adaptive --sampler orders16` for the partition. Run `python -B tools/gi-production/receivers.py PROJECT/build/game.exe OUT --temporal16` for the matched tour and idle screens. Use a fresh OUT directory. To try the [saved profile](../../docs/research/gi/p1/transport.md) without benchmark options, extract `.cache/Afterlight-Profile16-Windows.zip` separately and run game.exe.
 
 Afterlight is a saved Stage game for testing indirect light. Its source is here. The generated project, SDK and captures live under `.cache`. Each authoring run allocates new asset IDs. Keep the generated project fixed when comparing runs.

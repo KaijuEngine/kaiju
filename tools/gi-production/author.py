@@ -11,7 +11,7 @@ import gallery
 HERE = Path(__file__).resolve().parent
 
 
-def author(editor, root, door=False):
+def author(editor, root, door=False, joined=False):
     if root.exists() and any(root.iterdir()):
         raise SystemExit(f"Choose an unused project directory. Keeping {root} intact.")
     for attempt in range(3):
@@ -77,6 +77,7 @@ m.save{revision=t.revision}
 """, "--allow-save", path=filename)
 
     src = root / "src"
+    shutil.copyfile(HERE / "window_windows.go.txt", src / "afterlight_window_windows.go")
     shutil.copytree(HERE / "gameplay", src / "gameplay",
                     ignore=None if door else shutil.ignore_patterns("door.go"))
     entry = src / "game.go"
@@ -89,7 +90,7 @@ m.save{revision=t.revision}
     subprocess.run(["gofmt", "-w", entry], check=True)
     command("run", HERE / "input.lua", "--allow-save")
     parts = [dict(name=n, finish=m, position=p) for n, m, p, _ in gallery.parts]
-    print(command("run", HERE / "stage.lua", "--allow-save", parts=parts, door=door)["value"])
+    print(command("run", HERE / "stage.lua", "--allow-save", parts=parts, door=door, joined=joined)["value"])
     print(command("validate"))
     check = command("eval", "return kaiju.project.validate()")["value"]
     if not check["valid"] or check["editableMaterials"] != check["materials"]:
@@ -101,5 +102,8 @@ if __name__ == "__main__":
     parser.add_argument("editor", type=Path)
     parser.add_argument("project", type=Path)
     parser.add_argument("--door", action="store_true", help="Attach the editable vault partition to Gallery")
+    parser.add_argument("--joined", action="store_true", help="Extend the vault slabs and jambs across the moving partition footprint")
     args = parser.parse_args()
-    author(args.editor.resolve(), args.project.resolve(), args.door)
+    if args.joined and not args.door:
+        parser.error("--joined requires --door")
+    author(args.editor.resolve(), args.project.resolve(), args.door, args.joined)

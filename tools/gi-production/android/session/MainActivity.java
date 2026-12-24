@@ -46,7 +46,8 @@ public final class MainActivity extends NativeActivity {
             size = "native";
         }
         request = config;
-        measuring = config.startsWith("short:") || config.startsWith("long:");
+        measuring = config.startsWith("short:") || config.startsWith("long:") ||
+                    config.startsWith("pixels:") || config.startsWith("peak:");
         // NativeActivity passes this files directory as internalDataPath.
         // A process ID prevents stale requests after process recreation.
         try (FileOutputStream output = openFileOutput("afterlight-launch", MODE_PRIVATE)) {
@@ -76,6 +77,15 @@ public final class MainActivity extends NativeActivity {
         super.onNewIntent(intent);
         // A running host cannot switch configurations mid-frame.
         Log.i("KaijuEngineLog", "AFTERLIGHT_INVALID reused " + request);
+    }
+
+    @Override protected void onDestroy() {
+        super.onDestroy();
+        // NativeActivity teardown has joined the native main thread. The
+        // benchmark's DONE marker alone precedes renderer destruction.
+        if (request != null && request.startsWith("peak:") && isFinishing()) {
+            Log.i("KaijuEngineLog", "AFTERLIGHT_PEAK_END " + request);
+        }
     }
 
     @Override public void onWindowFocusChanged(boolean focused) {

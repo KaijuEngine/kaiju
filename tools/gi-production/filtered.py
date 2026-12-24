@@ -89,11 +89,17 @@ def texture(rendering):
         samplerInfo.AddressModeV=vulkan_const.SamplerAddressModeClampToEdge
     }
     var localSampler vk.Sampler""")
-    change(rendering/"gpu_device_texture_vulkan.go","texture.Sampler, err = g.CreateTextureSampler(uint32(mip), filter)", """if texture.Key == "afterlight-filtered" {
-        texture.Sampler,err=g.CreateTextureSampler(0,gpu_types.FilterLinear)
-    } else {
-        texture.Sampler, err = g.CreateTextureSampler(uint32(mip), filter)
-    }""")
+    # Current SDKs create the sampler on a private upload ID. Retain the
+    # original anchor for replaying the earlier measured SDK.
+    upload = rendering / "gpu_device_texture_vulkan.go"
+    current = "id.Sampler, err = g.CreateTextureSampler(mip, filter)"
+    old = "texture.Sampler, err = g.CreateTextureSampler(uint32(mip), filter)"
+    target, original = ("id", current) if current in upload.read_text(encoding="utf8") else ("texture", old)
+    change(upload, original, f'''if texture.Key == "afterlight-filtered" {{
+        {target}.Sampler,err=g.CreateTextureSampler(0,gpu_types.FilterLinear)
+    }} else {{
+        {original}
+    }}''')
     # One triangle per original face. gi.Index(1,i,j) orders corners 0,2,1.
     change(rendering/"surface_gi_vulkan.go","s.atlas.update(values)", """s.atlas.update(values)
         if s.settings.ProbeMode != 0 {

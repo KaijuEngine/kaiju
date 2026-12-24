@@ -1,35 +1,43 @@
 """Install one reviewed Afterlight APK, or run trials without reinstalling."""
 import argparse
+from contextlib import contextmanager
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import secrets
 import subprocess
 import sys
+import threading
 import time
 import zipfile
 
 import long
 import measure
+from toolchain import BASE_PACKAGE, build_tools
 
 PACKAGE = long.PACKAGE
 MODES = ("off", "lookup", "shared", "live", "indirect", "shared-indirect")
 ROUTES = ("tour", "idle", "vault", "lamp")
-RECEIVERS = ("spatial", "lattice", "adaptive", "filtered", "published")
+RECEIVERS = ("spatial", "lattice", "adaptive", "filtered", "published", "temporal16")
 FILTERED = {"off": "normal", "live": "remapped geometry without lighting",
             "lookup": "texture read", "shared": "zero texture blackout on frame 1"}
 PUBLISHED = {"off": "normal", "lookup": "first update frozen", "shared": "updating compact field"}
-DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED}
+TEMPORAL = {"off": "normal", "lookup": "first lit solve frozen", "shared": "adaptive temporal propagation"}
+DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED, "temporal16": TEMPORAL}
+LOCKED = ("published", "temporal16")
 PUBLISHED_CONFIG = dict(published_diagnostic=PUBLISHED, sites=6228, directions=168)
+TEMPORAL_CONFIG = dict(temporal_diagnostic=TEMPORAL, sites=6228, directions=168, orders=16)
 
 
 def apk_version(info, receiver, install=False):
-    identity = re.search(r"versionName='(session-(?:(filtered|published)-)?[0-9a-f]{32})'", info)
+    identity = re.search(r"versionName='(session-(?:(filtered|published|temporal16)-)?[0-9a-f]{32})'", info)
     if f"package: name='{PACKAGE}'" not in info or not identity:
         raise ValueError("Expected a reusable Afterlight APK")
-    if (receiver in DIAGNOSTICS or (not install and identity[2] == "published")) and receiver != identity[2]:
+    if (receiver in DIAGNOSTICS or (not install and identity[2] in LOCKED)) and receiver != identity[2]:
         raise ValueError(f"Session APK does not match receiver {receiver}")
     return identity[1]
 
@@ -39,10 +47,10 @@ def diagnostic_markers(lines, receiver, token, version):
     if [s for s in lines if s.startswith("AFTERLIGHT_DIAGNOSTIC ")] != expected:
         raise ValueError("Wrong diagnostic receiver or token")
     builds = [s for s in lines if s.startswith("AFTERLIGHT_BUILD ")]
-    if receiver == "published":
-        if (not re.fullmatch(r"session-published-[0-9a-f]{32}", version or "")
+    if receiver in LOCKED:
+        if (not re.fullmatch("session-" + receiver + "-[0-9a-f]{32}", version or "")
                 or builds != [f"AFTERLIGHT_BUILD {version} {token}"]):
-            raise ValueError("Missing or mismatched published session build")
+            raise ValueError("Missing or mismatched " + receiver + " session build")
     elif builds:
         raise ValueError("Unexpected published session build")
 
@@ -52,15 +60,41 @@ class ReviewRequired(Exception):
 
 
 def request(action, mode, route, receiver, subdivisions, token):
-    if (action not in ("short", "long", "play") or mode not in MODES or route not in ROUTES
+    routes = ("tour", "door", "pressure") if action == "peak" else ROUTES
+    if (action not in ("short", "long", "play", "pixels", "peak") or mode not in MODES or route not in routes
             or receiver not in RECEIVERS or subdivisions not in ("6", "13")
             or (receiver == "adaptive" and subdivisions != "6")
             or (receiver in DIAGNOSTICS and (subdivisions != "6" or mode not in DIAGNOSTICS[receiver]))
             or (receiver == "filtered" and action == "long")
+            or (action == "peak" and (receiver != "temporal16" or mode != "shared"))
+            or (action == "pixels" and (receiver != "temporal16" or route != "tour" or mode not in ("off", "shared")))
             or (action == "long" and (route != "tour" or mode not in long.MODES))
             or not re.fullmatch("[0-9a-f]{16}", token)):
         raise ValueError("Unsupported Afterlight launch")
     return ":".join((action, mode, route, receiver, subdivisions, token))
+
+
+def pump(stream, spec, messages):
+    """Keep only this launch, even if an earlier process used the same PID."""
+    pixels = spec.startswith("pixels:")
+    matched = False
+    try:
+        for line in stream:
+            line = line.rstrip("\r\n")
+            if not matched:
+                matched = line == "AFTERLIGHT_SESSION " + spec
+                if not matched and not line.startswith("AFTERLIGHT_INVALID launch"):
+                    continue
+            if not pixels or line.startswith("AFTERLIGHT_"):
+                messages.put(line)
+                # The pixel app stays open. Short closes itself and can have
+                # more buffered diagnostics, including an invalidation.
+                if line.startswith("AFTERLIGHT_INVALID") or pixels and line.startswith("AFTERLIGHT_TOUR_END "):
+                    return
+    except Exception as exc:
+        messages.put(exc)
+    finally:
+        messages.put(None)
 
 
 class Device:
@@ -71,7 +105,7 @@ class Device:
         self.digest = hashlib.sha256(self.apk.read_bytes()).hexdigest()
         with zipfile.ZipFile(self.apk) as z, z.open("assets/game.dat") as data:
             self.archive = hashlib.file_digest(data, "sha256").hexdigest()
-        info = subprocess.check_output([args.sdk / "build-tools/36.0.0/aapt2.exe", "dump", "badging",
+        info = subprocess.check_output([build_tools(args.sdk) / "aapt2.exe", "dump", "badging",
                                         self.apk], text=True, errors="replace")
         self.version = apk_version(info, args.receiver, getattr(args, "action", "") == "install")
 
@@ -156,22 +190,78 @@ class Device:
     def log(self, pid):
         return self.call("logcat", "-d", "-v", "raw", "--pid="+pid, "-s", "KaijuEngineLog:I")
 
+    @contextmanager
+    def launch_stream(self, action, mode, route):
+        # As in long.collect, listen before am start -W can lose the header.
+        # Never clear the device log. Bind the buffered records to the exact
+        # process and request before forwarding anything to either validator.
+        if action not in ("short", "pixels") and (action, route) != ("play", "idle"):
+            raise ValueError("Unexpected streamed action")
+        messages = queue.Queue()
+        reader = None
+        with subprocess.Popen([*self.adb, "logcat", "-T", "1", "-v", "threadtime", "-s", "KaijuEngineLog:I"],
+                              stdout=subprocess.PIPE, text=True, encoding="utf8") as proc:
+            try:
+                pid, spec = self.launch(action, mode, route)
+                reader = threading.Thread(target=pump, args=(long.from_pid(proc.stdout, pid), spec, messages),
+                                          daemon=True)
+                reader.start()
+                yield pid, spec, messages
+                if proc.poll() is not None:
+                    raise RuntimeError("Logcat interrupted")
+            finally:
+                if proc.poll() is None:
+                    proc.terminate()
+                proc.wait(timeout=10)
+                if reader is not None:
+                    reader.join(timeout=5)
+                    if reader.is_alive():
+                        raise RuntimeError("Log reader did not stop")
+
     def short(self, path, mode, route):
-        pid, spec = self.launch("short", mode, route)
+        lines = []
         seen = False
-        deadline = time.monotonic()+75
-        while time.monotonic() < deadline:
-            focused = self.focused()
-            seen |= focused
-            log = self.log(pid)
-            current = log.partition("AFTERLIGHT_SESSION " + spec)[2]
-            if "AFTERLIGHT_DONE " + spec.split(":")[-1] in current or "AFTERLIGHT_INVALID" in current:
-                break
-            if seen and not focused:
-                break
-            time.sleep(.4)
-        path.with_suffix(".log").write_text(log)
-        self.check()
+        try:
+            with self.launch_stream("short", mode, route) as (pid, spec, messages):
+                deadline = time.monotonic()+75
+                check_at = 0
+                closed = False
+                while time.monotonic() < deadline:
+                    if time.monotonic() >= check_at:
+                        focused = self.focused()
+                        active = self.pid()
+                        if active and active != pid:
+                            raise RuntimeError("Afterlight process changed")
+                        seen |= focused
+                        # A short launch closes itself immediately after DONE.
+                        # Drain already delivered rows before rejecting focus loss.
+                        closed = not active or (seen and not focused)
+                        check_at = time.monotonic()+.4
+                    try:
+                        line = messages.get(timeout=0 if closed else .4)
+                    except queue.Empty:
+                        if closed:
+                            raise RuntimeError("Afterlight exited or left the foreground")
+                        continue
+                    if isinstance(line, Exception):
+                        raise RuntimeError("Short log reader failed") from line
+                    if line is None:
+                        raise RuntimeError("Short log ended early")
+                    lines.append(line)
+                    if line.startswith(("AFTERLIGHT_INVALID", "AFTERLIGHT_DONE ")):
+                        break
+                else:
+                    raise RuntimeError("Short launch timed out")
+                self.check()
+            # The reader has joined. Reject buffered launch changes, duplicate
+            # completion and interrupted reads just as for the initial block.
+            for line in iter(messages.get_nowait, None):
+                if isinstance(line, Exception):
+                    raise RuntimeError("Short log reader failed") from line
+                lines.append(line)
+        finally:
+            log = "\n".join(lines)
+            path.with_suffix(".log").write_text(log, encoding="utf8")
         if not seen:
             raise RuntimeError("Unconfirmed foreground")
         rows, passes = validate_short(log, spec, self.args.size, self.args.model, self.version)
@@ -199,9 +289,18 @@ def validate_published_light(state):
         raise ValueError("Published field has no Gallery lamp or active donors")
 
 
+def validate_temporal_light(state):
+    # Applied describes the selected artist profile. Only the outer Orders
+    # field reports the actual transport depth, including diagnostic overrides.
+    state = state.partition(" Applied:")[0]
+    validate_published_light(state)
+    if re.findall(r" Orders:(\d+)(?= |}|$)", state) != ["16"]:
+        raise ValueError("Expected 16 orders on the adaptive receiver")
+
+
 def validate_launch(lines, spec, size, model, version=None):
     _, mode, route, receiver, subdivisions, token = spec.split(":")
-    sites = 6228 if receiver in ("adaptive", "published") else {"6": 7728, "13": 28980}[subdivisions]
+    sites = 6228 if receiver in ("adaptive", *LOCKED) else {"6": 7728, "13": 28980}[subdivisions]
     diagnostic_markers(lines, receiver, token, version)
     if receiver == "filtered":
         sites = 828
@@ -213,6 +312,8 @@ def validate_launch(lines, spec, size, model, version=None):
             or f"Faces:{faces} Sites:{sites} " not in states[0] or "Skipped:0 " not in states[0]
             or not re.search(r"Fallback:(?: [A-Z]\w*:|})", states[0])):
         raise ValueError("Unexpected GI state")
+    if receiver == "temporal16" and mode != "off":
+        validate_temporal_light(states[0])
     if receiver == "published" and mode != "off":
         validate_published_light(states[0])
         if "EarlySolves:" in states[0] and " Recomputed:0 " not in states[0]:
@@ -224,6 +325,8 @@ def validate_launch(lines, spec, size, model, version=None):
         expected = {0}
     elif receiver == "filtered" or mode == "lookup" or route == "idle":
         expected = {1}
+        if receiver == "temporal16" and mode == "shared":
+            expected.add(2)  # One full solve after startup motion ceases.
     revision = re.search(r" Updates:(\d+) ", states[0])
     if not revision or int(revision[1]) not in expected:
         raise ValueError("Lighting updates do not match the selected mode and route")
@@ -238,7 +341,7 @@ def validate_short(log, spec, size, model, version=None):
     if action != "short" or request(action, mode, route, receiver, subdiv, token) != spec:
         raise ValueError("Unexpected short request")
     lines = log.split(marker)[1].splitlines()
-    if (lines.count("AFTERLIGHT_DONE " + token) != 1 or
+    if ([s for s in lines if s.startswith("AFTERLIGHT_DONE ")] != ["AFTERLIGHT_DONE " + token] or
             any(line.startswith(("AFTERLIGHT_INVALID", "AFTERLIGHT_SESSION ")) for line in lines)):
         raise ValueError("Interrupted or incomplete session")
     rows = [s.removeprefix("AFTERLIGHT ") for s in lines if s.startswith("AFTERLIGHT ")]
@@ -269,23 +372,38 @@ def dimensions(header, size, model):
     return tuple(dims)
 
 
+def validate_locked_manifest(manifest, mode, route, receiver):
+    def valid_list(items, allowed, selected):
+        return (isinstance(items, list) and selected in items
+                and all(isinstance(item, str) and item in allowed for item in items)
+                and len(set(items)) == len(items))
+
+    config = TEMPORAL_CONFIG if receiver == "temporal16" else PUBLISHED_CONFIG
+    modes = manifest.get("modes")
+    if (receiver not in LOCKED or any(manifest.get(k) != v for k, v in config.items())
+            or any(k.endswith("_diagnostic") and k not in config for k in manifest)
+            or manifest.get("action") != "short" or manifest.get("subdivisions") != "6"
+            or manifest.get("receiver") != receiver
+            or not isinstance(manifest.get("version"), str)
+            or not re.fullmatch("session-" + receiver + "-[0-9a-f]{32}", manifest["version"])
+            or any(not isinstance(manifest.get(k), str) or not re.fullmatch("[0-9a-f]{64}", manifest[k])
+                   for k in ("archive", "apk_sha256"))
+            or not valid_list(modes, DIAGNOSTICS[receiver], mode) or "off" not in modes
+            or not valid_list(manifest.get("routes"), ROUTES, route)
+            or (receiver == "temporal16" and manifest.get("package") not in
+                (BASE_PACKAGE, BASE_PACKAGE + ".research"))):
+        raise ValueError(f"Invalid {receiver} session manifest")
+
+
 def validate_published_manifest(manifest, mode, route):
-    modes = manifest.get("modes", [])
-    if (any(manifest.get(k) != v for k, v in PUBLISHED_CONFIG.items())
-            or "filtered_diagnostic" in manifest or manifest.get("action") != "short"
-            or manifest.get("subdivisions") != "6" or manifest.get("receiver") != "published"
-            or not re.fullmatch(r"session-published-[0-9a-f]{32}", manifest.get("version", ""))
-            or any(not re.fullmatch("[0-9a-f]{64}", manifest.get(k, "")) for k in ("archive", "apk_sha256"))
-            or not set(modes) <= PUBLISHED.keys() or len(set(modes)) != len(modes)
-            or "off" not in modes or mode not in modes or route not in manifest.get("routes", [])):
-        raise ValueError("Invalid published session manifest")
+    validate_locked_manifest(manifest, mode, route, "published")
 
 
 def read_capture(path, manifest, mode, route):
+    if manifest["receiver"] in LOCKED:
+        validate_locked_manifest(manifest, mode, route, manifest["receiver"])
     if manifest["receiver"] == "filtered" and manifest.get("filtered_diagnostic") != FILTERED:
         raise ValueError("Expected a marked filtered diagnostic manifest")
-    if manifest["receiver"] == "published":
-        validate_published_manifest(manifest, mode, route)
     log = path.with_suffix(".log").read_text()
     markers = re.findall(r"^AFTERLIGHT_SESSION (\S+)$", log, re.MULTILINE)
     if not markers:
@@ -298,6 +416,40 @@ def read_capture(path, manifest, mode, route):
         raise ValueError(f"Log, CSV and pass metadata disagree for {path.name}")
     validate_passes(measure.read(path), passes)
     return token, dimensions(rows[0], manifest["size"], manifest["model"]), passes
+
+
+def completed_off(source, dest, manifest):
+    """Carry forward a whole verified arm. Never concatenate fragments."""
+    if json.loads((source/"manifest.json").read_bytes()) != manifest:
+        raise ValueError("Sustained configuration changed")
+    if (source/"shared.bin").exists() or (source/"summary.json").exists():
+        raise ValueError("Pair already complete")
+    raw = io.BytesIO()
+    stream = long.Tour("off", raw)
+    log = (source/"off.log").read_text().splitlines()
+    if not log or not log[0].startswith("AFTERLIGHT_SESSION "):
+        raise ValueError("No sustained identity")
+    spec = log[0].removeprefix("AFTERLIGHT_SESSION ")
+    token = spec.split(":")[-1]
+    if not re.fullmatch("[0-9a-f]{16}", token) or spec != request(
+            "long", "off", "tour", manifest["receiver"], manifest["subdivisions"], token):
+        raise ValueError("Unexpected off session")
+    start = next((i for i, s in enumerate(log) if s.startswith(long.PREFIX)), None)
+    if start is None:
+        raise ValueError("Missing timing log")
+    dims = validate_launch(log[1:start], spec, manifest["size"], manifest["model"], manifest.get("version"))
+    for i, s in enumerate(log[start:], start):
+        if (not s.startswith(long.PREFIX) or stream.accept(s[len(long.PREFIX):]) != (i == len(log)-1)):
+            raise ValueError("Invalid or incomplete off stream")
+    if stream.dims != tuple("x".join(p) for p in dims) or raw.getvalue() != (source/"off.bin").read_bytes():
+        raise ValueError("Off bytes or dimensions changed")
+    _, stats = long.analysis.read(source, "off")
+    if json.loads((source/"off-summary.json").read_bytes()) != stats or stats["seconds"] < 1800:
+        raise ValueError("Incomplete or altered off summary")
+    for name in ("off.log", "off.csv", "off.bin", "off-summary.json"):
+        with (dest/name).open("xb") as f:
+            f.write((source/name).read_bytes())
+    return stream.dims
 
 
 def run(args):
@@ -334,6 +486,8 @@ def run(args):
         manifest["directions"] = 32
     elif args.receiver == "published":
         manifest.update(PUBLISHED_CONFIG, version=device.version)
+    elif args.receiver == "temporal16":
+        manifest.update(TEMPORAL_CONFIG, version=device.version, package=PACKAGE)
     if info.exists() and json.loads(info.read_text()) != manifest:
         raise ValueError("Cannot resume with a changed configuration")
     info.write_text(json.dumps(manifest, indent=2)+"\n")
@@ -341,14 +495,17 @@ def run(args):
     tokens = set()
     result = {}
     if args.action == "long":
+        if getattr(args, "completed_off", None):
+            sizes.add(completed_off(args.completed_off, out, manifest))
+            modes = ["shared"]
         for mode in modes:
             for attempt in range(3):
                 started = time.monotonic()
                 try:
                     pair = long.collect(device.adb, device.call, device.check, None, mode, out,
-                                        launch_session=device.launch,
-                                          validate_session=lambda lines, spec: validate_launch(
-                                              lines, spec, args.size, args.model, device.version))
+                                        launch_session=device.launch, early=True,
+                                        validate_session=lambda lines, spec: validate_launch(
+                                            lines, spec, args.size, args.model, device.version))
                     break
                 except (RuntimeError, ValueError, TimeoutError, subprocess.SubprocessError) as exc:
                     if attempt == 2 or time.monotonic()-started > 150:
@@ -401,7 +558,7 @@ def run(args):
     (out / "summary.json").write_text(json.dumps(result, indent=2)+"\n")
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["install", "play", "short", "long"])
     parser.add_argument("--serial", required=True)
@@ -409,6 +566,7 @@ if __name__ == "__main__":
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument("--completed-off", type=Path, help="Use an entire verified off arm from an interrupted pair")
     parser.add_argument("--receiver", choices=RECEIVERS, default="spatial")
     parser.add_argument("--size", choices=["native", "720p"], default="native")
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
@@ -417,13 +575,13 @@ if __name__ == "__main__":
     parser.add_argument("--modes", choices=MODES, nargs="+", help="Mirrored short trials")
     parser.add_argument("--routes", choices=ROUTES, nargs="+", default=["tour","idle"])
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if not args.serial.strip() or not args.model.strip():
         parser.error("Supply the exact serial and model")
     if args.action in ("short", "long") and not args.output:
         parser.error("Use --output DIR for timing data")
     if args.modes is None:
-        args.modes = list(PUBLISHED if args.receiver == "published" else MODES[:4])
+        args.modes = list(DIAGNOSTICS[args.receiver] if args.receiver in LOCKED else MODES[:4])
     if args.receiver == "adaptive" and args.subdivisions != "6":
         parser.error("Adaptive selects its own refinement, use subdivisions 6")
     if args.receiver in DIAGNOSTICS:
@@ -434,11 +592,19 @@ if __name__ == "__main__":
             modes = long.MODES
         if args.subdivisions != "6" or any(m not in DIAGNOSTICS[args.receiver] for m in modes):
             parser.error(f"{args.receiver} requires subdivisions 6 and {list(DIAGNOSTICS[args.receiver])}")
+    if args.completed_off and args.action != "long":
+        parser.error("A complete off arm is only valid for sustained pairs")
     if args.resume and args.action != "short":
         parser.error("Only short trials support resuming")
     if "off" not in args.modes or len(set(args.modes)) != len(args.modes):
         parser.error("Include off and select each mode at most once")
+    if args.action == "short" and len(set(args.routes)) != len(args.routes):
+        parser.error("Select each short route at most once")
+    return args
+
+
+if __name__ == "__main__":
     try:
-        run(args)
+        run(parse_args())
     except ReviewRequired as exc:
         sys.exit(str(exc))

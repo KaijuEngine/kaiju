@@ -14,12 +14,12 @@ import threading
 import time
 import zipfile
 import zlib
+from toolchain import PACKAGE, build_tools
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import analyze_sustained as analysis
 
-PACKAGE = "org.kaiju.afterlight"
 PREFIX = "AFTERLIGHT_LONG "
 CONTEXT = ("seconds", "battery_C", "thermal_status", "app_pss_KiB", "app_rss_KiB", "available_KiB")
 MODES = ("off", "shared")
@@ -123,7 +123,37 @@ def pump(stream, messages, finished, spec=None):
         messages.put(None)
 
 
-def collect(adb, call, check, apk, mode, out, launch_session=None, validate_session=None):
+def from_pid(lines, pid):
+    """Retain only the exact process and tag from an early threadtime stream."""
+    if not pid.isdecimal():
+        raise ValueError("Missing player PID")
+    pattern = re.compile(r"^\S+\s+\S+\s+" + re.escape(pid) +
+                         r"\s+\d+\s+[IWEF]\s+KaijuEngineLog\s*:\s?(.*)$")
+    for line in lines:
+        match = pattern.match(line)
+        if match:
+            yield match[1] + "\n"
+
+
+def collect(adb, call, check, apk, mode, out, launch_session=None, validate_session=None, early=False):
+    # Some phones discard the launch identification burst before am start -W
+    # returns. Begin listening before launch. Keep the same PID, nonce, build,
+    # pose and stream checks as for the post-launch logcat reader.
+    proc = None
+    if early:
+        proc = subprocess.Popen([*adb, "logcat", "-T", "1", "-v", "threadtime", "-s", "KaijuEngineLog:I"],
+                                stdout=subprocess.PIPE, text=True, errors="replace")
+    try:
+        return collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, proc)
+    finally:
+        if proc:
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=10)
+            proc.stdout.close()
+
+
+def collect_arm(adb, call, check, apk, mode, out, launch_session, validate_session, listener):
     spec = None
     if launch_session:
         start = time.monotonic()
@@ -149,10 +179,11 @@ def collect(adb, call, check, apk, mode, out, launch_session=None, validate_sess
         tour = Tour(mode, raw)
         messages = queue.Queue()
         finished = threading.Event()
-        proc = subprocess.Popen([*adb, "logcat", "-v", "raw", "--pid="+pid, "-s", "KaijuEngineLog:I"],
+        proc = listener or subprocess.Popen([*adb, "logcat", "-v", "raw", "--pid="+pid, "-s", "KaijuEngineLog:I"],
                                 stdout=subprocess.PIPE, text=True, errors="replace")
         metadata = []
-        thread = threading.Thread(target=pump, args=(proc.stdout, messages, finished, spec), daemon=True)
+        lines = from_pid(proc.stdout, pid) if listener else proc.stdout
+        thread = threading.Thread(target=pump, args=(lines, messages, finished, spec), daemon=True)
         thread.start()
         try:
             check(foreground=True)
@@ -241,7 +272,7 @@ def run(args):
     apks = {mode: args.apks / f"{mode}-tour-long.apk" for mode in MODES}
     manifest = dict(model=args.model, packages={})
     for mode, apk in apks.items():
-        info = subprocess.check_output([args.sdk / "build-tools/36.0.0/aapt2.exe", "dump", "badging", apk],
+        info = subprocess.check_output([build_tools(args.sdk) / "aapt2.exe", "dump", "badging", apk],
                                        text=True, errors="replace")
         if f"package: name='{PACKAGE}'" not in info:
             raise ValueError("Unexpected application ID")

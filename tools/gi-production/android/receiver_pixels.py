@@ -4,12 +4,18 @@ import hashlib
 import json
 from pathlib import Path
 import os
+import queue
 import re
+import sys
 import struct
 import subprocess
 import time
 
 import session
+
+
+def ticks(receiver):
+    return [*range(60, 70), 90, 120] if receiver == "temporal16" else [60, 90, 120]
 
 
 def window(device):
@@ -49,47 +55,77 @@ def renderer_samples(log, spec, version=None):
         if not match or match[1] != token or match[4] != mode:
             raise ValueError("Incorrect pixel sample identity")
         state = match[5]
-        faces, sites, updates = (0, 0, 0) if mode == "off" else (276, 6228 if receiver == "published" else 828, 1)
+        faces, sites, updates = (0, 0, 0) if mode == "off" else (276, 6228 if receiver in session.LOCKED else 828, 1)
+        if receiver == "temporal16" and mode != "off":
+            session.validate_temporal_light(state)
+            if mode == "shared" and "Updates:2 " in state:
+                updates = 2
         if (f"Faces:{faces} Sites:{sites} " not in state or "Skipped:0 " not in state
                 or f"Updates:{updates} Fallback: Donors:" not in state):
             raise ValueError(f"Unexpected GI state {state}")
         if receiver == "published" and mode != "off":
             session.validate_published_light(state)
         samples.append((int(match[2]), match[3]))
-    if [tick for tick, _ in samples] != [60, 90, 120]:
+    if [tick for tick, _ in samples] != ticks(receiver):
         raise ValueError("Missing or repeated pixel capture tick")
     return {str(tick): digest for tick, digest in samples}
 
 
+class MissingHeader(RuntimeError):
+    """No PID-bound launch identity arrived. Never infer it from a pixel."""
+
+
+def verified_capture(device, mode, paired):
+    for attempt in range(3):
+        try:
+            return capture(device, mode, paired)
+        except MissingHeader:
+            print("Rejected", mode, "missing launch identity", file=sys.stderr, flush=True)
+            if attempt == 2 or not device.installed():
+                raise
+            device.check(foreground=True)
+
+
 def capture(device, mode, paired):
     device.check()
-    pid, spec = device.launch("play", mode, "idle")
-    for _ in range(80):
-        if device.pid() != pid:
-            raise RuntimeError(f"Afterlight exited during {mode} before image checks")
-        if device.focused():
-            _, marker, log = device.log(pid).partition("AFTERLIGHT_SESSION " + spec)
-            if "AFTERLIGHT_INVALID" in log:
-                raise RuntimeError("Invalid session")
-            if marker and "AFTERLIGHT_VIEW " in log:
-                session.view_dimensions(log.splitlines(), "720p", device.args.model)
-                session.diagnostic_markers(log.splitlines(), device.args.receiver, spec.split(":")[-1], device.version)
-                if paired and "AFTERLIGHT_PIXELS " + spec.split(":")[-1] + " tick=120 " not in log:
-                    time.sleep(.25)
-                    continue
+    # Keep the header and early samples even if Android rotates its log
+    # before the last display capture. Accept only the launch PID and nonce.
+    lines = []
+    with device.launch_stream("play", mode, "idle") as (pid, spec, messages):
+        token = spec.split(":")[-1]
+        deadline = time.monotonic()+30
+        marker = f"AFTERLIGHT_PIXELS {token} tick=120 " if paired else "AFTERLIGHT_VIEW "
+        while time.monotonic() < deadline:
+            if device.pid() != pid:
+                raise RuntimeError(f"Afterlight exited during {mode} before image checks")
+            try:
+                line = messages.get(timeout=.3)
+            except queue.Empty:
+                continue
+            if line is None or isinstance(line, Exception) or line.startswith("AFTERLIGHT_INVALID"):
+                raise RuntimeError("Invalid or interrupted pixel stream")
+            lines.append(line)
+            if line.startswith(marker):
                 break
-        time.sleep(.25)
-    else:
-        raise RuntimeError("No matching game view or pixel markers. Check --verify-pixels on paired builds.")
-    if not paired:
-        time.sleep(2)
-    device.check(foreground=True)
-    origin = window(device)
-    frames = [display(device, pid, origin) for _ in range(3 if paired else 1)]
-    log = device.log(pid) if paired else ""
+        else:
+            if not lines:
+                raise MissingHeader("Missing idle session header")
+            raise RuntimeError("No matching game view or pixel markers. Check --verify-pixels on paired builds.")
+        session.view_dimensions(lines, "720p", device.args.model)
+        session.diagnostic_markers(lines, device.args.receiver, token, device.version)
+        if not paired:
+            time.sleep(2)
+        device.check(foreground=True)
+        origin = window(device)
+        frames = [display(device, pid, origin) for _ in range(3 if paired else 1)]
+    # The log reader has joined. Include late interruptions and extra rows.
+    for line in iter(messages.get_nowait, None):
+        if isinstance(line, Exception) or line.startswith(("AFTERLIGHT_INVALID", "AFTERLIGHT_SESSION ")):
+            raise RuntimeError("Interrupted pixel capture")
+        lines.append(line)
+    log = "\n".join(lines)
     internal = renderer_samples(log, spec, device.version) if paired else {}
     if paired:
-        import sys
         for line in log.splitlines():
             if line.startswith("AFTERLIGHT_DELTA "):
                 print(mode, line, file=sys.stderr, flush=True)
@@ -121,7 +157,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, required=True)
-    parser.add_argument("--paired", action="store_true", help="Compare three fixed renderer ticks and three display samples from a --verify-pixels build")
+    parser.add_argument("--paired", action="store_true", help="Compare fixed renderer ticks and three display samples from a --verify-pixels build")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     parser.add_argument("--receiver", choices=session.DIAGNOSTICS, default="filtered")
     parser.set_defaults(model="Surface Duo 2", subdivisions="6", size="720p")
@@ -130,9 +166,9 @@ def main():
         raise RuntimeError("Expected the installed diagnostic APK")
     receiver = device.args.receiver
     result = dict(apk=device.digest, archive=device.archive, version=device.version, receiver=receiver, modes={})
-    modes = ("off", "shared", "lookup", "repeat_off") if receiver == "published" else ("off", "live", "shared", "lookup", "repeat_off")
+    modes = ("off", "shared", "lookup", "repeat_off") if receiver in session.LOCKED else ("off", "live", "shared", "lookup", "repeat_off")
     for mode in modes:
-        frames, internal = capture(device, "off" if mode == "repeat_off" else mode, device.args.paired)
+        frames, internal = verified_capture(device, "off" if mode == "repeat_off" else mode, device.args.paired)
         rgb = frames[0]
         if mode == "off":
             baseline = rgb
@@ -159,9 +195,9 @@ def main():
             raise SystemExit("\n".join(errors))
     if result["modes"]["repeat_off"]["changed"]:
         raise SystemExit("Unstable displayed off baseline")
-    if receiver == "published":
+    if receiver in session.LOCKED:
         if result["modes"]["shared"]["sha256"] != result["modes"]["lookup"]["sha256"]:
-            raise SystemExit("Published shared and frozen idle images differ")
+            raise SystemExit("Shared and frozen idle images differ")
     elif any(result["modes"][m]["changed"] for m in ("live", "shared")):
         raise SystemExit("Remapping or black texture changed the displayed frame")
     if not result["modes"]["lookup"]["above_one"]:
@@ -170,16 +206,23 @@ def main():
 
 def paired_errors(modes, receiver="filtered"):
     errors = []
+    expected_ticks = {str(t) for t in ticks(receiver)}
     for source in ("renderer", "display"):
         hashes = {}
         for mode, entry in modes.items():
             samples = list(entry[source].values()) if source == "renderer" else entry[source]
-            if len(samples) != 3 or len(set(samples)) != 1:
+            complete = set(entry[source]) == expected_ticks if source == "renderer" else len(samples) == 3
+            if not complete or len(set(samples)) != 1:
                 errors.append(f"{source} unstable within {mode}")
-            hashes[mode] = samples[0]
-        if receiver == "published" and hashes["shared"] != hashes["lookup"]:
+            # For paired diagnostic arms a matching first frame can mask
+            # intermittent mismatches. Compare every tick and display sample.
+            if receiver in session.LOCKED:
+                hashes[mode] = entry[source]
+            else:
+                hashes[mode] = samples[0] if samples else None
+        if receiver in session.LOCKED and hashes["shared"] != hashes["lookup"]:
             errors.append(f"{source} shared differs from lookup")
-        for mode in (("repeat_off",) if receiver == "published" else ("repeat_off", "live", "shared")):
+        for mode in (("repeat_off",) if receiver in session.LOCKED else ("repeat_off", "live", "shared")):
             if hashes[mode] != hashes["off"]:
                 errors.append(f"{source} {mode} differs from off")
         if hashes["lookup"] == hashes["off"]:

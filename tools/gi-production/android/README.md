@@ -1,8 +1,8 @@
 # Afterlight on Android
 
 Run from the Kaiju checkout on Windows. Use Python 3.11+, Go 1.27+, a JDK,
-Android SDK platform `android-37.0`, build tools `36.0.0` and Android NDK
-r27d. The script looks in `%LOCALAPPDATA%/Android/Sdk` and
+Android SDK platform `android-37.0` or `android-36`, build tools `36.0.0`
+or `36.1.0` and Android NDK r27. The script looks in `%LOCALAPPDATA%/Android/Sdk` and
 `.cache/gi-android/android-ndk-r27d`. Override these with `--sdk` and
 `--ndk`. The NDK must contain the LLVM Windows toolchain and NativeActivity
 glue. Verify the Windows archive against the official SDK repository metadata
@@ -15,6 +15,62 @@ Build the other project with the editor from the checkout being evaluated.
 The default project paths are `.cache/gi-production` for the original and
 `.cache/gi-live` for all other modes. Use `--project` and `--engine` to
 choose a different project and its matching Kaiju checkout.
+
+## Surface Duo 2 research package
+
+Use the [resumed Windows build](../PLAY.md#reproduce-the-resumed-gallery)
+to prepare the shared archive. Set `$serial` to the authorized Surface Duo 2.
+Use the same package setting in each shell, including during verification.
+The research ID is `org.kaiju.afterlight.research`. This leaves the existing
+`org.kaiju.afterlight` app and its data alone. Check the package identity
+before replacing any earlier research install.
+
+```powershell
+$env:AFTERLIGHT_SIDE_BY_SIDE = "1"
+$env:Path = "C:\Program Files\Android\Android Studio\jbr\bin;" + $env:Path
+$a = 'tools/gi-production/android'
+$ndk = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973"
+python -B "$a/build.py" session --temporal16 --uniform-maps --verify-pixels --reuse-archive --ndk $ndk --project .cache/afterlight-test --output-dir .cache/afterlight-apk
+$apk = (Get-ChildItem .cache/afterlight-apk/*.apk).FullName
+$phone = @('--apk',$apk,'--serial',$serial,'--model','Surface Duo 2','--receiver','temporal16','--size','720p')
+python -B "$a/session.py" install @phone
+python -B "$a/receiver_pixels.py" --serial $serial --apk $apk --receiver temporal16 --paired
+python -B "$a/tour_pixels.py" --serial $serial --apk $apk --output .cache/afterlight-tour.json
+python -B "$a/session.py" short @phone --output .cache/afterlight-short --modes off lookup shared --routes tour idle
+python -B "$a/passes.py" .cache/afterlight-short --output .cache/afterlight-short/passes.json
+python -B "$a/session.py" long @phone --output .cache/afterlight-long
+```
+
+Inspect each command's exit and evidence before proceeding. Use a fresh
+output path after an interrupted trial. Diagnostic readback is separate
+from timing. The R4 control predates the moving pixel action.
+
+### Mobile pressure replay
+
+Prepare a fresh Gallery and its matching SDK, including the current gameplay
+files. For the isolated triangle experiment use `python -B tools/gi-production/triangles.py .cache/tri`
+and set `$project = '.cache/tri/gallery'`. The optional `--face-only` argument
+tests removal of the unused spatial fallback on the private mask variant.
+Neither private layout is compatible with a stock SDK. For the ordinary
+temporal16 test set `$project` to the current ordinary Gallery project.
+
+The pressure APK uses a separate build tag. It refuses play, pixel and timing
+requests. Use the side-by-side environment above throughout. Preserve the
+ordinary research APK path in `$apk` and its arguments in `$phone`.
+
+```powershell
+python -B "$a/build.py" session --temporal16 --uniform-maps --peak --reuse-archive --ndk $ndk --project $project --output-dir .cache/afterlight-peak-apk
+$peak = (Get-ChildItem .cache/afterlight-peak-apk/*.apk).FullName
+python -B "$a/session.py" install --apk $peak --serial $serial --model 'Surface Duo 2' --receiver temporal16 --size 720p
+python -B "$a/peak.py" --serial $serial --apk $peak --output .cache/afterlight-peak
+python -B "$a/peak.py" --replay .cache/afterlight-peak
+python -B "$a/session.py" install @phone
+```
+
+Check the exit of each step. Retain partial outputs on interruption and rerun
+in a new directory. The [peak ledger](../../../docs/research/gi/p1/peak.md)
+explains the allocation estimate and its exclusions. Restore the regular
+research build even if the pressure check fails.
 
 ## Reuse one Afterlight APK
 
@@ -119,7 +175,8 @@ For repeated checks, include the current `gameplay/pixels_android.go` and
 `gameplay/session_android.go` in the diagnostic project. Add `--verify-pixels`
 to the filtered session build and run the installed APK with
 `python -B tools/gi-production/android/receiver_pixels.py --paired --serial $serial --apk $apk`.
-Only 720p diagnostic idle play enables synchronous readback. Timed runs skip it.
+This workflow enables synchronous readback in 720p diagnostic idle play.
+Timed runs skip it.
 
 Each launch hashes the renderer's composite RGB at ticks 60, 90 and 120 and
 then hashes three successive RGB crops from the displayed window. The script
@@ -174,6 +231,78 @@ python -B $runner long @phone --receiver published --size 720p --output .cache/d
 
 The frozen filtered diagnostic remains excluded. Sustained timing alone
 cannot establish quality, repeatability or the scope of material support.
+
+## Recover a missing shared launch
+
+The session runner now starts the tagged log stream before launch. It accepts
+only the launched process and the expected session identity. For a failed
+shared launch after an entire completed off run, keep the source folder
+unchanged and use a new destination with the identical APK, phone, rendering
+settings and package environment.
+
+```powershell
+python -B $runner long @phone --receiver temporal16 --size 720p --completed-off .cache/previous --output .cache/repeated
+python -B tools/gi-production/analyze_sustained.py .cache/repeated
+python -B tools/gi-production/cadence.py .cache/repeated
+```
+
+The recovery rejects completed pairs, differing manifests, unexpected
+startup identifiers, incomplete batches, checksum or byte mismatches, and
+changed summaries. It copies the complete off stream and its telemetry.
+No part of a rejected shared arm is reused. Document the gap between
+processes. The cadence diagnostic shows paired raw differences, identical
+poses on separate laps of one arm and within-run uncertainty. These
+statistics never change the raw score. It requires a continuous GPU sequence.
+
+## Moving temporal16 pixel check
+
+Use a Gallery session built with `--temporal16 --verify-pixels` and the current
+[`pixels_android.go`](../gameplay/pixels_android.go) and
+[`session_android.go`](../gameplay/session_android.go) in the game project.
+Keep the archive, shader options and APK identical to the trials under review.
+For example, add `--uniform-maps` to the session build if the tested archive
+uses that option. Use the matching `AFTERLIGHT_SIDE_BY_SIDE` setting.
+After installing the reviewed build as above, leave the unlocked Surface Duo 2
+untouched in landscape and run this check separately from measurements.
+
+```powershell
+$tour = 'tools/gi-production/android/tour_pixels.py'
+$evidence = '.cache/duo-tour-pixels.json'
+python -B $tour --serial $serial --apk $apk --output $evidence
+python -B $tour --replay $evidence
+python -B -m unittest discover -s tools/gi-production/android
+```
+
+Only `--output` contacts the phone. It verifies the installed APK and launches
+off, shared, shared and off in separate processes. The final off tour keeps
+running. Use a new output filename for each attempt. The JSON retains the
+filtered session markers even on failure. Replay and the tests run offline.
+Tests use archived desktop PNG digests, Gallery lamp states and phone GI
+records as fixtures. They exercise the checker without claiming a mobile run.
+
+The tour emits its launch and build identity on update 8, ahead of the
+first sample. Replay requires the matching identity for every process.
+An empty startup log or missing header invalidates that launch.
+
+The dedicated `pixels` action advances the tour one tick per update and
+requires a 1280 × 720 window and raster. It reads the preceding RGB composite
+on ticks 010–372, aligned with desktop capture. The runner streams the process
+log while the game runs and checks ordered ticks, launch tokens, build,
+per-launch SHA-256, camera and lamp paths, projection stability, light
+counts and solver revisions. A missing startup marker, dropped readback,
+pause, fallback or incomplete stream invalidates the capture.
+
+Require 360 distinct views and RGB hashes per launch, identical repeated
+arms and exact returns at 370–372 to the poses and images at 010–012. Shared
+must equal off on every tick 325–360 and differ on all 327 lit samples.
+Every lit sample must also increase the sum of the 8-bit RGB codes over
+off. The report includes the smallest increase and its tick, plus SHA-256
+of each arm's ordered binary frame digests. The sum measures net brightness
+in code values. Linear energy, local correctness, display composition,
+frame pacing and cross-platform parity need separate evidence.
+Keep using `receiver_pixels.py --receiver temporal16 --paired` separately
+for the stationary renderer and display controls. Existing diagnostic
+archives and ordinary play, short and long launches need no tour markers.
 
 ## Separate builds and original control
 

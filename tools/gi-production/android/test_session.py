@@ -1,11 +1,16 @@
 """Host-only runner tests. These never connect to a device."""
+import base64
 import io
 import json
+from pathlib import Path
 import queue
 import subprocess
+import tempfile
 import threading
+import zlib
 import unittest
 from unittest.mock import Mock
+import zipfile
 
 import long
 import passes
@@ -188,6 +193,92 @@ class Tests(unittest.TestCase):
         modes["shared"]["display"] = ["off"]*3
         self.assertEqual(receiver_pixels.paired_errors(modes, "published"), ["display shared differs from lookup"])
 
+    def test_temporal_manifest(self):
+        version = "session-temporal16-" + "b"*32
+        info = f"package: name='{session.PACKAGE}' versionName='{version}'"
+        self.assertEqual(session.apk_version(info, "temporal16"), version)
+        for receiver in ("adaptive", "filtered", "published"):
+            with self.assertRaises(ValueError):
+                session.apk_version(info, receiver)
+        manifest = dict(session.TEMPORAL_CONFIG, receiver="temporal16", version=version,
+                        action="short", subdivisions="6", modes=["off", "lookup", "shared"],
+                        routes=["tour", "idle"], archive="1"*64, apk_sha256="2"*64,
+                        package=session.BASE_PACKAGE + ".research")
+
+        def validate(m):
+            session.validate_locked_manifest(m, "shared", "tour", "temporal16")
+
+        validate(manifest)
+        validate(dict(manifest, package=session.BASE_PACKAGE))
+        for key in manifest:
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                validate({k: v for k, v in manifest.items() if k != key})
+        for change in [dict(modes=["shared"]), dict(modes=["off", "shared", "shared"]),
+                       dict(modes=["off", "live", "shared"]), dict(routes=["tour", "tour"]),
+                       dict(routes=["idle"]), dict(routes=["tour", "unknown"]),
+                       dict(orders=1), dict(directions=32), dict(package="other"),
+                       dict(version=version.replace("temporal16", "published")),
+                       dict(published_diagnostic=session.PUBLISHED), dict(archive="invalid")]:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                validate(dict(manifest, **change))
+
+    def test_temporal_depth_and_motion(self):
+        version = "session-temporal16-" + "b"*32
+        spec = session.request("short", "shared", "tour", "temporal16", "6", TOKEN)
+        state = STATE.replace("adaptive", "temporal16").replace("Sites:6228 ", "Sites:6228 Lights:1 ")
+        state = state[:-1] + " Orders:16 FeedbackAge:59 Applied:{Version:1 Orders:16 Temporal:true}}"
+        lines = [f"AFTERLIGHT_DIAGNOSTIC temporal16 {TOKEN}", f"AFTERLIGHT_BUILD {version} {TOKEN}", VIEW]
+        session.validate_launch(lines + [state], spec, "720p", "Surface Duo 2", version)
+        for bad in [state.replace("Orders:16", "Orders:1", 1), state.replace("Updates:60", "Updates:2"),
+                    state.replace("Lights:1", "Lights:0"), state.replace("Donors:12", "Donors:0")]:
+            with self.assertRaises(ValueError):
+                session.validate_launch(lines + [bad], spec, "720p", "Surface Duo 2", version)
+        for action, mode, n in [("long", "lookup", "6"), ("play", "live", "6"), ("short", "shared", "13")]:
+            with self.assertRaises(ValueError):
+                session.request(action, mode, "tour", "temporal16", n, TOKEN)
+
+    def test_temporal_consecutive_pixels(self):
+        version = "session-temporal16-" + "c"*32
+        spec = session.request("play", "shared", "idle", "temporal16", "6", TOKEN)
+        lines = [f"AFTERLIGHT_SESSION {spec}", f"AFTERLIGHT_DIAGNOSTIC temporal16 {TOKEN}",
+                 f"AFTERLIGHT_BUILD {version} {TOKEN}", VIEW]
+        state = "GI={Faces:276 Sites:6228 Lights:1 Skipped:0 Updates:2 Fallback: Donors:12 Orders:16}"
+        ticks = [*range(60, 70), 90, 120]
+        for tick in ticks:
+            lines.append(f"AFTERLIGHT_PIXELS {TOKEN} tick={tick} rgb={'b'*64} mode=shared {state}")
+        log = "\n".join(lines)
+        self.assertEqual(list(receiver_pixels.renderer_samples(log, spec, version)), list(map(str, ticks)))
+        for bad in [log.replace("tick=64", "tick=63"), log.replace("Updates:2", "Updates:3"),
+                    log.replace("Orders:16", "Orders:1 Applied:{Version:1 Orders:16 Temporal:true}"),
+                    log.replace(version, "other"), log.replace("shared", "lookup")]:
+            with self.assertRaises(ValueError):
+                receiver_pixels.renderer_samples(bad, spec, version)
+
+        modes = {}
+        for arm in ("off", "shared", "lookup", "repeat_off"):
+            value = "lit" if arm in ("shared", "lookup") else "off"
+            modes[arm] = dict(renderer=dict.fromkeys(map(str, ticks), value), display=[value]*3)
+        self.assertEqual(receiver_pixels.paired_errors(modes, "temporal16"), [])
+        # The R1 lookup was stable at 60, 90 and 120 but failed at 64.
+        modes["lookup"]["renderer"]["64"] = "glitch"
+        modes["repeat_off"]["display"][2] = "glitch"
+        self.assertEqual(receiver_pixels.paired_errors(modes, "temporal16"), [
+            "renderer unstable within lookup", "renderer shared differs from lookup",
+            "display unstable within repeat_off", "display repeat_off differs from off"])
+
+    def test_temporal_rejected_phone_trials(self):
+        path = Path(__file__).resolve().parents[3] / "docs/research/gi/p1/resume-diagnostics.zip"
+        with zipfile.ZipFile(path) as z:
+            for case, divergent in (("r1", 9), ("grad", 4)):
+                data = json.loads(z.read(f"mobile/gi-{case}-phone-pixels.json"))
+                modes = data["modes"]
+                shared, lookup = (modes[m]["renderer"] for m in ("shared", "lookup"))
+                self.assertEqual(sum(shared[t] != lookup[t] for t in shared), divergent)
+                errors = receiver_pixels.paired_errors(modes, data["receiver"])
+                self.assertIn("renderer shared differs from lookup", errors)
+                for mode in modes:
+                    self.assertIn("renderer unstable within " + mode, errors)
+
     def test_exited_process(self):
         device = Mock()
         device.call.side_effect = subprocess.CalledProcessError(1, "pidof")
@@ -263,6 +354,61 @@ class Tests(unittest.TestCase):
         tour = long.Tour("shared", io.BytesIO())
         self.assertFalse(tour.accept(messages.get_nowait()))
         self.assertEqual(tour.dims, tuple("x".join(pair) for pair in dims))
+
+
+class EarlyListenerTests(unittest.TestCase):
+    def test_only_whole_valid_off_session_can_be_reused(self):
+        spec = session.request("long", "off", "tour", "adaptive", "6", TOKEN)
+        manifest = dict(size="720p", model="Surface Duo 2", receiver="adaptive", subdivisions="6")
+        lines = ["AFTERLIGHT_SESSION " + spec, VIEW,
+                 "Afterlight tick=60 mode=off route=tour receiver=adaptive "
+                 "GI={Faces:0 Sites:0 Lights:0 Skipped:0 Updates:0 Fallback: Donors:0}",
+                 "AFTERLIGHT_LONG start mode=off route=tour size=1280x720 raster=1280x720 faces=0 updates=0"]
+        raw = b"".join(long.analysis.ROW.pack(i+362, i*500000000, i+1, 5, 0) for i in range(3601))
+        for i in range(0, 3601, 45):
+            data = raw[i*40:(i+45)*40]
+            lines.append(f"AFTERLIGHT_LONG rows {i} {zlib.crc32(data):08x} {base64.b64encode(data).decode()}")
+        lines.append("AFTERLIGHT_LONG done rows=3601 ns=1800000000000 faces=0 updates=0")
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp)
+            (source/"manifest.json").write_text(json.dumps(manifest))
+            (source/"off.bin").write_bytes(raw)
+            (source/"off.csv").write_text("seconds,T\n0,42\n")
+            _, stats = long.analysis.read(source, "off")
+            (source/"off-summary.json").write_text(json.dumps(stats))
+            contents = "\n".join(lines)
+            (source/"off.log").write_text(contents)
+            dest = source/"accepted"
+            dest.mkdir()
+            self.assertEqual(session.completed_off(source, dest, manifest), ("1280x720", "1280x720"))
+            for file in dest.iterdir():
+                self.assertEqual(file.read_bytes(), (source/file.name).read_bytes())
+            reject = source/"reject"
+            reject.mkdir()
+            for bad in [contents.replace(spec, spec+" extra"), contents.replace("rows 0 ", "rows 45 "),
+                        contents.replace(lines[5], lines[4]), "\n".join(lines[:-1]), contents+"\n"+lines[-1]]:
+                (source/"off.log").write_text(bad)
+                with self.assertRaises(ValueError):
+                    session.completed_off(source, reject, manifest)
+                self.assertFalse(list(reject.iterdir()))
+            (source/"off.log").write_text(contents)
+            for file, broken in [("off-summary.json", b"{}"), ("off.bin", raw[:-40]), ("manifest.json", b"{}")]:
+                path = source/file
+                previous = path.read_bytes()
+                path.write_bytes(broken)
+                with self.assertRaises(ValueError):
+                    session.completed_off(source, reject, manifest)
+                self.assertFalse(list(reject.iterdir()))
+                path.write_bytes(previous)
+
+    def test_pid_and_tag(self):
+        lines = ["12-23 18:07:32.534 30257 30285 I KaijuEngineLog: " + READY + "\n",
+                 "12-23 18:07:32.534 30257 30285 I AnotherTag: " + VIEW,
+                 "12-23 18:07:32.534 3025 30257 I KaijuEngineLog: " + READY,
+                 "12-23 18:07:32.534 30257 30285 I KaijuEngineLog: " + VIEW]
+        self.assertEqual(list(long.from_pid(lines, "30257")), [READY+"\n", VIEW+"\n"])
+        with self.assertRaises(ValueError):
+            list(long.from_pid(lines, ""))
 
 
 if __name__ == "__main__":
