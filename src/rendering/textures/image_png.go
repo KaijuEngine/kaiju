@@ -36,7 +36,7 @@ func (r ImagePng) Read(mem []byte) TextureData {
 	if rgba, ok := img.(*image.RGBA); ok {
 		res.Mem = rgba.Pix
 	} else {
-		dst := image.NewRGBA(image.Rect(0, 0, width, height))
+		dst := image.NewNRGBA(image.Rect(0, 0, width, height))
 		draw.Draw(dst, dst.Bounds(), img, bounds.Min, draw.Src)
 		res.Mem = dst.Pix
 	}
