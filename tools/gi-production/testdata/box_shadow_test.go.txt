@@ -1,0 +1,336 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"math"
+	"math/bits"
+	"os"
+	"slices"
+	"testing"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+func pointTestSolid(lo, hi matrix.Vec3) []incident.Triangle {
+	var out []incident.Triangle
+	for k := range 3 {
+		for _, z := range []matrix.Float{lo[k], hi[k]} {
+			u, v := (k+1)%3, (k+2)%3
+			a, b, c, d := lo, lo, hi, hi
+			a[k], b[k], c[k], d[k] = z, z, z, z
+			b[u], d[u] = hi[u], lo[u]
+			b[v], d[v] = lo[v], hi[v]
+			out = append(out, incident.Triangle{P: [3]matrix.Vec3{a, b, c}}, incident.Triangle{P: [3]matrix.Vec3{c, d, a}})
+		}
+	}
+	return out
+}
+
+func TestPointShadowCertify(t *testing.T) {
+	box := pointTestSolid(matrix.Vec3{1, -4, -1}, matrix.Vec3{1.01, 3, 2})
+	old := make([]byte, PointShadowBytes)
+	if err := RasterPointShadow(old, box, matrix.Vec3{}); err != nil {
+		t.Fatal(err)
+	}
+	edited := slices.Clone(box)
+	slices.Reverse(edited)
+	for i := range edited {
+		p := &edited[i].P
+		p[0], p[1] = p[1], p[0]
+	}
+	image := make([]byte, PointShadowBytes)
+	if err := RasterPointShadow(image, edited, matrix.Vec3{}); err != nil || !bytes.Equal(old, image) {
+		t.Fatal("order or winding changed coverage", err)
+	}
+	invalid := func(dst []byte, faces []incident.Triangle, lamp matrix.Vec3) {
+		t.Helper()
+		if RasterPointShadow(dst, faces, lamp) == nil || !bytes.Equal(old, image) {
+			t.Fatal("invalid publication")
+		}
+	}
+	invalid(image[1:], box, matrix.Vec3{})
+	invalid(image, box, matrix.Vec3{matrix.Float(math.NaN()), 0, 0})
+	invalid(image, box[1:], matrix.Vec3{})
+	invalid(image, slices.Repeat(box, 33), matrix.Vec3{})
+	invalid(image, pointTestSolid(matrix.Vec3{}, matrix.Vec3{1, 0, 1}), matrix.Vec3{})
+	for i, edit := range []func([]incident.Triangle){
+		func(b []incident.Triangle) { b[0] = b[1] },
+		func(b []incident.Triangle) { b[0].P[0] = b[0].P[1] },
+		func(b []incident.Triangle) { b[0].P[0][0] += .001 },
+		func(b []incident.Triangle) { b[0].P[0][0] = matrix.Float(math.Inf(1)) },
+		func(b []incident.Triangle) { b[0].P[1] = b[2].P[1] },
+		// Three valid corners on a plane but an overlapping pair of triangles.
+		func(b []incident.Triangle) { b[0].P[0] = b[1].P[1] },
+		func(b []incident.Triangle) {
+			for j := range b {
+				for k, p := range b[j].P {
+					b[j].P[k][0] += p[1] * .1
+				}
+			}
+		},
+	} {
+		b := slices.Clone(box)
+		edit(b)
+		t.Run(fmt.Sprint(i), func(t *testing.T) { invalid(image, append(slices.Clone(box), b...), matrix.Vec3{}) })
+	}
+	if err := RasterPointShadow(image, nil, matrix.Vec3{}); err != nil || !bytes.Equal(image, make([]byte, len(image))) {
+		t.Fatal("old shadows survived clear")
+	}
+}
+
+// Decode the packed angular candidate list and run the fragment slab test.
+// Return all hits so that a missed solid behind another is also detected.
+func pointTestShader(image []byte, delta matrix.Vec3) (uint32, uint32) {
+	a := matrix.Vec3{matrix.Abs(delta[0]), matrix.Abs(delta[1]), matrix.Abs(delta[2])}
+	k := 0
+	if a[1] > a[k] {
+		k = 1
+	}
+	if a[2] > a[k] {
+		k = 2
+	}
+	if a[k] <= .00005 {
+		return 0, 0
+	}
+	tile := func(dim int) int { return min(15, max(0, int((delta[dim%3]/a[k]+1)*8))) }
+	face := k
+	if delta[k] < 0 {
+		face += 3
+	}
+	word := func(i int) uint32 { return binary.LittleEndian.Uint32(image[4*i:]) }
+	mask := word(256*face + tile(k+2)*16 + tile(k+1))
+	read := func(i int) matrix.Float { return matrix.Float(math.Float32frombits(word(i))) }
+	limit := 1 - .0001*(1/delta.Length())
+	if limit <= 0 {
+		return 0, mask
+	}
+	var hits uint32
+	for left := mask; left != 0; left &= left - 1 {
+		i := bits.TrailingZeros32(left)
+		start := 1536 + 6*i
+		var first, last matrix.Vec3
+		hit := true
+		for j, d := range delta {
+			lo, hi := read(start+j), read(start+3+j)
+			if d < 0 {
+				lo, hi = -hi, -lo
+			}
+			first[j], last[j] = lo, hi
+			if d != 0 && (hi <= 0 || lo >= a[j]*limit) {
+				hit = false
+			}
+		}
+		for j := range 3 {
+			next := (j + 1) % 3
+			if first[j]*a[next] > last[next]*a[j] || first[next]*a[j] > last[j]*a[next] {
+				hit = false
+			}
+		}
+		if hit {
+			hits |= 1 << i
+		}
+	}
+	return hits, mask
+}
+
+type pointRefVec = matrix.Vec3T[float64]
+
+func pointWide(p matrix.Vec3) pointRefVec {
+	return pointRefVec{float64(p[0]), float64(p[1]), float64(p[2])}
+}
+
+// Independent double precision two-sided Moller-Trumbore over the original
+// triangles. No use of the box classifier, angular bounds or slab equations.
+type pointRefFace struct{ a, u, v pointRefVec }
+
+func pointReference(faces []incident.Triangle) []pointRefFace {
+	ref := make([]pointRefFace, len(faces))
+	for i, face := range faces {
+		a := pointWide(face.P[0])
+		ref[i] = pointRefFace{a, pointWide(face.P[1]).Subtract(a), pointWide(face.P[2]).Subtract(a)}
+	}
+	return ref
+}
+
+func pointRefTrace(ref []pointRefFace, from, ray pointRefVec, stop float64) (float64, uint32) {
+	nearest := stop
+	var hits uint32
+	for i, f := range ref {
+		p := ray.Cross(f.v)
+		det := f.u.Dot(p)
+		if math.Abs(det) < 1e-14 {
+			continue
+		}
+		d := from.Subtract(f.a)
+		x := d.Dot(p) / det
+		if x < -1e-12 || x > 1+1e-12 {
+			continue
+		}
+		q := d.Cross(f.u)
+		y := ray.Dot(q) / det
+		if y < -1e-12 || x+y > 1+1e-12 {
+			continue
+		}
+		h := f.v.Dot(q) / det
+		if h > 0 && h < stop {
+			nearest = min(nearest, h)
+			hits |= 1 << (i / 12)
+		}
+	}
+	return nearest, hits
+}
+
+func TestPointShadowTiles(t *testing.T) {
+	lamp := matrix.Vec3{.25, -.75, 1.25}
+	var faces []incident.Triangle
+	for i := range 32 {
+		// Include arbitrarily thin blockers across seams and parallel axes.
+		center := matrix.Vec3{matrix.Float(i%5 - 2), matrix.Float((i/3)%5 - 2), matrix.Float(1 + i%3)}
+		if i%2 == 0 {
+			center[2] = -center[2]
+		}
+		center[0], center[i%3] = center[i%3], center[0]
+		radius := matrix.Vec3{.125, .375, .0625}
+		if i%4 == 0 {
+			radius[i%3] = .0005
+		}
+		faces = append(faces, pointTestSolid(lamp.Add(center).Subtract(radius), lamp.Add(center).Add(radius))...)
+	}
+	ref := pointReference(faces)
+	image := make([]byte, PointShadowBytes)
+	if err := RasterPointShadow(image, faces, lamp); err != nil {
+		t.Fatal(err)
+	}
+	var seen uint32
+	for k := range 3 {
+		for _, d := range []matrix.Float{-10, 10} {
+			for i := -32; i <= 32; i++ {
+				for j := -32; j <= 32; j++ {
+					var ray matrix.Vec3
+					ray[k], ray[(k+1)%3], ray[(k+2)%3] = d, matrix.Float(i)*10/32, matrix.Float(j)*10/32
+					_, want := pointRefTrace(ref, pointWide(lamp), pointWide(ray), 1-.0001/pointWide(ray).Length())
+					got, mask := pointTestShader(image, ray)
+					if got != want {
+						t.Fatalf("ray %v hit %08x candidates %08x expected %08x", ray, got, mask, want)
+					}
+					seen |= want
+				}
+			}
+		}
+	}
+	if seen != math.MaxUint32 {
+		t.Fatalf("unexercised bits %08x", ^seen)
+	}
+}
+
+func TestPointShadowSegment(t *testing.T) {
+	image := make([]byte, PointShadowBytes)
+	for _, tc := range []struct {
+		z, end matrix.Float
+		want   uint32
+	}{
+		{1, 1, 0}, {1, 1.00005, 0}, {1, 1.0002, 1}, {2, 1, 0}, {1, 3, 1}, {-2, 3, 0}, {-.25, 3, 1}, {0, 3, 1},
+	} {
+		b := pointTestSolid(matrix.Vec3{-1, -1, tc.z}, matrix.Vec3{1, 1, tc.z + .5})
+		if err := RasterPointShadow(image, b, matrix.Vec3{}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := pointTestShader(image, matrix.Vec3{0, 0, tc.end}); got != tc.want {
+			t.Fatalf("%+v hit %d", tc, got)
+		}
+	}
+}
+
+var boxShadowScene = flag.String("boxshadow.scene", "", "optional independent Gallery export, Gallery.txt")
+
+func TestPointShadowGallery(t *testing.T) {
+	if *boxShadowScene == "" {
+		t.Skip("pass -boxshadow.scene for the 28 real camera probes")
+	}
+	raw, err := os.ReadFile(*boxShadowScene)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(raw)) != "566c9a5c0d0f8bde8f68a92c5b75d08f75460aa24a18d625b6eb599f227e345d" {
+		t.Fatal("wrong Gallery export")
+	}
+	var gallery struct {
+		Objects []struct {
+			Name     string
+			Position matrix.Vec3
+			Vertices []struct{ P matrix.Vec3 }
+			Indices  []int
+		}
+		Frames []struct{ Position, Rotation, Lamp matrix.Vec3 }
+	}
+	if err = json.Unmarshal(raw, &gallery); err != nil {
+		t.Fatal(err)
+	}
+	image := make([]byte, PointShadowBytes)
+	var samples, blocked, candidates, worst int
+	for _, door := range []bool{false, true} {
+		for _, tick := range []int{10, 40, 41, 44, 60, 80, 81, 84, 120, 121, 160, 221, 325, 328, 360, 361, 372} {
+			if door && tick > 160 {
+				continue
+			}
+			pose := gallery.Frames[(tick-1)%360]
+			if door {
+				pose = gallery.Frames[0]
+				pose.Position = matrix.Vec3{5.7, 1.55, 2.6}
+			}
+			var faces []incident.Triangle
+			for _, obj := range gallery.Objects {
+				if door && obj.Name == "Partition" && (tick-1)/40%2 == 1 {
+					obj.Position[1] += 10
+				}
+				for i := 0; i < len(obj.Indices); i += 3 {
+					var f incident.Triangle
+					for k := range 3 {
+						f.P[k] = obj.Vertices[obj.Indices[i+k]].P.Add(obj.Position)
+					}
+					faces = append(faces, f)
+				}
+			}
+			if err := RasterPointShadow(image, faces, pose.Lamp); err != nil {
+				t.Fatal(err)
+			}
+			ref := pointReference(faces)
+			pitch, yaw := float64(pose.Rotation[0])*math.Pi/180, float64(pose.Rotation[1])*math.Pi/180
+			eye, lamp := pointWide(pose.Position), pointWide(pose.Lamp)
+			v := pointRefVec{-math.Sin(yaw), math.Sin(pitch) * math.Cos(yaw), -math.Cos(pitch) * math.Cos(yaw)}
+			r := v.Cross(pointRefVec{0, 1, 0}).Normal()
+			u := r.Cross(v)
+			focal := 360 / math.Tan(math.Pi/6)
+			for y := 4; y < 720; y += 8 {
+				for x := 4; x < 1280; x += 8 {
+					d := v.Add(r.Scale((float64(x) - 639.5) / focal)).Add(u.Scale((359.5 - float64(y)) / focal))
+					hit, ids := pointRefTrace(ref, eye, d, 40)
+					if ids == 0 {
+						continue
+					}
+					delta := eye.Add(d.Scale(hit)).Subtract(lamp)
+					_, want := pointRefTrace(ref, lamp, delta, 1-.0001/delta.Length())
+					got, mask := pointTestShader(image, matrix.Vec3{matrix.Float(delta[0]), matrix.Float(delta[1]), matrix.Float(delta[2])})
+					if got != want {
+						t.Fatalf("door=%t tick=%d x=%d y=%d hit %x candidates %x expected %x", door, tick, x, y, got, mask, want)
+					}
+					n := bits.OnesCount32(mask)
+					worst = max(worst, n)
+					candidates += n
+					samples++
+					if got != 0 {
+						blocked++
+					}
+				}
+			}
+		}
+	}
+	t.Logf("%d camera hits, %d blocked, %.3f candidates on average, %d worst", samples, blocked, float64(candidates)/float64(samples), worst)
+}

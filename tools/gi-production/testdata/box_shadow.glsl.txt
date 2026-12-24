@@ -1,0 +1,45 @@
+// Raw linear RGBA8 sampler2D probeDepth at 32x54. The first 1536 words
+// select candidates. No comparison uses a quantized ray or depth.
+highp uint pointShadowWord(highp int index) {
+    return packUnorm4x8(texelFetch(probeDepth, ivec2(index & 31, index >> 5), 0));
+}
+
+highp vec3 pointShadowCorner(highp int index) {
+    return uintBitsToFloat(uvec3(pointShadowWord(index), pointShadowWord(index+1), pointShadowWord(index+2)));
+}
+
+highp float pointShadowVisibility(highp vec3 delta) {
+    highp vec3 a = abs(delta);
+    highp int k = (a.x >= a.y && a.x >= a.z) ? 0 : (a.y >= a.z ? 1 : 2);
+    highp float depth = a[k];
+    if (!(depth > 0.00005)) return 1.0;
+    highp vec2 uv = k == 0 ? delta.yz : (k == 1 ? delta.zx : delta.xy);
+    highp ivec2 tile = clamp(ivec2((uv / depth + 1.0) * 8.0), ivec2(0), ivec2(15));
+    highp int face = k + (delta[k] < 0.0 ? 3 : 0);
+    highp uint bits = pointShadowWord(256*face + 16*tile.y + tile.x);
+    if (bits == 0u) return 1.0;
+    // Exclude the last 0.1 mm along the segment, matching the loose
+    // ceiling check. Parallel axes either reject or impose no constraint.
+    highp float limit = 1.0 - 0.0001 * inversesqrt(dot(delta, delta));
+    if (limit <= 0.0) return 1.0;
+    bvec3 parallel = equal(delta, vec3(0.0));
+    bvec3 reverseAxis = lessThan(delta, vec3(0.0));
+    highp vec3 end = a * limit;
+    while (bits != 0u) {
+        highp int base = 1536 + 6*findLSB(bits);
+        bits &= bits - 1u;
+        highp vec3 lo = pointShadowCorner(base);
+        highp vec3 hi = pointShadowCorner(base+3);
+        highp vec3 first = mix(lo, -hi, reverseAxis);
+        highp vec3 last = mix(hi, -lo, reverseAxis);
+        // Pairwise intersection is sufficient for intervals on a line.
+        // Compare first[i]/a[i] to last[j]/a[j] by cross multiplication:
+        // equal edge hits round alike, and a zero component tests whether
+        // that slab contains the lamp without dividing by zero.
+        if (any(greaterThan(first*a.yzx, last.yzx*a)) ||
+            any(greaterThan(first.yzx*a, last*a.yzx))) continue;
+        if (all(greaterThan(mix(last, vec3(1.0), parallel), vec3(0.0))) &&
+            all(lessThan(mix(first, vec3(-1.0), parallel), end))) return 0.0;
+    }
+    return 1.0;
+}

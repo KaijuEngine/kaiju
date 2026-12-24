@@ -1,0 +1,168 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"encoding/binary"
+	"errors"
+	"math"
+	"math/bits"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+const (
+	pointShadowTiles  = 16
+	pointShadowMax    = 32
+	pointShadowMask   = 6 * pointShadowTiles * pointShadowTiles
+	PointShadowWidth  = 32
+	PointShadowHeight = (pointShadowMask + 6*pointShadowMax) / PointShadowWidth
+	PointShadowBytes  = 4 * PointShadowWidth * PointShadowHeight
+)
+
+type pointShadowBox struct {
+	lo, hi matrix.Vec3
+}
+
+func validPointCoordinate(p matrix.Vec3) bool {
+	for _, x := range p {
+		if !(x >= -1e6 && x <= 1e6) {
+			return false
+		}
+	}
+	return true
+}
+
+// A closed axis-aligned solid requires six filled rectangles. Each is a
+// pair of distinct triangles omitting diagonally opposite corners. Check
+// actual transformed corners before accepting any bounds. Winding, vertex
+// duplication and the choice of diagonal have no bearing on two-sided hits.
+func (b *pointShadowBox) certify(faces []incident.Triangle, lamp matrix.Vec3) bool {
+	if len(faces) != 12 {
+		return false
+	}
+	lo, hi := faces[0].P[0], faces[0].P[0]
+	for _, face := range faces {
+		for _, p := range face.P {
+			if !validPointCoordinate(p) {
+				return false
+			}
+			lo, hi = matrix.Vec3Min(lo, p), matrix.Vec3Max(hi, p)
+		}
+	}
+	b.lo, b.hi = lo.Subtract(lamp), hi.Subtract(lamp)
+	for k := range 3 {
+		if !(lo[k] < hi[k] && float32(b.lo[k]) < float32(b.hi[k])) {
+			return false
+		}
+	}
+	var count, omitted [6]uint8
+	for _, face := range faces {
+		var ids [3]uint8
+		for i, p := range face.P {
+			for k := range 3 {
+				if p[k] == hi[k] {
+					ids[i] |= 1 << k
+				} else if p[k] != lo[k] {
+					return false
+				}
+			}
+		}
+		a, c, d := ids[0], ids[1], ids[2]
+		fixed := 7 &^ ((a ^ c) | (a ^ d))
+		if a == c || a == d || c == d || bits.OnesCount8(fixed) != 1 {
+			return false
+		}
+		side := 2 * bits.TrailingZeros8(fixed)
+		if a&fixed != 0 {
+			side++
+		}
+		// The xor of all four corners on this plane is zero.
+		missing := a ^ c ^ d
+		count[side]++
+		if count[side] > 2 || count[side] == 2 && (omitted[side]^missing) != 7^fixed {
+			return false
+		}
+		omitted[side] = missing
+	}
+	// Exactly twelve triangles with at most two per side.
+	return true
+}
+
+type pointShadowSpan struct{ first, last matrix.Float }
+
+// At axial depth d a tile with slopes [a,b] can hit the slab [lo,hi]
+// iff a*d <= hi and b*d >= lo. Clip each axis independently, then require
+// a common positive depth. Enlarge only the angular test for FP32 rounding
+// and cube ties. The final fragment test still uses the exact slab endpoints.
+func pointShadowSpans(dst *[pointShadowTiles]pointShadowSpan, lo, hi, first, last matrix.Float) {
+	const pad = 1.0 / 65536
+	for i := range dst {
+		a := matrix.Float(2*i)/pointShadowTiles - 1 - pad
+		b := matrix.Float(2*(i+1))/pointShadowTiles - 1 + pad
+		left, right := first, last
+		if a > 0 {
+			right = min(right, hi/a)
+		} else {
+			left = max(left, hi/a)
+		}
+		if b > 0 {
+			left = max(left, lo/b)
+		} else {
+			right = min(right, lo/b)
+		}
+		dst[i] = pointShadowSpan{left, right}
+	}
+}
+
+// RasterPointShadow produces a raw linear RGBA8 lookup. The six 16x16
+// masks (+X,+Y,+Z,-X,-Y,-Z) precede 32 records of six little-endian FP32
+// coordinates relative to the lamp. One bit per solid, no overflow list.
+// The caller supplies twelve consecutive world triangles per opaque box.
+// Reject invalid inputs before touching the previous publication.
+func RasterPointShadow(dst []byte, faces []incident.Triangle, lamp matrix.Vec3) error {
+	if len(dst) != PointShadowBytes || !validPointCoordinate(lamp) ||
+		len(faces)%12 != 0 || len(faces) > 12*pointShadowMax {
+		return errors.New("invalid box shadow image, lamp or caster count")
+	}
+	var boxes [pointShadowMax]pointShadowBox
+	for i := range len(faces) / 12 {
+		if !boxes[i].certify(faces[12*i:12*i+12], lamp) {
+			return errors.New("point shadow requires a closed axis-aligned box per caster")
+		}
+	}
+	clear(dst)
+	for i, box := range boxes[:len(faces)/12] {
+		for k := range 3 {
+			offset := 4 * (pointShadowMask + 6*i + k)
+			binary.LittleEndian.PutUint32(dst[offset:], math.Float32bits(float32(box.lo[k])))
+			binary.LittleEndian.PutUint32(dst[offset+12:], math.Float32bits(float32(box.hi[k])))
+			u, v := (k+1)%3, (k+2)%3
+			for side := range 2 {
+				first, last := box.lo[k], box.hi[k]
+				if side == 1 {
+					first, last = -last, -first
+				}
+				if last <= 0 {
+					continue
+				}
+				var xs, ys [pointShadowTiles]pointShadowSpan
+				first = max(first, 0)
+				pointShadowSpans(&xs, box.lo[u], box.hi[u], first, last)
+				pointShadowSpans(&ys, box.lo[v], box.hi[v], first, last)
+				face := (k + 3*side) * pointShadowTiles * pointShadowTiles
+				for y, sy := range ys {
+					if sy.first > sy.last {
+						continue
+					}
+					for x, sx := range xs {
+						if max(sx.first, sy.first) <= min(sx.last, sy.last) {
+							dst[4*(face+y*pointShadowTiles+x)+i/8] |= 1 << (i % 8)
+						}
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
