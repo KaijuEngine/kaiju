@@ -164,7 +164,7 @@ func (s *ShaderCache) validateReload(next ShaderDataCompiled) error {
 		return err
 	}
 	if s.device != nil && s.device.PhysicalDevice.IsValid() {
-		if err := next.ToDescriptorSetLayoutStructure().validateSamplerLimits(&s.device.PhysicalDevice.Properties.Limits); err != nil {
+		if _, err := next.ToDescriptorSetLayoutStructure().validateSamplerLimits(&s.device.PhysicalDevice.Properties.Limits, s.device.LogicalDevice.updateAfterBind); err != nil {
 			return fmt.Errorf("%s: %w", next.Name, err)
 		}
 	}

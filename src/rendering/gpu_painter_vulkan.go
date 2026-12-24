@@ -8,6 +8,7 @@ package rendering
 
 import (
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -45,9 +46,12 @@ func (g *GPUPainter) executeCompute(device *GPUDevice) {
 
 func (g *GPUPainter) destroyDescriptorPoolsImpl(device *GPUDevice) {
 	defer tracing.NewRegion("GPUPainter.destroyDescriptorPoolsImpl").End()
-	for i := range device.Painter.descriptorPools {
-		vk.DestroyDescriptorPool(vk.Device(device.LogicalDevice.Handle),
-			vk.DescriptorPool(g.descriptorPools[i].Handle), nil)
-		device.LogicalDevice.dbg.remove(g.descriptorPools[i].Handle)
+	for _, pools := range [...][]gpu_types.DescriptorPool{g.descriptorPools, g.updateAfterBindDescriptorPools} {
+		for i := range pools {
+			vk.DestroyDescriptorPool(vk.Device(device.LogicalDevice.Handle),
+				vk.DescriptorPool(pools[i].Handle), nil)
+			device.LogicalDevice.dbg.remove(pools[i].Handle)
+		}
 	}
+	clear(g.updateAfterBindLayouts)
 }

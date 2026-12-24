@@ -280,8 +280,8 @@ bindings:
 	return nil
 }
 
-func (g *GPUDevice) createDescriptorPool() error {
-	slog.Info("creating vulkan descriptor pool")
+func (g *GPUDevice) createDescriptorPool(updateAfterBind bool) error {
+	slog.Info("creating vulkan descriptor pool", "updateAfterBind", updateAfterBind)
 	swapImageCount := uint32(len(g.LogicalDevice.SwapChain.Images))
 	poolSizes := descriptorPoolSizes()
 	for i := range poolSizes {
@@ -292,6 +292,11 @@ func (g *GPUDevice) createDescriptorPool() error {
 	poolInfo.PoolSizeCount = uint32(len(poolSizes))
 	poolInfo.PPoolSizes = &poolSizes[0]
 	poolInfo.Flags = vk.DescriptorPoolCreateFlags(vulkan_const.DescriptorPoolCreateFreeDescriptorSetBit)
+	pools := &g.Painter.descriptorPools
+	if updateAfterBind {
+		poolInfo.Flags |= vk.DescriptorPoolCreateFlags(vulkan_const.DescriptorPoolCreateUpdateAfterBindBit)
+		pools = &g.Painter.updateAfterBindDescriptorPools
+	}
 	poolInfo.MaxSets = descriptorPoolSetsPerImage * swapImageCount
 	var descriptorPool vk.DescriptorPool
 	if vk.CreateDescriptorPool(vk.Device(g.LogicalDevice.Handle), &poolInfo, nil, &descriptorPool) != vulkan_const.Success {
@@ -300,7 +305,7 @@ func (g *GPUDevice) createDescriptorPool() error {
 	}
 	pool := gpu_types.DescriptorPool{gpu_types.GpuHandle{unsafe.Pointer(descriptorPool)}}
 	g.LogicalDevice.dbg.track(pool.Handle)
-	g.Painter.descriptorPools = append(g.Painter.descriptorPools, pool)
+	*pools = append(*pools, pool)
 	return nil
 }
 
@@ -321,14 +326,19 @@ func (g *GPUDevice) createDescriptorSet(layout gpu_types.DescriptorSetLayout, po
 	}
 	// MoltenVK may report fragmentation instead of exhaustion. Try existing
 	// pools and at most one new pool, even if the driver keeps rejecting it.
-	fresh := len(g.Painter.descriptorPools)
+	_, updateAfterBind := g.Painter.updateAfterBindLayouts[layout.Handle]
+	pools := &g.Painter.descriptorPools
+	if updateAfterBind {
+		pools = &g.Painter.updateAfterBindDescriptorPools
+	}
+	fresh := len(*pools)
 	for ; ; poolIdx++ {
 		if poolIdx == fresh {
-			if err := g.createDescriptorPool(); err != nil {
+			if err := g.createDescriptorPool(updateAfterBind); err != nil {
 				return gpuSets, gpu_types.DescriptorPool{}, err
 			}
 		}
-		pool := g.Painter.descriptorPools[poolIdx]
+		pool := (*pools)[poolIdx]
 		aInfo.DescriptorPool = vk.DescriptorPool(pool.Handle)
 		var sets [maxFramesInFlight]vk.DescriptorSet
 		res := vk.AllocateDescriptorSets(vk.Device(g.LogicalDevice.Handle), &aInfo, &sets[0])

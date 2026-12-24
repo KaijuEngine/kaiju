@@ -102,6 +102,22 @@ func listPhysicalGpuDevicesImpl(inst *GPUApplicationInstance) ([]GPUPhysicalDevi
 				Version: availableExtensions[j].SpecVersion,
 			}
 		}
+		if devices[i].Properties.ApiVersion >= vulkan_const.ApiVersion12 ||
+			devices[i].IsExtensionSupported(vulkan_const.ExtDescriptorIndexingExtensionName) {
+			indexing := vk.PhysicalDeviceDescriptorIndexingProperties{
+				SType: vulkan_const.StructureTypePhysicalDeviceDescriptorIndexingProperties,
+			}
+			props2 := vk.PhysicalDeviceProperties2{
+				SType: vulkan_const.StructureTypePhysicalDeviceProperties2,
+				PNext: unsafe.Pointer(&indexing),
+			}
+			if vk.GetPhysicalDeviceProperties2(vkDevices[i], &props2) {
+				devices[i].Properties.Limits.MaxPerStageDescriptorUpdateAfterBindSamplers = indexing.MaxPerStageDescriptorUpdateAfterBindSamplers
+				devices[i].Properties.Limits.MaxPerStageDescriptorUpdateAfterBindSampledImages = indexing.MaxPerStageDescriptorUpdateAfterBindSampledImages
+				devices[i].Properties.Limits.MaxDescriptorSetUpdateAfterBindSamplers = indexing.MaxDescriptorSetUpdateAfterBindSamplers
+				devices[i].Properties.Limits.MaxDescriptorSetUpdateAfterBindSampledImages = indexing.MaxDescriptorSetUpdateAfterBindSampledImages
+			}
+		}
 		// Surface capabilities
 		var capabilities vk.SurfaceCapabilities
 		vk.GetPhysicalDeviceSurfaceCapabilities(vkDevices[i], vkSurface, &capabilities)

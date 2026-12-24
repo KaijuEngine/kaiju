@@ -19,6 +19,7 @@ type GPULogicalDevice struct {
 	gpu_types.GpuHandle
 	backend            frameBackend
 	pipelineStatistics bool
+	updateAfterBind    bool
 	rayNegotiation     rayNegotiation
 	rayLimits          *rayQueryLimits
 	rayPipelineLimits  *rayPipelineLimits

@@ -365,6 +365,7 @@ func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
 		vk.DestroyShaderModule(vkDevice, vk.ShaderModule(id.compModule.Handle), nil)
 		g.LogicalDevice.dbg.remove(id.compModule.Handle)
 	}
+	delete(g.Painter.updateAfterBindLayouts, id.descriptorSetLayout.Handle)
 	vk.DestroyDescriptorSetLayout(vkDevice, vk.DescriptorSetLayout(id.descriptorSetLayout.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.descriptorSetLayout.Handle)
 }
@@ -374,7 +375,8 @@ func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStruc
 	if err := structure.validatePoolCapacity(); err != nil {
 		return gpu_types.DescriptorSetLayout{}, err
 	}
-	if err := structure.validateSamplerLimits(&g.PhysicalDevice.Properties.Limits); err != nil {
+	updateAfterBind, err := structure.validateSamplerLimits(&g.PhysicalDevice.Properties.Limits, g.LogicalDevice.updateAfterBind)
+	if err != nil {
 		return gpu_types.DescriptorSetLayout{}, err
 	}
 	structureCount := len(structure.Types)
@@ -394,6 +396,9 @@ func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStruc
 		SType:        vulkan_const.StructureTypeDescriptorSetLayoutCreateInfo,
 		BindingCount: uint32(structureCount),
 	}
+	if updateAfterBind {
+		info.Flags |= vk.DescriptorSetLayoutCreateFlags(vulkan_const.DescriptorSetLayoutCreateUpdateAfterBindPoolBit)
+	}
 	if structureCount > 0 {
 		info.PBindings = &bindings[0]
 	}
@@ -401,8 +406,15 @@ func (g *GPUDevice) createDescriptorSetLayout(structure DescriptorSetLayoutStruc
 	if vk.CreateDescriptorSetLayout(vk.Device(g.LogicalDevice.Handle), &info, nil, &layout) != vulkan_const.Success {
 		return gpu_types.DescriptorSetLayout{}, errors.New("failed to create descriptor set layout")
 	}
-	g.LogicalDevice.dbg.track(unsafe.Pointer(layout))
-	return gpu_types.DescriptorSetLayout{gpu_types.GpuHandle{unsafe.Pointer(layout)}}, nil
+	handle := unsafe.Pointer(layout)
+	g.LogicalDevice.dbg.track(handle)
+	if updateAfterBind {
+		if g.Painter.updateAfterBindLayouts == nil {
+			g.Painter.updateAfterBindLayouts = make(map[unsafe.Pointer]struct{})
+		}
+		g.Painter.updateAfterBindLayouts[handle] = struct{}{}
+	}
+	return gpu_types.DescriptorSetLayout{gpu_types.GpuHandle{handle}}, nil
 }
 
 func bufferInfo(buffer vk.Buffer, bufferSize vk.DeviceSize) vk.DescriptorBufferInfo {

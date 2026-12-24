@@ -7,6 +7,8 @@
 package rendering
 
 import (
+	"unsafe"
+
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
@@ -16,7 +18,9 @@ type GPUPainter struct {
 	drawScratch           vulkanDrawScratch
 	caches                RenderCaches
 	imageIndex            [maxFramesInFlight]uint32
-	descriptorPools       []gpu_types.DescriptorPool
+	descriptorPools                []gpu_types.DescriptorPool
+	updateAfterBindDescriptorPools []gpu_types.DescriptorPool
+	updateAfterBindLayouts         map[unsafe.Pointer]struct{}
 	currentFrame          int
 	combinedTargets       combinedTargetDrawCache
 	combinedDrawingCuller combinedDrawingCuller

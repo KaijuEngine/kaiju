@@ -71,6 +71,17 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 	if physicalDevice.supportsDrawIndirectCount() {
 		extensions = append(extensions, vulkan_const.KhrDrawIndirectCountExtensionName)
 	}
+	updateAfterBind := false
+	if physicalDevice.supportsUpdateAfterBind() {
+		if inst.requestRayQueries {
+			// Ray queries raise the instance API version to Vulkan 1.2, where
+			// update-after-bind descriptor pool/layout flags are core.
+			updateAfterBind = true
+		} else if physicalDevice.IsExtensionSupported(vulkan_const.ExtDescriptorIndexingExtensionName) {
+			extensions = append(extensions, vulkan_const.ExtDescriptorIndexingExtensionName)
+			updateAfterBind = true
+		}
+	}
 	createInfo := &vk.DeviceCreateInfo{
 		SType:                vulkan_const.StructureTypeDeviceCreateInfo,
 		PQueueCreateInfos:    &queueCreateInfos[:qFamCount][0],
@@ -106,6 +117,7 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		slog.Error("Vulkan failed to create the logical device", "code", code)
 		return errors.New("failed to create logical device")
 	}
+	g.updateAfterBind = updateAfterBind
 	g.Handle = unsafe.Pointer(device)
 	g.dbg.track(g.Handle)
 	var graphicsQueue vk.Queue
@@ -127,6 +139,16 @@ func (g *GPUPhysicalDevice) supportsDrawIndirectCount() bool {
 	return g.Features.MultiDrawIndirect && g.Features.DrawIndirectFirstInstance &&
 		g.IsExtensionSupported(vulkan_const.KhrDrawIndirectCountExtensionName) &&
 		vk.HasDrawIndexedIndirectCountKHR(vk.PhysicalDevice(g.handle))
+}
+
+func (g *GPUPhysicalDevice) supportsUpdateAfterBind() bool {
+	l := &g.Properties.Limits
+	return (g.Properties.ApiVersion >= vulkan_const.ApiVersion12 ||
+		g.IsExtensionSupported(vulkan_const.ExtDescriptorIndexingExtensionName)) &&
+		l.MaxPerStageDescriptorUpdateAfterBindSamplers > 0 &&
+		l.MaxPerStageDescriptorUpdateAfterBindSampledImages > 0 &&
+		l.MaxDescriptorSetUpdateAfterBindSamplers > 0 &&
+		l.MaxDescriptorSetUpdateAfterBindSampledImages > 0
 }
 
 func (g *GPULogicalDevice) waitIdleImpl() {

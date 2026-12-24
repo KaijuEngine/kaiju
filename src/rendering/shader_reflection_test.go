@@ -162,17 +162,61 @@ func TestSharedSamplerLimits(t *testing.T) {
 		MaxDescriptorSetSamplers: 7, MaxDescriptorSetSampledImages: 8,
 		MaxPerStageDescriptorSamplers: 6, MaxPerStageDescriptorSampledImages: 5,
 	}
-	if err := layout.validateSamplerLimits(&limits); err != nil {
-		t.Fatal(err)
+	if uab, err := layout.validateSamplerLimits(&limits, false); err != nil || uab {
+		t.Fatalf("expected ordinary pass: uab=%v err=%v", uab, err)
 	}
 	limits.MaxDescriptorSetSamplers--
-	if err := layout.validateSamplerLimits(&limits); err == nil {
+	if _, err := layout.validateSamplerLimits(&limits, false); err == nil {
 		t.Fatal("exceeded layout sampler limit")
 	}
 	limits.MaxDescriptorSetSamplers++
 	limits.MaxPerStageDescriptorSampledImages--
-	if err := layout.validateSamplerLimits(&limits); err == nil {
+	if _, err := layout.validateSamplerLimits(&limits, false); err == nil {
 		t.Fatal("exceeded per-stage sampled image limit")
+	}
+
+	// MoltenVK-like limits: ordinary per-stage samplers capped at 16 while
+	// update-after-bind limits are much larger.
+	pbr := DescriptorSetLayoutStructure{Types: []DescriptorSetLayoutStructureType{
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 1, Count: 4, Flags: vc.ShaderStageFragmentBit},
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 2, Count: 20, Flags: vc.ShaderStageFragmentBit},
+		{Type: vc.DescriptorTypeCombinedImageSampler, Binding: 3, Count: 20, Flags: vc.ShaderStageFragmentBit},
+	}}
+	molten := GPUPhysicalDeviceLimits{
+		MaxDescriptorSetSamplers: 80, MaxDescriptorSetSampledImages: 1280,
+		MaxPerStageDescriptorSamplers: 16, MaxPerStageDescriptorSampledImages: 256,
+		MaxDescriptorSetUpdateAfterBindSamplers:         500000,
+		MaxDescriptorSetUpdateAfterBindSampledImages:    1000000,
+		MaxPerStageDescriptorUpdateAfterBindSamplers:    500000,
+		MaxPerStageDescriptorUpdateAfterBindSampledImages: 1000000,
+	}
+	if _, err := pbr.validateSamplerLimits(&molten, false); err == nil {
+		t.Fatal("expected failure when update-after-bind is disabled")
+	}
+	if uab, err := pbr.validateSamplerLimits(&molten, true); err != nil || !uab {
+		t.Fatalf("expected update-after-bind fallback: uab=%v err=%v", uab, err)
+	}
+	molten.MaxPerStageDescriptorUpdateAfterBindSamplers = 43
+	if _, err := pbr.validateSamplerLimits(&molten, true); err == nil {
+		t.Fatal("exceeded update-after-bind per-stage sampler limit")
+	}
+	molten.MaxPerStageDescriptorUpdateAfterBindSamplers = 500000
+	molten.MaxDescriptorSetUpdateAfterBindSampledImages = 43
+	if _, err := pbr.validateSamplerLimits(&molten, true); err == nil {
+		t.Fatal("exceeded update-after-bind layout sampled image limit")
+	}
+	molten.MaxDescriptorSetUpdateAfterBindSampledImages = 1000000
+	molten.MaxPerStageDescriptorUpdateAfterBindSamplers = 0
+	if _, err := pbr.validateSamplerLimits(&molten, true); err == nil {
+		t.Fatal("accepted zero update-after-bind sampler limit")
+	}
+	molten.MaxPerStageDescriptorUpdateAfterBindSamplers = 500000
+	withDynamic := DescriptorSetLayoutStructure{Types: append(
+		append([]DescriptorSetLayoutStructureType(nil), pbr.Types...),
+		DescriptorSetLayoutStructureType{Type: vc.DescriptorTypeUniformBufferDynamic, Binding: 4, Count: 1, Flags: vc.ShaderStageFragmentBit},
+	)}
+	if _, err := withDynamic.validateSamplerLimits(&molten, true); err == nil {
+		t.Fatal("accepted dynamic buffer with update-after-bind fallback")
 	}
 }
 

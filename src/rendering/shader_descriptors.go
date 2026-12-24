@@ -13,31 +13,55 @@ type descriptorSlot struct{ set, binding uint32 }
 
 // Combined samplers consume both sampler and sampled-image limits. A shared
 // binding counts once for the whole layout and once in each visible stage.
-func (s DescriptorSetLayoutStructure) validateSamplerLimits(l *GPUPhysicalDeviceLimits) error {
-	totalLimit := min(l.MaxDescriptorSetSamplers, l.MaxDescriptorSetSampledImages)
-	stageLimit := min(l.MaxPerStageDescriptorSamplers, l.MaxPerStageDescriptorSampledImages)
-	var total uint64
-	var perStage [len(shaderStages)]uint64
-	for _, b := range s.Types {
-		if b.Type != vulkan_const.DescriptorTypeCombinedImageSampler {
-			continue
-		}
-		total += uint64(b.Count)
-		if total > uint64(totalLimit) {
-			return fmt.Errorf("binding %d requires %d combined samplers across the layout, device limit %d", b.Binding, total, totalLimit)
-		}
-		for i, stage := range shaderStages {
-			group := ShaderLayoutGroup{Type: stage.name}
-			if b.Flags&group.DescriptorFlag() == 0 {
+// When ordinary limits are exceeded and update-after-bind is available, it
+// checks the update-after-bind pool limits and reports updateAfterBind=true.
+func (s DescriptorSetLayoutStructure) validateSamplerLimits(l *GPUPhysicalDeviceLimits, allowUpdateAfterBind bool) (updateAfterBind bool, err error) {
+	check := func(totalLimit, stageLimit uint32, label string) error {
+		var total uint64
+		var perStage [len(shaderStages)]uint64
+		for _, b := range s.Types {
+			if b.Type != vulkan_const.DescriptorTypeCombinedImageSampler {
 				continue
 			}
-			perStage[i] += uint64(b.Count)
-			if perStage[i] > uint64(stageLimit) {
-				return fmt.Errorf("binding %d requires %d combined samplers in %s, device limit %d", b.Binding, perStage[i], stage.name, stageLimit)
+			total += uint64(b.Count)
+			if total > uint64(totalLimit) {
+				return fmt.Errorf("binding %d requires %d combined samplers across the layout, %s %d", b.Binding, total, label, totalLimit)
+			}
+			for i, stage := range shaderStages {
+				group := ShaderLayoutGroup{Type: stage.name}
+				if b.Flags&group.DescriptorFlag() == 0 {
+					continue
+				}
+				perStage[i] += uint64(b.Count)
+				if perStage[i] > uint64(stageLimit) {
+					return fmt.Errorf("binding %d requires %d combined samplers in %s, %s %d", b.Binding, perStage[i], stage.name, label, stageLimit)
+				}
 			}
 		}
+		return nil
 	}
-	return nil
+	ordinaryErr := check(
+		min(l.MaxDescriptorSetSamplers, l.MaxDescriptorSetSampledImages),
+		min(l.MaxPerStageDescriptorSamplers, l.MaxPerStageDescriptorSampledImages),
+		"device limit",
+	)
+	if ordinaryErr == nil {
+		return false, nil
+	}
+	uabTotalLimit := min(l.MaxDescriptorSetUpdateAfterBindSamplers, l.MaxDescriptorSetUpdateAfterBindSampledImages)
+	uabStageLimit := min(l.MaxPerStageDescriptorUpdateAfterBindSamplers, l.MaxPerStageDescriptorUpdateAfterBindSampledImages)
+	if !allowUpdateAfterBind || uabTotalLimit == 0 || uabStageLimit == 0 {
+		return false, ordinaryErr
+	}
+	for _, b := range s.Types {
+		if b.Type == vulkan_const.DescriptorTypeUniformBufferDynamic || b.Type == vulkan_const.DescriptorTypeStorageBufferDynamic {
+			return false, ordinaryErr
+		}
+	}
+	if err := check(uabTotalLimit, uabStageLimit, "update-after-bind device limit"); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // Validate before unioning visibility. Set -1 is the legacy spelling for

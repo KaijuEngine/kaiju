@@ -80,7 +80,7 @@ func (g *GPUApplicationInstance) initializeVulkan(window RenderingContainer, app
 	if err := device.createGlobalUniforms(); err != nil {
 		return err
 	}
-	if err := device.createDescriptorPool(); err != nil {
+	if err := device.createDescriptorPool(false); err != nil {
 		return err
 	}
 	if err := swapChain.SetupSyncObjects(device); err != nil {
