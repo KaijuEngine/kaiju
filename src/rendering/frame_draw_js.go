@@ -79,6 +79,36 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		depth = b.resize(&b.depth, color.width, color.height, "depth32float", 4)
 	}
 	u := (*GlobalShaderData)(state.mapped[0])
+	b.sky.prepare(b, view, u)
+	if view.Options.NativeUI {
+		viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
+		globals := b.upload(b.packed)
+		bg := [4]float32(view.Options.WorldBackground)
+		uiDepth := b.resize(&b.uiDepth, color.width, color.height, "depth32float", 4)
+		ui := b.beginPass(color, uiDepth, globals, -1, bg, !view.Clear())
+		var first error
+		for _, step := range d.plan {
+			if step.shadow {
+				continue
+			}
+			group := &d.renderPassGroups[step.group]
+			if !group.activeForView(&view) || !webUIGroup(group) {
+				continue
+			}
+			var err error
+			if group.renderPass.construction.Name == "ui_css" {
+				err = ui.ui(device, group, view)
+			} else {
+				err = ui.groups(group, view)
+			}
+			if err != nil && first == nil {
+				first = err
+			}
+		}
+		ui.encoder.Call("end")
+		view.finishUI()
+		return first
+	}
 	lights := LightsForRender{Lights: state.lights.values[:state.lights.count]}
 	n := 0
 	if lights.directionalShadowLightIndex() >= 0 {
@@ -92,7 +122,6 @@ func (b *webGPU) renderView(d *Drawings, device *GPUDevice, view RenderViewFrame
 		}
 	}
 	u.CascadeCount = min(u.CascadeCount, int32(n))
-	b.sky.prepare(b, view, u)
 	viewportUniformLayout.pack(unsafe.Pointer(&b.packed[0]), state.mapped[0])
 	globals := b.upload(b.packed)
 	for _, step := range d.plan {

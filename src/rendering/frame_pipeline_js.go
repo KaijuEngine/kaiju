@@ -22,6 +22,7 @@ type webPipelineKey struct {
 	compare            gpu_enums.CompareOp
 	test, write, blend bool
 	src, dst           string
+	alphaSrc, alphaDst string
 }
 type webPipeline struct {
 	pipeline, layout js.Value
@@ -123,12 +124,17 @@ func (b *webGPU) pipeline(key webPipelineKey) (*webPipeline, error) {
 	if !shadow {
 		target := webDict{"format": key.format}
 		if key.blend {
-			alpha := webDict{"srcFactor": "one", "dstFactor": "one-minus-src-alpha"}
-			if key.pass == "vfx_additive" {
-				alpha = webDict{"srcFactor": "zero", "dstFactor": "one"}
+			alphaSrc, alphaDst := key.alphaSrc, key.alphaDst
+			if alphaSrc == "" {
+				alphaSrc = "one"
 			}
-			target["blend"] = webDict{"color": webDict{"srcFactor": key.src, "dstFactor": key.dst},
-				"alpha": alpha}
+			if alphaDst == "" {
+				alphaDst = "one-minus-src-alpha"
+			}
+			target["blend"] = webDict{
+				"color": webDict{"srcFactor": key.src, "dstFactor": key.dst},
+				"alpha": webDict{"srcFactor": alphaSrc, "dstFactor": alphaDst},
+			}
 		}
 		targets = append(targets, target)
 	}
@@ -213,7 +219,7 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 	key := webPipelineKey{shader: mat.Shader, pass: mat.renderPass.construction.Name, format: p.format, textures: len(mat.Textures),
 		raster: pipe.Rasterization, topology: pipe.InputAssembly.Topology, compare: pipe.DepthStencil.DepthCompareOp,
 		test: pipe.DepthStencil.DepthTestEnable, write: pipe.DepthStencil.DepthWriteEnable,
-		src: "src-alpha", dst: "one-minus-src-alpha"}
+		src: "src-alpha", dst: "one-minus-src-alpha", alphaSrc: "one", alphaDst: "one-minus-src-alpha"}
 	switch {
 	case p.cascade >= 0:
 		key.pass = "shadow"
@@ -227,10 +233,18 @@ func (p *webPass) draw(group *DrawInstanceGroup, state *DrawInstanceViewState, s
 			if a.SrcColorBlendFactor == gpu_enums.BlendFactorDstColor {
 				key.src = "dst"
 			}
+			if a.SrcAlphaBlendFactor == gpu_enums.BlendFactorZero {
+				key.alphaSrc = "zero"
+			}
+			if a.DstAlphaBlendFactor == gpu_enums.BlendFactorOne {
+				key.alphaDst = "one"
+			}
 		}
 	case key.pass == "vfx_additive":
 		key.blend = true
 		key.dst = "one"
+		key.alphaSrc = "zero"
+		key.alphaDst = "one"
 	default:
 		key.blend = mat.IsTransparent() || key.pass == "transparent" || key.pass == "ui_transparent" || key.pass == "vfx_reduced" || key.pass == "gizmo_overlay" || key.pass == "vfx_transparent"
 	}

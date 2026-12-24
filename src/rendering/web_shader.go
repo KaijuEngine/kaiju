@@ -69,6 +69,9 @@ func webShader(s *Shader, pass string, textureCount int) (string, error) {
 	if isVFXVertex(d.Vertex) {
 		return webVFXShader(stride, textureCount)
 	}
+	if !shadow && name == "motion" {
+		return webMotionShader(stride, textureCount)
+	}
 	if !shadow && (strings.Contains(name, "text") || strings.HasPrefix(name, "ui") || name == "css_ui" || strings.HasPrefix(name, "sprite")) {
 		return webUIShader(name, stride, textureCount)
 	}

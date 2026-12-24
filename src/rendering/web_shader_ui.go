@@ -147,3 +147,109 @@ const webPanel = `
     }
     return color;
 `
+
+func webMotionShader(stride uint32, textures int) (string, error) {
+	if textures == 0 {
+		return "", fmt.Errorf("missing WebGPU texture for motion")
+	}
+	if stride < 64 {
+		stride = 64
+	}
+	return webBindings(textures) + fmt.Sprintf("\nconst stride=%du;\n", stride/4) + webMotion, nil
+}
+
+// Mirrors motion.vert and motion.frag. Derivatives and texture sampling are
+// hoisted outside the flat mode branches to satisfy WGSL uniformity rules.
+const webMotion = `
+struct MotionOut {
+    @builtin(position) clip: vec4f,
+    @location(0) local: vec3f,
+    @location(1) gradient: vec2f,
+    @location(2) @interpolate(flat) mode: vec3f,
+    @location(3) @interpolate(flat) fillA: vec4f,
+    @location(4) @interpolate(flat) fillB: vec4f,
+    @location(5) @interpolate(flat) shape: vec4f,
+    @location(6) @interpolate(flat) blur: f32,
+    @location(7) paintPoint: vec2f,
+}
+
+@vertex fn vsMain(mesh: Mesh, @builtin(instance_index) index: u32) -> MotionOut {
+    let base = index * stride;
+    var model = modelMatrix(base);
+    model[3] = vec4f(model[3].xy + pushData[0].xy, model[3].zw);
+    let point = model * vec4f(mesh.position.x, -mesh.position.y, 0.0, 1.0);
+    let vp = globalsMatrix(12u) * globalsMatrix(8u);
+    return MotionOut(
+        toClip(vp * point),
+        vec3f(mesh.uv, mesh.position.z),
+        mesh.morph.xy,
+        mesh.normal,
+        mesh.color,
+        mesh.tangent,
+        mesh.weights,
+        mesh.morph.z,
+        point.xy,
+    );
+}
+
+fn shapeDistance(p: vec2f, shape: vec4f, ellipse: bool) -> f32 {
+    let extent = max(shape.xy, vec2f(1e-6));
+    if (ellipse) {
+        let q = p / extent;
+        let k = length(q);
+        return select(k * (k - 1.0) / max(length(q / extent), 1e-6), -min(extent.x, extent.y), k == 0.0);
+    }
+    let q = abs(p) - extent + shape.z;
+    return length(max(q, vec2f(0.0))) + min(max(q.x, q.y), 0.0) - shape.z;
+}
+
+@fragment fn fsMain(fin: MotionOut) -> @location(0) vec4f {
+    var d = shapeDistance(fin.local.xy, fin.shape, fin.mode.x == 2.0);
+    let aa = max(length(vec2f(dpdx(d), dpdy(d))), 1e-6);
+    let img = textureSample(tex0, smp0, fin.local.xy);
+    let glyph = textureSampleLevel(tex0, smp0, fin.local.xy, 0.0);
+    let uvWidth = max(fwidth(fin.local.xy), vec2f(1e-6));
+
+    for (var i = 2u; i < 8u; i++) {
+        let axis = pushData[i];
+        if (abs(dot(axis.xy, fin.paintPoint) + axis.z) > axis.w) {
+            discard;
+        }
+    }
+    let t = select(fin.gradient.x, length(fin.gradient), fin.mode.y == 2.0);
+    var color = select(mix(fin.fillA, fin.fillB, clamp(t, 0.0, 1.0)), fin.fillA, fin.mode.y == 0.0);
+    if (fin.mode.x == 1.0 || fin.mode.x == 2.0) {
+        if (fin.shape.w > 0.0) {
+            d = abs(d) - 0.5 * fin.shape.w;
+        }
+        if (fin.blur > 0.0) {
+            let dist = max(d, 0.0) / fin.blur;
+            color.a *= exp(-0.5 * dist * dist);
+        } else {
+            color.a *= clamp(0.5 - d / aa, 0.0, 1.0);
+        }
+    } else if (fin.mode.x == 3.0) {
+        var image = img;
+        if (image.a > 0.0) {
+            image = vec4f(image.rgb / image.a, image.a);
+        }
+        color *= image;
+    } else if (fin.mode.x == 4.0) {
+        var opacity = glyph.a;
+        if (fin.shape.x != 0.0) {
+            let median = max(min(glyph.r, glyph.g), min(max(glyph.r, glyph.g), glyph.b));
+            let unitRange = fin.shape.xy / vec2f(textureDimensions(tex0));
+            let range = max(0.5 * dot(unitRange, 1.0 / uvWidth), 1.0);
+            opacity = clamp((median - 0.5) * range + 0.5, 0.0, 1.0);
+        }
+        opacity = mix(opacity, smoothstep(0.0, 1.0, opacity), 0.5);
+        let light = dot(color.rgb, vec3f(0.2126, 0.7152, 0.0722));
+        color.a *= opacity + 0.9 * smoothstep(0.25, 1.0, light) * opacity * (1.0 - opacity);
+    }
+    color.a *= fin.local.z;
+    if (fin.mode.z == 2.0) {
+        color = vec4f(color.rgb * color.a, color.a);
+    }
+    return color;
+}
+`

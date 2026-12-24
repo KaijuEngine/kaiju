@@ -46,9 +46,13 @@ func TestWebStockShaders(t *testing.T) {
 		}
 		checkWebModule(t, source)
 	})
-	for _, name := range []string{"ui", "text", "css_ui", "css_text", "sprite", "text3d", "unlit", "basic", "pbr", "pbr_skinned", "light_depth", "light_depth_masked"} {
+	for _, name := range []string{"ui", "text", "css_ui", "css_text", "motion", "sprite", "text3d", "unlit", "basic", "pbr", "pbr_skinned", "light_depth", "light_depth_masked"} {
 		t.Run(name, func(t *testing.T) {
-			d := ShaderData{Name: name, InstanceLayout: stockInstanceLayout(name)}
+			layout := stockInstanceLayout(name)
+			if name == "motion" {
+				layout = modelRecord()
+			}
+			d := ShaderData{Name: name, InstanceLayout: layout}
 			pass := "opaque"
 			if strings.HasPrefix(name, "light_depth") {
 				pass = "shadow"
@@ -60,6 +64,9 @@ func TestWebStockShaders(t *testing.T) {
 			source, err := webShader(&Shader{data: d.Compile()}, pass, n)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if name == "motion" && !strings.Contains(source, "shapeDistance(") {
+				t.Fatal("motion shader fell back to default mesh shader")
 			}
 			checkWebModule(t, source)
 		})
