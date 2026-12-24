@@ -24,6 +24,7 @@ func coldRows(sites, directions, faces int, guided bool) int {
 // been consumed. The ready queue can hold both slots even on early return.
 func (b *donorBuilder) traceBatches(verts, origins []matrix.Vec3, levels []uint8, offsets []int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3, patches []areaPatch) bool {
 	f := b.field
+	openings := indexOpenings(patches)
 	lanes := min(3, max(1, runtime.GOMAXPROCS(0)-1))
 	rows := len(f.hits) / (2 * lanes * f.directions)
 	var group sync.WaitGroup
@@ -62,7 +63,7 @@ func (b *donorBuilder) traceBatches(verts, origins []matrix.Vec3, levels []uint8
 					face--
 				}
 				for ; face < len(levels) && offsets[face] < hi; face++ {
-					if !window.build(verts, origins[lo:hi], face, int(levels[face]), offsets[face]-lo, sample, patches, props, nil) {
+					if !window.build(verts, origins[lo:hi], face, int(levels[face]), offsets[face]-lo, sample, patches, props, openings, nil) {
 						ready[lane] <- false
 						return
 					}
@@ -79,11 +80,8 @@ func (b *donorBuilder) traceBatches(verts, origins []matrix.Vec3, levels []uint8
 			return false
 		}
 		at := block % (2 * lanes) * rows * f.directions
-		for site := block * rows; site < min(len(origins), (block+1)*rows); site++ {
-			if !b.storeRow(site, f.hits[at:], f.sampled[at:]) {
-				return false
-			}
-			at += f.directions
+		if !b.storeRows(block*rows, min(len(origins), (block+1)*rows), f.hits[at:], f.sampled[at:]) {
+			return false
 		}
 		free[lane] <- struct{}{}
 	}

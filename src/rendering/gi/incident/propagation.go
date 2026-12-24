@@ -43,7 +43,15 @@ func NewEmissivePropagation(faces []Triangle, levels []uint8, directions int, sa
 		return f, err
 	}
 	c := f.cache
-	p := &propagation{orders: bounces, levels: slices.Clone(levels), taps: make([]donorTap, len(c.donors)), scale: make([]matrix.Vec3, len(f.values)), scratch: make([]matrix.Vec3, len(f.values)), first: make([]matrix.Vec3, len(f.values))}
+	// Reserve both restart arrays before the field is admitted to any
+	// snapshot budget. Relighting cannot grow their retained capacity.
+	n := len(f.values)
+	saved := make([]matrix.Vec3, 2*n)
+	p := &propagation{
+		orders: bounces, levels: slices.Clone(levels), taps: make([]donorTap, len(c.donors)),
+		scale: make([]matrix.Vec3, n), scratch: make([]matrix.Vec3, n), first: make([]matrix.Vec3, n),
+		saved: restartSolution{first: saved[:n:n], total: saved[n:]},
+	}
 	offsets := make([]int, len(faces))
 	for i := 1; i < len(faces); i++ {
 		offsets[i] = offsets[i-1] + gi.Stride(int(levels[i-1]))
@@ -51,12 +59,12 @@ func NewEmissivePropagation(faces []Triangle, levels []uint8, directions int, sa
 	for i, h := range c.donors {
 		p.taps[i] = f.makeTap(h, faces[h.face], int(levels[h.face]), offsets[h.face])
 	}
-	for i, row := range c.rows {
+	for i := range c.rows {
 		// The quadrature may locally overestimate the projected solid
 		// angle. Cap each channel's row sum at one for feedback only.
 		var sum matrix.Vec3
-		for j := range row {
-			sum.AddAssign(row[j].reflectance)
+		for _, weight := range c.rows[i].reflectance {
+			sum.AddAssign(weight)
 		}
 		for k, x := range sum {
 			p.scale[i][k] = 1 / max(x, matrix.Float(directions))
@@ -74,6 +82,15 @@ type propagation struct {
 	orders                int
 	taps                  []donorTap
 	scale, scratch, first []matrix.Vec3
+	saved                 restartSolution
+}
+
+// An immutable field fixes the transfer operator and number of orders.
+// Store one activation independently of both display and rolling feedback.
+type restartSolution struct {
+	first, total []matrix.Vec3
+	light        Point
+	valid        bool
 }
 
 type donorTap struct {
@@ -85,7 +102,8 @@ func (p *propagation) bytes() int {
 	if p == nil {
 		return 0
 	}
-	return cap(p.levels) + int(unsafe.Sizeof(*p)) + cap(p.taps)*int(unsafe.Sizeof(donorTap{})) + (cap(p.scale)+cap(p.scratch)+cap(p.first))*int(unsafe.Sizeof(matrix.Vec3{}))
+	vectors := cap(p.scale) + cap(p.scratch) + cap(p.first) + cap(p.saved.first) + cap(p.saved.total)
+	return cap(p.levels) + int(unsafe.Sizeof(*p)) + cap(p.taps)*int(unsafe.Sizeof(donorTap{})) + vectors*int(unsafe.Sizeof(matrix.Vec3{}))
 }
 
 func (f *Field) makeTap(h hit, face Triangle, n, offset int) donorTap {
@@ -140,6 +158,28 @@ func (f *Field) makeTap(h hit, face Triangle, n, offset int) donorTap {
 		result.weight.ScaleAssign(1 / w)
 	}
 	return result
+}
+
+func (p *propagation) restart(c *donorCache, total []matrix.Vec3, light Point) {
+	p.age = 0
+	s := &p.saved
+	// A match against a finite saved first order proves the new one
+	// is finite too. The caller resolves seams and padding afterwards.
+	if s.valid && s.light == light && slices.Equal(s.first, total) {
+		copy(p.first, total)
+		copy(p.scratch, s.total)
+		copy(total, s.total)
+		return
+	}
+	p.accumulate(c, total)
+	for i := range total {
+		if !within(p.first[i], 0, matrix.FloatMax) || !within(total[i], 0, matrix.FloatMax) {
+			return
+		}
+	}
+	copy(s.first, p.first)
+	copy(s.total, total)
+	s.light, s.valid = light, true
 }
 
 func (p *propagation) accumulate(c *donorCache, total []matrix.Vec3) {
@@ -215,14 +255,15 @@ func (p *propagation) transfer(c *donorCache, prev, total []matrix.Vec3) {
 	})
 	c.execute(len(prev), func(first, end int) {
 		for i := first; i < end; i++ {
-			row := c.rows[i]
+			row := &c.rows[i]
+			indices := row.indices[:len(row.reflectance)]
 			var r, g, b matrix.Float
-			for j := range row {
-				link := &row[j]
-				light := &c.radiance[link.index]
-				r += light[0] * link.reflectance[0]
-				g += light[1] * link.reflectance[1]
-				b += light[2] * link.reflectance[2]
+			for j := range row.reflectance {
+				w := &row.reflectance[j]
+				light := &c.radiance[indices[j]]
+				r += light[0] * w[0]
+				g += light[1] * w[1]
+				b += light[2] * w[2]
 			}
 			next := matrix.Vec3{r, g, b}.Multiply(p.scale[i])
 			p.scratch[i] = next

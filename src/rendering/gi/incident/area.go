@@ -160,7 +160,7 @@ type areaProposal struct {
 // Return the number of cosine samples. Projected centroid area is only a
 // scheduling heuristic. Keep full support if the number of patches exceeds
 // the ray budget or if area sampling alone could give an unbounded weight.
-func (f *Field) allocateArea(origin matrix.Vec3, face int, patches []areaPatch, props []areaProposal) int {
+func (f *Field) allocateArea(origin matrix.Vec3, face int, patches []areaPatch, props []areaProposal, openings *openingIndex) int {
 	clear(props)
 	for i := range patches {
 		props[i].domain = patches[i]
@@ -221,7 +221,7 @@ func (f *Field) allocateArea(origin matrix.Vec3, face int, patches []areaPatch, 
 		props[k].count = base + next - used
 		props[p.other].count = props[k].count
 		if p.guided && p.rect && props[k].count >= 2 {
-			domain := throughOpening(p, origin, patches)
+			domain := throughOpening(p, origin, patches, openings)
 			props[k].domain = domain
 			props[p.other].domain = domain
 			if domain.area != p.area {

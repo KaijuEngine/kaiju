@@ -195,7 +195,7 @@ func buildSources(faces []Triangle, levels []uint8, directions int, sample func(
 	// A compact field retains only a bounded window of rows during
 	// construction. Traces are consumed in deterministic site order.
 	if cell != 0 {
-		f.cache = &donorCache{rows: make([][]weightedDonor, size)}
+		f.cache = &donorCache{rows: make([]donorRow, size)}
 		f.hits = make([]hit, coldRows(size, directions, len(faces), guided)*directions)
 	} else {
 		f.hits = make([]hit, size*directions)
@@ -221,7 +221,7 @@ func buildSources(faces []Triangle, levels []uint8, directions int, sample func(
 	trace := func(first, end int) {
 		proposals := make([]areaProposal, len(patches))
 		for face := first; face < end; face++ {
-			if !f.build(verts, origins, face, int(levels[face]), offsets[face], sample, patches, proposals, compact) {
+			if !f.build(verts, origins, face, int(levels[face]), offsets[face], sample, patches, proposals, nil, compact) {
 				invalid.Store(true)
 				return
 			}
@@ -269,7 +269,7 @@ func parallel(size int, run func(int, int)) {
 	group.Wait()
 }
 
-func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3, patches []areaPatch, proposals []areaProposal, compact *donorBuilder) bool {
+func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample func(int, matrix.Float, matrix.Float) matrix.Vec3, patches []areaPatch, proposals []areaProposal, openings *openingIndex, compact *donorBuilder) bool {
 	p := verts[face*3:]
 	a := p[0]
 	u, v := p[1].Subtract(a), p[2].Subtract(a)
@@ -299,7 +299,7 @@ func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample 
 			phase := matrix.Float((uint32(seed)*0x9e3779b9)>>8) * (2 * math.Pi / (1 << 24))
 			cosine := f.directions
 			if patches != nil {
-				cosine = f.allocateArea(origin, face, patches, proposals)
+				cosine = f.allocateArea(origin, face, patches, proposals, openings)
 				for k, prop := range proposals {
 					if prop.count == 0 || patches[k].other < k {
 						continue
@@ -329,7 +329,7 @@ func (f *Field) build(verts, origins []matrix.Vec3, face, n, offset int, sample 
 					return false
 				}
 			}
-			if compact != nil && !compact.storeRow(site, f.hits, f.sampled) {
+			if compact != nil && !compact.storeRows(site, site+1, f.hits, f.sampled) {
 				return false
 			}
 		}
@@ -400,6 +400,8 @@ func (f *Field) Update(lights []Point) ([]matrix.Vec3, bool, error) {
 
 // Advance takes one temporal step for a small displacement of a single
 // unchanged point source. The first stationary call settles all orders.
+// A single light returning after blackout can reuse its exact full solution
+// after checking the freshly gathered first order, including any emission.
 // Use Update for an exact solve. Both methods immediately clear a blackout.
 func (f *Field) Advance(lights []Point) ([]matrix.Vec3, bool, error) {
 	return f.update(lights, true, false)
@@ -468,13 +470,16 @@ func (f *Field) update(lights []Point, advance, confirm bool) ([]matrix.Vec3, bo
 			p.age = 0
 		}
 	}
+	// Only a transition from no analytic sources can use the restart
+	// slot. Reaching age zero during ordinary motion is not a restart.
+	restart := advance && p != nil && len(f.lights) == 0 && len(lights) == 1 && local[0].Radiance != (matrix.Vec3{})
 	f.lights = append(f.lights[:0], local[:len(lights)]...)
 	f.valid = true
 	if len(lights) == 0 && f.emitted == nil {
 		clear(f.values)
 	} else {
 		if f.cache != nil {
-			f.shadeCached()
+			f.shadeCached(restart)
 		} else {
 			parallel(len(f.values), f.shade)
 		}

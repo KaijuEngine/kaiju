@@ -7,12 +7,71 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"unsafe"
 
 	"kaijuengine.com/matrix"
 )
 
+func TestDonorCellKeyRange(t *testing.T) {
+	seen := make(map[uint64]bool)
+	for _, x := range []int64{-32769, -32768, -1, 0, 32767, 32768, 1 << 35} {
+		for axis := range 3 {
+			k := donorKey{face: 65535, xyz: [3]int64{3, 3, 3}}
+			k.xyz[axis] = x
+			key, ok := k.compact()
+			if ok != (x >= -32768 && x < 32768) || ok && seen[key] {
+				t.Fatal("invalid packed cell", k, key, ok)
+			}
+			if ok {
+				seen[key] = true
+			}
+		}
+	}
+	b := newDonorBuilder(&Field{surfaces: make([]surface, 1)}, &donorCache{}, 1)
+	for i, x := range []matrix.Float{0, 65536, -65536, 65536, 0} {
+		if got := b.representative(hit{position: matrix.Vec3{x, 0, 0}}); got != []uint16{0, 1, 2, 1, 0}[i] {
+			t.Fatalf("unexpected cell identity for %g: %d", x, got)
+		}
+	}
+}
+
+func TestCompactWindowStorage(t *testing.T) {
+	// Three rows from the middle of the field, including an empty one.
+	// Reuse the first representative in the last row.
+	f := &Field{directions: 4, counts: []uint16{4, 1, 0, 3, 4}, surfaces: make([]surface, 1)}
+	c := &donorCache{rows: make([]donorRow, len(f.counts))}
+	b := newDonorBuilder(f, c, .5)
+	hits := make([]hit, 12)
+	hits[8].position[0], hits[10].position[0] = 1, 2
+	samples := make([]matrix.Vec3, 12)
+	for i := range samples {
+		samples[i] = matrix.Vec3{matrix.Float(i), .25, .375}
+	}
+	if !b.storeRows(1, 4, hits, samples) {
+		t.Fatal(b.err)
+	}
+	clear(samples)
+	clear(hits)
+	if c.links != 4 || len(c.donors) != 3 || !slices.Equal(c.rows[1].indices, []uint16{0}) ||
+		!slices.Equal(c.rows[3].indices, []uint16{1, 0, 2}) ||
+		!slices.Equal(c.rows[3].reflectance, []matrix.Vec3{{8, .25, .375}, {9, .25, .375}, {10, .25, .375}}) {
+		t.Fatal("window packing changed link identity, weights or order")
+	}
+	for i, n := range []int{0, 1, 0, 3, 0} {
+		r := &c.rows[i]
+		if len(r.indices) != n || cap(r.indices) != n || len(r.reflectance) != n || cap(r.reflectance) != n {
+			t.Fatalf("row %d shares spare capacity or retains unused directions", i)
+		}
+	}
+	want := int(unsafe.Sizeof(*c)) + cap(c.rows)*int(unsafe.Sizeof(donorRow{})) +
+		cap(c.donors)*int(unsafe.Sizeof(hit{})) + 4*(int(unsafe.Sizeof(matrix.Vec3{}))+2)
+	if got := c.bytes(); got != want {
+		t.Fatalf("retained %d bytes, want %d", got, want)
+	}
+}
+
 func TestCompactWorkCoverage(t *testing.T) {
-	c := donorCache{rows: make([][]weightedDonor, 1)}
+	c := donorCache{rows: make([]donorRow, 1)}
 	for _, n := range []int{0, 1, 127, 128, 129, 256, 6228, 10026} {
 		seen := make([]atomic.Uint32, n)
 		c.execute(n, func(start, end int) {
@@ -80,6 +139,16 @@ func TestCompactVisibility(t *testing.T) {
 		}
 		if f.ShareDonors(0) == nil || !math.IsNaN(f.DonorError()) {
 			t.Fatal("exact hits are unavailable")
+		}
+		if !slices.Equal(f.cache.donors, dense.cache.donors) {
+			t.Fatal("compact donor identity differs")
+		}
+		for site, row := range f.cache.rows {
+			start := site * dense.directions
+			end := start + int(dense.counts[site])
+			if !slices.Equal(row.indices, dense.cache.indices[start:end]) || !slices.Equal(row.reflectance, dense.sampled[start:end]) {
+				t.Fatalf("compact links differ at site %d", site)
+			}
 		}
 		lamp := Point{Position: matrix.Vec3{0, 0, .25}, Radiance: matrix.Vec3One(), Constant: 1}
 		moved := lamp

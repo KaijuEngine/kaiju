@@ -91,11 +91,11 @@ func TestPropagationOrders(t *testing.T) {
 // contractive one can retain the approximation without periodic resets.
 func TestPropagationDecay(t *testing.T) {
 	p := propagation{taps: []donorTap{{weight: matrix.Vec3{1, 0, 0}}}, scratch: make([]matrix.Vec3, 1), scale: []matrix.Vec3{matrix.Vec3One()}}
-	c := donorCache{rows: [][]weightedDonor{{{reflectance: matrix.Vec3{1, .5, .3}}}}, donors: make([]hit, 1), radiance: make([]matrix.Vec3, 1)}
+	c := donorCache{rows: []donorRow{{reflectance: []matrix.Vec3{{1, .5, .3}}, indices: []uint16{0}}}, donors: make([]hit, 1), radiance: make([]matrix.Vec3, 1)}
 	if p.decays(&c) {
 		t.Fatal("accepted a non-decaying channel")
 	}
-	c.rows[0][0].reflectance[0] = .95
+	c.rows[0].reflectance[0][0] = .95
 	if !p.decays(&c) {
 		t.Fatal("missed decay after several transfers")
 	}
@@ -104,22 +104,61 @@ func TestPropagationDecay(t *testing.T) {
 func TestOpeningClipsOnlySupportedStrips(t *testing.T) {
 	p := areaPatch{a: matrix.Vec3{-2, -2, 2}, u: matrix.Vec3{4, 0, 0}, v: matrix.Vec3{0, 4, 0}, area: 16, rect: true}
 	b := areaPatch{a: matrix.Vec3{-1, -1, 1}, u: matrix.Vec3{1.6, 0, 0}, v: matrix.Vec3{0, 2, 0}, rect: true}
-	guided := throughOpening(p, matrix.Vec3{}, []areaPatch{b})
+	guided := throughOpening(p, matrix.Vec3{}, []areaPatch{b}, nil)
 	if matrix.Abs(guided.area-3.2) > 1e-5 || matrix.Abs(guided.a[0]-1.2) > 1e-5 {
 		t.Fatal(guided)
 	}
 	b.v[1] = 1.99
-	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}) != p {
+	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}, nil) != p {
 		t.Fatal("removed a partially visible strip")
 	}
 	b.v[1] = 2
 	b.u[2] = .05
-	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}) != p {
+	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}, nil) != p {
 		t.Fatal("removed a tilted strip")
 	}
 	b.u[2] = 0
 	b.a[2] = 3
-	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}) != p {
+	if throughOpening(p, matrix.Vec3{}, []areaPatch{b}, nil) != p {
 		t.Fatal("removed a strip behind the donor")
+	}
+}
+
+func TestIndexedOpeningMatchesExhaustive(t *testing.T) {
+	for z := range 3 {
+		x, y := (z+1)%3, (z+2)%3
+		quad := func(left, bottom, depth, width, height matrix.Float) areaPatch {
+			p := areaPatch{rect: true, area: matrix.Abs(width * height)}
+			p.a[x], p.a[y], p.a[z] = left, bottom, depth
+			p.u[x], p.v[y] = width, height
+			return p
+		}
+		p := quad(-2, -2, 2, 4, 4)
+		// The first strip only spans the donor after the second strip
+		// narrows it. Keep both sweeps and the original face order.
+		blockers := make([]areaPatch, 512)
+		blockers[0] = quad(1, -1, 1, -.5, 1)
+		blockers[0].other = 1
+		blockers[1] = blockers[0]
+		blockers[1].other = 0
+		blockers[2] = quad(-1, -1, 1, 2, 2)
+		blockers[2].other = 3
+		blockers[2].v[z] = .0001
+		blockers[4] = quad(-1, -1, 1, 2, 2)
+		blockers[4].other = 5
+		blockers[4].v[y], blockers[4].v[z] = 0, 2
+		blockers[510] = quad(-1, -1, 1, 1.5, 2)
+		blockers[510].other = 511
+		index := indexOpenings(blockers)
+		if !slices.Equal(index[z], []uint16{0, 510}) || !slices.Equal(index[y], []uint16{4}) || len(index[x]) != 0 {
+			t.Fatal(index)
+		}
+		for _, origin := range []matrix.Vec3{{}, {.02, .3, .05}, {-1, 0, 0}, {2, 2, 2}, {3, 3, 3}} {
+			want := throughOpening(p, origin, blockers, nil)
+			got := throughOpening(p, origin, blockers, index)
+			if got != want || origin == (matrix.Vec3{}) && got.area != 2 {
+				t.Fatalf("axis %d origin %v: indexed %+v, exhaustive %+v", z, origin, got, want)
+			}
+		}
 	}
 }
