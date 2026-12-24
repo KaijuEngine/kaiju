@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -104,6 +105,7 @@ func TestEmbeddedRecipes(t *testing.T) {
 					// These fragments define KAIJU_PIXEL_GRID before including kaiju.glsl.
 					pixelGrid := g.Type == "Fragment" && (d.Fragment == "unlit.frag" || d.Fragment == "combine.frag")
 					checkGlobalLayout(t, d.Name+" "+g.Type, l.Block, pixelGrid)
+					checkTailPadding(t, d.Name+" "+g.Type, l.Block.Type)
 				}
 			}
 		}
@@ -127,6 +129,30 @@ func TestEmbeddedRecipes(t *testing.T) {
 			t.Errorf("no recipe for %s", path)
 		}
 	}
+}
+
+// MoltenVK 1.4.2 pads an array of structs both inside its elements and after
+// the array when an element ends in unnamed padding, which moves every later
+// member. A trailing vec3 is safe: Metal gives it four words.
+func checkTailPadding(t *testing.T, name string, typ *spirv.Type) {
+	t.Helper()
+	if typ == nil {
+		return
+	}
+	for i, m := range typ.Members {
+		checkTailPadding(t, fmt.Sprintf("%s.%d", name, i), m.Type)
+	}
+	e := typ.Element
+	if e == nil {
+		return
+	}
+	if n := len(e.Members); n > 0 && typ.ArrayStride > 0 {
+		last := e.Members[n-1]
+		if end := uint64(*last.Offset) + last.Extent; uint64(typ.ArrayStride)-end >= 8 {
+			t.Errorf("%s: array elements end at byte %d of %d, name the padding", name, end, typ.ArrayStride)
+		}
+	}
+	checkTailPadding(t, name+"[]", e)
 }
 
 // The host packs F64 fields as shader floats, skipping implicit alignment

@@ -87,6 +87,9 @@ struct LightInfo {
 	int type;
 	int shadowIndex;
 	float clusterRange;
+	// Name the std140 padding. MoltenVK 1.4.2 counts implicit padding twice
+	// and reads everything after the array from the wrong offset.
+	vec2 reserved;
 };
 
 // cameraPosition.w = [0=perspective, 1=orthographic]
