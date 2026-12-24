@@ -1,0 +1,103 @@
+"""Isolated Studio compiler and matching Vulkan SDK for uniform texture playback."""
+import argparse
+import json
+from pathlib import Path
+import shutil
+import subprocess
+
+from filtered import ROOT, change
+
+
+def prepare(project, output, editor):
+    if output.exists() or editor.exists():
+        raise ValueError("Use a fresh directory and editor path")
+    subprocess.run([ROOT/"kaiju-gi-r2.exe", "validate", "--project", project], check=True)
+    shutil.copytree(project, output)
+    render = output/"kaiju/rendering"
+    material = output/"kaiju/materials/renderer_glsl.go"
+    change(material, "slots map[[2]string]int", "uniformMaps bool\n slots map[[2]string]int")
+    change(material, "location := e.meshDeclarations(active)", """location := e.meshDeclarations(active)
+    e.uniformMaps = active.lattice && !vertex && len(e.slots)==4
+    if e.uniformMaps {
+        e.write("layout(push_constant) uniform ConstantMaps { uvec4 rgba; uint mask; } flatMaps;")
+    }""")
+    change(material, 'expr := callExpr("texture", sampler, args[2])', """expr := callExpr("texture", sampler, args[2])
+    if e.uniformMaps && ins.Op == "sample" {
+        expr = fmt.Sprintf("((flatMaps.mask & %du) != 0u ? unpackUnorm4x8(flatMaps.rgba[%d]) : %s)",1<<slot,slot,expr)
+    }""")
+    change(render/"texture.go", "type Texture struct {", """type Texture struct {
+    uniformRGBA uint32
+    uniformValid bool""")
+    change(render/"texture.go", "t.uploadGeneration++", "t.uploadGeneration++; t.uniformValid=false")
+    change(render/"gpu_image_write_ring_vulkan.go", "if texture.rayMask != nil && bpp == 4 {",
+           "texture.uniformValid=false\n if texture.rayMask != nil && bpp == 4 {")
+    upload = render/"gpu_device_texture_vulkan.go"
+    change(upload, "type textureUpload struct {", """// Uniformity is tested on the complete decoded image before staging is released.
+func constantRGBA(data []byte, w,h int, format gpu_types.Format) (uint32,bool) {
+    if w<=0 || h<=0 || len(data)<4 || len(data)!=w*h*4 || (format!=gpu_types.FormatR8g8b8a8Unorm && format!=gpu_types.FormatR8g8b8a8Srgb) { return 0,false }
+    if format==gpu_types.FormatR8g8b8a8Srgb {
+        for _,c:=range data[:3] { if c!=0 && c!=255 { return 0,false } }
+    }
+    for i:=4;i<len(data);i+=4 { if [4]byte(data[i:])!=[4]byte(data) {return 0,false} }
+    return uint32(data[0])|uint32(data[1])<<8|uint32(data[2])<<16|uint32(data[3])<<24,true
+}
+
+type textureUpload struct {
+    rgba uint32
+    uniform bool""")
+    change(upload, "t.contentRevision++", "t.contentRevision++; t.uniformRGBA,t.uniformValid = u.rgba,u.uniform")
+    change(upload, "u.image, u.mask = g.rayTextureInputs(data, width, height)", """
+    u.image, u.mask = g.rayTextureInputs(data, width, height)
+    if !gray && layerCount==1 {u.rgba,u.uniform=constantRGBA(data.Mem,width,height,format)}""")
+    change(render/"shader.go", "type ShaderDataCompiled struct {", "type ShaderDataCompiled struct {\n uniformMaps bool")
+    change(render/"shader.go", "return compiled\n}", """if f:=compiled.SelectLayout("Fragment"); f!=nil && f.PushConstant!=nil && f.PushConstant.End==20 && compiled.surfaceGI && compiled.surfaceGIVertex {
+        compiled.uniformMaps=true
+    }
+    return compiled
+}""")
+    change(render/"material.go", "if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {", """
+    if c.shaderInfo.uniformMaps && sp.PushConstant.Size==0 {
+        sp.PushConstant=ShaderPipelinePushConstant{Size:20,StageFlags:[]string{"FragmentBit"}}
+    }
+    if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {""")
+    change(render/"gpu_device_drawing_vulkan.go", "materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)", """
+        if !debug && s.data.uniformMaps {
+            var word [5]uint32
+            for slot,t:=range group.MaterialInstance.Textures {
+                if slot<4 && textureDescriptorReady(t) && t.uniformValid {
+                    word[slot]=t.uniformRGBA
+                    word[4]|=1<<slot
+                }
+            }
+            writePushConstants(s,cmd,vk.PipelineLayout(groupLayout.Handle),unsafe.Pointer(&word[0]))
+        }
+        materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)""")
+    files = [material, *(render/n for n in ("texture.go","gpu_image_write_ring_vulkan.go",
+             "gpu_device_texture_vulkan.go","shader.go","material.go","gpu_device_drawing_vulkan.go"))]
+    subprocess.run(["gofmt", "-w", *files], check=True)
+    overlay = output/"uniform.json"
+    overlay.write_text(json.dumps({"Replace":{str(ROOT/"src"/p.relative_to(output/"kaiju")):str(p) for p in files}}))
+    subprocess.run(["go", "build", "-overlay", overlay, "-tags=debug,editor,filedrop,rawsrc", "-o", editor, "./"],
+                   cwd=ROOT/"src", check=True)
+    subprocess.run([editor, "validate", "--project", output], check=True)
+    for path in sorted((output/"Content").rglob("*.material")):
+        original = json.loads(path.read_text())
+        subprocess.run([editor, "eval", 'local m=kaiju.material local d=m.open{path=kaiju.params().path} '
+                        'assert(m.validate{}.valid) m.save{revision=d.revision}', "--project", output,
+                        "--params", json.dumps(dict(path=path.relative_to(output).as_posix())), "--allow-save"], check=True)
+        new = json.loads(path.read_text())
+        if original["Studio"] != new["Studio"] or original["Textures"] != new["Textures"]:
+            raise ValueError(f"Changed graph or textures in {path}")
+        groups = new["Program"]["Surface"]["Shader"]["LayoutGroups"]
+        if not any(g["Type"]=="Fragment" and g.get("PushConstant",{}).get("End")==20 for g in groups):
+            raise ValueError(f"Missing fragment push in {path}")
+    subprocess.run([editor, "validate", "--project", output], check=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("editor", type=Path)
+    args = parser.parse_args()
+    prepare(args.project.resolve(), args.output.resolve(), args.editor.resolve())
