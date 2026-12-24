@@ -279,9 +279,13 @@ func (pfs *FileSystem) createCodeProject(engineRoot string) error {
 		return err
 	}
 	defer runtimeSource.Close()
-	mains := []string{"main.go", "main.std.go", "main.android.go", "main.darwin.go"}
+	mains := []string{"main.go", "main.std.go", "main.android.go", "main.darwin.go", "main_js.go"}
 	for i := range mains {
 		main, err := runtimeSource.ReadFile(mains[i])
+		if mains[i] == "main_js.go" && errors.Is(err, os.ErrNotExist) {
+			// Older pinned SDKs use main.std.go on every platform.
+			continue
+		}
 		if err != nil {
 			return err
 		}

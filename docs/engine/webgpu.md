@@ -18,6 +18,20 @@ use the `editor.buildWeb` action with save and build grants. Poll
 `actions.status` with the returned job ID. A web build always packages
 release assets and leaves desktop Play and the native executable untouched.
 
+## Browser launcher
+
+Web builds use `src/main_js.go` alongside `src/main.go`. The browser launcher
+keeps game flags, UI registration and component bindings while leaving out the
+native test runner, code generation commands and profiling tools. The desktop
+crash monitor and its HTTP client are excluded from browser builds. Project
+crash settings still apply to desktop releases.
+
+An explicit SDK update migrates the original stock `src/main.std.go` when
+`src/main_js.go` is absent. Commit both launcher files with the SDK pin.
+If you customized startup, keep your changes and check the SDK's
+`main_js.go` for the browser entry points. Use `//go:build !js` on the native
+launcher so only one implementation is compiled for each target.
+
 ## Hosting
 
 Publish the contents of `build/web` together on HTTPS. The editor copies
