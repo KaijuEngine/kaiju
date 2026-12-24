@@ -13,13 +13,16 @@ import (
 	"image/draw"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"uuid"
+	"weak"
 
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/platform/profiler/tracing"
+	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
 )
 
@@ -36,9 +39,21 @@ const (
 	transparencyReadStateFound
 )
 
+// The image handle ties the verified pixels to one upload. A zero handle
+// means the shader must sample normally, even for transparent black.
+type uniformMap struct {
+	epoch uniformMapEpoch
+	image gpu_types.Image
+	rgba  uint32
+}
+
 type Texture struct {
-	rayImage *rayImage
-	rayMask  *rayCoverage
+	cleanup          runtime.Cleanup
+	owner            weak.Pointer[GPUDevice]
+	uploadGeneration uint64
+	uniform          uniformMap
+	rayImage         *rayImage
+	rayMask          *rayCoverage
 	TextureId
 	Key               string
 	TexturePixelCache []byte
@@ -48,6 +63,14 @@ type Texture struct {
 	hasTransparency   transparencyReadState
 	grayView          bool
 	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
+}
+
+func (t *Texture) constantMap() (uint32, bool) {
+	if t == nil || !t.uniform.image.IsValid() || t.Image != t.uniform.image ||
+		t.uniform.epoch != currentUniformMapEpoch() || !textureDescriptorReady(t) {
+		return 0, false
+	}
+	return t.uniform.rgba, true
 }
 
 func TextureKeys(textures []*Texture) []string {
@@ -142,17 +165,32 @@ func (t *Texture) Reload(assetDb assets.Database) error {
 	if err != nil {
 		return err
 	}
-	t.replacePixels(d)
+	// Standalone textures have no cache queue to retire the old image.
+	releaseTexture(t.replacePixels(&d))
 	return nil
 }
 
-func (t *Texture) replacePixels(d textures.TextureData) {
+// Transfer ownership to the caller. Stop the GC callback while this texture
+// is still live. A captured frame can keep reading its immutable old tiles.
+// A nil replacement evicts even an upload already selected by ProcessPending.
+func (t *Texture) replacePixels(d *textures.TextureData) TextureCleanup {
 	t.pendingDataMutex.Lock()
 	defer t.pendingDataMutex.Unlock()
-	t.TextureId = TextureId{Width: d.Width, Height: d.Height}
+	old := TextureCleanup{t.TextureId, t.owner}
+	t.cleanup.Stop()
+	t.cleanup = runtime.Cleanup{}
+	t.owner = weak.Pointer[GPUDevice]{}
+	t.uploadGeneration++
+	t.uniform = uniformMap{}
+	t.TextureId = TextureId{}
+	if d != nil {
+		t.Width, t.Height = d.Width, d.Height
+	}
+	t.rayImage, t.rayMask = nil, nil
 	t.grayView = false
 	t.hasTransparency = transparencyReadStateNone
-	t.pendingData = &d
+	t.pendingData = d
+	return old
 }
 
 func (t *Texture) ReadPendingDataForTransparency() bool {
@@ -309,19 +347,17 @@ func (t *Texture) create(imgBuff []byte, format textures.TextureFileFormat) erro
 }
 
 func (t *Texture) delayedCreate(device *GPUDevice, batch *TextureUploadBatch) {
-	if t.TextureId.IsValid() {
+	// Serialize adoption with reload/eviction, including the interval after
+	// the cache releases its lock and before the GPU handle is published.
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	if t.TextureId.IsValid() || t.pendingData == nil {
 		return
 	}
-	data := t.takePendingData()
-	if data == nil {
-		return
-	}
-	if batch != nil {
-		device.SetupTextureInBatch(t, data, batch)
-	} else {
-		if err := device.SetupTexture(t, data); err != nil {
-			slog.Error("Failed to upload texture", "texture", t.Key, "error", err)
-		}
+	data := t.pendingData
+	t.pendingData = nil
+	if err := device.SetupTextureInBatch(t, data, batch); err != nil {
+		slog.Error("Failed to upload texture", "texture", t.Key, "error", err)
 	}
 }
 

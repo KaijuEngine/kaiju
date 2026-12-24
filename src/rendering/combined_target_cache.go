@@ -148,6 +148,9 @@ func (e *combinedTargetDrawEntry) build(device *GPUDevice, specs []combinedTarge
 			// combine.frag uses the quad's alpha to identify the scene
 			// attachment independently of UI layers and editor overlays.
 			sd.Color[3] = 2
+			if specs[i].selectionFree {
+				sd.Color[3] = 3
+			}
 		}
 		m := matrix.Mat4Identity()
 		m.Scale(matrix.Vec3{1, 1, 1})

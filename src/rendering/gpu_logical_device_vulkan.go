@@ -197,6 +197,7 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 		texId.View.Reset()
 	}
 	if texId.Image.IsValid() {
+		g.surfaceImages.forget(texId.Image)
 		vk.DestroyImage(vkDevice, vk.Image(texId.Image.Handle), nil)
 		g.dbg.remove(texId.Image.Handle)
 		texId.Image.Reset()

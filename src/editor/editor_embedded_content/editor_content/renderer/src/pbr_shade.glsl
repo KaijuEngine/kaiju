@@ -23,12 +23,17 @@ if (skyParams.x > 0.0) {
 		skyTint.w == 2.0 ? bent * 0.5 + 0.5 : vec3(1.0 - localResponse);
 }
 #if !defined(OIT) && !defined(KAIJU_ADDITIVE) && !defined(MASKED) && !defined(KAIJU_NO_SURFACE_GI)
-if (surfaceGI.words.length() > 4) {
+#ifdef KAIJU_DRAW_LATTICE_MASK
+bool drawLattice = (flatMaps.mask & 16u) != 0u;
+#else
+const bool drawLattice = false;
+#endif
+if (drawLattice || surfaceGI.words.length() > 4) {
 	vec3 f0 = mix(vec3(0.04), albedo, metallic);
 	vec3 spec = pbrEnvironmentFresnel(f0, clamp(dot(N,V), 0.0, 1.0), roughness);
 	vec3 incident;
 #ifdef KAIJU_SURFACE_LATTICE
-	if (surfaceGI.words[2] == 0u) {
+	if (drawLattice || surfaceGI.words[2] == 0u) {
 		incident = giVertexIncident;
 	} else
 #endif
@@ -36,7 +41,12 @@ if (surfaceGI.words.length() > 4) {
 		incident = giIncident(fragPos, N);
 	}
 	vec3 bounced = incident * (1.0-spec) * (1.0-metallic) * albedo;
-	if (surfaceGI.words[0] == 3u) {
+#ifdef KAIJU_DRAW_LATTICE_MASK
+	bool indirectOnly = drawLattice ? (flatMaps.mask & 32u) != 0u : surfaceGI.words[0] == 3u;
+#else
+	bool indirectOnly = surfaceGI.words[0] == 3u;
+#endif
+	if (indirectOnly) {
 		ambient = bounced;
 		Lo = vec3(0);
 		emission = vec3(0);

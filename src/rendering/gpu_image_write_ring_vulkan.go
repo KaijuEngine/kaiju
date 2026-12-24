@@ -22,6 +22,7 @@ const defaultImageWriteRingBytes = uintptr(4 * 1024 * 1024)
 type pendingImageWrite struct {
 	texture  *Texture
 	image    gpu_types.Image
+	upload   uint64
 	requests []stagedImageWrite
 }
 
@@ -31,9 +32,10 @@ type stagedImageWrite struct {
 }
 
 func (w *pendingImageWrite) current() bool {
-	// Reloading a texture may replace its size and texel format before the
-	// render thread drains this queue. Old pixels belong to the old image.
-	return w.texture != nil && w.image.IsValid() && w.texture.Image == w.image
+	// On reload a driver can reuse the old image handle before this queue
+	// drains. Old pixels belong to the previous upload even then.
+	return w.texture != nil && w.image.IsValid() && w.texture.Image == w.image &&
+		w.texture.uploadGeneration == w.upload
 }
 
 type imageWriteFrameRing struct {
@@ -58,10 +60,13 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 			int(rect.X()) > texture.Width-int(w) || int(rect.Y()) > texture.Height-int(h) {
 			continue
 		}
-		need := uintptr(w) * uintptr(h) * bpp
-		if uintptr(len(requests[i].Pixels)) < need {
+		// Check against both the input and the remaining signed slice
+		// capacity before multiplying dimensions supplied by the caller.
+		limit := min(uintptr(len(requests[i].Pixels)), (^uintptr(0)>>1)-totalBytes)
+		if bpp == 0 || uintptr(w) > limit/bpp/uintptr(h) {
 			continue
 		}
+		need := uintptr(w) * uintptr(h) * bpp
 		cloned = append(cloned, stagedImageWrite{GPUImageWriteRequest: GPUImageWriteRequest{
 			Region: rect, Pixels: requests[i].Pixels[:need],
 		}})
@@ -70,11 +75,18 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	if totalBytes == 0 {
 		return nil
 	}
+	texture.uniform = uniformMap{}
 	if texture.rayMask != nil && bpp == 4 {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}
 	if texture.rayImage != nil && bpp == 4 {
 		texture.rayImage = texture.rayImage.updated(cloned)
+	} else if texture.owner.Value() != g {
+		// A borrowed TextureId has no CPU mirror of the owner's pixels.
+		g.noteRawImageWrite(texture.Image)
+	} else {
+		// A later GI opt-in can only recover the original asset pixels.
+		g.LogicalDevice.surfaceImages.invalidate(texture.Image)
 	}
 	slab := make([]byte, totalBytes)
 	for i := range cloned {
@@ -91,6 +103,7 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 	g.pendingImageWrites = append(g.pendingImageWrites, pendingImageWrite{
 		texture:  texture,
 		image:    texture.Image,
+		upload:   texture.uploadGeneration,
 		requests: cloned,
 	})
 	return nil

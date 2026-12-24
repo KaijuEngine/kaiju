@@ -18,14 +18,15 @@ const MaterialProgramVersion = 1
 // material asset contains just the mesh variant it requests. The three CSM
 // pipelines share one shadow program and the surface's instance record.
 type MaterialProgram struct {
-	Version     int
-	Surface     MaterialModule
-	Shadow      *MaterialModule `json:",omitempty"`
-	Picking     *MaterialModule `json:",omitempty"`
-	Motion      *MaterialModule `json:",omitempty"`
-	MotionTime  bool            `json:",omitempty"`
-	MotionView  bool            `json:",omitempty"`
-	MotionLight bool            `json:",omitempty"`
+	Version        int
+	Surface        MaterialModule
+	UniformSurface *MaterialModule `json:",omitempty"`
+	Shadow         *MaterialModule `json:",omitempty"`
+	Picking        *MaterialModule `json:",omitempty"`
+	Motion         *MaterialModule `json:",omitempty"`
+	MotionTime     bool            `json:",omitempty"`
+	MotionView     bool            `json:",omitempty"`
+	MotionLight    bool            `json:",omitempty"`
 }
 
 type MaterialModule struct {
@@ -156,6 +157,9 @@ func (d *MaterialData) pickingProgram(surface ShaderData) (ShaderData, error) {
 // without needing a GPU or resolving project assets.
 func (d *MaterialData) ValidateProgram() error {
 	surface, _, err := d.programs()
+	if err == nil && d.Program.UniformSurface != nil {
+		_, err = d.Program.uniformSurface(surface)
+	}
 	if err == nil && d.Program.Motion != nil {
 		_, err = d.motionProgram(surface)
 	}
@@ -171,6 +175,12 @@ func (d *MaterialData) compileProgram(db assets.Database, device *GPUDevice, cop
 	surface, shadow, err := d.programs()
 	if err != nil {
 		return nil, err
+	}
+	if CookUniformMaps && d.Program.UniformSurface != nil && device.LogicalDevice.backend == nil {
+		surface, err = d.Program.uniformSurface(surface)
+		if err != nil {
+			return nil, err
+		}
 	}
 	root, err := d.CompileShader(db, device, surface, copyShader)
 	if err != nil {
@@ -268,6 +278,12 @@ func (m *Material) reloadBatch(d MaterialData) ([]ShaderDataCompiled, error) {
 		root.IsLit != d.IsLit || root.CastsShadows != d.CastsShadows || root.ReceivesShadows != d.ReceivesShadows ||
 		!slices.Equal(root.shaderInfo.SamplerLabels, surface.SamplerLabels) {
 		return nil, fmt.Errorf("%s: incompatible material definition", surface.Name)
+	}
+	if root.shaderInfo.uniformMaps {
+		surface, err = d.Program.uniformSurface(surface)
+		if err != nil {
+			return nil, err
+		}
 	}
 	batch := []ShaderDataCompiled{surface.Compile()}
 	if (root.motionVariant != nil) != (d.Program.Motion != nil) {

@@ -9,6 +9,7 @@ package rendering
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"unsafe"
 
 	"kaijuengine.com/platform/profiler/tracing"
@@ -60,20 +61,25 @@ func (g *GPUDevice) createImageImpl(id *TextureId, properties gpu_types.MemoryPr
 	}
 	memType := g.PhysicalDevice.FindMemoryType(memRequirements.MemoryTypeBits, properties)
 	if memType == -1 {
+		g.LogicalDevice.freeTextureImpl(id)
 		slog.Error("Failed to find suitable memory type")
 		return fmt.Errorf("failed to find suitable memory type")
 	}
 	aInfo.MemoryTypeIndex = uint32(memType)
 	var tidMemory vk.DeviceMemory
 	if vk.AllocateMemory(vk.Device(g.LogicalDevice.Handle), &aInfo, nil, &tidMemory) != vulkan_const.Success {
+		g.LogicalDevice.freeTextureImpl(id)
 		slog.Error("Failed to allocate image memory")
 		return fmt.Errorf("failed to allocate image memory")
 	}
 	g.LogicalDevice.dbg.track(unsafe.Pointer(tidMemory))
 
 	id.Memory.Handle = unsafe.Pointer(tidMemory)
-	vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
-		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0)
+	if res := vk.BindImageMemory(vk.Device(g.LogicalDevice.Handle),
+		vk.Image(id.Image.Handle), vk.DeviceMemory(id.Memory.Handle), 0); res != vulkan_const.Success {
+		g.LogicalDevice.freeTextureImpl(id)
+		return fmt.Errorf("failed to bind image memory: %d", res)
+	}
 	id.Access = 0
 	id.Format.FromVulkan(info.Format)
 	id.Width = int(info.Extent.Width)
@@ -219,62 +225,81 @@ func (g *GPUDevice) copyBufferToImageWithCommand(cmd *CommandRecorder, buffer gp
 		vulkan_const.ImageLayoutTransferDstOptimal, 1, &region)
 }
 
+// A raw image handle carries no format or extent. This path takes packed
+// four-byte texels. TextureWritePixels handles other formats and checks the
+// destination bounds when texture metadata is available.
+func rawImageRegionEnd(offset int, req GPUImageWriteRequest) (int, bool) {
+	r := req.Region
+	w, h := int(r.Width()), int(r.Height())
+	if w <= 0 || h <= 0 || r.X() < 0 || r.Y() < 0 ||
+		r.X() > math.MaxInt32-r.Width() || r.Y() > math.MaxInt32-r.Height() {
+		return 0, false
+	}
+	// Divide before multiplying to bound both the source and the cumulative
+	// mapped byte range, including on 32-bit hosts.
+	if offset < 0 || w > min(len(req.Pixels), math.MaxInt-offset)/BytesInPixel/h {
+		return 0, false
+	}
+	return offset + w*h*BytesInPixel, true
+}
+
+func stageRawImageRegions(dst []byte, requests []GPUImageWriteRequest, regions []vk.BufferImageCopy) {
+	offset := 0
+	for i, req := range requests {
+		// The entire batch was validated before mapping. Ignore trailing
+		// bytes in a larger source slice, including for the final region.
+		end := offset + int(req.Region.Width())*int(req.Region.Height())*BytesInPixel
+		copy(dst[offset:end], req.Pixels)
+		regions[i] = vk.BufferImageCopy{
+			BufferOffset: vk.DeviceSize(offset),
+			ImageSubresource: vk.ImageSubresourceLayers{
+				AspectMask: vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit),
+				LayerCount: 1,
+			},
+			ImageOffset: vk.Offset3D{X: req.Region.X(), Y: req.Region.Y()},
+			ImageExtent: vk.Extent3D{
+				Width:  uint32(req.Region.Width()),
+				Height: uint32(req.Region.Height()),
+				Depth:  1,
+			},
+		}
+		offset = end
+	}
+}
+
 func (g *GPUDevice) writeBufferToImageRegionImpl(image gpu_types.Image, requests []GPUImageWriteRequest) error {
 	defer tracing.NewRegion("Vulkan.writeBufferToImageRegion").End()
 	if len(requests) == 0 {
 		return nil
 	}
-	// TODO:  Might need to match up the color here...
-	memLen := uintptr(0)
-	for i := range requests {
-		memLen += uintptr(requests[i].Region.Width()) * uintptr(requests[i].Region.Height()) * BytesInPixel
+	if !image.IsValid() || uint64(len(requests)) > math.MaxUint32 ||
+		len(requests) > math.MaxInt/int(unsafe.Sizeof(vk.BufferImageCopy{})) {
+		return fmt.Errorf("invalid raw image write target or region count")
 	}
-	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(memLen,
+	size := 0
+	for i, req := range requests {
+		end, ok := rawImageRegionEnd(size, req)
+		if !ok {
+			return fmt.Errorf("invalid raw image region %d: rectangle %v, %d source bytes", i, req.Region, len(req.Pixels))
+		}
+		size = end
+	}
+	stagingBuffer, stagingBufferMemory, err := g.CreateBuffer(uintptr(size),
 		gpu_types.BufferUsageTransferSrcBit, gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 	if err != nil {
 		return err
 	}
-	defer g.DestroyBuffer(stagingBuffer)
 	defer g.FreeMemory(stagingBufferMemory)
+	defer g.DestroyBuffer(stagingBuffer)
+	regions := make([]vk.BufferImageCopy, len(requests))
 	var stageData unsafe.Pointer
-	err = g.MapMemory(stagingBufferMemory, 0, memLen, 0, &stageData)
-	if err != nil {
+	if err = g.MapMemory(stagingBufferMemory, 0, uintptr(size), 0, &stageData); err != nil {
 		return err
 	}
-	offset := uintptr(0)
-	for i := range requests {
-		g.Memcopy(unsafe.Pointer(uintptr(stageData)+offset), requests[i].Pixels)
-		offset += uintptr(requests[i].Region.Width()) * uintptr(requests[i].Region.Height()) * BytesInPixel
-	}
+	stageRawImageRegions(unsafe.Slice((*byte)(stageData), size), requests, regions)
 	g.UnmapMemory(stagingBufferMemory)
 	cmd := g.beginSingleTimeCommands()
 	defer g.endSingleTimeCommands(cmd)
-	regions := make([]vk.BufferImageCopy, len(requests))
-	regionOffset := vk.DeviceSize(0)
-	for i := range requests {
-		regions[i] = vk.BufferImageCopy{
-			BufferOffset:      regionOffset,
-			BufferRowLength:   0,
-			BufferImageHeight: 0,
-			ImageSubresource: vk.ImageSubresourceLayers{
-				AspectMask:     vk.ImageAspectFlags(vulkan_const.ImageAspectColorBit),
-				MipLevel:       0,
-				BaseArrayLayer: 0,
-				LayerCount:     1,
-			},
-			ImageOffset: vk.Offset3D{
-				X: requests[i].Region.X(),
-				Y: requests[i].Region.Y(),
-				Z: 0,
-			},
-			ImageExtent: vk.Extent3D{
-				Width:  uint32(requests[i].Region.Width()),
-				Height: uint32(requests[i].Region.Height()),
-				Depth:  1,
-			},
-		}
-		regionOffset += vk.DeviceSize(requests[i].Region.Width()) * vk.DeviceSize(requests[i].Region.Height()) * vk.DeviceSize(BytesInPixel)
-	}
 	vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuffer.Handle), vk.Image(image.Handle),
 		vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
 	// TODO:  Generate mips?

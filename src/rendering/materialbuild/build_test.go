@@ -12,6 +12,7 @@ import (
 	"kaijuengine.com/materials"
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering"
+	"kaijuengine.com/rendering/spirv"
 )
 
 const renderer = "../../editor/editor_embedded_content/editor_content/renderer"
@@ -136,7 +137,7 @@ func TestSurfaceGICookedGraph(t *testing.T) {
 	if _, err := exec.LookPath("glslc"); err != nil {
 		t.Skip("requires glslc")
 	}
-	opt := Options{ID: "stone", IncludeDir: renderer + "/src", PBR: true,
+	opt := Options{ID: "stone", IncludeDir: renderer + "/src", PBR: true, UniformMaps: true,
 		Textures: map[string]string{"baseMap": "stone.png"}}
 	cook := func(doc materials.Document, want bool) string {
 		t.Helper()
@@ -146,6 +147,9 @@ func TestSurfaceGICookedGraph(t *testing.T) {
 		}
 		if !data.IsLit || !data.ReceivesShadows {
 			t.Fatal("lost ordinary PBR lighting")
+		}
+		if (data.Program.UniformSurface != nil) != want {
+			t.Fatal("uniform map variant does not match stock graph eligibility")
 		}
 		verifyModule(t, data.Program.Surface, data.RenderPass, data.ShaderPipeline)
 		s := data.Program.Surface.Shader
@@ -171,6 +175,95 @@ func TestSurfaceGICookedGraph(t *testing.T) {
 	}
 	opt.Filters = map[string]string{"linear": "Nearest"}
 	cook(materials.StockPBR(), false)
+}
+
+func TestUniformMapCook(t *testing.T) {
+	if _, err := exec.LookPath("glslc"); err != nil {
+		t.Skip("requires glslc")
+	}
+	opt := Options{ID: "stock", IncludeDir: renderer + "/src", PBR: true, CastShadows: true, Picking: true}
+	plain, err := Build(t.Context(), materials.StockPBR(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt.UniformMaps = true
+	data, err := Build(t.Context(), materials.StockPBR(), opt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := data.Program.UniformSurface
+	if plain.Program.UniformSurface != nil || v == nil {
+		t.Fatal("uniform maps must be an explicit alternate surface")
+	}
+	data.Program.UniformSurface = nil
+	if !reflect.DeepEqual(plain, data) {
+		t.Fatal("alternate cook changed the portable program or coverage passes")
+	}
+	data.Program.UniformSurface = v
+	s := data.Program.Surface
+	for name, fragment := range map[string][]byte{"surface": s.Fragment, "uniform": v.Fragment} {
+		if bits, ok := spirv.FragmentOutputW(fragment, 1); !ok || bits != 0x40000000 {
+			t.Fatalf("%s position.w = %#x (proven %t), expected unselected occupancy", name, bits, ok)
+		}
+	}
+	if s.Shader.Name != v.Shader.Name || !bytes.Equal(s.Vertex, v.Vertex) || bytes.Equal(s.Fragment, v.Fragment) ||
+		!reflect.DeepEqual(s.Shader.Properties, v.Shader.Properties) || !reflect.DeepEqual(s.Shader.InstanceLayout, v.Shader.InstanceLayout) ||
+		!reflect.DeepEqual(s.Shader.SamplerLabels, v.Shader.SamplerLabels) {
+		t.Fatal("expected a fragment-only alternative with identical property and texture slots")
+	}
+	sd := v.Shader.Compile()
+	push := sd.SelectLayout("Fragment").PushConstant
+	if sd.SelectLayout("Vertex").PushConstant != nil || push == nil || push.Start != 0 || push.End != 20 {
+		t.Fatal("expected a 20-byte fragment push range")
+	}
+	var rp rendering.RenderPassData
+	var sp rendering.ShaderPipelineData
+	readAsset(t, "passes/"+data.RenderPass, &rp)
+	readAsset(t, "pipelines/"+data.ShaderPipeline, &sp)
+	sp.PushConstant = rendering.ShaderPipelinePushConstant{Size: 20, StageFlags: []string{"FragmentBit"}}
+	if err := sd.ValidatePipeline(&sp, &rp); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored rendering.MaterialData
+	if err := json.Unmarshal(raw, &restored); err != nil {
+		t.Fatal(err)
+	}
+	if err := restored.ValidateProgram(); err != nil {
+		t.Fatal(err)
+	}
+	if restored.Program.UniformSurface == nil {
+		t.Fatal("lost alternate surface on disk")
+	}
+	alt := &restored.Program.UniformSurface.Shader
+	test := alt.Compile()
+	block := test.SelectLayout("Fragment").PushConstant
+	block.End = 24
+	if restored.ValidateProgram() == nil {
+		t.Fatal("accepted an oversized uniform block")
+	}
+	block.End = 20
+	mask := &block.Type.Members[1]
+	mask.Unresolved = true
+	if restored.ValidateProgram() == nil {
+		t.Fatal("accepted an unresolved mask")
+	}
+	mask.Unresolved = false
+	alt.SamplerLabels[0], alt.SamplerLabels[1] = alt.SamplerLabels[1], alt.SamplerLabels[0]
+	if restored.ValidateProgram() == nil {
+		t.Fatal("accepted changed uniform slots")
+	}
+	alt.SamplerLabels[0], alt.SamplerLabels[1] = alt.SamplerLabels[1], alt.SamplerLabels[0]
+	if err := restored.ValidateProgram(); err != nil {
+		t.Fatal(err)
+	}
+	restored.Program.UniformSurface.Fragment[0] ^= 1
+	if restored.ValidateProgram() == nil {
+		t.Fatal("accepted corrupt alternate fragment")
+	}
 }
 
 func TestCookedMeshVariants(t *testing.T) {

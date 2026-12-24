@@ -20,6 +20,7 @@ type RendererGLSL struct {
 	TwoSided         bool
 	PBR              bool         // apply stock lighting to a surface document's linear base color
 	ReceiverPlane    bool         // opaque PBR with native per-tap shadow correction
+	UniformMaps      bool         // optional fragment push constants for uniform stock PBR textures
 	AlphaCutoff      matrix.Float // zero selects the stock masked threshold (0.5)
 	DepthOnly        bool         // camera depth prepass
 	Shadow           bool         // depth only, directional cascade selected by push constant
@@ -410,6 +411,13 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 		return nil
 	}
 	location := e.meshDeclarations(active)
+	// Only the rigid stock surface uses this ABI. The mask is uniform for
+	// the draw, keeping implicit derivatives valid for ordinary samples.
+	e.UniformMaps = e.UniformMaps && active.lattice && !vertex && len(e.slots) == 4
+	if e.UniformMaps {
+		e.write("#define KAIJU_DRAW_LATTICE_MASK")
+		e.write("layout(push_constant) uniform ConstantMaps { uvec4 rgba; uint mask; } flatMaps;")
+	}
 	copies := e.attributes(active, location)
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "noise" }) {
 		e.noiseHelpers()
@@ -543,6 +551,8 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 		expr := callExpr("texture", sampler, args[2])
 		if ins.Op == "sample_level" {
 			expr = callExpr("textureLod", sampler, args[2], args[3])
+		} else if e.UniformMaps {
+			expr = fmt.Sprintf("((flatMaps.mask & %du) != 0u ? unpackUnorm4x8(flatMaps.rgba[%d]) : %s)", 1<<slot, slot, expr)
 		}
 		if ins.Type == Color {
 			expr = callExpr("decodeColor", expr+".rgb")

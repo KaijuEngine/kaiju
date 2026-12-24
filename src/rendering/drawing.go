@@ -662,6 +662,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			}
 		}
 		drawnPasses := scratch.drawn[:0]
+		device.Painter.drawScratch.selectionFreePass = nil
 		layerMask := view.LayerMask()
 		cascades := view.shadowCascadeCount()
 		for _, step := range d.plan {
@@ -722,6 +723,7 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 			device.blitViewTargets(drawnPasses, view)
 		}
 		clear(drawnPasses)
+		device.Painter.drawScratch.selectionFreePass = nil
 		scratch.drawn = drawnPasses[:0]
 	}
 }

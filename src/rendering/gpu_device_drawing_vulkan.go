@@ -168,6 +168,16 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	if renderPass.construction.Name == reducedPass {
 		renderPass.reduction.prepare(drawings, view, ext)
 	}
+	if renderPass.construction.Name == "opaque" {
+		scratch.selectionFreePass = nil
+		if view.ViewMode() == RenderViewModeNormal && view.Options.viewportDisplay() == nil &&
+			len(g.static.late) == 0 && selectionFreeDraws(doDrawings, viewMaterials) {
+			if pos, ok := renderPass.SelectOutputAttachmentWithSuffix(".position"); ok &&
+				pos.Width == int(ext.Width) && pos.Height == int(ext.Height) {
+				scratch.selectionFreePass = renderPass
+			}
+		}
+	}
 	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
 	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
 		// Reserve the primary's place in submission order now. The render
@@ -412,6 +422,8 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 	vk.CmdBlitImage(cmd.buffer, vk.Image(img.Image.Handle), img.Layout.ToVulkan(),
 		vk.Image(targetTexture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
 		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
+	targetTexture.uniform = uniformMap{}
+	g.LogicalDevice.surfaceImages.invalidate(targetTexture.Image)
 	targetTexture.contentRevision++
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
@@ -801,7 +813,9 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, groups []DrawInsta
 func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws *int, cmd vk.CommandBuffer, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	pipeline, layout := s.RenderId.graphicsPipeline, s.RenderId.pipelineLayout
-	writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
+	if !s.data.uniformMaps {
+		writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
+	}
 	frame := g.Painter.currentFrame
 	var boundPipeline vk.Pipeline
 	var shadowBindings shadowDrawBindings
@@ -845,6 +859,7 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		debug := state.geometry.debug && count == 0 && !split
 		if debug {
+			scratch.selectionFreePass = nil
 			if special := g.geometryDebugShader(s); special != nil {
 				groupLayout = special.RenderId.pipelineLayout
 				vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(special.RenderId.graphicsPipeline.Handle))
@@ -857,6 +872,12 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			} else {
 				debug = false
 			}
+		}
+		if !debug && s.data.uniformMaps {
+			words := uniformMapWords(group.MaterialInstance.Textures)
+			words[4] |= latticeMask(state.lattice)
+			vk.CmdPushConstants(cmd, vk.PipelineLayout(groupLayout.Handle), vk.ShaderStageFlags(vulkan_const.ShaderStageFragmentBit),
+				0, uniformMapBytes, unsafe.Pointer(&words[0]))
 		}
 		materialSet := vk.DescriptorSet(state.InstanceDriverData.descriptorSets[frame].Handle)
 		if vertexOffset == 0 {
@@ -1043,12 +1064,24 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 		}
 		if debug {
 			vk.CmdBindPipeline(cmd, vulkan_const.PipelineBindPointGraphics, vk.Pipeline(pipeline.Handle))
-			writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
+			if !s.data.uniformMaps {
+				writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
+			}
 		}
 	}
 }
 
+func selectionFreeDraws(active []bool, materials []*Material) bool {
+	for i, drawn := range active {
+		if drawn && (materials[i] == nil || materials[i].Shader == nil || !materials[i].Shader.RenderId.selectionFree) {
+			return false
+		}
+	}
+	return true
+}
+
 type combinedTargetSpec struct {
+	selectionFree bool
 	premultiplied bool
 	scene         bool
 	sort          int
@@ -1101,6 +1134,7 @@ func (g *GPUDevice) combinedTargetSpecs(passes []*RenderPass) []combinedTargetSp
 		specs = append(specs, combinedTargetSpec{
 			premultiplied: p.construction.Name == "ui_css",
 			scene:         p.construction.Name == "opaque",
+			selectionFree: p == g.Painter.drawScratch.selectionFreePass && selectionClearPass(p, passes),
 			sort:          passes[i].construction.Sort,
 			color:         tex,
 			position:      pTex,
@@ -1122,6 +1156,8 @@ func appendCombinedTargetSignature(dst []byte, specs []combinedTargetSpec) []byt
 		dst = binary.LittleEndian.AppendUint64(dst, uint64(spec.sort))
 		if spec.premultiplied {
 			dst = append(dst, 1)
+		} else if spec.scene && spec.selectionFree {
+			dst = append(dst, 3)
 		} else if spec.scene {
 			dst = append(dst, 2)
 		} else {
@@ -1181,6 +1217,13 @@ func (g *GPUDevice) prepCombinedTargets(passes []*RenderPass, view RenderViewFra
 	if err != nil {
 		slog.Error("failed to prepare combined target drawings", "error", err)
 		return nil
+	}
+	if t := g.timing.Load(); t != nil && t.active != nil {
+		for _, spec := range specs {
+			if spec.scene && spec.selectionFree {
+				t.active.selectionFreeScenes++
+			}
+		}
 	}
 	return entry
 }

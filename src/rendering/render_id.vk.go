@@ -33,6 +33,7 @@ func NewShaderDriverData() ShaderDriverData {
 }
 
 type ShaderId struct {
+	selectionFree       bool
 	instanceCount       int
 	currentUBSizes      [maxFramesInFlight]uint64
 	graphicsPipeline    gpu_types.Pipeline

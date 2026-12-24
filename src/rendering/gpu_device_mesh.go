@@ -112,10 +112,10 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 	}
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
+		d.Painter.scheduleCleanup(func() {
 			d.destroyMeshHandle(state.id)
 		})
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})
@@ -220,10 +220,10 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	}
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
+		d.Painter.scheduleCleanup(func() {
 			d.destroyMeshHandle(state.id)
 		})
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})

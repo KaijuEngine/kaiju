@@ -37,6 +37,7 @@ type surfaceLatticeDraw struct {
 	first, count uint32
 	begin, end   int
 	black        bool
+	indirect     bool
 }
 
 type surfaceLattice struct {
@@ -93,7 +94,10 @@ func (s *surfaceGPU) latticeAtlas() (surfaceAtlas, error) {
 			site += gi.Stride(n)
 			face++
 		}
-		s.lattice.draws[m] = &surfaceLatticeDraw{first: uint32(first), count: uint32(count), begin: begin, end: site, face: start}
+		s.lattice.draws[m] = &surfaceLatticeDraw{
+			first: uint32(first), count: uint32(count), begin: begin, end: site, face: start,
+			indirect: s.settings.Mode == SurfaceGIIndirect,
+		}
 		first += count
 		s.stats.CPUBytes += int(unsafe.Sizeof(surfaceLatticeDraw{}) + 2*unsafe.Sizeof(m))
 	}

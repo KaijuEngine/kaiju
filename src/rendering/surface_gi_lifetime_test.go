@@ -181,6 +181,46 @@ func TestSurfaceGILatticeRetrySpans(t *testing.T) {
 	}
 }
 
+func TestSurfaceGIIsolatedAtmosphere(t *testing.T) {
+	for _, mode := range []SurfaceGIMode{SurfaceGILive, SurfaceGIIndirect} {
+		g := &GPUDevice{}
+		fixture := latticeFixture(3)
+		view := RenderViewFrame{View: newRenderView(RenderViewOptions{}, 0), surface: fixture.scene}
+		view.Options.surfaceGI = fixture.settings
+		view.Options.surfaceGI.Mode = mode
+		state := &globalUniformBufferSet{}
+		u := GlobalShaderData{}
+		state.mapped[0] = unsafe.Pointer(&u)
+		for _, fail := range []bool{true, false} {
+			state.request.shafts = true
+			u.SceneSun[3] = .1
+			sky := matrix.Vec4{.2, .4, .6, 1}
+			u.SceneSky, u.SceneHorizon, u.SceneGround, u.SceneSunRadiance = sky, sky, sky, sky
+			u.Atmosphere.Fog = matrix.Vec4{.2, 1, 2, 1}
+			u.Atmosphere.Controls = matrix.Vec4{.3, 4, 2, 1}
+			g.prepareSurfaceBlocks(state, view, LightsForRender{}, func(_ *GPUDevice, n int, _ gpu_types.BufferUsageFlags) *geometryBlock {
+				if fail {
+					return nil
+				}
+				return &geometryBlock{capacity: n, mapped: make([]byte, n)}
+			})
+			diagnostic := !fail && mode == SurfaceGIIndirect
+			gain := matrix.Float(0)
+			sun, fog, controls := matrix.Float(.1), matrix.Vec4{.2, 1, 2, 1}, (matrix.Vec4{.3, 4, 2, 1})
+			if diagnostic {
+				gain = -1
+				sun, fog[0], controls[0], controls[2] = 0, 0, 0, 0
+			}
+			if state.surface.ready == fail || state.request.shafts == diagnostic || u.SceneSun[3] != sun ||
+				u.SceneIndirect[2] != gain ||
+				u.SceneSky != sky || u.SceneHorizon != sky || u.SceneGround != sky || u.SceneSunRadiance != sky ||
+				u.Atmosphere.Fog != fog || u.Atmosphere.Controls != controls {
+				t.Fatalf("mode=%v fail=%v shafts=%v atmosphere=%+v", mode, fail, state.request.shafts, u.Atmosphere)
+			}
+		}
+	}
+}
+
 func TestSurfaceGIDiffuseOwnership(t *testing.T) {
 	g := &GPUDevice{rays: &rayRenderer{}}
 	v := newRenderView(RenderViewOptions{}, 0)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"unsafe"
+	"weak"
 
 	"kaijuengine.com/matrix"
 	"kaijuengine.com/rendering/gi/incident"
@@ -54,16 +55,31 @@ type surfaceGPU struct {
 	field             *incident.Field
 	atlas             surfaceAtlas
 	lattice           surfaceLattice
+	corners           []weak.Pointer[surfaceCorner]
 	slots             [maxFramesInFlight]surfaceSlot
 	revision          uint64
+	imageRevision     uint64
 	ready             bool
 	failure           error
 	stats             SurfaceGIStats
 }
 
 func (g *GPUDevice) releaseSurfaceGI(state *globalUniformBufferSet, deferred bool) {
-	if state.surface == nil {
+	g.replaceSurfaceGI(state, nil, deferred)
+}
+
+func (g *GPUDevice) replaceSurfaceGI(state *globalUniformBufferSet, next *surfaceGPU, deferred bool) {
+	old := state.surface
+	state.surface = next
+	if old == nil {
 		return
+	}
+	var keep *geometryBlock
+	if next != nil {
+		keep = next.lattice.block
+	}
+	if surfacePeakEnabled {
+		surfacePeakRelease(state, deferred, keep)
 	}
 	release := func(b *geometryBlock) {
 		if b != nil {
@@ -74,11 +90,13 @@ func (g *GPUDevice) releaseSurfaceGI(state *globalUniformBufferSet, deferred boo
 			}
 		}
 	}
-	release(state.surface.lattice.block)
-	for _, slot := range state.surface.slots {
+	if old.lattice.block != keep {
+		release(old.lattice.block)
+	}
+	old.lattice.block = nil
+	for _, slot := range old.slots {
 		release(slot.block)
 	}
-	state.surface = nil
 	g.invalidateDescriptorCache()
 }
 
@@ -119,6 +137,18 @@ func (s *surfaceGPU) rebuild(previous, returning *surfaceSolution) error {
 	}
 	if err != nil {
 		return err
+	}
+	if s.settings.VertexLattice {
+		// A full mesh replacement changes skySurface. Also distinguish
+		// corner captures on the same mesh without keeping old arrays alive.
+		s.corners = make([]weak.Pointer[surfaceCorner], len(s.scene.objects))
+		for i, o := range s.scene.objects {
+			if len(o.mesh.corners) == 0 {
+				return errors.New("surface GI lattice missing corner capture")
+			}
+			s.corners[i] = weak.Make(&o.mesh.corners[0])
+		}
+		s.stats.CPUBytes += cap(s.corners) * int(unsafe.Sizeof(s.corners[0]))
 	}
 	sample := func(face int, u, v matrix.Float) matrix.Vec3 {
 		return donors[face].reflectance(u, v)
@@ -200,13 +230,47 @@ func (s *surfaceGPU) trimPrevious() {
 
 func (s *surfaceGPU) checkLattice() error {
 	if s.settings.VertexLattice {
-		for _, o := range s.scene.objects {
-			if o.mesh.corners == nil {
+		for i, o := range s.scene.objects {
+			if len(o.mesh.corners) == 0 || i >= len(s.corners) || s.corners[i].Value() != &o.mesh.corners[0] {
 				return errors.New("surface GI lattice invalidated by vertex update")
 			}
 		}
 	}
 	return nil
+}
+
+// Only local vertex attributes and the exact ordered tessellation enter the
+// immutable geometry block. Never touch its contents while earlier frames
+// may still reference them. The field, slots and draw coverage are separate.
+func (s *surfaceGPU) reuseLattice(old *surfaceGPU) {
+	if s.failure != nil || !s.settings.VertexLattice || !old.ready || s.settings != old.settings ||
+		old.lattice.block == nil || !old.lattice.block.buffer.IsValid() || !old.lattice.block.memory.IsValid() ||
+		s.stats.Sites != old.stats.Sites || s.stats.Faces != old.stats.Faces ||
+		s.lattice.indices != old.lattice.indices || !slices.Equal(s.lattice.levels, old.lattice.levels) ||
+		len(s.scene.objects) != len(old.scene.objects) || !slices.Equal(s.corners, old.corners) {
+		return
+	}
+	for i, o := range s.scene.objects {
+		prior := old.scene.objects[i]
+		a, b := s.lattice.draws[o.mesh], old.lattice.draws[o.mesh]
+		if o.mesh != prior.mesh || o.material != prior.material || o.model.ExtractScale() != prior.model.ExtractScale() ||
+			a == nil || b == nil || b.block != old.lattice.block || a.first != b.first || a.count != b.count ||
+			a.begin != b.begin || a.end != b.end || a.face != b.face {
+			return
+		}
+	}
+	s.lattice.block = old.lattice.block
+	s.stats.GPUBytes += s.lattice.block.capacity
+	for mesh, draw := range s.lattice.draws {
+		prev := old.lattice.draws[mesh]
+		draw.block = s.lattice.block
+		prev.block = nil
+		if prev.spans != nil {
+			draw.spans = make([]surfaceSpan, 0, cap(prev.spans))
+			s.stats.CPUBytes += cap(draw.spans) * int(unsafe.Sizeof(surfaceSpan{}))
+		}
+	}
+	s.trimPrevious()
 }
 
 func (s *surfaceGPU) update(lights LightsForRender, clustered bool) error {
@@ -276,6 +340,10 @@ func (s *surfaceGPU) updateSources(lights LightsForRender, clustered bool, world
 // Slots use the same completed frame fence as the global UBO. No GPU reader
 // sees a partial update. A failed update binds the short fallback descriptor.
 func (g *GPUDevice) prepareSurfaceGI(state *globalUniformBufferSet, view RenderViewFrame, lights LightsForRender) {
+	if surfacePeakEnabled {
+		g.measureSurfacePeak(state, view, lights)
+		return
+	}
 	g.prepareSurfaceBlocks(state, view, lights, newGeometryBlock)
 }
 
@@ -289,15 +357,8 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		defer func() { v.publishSurfaceGIStats(&view.Options, stats) }()
 	}
 	s := state.surface
-	var previous, returning *surfaceSolution
-	if s != nil && s.ready && s.settings == settings && s.scene != view.surface {
-		previous, returning = s.current, s.previous
-	}
-	if s != nil && (s.scene != view.surface || s.settings != settings || settings.Mode == SurfaceGIOff || view.Options.UIIsolation) {
-		g.releaseSurfaceGI(state, true)
-		s = nil
-	}
 	if settings.Mode == SurfaceGIOff || view.Options.UIIsolation {
+		g.releaseSurfaceGI(state, true)
 		return
 	}
 	// A pending hardware diffuse pass owns this view's indirect light.
@@ -310,12 +371,29 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		stats.Fallback = "hardware ray GI selected for this view"
 		return
 	}
-	uploaded := 0
-	if s == nil {
-		s = &surfaceGPU{settings: settings, scene: view.surface}
-		state.surface = s
-		s.failure = s.rebuild(previous, returning)
+	// An image-only write can follow capture without changing any scene
+	// pointer. Check before reusing either the active or returning solution.
+	revision := g.LogicalDevice.surfaceImages.revision.Load()
+	if revision != 0 && (s == nil || s.scene != view.surface || s.imageRevision != revision) && view.surface.staleDonor() {
+		g.releaseSurfaceGI(state, true)
+		stats.Fallback = "surface GI donor changed outside the texture upload path"
+		return
 	}
+	uploaded := 0
+	if s == nil || s.scene != view.surface || s.settings != settings {
+		old := s
+		var previous, returning *surfaceSolution
+		if old != nil && old.ready && old.settings == settings {
+			previous, returning = old.current, old.previous
+		}
+		s = &surfaceGPU{settings: settings, scene: view.surface}
+		s.failure = s.rebuild(previous, returning)
+		if old != nil {
+			s.reuseLattice(old)
+		}
+		g.replaceSurfaceGI(state, s, true)
+	}
+	s.imageRevision = revision
 	s.ready = false
 	stats = s.stats
 	if s.failure != nil {
@@ -376,5 +454,19 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 	// radius, AO and contact shadows unchanged on every path.
 	if u := (*GlobalShaderData)(state.mapped[g.Painter.currentFrame]); u != nil {
 		u.SceneIndirect[2] = 0
+		// Fog and shafts are composited after material evaluation. Their
+		// in-scattering would show up as bounced light even at blackout.
+		// Only change this frame's successful diagnostic publication.
+		if settings.Mode == SurfaceGIIndirect {
+			// Ordinary screen-space bounce gain is nonnegative. Reserve
+			// the negative value for empty-pixel handling in sceneRadiance.
+			// Keep the original sky inputs for occupied pixel arithmetic.
+			u.SceneIndirect[2] = -1
+			u.SceneSun[3] = 0
+			u.Atmosphere.Fog[0] = 0
+			u.Atmosphere.Controls[2] = 0
+			u.Atmosphere.Controls[0] = 0
+			state.request.shafts = false
+		}
 	}
 }

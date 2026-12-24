@@ -54,6 +54,7 @@ type Material struct {
 // Keep only the external bindings. Retaining MaterialData here would also
 // keep every old copy of the inline shader modules alive after hot reload.
 type materialProgramConfig struct {
+	uniformSurface          bool
 	pass, pipeline, prepass string
 	twoSided                bool
 	textures                []MaterialTextureData
@@ -63,6 +64,7 @@ type materialProgramConfig struct {
 func (m *Material) matchesProgram(d MaterialData) bool {
 	c := m.programConfig
 	return c != nil && c.pass == d.RenderPass && c.pipeline == d.ShaderPipeline && c.twoSided == d.TwoSided &&
+		c.uniformSurface == (d.Program != nil && d.Program.UniformSurface != nil) &&
 		c.prepass == d.PrepassMaterial && slices.Equal(c.textures, d.Textures) &&
 		maps.Equal(c.overrides, d.ViewModeOverrides)
 }
@@ -235,7 +237,8 @@ func (d *MaterialData) CompileExt(assets assets.Database, device *GPUDevice, cop
 		}
 		if d.Program != nil {
 			m.programConfig = &materialProgramConfig{
-				pass: d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
+				uniformSurface: d.Program.UniformSurface != nil,
+				pass:           d.RenderPass, pipeline: d.ShaderPipeline, twoSided: d.TwoSided, prepass: d.PrepassMaterial,
 				textures: slices.Clone(d.Textures), overrides: maps.Clone(d.ViewModeOverrides),
 			}
 		}
@@ -271,6 +274,12 @@ func (d *MaterialData) CompileShader(assets assets.Database, device *GPUDevice, 
 		sp.Rasterization.CullMode = "None"
 	}
 	c.shaderInfo = sd.Compile()
+	if sd.uniformMaps {
+		if sp.PushConstant.Size != 0 {
+			return c, fmt.Errorf("%s: uniform maps conflict with pipeline push constants", sd.Name)
+		}
+		sp.PushConstant = ShaderPipelinePushConstant{Size: uniformMapBytes, StageFlags: []string{"FragmentBit"}}
+	}
 	if err := c.shaderInfo.ValidatePipeline(&sp, &rp); err != nil {
 		return c, fmt.Errorf("shader %q: %w", sd.Name, err)
 	}

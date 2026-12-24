@@ -129,7 +129,7 @@ func (d *Document) MaterialProfile(s ms.State, p m.Program, profile string, cook
 	c.Slots = len(l.Samplers)
 	if cooked != nil {
 		c.Programs = map[string]int{}
-		for name, pass := range map[string]*rendering.MaterialModule{"surface": &cooked.Surface, "shadow": cooked.Shadow, "picking": cooked.Picking, "motion": cooked.Motion} {
+		for name, pass := range map[string]*rendering.MaterialModule{"surface": &cooked.Surface, "uniformSurface": cooked.UniformSurface, "shadow": cooked.Shadow, "picking": cooked.Picking, "motion": cooked.Motion} {
 			if pass != nil {
 				c.Programs[name] = len(pass.Vertex) + len(pass.Fragment)
 			}

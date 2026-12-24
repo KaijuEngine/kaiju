@@ -7,6 +7,8 @@
 package rendering
 
 import (
+	"sync"
+
 	"kaijuengine.com/engine/geometry"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
@@ -20,6 +22,8 @@ type GPUPainter struct {
 	currentFrame          int
 	combinedTargets       combinedTargetDrawCache
 	combinedDrawingCuller combinedDrawingCuller
+	cleanupMu             sync.Mutex
+	cleanupClosed         bool
 	preRuns               []func()
 	writtenCommands       []CommandRecorder
 	combineCmds           [maxFramesInFlight]CommandRecorder
@@ -33,6 +37,29 @@ type GPUPainter struct {
 	computeTasks          []ComputeTask
 	frameCompute          frameComputeQueue
 	computeQueue          gpu_types.Queue
+}
+
+// Runtime cleanups may arrive concurrently with each other and with the
+// render thread. Only that thread may read the device state or call Vulkan.
+func (g *GPUPainter) scheduleCleanup(run func()) {
+	g.cleanupMu.Lock()
+	defer g.cleanupMu.Unlock()
+	if !g.cleanupClosed {
+		g.preRuns = append(g.preRuns, run)
+	}
+}
+
+func (g *GPUPainter) drainCleanups(closing bool) {
+	g.cleanupMu.Lock()
+	if closing {
+		g.cleanupClosed = true
+	}
+	pending := g.preRuns
+	g.preRuns = nil
+	g.cleanupMu.Unlock()
+	for _, run := range pending {
+		run()
+	}
 }
 
 type combinedDrawingCuller struct{}

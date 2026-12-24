@@ -15,7 +15,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
@@ -127,6 +126,9 @@ func (g *GPUDevice) destroyBufferImpl(buffer gpu_types.Buffer) {
 func (g *GPUDevice) freeMemoryImpl(memory gpu_types.DeviceMemory) {
 	defer tracing.NewRegion("GPUDevice.freeMemoryImpl").End()
 	vk.FreeMemory(vk.Device(g.LogicalDevice.Handle), vk.DeviceMemory(memory.Handle), nil)
+	if surfacePeakEnabled {
+		surfacePeakFree(g, memory)
+	}
 	g.LogicalDevice.dbg.remove(memory.Handle)
 }
 
@@ -216,7 +218,7 @@ func (g *GPUDevice) beginSingleTimeCommandsImpl() *CommandRecorder {
 	return cmd
 }
 
-func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
+func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) error {
 	defer tracing.NewRegion("GPUDevice.endSingleTimeCommandsImpl").End()
 	cmd.End()
 	buff := cmd.buffer
@@ -227,7 +229,7 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 	}
 	if res := vk.QueueSubmit(vk.Queue(g.LogicalDevice.graphicsQueue), 1, &submitInfo, cmd.fence); res != vulkan_const.Success {
 		slog.Error("failed to submit single-use command buffer", "result", res)
-		return
+		return fmt.Errorf("submit single-use command buffer: %d", res)
 	}
 	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	// A busy queue can exceed a second during scene setup. The caller
@@ -235,13 +237,15 @@ func (g *GPUDevice) endSingleTimeCommandsImpl(cmd *CommandRecorder) {
 	// this command buffer. Both require a completed submission.
 	if res := vk.WaitForFences(vkDevice, 1, &cmd.fence, vulkan_const.True, math.MaxUint64); res != vulkan_const.Success {
 		slog.Error("failed to wait for single-use command buffer", "result", res)
-		return
+		g.LogicalDevice.WaitIdle()
+		return fmt.Errorf("wait for single-use command buffer: %d", res)
 	}
 	if res := vk.ResetFences(vkDevice, 1, &cmd.fence); res != vulkan_const.Success {
 		slog.Error("failed to reset single-use command fence", "result", res)
-		return
+		return fmt.Errorf("reset single-use command fence: %d", res)
 	}
 	g.singleTimeCommandPool.Remove(cmd.poolingId, cmd.elmId)
+	return nil
 }
 
 const descriptorPoolSetsPerImage = 1000
@@ -537,10 +541,7 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
-	for _, r := range painter.preRuns {
-		r()
-	}
-	painter.preRuns = klib.WipeSlice(painter.preRuns)
+	painter.drainCleanups(false)
 	painter.executeCompute(g)
 	if t != nil && t.active != nil {
 		cpu.Setup += t.checkpoint()

@@ -165,9 +165,16 @@ func thumbnailMaterial(host *engine.Host, data rendering.MaterialData) (*renderi
 		return nil, errors.New("expected a surface material")
 	}
 	data.MotionShader = ""
-	if program := data.Program; program != nil {
+	if data.Program != nil {
 		const slot = "material/content-thumbnail"
+		program := *data.Program
+		data.Program = &program
 		program.Surface.Shader.Name = slot
+		if program.UniformSurface != nil {
+			alt := *program.UniformSurface
+			alt.Shader.Name = slot
+			program.UniformSurface = &alt
+		}
 		program.Shadow, program.Picking, program.Motion = nil, nil, nil
 		program.MotionTime, program.MotionView, program.MotionLight = false, false, false
 		data.CastsShadows = false

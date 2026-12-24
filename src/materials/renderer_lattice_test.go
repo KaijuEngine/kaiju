@@ -2,6 +2,7 @@
 package materials
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -12,14 +13,39 @@ func TestSurfaceGIStudioReceiver(t *testing.T) {
 	for _, b := range []RendererGLSL{{PBR: true}, {PBR: true, ReceiverPlane: true}, {PBR: true, Skinned: true},
 		{PBR: true, Blend: "masked"}, {PBR: true, Blend: "transparent"}, {PBR: true, Shadow: true},
 		{PBR: true, Picking: true}, {PBR: true, DepthOnly: true}} {
-		src, err := p.Emit(b)
+		plain, err := p.Emit(b)
 		if err != nil {
 			t.Fatal(err)
 		}
 		want := !b.Skinned && b.Blend == "" && !b.coverageOnly()
-		if strings.Contains(src[0].Code, "giVertexLookup()") != want || strings.Contains(src[1].Code, "#define KAIJU_SURFACE_LATTICE") != want ||
-			strings.Contains(src[0].Code, "FRAG_INOUT vec3 giVertexIncident;") != want || strings.Contains(src[1].Code, "FRAG_INOUT vec3 giVertexIncident;") != want {
-			t.Fatalf("incorrect lattice support for %+v\n%s\n%s", b, src[0].Code, src[1].Code)
+		if strings.Contains(plain[0].Code, "giVertexLookup()") != want || strings.Contains(plain[1].Code, "#define KAIJU_SURFACE_LATTICE") != want ||
+			strings.Contains(plain[0].Code, "FRAG_INOUT vec3 giVertexIncident;") != want || strings.Contains(plain[1].Code, "FRAG_INOUT vec3 giVertexIncident;") != want {
+			t.Fatalf("incorrect lattice support for %+v\n%s\n%s", b, plain[0].Code, plain[1].Code)
+		}
+		b.UniformMaps = true
+		src, err := p.Emit(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		frag := src[1].Code
+		if strings.Contains(frag, "#define KAIJU_DRAW_LATTICE_MASK") != want ||
+			strings.Contains(plain[1].Code, "#define KAIJU_DRAW_LATTICE_MASK") {
+			t.Fatalf("unexpected draw mask for %+v", b)
+		}
+		if src[0].Code != plain[0].Code || strings.Contains(plain[1].Code, "flatMaps") {
+			t.Fatalf("changed vertex or ordinary fragment for %+v", b)
+		}
+		if !want {
+			if frag != plain[1].Code {
+				t.Fatalf("unsupported surface changed for %+v", b)
+			}
+			continue
+		}
+		for slot := range 4 {
+			branch := fmt.Sprintf("flatMaps.mask & %du) != 0u ? unpackUnorm4x8(flatMaps.rgba[%d]) : texture(textures[%d]", 1<<slot, slot, slot)
+			if !strings.Contains(frag, branch) {
+				t.Fatalf("missing slot %d or its ordinary sample\n%s", slot, frag)
+			}
 		}
 	}
 	d := StockPBR()
@@ -41,13 +67,14 @@ func TestSurfaceGIStockExpressions(t *testing.T) {
 		if p.MatchesStockPBR() != want {
 			t.Fatalf("unexpected stock classification for %s", d.Name)
 		}
-		src, err := p.Emit(RendererGLSL{PBR: true, Blend: "opaque"})
+		src, err := p.Emit(RendererGLSL{PBR: true, Blend: "opaque", UniformMaps: true})
 		if err != nil {
 			t.Fatal(err)
 		}
 		frag := src[1].Code
 		if strings.Contains(src[0].Code, "giVertexLookup()") != want ||
 			strings.Contains(frag, "#define KAIJU_SURFACE_LATTICE") != want ||
+			strings.Contains(frag, "flatMaps") != want ||
 			strings.Contains(frag, "#define KAIJU_NO_SURFACE_GI") == want ||
 			!strings.Contains(frag, "#include \"pbr_shade.glsl\"") {
 			t.Fatalf("unexpected lighting support\n%s", frag)

@@ -18,6 +18,7 @@ import (
 	"kaijuengine.com/engine/assets"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
+	"kaijuengine.com/rendering/spirv"
 	vk "kaijuengine.com/rendering/vulkan"
 	"kaijuengine.com/rendering/vulkan_const"
 )
@@ -125,6 +126,15 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 			}
 		}
 	}
+	// Bind the proof to the actual pipeline, including module replacement
+	// and hot reload. Never infer it from an asset name or a graph label.
+	shader.RenderId.selectionFree = false
+	if p := shader.pipelineInfo; shader.data.modules != nil && !shader.data.standaloneFragment &&
+		p != nil && len(p.ColorBlendAttachments) == 3 && !p.ColorBlend.LogicOpEnable &&
+		!p.ColorBlendAttachments[1].BlendEnable && !p.Multisample.AlphaToOneEnable {
+		w, known := spirv.FragmentOutputW(fMem, 1)
+		shader.RenderId.selectionFree = known && w == 0x40000000 // occupied, unselected
+	}
 	frag, ok = g.createSpvModule(fMem)
 	if !ok {
 		return fmt.Errorf("failed to load fragment module %s", shader.data.Fragment)
@@ -216,10 +226,10 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	}
 	shader.cleanup = runtime.AddCleanup(shader, func(state ShaderCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
+		d.Painter.scheduleCleanup(func() {
 			d.DestroyShaderHandle(state.id)
 		})
 	}, ShaderCleanup{shader.RenderId, weak.Make(g)})

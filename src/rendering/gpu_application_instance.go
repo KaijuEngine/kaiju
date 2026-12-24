@@ -29,6 +29,9 @@ func (g *GPUApplicationInstance) SetupLogicalDevice(index int) error {
 		return errors.New("index out of bounds")
 	}
 	device := &g.Devices[index]
+	if CookUniformMaps {
+		device.uniformMapInputs.Store(true)
+	}
 	return device.LogicalDevice.Setup(g, &device.PhysicalDevice)
 }
 
@@ -153,12 +156,7 @@ func (g *GPUApplicationInstance) Destroy() {
 			device.LogicalDevice.renderPassCache[k].Destroy(device)
 		}
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)
-		for i := range device.Painter.preRuns {
-			if device.Painter.preRuns[i] != nil {
-				device.Painter.preRuns[i]()
-			}
-		}
-		device.Painter.preRuns = make([]func(), 0)
+		device.Painter.drainCleanups(true)
 		device.Painter.caches = nil
 		for i := range device.Painter.combineCmds {
 			device.Painter.combineCmds[i].Destroy(device)

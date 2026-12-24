@@ -76,6 +76,9 @@ func (g *GPUDevice) EnableSurfaceGIInputs() {
 	if t := g.Painter.fallbackShadowMap; t != nil && t.rayImage == nil {
 		if data, err := TexturePixelsFromAsset(g.Painter.caches.AssetDatabase(), t.Key); err == nil {
 			g.captureRayTexture(t, &data, data.Width, data.Height)
+			if t.rayImage != nil {
+				t.rayImage.rawWrite = g.LogicalDevice.surfaceImages.watch(t.Image)
+			}
 		}
 	}
 }

@@ -25,6 +25,9 @@ type GPUPassTiming struct {
 // measured passes, excluding CPU work and presentation. Repeated names can
 // occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
 type GPUFrameTiming struct {
+	// Scene quads known to have no current selection. Temporal masks may
+	// still need to resolve selection from earlier submissions.
+	SelectionFreeScenes                                int
 	Skylight                                           SkylightStats
 	Sequence                                           uint64
 	Duration                                           time.Duration
@@ -83,6 +86,7 @@ func (t *gpuTimer) checkpoint() time.Duration {
 }
 
 type gpuQuerySlot struct {
+	selectionFreeScenes     int
 	sky                     SkylightStats
 	output                  *GPUFrameTiming
 	full, pages, dispatches int
@@ -270,6 +274,7 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
 	sample.Statistics = slot.statistics.sample
 	sample.Skylight = slot.sky
+	sample.SelectionFreeScenes = slot.selectionFreeScenes
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	sample.ShadowCache = slot.shadowCache
 	// Sign-extend differences from the first timestamp before converting

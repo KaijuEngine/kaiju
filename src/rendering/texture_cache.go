@@ -241,8 +241,7 @@ func (t *TextureCache) reloadOne(textureKey string, filter textures.Filter) erro
 	if t.textures[filter][textureKey] != texture {
 		return nil
 	}
-	renderId := texture.TextureId
-	texture.replacePixels(data)
+	renderId := texture.replacePixels(&data).id
 	if renderId.IsValid() {
 		t.pendingFree = append(t.pendingFree, renderId)
 	}
@@ -368,8 +367,8 @@ func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
 	if !ok {
 		return
 	}
-	if texture.TextureId.IsValid() {
-		t.pendingFree = append(t.pendingFree, texture.TextureId)
+	if id := texture.replacePixels(nil).id; id.IsValid() {
+		t.pendingFree = append(t.pendingFree, id)
 	}
 	t.removePendingUploadLocked(texture)
 	delete(t.textures[filter], key)
@@ -420,15 +419,15 @@ func (t *TextureCache) ProcessPending() {
 func (t *TextureCache) Destroy() {
 	defer tracing.NewRegion("TextureCache.Destroy").End()
 	for i := range t.pendingFree {
-		if id := t.pendingFree[i]; id.native != nil {
-			id.native.Close()
-		}
+		t.device.LogicalDevice.FreeTexture(&t.pendingFree[i])
 	}
 	t.pendingFree = klib.WipeSlice(t.pendingFree)
 	t.pendingTextures = klib.WipeSlice(t.pendingTextures)
 	for i := range t.textures {
 		for _, tex := range t.textures[i] {
-			t.device.LogicalDevice.FreeTexture(&tex.TextureId)
+			if id := tex.replacePixels(nil).id; id.IsValid() {
+				t.device.LogicalDevice.FreeTexture(&id)
+			}
 		}
 		t.textures[i] = make(map[string]*Texture)
 		clear(t.svgVariants[i])

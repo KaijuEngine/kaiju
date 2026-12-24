@@ -60,7 +60,7 @@ func StudioPreview(ctx context.Context, s ms.State) (ms.State, *lighting.CameraP
 
 // StudioOptions keeps previews and published programs on the same mesh ABI.
 func StudioOptions(s ms.State, id string) materialbuild.Options {
-	return materialbuild.Options{ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned, CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true}
+	return materialbuild.Options{ID: id, PBR: s.PBR, Blend: s.Blend, TwoSided: s.TwoSided, Skinned: s.Skinned, CastShadows: s.Shadows, AlphaCutoff: s.Cutoff, Picking: true, UniformMaps: rendering.CookUniformMaps}
 }
 
 // BuildStudio builds previews and published assets with the matching SDK headers.

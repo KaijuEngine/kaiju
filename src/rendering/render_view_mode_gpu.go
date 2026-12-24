@@ -111,7 +111,7 @@ const (
 // the fragment stage is replaced, so debug colors never mutate materials.
 func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
 	const key = "virtual_geometry.frag.spv"
-	if base.pipelineInfo == nil || base.pipelineInfo.PushConstant.Size != 0 || g.Painter.caches == nil {
+	if base.pipelineInfo == nil || (base.pipelineInfo.PushConstant.Size != 0 && !base.data.uniformMaps) || g.Painter.caches == nil {
 		return nil
 	}
 	if shader := base.SubShader(key); shader != nil && shader.RenderId.IsValid() {
@@ -123,6 +123,7 @@ func (g *GPUDevice) geometryDebugShader(base *Shader) *Shader {
 	// This engine-owned debug module uses a subset of the base pipeline's
 	// bindings. It is built independently of the material's fragment stage.
 	data.standaloneFragment = true
+	data.uniformMaps = false
 	pipeline := *base.pipelineInfo
 	pipeline.PushConstant = ShaderPipelinePushConstantCompiled{Size: geometryColorBytes + geometryMatrixBytes, StageFlags: gpu_enums.ShaderStageFragmentBit}
 	shader := NewShader(data)

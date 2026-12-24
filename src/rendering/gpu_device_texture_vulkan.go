@@ -7,6 +7,8 @@
 package rendering
 
 import (
+	"bytes"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +27,81 @@ import (
 type TextureCleanup struct {
 	id     TextureId
 	device weak.Pointer[GPUDevice]
+}
+
+func releaseTexture(state TextureCleanup) {
+	if state.id.native != nil {
+		state.id.native.Close()
+	} else if d := state.device.Value(); d != nil && state.id.IsValid() {
+		d.Painter.scheduleCleanup(func() { d.LogicalDevice.FreeTexture(&state.id) })
+	}
+}
+
+// Keep a batched upload private until the transfer fence completes. A reload
+// or eviction between recording and completion supersedes this generation.
+type textureUpload struct {
+	texture    *Texture
+	generation uint64
+	id         TextureId
+	gray       bool
+	uniform    uniformMap
+	image      *rayImage
+	mask       *rayCoverage
+}
+
+func (u *textureUpload) publish(g *GPUDevice) bool {
+	t := u.texture
+	t.pendingDataMutex.Lock()
+	defer t.pendingDataMutex.Unlock()
+	if t.uploadGeneration != u.generation || t.TextureId.IsValid() {
+		return false
+	}
+	u.adopt(g)
+	return true
+}
+
+func (u *textureUpload) adopt(g *GPUDevice) {
+	t := u.texture
+	if u.image != nil {
+		u.image.rawWrite = g.LogicalDevice.surfaceImages.watch(u.id.Image)
+	} else if t == g.Painter.fallbackShadowMap {
+		// EnableSurfaceGIInputs can decode this shared texture later.
+		g.LogicalDevice.surfaceImages.watch(u.id.Image)
+	}
+	t.TextureId, t.grayView = u.id, u.gray
+	t.uniform = u.uniform
+	t.rayImage, t.rayMask = u.image, u.mask
+	t.contentRevision++
+	t.owner = weak.Make(g)
+	t.cleanup = runtime.AddCleanup(t, releaseTexture, TextureCleanup{u.id, t.owner})
+}
+
+// Check the full upload, never a reduced ray tile. Only sRGB endpoints
+// survive the sampler's RGB conversion unchanged. Alpha is always linear.
+func (g *GPUDevice) uniformTextureMap(data *textures.TextureData, id *TextureId) uniformMap {
+	if !g.uniformMapInputs.Load() || data.Dimensions != textures.TextureDimensions2 ||
+		data.InternalFormat != textures.TextureInputTypeRgba8 || data.Type != textures.TextureMemTypeUnsignedByte ||
+		data.Format == textures.TextureColorFormatLuminance || id.LayerCount != 1 ||
+		(id.Format != gpu_types.FormatR8g8b8a8Unorm && id.Format != gpu_types.FormatR8g8b8a8Srgb) {
+		return uniformMap{}
+	}
+	p := data.Mem
+	n := len(p) / 4
+	if id.Width <= 0 || id.Height <= 0 || len(p)%4 != 0 || n%id.Width != 0 || n/id.Width != id.Height {
+		return uniformMap{}
+	}
+	if id.Format == gpu_types.FormatR8g8b8a8Srgb {
+		for _, c := range p[:3] {
+			if c != 0 && c != 255 {
+				return uniformMap{}
+			}
+		}
+	}
+	// A shift by one texel compares each pixel with its neighbor.
+	if !bytes.Equal(p[4:], p[:len(p)-4]) {
+		return uniformMap{}
+	}
+	return uniformMap{epoch: currentUniformMapEpoch(), image: id.Image, rgba: binary.LittleEndian.Uint32(p)}
 }
 
 // A bake's file, host and device layouts must agree. No implicit gamma or
@@ -65,7 +142,12 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	defer tracing.NewRegion("GPUDevice.setupTextureImpl").End()
 	width := max(data.Width, texture.Width)
 	height := max(data.Height, texture.Height)
-	g.captureRayTexture(texture, data, width, height)
+	if texture.TextureId.IsValid() {
+		return errors.New("texture already has a live image")
+	}
+	if batch != nil && (batch.device != g || batch.cmd == nil) {
+		return errors.New("invalid texture upload batch")
+	}
 	format := gpu_types.FormatR8g8b8a8Srgb
 	baked := data.InputType == textures.FileFormatKTX
 	switch data.InternalFormat {
@@ -192,7 +274,8 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	}
 	g.UnmapMemory(stagingBufferMemory)
 	// TODO:  Provide the desired sample as part of texture data?
-	err = g.CreateImage(&texture.TextureId, props, GPUImageCreateRequest{
+	var id TextureId
+	err = g.CreateImage(&id, props, GPUImageCreateRequest{
 		ImageType:   imageTypeFromDimensions(data),
 		Extent:      matrix.Vec3i{int32(width), int32(height), 1},
 		MipLevels:   uint32(mip),
@@ -207,58 +290,57 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 		cleanupStaging()
 		return err
 	}
-	texture.MipLevels = uint32(mip)
-	texture.Format = format
-	texture.Width = width
-	texture.Height = height
-	texture.LayerCount = int(layerCount)
+	id.LayerCount = int(layerCount)
 	cmd := (*CommandRecorder)(nil)
 	if batch != nil {
 		cmd = batch.cmd
 	} else {
 		cmd = g.beginSingleTimeCommands()
 	}
-	g.TransitionImageLayout(&texture.TextureId,
+	g.TransitionImageLayout(&id,
 		gpu_types.ImageLayoutTransferDstOptimal, gpu_types.ImageAspectColorBit,
 		gpu_types.AccessTransferWriteBit, cmd)
-	g.copyBufferToImageWithCommand(cmd, stagingBuffer, texture.Image,
+	g.copyBufferToImageWithCommand(cmd, stagingBuffer, id.Image,
 		uint32(width), uint32(height), int(layerCount))
-	texture.contentRevision++
-	err = g.generateMipMapsWithCommand(cmd, &texture.TextureId, format,
+	err = g.generateMipMapsWithCommand(cmd, &id, format,
 		uint32(width), uint32(height), uint32(mip), filter)
 	if batch != nil {
 		batch.DeferCleanup(cleanupStaging)
 	} else {
-		g.endSingleTimeCommands(cmd)
+		if submit := g.endSingleTimeCommands(cmd); submit != nil {
+			err = submit
+		}
 		cleanupStaging()
 	}
-	if err != nil {
-		return err
-	}
 	var components vk.ComponentMapping
-	texture.grayView = data.Format == textures.TextureColorFormatLuminance
-	if texture.grayView {
+	gray := data.Format == textures.TextureColorFormatLuminance
+	if gray {
 		components.G, components.B = vulkan_const.ComponentSwizzleR, vulkan_const.ComponentSwizzleR
 	}
-	err = g.LogicalDevice.createMappedImageView(&texture.TextureId,
-		gpu_types.ImageAspectColorBit, viewTypeFromDimensions(data), components)
-	if err != nil {
-		return err
+	if err == nil {
+		err = g.LogicalDevice.createMappedImageView(&id,
+			gpu_types.ImageAspectColorBit, viewTypeFromDimensions(data), components)
 	}
-	texture.Sampler, err = g.CreateTextureSampler(uint32(mip), filter)
-	if err != nil {
-		return err
+	if err == nil {
+		id.Sampler, err = g.CreateTextureSampler(mip, filter)
 	}
-	runtime.AddCleanup(texture, func(state TextureCleanup) {
-		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
-			return
+	if err != nil {
+		// A batched copy may still reference this unpublished destination.
+		if batch != nil {
+			batch.DeferCleanup(func() { g.LogicalDevice.freeTextureImpl(&id) })
+		} else {
+			g.LogicalDevice.freeTextureImpl(&id)
 		}
-		ld := &d.LogicalDevice
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
-			ld.FreeTexture(&state.id)
-		})
-	}, TextureCleanup{texture.TextureId, weak.Make(g)})
+		return err
+	}
+	u := textureUpload{texture: texture, generation: texture.uploadGeneration, id: id, gray: gray}
+	u.uniform = g.uniformTextureMap(data, &id)
+	u.image, u.mask = g.rayTextureInputs(data, width, height)
+	if batch != nil {
+		batch.uploads = append(batch.uploads, u)
+	} else {
+		u.adopt(g)
+	}
 	return nil
 }
 

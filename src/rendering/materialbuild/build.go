@@ -22,6 +22,7 @@ type Options struct {
 	Skinned, PBR, CastShadows bool
 	TwoSided                  bool
 	ReceiverPlane             bool                        // match pbr_opaque per-tap shadow correction and unblended output
+	UniformMaps               bool                        // include a Vulkan alternative for uniform stock PBR textures
 	Picking                   bool                        // include a coverage-aware editor selection pass
 	Diagnostic                *materials.DiagnosticOutput // private Studio replay only
 	AlphaCutoff               matrix.Float
@@ -88,11 +89,12 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if opt.TwoSided {
 		name += "/two-sided"
 	}
+	stockPBR := opt.PBR && opt.Blend == "opaque" && program.MatchesStockPBR()
 	if opt.PBR {
 		name += "/pbr"
 		// ReloadProgram retains the original material's shader metadata.
 		// Never reuse its view buffer bindings across a capability change.
-		if opt.Blend == "opaque" && !program.MatchesStockPBR() {
+		if opt.Blend == "opaque" && !stockPBR {
 			name += "/custom"
 		}
 	}
@@ -157,6 +159,17 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 	if err != nil {
 		return empty, err
 	}
+	if opt.UniformMaps && stockPBR && !opt.Skinned && opt.Diagnostic == nil && len(layout.Samplers) == 4 {
+		// Leave the portable surface and all coverage passes unchanged.
+		// Only the fragment reads the four packed colors and validity mask.
+		uniform := target
+		uniform.UniformMaps = true
+		module, err := compileWithVertex(ctx, program, uniform, sd, opt.IncludeDir, payload.Surface.Vertex)
+		if err != nil {
+			return empty, err
+		}
+		payload.UniformSurface = &module
+	}
 	if opt.Diagnostic == nil && !materials.IsBlended(opt.Blend) {
 		if ok, usesTime, usesView, usesLight := program.VertexMotionInputs(); ok {
 			motion, motionData := target, sd
@@ -201,6 +214,10 @@ func Build(ctx context.Context, doc materials.Document, opt Options) (rendering.
 }
 
 func compile(ctx context.Context, p materials.Program, target materials.RendererGLSL, sd rendering.ShaderData, dir string) (rendering.MaterialModule, error) {
+	return compileWithVertex(ctx, p, target, sd, dir, nil)
+}
+
+func compileWithVertex(ctx context.Context, p materials.Program, target materials.RendererGLSL, sd rendering.ShaderData, dir string, vertex []byte) (rendering.MaterialModule, error) {
 	var empty rendering.MaterialModule
 	sources, err := p.Emit(target)
 	if err != nil {
@@ -211,6 +228,9 @@ func compile(ctx context.Context, p materials.Program, target materials.Renderer
 		stage := "Vertex"
 		if src.Stage == materials.Fragment {
 			stage = "Fragment"
+		} else if vertex != nil {
+			binary[stage] = vertex
+			continue
 		}
 		cmd := exec.CommandContext(ctx, "glslc", "-O", "-I", dir, "-fshader-stage="+string(src.Stage), "-o", "-", "-")
 		cmd.Stdin = strings.NewReader(src.Code)

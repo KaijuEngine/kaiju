@@ -14,20 +14,21 @@ import (
 // arguments during the call, so consecutive passes and views can reuse them.
 // They never contain mapped per-frame GPU data.
 type vulkanDrawScratch struct {
-	active      []bool
-	materials   []*Material
-	clears      []vk.ClearValue
-	descriptors descriptorBatch
-	specs       []combinedTargetSpec
-	signature   []byte
-	set         vk.DescriptorSet
-	pagedSets   [2]vk.DescriptorSet
-	buffers     [3]vk.Buffer
-	offsets     [3]vk.DeviceSize
-	blit        vk.ImageBlit
-	scissor     vk.Rect2D
-	cascade     int
-	uiConstants uiPaintConstants // what the ordered UI pass last pushed
+	selectionFreePass *RenderPass
+	active            []bool
+	materials         []*Material
+	clears            []vk.ClearValue
+	descriptors       descriptorBatch
+	specs             []combinedTargetSpec
+	signature         []byte
+	set               vk.DescriptorSet
+	pagedSets         [2]vk.DescriptorSet
+	buffers           [3]vk.Buffer
+	offsets           [3]vk.DeviceSize
+	blit              vk.ImageBlit
+	scissor           vk.Rect2D
+	cascade           int
+	uiConstants       uiPaintConstants // what the ordered UI pass last pushed
 }
 
 // A compact depth shader uses a view-global uniform and optionally one

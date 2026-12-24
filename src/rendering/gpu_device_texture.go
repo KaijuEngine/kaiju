@@ -22,6 +22,7 @@ type TextureUploadBatch struct {
 	device  *GPUDevice
 	cmd     *CommandRecorder
 	cleanup []func()
+	uploads []textureUpload
 }
 
 func (g *GPUDevice) BeginTextureUploadBatch() *TextureUploadBatch {
@@ -47,10 +48,23 @@ func (b *TextureUploadBatch) End() {
 	if b == nil || b.device == nil || b.cmd == nil {
 		return
 	}
-	b.device.endSingleTimeCommands(b.cmd)
+	err := b.device.endSingleTimeCommands(b.cmd)
+	b.finish(err)
+}
+
+func (b *TextureUploadBatch) finish(err error) {
 	for i := range b.cleanup {
 		b.cleanup[i]()
 	}
+	for i := range b.uploads {
+		u := &b.uploads[i]
+		if err == nil && u.publish(b.device) {
+			continue
+		}
+		// No draw saw a failed upload or a superseded generation.
+		b.device.LogicalDevice.FreeTexture(&u.id)
+	}
+	b.uploads = nil
 	b.cleanup = nil
 	b.cmd = nil
 }
@@ -68,20 +82,23 @@ func (g *GPUDevice) SetupTexture(texture *Texture, data *textures.TextureData) e
 }
 
 func (g *GPUDevice) captureRayTexture(texture *Texture, data *textures.TextureData, width, height int) {
+	texture.rayImage, texture.rayMask = g.rayTextureInputs(data, width, height)
+}
+
+func (g *GPUDevice) rayTextureInputs(data *textures.TextureData, width, height int) (*rayImage, *rayCoverage) {
 	surface := g.surfaceInputs.Load()
-	if g.rays == nil && !surface {
-		return
+	if g.rays == nil && !surface || data.InternalFormat != textures.TextureInputTypeRgba8 {
+		return nil, nil
 	}
-	texture.rayImage, texture.rayMask = nil, nil
-	if data.InternalFormat != textures.TextureInputTypeRgba8 {
-		return
-	}
+	var img *rayImage
+	var mask *rayCoverage
 	if surface || g.rays.advanced {
-		texture.rayImage = newRayImage(width, height, data.Mem)
+		img = newRayImage(width, height, data.Mem)
 	}
 	if g.rays != nil && g.rays.foliage {
-		texture.rayMask = rayAlphaMask(width, height, data.Mem)
+		mask = rayAlphaMask(width, height, data.Mem)
 	}
+	return img, mask
 }
 
 func (g *GPUDevice) SetupTextureInBatch(texture *Texture, data *textures.TextureData, batch *TextureUploadBatch) error {

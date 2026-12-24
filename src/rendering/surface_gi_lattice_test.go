@@ -11,6 +11,25 @@ import (
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
+func TestSurfaceGILatticeMask(t *testing.T) {
+	if latticeMask(nil) != 0 {
+		t.Fatal("missing lattice must retain the descriptor path")
+	}
+	for mode, want := range map[SurfaceGIMode]uint32{SurfaceGILive: 16, SurfaceGIIndirect: 48} {
+		s := latticeFixture(6)
+		s.settings.Mode = mode
+		if err := s.build(); err != nil {
+			t.Fatal(err)
+		}
+		for _, obj := range s.scene.objects {
+			d := s.lattice.draws[obj.mesh]
+			if got := latticeMask(d); got != want || s.atlas.words[0] != uint32(mode) {
+				t.Fatalf("mode %d, mask %x, header %d", mode, got, s.atlas.words[0])
+			}
+		}
+	}
+}
+
 func TestSurfaceGIAdaptiveLattice(t *testing.T) {
 	s := latticeFixture(6)
 	s.settings.Adaptive = true

@@ -57,6 +57,10 @@ void main() {
 		uint pairs = (mask & 0x0f0f0f0fu) + ((mask >> 4u) & 0x0f0f0f0fu);
 		uint sum = (pairs & 65535u) + (pairs >> 16u);
 		outlineAlpha = float((sum & 255u) + (sum >> 8u)) / (15.0 * float(samples));
+	} else if (fragColor.a > 2.5) {
+		// All position flags were cleared or written unselected in this
+		// view. Every neighbor would compare equal to the center key.
+		outlineAlpha = 0.0;
 	} else {
 		outlineAlpha = selectionCoverage(texel, gBufferMax, centerPos);
 	}

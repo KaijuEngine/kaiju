@@ -73,6 +73,9 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 #include "atmosphere.glsl"
 
 vec3 sceneRadiance(vec4 scene, vec4 position, vec3 ray, vec2 uv) {
+	// A successful indirect-only publication has no backdrop. Keep any
+	// resolved translucent contribution and preserve occupied arithmetic.
+	if (sceneIndirect.z < 0.0 && !isOccupied(gBufferFlags(position))) return scene.rgb;
 	if (atmoFog.w > 0.0) return atmosphereScene(scene,position,ray,uv);
 	vec3 sky = mix(sceneHorizon.rgb, ray.y > 0.0 ? sceneSky.rgb : sceneGround.rgb, abs(ray.y));
 	// Forward-scattered sunlight, with a separate half-degree solar disc.

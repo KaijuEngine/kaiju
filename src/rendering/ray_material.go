@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 	"slices"
+	"sync/atomic"
 
 	"kaijuengine.com/matrix"
 )
@@ -51,6 +52,7 @@ type rayImage struct {
 	sourceWidth, sourceHeight int
 	width, height             int
 	pixels                    []uint32
+	rawWrite                  *atomic.Bool
 }
 
 func rayTexel(i, size, sourceSize int) int { return ((2*i + 1) * sourceSize) / (2 * size) }

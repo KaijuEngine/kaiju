@@ -110,6 +110,24 @@ func TestCombinedTargetSignatureTracksRecreatedView(t *testing.T) {
 	}
 }
 
+func TestSelectionProofIsPerDrawAndPerSignature(t *testing.T) {
+	proved := &Shader{RenderId: ShaderId{selectionFree: true}}
+	draws := []*Material{{Shader: proved}, {Shader: &Shader{}}}
+	if !selectionFreeDraws([]bool{true, false}, draws) || selectionFreeDraws([]bool{true, true}, draws) {
+		t.Fatal("unknown active fragment must preserve outlines")
+	}
+	proved.RenderId = ShaderId{}
+	if selectionFreeDraws([]bool{true, false}, draws) {
+		t.Fatal("shader replacement retained the proof")
+	}
+	specs := []combinedTargetSpec{{scene: true}}
+	withOutline := combinedTargetSignature(specs)
+	specs[0].selectionFree = true
+	if withOutline == combinedTargetSignature(specs) {
+		t.Fatal("reused an outline-free quad with an unknown writer")
+	}
+}
+
 func TestCombinedTargetSignatureTracksDistortion(t *testing.T) {
 	specs := []combinedTargetSpec{{scene: true, color: &Texture{Key: "opaque.color"}}}
 	plain := combinedTargetSignature(specs)

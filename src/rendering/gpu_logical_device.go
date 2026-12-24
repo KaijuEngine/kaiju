@@ -32,6 +32,7 @@ type GPULogicalDevice struct {
 	instanceArenaBytes int
 	dbg                memoryDebugger
 	renderPassCache    map[string]*RenderPass
+	surfaceImages      surfaceImages
 }
 
 type GPUImageCreateRequest struct {

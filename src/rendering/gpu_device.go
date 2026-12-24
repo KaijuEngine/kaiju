@@ -23,6 +23,7 @@ import (
 
 type GPUDevice struct {
 	surfaceInputs              atomic.Bool
+	uniformMapInputs           atomic.Bool
 	rays                       *rayRenderer
 	shaftsShader, postShader   *Shader
 	cameraShader               *Shader
@@ -451,9 +452,9 @@ func (g *GPUDevice) beginSingleTimeCommands() *CommandRecorder {
 	return g.beginSingleTimeCommandsImpl()
 }
 
-func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) {
+func (g *GPUDevice) endSingleTimeCommands(cmd *CommandRecorder) error {
 	defer tracing.NewRegion("GPUDevice.endSingleTimeCommands").End()
-	g.endSingleTimeCommandsImpl(cmd)
+	return g.endSingleTimeCommandsImpl(cmd)
 }
 
 func (g *GPUDevice) SwapFrame(window RenderingContainer, inst *GPUApplicationInstance, width, height int32) bool {

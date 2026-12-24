@@ -40,6 +40,7 @@ type Shader struct {
 type ShaderData struct {
 	// Bound only by MaterialProgram. Ordinary shader assets read stages by ID.
 	modules                     *materialModules `visible:"false"`
+	uniformMaps                 bool
 	Name                        string
 	DrawInstanceData            string `label:"Draw Instance Data"`
 	EnableDebug                 bool
@@ -72,6 +73,7 @@ type ShaderData struct {
 
 type ShaderDataCompiled struct {
 	modules                *materialModules
+	uniformMaps            bool
 	Name                   string
 	DrawInstanceData       string
 	Vertex                 string
@@ -177,6 +179,7 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 	defer tracing.NewRegion("Shader.Compile").End()
 	compiled := ShaderDataCompiled{
 		modules:                d.modules,
+		uniformMaps:            d.uniformMaps,
 		Name:                   d.Name,
 		DrawInstanceData:       d.DrawInstanceDataName(),
 		Vertex:                 d.VertexSpv,
