@@ -1,0 +1,206 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"math"
+	"math/rand/v2"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+func widen(v matrix.Vec3) vec { return vec{float64(v[0]), float64(v[1]), float64(v[2])} }
+
+// The donor representative lies on a production face. Recover the same
+// lattice cell as makeTap, without tracing any of its interpolation legs.
+// Use the actual, uninset display triangle for the continuous area sample.
+type donorPatch struct {
+	a, u, v, normal vec
+	area            float64
+}
+
+func donorCoordinates(face incident.Triangle, n int, position, center matrix.Vec3) (matrix.Float, matrix.Float) {
+	a := face.P[0].Subtract(center)
+	u, v := face.P[1].Subtract(center).Subtract(a), face.P[2].Subtract(center).Subtract(a)
+	d := position.Subtract(a)
+	cross := u.Cross(v)
+	k := 0
+	for axis := 1; axis < 3; axis++ {
+		if matrix.Abs(cross[axis]) > matrix.Abs(cross[k]) {
+			k = axis
+		}
+	}
+	x := min(matrix.Float(n), max(0, d.Cross(v)[k]/cross[k]*matrix.Float(n)))
+	y := min(matrix.Float(n)-x, max(0, u.Cross(d)[k]/cross[k]*matrix.Float(n)))
+	return x, y
+}
+
+func donorTriangle(face incident.Triangle, n int, position, center matrix.Vec3) donorPatch {
+	x, y := donorCoordinates(face, n, position, center)
+	i := min(int(x), n-1)
+	j := min(int(y), n-1-i)
+	o := widen(face.P[0])
+	e := widen(face.P[1]).Subtract(o).Shrink(float64(n))
+	f := widen(face.P[2]).Subtract(o).Shrink(float64(n))
+	if (x-matrix.Float(i))+(y-matrix.Float(j)) > 1 && i+j+2 <= n {
+		i++
+		j++
+		o = o.Add(e.Scale(float64(i))).Add(f.Scale(float64(j)))
+		e, f = e.Negative(), f.Negative()
+	} else {
+		o = o.Add(e.Scale(float64(i))).Add(f.Scale(float64(j)))
+	}
+	c := e.Cross(f)
+	return donorPatch{o, e, f, c.Normal(), c.Length() * .5}
+}
+
+func (p *donorPatch) direction(point vec, u, v float64) vec {
+	if u+v > 1 {
+		u, v = 1-u, 1-v
+	}
+	return p.a.Subtract(point).Add(p.u.Scale(u)).Add(p.v.Scale(v)).Normal()
+}
+
+func (p *donorPatch) density(point, d vec) float64 {
+	cos := d.Dot(p.normal)
+	if cos == 0 {
+		return 0
+	}
+	dist := p.a.Subtract(point).Dot(p.normal) / cos
+	if dist <= 0 {
+		return 0
+	}
+	at := point.Add(d.Scale(dist)).Subtract(p.a)
+	u, v := at.Cross(p.v).Dot(p.normal), p.u.Cross(at).Dot(p.normal)
+	if u < 0 || v < 0 || u+v > 2*p.area {
+		return 0
+	}
+	return dist * dist / (p.area * math.Abs(cos))
+}
+
+type donorLookupWork struct {
+	lists, ids, idTests, triangles, areaSamples, densityTests, fallback int
+}
+
+type linkGuide struct {
+	patch [donorLimit]donorPatch
+	ids   [donorLimit]uint16
+	count int
+}
+
+// Round-robin the three site lists, starting with the largest barycentric
+// weight. Distinct IDs can legitimately propose the same triangle. Every
+// selected PDF is evaluated, including those hidden behind a nearer hit.
+func (p *linkGuide) build(v *donorView, sites receiverSites, w *donorLookupWork) {
+	order := [3]int{0, 1, 2}
+	for i := range order {
+		for j := i; j > 0 && sites.bary[order[j]] > sites.bary[order[j-1]]; j-- {
+			order[j], order[j-1] = order[j-1], order[j]
+		}
+	}
+	p.count = 0
+	// Otherwise the first three site winners can all be on the same face,
+	// displacing diverse candidates during the three-to-one lookup.
+	if useDiverse {
+		p.merge(v, sites, order, true, w)
+	}
+	if p.count < donorLimit {
+		p.merge(v, sites, order, false, w)
+	}
+}
+
+func (p *linkGuide) merge(v *donorView, sites receiverSites, order [3]int, distinct bool, w *donorLookupWork) {
+	var faces faceMerge
+	for rank := range donorLimit {
+		for _, k := range order {
+			row := sites.index[k]
+			w.lists++
+			if sites.bary[k] <= 0 || rank >= int(v.ranks.sizes[row]) {
+				continue
+			}
+			id := v.ranks.ids[row][rank]
+			w.ids++
+			unique := true
+			for _, other := range p.ids[:p.count] {
+				w.idTests++
+				if other == id {
+					unique = false
+					break
+				}
+			}
+			if !unique {
+				continue
+			}
+			face, pos, center := v.observed.GlossyDonor(id)
+			if distinct {
+				v.diversity.mergeFaceReads++
+				if faces.contains(face, p.count, &v.diversity.mergeFaceTests) {
+					continue
+				}
+				faces.seen[p.count] = face
+				v.diversity.selectedFaces++
+			}
+			w.triangles++
+			p.ids[p.count] = id
+			p.patch[p.count] = donorTriangle(v.faces[face], int(v.levels[face]), pos, center)
+			p.count++
+			if p.count == donorLimit {
+				return
+			}
+		}
+	}
+}
+
+func (p *linkGuide) weight(t trialPoint, d vec, w *donorLookupWork) vec {
+	h := t.eye.Add(d).Normal()
+	vh := t.eye.Dot(h)
+	dist, visibility := t.c.factors(max(1e-4, t.eye[1]), d[1], min(1, h[1]))
+	density := float64(proposalCount-p.count) * dist * h[1] / (4 * vh)
+	for i := range p.count {
+		w.densityTests++
+		density += p.patch[i].density(t.q.point, d)
+	}
+	return t.c.fresnel(vh).Scale(dist * visibility * d[1] / density)
+}
+
+func (v *donorView) sample(g *glossyWorld, t trialPoint, sites receiverSites, ok bool, paths *workload, w *donorLookupWork) (out samples) {
+	if t.l.power == 0 {
+		return
+	}
+	for b := range batches {
+		var p linkGuide
+		if ok {
+			p.build(v, sites, w)
+		}
+		if p.count == 0 {
+			// All rotations use the same available ranks. Use the exact
+			// original control, including its accumulation order.
+			w.fallback += batches
+			return g.integrate(t.q, t.eye, t.l, t.c, proposalCount, true, paths)
+		}
+		n := proposalCount - p.count
+		rng := rand.New(rand.NewPCG(90210+proposalCount, uint64(b)))
+		shift := rng.Float64()
+		for i := range proposalCount {
+			paths.proposals++
+			var d vec
+			if i < n {
+				d, _ = t.c.direction(t.eye, (float64(i)+.5)/float64(n), math.Mod(shift+float64(i)*.6180339887498949, 1))
+			} else {
+				w.areaSamples++
+				d = p.patch[i-n].direction(t.q.point, rng.Float64(), rng.Float64())
+			}
+			if d[1] <= 0 {
+				continue
+			}
+			weight := p.weight(t, d, w)
+			incoming, panel := g.trace(t.q, d, t.l, true, paths)
+			energy := weight.Multiply(incoming)
+			out[b].rgb.AddAssign(energy)
+			if panel {
+				out[b].panel += Y(energy)
+			}
+		}
+	}
+	return
+}

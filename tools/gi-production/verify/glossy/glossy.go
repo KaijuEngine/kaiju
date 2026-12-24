@@ -103,6 +103,12 @@ func main() {
 	if g.Guided {
 		checkGuide()
 	}
+	if g.Partition {
+		checkPartition()
+	}
+	if donorDiagnostic != nil {
+		donorDiagnostic.check(&g)
+	}
 	if g.Check {
 		return
 	}

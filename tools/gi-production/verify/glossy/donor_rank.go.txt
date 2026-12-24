@@ -1,0 +1,239 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"math"
+	"slices"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+const siteLimit, donorLimit, linkLimit = 256, 8, 168
+
+type rankWork struct {
+	invalidations, requests, siteTests, overflows int
+	rows, links, positive, distinct, idTests      int
+	scoreTests, retained, panelLinks, panelKept   int
+}
+
+// Scoped to one immutable field and one light. Only requested sites have
+// storage. Zero is a valid donor ID, so lengths are tracked separately.
+type donorRanks struct {
+	sites [siteLimit]int
+	ids   [siteLimit][donorLimit]uint16
+	sizes [siteLimit]uint8
+	count int
+}
+
+func (r *donorRanks) find(site int, create bool, w *rankWork) int {
+	w.requests++
+	for i := range r.count {
+		w.siteTests++
+		if r.sites[i] == site {
+			return i
+		}
+	}
+	if !create || r.count == siteLimit {
+		w.overflows++
+		return -1
+	}
+	i := r.count
+	r.count++
+	r.sites[i], r.sizes[i] = site, 0
+	return i
+}
+
+type rankScratch struct {
+	ids   [linkLimit]uint16
+	score [linkLimit]float64
+}
+
+// Combine all links to the same representative before choosing the largest
+// direct contributions. The row's common 1/(pi*directions) cancels.
+func (r *donorRanks) rank(i int, ids []uint16, weights, radiance []matrix.Vec3, w *rankWork) {
+	w.rows++
+	r.sizes[i] = 0
+	if len(ids) > linkLimit {
+		w.overflows++
+		return
+	}
+	var tmp rankScratch
+	n := 0
+	for j, id := range ids {
+		w.links++
+		v := radiance[id].Multiply(weights[j])
+		y := Y(widen(v))
+		if y <= 0 {
+			continue
+		}
+		w.positive++
+		k := 0
+		for ; k < n; k++ {
+			w.idTests++
+			if tmp.ids[k] == id {
+				break
+			}
+		}
+		if k == n {
+			tmp.ids[n] = id
+			w.distinct++
+			n++
+		}
+		tmp.score[k] += y
+	}
+	for j := range min(n, donorLimit) {
+		best := j
+		for k := j + 1; k < n; k++ {
+			w.scoreTests++
+			if tmp.score[k] > tmp.score[best] || tmp.score[k] == tmp.score[best] && tmp.ids[k] < tmp.ids[best] {
+				best = k
+			}
+		}
+		r.ids[i][j] = tmp.ids[best]
+		tmp.ids[best], tmp.score[best] = tmp.ids[j], tmp.score[j]
+		r.sizes[i]++
+		w.retained++
+	}
+}
+
+type receiverSites struct {
+	index [3]int
+	bary  vec
+}
+
+// Use the same diagonal and chart parameterization as scene.read.
+func receiverTriangle(s *scene, q probe, levels []uint8, offsets []int) receiverSites {
+	k, i, j, side := axes(q.face)
+	b := &s.Parts[q.id]
+	u, v := uv(b, q.face, q.point)
+	u, v = u/b.Size[i], v/b.Size[j]
+	face := q.id*12 + k*4
+	if side > 0 {
+		face += 2
+	}
+	if u >= v {
+		u -= v
+	} else {
+		face++
+		v -= u
+	}
+	n := int(levels[face])
+	u, v = u*float64(n), v*float64(n)
+	x := min(int(u), n-1)
+	y := min(int(v), n-1-x)
+	u, v = u-float64(x), v-float64(y)
+	at := func(a, b int) int { return offsets[face] + gi.Index(n, a, b) }
+	if u+v > 1 && x+y+2 <= n {
+		return receiverSites{[3]int{at(x+1, y+1), at(x, y+1), at(x+1, y)}, vec{u + v - 1, 1 - u, 1 - v}}
+	}
+	return receiverSites{[3]int{at(x, y), at(x+1, y), at(x, y+1)}, vec{1 - u - v, u, v}}
+}
+
+type donorView struct {
+	control, observed *incident.Field
+	faces             []incident.Triangle
+	levels            []uint8
+	offsets           []int
+	ranks             donorRanks
+	observer          incident.GlossyObserver
+	light             lamp
+	haveLight         bool
+	checks, changes   int
+	work              rankWork
+	diversity         diversityWork
+}
+
+func (v *donorView) setup(s *scene) {
+	faces, sample, err := s.inputs(false)
+	must(err == nil, "diffuse input")
+	v.faces = faces
+	v.levels, err = incident.AdaptiveLevels(faces)
+	must(err == nil, "diffuse levels")
+	v.offsets = make([]int, len(faces))
+	for i := 1; i < len(faces); i++ {
+		v.offsets[i] = v.offsets[i-1] + gi.Stride(int(v.levels[i-1]))
+	}
+	build := func() *incident.Field {
+		f, err := incident.NewGuidedPropagation(faces, v.levels, linkLimit, sample, .35, 16)
+		must(err == nil, "diffuse field")
+		return f
+	}
+	v.control, v.observed = build(), build()
+	must(v.control.Donors() == v.observed.Donors(), "diffuse donors changed")
+	v.observer.Rank = func(i int, ids []uint16, weights, radiance []matrix.Vec3) {
+		if useDiverse {
+			v.rankDiverse(i, ids, radiance, sample)
+		} else {
+			v.ranks.rank(i, ids, weights, radiance, &v.work)
+		}
+		// Retrospective instrumentation only. This never affects a proposal.
+		for j, id := range ids {
+			face, _, _ := v.observed.GlossyDonor(id)
+			if s.Parts[face/12].Name == "Vermilion" && radiance[id].Multiply(weights[j]) != (matrix.Vec3{}) {
+				v.work.panelLinks++
+			}
+		}
+		for _, id := range v.ranks.ids[i][:v.ranks.sizes[i]] {
+			face, _, _ := v.observed.GlossyDonor(id)
+			if s.Parts[face/12].Name == "Vermilion" {
+				v.work.panelKept++
+			}
+		}
+	}
+	v.observed.GlossyObserve(&v.observer)
+}
+
+// A stationary update cannot see the pre-propagation direct column again.
+// Any unranked corner forces the whole receiver to the exact GGX control.
+// Existing rows remain valid for this field until the light changes.
+func (r *donorRanks) request(at receiverSites, create bool, w *rankWork) (receiverSites, bool) {
+	ok := true
+	for i, site := range at.index {
+		at.index[i] = r.find(site, create, w)
+		ok = ok && at.index[i] >= 0
+	}
+	return at, ok
+}
+
+func (v *donorView) update(s *scene, t trialPoint) (receiverSites, bool) {
+	changed := !v.haveLight || t.l != v.light
+	if changed {
+		v.work.invalidations++
+		v.ranks.count = 0
+		v.light, v.haveLight = t.l, true
+	}
+	at := receiverTriangle(s, t.q, v.levels, v.offsets)
+	ok := t.l.power > 0
+	if ok {
+		at, ok = v.ranks.request(at, changed, &v.work)
+	}
+	v.observer.Sites = v.ranks.sites[:v.ranks.count]
+	var lights []incident.Point
+	if t.l.power > 0 {
+		lights = []incident.Point{{Position: fp(t.l.p), Radiance: matrix.Vec3One().Scale(matrix.Float(t.l.power)),
+			Constant: matrix.Float(t.l.constant), Linear: matrix.Float(t.l.linear), Quadratic: matrix.Float(t.l.quadratic)}}
+	}
+	rows := v.work.rows
+	ref, updated, err := v.control.Update(lights)
+	must(err == nil, "ordinary diffuse update")
+	got, observed, err := v.observed.Update(lights)
+	must(err == nil && observed == updated && len(got) == len(ref), "diffuse update flags")
+	must(slices.EqualFunc(got, ref, func(a, b matrix.Vec3) bool {
+		for i := range a {
+			if math.Float64bits(float64(a[i])) != math.Float64bits(float64(b[i])) {
+				return false
+			}
+		}
+		return true
+	}), "diffuse bits changed")
+	v.checks += len(ref)
+	if updated {
+		v.changes++
+		must(v.work.rows-rows == v.ranks.count, "missing direct observation")
+	} else {
+		must(v.work.rows == rows, "repeated direct observation")
+	}
+	return at, ok
+}

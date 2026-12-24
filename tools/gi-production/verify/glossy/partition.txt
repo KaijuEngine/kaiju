@@ -1,0 +1,152 @@
+Gallery a1cf6b17e918519931f2003f84b0ea827174c620852646c038361b11c4730c8f roughness {'Limestone': 0.72, 'Plaster': 0.86, 'Vermilion': 0.75, 'Gunmetal': 0.24}
+analytic furnace 0.3068528195 direct lobes checked, oblique RGB L2 difference 6.40296e-06
+  runtime material hash matched f50872303bc87bc9aede75943ca10fc70c8c8b0e70ab959a79dde4216e16070a
+  runtime geometry hash matched 8deea71e805c62924cd12b5bd03f31ad0a02061ba672c64bcd850441439bbd4f
+triangle control: vertices=828 bvhStorage=36188 bytes
+checked GGX limit, rectangle support, overlapping densities
+checked projected blocker edges, cell cap, unequal mass, GGX limit and overlapping partition densities
+FP64 box reference 8 batches, coarse 64² fine 128². RGB and Y are linear.
+MIS tour        1 polished  GGX meanY=0.0010815261 MAE=0.00016248777 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0010948663 MAE=0.00013268771 panelY=0 panelMAE=0 missing=0/0
+partition tour        1 polished  meanY=0.0010625639 MAE=0.00015786769 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour   1 polished  directSpecY=0 glossyRGB=0.0035624 0.0004144 0.0002497 Y=0.0010717524 drift=-5.56e-05 SE=1.9e-06 panelY=0 MAE1=0.002477 MAE8=0.000354 MAE32=0.0001625
+MIS tour        1 authored  GGX meanY=0.0021676361 MAE=0.00086658009 panelY=0 panelMAE=2.0255074e-06 missing=8/8 guided meanY=0.0022320201 MAE=0.00045251602 panelY=0 panelMAE=2.0255074e-06 missing=8/8
+partition tour        1 authored  meanY=0.0021525397 MAE=0.00048502458 panelY=1.0121907e-06 panelMAE=1.0133167e-06 missing=0/8 zeroRefPositives=0 added=0
+tour   1 authored  directSpecY=0 glossyRGB=0.0027665 0.0021304 0.0020198 Y=0.0022576469 drift=+6.06e-05 SE=3.84e-05 panelY=2.0255074e-06 MAE1=0.001943 MAE8=0.001685 MAE32=0.0008666
+MIS tour        1 gunmetal  GGX meanY=0.0065131395 MAE=0.0013701716 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0081492593 MAE=0.0019790028 panelY=0 panelMAE=0 missing=0/0
+partition tour        1 gunmetal  meanY=0.0071307558 MAE=0.0014698146 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour   1 gunmetal  directSpecY=0 glossyRGB=0.0220145 0.0039023 0.0031908 Y=0.0077015537 drift=-0.000124 SE=4.1e-05 panelY=0 MAE1=0.0105 MAE8=0.003566 MAE32=0.00137
+MIS tour       46 polished  GGX meanY=0.0010733639 MAE=0.00012568393 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0010884858 MAE=0.00015640597 panelY=0 panelMAE=0 missing=0/0
+partition tour       46 polished  meanY=0.0010722456 MAE=0.00011995649 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour  46 polished  directSpecY=0 glossyRGB=0.0037198 0.0003980 0.0002276 Y=0.0010918842 drift=+3.5e-06 SE=1.99e-06 panelY=0 MAE1=0.002009 MAE8=0.0002326 MAE32=0.0001257
+MIS tour       46 authored  GGX meanY=0.0014057032 MAE=0.00076441187 panelY=3.801777e-05 panelMAE=3.8532972e-05 missing=7/8 guided meanY=0.0015976411 MAE=0.00051813108 panelY=0 panelMAE=6.8693632e-07 missing=8/8
+partition tour       46 authored  meanY=0.0017454754 MAE=0.00069300389 panelY=4.1801772e-07 panelMAE=2.689186e-07 missing=0/8 zeroRefPositives=0 added=0
+tour  46 authored  directSpecY=0 glossyRGB=0.0021452 0.0015852 0.0015101 Y=0.0016988324 drift=-7.96e-05 SE=2.4e-05 panelY=6.8693632e-07 MAE1=0.001494 MAE8=0.001762 MAE32=0.0007644
+MIS tour       46 gunmetal  GGX meanY=0.0059870264 MAE=0.0011658511 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0064252922 MAE=0.00081456372 panelY=0 panelMAE=0 missing=0/0
+partition tour       46 gunmetal  meanY=0.0063544473 MAE=0.0004613305 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour  46 gunmetal  directSpecY=0 glossyRGB=0.0208766 0.0030884 0.0023350 Y=0.0068157777 drift=+9.51e-05 SE=1.65e-05 panelY=0 MAE1=0.008887 MAE8=0.002112 MAE32=0.001166
+MIS tour      101 polished  GGX meanY=0.0012346686 MAE=9.6817155e-05 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.00121485 MAE=9.9269446e-05 panelY=0 panelMAE=0 missing=0/0
+partition tour      101 polished  meanY=0.0012360818 MAE=7.9798969e-05 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour 101 polished  directSpecY=0 glossyRGB=0.0041323 0.0004466 0.0002573 Y=0.0012165177 drift=-3.03e-06 SE=1.07e-06 panelY=0 MAE1=0.001936 MAE8=0.000185 MAE32=9.682e-05
+MIS tour      101 authored  GGX meanY=0.0016823936 MAE=0.00092447104 panelY=0 panelMAE=2.171413e-06 missing=8/8 guided meanY=0.0023364186 MAE=0.0004945785 panelY=0 panelMAE=2.171413e-06 missing=8/8
+partition tour      101 authored  meanY=0.0020839195 MAE=0.000599007 panelY=1.3823287e-06 panelMAE=7.8908429e-07 missing=0/8 zeroRefPositives=0 added=0
+tour 101 authored  directSpecY=0 glossyRGB=0.0025179 0.0020398 0.0019269 Y=0.0021332583 drift=+2.43e-05 SE=3.9e-05 panelY=2.171413e-06 MAE1=0.001531 MAE8=0.001408 MAE32=0.0009245
+MIS tour      101 gunmetal  GGX meanY=0.0057102884 MAE=0.0011073349 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0072325431 MAE=0.0011168983 panelY=0 panelMAE=0 missing=0/0
+partition tour      101 gunmetal  meanY=0.0062741585 MAE=0.00063472081 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+tour 101 gunmetal  directSpecY=0 glossyRGB=0.0201315 0.0032849 0.0026083 Y=0.0068176233 drift=-5.45e-06 SE=5.2e-05 panelY=0 MAE1=0.009627 MAE8=0.0004642 MAE32=0.001107
+MIS fixed       1 polished  GGX meanY=0.0094616435 MAE=0.00017140282 panelY=0 panelMAE=1.1861444e-05 missing=8/8 guided meanY=0.0096749826 MAE=0.00022681637 panelY=8.7272835e-06 panelMAE=1.2485142e-05 missing=0/8
+partition fixed       1 polished  meanY=0.0096165794 MAE=0.00011947237 panelY=2.0053567e-05 panelMAE=1.3217265e-05 missing=0/8 zeroRefPositives=0 added=0
+fixed   1 polished  directSpecY=0.00014515752 glossyRGB=0.0099028 0.0094864 0.0088529 Y=0.0095291582 drift=+1.11e-05 SE=2.13e-06 panelY=1.1861444e-05 MAE1=0.0007522 MAE8=0.0002473 MAE32=0.0001714
+MIS fixed       1 authored  GGX meanY=0.0092959128 MAE=0.00068819929 panelY=0.0011267884 panelMAE=0.00017237396 missing=0/8 guided meanY=0.0092193071 MAE=0.0006857543 panelY=0.00087686962 panelMAE=0.00043394519 missing=0/8
+partition fixed       1 authored  meanY=0.0099114258 MAE=0.00097175908 panelY=0.00097420277 panelMAE=0.00029727457 missing=0/8 zeroRefPositives=0 added=0
+fixed   1 authored  directSpecY=0.014081843 glossyRGB=0.0123237 0.0087101 0.0079852 Y=0.0094259938 drift=+1.34e-05 SE=2.89e-06 panelY=0.0010380587 MAE1=0.01261 MAE8=0.002117 MAE32=0.0006882
+MIS fixed       1 gunmetal  GGX meanY=0.081080889 MAE=0.0039005479 panelY=0.0010140522 panelMAE=0.0014153925 missing=7/8 guided meanY=0.084035356 MAE=0.0054222885 panelY=0.00036871423 panelMAE=0.00054046824 missing=0/8
+partition fixed       1 gunmetal  meanY=0.084922677 MAE=0.0038327542 panelY=0.00041178089 panelMAE=0.00023171094 missing=0/8 zeroRefPositives=0 added=0
+fixed   1 gunmetal  directSpecY=0.0073746572 glossyRGB=0.0776941 0.0825278 0.0900802 Y=0.082045428 drift=-0.000172 SE=3.18e-05 panelY=0.00053512038 MAE1=0.01691 MAE8=0.006174 MAE32=0.003901
+MIS fixed      46 polished  GGX meanY=0.0042786112 MAE=0.00011575657 panelY=0 panelMAE=5.9014504e-06 missing=8/8 guided meanY=0.0044769036 MAE=0.00013689048 panelY=7.6046003e-06 panelMAE=3.4636191e-06 missing=0/8
+partition fixed      46 polished  meanY=0.0044023288 MAE=8.8094396e-05 panelY=6.9333337e-06 panelMAE=2.3818835e-06 missing=0/8 zeroRefPositives=0 added=0
+fixed  46 polished  directSpecY=4.3861697e-05 glossyRGB=0.0045110 0.0043203 0.0040323 Y=0.0043400132 drift=+5.75e-06 SE=3.14e-06 panelY=5.9014504e-06 MAE1=0.0003081 MAE8=0.0001089 MAE32=0.0001158
+MIS fixed      46 authored  GGX meanY=0.0059598019 MAE=0.0010592116 panelY=0.00063743775 panelMAE=0.00025177663 missing=0/8 guided meanY=0.0054434305 MAE=0.00065006954 panelY=0.00070957419 panelMAE=0.00019169203 missing=0/8
+partition fixed      46 authored  meanY=0.0057647721 MAE=0.00075127279 panelY=0.00066331333 panelMAE=7.6978734e-05 missing=0/8 zeroRefPositives=0 added=0
+fixed  46 authored  directSpecY=0.006087828 glossyRGB=0.0078105 0.0056503 0.0051889 Y=0.0060762422 drift=+4.02e-06 SE=2.49e-06 panelY=0.00062115944 MAE1=0.005316 MAE8=0.001794 MAE32=0.001059
+MIS fixed      46 gunmetal  GGX meanY=0.036955578 MAE=0.0021665569 panelY=0.00029400563 panelMAE=0.00049688415 missing=7/8 guided meanY=0.038869538 MAE=0.0026479125 panelY=0.00033272544 panelMAE=0.00014270029 missing=0/8
+partition fixed      46 gunmetal  meanY=0.038689202 MAE=0.002271748 panelY=0.00025216225 panelMAE=6.0046236e-05 missing=0/8 zeroRefPositives=0 added=0
+fixed  46 gunmetal  directSpecY=0.0022435212 glossyRGB=0.0361435 0.0383347 0.0418463 Y=0.038122398 drift=-6.26e-06 SE=2.35e-05 panelY=0.0002705047 MAE1=0.006649 MAE8=0.003328 MAE32=0.002167
+MIS fixed     101 polished  GGX meanY=0.012955936 MAE=0.00022070027 panelY=0 panelMAE=1.3659315e-05 missing=8/8 guided meanY=0.013229102 MAE=0.00033338588 panelY=1.0564163e-05 panelMAE=1.6743185e-05 missing=0/8
+partition fixed     101 polished  meanY=0.013110803 MAE=0.00013543637 panelY=2.9188417e-05 panelMAE=2.1623793e-05 missing=0/8 zeroRefPositives=0 added=0
+fixed 101 polished  directSpecY=0.00025680004 glossyRGB=0.0135144 0.0129534 0.0120881 Y=0.013010226 drift=+1.05e-05 SE=2.53e-06 panelY=1.3659315e-05 MAE1=0.001076 MAE8=0.0003779 MAE32=0.0002207
+MIS fixed     101 authored  GGX meanY=0.011016871 MAE=0.00061019747 panelY=0.0011606753 panelMAE=0.00020820241 missing=0/8 guided meanY=0.011144691 MAE=0.00097503763 panelY=0.0009136737 panelMAE=0.00054338537 missing=0/8
+partition fixed     101 authored  meanY=0.011740696 MAE=0.001141796 panelY=0.0010105949 panelMAE=0.00032350911 missing=0/8 zeroRefPositives=0 added=0
+fixed 101 authored  directSpecY=0.019086826 glossyRGB=0.0142746 0.0103483 0.0095032 Y=0.011122047 drift=+2.07e-05 SE=3.18e-06 panelY=0.0011182659 MAE1=0.01629 MAE8=0.002027 MAE32=0.0006102
+MIS fixed     101 gunmetal  GGX meanY=0.11067771 MAE=0.0052500268 panelY=0.0015686481 panelMAE=0.0020376708 missing=7/8 guided meanY=0.1146276 MAE=0.0077544091 panelY=0.00043855184 panelMAE=0.00072721617 missing=0/8
+partition fixed     101 gunmetal  meanY=0.11527307 MAE=0.0052043146 panelY=0.00045235873 panelMAE=0.00036750794 missing=0/8 zeroRefPositives=0 added=0
+fixed 101 gunmetal  directSpecY=0.012949718 glossyRGB=0.1050721 0.1119387 0.1221956 Y=0.11121941 drift=-0.000211 SE=3.41e-05 panelY=0.00062536359 MAE1=0.0246 MAE8=0.008624 MAE32=0.00525
+MIS sealed      1 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed      1 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed   1 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed      1 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed      1 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed   1 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed      1 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed      1 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed   1 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed     46 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed     46 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed  46 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed     46 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed     46 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed  46 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed     46 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed     46 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed  46 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed    101 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed    101 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed 101 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed    101 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed    101 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed 101 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS sealed    101 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition sealed    101 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+sealed 101 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout    1 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout    1 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout   1 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout    1 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout    1 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout   1 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout    1 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout    1 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout   1 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout   46 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout   46 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout  46 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout   46 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout   46 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout  46 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout   46 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout   46 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout  46 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout  101 polished  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout  101 polished  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout 101 polished  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout  101 authored  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout  101 authored  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout 101 authored  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+MIS blackout  101 gunmetal  GGX meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 guided meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0
+partition blackout  101 gunmetal  meanY=0 MAE=0 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+blackout 101 gunmetal  directSpecY=0 glossyRGB=0.0000000 0.0000000 0.0000000 Y=0 drift=+0 SE=0 panelY=0 MAE1=0 MAE8=0 MAE32=0
+reference fine {proposals:3538944 nearest:3055059 shadows:2901899 lit:1311357 panel:24697} sumY=0.31569576 maxDrift=0.0002111 maxSE=5.201e-05
+paths=1 {proposals:216 nearest:186 shadows:183 lit:89 panel:6} normalizedMAE=39.57218% worstAbsY=0.059641597 missingPanel=66/72
+paths=8 {proposals:1728 nearest:1507 shadows:1431 lit:657 panel:12} normalizedMAE=11.58330% worstAbsY=0.016600412 missingPanel=60/72
+paths=32 {proposals:6912 nearest:5992 shadows:5674 lit:2552 panel:52} normalizedMAE=6.57798% worstAbsY=0.008605553 missingPanel=45/72
+holdout Tile-near 64 polished RGB=0.0138394 0.0014563 0.0008247 Y=0.0040433462 panelY=0 panelLow=0 drift=+2.592e-06 SE=1.512e-06
+MIS Tile-near  64 polished  GGX meanY=0.0040329571 MAE=7.7182853e-05 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0040118776 MAE=6.2754694e-05 panelY=0 panelMAE=0 missing=0/0
+partition Tile-near  64 polished  meanY=0.0040039219 MAE=7.9817666e-05 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+holdout Tile-near 64 authored RGB=0.0023938 0.0017312 0.0016185 Y=0.0018639121 panelY=0 panelLow=0 drift=+4.198e-07 SE=1.277e-05
+MIS Tile-near  64 authored  GGX meanY=0.0016834481 MAE=0.0007178484 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0019162826 MAE=0.00049932372 panelY=0 panelMAE=0 missing=0/0
+partition Tile-near  64 authored  meanY=0.0017768735 MAE=0.00044799052 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+holdout Tile-near 64 gunmetal RGB=0.0449586 0.0059787 0.0042620 Y=0.014141885 panelY=0 panelLow=0 drift=+3.36e-05 SE=3.903e-05
+MIS Tile-near  64 gunmetal  GGX meanY=0.013470741 MAE=0.00067114341 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.014090113 MAE=0.00057225437 panelY=0 panelMAE=0 missing=0/0
+partition Tile-near  64 gunmetal  meanY=0.014257433 MAE=0.00039882246 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+holdout Tile-step 110 polished RGB=0.0000302 0.0000286 0.0000260 Y=2.8780903e-05 panelY=0 panelLow=0 drift=-6.407e-07 SE=2.669e-06
+MIS Tile-step 110 polished  GGX meanY=0 MAE=2.8780903e-05 panelY=0 panelMAE=0 missing=0/0 guided meanY=2.8823072e-05 MAE=2.6028044e-05 panelY=2.0849592e-07 panelMAE=2.0849592e-07 missing=0/0
+partition Tile-step 110 polished  meanY=0 MAE=2.8780903e-05 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+holdout Tile-step 110 authored RGB=0.0020109 0.0018594 0.0017164 Y=0.0018812972 panelY=2.1314534e-05 panelLow=2.2523103e-05 drift=+2.743e-05 SE=7.227e-06
+MIS Tile-step 110 authored  GGX meanY=0.002570103 MAE=0.0013445634 panelY=0 panelMAE=2.1314534e-05 missing=8/8 guided meanY=0.0018807327 MAE=0.00059700329 panelY=2.7495319e-05 panelMAE=3.8152587e-05 missing=6/8
+partition Tile-step 110 authored  meanY=0.001625243 MAE=0.00031809444 panelY=2.5768938e-05 panelMAE=8.1568433e-06 missing=0/8 zeroRefPositives=0 added=0
+holdout Tile-step 110 gunmetal RGB=0.0010778 0.0011639 0.0012480 Y=0.001151702 panelY=0 panelLow=0 drift=-0.0001112 SE=7.575e-05
+MIS Tile-step 110 gunmetal  GGX meanY=0.00053010963 MAE=0.0013938861 panelY=0 panelMAE=0 missing=0/0 guided meanY=0.0015103831 MAE=0.0009492162 panelY=9.7955784e-06 panelMAE=9.7955784e-06 missing=0/0
+partition Tile-step 110 gunmetal  meanY=0.0010452568 MAE=0.00031816177 panelY=0 panelMAE=0 missing=0/0 zeroRefPositives=0 added=0
+original GGX {proposals:6912 nearest:5992 shadows:5674 lit:2552 panel:52} belowHorizon=920 noLitDonor=3440 sumY=0.31569576 meanRatio=0.97733 normalizedMAE=6.57798% worstAbsY=0.008605553 panelY=0.0042447787 panelAbsError=0.0046564525 missingPanel=68/96
+original guided {proposals:6912 nearest:6234 shadows:5505 lit:2787 panel:126} belowHorizon=678 noLitDonor=3447 sumY=0.31569576 meanRatio=1.02026 normalizedMAE=7.79124% worstAbsY=0.017394549 panelY=0.0042447787 panelAbsError=0.0026169831 missingPanel=24/96
+fixed GGX {proposals:2304 nearest:2031 shadows:2031 lit:2017 panel:51} belowHorizon=273 noLitDonor=14 sumY=0.28489091 meanRatio=0.98874 normalizedMAE=4.97826% worstAbsY=0.008605553 panelY=0.0042398948 panelAbsError=0.0046137226 missingPanel=45/72
+fixed guided {proposals:2304 nearest:2106 shadows:2106 lit:2090 panel:126} belowHorizon=198 noLitDonor=16 sumY=0.28489091 meanRatio=1.02046 normalizedMAE=6.61045% worstAbsY=0.017394549 panelY=0.0042398948 panelAbsError=0.0026120992 missingPanel=0/72
+held GGX {proposals:1536 nearest:1322 shadows:1312 lit:516 panel:0} belowHorizon=214 noLitDonor=806 sumY=0.023110923 meanRatio=0.96436 normalizedMAE=18.31777% worstAbsY=0.0039195245 panelY=2.1314534e-05 panelAbsError=2.1314534e-05 missingPanel=8/8
+held guided {proposals:1536 nearest:1375 shadows:1275 lit:599 panel:6} belowHorizon=161 noLitDonor=776 sumY=0.023110923 meanRatio=1.01416 normalizedMAE=11.71126% worstAbsY=0.0034473818 panelY=2.1314534e-05 panelAbsError=4.8156661e-05 missingPanel=6/8
+partition sideCap=16 cellsPerFaceCap=256 guideBytes=131208 candidateBytes=520 cutsBytes=288 persistentBytes=0
+original partition {proposals:6912 nearest:6123 shadows:5807 lit:2838 panel:135} belowHorizon=789 noLitDonor=3285 sumY=0.31569576 meanRatio=1.02169 normalizedMAE=6.08724% worstAbsY=0.011168242 panelY=0.0042447787 panelAbsError=0.0013963218 missingPanel=0/96 zeroRefPositives=0 whole=0 added=0 lost=0
+original auxiliary {builds:216 faceTests:14256 candidates:1728 blockerTests:79488 droppedCuts:10656 cells:275544 receiverRays:275544 lampRays:101208 boxTests:5873160 litCells:70128 selected:720 keptCells:51456 densityTests:1424205 sampleTests:23584}
+fixed partition {proposals:2304 nearest:2085 shadows:2085 lit:2077 panel:111} belowHorizon=219 noLitDonor=8 sumY=0.28489091 meanRatio=1.02998 normalizedMAE=5.09551% worstAbsY=0.011168242 panelY=0.0042398948 panelAbsError=0.0013942505 missingPanel=0/72 zeroRefPositives=0 whole=0 added=0 lost=0
+moving partition {proposals:2304 nearest:2052 shadows:2038 lit:761 panel:24} belowHorizon=252 noLitDonor=1291 sumY=0.030804847 meanRatio=0.94505 normalizedMAE=15.25904% worstAbsY=0.0026732016 panelY=4.8838567e-06 panelAbsError=2.0713195e-06 missingPanel=0/24 zeroRefPositives=0 whole=0 added=0 lost=0
+held partition {proposals:1536 nearest:1357 shadows:1352 lit:656 panel:8} belowHorizon=179 noLitDonor=701 sumY=0.023110923 meanRatio=0.98260 normalizedMAE=6.88708% worstAbsY=0.0017750791 panelY=2.1314534e-05 panelAbsError=8.1568433e-06 missingPanel=0/8 zeroRefPositives=0 whole=4 added=0 lost=0
+held auxiliary {builds:48 faceTests:3168 candidates:384 blockerTests:17664 droppedCuts:2376 cells:68664 receiverRays:68664 lampRays:26808 boxTests:1431216 litCells:21120 selected:200 keptCells:14024 densityTests:372957 sampleTests:6503}
+partition criteria originalY=true heldY=true fixedAndMoving=true noNewZeroRefPositives=true pass=true

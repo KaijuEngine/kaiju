@@ -31,6 +31,7 @@ type guideScore struct {
 type guideComparison struct {
 	points                []trialPoint
 	original, fixed, held [2]guideScore
+	partition             partitionComparison
 }
 
 func (g *glossyWorld) evaluate(t trialPoint, arm int, work *workload) samples {
@@ -77,9 +78,13 @@ func (s *guideComparison) add(g *glossyWorld, t trialPoint, held bool) {
 		s.points = append(s.points, t)
 	}
 	fmt.Printf("MIS %-9s %3d %-9s", t.q.name, t.tick, t.finish)
+	var whole samples
 	for arm := range 2 {
 		var work workload
 		values := g.evaluate(t, arm, &work)
+		if arm == 1 && g.Partition {
+			whole = values
+		}
 		must(values == g.evaluate(t, arm, &workload{}), "non-deterministic trial")
 		if t.l.power > 0 {
 			must(work.proposals == proposalCount*batches, "path count mismatch")
@@ -99,6 +104,9 @@ func (s *guideComparison) add(g *glossyWorld, t trialPoint, held bool) {
 			armNames[arm], point.estimated, point.sumError, mean.panel, point.panelError, point.missing, point.observed)
 	}
 	fmt.Println()
+	if g.Partition {
+		s.partition.add(g, t, held, whole)
+	}
 }
 
 func (s *guideComparison) holdout(g *glossyWorld) {
@@ -164,6 +172,10 @@ func (s *guideComparison) report(g *glossyWorld, baseline totals) {
 	reportGroup("original", s.original)
 	reportGroup("fixed", s.fixed)
 	reportGroup("held", s.held)
+	if g.Partition {
+		s.partition.report(s)
+		return
+	}
 	fmt.Printf("sharedBVHHeader=%d vertexBytes=%d BVHArrays=%d guideBytes=%d persistentGuideBytes=0\n",
 		unsafe.Sizeof(*g.bvh), uintptr(len(g.Gallery.Parts)*36)*unsafe.Sizeof(matrix.Vec3{}), g.bvh.StorageBytes(), unsafe.Sizeof(donorGuide{}))
 	updates := len(s.points) * batches * repeats

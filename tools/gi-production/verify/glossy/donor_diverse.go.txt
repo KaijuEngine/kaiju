@@ -1,0 +1,112 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"math"
+
+	"kaijuengine.com/matrix"
+)
+
+type diversityWork struct {
+	representatives, materialSamples, faceTests, firstFaces int
+	mergeFaceReads, mergeFaceTests, selectedFaces           int
+}
+
+type diverseScratch struct {
+	rankScratch
+	face [linkLimit]int
+}
+
+// Select one representative per source triangle first. If fewer than eight
+// faces have positive outgoing radiance, fill by score without repeating IDs.
+func (a *diverseScratch) choose(n int, dst *[donorLimit]uint16, w *rankWork, extra *diversityWork) int {
+	count := min(n, donorLimit)
+	for j := range count {
+		best := -1
+		var novel bool
+		for k := j; k < n; k++ {
+			newFace := true
+			for h := range j {
+				extra.faceTests++
+				if a.face[h] == a.face[k] {
+					newFace = false
+					break
+				}
+			}
+			w.scoreTests++
+			if best < 0 || newFace && !novel || newFace == novel &&
+				(a.score[k] > a.score[best] || a.score[k] == a.score[best] && a.ids[k] < a.ids[best]) {
+				best, novel = k, newFace
+			}
+		}
+		if novel {
+			extra.firstFaces++
+		}
+		dst[j] = a.ids[best]
+		a.face[j], a.face[best] = a.face[best], a.face[j]
+		a.ids[best], a.score[best] = a.ids[j], a.score[j]
+		w.retained++
+	}
+	return count
+}
+
+// f.direct has already included lamp visibility, attenuation and the donor
+// normal cosine. Re-evaluate the same diffuse material at the representative.
+// No receiver solid angle, quadrature weight or link multiplicity enters Y.
+func (v *donorView) rankDiverse(row int, ids []uint16, direct []matrix.Vec3,
+	sample func(int, matrix.Float, matrix.Float) matrix.Vec3) {
+	w := &v.work
+	w.rows++
+	v.ranks.sizes[row] = 0
+	if len(ids) > linkLimit {
+		w.overflows++
+		return
+	}
+	var a diverseScratch
+	n := 0
+	for _, id := range ids {
+		w.links++
+		if direct[id] == (matrix.Vec3{}) {
+			continue
+		}
+		duplicate := false
+		for i := range n {
+			w.idTests++
+			if a.ids[i] == id {
+				duplicate = true
+				break
+			}
+		}
+		if duplicate {
+			w.positive++
+			continue
+		}
+		face, p, center := v.observed.GlossyDonor(id)
+		v.diversity.representatives++
+		x, y := donorCoordinates(v.faces[face], 1, p, center)
+		rho := sample(face, x, y)
+		v.diversity.materialSamples++
+		score := Y(widen(direct[id]).Multiply(widen(rho))) / math.Pi
+		if score > 0 {
+			w.positive++
+			w.distinct++
+			a.ids[n], a.score[n], a.face[n] = id, score, face
+			n++
+		}
+	}
+	v.ranks.sizes[row] = uint8(a.choose(n, &v.ranks.ids[row], w, &v.diversity))
+}
+
+type faceMerge struct {
+	seen [donorLimit]int
+}
+
+func (m *faceMerge) contains(face, count int, tests *int) bool {
+	for _, f := range m.seen[:count] {
+		(*tests)++
+		if f == face {
+			return true
+		}
+	}
+	return false
+}

@@ -1,5 +1,22 @@
 # Gallery glossy reference and CPU work counts
 
+## Visibility-aware rectangle partitions
+
+The [new CPU comparison](../../../../tools/gi-production/verify/glossy/partition.txt) recovered all 24 moving trials with positive panel reference, up from zero with whole-face guidance. It also found all 72 fixed and eight previously held-out positives. No trial with zero panel reference added a positive. These are existing cases, so they no longer supply independent unseen trajectories.
+
+Run `python -B tools/gi-production/verify/glossy/run.py --partition --check` and then `--partition` without the check flag. The guide splits candidate faces at projected blocker boundaries, up to 16 × 16 cells each. Cell centers estimate visibility from the lamp and receiver. The sampler uses the retained cells' probability masses and solid angles in the mixture. Actual proposals still trace to the first hit and test visibility to the lamp. Tests check boundary handling, overlapping proposals, unequal masses and the GGX limit.
+
+| Set | Normalized absolute luminance error | Mean brightness ratio | Panel misses |
+|---|---:|---:|---:|
+| Original | 6.087% | 1.02169 | 0/96 |
+| Fixed | 5.096% | 1.02998 | 0/72 |
+| Moving | 15.259% | 0.94505 | 0/24 |
+| Earlier held out | 6.887% | 0.98260 | 0/8 |
+
+The moving subset remains dim and exceeds the initial diffuse error screen. No glossy limits are approved. The original 6,912 proposals required 275,544 auxiliary receiver rays, 101,208 lamp rays and 5,873,160 auxiliary box tests. A guide used 131,208 bytes before candidate and cut scratch. The 32 final proposals alone would severely understate cost. There is no evidence of equal-time superiority or a real-time glossy implementation.
+
+## Earlier controls
+
 **The 32-direction control missed the hidden reflector in 45 of 72 trials.** It also produced 6.58% normalized luminance error across the tested points. A total energy metric alone can hide missing directional information, especially on polished surfaces where a particular reflector contributes little. These results characterize a reference and a sampling control. Glossy targets remain subject to owner review.
 
 ## Reproduce
@@ -77,3 +94,10 @@ The original set here counts every rotation with positive reference panel energy
 On Windows amd64, Ryzen 9 5950X, one Go worker, each warmed block covered the 33 non-blackout point and finish cases including the sealed controls, eight rotations and four repeats. Twelve alternating AB/BA pairs each contained 1,056 updates per arm. Median block mean was 20.42 µs per point for GGX and 31.81 µs guided. Observed block means ranged from 19.46 to 21.37 µs and 30.94 to 34.33 µs respectively. Rebuilding the guide on every update, direction generation, density evaluation, traversal, shadows, shading and a checksum are included. No other device load was controlled. No frame time or mobile extrapolation follows.
 
 Both arms use the same 36,188 bytes of BVH arrays, 296-byte BVH header and 9,936 bytes of borrowed vertices. The extra local guide occupies 520 bytes per active solver, including its fixed eight-entry capacity. It has zero retained bytes. A separate warm process heap counter sample measured 16,896 bytes allocated across 1,056 updates in each arm. Allocation volume excludes stack use. This accounting omits common scene and texture storage, reference data, builder scratch, runtime overhead and renderer resources. It is not a peak memory measurement.
+
+
+## Donor reuse after the partition comparison
+
+From `tools/gi-production/verify/glossy`, run `python -B run.py --donors --check` and `python -B run.py --donors`. Repeat with `--diverse` instead of `--donors`. The [first guide](../../../../tools/gi-production/verify/glossy/donors.txt) discarded all linked panel samples. The [audit](donor-audit.md) checks the ranking and the original 42 cases. A replay with the new command switch reproduced every original log line.
+
+The [diversity correction](../../../../tools/gi-production/verify/glossy/diverse.txt) ranked outgoing radiance independently of quadrature weight, preferring distinct faces before filling remaining slots. Both use existing receiver links, no separate guide rays and 32 final proposals. This is a structural count, with full final ray checks. The corrected top eight retained 15 panel representatives across 33 rows. Fixed misses fell to 0/72. All 24 moving positives and 8 holdout positives still disappeared. Overall normalized Y error was 9.929% versus 6.142% for the partition guide. Authored cases including holdouts gave 16.332% versus 14.833%. Reject both rankings. The 4,096 bytes of identifiers exclude ranking scratch, metadata, geometry and lookup records, listed in the log. The separate unobserved field agreed on 261,576 RGB triples. The unchanged-light case for an unrequested site falls back to GGX until reranking. This diagnostic does not provide runtime glossy transport or a basis for accepting glossy targets.

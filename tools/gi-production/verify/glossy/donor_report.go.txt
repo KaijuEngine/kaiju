@@ -1,0 +1,182 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"fmt"
+	"math"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+type donorScore struct {
+	control, trial           guideScore
+	panelControl, panelTrial float64
+	added, lost              int
+}
+
+func (s *donorScore) record(t trialPoint, control, trial samples, before, after workload) {
+	s.control.accumulate(t.ref, control, before)
+	s.trial.accumulate(t.ref, trial, after)
+	for i, value := range trial {
+		if t.ref.panel > 0 {
+			s.panelControl += control[i].panel / batches
+			s.panelTrial += value.panel / batches
+			if control[i].panel > 0 && value.panel == 0 {
+				s.lost++
+			}
+		} else if control[i].panel == 0 && value.panel > 0 {
+			s.added++
+		}
+	}
+}
+
+type linkComparison struct {
+	view                                         donorView
+	lookups                                      donorLookupWork
+	all, original, held, moving, fixed, authored donorScore
+}
+
+func init() { donorDiagnostic = &linkComparison{} }
+
+func (s *linkComparison) add(g *glossyWorld, t trialPoint, held bool, partition samples, before workload) {
+	v := &s.view
+	if v.observed == nil {
+		v.setup(&g.Gallery)
+	}
+	r := v.work
+	sites, ok := v.update(&g.Gallery, t)
+	var work, repeated workload
+	start := s.lookups
+	check := start
+	initial := v.diversity
+	values := v.sample(g, t, sites, ok, &work, &s.lookups)
+	first := v.diversity
+	v.diversity = initial
+	must(values == v.sample(g, t, sites, ok, &repeated, &check) && work == repeated && s.lookups == check && first == v.diversity, "donor sampling replay")
+	if t.l.power == 0 {
+		must(work == (workload{}) && start == s.lookups && v.ranks.count == 0, "stale blackout guide")
+	} else {
+		must(work.proposals == batches*proposalCount, "donor budget")
+	}
+	record := func(a *donorScore) { a.record(t, partition, values, before, work) }
+	record(&s.all)
+	if held {
+		record(&s.held)
+	} else {
+		record(&s.original)
+		if t.q.name == "tour" {
+			record(&s.moving)
+		} else if t.q.name == "fixed" {
+			record(&s.fixed)
+		}
+	}
+	if t.finish == "authored" {
+		record(&s.authored)
+	}
+	var point donorScore
+	record(&point)
+	mean, _ := values.stats()
+	fmt.Printf("donors %-9s %3d %-9s meanY=%.8g MAE=%.8g panelY=%.8g panelRef=%.8g panelMAE=%.8g missing=%d/%d added=%d rankedRows=%d panelLinks=%d panelKept=%d areaSamples=%d\n",
+		t.q.name, t.tick, t.finish, point.trial.estimated, point.trial.sumError, mean.panel, t.ref.panel, point.trial.panelError,
+		point.trial.missing, point.trial.observed, point.added, v.work.rows-r.rows, v.work.panelLinks-r.panelLinks,
+		v.work.panelKept-r.panelKept, s.lookups.areaSamples-start.areaSamples)
+}
+
+func (s *linkComparison) report() {
+	v := &s.view
+	scratch := unsafe.Sizeof(rankScratch{})
+	if useDiverse {
+		scratch = unsafe.Sizeof(diverseScratch{})
+		fmt.Printf("diverse %+v mergeScratchBytes=%d materialPayloadBytes=%d guideRaysByConstruction=0\n",
+			v.diversity, unsafe.Sizeof(faceMerge{}), uintptr(len(v.faces))*unsafe.Sizeof(material{}))
+	}
+	fmt.Printf("direct rows %+v lookup %+v guideRays=0 auditPanelLookups=%d\n", v.work, s.lookups, v.work.links+v.work.retained)
+	fmt.Printf("diffuse updates=%d equalRGBTriples=%d donors=%d fieldBytes=%d siteCap=%d idBytes=%d rankMetadataBytes=%d rankScratchBytes=%d lookupGuideBytes=%d observerBytes=%d offsetsBytes=%d faceBytes=%d levelsBytes=%d\n",
+		v.changes, v.checks, v.observed.Donors(), v.observed.Bytes(), siteLimit, unsafe.Sizeof(v.ranks.ids),
+		unsafe.Sizeof(v.ranks)-unsafe.Sizeof(v.ranks.ids), scratch, unsafe.Sizeof(linkGuide{}),
+		unsafe.Sizeof(v.observer)+unsafe.Sizeof(&v.observer), uintptr(cap(v.offsets))*unsafe.Sizeof(int(0)),
+		uintptr(cap(v.faces))*unsafe.Sizeof(incident.Triangle{}), cap(v.levels))
+	for i, a := range []*donorScore{&s.all, &s.original, &s.held, &s.fixed, &s.moving, &s.authored} {
+		name := [...]string{"all", "original", "held", "fixed", "moving", "authored"}[i]
+		fmt.Printf("%s donors %+v partitionMAE=%.5f%% normalizedMAE=%.5f%% worstAbsY=%.8g referencePanel=%.8g partitionPanel=%.8g recoveredPanel=%.8g missing=%d/%d lost=%d added=%d\n",
+			name, a.trial.work, 100*a.control.sumError/a.control.sumY, 100*a.trial.sumError/a.trial.sumY, a.trial.maxError,
+			a.trial.panelY, a.panelControl, a.panelTrial, a.trial.missing, a.trial.observed, a.lost, a.added)
+	}
+	m := &s.moving
+	energy := m.panelTrial > m.panelControl && m.panelTrial <= m.trial.panelY
+	overall := s.all.trial.sumError <= s.all.control.sumError
+	authored := s.authored.trial.sumError <= s.authored.control.sumError
+	fmt.Printf("donor criteria overallY=%t authoredY=%t movingEnergy=%t noNewMisses=%t noNewZeroRefPositives=%t pass=%t\n",
+		overall, authored, energy, s.all.lost == 0, s.all.added == 0, overall && authored && energy && s.all.lost == 0 && s.all.added == 0)
+}
+
+func (s *linkComparison) check(g *glossyWorld) {
+	var r donorRanks
+	var w rankWork
+	for i := range siteLimit {
+		must(r.find(i, true, &w) == i, "site assignment")
+	}
+	must(r.find(siteLimit, true, &w) == -1 && r.find(0, false, &w) == 0 && r.count == siteLimit, "site overflow")
+	one := matrix.Vec3One()
+	r.rank(0, []uint16{1, 0, 0, 2}, []matrix.Vec3{one, one, one, one}, []matrix.Vec3{one, one.Scale(1.5), {}}, &w)
+	must(r.sizes[0] == 2 && r.ids[0][0] == 0 && r.ids[0][1] == 1, "distinct direct ranking")
+	f := incident.Triangle{P: [3]matrix.Vec3{{0, 2, 0}, {0, 2, 2}, {4, 2, 0}}}
+	a := donorTriangle(f, 2, matrix.Vec3{.5, 2, .25}, matrix.Vec3{})
+	b := donorTriangle(f, 2, matrix.Vec3{1.5, 2, .75}, matrix.Vec3{})
+	up := vec{0, 1, 0}
+	q := vec{.5, 0, .25}
+	must(a.area == 1 && b.area == 1 && a.density(q, up) == 4 && b.density(q, up) == 0, "lower triangle")
+	must(b.density(vec{1.5, 0, .75}, up) == 4 && a.direction(q, .75, .75) == up, "upper triangle and folding")
+	t := trialPoint{q: probe{point: q}, c: coating{white, 1, 1}, eye: up}
+	var p linkGuide
+	var look donorLookupWork
+	base := donorGuide{}
+	must(p.weight(t, up, &look) == base.weight(t.c, q, up, up), "empty donor PDF")
+	p.count, p.patch[0], p.patch[1] = 2, a, a
+	d, v := t.c.factors(1, 1, 1)
+	must(math.Abs(p.weight(t, up, &look)[0]-d*v/(30*d/4+8)) < 1e-12, "overlapping donor PDFs")
+	if useDiverse {
+		checkDiverse(g, t, f)
+	}
+	fmt.Println("checked donor deduplication, 256-site cap, triangle areas, folded sampling, GGX limit and overlapping densities")
+}
+
+func checkDiverse(g *glossyWorld, t trialPoint, face incident.Triangle) {
+	var a diverseScratch
+	var ranks donorRanks
+	var work rankWork
+	var extra diversityWork
+	for i := range 10 {
+		a.ids[i], a.score[i], a.face[i] = uint16(i), float64(10-i), i/2
+	}
+	var ids [donorLimit]uint16
+	must(a.choose(10, &ids, &work, &extra) == donorLimit && ids == [donorLimit]uint16{0, 2, 4, 6, 8, 1, 3, 5}, "distinct faces before fill")
+	u, v := donorCoordinates(face, 1, matrix.Vec3{.5, 2, .25}, matrix.Vec3{})
+	must(u == .125 && v == .125, "representative material coordinates")
+	p := donorTriangle(face, 2, matrix.Vec3{.5, 2, .25}, matrix.Vec3{})
+	d := p.direction(vec{}, .25, .25)
+	must(math.Abs(p.density(vec{}, d)-4/(d[1]*d[1]*d[1])) < 1e-12, "oblique donor PDF")
+
+	// No direct shading pass occurs on a camera change alone. One missing
+	// site must leave all resident rankings intact and use the GGX control.
+	prev := receiverSites{index: [3]int{1, 2, 3}, bary: vec{.25, .5, .25}}
+	next := receiverSites{index: [3]int{1, 2, 4}, bary: prev.bary}
+	_, ok := ranks.request(prev, true, &work)
+	must(ok, "initial request")
+	ranks.sizes[0], ranks.ids[0][0] = 1, 9
+	snapshot := ranks
+	at, ok := ranks.request(next, false, &work)
+	must(!ok && ranks == snapshot && work.overflows == 1, "unseen site changed stationary rankings")
+	view := donorView{ranks: ranks}
+	t.l = t.q.lamp()
+	var before, after workload
+	var lookup donorLookupWork
+	want := g.integrate(t.q, t.eye, t.l, t.c, proposalCount, true, &before)
+	got := view.sample(g, t, at, ok, &after, &lookup)
+	must(got == want && before == after && lookup == (donorLookupWork{fallback: batches}), "stationary GGX fallback")
+	_, ok = ranks.request(prev, false, &work)
+	must(ok && ranks == snapshot, "lost resident rankings")
+	fmt.Println("checked distinct face order and fill, representative UV, oblique density and stationary GGX fallback")
+}

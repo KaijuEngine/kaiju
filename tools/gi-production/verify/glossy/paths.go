@@ -77,6 +77,7 @@ type glossyWorld struct {
 	N         int
 	Check     bool
 	Guided    bool
+	Partition bool
 	bvh       *tinybvh.BVH
 }
 type workload struct{ proposals, nearest, shadows, lit, panel int }

@@ -1,0 +1,22 @@
+// Appended to incident/donor.go in an isolated overlay. Each invocation
+// observes the direct column before propagation reuses that storage.
+type GlossyObserver struct {
+	Sites []int
+	Rank  func(request int, ids []uint16, weights, radiance []matrix.Vec3)
+}
+
+func (f *Field) GlossyObserve(o *GlossyObserver) {
+	f.cache.observer = o
+}
+
+func (o *GlossyObserver) read(c *donorCache) {
+	for i, site := range o.Sites {
+		row := &c.rows[site]
+		o.Rank(i, row.indices, row.reflectance, c.radiance)
+	}
+}
+
+func (f *Field) GlossyDonor(id uint16) (int, matrix.Vec3, matrix.Vec3) {
+	h := f.cache.donors[id]
+	return int(h.face), h.position, f.center
+}
