@@ -90,7 +90,7 @@ func (s *Sprite) InitAuto(x, y matrix.Float, host *engine.Host, texture, key str
 		px, py = rect.Width, rect.Height
 	}
 	w, h := textures.SpriteSize(0, 0, px, py, meta.ResolvePPU(host.PixelsPerUnit()))
-	s.baseInit(x, y, w, h, host)
+	s.baseInit(x, y, matrix.Float(w), matrix.Float(h), host)
 	d, err := s.buildDrawing(host, color, tex)
 	if err != nil {
 		return err

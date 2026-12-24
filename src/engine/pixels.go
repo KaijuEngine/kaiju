@@ -21,5 +21,10 @@ func (h *Host) SetPixelsPerUnit(ppu float32) {
 }
 
 // PixelsToWorld converts source art dimensions, independent of the camera.
-func (h *Host) PixelsToWorld(px matrix.Vec2) matrix.Vec2   { return px.Scale(1 / h.PixelsPerUnit()) }
-func (h *Host) WorldToPixels(size matrix.Vec2) matrix.Vec2 { return size.Scale(h.PixelsPerUnit()) }
+func (h *Host) PixelsToWorld(px matrix.Vec2) matrix.Vec2 {
+	return px.Scale(1 / matrix.Float(h.PixelsPerUnit()))
+}
+
+func (h *Host) WorldToPixels(size matrix.Vec2) matrix.Vec2 {
+	return size.Scale(matrix.Float(h.PixelsPerUnit()))
+}
