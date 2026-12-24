@@ -1,6 +1,6 @@
 # Matched production comparison
 
-This host-only tool reads archived frames and linear samples. It supports short timing and quality comparisons for one device, workload and feature at a time. **The checked-in Kaiju runs have no matched Unity or Unreal evidence. Both comparisons are unsupported.** A compatibility gap never earns a win. Follow the [benchmark playbook](../../../../docs/research/gi/BENCHMARKS.md), [acceptance contract](../../../../docs/research/gi/ACCEPTANCE.md) and [comparison configuration notes](../../../../docs/research/gi/PRIOR_ART.md).
+This host-only tool reads archived frames and linear samples. It supports short timing and quality comparisons for one device, workload and feature at a time. The [Unity desktop diagnostics](unity/README.md) include matching camera poses and a calibrated matte-light comparison. Whole-game scores against Unity and Unreal remain open. A compatibility gap never earns a win. Follow the [benchmark playbook](../../../../docs/research/gi/BENCHMARKS.md), [acceptance contract](../../../../docs/research/gi/ACCEPTANCE.md) and [comparison configuration notes](../../../../docs/research/gi/PRIOR_ART.md).
 
 ## Reproduce the measured controls
 
@@ -14,12 +14,12 @@ python -B "$d/compare.py"
 
 Without manifests the scorer verifies SHA-256 on the [desktop ZIP](../../../../docs/research/gi/p1/stable-desktop.zip) and [phone ZIP](../../../../docs/research/gi/p1/stable-duo.zip). It recomputes the paired statistics from 72 CSV blocks and 8,640 measured frames. The tests independently compare both host and GPU results to published statistics. The material substitution, original baseline omissions and instability of this particular trial remain in [the run report](../../../../docs/research/gi/p1/stable.md). Those submission intervals are only short screens.
 
-| Retained control at 1280 × 720 | Motion mean Δ ms | Motion paired P95 Δ ms | Motion difference of P95s ms | Idle mean Δ ms |
+| Retained control at 1280 Ã— 720 | Motion mean Î” ms | Motion paired P95 Î” ms | Motion difference of P95s ms | Idle mean Î” ms |
 |---|---:|---:|---:|---:|
 | RTX 4070 | 0.244166 | 0.843200 | 0.297200 | 0.046408 |
 | Surface Duo 2 | 1.165656 | 13.976928 | 5.736353 | 1.770982 |
 
-The three mobile motion trial means were +4.554345, +0.335692 and −1.393069 ms. Repeated runs are essential. The scorer reports trial means and a two-sided percentile bootstrap interval formed by resampling whole trials for three through five trials. With three trials this interval reaches the observed extremes and is a weak uncertainty estimate. For larger groups it leaves the interval null and preserves all trial means. Percentiles use nearest rank. CPU and GPU spans can overlap.
+The three mobile motion trial means were +4.554345, +0.335692 and âˆ’1.393069 ms. Repeated runs are essential. The scorer reports trial means and a two-sided percentile bootstrap interval formed by resampling whole trials for three through five trials. With three trials this interval reaches the observed extremes and is a weak uncertainty estimate. For larger groups it leaves the interval null and preserves all trial means. Percentiles use nearest rank. CPU and GPU spans can overlap.
 
 ## Supply a new comparison
 
@@ -55,7 +55,7 @@ Use this exact header for the matching tour arm, with finite nonnegative linear 
 tick,view,region,sample,weight,rr,rg,rb,er,eg,eb,supported
 ```
 
-The scorer uses linear Rec.709 luminance, weighted absolute luminance error divided by reference energy, brightness ratio, separated deficit and excess, absolute residuals for zero reference energy, RGB mean absolute error and worst luminance error. It reports each view and region separately. Keep sealed masks in separate black groups. The generic screen uses 95–105% brightness for nonzero views. For measured points meeting this screen, declared black tolerance and full support, each curve chooses the best available maximum per-view relative error within a time bound or the lowest time within an error bound. Time axes include incremental cost against original and whole-game cost. Missing settings yield null. Points between measured settings are never inferred. The 15% error tripwire and visual scores must be reviewed separately.
+The scorer uses linear Rec.709 luminance, weighted absolute luminance error divided by reference energy, brightness ratio, separated deficit and excess, absolute residuals for zero reference energy, RGB mean absolute error and worst luminance error. It reports each view and region separately. Keep sealed masks in separate black groups. The generic screen uses 95â€“105% brightness for nonzero views. For measured points meeting this screen, declared black tolerance and full support, each curve chooses the best available maximum per-view relative error within a time bound or the lowest time within an error bound. Time axes include incremental cost against original and whole-game cost. Missing settings yield null. Points between measured settings are never inferred. The 15% error tripwire and visual scores must be reviewed separately.
 
 A numeric curve leaves production qualification unmeasured. The tool does not score unseen-trajectory custody, noisy or depth-limited reference bias, temporal quality, first-frame response, sustained pacing, baseline parity, peak residency, power, artist review or glossy targets. Require those separately before any production claim. Use the test fixtures only for parser regression.
 
