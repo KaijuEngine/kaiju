@@ -1,5 +1,13 @@
 # P4 control for isolated opaque regions
 
+## Connected pair control at dd381ee5d
+
+The [new regression](../../../../src/rendering/gi/incident/regions_connected_test.go) treats two completely loaded neighbors with closed exterior walls as one transport domain. It uses caller-supplied membership and exterior closure. The fixture assembles both halves at the same generation. The production cache still rejects a nonisolated region. One missing or stale member blocks a new publication. This cannot prove the closure of imported content.
+
+From src run `go test -count=1 -v -run '^TestRegions' ./rendering/gi/incident` and repeat with `-race`. Both passed on Windows. Every site matched a separate fresh solve on the whole room. A black receiver floor had incident RGB (0.114548, 0.076365, 0.038182) from the opposite side. Closing the divider gave zero. Reopening at half power gave (0.057274, 0.038182, 0.019091). Removal gave zero. Full power and eviction followed by reload both recovered the original value. There were 200 sites open and 220 sealed. Retained bytes peaked at the 5,448-byte test cap with two evictions, nine misses and zero final pins. This excludes construction scratch. Solving the complete connected group cannot establish scalable district residency.
+
+## Earlier isolated-region test
+
 The [CPU cache](../../../../src/rendering/gi/incident/regions.go) checks whether a pending frame can retain its exact chart through a region replacement or eviction. This is a host control within the [streaming milestone](../ROADMAP.md). The production game has no dependency on this cache.
 
 [Dynamic](../../../../src/rendering/gi/incident/dynamic.go) retains two whole-scene solutions with mutable light updates. Regions keeps only the immutable output charts of independent [guided solves](../../../../src/rendering/gi/incident/propagation.go). It drops the temporary geometry, hierarchy and transport links after solving. A source, material, geometry or level change requires a new generation and a fresh solve.
