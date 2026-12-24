@@ -9,7 +9,9 @@ package rendering
 import (
 	"errors"
 	"image/color"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unsafe"
@@ -227,4 +229,122 @@ func (d *countingTextureDatabase) ReadCount() int {
 	d.mutex.Lock()
 	defer d.mutex.Unlock()
 	return d.reads
+}
+
+type noopTextureBackend struct {
+	frameBackend
+}
+
+func (noopTextureBackend) WaitIdle() error { return nil }
+
+type countingBackendResource struct {
+	closed atomic.Int32
+}
+
+func (r *countingBackendResource) Close() { r.closed.Add(1) }
+
+func TestTextureCacheStopsCleanupOnReloadRemoveAndDestroy(t *testing.T) {
+	pngData := testPNG(t, []color.RGBA{{R: 255, A: 255}}, 1, 1)
+	db := assets.NewMockDB(map[string][]byte{"tex.png": pngData})
+
+	var fired atomic.Int32
+	arm := func(tex *Texture) {
+		tex.cleanup = runtime.AddCleanup(tex, func(*atomic.Int32) {
+			fired.Add(1)
+		}, &fired)
+	}
+	waitGC := func() {
+		for range 5 {
+			runtime.GC()
+			runtime.Gosched()
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+
+	device := &GPUDevice{LogicalDevice: GPULogicalDevice{backend: noopTextureBackend{}}}
+	cache := NewTextureCache(device, db)
+
+	reloadTex := &Texture{Key: "tex.png", Filter: textures.TextureFilterLinear, TextureId: testReadyTextureID()}
+	arm(reloadTex)
+	cache.mutex.Lock()
+	cache.textures[textures.TextureFilterLinear][reloadTex.Key] = reloadTex
+	cache.mutex.Unlock()
+	if err := cache.ReloadTexture("tex.png", textures.TextureFilterLinear); err != nil {
+		t.Fatalf("ReloadTexture: %v", err)
+	}
+	if len(cache.pendingFree) != 1 {
+		t.Fatalf("pendingFree after reload = %d, want 1", len(cache.pendingFree))
+	}
+
+	removeTex := &Texture{Key: "remove.png", Filter: textures.TextureFilterLinear, TextureId: testReadyTextureID()}
+	arm(removeTex)
+	cache.mutex.Lock()
+	cache.textures[textures.TextureFilterLinear][removeTex.Key] = removeTex
+	cache.mutex.Unlock()
+	cache.ForceRemoveTexture("remove.png", textures.TextureFilterLinear)
+
+	destroyTex := &Texture{Key: "destroy.png", Filter: textures.TextureFilterLinear, TextureId: testReadyTextureID()}
+	arm(destroyTex)
+	cache.mutex.Lock()
+	cache.textures[textures.TextureFilterLinear][destroyTex.Key] = destroyTex
+	nativePending := &countingBackendResource{}
+	cache.pendingFree = append(cache.pendingFree, TextureId{native: nativePending})
+	cache.mutex.Unlock()
+	cache.Destroy()
+
+	reloadTex, removeTex, destroyTex = nil, nil, nil
+	waitGC()
+	if got := fired.Load(); got != 0 {
+		t.Fatalf("cleanup fired %d times after cache release, want 0", got)
+	}
+	if got := nativePending.closed.Load(); got != 1 {
+		t.Fatalf("pending native resource closed %d times, want 1", got)
+	}
+}
+
+func TestGPUPainterPreRunsSynchronization(t *testing.T) {
+	var painter GPUPainter
+	var count atomic.Int32
+	const workers = 8
+	const perWorker = 50
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range perWorker {
+				painter.enqueuePreRun(func() { count.Add(1) })
+			}
+		}()
+	}
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
+	for {
+		for _, fn := range painter.takePreRuns() {
+			fn()
+		}
+		select {
+		case <-done:
+			goto closed
+		default:
+			runtime.Gosched()
+		}
+	}
+closed:
+	for _, fn := range painter.closePreRuns() {
+		fn()
+	}
+	if got := count.Load(); got != workers*perWorker {
+		t.Fatalf("executed %d preRuns, want %d", got, workers*perWorker)
+	}
+	painter.enqueuePreRun(func() { count.Add(1) })
+	if remaining := painter.takePreRuns(); len(remaining) != 0 {
+		t.Fatalf("expected no preRuns after close, got %d", len(remaining))
+	}
+	if got := count.Load(); got != workers*perWorker {
+		t.Fatalf("count changed after close: got %d", got)
+	}
 }

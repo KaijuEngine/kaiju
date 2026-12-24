@@ -7,6 +7,7 @@
 package rendering
 
 import (
+	"sync"
 	"unsafe"
 
 	"kaijuengine.com/engine/geometry"
@@ -24,6 +25,8 @@ type GPUPainter struct {
 	currentFrame          int
 	combinedTargets       combinedTargetDrawCache
 	combinedDrawingCuller combinedDrawingCuller
+	preRunsMu             sync.Mutex
+	preRunsClosed         bool
 	preRuns               []func()
 	writtenCommands       []CommandRecorder
 	combineCmds           [maxFramesInFlight]CommandRecorder
@@ -108,6 +111,38 @@ func (g *GPUPainter) destroyTargetCommands(device *GPUDevice, commands *[maxFram
 		commands[frame] = nil
 		counts[frame] = 0
 	}
+}
+
+func (g *GPUPainter) enqueuePreRun(fn func()) {
+	if fn == nil {
+		return
+	}
+	g.preRunsMu.Lock()
+	if !g.preRunsClosed {
+		g.preRuns = append(g.preRuns, fn)
+	}
+	g.preRunsMu.Unlock()
+}
+
+func (g *GPUPainter) takePreRuns() []func() {
+	g.preRunsMu.Lock()
+	if len(g.preRuns) == 0 {
+		g.preRunsMu.Unlock()
+		return nil
+	}
+	runs := g.preRuns
+	g.preRuns = nil
+	g.preRunsMu.Unlock()
+	return runs
+}
+
+func (g *GPUPainter) closePreRuns() []func() {
+	g.preRunsMu.Lock()
+	g.preRunsClosed = true
+	runs := g.preRuns
+	g.preRuns = nil
+	g.preRunsMu.Unlock()
+	return runs
 }
 
 func (g *GPUPainter) DestroyDescriptorPools(device *GPUDevice) {

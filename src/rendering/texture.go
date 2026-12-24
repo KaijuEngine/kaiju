@@ -13,6 +13,7 @@ import (
 	"image/draw"
 	"io"
 	"log/slog"
+	"runtime"
 	"strings"
 	"sync"
 	"uuid"
@@ -48,6 +49,7 @@ type Texture struct {
 	hasTransparency   transparencyReadState
 	grayView          bool
 	contentRevision   uint64 // advanced when pixel writes are recorded for GPU consumption
+	cleanup           runtime.Cleanup
 }
 
 func TextureKeys(textures []*Texture) []string {

@@ -107,13 +107,16 @@ func (g *GPUDevice) CreateDynamicMesh(mesh *Mesh, verts []Vertex, indices []uint
 		mesh.rayData = g.rayMeshAddresses(id)
 		mesh.rayData.captureDynamic(verts)
 	}
+	mesh.cleanup.Stop()
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
-			d.destroyMeshHandle(state.id)
+		d.Painter.enqueuePreRun(func() {
+			if d.LogicalDevice.IsValid() {
+				d.destroyMeshHandle(state.id)
+			}
 		})
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})
 }
@@ -212,13 +215,16 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.rayMeshAddresses(id)
 	}
+	mesh.cleanup.Stop()
 	mesh.cleanup = runtime.AddCleanup(mesh, func(state MeshCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
-			d.destroyMeshHandle(state.id)
+		d.Painter.enqueuePreRun(func() {
+			if d.LogicalDevice.IsValid() {
+				d.destroyMeshHandle(state.id)
+			}
 		})
 	}, MeshCleanup{mesh.MeshId, weak.Make(g)})
 	return true

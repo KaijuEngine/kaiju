@@ -153,12 +153,11 @@ func (g *GPUApplicationInstance) Destroy() {
 			device.LogicalDevice.renderPassCache[k].Destroy(device)
 		}
 		device.LogicalDevice.renderPassCache = make(map[string]*RenderPass)
-		for i := range device.Painter.preRuns {
-			if device.Painter.preRuns[i] != nil {
-				device.Painter.preRuns[i]()
+		for _, preRun := range device.Painter.closePreRuns() {
+			if preRun != nil {
+				preRun()
 			}
 		}
-		device.Painter.preRuns = make([]func(), 0)
 		device.Painter.caches = nil
 		for i := range device.Painter.combineCmds {
 			device.Painter.combineCmds[i].Destroy(device)
@@ -175,9 +174,13 @@ func (g *GPUApplicationInstance) Destroy() {
 			}
 		})
 		device.destroyGlobalUniforms()
-		device.Painter.DestroyDescriptorPools(device)
-		device.LogicalDevice.SwapChain.renderPass.Destroy(device)
+		swapRenderPass := device.LogicalDevice.SwapChain.renderPass
 		device.LogicalDevice.SwapChain.Destroy(device)
+		if swapRenderPass != nil {
+			swapRenderPass.Destroy(device)
+		}
+		device.LogicalDevice.bufferTrash.Purge()
+		device.Painter.DestroyDescriptorPools(device)
 		device.LogicalDevice.Destroy()
 	}
 	g.Surface.Destroy(g)

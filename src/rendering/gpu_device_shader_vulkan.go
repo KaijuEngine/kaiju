@@ -216,11 +216,13 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	}
 	shader.cleanup = runtime.AddCleanup(shader, func(state ShaderCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
-			d.DestroyShaderHandle(state.id)
+		d.Painter.enqueuePreRun(func() {
+			if d.LogicalDevice.IsValid() {
+				d.DestroyShaderHandle(state.id)
+			}
 		})
 	}, ShaderCleanup{shader.RenderId, weak.Make(g)})
 	return nil

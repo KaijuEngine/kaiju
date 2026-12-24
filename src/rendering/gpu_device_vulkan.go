@@ -15,7 +15,6 @@ import (
 	"unsafe"
 
 	"kaijuengine.com/engine/cameras"
-	"kaijuengine.com/klib"
 	"kaijuengine.com/platform/profiler/tracing"
 	"kaijuengine.com/rendering/gpu_types"
 	"kaijuengine.com/rendering/textures"
@@ -547,10 +546,9 @@ func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window Renderin
 	}
 	painter.combinedTargets.beginFrame(g)
 	g.recordPendingImageWrites(frame)
-	for _, r := range painter.preRuns {
+	for _, r := range painter.takePreRuns() {
 		r()
 	}
-	painter.preRuns = klib.WipeSlice(painter.preRuns)
 	painter.executeCompute(g)
 	if t != nil && t.active != nil {
 		cpu.Setup += t.checkpoint()

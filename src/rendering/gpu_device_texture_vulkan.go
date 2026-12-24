@@ -249,14 +249,17 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	if err != nil {
 		return err
 	}
-	runtime.AddCleanup(texture, func(state TextureCleanup) {
+	texture.cleanup.Stop()
+	texture.cleanup = runtime.AddCleanup(texture, func(state TextureCleanup) {
 		d := state.device.Value()
-		if d == nil || !d.LogicalDevice.IsValid() {
+		if d == nil {
 			return
 		}
 		ld := &d.LogicalDevice
-		d.Painter.preRuns = append(d.Painter.preRuns, func() {
-			ld.FreeTexture(&state.id)
+		d.Painter.enqueuePreRun(func() {
+			if ld.IsValid() {
+				ld.FreeTexture(&state.id)
+			}
 		})
 	}, TextureCleanup{texture.TextureId, weak.Make(g)})
 	return nil

@@ -242,6 +242,7 @@ func (t *TextureCache) reloadOne(textureKey string, filter textures.Filter) erro
 		return nil
 	}
 	renderId := texture.TextureId
+	texture.cleanup.Stop()
 	texture.replacePixels(data)
 	if renderId.IsValid() {
 		t.pendingFree = append(t.pendingFree, renderId)
@@ -369,6 +370,7 @@ func (t *TextureCache) ForceRemoveTexture(key string, filter textures.Filter) {
 		return
 	}
 	if texture.TextureId.IsValid() {
+		texture.cleanup.Stop()
 		t.pendingFree = append(t.pendingFree, texture.TextureId)
 	}
 	t.removePendingUploadLocked(texture)
@@ -420,7 +422,9 @@ func (t *TextureCache) ProcessPending() {
 func (t *TextureCache) Destroy() {
 	defer tracing.NewRegion("TextureCache.Destroy").End()
 	for i := range t.pendingFree {
-		if id := t.pendingFree[i]; id.native != nil {
+		if t.device != nil && t.device.LogicalDevice.IsValid() {
+			t.device.LogicalDevice.FreeTexture(&t.pendingFree[i])
+		} else if id := t.pendingFree[i]; id.native != nil {
 			id.native.Close()
 		}
 	}
@@ -428,6 +432,7 @@ func (t *TextureCache) Destroy() {
 	t.pendingTextures = klib.WipeSlice(t.pendingTextures)
 	for i := range t.textures {
 		for _, tex := range t.textures[i] {
+			tex.cleanup.Stop()
 			t.device.LogicalDevice.FreeTexture(&tex.TextureId)
 		}
 		t.textures[i] = make(map[string]*Texture)
