@@ -1,0 +1,198 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"runtime"
+	"testing"
+	"unsafe"
+
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+func combinedInfo() vk.RenderPassCreateInfo {
+	a := vk.AttachmentDescription{LoadOp: vc.AttachmentLoadOpClear, StoreOp: vc.AttachmentStoreOpStore,
+		Samples: vc.SampleCount1Bit, InitialLayout: vc.ImageLayoutColorAttachmentOptimal, FinalLayout: vc.ImageLayoutColorAttachmentOptimal}
+	s := vk.SubpassDescription{PipelineBindPoint: vc.PipelineBindPointGraphics, ColorAttachmentCount: 1,
+		PColorAttachments: &vk.AttachmentReference{Layout: a.FinalLayout}}
+	return vk.RenderPassCreateInfo{AttachmentCount: 1, PAttachments: &a, SubpassCount: 1, PSubpasses: &s}
+}
+
+func combinedFixture(t *testing.T, g *GPUDevice, p *RenderPass, k *retentionKey, f int) {
+	t.Helper()
+	ptr := func() unsafe.Pointer { return unsafe.Pointer(new(byte)) }
+	info := combinedInfo()
+	p.combinedGeneration = combinedStored(&info)
+	if p.combinedGeneration == 0 {
+		t.Fatal("invalid render pass fixture")
+	}
+	p.Handle = vk.RenderPass(ptr())
+	p.Buffer.Handle = ptr()
+	p.construction.Name = combineRenderPassName
+	p.construction.AttachmentDescriptions = []RenderPassAttachmentDescriptionCompiled{{
+		StoreOp: gpu_types.AttachmentStoreOpStore, LoadOp: gpu_types.AttachmentLoadOpClear, Samples: gpu_types.SampleCount1Bit,
+		InitialLayout: gpu_types.ImageLayoutColorAttachmentOptimal, FinalLayout: gpu_types.ImageLayoutColorAttachmentOptimal}}
+	p.textures = make([]Texture, 1)
+	x := &p.textures[0]
+	x.Image.Handle, x.Memory.Handle, x.View.Handle = ptr(), ptr(), ptr()
+	x.Samples = gpu_types.SampleCount1Bit
+	x.Width, x.Height, x.MipLevels, x.LayerCount = 1280, 720, 1, 1
+	x.Layout = gpu_types.ImageLayoutColorAttachmentOptimal
+	x.Access = gpu_types.AccessColorAttachmentWriteBit
+	ext := vk.Extent2D{Width: 1280, Height: 720}
+	view := vk.ImageView(x.View.Handle)
+	p.bindCombined(&vk.FramebufferCreateInfo{AttachmentCount: 1, PAttachments: &view,
+		RenderPass: p.Handle, Width: ext.Width, Height: ext.Height, Layers: 1}, vk.Framebuffer(p.Buffer.Handle))
+	p.beginInfo = vk.RenderPassBeginInfo{RenderPass: p.Handle, Framebuffer: vk.Framebuffer(p.Buffer.Handle), ClearValueCount: 1, RenderArea: vk.Rect2D{Extent: ext}}
+	p.cmdSecondary[f].buffer = vk.CommandBuffer(ptr())
+	m, s, v := new(Mesh), new(Shader), new(DrawInstanceViewState)
+	m.MeshId.vertexBuffer.Handle, m.MeshId.indexBuffer.Handle = ptr(), ptr()
+	m.MeshId.vertexCount, m.MeshId.indexCount = 4, 6
+	s.RenderId.graphicsPipeline.Handle = ptr()
+	s.RenderId.combined = 19
+	v.generatedSets, v.visibleCount = true, 1
+	v.imageInfos = make([]gpu_types.DescriptorImageInfo, 3)
+	for i := range v.imageInfos {
+		v.imageInfos[i].ImageLayout = gpu_types.ImageLayoutShaderReadOnlyOptimal
+	}
+	v.descriptorSets[f].Handle, v.instanceBuffer.buffers[f].Handle = ptr(), ptr()
+	v.instanceCapacity.Commit(1)
+	v.instanceBuffer.bindingId = 1
+	v.instanceBuffer.size = g.PhysicalDevice.PadBufferSize(80)
+	v.rawData.byteMapping[f] = unsafe.Pointer(&[20]float32{0: 1, 5: 1, 10: 1, 15: 1, 16: 1, 17: 1, 18: 1, 19: 3})
+	mat := &Material{Shader: s, renderPass: p}
+	group := DrawInstanceGroup{Mesh: m, instanceSize: 80, Instances: make([]DrawInstance, 1), viewStates: map[*RenderView]*DrawInstanceViewState{nil: v}}
+	draws := []ShaderDraw{{instanceGroups: []DrawInstanceGroup{group}}}
+	t.Cleanup(func() { runtime.KeepAlive(draws); runtime.KeepAlive(mat) })
+	g.retention.late.frame = f
+	if !g.captureCombined(p, RenderViewFrame{}, draws, []*Material{mat}, ext, []vk.ClearValue{{}}) {
+		t.Fatal("capture")
+	}
+	x.Access |= gpu_types.AccessColorAttachmentReadBit
+	g.retention.phase = retentionBlit
+	if !g.retainedSource(&x.TextureId) || g.retainedSource(&TextureId{}) {
+		t.Fatal("blit identity")
+	}
+}
+
+func combinedOrder(g *GPUDevice, hit bool) bool {
+	s, b := &g.submission, &g.retention.late
+	if !hit {
+		return s.info.PCommandBuffers == &s.commands[0] && s.info.CommandBufferCount == 4
+	}
+	return s.info.PCommandBuffers == &b.compact[0] && s.info.CommandBufferCount == 2 &&
+		b.compact == [2]vk.CommandBuffer{s.commands[1], s.commands[3]}
+}
+
+func TestRetentionCombinedRead(t *testing.T) {
+	for _, hit := range []bool{false, true} {
+		g, opts := lateFixture(t, true, hit)
+		choice := g.retentionSelect(g.retention.late.queue, opts)
+		if !choice.verified || choice.omit != hit {
+			t.Fatalf("selection: %s", g.retention.result)
+		}
+		g.retentionSubmitted(choice, true)
+		want := [][3]uint32{{256, 6, 0}}
+		if hit {
+			want = [][3]uint32{{258, 2, 0}, {262, 2, 2}}
+		}
+		for fail := 0; fail <= len(want); fail++ {
+			i := 0
+			res := choice.slot.combinedRead(2, func(first, count, dst uint32) vc.Result {
+				if i >= len(want) || want[i] != ([3]uint32{first, count, dst}) {
+					t.Fatal("stale timestamp")
+				}
+				i++
+				if i == fail {
+					return vc.NotReady
+				}
+				return vc.Success
+			})
+			if fail == 0 && (res != vc.Success || i != len(want)) || fail > 0 && (res != vc.NotReady || i != fail) {
+				t.Fatal("bad query status")
+			}
+		}
+	}
+}
+
+func TestRetentionDestination(t *testing.T) {
+	var k retentionKey
+	k.count = 2
+	var dst TextureId
+	if k.safeDestination(&dst) {
+		t.Fatal("accepted missing image")
+	}
+	dst.Image.Handle = unsafe.Pointer(new(byte))
+	if !k.safeDestination(&dst) {
+		t.Fatal("a disjoint swap image may have no exposed memory")
+	}
+	dst.View.Handle = unsafe.Pointer(new(byte))
+	dst.Memory.Handle = unsafe.Pointer(new(byte))
+	for name, src := range map[string]*retentionImage{
+		"combined": &k.output.output, "depth": &k.target.attachments[3],
+		"fallback": &k.inputs.fallback[1], "map": &k.draws[1].maps[3],
+	} {
+		for _, conflict := range []retentionImage{{image: dst.Image}, {view: dst.View}, {memory: dst.Memory}} {
+			*src = conflict
+			if k.safeDestination(&dst) {
+				t.Fatal("accepted alias", name)
+			}
+			*src = retentionImage{}
+			if !k.safeDestination(&dst) {
+				t.Fatal("rejected disjoint target", name)
+			}
+		}
+	}
+}
+
+func TestRetentionCombinedFallback(t *testing.T) {
+	for name, mutate := range map[string]func(*GPUDevice, *RenderPass, *combinedKey){
+		"framebuffer": func(_ *GPUDevice, p *RenderPass, _ *combinedKey) { p.combinedTarget.view = nil },
+		"generation":  func(_ *GPUDevice, p *RenderPass, _ *combinedKey) { p.combinedGeneration++ },
+		"discard": func(_ *GPUDevice, p *RenderPass, _ *combinedKey) {
+			p.construction.AttachmentDescriptions[0].StoreOp = gpu_types.AttachmentStoreOpDontCare
+		},
+		"clear":       func(g *GPUDevice, _ *RenderPass, _ *combinedKey) { g.retention.keys[1].output.clear[0]++ },
+		"past_extent": func(g *GPUDevice, _ *RenderPass, _ *combinedKey) { g.retention.keys[1].output.raster.Height++ },
+		"extent":      func(_ *GPUDevice, p *RenderPass, _ *combinedKey) { p.beginInfo.RenderArea.Extent.Height++ },
+		"image":       func(_ *GPUDevice, p *RenderPass, _ *combinedKey) { p.textures[0].contentRevision++ },
+		"access":      func(_ *GPUDevice, p *RenderPass, _ *combinedKey) { p.textures[0].Access = 0 },
+		"alias": func(g *GPUDevice, p *RenderPass, _ *combinedKey) {
+			g.LogicalDevice.SwapChain.Images = []TextureId{p.textures[0].TextureId}
+		},
+		"swap_opaque": func(g *GPUDevice, _ *RenderPass, _ *combinedKey) {
+			g.LogicalDevice.SwapChain.Images = []TextureId{{Image: g.retention.keys[0].target.attachments[2].image}}
+		},
+		"fitted_depth": func(g *GPUDevice, _ *RenderPass, _ *combinedKey) {
+			x := new(Texture)
+			x.Image = g.retention.keys[0].target.attachments[3].image
+			g.LogicalDevice.SwapChain.fitted = x
+		},
+		"post":       func(g *GPUDevice, _ *RenderPass, _ *combinedKey) { g.globalUniforms[nil].request.meter = true },
+		"descriptor": func(_ *GPUDevice, _ *RenderPass, o *combinedKey) { o.instance.Value().descriptorSets[2].Handle = nil },
+		"mapped": func(_ *GPUDevice, _ *RenderPass, o *combinedKey) {
+			(*[20]float32)(o.instance.Value().rawData.byteMapping[2])[19] = 2
+		},
+		"pipeline": func(_ *GPUDevice, _ *RenderPass, o *combinedKey) { o.shader.Value().RenderId.combined++ },
+		"geometry": func(_ *GPUDevice, _ *RenderPass, o *combinedKey) { o.mesh.Value().geometryRevision++ },
+		"quad":     func(g *GPUDevice, _ *RenderPass, _ *combinedKey) { g.retention.late.output.quad = nil },
+		"blit":     func(g *GPUDevice, _ *RenderPass, _ *combinedKey) { g.retention.late.output.blit = false },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, opts := lateFixture(t, true, true)
+			o := &g.retention.keys[0].output
+			mutate(g, o.pass.Value(), o)
+			ch := g.retentionSelect(g.retention.late.queue, opts)
+			if ch.verified || !combinedOrder(g, false) {
+				t.Fatal("lost fallback")
+			}
+		})
+	}
+	info := combinedInfo()
+	info.PAttachments.StoreOp = vc.AttachmentStoreOpDontCare
+	if combinedStored(&info) != 0 {
+		t.Fatal("discarded output")
+	}
+	t.Log("bytes per key", RetentionKeyBytes)
+}

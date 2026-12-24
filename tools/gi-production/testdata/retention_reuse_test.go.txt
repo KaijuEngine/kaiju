@@ -1,0 +1,75 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"testing"
+
+	"kaijuengine.com/rendering/gpu_types"
+)
+
+func TestRetentionStore(t *testing.T) {
+	p := new(RenderPass)
+	p.construction.AttachmentDescriptions = make([]RenderPassAttachmentDescriptionCompiled, 4)
+	a := p.construction.AttachmentDescriptions
+	for i := range a {
+		a[i].StoreOp = gpu_types.AttachmentStoreOpStore
+	}
+	if !retentionStored(p) {
+		t.Fatal("stored attachments rejected")
+	}
+	for i := range a {
+		a[i].StoreOp = gpu_types.AttachmentStoreOpDontCare
+		if retentionStored(p) {
+			t.Errorf("accepted discarded attachment %d", i)
+		}
+		a[i].StoreOp = gpu_types.AttachmentStoreOpStore
+	}
+}
+
+func TestRetentionRecheck(t *testing.T) {
+	g := new(GPUDevice)
+	r := &g.retention
+	r.begin()
+	r.phase, r.result, r.valid = retentionCombine, "hit", true
+	r.keys[0].globals[1]++
+	if r.exactHit() || g.reuseOpaque(nil) {
+		t.Fatal("claimed hit with unequal inputs")
+	}
+	r.keys[1].globals[1]++
+	if !r.exactHit() || g.reuseOpaque(nil) || r.valid {
+		t.Fatal("missing previous producer allowed")
+	}
+}
+
+func TestRetentionAborted(t *testing.T) {
+	for name, abort := range map[string]func(*GPUDevice){
+		"abandon": func(g *GPUDevice) { g.retention.begin() },
+		"partial": func(g *GPUDevice) { g.retention.reject("partial_submit") },
+		"submission": func(g *GPUDevice) { g.retention.reject("submit") },
+		"command": func(g *GPUDevice) { g.retention.finishBlit(4) },
+		"preflight": func(g *GPUDevice) { g.retention.checked = false; g.retentionPresented(true) },
+		"present": func(g *GPUDevice) { g.retentionPresented(false) },
+		"late_write": func(g *GPUDevice) { g.retention.writes++; g.retentionPresented(true) },
+		"late_key": func(g *GPUDevice) { g.retention.keys[1].inputs.revision++; g.retentionPresented(true) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := new(GPUDevice)
+			r := &g.retention
+			r.begin()
+			r.phase, r.result, r.valid = retentionBlit, "hit", true
+			r.keys[0].inputs.raw = currentUniformMapEpoch()
+			r.keys[1].inputs.raw = r.keys[0].inputs.raw
+			r.reused, r.checked = true, true
+			if r.commandCount(2) != 1 || r.commandCount(4) != 3 {
+				t.Fatal("unexpected command budget")
+			}
+			r.finishBlit(3)
+			defer func() {
+				if recover() == nil {
+					t.Fatal("unproven reuse did not fail the diagnostic")
+				}
+			}()
+			abort(g)
+		})
+	}
+}

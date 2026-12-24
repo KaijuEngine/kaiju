@@ -1,0 +1,285 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Private R8 SDK. Retain the single stored scene composite on an exact hit.
+package rendering
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"weak"
+
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// The pinned pair has no clock reads or side effects. Binding 9 may only
+// be unused here. Reject post processing below even on the first frame.
+func combinedPipeline(s *Shader, vertex, fragment []byte) uint64 {
+	d := &s.data
+	if d.Geometry != "" || d.TessellationControl != "" || d.TessellationEvaluation != "" || d.Compute != "" ||
+		len(d.drawInputs) != 0 || d.uniformMaps || s.pipelineInfo == nil || s.pipelineInfo.PushConstant.Size != 0 ||
+		fmt.Sprintf("%x", sha256.Sum256(vertex)) != "7d46bcbd51fc000892b49294a710bca09991f3127ed4575e8ee8a60c3ccc17fe" ||
+		fmt.Sprintf("%x", sha256.Sum256(fragment)) != "5e6ad490e4e0fa681e6bb1f785fab6a9399ddc1caae5c73a44e8701a2b8867d1" {
+		return 0
+	}
+	return retentionPipelines.Add(1)
+}
+
+// Inspect the very create info consumed synchronously by Vulkan, before
+// the renderer mutates any attachment description for a continuation.
+func combinedStored(info *vk.RenderPassCreateInfo) uint64 {
+	a, s := info.PAttachments, info.PSubpasses
+	if info.AttachmentCount != 1 || info.SubpassCount != 1 || info.DependencyCount != 0 || info.PNext != nil ||
+		a == nil || a.Flags != 0 || a.LoadOp != vc.AttachmentLoadOpClear || a.StoreOp != vc.AttachmentStoreOpStore ||
+		a.Samples != vc.SampleCount1Bit || a.InitialLayout != vc.ImageLayoutColorAttachmentOptimal ||
+		a.FinalLayout != a.InitialLayout || s == nil || s.PipelineBindPoint != vc.PipelineBindPointGraphics ||
+		s.ColorAttachmentCount != 1 || s.PColorAttachments == nil || s.PColorAttachments.Attachment != 0 ||
+		s.PColorAttachments.Layout != a.FinalLayout || s.InputAttachmentCount != 0 || s.PreserveAttachmentCount != 0 ||
+		s.PDepthStencilAttachment != nil || s.PResolveAttachments != nil {
+		return 0
+	}
+	return retentionPipelines.Add(1)
+}
+
+type combinedAttachment struct {
+	framebuffer vk.Framebuffer
+	pass        vk.RenderPass
+	view        vk.ImageView
+	raster      vk.Extent2D
+}
+
+// A pass name and a stored image do not prove which view the GPU renders
+// into. Capture the actual native framebuffer binding without retaining its
+// create-info pointer, and start another lifetime on recreation.
+func (p *RenderPass) bindCombined(info *vk.FramebufferCreateInfo, fb vk.Framebuffer) {
+	p.combinedTarget = combinedAttachment{}
+	if info.PNext == nil && info.Flags == 0 && info.Layers == 1 && info.RenderPass == p.Handle &&
+		info.AttachmentCount == 1 && info.PAttachments != nil && *info.PAttachments != nil && fb != nil {
+		p.combinedGeneration = retentionPipelines.Add(1)
+		p.combinedTarget = combinedAttachment{fb, info.RenderPass, *info.PAttachments, vk.Extent2D{Width: info.Width, Height: info.Height}}
+	}
+}
+
+type combinedKey struct {
+	pass               weak.Pointer[RenderPass]
+	generation         uint64
+	handle             vk.RenderPass
+	framebuffer        gpu_types.FrameBuffer
+	output             retentionImage
+	format             gpu_types.Format
+	raster             vk.Extent2D
+	clear              vk.ClearValue
+	pipeline           uint64
+	graphics           gpu_types.Pipeline
+	shader             weak.Pointer[Shader]
+	instance           weak.Pointer[DrawInstanceViewState]
+	mesh               weak.Pointer[Mesh]
+	vertices, indices  gpu_types.Buffer
+	geometry, topology uint32
+	raw                [20]uint32
+}
+
+// Slot-specific witnesses do not participate in cross-frame comparison.
+// Render-owned pointers are weak, so a dead resource always invalidates
+// the decision. No later read of a gameplay-owned drawing is needed.
+type combinedSlot struct {
+	buffer gpu_types.Buffer
+	set    gpu_types.DescriptorSet
+	offset vk.DeviceSize
+	blit   bool
+	quad   vk.CommandBuffer
+}
+
+// A blit can overwrite the very inputs we want to keep. Swapchain
+// images need not expose their backing memory, so compare only live
+// handles. The source and retained attachments must survive every blit.
+func (i *retentionImage) overlaps(dst *TextureId) bool {
+	return i.image == dst.Image || dst.View.IsValid() && i.view == dst.View ||
+		dst.Memory.IsValid() && i.memory == dst.Memory
+}
+
+func (k *retentionKey) safeDestination(dst *TextureId) bool {
+	if !dst.Image.IsValid() || k.output.output.overlaps(dst) {
+		return false
+	}
+	for j := range k.target.attachments {
+		if k.target.attachments[j].overlaps(dst) {
+			return false
+		}
+	}
+	for j := range k.inputs.fallback {
+		if k.inputs.fallback[j].overlaps(dst) {
+			return false
+		}
+	}
+	for j := range k.count {
+		maps := &k.draws[j].maps
+		for m := range maps {
+			if maps[m].overlaps(dst) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (k *retentionKey) checkOutput(g *GPUDevice, p *RenderPass, f int, late bool) bool {
+	o := &k.output
+	if p == nil || p != g.LogicalDevice.renderPassCache[combineRenderPassName] ||
+		p != o.pass.Value() || p.Handle == nil || p.Handle != o.handle || p.Buffer.Handle == nil || p.Buffer != o.framebuffer ||
+		p.combinedGeneration == 0 || p.combinedGeneration != o.generation || p.construction.Name != combineRenderPassName ||
+		len(p.textures) != 1 || len(p.construction.AttachmentDescriptions) != 1 || len(p.subpasses) != 0 ||
+		p.continuation != nil || o.raster.Width == 0 || o.raster.Height == 0 {
+		return false
+	}
+	a, t := &p.construction.AttachmentDescriptions[0], &p.textures[0]
+	if p.combinedTarget != (combinedAttachment{vk.Framebuffer(o.framebuffer.Handle), o.handle, vk.ImageView(t.View.Handle), o.raster}) {
+		return false
+	}
+	if !t.Image.IsValid() || !t.Memory.IsValid() || !t.View.IsValid() || retentionTexture(t) != o.output ||
+		t.Format != o.format || a.Format != o.format || t.MipLevels != 1 || t.LayerCount != 1 ||
+		t.Width != int(o.raster.Width) || t.Height != int(o.raster.Height) || k.aliases(t) ||
+		a.LoadOp != gpu_types.AttachmentLoadOpClear || a.StoreOp != gpu_types.AttachmentStoreOpStore ||
+		a.Samples != gpu_types.SampleCount1Bit || t.Samples != a.Samples ||
+		a.InitialLayout != gpu_types.ImageLayoutColorAttachmentOptimal || a.FinalLayout != a.InitialLayout || t.Layout != a.FinalLayout ||
+		(t.Access != gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit &&
+			(late || t.Access != gpu_types.AccessColorAttachmentWriteBit)) {
+		return false
+	}
+	if late {
+		b := &p.beginInfo
+		if !g.retention.late.output.blit || g.retention.late.output.quad == nil ||
+			g.retention.late.output.quad != p.cmdSecondary[f].buffer ||
+			b.RenderPass != p.Handle || b.Framebuffer != vk.Framebuffer(p.Buffer.Handle) ||
+			b.RenderArea != (vk.Rect2D{Extent: o.raster}) || b.ClearValueCount != 1 {
+			return false
+		}
+	}
+	for _, i := range k.inputs.fallback {
+		if i.aliases(t) {
+			return false
+		}
+	}
+	for j := range k.count {
+		for _, i := range k.draws[j].maps {
+			if i.aliases(t) {
+				return false
+			}
+		}
+	}
+	sc := &g.LogicalDevice.SwapChain
+	if sc.fitted != nil && !k.safeDestination(&sc.fitted.TextureId) {
+		return false
+	}
+	for i := range sc.Images {
+		if !k.safeDestination(&sc.Images[i]) {
+			return false
+		}
+	}
+	u := g.globalUniformsForView(k.target.view.Value())
+	if u == nil || u.mapped[f] == nil || u.temporal != nil || u.camera.enabled() || u.post != nil ||
+		u.request.shafts || u.request.bloom || u.request.meter {
+		return false
+	}
+	post := &(*GlobalShaderData)(u.mapped[f]).Post
+	return post.Lens[3] == 0 && post.Runtime[0] <= 0 && post.Runtime[1] <= 0 && post.Runtime[2] == 0 && post.Runtime[3] == 0
+}
+
+func (k *retentionKey) checkQuad(g *GPUDevice, f int, late bool) bool {
+	o, b := &k.output, &g.retention.late.output
+	s, m, v := o.shader.Value(), o.mesh.Value(), o.instance.Value()
+	if s == nil || s.RenderId.combined == 0 || s.RenderId.combined != o.pipeline || !s.RenderId.IsValid() ||
+		s.RenderId.graphicsPipeline != o.graphics || m == nil || m.dynamic || m.trackDeformation || m.virtual != nil ||
+		!m.MeshId.IsValid() || m.MeshId.indexCount != 6 || m.MeshId.vertexCount != 4 ||
+		m.MeshId.vertexBuffer != o.vertices || m.MeshId.indexBuffer != o.indices ||
+		m.geometryRevision != o.geometry || m.topologyRevision != o.topology ||
+		v == nil || !v.generatedSets || v.static != nil || v.lattice != nil || v.visibleCount != 1 ||
+		v.geometry.debug || v.geometry.culled || v.geometry.original != nil || len(v.geometry.ranges) != 0 ||
+		len(v.geometry.indirect) != 0 || len(v.imageInfos) != 3 || v.instanceBuffer.bindingId != 1 ||
+		v.instanceBuffer.size < 80 || v.instanceBuffer.size != g.PhysicalDevice.PadBufferSize(80) ||
+		v.instanceCapacity.Capacity() < 1 ||
+		!v.instanceBuffer.buffers[f].IsValid() || !v.descriptorSets[f].IsValid() ||
+		v.instanceBuffer.buffers[f] != b.buffer || v.descriptorSets[f] != b.set || v.instanceOffset(f) != b.offset ||
+		v.rawData.byteMapping[f] == nil {
+		return false
+	}
+	for i, d := range v.imageInfos {
+		a := k.target.attachments[i]
+		if d.ImageView != a.view || d.Sampler != a.sampler || d.ImageLayout != gpu_types.ImageLayoutShaderReadOnlyOptimal {
+			return false
+		}
+	}
+	raw := *(*[20]uint32)(v.rawData.byteMapping[f])
+	// Identity model, white tint and selection-free scene alpha 3.
+	const one = 0x3f800000
+	if raw != ([20]uint32{0: one, 5: one, 10: one, 15: one, 16: one, 17: one, 18: one, 19: 0x40400000}) {
+		return false
+	}
+	if late {
+		return o.raw == raw
+	}
+	o.raw = raw
+	return true
+}
+
+// Called under the same draw preparation lifetime as retentionCombineInputs.
+func (g *GPUDevice) captureCombined(p *RenderPass, view RenderViewFrame, draws []ShaderDraw,
+	materials []*Material, ext vk.Extent2D, clears []vk.ClearValue) bool {
+	r := &g.retention
+	k, f := &r.keys[r.next], g.Painter.currentFrame
+	if p == nil || len(p.textures) != 1 || len(clears) != 1 || len(materials) != 1 || materials[0] == nil ||
+		materials[0].renderPass != p || materials[0].Shader == nil || len(draws) != 1 || draws[0].pushConstantData != nil ||
+		len(draws[0].instanceGroups) != 1 || f != r.late.frame {
+		return false
+	}
+	d := &draws[0].instanceGroups[0]
+	v, m, s := d.viewStates[view.Key()], d.Mesh, materials[0].Shader
+	if m == nil || v == nil || !d.IsReady() || d.destroyed || d.instanceSize != 80 || d.gpuSprites || d.spriteBatch || d.spriteSurface != nil ||
+		d.static != nil {
+		return false
+	}
+	k.output = combinedKey{pass: weak.Make(p), generation: p.combinedGeneration, handle: p.Handle, framebuffer: p.Buffer,
+		output: retentionTexture(&p.textures[0]), format: p.textures[0].Format, raster: ext, clear: clears[0],
+		pipeline: s.RenderId.combined, graphics: s.RenderId.graphicsPipeline, shader: weak.Make(s),
+		instance: weak.Make(v), mesh: weak.Make(m), vertices: m.MeshId.vertexBuffer, indices: m.MeshId.indexBuffer,
+		geometry: m.geometryRevision, topology: m.topologyRevision}
+	r.late.output = combinedSlot{buffer: v.instanceBuffer.buffers[f], set: v.descriptorSets[f], offset: v.instanceOffset(f)}
+	if !k.checkOutput(g, p, f, false) {
+		r.reject("composite_output")
+		return false
+	}
+	if s.RenderId.combined == 0 {
+		r.reject("composite_pipeline")
+		return false
+	}
+	if !k.checkQuad(g, f, false) {
+		r.reject("composite_instance")
+		return false
+	}
+	return true
+}
+
+func (g *GPUDevice) retainedSource(img *TextureId) bool {
+	r := &g.retention
+	if r.phase != retentionBlit || r.keys == nil || img == nil {
+		return false
+	}
+	t := r.keys[r.next].output.output.owner.Value()
+	return t != nil && img == &t.TextureId
+}
+
+// Query resets and writes on a hit are non-contiguous. Never read any
+// value owned by a skipped command, including stale values on slot wrap.
+func (s *gpuQuerySlot) combinedRead(frame int, read func(first, count, dst uint32) vc.Result) vc.Result {
+	first := s.lateFirst(frame)
+	if s.lateOffset == 0 {
+		return read(first, uint32(2*s.count), 0)
+	}
+	if s.lateOffset != 2 || s.count != 2 || s.names[0] != "retained-inputs" || s.names[1] != "blit" {
+		return vc.NotReady
+	}
+	if res := read(first, 2, 0); res != vc.Success {
+		return res
+	}
+	return read(first+4, 2, 2)
+}

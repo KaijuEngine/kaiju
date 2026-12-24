@@ -1,0 +1,92 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"testing"
+	"weak"
+)
+
+func TestRetentionChanges(t *testing.T) {
+	var a retentionKey
+	a.count = 2
+	a.draws[0].pipeline = 3
+	a.draws[1].pipeline = 4
+	if a.compare(&a) != "hit" || RetentionKeyBytes > 65536 {
+		t.Fatal("key must compare exactly and fit in the proof budget")
+	}
+	for name, mutate := range map[string]func(*retentionKey){
+		"pass": func(k *retentionKey) { k.target.pass = weak.Make(new(RenderPass)) },
+		"clear": func(k *retentionKey) { k.target.clears[1][3] ^= 1 },
+		"extent": func(k *retentionKey) { k.target.raster.Width++ },
+		"attachment": func(k *retentionKey) { k.target.attachments[2].content++ },
+		"matrix": func(k *retentionKey) { k.globals[3] ^= 128 },
+		"tail": func(k *retentionKey) { k.globals[len(k.globals)-1] ^= 1 },
+		"pipeline": func(k *retentionKey) { k.draws[0].pipeline++ },
+		"same revision new publication": func(k *retentionKey) { k.inputs.surface = weak.Make(new(surfaceGPU)) },
+		"source": func(k *retentionKey) { k.inputs.revision++ },
+		"sky": func(k *retentionKey) { k.inputs.skyRevision++ },
+		"disable": func(k *retentionKey) { k.inputs.settings.Mode = SurfaceGILive },
+		"lattice": func(k *retentionKey) { k.draws[1].first++ },
+		"mesh": func(k *retentionKey) { k.draws[0].pose++ },
+		"topology": func(k *retentionKey) { k.draws[0].topology++ },
+		"order": func(k *retentionKey) { k.draws[0], k.draws[1] = k.draws[1], k.draws[0] },
+		"material": func(k *retentionKey) { k.draws[0].raw[95] ^= 1 },
+		"constant": func(k *retentionKey) { k.draws[0].push[4] ^= 16 },
+		"texture": func(k *retentionKey) { k.draws[1].maps[3].content++ },
+		"upload": func(k *retentionKey) { k.draws[1].maps[3].upload++ },
+		"borrowed": func(k *retentionKey) { k.inputs.writes++ },
+		"remove": func(k *retentionKey) { k.count-- },
+	} {
+		b := a
+		mutate(&b)
+		if a.compare(&b) == "hit" {
+			t.Errorf("%s was not checked", name)
+		}
+	}
+}
+
+func TestRetentionSubmission(t *testing.T) {
+	g := new(GPUDevice)
+	r := &g.retention
+	record := func() {
+		r.begin()
+		r.keys[r.next].inputs = retentionInputs{raw: currentUniformMapEpoch(), writes: r.writes}
+		r.phase = retentionBlit
+		r.finishBlit(4)
+	}
+	record()
+	g.retentionPresented(true)
+	if !r.valid || r.next != 1 {
+		t.Fatal("completed frame not retained")
+	}
+	record()
+	r.writes++
+	g.retentionPresented(true)
+	if r.valid || r.last != "reject_late_write" {
+		t.Fatal("late mutation survived submission")
+	}
+	record()
+	g.retentionPresented(false)
+	if r.valid {
+		t.Fatal("presentation failure retained")
+	}
+	record()
+	r.reject("partial_submit")
+	g.retentionPresented(true)
+	if r.valid || r.last != "reject_partial_submit" {
+		t.Fatal("partial submission retained")
+	}
+	record()
+	g.retentionPresented(true)
+	record()
+	r.begin()
+	if r.valid {
+		t.Fatal("retained across missing presentation")
+	}
+	r.phase = retentionBlit
+	r.finishBlit(5)
+	g.retentionPresented(true)
+	if r.valid || r.last != "reject_blit" {
+		t.Fatal("untracked command retained")
+	}
+}

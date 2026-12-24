@@ -1,0 +1,435 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Private Vulkan experiment. There is deliberately no draw bypass in this version.
+package rendering
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"sync/atomic"
+	"unsafe"
+	"weak"
+
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+)
+
+// The audited modules have only function and output stores and no clock
+// access. Identify the actual two stages sent to Vulkan, after substitution.
+// An identical shader reload still starts a new pipeline lifetime.
+var retentionPipelines atomic.Uint64
+
+func retentionPipeline(s *Shader, vertex, fragment []byte) uint64 {
+	d := &s.data
+	if !CookUniformMaps || !s.RenderId.selectionFree || !d.uniformMaps || d.modules == nil ||
+		d.standaloneFragment || d.Geometry != "" || d.TessellationControl != "" ||
+		d.TessellationEvaluation != "" || d.Compute != "" || len(d.drawInputs) != 0 ||
+		d.samplesScene || d.postField || !d.skyField || !d.surfaceGI || !d.surfaceGIVertex ||
+		s.pipelineInfo == nil || s.pipelineInfo.PushConstant.Size != uniformMapBytes {
+		return 0
+	}
+	if fmt.Sprintf("%x", sha256.Sum256(vertex)) != "325222afb4307b40bde9ba5dc76d4851e048eb35b588a54ae338891975cf0bad" ||
+		fmt.Sprintf("%x", sha256.Sum256(fragment)) != "3e151dc729df488ecfc55324cdb1aeeaeed847f9357348a895d9e54eb328b9af" {
+		return 0
+	}
+	return retentionPipelines.Add(1)
+}
+
+type retentionImage struct {
+	owner weak.Pointer[Texture]
+	image gpu_types.Image
+	memory gpu_types.DeviceMemory
+	view gpu_types.ImageView
+	sampler gpu_types.Sampler
+	upload, content uint64
+}
+
+func retentionTexture(t *Texture) retentionImage {
+	return retentionImage{weak.Make(t), t.Image, t.Memory, t.View, t.Sampler, t.uploadGeneration, t.contentRevision}
+}
+
+func (i retentionImage) aliases(t *Texture) bool {
+	return t == nil || i.image == t.Image || i.view == t.View || i.memory == t.Memory
+}
+
+type retentionDraw struct {
+	pipeline uint64
+	handle gpu_types.Pipeline
+	mesh weak.Pointer[Mesh]
+	vertices, indices gpu_types.Buffer
+	pose, topology, count uint32
+	instance weak.Pointer[DrawInstanceViewState]
+	revision uint64
+	raw [96]byte
+	maps [4]retentionImage
+	push [5]uint32
+	shadows bool
+	lattice gpu_types.Buffer
+	first, length uint32
+}
+
+type retentionTarget struct {
+	view weak.Pointer[RenderView]
+	pass weak.Pointer[RenderPass]
+	framebuffer gpu_types.FrameBuffer
+	raster vk.Extent2D
+	clears [4]vk.ClearValue
+	attachments [4]retentionImage
+	layer RenderLayerMask
+}
+
+type retentionInputs struct {
+	descriptors uint64
+	raw uniformMapEpoch
+	writes uint64
+	fallback [2]retentionImage
+	sky weak.Pointer[skyGPU]
+	skyVersion, skyRevision uint64
+	surface weak.Pointer[surfaceGPU]
+	settings SurfaceGISettings
+	revision uint64
+}
+
+type retentionKey struct {
+	target retentionTarget
+	inputs retentionInputs
+	globals [16224]byte
+	count int
+	draws [64]retentionDraw
+}
+
+const RetentionKeyBytes = int(unsafe.Sizeof(retentionKey{}))
+var _ [65536 - RetentionKeyBytes]byte
+
+func (k *retentionKey) compare(old *retentionKey) string {
+	if k.target != old.target {
+		return "target"
+	}
+	if k.globals != old.globals {
+		return "globals"
+	}
+	if k.inputs != old.inputs {
+		return "resources"
+	}
+	if k.count != old.count {
+		return "count"
+	}
+	for i := range k.count {
+		if k.draws[i] != old.draws[i] {
+			return "draw"
+		}
+	}
+	return "hit"
+}
+
+// Store no strong references to scene resources. Rotating fence slots contain
+// equivalent logical publications only when the corresponding revision agrees.
+// A rejected frame severs the chain even if the next input matches the old key.
+type opaqueRetention struct {
+	keys *[2]retentionKey
+	next int
+	valid bool
+	phase int
+	result, last string
+	writes uint64
+}
+
+const (
+	retentionIdle = iota
+	retentionPlan
+	retentionOpaque
+	retentionCombine
+	retentionBlit
+	retentionPresent
+	retentionRejected
+)
+
+func (r *opaqueRetention) reject(reason string) {
+	if r.phase != retentionRejected {
+		r.result = "reject_" + reason
+	}
+	r.valid = false
+	r.phase = retentionRejected
+}
+
+func (r *opaqueRetention) begin() {
+	if r.phase != retentionIdle {
+		r.valid = false
+	}
+	r.phase = retentionPlan
+	r.result = "incomplete"
+	if r.keys == nil {
+		r.keys = new([2]retentionKey)
+	}
+}
+
+func (g *GPUDevice) retentionPlanFor(d *Drawings, views []RenderViewFrame, shadows bool) {
+	r := &g.retention
+	if r.phase != retentionPlan || shadows || len(views) != 1 || g.rays != nil ||
+		g.LogicalDevice.pipelineStatistics || !CookUniformMaps || narrowGPUFloats {
+		r.reject("plan")
+		return
+	}
+	v := &views[0]
+	if !v.IsEnabled() || v.Target() != nil || v.ViewMode() != RenderViewModeNormal ||
+		v.Options.viewportDisplay() != nil || v.Options.TemporalAA || v.Options.UIIsolation {
+		r.reject("view")
+		return
+	}
+	// Restrict to a single ordinary scene with no optional attachment writers.
+	n := 0
+	for _, step := range d.plan {
+		group := &d.renderPassGroups[step.group]
+		if step.shadow || !group.activeForView(v) {
+			continue
+		}
+		if group.renderPass != g.LogicalDevice.renderPassCache["opaque"] {
+			r.reject("other_pass")
+			return
+		}
+		n++
+	}
+	if n != 1 {
+		r.reject("passes")
+		return
+	}
+	r.phase = retentionOpaque
+}
+
+func (g *GPUDevice) retentionDrawPass(p *RenderPass, view RenderViewFrame, layer RenderLayerMask,
+	drawings []ShaderDraw, materials []*Material, active []bool, ext vk.Extent2D, clears []vk.ClearValue, shadows []TextureId) {
+	r := &g.retention
+	if r.phase == retentionCombine {
+		// One opaque command followed by the existing read transitions.
+		if p != g.LogicalDevice.renderPassCache[combineRenderPassName] || len(g.Painter.writtenCommands) != 2 ||
+			view.Target() != nil || len(p.textures) == 0 || !selectionFreeSceneActive(r.keys[r.next].target, g, view) {
+			r.reject("combine")
+			return
+		}
+		for i := range p.textures {
+			if r.keys[r.next].aliases(&p.textures[i]) {
+				r.reject("combine_alias")
+				return
+			}
+		}
+		r.phase = retentionBlit
+		return
+	}
+	if r.phase != retentionOpaque || p != g.LogicalDevice.renderPassCache["opaque"] ||
+		!selectionClearPass(p, []*RenderPass{p}) || g.Painter.drawScratch.selectionFreePass != p ||
+		len(clears) != 4 || view.Target() != nil || len(g.Painter.writtenCommands) != 0 {
+		r.reject("opaque")
+		return
+	}
+	frame := g.Painter.currentFrame
+	if (p.construction.depthPyramid && !p.construction.currentDepth) || len(g.static.late) != 0 ||
+		len(g.static.jobs) != 0 || g.static.casters.active != nil || len(g.vfx.jobs) != 0 ||
+		len(g.geometry.compute.frames[frame].jobs) != 0 || len(g.pendingImageWrites) != 0 ||
+		len(g.Painter.computeTasks) != 0 || g.passes.shadowEyeOverride {
+		r.reject("jobs")
+		return
+	}
+	for i := range shadows {
+		if shadows[i].IsValid() {
+			r.reject("shadows")
+			return
+		}
+	}
+	k := &r.keys[r.next]
+	k.target = retentionTarget{view: weak.Make(view.Key()), pass: weak.Make(p), framebuffer: p.Buffer, raster: ext, layer: layer}
+	copy(k.target.clears[:], clears)
+	for i := range p.textures {
+		t := &p.textures[i]
+		a := &p.construction.AttachmentDescriptions[i]
+		want := gpu_types.ImageLayoutColorAttachmentOptimal
+		if i == 3 {
+			want = gpu_types.ImageLayoutDepthStencilAttachmentOptimal
+		}
+		if !t.IsValid() || !t.Memory.IsValid() || !t.View.IsValid() ||
+			t.Width != int(ext.Width) || t.Height != int(ext.Height) || t.MipLevels != 1 || t.LayerCount != 1 ||
+			a.InitialLayout != want || a.FinalLayout != want || t.Layout != want {
+			r.reject("attachment")
+			return
+		}
+		for j := range i {
+			if k.target.attachments[j].aliases(t) {
+				r.reject("alias")
+				return
+			}
+		}
+		k.target.attachments[i] = retentionTexture(t)
+	}
+	if reason := k.resources(g, view); reason != "" {
+		r.reject(reason)
+		return
+	}
+	k.count = 0
+	for i := range drawings {
+		d := &drawings[i]
+		m := materials[i]
+		if m == nil || m.renderPass != p || m.Shader == nil || !m.Shader.RenderId.IsValid() ||
+			m.Shader.RenderId.retention == 0 || !m.Shader.data.uniformMaps || d.pushConstantData != nil {
+			r.reject("program")
+			return
+		}
+		before := k.count
+		for j := range d.instanceGroups {
+			group := &d.instanceGroups[j]
+			if !group.MatchesLayer(layer) {
+				continue
+			}
+			if reason := k.draw(group, m.Shader, view.Key(), frame); reason != "" {
+				r.reject(reason)
+				return
+			}
+		}
+		if active[i] != (before != k.count) {
+			r.reject("active")
+			return
+		}
+	}
+	if k.count == 0 {
+		r.reject("empty")
+		return
+	}
+	r.result = "cold"
+	if r.valid {
+		r.result = k.compare(&r.keys[1-r.next])
+	}
+	r.phase = retentionCombine
+}
+
+func selectionFreeSceneActive(target retentionTarget, g *GPUDevice, view RenderViewFrame) bool {
+	return target.view.Value() == view.Key() && target.pass.Value() == g.Painter.drawScratch.selectionFreePass
+}
+
+func (k *retentionKey) aliases(t *Texture) bool {
+	for _, a := range k.target.attachments {
+		if a.aliases(t) {
+			return true
+		}
+	}
+	return false
+}
+
+func (k *retentionKey) resources(g *GPUDevice, view RenderViewFrame) string {
+	u := g.globalUniformsForView(view.Key())
+	frame := g.Painter.currentFrame
+	if u == nil || u.mapped[frame] == nil || u.temporal != nil && u.temporal.active ||
+		uintptr(len(k.globals)) != unsafe.Sizeof(GlobalShaderData{}) ||
+		unsafe.Offsetof(GlobalShaderData{}.Time) != 284 || globalUniformBytes != uintptr(len(k.globals)) {
+		return "uniforms"
+	}
+	k.globals = *(*[16224]byte)(u.mapped[frame])
+	clear(k.globals[284:288]) // Only the audited pair may ignore the unused clock.
+	in := &k.inputs
+	*in = retentionInputs{descriptors: g.descriptorGeneration, raw: currentUniformMapEpoch(),
+		writes: g.retention.writes, settings: view.Options.surfaceGI}
+	for i, t := range [...]*Texture{g.Painter.fallbackShadowMap, g.Painter.fallbackCubeShadowMap} {
+		if !textureDescriptorReady(t) || k.aliases(t) {
+			return "fallback"
+		}
+		in.fallback[i] = retentionTexture(t)
+	}
+	if sky := u.sky; sky != nil {
+		slot := &sky.slots[frame]
+		if slot.block == nil || !slot.block.buffer.IsValid() || slot.bake != nil || sky.world.pending ||
+			slot.revision == 0 || slot.revision != sky.world.revision || sky.world.version != view.Options.skyVersion {
+			return "sky"
+		}
+		in.sky, in.skyVersion, in.skyRevision = weak.Make(sky), sky.world.version, slot.revision
+	} else if view.Options.Lighting.Skylight.Active() {
+		return "missing_sky"
+	}
+	if s := u.surface; s != nil {
+		slot := &s.slots[frame]
+		if !s.ready || s.failure != nil || s.scene == nil || s.scene != view.surface ||
+			s.settings != in.settings || !s.settings.VertexLattice || !s.settings.Adaptive ||
+			s.stats.Skipped != 0 || slot.block == nil || !slot.block.buffer.IsValid() ||
+			slot.revision == 0 || slot.revision != s.revision {
+			return "surface"
+		}
+		in.surface, in.revision = weak.Make(s), slot.revision
+	} else if in.settings.Mode != SurfaceGIOff {
+		return "missing_surface"
+	}
+	return ""
+}
+
+func (k *retentionKey) draw(group *DrawInstanceGroup, shader *Shader, view *RenderView, frame int) string {
+	m := group.Mesh
+	state := group.viewStates[view]
+	if m == nil || !group.IsReady() || group.destroyed || m.dynamic || m.trackDeformation || m.virtual != nil ||
+		group.gpuSprites || group.spriteBatch || group.spriteSurface != nil || group.static != nil ||
+		state == nil || state.static != nil || !state.frameData.ready || len(state.frameData.bound) != 0 ||
+		state.frameData.visibleCount != state.visibleCount {
+		return "group"
+	}
+	if state.visibleCount == 0 {
+		return ""
+	}
+	if k.count >= len(k.draws) || state.visibleCount != 1 || group.instanceSize != 96 || len(state.frameData.raw) != 96 ||
+		state.geometry.debug || state.geometry.culled || state.geometry.original != nil ||
+		len(state.geometry.ranges) != 0 || len(state.geometry.indirect) != 0 ||
+		!state.instanceBuffer.buffers[frame].IsValid() || !state.InstanceDriverData.descriptorSets[frame].IsValid() {
+		return "instance"
+	}
+	mat := group.MaterialInstance
+	if mat == nil || len(mat.Textures) != 4 || len(state.imageInfos) != 4 {
+		return "material"
+	}
+	d := &k.draws[k.count]
+	*d = retentionDraw{pipeline: shader.RenderId.retention, handle: shader.RenderId.graphicsPipeline,
+		mesh: weak.Make(m), vertices: m.MeshId.vertexBuffer, indices: m.MeshId.indexBuffer,
+		pose: m.geometryRevision, topology: m.topologyRevision, count: m.MeshId.indexCount,
+		instance: weak.Make(state), revision: state.frameData.revision, shadows: mat.ReceivesShadows}
+	copy(d.raw[:], state.frameData.raw)
+	for i, t := range mat.Textures {
+		if !textureDescriptorReady(t) || !t.Memory.IsValid() || k.aliases(t) ||
+			state.imageInfos[i].ImageView != t.View || state.imageInfos[i].Sampler != t.Sampler {
+			return "texture"
+		}
+		d.maps[i] = retentionTexture(t)
+	}
+	d.push = uniformMapWords(mat.Textures)
+	if l := state.lattice; l != nil {
+		if l.block == nil || !l.block.buffer.IsValid() || len(l.spans) != 0 || l.black || l.count == 0 ||
+			k.inputs.surface.Value() == nil || !shader.data.surfaceGI || !shader.data.surfaceGIVertex {
+			return "lattice"
+		}
+		d.push[4] |= latticeMask(l)
+		d.lattice, d.first, d.length = l.block.buffer, l.first, l.count
+	}
+	k.count++
+	return ""
+}
+
+func (r *opaqueRetention) finishBlit(commands int) {
+	if r.phase != retentionBlit || commands != 4 {
+		r.reject("blit")
+		return
+	}
+	r.phase = retentionPresent
+}
+
+// The current key becomes the sole predecessor only after queue submission
+// and presentation both succeeded. Never stitch over an unobserved frame.
+func (g *GPUDevice) retentionPresented(success bool) {
+	r := &g.retention
+	if !success || r.phase != retentionPresent {
+		r.reject("present")
+	} else if in := &r.keys[r.next].inputs; in.descriptors != g.descriptorGeneration ||
+		in.raw != currentUniformMapEpoch() || in.writes != r.writes {
+		r.reject("late_write")
+	} else {
+		r.valid = true
+		r.next = 1 - r.next
+	}
+	r.last = r.result
+	r.phase = retentionIdle
+	if t := g.timing.Load(); t != nil && t.active != nil {
+		t.active.retention = r.last
+	}
+}
+
+// RetentionProof reports the preceding presentation on the render thread.
+func (g *GPUDevice) RetentionProof() string { return g.retention.last }

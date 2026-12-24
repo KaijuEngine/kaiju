@@ -1,0 +1,163 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Opt-in variant of the private R8 SDK only.
+package rendering
+
+import (
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+)
+
+func retentionStored(p *RenderPass) bool {
+	if p == nil || len(p.construction.AttachmentDescriptions) != 4 {
+		return false
+	}
+	for i := range p.construction.AttachmentDescriptions {
+		if p.construction.AttachmentDescriptions[i].StoreOp != gpu_types.AttachmentStoreOpStore {
+			return false
+		}
+	}
+	return true
+}
+
+// A hit never skips the transitions. The preceding blit restored all three
+// sampled images for color writes. The next combine input command transitions
+// those same images back to shader reads, on the same graphics queue.
+func (k *retentionKey) images(sampled bool) bool {
+	p := k.target.pass.Value()
+	if !retentionStored(p) || p.Buffer != k.target.framebuffer || len(p.textures) != 4 {
+		return false
+	}
+	for i := range p.textures {
+		t := &p.textures[i]
+		if k.target.attachments[i] != retentionTexture(t) {
+			return false
+		}
+		if i == 3 {
+			if t.Layout != gpu_types.ImageLayoutDepthStencilAttachmentOptimal {
+				return false
+			}
+		} else if sampled {
+			if t.Layout != gpu_types.ImageLayoutShaderReadOnlyOptimal || t.Access != gpu_types.AccessShaderReadBit {
+				return false
+			}
+		} else if t.Layout != gpu_types.ImageLayoutColorAttachmentOptimal ||
+			t.Access != gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *opaqueRetention) exactHit() bool {
+	return r.valid && r.keys != nil && r.result == "hit" &&
+		r.keys[r.next].compare(&r.keys[1-r.next]) == "hit"
+}
+
+func (g *GPUDevice) reuseOpaque(p *RenderPass) bool {
+	r := &g.retention
+	if r.phase != retentionCombine || !r.exactHit() {
+		return false
+	}
+	k := &r.keys[r.next]
+	if p != k.target.pass.Value() || !k.images(false) || len(g.Painter.writtenCommands) != 0 ||
+		k.inputs.raw != currentUniformMapEpoch() || k.inputs.writes != r.writes ||
+		k.inputs.descriptors != g.descriptorGeneration {
+		r.reject("preflight")
+		return false
+	}
+	r.reused = true
+	return true
+}
+
+func (r *opaqueRetention) commandCount(full int) int {
+	if r.reused {
+		return full - 1
+	}
+	return full
+}
+
+func (g *GPUDevice) retentionCombineInputs(drawings []ShaderDraw, active []bool) {
+	r := &g.retention
+	if r.phase != retentionCombine {
+		return
+	}
+	k := &r.keys[r.next]
+	if len(drawings) != 1 || len(active) != 1 || !active[0] || len(drawings[0].instanceGroups) != 1 ||
+		!k.images(true) {
+		r.reject("combine_inputs")
+		return
+	}
+	m := drawings[0].instanceGroups[0].MaterialInstance
+	if m == nil || len(m.Textures) != 3 {
+		r.reject("combine_textures")
+		return
+	}
+	for i, t := range m.Textures {
+		if t == nil || retentionTexture(t) != k.target.attachments[i] {
+			r.reject("combine_image")
+			return
+		}
+	}
+}
+
+// Verify command identity after deferred cleanup and cmd.End. A late command
+// or a partial submission invalidates the proof even with the expected count.
+func (g *GPUDevice) retentionCheckSubmit() {
+	r := &g.retention
+	if r.phase != retentionPresent {
+		r.reject("incomplete")
+		return
+	}
+	k := &r.keys[r.next]
+	c := g.LogicalDevice.renderPassCache[combineRenderPassName]
+	if c == nil || !k.images(false) || k.inputs.descriptors != g.descriptorGeneration ||
+		k.inputs.raw != currentUniformMapEpoch() || k.inputs.writes != r.writes ||
+		len(g.pendingImageWrites) != 0 || len(g.Painter.computeTasks) != 0 ||
+		(r.reused && !r.exactHit()) {
+		r.reject("submission_inputs")
+		return
+	}
+	cmds := g.Painter.writtenCommands
+	frame := g.Painter.currentFrame
+	want := [...]vk.CommandBuffer{k.target.pass.Value().cmd[frame].buffer,
+		g.Painter.combineCmds[frame].buffer, c.cmd[frame].buffer, g.Painter.blitCmds[frame].buffer}
+	if len(cmds) != r.commandCount(len(want)) {
+		r.reject("command_count")
+		return
+	}
+	for i := range cmds {
+		expected := want[i+len(want)-len(cmds)]
+		if expected == nil || cmds[i].stage != 1 || cmds[i].buffer != expected {
+			r.reject("command_order")
+			return
+		}
+	}
+	if r.reused {
+		if t := g.timing.Load(); t != nil && t.active != nil {
+			s := t.active
+			if s.count != 3 || s.dropped != 0 || s.names[0] != "retained-inputs" ||
+				s.names[1] != "combine" || s.names[2] != "blit" || s.selectionFreeScenes != 1 {
+				r.reject("queries")
+				return
+			}
+		}
+	}
+	r.checked = true
+}
+
+// Before omission, unsupported work simply renders. Afterwards there is no
+// safe way to reconstruct an omitted pass inside an already recorded batch.
+func (r *opaqueRetention) disallowPending(reason string) {
+	if r.reused {
+		panic("AFTERLIGHT_RETENTION_FAILED " + reason)
+	}
+}
+
+func (g *GPUDevice) RetentionReused() int {
+	if g.retention.lastReused {
+		return 1
+	}
+	return 0
+}
+
+func (g *GPUDevice) RetentionPresented() bool { return g.retention.presented }

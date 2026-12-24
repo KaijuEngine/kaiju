@@ -1,0 +1,234 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"testing"
+	"time"
+	"unsafe"
+	"weak"
+
+	"kaijuengine.com/rendering/gpu_types"
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+// Exercise the real submission sorter, decision and query publisher with
+// distinct opaque handles. No driver or queue operation in this harness.
+func lateFixture(t *testing.T, timed, match bool) (*GPUDevice, queuedCommandSubmitOptions) {
+	t.Helper()
+	ptr := func() unsafe.Pointer { return unsafe.Pointer(new(byte)) }
+	g := new(GPUDevice)
+	r := &g.retention
+	r.begin()
+	g.LogicalDevice.graphicsQueue = ptr()
+	r.producer = vk.Queue(g.LogicalDevice.graphicsQueue)
+	const f = 2
+	g.Painter.currentFrame = f
+	p, c := &RenderPass{frame: f}, &RenderPass{frame: f}
+	g.LogicalDevice.renderPassCache = map[string]*RenderPass{"opaque": p, combineRenderPassName: c}
+	p.cmdSecondary[f].lateClosed, c.cmdSecondary[f].lateClosed = true, true
+	p.Buffer.Handle = ptr()
+	p.textures = make([]Texture, 4)
+	p.construction.AttachmentDescriptions = make([]RenderPassAttachmentDescriptionCompiled, 4)
+	k := &r.keys[r.next]
+	k.target.pass, k.target.framebuffer = weak.Make(p), p.Buffer
+	for i := range p.textures {
+		p.construction.AttachmentDescriptions[i].StoreOp = gpu_types.AttachmentStoreOpStore
+		tex := &p.textures[i]
+		tex.Image.Handle = ptr()
+		tex.Layout = gpu_types.ImageLayoutColorAttachmentOptimal
+		tex.Access = gpu_types.AccessColorAttachmentReadBit | gpu_types.AccessColorAttachmentWriteBit
+		if i == 3 {
+			tex.Layout = gpu_types.ImageLayoutDepthStencilAttachmentOptimal
+		}
+		k.target.attachments[i] = retentionTexture(tex)
+	}
+	g.globalUniforms = map[*RenderView]*globalUniformBufferSet{nil: new(globalUniformBufferSet)}
+	g.globalUniforms[nil].mapped[f] = unsafe.Pointer(new(GlobalShaderData))
+	g.Painter.fallbackShadowMap = new(Texture)
+	g.Painter.fallbackCubeShadowMap = new(Texture)
+	k.inputs.fallback = [2]retentionImage{retentionTexture(g.Painter.fallbackShadowMap), retentionTexture(g.Painter.fallbackCubeShadowMap)}
+	k.inputs.raw = currentUniformMapEpoch()
+	k.count = 1
+	for j := range k.draws[0].maps {
+		k.draws[0].maps[j] = retentionTexture(g.Painter.fallbackShadowMap)
+	}
+	r.keys[1] = *k
+	r.phase, r.valid, r.result = retentionCombine, true, "hit"
+	if !match {
+		r.keys[1].globals[0]++
+		r.result = k.compare(&r.keys[1])
+	}
+	var timer *gpuTimer
+	if timed {
+		timer = g.gpuTimer()
+		timer.pool, timer.tried, timer.validBits, timer.period = vk.QueryPool(ptr()), true, 48, 1
+		timer.enabled.Store(true)
+		timer.active = &timer.slots[f]
+	}
+	p.cmd[f].buffer = vk.CommandBuffer(ptr())
+	g.retentionRecord(p)
+	if r.phase != retentionCombine || r.late.candidate != match {
+		t.Fatalf("failed initial admission: %s", r.result)
+	}
+	for i, cmd := range [...]*CommandRecorder{&p.cmd[f], &g.Painter.combineCmds[f], &c.cmd[f], &g.Painter.blitCmds[f]} {
+		if i != 0 {
+			cmd.buffer = vk.CommandBuffer(ptr())
+		}
+		g.Painter.forceQueueCommand(*cmd, false)
+		cmd.lateClosed = true
+		if timed && (i != 1 || match) {
+			s := timer.active
+			s.selectionFreeScenes = 1
+			s.names[s.count] = [...]string{"opaque", "retained-inputs", "combine", "blit"}[i]
+			s.latePairs[s.count] = latePair{cmd.buffer, timer.pool, uint32(2*(maxTimedPasses*f+s.count)), 1, true}
+			s.count++
+		}
+	}
+	r.phase = retentionBlit
+	r.finishBlit(4)
+	sc, scratch := &g.LogicalDevice.SwapChain, &g.submission
+	sc.renderFinishedSemaphores = make([]gpu_types.Semaphore, 1)
+	sc.imageSemaphores[f].Handle, sc.renderFinishedSemaphores[0].Handle, sc.renderFences[f].Handle = ptr(), ptr(), ptr()
+	scratch.wait[0], scratch.signal[0] = vk.Semaphore(sc.imageSemaphores[f].Handle), vk.Semaphore(sc.renderFinishedSemaphores[0].Handle)
+	scratch.stages[0] = vk.PipelineStageFlags(vc.PipelineStageColorAttachmentOutputBit | vc.PipelineStageTransferBit)
+	opts := queuedCommandSubmitOptions{waitSemaphores: scratch.wait[:], waitStages: scratch.stages[:],
+		signalSemaphores: scratch.signal[:], signalFence: vk.Fence(sc.renderFences[f].Handle), errorContext: "present"}
+	g.queuedCommandSubmitter().prepareSubmission(opts)
+	return g, opts
+}
+
+func TestRetentionLateSubmission(t *testing.T) {
+	for _, timed := range []bool{false, true} {
+		for _, match := range []bool{false, true} {
+			g, opts := lateFixture(t, timed, match)
+			r, scratch := &g.retention, &g.submission
+			n := 0
+			if match {
+				n = 1
+			}
+			before := append([]vk.CommandBuffer(nil), scratch.commands...)
+			choice := g.retentionSelect(r.late.queue, opts)
+			if !choice.verified || choice.omit != match || r.reused || r.checked ||
+				scratch.info.PCommandBuffers != &scratch.commands[n] || scratch.info.CommandBufferCount != uint32(4-n) ||
+				len(g.Painter.writtenCommands) != 4 || len(scratch.commands) != 4 {
+				t.Fatalf("incorrect submit timed=%v match=%v reason=%s", timed, match, r.result)
+			}
+			for i, cmd := range before {
+				if scratch.commands[i] != cmd {
+					t.Fatal("modified recorded command list")
+				}
+			}
+			if timed {
+				s := choice.slot
+				if s.count != 3+n || s.names[0] != "opaque" || s.lateOffset != 0 {
+					t.Fatal("compacted before submission")
+				}
+				s.cpu = RenderCPUTiming{Record: time.Millisecond, Submit: 20 * time.Microsecond, Present: 33 * time.Microsecond}
+			}
+			g.retentionSubmitted(choice, true)
+			g.retentionPresented(true)
+			if !r.valid || g.RetentionReused() != n || !g.RetentionPresented() || r.next != 1 {
+				t.Fatal("wrong predecessor after presentation")
+			}
+			if timed {
+				slot, timer := choice.slot, g.timing.Load()
+				if slot.count != 3 || slot.lateFirst(2) != uint32(4*maxTimedPasses+2*n) {
+					t.Fatal("timestamp slot includes unsubmitted resets")
+				}
+				timer.values[0], timer.values[1] = 20, 25
+				timer.values[2], timer.values[3] = 24, 33
+				timer.values[4], timer.values[5] = 36, 40
+				timer.publish(slot)
+				a := g.GPUTiming()
+				first := "opaque"
+				if match {
+					first = "retained-inputs"
+				}
+				if a.Count != 3 || a.Passes[0].Name != first || a.Passes[1].Name != "combine" ||
+					a.Passes[2].Name != "blit" || a.Duration != 20 || a.Passes[1].Duration != 9 ||
+					a.SelectionFreeScenes != 1 || a.Dropped != 0 || a.CPU != slot.cpu || a.RetentionReused != n {
+					t.Fatalf("invalid completed sample: %+v", a)
+				}
+			}
+		}
+	}
+}
+
+func TestRetentionLateFallback(t *testing.T) {
+	for name, change := range map[string]func(*GPUDevice, *queuedCommandSubmitOptions){
+		"partial": func(_ *GPUDevice, o *queuedCommandSubmitOptions) { o.waitForFence = true },
+		"queue": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.LogicalDevice.graphicsQueue = nil },
+		"frame": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.Painter.currentFrame++ },
+		"fence": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.submission.fence = nil },
+		"stage": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.Painter.writtenCommands[0].stage = 0 },
+		"sorted": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.submission.commands[2] = g.submission.commands[0] },
+		"end": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.Painter.blitCmds[2].lateClosed = false },
+		"secondary": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.LogicalDevice.renderPassCache["opaque"].cmdSecondary[2].lateClosed = false },
+		"attachment": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.LogicalDevice.renderPassCache["opaque"].textures[1].contentRevision++ },
+		"changedKey": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.retention.keys[1].draws[0].raw[1]++ },
+		"write": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.retention.writes++ },
+		"pending": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.pendingImageWrites = make([]pendingImageWrite, 1) },
+		"mapped": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { (*[16224]byte)(g.globalUniforms[nil].mapped[2])[288]++ },
+		"texture": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.Painter.fallbackShadowMap.contentRevision++ },
+		"descriptors": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.descriptorGeneration++ },
+		"stats": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.LogicalDevice.pipelineStatistics = true },
+		"pool": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().statistics = new(gpuStatisticsPool) },
+		"dropped": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.dropped++ },
+		"query": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.latePairs[1].query++ },
+		"scopeCommand": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.latePairs[0].cmd = nil },
+		"scopeEnd": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.latePairs[2].ends++ },
+		"scopePool": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.latePairs[3].pool = nil },
+		"name": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().active.names[0] = "other" },
+		"timer": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.timing.Load().enabled.Store(false) },
+		"resize": func(g *GPUDevice, _ *queuedCommandSubmitOptions) { g.retention.reject("resize") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, opts := lateFixture(t, true, true)
+			change(g, &opts)
+			choice := g.retentionSelect(g.retention.late.queue, opts)
+			if choice.verified || g.submission.info.CommandBufferCount != 4 || g.submission.info.PCommandBuffers != &g.submission.commands[0] {
+				t.Fatal("lost fallback command")
+			}
+			g.retentionSubmitted(choice, true)
+			g.retentionPresented(true)
+			s := g.timing.Load().active
+			if g.retention.valid || g.RetentionReused() != 0 || s.lateOffset != 0 || s.count != 4 {
+				t.Fatal("rejection compacted timestamps or kept history")
+			}
+		})
+	}
+}
+
+func TestRetentionLateFailure(t *testing.T) {
+	for _, abort := range []string{"submit", "present", "write", "key", "abandon", "unsubmitted"} {
+		t.Run(abort, func(t *testing.T) {
+			g, opts := lateFixture(t, true, true)
+			r := &g.retention
+			choice := g.retentionSelect(r.late.queue, opts)
+			if !choice.omit {
+				t.Fatal("expected omission")
+			}
+			if abort != "unsubmitted" {
+				g.retentionSubmitted(choice, abort != "submit")
+			}
+			switch abort {
+			case "write":
+				r.writes++
+			case "key":
+				r.keys[1].inputs.revision++
+			case "abandon":
+				r.begin()
+			}
+			if abort != "abandon" {
+				g.retentionPresented(abort != "present")
+			}
+			if r.valid || r.next != 0 {
+				t.Fatal("continued through failed submission or presentation")
+			}
+			if abort == "submit" && (choice.slot.count != 4 || choice.slot.lateOffset != 0 || choice.slot.submitted) {
+				t.Fatal("failed queue operation advanced the timer")
+			}
+		})
+	}
+}

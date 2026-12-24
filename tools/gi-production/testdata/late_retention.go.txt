@@ -1,0 +1,243 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Private R8 Vulkan SDK. All four primaries are recorded and queued.
+package rendering
+
+import (
+	"bytes"
+	"math"
+
+	vk "kaijuengine.com/rendering/vulkan"
+	vc "kaijuengine.com/rendering/vulkan_const"
+)
+
+type latePair struct {
+	cmd      vk.CommandBuffer
+	pool     vk.QueryPool
+	query    uint32
+	ends     int
+	complete bool
+}
+
+type lateFrame struct {
+	candidate bool
+	frame     int
+	queue     vk.Queue
+	opaque    vk.CommandBuffer
+	timer     *gpuTimer
+	slot      *gpuQuerySlot
+	pool      vk.QueryPool
+}
+
+// This early test can only add an input timestamp. An exact predecessor
+// is never sufficient by itself to omit any work.
+func (g *GPUDevice) retentionRecord(p *RenderPass) {
+	r := &g.retention
+	f := g.Painter.currentFrame
+	q := vk.Queue(g.LogicalDevice.graphicsQueue)
+	if r.phase != retentionCombine || p == nil || p != r.keys[r.next].target.pass.Value() ||
+		f < 0 || f >= maxFramesInFlight || q == nil || (r.valid && r.producer != q) ||
+		g.LogicalDevice.pipelineStatistics || extraJungleQueries != 0 ||
+		!r.keys[r.next].images(false) {
+		r.reject("preflight")
+		return
+	}
+	b := &r.late
+	*b = lateFrame{candidate: r.exactHit(), frame: f, queue: q, opaque: p.cmd[f].buffer, timer: g.timing.Load()}
+	if t := b.timer; t != nil {
+		b.slot, b.pool = t.active, t.pool
+	}
+	if !b.timerValid() || b.slot != nil && b.slot.count != 0 {
+		r.reject("timing")
+	}
+}
+
+func (b *lateFrame) timerValid() bool {
+	t := b.timer
+	if t == nil {
+		return b.slot == nil && b.pool == nil
+	}
+	if t.statistics != nil || t.pool != b.pool || t.active != b.slot {
+		return false
+	}
+	if !t.requested() {
+		return b.slot == nil
+	}
+	return t.tried && t.period > 0 && !math.IsInf(t.period, 0) && t.validBits > 0 && t.validBits <= 64 &&
+		b.pool != nil && b.slot == &t.slots[b.frame] && !b.slot.submitted &&
+		b.slot.output == nil && b.slot.lateOffset == 0 && b.slot.dropped == 0 &&
+		b.slot.statistics.sample == (GPUPipelineStatistics{})
+}
+
+func (b *lateFrame) queries(commands []vk.CommandBuffer) bool {
+	s := b.slot
+	if s == nil {
+		return true
+	}
+	// Even the fallback path must be complete. Query names alone cannot
+	// distinguish a pair written by a different command or another frame.
+	if s.selectionFreeScenes != 1 || s.full != 0 || s.pages != 0 || s.dispatches != 0 {
+		return false
+	}
+	names := [...]string{"opaque", "retained-inputs", "combine", "blit"}
+	i := 0
+	for j, name := range names {
+		if j == 1 && !b.candidate {
+			continue
+		}
+		expected := latePair{cmd: commands[j], pool: b.pool,
+			query: uint32(2 * (maxTimedPasses*b.frame + i)), ends: 1, complete: true}
+		if s.names[i] != name || s.latePairs[i] != expected {
+			return false
+		}
+		i++
+	}
+	return s.count == i
+}
+
+// Reread render-owned fields and coherent globals at the point of submission.
+// Gameplay may already be preparing a later frame. Do not revisit mutable
+// draw-group storage outside its lock. Its recorded inputs are in the key.
+func (k *retentionKey) lateInputs(g *GPUDevice, f int) bool {
+	in := &k.inputs
+	if in.descriptors != g.descriptorGeneration || in.raw != currentUniformMapEpoch() ||
+		in.writes != g.retention.writes || !k.images(false) || len(g.pendingImageWrites) != 0 ||
+		len(g.Painter.computeTasks) != 0 || g.rays != nil || g.geometry.depthPyramid.frames[f].recorded ||
+		len(g.geometry.compute.frames[f].jobs) != 0 || len(g.static.late) != 0 || len(g.static.jobs) != 0 ||
+		g.static.casters.active != nil || len(g.vfx.jobs) != 0 || g.passes.shadowEyeOverride {
+		return false
+	}
+	u := g.globalUniformsForView(k.target.view.Value())
+	if u == nil || u.mapped[f] == nil || narrowGPUFloats || globalUniformBytes != uintptr(len(k.globals)) ||
+		u.temporal != nil && u.temporal.active || u.sky != in.sky.Value() || u.surface != in.surface.Value() {
+		return false
+	}
+	raw := (*[16224]byte)(u.mapped[f])
+	if !bytes.Equal(raw[:284], k.globals[:284]) || !bytes.Equal(raw[288:], k.globals[288:]) {
+		return false
+	}
+	if sky := u.sky; sky != nil {
+		if sky.slots[f].revision != in.skyRevision || sky.world.revision != in.skyRevision ||
+			sky.world.version != in.skyVersion || sky.world.pending || sky.slots[f].bake != nil {
+			return false
+		}
+	}
+	if s := u.surface; s != nil {
+		if !s.ready || s.settings != in.settings || s.failure != nil ||
+			s.revision != in.revision || s.slots[f].revision != in.revision {
+			return false
+		}
+	} else if in.settings.Mode != SurfaceGIOff {
+		return false
+	}
+	for i, t := range [...]*Texture{g.Painter.fallbackShadowMap, g.Painter.fallbackCubeShadowMap} {
+		if t == nil || retentionTexture(t) != in.fallback[i] {
+			return false
+		}
+	}
+	for i := range k.count {
+		for _, img := range k.draws[i].maps {
+			t := img.owner.Value()
+			if t == nil || retentionTexture(t) != img {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Validate the actual sorted SubmitInfo, including the acquire wait, target
+// signal and slot fence. Readback submits and extra uploads are ineligible.
+func (b *lateFrame) batch(g *GPUDevice, p *RenderPass, options queuedCommandSubmitOptions) bool {
+	f := b.frame
+	s := &g.submission
+	sc := &g.LogicalDevice.SwapChain
+	info := &s.info
+	index := g.Painter.imageIndex[f]
+	if options.waitForFence || options.errorContext != "present" || s.fence == nil ||
+		s.fence != options.signalFence || s.fence != vk.Fence(sc.renderFences[f].Handle) ||
+		int(index) >= len(sc.renderFinishedSemaphores) || info.SType != vc.StructureTypeSubmitInfo ||
+		info.PNext != nil || info.WaitSemaphoreCount != 1 || info.SignalSemaphoreCount != 1 ||
+		info.PWaitSemaphores != &s.wait[0] || info.PSignalSemaphores != &s.signal[0] ||
+		info.PWaitDstStageMask != &s.stages[0] || s.wait[0] == nil || s.signal[0] == nil ||
+		s.wait[0] != vk.Semaphore(sc.imageSemaphores[f].Handle) ||
+		s.signal[0] != vk.Semaphore(sc.renderFinishedSemaphores[index].Handle) ||
+		s.stages[0] != vk.PipelineStageFlags(vc.PipelineStageColorAttachmentOutputBit|vc.PipelineStageTransferBit) ||
+		len(g.Painter.writtenCommands) != 4 || len(s.commands) != 4 ||
+		info.CommandBufferCount != 4 || info.PCommandBuffers != &s.commands[0] {
+		return false
+	}
+	c := g.LogicalDevice.renderPassCache[combineRenderPassName]
+	if c == nil || p == nil || g.LogicalDevice.renderPassCache["opaque"] != p ||
+		p.activeCmds != nil || c.activeCmds != nil || p.frame != f || c.frame != f ||
+		p.cmd[f].buffer != b.opaque || !p.cmdSecondary[f].lateClosed || !c.cmdSecondary[f].lateClosed {
+		return false
+	}
+	for i, cmd := range [...]*CommandRecorder{&p.cmd[f], &g.Painter.combineCmds[f], &c.cmd[f], &g.Painter.blitCmds[f]} {
+		// Queued copies of the transition and blit recorders precede
+		// deferred End. Inspect the owned recorders for completion.
+		written := &g.Painter.writtenCommands[i]
+		if !cmd.lateClosed || cmd.buffer == nil || cmd.buffer != s.commands[i] ||
+			written.stage != 1 || written.buffer != cmd.buffer {
+			return false
+		}
+		for j := range i {
+			if s.commands[j] == cmd.buffer {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+type lateChoice struct {
+	verified, omit bool
+	slot           *gpuQuerySlot
+}
+
+// Called after the fence reset and immediately before the only QueueSubmit.
+// No command slice is shortened. On rejection even the pointers stay intact.
+func (g *GPUDevice) retentionSelect(q vk.Queue, options queuedCommandSubmitOptions) lateChoice {
+	r := &g.retention
+	b := &r.late
+	if r.phase != retentionPresent || r.keys == nil || r.checked || q == nil || q != b.queue ||
+		q != vk.Queue(g.LogicalDevice.graphicsQueue) || r.valid && q != r.producer ||
+		b.frame < 0 || b.frame >= maxFramesInFlight || b.frame != g.Painter.currentFrame ||
+		g.LogicalDevice.pipelineStatistics || g.timing.Load() != b.timer || !b.timerValid() {
+		r.reject("submission")
+		return lateChoice{}
+	}
+	k := &r.keys[r.next]
+	if !b.batch(g, k.target.pass.Value(), options) || !b.queries(g.submission.commands) ||
+		!k.lateInputs(g, b.frame) || b.candidate != (r.result == "hit") || b.candidate && !r.exactHit() {
+		r.reject("late_inputs")
+		return lateChoice{}
+	}
+	if b.candidate {
+		g.submission.info.PCommandBuffers = &g.submission.commands[1]
+		g.submission.info.CommandBufferCount = 3
+	}
+	return lateChoice{verified: true, omit: b.candidate, slot: b.slot}
+}
+
+func (g *GPUDevice) retentionSubmitted(choice lateChoice, success bool) {
+	r := &g.retention
+	if !success {
+		r.reject("submit")
+		return
+	}
+	if !choice.verified {
+		return
+	}
+	// Opaque's reset and timestamps were never executed. Only read the
+	// contiguous suffix. A later presentation failure cannot undo submission.
+	if s := choice.slot; choice.omit && s != nil {
+		copy(s.names[:3], s.names[1:4])
+		s.names[3] = ""
+		s.count, s.lateOffset = 3, 2
+	}
+	r.checked, r.reused = true, choice.omit
+}
+
+func (s *gpuQuerySlot) lateFirst(frame int) uint32 {
+	return uint32(2*maxTimedPasses*frame) + s.lateOffset
+}
