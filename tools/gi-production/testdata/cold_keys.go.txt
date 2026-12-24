@@ -1,0 +1,150 @@
+	// One thread chooses the first hit in each bucket. The visibility workers
+	// inspect immutable input and never touch the maps or the donor slice.
+	// A blocked hit becomes its own donor, but never replaces the first hit.
+	type candidate struct {
+		delta          matrix.Vec3
+		key            uint16
+		first, blocked bool
+	}
+	type representativePage struct {
+		position [256]matrix.Vec3
+		donor    [256]uint16
+	}
+	var pages [256]*representativePage
+	keys := 0
+	pending := make([]candidate, len(f.hits))
+	span := rows * f.directions
+	start := func(block int) int { return block % (2 * lanes) * span }
+	bounds := func(block int) (int, int) { return block * rows, min(len(origins), (block+1)*rows) }
+	overflow := func() bool {
+		b.err = errors.New("incident: donor capacity exceeded")
+		return false
+	}
+	prepare := func(block int) bool {
+		lo, hi := bounds(block)
+		at := start(block)
+		for i, count := range f.counts[lo:hi] {
+			first := at + i*f.directions
+			for j, h := range f.hits[first : first+int(count)] {
+				k := donorKey{face: h.face}
+				for axis, x := range h.position {
+					k.xyz[axis] = int64(matrix.Floor(x / b.cell))
+				}
+				compact, ok := k.compact()
+				var key uint16
+				var found bool
+				if ok {
+					key, found = b.buckets[compact]
+				} else {
+					key, found = b.wide[k]
+				}
+				c := &pending[first+j]
+				if !found {
+					if keys >= 1<<16 {
+						return overflow()
+					}
+					key = uint16(keys)
+					keys++
+					if key%256 == 0 {
+						pages[key/256] = new(representativePage)
+					}
+					pages[key/256].position[key%256] = h.position
+					if ok {
+						b.buckets[compact] = key
+					} else {
+						if b.wide == nil {
+							b.wide = make(map[donorKey]uint16)
+						}
+						b.wide[k] = key
+					}
+					*c = candidate{key: key, first: true}
+				} else {
+					*c = candidate{key: key, delta: pages[key/256].position[key%256].Subtract(h.position)}
+				}
+			}
+		}
+		return true
+	}
+	commit := func(block int) bool {
+		lo, hi := bounds(block)
+		at := start(block)
+		n := 0
+		for _, count := range f.counts[lo:hi] {
+			n += int(count)
+		}
+		values, indices := make([]matrix.Vec3, n), make([]uint16, n)
+		for i, count := range f.counts[lo:hi] {
+			first, size := at+i*f.directions, int(count)
+			copy(values[:size], f.sampled[first:first+size])
+			for j, c := range pending[first : first+size] {
+				ref := &pages[c.key/256].donor[c.key%256]
+				if c.first || c.blocked {
+					if len(b.cache.donors) >= 1<<16 {
+						return overflow()
+					}
+					indices[j] = uint16(len(b.cache.donors))
+					if c.first {
+						*ref = indices[j]
+					}
+					b.cache.donors = append(b.cache.donors, f.hits[first+j])
+				} else {
+					indices[j] = *ref
+				}
+			}
+			b.cache.rows[lo+i] = donorRow{values[:size:size], indices[:size:size]}
+			values, indices = values[size:], indices[size:]
+		}
+		b.cache.links += n
+		return true
+	}
+	// A pending block keeps its trace slot until ordered commit. Per-slot
+	// completion is buffered so cancellation can always join every worker.
+	var done [16]chan struct{}
+	for i := range 2 * lanes {
+		done[i] = make(chan struct{}, 1)
+	}
+	work := make(chan int, lanes)
+	for range 2 {
+		group.Go(func() {
+			for {
+				select {
+				case <-stop:
+					return
+				case block := <-work:
+					lo, hi := bounds(block)
+					at := start(block)
+					for i, count := range f.counts[lo:hi] {
+						first := at + i*f.directions
+						for j, h := range f.hits[first : first+int(count)] {
+							c := &pending[first+j]
+							if c.first || c.delta.LengthSquared() == 0 {
+								continue
+							}
+							origin := h.position.Add(f.surfaces[h.face].lift)
+							c.blocked = f.tree.IsOccluded(tinybvh.Ray{Origin: origin, Direction: c.delta, Limit: 1})
+						}
+					}
+					done[block%(2*lanes)] <- struct{}{}
+				}
+			}
+		})
+	}
+	blocks := (len(origins) + rows - 1) / rows
+	for step := 0; step < blocks+lanes; step++ {
+		if step < blocks {
+			if !<-ready[step%lanes] || !prepare(step) {
+				return false
+			}
+			work <- step
+		}
+		if step >= lanes {
+			block := step - lanes
+			<-done[block%(2*lanes)]
+			if !commit(block) {
+				return false
+			}
+			free[block%lanes] <- struct{}{}
+		}
+	}
+	return true
+}

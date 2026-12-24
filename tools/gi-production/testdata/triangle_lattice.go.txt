@@ -1,0 +1,185 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"errors"
+	"unsafe"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi"
+	"kaijuengine.com/rendering/gpu_types"
+)
+
+// Most inputs already live on skySurface. Keep just the additional attributes
+// the rigid PBR vertex programs consume. The face budget bounds this copy.
+type surfaceCorner struct {
+	normal matrix.Vec3
+	color  matrix.Color
+}
+
+func (m *skySurface) captureCorners(v []Vertex) {
+	m.corners = nil
+	if len(v) != len(m.points) || len(v) > 3*4096 || len(m.indices) > 3*4096 {
+		return
+	}
+	m.corners = make([]surfaceCorner, len(v))
+	for i := range v {
+		m.corners[i] = surfaceCorner{v[i].Normal, v[i].Color}
+	}
+}
+
+type surfaceSpan struct{ first, count uint32 }
+
+type surfaceLatticeDraw struct {
+	spans        []surfaceSpan
+	face         int
+	block        *geometryBlock
+	first, count uint32
+	begin, end   int
+	black        bool
+	indirect     bool
+}
+
+type surfaceLattice struct {
+	block   *geometryBlock
+	draws   map[*skySurface]*surfaceLatticeDraw
+	levels  []uint8 // adaptive subdivision level per source face
+	indices int
+}
+
+func (s *surfaceGPU) subdivisions(face int) int {
+	if s.lattice.levels != nil {
+		return int(s.lattice.levels[face])
+	}
+	return s.settings.Subdivisions
+}
+
+// Diagnostic SDK replacement. Only the matching Studio shader understands
+// this compact face table. The solver and the order of its taps are unchanged.
+func (s *surfaceGPU) latticeAtlas() (surfaceAtlas, error) {
+	faces := s.stats.Faces
+	if !s.settings.Adaptive || !s.settings.VertexLattice || faces < 1 || faces > 4096 ||
+		len(s.lattice.levels) != faces || s.scene == nil || len(s.scene.objects) > faces {
+		return surfaceAtlas{}, errors.New("invalid adaptive surface GI face layout")
+	}
+	sites := 0
+	for i := range faces {
+		n := s.subdivisions(i)
+		if n < 1 || n > 128 || gi.Stride(n) > 65536-sites {
+			return surfaceAtlas{}, errors.New("invalid surface GI lattice dimensions")
+		}
+		sites += gi.Stride(n)
+	}
+	// Each address is an absolute word offset in the upper 24 bits. Words
+	// 1 and 2 stay zero. The frame upload changes only the RGB suffix.
+	samples := 4 + faces
+	if samples+3*sites > 1<<24 {
+		return surfaceAtlas{}, errors.New("surface GI lattice address overflow")
+	}
+	w := make([]uint32, samples+3*sites)
+	w[0] = uint32(s.settings.Mode)
+	w[3] = 0x46414345
+	draws := make(map[*skySurface]*surfaceLatticeDraw, len(s.scene.objects))
+	face, site := 0, 0
+	for _, o := range s.scene.objects {
+		m := o.mesh
+		if m == nil || len(m.points) > 3*4096 || len(m.corners) != len(m.points) || len(m.rayUV) != len(m.points) {
+			return surfaceAtlas{}, errors.New("missing surface GI lattice attributes")
+		}
+		if draws[m] != nil {
+			return surfaceAtlas{}, errors.New("surface GI lattice requires a unique mesh per placement")
+		}
+		if len(m.indices) == 0 || len(m.indices)%3 != 0 || len(m.indices) > 3*(faces-face) {
+			return surfaceAtlas{}, errors.New("invalid surface GI lattice face count")
+		}
+		for _, id := range m.indices {
+			if id >= uint32(len(m.points)) {
+				return surfaceAtlas{}, errors.New("invalid surface GI lattice index")
+			}
+		}
+		begin, start := site, face
+		for range len(m.indices) / 3 {
+			n := s.subdivisions(face)
+			w[4+face] = uint32(samples+3*site)<<8 | uint32(n)
+			site += gi.Stride(n)
+			face++
+		}
+		draws[m] = &surfaceLatticeDraw{
+			first: uint32(s.originalTriangle(start)), count: uint32(len(m.indices)),
+			begin: begin, end: site, face: start, indirect: s.settings.Mode == SurfaceGIIndirect,
+		}
+	}
+	if face != faces || site != sites {
+		return surfaceAtlas{}, errors.New("incomplete surface GI lattice")
+	}
+	s.lattice.draws = draws
+	s.lattice.indices = 3 * faces
+	s.stats.CPUBytes += len(draws) * int(unsafe.Sizeof(surfaceLatticeDraw{})+2*unsafe.Sizeof((*skySurface)(nil)))
+	return surfaceAtlas{words: w, samples: samples}, nil
+}
+
+func (s *surfaceGPU) uploadLattice(g *GPUDevice, allocate surfaceBlockAllocator) error {
+	if s.stats.Faces < 1 || s.stats.Faces > 4096 || s.lattice.indices != 3*s.stats.Faces ||
+		s.stats.Sites < 1 || s.stats.Sites > 65536 || allocate == nil {
+		return errors.New("invalid surface GI lattice upload")
+	}
+	// One vertex and one index per corner. Both bindings start at byte zero.
+	size := s.lattice.indices * (geometryStride + 4)
+	b := allocate(g, size, gpu_types.BufferUsageVertexBufferBit|gpu_types.BufferUsageIndexBufferBit)
+	if b == nil {
+		return errors.New("surface GI lattice buffer allocation failed")
+	}
+	if b.capacity < size || len(b.mapped) < size {
+		if g != nil {
+			b.destroy(g)
+		}
+		return errors.New("short surface GI lattice allocation")
+	}
+	s.lattice.block = b
+	s.stats.GPUBytes += b.capacity
+	s.writeLattice(b)
+	return nil
+}
+
+func (s *surfaceGPU) writeLattice(b *geometryBlock) {
+	v := unsafe.Slice((*gpuVertex)(unsafe.Pointer(&b.mapped[0])), s.lattice.indices)
+	indices := unsafe.Slice((*uint32)(unsafe.Pointer(&b.mapped[0])), len(b.mapped)/4)
+	for _, o := range s.scene.objects {
+		m := o.mesh
+		draw := s.lattice.draws[m]
+		draw.block = b
+		out := indices[draw.first : draw.first+draw.count]
+		// No interpolation or normalization here. gl_VertexIndex / 3 is
+		// the global face and gl_VertexIndex % 3 selects its source corner.
+		for i, id := range m.indices {
+			at := 3*draw.face + i
+			vertex := Vertex{
+				Position: m.points[id], Normal: m.corners[id].normal,
+				UV0: m.rayUV[id], Color: m.corners[id].color,
+			}
+			copyGPUVertices(v[at:at+1], []Vertex{vertex})
+			out[i] = uint32(at)
+		}
+	}
+}
+
+// Mixed draws already retain every original triangle. Only wholly black
+// combined draws can use the existing short descriptor and game geometry.
+func (s *surfaceGPU) updateLatticeCoverage(values []matrix.Vec3) {
+	for _, d := range s.lattice.draws {
+		d.black = s.settings.Mode != SurfaceGIIndirect && blackSites(values[d.begin:d.end])
+	}
+}
+
+func blackSites(values []matrix.Vec3) bool {
+	for _, v := range values {
+		if v != (matrix.Vec3{}) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *surfaceGPU) originalTriangle(face int) int {
+	return 3*s.stats.Faces*geometryStride/4 + 3*face
+}

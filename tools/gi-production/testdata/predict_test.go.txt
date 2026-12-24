@@ -1,0 +1,204 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Copy to the private --predict SDK's rendering/predict_test.go.
+// The real charts reside in ../../../assets relative to that package.
+package rendering
+
+import (
+	"encoding/binary"
+	"math"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// Read membership directly from the CSR, without using the probe's math.
+// The shader tests one prediction and reuses its edge results in the
+// ordered fallback. Both sides must therefore be members of this exact bin.
+func predictMember(word uint32, row []uint16) bool {
+	if len(row) == 0 {
+		return word == 0
+	}
+	if len(row) > 19 || word>>19 != 1 {
+		return false
+	}
+	for _, shift := range []uint{0, 9} {
+		id := uint16(word>>shift) & 511
+		found := false
+		for _, member := range row {
+			found = found || member == id
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func TestPredictGallery(t *testing.T) {
+	for _, tc := range []struct {
+		file                        string
+		bins, worst, directoryBytes int
+	}{
+		{"false.display", 1374, 18, 61276},
+		{"true.display", 1068, 19, 47760},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			b, err := os.ReadFile(filepath.Join("..", "..", "..", "assets", tc.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			const faces, sites = 276, 6228
+			const directory = 4 * (faces / 2)
+			var charts, bins, empty, worst, cuts, highIDs int
+			cursor := directory
+			for chart := range faces / 2 {
+				start := int(binary.LittleEndian.Uint32(b[4*chart:]))
+				if start == 0 {
+					continue
+				}
+				if start != cursor || start+24 > len(b) {
+					t.Fatalf("bad chart offset %d, expected %d", start, cursor)
+				}
+				charts++
+				buf := b[start:]
+				half := func(i int) int { return int(binary.LittleEndian.Uint16(buf[i:])) }
+				n := half(20)
+				if n < 1 || n > 13 {
+					t.Fatalf("invalid resolution %d", n)
+				}
+				span := localChart(buf, make([]uint32, 2*n), n, sites)
+				if span == 0 || cursor+span > len(b) {
+					t.Fatalf("invalid span for chart %d", chart)
+				}
+				cursor += span
+				// Constrain both input and output to the actual chart slice.
+				words := make([]uint32, n*n)
+				localHints(buf[:span:span], words, n)
+				csr := 24 + 12*half(16) + 4*half(18)
+				refs := csr + 2*(n*n+1)
+				for bin, word := range words {
+					begin, end := half(csr+2*bin), half(csr+2*bin+2)
+					row := make([]uint16, end-begin)
+					for j := range row {
+						row[j] = uint16(half(refs + 2*(begin+j)))
+					}
+					if !predictMember(word, row) {
+						t.Fatalf("chart %d bin %d hint %#x not in %v", chart, bin, word, row)
+					}
+					worst = max(worst, len(row))
+					if len(row) == 0 {
+						empty++
+					}
+					if word&(1<<8|1<<17) != 0 {
+						highIDs++
+					}
+				}
+				cuts += 2 * n
+				bins += len(words)
+			}
+			if cursor != len(b) || charts != 21 || bins != tc.bins || empty != 61 || worst != tc.worst || highIDs == 0 {
+				t.Fatalf("end=%d charts=%d bins=%d empty=%d worst=%d high IDs=%d", cursor, charts, bins, empty, worst, highIDs)
+			}
+			// The face words replace the CPU pair directory. Charge one hint
+			// word per bin and both cut arrays, including empty bins.
+			table := cursor - directory + 4*(bins+cuts)
+			samples := 4 + faces + table/4
+			if table != tc.directoryBytes || table > 65536 || samples > 65535 {
+				t.Fatalf("directory %d bytes, sample offset %d", table, samples)
+			}
+			t.Logf("chart bytes=%d hints=%d max row=%d full atlas=%d", table, 4*bins, worst, 4*(samples+3*sites))
+		})
+	}
+}
+
+// A CCW fan of count cells in a single bin. All triangles share vertex
+// zero. Cell IDs are ordered, and every cell has positive area.
+func predictFan(count int) []byte {
+	verts := count + 2
+	cells := 24 + 12*verts
+	csr := cells + 4*count
+	b := make([]byte, (csr+4+2*count+3)&^3)
+	put := func(i, x int) { binary.LittleEndian.PutUint16(b[i:], uint16(x)) }
+	putFloat := func(i int, x float32) { binary.LittleEndian.PutUint32(b[i:], math.Float32bits(x)) }
+	putFloat(4, 1)
+	putFloat(12, 1)
+	put(16, verts)
+	put(18, count)
+	put(20, 1)
+	put(22, count)
+	for i := 1; i < verts; i++ {
+		putFloat(24+12*i, 1)
+		putFloat(28+12*i, float32(i-1)/float32(count))
+		put(32+12*i, i)
+	}
+	put(csr+2, count)
+	for i := range count {
+		b[cells+4*i+1], b[cells+4*i+2] = byte(i+1), byte(i+2)
+		put(csr+4+2*i, i)
+	}
+	return b
+}
+
+func TestPredictBoundary(t *testing.T) {
+	const count = 19
+	src := predictFan(count)
+	if localChart(src, make([]uint32, 2), 1, 6228) != len(src) {
+		t.Fatal("rejected 19 candidates")
+	}
+	var words [1]uint32
+	localHints(src, words[:], 1)
+	row := make([]uint16, count)
+	for i := range row {
+		row[i] = uint16(i)
+	}
+	if !predictMember(words[0], row) {
+		t.Fatalf("invalid hint for full row %#x", words[0])
+	}
+	if localChart(predictFan(20), make([]uint32, 2), 1, 6228) != 0 {
+		t.Fatal("accepted 20 candidates")
+	}
+	const cells = 24 + 12*(count+2)
+	const refs = cells + 4*count + 4
+	for name, change := range map[string]func([]byte) []byte{
+		"truncated":      func(b []byte) []byte { return b[:len(b)-4] },
+		"out of range":   func(b []byte) []byte { b[refs+2*(count-1)] = count; return b },
+		"duplicate":      func(b []byte) []byte { b[refs+2] = 0; return b },
+		"bad vertex":     func(b []byte) []byte { b[cells] = count + 2; return b },
+		"too many cells": func(b []byte) []byte { binary.LittleEndian.PutUint16(b[18:], 513); return b },
+		"reversed": func(b []byte) []byte {
+			b[cells+1], b[cells+2] = b[cells+2], b[cells+1]
+			return b
+		},
+		"degenerate": func(b []byte) []byte {
+			// Distinct vertex IDs with coincident coordinates. The CSR is
+			// still valid, but a normalized margin can be undefined.
+			copy(b[24+2*12:24+2*12+8], b[24+12:24+12+8])
+			return b
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := change(predictFan(count))
+			if localChart(b, make([]uint32, 2), 1, 6228) != 0 {
+				t.Fatal("accepted malformed chart")
+			}
+		})
+	}
+}
+
+func TestPredictMembershipEncoding(t *testing.T) {
+	const set = 1 << 19
+	row := []uint16{256, 511}
+	for _, w := range []uint32{set | 511<<9 | 256, set | 1<<18 | 256<<9 | 511} {
+		if !predictMember(w, row) {
+			t.Fatalf("lost high bit in valid hint %#x", w)
+		}
+	}
+	for _, w := range []uint32{0, set | 511, set | 256<<9, 256<<9 | 511, set | 1<<20 | 256<<9 | 511} {
+		if predictMember(w, row) {
+			t.Fatalf("accepted invalid hint %#x", w)
+		}
+	}
+	if !predictMember(0, nil) || predictMember(set, nil) {
+		t.Fatal("empty bin must skip prediction")
+	}
+}

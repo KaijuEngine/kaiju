@@ -1,0 +1,55 @@
+// The CPU atlas stays compact. Expand RGB words into their final aligned
+// GPU destination, without retaining a second CPU table or rounding values.
+func (s *surfaceGPU) uploadWordCount() int {
+	if s.settings.VertexLattice {
+		return s.atlas.samples + 4*s.stats.Sites
+	}
+	// The fallback still indexes scalar words. Round the bound range up
+	// so a vector read of its final partial group is always in bounds.
+	return (len(s.atlas.words) + 3) &^ 3
+}
+
+func (s *surfaceGPU) fitsVectorSlot() bool {
+	if !s.settings.VertexLattice {
+		return true
+	}
+	slots := 1
+	for i := range s.slots {
+		if s.slots[i].block != nil {
+			slots++
+		}
+	}
+	// Include CPU header padding plus every current GPU copy, including
+	// the one about to be allocated. Deferred generations are metered by
+	// the existing peak ledger and never written by this scene.
+	pad := s.atlas.samples - 4 - s.stats.Faces
+	return 4*(pad+slots*(pad+s.stats.Sites)) <= 128<<10
+}
+
+func (s *surfaceGPU) publishWords(dst []uint32, full bool) int {
+	src := s.atlas.words
+	start := s.atlas.samples
+	if !s.settings.VertexLattice {
+		if full {
+			start = 0
+			clear(dst[len(src):])
+		}
+		copy(dst[start:], src[start:])
+		if !full {
+			return 4 * (len(src) - start)
+		}
+		return 4 * len(dst)
+	}
+	if full {
+		copy(dst[:start], src[:start])
+	}
+	in, out := src[start:], dst[start:]
+	for i := range s.stats.Sites {
+		rgb, tap := in[3*i:3*i+3], out[4*i:4*i+4]
+		tap[0], tap[1], tap[2], tap[3] = rgb[0], rgb[1], rgb[2], 0
+	}
+	if full {
+		return 4 * len(dst)
+	}
+	return 4 * len(out)
+}

@@ -1,0 +1,419 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Private two-state Gallery diagnostic. The inputs contain geometry only.
+package incident
+
+import (
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"math"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh"
+)
+
+// Filled at cook time from the two checked directory/UV pairs.
+// INSERT CONSTANTS
+
+type localAtlas string
+
+func (b localAtlas) i(k int) int {
+	return int(binary.LittleEndian.Uint16([]byte(b[k:k+2])))
+}
+func (b localAtlas) word(k int) uint32 {
+	return binary.LittleEndian.Uint32([]byte(b[k:k+4]))
+}
+func (b localAtlas) f(k int) float64 { return float64(math.Float32frombits(b.word(k))) }
+func (b localAtlas) offset(face int) int { return int(b.word((face/2)*4)) }
+
+func localData(input []Triangle, levels []uint8) (localAtlas, localAtlas, error) {
+	const count = 276
+	if len(input) != count || len(levels) != count {
+		return "", "", errors.New("incident: unexpected local triangle count")
+	}
+	var raw [count*(9*4+1)]byte
+	k := 0
+	for i := range input {
+		for _, v := range input[i].P {
+			for _, x := range v {
+				binary.LittleEndian.PutUint32(raw[k:], math.Float32bits(x))
+				k += 4
+			}
+		}
+	}
+	copy(raw[k:], levels)
+	id := sha256.Sum256(raw[:])
+	switch string(id[:]) {
+	case localClosedKey:
+		return localClosedTable, localClosedUV, nil
+	case localOpenKey:
+		return localOpenTable, localOpenUV, nil
+	default:
+		return "", "", errors.New("incident: unsupported local vertices or levels")
+	}
+}
+
+// LocalTable returns an independent byte slice for shader publication.
+func LocalTable(input []Triangle, levels []uint8) ([]byte, error) {
+	b, _, err := localData(input, levels)
+	if err != nil {
+		return nil, err
+	}
+	return []byte(b), nil
+}
+
+// A single build owns these arrays. Trace workers only read the routing
+// and their own window of origins. No scratch survives tap construction.
+type localBuild struct {
+	table   localAtlas
+	offsets []int
+	origins []matrix.Vec3
+	limits  [23][2]matrix.Vec3
+	owner   [6228]int16
+}
+
+func (f *Field) prepareLocal(faces []Triangle, levels []uint8, verts, origins []matrix.Vec3, offsets []int) error {
+	b, uv, err := localData(faces, levels)
+	if err != nil {
+		return err
+	}
+	l := &localBuild{table:b, offsets:offsets, origins:origins}
+	if len(origins) != len(l.owner) {
+		return errors.New("incident: unexpected local site count")
+	}
+	for i := range l.limits {
+		row := verts[i*36:(i+1)*36]
+		lo, hi := row[0], row[0]
+		for _, v := range row {
+			lo = matrix.Vec3Min(lo, v)
+			hi = matrix.Vec3Max(hi, v)
+		}
+		l.limits[i] = [2]matrix.Vec3{lo, hi}
+	}
+	// Reserve all pairs first. A slot may have been borrowed from a
+	// different cut pair, including one that appears later in the table.
+	for face, start := range offsets {
+		end := len(origins)
+		if face+1 < len(offsets) {
+			end = offsets[face+1]
+		}
+		for slot := start; slot < end; slot++ {
+			l.owner[slot] = -1
+			if b.offset(face) != 0 {
+				l.owner[slot] = -2
+			}
+		}
+	}
+	for face := 0; face < len(faces); face += 2 {
+		at := b.offset(face)
+		if at == 0 {
+			continue
+		}
+		axis := face%12/4
+		for i := 0; i < b.i(at+16); i++ {
+			slot := b.i(at+24+12*i+8)
+			if slot >= len(l.owner) || l.owner[slot] != -2 || len(uv)<8 {
+				return errors.New("incident: invalid local trace routing")
+			}
+			var p matrix.Vec3
+			p[axis] = verts[face*3][axis]
+			p[(axis+1)%3], p[(axis+2)%3] = matrix.Float(uv.f(0)), matrix.Float(uv.f(4))
+			uv = uv[8:]
+			l.owner[slot] = int16(face)
+			origins[slot] = p.Add(f.surfaces[face].lift)
+			if l.inside(origins[slot]) {
+				return errors.New("incident: buried local trace origin")
+			}
+		}
+	}
+	if len(uv) != 0 {
+		return errors.New("incident: unused local trace coordinates")
+	}
+	f.local = l
+	return nil
+}
+
+func (f *Field) localTap(h hit, start int) (donorTap, bool) {
+	l := f.local
+	b := l.table[start:]
+	origin := h.position.Add(f.surfaces[h.face].lift)
+	if l.inside(origin) {
+		return donorTap{}, true
+	}
+	var tap donorTap
+	axis := int(h.face%12) / 4
+	x, y := float64(h.position[(axis+1)%3]), float64(h.position[(axis+2)%3])
+	bin := func(x, low, high float64, n int) int { return min(n-1, max(0, int((x-low)*float64(n)/(high-low)))) }
+	x0, x1, y0, y1 := b.f(0), b.f(4), b.f(8), b.f(12)
+	if x < x0 || x > x1 || y < y0 || y > y1 {
+		return tap, false
+	}
+	n := b.i(20)
+	cell := bin(x, x0, x1, n)*n + bin(y, y0, y1, n)
+	tri := 24 + 12*b.i(16)
+	bins := tri + 4*b.i(18)
+	refs := bins + 2*(n*n+1)
+	det := func(i, j int) float64 {
+		sign := 1.
+		if i > j {
+			i, j, sign = j, i, -1
+		}
+		a, c := 24+i*12, 24+j*12
+		return sign * ((b.f(c)-b.f(a))*(y-b.f(a+4)) - (b.f(c+4)-b.f(a+4))*(x-b.f(a)))
+	}
+	for k := b.i(bins + 2*cell); k < b.i(bins+2*cell+2); k++ {
+		t := tri + 4*b.i(refs+k*2)
+		i, j, last := int(b[t]), int(b[t+1]), int(b[t+2])
+		u, v, w := det(j, last), det(last, i), det(i, j)
+		if min(u, v, w) < 0 {
+			continue
+		}
+		den := u + v + w
+		if !(den > 0) {
+			return tap, false
+		}
+		for z, index := range [3]int{i, j, last} {
+			slot := b.i(24 + 12*index + 8)
+			weight := matrix.Float([3]float64{u, v, w}[z] / den)
+			if weight <= 0 {
+				continue
+			}
+			if int(l.owner[slot]) != int(h.face)&^1 || l.blockedSegment(origin, l.origins[slot]) {
+				return tap, false
+			}
+			tap.sites[z], tap.weight[z] = uint16(slot), weight
+		}
+		s := tap.weight[0] + tap.weight[1] + tap.weight[2]
+		if !(s > 0) {
+			return tap, false
+		}
+		tap.weight.ScaleAssign(1 / s)
+		return tap, true
+	}
+	return tap, false
+}
+
+// INSERT STRICT HELPERS
+
+// JOINT HELPERS
+// The CPU overlay and the private SDK share this construction gate. Only
+// existing publication groups survive. No joined value enters transport.
+func (f *Field) addLocalSeams(pairs localAtlas, origins []matrix.Vec3, owner func(int) int,
+	blocked func(matrix.Vec3, matrix.Vec3) bool,
+	sample func(int, matrix.Float, matrix.Float) matrix.Vec3) error {
+	if len(origins) != 6228 || len(pairs) == 0 || len(pairs)%4 != 0 || sample == nil {
+		return errors.New("incident: invalid local joint input")
+	}
+	var used [6228]bool
+	for rest := f.seams; len(rest) != 0; {
+		n := 1 + int(rest[0])
+		for _, k := range rest[1:n] {
+			used[k] = true
+		}
+		rest = rest[n:]
+	}
+	for _, p := range f.padding {
+		used[p.dst], used[p.src] = true, true
+	}
+	for at := 0; at < len(pairs); at += 4 {
+		a, b := pairs.i(at), pairs.i(at+2)
+		if a >= len(used) || b >= len(used) || a == b || used[a] || used[b] {
+			return errors.New("incident: overlapping local joint")
+		}
+		used[a], used[b] = true, true
+		i, j := owner(a), owner(b)
+		if i < 0 || j < 0 || i >= len(f.surfaces) || j >= len(f.surfaces) ||
+			i%2 != 0 || i%12 != j%12 || i/12 == j/12 ||
+			!coplanar(f.surfaces[i].normal, f.surfaces[j].normal) ||
+			sample(i, .25, .25) != sample(j, .25, .25) {
+			return errors.New("incident: incompatible local joint")
+		}
+		// Immutable chart keys pin the common authored boundary. Recheck
+		// both independently displaced origins on the actual rebased boxes.
+		p, q := origins[a], origins[b]
+		axis := i % 12 / 4
+		if p == q || p[axis] != q[axis] || blocked(p, q) || blocked(q, p) {
+			return errors.New("incident: unverified local joint visibility")
+		}
+	}
+	// Exact capacity makes Field.Bytes account for every retained index.
+	next := make([]uint16, len(f.seams), len(f.seams)+3*(len(pairs)/4))
+	copy(next, f.seams)
+	for at := 0; at < len(pairs); at += 4 {
+		next = append(next, 2, uint16(pairs.i(at)), uint16(pairs.i(at+2)))
+	}
+	f.seams = next
+	return nil
+}
+
+// SDK JOINT DECODER
+func (uv *localAtlas) coordinate(base uint32) (matrix.Float, bool) {
+	b := *uv
+	if len(b) < 1 {
+		return 0, false
+	}
+	delta := int8(b[0])
+	b = b[1:]
+	if delta == -128 {
+		if len(b) < 4 {
+			return 0, false
+		}
+		base, b = b.word(0), b[4:]
+	} else {
+		base += uint32(delta)
+	}
+	*uv = b
+	return matrix.Float(math.Float32frombits(base)), base&0x7f800000 != 0x7f800000
+}
+
+// DISPLAY DECODER
+// The transport table is never patched in place. Apply only the display
+// delta into the same temporary buffer normally returned by LocalTable.
+func (base localAtlas) displayDirectory(delta localAtlas) ([]byte, error) {
+	bad := errors.New("incident: invalid local display patch")
+	if len(delta) < 2 || delta.i(0) < 138*4 {
+		return nil, bad
+	}
+	out := make([]byte, delta.i(0))
+	delta = delta[2:]
+	cursor := 0
+	for len(delta) != 0 {
+		if len(delta) < 4 {
+			return nil, bad
+		}
+		pos, n := delta.i(0), delta.i(2)
+		delta = delta[4:]
+		if n == 0 || n > len(out)-cursor {
+			return nil, bad
+		}
+		if pos == 65535 {
+			if n > len(delta) {
+				return nil, bad
+			}
+			copy(out[cursor:], delta[:n])
+			delta = delta[n:]
+		} else {
+			if pos+n > len(base) {
+				return nil, bad
+			}
+			copy(out[cursor:], base[pos:pos+n])
+		}
+		cursor += n
+	}
+	if cursor != len(out) {
+		return nil, bad
+	}
+	return out, nil
+}
+
+// DISPLAY PUBLICATION
+// Display-only splits must not consume an existing solve slot, participate
+// in feedback or overwrite any source for the ordinary chart publication.
+func (f *Field) bindDisplay(data localAtlas, origins []matrix.Vec3, offsets []int, owner func(int) int,
+	blocked func(matrix.Vec3, matrix.Vec3) bool, sample func(int, matrix.Float, matrix.Float) matrix.Vec3) error {
+	bad := errors.New("incident: invalid display joint")
+	if len(data) == 0 || len(data)%18 != 0 || len(origins) != 6228 || len(offsets) != 276 ||
+		len(f.display) != 0 || sample == nil {
+		return bad
+	}
+	face := func(slot int) int {
+		i := owner(slot)
+		if i != -1 {
+			return i
+		}
+		// Non-remeshed slots retain their original triangle.
+		for j := 1; j < len(offsets); j++ {
+			if offsets[j] > slot {
+				return j-1
+			}
+		}
+		return len(offsets)-1
+	}
+	var used [6228]bool
+	for _, pad := range f.padding {
+		used[pad.dst] = true
+		if owner(int(pad.src)) == -2 {
+			return bad
+		}
+	}
+	for row := data; len(row) > 0; row = row[18:] {
+		dst := row.i(0)
+		if dst >= len(used) || owner(dst) != -2 || used[dst] {
+			return bad
+		}
+		used[dst] = true
+		var sites [128]int // four distinct endpoints, at most 32 seam members each
+		count := 0
+		var faces [4]int
+		for k := range 4 {
+			slot := row.i(2+2*k)
+			if slot >= len(used) || used[slot] || face(slot) < 0 {
+				return bad
+			}
+			faces[k] = face(slot)
+			if k%2 == 1 {
+				t := row.f(10+4*(k/2))
+				if slot == row.i(2*k) {
+					if t != 0 {return bad}
+					continue
+				}
+				if !(t > 0 && t < 1) || faces[k]/2 != faces[k-1]/2 {
+					return bad
+				}
+			}
+			// Include all contributing regular-chart twins. The data are
+			// read after their existing corner average, never beforehand.
+			start := count
+			for rest := f.seams; len(rest) != 0; {
+				n := 1 + int(rest[0])
+				group := rest[1:n]
+				rest = rest[n:]
+				for _, v := range group {
+					if int(v) != slot {continue}
+					if len(group) > 32 || start != count {return bad}
+					for _, a := range group {
+						if used[a] || face(int(a))/2 != faces[k]/2 || face(int(a)) < 0 {
+							return bad
+						}
+						sites[count] = int(a)
+						count++
+					}
+				}
+			}
+			if start == count {
+				sites[count] = slot
+				count++
+			}
+		}
+		if faces[0]/12 == faces[2]/12 || faces[0]/2%6 != faces[2]/2%6 {
+			return bad
+		}
+		axis := faces[0]%12/4
+		for k, i := range sites[:count] {
+			a := face(i)
+			if !coplanar(f.surfaces[a].normal, f.surfaces[faces[0]].normal) ||
+				sample(a, .25, .25) != sample(faces[0], .25, .25) {
+				return errors.New("incident: incompatible display joint")
+			}
+			for _, j := range sites[:k] {
+				p, q := origins[i], origins[j]
+				if p == q || p[axis] != q[axis] || blocked(p, q) || blocked(q, p) {
+					return errors.New("incident: obstructed display joint")
+				}
+			}
+		}
+	}
+	f.display = data
+	return nil
+}
+
+func (f *Field) publishDisplay() {
+	for row := f.display; len(row) != 0; row = row[18:] {
+		lerp := func(at, weight int) matrix.Vec3 {
+			a, b := row.i(at), row.i(at+2)
+			t := matrix.Float(row.f(weight))
+			return f.values[a].Scale(1-t).Add(f.values[b].Scale(t))
+		}
+		f.values[row.i(0)] = lerp(2, 10).Add(lerp(6, 14)).Scale(.5)
+	}
+}

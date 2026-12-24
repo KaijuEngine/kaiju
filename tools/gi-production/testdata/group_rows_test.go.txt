@@ -1,0 +1,35 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package incident
+
+import (
+	"testing"
+
+	"kaijuengine.com/matrix"
+)
+
+func TestGroupedRowWidth(t *testing.T) {
+	for _, width := range []int{255, 256} {
+		c := &donorCache{rows: make([]donorRow, 2)}
+		f := &Field{cache: c, counts: []uint16{uint16(width), uint16(width)}, directions: width, surfaces: make([]surface, 1)}
+		b := newDonorBuilder(f, c, 1)
+		b.guided = true
+		hits := make([]hit, 2*width)
+		weights := make([]matrix.Vec3, 2*width)
+		for i := range hits {
+			if i < width {
+				hits[i].position[0] = matrix.Float(i)
+			}
+			weights[i] = matrix.Vec3One()
+		}
+		if !b.storeRows(0, 2, hits, weights) || len(c.rows[0].indices) != width || c.rows[0].indices[width-1] != uint16(width-1) {
+			t.Fatal(width, "lost final full slot")
+		}
+		if width <= 255 {
+			if b.slots == nil || len(c.rows[1].indices) != 1 || c.rows[1].reflectance[0][0] != 255 {
+				t.Fatal("byte grouping lost support")
+			}
+		} else if b.slots != nil || len(c.rows[1].indices) != width {
+			t.Fatal("missing wide fallback")
+		}
+	}
+}

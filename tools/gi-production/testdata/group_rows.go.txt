@@ -1,0 +1,53 @@
+// Preserve the exact donor selected by every visibility test. Compact only
+// terms that multiply the same RGB vector, in first-encounter order. Reuse
+// the consumed portion of each worker's temporary hit and sample window.
+func (b *donorBuilder) storeRows(first, end int, hits []hit, samples []matrix.Vec3) bool {
+    // One-based positions fit a byte only when the entire row does.
+    if !b.guided || b.field.directions > 255 { return b.separateRows(first, end, hits, samples) }
+    f := b.field
+    counts := f.counts[first:end]
+    if b.slots == nil {
+        b.slots = new([1<<16]uint8)
+    }
+    total := 0
+    for i, count := range counts {
+        at := i*f.directions
+        n := 0
+        for j, h := range hits[at:at+int(count)] {
+            id := b.representative(h)
+            if b.err != nil {
+                return false
+            }
+            w := samples[at+j]
+            if pos := b.slots[id]; pos != 0 {
+                samples[at+int(pos)-1].AddAssign(w)
+                continue
+            }
+            hits[at+n].face = uint32(id)
+            samples[at+n] = w
+            n++
+            b.slots[id] = uint8(n)
+        }
+        for _, h := range hits[at:at+n] {
+            b.slots[h.face] = 0
+        }
+        // counts is temporary compact construction scratch. The estimator
+        // denominator is always f.directions, including all the zero links.
+        counts[i] = uint16(n)
+        total += n
+    }
+    weights := make([]matrix.Vec3, total)
+    indices := make([]uint16, total)
+    for i, count := range counts {
+        n, at := int(count), i*f.directions
+        row := donorRow{weights[:n:n], indices[:n:n]}
+        copy(row.reflectance, samples[at:at+n])
+        for j, h := range hits[at:at+n] {
+            row.indices[j] = uint16(h.face)
+        }
+        b.cache.rows[first+i] = row
+        weights, indices = weights[n:], indices[n:]
+    }
+    b.cache.links += total
+    return true
+}

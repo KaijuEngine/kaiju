@@ -1,0 +1,91 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package rendering
+
+import (
+	"slices"
+	"testing"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi"
+)
+
+func TestVectorLatticePublication(t *testing.T) {
+	for faces := 1; faces <= 8; faces++ {
+		s := &surfaceGPU{}
+		s.settings.VertexLattice, s.settings.Adaptive = true, true
+		s.stats.Faces = faces
+		m := &skySurface{points: make([]matrix.Vec3, 3), corners: make([]surfaceCorner, 3), rayUV: make([]matrix.Vec2, 3)}
+		s.scene = &surfaceSnapshotGI{objects: []surfacePlacement{{mesh: m}}}
+		for i := range faces {
+			s.lattice.levels = append(s.lattice.levels, uint8(i+1))
+			s.stats.Sites += gi.Stride(i+1)
+			m.indices = append(m.indices, 0, 1, 2)
+		}
+		a, err := s.latticeAtlas()
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.atlas = a
+		dst := make([]uint32, s.uploadWordCount())
+		if a.samples%4 != 0 || a.samples < faces+4 || a.samples >= faces+8 || len(dst) != a.samples+4*s.stats.Sites ||
+			len(a.words) != a.samples+3*s.stats.Sites || a.words[3] != 0x56454334 {
+			t.Fatal("bad vector layout")
+		}
+		for i := range dst {
+			dst[i] = 0xffffffff
+		}
+		for pass := range 2 {
+			// Include bit patterns that would not round-trip through a quantizer.
+			for i := range a.words[a.samples:] {
+				a.words[a.samples+i] = 0x80000000 + uint32(pass<<24+i)
+			}
+			if pass != 0 {
+				a.words[3] = 0 // A suffix upload must not touch the header.
+			}
+			if got := s.publishWords(dst, pass == 0); got != 4*(len(dst)-pass*a.samples) || dst[3] != 0x56454334 {
+				t.Fatalf("incorrect upload span on pass %d", pass)
+			}
+			site := 0
+			for i, n := range s.lattice.levels {
+				base := int(dst[4+i] >> 8)
+				if base != a.samples/4+site || uint8(dst[4+i]) != n {
+					t.Fatal("incorrect face address")
+				}
+				for j := range gi.Stride(int(n)) {
+					src, at := a.samples+3*site, 4*(base+j)
+					if !slices.Equal(a.words[src:src+3], dst[at:at+3]) || dst[at+3] != 0 {
+						t.Fatalf("incorrect RGB bits or padding at site %d", site)
+					}
+					site++
+				}
+			}
+		}
+	}
+}
+
+func TestVectorLatticeSlotLimit(t *testing.T) {
+	s := &surfaceGPU{}
+	s.settings.VertexLattice = true
+	s.stats.Faces, s.stats.Sites, s.atlas.samples = 276, 6228, 280
+	if s.uploadWordCount()*4 != 100768 {
+		t.Fatal("unexpected Gallery allocation")
+	}
+	for i := range 6 {
+		if s.fitsVectorSlot() != (i < 5) {
+			t.Fatalf("wrong slot budget at %d", i)
+		}
+		s.slots[i].block = &geometryBlock{}
+	}
+}
+
+func TestVectorSpatialFallback(t *testing.T) {
+	s := &surfaceGPU{atlas: surfaceAtlas{words: []uint32{1, 2, 24, 0, 5, 6, 7}, samples: 4}}
+	dst := make([]uint32, s.uploadWordCount())
+	if len(dst) != 8 || s.publishWords(dst, true) != 32 || !slices.Equal(dst[:7], s.atlas.words) || dst[7] != 0 {
+		t.Fatal("partial final vector")
+	}
+	s.atlas.words[0], s.atlas.words[6] = 2, 8
+	if s.publishWords(dst, false) != 12 || dst[0] != 1 || dst[6] != 8 {
+		t.Fatal("bad spatial suffix")
+	}
+}

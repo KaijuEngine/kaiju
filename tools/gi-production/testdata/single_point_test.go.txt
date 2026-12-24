@@ -1,0 +1,46 @@
+package rendering
+
+import (
+	"kaijuengine.com/matrix"
+	"math"
+	"testing"
+)
+
+func TestSinglePointGuard(t *testing.T) {
+	var u GlobalShaderData
+	l := &u.LightInfos[0]
+	l.Type, l.ShadowIndex, l.ClusterRange = int32(LightTypePoint), -1, 50
+	check := func(want bool) {
+		t.Helper()
+		if eligibleSinglePoint(&u, false) != want || eligibleSinglePoint(&u, true) {
+			t.Fatalf("wrong eligibility for %+v, %+v", u.ClusterParams, l)
+		}
+	}
+	u.materialLightMask()
+	check(true)
+	l.Intensity = 12
+	u.materialLightMask()
+	check(true)
+	l.ShadowIndex = 0
+	check(false)
+	l.ShadowIndex = -1
+	l.Type = int32(LightTypeDirectional)
+	check(false)
+	l.Type = int32(LightTypePoint)
+	u.LightInfos[2].Ambient[1] = 1
+	u.materialLightMask()
+	check(false)
+	l.Intensity = 0
+	u.materialLightMask()
+	check(false)
+	for _, v := range []matrix.Float{-1, .5, 2, 3, matrix.Float(math.NaN())} {
+		u.ClusterParams[0], u.ClusterParams[3] = v, 1
+		check(false)
+		u.ClusterParams[0], u.ClusterParams[3] = 0, v
+		check(false)
+	}
+	u.ClusterParams[0], u.ClusterParams[3] = 1, 1
+	check(false)
+	l.ClusterRange = 0
+	check(true)
+}

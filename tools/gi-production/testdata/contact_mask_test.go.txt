@@ -1,0 +1,149 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+
+package incident
+
+import (
+	"math"
+	"slices"
+	"testing"
+
+	"kaijuengine.com/matrix"
+)
+
+func contactTestBlock(lo, hi matrix.Vec3) []Triangle {
+	var out []Triangle
+	for k := range 3 {
+		u, v := (k+1)%3, (k+2)%3
+		for side := range 2 {
+			pick := [2]matrix.Vec3{lo, hi}
+			var p [4]matrix.Vec3
+			for i, xy := range [4][2]int{{0, 0}, {1, 0}, {1, 1}, {0, 1}} {
+				x := xy[0]
+				if side == 0 {
+					x = 1 - x
+				}
+				p[i][k], p[i][u], p[i][v] = pick[side][k], pick[x][u], pick[xy[1]][v]
+			}
+			for i := 1; i < 3; i++ {
+				out = append(out, Triangle{P: [3]matrix.Vec3{p[0], p[i], p[i+1]}})
+			}
+		}
+	}
+	return out
+}
+
+func contactTestMasks(t *testing.T, faces []Triangle, n int) []uint32 {
+	t.Helper()
+	levels := slices.Repeat([]uint8{uint8(n)}, len(faces))
+	masks, err := ContactMasks(faces, levels)
+	if err != nil || len(masks) != len(faces)*22 {
+		t.Fatalf("unexpected result %d words, %v", len(masks), err)
+	}
+	control, err := ContactMasksControl(faces, levels)
+	if err != nil || !slices.Equal(masks, control) {
+		t.Fatalf("broadphase changed masks, control error %v", err)
+	}
+	fallback, changed := 0, 0
+	for i := range faces {
+		for j := range 22 * 8 {
+			mask := (masks[22*i+j/8] >> (4 * (j % 8))) & 15
+			if mask > 7 || j >= n*n && mask != 0 {
+				t.Fatalf("invalid mask %d at %d/%d", mask, i, j)
+			}
+			if mask == 7 {
+				fallback++
+			} else if mask != 0 {
+				changed++
+			}
+		}
+	}
+	t.Logf("cells=%d changed=%d unsupported=%d", n*n*len(faces), changed, fallback)
+	return masks
+}
+
+func TestContactCandidates(t *testing.T) {
+	// Mere AABB separation is insufficient without exact axis supports.
+	// A non-axis-aligned plane must keep its full narrow test.
+	s := contactSolid{first: 1, end: 2, planes: []padPlane{
+		{n: matrix.Vec3{.6, .8, 0}}, {n: matrix.Vec3{-.6, -.8, 0}},
+	}}
+	s.prepareBounds()
+	tap := contactTap{matrix.Vec3One(), matrix.Vec3One()}
+	if s.box || len(contactCandidates(nil, []contactSolid{s}, 0, []contactTap{tap})) != 1 {
+		t.Fatal("rejected unsupported geometry in broadphase")
+	}
+}
+
+func TestContactMasks(t *testing.T) {
+	// Top face 6 runs from the origin to z=2 and then to (2,0,2).
+	// Its first lower cell at n=2 has z values (0,1,1), upper (2,1,1).
+	floor := contactTestBlock(matrix.Vec3{0, -1, 0}, matrix.Vec3{2, 0, 2})
+	slab := func(a, b matrix.Float) []Triangle {
+		return contactTestBlock(matrix.Vec3{-1, 0, a}, matrix.Vec3{3, 1, b})
+	}
+	for _, tc := range []struct {
+		name         string
+		other        []Triangle
+		lower, upper uint32
+	}{
+		{"alone", nil, 0, 0},
+		{"lower third", slab(-1, .5), 1, 0},
+		{"upper third", slab(1.5, 3), 0, 1},
+		{"lower pair and buried upper", slab(.5, 3), 6, 7},
+		{"upper pair and buried lower", slab(-1, 1.5), 7, 6},
+		{"outer corner", contactTestBlock(matrix.Vec3{.5, 0, .5}, matrix.Vec3{3, 1, 3}), 6, 5},
+		{"adjacent edge", slab(2, 3), 0, 0},
+		{"thin divider", slab(.3, .301), 7, 0},
+		{"two dividers", append(slab(-1, .25), slab(.75, 3)...), 7, 7},
+		{"separated above", contactTestBlock(matrix.Vec3{-1, .01, -1}, matrix.Vec3{3, 1, .5}), 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := contactTestMasks(t, slices.Concat(floor, tc.other), 2)
+			if m[6*22]&255 != tc.lower|tc.upper<<4 {
+				t.Fatalf("got %02x, want %02x", m[6*22]&255, tc.lower|tc.upper<<4)
+			}
+		})
+	}
+	// i=12, j=0, lower is the final cell. The other seven nibbles
+	// of its word are outside the lattice.
+	m := contactTestMasks(t, slices.Concat(floor, slab(1.9, 3)), 13)
+	if m[6*22+21] != 6 {
+		t.Fatal("last packed cell lost", m[6*22+21])
+	}
+	// Closed components may have a common full edge. Their exact chart
+	// endpoints touch, but the boundary origins are inset and visible.
+	adjacent := contactTestBlock(matrix.Vec3{0, 0, 2}, matrix.Vec3{2, 1, 3})
+	m = contactTestMasks(t, slices.Concat(floor, adjacent), 13)
+	if m[6*22+21] != 0 {
+		t.Fatal("inset site falsely treated as an endpoint")
+	}
+}
+
+func TestContactMaskReject(t *testing.T) {
+	cube := contactTestBlock(matrix.Vec3{}, matrix.Vec3One())
+	bad := func(f []Triangle, levels []uint8) {
+		t.Helper()
+		if out, err := ContactMasks(f, levels); err == nil || out != nil {
+			t.Fatalf("unsupported layout accepted with %d faces", len(f))
+		}
+	}
+	valid := slices.Repeat([]uint8{2}, len(cube))
+	bad(nil, nil)
+	bad(cube, valid[1:])
+	bad(cube[:11], valid[:11])
+	bad(cube, slices.Repeat([]uint8{0}, len(cube)))
+	bad(cube, slices.Repeat([]uint8{14}, len(cube)))
+	bad(slices.Repeat(cube, 63), slices.Repeat(valid, 63))
+	bad(slices.Repeat(cube, 32), slices.Repeat([]uint8{13}, 32*len(cube)))
+	flipped := slices.Clone(cube)
+	for i := range flipped {
+		p := &flipped[i].P
+		p[0], p[1] = p[1], p[0]
+	}
+	bad(flipped, valid)
+	for _, x := range []matrix.Float{matrix.Float(math.NaN()), matrix.Float(math.Inf(1)), 2e6} {
+		f := slices.Clone(cube)
+		f[0].P[0][0] = x
+		bad(f, valid)
+	}
+}
