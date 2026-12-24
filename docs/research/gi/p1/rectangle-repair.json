@@ -1,0 +1,118 @@
+{
+  "divider": {
+    "probes": {
+      "boundary": 2136,
+      "fixed": 1392,
+      "boundary_refs": 8544,
+      "samples": 3528,
+      "old_inside": 1008,
+      "old_snapped": 1008,
+      "old_black": 1512,
+      "different_winner": 0,
+      "changed_active_order_or_weight": 0,
+      "changed_slot_or_weight": 0,
+      "new_leak": 0,
+      "lost_support": 0,
+      "inside_mismatch": 0,
+      "snap_mismatch": 0
+    },
+    "counterexamples": {}
+  },
+  "sealed": {
+    "layout": {
+      "charts": 21,
+      "regular": 1051,
+      "irregular": 262,
+      "cuts": 421,
+      "subrecords": 781,
+      "buried": 61,
+      "bytes": 64060,
+      "side_cuts": 1032,
+      "side_offsets": 2760,
+      "side_refs": 10948,
+      "slot_savings": 3512,
+      "max_cuts": 3,
+      "original_bytes": 52832
+    },
+    "positive_candidates": {
+      "2": 1436,
+      "3": 143,
+      "4": 42
+    },
+    "empty_edges": {
+      "0": 61,
+      "1": 38,
+      "2": 72,
+      "3": 16,
+      "4": 55,
+      "5": 30
+    },
+    "probes": {
+      "boundary": 179747,
+      "fixed": 110731,
+      "boundary_refs": 1376685,
+      "samples": 290478,
+      "old_inside": 261443,
+      "old_snapped": 14020,
+      "old_black": 15015,
+      "different_winner": 0,
+      "changed_active_order_or_weight": 0,
+      "changed_slot_or_weight": 0,
+      "new_leak": 0,
+      "lost_support": 0,
+      "inside_mismatch": 0,
+      "snap_mismatch": 0
+    },
+    "failures": [],
+    "counterexamples": {}
+  },
+  "open": {
+    "layout": {
+      "charts": 21,
+      "regular": 795,
+      "irregular": 212,
+      "cuts": 339,
+      "subrecords": 637,
+      "buried": 61,
+      "bytes": 50488,
+      "side_cuts": 888,
+      "side_offsets": 2144,
+      "side_refs": 8280,
+      "slot_savings": 2784,
+      "max_cuts": 3,
+      "original_bytes": 41960
+    },
+    "positive_candidates": {
+      "1": 2,
+      "2": 1119,
+      "3": 116,
+      "4": 29
+    },
+    "empty_edges": {
+      "0": 61,
+      "1": 38,
+      "2": 54,
+      "3": 16,
+      "4": 34,
+      "5": 24
+    },
+    "probes": {
+      "boundary": 144797,
+      "fixed": 86818,
+      "boundary_refs": 1072433,
+      "samples": 231615,
+      "old_inside": 208199,
+      "old_snapped": 11068,
+      "old_black": 12348,
+      "different_winner": 0,
+      "changed_active_order_or_weight": 0,
+      "changed_slot_or_weight": 0,
+      "new_leak": 0,
+      "lost_support": 0,
+      "inside_mismatch": 0,
+      "snap_mismatch": 0
+    },
+    "failures": [],
+    "counterexamples": {}
+  }
+}
