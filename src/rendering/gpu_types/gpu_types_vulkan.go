@@ -676,9 +676,15 @@ var (
 
 func (g *SampleCountFlags) FromVulkan(val vk.SampleCountFlags) {
 	defer tracing.NewRegion("SampleCountFlags.FromVulkan").End()
+	// MaxEnum encodes the engine's unresolved swapchain choice. Its
+	// all-ones mask intersects every actual sample count.
+	if val == vk.SampleCountFlags(vulkan_const.SampleCountFlagBitsMaxEnum) {
+		*g = SampleSwapChainCount
+		return
+	}
 	var flags SampleCountFlags
 	for i := range vkSampleCountFlagBits {
-		if val&vk.SampleCountFlags(vkSampleCountFlagBits[i]) != 0 {
+		if SampleCountFlagBits[i] != SampleSwapChainCount && val&vk.SampleCountFlags(vkSampleCountFlagBits[i]) != 0 {
 			flags |= SampleCountFlagBits[i]
 		}
 	}
