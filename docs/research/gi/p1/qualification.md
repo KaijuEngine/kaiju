@@ -1,5 +1,26 @@
 # Afterlight qualification ledger
 
+[Display-only joints](resume-results.md#display-only-joint-repair) passed the short desktop cost screens and missed the [Duo 2](display-duo.md) by +12.938 ms mean, +11.964 ms P95 and +15.303 ms idle over budget. The [Windows three-engine replay](unreal-replay.md) permits visual review. [Unreal's shadowed direct pass](unreal-linear.md) misses alignment against unshadowed Kaiju. No equal-quality verdict or mobile Unreal qualification.
+
+## Current evidence from dd381ee5d
+
+| Outcome | Demonstrated | Open requirement |
+|---|---|---|
+| P1 | [Windows moving hard shadows and diffuse GI](box-runtime.md) meet short time limits. [R8 on Duo 2](triangle-endurance.md) ran over 30 minutes per arm. | Mobile +3.410 / +11.438 ms mean / paired P95 exceeds 3 / 5. Better contacts and cheaper reads remain separate builds. |
+| P2 | [Calibrated mobile grids](duo-pair.md) met both per-view checks on 20/20 positive poses for Kaiju. | Floor underlighting within a passing view and whole-image equivalence remain unresolved. |
+| P3 | Reopening, resealing, blackout and returning tested on [the same moving player](box-runtime.mp4). | First novel opening still stalls. Arbitrary deformation and history under AA remain open. |
+| P4 | [CPU eviction and closed groups](residency.md) and a physical sustained phone trial. | Connected streaming, complete peak accounting and repeated gameplay under pressure. |
+| P5 | [Five of five editable materials, live and disk validation and Play](resume-results.md#authoring-evidence). | [Glossy partition sampling](partition-audit.md) recovered just 57.6% at high cost. No approved glossy budget. |
+| P6 | [Unity 6.7 Windows](unity-replay.md) and [Duo 2](duo-pair.md), [Unreal 5.9 Windows](unreal-replay.md). [Native U3](box-linear.md) meets 23/25 against shadowed Kaiju. | Two opening misses, mismatched highlights, temporal residuals and different frame boundaries preclude a ranking. No held-out matched production curves. Unreal stays on Windows by owner instruction. The stock SM5 Adreno profile excludes the Duo 2. |
+
+[Windows Disjoint endurance](stored.md#windows-endurance-with-disjoint-output-checks) passed the mean and P95 thresholds but showed seven visible hitches. Its [Duo 2 counterpart](course-review.md) was interrupted after 21,600 recorded shared rows. The last complete R8 sustained phone pair remains the control.
+
+The calibrated samples, the three-engine movie and the short timing arms use different configurations. Keep each result attached to its own inputs.
+
+For subsequent integrated measurements see [runtime results](resume-results.md), [per-pixel coverage](coverage-replay.md), [memory accounting](peak.md) and [native desktop resolutions](desktop-scaling.md).
+
+For the dd381ee5d replay use the [RTX 4080 SUPER checks](resume-verification.md), [Surface Duo 2 control](uniform-verification.md), [sustained trials](resume-endurance.md), [packed storage](packed.md) and [integrated cook](resume-r3.md). See [CURRENT](../CURRENT.md) for subsequent corrections. The results below were recorded earlier.
+
 **Experimental. No production tier has passed all the requirements.** Brent selected the physical Microsoft Surface Duo 2 as the mobile target on 2026-12-23. Cost, memory, picture quality and duration requirements in [acceptance](../ACCEPTANCE.md) stayed unchanged. This work is based on 853204c7b plus the accompanying source changes. Codex coordinated the trials. Separate agents challenged construction, lighting, motion, authoring, retention, glossy sampling and the scoring tools.
 
 ## Run the desktop build
@@ -65,7 +86,7 @@ Use `controlled.py SOURCE DEST --orders 16 --temporal` on the no-selection diagn
 The follow-up sustained run was interrupted by the requested pause. No sustained 16-order phone claim. The original Afterlight APK was restored with verified SHA-256 `5a8a213cd5b93f8f9c520b12c710e2dedbbac1c0c93afb8dd2ff224b229a4c8f`.
 
 
-## Capability decisions
+## Capability decisions at the earlier checkpoint
 
 | Outcome | Evidence that passed | Unresolved decision |
 |---|---|---|

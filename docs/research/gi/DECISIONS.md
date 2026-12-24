@@ -1,12 +1,50 @@
 # Decisions
 
+## Preserve the last complete trials at course review
+
+Keep the [interrupted Duo 2 pair](p1/course-review.md) out of the verdict. A new uninterrupted pair and matched motion controls would be needed to replace the sustained R8 comparison. Desktop cost passes and selected color improvements came from separate configurations. Neither qualifies the combined result.
+
+## Require separate mobile and first-edit evidence
+
+The [stationary guards](p1/stored.md) preserve all 1,452 phone samples and meet the short average limits. Keep them isolated until sustained tests, fallback safety and visual quality pass in one configuration. [Cold scheduling](p1/cold.md) and whole-row reuse are insufficient. A change must preserve the observed positive and sealed controls and bring an unanticipated edit within the original frame budget with bounded storage.
+
+## Keep ordinary shadow cost separate
+
+Preserve the [point-shadow player](p1/box-runtime.md) for the calibrated U3 replay and visual inspection. Both off and shared use the same direct path. Neither the clocked trials nor the offline visibility bound establish mobile cost. Reconsider promotion only after general geometry, safe unsupported configurations, matching direct response through opening events and physical Duo 2 costs pass. The owner selected Windows alone for Unreal 5.9. The stock mobile profile excludes Adreno 660.
+
+## Preserve the display repair as an image control
+
+Use [the display-only solution](p1/resume-results.md#display-only-joint-repair) for visual checks. Keep the cheaper R8 as the phone control. The joint transport variant moved unrelated donors, while display-only left all active values unchanged but exceeded the phone moving budget by more than five times. Overturn only on equal-image, independently verified mobile timing and safe runtime geometry. Compare [native Unreal](p1/unreal-replay.md) separately from unshadowed calibration. Reopen a competitive verdict when direct, visibility, materials, time and support align.
+
+## Local geometry in the Gallery
+
+Preserve the [exact flipped mesh](p1/localmesh.md) as the best of the three local diagnostic controls. No release approval. Require a [smooth cross-object result](p1/local-edges.md), safe unsupported geometry handling, charged runtime construction and verified phone costs before replacement. Keep the editor and shipped renderer independent of two-layout tables.
+
+## Decisions after phone replay
+
+Retire [aligned vector loads](p1/vector-audit.md) for lack of consistent savings and projected retirement overlap. Reconsider only with a lower calibrated cost and a simultaneous allocation proof. Keep the [late decision](p1/late-reuse.md) over early omission when the full draw can still be submitted. Reject any stale inputs or fallback hazard. Test the [medial row](p1/localfield.md) with exact geometry identity. Withhold integration for unsupported shapes, missed ray or memory limits, dark controls, visible edges or excess draw cost. Keep [Unity phone calibration](p1/duo-pair.md) separate from timing and from the whole-game verdict.
+
+## Receiver and transport comparisons on the original triangles
+
+Preserve original R8 coverage. Reject the [per-cell contact mask](p1/contact-audit.md) because it introduced visible wedges. Require shared-edge continuity and visibility for seam and padding donors before reconsidering this method. Keep [grouped rows](p1/group-audit.md) as a separate guided-only pilot. Reverse even that choice on any loss of support, storage overflow or one-code regression beyond the declared limit. [Exact stationary reuse](p1/retention-audit.md) remains restricted to tested input contracts until unanticipated invalidation can always recover safely.
+
 ## Production integration on Surface Duo 2
 
 The owner changed the qualification phone to the physical Microsoft Surface Duo 2 on 2026-12-23. Keep elapsed time, thermal, quality, incremental cost and memory requirements unchanged. Revisit the device only on another owner decision.
 
+Use the [calibrated point diagnostic](p1/unity-linear.md) only to compare direct inputs and temporal response. A common camera and small diffuse gap do not establish matched final shading. Revisit competitive scoring after confirming material fidelity, GI support, independent references and end-to-end costs on each platform.
+
 Use [guided sampling and bounded feedback](p1/transport.md) for the opt-in desktop profile. It retains the original first-hit visibility checks. Force a fresh solve on stop, switch, large light changes or lost face support. Revoke feedback if an independent motion check finds stale contribution. Keep a [second exact scene](p1/door-verification.md) only under the cache ceiling and matching material identities. Publish new GPU storage on return. Withhold a dynamic tier until first visits and continuous changes pass.
 
 Keep the [experimental phone cook](p1/qualification.md) separate from normal materials. Reconsider general deployment only after device-level parity and normal content timing. The [glossy trial](p1/glossy.md) and [external scorer](../../../tools/gi-production/verify/comparison/README.md) establish evaluation controls only.
+
+### Follow-up after dd381ee5d
+
+Keep the [original triangles](p1/triangle-duo.md) as a separate receiver control. They eliminate observed metal differences at the tested desktop poses and reduce tracked storage. A private face-table binary requires matching shaders and cannot serve as a portable ABI. Reject its use in shipped projects until mixed native and graph receivers, material edits, opt-out behavior, sustained performance and driver-inclusive memory are verified. Keep [exact relight reuse](p1/resume-results.md) only with full source and first-term identity. Revoke it on stale output or a peak regression.
+
+The [partition guide](p1/partition-audit.md) remains the better visibility diagnostic. The [two bounded donor rankings](p1/donor-audit.md) lost moving support. Reconsider reuse when an independent route finds positive support and comparable energy at lower total cost. Preserve the owner’s separate glossy decision.
+
+Use [Unity U4](p1/unity-replay.md) for temporal observations within its own output. Reject cross-engine scoring until the point model, sky, material/metal response and output transform are reconciled, with matched direct and active linear images, independent target and full timing boundaries. Keep original controls separate from photometric calibration. No conclusion on Unreal.
 
 ## Production review after E31
 

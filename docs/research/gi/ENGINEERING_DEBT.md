@@ -1,11 +1,37 @@
 # Production risks and ownership
 
+The [desktop endurance pair](p1/stored.md#windows-endurance-with-disjoint-output-checks) contains seven long intervals of unknown origin. The Duo 2 shared trial was interrupted. The short off pass alone averaged 14.397 ms opaque plus 8.030 ms combine. Kaiju's whole-game mobile performance, the [west-wall error](p1/course-review.md) and the speed of its separate repair remain unresolved.
+
+**Codex · active P1/P6.** Selection eligibility is repaired on the local cook. The [display-only joints](p1/local-joint-check.md) preserve the field with four unsafe sealed contacts excluded. Runtime construction, support outside two layouts, contact coverage at unsampled positions, whole-peak accounting and the [mobile lookup miss](p1/display-duo.md) block promotion. A 15.938 ms increment leaves a 12.938 ms deficit before remaining work. Recheck with identical camera, fields and original coverage. The [Unreal diagnostic](p1/unreal-linear.md) requires matching ordinary point shadows and reliable opening visibility before ranking. No supported Duo Lumen profile verified.
+
+[The reuse test](p1/stored.md) still assumes the tested swap images and attachments are distinct allocations. The additional clear-word regression passed. Device loss and mixed materials remain unqualified. Requiring analytic visibility in a private cook excludes general meshes, unverified masks, multiple point emitters and arbitrary orientations. The owner confirmed Unreal is Windows-only for this work.
+
+[Direct comparison](p1/box-linear.md) still misses the native first-opening views by about 34%. Do not drop them or give the diagnostic a native score. The [Windows player](p1/box-runtime.md) instruments queued uploads. That cannot establish when the shader saw the data. Account for pending slabs and driver allocations before qualifying memory. A single view, one active lamp and certified axis-aligned boxes limit the trial. Multi-light and arbitrary geometry must fail safely before integration.
+
+The [disjoint build](p1/stored.md#independent-blit-destinations) now rejects the two demonstrated aliases. Hidden external aliasing between unrelated handles, surface loss and inherited seam errors remain. [Whole-row reuse](p1/cold.md#optimistic-selective-repair) covers at most 1.975% of open links under the exact diagnostic. Scheduling leaves more than 90 ms in every measured first opening. Keep arbitrary edits and first response unresolved.
+
+## Earlier findings
+
+The [local receiver audit](p1/local-edges.md) requires conforming lighting at partial coplanar contacts across objects. Do not globally merge nearby faces, invalidate thin occluders or price only the lookup. The shader also lost eligibility for the selection-free combine. Require a positive proof from the actual module and rerun the full game.
+
 ## Active production gaps
 
+- **Geometry integration.** Codex owns a runtime builder beyond two exact layouts, non-box coverage, seams, contacted emitter edits, shader work and cold memory. The [new CPU solver](p1/localfield.md) recovers the tested contacts but the construction stall remains. The [late reuse prototype](p1/late-reuse.md) needs validation of actual failures and external resource writes.
+- **Phone comparison.** The [same-device calibration](p1/duo-pair.md) is for sparse matte pixels. Emitter response, metals, full-frame appearance, repeatability and common pacing still prevent a matched ranking.
+
+- **Sustained GPU cost.** R8 exceeded mean by 0.410 ms and P95 by 6.438 ms. Codex owns the [matched replay](p1/triangle-endurance.md). Reducing CPU work cannot by itself erase +3.396 ms of additional average GPU duration. Preserve raw measurements during future controls for frequency and presentation variability.
+
+- **Receiver contacts.** Codex owns the [unsupported taps](p1/contact-audit.md). The floor energy deficit near Control is visible despite passing aggregate luminance. One original tap can average two seam origins or borrow a padded neighbor. Prove visibility to every contribution before boosting it. Check adjacent pixels on the moving and door routes.
+- **Exact reuse and grouped rows.** Codex owns safe late invalidation, memory under real device pressure, non-whitelisted passes and the first-use stall. [Desktop evidence](p1/retention-audit.md) does not prove Android behavior. [Grouped donor IDs](p1/group-audit.md) cannot remove the original visibility casts or pay for GPU shading.
+
+- **Matched rendering.** Codex reproduced [U5](p1/unity-linear.md) on desktop. The 1.41% worst matte gap leaves the Gunmetal specular response, textured surfaces and residual lighting unresolved. Preserve linear inputs separately from [U4](p1/unity-replay.md) and its short timing. Require verified device passes, aligned GPU timing and a fresh indirect reference before ranking. Unreal 5.9 is unavailable locally.
+
+- **Requalification from dd381ee5d.** Codex owns fresh SDK, paired images, timing and mobile identity checks. The [R4 replay](p1/resume-r4-verification.md) reduced common combine cost. Short mobile idle and P95 still missed. The [triangle estimate](p1/triangle-duo.md) leaves 4.12 MB before driver overhead. The [full R4 pair](p1/duo-r4-endurance.md) missed mean and P95. A negative short mean with a drifting off baseline cannot overturn it. The [exact restart](p1/resume-results.md) reduced repeated desktop relight stalls. Unseen states still need a full solve.
+
 - **Renderer and materials.** Keep stock GI opt-in. The mobile cook verifies a small set of exactly uniform texture inputs. Resolve variation in the underlying sampling path and independently validate general material, shadow, AA, idle and no-GI baselines. Track point shadows and the debug inspector's Vulkan shutdown messages separately. [Evidence](p1/qualification.md)
-- **Transport.** Current lights come from a bounded view list. Build world-level source selection and material evaluation with alpha, animation and deforming geometry. Measure source edits, including emissive map changes that currently rebuild the entire field. Check small support changes within one face against the [feedback audit](p1/temporal-verification.md).
+- **Transport.** CaptureSurfaceSources reads the whole world pool before camera selection. Above 20 active diffuse lights the GI path reports overflow. Bound source selection in larger worlds and support alpha, animation and deforming geometry. Measure source edits, including emissive map changes that currently rebuild the entire field. Check small support changes within one face against the [feedback audit](p1/temporal-verification.md).
 - **Runtime.** The [first opening](p1/door-verification.md) stalls even after parallel construction. Bound repair and total temporary memory for unseen edits. A CPU-only, declared-isolated region cache does not supply connected-world lighting. Audit actual host allocations, GPU staging and retirement before tier selection.
-- **Evaluation.** Retain separate [glossy](p1/glossy.md) work and resolve the moving reflector misses before proposing an owner gate. Obtain matched external builds and actual trajectories before [competitive scoring](../../../tools/gi-production/verify/comparison/README.md). All unsupported verdicts remain open.
+- **Evaluation.** Retain separate [glossy](p1/glossy.md) work and resolve the moving reflector energy error before proposing an owner gate. [Unity 6.7](p1/unity-replay.md) now has a desktop trajectory replay. Reconcile different lighting models, unknown GPU sample identity and temporal residuals, and obtain the outstanding mobile, Unreal and held-out evidence before [competitive scoring](../../../tools/gi-production/verify/comparison/README.md). All unsupported verdicts remain open.
 
 ## Earlier controls
 

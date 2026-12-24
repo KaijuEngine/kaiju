@@ -1,17 +1,41 @@
 # Implementation status
 
+[Checkpoint for owner review](p1/course-review.md). Windows Disjoint sustained mean and P95 passed. Android interrupted the corresponding shared launch. Keep the full R8 trial and short Disjoint evidence separate. The [qualification ledger](p1/qualification.md) records the outstanding P1–P6 gaps.
+
+[Disjoint output guards](p1/stored.md#surface-duo-2-stationary-and-moving-checks) passed all three short Duo 2 cost limits at +1.550 ms mean, +2.247 ms P95 and +0.021 ms idle. This is a private R8 player with the original seam. [Cold scheduling](p1/cold.md#measured-first-opening-on-windows) reduced the observed Windows opening increment from 132.5 to 96.5 ms, still a visible stall.
+
+The [shadowed Gallery](p1/box-runtime.md) is playable on Windows. All 1,542 images matched its preceding capture build. All 7,200 timed rows passed, including the per-frame witness on instrumented arms. The [calibrated build](p1/box-linear.md) met native U3 direct limits on 23/25 powered poses. Only the query-disabled diagnostic met all 25. These results cover one light and certified opaque boxes. See [qualification](p1/qualification.md) for the device limits.
+
+[Display-only conforming joints](p1/resume-results.md#display-only-joint-repair) repair the two measured residual gaps, with eligibility recovered on all 4,320 instrumented desktop intervals. The [Duo 2](p1/display-duo.md) passed the native tour digest checks and missed every measured GI-on 30 Hz interval. Keep R8 for comparison. The [Unreal SM6 port](p1/unreal-replay.md) runs a saved Windows map and shows live screen probes. Native direct lighting, residuals, mobile support and equal-cost comparisons are unresolved.
+
+[Combined output reuse](p1/stored.md) passed the complete R8 image set and short Windows screens. [Predicted triangle membership](p1/resume-results.md#predicting-local-triangles-before-the-full-loop) separately preserved the display-only stream hashes with a +0.04338 ms tour GPU increment. These are different private SDKs. The ordinary point-shadow diagnostic uses a third build. It costs extra even with GI off and requires rigid, axis-aligned, certified boxes.
+
+## Earlier local controls
+
+Three [playable local receiver builds](p1/resume-results.md#three-local-gallery-builds-on-windows) passed the sparse U5 test and the original image checks on Windows. The last passed a short full-path desktop cost test. The [wider audit](p1/local-edges.md) found a 20-code plaster seam. Cross-object coverage, selection eligibility and physical device validation remain open.
+
 ## Current renderer and evidence
 
-See the [qualification ledger](p1/qualification.md) and [handoff](CURRENT.md). The opt-in Lighting profile runs in Play, packaged Vulkan games and the editor. Existing projects default to off. The actual implementation uses a CPU transport field and frame-local GPU storage. The separate original-triangle Android test uses a specialized cooked material set and a dynamically published image. Neither is a shipping tier.
+The [matched phone comparison](p1/duo-pair.md) passed direct matte alignment. The [new CPU field](p1/localfield.md) recovered both deficient regions on the development samples. These are different builds. [Stationary reuse on Android](p1/reuse-duo.md) preserved the images and skipped opaque work but showed substantial variance. [Later submission on Windows](p1/late-reuse.md) kept the draw available until the last eligibility check. Neither experiment approves a production renderer change.
+
+[The sustained R8 comparison](p1/triangle-endurance.md) missed the mobile moving targets at +3.410 ms mean and +11.438 ms P95. Off and shared ran for 1,800.737 and 1,804.601 seconds respectively. The same-mode lap controls have material spread. The [continuous follow-up](p1/star-audit.md) failed wider image review despite fixing the selected neighboring pixels.
+
+[Corrected grouped rows](p1/group-audit.md) lowered CPU work in both door states and preserved 1,542 outputs within one code of the original receiver. [Stationary reuse](p1/retention-audit.md) skipped the tested static opaque pass with exact pictures on Windows. Both changes are separate private SDK comparisons. [Reference walks](p1/unity-walks.md) exposed a large local floor error. [Per-cell masking](p1/contact-audit.md) made the visual result worse. Keep it out of the runnable control.
+
+See the [runtime results](p1/resume-results.md), [coverage replay](p1/coverage-replay.md) and [peak ledger](p1/peak.md). The corrected selection proof ran on both platforms in [R4](p1/resume-r4-verification.md). It reduced common rendering time. Short phone idle and P95 still missed. Exact relight reuse and sharing unchanged mesh buffers improve recurring relight time and peak allocation respectively on desktop. The original-triangle shader is a separate cook with a private layout. It cannot yet replace the general Studio and native receiver. P1 remains open.
+
+Both [earlier 30-minute desktop host intervals](p1/resume-endurance.md) passed. The uniform-map Android prototype missed at 28.85 live updates/s, +4.68 ms mean and +15.09 ms P95. [R3](p1/resume-r3.md) preserved desktop output with packed donor columns.
+
+See the [qualification ledger](p1/qualification.md) and [handoff](CURRENT.md). The opt-in Lighting profile runs in Play, packaged Vulkan games and the editor. Existing projects default to off. The actual implementation uses a CPU transport field and frame-local GPU storage. The earlier published Android experiment used a dedicated image. The R8 original-triangle test uses a packed face address table and frame-local FP32 storage. Neither is a shipping tier.
 
 | Outcome | Demonstrated | Remaining |
 |---|---|---|
-| P1 | [Playable desktop and phone](p1/README.md), [verified constant inputs](p1/parity.md), [sustained phone evidence](p1/qualification.md) | Ordinary point shadows, general mobile material parity, idle, pacing and peak memory |
-| P2 | [Guided quadrature and feedback](p1/transport.md), [sun and spot conversion](p1/sources.md), emissive source integration | Off-screen source selection beyond the view list, dense moving reference, arbitrary graph evaluation |
+| P1 | [Playable desktop and phone](p1/README.md), [verified constant inputs](p1/parity.md), [sustained phone evidence](p1/duo-r4-endurance.md), [motion and memory](p1/duo-motion.md), [triangle phone](p1/triangle-duo.md) | Ordinary point shadows, general mobile material parity, idle, pacing and peak memory |
+| P2 | [Guided quadrature and feedback](p1/transport.md), [sun and spot conversion](p1/sources.md), emissive source integration | Source overflow beyond 20 active diffuse lights, dense moving reference, arbitrary graph evaluation |
 | P3 | [Moving partition and two cached solutions](p1/door-verification.md), [independent edit checks](p1/dynamic-verification.md) | Cold stalls, continuous deformation, alpha and disocclusion confidence |
-| P4 | [Isolated region cache](p1/residency.md), [bounded parallel construction](p1/cold.md) | Connected streamed world, full transient peak and repeated sustained qualification |
-| P5 | [Artist profile](../../engine/lighting.md), [guided glossy reference](p1/glossy.md) | Full material and character support, runtime glossy increment and owner-approved targets |
-| P6 | [Paired comparison tooling](../../../tools/gi-production/verify/comparison/README.md) | Matched external games, held-out independent play and quality versus cost curves |
+| P4 | [Isolated region cache and closed two-room control](p1/residency.md), [bounded parallel construction](p1/cold.md) | Connected streamed world, full transient peak and repeated sustained qualification |
+| P5 | [Artist profile](../../engine/lighting.md), [glossy controls](p1/glossy.md), [partition](p1/partition-audit.md) and [donor](p1/donor-audit.md) audits | Full material and character support, runtime glossy increment and owner-approved targets |
+| P6 | [Paired comparison tooling](../../../tools/gi-production/verify/comparison/README.md), [Unity 6.7 desktop replay](p1/unity-replay.md), [calibrated direct comparison](p1/unity-linear.md) | Whole-picture linear photometry, sustained matched games on both targets, held-out play and quality versus cost curves |
 
 ## Earlier first-bounce comparisons
 
@@ -29,7 +53,7 @@ The [P1 recovery trial](p1/recovery.md) adds opt-in mixed area sampling to the d
 |---|---|---|
 | Receiver | Uniform and selective per-face lattices with shared coplanar edges. 6,228 sites for adaptive Gallery. [Filtered diagnostic](p1/filtered.md) uses the original triangles and an isolated frozen texture. | Adaptive exceeds mobile idle and shifts edge coverage. Frozen maps omit publication and cannot serve as production transport. |
 | Verification | Hash-checked APK with runtime-selected controls, validated launch identities, CPU and GPU intervals, per-pass totals and rejected runs. Independent FP64 box integration checks full-scene incident light at selected points. | No mobile scanout timing, final-image reference sequence or proven memory peak. Ordinary direct point shadows remain unverified. |
-| Production renderer | Static opaque PBR with a moving point lamp, captured before view culling. CPU visibility and direct shading, per-frame Vulkan storage buffer and shared opaque material lookup. Disabled by default. | View-selected lights, limited graph factors, no dynamic or streamed geometry support. No full [budget](BUDGET.md) verdict. |
+| Production renderer | Fixed opaque PBR and two measured rigid poses. Whole-pool source capture, CPU visibility and direct shading, per-frame Vulkan storage buffer and shared opaque material lookup. Disabled by default. | Source capacity, limited graph factors, synchronous novel poses, deformation and connected streaming. No full [budget](BUDGET.md) verdict. |
 | Generations through 31 | 31 is committed at `db5510ed2`. Desktop and physical Fold 4 verification suites reran successfully. [Replay](REPLAY.md) confirms moving frames match resets on desktop. | Standalone diagnostics, restricted geometry and material model, readback, no continuous quality qualification. |
 | Production generation | [Architecture](ARCHITECTURE.md), [roadmap](ROADMAP.md), [benchmarks](BENCHMARKS.md) and [debt](ENGINEERING_DEBT.md) describe the work. | P1 integration and qualification in progress. |
 
