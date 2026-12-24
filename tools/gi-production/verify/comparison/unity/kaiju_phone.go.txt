@@ -1,0 +1,152 @@
+//go:build android && afterlight_session && surfacegi && afterlightpixels
+
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// U5 diagnostic SDK only. Never enable measurement in this process.
+package gameplay
+
+import (
+	"bytes"
+	"compress/zlib"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/binary"
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"kaijuengine.com/engine"
+	"kaijuengine.com/engine/systems/logging"
+	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
+	"kaijuengine.com/rendering"
+)
+
+// Copied by value at the SetSurfaceGI call in the private SDK.
+var u5Settings rendering.SurfaceGISettings
+
+func init() { verifyPixels = recordLinear }
+
+func readLinear(host *engine.Host, tick int) (string, string, error) {
+	var hdr, pixels []byte
+	var err error
+	var w, h, rw, rh int
+	view, _ := host.RenderViews.Default()
+	host.RunOnRenderThread(func(g *rendering.GPUDevice) {
+		pixels, err = g.ScreenshotRGBA()
+		if err == nil {
+			hdr, err = g.ComparisonHDR(pixels)
+		}
+		e := g.LogicalDevice.SwapChain.Extent
+		w, h = int(e.X()), int(e.Y())
+		rw, rh = g.SceneRasterSize(view)
+	})
+	if err != nil || len(pixels) != 1280*720*4 || len(hdr) != 1280*720*8 ||
+		w != 1280 || h != 720 || rw != 1280 || rh != 720 ||
+		host.Window.Width() != 1280 || host.Window.Height() != 720 {
+		return "", "", fmt.Errorf("invalid FP16 readback %dx%d raster=%dx%d hdr=%d err=%v", w, h, rw, rh, len(hdr), err)
+	}
+	// Positive binary16 encodings are monotonic. Validate the whole target
+	// including blackout outside the retained 160 x 90 subset.
+	var peak uint16
+	for i := 0; i < len(hdr); i += 2 {
+		code := binary.LittleEndian.Uint16(hdr[i:])
+		if code >= 0x7c00 && code != 0x8000 {
+			return "", "", fmt.Errorf("invalid half %x at byte %d", code, i)
+		}
+		if i%8 != 6 {
+			peak = max(peak, code&0x7fff)
+		}
+	}
+	grid := make([]byte, 0, 160*90*8)
+	for y := 4; y < h; y += 8 {
+		for x := 4; x < w; x += 8 {
+			i := (y*w + x) * 8
+			grid = append(grid, hdr[i:i+8]...)
+		}
+	}
+	var compressed bytes.Buffer
+	z := zlib.NewWriter(&compressed)
+	if _, err := z.Write(grid); err != nil {
+		return "", "", err
+	}
+	if err := z.Close(); err != nil {
+		return "", "", err
+	}
+	camera := host.PrimaryCamera()
+	proof := map[string]any{
+		"tick": tick, "route": Route, "mode": Mode, "settings": u5Settings,
+		"gi": view.SurfaceGIStats(), "size": [4]int{w, h, rw, rh},
+		"eye": camera.Position(), "peak16": peak,
+		"view":       fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(camera.View())))),
+		"projection": fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprint(camera.Projection())))),
+		"grid":       fmt.Sprintf("%x", sha256.Sum256(grid)),
+		"hdr":        fmt.Sprintf("%x", sha256.Sum256(hdr)),
+		"rgba":       fmt.Sprintf("%x", sha256.Sum256(pixels)),
+		"compressed": compressed.Len(),
+	}
+	for _, id := range host.EntityIDs() {
+		e := host.EntityById(id)
+		if e == nil || !e.IsActive() {
+			continue
+		}
+		switch e.Name() {
+		case "Partition":
+			proof["partition"] = e.Transform.WorldPosition()
+		case "Visitor":
+			proof["rotation"] = e.Transform.Rotation()
+		case "Track lamp":
+			for _, data := range e.NamedData("LightModule") {
+				if lamp, ok := data.(*light.LightModule); ok {
+					p := e.Transform.WorldPosition()
+					d := lamp.Data
+					proof["lamp"] = [4]float32{float32(p[0]), float32(p[1]), float32(p[2]), d.Intensity}
+					proof["attenuation"] = [3]float32{d.Constant, d.Linear, d.Quadratic}
+				}
+			}
+		}
+	}
+	raw, err := json.Marshal(proof)
+	if err != nil {
+		return "", "", err
+	}
+	return fmt.Sprintf("AFTERLIGHT_U5 %s %s", sessionID, raw), base64.StdEncoding.EncodeToString(compressed.Bytes()), nil
+}
+
+func recordLinear(host *engine.Host) {
+	log := logging.ExtPlatformLogInfo
+	ticks := []int{10, 40, 41, 44, 60, 80, 81, 84, 120, 121, 160}
+	if Route == "tour" {
+		ticks = append(ticks, 221, 325, 328, 360, 361, 372)
+	}
+	stream := sha256.New()
+	identity := fmt.Sprintf("%s %d %s %s %s", sessionID, os.Getpid(), sessionBuild, Route, Mode)
+	host.RunAfterFrames(9, func() {
+		log("AFTERLIGHT_U5_START " + identity + " opaque.color RGBA16F 1280x720 160x90")
+	})
+	failed := false
+	for _, tick := range ticks {
+		// Prepare registers one update before GalleryCamera.Start.
+		host.RunAfterFrames(tick+1, func() {
+			if failed {
+				return
+			}
+			line, data, err := readLinear(host, tick)
+			if err != nil {
+				failed = true
+				log(fmt.Sprintf("AFTERLIGHT_INVALID U5 %s tick=%d %v", sessionID, tick, err))
+				return
+			}
+			log(line)
+			fmt.Fprintln(stream, line)
+			// Logcat has a 4 KiB payload limit. Pace this untimed diagnostic
+			// and include the encoded byte offset to detect dropped chunks.
+			for i := 0; i < len(data); i += 3000 {
+				log(fmt.Sprintf("AFTERLIGHT_GRID %s %d %d %s", sessionID, tick, i, data[i:min(i+3000, len(data))]))
+				time.Sleep(5 * time.Millisecond)
+			}
+			if tick == ticks[len(ticks)-1] {
+				log(fmt.Sprintf("AFTERLIGHT_U5_END %s %d %x", identity, len(ticks), stream.Sum(nil)))
+			}
+		})
+	}
+}

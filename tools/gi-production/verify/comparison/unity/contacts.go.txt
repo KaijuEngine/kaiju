@@ -1,0 +1,77 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+package main
+
+import (
+	"encoding/json"
+	"os"
+
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/gi/incident"
+)
+
+// Export only production display values, before looking at references.
+// Preserve intermediate animation frames in the feedback calculation.
+func exportContacts(s *scene) {
+	type sample struct {
+		Key    int
+		Levels []uint8
+		Light  []matrix.Vec3
+		Masks  []uint32 `json:",omitempty"`
+		MaskNS int64    `json:",omitempty"`
+	}
+	encoder := json.NewEncoder(os.Stdout)
+	for _, open := range []bool{false, true} {
+		if open {
+			s.prepare(true)
+		}
+		faces, materialAt, err := s.inputs(false)
+		if err != nil {
+			panic(err)
+		}
+		levels, err := incident.AdaptiveLevels(faces)
+		if err != nil {
+			panic(err)
+		}
+		f, err := incident.NewGuidedPropagation(faces, levels, 168, materialAt, .35, 16)
+		if err != nil {
+			panic(err)
+		}
+		for tick := 1; tick <= 372; tick++ {
+			phase := (tick - 1) % 360
+			pos := matrix.Vec3{-3, 2.35, 2.1}
+			pos[2] += 1.25 * matrix.Sin(4*matrix.Deg2Rad(180)*(matrix.Float(phase)/360))
+			lamps := []incident.Point{{Position: pos, Radiance: matrix.Vec3One().Scale(12), Quadratic: 1}}
+			if phase >= 324 {
+				lamps = nil
+			}
+			var values []matrix.Vec3
+			if tick == 1 {
+				values, _, err = f.Update(lamps)
+			} else {
+				values, _, err = f.Advance(lamps)
+			}
+			if err != nil {
+				panic(err)
+			}
+			key := tick
+			switch tick {
+			case 1:
+				key = 1010
+				if open {
+					key = 1041
+				}
+			case 10, 40, 41, 44, 60, 80, 81, 84, 120, 121, 160, 221, 325, 328, 360, 361, 372:
+			default:
+				continue
+			}
+			result := sample{Key: key, Levels: levels, Light: values}
+			// INSERT MASK EXPORT
+			if err := encoder.Encode(result); err != nil {
+				panic(err)
+			}
+			if open {
+				break
+			}
+		}
+	}
+}

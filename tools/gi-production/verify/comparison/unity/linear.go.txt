@@ -1,0 +1,32 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Compiled only into the isolated comparison SDK.
+package rendering
+
+import (
+	"bytes"
+	"errors"
+
+	"kaijuengine.com/rendering/gpu_types"
+)
+
+// ComparisonHDR runs inside the existing capture callback on the render
+// thread. Preserve raw binary16 values, before the presentation tone curve.
+func (g *GPUDevice) ComparisonHDR(composite []byte) ([]byte, error) {
+	pass := g.LogicalDevice.renderPassCache["opaque"]
+	if pass == nil {
+		return nil, errors.New("no opaque pass")
+	}
+	t, ok := pass.findTextureByName("opaque.color")
+	if !ok || t.Width != 1280 || t.Height != 720 || t.Format != gpu_types.FormatR16g16b16a16Sfloat {
+		return nil, errors.New("expected 720p FP16 opaque target")
+	}
+	data, err := g.TextureRead(t)
+	if err != nil || len(data) != 1280*720*8 {
+		return nil, errors.New("invalid opaque readback")
+	}
+	again, err := g.ScreenshotRGBA()
+	if err != nil || !bytes.Equal(again, composite) {
+		return nil, errors.New("different composite across readback")
+	}
+	return data, nil
+}

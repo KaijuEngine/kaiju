@@ -1,0 +1,406 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+// Overlay confined to the two serial Gallery test builds.
+package incident
+
+import (
+	"encoding/binary"
+	"fmt"
+	"kaijuengine.com/matrix"
+	"kaijuengine.com/tinybvh"
+	"math"
+	"os"
+	"sync/atomic"
+)
+
+type localRow struct {
+	face  int16
+	point matrix.Vec3
+}
+
+type localAtlas []byte
+
+func (b localAtlas) i(k int) int { return int(binary.LittleEndian.Uint16(b[k:])) }
+func (b localAtlas) f(k int) float64 {
+	return float64(math.Float32frombits(binary.LittleEndian.Uint32(b[k:])))
+}
+func (b localAtlas) offset(face int) int { return int(binary.LittleEndian.Uint32(b[(face/2)*4:])) }
+
+var current localAtlas
+var sourceRows []localRow
+var originalOffsets []int
+var stats struct{ Buried, Contact, Sites, Hits, Outside, Uncovered, Blocked, Empty, Candidates int }
+
+// BEGIN JOINT INPUT
+// The serial overlay consumes independent origin rows. It also validates
+// the same geometry identity as the private SDK before any publication.
+var jointKey, jointPairs localAtlas
+
+func LocalJoinInput(key, pairs []byte) {
+	jointKey, jointPairs = key, pairs
+}
+
+func (f *Field) localJoints(faces []Triangle, levels []uint8, origins []matrix.Vec3,
+	sample func(int, matrix.Float, matrix.Float) matrix.Vec3) error {
+	var raw [276 * (9*4 + 1)]byte
+	k := 0
+	for _, t := range faces {
+		for _, v := range t.P {
+			for _, x := range v {
+				binary.LittleEndian.PutUint32(raw[k:], math.Float32bits(x))
+				k += 4
+			}
+		}
+	}
+	copy(raw[k:], levels)
+	key := sha256.Sum256(raw[:])
+	if string(key[:]) != string(jointKey) {
+		return errors.New("incident: unmatched joint inputs")
+	}
+	before := len(f.seams)
+	if err := f.addLocalSeams(jointPairs, origins,
+		func(slot int) int { return int(sourceRows[slot].face) }, blockedSegment, sample); err != nil {
+		return err
+	}
+	fmt.Fprintln(os.Stderr, "publication joints", len(jointPairs)/4, "retained bytes", 2*(len(f.seams)-before))
+	return nil
+}
+
+// Compare with publication of this same unpadded solve minus the new
+// two-site groups. Check all slots, including energy-free and unused ones.
+func LocalCheckJoints(f *Field, dark bool) {
+	ref := *f
+	ref.values = make([]matrix.Vec3, len(f.values))
+	if !dark {
+		copy(ref.values, f.cache.propagation.scratch)
+		ref.seams = f.seams[:len(f.seams)-3*(len(jointPairs)/4)]
+		ref.resolveChart()
+		for i := 0; i < len(jointPairs); i += 4 {
+			a, b := jointPairs.i(i), jointPairs.i(i+2)
+			v := ref.values[a].Add(ref.values[b]).Scale(.5)
+			ref.values[a], ref.values[b] = v, v
+		}
+	}
+	for i, value := range ref.values {
+		if f.values[i] != value {
+			panic("unexpected publication change outside joint rule")
+		}
+	}
+}
+// END JOINT INPUT
+
+// BEGIN DISPLAY CHECK
+func LocalCheckDisplay(f *Field, dark bool) {
+	// Rebuild finite publication directly from the unpadded solve. Neither
+	// display-only inputs nor outputs can affect any active slot.
+	ref := *f
+	ref.values = make([]matrix.Vec3, len(f.values))
+	if !dark {
+		copy(ref.values, f.cache.propagation.scratch)
+		ref.resolveChart()
+		for row := f.display; len(row) != 0; row = row[18:] {
+			dst := row.i(0)
+			if ref.values[dst] != (matrix.Vec3{}) {
+				panic("display target has finite energy")
+			}
+			var sum matrix.Vec3
+			for side := range 2 {
+				a, b := row.i(2+4*side), row.i(4+4*side)
+				t := float32(row.f(10+4*side))
+				for k := range 3 {
+					sum[k] += ref.values[a][k]*(1-t) + ref.values[b][k]*t
+				}
+			}
+			ref.values[dst] = sum.Scale(.5)
+		}
+	}
+	for i, value := range ref.values {
+		if f.values[i] != value {
+			panic("unexpected change outside display rule")
+		}
+	}
+}
+// END DISPLAY CHECK
+
+func LocalInput(data, rows []byte, fix, retry bool) {
+	strict = retry
+	corrected = fix
+	current = data
+	if len(data) > 65536 || len(rows)%14 != 0 {
+		panic("invalid local field")
+	}
+	sourceRows = make([]localRow, len(rows)/14)
+	for i := range sourceRows {
+		b := localAtlas(rows[14*i:])
+		sourceRows[i] = localRow{int16(b.i(0)), matrix.Vec3{float32(b.f(2)), float32(b.f(6)), float32(b.f(10))}}
+		if sourceRows[i].face != -2 {
+			stats.Sites++
+		}
+	}
+	if stats.Sites*168 > 1<<20 {
+		panic("ray budget")
+	}
+}
+func LocalResult(f *Field) {
+	fmt.Fprintf(os.Stderr, "local %+v field=%d atlas=%d donors=%d contractive=%v\n", stats, f.Bytes(), len(current), f.Donors(), f.cache.propagation.contractive)
+	stats.Sites, stats.Hits, stats.Outside, stats.Uncovered, stats.Blocked, stats.Empty, stats.Candidates = 0, 0, 0, 0, 0, 0, 0
+	fmt.Fprintln(os.Stderr, "repaired,invalid", repairedHits.Swap(0), invalidHits.Swap(0))
+	stats.Buried, stats.Contact = 0, 0
+	fmt.Fprintln(os.Stderr, "retry,conflicts,misses,redirects", retried.Swap(0), conflicts.Swap(0), misses.Swap(0), redirects.Swap(0))
+	sourceRows, originalOffsets = nil, nil
+}
+
+func (f *Field) localTap(h hit, start int) donorTap {
+	b := current[start:]
+	stats.Hits++
+	if corrected && inside(h.position.Add(f.surfaces[h.face].lift)) {
+		stats.Buried++
+		return donorTap{}
+	}
+	var tap donorTap
+	axis := int(h.face%12) / 4
+	x, y := float64(h.position[(axis+1)%3]), float64(h.position[(axis+2)%3])
+	bin := func(x, l, r float64, n int) int { return min(n-1, max(0, int((x-l)*float64(n)/(r-l)))) }
+	x0, x1, y0, y1 := b.f(0), b.f(4), b.f(8), b.f(12)
+	if x < x0 || x > x1 || y < y0 || y > y1 {
+		stats.Outside++
+		fmt.Fprintln(os.Stderr, "miss Outside", stats.Sites, h.face, x, y, x0, x1, y0, y1)
+		return tap
+	}
+	n := b.i(20)
+	cell := bin(x, x0, x1, n)*n + bin(y, y0, y1, n)
+	tri := 24 + 12*b.i(16)
+	bins := tri + 4*b.i(18)
+	refs := bins + 2*(n*n+1)
+	det := func(i, j int) float64 {
+		sign := 1.
+		if i > j {
+			i, j, sign = j, i, -1
+		}
+		a, c := 24+i*12, 24+j*12
+		return sign * ((b.f(c)-b.f(a))*(y-b.f(a+4)) - (b.f(c+4)-b.f(a+4))*(x-b.f(a)))
+	}
+	for k := b.i(bins + 2*cell); k < b.i(bins+2*cell+2); k++ {
+		stats.Candidates++
+		t := tri + 4*b.i(refs+k*2)
+		i, j, l := int(b[t]), int(b[t+1]), int(b[t+2])
+		u, v, w := det(j, l), det(l, i), det(i, j)
+		if min(u, v, w) < 0 {
+			continue
+		}
+		den := u + v + w
+		if den <= 0 {
+			panic("degenerate cell")
+		}
+		origin := h.position.Add(f.surfaces[h.face].lift)
+		for z, index := range [3]int{i, j, l} {
+			slot := b.i(24 + 12*index + 8)
+			row := sourceRows[slot]
+			if int(row.face) != int(h.face)&^1 {
+				panic("unexpected local alias")
+			}
+			q := row.point.Add(f.surfaces[h.face].lift)
+			d := q.Subtract(origin)
+			weight := matrix.Float([3]float64{u, v, w}[z] / den)
+			if weight <= 0 {
+				continue
+			}
+			blocked := d.LengthSquared() != 0 && f.tree.IsOccluded(tinybvh.Ray{Origin: origin, Direction: d, Limit: 1})
+			if corrected {
+				reject := blockedSegment(origin, q)
+				if blocked && !reject {
+					stats.Contact++
+				}
+				blocked = reject
+			}
+			if blocked {
+				stats.Blocked++
+				fmt.Fprintln(os.Stderr, "miss Blocked", stats.Sites, h.face, x, y, x0, x1, y0, y1, slot, q[(axis+1)%3], q[(axis+2)%3])
+				continue
+			}
+			tap.sites[z] = uint16(slot)
+			tap.weight[z] = weight
+		}
+		if s := tap.weight[0] + tap.weight[1] + tap.weight[2]; s > 0 {
+			tap.weight.ScaleAssign(1 / s)
+		} else {
+			stats.Empty++
+			fmt.Fprintln(os.Stderr, "miss Empty", stats.Sites, h.face, x, y, x0, x1, y0, y1)
+		}
+		return tap
+	}
+	stats.Uncovered++
+	fmt.Fprintln(os.Stderr, "miss Uncovered", stats.Sites, h.face, x, y, x0, x1, y0, y1)
+	return tap
+}
+
+// Use the authored box faces only in this isolated diagnostic.
+var limits [23][2]matrix.Vec3
+var corrected bool
+
+func localGeometry(verts []matrix.Vec3) {
+	if len(verts) != 23*36 {
+		panic("unexpected Gallery geometry")
+	}
+	for i := range limits {
+		row := verts[i*36 : (i+1)*36]
+		lo, hi := row[0], row[0]
+		for _, v := range row {
+			lo = matrix.Vec3Min(lo, v)
+			hi = matrix.Vec3Max(hi, v)
+		}
+		for k, v := range row {
+			axis, side := k/12, (k%12)/6
+			if (side == 0 && v[axis] != lo[axis]) || (side == 1 && v[axis] != hi[axis]) {
+				panic("unexpected box ordering")
+			}
+		}
+		limits[i] = [2]matrix.Vec3{lo, hi}
+	}
+}
+
+// Re-evaluate just those points that escaped the extent of their own face.
+// A negative weight or invalid convex sum cannot certify a point.
+func localPosition(q []matrix.Vec3, p matrix.Vec3, face uint32, u, v matrix.Float) (matrix.Vec3, bool) {
+	if !corrected || current.offset(int(face)) == 0 {
+		return p, true
+	}
+	box := limits[face/12]
+	for k, x := range p {
+		if x < box[0][k] || x > box[1][k] {
+			if !(u >= 0 && v >= 0 && float64(u)+float64(v) <= 1) {
+				invalidHits.Add(1)
+				return p, false
+			}
+			a := float64(q[0][k])
+			p[k] = matrix.Float(a + (float64(q[1][k])-a)*float64(u) + (float64(q[2][k])-a)*float64(v))
+			if p[k] < box[0][k] || p[k] > box[1][k] {
+				panic("convex hit outside triangle hull")
+			}
+			repairedHits.Add(1)
+		}
+	}
+	return p, true
+}
+
+var invalidHits, repairedHits atomic.Int64
+
+func inside(p matrix.Vec3) bool {
+	for _, box := range limits {
+		if p[0] > box[0][0] && p[0] < box[1][0] && p[1] > box[0][1] && p[1] < box[1][1] && p[2] > box[0][2] && p[2] < box[1][2] {
+			return true
+		}
+	}
+	return false
+}
+
+func blockedSegment(p, q matrix.Vec3) bool {
+	for _, box := range limits {
+		a, b := 0., 1.
+		for k, z := range p {
+			x, y := float64(z), float64(q[k])
+			lo, hi := float64(box[0][k]), float64(box[1][k])
+			if x == y {
+				if x <= lo || x >= hi {
+					b = 0
+					break
+				}
+				continue
+			}
+			t0, t1 := (lo-x)/(y-x), (hi-x)/(y-x)
+			a = max(a, min(t0, t1))
+			b = min(b, max(t0, t1))
+			if a >= b {
+				break
+			}
+		}
+		if a < b {
+			return true
+		}
+	}
+	return false
+}
+
+// Offline fallback on the rare failed FP32 hit. Independent slab and
+// triangle readers both start at the actual sample and use original units.
+var strict bool
+var retried, conflicts, misses, redirects atomic.Int64
+
+func slabFirst(o, d matrix.Vec3) (float64, int) {
+	best, id := math.Inf(1), -1
+	for i, b := range limits {
+		a, z := math.Inf(-1), math.Inf(1)
+		for k, x := range o {
+			if d[k] == 0 {
+				if x < b[0][k] || x > b[1][k] {
+					z = math.Inf(-1)
+					break
+				}
+				continue
+			}
+			l, r := (float64(b[0][k])-float64(x))/float64(d[k]), (float64(b[1][k])-float64(x))/float64(d[k])
+			a, z = max(a, min(l, r)), min(z, max(l, r))
+		}
+		if a > z || z < 0 {
+			continue
+		}
+		if a < 0 {
+			a = z
+		}
+		if a < best {
+			best, id = a, i
+		}
+	}
+	return best, id
+}
+
+func localRetry(verts []matrix.Vec3, o, d matrix.Vec3, h *tinybvh.Hit) (matrix.Vec3, bool) {
+	retried.Add(1)
+	t, id := slabFirst(o, d)
+	best, index := math.Inf(1), -1
+	var uv [2]float64
+	// Axis-parallel box triangles. Project to the two unchanging axes.
+	for i := range len(verts) / 3 {
+		k := i % 12 / 4
+		if d[k] == 0 {
+			continue
+		}
+		p := verts[3*i:]
+		a := (float64(p[0][k]) - float64(o[k])) / float64(d[k])
+		if a < 0 || a >= best {
+			continue
+		}
+		x, y := (k+1)%3, (k+2)%3
+		dx, dy := float64(o[x])+a*float64(d[x])-float64(p[0][x]), float64(o[y])+a*float64(d[y])-float64(p[0][y])
+		bx, by := float64(p[1][x])-float64(p[0][x]), float64(p[1][y])-float64(p[0][y])
+		cx, cy := float64(p[2][x])-float64(p[0][x]), float64(p[2][y])-float64(p[0][y])
+		det := bx*cy - by*cx
+		u, v := (dx*cy-dy*cx)/det, (bx*dy-by*dx)/det
+		if min(u, v) < 0 || u+v > 1 {
+			continue
+		}
+		best, index, uv = a, i, [2]float64{u, v}
+	}
+	if best != t || (index < 0) != (id < 0) || index >= 0 && index/12 != id {
+		conflicts.Add(1)
+		return matrix.Vec3{}, false
+	}
+	if index < 0 {
+		misses.Add(1)
+		return matrix.Vec3{}, false
+	}
+	if uint32(index) != h.Prim {
+		redirects.Add(1)
+	}
+	h.T, h.U, h.V, h.Prim = matrix.Float(best), matrix.Float(uv[0]), matrix.Float(uv[1]), uint32(index)
+	var point matrix.Vec3
+	for k := range point {
+		point[k] = matrix.Float(float64(o[k]) + best*float64(d[k]))
+		if k == index%12/4 {
+			point[k] = verts[3*index][k]
+		}
+		if point[k] < limits[id][0][k] || point[k] > limits[id][1][k] {
+			panic("retry off surface")
+		}
+	}
+	return point, true
+}
