@@ -22,6 +22,7 @@ import (
 )
 
 type GPUDevice struct {
+	cacheSuffixDevice
 	opaqueDepthFrames          atomic.Uint64
 	opaqueReplacement          bool
 	opaqueReplacementCount     atomic.Uint64

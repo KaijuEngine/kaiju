@@ -1,5 +1,12 @@
 // Final radiance and G-buffer channels for both native and compiled surfaces.
 // Call inside main after resolving all surface inputs and the view vector.
+#if defined(KAIJU_SURFACE_CHART) && !defined(KAIJU_NO_SURFACE_GI)
+// The vertex stage supplies zero bounds for all non-chart modes.
+// Issue the cache lookup before the independent direct light loop.
+vec3 cacheIncident = vec3(0.);
+if (surfaceGI.words.length() > 4 && surfaceGI.words[2] == giCacheTag)
+    cacheIncident = giCacheLight(fragPos);
+#endif
 vec3 Lo = vec3(0.0);
 vec3 ambient = pbrEnvironment(albedo, N, V, metallic, roughness, occlusion, transmission);
 
@@ -53,6 +60,8 @@ if (surfaceGI.words.length() > 4) {
             incident = vec3(unpackHalf2x16(surfaceGI.words[at]),
                 unpackHalf2x16(surfaceGI.words[at+size.x*size.y]).x);
         }
+    } else if (surfaceGI.words[2] == giCacheTag) {
+        incident = cacheIncident;
     } else if (surfaceGI.words[2] == giChartTag) {
 		incident = giChartIncident(giVertexIncident.xy, giChartBounds);
 	} else

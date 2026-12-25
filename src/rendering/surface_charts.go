@@ -24,13 +24,21 @@ const (
 	SurfaceChartReference // frozen accuracy diagnostic, excluded from performance trials
 	SurfaceChartComputeZero
 	SurfaceChartComputePlacement
-	SurfaceChartVisible  // Guarded visible receivers. Live traces world hits, lookup supplies zero incident light.
-	SurfaceChartRequests // Request stable original-triangle bins from current depth winners.
-	SurfaceChartFiltered // Packet transport with guarded interpolation across certified planar edges.
+	SurfaceChartVisible     // Guarded visible receivers. Live traces world hits, lookup supplies zero incident light.
+	SurfaceChartRequests    // Request stable original-triangle bins from current depth winners.
+	SurfaceChartFiltered    // Packet transport with guarded interpolation across certified planar edges.
+	SurfaceChartCache       // Low-resolution requests with persistent, contact-split world addresses.
+	SurfaceChartCacheFrozen // Same reader with nonzero diagnostic values.
+	SurfaceChartCacheVertex // Cost diagnostic only. Keep demand and draw mapping, disable fragment lookup.
+	SurfaceChartCacheDirect // Cost diagnostic only. Read the root texel with all splits forced to zero.
 )
 
+func (c SurfaceChartCheck) usesCache() bool {
+	return c == SurfaceChartCache || c == SurfaceChartCacheFrozen || c == SurfaceChartCacheVertex || c == SurfaceChartCacheDirect
+}
+
 func (c SurfaceChartCheck) usesVisible() bool {
-	return c == SurfaceChartVisible || c == SurfaceChartRequests || c == SurfaceChartFiltered
+	return c == SurfaceChartVisible || c == SurfaceChartRequests || c == SurfaceChartFiltered || c.usesCache()
 }
 
 const (
@@ -47,12 +55,23 @@ type chartPlacementKey struct {
 type chartDraw struct {
 	mesh                       *skySurface
 	offset, capacity, vertices int
-	bases                      map[*ShaderDataBase]uint32
-	seen                       map[uint32]bool
-	offsets                    []uint32
+	// Word offset of the provoking vertex table in the surface cache.
+	cacheCorners int
+	// Nonzero only for an index-only replacement over the original VBO.
+	cacheSuffixEpoch uint64
+	bases            map[*ShaderDataBase]uint32
+	seen             map[uint32]bool
+	offsets          []uint32
 	// Only meshes needing splits use a second geometry allocation.
 	replacement  *geometryBlock
 	first, count uint32
+}
+
+func (state *DrawInstanceViewState) originalMesh(mesh *Mesh) *Mesh {
+	if state.geometry.original != nil {
+		return state.geometry.original
+	}
+	return mesh
 }
 
 type chartGPU struct {

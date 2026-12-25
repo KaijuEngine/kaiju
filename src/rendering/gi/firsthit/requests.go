@@ -23,10 +23,10 @@ type Requests struct {
 	Nearest, Bins int
 }
 
-// Choose the first longest directed edge so the whole triangle projects
+// RequestAxes chooses the first longest directed edge so the whole triangle projects
 // into a positive rectangle. The shader dots (point-origin) with each
 // scaled axis and clamps both indices to the final bin on a far edge.
-func requestAxes(f incident.Triangle) (origin, u, v matrix.Vec3, cols, rows int) {
+func RequestAxes(f incident.Triangle) (origin, u, v matrix.Vec3, cols, rows int) {
 	edge := func(i int) matrix.Vec3 { return f.P[(i+1)%3].Subtract(f.P[i]) }
 	best := 0
 	for i := 1; i < 3; i++ {
@@ -61,7 +61,7 @@ func PrepareRequests(faces []incident.Triangle, materials []MaterialFace, guards
 	// during upload. Check the product before multiplication on 32-bit hosts.
 	bins := 0
 	for _, f := range faces {
-		_, _, _, cols, rows := requestAxes(f)
+		_, _, _, cols, rows := RequestAxes(f)
 		if cols < 1 || rows < 1 || cols > (maxRequestBins-bins)/rows {
 			return nil, nil, errors.New("firsthit: invalid or oversized request grid")
 		}
@@ -88,7 +88,7 @@ func PrepareRequests(faces []incident.Triangle, materials []MaterialFace, guards
 	copy(data[r.Display:], prefix[oldDisplay:])
 	base := 0
 	for i, f := range faces {
-		o, u, v, cols, rows := requestAxes(f)
+		o, u, v, cols, rows := RequestAxes(f)
 		row := data[table+i*requestFaceWords:]
 		put3(row, o)
 		put3(row[4:], u)
@@ -125,7 +125,7 @@ func (r *Requests) AnchorRequests(faces []incident.Triangle, prefix []uint32) er
 	}
 	ids := prefix[r.Camera[11]:][:r.Bins]
 	for i, f := range faces {
-		o, u, v, cols, rows := requestAxes(f)
+		o, u, v, cols, rows := RequestAxes(f)
 		if cols < 1 || rows < 1 || cols > len(ids)/rows {
 			return errors.New("firsthit: mismatched anchor geometry")
 		}

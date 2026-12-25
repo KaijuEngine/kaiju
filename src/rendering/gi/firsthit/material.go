@@ -83,6 +83,22 @@ func ConstantFace(rho, emission matrix.Vec3) MaterialFace {
 // Preflight bounds the output and the two temporary pointer tables. Share
 // pointers to upload each tile and material only once across placements.
 func PackMaterials(faces []MaterialFace) ([]uint32, error) {
+	layout, err := planMaterials(faces)
+	if err != nil {
+		return nil, err
+	}
+	words := make([]uint32, layout.size)
+	layout.fill(words, faces)
+	return words, nil
+}
+
+type materialLayout struct {
+	size  int
+	sets  map[*Material]uint32
+	tiles map[*Tile]uint32
+}
+
+func planMaterials(faces []MaterialFace) (*materialLayout, error) {
 	if len(faces) == 0 || len(faces) > MaxMaterialWords/materialFaceWords {
 		return nil, errors.New("invalid first-hit material face count")
 	}
@@ -127,7 +143,11 @@ func PackMaterials(faces []MaterialFace) ([]uint32, error) {
 			size += 2 + len(tile.Pixels)
 		}
 	}
-	words := make([]uint32, size)
+	return &materialLayout{size, sets, tiles}, nil
+}
+
+func (layout *materialLayout) fill(words []uint32, faces []MaterialFace) {
+	sets, tiles := layout.sets, layout.tiles
 	bits := func(v matrix.Float) uint32 { return math.Float32bits(float32(v)) }
 	for i := range faces {
 		f := &faces[i]
@@ -144,6 +164,7 @@ func PackMaterials(faces []MaterialFace) ([]uint32, error) {
 		words[at], words[at+1], words[at+2] = bits(m.Tint[0]), bits(m.Tint[1]), bits(m.Tint[2])
 		words[at+3], words[at+4] = bits(m.Metal), bits(m.Strength)
 		words[at+5], words[at+6] = tiles[m.Base], tiles[m.ORM]
+		words[at+7] = 0
 		if m.Strength > 0 {
 			words[at+7] = tiles[m.Emission]
 		}
@@ -152,7 +173,6 @@ func PackMaterials(faces []MaterialFace) ([]uint32, error) {
 		words[at], words[at+1] = uint32(tile.Width), uint32(tile.Height)
 		copy(words[at+2:], tile.Pixels)
 	}
-	return words, nil
 }
 
 func (t *Tile) sample(uv matrix.Vec2) matrix.Vec3 {

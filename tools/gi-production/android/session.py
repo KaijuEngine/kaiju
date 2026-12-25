@@ -31,7 +31,7 @@ CHARTS = {"off": "disabled", "live": "frozen zero atlas", "lookup": "frozen plac
 CHART_COST = {mode: CHARTS[mode] for mode in ("off", "lookup")}
 DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED, "temporal16": TEMPORAL,
                "charts": CHARTS, "chartcost": CHART_COST,
-               "visible": {"off": "disabled", "live": "current first hits", "lookup": "visible zero comparator"}}
+               "visible": {"off": "disabled", "live": "current first hits", "lookup": "visible lookup comparator"}}
 LOCKED = ("published", "temporal16")
 BUILD_LOCKED = (*LOCKED, "charts", "chartcost", "visible")
 PUBLISHED_CONFIG = dict(published_diagnostic=PUBLISHED, sites=6228, directions=168)

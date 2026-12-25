@@ -1,5 +1,7 @@
 # Afterlight on Android
 
+For the SCF3 cost breakdown only, `--visible-requests 5` with `--cache vertex` suppresses the fragment read. Selector `6` with `--cache direct` reads an all-zero atlas without following splits. Both keep the request tree active. Never score them as mapped zero or as lighting. Use separate projects and save their own manifests.
+
 Run from the Kaiju checkout on Windows. Use Python 3.11+, Go 1.27+, a JDK,
 Android SDK platform `android-37.0` or `android-36`, build tools `36.0.0`
 or `36.1.0` and Android NDK r27. The script looks in `%LOCALAPPDATA%/Android/Sdk` and
@@ -15,6 +17,58 @@ Build the other project with the editor from the checkout being evaluated.
 The default project paths are `.cache/gi-production` for the original and
 `.cache/gi-live` for all other modes. Use `--project` and `--engine` to
 choose a different project and its matching Kaiju checkout.
+
+## Surface cache comparison
+
+Use a [matching Windows archive](../PLAY.md#surface-cache-comparison-on-windows)
+and the separate research package on the authorized Surface Duo 2.
+Check the installed package and any Play Protect dialog before replacing
+the research build. A pending review requires the owner before installing
+or launching. Keep the original app untouched. Use a fresh directory for
+each control. Set `$serial` and `$ndk` as in the research procedure.
+
+```powershell
+$env:AFTERLIGHT_SIDE_BY_SIDE = '1'
+$a = 'tools/gi-production/android'
+$scene = 'gallery'
+$control = 'zero'
+$selector = @{zero='3'; frozen='4'}[$control]
+$out = ".cache/gi-cache-$scene-$control-" + [guid]::NewGuid().ToString("N")
+python -B "$a/build.py" session --visible --visible-requests $selector --visible-rays 32 --point-shadows --material-texels --project ".cache/gi-cache-$scene" --reuse-archive --ndk $ndk --output-dir $out
+if ($LASTEXITCODE) { throw "Build failed" }
+$apk = (Get-ChildItem "$out/afterlight-session-visible-*.apk").FullName
+$phone = @('--serial',$serial,'--apk',$apk)
+python -B "$a/session.py" install @phone --receiver visible --model 'Surface Duo 2'
+if ($LASTEXITCODE) { throw "Check installation and owner review" }
+$arm = @('--scene',$scene,'--cache',$control,'--material-texels')
+python -B "$a/visible_pixels.py" @phone @arm --output "$out/tour.json"
+if ($LASTEXITCODE) { throw "Inspect the paired capture before timing" }
+python -B "$a/visible_cost.py" @phone @arm --screen --output "$out/cost"
+```
+
+Repeat with `$control = 'frozen'` using the same archive. Verify each
+off/lookup pair against its own APK. Compare the two sets of counters
+and off hashes using `visible_pixels.py --replay ZERO.json --compare-frozen FROZEN.json`. Add
+`--opaque-depth` to build, capture and cost commands together for a
+depth-first trial. Both controls have tracing disabled. Never run the
+32-direction live Nocturne workload on the phone. Replay with
+`visible_pixels.py --replay FILE.json` or `visible_cost.py --replay DIRECTORY`
+without contacting a device. The [Windows checks](../PLAY.md#surface-cache-comparison-on-windows)
+describe the image and timing requirements.
+
+Use the same [cache counter definitions](../PLAY.md#surface-cache-comparison-on-windows)
+on both platforms. A new lookup log must have positive, four-byte-aligned
+draw-header transfers. Both extra counters must be zero in the off arm.
+
+For a separate timing diagnostic, add `--demand-timing` to both
+`build.py` and `visible_cost.py`. This enables the Android
+`surfacedemandtiming` tag and requires one `surface-demand` GPU timestamp
+range inside opaque on each of the 120 lookup submissions per launch.
+The off arm must have none. Read `results.tour.lookup.surface_demand`
+and `results.idle.lookup.surface_demand` in `summary.json`. Each has
+ordered `samples_ns` in launch order and `stats_ms`. The range is
+already included in opaque and frame time. Pass totals exclude the
+nested entry to keep comparisons with ordinary builds meaningful.
 
 ## Live first-hit sessions
 

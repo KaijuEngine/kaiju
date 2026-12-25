@@ -2,6 +2,7 @@
     {"Source":"atmosphere.comp", "Output":"atmosphere.comp.spv", "Flags":"-O"},
     {"Source":"firsthit.comp", "Output":"firsthit.comp.spv", "Flags":"-O"},
     {"Source":"firsthit_request.frag", "Output":"firsthit_request.frag.spv", "Flags":"-O"},
+    {"Source":"firsthit_cache.frag", "Output":"firsthit_cache.frag.spv", "Flags":"-O"},
     {"Source":"firsthit_secondary.comp", "Output":"firsthit_secondary.comp.spv", "Flags":"-O"},
     {"Source":"firsthit_packet.comp", "Output":"firsthit_packet.comp.spv", "Flags":"-O"},
     {"Source":"firsthit_filter.comp", "Output":"firsthit_filter.comp.spv", "Flags":"-O"},

@@ -1,11 +1,34 @@
 #include "surface_gi_buffer.glsl"
 
+vec3 giCacheVector(uint i) {
+	return uintBitsToFloat(uvec3(surfaceGI.words[i],surfaceGI.words[i+1u],surfaceGI.words[i+2u]));
+}
+
 vec3 giVertexLookup() {
 	giChartBounds = uvec2(0);
+	giCacheU = vec4(0);
+	giCacheV = vec4(0);
 	uint count = uint(surfaceGI.words.length());
 	if (count <= 4u) return vec3(0);
 	uint vertex = uint(gl_VertexIndex);
 	uint kind = surfaceGI.words[2];
+	if (kind == giCacheTag) {
+		uint i = uint(gl_InstanceIndex);
+		if (i < surfaceGI.words[1]) {
+			uint base = surfaceGI.words[3];
+			uint local = surfaceGI.words[surfaceGI.words[4]+vertex];
+			uint a = base + 8u + 12u*(surfaceGI.words[5u+i]+local);
+			vec3 o = giCacheVector(a);
+			vec3 u = giCacheVector(a+4u);
+			vec3 v = giCacheVector(a+8u);
+			giCacheU = vec4(u,-dot(o,u));
+			giCacheV = vec4(v,-dot(o,v));
+			uint dims = surfaceGI.words[a+7u] | (surfaceGI.words[a+11u]<<16u);
+			if (surfaceGI.words[base]!=0u)
+				giChartBounds = uvec2(base+surfaceGI.words[base+1u]+4u*surfaceGI.words[a+3u],dims);
+		}
+		return vec3(0);
+	}
 	if (kind == giChartTag) {
 		// Each visible instance points at a whole remapped mesh. Offsets
 		// are words from the descriptor origin. Check before multiplying.

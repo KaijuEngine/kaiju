@@ -63,7 +63,7 @@ def check_opaque(manifest, seq, counters, previous=None):
                                      counters[7:].split(","), previous, boundary=previous is None)
 
 
-def check_frames(records, ticks, token, manifest, previous):
+def check_frames(records, ticks, token, manifest, previous, *, demand=False):
     # Each line was written from the exact submitted frame used in the CSV.
     # GPU pass intervals may overlap. Keep their sum separate from frame time.
     totals = {name: dict(Count=0, NS=0) for name in (*COUNTS, "sky_visibility")}
@@ -78,6 +78,16 @@ def check_frames(records, ticks, token, manifest, previous):
             counters, _, raw = raw.partition(" ")
             previous = check_opaque(manifest, row["sequence"], counters, previous)
         passes = json.loads(raw)
+        if demand:
+            # The nested timer follows opaque in recording order and is
+            # already included in that pass and in the complete GPU time.
+            if not isinstance(passes, list) or len(passes) not in (10, 11):
+                raise ValueError(f"Missing surface-demand scope at tick {row['tick']}")
+            scope = passes.pop(-3)
+            if (not isinstance(scope, dict) or scope.get("Name") != "surface-demand"
+                    or type(scope.get("Duration")) is not int or not 0 < scope["Duration"] <= row["opaque_ns"]):
+                raise ValueError(f"Invalid surface-demand scope at tick {row['tick']}")
+            row["surface_demand_ns"] = scope["Duration"]
         if not isinstance(passes, list) or len(passes) not in (9, 10):
             raise ValueError("Incorrect shadow or scene pass count")
         calls = dict.fromkeys(totals, 0)

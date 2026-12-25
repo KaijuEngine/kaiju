@@ -289,7 +289,9 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	if active.lattice {
 		e.write("layout(location = %d) FRAG_INOUT vec3 giVertexIncident;", location)
 		e.write("layout(location = %d) flat FRAG_INOUT uvec2 giChartBounds;", location+1)
-		location += 2
+		e.write("layout(location = %d) flat FRAG_INOUT vec4 giCacheU;", location+2)
+		e.write("layout(location = %d) flat FRAG_INOUT vec4 giCacheV;", location+3)
+		location += 4
 		if vertex {
 			e.write("#include \"surface_gi_vertex.glsl\"")
 		} else {

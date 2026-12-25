@@ -16,8 +16,8 @@ import (
 // location 1. Its ordinary opaque fragment writes position.w from exactly
 // flags | 0x40000000. Review both stages before changing these digests.
 const (
-	stockSelectionVertex   = "4536d3f4887be82f4925cbc03cb258fbbee45e942ea2df47d270723a19642f3d"
-	stockSelectionFragment = "0612b1d61830dd5dcd340bac1a93dd1d1a340ae5c8cd57ff60b8214163235a1c"
+	stockSelectionVertex   = "30a21c7d2664354a7e468cfc8874fa6050efce921de85ae7d96a80e234eb57be"
+	stockSelectionFragment = "3543dc1a8be55fb7a9c6eebb959115ab0792b99e33069e68889f17587a64af54"
 	stockInstanceBytes     = 116
 	stockFlagsOffset       = 96
 )

@@ -131,6 +131,11 @@ func reportPasses(samples []rendering.GPUFrameTiming) {
 			total.Deferred += int(c.Deferred)
 		}
 		for _, p := range frame.Passes[:frame.Count] {
+			// The optional request timer is nested in opaque and retained
+			// in AFTERLIGHT_FRAME. Never add its duration a second time.
+			if p.Name == "surface-demand" {
+				continue
+			}
 			v := total.Passes[p.Name]
 			v.Count++
 			v.NS += p.Duration.Nanoseconds()

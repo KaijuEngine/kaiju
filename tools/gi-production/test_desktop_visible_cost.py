@@ -40,7 +40,8 @@ def block(path, m, mode="live", route="tour", i=0):
         lines[j] = lines[j].partition("GI=")[0]+state(tick)
     out = lines[:5]
     for seq, row in enumerate(lines[5:-1], 32):
-        out.extend([row, f"AFTERLIGHT_SITES {i:016x} {seq} rays={m['rays']} "+state(seq)])
+        marker = " cache="+m["cache"] if "cache" in m else ""
+        out.extend([row, f"AFTERLIGHT_SITES {i:016x} {seq} rays={m['rays']}{marker} "+state(seq)])
     log.write_text("\n".join([*out, lines[-1]])+"\n")
 
 
@@ -80,6 +81,57 @@ class VisibleCostTests(unittest.TestCase):
         block(self.path, manifest())
         with self.assertRaises(ValueError):
             bench.read_block(self.path, m, "live", "tour")
+
+    def test_cache_boundary_and_submission(self):
+        for cache, selector in (("zero", "3"), ("frozen", "4")):
+            m = bench.zero_config(manifest("nocturne"), cache)
+            bench.check_manifest(m)
+            with patch.object(bench.win, "digest", side_effect=["a"*64, "c"*64]*2), \
+                    patch.object(subprocess, "run") as run:
+                bench.launch(self.root/(cache+".csv"), self.root, m, "off", "tour")
+                self.assertEqual(run.call_args.kwargs["env"]["KAIJU_GI_REQUESTS"], selector)
+            for invalid in (dict(m, cache=None), dict(m, cache="live"), dict(m, rays=1),
+                            dict(m, modes=["off", "live"]), dict(m, format=bench.CONFIG["format"])):
+                with self.assertRaises(ValueError):
+                    bench.check_manifest(invalid)
+            for mode in m["modes"]:
+                block(self.path, m, mode)
+                bench.read_block(self.path, m, mode, "tour")
+                raw = self.log.read_text()
+                for seq in (32, 33, 152):
+                    marker = f" {seq} rays=32 cache={cache}"
+                    self.assertIn(marker, raw)
+                    self.log.write_text(raw.replace(marker, f" {seq} rays=32"))
+                    with self.assertRaisesRegex(ValueError, "Unmatched site record"):
+                        bench.read_block(self.path, m, mode, "tour")
+
+    def test_cache_upload_and_rejection_counts(self):
+        m = bench.zero_config(manifest(), "zero")
+        for i, (route, mode, path) in enumerate(bench.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+            active = mode == "lookup"
+            log = path.with_suffix(".log")
+            lines = log.read_text().splitlines()
+            for j, line in enumerate(lines):
+                if "SiteFailure:0}" in line:
+                    n = int(line.split()[2]) if route == "tour" and line.startswith("AFTERLIGHT_SITES") else 1
+                    lines[j] = line[:-1]+f" CacheRejected:{active*n} CacheDrawBytes:{active*n*4}}}"
+            log.write_text("\n".join(lines))
+        results = bench.summarize(self.root, m)["results"]
+        self.assertEqual(results["idle"]["lookup"]["total_uploaded_bytes"]["sum"], 120*132)
+        self.assertEqual(results["tour"]["off"]["cache_draw_bytes"]["sum"], 0)
+        on = results["tour"]["lookup"]
+        self.assertEqual(on["cache_rejected"]["samples"], list(range(33, 153)))
+        self.assertEqual(on["total_uploaded_bytes"]["samples"], [128+4*n for n in range(33, 153)])
+        log = self.root/"tour-0-1-lookup.log"
+        original = log.read_text()
+        for old, new in ((" CacheRejected:33 CacheDrawBytes:132", ""), ("CacheDrawBytes:4}", "CacheDrawBytes:0}"),
+                         ("CacheRejected:32 ", "CacheRejected:57601 "), ("CacheDrawBytes:608}", "CacheDrawBytes:610}"),
+                         ("CacheRejected:71 ", "CacheRejected:72 "), ("CacheDrawBytes:284}", "CacheDrawBytes:288}")):
+            self.assertIn(old, original)
+            log.write_text(original.replace(old, new, 1))
+            with self.subTest(old=old), self.assertRaises(ValueError):
+                bench.summarize(self.root, m)
 
     def test_scenes(self):
         for scene in bench.visible.FACES:

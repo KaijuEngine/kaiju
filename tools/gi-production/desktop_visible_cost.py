@@ -25,20 +25,28 @@ CONFIG = dict(format="afterlight-visible-cost-windows-v1", receiver="visible", m
               point_shadows=True, readback=False)
 
 
-def zero_config(config):
+def zero_config(config, cache=None):
+    if cache is not None:
+        return dict(config, format=config["format"].replace("-v1", "-cache-v1"),
+                    modes=list(visible.ZERO_MODES), rays=32, cache=cache)
     return dict(config, format=config["format"].replace("-v1", "-zero-v1"),
                 modes=list(visible.ZERO_MODES), rays=32)
 
 
 def matches(m, config):
-    expected = zero_config(config) if m.get("modes") == list(visible.ZERO_MODES) else config
+    if "cache" in m:
+        if not isinstance(m["cache"], str) or m["cache"] not in visible.CACHE_REQUESTS:
+            return False
+        expected = zero_config(config, m["cache"])
+    else:
+        expected = zero_config(config) if m.get("modes") == list(visible.ZERO_MODES) else config
     return (("opaque" not in m or m["opaque"] == "depth")
             and all(m[k] == v and type(m[k]) is type(v) for k, v in expected.items()))
 
 
 def check_manifest(m):
     if (not isinstance(m, dict)
-            or m.keys()-{"opaque"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "exe_sha256", "rays", "trials"}
+            or m.keys()-{"opaque", "cache"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "exe_sha256", "rays", "trials"}
             or not matches(m, CONFIG)
             or type(m["trials"]) is not int or m["trials"] not in (1, 3)
             or type(m["rays"]) is not int or not 1 <= m["rays"] <= 64
@@ -51,16 +59,14 @@ def check_manifest(m):
 
 
 def state(text, m, mode):
-    match = visible.STATE.fullmatch(text)
-    if not match:
-        raise ValueError(f"Missing site counters or failed GI publication {text}")
-    faces, cap, lights, cpu, gpu, upload, updates, orders, count = map(int, match.groups())
+    fields, counters = visible.parse_state(text, cache_lookup="cache" in m and mode == "lookup")
+    faces, cap, lights, cpu, gpu, upload, updates, orders, count = fields
     if mode == "off":
         visible.receiver_pixels.chart_sites(text, mode, m["scene"])
     elif ((faces, cap, lights, orders) != (visible.FACES[m["scene"]], 32768, 1, int(mode == "live"))
           or not 0 < count <= cap or min(cpu, gpu, upload, updates) <= 0):
         raise ValueError(f"Invalid live receiver state {text}")
-    return (cpu, gpu, upload), updates, count
+    return (cpu, gpu, upload, counters is not None), updates, count, counters
 
 
 def probes(records, m, mode, route, token):
@@ -91,7 +97,11 @@ def probes(records, m, mode, route, token):
         resources.add(state(line[len(prefix):], m, mode)[0])
     if len(resources) != 1:
         raise ValueError("GI resource change during timing")
-    return dict(poses=poses, allocation=allocations.pop()), resources.pop()
+    resource = resources.pop()
+    controls = dict(poses=poses, allocation=allocations.pop())
+    if resource[3]:
+        controls["cache_counters"] = True
+    return controls, resource
 
 
 def read_block(path, m, mode, route):
@@ -130,27 +140,31 @@ def submitted(records, ticks, m, mode, route, token, controls, resources):
         controls["opaque_depth"] = dict(boundary=boundary, first=boundary+1, last=boundary+len(ticks))
     # check_frames checks each exact CSV submission's three counters,
     # starting with the increment from the last warm frame.
-    report = win.check_frames(records[2::2], ticks, token, m, boundary)
+    report = win.check_frames(records[2::2], ticks, token, m, boundary,
+                              demand=m.get("demand_timing") and mode == "lookup")
     controls["sky_sequences"] = win.cost.check_sky(
         m["scene"], route, [r["sky_visibility_ns"] for r in ticks], [r["gpu_ns"] for r in ticks], report["Passes"])
     # The boundary submission catches a stale first measured sample.
-    counts = []
+    counts, cache_counters = [], []
     for seq, line in enumerate(records[1::2], 32):
-        prefix = f"AFTERLIGHT_SITES {token} {seq} rays={m['rays']} GI="
+        prefix = f"AFTERLIGHT_SITES {token} {seq} rays={m['rays']}{visible.cache_marker(m)} GI="
         if not line.startswith(prefix):
             raise ValueError(f"Unmatched site record at sequence {seq}")
-        allocation, updates, count = state(line[len(prefix):], m, mode)
+        allocation, updates, count, counters = state(line[len(prefix):], m, mode)
         if seq == 32:
             base = updates
         if allocation != resources or updates != base + (seq-32)*(mode != "off"):
             raise ValueError(f"Unstable allocation or update gap at sequence {seq}")
         if seq != 32:
             counts.append(count)
-    if route == "idle" and len(set(counts)) != 1:
-        raise ValueError("Stationary site count changed")
+            cache_counters.append(counters)
+    if route == "idle" and (len(set(counts)) != 1 or len(set(cache_counters)) != 1):
+        raise ValueError("Stationary site count or cache counters changed")
     witness = dict(cpu_bytes=resources[0], gpu_bytes=resources[1], uploaded_bytes=resources[2],
                    updates=[base+int(mode != "off"), updates], site_range=[min(counts), max(counts)],
                    site_counts=counts)
+    if "cache" in m:
+        witness.update(visible.cache_summary(cache_counters, resources[2], trace=True))
     return token, controls, ticks, report, witness
 
 
@@ -195,6 +209,9 @@ def paired(folder, m, read, project=None):
             key = route, mode
             result[mode] = dict(absolute_ms={k: measure.stats([r[k] for r in rows[key]]) for k in win.COLS},
                                 passes=win.cost.passes.aggregate(reports[key]), **witnesses[key])
+            if m.get("demand_timing") and mode == "lookup":
+                samples = [r["surface_demand_ns"] for r in rows[key]]
+                result[mode]["surface_demand"] = dict(samples_ns=samples, stats_ms=measure.stats(samples))
         # Adjacent opposite arms always have equal simulation ticks and
         # sequence numbers. Preserve the sign enabled minus off in both orders.
         enabled = m["modes"][1]
@@ -229,6 +246,7 @@ def launch(path, project, m, mode, route):
                AFTERLIGHT_MATERIAL_TEXELS=str(int(m["material_texels"])), AFTERLIGHT_POINT_SHADOWS="1")
     if m.get("opaque") == "depth":
         env["KAIJU_OPAQUE_DEPTH"] = "1"
+    visible.select_cache(env, m)
     with path.with_suffix(".log").open("xb") as log:
         subprocess.run([exe], cwd=project, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=300, check=True)
     if (win.digest(exe), win.digest(archive)) != identity:
@@ -238,7 +256,8 @@ def launch(path, project, m, mode, route):
 
 def capture(args):
     project, folder = args.project.resolve(), args.output.resolve()
-    m = dict(zero_config(CONFIG) if args.zero else CONFIG, scene=args.scene, material_texels=args.material_texels, os=platform.platform(),
+    m = dict(zero_config(CONFIG, args.cache) if args.zero or args.cache else CONFIG,
+             scene=args.scene, material_texels=args.material_texels, os=platform.platform(),
              rays=args.rays or 32, trials=1 if args.screen else 3,
              exe_sha256=win.digest(project/"build/game.exe"), archive=win.digest(project/"build/game.dat"))
     if args.opaque_depth:
@@ -267,7 +286,10 @@ def main(argv=None):
     p.add_argument("--opaque-depth", action="store_true", help="Require depth-first opaque on every submission")
     p.add_argument("--screen", action="store_true", help="One four-launch block on each route")
     p.add_argument("--zero", action="store_true", help="Measure the 32-direction mapped-zero comparator against off")
+    p.add_argument("--cache", choices=visible.CACHE_REQUESTS, help="Measure the mapped-zero or frozen surface cache against off")
     args = p.parse_args(argv)
+    if args.cache and (args.replay or args.zero or args.rays not in (None, 32)):
+        p.error("--cache selects a 32-direction lookup comparison. Replay uses the saved manifest")
     if args.replay:
         if args.project or args.scene or args.rays is not None or args.material_texels or args.screen or args.zero or args.opaque_depth:
             p.error("--replay uses only the saved manifest")

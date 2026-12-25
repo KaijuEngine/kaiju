@@ -537,6 +537,11 @@
     "comp main 8x8x1",
     "set 0 binding 0 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4"
   ],
+  "firsthit_cache.frag.spv": [
+    "frag main 0x0x0",
+    "in 0+1 uint",
+    "set 0 binding 0 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4"
+  ],
   "firsthit_filter.comp.spv": [
     "comp main 8x8x1",
     "set 0 binding 0 storage buffer x1 read=true write=true [0,0) {0:[]uint/a4} runtime=0/4"
@@ -774,6 +779,8 @@
     "out 0+1 vec4",
     "out 1+1 uint",
     "out 10+1 uvec2",
+    "out 11+1 vec4",
+    "out 12+1 vec4",
     "out 2+1 vec3",
     "out 3+1 vec2",
     "out 4+1 vec3",
@@ -811,6 +818,8 @@
     "in 0+1 vec4",
     "in 1+1 uint",
     "in 10+1 uvec2",
+    "in 11+1 vec4",
+    "in 12+1 vec4",
     "in 2+1 vec3",
     "in 3+1 vec2",
     "in 4+1 vec3",
@@ -844,6 +853,8 @@
     "out 0+1 vec4",
     "out 1+1 uint",
     "out 10+1 uvec2",
+    "out 11+1 vec4",
+    "out 12+1 vec4",
     "out 2+1 vec3",
     "out 3+1 vec2",
     "out 4+1 vec3",
@@ -1005,6 +1016,8 @@
     "in 0+1 vec4",
     "in 1+1 uint",
     "in 10+1 uvec2",
+    "in 11+1 vec4",
+    "in 12+1 vec4",
     "in 2+1 vec3",
     "in 3+1 vec2",
     "in 4+1 vec3",

@@ -67,7 +67,7 @@ func TestAnchorRequests(t *testing.T) {
 	}
 	at := int(r.Camera[11])
 	for i, face := range f {
-		o, u, v, cols, rows := requestAxes(face)
+		o, u, v, cols, rows := RequestAxes(face)
 		count := 0
 		for j := range cols * rows {
 			bits := p[at]

@@ -46,7 +46,10 @@ class Resolve(unittest.TestCase):
         Image.new("RGB", (1280, 720)).save(path / "012.png")
         log = path.with_suffix(".log")
         log.write_text(marker)
-        check.arm(self.prefix, "nocturne", "reference")
+        before = check.arm(self.prefix, "nocturne", "reference")
+        log.write_text(marker.replace("}}", "} SiteCount:0 SiteFailure:0 CacheRejected:0 CacheDrawBytes:0}"))
+        after = check.arm(self.prefix, "nocturne", "reference")
+        check.compare("nocturne", (before[0], *before), (after[0], *after))
         for old, new in (("Fallback:", "Fallback:unsupported mesh"), ("Skipped:0", "Skipped:1"),
                          ("Faces:36308", "Faces:276"), ("Updates:1", "Updates:0"),
                          ("valid=99757", "valid=99756"), ("unsupported=12415", "unsupported=0"),

@@ -32,8 +32,6 @@ func (b *Batch) EnableEmission(faces []incident.Triangle, materials []MaterialFa
 	if err != nil || !slices.Equal(packed, b.words[b.words[3]:b.words[5]]) {
 		return errors.New("firsthit: material data differs from prepared batch")
 	}
-	var n int
-	var total float64
 	for i, f := range faces {
 		at := int(b.words[2]) + 12*i
 		for j, p := range f.P {
@@ -43,28 +41,64 @@ func (b *Batch) EnableEmission(faces []incident.Triangle, materials []MaterialFa
 				}
 			}
 		}
-		if strength := float32(materials[i].Material.Strength); strength > 0 {
-			area := emissionArea(f)
-			if !(area > 0) {
-				return errors.New("firsthit: degenerate emitter area")
-			}
-			n++
-			total += area * float64(strength)
-		}
 	}
-	if n == 0 {
+	layout, err := planEmission(faces, materials)
+	if err != nil {
+		return err
+	}
+	size := layout.words()
+	if size == 0 {
 		return errors.New("firsthit: no active emitting triangles")
 	}
-
-	// Reserve one integer ticket per triangle, then distribute the rest
-	// proportional to area times strength. Store A / actual probability,
-	// including that reservation and rounding, for the area estimator.
-	size := 2 + 3*n
 	data := make([]uint32, len(b.words)+size)
 	copy(data, b.words[:b.output])
 	copy(data[b.output+size:], b.words[b.output:])
-	table := data[b.output:][:size]
-	table[0], table[1] = uint32(samples), uint32(n)
+	if err := layout.fill(data[b.output:][:size], faces, materials, samples); err != nil {
+		return err
+	}
+	data[11] = uint32(b.output)
+	b.output += size
+	data[7] = uint32(b.output)
+	b.words = data
+	return nil
+}
+
+type emissionLayout struct {
+	count int
+	total float64
+}
+
+func (e emissionLayout) words() int {
+	if e.count == 0 {
+		return 0
+	}
+	return 2 + 3*e.count
+}
+
+func planEmission(faces []incident.Triangle, materials []MaterialFace) (emissionLayout, error) {
+	var e emissionLayout
+	for i, f := range faces {
+		if strength := float32(materials[i].Material.Strength); strength > 0 {
+			area := emissionArea(f)
+			if !(area > 0) {
+				return emissionLayout{}, errors.New("firsthit: degenerate emitter area")
+			}
+			e.count++
+			e.total += area * float64(strength)
+		}
+	}
+	return e, nil
+}
+
+// A nil table checks ticket and weight representability without an upload.
+func (e emissionLayout) fill(table []uint32, faces []incident.Triangle, materials []MaterialFace, samples int) error {
+	// Reserve one integer ticket per triangle, then distribute the rest
+	// proportional to area times strength. Store A / actual probability,
+	// including that reservation and rounding, for the area estimator.
+	n, total := e.count, e.total
+	if table != nil {
+		table[0], table[1] = uint32(samples), uint32(n)
+	}
 	var accumulated float64
 	previous, row := 0, 0
 	for i, f := range faces {
@@ -79,17 +113,15 @@ func (b *Batch) EnableEmission(faces []incident.Triangle, materials []MaterialFa
 		if end <= previous || end > emissionTickets || !(float32(weight) > 0 && weight <= math.MaxFloat32) {
 			return errors.New("firsthit: unrepresentable emitter probability")
 		}
-		at := 2 + 3*row
-		table[at], table[at+1], table[at+2] = uint32(end), uint32(i), math.Float32bits(float32(weight))
+		if table != nil {
+			at := 2 + 3*row
+			table[at], table[at+1], table[at+2] = uint32(end), uint32(i), math.Float32bits(float32(weight))
+		}
 		previous, row = end, row+1
 	}
 	if previous != emissionTickets {
 		return errors.New("firsthit: incomplete emitter distribution")
 	}
-	data[11] = uint32(b.output)
-	b.output += size
-	data[7] = uint32(b.output)
-	b.words = data
 	return nil
 }
 

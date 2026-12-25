@@ -41,7 +41,7 @@ def arm(prefix, scene, mode, supplement=None):
         rf"Lights:{ref} CPUBytes:{allocation} GPUBytes:{allocation} UploadedBytes:0 Skipped:0 "
         rf"Updates:{updates} Fallback: Donors:0 RelativeError:0 Orders:{ref} FeedbackAge:0 "
         r"Restored:false Applied:\{Version:0 Orders:0 Temporal:false GuideOpenings:false IndirectOnly:false\}"
-        r"(?: SiteCount:0 SiteFailure:0)?\}"
+        r"(?: SiteCount:0 SiteFailure:0(?: CacheRejected:0 CacheDrawBytes:0)?)?\}"
     )
     if len(lines) != 1 + ref or not re.fullmatch(state, lines[-1]):
         raise ValueError(f"{stem}: invalid coverage, state or fallback")
@@ -74,7 +74,10 @@ def compare(scene, before, after):
     off, new, current = after
     if not np.array_equal(base, off):
         raise ValueError("off image changed")
-    if stats != current:
+    # Earlier SDKs lack the optional, zero-only suffix validated by arm.
+    def comparable(lines):
+        return [re.sub(r" SiteCount:0 SiteFailure:0(?: CacheRejected:0 CacheDrawBytes:0)?\}$", "}", s) for s in lines]
+    if comparable(stats) != comparable(current):
         raise ValueError("reference statistics changed")
 
     def pixels(mask):

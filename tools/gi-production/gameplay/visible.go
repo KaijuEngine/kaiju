@@ -33,13 +33,22 @@ func visibleReceiver() rendering.SurfaceChartCheck {
 		return rendering.SurfaceChartRequests
 	case "2":
 		return rendering.SurfaceChartFiltered
+	case "3":
+		return rendering.SurfaceChartCache
+	case "4":
+		return rendering.SurfaceChartCacheFrozen
+	case "5":
+		return rendering.SurfaceChartCacheVertex
+	case "6":
+		return rendering.SurfaceChartCacheDirect
 	default:
 		panic("invalid visible receiver")
 	}
 }
 
 var visibleDirections int
-var visibleTiming bool // set only by a validated short timing session
+var visibleTiming bool  // set only by a validated short timing session
+var visibleCache string // recorded on both arms, including the disabled baseline
 
 func visibleRayCount(text string) int {
 	n, err := strconv.Atoi(text)
@@ -61,9 +70,22 @@ func prepareVisible(host *engine.Host) {
 		VisibleRays = rays
 	}
 	visibleDirections = visibleRayCount(VisibleRays)
-	zero := Mode == "lookup" && visibleDirections == 32 &&
+	switch visibleReceiver() {
+	case rendering.SurfaceChartCache:
+		visibleCache = " cache=zero"
+	case rendering.SurfaceChartCacheFrozen:
+		visibleCache = " cache=frozen"
+	case rendering.SurfaceChartCacheVertex:
+		visibleCache = " cache=vertex"
+	case rendering.SurfaceChartCacheDirect:
+		visibleCache = " cache=direct"
+	}
+	if visibleCache != "" && (visibleDirections != 32 || Mode == "live") {
+		panic("surface cache comparison requires off or lookup with the 32-direction control setting")
+	}
+	lookup := Mode == "lookup" && visibleDirections == 32 &&
 		(visibleTiming || Route == "tour" && (sessionID != "" || os.Getenv("AFTERLIGHT_CAPTURE") != ""))
-	if Visible != "1" || visibleDirections == 0 || (Mode != "off" && Mode != "live" && !zero) ||
+	if Visible != "1" || visibleDirections == 0 || (Mode != "off" && Mode != "live" && !lookup) ||
 		(Receiver != "charts" && Receiver != "spatial") || Subdivisions != "6" ||
 		ChartCompute != "0" || os.Getenv("AFTERLIGHT_CHART_COMPUTE") == "1" ||
 		os.Getenv("AFTERLIGHT_STATIONARY_REUSE") == "1" || os.Getenv("AFTERLIGHT_STATIONARY_PROOF") == "1" ||
@@ -71,7 +93,7 @@ func prepareVisible(host *engine.Host) {
 		(os.Getenv("AFTERLIGHT_MEASURE") != "" && (!visibleTiming || sessionID != "")) ||
 		(Measure != "" && (!visibleTiming || sessionID == "" || Measure != "log")) ||
 		(visibleTiming && os.Getenv("AFTERLIGHT_CAPTURE") != "") || os.Getenv("AFTERLIGHT_SUSTAIN") != "" || Sustain != "" {
-		panic("visible GI requires ordinary PBR and a valid live, off or 32-direction zero comparison")
+		panic("visible GI requires ordinary PBR and a valid live, off or 32-direction lookup comparison")
 	}
 	Receiver = "charts"
 	if os.Getenv("AFTERLIGHT_CAPTURE") != "" {
@@ -107,7 +129,7 @@ func visibleSample(host *engine.Host, g *rendering.GPUDevice, tick int) string {
 					tick, Mode, Route, visibleDirections, ExpectedFaces, w, h, view.GeometryView(), usePointShadows(), useMaterialTexels(),
 					sha256.Sum256([]byte(fmt.Sprint(camera.View()))), sha256.Sum256([]byte(fmt.Sprint(camera.Projection()))),
 					eye[0], eye[1], eye[2], p[0], p[1], p[2], lamp.Data.Intensity,
-					view.PointShadowStats(), g.MaterialTexelStats(), view.SurfaceGIStats())
+					view.PointShadowStats(), g.MaterialTexelStats(), view.SurfaceGIStats()) + visibleCache
 			}
 		}
 	}

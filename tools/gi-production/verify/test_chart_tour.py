@@ -62,6 +62,16 @@ class ChartTour(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "candidate off"):
             chart_tour.verify("nocturne", self.prefix, self.paths["off"])
 
+    def test_inactive_cache(self):
+        trailer = " SiteCount:0 SiteFailure:0 CacheRejected:0 CacheDrawBytes:0"
+        for mode, path in self.paths.items():
+            path.write_text(tour(mode).replace("}}", "}"+trailer+"}"))
+        chart_tour.verify("nocturne", self.prefix)
+        for field in ("CacheRejected", "CacheDrawBytes"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                self.paths["lookup"].write_text(tour("lookup").replace("}}", "}"+trailer.replace(field+":0",field+":4")+"}"))
+                chart_tour.verify("nocturne", self.prefix)
+
     def test_chart1_nocturne_fallback(self):
         # An unsupported virtual mesh rendered the ordinary raster in both mapped arms.
         reason = "surface charts require ordinary static PBR geometry with atlas shaders"

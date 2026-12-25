@@ -73,6 +73,16 @@ func FragmentOutputW(data []byte, location uint32) (uint32, bool) {
 				return 0, false
 			}
 		case opEntryPoint, opName, opDecorate:
+		case opMemberDecorate:
+			// A uniform member offset can numerically equal the output
+			// ID. In this form only the struct operand is an ID. Keep the
+			// conservative alias check for every other decoration.
+			if len(args) == 4 && args[2] == decorationOffset {
+				args = args[:1]
+			}
+			if slices.Contains(args, output.ID) {
+				return 0, false
+			}
 		case opVariable:
 			if len(args) != 3 || args[1] != output.ID && slices.Contains(args, output.ID) {
 				return 0, false

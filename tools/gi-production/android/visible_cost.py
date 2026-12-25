@@ -23,8 +23,9 @@ CONFIG = dict(shared.CONFIG, format="afterlight-visible-cost-android-v1", model=
 
 def check_manifest(m):
     if (not isinstance(m, dict)
-            or m.keys()-{"opaque"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "apk_sha256",
+            or m.keys()-{"opaque", "cache", "demand_timing"} != CONFIG.keys() | {"scene", "material_texels", "os", "archive", "apk_sha256",
                                            "rays", "trials", "package", "version"}
+            or "demand_timing" in m and (m["demand_timing"] is not True or "cache" not in m)
             or not shared.matches(m, CONFIG)
             or type(m["trials"]) is not int or m["trials"] not in (1, 3)
             or type(m["rays"]) is not int or not 1 <= m["rays"] <= 64
@@ -104,12 +105,15 @@ def replay(folder):
 def capture(args):
     device = session.Device(args)
     device.check()
-    m = dict(shared.zero_config(CONFIG) if args.zero else CONFIG, scene=args.scene, material_texels=args.material_texels, rays=args.rays or 32,
+    m = dict(shared.zero_config(CONFIG, args.cache) if args.zero or args.cache else CONFIG,
+             scene=args.scene, material_texels=args.material_texels, rays=args.rays or 32,
              trials=1 if args.screen else 3, package=session.PACKAGE, version=device.version,
              os=device.call("shell", "getprop", "ro.build.version.release"),
              archive=device.archive, apk_sha256=device.digest)
     if args.opaque_depth:
         m["opaque"] = "depth"
+    if args.demand_timing:
+        m["demand_timing"] = True
     check_manifest(m)
     folder = args.output
     folder.mkdir(parents=True)
@@ -137,8 +141,14 @@ def main(argv=None):
     p.add_argument("--opaque-depth", action="store_true", help="Require depth-first opaque on every submission")
     p.add_argument("--screen", action="store_true", help="One four-launch block on each route")
     p.add_argument("--zero", action="store_true", help="Measure the 32-direction mapped-zero comparator against off")
+    p.add_argument("--cache", choices=shared.visible.CACHE_REQUESTS, help="Measure the mapped-zero or frozen surface cache against off")
+    p.add_argument("--demand-timing", action="store_true", help="Require the nested request timer in a matching cache build")
     p.set_defaults(model=CONFIG["model"], receiver="visible", subdivisions="6", size="720p")
     args = p.parse_args(argv)
+    if args.demand_timing and not args.cache:
+        p.error("--demand-timing requires --cache zero or frozen. Replay uses the saved manifest")
+    if args.cache and (args.replay or args.zero or args.rays not in (None, 32)):
+        p.error("--cache selects a 32-direction lookup comparison. Replay uses the saved manifest")
     if args.replay:
         if (args.apk or args.serial or args.sdk or args.scene or args.rays is not None or args.material_texels
                 or args.screen or args.zero or args.opaque_depth):
@@ -151,7 +161,11 @@ def main(argv=None):
             p.error("Use --serial --apk --scene with optional --rays 1..64")
         args.sdk = args.sdk or Path(os.environ["LOCALAPPDATA"])/"Android/Sdk"
         result = capture(args)
-    print(json.dumps({r: v["increment_ms"] for r, v in result["results"].items()}, indent=2))
+    summary = {r: dict(v["increment_ms"]) for r, v in result["results"].items()}
+    if result["manifest"].get("demand_timing"):
+        for route, values in summary.items():
+            values["nested_surface_demand_ms"] = result["results"][route]["lookup"]["surface_demand"]["stats_ms"]
+    print(json.dumps(summary, indent=2))
 
 
 if __name__ == "__main__":

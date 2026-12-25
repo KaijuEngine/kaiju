@@ -46,8 +46,11 @@ def main():
     trial.add_argument("--opaque-replacement", action="store_const", dest="opaque", const="replacement")
     diagnostic.add_argument("--charts", action="store_true", help="Enable stationary chart checks with pixel verification")
     diagnostic.add_argument("--visible", action="store_true", help="Enable live first hits and matched off play or pixel verification")
-    parser.add_argument("--visible-requests", choices=("0", "1", "2"), help="Use tile (0), original triangle (1) or guarded filtered (2) requests")
+    parser.add_argument("--visible-requests", choices=("0", "1", "2", "3", "4", "5", "6"),
+                        help="Tile (0), original triangle (1), filtered (2), cache zero (3), frozen (4), vertex (5) or direct (6)")
     parser.add_argument("--visible-rays", type=int, help="1..64 directions per visible receiver, default 32")
+    parser.add_argument("--demand-timing", action="store_true",
+                        help="Include a nested GPU timer for the cache request raster")
     diagnostic.add_argument("--chart-cost", action="store_true", help="Short paired off and placement lookup trials without readback")
     diagnostic.add_argument("--temporal16", action="store_true", help="Ordinary adaptive materials and 16-order propagation")
     diagnostic.add_argument("--published", action="store_true", help="Enable only the compact atlas publication receiver")
@@ -63,6 +66,10 @@ def main():
     receiver = next((r for r in ("published", "filtered", "temporal16", "charts", "visible") if getattr(args, r)), "")
     if args.visible_requests is not None and (not session or not args.visible):
         parser.error("--visible-requests requires a visible session")
+    if args.visible_requests in ("3", "4", "5", "6") and args.visible_rays not in (None, 32):
+        parser.error("Surface cache lookup controls require the 32-direction setting")
+    if args.demand_timing and args.visible_requests not in ("3", "4"):
+        parser.error("--demand-timing requires --visible --visible-requests 3 or 4")
     if args.visible_rays is not None and (not args.visible or not 1 <= args.visible_rays <= 64):
         parser.error("--visible-rays requires --visible and a value from 1 to 64")
     if args.visible:
@@ -175,6 +182,8 @@ def main():
             flags += " -X game/gameplay.Sustain=log"
         if session:
             tags.append("afterlight_session")
+            if args.demand_timing:
+                tags.append("surfacedemandtiming")
             if args.verify_pixels:
                 tags.append("afterlightpixels")
             flags = "-X game/gameplay.Mode=off"

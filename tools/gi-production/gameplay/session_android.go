@@ -128,13 +128,16 @@ func applySession(request string) bool {
 		play := action == "play" && (route == "idle" || route == "tour")
 		tour := action == "pixels" && (route == "tour" || route == "door")
 		short := action == "short" && (route == "idle" || route == "tour") && reportSceneCounters == nil && reportBeforeSamples == nil
-		zero := mode == "lookup" && VisibleRays == "32" && (short || tour && route == "tour")
+		lookup := mode == "lookup" && VisibleRays == "32" && (short || tour && route == "tour")
+		if (PrimitiveRequests == "3" || PrimitiveRequests == "4" || PrimitiveRequests == "5" || PrimitiveRequests == "6") && (VisibleRays != "32" || mode == "live") {
+			return false
+		}
 		if receiver != "visible" || sessionDiagnostic != receiver || Visible != "1" || visibleRayCount(VisibleRays) == 0 ||
 			!marked || len(build) != 32 || strings.Trim(build, "0123456789abcdef") != "" ||
 			len(chartCostArchive) != 64 || strings.Trim(chartCostArchive, "0123456789abcdef") != "" ||
 			PointShadows != "1" || (MaterialTexels != "0" && MaterialTexels != "1") ||
 			verifyPixels == nil || ChartCompute != "0" || Stationary != "" || (sessionOpaque != "" && sessionOpaque != "depth") || replacementEnabled() ||
-			(!play && !tour && !short) || subdiv != "6" || (mode != "off" && mode != "live" && !zero) {
+			(!play && !tour && !short) || subdiv != "6" || (mode != "off" && mode != "live" && !lookup) {
 			return false
 		}
 		receiver = "charts"
@@ -267,7 +270,7 @@ func chartCostControls(host *engine.Host) {
 			if ((sessionOpaque != "" || Stationary != "") && i%12 == 0) || (visibleTiming && i%6 == 0) {
 				time.Sleep(8 * time.Millisecond)
 			}
-			var shadow, opaque, transition, combine, blit, sky int
+			var shadow, opaque, transition, combine, blit, sky, demand int
 			var skyNS int64
 			var passes strings.Builder
 			for j, p := range frame.Passes[:frame.Count] {
@@ -282,6 +285,13 @@ func chartCostControls(host *engine.Host) {
 					shadow++
 				case "opaque":
 					opaque++
+				case "surface-demand":
+					// Nested in opaque. An extra or misplaced query leaves
+					// the total record count inconsistent below.
+					if visibleTiming && visibleCache != "" && Mode == "lookup" && j > 0 &&
+						frame.Passes[j-1].Name == "opaque" && p.Duration > 0 && p.Duration <= frame.Passes[j-1].Duration {
+						demand++
+					}
 				case "stationary-inputs":
 					transition++
 				case "combine":
@@ -304,9 +314,15 @@ func chartCostControls(host *engine.Host) {
 				if err != nil {
 					panic(err)
 				}
-				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_FRAME %s %d %d %d %d %d opaque=%d,%d,%d %s",
+				line := fmt.Sprintf("AFTERLIGHT_FRAME %s %d %d %d %d %d opaque=%d,%d,%d %s",
 					sessionID, frame.Sequence, frame.Duration, frame.CPU.Record, frame.CPU.Present, frame.CPU.Pacing,
-					frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames, raw))
+					frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames, raw)
+				// Eleven records with full-width integers fit in 1 KiB.
+				if len(line) > 1024 {
+					logging.ExtPlatformLogInfo("AFTERLIGHT_INVALID oversized frame " + sessionID)
+					return
+				}
+				logging.ExtPlatformLogInfo(line)
 				reportVisibleSites(&frame)
 				if frame.Statistics.Supported || frame.StationaryProof != "" || frame.Sequence != uint64(33+i) {
 					continue
@@ -333,7 +349,7 @@ func chartCostControls(host *engine.Host) {
 				}
 			}
 			if frame.Supported && frame.Dropped == 0 && frame.SelectionFreeScenes >= 0 && frame.SelectionFreeScenes <= 1 &&
-				frame.Count == 9+sky && (sky == 0 || sky == 1 && skyNS > 0 && skyNS <= frame.Duration.Nanoseconds()) &&
+				frame.Count == 9+sky+demand && demand <= 1 && (sky == 0 || sky == 1 && skyNS > 0 && skyNS <= frame.Duration.Nanoseconds()) &&
 				shadow == 6 && opaque == expectedOpaque && transition == 1-expectedOpaque && combine == 1 && blit == 1 {
 				valid++
 			}
@@ -343,6 +359,6 @@ func chartCostControls(host *engine.Host) {
 }
 
 func reportVisibleSites(frame *rendering.GPUFrameTiming) {
-	logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SITES %s %d rays=%d GI=%+v",
-		sessionID, frame.Sequence, visibleDirections, frame.SurfaceGI))
+	logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v",
+		sessionID, frame.Sequence, visibleDirections, visibleCache, frame.SurfaceGI))
 }

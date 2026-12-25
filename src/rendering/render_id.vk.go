@@ -38,6 +38,7 @@ type ShaderId struct {
 	stationaryShadow       bool
 	selectionFree          bool
 	visibleCompatible      bool
+	cacheCompatible        bool
 	opaqueReplacement      bool
 	stockSelection         stockSelectionProof
 	instanceCount          int
@@ -80,6 +81,7 @@ type TextureId struct {
 func (t TextureId) IsValid() bool { return t.native != nil || t.Image.IsValid() }
 
 type MeshId struct {
+	cacheSuffixID
 	native             backendResource
 	shadow             shadowLayout
 	vertexCount        uint32

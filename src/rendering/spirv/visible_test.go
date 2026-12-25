@@ -63,6 +63,17 @@ func displacedVertex(t *testing.T, vertex []byte) []byte {
 func TestVisibleSurface(t *testing.T) {
 	v, f := reuseModule(t, "pbr.vert"), reuseModule(t, "pbr_opaque.frag")
 	checkVisibleSurface(t, v, f)
+	if !CacheReader(v, f) {
+		t.Fatal("missing cache ABI")
+	}
+	for i, stage := range [][]byte{v, f} {
+		tag := binary.LittleEndian.AppendUint32(nil, 0x53434636)
+		stages := [][]byte{v, f}
+		stages[i] = bytes.ReplaceAll(stage, tag, []byte{1, 2, 3, 4})
+		if CacheReader(stages[0], stages[1]) {
+			t.Fatal("stale cache ABI", i)
+		}
+	}
 	if VisibleSurface(f, v) || VisibleSurface(nil, f) || VisibleSurface(v, f[:len(f)-4]) ||
 		VisibleSurface(reuseModule(t, "combine.vert"), f) || VisibleSurface(v, reuseModule(t, "combine.frag")) {
 		t.Fatal("accepted unrelated or malformed modules")

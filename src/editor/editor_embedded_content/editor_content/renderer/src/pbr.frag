@@ -8,6 +8,8 @@
 layout(early_fragment_tests) in;
 #define KAIJU_SURFACE_CHART
 layout(location = 10) in flat uvec2 giChartBounds;
+layout(location = 11) in flat vec4 giCacheU;
+layout(location = 12) in flat vec4 giCacheV;
 #endif
 
 #define SAMPLER_COUNT   4 // color, normal, metallicRoughness, emissive

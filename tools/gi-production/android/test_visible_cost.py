@@ -17,6 +17,8 @@ def manifest(scene="gallery", mirror=False, trials=1):
 
 def block(path, m, mode="live", route="tour", i=0):
     desktop = windows.manifest(m["scene"], m["material_texels"])
+    if "cache" in m:
+        desktop = cost.shared.zero_config(desktop, m["cache"])
     if "opaque" in m:
         desktop["opaque"] = m["opaque"]
     windows.block(path, desktop, mode, route, i)
@@ -26,6 +28,16 @@ def block(path, m, mode="live", route="tour", i=0):
     path.write_text(rows)
     log = path.with_suffix(".log")
     markers = log.read_text().splitlines()
+    if m.get("demand_timing") and mode == "lookup":
+        # Keep the original opaque and aggregate durations. The new
+        # scope is contained in opaque and only appears in frame records.
+        for j, line in enumerate(markers):
+            if line.startswith("AFTERLIGHT_FRAME "):
+                prefix, _, raw = line.partition("[")
+                passes = json.loads("["+raw)
+                seq = int(prefix.split()[2])
+                passes.insert(-2, dict(Name="surface-demand", Duration=1000*seq))
+                markers[j] = prefix+json.dumps(passes)
     sky = ",".join(str(t["sky_visibility_ns"]) for t in ticks)
     lines = ["AFTERLIGHT_SESSION "+spec, "AFTERLIGHT_DIAGNOSTIC visible "+token,
              f"AFTERLIGHT_BUILD {m['version']} {token}", cost.chart_cost.chart_pixels.VIEW,
@@ -122,6 +134,62 @@ class VisibleTimingTests(unittest.TestCase):
         result = cost.replay(self.root)
         self.assertEqual(result["results"]["tour"]["lookup"]["site_range"], [7033, 7152])
         self.assertEqual(result["results"]["idle"]["lookup"]["updates"], [32, 151])
+
+    def test_cache_pair(self):
+        for cache in ("zero", "frozen"):
+            m = cost.shared.zero_config(dict(manifest("nocturne"), opaque="depth"), cache)
+            (self.root/"manifest.json").write_text(json.dumps(m))
+            for i, (route, mode, path) in enumerate(cost.shared.blocks(self.root, m)):
+                block(path, m, mode, route, i)
+            result = cost.replay(self.root)
+            self.assertEqual(result["manifest"]["cache"], cache)
+            self.assertEqual(result["results"]["tour"]["lookup"]["site_range"], [7033, 7152])
+            log = self.root/"tour-0-0-off.log"
+            log.write_text(log.read_text().replace(" cache="+cache, "", 1))
+            with self.assertRaisesRegex(ValueError, "Unmatched site record"):
+                cost.replay(self.root)
+
+    def test_nested_demand(self):
+        plain = cost.shared.zero_config(dict(manifest("nocturne"), opaque="depth"), "zero")
+        m = dict(plain, demand_timing=True)
+        for invalid in (dict(manifest(), demand_timing=True), dict(m, demand_timing=1), dict(m, demand_timing=False)):
+            with self.assertRaises(ValueError):
+                cost.check_manifest(invalid)
+        (self.root/"manifest.json").write_text(json.dumps(m))
+        for i, (route, mode, path) in enumerate(cost.shared.blocks(self.root, m)):
+            block(path, m, mode, route, i)
+        result = cost.replay(self.root)
+        for route in m["routes"]:
+            summary = result["results"][route]
+            self.assertNotIn("surface_demand", summary["off"])
+            self.assertEqual(summary["lookup"]["surface_demand"]["samples_ns"], [1000*i for i in range(33, 153)]*2)
+            self.assertEqual(summary["lookup"]["surface_demand"]["stats_ms"]["mean"], .0925)
+            self.assertNotIn("surface-demand", summary["lookup"]["passes"]["calls"])
+            self.assertEqual(summary["lookup"]["passes"]["calls"]["opaque"], 240)
+        path = self.root/"tour-0-1-lookup.csv"
+        log = path.with_suffix(".log")
+        with self.assertRaises(ValueError):
+            cost.read_block(path, plain, "lookup", "tour")
+        raw = log.read_text()
+        for seq in (33, 62, 152):
+            marker = json.dumps(dict(Name="surface-demand", Duration=1000*seq))+", "
+            self.assertEqual(raw.count(marker), 1)
+            for bad in ("", marker*2, marker.replace("surface-demand", "unknown"),
+                        *(json.dumps(dict(Name="surface-demand", Duration=n))+", " for n in (0, True, 10000001))):
+                log.write_text(raw.replace(marker, bad))
+                with self.subTest(seq=seq, bad=bad), self.assertRaises(ValueError):
+                    cost.read_block(path, m, "lookup", "tour")
+        off = self.root/"tour-0-0-off.csv"
+        log = off.with_suffix(".log")
+        log.write_text(log.read_text().replace('{"Name": "combine"', marker+'{"Name": "combine"', 1))
+        with self.assertRaises(ValueError):
+            cost.read_block(off, m, "off", "tour")
+
+    def test_frame_log_size(self):
+        names = ["sky_visibility"]+["point_shadow"]*6+["opaque", "surface-demand", "combine", "blit"]
+        raw = json.dumps([dict(Name=name, Duration=2**63-1) for name in names], separators=(",", ":"))
+        line = "AFTERLIGHT_FRAME "+"a"*16+" "+((str(2**64-1)+" ")*5)+"opaque="+",".join([str(2**64-1)]*3)+" "+raw
+        self.assertLessEqual(len(line.encode()), 1024)
 
     def test_package_identity_before_every_launch(self):
         with patch.object(cost.session, "Device") as device:

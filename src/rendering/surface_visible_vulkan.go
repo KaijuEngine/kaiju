@@ -15,9 +15,11 @@ import (
 	vc "kaijuengine.com/rendering/vulkan_const"
 )
 
-// A single queue serializes producer and consumer. Dynamic data is embedded
-// in the command stream. Never edit the shared mapping after initialization.
+// A single queue serializes producer and consumer. Only fenced per-frame
+// draw headers are host-written after initialization. Other dynamic data
+// is embedded in the command stream.
 type surfaceVisible struct {
+	cache           *cacheDirectory
 	field           *firsthit.Visible
 	block, feedback *geometryBlock
 	pending         [maxFramesInFlight]bool
@@ -33,6 +35,11 @@ type surfaceVisible struct {
 }
 
 func (s *surfaceVisible) destroy(g *GPUDevice) {
+	if s.cache != nil {
+		for _, b := range s.cache.meshes {
+			b.destroy(g)
+		}
+	}
 	for i := range s.kernels {
 		s.kernels[i].release(g)
 	}
@@ -48,7 +55,7 @@ func (s *surfaceVisible) destroy(g *GPUDevice) {
 }
 
 func (s *surfaceVisible) coverage() *surfaceOwnership {
-	if s.requests != nil {
+	if s.requests != nil || s.cache != nil {
 		return &s.raster.surfaceOwnership
 	}
 	return &s.owner
@@ -59,15 +66,27 @@ func (s *surfaceVisible) validExtent(ext vk.Extent2D) bool {
 		return false
 	}
 	format := s.pass.construction.AttachmentDescriptions[3].Format
-	if s.requests != nil {
+	if s.cache != nil {
+		ext.Width = (ext.Width + 3) / 4
+		ext.Height = (ext.Height + 3) / 4
+	}
+	if s.requests != nil || s.cache != nil {
 		format = opaqueStencilFormat(format)
 	}
 	o := s.coverage()
 	return o.extent == ext && o.depth.Format == format
 }
 
-func (s *surfaceVisible) binding() (gpu_types.Buffer, int, int) {
+func (s *surfaceVisible) binding(state *DrawInstanceViewState, m *skySurface, frame int) (gpu_types.Buffer, int, int) {
 	off := 4 * s.field.Display
+	if s.cache != nil {
+		d, at, ok := s.cache.bind(s.block, state, m, frame)
+		if !ok {
+			return gpu_types.Buffer{}, 0, 0
+		}
+		state.chart = d
+		off = at
+	}
 	return s.block.buffer, off, s.block.capacity - off
 }
 
@@ -88,7 +107,7 @@ func (g *GPUDevice) prepareVisible(state *globalUniformBufferSet, view RenderVie
 	w, h := int(g.LogicalDevice.SwapChain.Extent.Width()), int(g.LogicalDevice.SwapChain.Extent.Height())
 	s := state.surface
 	if s == nil || s.scene != view.surface || s.settings != settings || s.visible == nil ||
-		s.visible.pass != g.LogicalDevice.renderPassCache["opaque"] || s.visible.field.Width != w || s.visible.field.Height != h {
+		s.visible.pass != g.LogicalDevice.renderPassCache["opaque"] || !s.visible.validExtent(vk.Extent2D{Width: uint32(w), Height: uint32(h)}) {
 		next := &surfaceGPU{settings: settings, scene: view.surface, visible: &surfaceVisible{}}
 		if err := next.prepareSites(g, w, h); err != nil {
 			next.visible.destroy(g)
@@ -102,6 +121,9 @@ func (g *GPUDevice) prepareVisible(state *globalUniformBufferSet, view RenderVie
 	if v.pending[idx] {
 		row := unsafe.Slice((*uint32)(unsafe.Pointer(&v.feedback.mapped[64*idx])), 16)
 		s.stats.SiteCount, s.stats.SiteFailure = row[6], row[14]
+		if v.cache != nil {
+			s.stats.CacheRejected = row[13]
+		}
 		v.pending[idx] = false
 		if row[14] != 0 || row[6] > firsthit.MaxQueries {
 			s.failure = errors.New("visible receiver allocation, reconstruction or traversal failed")
@@ -124,7 +146,17 @@ func (g *GPUDevice) prepareVisible(state *globalUniformBufferSet, view RenderVie
 	s.stats.Updates++
 	s.stats.Fallback = ""
 	s.stats.UploadedBytes = 4 * (len(v.field.Header) + len(v.field.Camera) + 4)
+	if v.cache != nil {
+		// One enable word instead of the four-word screen descriptor.
+		s.stats.UploadedBytes -= 12
+		v.cache.drawBytes.Store(0)
+	}
 	if s.stats.Updates == 1 {
+		if v.cache != nil {
+			for _, b := range v.cache.meshes {
+				s.stats.UploadedBytes += b.capacity
+			}
+		}
 		s.stats.UploadedBytes += 4*v.field.Owners + v.coverage().input.capacity
 		if settings.Mode == SurfaceGILookup {
 			s.stats.UploadedBytes += 4 * (v.field.Size - v.field.Results)
@@ -205,6 +237,9 @@ func (s *surfaceGPU) prepareSites(g *GPUDevice, w, h int) error {
 	var field *firsthit.Visible
 	var prefix []uint32
 	align := max(4, int(lim.MinStorageBufferOffsetAlignment))
+	if s.settings.ChartCheck.usesCache() {
+		return s.prepareCache(g, parts, l, faces, materials, guards, corners, order, w, h, align)
+	}
 	if s.settings.ChartCheck == SurfaceChartRequests || s.settings.ChartCheck == SurfaceChartFiltered {
 		v.requests, prefix, err = firsthit.PrepareRequests(faces, materials, guards, w, h, align)
 		if err == nil {
@@ -318,7 +353,7 @@ func (v *surfaceVisible) orderDraws(view RenderViewFrame, mask RenderLayerMask, 
 			continue
 		}
 		m := mats[i]
-		if view.ViewMode() != RenderViewModeNormal || view.Options.viewportDisplay() != nil || !ownershipEligible(v.pass, m) || d.pushConstantData != nil {
+		if view.ViewMode() != RenderViewModeNormal || view.Options.viewportDisplay() != nil || !ownershipEligible(v.pass, m) || d.pushConstantData != nil || v.cache != nil && !m.Shader.RenderId.cacheCompatible {
 			return
 		}
 		if !active[i] {
@@ -337,6 +372,10 @@ func (v *surfaceVisible) orderDraws(view RenderViewFrame, mask RenderLayerMask, 
 				continue
 			}
 			if len(state.visible) != state.visibleCount {
+				return
+			}
+			if v.cache != nil && (state.chart == nil || state.chart != v.cache.draws[state]) {
+				v.failed = "unbound surface cache placement"
 				return
 			}
 			for _, item := range state.visible {
@@ -367,7 +406,16 @@ func visibleBarrier(cmd vk.CommandBuffer, src, dst vk.PipelineStageFlags, read, 
 	vk.CmdPipelineBarrier(cmd, src, dst, 0, 1, &b, 0, nil, 0, nil)
 }
 
+// Optional diagnostic build only. This nested interval is already inside
+// opaque and the frame. Never add it to either total.
+var timeSurfaceDemand bool
+
 func (v *surfaceVisible) record(g *GPUDevice, state *globalUniformBufferSet, cmd vk.CommandBuffer, ext vk.Extent2D, view RenderViewFrame) {
+	if timeSurfaceDemand && v.cache != nil {
+		// Include both barriers and status transfer. Use ordered endpoints
+		// so the interval doesn't start during work preceding the pass.
+		defer g.beginGPUTimingAt(cmd, "surface-demand", vc.PipelineStageBottomOfPipeBit).end()
+	}
 	f := v.field
 	idx := g.Painter.currentFrame
 	buf := vk.Buffer(v.block.buffer.Handle)
@@ -381,7 +429,18 @@ func (v *surfaceVisible) record(g *GPUDevice, state *globalUniformBufferSet, cmd
 	if !v.validExtent(ext) || view.surface != state.surface.scene || view.surface.staleDonor() || len(g.static.late) != 0 || len(g.static.jobs) != 0 || len(g.geometry.compute.frames[idx].jobs) != 0 {
 		v.failed = "visible frame changed or has unsupported geometry"
 	}
-	if v.failed == "" && v.requests != nil {
+	if v.cache != nil {
+		state.surface.stats.CacheDrawBytes = v.cache.drawBytes.Load()
+		view.Key().publishSurfaceGIStats(&view.Options, state.surface.stats)
+		if v.failed == "" {
+			v.recordCache(cmd, u)
+		}
+		enabled := uint32(1)
+		if v.failed != "" || state.surface.settings.ChartCheck == SurfaceChartCacheVertex {
+			enabled = 0
+		}
+		vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*v.cache.directory), 4, &enabled)
+	} else if v.failed == "" && v.requests != nil {
 		r := v.requests
 		// Discard the previous frame's requests, including every background
 		// pixel and inactive bin. The second incident plane is overwritten
@@ -407,41 +466,45 @@ func (v *surfaceVisible) record(g *GPUDevice, state *globalUniformBufferSet, cmd
 	display := [4]uint32{1, uint32(f.Width), firsthit.VisibleTag, uint32(f.Height)}
 	if v.failed != "" {
 		display[3] = 0
-		vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.Display), 16, &display[0])
+		if v.cache == nil {
+			vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.Display), 16, &display[0])
+		}
 		visibleBarrier(cmd, transfer, graphics, copyAccess, shader)
 		state.surface.stats.Fallback = v.failed
 		view.Key().publishSurfaceGIStats(&view.Options, state.surface.stats)
 		return
 	}
-	vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.Display), 16, &display[0])
-	if v.requests == nil {
-		vk.CmdUpdateBuffer(cmd, buf, 0, vk.DeviceSize(4*len(f.Header)), &f.Header[0])
-		vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.CameraOffset), vk.DeviceSize(4*len(f.Camera)), &f.Camera[0])
-	}
-	visibleBarrier(cmd, transfer, compute|graphics, copyAccess, shader)
-	v.kernels[0].bind(cmd)
-	group := uint32(16)
-	if v.requests != nil {
-		group = 8
-	}
-	vk.CmdDispatch(cmd, (ext.Width+group-1)/group, (ext.Height+group-1)/group, 1)
-	if f.Header[13] != 0 {
-		visibleBarrier(cmd, compute, compute, shader, shader)
-		v.kernels[3].bind(cmd)
-		vk.CmdDispatch(cmd, (firsthit.MaxQueries+63)/64, 1, 1)
-	}
-	if state.surface.settings.Mode == SurfaceGILive {
-		visibleBarrier(cmd, compute, compute, shader, shader)
-		v.kernels[1].bind(cmd)
-		groups := uint32(firsthit.MaxQueries)
-		if state.surface.settings.ChartCheck == SurfaceChartFiltered {
-			groups = (groups + 7) / 8
+	if v.cache == nil {
+		vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.Display), 16, &display[0])
+		if v.requests == nil {
+			vk.CmdUpdateBuffer(cmd, buf, 0, vk.DeviceSize(4*len(f.Header)), &f.Header[0])
+			vk.CmdUpdateBuffer(cmd, buf, vk.DeviceSize(4*f.CameraOffset), vk.DeviceSize(4*len(f.Camera)), &f.Camera[0])
 		}
-		vk.CmdDispatch(cmd, groups, 1, 1)
+		visibleBarrier(cmd, transfer, compute|graphics, copyAccess, shader)
+		v.kernels[0].bind(cmd)
+		group := uint32(16)
+		if v.requests != nil {
+			group = 8
+		}
+		vk.CmdDispatch(cmd, (ext.Width+group-1)/group, (ext.Height+group-1)/group, 1)
+		if f.Header[13] != 0 {
+			visibleBarrier(cmd, compute, compute, shader, shader)
+			v.kernels[3].bind(cmd)
+			vk.CmdDispatch(cmd, (firsthit.MaxQueries+63)/64, 1, 1)
+		}
+		if state.surface.settings.Mode == SurfaceGILive {
+			visibleBarrier(cmd, compute, compute, shader, shader)
+			v.kernels[1].bind(cmd)
+			groups := uint32(firsthit.MaxQueries)
+			if state.surface.settings.ChartCheck == SurfaceChartFiltered {
+				groups = (groups + 7) / 8
+			}
+			vk.CmdDispatch(cmd, groups, 1, 1)
+		}
+		visibleBarrier(cmd, compute, compute|transfer, shader, shader|copyAccess)
+		v.kernels[2].bind(cmd)
+		vk.CmdDispatch(cmd, (ext.Width+7)/8, (ext.Height+7)/8, 1)
 	}
-	visibleBarrier(cmd, compute, compute|transfer, shader, shader|copyAccess)
-	v.kernels[2].bind(cmd)
-	vk.CmdDispatch(cmd, (ext.Width+7)/8, (ext.Height+7)/8, 1)
 	// This is the completed frame's status, never an image or a host wait.
 	region := vk.BufferCopy{DstOffset: vk.DeviceSize(idx * 64), Size: 64}
 	vk.CmdCopyBuffer(cmd, buf, vk.Buffer(v.feedback.buffer.Handle), 1, &region)
@@ -468,6 +531,9 @@ func (v *surfaceVisible) completed(frame int, stats *SurfaceGIStats) {
 	}
 	row := unsafe.Slice((*uint32)(unsafe.Pointer(&v.feedback.mapped[frame*64])), 16)
 	stats.SiteCount, stats.SiteFailure = row[6], row[14]
+	if v.cache != nil {
+		stats.CacheRejected = row[13]
+	}
 	if row[14] != 0 || row[6] > firsthit.MaxQueries {
 		stats.Fallback = "invalid visible submission"
 	}

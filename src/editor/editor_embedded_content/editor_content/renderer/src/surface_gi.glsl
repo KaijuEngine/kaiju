@@ -1,7 +1,25 @@
 #include "surface_gi_buffer.glsl"
 
 #ifdef KAIJU_SURFACE_CHART
+#define CACHE_WORD(i) surfaceGI.words[i]
+#include "surface_cache.glsl"
 layout(set=0, binding=13) uniform sampler2D giChartAtlas;
+
+vec3 giCacheLight(vec3 position) {
+    if (giChartBounds.x == 0u) return vec3(0.);
+    vec2 uv = vec2(dot(giCacheU,vec4(position,1)), dot(giCacheV,vec4(position,1)));
+    uvec2 dims = uvec2(giChartBounds.y & 65535u, giChartBounds.y >> 16u);
+    uvec2 cell = uvec2(clamp(uv,vec2(0),vec2(dims-1u)));
+    uint at = giChartBounds.x + 4u*(cell.y*dims.x+cell.x);
+    uvec2 tap = uvec2(surfaceGI.words[at],surfaceGI.words[at+1u]);
+    uint h = surfaceGI.words[at+3u];
+    if (h >= cachePair) {
+        uint leaf = cacheResolve(at+tap.x,h,uv);
+        uint light = at + tap.y + 2u*leaf;
+        tap = uvec2(surfaceGI.words[light],surfaceGI.words[light+1u]);
+    }
+    return vec3(unpackHalf2x16(tap.x),unpackHalf2x16(tap.y).x);
+}
 
 vec3 giChartIncident(vec2 texel, uvec2 bounds) {
     uvec2 first = uvec2(bounds.x & 65535u, bounds.x >> 16u);

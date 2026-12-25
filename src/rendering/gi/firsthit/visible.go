@@ -23,6 +23,7 @@ type Visible struct {
 	Camera                                                               [cameraWords]uint32
 	Width, Height, CameraOffset, Display, Owners, Queries, Results, Size int
 	area                                                                 uint32
+	cacheAlign                                                           uint32
 }
 
 // Validate the exact section produced by charts.PackGuards before any
@@ -191,12 +192,16 @@ func validVisibleCuts(data []uint32, count int, lo, hi [2]float32) bool {
 	return true
 }
 
+func validVisibleExtent(width, height, align int) bool {
+	return width >= 1 && height >= 1 && width <= 8192 && height <= 8192 && width*height <= 3840*2160 &&
+		align >= 4 && align <= 4096 && align&(align-1) == 0 && matrix.FloatBits == 32
+}
+
 // PrepareVisible uses the PackGuards output for these exact faces. The
 // returned prefix ends at the first writable pixel. The caller supplies
 // a fenced allocation of Size words and copies this prefix once before use.
 func PrepareVisible(faces []incident.Triangle, materials []MaterialFace, guards []uint32, width, height, align int) (*Visible, []uint32, error) {
-	if width < 1 || height < 1 || width > 8192 || height > 8192 || width*height > 3840*2160 ||
-		align < 4 || align > 4096 || align&(align-1) != 0 || matrix.FloatBits != 32 {
+	if !validVisibleExtent(width, height, align) {
 		return nil, nil, errors.New("firsthit: invalid visible inputs")
 	}
 	if !validVisibleGuards(faces, guards) {

@@ -65,6 +65,10 @@ type SurfaceGIStats struct {
 	Applied lighting.SurfaceGI
 	// SiteCount and SiteFailure are read from a completed frame slot only.
 	SiteCount, SiteFailure uint32
+	// CacheRejected counts unsupported low-resolution request pixels in
+	// the same retired slot as SiteCount. CacheDrawBytes counts this frame's
+	// mapped descriptor header writes in addition to UploadedBytes.
+	CacheRejected, CacheDrawBytes uint32
 }
 
 // EnableSurfaceGIInputs retains UVs, lattice corner attributes and bounded

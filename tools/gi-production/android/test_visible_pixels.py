@@ -17,14 +17,17 @@ import visible_door as door
 import visible_pixels as visible
 
 
-def fixture(scene="gallery", *, android=False, texels=False, zero=False):
+def fixture(scene="gallery", *, android=False, texels=False, zero=False, cache=None, counters=False):
     prior = frozen.fixture(scene)
     data = dict(format=visible.FORMAT, scene=scene, rays=32, platform="android" if android else "windows",
                 executable="d"*64, archive=prior["archive"], material_texels=texels, launches=[])
     if android:
         data.update(package=prior["package"], model=prior["model"], version="session-visible-"+"a"*32)
     faces = visible.FACES[scene]
-    if zero:
+    if cache:
+        data.update(format=visible.CACHE_FORMAT, cache=cache)
+        zero = True
+    elif zero:
         data["format"] = visible.ZERO_FORMAT
     for i, mode in enumerate(visible.ZERO_MODES if zero else visible.MODES):
         token = str(i+1)*16
@@ -39,7 +42,7 @@ def fixture(scene="gallery", *, android=False, texels=False, zero=False):
             if not m:
                 continue
             tick, lit = int(m[2]), int(m[11][0])
-            gain = int(mode == "live")*lit
+            gain = i if cache == "frozen" else int(mode == "live")*lit
             total, rgb = int(m[9])+gain*10, f"{int(m[4], 16)+gain*1000:064x}"
             size, upload, images, headers, groups, slots, reads = map(int, m[12].split(","))
             if not texels:
@@ -54,6 +57,11 @@ def fixture(scene="gallery", *, android=False, texels=False, zero=False):
                      f"UploadedBytes:{i*4} Skipped:0 Updates:{i*tick} Fallback: Donors:0 RelativeError:0 "
                      f"Orders:{int(mode == 'live')} FeedbackAge:0 Restored:false Applied:{{Version:0 Orders:0 Temporal:false "
                      f"GuideOpenings:false IndirectOnly:false}} SiteCount:{i*(tick-10+zero)} SiteFailure:0}}")
+            if counters:
+                active = i if cache else 0
+                proof = proof[:-1]+f" CacheRejected:{tick*active} CacheDrawBytes:{4*tick*active}}}"
+            if cache:
+                proof += " cache="+cache
             if android:
                 lines.append(f"AFTERLIGHT_TOUR {token} rgb={rgb} sum={total} archive={prior['archive']} {proof}")
             else:
@@ -79,6 +87,99 @@ def depth(data, offsets=(0, 0)):
 
 
 class Visible(unittest.TestCase):
+    def test_partial_read_is_not_mapped_zero(self):
+        for name in ("vertex", "direct"):
+            control = fixture(cache=name, counters=True)
+            evidence = visible.verify(control)
+            self.assertEqual(evidence["cache"], name)
+            self.assertEqual(evidence["equal_rgb"], 363)
+            with self.assertRaises(ValueError):
+                visible.compare_cache(control, fixture(cache="frozen", counters=True))
+
+    def test_cache_counters(self):
+        for android in (False, True):
+            zero = fixture(android=android, cache="zero", counters=True)
+            markers = fixture(android=android, cache="frozen", counters=True)
+            summary = visible.compare_cache(zero, markers)
+            for control in ("zero", "frozen"):
+                on = summary[control]["lookup"]
+                self.assertEqual(summary[control]["off"]["total_uploaded_bytes"]["sum"], 0)
+                self.assertEqual(on["cache_rejected"]["range"], [10, 372])
+                self.assertEqual(on["cache_draw_bytes"]["sum"], 4*sum(visible.TICKS))
+                self.assertEqual(on["total_uploaded_bytes"]["sum"], 4*(363+sum(visible.TICKS)))
+                self.assertEqual(on["uploaded_bytes"], 4)
+            lines = markers["launches"][1]
+            k = next(i for i, s in enumerate(lines) if " tick=325 " in s)
+            original = lines[k]
+            for change in ("CacheRejected:324 CacheDrawBytes:1300", "CacheRejected:325 CacheDrawBytes:1304"):
+                lines[k] = original.replace("CacheRejected:325 CacheDrawBytes:1300", change)
+                if android:
+                    frozen.seal(lines)
+                with self.assertRaisesRegex(ValueError, "Unmatched cache lookup controls at tick 325"):
+                    visible.compare_cache(zero, markers)
+        visible.verify(fixture(counters=True))
+        data = fixture(cache="zero", counters=True)
+        for i, previous in enumerate((" CacheRejected:0 CacheDrawBytes:0", " CacheRejected:10 CacheDrawBytes:40")):
+            arm = data["launches"][i]
+            first = arm[0]
+            for invalid in ("", " CacheRejected:0", " CacheDrawBytes:4", " CacheRejected:57601 CacheDrawBytes:4",
+                            " CacheRejected:1 CacheDrawBytes:0", " CacheRejected:1 CacheDrawBytes:5",
+                            " CacheRejected:0 CacheDrawBytes:4294967296",
+                            " CacheRejected:0 CacheDrawBytes:"+("4" if i == 0 else "0")):
+                arm[0] = first.replace(previous, invalid)
+                with self.subTest(invalid=invalid, arm=i), self.assertRaises(ValueError):
+                    visible.verify(data)
+            arm[0] = first
+
+    def test_matched_cache_replay(self):
+        for android in (True, False):
+            zero = fixture(android=android, cache="zero")
+            markers = fixture(android=android, cache="frozen")
+            if android:
+                markers["executable"] = "e"*64
+            self.assertEqual(visible.compare_cache(zero, markers)["matched_ticks"], 363)
+            with self.assertRaises(ValueError):
+                visible.compare_cache(zero, dict(markers, archive="1"*64))
+            with self.assertRaises(ValueError):
+                visible.compare_cache(markers, zero)
+            lookup = markers["launches"][1]
+            k = next(i for i, s in enumerate(lookup) if " tick=36 " in s)
+            lookup[k] = lookup[k].replace("SiteCount:27 ", "SiteCount:28 ")
+            if android:
+                frozen.seal(lookup)
+            with self.assertRaisesRegex(ValueError, "Unmatched cache lookup controls at tick 36"):
+                visible.compare_cache(zero, markers)
+
+    def test_cache_identity_and_dark_frames(self):
+        for android in (False, True):
+            for cache in ("zero", "frozen"):
+                data = depth(fixture("nocturne", android=android, cache=cache))
+                result = visible.verify(data)
+                self.assertEqual(result["cache"], cache)
+                self.assertEqual(result["frozen_positive" if cache == "frozen" else "equal_rgb"], 363)
+                if cache == "frozen":
+                    self.assertEqual(result["blackout_positive"], 36)
+                other = "zero" if cache == "frozen" else "frozen"
+                with self.assertRaises(ValueError):
+                    visible.verify(dict(data, cache=other))
+                for lines in data["launches"]:
+                    index = next(i for i, line in enumerate(lines) if " tick=325 " in line)
+                    original = lines[index]
+                    lines[index] = original.replace(" cache="+cache, "")
+                    if android:
+                        frozen.seal(lines)
+                    with self.assertRaisesRegex(ValueError, "Incorrect cache"):
+                        visible.verify(data)
+                    lines[index] = original
+                    if android:
+                        frozen.seal(lines)
+        data = fixture(cache="frozen")
+        off, lookup = data["launches"]
+        k = 2*(325-10)+1
+        lookup[k] = off[k].replace("tour off", "tour lookup")
+        with self.assertRaisesRegex(ValueError, "mismatches"):
+            visible.verify(data)
+
     def test_ordinary_windows_rejects_extra_diagnostics(self):
         data = fixture()
         lines = data["launches"][0]
@@ -268,6 +369,8 @@ class Visible(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             session.request(*args)
         for flags in ("--visible", "--visible-rays 16", "--visible --point-shadows --visible-rays 0",
+                      "--visible --point-shadows --visible-requests 2 --demand-timing",
+                      "--visible --point-shadows --demand-timing",
                       "--visible --point-shadows --visible-rays 65", "--visible --point-shadows --opaque-replacement",
                       "--visible --point-shadows --stationary reuse", "--visible --point-shadows --chart-compute",
                       "--visible --point-shadows --charts", "--visible --point-shadows --measure"):

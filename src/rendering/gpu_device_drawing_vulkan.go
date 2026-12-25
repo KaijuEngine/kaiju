@@ -697,17 +697,20 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 					}
 				}
 				if s.visible != nil {
-					if sd.surfaceGIAtlas && material.Shader.RenderId.visibleCompatible && group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
-						giBuffer, giOffset, giSize = s.visible.binding()
-						seed.AddInt(giOffset)
+					if sd.surfaceGIAtlas && material.Shader.RenderId.visibleCompatible && (!s.settings.ChartCheck.usesCache() || material.Shader.RenderId.cacheCompatible) && group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
+						mesh := state.originalMesh(group.Mesh)
+						// A failed match leaves the short descriptor and no
+						// replacement. Keep the ordinary draw and reject GI.
+						if s.visible.validCacheSuffix(state, mesh) {
+							if b, offset, size := s.visible.binding(state, mesh.sky, frame); size > 0 {
+								giBuffer, giOffset, giSize = b, offset, size
+								seed.AddInt(giOffset)
+							}
+						}
 					}
 				} else if s.chart != nil {
 					if sd.surfaceGIAtlas && surfaceGIAtlasTexture(s, nil) != nil {
-						mesh := group.Mesh.sky
-						if state.geometry.original != nil {
-							mesh = state.geometry.original.sky
-						}
-						if draw, at, ok := s.chart.bind(state, mesh, frame); ok {
+						if draw, at, ok := s.chart.bind(state, state.originalMesh(group.Mesh).sky, frame); ok {
 							b := s.chart.addresses
 							state.chart, chartSource, giOffset = draw, s, at
 							giBuffer, giSize = b.buffer, b.capacity-at
@@ -1155,9 +1158,16 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			vk.CmdBindIndexBuffer(cmd, indices, 0, vulkan_const.IndexTypeUint32)
 		}
 		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
+			meshId := &state.originalMesh(group.Mesh).MeshId
 			if d := state.chart; d != nil && d.replacement != nil && s.data.surfaceGIAtlas {
-				buf := vk.Buffer(d.replacement.buffer.Handle)
-				bindMesh(buf, buf)
+				indices := vk.Buffer(d.replacement.buffer.Handle)
+				vertices := indices
+				if d.cacheSuffixEpoch != 0 {
+					// The render thread checked this allocation before
+					// publishing the descriptor for this draw.
+					vertices = vk.Buffer(meshId.vertexBuffer.Handle)
+				}
+				bindMesh(vertices, indices)
 				n := count
 				if n == 0 {
 					n = uint32(state.visibleCount)
@@ -1180,10 +1190,6 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 					}
 				}
 				continue
-			}
-			meshId := group.Mesh.MeshId
-			if state.geometry.original != nil {
-				meshId = state.geometry.original.MeshId
 			}
 			bindMesh(vk.Buffer(meshId.vertexBuffer.Handle), vk.Buffer(meshId.indexBuffer.Handle))
 			n := count

@@ -1,5 +1,56 @@
 # Afterlight
 
+## Surface cache comparison on Windows
+
+Use a validated project with a matching editor, SDK, gameplay and shaders.
+Keep the original player in a separate directory. Build once per scene
+and preserve the executable and archive for both pairs. Use `gallery`,
+`textured` or `nocturne`. See the [Duo 2 procedure](android/README.md#surface-cache-comparison).
+
+```powershell
+$tools = 'tools/gi-production'
+$scene = 'gallery'
+$project = ".cache/gi-cache-$scene"
+python -B "$tools/desktop.py" off --receiver charts --project $project --build-only
+foreach ($control in 'zero','frozen') {
+    $out = ".cache/gi-cache-$scene-$control-" + [guid]::NewGuid().ToString("N")
+    $arm = @('--project',$project,'--scene',$scene,'--cache',$control)
+    python -B "$tools/android/visible_pixels.py" @arm --output "$out.json"
+    if ($LASTEXITCODE) { throw "Inspect $out.json before timing" }
+    python -B "$tools/desktop_visible_cost.py" @arm --output $out --screen
+    if ($LASTEXITCODE) { throw "Inspect $out before continuing" }
+}
+```
+
+The runners set `KAIJU_GI_REQUESTS` to `3` for mapped zero and `4` for
+frozen markers. Both compare off against lookup. The 32-direction
+setting matches the old control. Neither lookup traces rays. Use
+`--opaque-depth` on both commands for a separate depth-first comparison.
+Replay a pair offline with `visible_pixels.py --replay FILE.json` and
+`desktop_visible_cost.py --replay DIRECTORY`. Use
+`visible_pixels.py --replay ZERO.json --compare-frozen FROZEN.json` to
+require matching off frames, settings and per-tick receiver counters.
+
+Newer cache builds report `cache_rejected`, `cache_draw_bytes` and
+`total_uploaded_bytes` in the capture and timing summaries. Each
+includes a per-frame range and a sum over 363 tour frames or one
+120-submission timing block. Timings also retain ordered samples and
+require identical counts and uploads across repeated launches. The
+constant `uploaded_bytes` omits draw headers. Add `cache_draw_bytes` once
+to get `total_uploaded_bytes`. These count logical transfers only.
+Rejections refer to unsupported pixels in the 320×180 request grid.
+Capture counts describe the last retired slot. Timed counts belong to
+the measured submission. Neither measures native 720p coverage. Older
+logs omit the pair and give no breakdown.
+
+Require exact zero parity and a positive frozen RGB sum change on all
+363 ticks, including the 36 lamp-off frames. These are whole-frame checks.
+Spatial isolation, thin-surface coverage and live response require separate
+verification. Each cost screen runs off, lookup, lookup, off on tour and
+idle with 32 warm submissions and 120 measured per launch. Omit `--screen`
+for three mirrored blocks. The receiver marker, site counts, updates and
+failures are checked on the boundary and every timed submission.
+
 ## Live first-hit tour
 
 Use a validated Gallery, textured pair or Nocturne project with the current gameplay files, exported SDK and shaders. Build the release once with ordinary materials. Run the two interactive commands from a clean PowerShell session, closing each game before the next launch.

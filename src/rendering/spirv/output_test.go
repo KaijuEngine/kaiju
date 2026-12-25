@@ -42,6 +42,43 @@ func fragmentWords(bits uint32, prefix, writes, suffix []uint32) []byte {
 	return decoderBinary(binary.LittleEndian, w)
 }
 
+func TestFragmentOutputWMemberOffset(t *testing.T) {
+	// The Studio shader assigned the position output ID 384, also a
+	// byte offset in the global uniform block. Only one is an ID.
+	const plain = 0x40000000
+	writes := []uint32{7<<16 | 80, 5, 20, 7, 7, 7, 7, 3<<16 | 62, 24, 20}
+	b := fragmentWords(plain, nil, writes, nil)
+	words := make([]uint32, len(b)/4)
+	for i := range words {
+		words[i] = binary.LittleEndian.Uint32(b[4*i:])
+	}
+	// Use a smaller ID to keep the synthetic module dense.
+	for i := 5; i < len(words); i += int(words[i] >> 16) {
+		switch words[i] & 0xffff {
+		case opEntryPoint:
+			words[i+5] = 24
+		case opDecorate:
+			if words[i+1] == 14 {
+				words[i+1] = 24
+			}
+		case opVariable:
+			words[i+2] = 24
+		}
+	}
+	for _, target := range []uint32{21, 24} {
+		decl := []uint32{5<<16 | opMemberDecorate, target, 0, decorationOffset, 24}
+		module := append([]uint32{}, words[:27]...)
+		module = append(module, decl...)
+		module = append(module, words[27:35]...)
+		module = append(module, 3<<16|opTypeStruct, 21, 4)
+		module = append(module, words[35:]...)
+		got, ok := FragmentOutputW(decoderBinary(binary.LittleEndian, module), 1)
+		if ok != (target == 21) || ok && got != plain {
+			t.Fatalf("target %d: %#x, %t", target, got, ok)
+		}
+	}
+}
+
 func TestFragmentOutputW(t *testing.T) {
 	prefix := []uint32{
 		3<<16 | 247, 19, 0,

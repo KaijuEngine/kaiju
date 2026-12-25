@@ -91,7 +91,7 @@ func loadSession(host *engine.Host) {
 		fmt.Fprintf(os.Stderr, "AFTERLIGHT_BASE %s %d opaque=%d,%d,%d\n",
 			token, f.Sequence, f.OpaqueDepthFrames, f.OpaqueReplacementCount, f.OpaqueReplacementFrames)
 		if visibleTiming {
-			fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d GI=%+v\n", token, f.Sequence, visibleDirections, f.SurfaceGI)
+			fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleCache, f.SurfaceGI)
 		}
 	}
 	reportSceneCounters = func(samples []rendering.GPUFrameTiming) {
@@ -121,7 +121,7 @@ func loadSession(host *engine.Host) {
 			if visibleTiming {
 				// The timing slot has retired. Use the same submission's
 				// feedback, never a sample of the current view on the host.
-				fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d GI=%+v\n", token, f.Sequence, visibleDirections, f.SurfaceGI)
+				fmt.Fprintf(os.Stderr, "AFTERLIGHT_SITES %s %d rays=%d%s GI=%+v\n", token, f.Sequence, visibleDirections, visibleCache, f.SurfaceGI)
 			}
 		}
 		fmt.Fprintf(os.Stderr, "AFTERLIGHT_DONE %s submitted=%d selection_free=%s\n", token, len(samples), selection)

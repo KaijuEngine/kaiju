@@ -3,8 +3,9 @@
 Use --project DIR for an existing Windows build or --serial ID --apk FILE
 for the installed Android session --visible --point-shadows build. Supply
 --scene NAME --output NEW.json and match --rays, --material-texels and
---opaque-depth. Ordinary captures reject all experimental opaque options.
-Replay with --replay FILE.json. This is an untimed display check. Full-frame
+--opaque-depth. Select --cache zero or --cache frozen for the surface cache.
+Replay with --replay FILE.json or compare the two controls using
+--replay ZERO.json --compare-frozen FROZEN.json. This is an untimed display check. Full-frame
 RGB hashes cannot establish spatial isolation or photometric accuracy.
 """
 import argparse
@@ -24,6 +25,8 @@ from tour_pixels import TICKS, VIEW
 
 FORMAT = "afterlight-visible-tour-v1"
 ZERO_FORMAT = "afterlight-visible-zero-tour-v1"
+CACHE_FORMAT = "afterlight-visible-cache-tour-v1"
+CACHE_REQUESTS = {"zero": "3", "frozen": "4", "vertex": "5", "direct": "6"}
 MODES = ("off", "live")
 ZERO_MODES = ("off", "lookup")
 FACES = receiver_pixels.CHART_FACES
@@ -38,7 +41,50 @@ STATE = re.compile(
     r"\{Faces:(\d+) Sites:(\d+) Lights:(\d+) CPUBytes:(\d+) GPUBytes:(\d+) UploadedBytes:(\d+) "
     r"Skipped:0 Updates:(\d+) Fallback: Donors:0 RelativeError:0 Orders:(\d+) FeedbackAge:0 Restored:false "
     r"Applied:\{Version:0 Orders:0 Temporal:false GuideOpenings:false IndirectOnly:false\} "
-    r"SiteCount:(\d+) SiteFailure:0\}")
+    r"SiteCount:(\d+) SiteFailure:0(?: CacheRejected:(\d+) CacheDrawBytes:(\d+))?\}")
+
+
+def parse_state(text, *, cache_lookup=False):
+    """Older builds predate the two trailing request counters."""
+    match = STATE.fullmatch(text)
+    if not match:
+        raise ValueError(f"Missing site counters or failed GI publication {text}")
+    counters = None
+    if match[10] is not None:
+        rejected, draws = counters = int(match[10]), int(match[11])
+        if cache_lookup:
+            if rejected > 320*180 or not 0 < draws < 2**32 or draws % 4:
+                raise ValueError(f"Invalid cache request or draw counters {text}")
+        elif counters != (0, 0):
+            raise ValueError(f"Unexpected cache work outside lookup {text}")
+    return tuple(map(int, match.groups()[:9])), counters
+
+
+def cache_summary(counters, uploaded, *, trace=False):
+    """Only request-grid rejection is counted. Draw uploads are additional to the fixed base."""
+    if all(item is None for item in counters):
+        return {}
+    if None in counters:
+        raise ValueError("Missing cache counters within a launch")
+    rejected, draws = zip(*counters)
+    def series(values):
+        info = dict(range=[min(values), max(values)], sum=sum(values))
+        if trace:
+            info["samples"] = list(values)
+        return info
+    return dict(cache_rejected=series(rejected), cache_draw_bytes=series(draws),
+                total_uploaded_bytes=series([uploaded+value for value in draws]))
+
+
+def cache_marker(manifest):
+    return " cache="+manifest["cache"] if "cache" in manifest else ""
+
+
+def select_cache(env, manifest):
+    if "cache" in manifest:
+        env["KAIJU_GI_REQUESTS"] = CACHE_REQUESTS[manifest["cache"]]
+    elif env.get("KAIJU_GI_REQUESTS") in CACHE_REQUESTS.values():
+        raise ValueError("Specify --cache zero or --cache frozen for surface cache controls")
 
 
 def android_frames(lines, mode, version, route="tour", ticks=TICKS):
@@ -75,6 +121,10 @@ def samples(data, mode, lines, route="tour", ticks=TICKS, *, witness=None):
                 witness["last"] = previous
         if " opaque=" in proof or " stationary=" in proof:
             raise ValueError(f"Unexpected opaque or stationary proof at {tick}")
+        marker = cache_marker(data)
+        if not proof.endswith(marker):
+            raise ValueError(f"Incorrect cache control at {tick}")
+        proof = proof.removesuffix(marker)
         yield tick, proof, rgb, total
 
 
@@ -103,7 +153,7 @@ def windows_samples(lines, mode, route, ticks):
         yield tick, proof.removeprefix("AFTERLIGHT_VISIBLE "), m[4], int(m[5])
 
 
-def probe(proof, route, tick, scene, mode, rays, material_texels, previous):
+def probe(proof, route, tick, scene, mode, rays, material_texels, previous, *, cache_counters=None):
     texels = str(material_texels).lower()
     m = PROBE.fullmatch(proof)
     if (not m or m.groups()[:5] != (str(tick), mode, str(rays), str(FACES[scene]), texels)
@@ -119,10 +169,10 @@ def probe(proof, route, tick, scene, mode, rays, material_texels, previous):
         raise ValueError(f"Incorrect {mode} shadow publication at {tick}")
     mirror = tuple(int(m[i]) for i in (14, 16, 15, 17, 18, 19, 20))
     chart_pixels.check_mirror(scene, tick, mirror, previous, ordinary=not material_texels)
-    state = STATE.fullmatch(m[21])
-    if not state:
-        raise ValueError(f"Unsupported {mode} GI state or failure at {tick} {m[21]}")
-    faces, capacity, lights, cpu, gpu, uploaded, update, orders, count = map(int, state.groups())
+    state, counters = parse_state(m[21], cache_lookup=cache_counters is not None and mode == "lookup")
+    if cache_counters is not None:
+        cache_counters.append(counters)
+    faces, capacity, lights, cpu, gpu, uploaded, update, orders, count = state
     if mode == "off":
         receiver_pixels.chart_sites(m[21], mode, scene)
     elif ((faces, capacity, lights, orders) != (FACES[scene], 32768, int(lit), int(mode == "live"))
@@ -137,8 +187,10 @@ def launch(data, mode, lines):
     poses, colors, updates, counts = {}, {}, [], []
     previous, allocations = (0, 0, 0), set()
     depth = {}
+    cache_counters = [] if "cache" in data else None
     for tick, proof, rgb, total in samples(data, mode, lines, witness=depth):
-        poses[tick], stats = probe(proof, "tour", tick, scene, mode, data["rays"], data["material_texels"], previous)
+        poses[tick], stats = probe(proof, "tour", tick, scene, mode, data["rays"], data["material_texels"], previous,
+                                   cache_counters=cache_counters)
         cpu, gpu, uploaded, update, count = stats
         cube, mirror = poses[tick][4:]
         previous = mirror[4:]
@@ -162,13 +214,16 @@ def launch(data, mode, lines):
                     uploaded_bytes=uploaded, cube_bytes=cube, mirror_bytes=mirror[0])
     if depth:
         evidence["opaque_depth"] = depth
+    if cache_counters is not None:
+        evidence.update(cache_summary(cache_counters, uploaded))
     return poses, colors, evidence
 
 
 def verify(data):
     door = isinstance(data, dict) and data.get("format") == "afterlight-visible-door-v1"
-    zero = isinstance(data, dict) and data.get("format") == ZERO_FORMAT
-    if (not isinstance(data, dict) or (not door and not zero and data.get("format") != FORMAT) or "capture_error" in data or
+    cache = isinstance(data, dict) and data.get("format") == CACHE_FORMAT
+    lookup = cache or isinstance(data, dict) and data.get("format") == ZERO_FORMAT
+    if (not isinstance(data, dict) or (not door and not lookup and data.get("format") != FORMAT) or "capture_error" in data or
             data.get("platform") not in ("android", "windows") or not isinstance(data.get("scene"), str)
             or data["scene"] not in FACES or type(data.get("rays")) is not int or not 1 <= data["rays"] <= 64
             or not isinstance(data.get("material_texels"), bool) or not isinstance(data.get("launches"), list)
@@ -179,9 +234,13 @@ def verify(data):
     keys = {"format", "scene", "platform", "rays", "material_texels", "archive", "executable", "launches"}
     if android:
         keys.update(("model", "package", "version"))
+    if cache:
+        if not isinstance(data.get("cache"), str) or data["cache"] not in CACHE_REQUESTS or data["rays"] != 32:
+            raise ValueError("Invalid cache control")
+        keys.add("cache")
     if data.keys() - keys - {"opaque"} or "opaque" in data and data["opaque"] != "depth":
         raise ValueError("Unexpected visible capture settings")
-    options = {"opaque": "depth"} if "opaque" in data else {}
+    options = {k: data[k] for k in ("cache", "opaque") if k in data}
     if android and (data.get("model") != "Surface Duo 2" or not isinstance(data.get("version"), str)
                     or data.get("package") not in (session.BASE_PACKAGE, session.BASE_PACKAGE+".research")):
         raise ValueError("Invalid Android manifest")
@@ -203,20 +262,31 @@ def verify(data):
         return dict(platform="android", archive=data["archive"], executable=data["executable"], **options,
                     **visible_door.verify(a, b, data["rays"], data["material_texels"], data=data))
     poses, off, disabled = launch(data, "off", a)
-    other, live, enabled = launch(data, "lookup" if zero else "live", b)
+    other, live, enabled = launch(data, "lookup" if lookup else "live", b)
     if disabled.get("opaque_depth") != enabled.get("opaque_depth"):
         raise ValueError("Unmatched tour depth counters")
+    if ("cache_rejected" in disabled) != ("cache_rejected" in enabled):
+        raise ValueError("Unmatched tour cache counter versions")
     if android and a[0].split(":")[-1] == b[0].split(":")[-1]:
         raise ValueError("Repeated launch token")
     blackout = range(325, 361)
-    gains = {t: live[t][1]-off[t][1] for t in TICKS if t not in blackout}
+    # Frozen markers are deliberately independent of lamp state. Check
+    # every pair including the 36 dark ticks for a positive contribution.
+    frozen = data.get("cache") == "frozen"
+    zero = lookup and not frozen
+    gains = {t: live[t][1]-off[t][1] for t in TICKS if frozen or t not in blackout}
     errors = dict(unmatched=[t for t in TICKS if poses[t] != other[t]],
-                  blackout=[t for t in blackout if off[t] != live[t]],
+                  blackout=[t for t in blackout if not frozen and off[t] != live[t]],
                   powered=[t for t in gains if (off[t] != live[t] if zero else gains[t] <= 0 or off[t][0] == live[t][0])],
                   wrap=[(i, t) for i, arm in enumerate((off, live)) for t in range(370, 373) if arm[t] != arm[t-360]],
                   distinct=[i for i, arm in enumerate((off, live)) if len({v[0] for v in arm.values()}) != 360])
     if any(errors.values()):
         raise ValueError("Visible tour mismatches "+json.dumps(errors))
+    if frozen:
+        return dict(scene=data["scene"], platform=data["platform"], archive=data["archive"], executable=data["executable"],
+                    rays=data["rays"], material_texels=data["material_texels"], samples_per_launch=len(TICKS),
+                    frozen_positive=len(gains), blackout_positive=len(blackout), minimum_rgb_gain=min(gains.values()),
+                    off=disabled, lookup=enabled, **options)
     if zero:
         return dict(scene=data["scene"], platform=data["platform"], archive=data["archive"], executable=data["executable"],
                     rays=data["rays"], material_texels=data["material_texels"], samples_per_launch=len(TICKS),
@@ -225,6 +295,29 @@ def verify(data):
                 rays=data["rays"], material_texels=data["material_texels"], samples_per_launch=len(TICKS),
                 blackout_equal=len(blackout), powered_positive=len(gains), minimum_rgb_gain=min(gains.values()),
                 last_lit_gain=gains[324], first_restored_gain=gains[361], off=disabled, live=enabled, **options)
+
+
+def compare_cache(zero, frozen):
+    """Check that the same game, poses and counters supplied both controls."""
+    baseline, markers = verify(zero), verify(frozen)
+    if baseline.get("cache") != "zero" or markers.get("cache") != "frozen":
+        raise ValueError("Expected zero then frozen cache controls")
+    # Android selectors are linked into separate APKs. Their validated
+    # launch identities can differ, but the archive must stay unchanged.
+    keys = ["platform", "scene", "archive", "material_texels", "opaque", "package", "model"]
+    if zero["platform"] == "windows":
+        keys.append("executable")
+    if any(zero.get(k) != frozen.get(k) for k in keys):
+        raise ValueError("Unmatched surface cache builds or settings")
+    for i, mode in enumerate(ZERO_MODES):
+        left = samples(zero, mode, zero["launches"][i])
+        right = samples(frozen, mode, frozen["launches"][i])
+        for a, b in zip(left, right, strict=True):
+            if a[:2] != b[:2] or mode == "off" and a[2:] != b[2:]:
+                raise ValueError(f"Unmatched cache {mode} controls at tick {a[0]}")
+        if baseline[mode].get("opaque_depth") != markers[mode].get("opaque_depth"):
+            raise ValueError("Unmatched cache depth counters")
+    return dict(matched_ticks=len(TICKS), zero=baseline, frozen=markers)
 
 
 def sha(path):
@@ -243,7 +336,8 @@ def windows(data, project):
                AFTERLIGHT_RESOLUTION="1280x720", AFTERLIGHT_DIGESTS="1", AFTERLIGHT_ROUTE="tour")
     if data.get("opaque") == "depth":
         env.update(KAIJU_OPAQUE_DEPTH="1", AFTERLIGHT_COST_ARCHIVE=data["archive"])
-    for mode in ZERO_MODES if data["format"] == ZERO_FORMAT else MODES:
+    select_cache(env, data)
+    for mode in ZERO_MODES if data["format"] in (ZERO_FORMAT, CACHE_FORMAT) else MODES:
         with TemporaryDirectory() as tmp:
             env.update(AFTERLIGHT_CAPTURE=tmp, AFTERLIGHT_MODE=mode)
             try:
@@ -263,7 +357,7 @@ def android(data, args):
     device = session.Device(args)
     data.update(platform="android", version=device.version, executable=device.digest, archive=device.archive,
                 model=args.model, package=session.PACKAGE)
-    for mode in ZERO_MODES if data["format"] == ZERO_FORMAT else MODES:
+    for mode in ZERO_MODES if data["format"] in (ZERO_FORMAT, CACHE_FORMAT) else MODES:
         if not device.installed():
             raise ValueError("Expected matching installed --visible APK")
         data["launches"].append([])
@@ -281,9 +375,11 @@ def main(argv=None):
     action = p.add_mutually_exclusive_group(required=True)
     action.add_argument("--output", type=Path)
     action.add_argument("--replay", type=Path)
+    p.add_argument("--compare-frozen", type=Path, help="Compare a frozen tour with --replay ZERO.json")
     p.add_argument("--project", type=Path)
     p.add_argument("--door", action="store_true", help="Capture Gallery partition switches on Android")
     p.add_argument("--zero", action="store_true", help="Require bit-identical off and mapped-zero tours at 32 directions")
+    p.add_argument("--cache", choices=CACHE_REQUESTS, help="Check the mapped-zero or frozen surface cache against off")
     p.add_argument("--scene", choices=FACES)
     p.add_argument("--apk", type=Path)
     p.add_argument("--serial")
@@ -293,6 +389,10 @@ def main(argv=None):
     p.add_argument("--opaque-depth", action="store_true", help="Require depth-first opaque on both arms")
     p.set_defaults(model="Surface Duo 2", receiver="visible", subdivisions="6", size="720p")
     args = p.parse_args(argv)
+    if args.compare_frozen and not args.replay:
+        p.error("--compare-frozen requires --replay ZERO.json")
+    if args.cache and (args.zero or args.door or args.replay or args.rays not in (None, 32)):
+        p.error("--cache selects a 32-direction lookup tour. Replay uses the saved format")
     if args.zero and (args.door or args.replay or args.rays not in (None, 32)):
         p.error("--zero is a 32-direction tour capture. Replay uses the saved format")
     if args.door and (args.scene != "gallery" or args.project or args.replay):
@@ -312,6 +412,8 @@ def main(argv=None):
         kind = "afterlight-visible-door-v1" if args.door else ZERO_FORMAT if args.zero else FORMAT
         data = dict(format=kind, scene=args.scene, material_texels=args.material_texels,
                     rays=args.rays or 32, launches=[])
+        if args.cache:
+            data.update(format=CACHE_FORMAT, cache=args.cache)
         if args.opaque_depth:
             data["opaque"] = "depth"
         with args.output.open("x", encoding="utf8") as out:
@@ -325,7 +427,11 @@ def main(argv=None):
                 raise
             finally:
                 json.dump(data, out, indent=2)
-    print(json.dumps(verify(data), indent=2))
+    if args.compare_frozen:
+        result = compare_cache(data, json.loads(args.compare_frozen.read_bytes()))
+    else:
+        result = verify(data)
+    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

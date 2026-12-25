@@ -15,6 +15,7 @@ import (
 const skyClusterIndices = 3 * 48
 
 type skySurface struct {
+	cacheSuffixID
 	picking       surfaceCache
 	rayUV         []matrix.Vec2
 	corners       []surfaceCorner

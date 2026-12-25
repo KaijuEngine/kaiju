@@ -41,23 +41,41 @@ func Build(faces []incident.Triangle) (Geometry, error) {
 	}
 	refs := make([]geometryRef, n)
 	g := Geometry{Faces: make([]uint32, 12*n)}
+	if err := packGeometryFaces(faces, g.Faces, refs); err != nil {
+		return Geometry{}, err
+	}
+	g.Nodes = make([]uint32, 8*(2*n-1))
+	g.emit(0, refs, 0)
+	return g, nil
+}
+
+// A nil destination validates the quantized triangles before allocation.
+func packGeometryFaces(faces []incident.Triangle, words []uint32, refs []geometryRef) error {
 	for i, face := range faces {
 		var p [3]matrix.Vec3T[float32]
-		dst := g.Faces[12*i:][:12]
 		for j, vertex := range face.P {
 			for k, x := range vertex {
 				if !(x >= -1e6 && x <= 1e6) {
-					return Geometry{}, fmt.Errorf("firsthit: invalid position in triangle %d", i)
+					return fmt.Errorf("firsthit: invalid position in triangle %d", i)
 				}
 				p[j][k] = float32(x)
-				dst[4*j+k] = math.Float32bits(float32(x))
 			}
 		}
 		// Test the quantized geometry. Even valid higher precision input
 		// can collapse when uploaded. Lift along the unit geometric normal.
 		normal := p[1].Subtract(p[0]).Cross(p[2].Subtract(p[0]))
 		if !(normal.LengthSquared() >= 1e-20) {
-			return Geometry{}, fmt.Errorf("firsthit: degenerate triangle %d", i)
+			return fmt.Errorf("firsthit: degenerate triangle %d", i)
+		}
+		if words == nil {
+			continue
+		}
+		dst := words[12*i:][:12]
+		for j, vertex := range p {
+			for k, x := range vertex {
+				dst[4*j+k] = math.Float32bits(x)
+			}
+			dst[4*j+3] = 0
 		}
 		normal.Normalize()
 		ref := &refs[i]
@@ -70,9 +88,7 @@ func Build(faces []incident.Triangle) (Geometry, error) {
 		}
 		dst[3] = math.Float32bits(max(1e-6, 16*0x1p-23*normal.Abs().Dot(extent)))
 	}
-	g.Nodes = make([]uint32, 8*(2*n-1))
-	g.emit(0, refs, 0)
-	return g, nil
+	return nil
 }
 
 func (b *geometryBox) include(other geometryBox) {
@@ -100,6 +116,7 @@ func (g Geometry) emit(index int, refs []geometryRef, depth int) {
 		node[7] = refs[0].face
 		return
 	}
+	node[7] = 0
 	// Bound even adversarially skewed input to 32 spatial cuts followed
 	// by at most 16 balanced cuts. Every leaf owns exactly one face.
 	mid := len(refs) / 2

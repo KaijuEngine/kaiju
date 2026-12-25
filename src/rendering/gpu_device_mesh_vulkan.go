@@ -88,8 +88,8 @@ func (b *meshUploadBatch) reserve(size int) error {
 	return nil
 }
 
-func (b *meshUploadBatch) upload(indices []byte, vertices []Vertex, shadow shadowStream, layout shadowLayout, usage gpu_types.BufferUsageFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
-	size := len(indices) + len(vertices)*geometryStride + int(layout.bytes)
+func (b *meshUploadBatch) upload(indices []byte, vertices []Vertex, suffix []uint32, shadow shadowStream, layout shadowLayout, usage gpu_types.BufferUsageFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	size := len(indices) + (len(vertices)+len(suffix))*geometryStride + int(layout.bytes)
 	if err := b.reserve(size); err != nil {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
 	}
@@ -98,7 +98,7 @@ func (b *meshUploadBatch) upload(indices []byte, vertices []Vertex, shadow shado
 	if err != nil {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, err
 	}
-	region := b.stage(indices, vertices, shadow, layout)
+	region := b.stage(indices, vertices, suffix, shadow, layout)
 	if b.cmd == nil {
 		b.cmd = b.device.beginSingleTimeCommands()
 	}
@@ -108,11 +108,17 @@ func (b *meshUploadBatch) upload(indices []byte, vertices []Vertex, shadow shado
 
 // Vertex records, packed shadow streams and uint32 indices are all
 // four-byte aligned. Each destination buffer begins at offset zero.
-func (b *meshUploadBatch) stage(indices []byte, vertices []Vertex, shadow shadowStream, layout shadowLayout) vk.BufferCopy {
-	size := len(indices) + len(vertices)*geometryStride + int(layout.bytes)
+func (b *meshUploadBatch) stage(indices []byte, vertices []Vertex, suffix []uint32, shadow shadowStream, layout shadowLayout) vk.BufferCopy {
+	size := len(indices) + (len(vertices)+len(suffix))*geometryStride + int(layout.bytes)
 	data := b.staging.mapped[b.used : b.used+size]
 	if len(vertices) != 0 {
-		copyGPUVertices(unsafe.Slice((*gpuVertex)(unsafe.Pointer(&data[0])), len(vertices)), vertices)
+		dst := unsafe.Slice((*gpuVertex)(unsafe.Pointer(&data[0])), len(vertices)+len(suffix))
+		copyGPUVertices(dst[:len(vertices)], vertices)
+		// Copy packed records so every attribute, including signed zero,
+		// matches its original even when the CPU uses double precision.
+		for i, src := range suffix {
+			dst[len(vertices)+i] = dst[src]
+		}
 	} else {
 		copy(data, indices)
 	}
@@ -122,23 +128,23 @@ func (b *meshUploadBatch) stage(indices []byte, vertices []Vertex, shadow shadow
 	return region
 }
 
-func (b *meshUploadBatch) vertices(verts []Vertex, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+func (b *meshUploadBatch) vertices(verts []Vertex, suffix []uint32, shadow shadowStream) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	if len(verts) == 0 {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("empty vertex buffer")
 	}
 	usage := gpu_types.BufferUsageVertexBufferBit
-	layout := shadow.layout(len(verts))
+	layout := shadow.layout(len(verts) + len(suffix))
 	if layout.index != 0 {
 		usage |= gpu_types.BufferUsageIndexBufferBit
 	}
-	return b.upload(nil, verts, shadow, layout, usage)
+	return b.upload(nil, verts, suffix, shadow, layout, usage)
 }
 
 func (b *meshUploadBatch) indices(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	if len(indices) == 0 {
 		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, errors.New("empty index buffer")
 	}
-	return b.upload(klib.StructSliceToByteArray(indices), nil, shadowStream{}, shadowLayout{}, gpu_types.BufferUsageIndexBufferBit)
+	return b.upload(klib.StructSliceToByteArray(indices), nil, nil, shadowStream{}, shadowLayout{}, gpu_types.BufferUsageIndexBufferBit)
 }
 
 func (g *GPUDevice) updateVertexBufferImpl(dst gpu_types.Buffer, verts []Vertex) error {

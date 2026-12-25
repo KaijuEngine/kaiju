@@ -22,6 +22,33 @@ func VisibleSurface(vertex, fragment []byte) bool {
 
 const visibleABI = 0x56495331
 
+// CacheReader is an additional version check for modules which already
+// passed VisibleSurface. Require both stages to branch on the new directory
+// tag. An old chart or visible shader would interpret that tag as a grid.
+func CacheReader(vertex, fragment []byte) bool {
+	for stage, data := range map[ExecutionModel][]byte{Vertex: vertex, Fragment: fragment} {
+		v := visibleStage(data, stage)
+		if v == nil {
+			return false
+		}
+		found := false
+		for _, block := range v.blocks {
+			for _, i := range block {
+				if i.op == 250 {
+					test := v.operands(i.args[0], 170, 2)
+					if test != nil && v.header(test[0], 2) && v.literal(test[1], 0x53434636) {
+						found = true
+					}
+				}
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
 // Index only the inlined instruction forms admitted by ReuseBindings.
 // Keep body definitions separate from the declaration index.
 type visibleShader struct {

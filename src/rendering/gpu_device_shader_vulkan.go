@@ -129,6 +129,7 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	// Bind the proof to the actual pipeline, including module replacement
 	// and hot reload. Never infer it from an asset name or a graph label.
 	shader.RenderId.visibleCompatible = shader.data.surfaceGIAtlas && supportsVisibleSurface(vMem, fMem)
+	shader.RenderId.cacheCompatible = shader.RenderId.visibleCompatible && spirv.CacheReader(vMem, fMem)
 	shader.RenderId.selectionFree = false
 	shader.RenderId.opaqueReplacement = false
 	shader.RenderId.stationary, shader.RenderId.stationaryShadow = 0, false

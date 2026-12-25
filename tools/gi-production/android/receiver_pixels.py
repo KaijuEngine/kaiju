@@ -27,7 +27,7 @@ def chart_sites(state, mode, scene):
         r"\{Faces:(\d+) Sites:(\d+) Lights:0 CPUBytes:(\d+) GPUBytes:(\d+) UploadedBytes:(\d+) "
         r"Skipped:0 Updates:(\d+) Fallback: Donors:0 RelativeError:0 Orders:0 FeedbackAge:0 Restored:false "
         r"Applied:\{Version:0 Orders:0 Temporal:false GuideOpenings:false IndirectOnly:false\}"
-        r"(?: SiteCount:0 SiteFailure:0)?\}", state)
+        r"(?: SiteCount:0 SiteFailure:0(?: CacheRejected:0 CacheDrawBytes:0)?)?\}", state)
     if not match:
         raise ValueError(f"Unexpected chart state {state}")
     faces, sites, cpu, gpu, uploaded, updates = map(int, match.groups())

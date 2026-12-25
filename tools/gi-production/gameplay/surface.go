@@ -104,7 +104,11 @@ func Prepare(host *engine.Host) {
 				os.Getenv("AFTERLIGHT_MEASURE") != "" || os.Getenv("AFTERLIGHT_SUSTAIN") != "" || Measure != "" || Sustain != "") {
 				panic("chart reference requires an untimed stationary capture")
 			}
-			host.Window.GpuInstance.PrimaryDevice().EnableSurfaceChartInputs()
+			g := host.Window.GpuInstance.PrimaryDevice()
+			g.EnableSurfaceChartInputs()
+			if Mode == "lookup" && visibleCache != "" {
+				g.EnableSurfaceCacheSuffix()
+			}
 		default:
 			panic("unsupported chart diagnostic")
 		}

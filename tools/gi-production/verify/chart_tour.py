@@ -32,7 +32,7 @@ STATE = re.compile(
     r"Faces:([0-9]+) Sites:([0-9]+) Lights:0 CPUBytes:([0-9]+) GPUBytes:([0-9]+) "
     r"UploadedBytes:0 Skipped:0 Updates:([0-9]+) Fallback:(.*?) Donors:0 RelativeError:0 "
     r"Orders:0 FeedbackAge:0 Restored:false Applied:\{Version:0 Orders:0 Temporal:false "
-    r"GuideOpenings:false IndirectOnly:false\}(?: SiteCount:0 SiteFailure:0)?\}"
+    r"GuideOpenings:false IndirectOnly:false\}(?: SiteCount:0 SiteFailure:0(?: CacheRejected:0 CacheDrawBytes:0)?)?\}"
 )
 
 

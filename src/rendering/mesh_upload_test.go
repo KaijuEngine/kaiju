@@ -32,9 +32,9 @@ func TestMeshStagingOffsetsIncludePackedShadowTail(t *testing.T) {
 	indices := []byte{2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}
 	data := make([]byte, len(vertices)+int(layout.bytes)+2*len(indices))
 	b := meshUploadBatch{staging: &geometryBlock{mapped: data, capacity: len(data)}}
-	first := b.stage(indices, nil, shadowStream{}, shadowLayout{})
-	second := b.stage(nil, verts, stream, layout)
-	third := b.stage(indices, nil, shadowStream{}, shadowLayout{})
+	first := b.stage(indices, nil, nil, shadowStream{}, shadowLayout{})
+	second := b.stage(nil, verts, nil, stream, layout)
+	third := b.stage(indices, nil, nil, shadowStream{}, shadowLayout{})
 	if first.SrcOffset != 0 || first.Size != second.SrcOffset || second.SrcOffset+second.Size != third.SrcOffset ||
 		third.SrcOffset%4 != 0 || int(third.SrcOffset+third.Size) != len(data) || b.used != len(data) {
 		t.Fatalf("incorrect copy ranges: %+v %+v %+v", first, second, third)

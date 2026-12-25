@@ -68,16 +68,20 @@ func Prepare(faces []incident.Triangle, materials []MaterialFace, queries []Quer
 	offset += copy(data[offset:], materialsData)
 	data[5], data[6], data[7] = uint32(offset), uint32(n), uint32(end)
 	for _, q := range queries {
-		p := faces[q.Face].P
-		point := p[0].Add(p[1].Subtract(p[0]).Scale(q.U)).Add(p[2].Subtract(p[0]).Scale(q.V))
-		put3(data[offset:], point)
-		data[offset+3] = q.Face
+		putQuery(data[offset:], faces, q)
 		offset += 4
 	}
 	for j := end + 3; j < len(data); j += 4 {
 		data[j] = ^uint32(0)
 	}
 	return &Batch{data, end, n}, nil
+}
+
+func putQuery(dst []uint32, faces []incident.Triangle, q Query) {
+	p := faces[q.Face].P
+	point := p[0].Add(p[1].Subtract(p[0]).Scale(q.U)).Add(p[2].Subtract(p[0]).Scale(q.V))
+	put3(dst, point)
+	dst[3] = q.Face
 }
 
 func vectorBound(v matrix.Vec3) bool {

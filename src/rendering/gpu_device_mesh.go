@@ -25,7 +25,7 @@ func (g *GPUDevice) CreateVertexBuffer(verts []Vertex) (gpu_types.Buffer, gpu_ty
 	defer tracing.NewRegion("GPUDevice.CreateVertexBuffer").End()
 	uploads := meshUploadBatch{device: g}
 	defer uploads.close()
-	return uploads.vertices(verts, shadowStream{})
+	return uploads.vertices(verts, nil, shadowStream{})
 }
 
 func (g *GPUDevice) CreateIndexBuffer(indices []uint32) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
@@ -75,6 +75,7 @@ func (g *GPUDevice) UpdateMeshVertices(mesh *Mesh, verts []Vertex) {
 
 func (g *GPUDevice) vertexUploadComplete(mesh *Mesh, verts []Vertex) {
 	mesh.captureVertexUpdate(verts)
+	mesh.invalidateCacheSuffix()
 	if mesh.dynamic {
 		if g.rays != nil {
 			mesh.rayData.captureDynamic(verts)
@@ -190,19 +191,20 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 	id.indexCount = iNum
 	id.vertexCount = vNum
 	id.shadow = shadowLayout{}
+	suffix, available := g.cacheVertexSuffix(mesh, verts, indices)
 	if mesh.packShadow && useShadowStream() {
 		stream := buildShadowStream(verts, indices)
 		if len(stream.vertices) > 0 {
 			var err error
-			id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, stream)
+			id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, suffix, stream)
 			if err == nil {
-				id.shadow = stream.layout(len(verts))
+				id.shadow = stream.layout(len(verts) + len(suffix))
 			}
 		}
 	}
 	var err error
 	if id.shadow.offset == 0 {
-		id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, shadowStream{})
+		id.vertexBuffer, id.vertexBufferMemory, err = uploads.vertices(verts, suffix, shadowStream{})
 		if err != nil {
 			slog.Error("failed to create mesh vertices", "error", err)
 			*id = MeshId{}
@@ -220,6 +222,7 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		return false
 	}
 	mesh.resetVertexHistory()
+	g.publishCacheSuffix(mesh, suffix, available)
 	g.static.pages.stats.ShadowVertexBytes += int(id.shadow.bytes)
 	if g.rays != nil && g.rays.advanced {
 		mesh.rayData = g.rayMeshAddresses(id)
@@ -252,5 +255,6 @@ func (g *GPUDevice) destroyMeshHandle(handle MeshId) MeshId {
 	g.LogicalDevice.dbg.remove(handle.vertexBuffer.Handle)
 	g.FreeMemory(handle.vertexBufferMemory)
 	g.LogicalDevice.dbg.remove(handle.vertexBufferMemory.Handle)
+	g.releaseCacheSuffix(handle)
 	return MeshId{}
 }

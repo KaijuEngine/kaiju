@@ -23,6 +23,8 @@ layout(location = 9) out vec3 giVertexIncident;
 // The rigid pipeline is shared with paged, masked and blended draws.
 // Unsupported receivers use the short fallback descriptor.
 layout(location = 10) out flat uvec2 giChartBounds;
+layout(location = 11) out flat vec4 giCacheU;
+layout(location = 12) out flat vec4 giCacheV;
 #include "surface_gi_vertex.glsl"
 #endif
 
