@@ -1,0 +1,78 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Eight adjacent queries, eight lanes per query. No subgroup size assumption.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Field { uint words[]; };
+#include "firsthit_trace.glsl"
+
+void main() {
+    uint first = gl_WorkGroupID.x*8u;
+    uint lane = gl_LocalInvocationID.x, rank = lane & 7u;
+    uint query = first + (lane >> 3u);
+    uint count = words[6], capacity = words[15];
+    // Fixed, host-validated Batch inputs have no camera or separate cap.
+    if (words[12]==0u && capacity==0u) capacity = count;
+    if (count>capacity && first==0u && lane==0u) atomicOr(words[14],8u);
+    count = min(count,capacity);
+    if (first>=count) return; // Whole group, including the empty frame.
+
+    uint samples = words[8];
+    // A single scramble for all receivers keeps coplanar samples aligned
+    // across primitive boundaries and independent of allocation order.
+    uint shift = words[10];
+    shift ^= shift >> 16;
+    shift *= 0x7feb352du;
+    shift ^= shift >> 15;
+    vec3 p = vec3(0.), n = vec3(0.), sum = vec3(0.);
+    uint visits = 0u;
+    bool valid = samples>0u && samples<=64u;
+    if (query<count && valid) {
+        uint at = words[5]+query*4u;
+        uint face = words[at+3], row = words[2]+12u*face;
+        n = faceNormal(row);
+        p = load3(at)+n*uintBitsToFloat(words[row+3]);
+        vec3 axis = (abs(n.x)>.8) ? vec3(0,1,0) : vec3(1,0,0);
+        vec3 tangent = normalize(cross(axis,n)), bitangent = cross(n,tangent);
+        for (uint i=rank; i<samples; i+=8u) {
+            float u = (float(i)+.5)/float(samples);
+            float angle = float(bitfieldReverse(i)^shift)*1.46291808e-9;
+            vec3 dir = (tangent*cos(angle)+bitangent*sin(angle))*sqrt(u)+n*sqrt(1.-u);
+            sum += bounce(p,dir,visits,valid);
+            if (!valid) break;
+        }
+    }
+    // Inactive queries and short sample tails still initialize their
+    // entries and execute every barrier in the same order.
+    partial[lane] = sum;
+    counts[lane] = visits;
+    failed[lane] = valid ? 0u : 1u;
+    barrier();
+    for (uint stepSize=4u; stepSize>0u; stepSize>>=1u) {
+        if (rank<stepSize) {
+            partial[lane] += partial[lane+stepSize];
+            counts[lane] += counts[lane+stepSize];
+            failed[lane] |= failed[lane+stepSize];
+        }
+        barrier();
+    }
+    if (rank==0u && query<count) {
+        uint dst = words[7]+query*4u;
+        vec3 rgb = partial[lane]/float(max(samples,1u));
+        if (words[11]!=0u && failed[lane]==0u) {
+            uint extra = 0u;
+            bool ok = true;
+            rgb += sampleEmission(p,n,shift,extra,ok);
+            counts[lane] += extra;
+            if (!ok) failed[lane] = 1u;
+        }
+        bool good = failed[lane]==0u && all(greaterThanEqual(rgb,vec3(0.))) && all(lessThanEqual(rgb,vec3(65504.)));
+        uvec3 bits = floatBitsToUint(good ? rgb : vec3(0.));
+        words[dst] = bits.x;
+        words[dst+1] = bits.y;
+        words[dst+2] = bits.z;
+        words[dst+3] = good ? counts[lane] : miss;
+        if (!good && words[12]!=0u) atomicOr(words[14],16u);
+    }
+}

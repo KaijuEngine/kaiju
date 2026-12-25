@@ -14,6 +14,8 @@ import (
 // arguments during the call, so consecutive passes and views can reuse them.
 // They never contain mapped per-frame GPU data.
 type vulkanDrawScratch struct {
+	replaced          bool
+	depthPhase        int
 	selectionFreePass *RenderPass
 	active            []bool
 	materials         []*Material

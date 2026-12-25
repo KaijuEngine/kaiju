@@ -10,9 +10,11 @@ ROOT = HERE.parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["original", "off", "lookup", "live", "indirect", "shared", "shared-indirect", "audit"])
+    parser.add_argument("mode", choices=["original", "off", "lookup", "live", "reference", "indirect", "shared", "shared-indirect", "audit"])
+    parser.add_argument("--reference-rays", choices=["256", "1024"], help="Rays per center in a stationary reference capture")
     parser.add_argument("--route", choices=["tour", "idle", "vault", "lamp", "door"], default="tour")
-    parser.add_argument("--receiver", choices=["spatial", "lattice", "adaptive"], default="spatial")
+    parser.add_argument("--receiver", choices=["spatial", "lattice", "adaptive", "charts"], default="spatial",
+                        help="Charts use frozen zero for live unless KAIJU_GI_VISIBLE=1 selects current first hits. Lookup shows placement colors.")
     parser.add_argument("--sampler", choices=["cosine", "area", "refined", "compact", "orders16", "temporal16"], default="cosine")
     parser.add_argument("--subdivisions", choices=["6", "13"], default="6")
     parser.add_argument("--engine", type=Path, help="Checkout containing src/go.mod")
@@ -22,6 +24,16 @@ def main():
     parser.add_argument("--uniform-maps", action="store_true", help="Enable the optional uniformmaps Studio cook in the runtime")
     args = parser.parse_args()
     original = args.mode == "original"
+    if os.getenv("KAIJU_GI_VISIBLE") == "1" and (args.mode not in ("off", "live") or args.receiver not in ("spatial", "charts")
+                                                or args.sampler != "cosine" or args.subdivisions != "6" or args.uniform_maps):
+        parser.error("Visible first hits require ordinary live or off with default settings or --receiver charts")
+    if args.receiver == "charts" and args.mode not in ("off", "live", "lookup", "reference"):
+        parser.error("The chart controls support off, live (zero), lookup (placement colors) and reference")
+    if args.reference_rays and args.mode != "reference":
+        parser.error("--reference-rays requires reference")
+    if args.mode == "reference" and (args.receiver != "charts" or args.route != "idle" or args.uniform_maps or
+                                     not os.getenv("AFTERLIGHT_CAPTURE") or os.getenv("AFTERLIGHT_MEASURE") or os.getenv("AFTERLIGHT_SUSTAIN")):
+        parser.error("Reference requires an untimed --receiver charts --route idle capture with ordinary maps")
     if args.sampler != "cosine" and (original or args.receiver != "adaptive"):
         parser.error("Area sampling requires the adaptive receiver on a current build")
     checkout = (args.engine or (ROOT / ".cache/gi-original" if original else ROOT)).resolve()
@@ -42,7 +54,7 @@ def main():
     if not args.build_only:
         env = dict(os.environ, AFTERLIGHT_MODE=args.mode, AFTERLIGHT_ROUTE=args.route,
                    AFTERLIGHT_RECEIVER=args.receiver, AFTERLIGHT_SUBDIVISIONS=args.subdivisions,
-                   AFTERLIGHT_SAMPLER=args.sampler)
+                   AFTERLIGHT_SAMPLER=args.sampler, AFTERLIGHT_REFERENCE_RAYS=args.reference_rays or "1024")
         subprocess.run([game], cwd=project, env=env, check=True)
 
 

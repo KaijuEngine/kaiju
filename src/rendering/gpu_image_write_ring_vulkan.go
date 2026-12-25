@@ -76,6 +76,7 @@ func (g *GPUDevice) queueTextureWritePixels(texture *Texture, requests []GPUImag
 		return nil
 	}
 	texture.uniform = uniformMap{}
+	g.LogicalDevice.materialTexels.invalidate(texture.Image)
 	if texture.rayMask != nil && bpp == 4 {
 		texture.rayMask = texture.rayMask.updated(cloned)
 	}
@@ -262,6 +263,9 @@ func (g *GPUDevice) recordImageWriteCommands(cmd *CommandRecorder, stagingBuf gp
 		vk.CmdCopyBufferToImage(cmd.buffer, vk.Buffer(stagingBuf.Handle), vk.Image(id.Image.Handle),
 			vulkan_const.ImageLayoutTransferDstOptimal, uint32(len(regions)), &regions[0])
 		pw.texture.contentRevision++
+		if g.stationary.enabled {
+			g.stationary.writes.Add(1)
+		}
 		if id.MipLevels > 1 {
 			filter := gpu_types.FilterLinear
 			if pw.texture.Filter == textures.TextureFilterNearest {

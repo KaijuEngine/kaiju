@@ -97,7 +97,7 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 		if (stage == "Vertex" || stage == "Fragment") && l.isSurfaceGI() {
 			return nil
 		}
-		if stage == "Fragment" && (l.isSkyField() || l.isPostField()) {
+		if stage == "Fragment" && (l.isSkyField() || l.isPostField() || l.isMaterialTexels()) {
 			return nil
 		}
 		if l.Count == 1 && l.IsBuffer() && l.NonWritable {
@@ -112,6 +112,9 @@ func validateDrawBinding(stage, drawType string, l ShaderLayout) error {
 			return nil
 		}
 	case spirv.CombinedImageSampler:
+		if stage == "Fragment" && l.isSurfaceGIAtlas() {
+			return nil
+		}
 		if _, ok := sceneInputIndex(l); ok && stage == "Fragment" {
 			return nil
 		}

@@ -1,0 +1,28 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+
+// Each invocation owns a single texel. The first 2*N words are the
+// transfer source, followed by N addresses and linear float4 samples.
+// Index zero is reserved for unallocated space. No cross-texel reads.
+layout(local_size_x = 64) in;
+layout(push_constant) uniform Size { uint count; };
+layout(set = 0, binding = 0, std430) buffer Atlas { uint words[]; };
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= count) return;
+    uint s = words[2u*count + i];
+    uint base = 3u*count;
+    vec4 value = vec4(0);
+    if (s > 0u && s <= (uint(words.length()) - base) / 4u) {
+        uint offset = base + 4u*(s - 1u);
+        value = uintBitsToFloat(uvec4(words[offset], words[offset+1u],
+                                     words[offset+2u], words[offset+3u]));
+        if (!all(greaterThanEqual(value, vec4(0))) ||
+            !all(lessThanEqual(value, vec4(65504, 65504, 65504, 1)))) {
+            value = vec4(0);
+        }
+    }
+    words[2u*i] = packHalf2x16(value.rg);
+    words[2u*i+1u] = packHalf2x16(value.ba);
+}

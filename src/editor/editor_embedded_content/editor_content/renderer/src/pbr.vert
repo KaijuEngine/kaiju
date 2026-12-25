@@ -20,8 +20,9 @@
 layout(location = 8) out flat ivec4 fragLightIds;
 layout(location = 9) out vec3 giVertexIncident;
 #ifndef SKINNING
-// Paged draws share the rigid pipeline layout. They use the short fallback
-// descriptor since the lattice only admits ordinary single placements.
+// The rigid pipeline is shared with paged, masked and blended draws.
+// Unsupported receivers use the short fallback descriptor.
+layout(location = 10) out flat uvec2 giChartBounds;
 #include "surface_gi_vertex.glsl"
 #endif
 

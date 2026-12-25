@@ -13,9 +13,30 @@ import time
 
 import session
 
+CHART_FACES = {"gallery": 276, "textured": 916, "nocturne": 36308}
+CHART_MODES = ("off", "live", "lookup", "repeat_off")
+
 
 def ticks(receiver):
-    return [*range(60, 70), 90, 120] if receiver == "temporal16" else [60, 90, 120]
+    return [*range(60, 70), 90, 120] if receiver in ("temporal16", "charts") else [60, 90, 120]
+
+
+def chart_sites(state, mode, scene):
+    # Read actual renderer state independently of the APK's own check.
+    match = re.fullmatch(
+        r"\{Faces:(\d+) Sites:(\d+) Lights:0 CPUBytes:(\d+) GPUBytes:(\d+) UploadedBytes:(\d+) "
+        r"Skipped:0 Updates:(\d+) Fallback: Donors:0 RelativeError:0 Orders:0 FeedbackAge:0 Restored:false "
+        r"Applied:\{Version:0 Orders:0 Temporal:false GuideOpenings:false IndirectOnly:false\}"
+        r"(?: SiteCount:0 SiteFailure:0)?\}", state)
+    if not match:
+        raise ValueError(f"Unexpected chart state {state}")
+    faces, sites, cpu, gpu, uploaded, updates = map(int, match.groups())
+    if mode == "off":
+        if any((faces, sites, cpu, gpu, uploaded, updates)):
+            raise ValueError("Disabled view has nonzero chart statistics")
+    elif faces != CHART_FACES[scene] or sites == 0 or updates != 1:
+        raise ValueError(f"Unexpected chart coverage {state}")
+    return sites
 
 
 def window(device):
@@ -33,7 +54,7 @@ def window(device):
     return x, y
 
 
-def renderer_samples(log, spec, version=None):
+def renderer_samples(log, spec, version=None, scene=None):
     """Reject missing ticks, a different launch or a fallback masquerading as off."""
     marker = "AFTERLIGHT_SESSION " + spec
     if log.count(marker) != 1:
@@ -47,6 +68,9 @@ def renderer_samples(log, spec, version=None):
         raise ValueError("Unexpected pixel request")
     session.diagnostic_markers(lines, receiver, token, version)
     session.view_dimensions(lines, "720p", "Surface Duo 2")
+    if receiver == "charts" and scene not in CHART_FACES:
+        raise ValueError("Missing chart scene")
+    chart_counts = set()
     samples = []
     for line in lines:
         if not line.startswith("AFTERLIGHT_PIXELS "):
@@ -55,6 +79,12 @@ def renderer_samples(log, spec, version=None):
         if not match or match[1] != token or match[4] != mode:
             raise ValueError("Incorrect pixel sample identity")
         state = match[5]
+        if receiver == "charts":
+            chart_counts.add(chart_sites(state, mode, scene))
+            if len(chart_counts) != 1:
+                raise ValueError("Chart coverage changed within a frozen arm")
+            samples.append((int(match[2]), match[3]))
+            continue
         faces, sites, updates = (0, 0, 0) if mode == "off" else (276, 6228 if receiver in session.LOCKED else 828, 1)
         if receiver == "temporal16" and mode != "off":
             session.validate_temporal_light(state)
@@ -75,6 +105,48 @@ class MissingHeader(RuntimeError):
     """No PID-bound launch identity arrived. Never infer it from a pixel."""
 
 
+def verify_texels(lines, token, scene):
+    markers = [line for line in lines if line.startswith("AFTERLIGHT_TEXELS ")]
+    if not scene:
+        if markers:
+            raise ValueError("Unexpected material storage control")
+        return
+    # Source uploads include stock defaults loaded before material overrides.
+    # The slot counters below separately prove which paths draws selected.
+    expected = {"gallery": 3, "textured": 4, "nocturne": 3}.get(scene)
+    prev_slots = prev_filtered = 0
+    samples = []
+    for line in markers:
+        match = re.fullmatch(r"AFTERLIGHT_TEXELS (\w+) tick=(\d+) bytes=(\d+) uploaded=(\d+) images=(\d+) slots=(\d+) sampled=(\d+)", line)
+        if not match or match[1] != token:
+            raise ValueError("Wrong material storage identity")
+        tick, size, upload, images, slots, filtered = map(int, match.groups()[1:])
+        if (images != expected or upload != images * 64 * 64 * 4
+                or not 0 < upload <= size <= 2**21 or slots <= prev_slots
+                or (filtered != 0 if scene == "nocturne" else filtered <= prev_filtered)):
+            raise ValueError("Inactive or incomplete material storage")
+        prev_slots, prev_filtered = slots, filtered
+        samples.append((tick, size, upload, images))
+    if [r[0] for r in samples] != ticks("charts") or len({r[1:] for r in samples}) != 1:
+        raise ValueError("Incomplete or changing material storage")
+
+
+def verify_cubes(lines, token, expected):
+    markers = [line for line in lines if line.startswith("AFTERLIGHT_CUBE ")]
+    if not expected:
+        if markers:
+            raise ValueError("Unexpected point-shadow control")
+        return
+    seen = []
+    for row in markers:
+        match = re.fullmatch(r"AFTERLIGHT_CUBE (\w+) tick=(\d+) faces=6 bytes=(\d+)", row)
+        if not match or match[1] != token or int(match[3]) < 6*512*512*2:
+            raise ValueError("Incomplete point shadow")
+        seen.append((int(match[2]), int(match[3])))
+    if [tick for tick, _ in seen] != ticks("charts") or len({size for _, size in seen}) != 1:
+        raise ValueError("Missing or inconsistent point-shadow evidence")
+
+
 def verified_capture(device, mode, paired):
     for attempt in range(3):
         try:
@@ -88,6 +160,8 @@ def verified_capture(device, mode, paired):
 
 def capture(device, mode, paired):
     device.check()
+    if device.args.receiver == "charts" and not device.installed():
+        raise RuntimeError("Chart APK changed between launches")
     # Keep the header and early samples even if Android rotates its log
     # before the last display capture. Accept only the launch PID and nonce.
     lines = []
@@ -102,7 +176,9 @@ def capture(device, mode, paired):
                 line = messages.get(timeout=.3)
             except queue.Empty:
                 continue
-            if line is None or isinstance(line, Exception) or line.startswith("AFTERLIGHT_INVALID"):
+            if isinstance(line, str) and line.startswith("AFTERLIGHT_INVALID"):
+                raise RuntimeError(f"Rejected {mode} frame: {line}")
+            if line is None or isinstance(line, Exception):
                 raise RuntimeError("Invalid or interrupted pixel stream")
             lines.append(line)
             if line.startswith(marker):
@@ -124,10 +200,12 @@ def capture(device, mode, paired):
             raise RuntimeError("Interrupted pixel capture")
         lines.append(line)
     log = "\n".join(lines)
-    internal = renderer_samples(log, spec, device.version) if paired else {}
+    verify_texels(lines, token, device.args.scene if device.args.receiver == "charts" and device.args.material_texels else None)
+    verify_cubes(lines, token, device.args.receiver == "charts" and device.args.point_shadows)
+    internal = renderer_samples(log, spec, device.version, getattr(device.args, "scene", None)) if paired else {}
     if paired:
         for line in log.splitlines():
-            if line.startswith("AFTERLIGHT_DELTA "):
+            if line.startswith(("AFTERLIGHT_DELTA ", "AFTERLIGHT_CUBE ", "AFTERLIGHT_TEXELS ")):
                 print(mode, line, file=sys.stderr, flush=True)
     return frames, internal
 
@@ -136,7 +214,7 @@ def display(device, pid, origin):
     device.check(foreground=True)
     x, y = origin
     # Retain only the centered application window, never the panel margins.
-    png = subprocess.check_output([*device.adb, "exec-out", "screencap", "-p"], timeout=20)
+    png = subprocess.check_output([*device.adb, "exec-out", "screencap", "-p"], timeout=45)
     device.check(foreground=True)
     if device.pid() != pid:
         raise RuntimeError("Game process changed")
@@ -153,20 +231,47 @@ def display(device, pid, origin):
     return pixels
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--serial", required=True)
     parser.add_argument("--apk", type=Path, required=True)
     parser.add_argument("--paired", action="store_true", help="Compare fixed renderer ticks and three display samples from a --verify-pixels build")
+    parser.add_argument("--off-only", action="store_true",
+                        help="Test disabled repeatability on two independent launches. Requires --verify-pixels. Does not test GI.")
     parser.add_argument("--sdk", type=Path, default=Path(os.environ["LOCALAPPDATA"]) / "Android/Sdk")
     parser.add_argument("--receiver", choices=session.DIAGNOSTICS, default="filtered")
+    parser.add_argument("--material-texels", action="store_true", help="Require real sampled texel buffers at each chart sample")
+    parser.add_argument("--point-shadows", action="store_true", help="Require a complete point shadow on every chart sample")
+    parser.add_argument("--scene", type=str.lower, choices=CHART_FACES, help="Required authored scene for --receiver charts")
     parser.set_defaults(model="Surface Duo 2", subdivisions="6", size="720p")
-    device = session.Device(parser.parse_args())
+    args = parser.parse_args(argv)
+    if args.material_texels and args.receiver != "charts":
+        parser.error("--material-texels requires --receiver charts")
+    if args.point_shadows and args.receiver != "charts":
+        parser.error("--point-shadows requires --receiver charts")
+    if (args.receiver == "charts") != bool(args.scene):
+        parser.error("Use --receiver charts and --scene together")
+    if args.receiver == "charts" and args.off_only:
+        parser.error("Chart scene coverage requires the two active controls")
+    if args.off_only or args.receiver == "charts":
+        args.paired = True
+    return args
+
+
+def main():
+    device = session.Device(parse_args())
     if not device.installed():
         raise RuntimeError("Expected the installed diagnostic APK")
     receiver = device.args.receiver
     result = dict(apk=device.digest, archive=device.archive, version=device.version, receiver=receiver, modes={})
     modes = ("off", "shared", "lookup", "repeat_off") if receiver in session.LOCKED else ("off", "live", "shared", "lookup", "repeat_off")
+    if receiver == "charts":
+        modes = CHART_MODES
+        result.update(scene=device.args.scene, point_shadows=device.args.point_shadows, material_texels=device.args.material_texels, faces=CHART_FACES[device.args.scene],
+                      scope="stationary chart diagnostic", controls=session.CHARTS)
+    if device.args.off_only:
+        modes = ("off", "repeat_off")
+        result["scope"] = "disabled-only"
     for mode in modes:
         frames, internal = verified_capture(device, "off" if mode == "repeat_off" else mode, device.args.paired)
         rgb = frames[0]
@@ -190,11 +295,17 @@ def main():
                                          display=[hashlib.sha256(frame).hexdigest() for frame in frames])
     print(json.dumps(result, indent=2))
     if device.args.paired:
-        errors = paired_errors(result["modes"], receiver)
+        errors = paired_errors(result["modes"], receiver, off_only=device.args.off_only)
         if errors:
             raise SystemExit("\n".join(errors))
     if result["modes"]["repeat_off"]["changed"]:
         raise SystemExit("Unstable displayed off baseline")
+    if device.args.off_only:
+        return
+    if receiver == "charts":
+        if result["modes"]["live"]["changed"] or not result["modes"]["lookup"]["changed"]:
+            raise SystemExit("Expected identical zero and distinct placement images")
+        return
     if receiver in session.LOCKED:
         if result["modes"]["shared"]["sha256"] != result["modes"]["lookup"]["sha256"]:
             raise SystemExit("Shared and frozen idle images differ")
@@ -204,7 +315,11 @@ def main():
         raise SystemExit("Inactive lookup")
 
 
-def paired_errors(modes, receiver="filtered"):
+def paired_errors(modes, receiver="filtered", *, off_only=False):
+    if off_only and set(modes) != {"off", "repeat_off"}:
+        raise ValueError("Expected two disabled launches")
+    if receiver == "charts" and not off_only and set(modes) != set(CHART_MODES):
+        raise ValueError("Expected disabled, zero, placement and repeated disabled launches")
     errors = []
     expected_ticks = {str(t) for t in ticks(receiver)}
     for source in ("renderer", "display"):
@@ -216,13 +331,20 @@ def paired_errors(modes, receiver="filtered"):
                 errors.append(f"{source} unstable within {mode}")
             # For paired diagnostic arms a matching first frame can mask
             # intermittent mismatches. Compare every tick and display sample.
-            if receiver in session.LOCKED:
+            if receiver in session.BUILD_LOCKED:
                 hashes[mode] = entry[source]
             else:
                 hashes[mode] = samples[0] if samples else None
+        if off_only:
+            if hashes["repeat_off"] != hashes["off"]:
+                errors.append(f"{source} repeat_off differs from off")
+            continue
         if receiver in session.LOCKED and hashes["shared"] != hashes["lookup"]:
             errors.append(f"{source} shared differs from lookup")
-        for mode in (("repeat_off",) if receiver in session.LOCKED else ("repeat_off", "live", "shared")):
+        same = ("repeat_off",) if receiver in session.LOCKED else ("repeat_off", "live", "shared")
+        if receiver == "charts":
+            same = ("repeat_off", "live")
+        for mode in same:
             if hashes[mode] != hashes["off"]:
                 errors.append(f"{source} {mode} differs from off")
         if hashes["lookup"] == hashes["off"]:

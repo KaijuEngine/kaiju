@@ -115,9 +115,9 @@ def verify(data):
                 min_rgb_sum_increase=gains[weakest], min_increase_tick=weakest)
 
 
-def capture(device, mode, lines):
-    with device.launch_stream("pixels", mode, "tour") as (pid, spec, messages):
-        deadline = time.monotonic()+120
+def capture(device, mode, lines, validate=read_launch, *, timeout=120, route="tour"):
+    with device.launch_stream("pixels", mode, route) as (pid, spec, messages):
+        deadline = time.monotonic()+timeout
         check_at = 0
         while time.monotonic() < deadline:
             if time.monotonic() >= check_at:
@@ -140,7 +140,7 @@ def capture(device, mode, lines):
                 device.check(foreground=True)
                 if device.pid() != pid:
                     raise RuntimeError("Afterlight process changed")
-                read_launch(lines, mode, device.version)
+                validate(lines, mode, device.version)
                 return
         raise TimeoutError("Tour incomplete. Check the installed --verify-pixels build.")
 

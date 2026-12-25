@@ -113,11 +113,11 @@ func TestShadowReceivingMaterialsDeclareShadowBindings(t *testing.T) {
 		var shader rendering.ShaderData
 		readJSON(t, filepath.Join(shadersDir, material.Shader), &shader)
 		compiled := shader.Compile()
-		if !hasDescriptorBinding(compiled, 2, "sampler2D", rendering.MaxLocalLights) {
+		if descriptorArrayCount(compiled, 2, "sampler2D") != rendering.MaxCascades {
 			t.Fatalf("%s receives shadows but %s does not declare sampler2D shadowMap binding 2",
 				entry.Name(), material.Shader)
 		}
-		if !hasDescriptorBinding(compiled, 3, "samplerCube", rendering.MaxLocalLights) {
+		if descriptorArrayCount(compiled, 3, "samplerCube") != rendering.MaxPointShadowMaps {
 			t.Fatalf("%s receives shadows but %s does not declare samplerCube shadowCubeMap binding 3",
 				entry.Name(), material.Shader)
 		}
@@ -213,12 +213,17 @@ func readJSON(t *testing.T, path string, out any) {
 }
 
 func hasDescriptorBinding(shader rendering.ShaderDataCompiled, binding int, shaderType string, count int) bool {
+	return descriptorArrayCount(shader, binding, shaderType) >= count
+}
+
+func descriptorArrayCount(shader rendering.ShaderDataCompiled, binding int, shaderType string) int {
+	largest := 0
 	for _, group := range shader.LayoutGroups {
 		for _, layout := range group.Layouts {
-			if layout.Binding == binding && layout.Type == shaderType && layout.Count >= count {
-				return true
+			if layout.Binding == binding && layout.Type == shaderType {
+				largest = max(largest, int(layout.Count))
 			}
 		}
 	}
-	return false
+	return largest
 }

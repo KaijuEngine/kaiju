@@ -87,20 +87,48 @@ func TestFragmentOutputW(t *testing.T) {
 	}
 }
 
+func TestFragmentOutputWIsNan(t *testing.T) {
+	// OpIsNan only tests a value. Its result cannot supply the output
+	// literal, and the literal itself must still be finite.
+	const plain = 0x40000000
+	writes := []uint32{7<<16 | 80, 5, 20, 7, 7, 7, 7, 3<<16 | 62, 14, 20}
+	check := []uint32{4<<16 | 156, 8, 16, 7}
+	if bits, ok := FragmentOutputW(fragmentWords(plain, check, writes, nil), 1); !ok || bits != plain {
+		t.Fatalf("NaN check lost constant flag: %#x, %t", bits, ok)
+	}
+	for name, body := range map[string][]uint32{
+		"short":     {3<<16 | 156, 8, 16},
+		"long":      {5<<16 | 156, 8, 16, 7, 7},
+		"undefined": {4<<16 | 156, 8, 16, 17},
+		"output":    {4<<16 | 156, 8, 16, 14},
+		"redefine":  {4<<16 | 156, 8, 7, 13},
+	} {
+		if _, ok := FragmentOutputW(fragmentWords(plain, body, writes, nil), 1); ok {
+			t.Errorf("accepted %s OpIsNan", name)
+		}
+	}
+	if _, ok := FragmentOutputW(fragmentWords(0x7fc00000, check, writes, nil), 1); ok {
+		t.Fatal("NaN check allowed a nonfinite flag")
+	}
+}
+
 func TestFragmentOutputWUnsignedBounds(t *testing.T) {
 	// The inlined shader checks an unsigned range after writing its flag.
 	// These operations only produce data. All operands must still be IDs.
 	const plain = 0x40000000
 	writes := []uint32{7<<16 | 80, 5, 20, 7, 7, 7, 7, 3<<16 | 62, 14, 20}
 	check := []uint32{
-		5<<16 | 172, 8, 16, 11, 11, // OpUGreaterThan
+		5<<16 | 134, 10, 23, 11, 11, // OpUDiv for the receiver buffer bounds
+		5<<16 | 172, 8, 16, 11, 23, // OpUGreaterThan
 		5<<16 | 176, 8, 17, 11, 11, // OpULessThan
 		5<<16 | 167, 8, 18, 16, 17, // OpLogicalAnd
+		5<<16 | 174, 8, 21, 11, 11, // OpUGreaterThanEqual
+		5<<16 | 178, 8, 22, 11, 11, // OpULessThanEqual
 	}
 	if bits, ok := FragmentOutputW(fragmentWords(plain, nil, writes, check), 1); !ok || bits != plain {
 		t.Fatalf("range check lost constant flag: %#x, %t", bits, ok)
 	}
-	for _, op := range []uint32{167, 172, 176} {
+	for _, op := range []uint32{134, 167, 172, 174, 176, 178} {
 		for name, body := range map[string][]uint32{
 			"short":     {4<<16 | op, 8, 16, 11},
 			"long":      {6<<16 | op, 8, 16, 11, 11, 11},
@@ -165,20 +193,30 @@ func TestFragmentOutputWNativeSelection(t *testing.T) {
 }
 
 func TestFragmentOutputWImageFetch(t *testing.T) {
+	testFragmentOutputWLod(t, 95)
+}
+
+func TestFragmentOutputWImageSampleExplicitLod(t *testing.T) {
+	testFragmentOutputWLod(t, 88)
+}
+
+func testFragmentOutputWLod(t *testing.T, op uint32) {
+	t.Helper()
 	const plain = 0x40000000
 	writes := []uint32{7<<16 | 80, 5, 20, 7, 7, 7, 7, 3<<16 | 62, 14, 20}
 	// Operand provenance test only. The proof assumes type-valid SPIR-V.
-	fetch := []uint32{7<<16 | 95, 5, 16, 11, 11, 2, 11}
+	fetch := []uint32{7<<16 | op, 5, 16, 11, 11, 2, 11}
 	if bits, ok := FragmentOutputW(fragmentWords(plain, nil, writes, fetch), 1); !ok || bits != plain {
 		t.Fatalf("fetch lost constant flag: %#x, %t", bits, ok)
 	}
 	for name, body := range map[string][]uint32{
-		"missing level": {6<<16 | 95, 5, 16, 11, 11, 2},
-		"extra word":    {8<<16 | 95, 5, 16, 11, 11, 2, 11, 11},
-		"wrong mask":    {7<<16 | 95, 5, 16, 11, 11, 1, 11},
-		"undefined":     {7<<16 | 95, 5, 16, 11, 11, 2, 17},
-		"alias":         {7<<16 | 95, 5, 16, 11, 11, 2, 14},
-		"redefinition":  {7<<16 | 95, 5, 20, 11, 11, 2, 11},
+		"missing level": {6<<16 | op, 5, 16, 11, 11, 2},
+		"extra word":    {8<<16 | op, 5, 16, 11, 11, 2, 11, 11},
+		"wrong mask":    {7<<16 | op, 5, 16, 11, 11, 1, 11},
+		"undefined":     {7<<16 | op, 5, 16, 11, 11, 2, 17},
+		"alias":         {7<<16 | op, 5, 16, 11, 11, 2, 14},
+		"image alias":   {7<<16 | op, 5, 16, 14, 11, 2, 11},
+		"redefinition":  {7<<16 | op, 5, 20, 11, 11, 2, 11},
 	} {
 		if _, ok := FragmentOutputW(fragmentWords(plain, nil, writes, body), 1); ok {
 			t.Errorf("accepted %s", name)

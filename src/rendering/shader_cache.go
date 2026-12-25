@@ -193,9 +193,11 @@ func (s *ShaderCache) validateReload(next ShaderDataCompiled) error {
 
 func (old *ShaderDataCompiled) compatibleDrawRecord(next *ShaderDataCompiled) bool {
 	// Live materials retain shaderInfo for GI capture and uniform-map
-	// selection. DrawBuffers omits the view-owned receiver binding, so a
-	// change to either stage or the push path needs material replacement.
-	if old.surfaceGI != next.surfaceGI || old.surfaceGIVertex != next.surfaceGIVertex || old.uniformMaps != next.uniformMaps {
+	// selection. DrawBuffers omits renderer-owned resources, so changes
+	// to these bindings or the push path need replacement.
+	if old.surfaceGI != next.surfaceGI || old.surfaceGIVertex != next.surfaceGIVertex ||
+		old.surfaceGIAtlas != next.surfaceGIAtlas || old.uniformMaps != next.uniformMaps ||
+		old.materialTexels != next.materialTexels {
 		return false
 	}
 	if old.IsCompute() != next.IsCompute() || old.DrawInstanceDataName() != next.DrawInstanceDataName() ||

@@ -59,6 +59,21 @@ func NewCommandRecorderSecondary(device *GPUDevice, rp *RenderPass, subpassIdx i
 
 func createCommandPoolBufferPair(device *GPUDevice, level vulkan_const.CommandBufferLevel) (CommandRecorder, error) {
 	defer tracing.NewRegion("rendering.createCommandPoolBufferPair").End()
+	alloc := commandRecorderAllocator{vk.CreateCommandPool, vk.AllocateCommandBuffers, vk.CreateFence, vk.DestroyCommandPool}
+	return alloc.create(device, level)
+}
+
+// Keep allocation transactional. Destroying the new pool also frees its
+// command buffer and releases the Vulkan dispatch binding. Only publish
+// handles to the recorder and leak tracker once all three steps succeed.
+type commandRecorderAllocator struct {
+	createPool  func(vk.Device, *vk.CommandPoolCreateInfo, *vk.AllocationCallbacks, *vk.CommandPool) vulkan_const.Result
+	allocate    func(vk.Device, *vk.CommandBufferAllocateInfo, *vk.CommandBuffer) vulkan_const.Result
+	createFence func(vk.Device, *vk.FenceCreateInfo, *vk.AllocationCallbacks, *vk.Fence) vulkan_const.Result
+	destroyPool func(vk.Device, vk.CommandPool, *vk.AllocationCallbacks)
+}
+
+func (a commandRecorderAllocator) create(device *GPUDevice, level vulkan_const.CommandBufferLevel) (CommandRecorder, error) {
 	poolInfo := vk.CommandPoolCreateInfo{
 		SType:            vulkan_const.StructureTypeCommandPoolCreateInfo,
 		Flags:            vk.CommandPoolCreateFlags(vulkan_const.CommandPoolCreateResetCommandBufferBit),
@@ -66,12 +81,11 @@ func createCommandPoolBufferPair(device *GPUDevice, level vulkan_const.CommandBu
 	}
 	vkDevice := vk.Device(device.LogicalDevice.Handle)
 	var pool vk.CommandPool
-	if vk.CreateCommandPool(vkDevice, &poolInfo, nil, &pool) != vulkan_const.Success {
+	if a.createPool(vkDevice, &poolInfo, nil, &pool) != vulkan_const.Success || pool == vk.NullCommandPool {
 		const e = "Failed to create command pool"
 		slog.Error(e)
 		return CommandRecorder{}, errors.New(e)
 	}
-	device.LogicalDevice.dbg.track(unsafe.Pointer(pool))
 	buffInfo := vk.CommandBufferAllocateInfo{
 		SType:              vulkan_const.StructureTypeCommandBufferAllocateInfo,
 		Level:              level,
@@ -79,23 +93,38 @@ func createCommandPoolBufferPair(device *GPUDevice, level vulkan_const.CommandBu
 		CommandPool:        pool,
 	}
 	var buffer vk.CommandBuffer
-	if vk.AllocateCommandBuffers(vkDevice, &buffInfo, &buffer) != vulkan_const.Success {
+	if a.allocate(vkDevice, &buffInfo, &buffer) != vulkan_const.Success || buffer == vk.NullCommandBuffer {
+		a.destroyPool(vkDevice, pool, nil)
 		const e = "Failed to allocate command buffers"
 		slog.Error(e)
 		return CommandRecorder{}, errors.New(e)
 	}
-	device.LogicalDevice.dbg.track(unsafe.Pointer(buffer))
 	cr := CommandRecorder{pool: pool, buffer: buffer}
 	fenceInfo := vk.FenceCreateInfo{
 		SType: vulkan_const.StructureTypeFenceCreateInfo,
 	}
-	vk.CreateFence(vkDevice, &fenceInfo, nil, &cr.fence)
+	if a.createFence(vkDevice, &fenceInfo, nil, &cr.fence) != vulkan_const.Success || cr.fence == vk.NullFence {
+		a.destroyPool(vkDevice, pool, nil)
+		const e = "Failed to create command fence"
+		slog.Error(e)
+		return CommandRecorder{}, errors.New(e)
+	}
+	device.LogicalDevice.dbg.track(unsafe.Pointer(pool))
+	device.LogicalDevice.dbg.track(unsafe.Pointer(buffer))
 	device.LogicalDevice.dbg.track(unsafe.Pointer(cr.fence))
 	return cr, nil
 }
 
-func (c *CommandRecorder) Reset() { vk.ResetCommandBuffer(c.buffer, 0) }
-func (c *CommandRecorder) End()   { vk.EndCommandBuffer(c.buffer) }
+func (c *CommandRecorder) Reset() {
+	if vk.ResetCommandBuffer(c.buffer, 0) != vulkan_const.Success {
+		recordingFailures.Add(1)
+	}
+}
+func (c *CommandRecorder) End() {
+	if vk.EndCommandBuffer(c.buffer) != vulkan_const.Success {
+		recordingFailures.Add(1)
+	}
+}
 
 // Input-only and identical for all primary command buffers.
 var primaryBeginInfo = vk.CommandBufferBeginInfo{
@@ -106,6 +135,7 @@ func (c *CommandRecorder) Begin() {
 	defer tracing.NewRegion("CommandRecorder.Begin").End()
 	c.Reset()
 	if vk.BeginCommandBuffer(c.buffer, &primaryBeginInfo) != vulkan_const.Success {
+		recordingFailures.Add(1)
 		slog.Error("Failed to begin recording command buffer")
 	}
 }
@@ -137,6 +167,7 @@ func (c *CommandRecorderSecondary) Begin(viewport vk.Viewport, scissor vk.Rect2D
 	res := vk.BeginCommandBuffer(c.buffer, &c.beginInfo)
 	c.beginInfo.PInheritanceInfo = nil
 	if res != vulkan_const.Success {
+		recordingFailures.Add(1)
 		slog.Error("Failed to begin recording command buffer")
 	}
 	c.viewport, c.scissor = viewport, scissor

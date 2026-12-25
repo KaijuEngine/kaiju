@@ -176,6 +176,12 @@ func (g *GPUDevice) createMesh(mesh *Mesh, verts []Vertex, indices []uint32, upl
 		mesh.sky.captureUV(verts)
 		if g.surfaceInputs.Load() && !mesh.dynamic {
 			mesh.sky.captureCorners(verts)
+			// A virtual root never supplies the full source. Its original
+			// mesh can read the existing, immutable hierarchy input directly.
+			if g.chartInputs.Load() && mesh.virtual == nil && mesh.sky.chartSource == nil && len(verts) <= 3*65536 && len(verts) == len(mesh.sky.points) {
+				mesh.sky.chartVertices = make([]gpuVertex, len(verts))
+				copyGPUVertices(mesh.sky.chartVertices, verts)
+			}
 		}
 	}
 	id := &mesh.MeshId

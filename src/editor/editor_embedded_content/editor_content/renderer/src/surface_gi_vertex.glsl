@@ -1,13 +1,26 @@
-// A compact lattice is indexed by the global microvertex ID. The spatial
-// control uses a positive grid size and the disabled binding has four words.
-layout(std430, set=0, binding=12) readonly buffer SurfaceIllumination {
-	uint words[];
-} surfaceGI;
+#include "surface_gi_buffer.glsl"
 
 vec3 giVertexLookup() {
-	int count = surfaceGI.words.length();
-	if (count <= 4 || surfaceGI.words[2] != 0u) return vec3(0);
-	if (uint(gl_VertexIndex) >= uint(count - 4) / 3u) return vec3(0);
-	int a = 4 + gl_VertexIndex * 3;
+	giChartBounds = uvec2(0);
+	uint count = uint(surfaceGI.words.length());
+	if (count <= 4u) return vec3(0);
+	uint vertex = uint(gl_VertexIndex);
+	uint kind = surfaceGI.words[2];
+	if (kind == giChartTag) {
+		// Each visible instance points at a whole remapped mesh. Offsets
+		// are words from the descriptor origin. Check before multiplying.
+		uint instances = surfaceGI.words[1];
+		uint vertices = surfaceGI.words[3];
+		uint instance = uint(gl_InstanceIndex);
+		if (instances > count - 4u || instance >= instances || vertex >= vertices) return vec3(0);
+		uint base = surfaceGI.words[4u + instance];
+		if (base < 4u + instances || base > count || vertices > (count - base) / 4u) return vec3(0);
+		uint a = base + 4u * vertex;
+		giChartBounds = uvec2(surfaceGI.words[a+2], surfaceGI.words[a+3]);
+		// Reuse the perspective-correct lattice varying for chart texels.
+		return vec3(uintBitsToFloat(uvec2(surfaceGI.words[a], surfaceGI.words[a+1])), 1.0);
+	}
+	if (kind != 0u || vertex >= (count - 4u) / 3u) return vec3(0);
+	uint a = 4u + vertex * 3u;
 	return uintBitsToFloat(uvec3(surfaceGI.words[a], surfaceGI.words[a+1], surfaceGI.words[a+2]));
 }

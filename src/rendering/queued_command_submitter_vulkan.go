@@ -78,9 +78,15 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (subm
 	if s.device == nil || len(s.device.Painter.writtenCommands) == 0 {
 		return true
 	}
+	if options.waitForFence && s.device.stationary.enabled {
+		s.device.stationary.reject("partial_submit")
+	}
 	defer func() {
 		s.device.submission.info = vk.SubmitInfo{}
 		if !submitted {
+			if s.device.stationary.enabled {
+				s.device.stationary.reject("submit")
+			}
 			clear(s.device.passes.shadowCache[:])
 		}
 		s.device.Painter.writtenCommands = s.device.Painter.writtenCommands[:0]
@@ -96,6 +102,9 @@ func (s QueuedCommandSubmitter) submit(options queuedCommandSubmitOptions) (subm
 		return false
 	}
 	s.device.flushUniforms()
+	if s.device.stationary.enabled {
+		s.device.stationarySubmit(options)
+	}
 	return s.submitBatch(options)
 }
 

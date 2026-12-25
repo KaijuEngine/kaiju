@@ -31,6 +31,21 @@ LOG = "\n".join([READY, VIEW, STATE, HEADER, COLUMNS,
 
 
 class Tests(unittest.TestCase):
+    def test_disabled_only_requires_two_complete_stable_launches(self):
+        modes = {name: dict(renderer=dict.fromkeys(map(str, receiver_pixels.ticks("temporal16")), "a"),
+                            display=["b"] * 3) for name in ("off", "repeat_off")}
+        check = lambda: receiver_pixels.paired_errors(modes, "temporal16", off_only=True)
+        self.assertEqual(check(), [])
+        modes["repeat_off"]["display"] = ["c"] * 3
+        self.assertEqual(check(), ["display repeat_off differs from off"])
+        modes["repeat_off"]["renderer"]["61"] = "d"
+        self.assertIn("renderer unstable within repeat_off", check())
+        del modes["off"]["renderer"]["120"]
+        self.assertIn("renderer unstable within off", check())
+        del modes["repeat_off"]
+        with self.assertRaises(ValueError):
+            check()
+
     def test_renderer_samples(self):
         spec = session.request("play", "off", "idle", "filtered", "6", TOKEN)
         state = "GI={Faces:0 Sites:0 Lights:0 Skipped:0 Updates:0 Fallback: Donors:0}"

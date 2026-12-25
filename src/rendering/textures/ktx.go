@@ -163,6 +163,15 @@ func readKTX(raw []byte) (TextureData, error) {
 	return TextureData{Mem: mem, Width: k.w, Height: k.h, InputType: FileFormatKTX, InternalFormat: k.input, Format: k.color, Type: typ}, nil
 }
 
+// PackHalf converts a finite texture channel to IEEE binary16, rejecting
+// values outside the finite half-precision range.
+func PackHalf(x float32) (uint16, bool) {
+	if !(x >= -65504 && x <= 65504) {
+		return 0, false
+	}
+	return packHalf(x), true
+}
+
 // packHalf rounds a finite value in [-65504,65504] to IEEE binary16,
 // ties to even. A subnormal has an implicit exponent of -14.
 func packHalf(x float32) uint16 {

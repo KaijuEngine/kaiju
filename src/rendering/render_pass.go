@@ -228,6 +228,9 @@ func (d *RenderPassData) Compile(device *GPUDevice) RenderPassDataCompiled {
 		a.Image.LayerCount = b.Image.LayerCount
 		a.Image.Name = b.Image.Name
 		a.Image.ExistingImage = b.Image.ExistingImage
+		if opaqueDepthRequested {
+			configureOpaqueStencil(device, d.Name, b, a)
+		}
 		if !b.Image.IsInvalid() {
 			a.Image.Tiling = b.Image.TilingToGpu()
 			a.Image.Filter = b.Image.FilterToGpu()

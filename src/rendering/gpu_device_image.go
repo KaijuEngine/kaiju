@@ -27,6 +27,9 @@ func (g *GPUDevice) TransitionImageLayout(vt *TextureId, newLayout gpu_types.Ima
 }
 
 func (g *GPUDevice) noteRawImageWrite(image gpu_types.Image) {
+	// Handle-only writes may bypass the originating Texture's revision.
+	g.stationary.writes.Add(1)
+	g.LogicalDevice.materialTexels.invalidate(image)
 	g.LogicalDevice.surfaceImages.invalidate(image)
 	if CookUniformMaps {
 		invalidateUniformMaps()

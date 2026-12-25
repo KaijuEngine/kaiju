@@ -47,7 +47,7 @@ func (t *gpuTemporal) drawParticleMotion(g *GPUDevice, view RenderViewFrame) {
 	}
 	scratch := &g.Painter.drawScratch
 	scratch.begin(0, len(r.construction.ImageClears))
-	r.beginNextSubpass(g, t.rasterExtent(), scratch.clears, nil)
+	r.beginNextSubpass(g, t.rasterExtent(), scratch.clears, nil, 0)
 	cmd := r.activeSecondaryCommand().buffer
 	for _, groups := range m.groups {
 		g.renderInstanceRange(cmd, groups, mat.Shader, nil, view, view.LayerMask(), 0, 0)

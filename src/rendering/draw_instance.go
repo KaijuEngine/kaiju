@@ -398,6 +398,9 @@ type DrawInstanceViewState struct {
 	visibleAt         []int32 // where each visible instance was in the group's Instances when collected
 	geometry          geometryDrawState
 	lattice           *surfaceLatticeDraw
+	chart             *chartDraw
+	stationaryTexels  stationaryTexels
+	stationaryOffset  int
 	visibleCount      int
 	frameData         DrawInstanceFrameData
 	lastInstanceCount uintptr

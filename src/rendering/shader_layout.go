@@ -135,13 +135,38 @@ func isJointBlock(b *spirv.Block) bool {
 }
 
 const (
-	skyProbeBinding  = 8
-	postDataBinding  = 9
-	surfaceGIBinding = 12
+	skyProbeBinding       = 8
+	postDataBinding       = 9
+	surfaceGIBinding      = 12
+	surfaceGIAtlasBinding = 13
+	materialTexelsBinding = 14
 )
 
 func (l *ShaderLayout) isSurfaceGI() bool {
 	return l.isViewBuffer(surfaceGIBinding, "surfaceGI")
+}
+
+// The view owns this sampler. Match the reflected type even when a compiler
+// strips names. A shadow sampler or an integer sampler also reflects as 2D.
+func (l *ShaderLayout) isSurfaceGIAtlas() bool {
+	return l.Binding == surfaceGIAtlasBinding && l.Count == 1 && len(l.Dimensions) == 0 && l.isFloatSampler2D()
+}
+
+func (l *ShaderLayout) isFloatSampler2D() bool {
+	im := l.Image
+	return l.Set == 0 && l.Source == "uniform" && l.Kind == spirv.CombinedImageSampler &&
+		l.Type == "sampler2D" && !l.NonReadable && im != nil && im.Dim == "2D" &&
+		!im.Arrayed && !im.Multisampled && im.Depth == 0 && im.Sampled == 1 &&
+		im.Scalar != nil && im.Scalar.Kind == spirv.Float && im.Scalar.Width == 32
+}
+
+// The renderer owns the texel mirror. Only a reflected readonly uint[] can
+// opt in. There is no legacy, name-only spelling of this binding.
+func (l *ShaderLayout) isMaterialTexels() bool {
+	return l.Set == 0 && l.Kind == spirv.StorageBuffer && l.Type == "StorageBuffer" &&
+		!l.NonReadable && len(l.Dimensions) == 0 && l.Image == nil &&
+		l.isViewBuffer(materialTexelsBinding, "") && !l.Block.Unresolved &&
+		l.Block.Type.Kind == spirv.Struct && !l.Block.Type.Members[0].NonReadable
 }
 
 func (l *ShaderLayout) isSkyField() bool {

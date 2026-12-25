@@ -3,8 +3,8 @@
 
 #include "kaiju.glsl"
 
-layout(push_constant) uniform Push {
-    int CascadeIndex;
+layout(push_constant) uniform ShadowProjection {
+    uint ProjectionIndex;
 };
 
 layout(location = LOCATION_START) in int lightIndex;
@@ -17,11 +17,16 @@ void main() {
 #ifdef MASKED
 	uvAlpha = vec3(UV0, Color.a * opacity);
 #endif
-	if (lightIndex < 0 || lightIndex >= MAX_LIGHTS) {
+	// Directional passes push only a cascade. A cube face selects its
+	// view-local light in the high bits of the same four-byte word.
+	int CascadeIndex = int(ProjectionIndex);
+	int light = CascadeIndex >= 8 ? (CascadeIndex >> 3) - 1 : lightIndex;
+	int face = CascadeIndex & 7;
+	if (light < 0 || light >= MAX_LIGHTS || face >= 6) {
 		gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
 		return;
 	}
-	mat4 fragLightSpaceMatrix = vertLights[lightIndex].matrix[CascadeIndex];
+	mat4 fragLightSpaceMatrix = vertLights[light].matrix[face];
 #ifdef SKINNING
 	gl_Position = fragLightSpaceMatrix * skinWorldPosition();
 #elif defined(KAIJU_PAGED_VERTEX)

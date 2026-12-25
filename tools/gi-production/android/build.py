@@ -37,6 +37,18 @@ def main():
     parser.add_argument("--reuse-archive", action="store_true", help="Use an existing matching release game.dat and bindings")
     parser.add_argument("--uniform-maps", action="store_true", help="Enable the optional uniformmaps Studio cook in the runtime")
     diagnostic = parser.add_mutually_exclusive_group()
+    parser.add_argument("--material-texels", action="store_true", help="Read eligible RGBA8 maps via the checked texel buffer")
+    parser.add_argument("--chart-compute", action="store_true", help="Publish the frozen zero and placement controls via compute")
+    parser.add_argument("--point-shadows", action="store_true", help="Enable ordinary point shadows for chart diagnostics")
+    trial = parser.add_mutually_exclusive_group()
+    trial.add_argument("--stationary", choices=("proof", "reuse"), help="Record opaque reuse decisions on chart diagnostics")
+    trial.add_argument("--opaque-depth", action="store_const", dest="opaque", const="depth")
+    trial.add_argument("--opaque-replacement", action="store_const", dest="opaque", const="replacement")
+    diagnostic.add_argument("--charts", action="store_true", help="Enable stationary chart checks with pixel verification")
+    diagnostic.add_argument("--visible", action="store_true", help="Enable live first hits and matched off play or pixel verification")
+    parser.add_argument("--visible-requests", choices=("0", "1", "2"), help="Use tile (0), original triangle (1) or guarded filtered (2) requests")
+    parser.add_argument("--visible-rays", type=int, help="1..64 directions per visible receiver, default 32")
+    diagnostic.add_argument("--chart-cost", action="store_true", help="Short paired off and placement lookup trials without readback")
     diagnostic.add_argument("--temporal16", action="store_true", help="Ordinary adaptive materials and 16-order propagation")
     diagnostic.add_argument("--published", action="store_true", help="Enable only the compact atlas publication receiver")
     diagnostic.add_argument("--filtered", action="store_true", help="Enable the filtered receiver in a marked diagnostic session APK")
@@ -44,7 +56,29 @@ def main():
     parser.add_argument("--peak", action="store_true", help="Build a temporal16 memory diagnostic accepting only peak launches")
     args = parser.parse_args()
     session = args.mode == "session"
-    receiver = "published" if args.published else "filtered" if args.filtered else "temporal16" if args.temporal16 else ""
+    visible_depth = args.visible and args.opaque == "depth"
+    if (args.stationary or args.opaque) and (not session or not (args.chart_cost or args.charts or visible_depth) or not args.point_shadows
+                                            or args.chart_compute or args.uniform_maps or args.peak):
+        parser.error("Opaque diagnostics require session --point-shadows and --charts or --chart-cost without compute, or --visible with --opaque-depth")
+    receiver = next((r for r in ("published", "filtered", "temporal16", "charts", "visible") if getattr(args, r)), "")
+    if args.visible_requests is not None and (not session or not args.visible):
+        parser.error("--visible-requests requires a visible session")
+    if args.visible_rays is not None and (not args.visible or not 1 <= args.visible_rays <= 64):
+        parser.error("--visible-rays requires --visible and a value from 1 to 64")
+    if args.visible:
+        if not args.point_shadows or args.uniform_maps or args.peak or args.chart_compute:
+            parser.error("--visible requires --point-shadows and ordinary materials without competing diagnostics")
+        args.verify_pixels = True
+    if args.chart_cost:
+        if not session or not args.point_shadows or args.verify_pixels or args.uniform_maps or args.peak:
+            parser.error("--chart-cost requires session --point-shadows without pixel, uniform-map or pressure diagnostics")
+        receiver = "chartcost"
+    if (args.material_texels or args.point_shadows) and not (args.charts or args.chart_cost or args.visible):
+        parser.error("--material-texels and --point-shadows require --charts, --chart-cost or --visible")
+    if args.chart_compute and not args.charts:
+        parser.error("--chart-compute requires --charts")
+    if args.charts:
+        args.verify_pixels = True
     if receiver and not session:
         parser.error(f"--{receiver} requires session")
     if args.peak and (not args.temporal16 or args.verify_pixels):
@@ -52,7 +86,7 @@ def main():
     if args.published and not args.reuse_archive:
         parser.error("--published uses the dedicated cook, supply --reuse-archive")
     if args.verify_pixels and not receiver:
-        parser.error("--verify-pixels requires session --filtered, --published or --temporal16")
+        parser.error("--verify-pixels requires session --filtered, --published, --temporal16 or --charts")
     if session and (args.measure or args.sustain or args.route != "tour" or args.receiver != "spatial" or args.subdivisions != "6"):
         parser.error("Choose the session mode, route and receiver at launch")
     if args.sustain and (args.mode not in ("off", "shared") or args.route != "tour"):
@@ -67,6 +101,14 @@ def main():
                 parser.error(f"Copy current {name} into the Gallery diagnostic project before building --peak")
     if args.verify_pixels and not (game / "src/gameplay/pixels_android.go").is_file():
         parser.error("Copy pixels_android.go and session_android.go from tools/gi-production/gameplay into the test project")
+    if args.charts or args.chart_cost or args.visible:
+        sources = ("tour.go",) if args.chart_cost else ("pixels_android.go",)
+        if args.visible:
+            sources += ("tour.go",)
+        for name in ("session_android.go", "bench.go", "surface.go", "visible.go", *sources):
+            src = game / "src/gameplay" / name
+            if not src.is_file() or src.read_text(encoding="utf8") != (HERE.parent / "gameplay" / name).read_text(encoding="utf8"):
+                parser.error(f"Copy current {name} into the chart diagnostic project")
     if args.published:
         for name in ("session_android.go", "pixels_android.go") if args.verify_pixels else ("session_android.go",):
             src = game / "src/gameplay" / name
@@ -140,8 +182,29 @@ def main():
                 if "sessionDiagnostic" not in (game / "src/gameplay/session_android.go").read_text(encoding="utf-8"):
                     parser.error("Copy the diagnostic session gameplay files into the project before building")
                 flags += f" -X game/gameplay.sessionDiagnostic={receiver}"
-                if args.published or args.temporal16:
+                if args.published or args.temporal16 or args.charts or args.chart_cost or args.visible:
                     flags += f" -X game/gameplay.sessionBuild={identity}"
+                if args.visible:
+                    flags += f" -X game/gameplay.Visible=1 -X game/gameplay.VisibleRays={args.visible_rays or 32}"
+                    if args.visible_requests is not None:
+                        flags += f" -X game/gameplay.PrimitiveRequests={args.visible_requests}"
+                if args.stationary:
+                    flags += f" -X game/gameplay.Stationary={args.stationary}"
+                if args.opaque:
+                    flags += f" -X game/gameplay.sessionOpaque={args.opaque}"
+                    if args.opaque == "depth":
+                        flags += " -X kaijuengine.com/rendering.opaqueDepthOption=1"
+                    else:
+                        flags += " -X game/gameplay.OpaqueReplacement=1"
+                if args.chart_cost or args.stationary or args.opaque or args.visible:
+                    with archive.open("rb") as data:
+                        flags += " -X game/gameplay.chartCostArchive=" + hashlib.file_digest(data, "sha256").hexdigest()
+        if args.point_shadows:
+            flags += " -X game/gameplay.PointShadows=1"
+        if args.material_texels:
+            flags += " -X game/gameplay.MaterialTexels=1"
+        if args.chart_compute:
+            flags += " -X game/gameplay.ChartCompute=1"
         run("go", "build", "-buildmode=c-shared", "-tags=" + ",".join(tags),
             "-ldflags", flags, "-o", lib / "libkaiju_android.so", ".", env=env, cwd=game / "src")
         bridge = engine / "src/editor/project_templates/android/app/src/main/cpp/native-lib.cpp"

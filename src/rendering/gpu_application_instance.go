@@ -141,6 +141,7 @@ func (g *GPUApplicationInstance) Destroy() {
 			continue
 		}
 		device.LogicalDevice.WaitForRender(device)
+		device.LogicalDevice.materialTexels.destroy(device)
 		device.destroyGPUTiming()
 		device.Painter.combinedTargets.Destroy(device)
 		device.LogicalDevice.bufferTrash.Purge()

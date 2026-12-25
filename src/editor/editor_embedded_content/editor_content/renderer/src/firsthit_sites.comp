@@ -1,0 +1,270 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Dispatch ceil(width/16) x ceil(height/16) independent tiles. Covered
+// pixels initially hold original placement-expanded face IDs plus one.
+// The host clears query count and failure bits before dispatch. Any
+// failure invalidates the complete frame, including earlier tile writes.
+layout(local_size_x=128) in;
+layout(set=0, binding=0, std430) buffer Field { uint words[]; };
+
+vec3 load3(uint at) {
+    return uintBitsToFloat(uvec3(words[at],words[at+1u],words[at+2u]));
+}
+#include "firsthit_guards.glsl"
+
+const uint none = 256u;
+const uint invalid = 0xffffffffu;
+// 12,328 shared bytes. Each lane handles indices lane and lane + 128.
+shared vec4 position[256];
+shared uint sourceFace[256];
+shared uint successor[256];
+shared uint leader[256];
+shared uint proposal[256];
+shared uint anchor[256];
+shared uint endpoints[256];
+shared uint needed[256];
+shared uint ticket[256];
+shared uint pending[8];
+shared uint tileCount;
+shared uint tileBase;
+
+uvec2 screenPixel(uint i) {
+    return gl_WorkGroupID.xy*16u + uvec2(i&15u,i>>4u);
+}
+
+// Never clamp the center ray onto an edge. Only the original raster
+// chooses coverage. Invalid owners or rays contribute no query.
+void readPixel(uint i, uint cfg, uint guards, uvec2 size, uint owners) {
+    sourceFace[i] = 0u;
+    position[i] = vec4(0.);
+    successor[i] = none;
+    leader[i] = i;
+    anchor[i] = i;
+    needed[i] = 0u;
+    ticket[i] = 0u;
+    uvec2 xy = screenPixel(i);
+    if (any(greaterThanEqual(xy,size))) return;
+    uint id = words[owners+xy.y*size.x+xy.x];
+    if (id==0u) return;
+    if (id>words[guards]) {
+        atomicOr(words[14],2u);
+        return;
+    }
+    uint at = words[2]+12u*(id-1u);
+    vec3 a = load3(at);
+    vec3 n = cross(load3(at+4u)-a,load3(at+8u)-a);
+    vec3 eye = load3(cfg+4u);
+    vec3 ray = load3(cfg+8u)+float(xy.x)*load3(cfg+12u)+float(xy.y)*load3(cfg+16u);
+    float den = dot(n,ray);
+    if (den==0.) {
+        atomicOr(words[14],4u);
+        return;
+    }
+    float z = dot(n,a-eye)/den;
+    vec3 p = eye+ray*z;
+    if (!(z>0.) || any(isnan(p)) || any(isinf(p))) {
+        atomicOr(words[14],4u);
+        return;
+    }
+    sourceFace[i] = id;
+    position[i] = vec4(p,0.);
+    // An uncertain point must not become the proposed center for all
+    // other pixels. Keep its own sample and omit it from the linked row.
+    if (canShare(guards,id-1u,p,p)) anchor[i] = none;
+}
+
+// Each element can have at most one immediate successor. Links always
+// advance and each list is ordered by original pixel index.
+bool linkPixel(uint i) {
+    if (anchor[i]!=none) return false;
+    for (uint j=i; j>0u; --j) {
+        uint prev = j-1u;
+        if (sourceFace[prev]==sourceFace[i] && anchor[prev]==none) {
+            successor[prev] = i;
+            return false;
+        }
+    }
+    return true;
+}
+
+void propose(uint root) {
+    vec3 origin = position[root].xyz;
+    vec3 sum = vec3(0.);
+    uint count = 0u;
+    for (uint j=root; j!=none; j=successor[j]) {
+        if (anchor[j]==none) {
+            sum += position[j].xyz-origin;
+            count++;
+        }
+    }
+    if (count==0u) return;
+    vec3 center = sum/float(count);
+    uint best = none;
+    float closest = 0.;
+    for (uint j=root; j!=none; j=successor[j]) {
+        if (anchor[j]!=none) continue;
+        vec3 delta = (position[j].xyz-origin)-center;
+        float dist = dot(delta,delta);
+        if (best==none || dist<closest) {
+            best = j;
+            closest = dist;
+        }
+    }
+    proposal[root] = best;
+}
+
+// Each chosen anchor owns one subset of its face. Select the first
+// actual covered extrema on the widest world axis. A constant group
+// uses the same low and high pixel. No new geometry is generated.
+void chooseEndpoints(uint i) {
+    if (anchor[i]!=i) return;
+    uint pair = i|(i<<8u);
+    vec3 lo = vec3(0.), hi = vec3(0.);
+    uvec3 first = uvec3(none), last = uvec3(none);
+    float radius2 = 0.;
+    for (uint j=leader[i]; j!=none; j=successor[j]) {
+        if (anchor[j]!=i) continue;
+        vec3 p = position[j].xyz;
+        vec3 delta = p-position[i].xyz;
+        radius2 = max(radius2,dot(delta,delta));
+        for (int k=0; k<3; ++k) {
+            if (first[k]==none || p[k]<lo[k]) {
+                lo[k]=p[k];
+                first[k]=j;
+            }
+            if (last[k]==none || p[k]>hi[k]) {
+                hi[k]=p[k];
+                last[k]=j;
+            }
+        }
+    }
+    if (radius2>.0064) {
+        vec3 width = hi-lo;
+        uint axis = width.y>width.x ? 1u : 0u;
+        if (width.z>width[axis]) axis = 2u;
+        pair = first[axis]|(last[axis]<<8u)|(axis<<16u);
+    }
+    endpoints[i] = pair;
+}
+
+uvec2 resolvePixel(uint i, uint guards, out float weight) {
+    uint center = anchor[i];
+    uint pair = endpoints[center];
+    uint a = pair&255u, b = (pair>>8u)&255u;
+    weight = 0.;
+    if (a==b) return uvec2(center);
+    uint axis = pair>>16u;
+    float x = position[a][axis];
+    float u = (position[i][axis]-x)/(position[b][axis]-x);
+    if (!(u>=0. && u<=1.)) return uvec2(center);
+    uvec2 ids = uvec2(u==1. ? b : a,u==0. ? a : b);
+    for (int k=0; k<2; ++k) {
+        uint j = ids[k];
+        if (i==j || center==j || (k==1 && j==ids.x)) continue;
+        if (!canShare(guards,sourceFace[i]-1u,position[j].xyz,position[i].xyz)) return uvec2(center);
+    }
+    if (ids.x!=ids.y) weight = u;
+    return ids;
+}
+
+// A tile either owns its entire contiguous range or publishes zeros.
+// Every competing successful CAS advances by at least one query.
+uint reserveTile(uint count) {
+    uint capacity = words[15];
+    if (capacity==0u || capacity>32768u) {
+        atomicOr(words[14],1u);
+        return invalid;
+    }
+    if (count==0u) return 0u;
+    uint current = atomicAdd(words[6],0u);
+    for (uint attempt=0u; attempt<=capacity; ++attempt) {
+        if (current>capacity || count>capacity-current) break;
+        uint old = atomicCompSwap(words[6],current,current+count);
+        if (old==current) return current;
+        current = old;
+    }
+    atomicOr(words[14],8u);
+    return invalid;
+}
+
+void main() {
+    uint cfg = words[12], guards = words[cfg], owners = words[cfg+3u];
+    uvec2 size = uvec2(words[cfg+1u],words[cfg+2u]);
+    uint lane = gl_LocalInvocationIndex;
+    if (lane==0u) tileCount = 0u;
+    if (lane<8u) pending[lane] = 0u;
+    for (uint i=lane; i<256u; i+=128u) readPixel(i,cfg,guards,size,owners);
+    barrier();
+    bool root[2];
+    for (uint k=0u; k<2u; ++k) root[k] = linkPixel(lane+k*128u);
+    barrier();
+    for (uint k=0u; k<2u; ++k) {
+        uint i = lane+128u*k;
+        if (root[k]) {
+            for (uint j=i; j!=none; j=successor[j]) leader[j] = i;
+        }
+    }
+    barrier();
+    for (uint pass=0u; pass<8u; ++pass) {
+        for (uint k=0u; k<2u; ++k) {
+            if (root[k]) propose(lane+128u*k);
+        }
+        barrier();
+        for (uint i=lane; i<256u; i+=128u) {
+            if (anchor[i]!=none) continue;
+            uint j = proposal[leader[i]];
+            if (i==j || canShare(guards,sourceFace[i]-1u,position[j].xyz,position[i].xyz)) {
+                anchor[i] = j;
+            } else {
+                atomicOr(pending[pass],1u);
+            }
+        }
+        barrier();
+        if (pending[pass]==0u) break;
+    }
+    for (uint i=lane; i<256u; i+=128u) {
+        if (anchor[i]==none) anchor[i]=i;
+    }
+    barrier();
+    for (uint i=lane; i<256u; i+=128u) chooseEndpoints(i);
+    barrier();
+    uvec2 ids[2];
+    float weight[2];
+    for (uint k=0u; k<2u; ++k) {
+        uint i = lane+128u*k;
+        if (sourceFace[i]==0u) continue;
+        ids[k] = resolvePixel(i,guards,weight[k]);
+        atomicOr(needed[ids[k].x],1u);
+        if (ids[k].y!=ids[k].x) atomicOr(needed[ids[k].y],1u);
+    }
+    barrier();
+    for (uint i=lane; i<256u; i+=128u) {
+        if (needed[i]!=0u) ticket[i]=atomicAdd(tileCount,1u)+1u;
+    }
+    barrier();
+    if (lane==0u) tileBase = reserveTile(tileCount);
+    barrier();
+    for (uint k=0u; k<2u; ++k) {
+        uint i = lane+128u*k;
+        uvec2 xy = screenPixel(i);
+        if (any(greaterThanEqual(xy,size))) continue;
+        uint dst = owners+xy.y*size.x+xy.x;
+        uint packedIDs = 0u, fraction = 0u;
+        if (sourceFace[i]!=0u && tileBase!=invalid) {
+            if (ticket[i]!=0u) {
+                uint at = words[5]+4u*(tileBase+ticket[i]-1u);
+                uvec3 p = floatBitsToUint(position[i].xyz);
+                words[at] = p.x;
+                words[at+1u] = p.y;
+                words[at+2u] = p.z;
+                words[at+3u] = sourceFace[i]-1u;
+            }
+            packedIDs = (tileBase+ticket[ids[k].x])|((tileBase+ticket[ids[k].y])<<16u);
+            fraction = floatBitsToUint(weight[k]);
+        }
+        words[dst] = packedIDs;
+        words[dst+size.x*size.y] = fraction;
+    }
+}

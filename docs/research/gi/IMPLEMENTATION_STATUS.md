@@ -1,5 +1,37 @@
 # Implementation status
 
+**Current P1 result.** [Secondary sharing and moving evidence](p1/secondary.md) preserve Gallery switches on both devices. The desktop Nocturne moving mean is now 2.558 ms. The Duo 2 adds 66.560 ms in Gallery. The hidden reflector misses the independent linear comparison. The adaptive patch proposal exceeds memory. Recheck the general opaque depth pass in this player before selecting a lighter receiver.
+
+**Earlier Windows P1 result.** [Anchored positions](p1/requests.md#fixed-sample-positions) correct the observed Gallery pulsing. The current lighting still needs work. The [lamp comparison](p1/requests.md#lamp-sampling) lost four Nocturne positives in the larger test. Neither solution qualifies.
+
+**Prior P1 control.** [Guarded interpolation](p1/requests.md#guarded-interpolation) restored Gallery wall continuity in the Windows tour. The temporal floor and bench witnesses, hidden red response, Nocturne error and cost and all idle arms require recovery. Keep the complete in-game work order in [CURRENT](CURRENT.md#standing-instruction-after-every-context-reset).
+
+**P1 open.** The [direct triangle request path](p1/requests.md) works in all three 720p Windows games and preserves the dark and positive controls. It replaces the full face image with stencil-selected bin requests. It retains a per-pixel assignment and publication cost. Rotated blocks, seams, motion instability, Nocturne live time and all idle costs fail. Reuse the measured in-game controls for the next architecture. No device parity yet.
+
+**Earlier P1 control.** The [live prototype](p1/visible-game.md) passed Gallery partition and textured response checks on both platforms. Nocturne lost the phone GPU on the live 32-ray arm. Nocturne without transport matched all 363 display pairs on both devices but added 118.833 ms on the phone. Retire full-screen owner processing for production. [Sharing source visibility](p1/finite-light.md) across finite patches also failed. Keep the working games and original evidence while replacing these parts.
+
+[Whole-cell allocation](p1/visible.md#demand-after-live-integration) exceeded 32,768 sites even with exact camera demand in Nocturne. [Opaque depth first](p1/general.md#nocturne-overdraw-on-surface-duo-2) preserved 1,452 mobile digests and reduced the observed off GPU moving mean from 81.323 to 24.326 ms in separate builds. Frozen lookup still missed. Recheck with the next playable path.
+
+## Previous builds
+
+[First live GPU player](p1/visible-game.md) runs on Windows and the physical Duo 2. All three Windows tours and the Gallery partition passed the initial response checks. Duo 2 Gallery passed the tour. The visible seams, temporal fluctuations, full-frame cost and scene rebuild on door movement are unresolved. P1 remains open. The records below track earlier builds.
+
+The first [bounded GPU transport replay](p1/firsthit.md) passed the high-sample controls on Windows. At 128 rays, small emitter energy and full active-set cost failed. The [visible ramps](p1/visible.md) fit the sampled poses on the CPU. Their GPU coverage, live material integration, game timings and physical qualification remain open.
+
+The [ordinary pass comparisons](p1/general.md#combine-work-and-the-disabled-baseline) found an 82.415 ms disabled mobile Nocturne GPU mean. The bounded occlusion and selection changes reduced combine time in isolated tests. Frozen lookup, stationary reuse, camera demand and first-hit transport still need integrated verification. No tier or milestone exit has passed.
+
+The [first frozen timing trials](p1/general.md#frozen-lookup-and-ordinary-pass-costs) show a desktop memory-placement gain and missed mobile costs. The same-archive Nocturne replay matches with the texel buffer. Windows Gallery compute publication preserves the frozen controls. Live GI remains open.
+
+[Moving controls](p1/general.md#moving-material-and-shadow-controls) supersede the earlier stationary fault for the tested builds. With three directional and two cube slots, ordinary image sampling passed the short Duo 2 textured and Gallery tours. Nocturne still failed six zero frames. First-bounce transport, support at contacts, production performance and every milestone exit remain open.
+
+The [physical texture comparison](p1/general.md#original-material-texels-and-local-shadows) passed Windows shadowed controls and two of three Duo 2 stationary fixtures. The textured pair still fails on the phone. The chart marker is diagnostic. Keep all P1 performance and transport gates open.
+
+The [corrected frozen CPU reference](p1/general.md#ambient-occlusion-with-added-light) preserves pre-bounce ambient occlusion. All three Windows poses brightened without any channel decrease. The original Nocturne result darkened 914 pixels. This is a one-frame diagnostic. No live update or qualifying timing.
+
+The [ordinary mobile controls](p1/general.md) still flicker with GI disabled. The common opaque atlas reached 36,308 original Nocturne faces on both platforms after correcting a fused orientation test. All three Windows fixtures matched off with zero input for 363 frames. Placement markers are diagnostics. Default paging, filter isolation, material stability, reference-filled lighting and live transport remain open.
+
+**P1 resumed after owner review.** The [course correction](CURRENT.md) requires ordinary textured geometry before tuning. The newly built standard Gallery passes disk validation (5/5 editable) but fails stationary off, shared, frozen and repeated off checks on the Duo 2. No timing verdict. Keep R8 separate.
+
 [Checkpoint for owner review](p1/course-review.md). Windows Disjoint sustained mean and P95 passed. Android interrupted the corresponding shared launch. Keep the full R8 trial and short Disjoint evidence separate. The [qualification ledger](p1/qualification.md) records the outstanding P1–P6 gaps.
 
 [Disjoint output guards](p1/stored.md#surface-duo-2-stationary-and-moving-checks) passed all three short Duo 2 cost limits at +1.550 ms mean, +2.247 ms P95 and +0.021 ms idle. This is a private R8 player with the original seam. [Cold scheduling](p1/cold.md#measured-first-opening-on-windows) reduced the observed Windows opening increment from 132.5 to 96.5 ms, still a visible stall.

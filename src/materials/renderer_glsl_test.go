@@ -3,6 +3,7 @@ package materials
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"kaijuengine.com/matrix"
+	"kaijuengine.com/rendering/spirv"
 )
 
 func meshFixture() Document {
@@ -437,7 +439,82 @@ func TestRendererPicking(t *testing.T) {
 	}
 }
 
-func validateRendererModule(t *testing.T, s Source) {
+func TestRendererChartInterface(t *testing.T) {
+	p := compileOK(t, StockPBR())
+	for _, test := range []struct {
+		name string
+		opts RendererGLSL
+		want bool
+	}{
+		{"opaque", RendererGLSL{PBR: true}, true},
+		{"plane", RendererGLSL{PBR: true, ReceiverPlane: true, UniformMaps: true}, true},
+		{"skinned", RendererGLSL{PBR: true, Skinned: true}, false},
+		{"masked", RendererGLSL{PBR: true, Blend: "masked"}, false},
+		{"transparent", RendererGLSL{PBR: true, Blend: "transparent"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src, err := p.Emit(test.opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for i, model := range []spirv.ExecutionModel{spirv.Vertex, spirv.Fragment} {
+				code, err := os.ReadFile(validateRendererModule(t, src[i]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				m, err := spirv.Parse(code)
+				if err != nil {
+					t.Fatal(err)
+				}
+				stage, err := m.Reflect("main", model)
+				if err != nil {
+					t.Fatal(err)
+				}
+				hasBuffer, hasSampler := false, false
+				for _, d := range stage.Descriptors {
+					switch d.Binding {
+					case 12:
+						hasBuffer = d.Kind == spirv.StorageBuffer && d.Set == 0 && d.NonWritable && d.Block.RuntimeStride == 4
+					case 13:
+						if d.Set != 0 || d.Kind != spirv.CombinedImageSampler || len(d.Dimensions) != 0 ||
+							d.Image.Dim != "2D" || d.Image.Arrayed || d.Image.Multisampled {
+							t.Fatalf("unexpected atlas descriptor %+v", d)
+						}
+						hasSampler = true
+					}
+				}
+				if hasSampler != (test.want && model == spirv.Fragment) || (test.want && !hasBuffer) {
+					t.Fatalf("stage %v: buffer %t, sampler %t", model, hasBuffer, hasSampler)
+				}
+				vars := stage.Outputs
+				if model == spirv.Fragment {
+					vars = stage.Inputs
+				}
+				bounds := slices.IndexFunc(vars, func(v spirv.Variable) bool {
+					return v.Location != nil && v.Flat && v.Type.Kind == spirv.Vector &&
+						v.Type.Element.Kind == spirv.Uint && v.Type.Length.Value == 2
+				})
+				if (bounds >= 0) != test.want {
+					t.Fatal("unexpected chart bounds varying")
+				}
+				if test.want {
+					// Both stages must agree on the locations and preserve
+					// perspective interpolation of the existing RGB varying.
+					loc := *vars[bounds].Location
+					if !strings.Contains(src[0].Code, fmt.Sprintf("location = %d) flat FRAG_INOUT uvec2 giChartBounds;", loc)) ||
+						!slices.ContainsFunc(vars, func(v spirv.Variable) bool {
+							return v.Location != nil && *v.Location+1 == loc && !v.Flat && !v.NoPerspective &&
+								v.Type.Kind == spirv.Vector && v.Type.Element.Kind == spirv.Float && v.Type.Length.Value == 3
+						}) {
+						t.Fatal("mismatched chart coordinates")
+					}
+				}
+			}
+		})
+	}
+}
+
+func validateRendererModule(t *testing.T, s Source) string {
 	t.Helper()
 	glslc, err := exec.LookPath("glslc")
 	if err != nil {
@@ -457,4 +534,5 @@ func validateRendererModule(t *testing.T, s Source) {
 	if out, err := exec.Command(val, "--target-env", "vulkan1.0", path).CombinedOutput(); err != nil {
 		t.Fatalf("spirv-val: %v\n%s", err, out)
 	}
+	return path
 }

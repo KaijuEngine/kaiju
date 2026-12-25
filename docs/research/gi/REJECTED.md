@@ -1,5 +1,19 @@
 # Rejections and conditions for reconsideration
 
+Reject [lamp importance sampling with 16 selected connections](p1/requests.md#lamp-sampling) both with a single distribution and with eight azimuth sectors. The latter lost four positive receivers despite passing the smaller screen. A survivor must address those exact losses, all dense seeds, the unchanged divider and blackout, actual peak path counts and frame cost. Retain exact two-segment visibility throughout.
+
+Reject one-sided span merging at the current clearance and resolution. Even its optimistic graph needs 135,257 sites. Reconsider only with a different bounded representation and real positive coverage. See the [visible alternative](p1/visible.md) for its distinct geometry, quality and cost constraints.
+
+Reject dense allocation per clipped region or per occupied mask bin. Both exceed the [131,072 sample screen](p1/general.md#geometry-and-filter-support) before independent limiting values. Reconsider with measured safe sharing or bounded admission that covers all queries, including hidden donors, narrow lit corridors and changed views.
+
+The partial buffer missed the first device upload. Including that texture stabilized the short Gallery check but the textured pair still failed. Reject partial coverage, stationary display-only verification and the assumption that only constant maps can flicker. See [full results](p1/general.md#original-material-texels-and-local-shadows).
+
+The [guarded directional cell](p1/general.md#visibility-and-real-contact-counts) loses real first-hit light. Cutting whole charts at every boundary exhausts Nocturne storage. Cutting only intersected triangles with separate values per contact corner also exceeds the address pool. Keep the original raster and use the guarded cell only as a failed control unless separate valid values fit the measured budget.
+
+## P1 original geometry and filter controls
+
+Retire full rings at four texels per metre in the current 131,072-texel image. Nocturne needs 238,398. Clamping to center bounds fits but fails visibility across continuous faces. Two four-tap tiles per simple split would need at least 100,960 additional texels with 18,900 free. Reconsider only with a bounded layout that preserves detail, domain isolation and all placements. See [the controls](p1/general.md) for mobile image failures. Do not repeat sampler switches or use a constant substitution to claim generality.
+
 ## Production recovery comparisons
 
 - [Periodic rebasing](p1/transport.md) caused recurring spikes. Global energy alone also missed a newly dark room. Reopen only with a proven local error bound and matched moving costs.

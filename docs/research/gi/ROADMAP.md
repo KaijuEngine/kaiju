@@ -8,6 +8,8 @@ The owner selected the physical Microsoft Surface Duo 2 for mobile development a
 
 ## P1 · Bounced light in a real game
 
+Follow the [standing work order](CURRENT.md#standing-instruction-after-every-context-reset). Get the complete lamp, turn, blackout and sealed-room sequence running through ordinary materials and native presentation before fine-tuning pass costs. Preserve every exit requirement.
+
 **Question.** Can a stable surface lookup deliver visible off-screen bounce through Kaiju's ordinary shaders and native presentation within a plausible budget?
 
 1. Make a saved, editable test project with a textured imported interior, colored reflector outside the camera, movable lamp, matte and metal receivers, a connected opening and sealed control. Author movement and playback in the project. Build a native game for desktop and Surface Duo 2. Verify the actual 720p or larger output, baseline appearance, frame costs and timestamp support with GI off.

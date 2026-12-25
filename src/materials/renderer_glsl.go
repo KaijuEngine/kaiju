@@ -211,7 +211,8 @@ type rendererEmitter struct {
 	RendererGLSL
 	RendererLayout
 	emitter
-	slots map[[2]string]int
+	slots          map[[2]string]int
+	materialTexels bool
 }
 
 type meshInterface struct {
@@ -286,13 +287,15 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 	}
 	e.write("#include \"kaiju.glsl\"")
 	if active.lattice {
+		e.write("layout(location = %d) FRAG_INOUT vec3 giVertexIncident;", location)
+		e.write("layout(location = %d) flat FRAG_INOUT uvec2 giChartBounds;", location+1)
+		location += 2
 		if vertex {
 			e.write("#include \"surface_gi_vertex.glsl\"")
 		} else {
 			e.write("#define KAIJU_SURFACE_LATTICE")
+			e.write("#define KAIJU_SURFACE_CHART")
 		}
-		e.write("layout(location = %d) FRAG_INOUT vec3 giVertexIncident;", location)
-		location++
 	}
 	if !vertex && e.DiagnosticOutput != nil && !e.DiagnosticOutput.Coverage {
 		e.write("layout(location = 3) out vec4 probeMaterial;")
@@ -308,7 +311,7 @@ func (e *rendererEmitter) meshDeclarations(active meshInterface) int {
 		e.write("layout(set = 0, binding = 11) uniform sampler2D sceneDepth;")
 	}
 	if e.Shadow && vertex {
-		e.write("layout(push_constant) uniform Push { int CascadeIndex; };")
+		e.write("layout(push_constant) uniform ShadowProjection { uint ProjectionIndex; };")
 	}
 	if e.Picking {
 		if vertex {
@@ -417,6 +420,10 @@ func (e *rendererEmitter) stage(active meshInterface) error {
 	if e.UniformMaps {
 		e.write("#define KAIJU_DRAW_LATTICE_MASK")
 		e.write("layout(push_constant) uniform ConstantMaps { uvec4 rgba; uint mask; } flatMaps;")
+	}
+	e.materialTexels = active.lattice && !vertex && !e.UniformMaps && len(e.slots) == 4
+	if e.materialTexels {
+		e.write(`#include "material_texels.glsl"`)
 	}
 	copies := e.attributes(active, location)
 	if slices.ContainsFunc(e.Instructions, func(i Instruction) bool { return i.Op == "noise" }) {
@@ -553,6 +560,9 @@ func (e *rendererEmitter) meshExpression(ins Instruction, args []string) (string
 			expr = callExpr("textureLod", sampler, args[2], args[3])
 		} else if e.UniformMaps {
 			expr = fmt.Sprintf("((flatMaps.mask & %du) != 0u ? unpackUnorm4x8(flatMaps.rgba[%d]) : %s)", 1<<slot, slot, expr)
+		}
+		if e.materialTexels && ins.Op == "sample" {
+			expr = fmt.Sprintf("(hasMaterialTexels(%du) ? readMaterialTexel(%du, %s) : %s)", slot, slot, args[2], expr)
 		}
 		if ins.Type == Color {
 			expr = callExpr("decodeColor", expr+".rgb")

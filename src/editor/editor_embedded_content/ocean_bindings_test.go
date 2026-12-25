@@ -32,8 +32,8 @@ func TestOceanMaterialAndGeneratedShaderContract(t *testing.T) {
 	if shader.DrawInstanceDataName() != "ocean" || len(shader.SamplerLabels) != 0 {
 		t.Fatalf("unexpected ocean shader identity/samplers: %q, %v", shader.DrawInstanceDataName(), shader.SamplerLabels)
 	}
-	if hasDescriptorBinding(compiled, 2, "sampler2D", rendering.MaxLocalLights) ||
-		hasDescriptorBinding(compiled, 3, "samplerCube", rendering.MaxLocalLights) {
+	if hasDescriptorBinding(compiled, 2, "sampler2D", 1) ||
+		hasDescriptorBinding(compiled, 3, "samplerCube", 1) {
 		t.Fatal("ocean shader should not sample shadow maps")
 	}
 	if hasDescriptorBinding(compiled, 1, "sampler2D", 1) {

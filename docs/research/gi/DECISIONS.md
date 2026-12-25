@@ -1,5 +1,31 @@
 # Decisions
 
+Keep [secondary receiver sharing](p1/secondary.md) for replay. Reject the present full-screen path on mobile cost and the adaptive patch layout on Nocturne capacity. Require a replacement to demonstrate safe surface coverage, accuracy at hidden reflectors, and whole-frame time and memory with detailed geometry. A lower site count alone cannot overturn the decision.
+
+Retain [guarded interpolation](p1/requests.md#guarded-interpolation) as a control for wall continuity. Reject the shared 32-direction estimate on local error, motion and timing. Reopen only with stable patches, valid hidden supply, per-view linear accuracy and matched native timing.
+
+Keep [original-triangle requests](p1/requests.md) as a runnable control. Reject one constant value per occupied bin and dense first hits. Fewer tile artifacts came with new rotated blocks. Restore only after synchronized motion review, verified linear accuracy, isolation and integrated timing on all required scenes. The [fixed spatial hierarchies](p1/finite-light.md#grouping-both-endpoints) exceeded interaction capacity even granting ideal transfer for visibility groups.
+
+Retire the [full-screen owner path](p1/visible-game.md#zero-field-control) as a production candidate. On the phone, it missed the 3 ms mean limit by 115.833 ms before the first ray. Reopen only with a fundamentally different cost model demonstrated on the real scenes. Reject a shared binary lamp test per patch and unguarded D16 visibility at actual donors on the [measured error and leakage](p1/finite-light.md).
+
+Keep the [32-ray player](p1/visible-game.md) as an integrated control. The first-bounce response is visible, but triangle-dependent directions, repeated world queries and full-size intermediates miss quality and cost. Reconsider dense updates only if matched game tests pass scene coverage, seam and motion review, energy, lifetime, memory and cost together.
+
+Retain [fresh GPU tracing](p1/firsthit.md) as a bounded first-hit comparison. Reject dense fresh full updates with one group per site. Reopen only if all controls pass and the full cost leaves room for lookup, generation and maintenance. Continue with explicit emitter sampling and spatially shared transport under the same guards.
+
+Treat stationary reuse as an opt-in renderer capability under exact input and submission checks. Keep ordinary fallback on every uncertainty. Reopen on a stale pixel, altered submission or query sequence, device error, incompatibility, or a total cost increase. [Controls and limitations](p1/general.md#reuse-and-overdraw).
+
+Prefer device-local coherent chart mappings where compatible. [Same-archive RTX replay](p1/general.md#frozen-lookup-and-ordinary-pass-costs) recovered idle cost with unchanged frame digests. Revisit for destructive edits, mixed memory heaps or reader stalls. Keep ordinary coherent mapping as fallback.
+
+Keep the shared shadow declarations sized to the resources the engine exposes. Test ordinary image sampling first. Reopen on any repeatability failure, unavailable color or shadow, custom shader incompatibility or unsupported edit. Preserve the earlier mirror as a separate control. See [motion evidence](p1/general.md#moving-material-and-shadow-controls).
+
+Keep the [complete texel-buffer trial](p1/general.md#original-material-texels-and-local-shadows) opt-in. Gallery and Nocturne passed the stationary device comparison but real varying inputs still fail. Reconsider adoption only after those inputs, motion, edits, ordinary fallback, memory and performance pass on the same build.
+
+Preserve the ordinary AO share when adding incident bounce. [Independent verification](p1/general.md#ambient-occlusion-with-added-light) reproduced the old dimming and confirmed the correction. Revisit if separate lighting components or motion reveal unintended attenuation.
+
+## P1 general receiver controls after owner review
+
+Use one opaque receiver contract for stock and Studio. Require separate checks of address coverage, zero output, placement identity, truth interpolation and actual lighting. Keep R8 and special-purpose cooks as controls. The [first mapped builds](p1/general.md) use source geometry for all three arms. This makes the Nocturne draw and its lighting addresses agree. Preserve default paging as a distinct comparison until both use the same coverage. Reject a representation that cannot isolate a continuous floor at a barrier while retaining measured positive response and affordable memory. Constant texture substitutions cannot qualify.
+
 ## Preserve the last complete trials at course review
 
 Keep the [interrupted Duo 2 pair](p1/course-review.md) out of the verdict. A new uninterrupted pair and matched motion controls would be needed to replace the sustained R8 comparison. Desktop cost passes and selected color improvements came from separate configurations. Neither qualifies the combined result.
@@ -20,7 +46,29 @@ Use [the display-only solution](p1/resume-results.md#display-only-joint-repair) 
 
 Preserve the [exact flipped mesh](p1/localmesh.md) as the best of the three local diagnostic controls. No release approval. Require a [smooth cross-object result](p1/local-edges.md), safe unsupported geometry handling, charged runtime construction and verified phone costs before replacement. Keep the editor and shipped renderer independent of two-layout tables.
 
-## Decisions after phone replay
+## Decisions
+
+Keep [secondary receiver sharing](p1/secondary.md) for replay. Reject the present full-screen path on mobile cost and the adaptive patch layout on Nocturne capacity. Require a replacement to demonstrate safe surface coverage, accuracy at hidden reflectors, and whole-frame time and memory with detailed geometry. A lower site count alone cannot overturn the decision.
+
+Retain [guarded interpolation](p1/requests.md#guarded-interpolation) as a control for wall continuity. Reject the shared 32-direction estimate on local error, motion and timing. Reopen only with stable patches, valid hidden supply, per-view linear accuracy and matched native timing.
+
+Keep [original-triangle requests](p1/requests.md) as a runnable control. Reject one constant value per occupied bin and dense first hits. Fewer tile artifacts came with new rotated blocks. Restore only after synchronized motion review, verified linear accuracy, isolation and integrated timing on all required scenes. The [fixed spatial hierarchies](p1/finite-light.md#grouping-both-endpoints) exceeded interaction capacity even granting ideal transfer for visibility groups.
+
+Retire the [full-screen owner path](p1/visible-game.md#zero-field-control) as a production candidate. On the phone, it missed the 3 ms mean limit by 115.833 ms before the first ray. Reopen only with a fundamentally different cost model demonstrated on the real scenes. Reject a shared binary lamp test per patch and unguarded D16 visibility at actual donors on the [measured error and leakage](p1/finite-light.md).
+
+Keep the [32-ray player](p1/visible-game.md) as an integrated control. The first-bounce response is visible, but triangle-dependent directions, repeated world queries and full-size intermediates miss quality and cost. Reconsider dense updates only if matched game tests pass scene coverage, seam and motion review, energy, lifetime, memory and cost together.
+
+Retain [fresh GPU tracing](p1/firsthit.md) as a bounded first-hit comparison. Reject dense fresh full updates with one group per site. Reopen only if all controls pass and the full cost leaves room for lookup, generation and maintenance. Continue with explicit emitter sampling and spatially shared transport under the same guards.
+
+Treat stationary reuse as an opt-in renderer capability under exact input and submission checks. Keep ordinary fallback on every uncertainty. Reopen on a stale pixel, altered submission or query sequence, device error, incompatibility, or a total cost increase. [Controls and limitations](p1/general.md#reuse-and-overdraw).
+
+Prefer device-local coherent chart mappings where compatible. [Same-archive RTX replay](p1/general.md#frozen-lookup-and-ordinary-pass-costs) recovered idle cost with unchanged frame digests. Revisit for destructive edits, mixed memory heaps or reader stalls. Keep ordinary coherent mapping as fallback.
+
+Keep the shared shadow declarations sized to the resources the engine exposes. Test ordinary image sampling first. Reopen on any repeatability failure, unavailable color or shadow, custom shader incompatibility or unsupported edit. Preserve the earlier mirror as a separate control. See [motion evidence](p1/general.md#moving-material-and-shadow-controls).
+
+Keep the [complete texel-buffer trial](p1/general.md#original-material-texels-and-local-shadows) opt-in. Gallery and Nocturne passed the stationary device comparison but real varying inputs still fail. Reconsider adoption only after those inputs, motion, edits, ordinary fallback, memory and performance pass on the same build.
+
+Preserve the ordinary AO share when adding incident bounce. [Independent verification](p1/general.md#ambient-occlusion-with-added-light) reproduced the old dimming and confirmed the correction. Revisit if separate lighting components or motion reveal unintended attenuation. after phone replay
 
 Retire [aligned vector loads](p1/vector-audit.md) for lack of consistent savings and projected retirement overlap. Reconsider only with a lower calibrated cost and a simultaneous allocation proof. Keep the [late decision](p1/late-reuse.md) over early omission when the full draw can still be submitted. Reject any stale inputs or fallback hazard. Test the [medial row](p1/localfield.md) with exact geometry identity. Withhold integration for unsupported shapes, missed ray or memory limits, dark controls, visible edges or excess draw cost. Keep [Unity phone calibration](p1/duo-pair.md) separate from timing and from the whole-game verdict.
 

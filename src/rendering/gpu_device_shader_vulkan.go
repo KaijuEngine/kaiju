@@ -128,7 +128,11 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	}
 	// Bind the proof to the actual pipeline, including module replacement
 	// and hot reload. Never infer it from an asset name or a graph label.
+	shader.RenderId.visibleCompatible = shader.data.surfaceGIAtlas && supportsVisibleSurface(vMem, fMem)
 	shader.RenderId.selectionFree = false
+	shader.RenderId.opaqueReplacement = false
+	shader.RenderId.stationary, shader.RenderId.stationaryShadow = 0, false
+	shader.RenderId.stockSelection = stockSelectionProof{}
 	if p := shader.pipelineInfo; shader.data.modules != nil && !shader.data.standaloneFragment &&
 		p != nil && len(p.ColorBlendAttachments) == 3 && !p.ColorBlend.LogicOpEnable &&
 		!p.ColorBlendAttachments[1].BlendEnable && !p.Multisample.AlphaToOneEnable {
@@ -221,8 +225,12 @@ func (g *GPUDevice) createGraphicsShader(shader *Shader, assetDB assets.Database
 	if teseStage.SType != 0 {
 		stages = append(stages, teseStage)
 	}
-	if !shader.pipelineInfo.ConstructPipeline(g, shader, shader.renderPass.Value(), stages) {
+	if !shader.pipelineInfo.constructPipeline(g, shader, shader.renderPass.Value(), stages, vMem, fMem) {
 		return fmt.Errorf("failed to construct pipeline %s", shader.data.Name)
+	}
+	shader.RenderId.stockSelection = proveStockSelection(shader, vMem, fMem, g.PhysicalDevice.instanceVertexStride(shader))
+	if g.stationary.enabled {
+		shader.RenderId.stationary, shader.RenderId.stationaryShadow = stationaryPipeline(shader, vMem, fMem)
 	}
 	shader.cleanup = runtime.AddCleanup(shader, func(state ShaderCleanup) {
 		d := state.device.Value()
@@ -337,7 +345,7 @@ func (g *GPUDevice) releaseShaderHandle(id ShaderId) {
 	vkDevice := vk.Device(g.LogicalDevice.Handle)
 	vk.DestroyPipeline(vkDevice, vk.Pipeline(id.graphicsPipeline.Handle), nil)
 	g.LogicalDevice.dbg.remove(id.graphicsPipeline.Handle)
-	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline} {
+	for _, p := range [...]gpu_types.Pipeline{id.staticPipeline, id.pagedPipeline, id.pagedShadowPipeline, id.depthWrite, id.depthShade} {
 		if p.IsValid() {
 			vk.DestroyPipeline(vkDevice, vk.Pipeline(p.Handle), nil)
 			g.LogicalDevice.dbg.remove(p.Handle)

@@ -1,4 +1,4 @@
-//go:build !android || !afterlight_session
+//go:build (!android || !afterlight_session) && (!windows || !surfacegi)
 
 package gameplay
 

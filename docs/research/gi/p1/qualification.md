@@ -1,5 +1,25 @@
 # Afterlight qualification ledger
 
+**P1 open.** [The latest comparison](secondary.md) confirms the Gallery partition switches and textured tour responses on Windows and Duo 2. Nocturne desktop cost, mobile costs, hidden reflector energy, peak memory, idle, lifetime, live authoring and sustained evidence remain open. No tier qualifies.
+
+**Earlier P1 status.** The [anchored Gallery tour](requests.md#fixed-sample-positions) retains the partition and switch behavior and improves temporal continuity. Weak off-screen color, idle costs, Nocturne cost, [lost positives on the dense reference set](requests.md#lamp-sampling), phone parity, live authoring, peak and endurance remain open. No qualification.
+
+**Previous P1 control.** [Triangle requests](requests.md) passed the three short Windows tour response tests, black-reflector and partition controls. Nocturne performance, stationary cost in every scene and visible blocks fail. No qualification.
+
+**Earlier P1 control.** [Live game comparison](visible-game.md) shows the first off-screen color change on Windows, immediate switch response on both devices, visible seams and severe cost failures. The 32-direction Nocturne phone run lost the Vulkan device. The one-direction diagnostic and zero-light control completed. [Finite-patch transport](finite-light.md) and [whole-cell residency](visible.md#demand-after-live-integration) also miss. Keep every production qualification open. Earlier entries describe their original builds.
+
+[First frozen costs](general.md#frozen-lookup-and-ordinary-pass-costs) miss on the Duo 2. Windows Nocturne recovered the short idle limit with device-local chart memory. The same-archive mobile Nocturne replay needs the opt-in texel buffer. No live transport, sustained run or production qualification.
+
+[Ordinary moving samplers](general.md#moving-material-and-shadow-controls) pass the short textured and Gallery Duo 2 controls. These are image checks. [Dense contact allocation](general.md#geometry-and-filter-support) fails the engineering budget. No live or qualification verdict.
+
+[Ordinary shadow and material controls](general.md#original-material-texels-and-local-shadows) passed three Windows tours and stationary Gallery and Nocturne on Duo 2. The mobile pair failed both disabled launches. No live GI, target or sustained claim.
+
+[First-bounce diagnostic](general.md#ambient-occlusion-with-added-light) passed the three frozen Windows resolve checks. This covers ambient attenuation only. Reject mobile stationarity even after the shared allocation test. Live lighting, physical isolation, ordinary point shadows and new timing remain open.
+
+[Mapped control replay](general.md#mapped-windows-controls) passed Windows zero and placement activity on all three fixtures. Full-source Nocturne reached the phone with verified face count but failed stationary color stability. The prior source trial failed projection and the first corrected screenshot timed out. Neither discarded trial supplies qualifying evidence. No new timing or lighting result.
+
+See [the ordinary material comparison](general.md) for the restart from `97ec07f8d`. Preserve R8 separately. Require mobile repeatability and live coverage before accepting new timings.
+
 [Display-only joints](resume-results.md#display-only-joint-repair) passed the short desktop cost screens and missed the [Duo 2](display-duo.md) by +12.938 ms mean, +11.964 ms P95 and +15.303 ms idle over budget. The [Windows three-engine replay](unreal-replay.md) permits visual review. [Unreal's shadowed direct pass](unreal-linear.md) misses alignment against unshadowed Kaiju. No equal-quality verdict or mobile Unreal qualification.
 
 ## Current evidence from dd381ee5d

@@ -3,15 +3,19 @@
 package gameplay
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"kaijuengine.com/engine"
 	"kaijuengine.com/engine/systems/logging"
+	light "kaijuengine.com/engine_entity_data/engine_entity_data_light"
 	"kaijuengine.com/platform/filesystem"
 	"kaijuengine.com/rendering"
 )
@@ -19,6 +23,9 @@ import (
 // Only marked test packages can select a diagnostic receiver.
 var sessionDiagnostic string
 var sessionBuild string
+var chartCostArchive string
+var Stationary string
+var sessionOpaque string
 
 // Only the afterlightpixels diagnostic build registers this readback.
 var verifyPixels func(*engine.Host)
@@ -38,13 +45,19 @@ func loadSession(host *engine.Host) {
 			pid, rest, _ := strings.Cut(string(raw), "\n")
 			size, request, found := strings.Cut(rest, "\n")
 			tourPixels := strings.HasPrefix(request, "pixels:")
-			if found && pid == strconv.Itoa(os.Getpid()) && (size == "720p" || size == "native" && !tourPixels && sessionPeakPressure == nil) && applySession(request) {
-				diagnostic := Receiver == "filtered" || Receiver == "published" || Receiver == "temporal16"
+			if found && pid == strconv.Itoa(os.Getpid()) && (size == "720p" || size == "native" && !tourPixels && sessionPeakPressure == nil && sessionDiagnostic != "charts" && sessionDiagnostic != "chartcost" && sessionDiagnostic != "visible") && applySession(request) {
+				switch Stationary {
+				case "proof":
+					host.Window.GpuInstance.PrimaryDevice().EnableStationaryProof()
+				case "reuse":
+					host.Window.GpuInstance.PrimaryDevice().EnableStationaryReuse()
+				}
+				diagnostic := Receiver == "filtered" || Receiver == "published" || Receiver == "temporal16" || Receiver == "charts"
 				identify := func() {
 					logging.ExtPlatformLogInfo("AFTERLIGHT_SESSION " + request)
 					if diagnostic {
-						logging.ExtPlatformLogInfo("AFTERLIGHT_DIAGNOSTIC " + Receiver + " " + sessionID)
-						if Receiver == "published" || Receiver == "temporal16" {
+						logging.ExtPlatformLogInfo("AFTERLIGHT_DIAGNOSTIC " + sessionDiagnostic + " " + sessionID)
+						if Receiver == "published" || Receiver == "temporal16" || Receiver == "charts" {
 							logging.ExtPlatformLogInfo("AFTERLIGHT_BUILD " + sessionBuild + " " + sessionID)
 						}
 					}
@@ -58,7 +71,10 @@ func loadSession(host *engine.Host) {
 					identify()
 				}
 				if diagnostic {
-					if verifyPixels != nil && size == "720p" && (Route == "idle" || tourPixels) && Measure == "" && Sustain == "" {
+					if sessionDiagnostic == "chartcost" || visibleTiming {
+						chartCostControls(host)
+					}
+					if verifyPixels != nil && size == "720p" && (Route == "idle" && sessionDiagnostic != "visible" || tourPixels) && Measure == "" && Sustain == "" {
 						fixedStep = true
 						verifyPixels(host)
 					}
@@ -89,17 +105,67 @@ func applySession(request string) bool {
 		return false
 	}
 	action, mode, route, receiver, subdiv, id := parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]
+	if (Stationary != "" || sessionOpaque != "") && ((Stationary != "" && Stationary != "proof" && Stationary != "reuse") ||
+		(sessionOpaque != "" && (Stationary != "" || (sessionOpaque != "depth" && sessionOpaque != "replacement") ||
+			(receiver == "charts" && action != "pixels"))) ||
+		(sessionOpaque == "replacement") != replacementEnabled() ||
+		(sessionOpaque == "replacement") != (OpaqueReplacement == "1") ||
+		os.Getenv("AFTERLIGHT_CHART_COMPUTE") == "1" || os.Getenv("AFTERLIGHT_STATIONARY_REUSE") == "1" ||
+		os.Getenv("AFTERLIGHT_STATIONARY_PROOF") == "1" ||
+		(receiver != "charts" && receiver != "chartcost" && !(receiver == "visible" && sessionOpaque == "depth")) || PointShadows != "1" || ChartCompute != "0" ||
+		(MaterialTexels != "0" && MaterialTexels != "1") || len(chartCostArchive) != 64 ||
+		strings.Trim(chartCostArchive, "0123456789abcdef") != "") {
+		return false
+	}
 	if (action == "peak") != (sessionPeakPressure != nil) {
 		return false
 	}
 	if action == "peak" && (receiver != "temporal16" || mode != "shared" || !slices.Contains([]string{"tour", "door", "pressure"}, route)) {
 		return false
 	}
+	if receiver == "visible" || sessionDiagnostic == "visible" || Visible != "0" {
+		build, marked := strings.CutPrefix(sessionBuild, "session-visible-")
+		play := action == "play" && (route == "idle" || route == "tour")
+		tour := action == "pixels" && (route == "tour" || route == "door")
+		short := action == "short" && (route == "idle" || route == "tour") && reportSceneCounters == nil && reportBeforeSamples == nil
+		zero := mode == "lookup" && VisibleRays == "32" && (short || tour && route == "tour")
+		if receiver != "visible" || sessionDiagnostic != receiver || Visible != "1" || visibleRayCount(VisibleRays) == 0 ||
+			!marked || len(build) != 32 || strings.Trim(build, "0123456789abcdef") != "" ||
+			len(chartCostArchive) != 64 || strings.Trim(chartCostArchive, "0123456789abcdef") != "" ||
+			PointShadows != "1" || (MaterialTexels != "0" && MaterialTexels != "1") ||
+			verifyPixels == nil || ChartCompute != "0" || Stationary != "" || (sessionOpaque != "" && sessionOpaque != "depth") || replacementEnabled() ||
+			(!play && !tour && !short) || subdiv != "6" || (mode != "off" && mode != "live" && !zero) {
+			return false
+		}
+		receiver = "charts"
+	} else if receiver == "chartcost" || sessionDiagnostic == "chartcost" {
+		build, marked := strings.CutPrefix(sessionBuild, "session-chartcost-")
+		if receiver != "chartcost" || sessionDiagnostic != receiver || verifyPixels != nil || reportSceneCounters != nil ||
+			!marked || len(build) != 32 || strings.Trim(build, "0123456789abcdef") != "" ||
+			len(chartCostArchive) != 64 || strings.Trim(chartCostArchive, "0123456789abcdef") != "" ||
+			PointShadows != "1" || (MaterialTexels != "0" && MaterialTexels != "1") ||
+			action != "short" || (route != "tour" && route != "idle") || subdiv != "6" || (mode != "off" && mode != "lookup") {
+			return false
+		}
+		// Identical chart setup to the separately verified pixel controls.
+		receiver = "charts"
+	} else if receiver == "charts" || sessionDiagnostic == "charts" {
+		build, marked := strings.CutPrefix(sessionBuild, "session-charts-")
+		// Receiver is set only after the request passes. Require the two
+		// build switches for moving evidence, independently of environment.
+		idle := action == "play" && route == "idle"
+		tour := action == "pixels" && route == "tour" && PointShadows == "1" && (MaterialTexels == "0" || MaterialTexels == "1")
+		if receiver != "charts" || sessionDiagnostic != receiver || verifyPixels == nil ||
+			!marked || len(build) != 32 || strings.Trim(build, "0123456789abcdef") != "" ||
+			(!idle && !tour) || subdiv != "6" || !slices.Contains([]string{"off", "live", "lookup"}, mode) {
+			return false
+		}
+	}
 	if !slices.Contains([]string{"play", "short", "long", "pixels", "peak"}, action) ||
-		(action == "pixels" && (verifyPixels == nil || receiver != "temporal16" || route != "tour" || (mode != "off" && mode != "shared"))) ||
+		(action == "pixels" && receiver != "charts" && (verifyPixels == nil || receiver != "temporal16" || route != "tour" || (mode != "off" && mode != "shared"))) ||
 		!slices.Contains([]string{"off", "lookup", "live", "shared", "indirect", "shared-indirect"}, mode) ||
-		(action != "peak" && !slices.Contains([]string{"tour", "idle", "lamp", "vault"}, route)) ||
-		!slices.Contains([]string{"spatial", "lattice", "adaptive", "filtered", "published", "temporal16"}, receiver) ||
+		(action != "peak" && !(sessionDiagnostic == "visible" && route == "door") && !slices.Contains([]string{"tour", "idle", "lamp", "vault"}, route)) ||
+		!slices.Contains([]string{"spatial", "lattice", "adaptive", "filtered", "published", "temporal16", "charts"}, receiver) ||
 		((sessionDiagnostic == "published" || sessionDiagnostic == "temporal16") && receiver != sessionDiagnostic) ||
 		((receiver == "published" || receiver == "temporal16") && (sessionDiagnostic != receiver || !strings.HasPrefix(sessionBuild, "session-"+receiver+"-") ||
 			subdiv != "6" || !slices.Contains([]string{"off", "lookup", "shared"}, mode))) ||
@@ -121,10 +187,162 @@ func applySession(request string) bool {
 		// Reuse the 168-tick close and completion marker. Ignore timings.
 		Measure = "log"
 	case "short":
+		if sessionDiagnostic == "visible" {
+			// The same APK also supports untimed captures. Drop the image
+			// callback before scheduling any measurement in this process.
+			visibleTiming, verifyPixels = true, nil
+		}
 		Measure = "log"
 	case "long":
 		Sustain = "log"
 	}
 	sessionID = id
 	return true
+}
+
+// Bracket bench.go's 32..152 interval. The bootstrap schedules callbacks
+// one update before GalleryCamera.Start. No readback, extra render barrier
+// or log formatting runs inside the measured interval.
+func chartCostControls(host *engine.Host) {
+	for _, tick := range []int{20, 160} {
+		host.RunAfterFrames(tick+1, func() {
+			view, _ := host.RenderViews.Default()
+			var w, h int
+			host.RunOnRenderThread(func(g *rendering.GPUDevice) { w, h = g.SceneRasterSize(view) })
+			g := host.Window.GpuInstance.PrimaryDevice()
+			camera := host.PrimaryCamera()
+			eye := camera.Position()
+			for _, id := range host.EntityIDs() {
+				e := host.EntityById(id)
+				if e == nil || e.Name() != "Track lamp" || !e.IsActive() {
+					continue
+				}
+				for _, data := range e.NamedData("LightModule") {
+					if lamp, ok := data.(*light.LightModule); ok {
+						p := e.Transform.WorldPosition()
+						logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_COST %s tick=%d mode=%s route=%s archive=%s faces=%d driver=%d raster=%dx%d geometry=%s shadows=%s texels=%s pixels=%t view=%x projection=%x eye=%g,%g,%g lamp=%g,%g,%g,%g cube=%+v mirror=%+v GI=%+v",
+							sessionID, tick, Mode, Route, chartCostArchive, ExpectedFaces, g.PhysicalDevice.Properties.DriverVersion,
+							w, h, view.GeometryView(), PointShadows, MaterialTexels, verifyPixels != nil,
+							sha256.Sum256([]byte(fmt.Sprint(camera.View()))), sha256.Sum256([]byte(fmt.Sprint(camera.Projection()))),
+							eye[0], eye[1], eye[2], p[0], p[1], p[2], lamp.Data.Intensity,
+							view.PointShadowStats(), g.MaterialTexelStats(), view.SurfaceGIStats()))
+						return
+					}
+				}
+			}
+			logging.ExtPlatformLogInfo("AFTERLIGHT_INVALID missing chart lamp " + sessionID)
+		})
+	}
+	// Also emit the submission just before the timed range. This lets
+	// replay verify that the very first timed draw advanced the counter.
+	if visibleTiming {
+		reportBeforeSamples = func(frame rendering.GPUFrameTiming) {
+			if !frame.Supported || frame.Dropped != 0 || frame.Sequence != 32 || frame.Statistics.Supported || frame.StationaryProof != "" {
+				logging.ExtPlatformLogInfo("AFTERLIGHT_INVALID visible boundary " + sessionID)
+				return
+			}
+			logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_BASE %s %d opaque=%d,%d,%d",
+				sessionID, frame.Sequence, frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames))
+			reportVisibleSites(&frame)
+		}
+	} else if sessionOpaque != "" {
+		reportBeforeSamples = func(frame rendering.GPUFrameTiming) {
+			if !frame.Supported || frame.Dropped != 0 || frame.Sequence != 32 || frame.Statistics.Supported || frame.StationaryProof != "" {
+				logging.ExtPlatformLogInfo("AFTERLIGHT_INVALID opaque boundary " + sessionID)
+				return
+			}
+			logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_OFRAME %s %s %d %d %d %d",
+				sessionID, sessionOpaque, frame.Sequence, frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames))
+		}
+	}
+	// Called after capture. Reject a missing shadow face or repeated draw
+	// within a frame even if another frame compensates in the pass totals.
+	reportSceneCounters = func(samples []rendering.GPUFrameTiming) {
+		valid := 0
+		selection := make([]byte, len(samples))
+		var skyTimes strings.Builder
+		for i, frame := range samples {
+			// Android may discard the tail of a burst after the 120 CSV rows.
+			// Pace only the extra evidence after all samples and timestamps are fixed.
+			if ((sessionOpaque != "" || Stationary != "") && i%12 == 0) || (visibleTiming && i%6 == 0) {
+				time.Sleep(8 * time.Millisecond)
+			}
+			var shadow, opaque, transition, combine, blit, sky int
+			var skyNS int64
+			var passes strings.Builder
+			for j, p := range frame.Passes[:frame.Count] {
+				if Stationary != "" || sessionOpaque != "" {
+					if j > 0 {
+						passes.WriteByte(',')
+					}
+					fmt.Fprintf(&passes, "%s=%d", p.Name, p.Duration.Nanoseconds())
+				}
+				switch p.Name {
+				case "point_shadow":
+					shadow++
+				case "opaque":
+					opaque++
+				case "stationary-inputs":
+					transition++
+				case "combine":
+					combine++
+				case "blit":
+					blit++
+				case "sky_visibility":
+					sky++
+					skyNS = p.Duration.Nanoseconds()
+				}
+			}
+			if i > 0 {
+				skyTimes.WriteByte(',')
+			}
+			skyTimes.WriteString(strconv.FormatInt(skyNS, 10))
+			selection[i] = '0' + byte(frame.SelectionFreeScenes)
+			expectedOpaque := 1
+			if visibleTiming {
+				raw, err := json.Marshal(frame.Passes[:frame.Count])
+				if err != nil {
+					panic(err)
+				}
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_FRAME %s %d %d %d %d %d opaque=%d,%d,%d %s",
+					sessionID, frame.Sequence, frame.Duration, frame.CPU.Record, frame.CPU.Present, frame.CPU.Pacing,
+					frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames, raw))
+				reportVisibleSites(&frame)
+				if frame.Statistics.Supported || frame.StationaryProof != "" || frame.Sequence != uint64(33+i) {
+					continue
+				}
+			}
+			// Visible timing already emits the three counters in AFTERLIGHT_FRAME.
+			if !visibleTiming && (sessionOpaque != "" || frame.OpaqueDepthFrames != 0 || frame.OpaqueReplacementCount != 0 || frame.OpaqueReplacementFrames != 0) {
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_OFRAME %s %s %d %d %d %d %s",
+					sessionID, sessionOpaque, frame.Sequence, frame.OpaqueDepthFrames, frame.OpaqueReplacementCount, frame.OpaqueReplacementFrames, passes.String()))
+				if frame.Statistics.Supported || frame.SelectionFreeScenes != 1 || frame.Sequence != uint64(33+i) || frame.StationaryProof != "" {
+					continue
+				}
+			}
+			if Stationary != "" {
+				// Emit the measured queries themselves after capture, including
+				// all six faces and any replacement transitions.
+				logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SFRAME %s %s %d %s %s",
+					sessionID, Stationary, frame.Sequence, frame.StationaryProof, passes.String()))
+				if Stationary == "reuse" && Route == "idle" {
+					expectedOpaque = 0
+				}
+				if frame.Statistics.Supported || frame.SelectionFreeScenes != 1 || frame.Sequence != uint64(33+i) {
+					continue
+				}
+			}
+			if frame.Supported && frame.Dropped == 0 && frame.SelectionFreeScenes >= 0 && frame.SelectionFreeScenes <= 1 &&
+				frame.Count == 9+sky && (sky == 0 || sky == 1 && skyNS > 0 && skyNS <= frame.Duration.Nanoseconds()) &&
+				shadow == 6 && opaque == expectedOpaque && transition == 1-expectedOpaque && combine == 1 && blit == 1 {
+				valid++
+			}
+		}
+		logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_COST_FRAMES %s submitted=%d valid=%d selection_free=%s sky_visibility_ns=%s", sessionID, len(samples), valid, selection, skyTimes.String()))
+	}
+}
+
+func reportVisibleSites(frame *rendering.GPUFrameTiming) {
+	logging.ExtPlatformLogInfo(fmt.Sprintf("AFTERLIGHT_SITES %s %d rays=%d GI=%+v",
+		sessionID, frame.Sequence, visibleDirections, frame.SurfaceGI))
 }

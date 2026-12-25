@@ -3,6 +3,8 @@ package rendering
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"unsafe"
 	"weak"
@@ -49,7 +51,11 @@ func (r *surfaceSolution) sameMaterials(next []surfaceDonor) bool {
 }
 
 type surfaceGPU struct {
+	visible           *surfaceVisible
 	current, previous *surfaceSolution
+	chartTexture      *TextureId
+	chart             *chartGPU
+	reference         *SurfaceSources
 	settings          SurfaceGISettings
 	scene             *surfaceSnapshotGI
 	field             *incident.Field
@@ -90,10 +96,24 @@ func (g *GPUDevice) replaceSurfaceGI(state *globalUniformBufferSet, next *surfac
 			}
 		}
 	}
+	if old.visible != nil {
+		if deferred {
+			g.afterGraphicsReaders(func() { old.visible.destroy(g) })
+		} else {
+			old.visible.destroy(g)
+		}
+	}
 	if old.lattice.block != keep {
 		release(old.lattice.block)
 	}
 	old.lattice.block = nil
+	if c := old.chart; c != nil {
+		release(c.addresses)
+		for _, b := range c.meshes {
+			release(b)
+		}
+		g.releaseChartTexture(old.chartTexture, deferred)
+	}
 	for _, slot := range old.slots {
 		release(slot.block)
 	}
@@ -284,27 +304,12 @@ func (s *surfaceGPU) updateSources(lights LightsForRender, clustered bool, world
 	if s.revision != 0 && s.settings.Mode == SurfaceGILookup && (s.settings.Orders == 0 || s.stats.Lights != 0) {
 		return nil
 	}
-	var local SurfaceSources
-	if world == nil {
-		for i := range lights.Lights {
-			local.Add(&lights.Lights[i])
-		}
-	} else {
-		local = *world
-		if local.sun > 0 && sun != (matrix.Vec3{}) {
-			local.values[local.sun-1].Direction = sun
-		}
-	}
+	local := gatherSurfaceSources(lights, clustered, world, sun)
 	if local.failure != "" {
 		return errors.New(local.failure)
 	}
 	count := local.count
 	sources := local.values[:count]
-	if !clustered {
-		for i := range sources {
-			sources[i].ClusterRange = 0
-		}
-	}
 	// The field retains its light capacity across blackouts and smaller
 	// lists. Only a larger successful solve can allocate a new backing array.
 	var before int
@@ -344,7 +349,31 @@ func (g *GPUDevice) prepareSurfaceGI(state *globalUniformBufferSet, view RenderV
 		g.measureSurfacePeak(state, view, lights)
 		return
 	}
-	g.prepareSurfaceBlocks(state, view, lights, newGeometryBlock)
+	g.prepareSurfaceBlocks(state, view, lights, surfaceAllocator(view.Options.surfaceGI))
+}
+
+// The chart vertex/index and address streams are read on every draw.
+// Only the small per-frame instance headers change. Prefer a CPU mapping
+// of device-local memory so the graphics queue can reuse the static bytes
+// without fetching them over the host bus on every frame.
+func surfaceAllocator(settings SurfaceGISettings) surfaceBlockAllocator {
+	if settings.ChartCheck != SurfaceChartOff {
+		return newChartBlock
+	}
+	return newGeometryBlock
+}
+
+func newChartBlock(g *GPUDevice, n int, usage gpu_types.BufferUsageFlags) *geometryBlock {
+	const flags = gpu_types.MemoryPropertyHostVisibleBit | gpu_types.MemoryPropertyHostCoherentBit | gpu_types.MemoryPropertyDeviceLocalBit
+	if g.PhysicalDevice.FindMemoryType(^uint32(0), flags) >= 0 {
+		if block := allocateGeometryBlock(g, n, usage, flags); block != nil {
+			if os.Getenv("KAIJU_TEST_VULKAN") == "1" {
+				fmt.Fprintf(os.Stderr, "KAIJU_CHART_ALLOCATION local=true bytes=%d usage=%d\n", n, usage)
+			}
+			return block
+		}
+	}
+	return newGeometryBlock(g, n, usage)
 }
 
 type surfaceBlockAllocator func(*GPUDevice, int, gpu_types.BufferUsageFlags) *geometryBlock
@@ -379,7 +408,43 @@ func (g *GPUDevice) prepareSurfaceBlocks(state *globalUniformBufferSet, view Ren
 		stats.Fallback = "surface GI donor changed outside the texture upload path"
 		return
 	}
+	if settings.ChartCheck.usesVisible() {
+		sources := gatherSurfaceSources(lights, view.Options.clusteredLighting(), view.surfaceSources, state.lights.sunOverride)
+		stats = g.prepareVisible(state, view, sources)
+		return
+	}
 	uploaded := 0
+	if settings.ChartCheck != SurfaceChartOff {
+		var reference *SurfaceSources
+		if settings.ChartCheck == SurfaceChartReference {
+			src := gatherSurfaceSources(lights, view.Options.clusteredLighting(), view.surfaceSources, state.lights.sunOverride)
+			if src.failure != "" {
+				g.releaseSurfaceGI(state, true)
+				stats.Fallback = src.failure
+				return
+			}
+			reference = &src
+		}
+		if s == nil || s.scene != view.surface || s.settings != settings {
+			s = &surfaceGPU{scene: view.surface, settings: settings, reference: reference}
+			s.failure = s.prepareChartData(g, allocate)
+			g.replaceSurfaceGI(state, s, true)
+			uploaded = s.stats.UploadedBytes
+		} else if reference != nil && (s.reference == nil || *s.reference != *reference) {
+			s.ready = false
+			stats.Fallback = "frozen chart reference requires unchanged lights"
+			return
+		}
+		stats = s.stats
+		stats.UploadedBytes = uploaded
+		if s.failure != nil {
+			stats.Fallback = s.failure.Error()
+			g.releaseSurfaceGI(state, true)
+			return
+		}
+		s.ready = true
+		return
+	}
 	if s == nil || s.scene != view.surface || s.settings != settings {
 		old := s
 		var previous, returning *surfaceSolution

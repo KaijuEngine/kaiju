@@ -271,7 +271,7 @@ func (g *GPUDevice) measureSurfacePeak(state *globalUniformBufferSet, view Rende
 	var before, after runtime.MemStats
 	runtime.ReadMemStats(&before)
 	g.prepareSurfaceBlocks(state, view, lights, func(g *GPUDevice, size int, usage gpu_types.BufferUsageFlags) *geometryBlock {
-		b := newGeometryBlock(g, size, usage)
+		b := surfaceAllocator(view.Options.surfaceGI)(g, size, usage)
 		p.Lock()
 		defer p.Unlock()
 		if b == nil {

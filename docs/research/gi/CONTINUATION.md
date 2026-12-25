@@ -1,5 +1,7 @@
 # Recovery and handoff
 
+**After compaction or restart, read the [standing instruction](CURRENT.md#standing-instruction-after-every-context-reset) first.** Resume the missing part of the live game on the normal renderer. Finish the end-to-end playthrough before local tuning. Use whole-frame evidence to prioritize every measured blocker. The approved goal continues through P6 with independent verification at each playable exit and unchanged targets.
+
 Use the physical Microsoft Surface Duo 2 for mobile development and qualification. Follow the [current acceptance contract](ACCEPTANCE.md) when interpreting historical device references.
 
 Read [CURRENT](CURRENT.md) for scope and approval. Follow the [protocol](RESEARCH_PROTOCOL.md) including its six-record reread. Confirm branch and dirty files, approved outcome, artifact revisions, device availability, pending processes, run interruptions and last verified command. Restore missing controls from recorded revisions. Carry forward existing test splits, exploration deadlines and unresolved failures. A stale historical instruction cannot authorize a new milestone or a commit.
@@ -8,7 +10,7 @@ When recovering a failed attempt, carry forward the measured gap, rejected assum
 
 ## Prompt for a fresh thread
 
-> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome. On any failed check or exhausted comparison, diagnose the cause, recalculate the budget and implement a different approach immediately. Retest until the requirement passes. Continue automatically after each independently verified, runnable exit through P6. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect reserved owner decisions. Do not revive Experiment 32.
+> Continue Kaiju production GI under AGENTS.md and docs/research/gi/CURRENT.md. Read the protocol and required records. P1–P6 have owner approval. Resume the first incomplete outcome. Follow the standing instruction at the top of CURRENT. Connect and demonstrate the live game first, then address measured costs. During P1 verify the off-screen lamp turn, blackout, return and sealed versus lit receiver on both devices before polishing individual passes. On any failed check or exhausted comparison, diagnose the cause, recalculate the budget and implement a different approach immediately. Retest until the requirement passes. Continue automatically after each independently verified, runnable exit through P6. Preserve the prior control and demonstrate the change in the ordinary game on desktop and Android. Measure matched GI off/on in motion and inspect footage. Record results, limitations, debts and the next action. Respect reserved owner decisions. Do not revive Experiment 32.
 
 ## Major review record
 

@@ -98,6 +98,8 @@ type ShaderDataCompiled struct {
 	skyField               bool
 	surfaceGI              bool
 	surfaceGIVertex        bool
+	surfaceGIAtlas         bool
+	materialTexels         bool
 	postField              bool
 }
 
@@ -213,6 +215,12 @@ func (d *ShaderData) Compile() ShaderDataCompiled {
 			}
 			if l.isSurfaceGI() {
 				compiled.surfaceGI = true
+			}
+			if l.isSurfaceGIAtlas() {
+				compiled.surfaceGIAtlas = true
+			}
+			if l.isMaterialTexels() {
+				compiled.materialTexels = true
 			}
 			if l.isPostField() {
 				compiled.postField = true

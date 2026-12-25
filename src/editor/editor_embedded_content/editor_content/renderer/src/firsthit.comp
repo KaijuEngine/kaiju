@@ -1,0 +1,66 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// A workgroup owns one world query. Only the result suffix is writable.
+// Offsets are measured in uints, escape links in node indices.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0, std430) buffer Field { uint words[]; };
+#include "firsthit_trace.glsl"
+
+void main() {
+    uint query = gl_WorkGroupID.x, lane = gl_LocalInvocationID.x;
+    if (query >= words[6]) return;
+    uint at = words[5]+query*4u;
+    uint face = words[at+3], row = words[2]+12u*face;
+    vec3 n = faceNormal(row);
+    vec3 p = load3(at)+n*uintBitsToFloat(words[row+3]);
+    vec3 axis = (abs(n.x)>.8) ? vec3(0,1,0) : vec3(1,0,0);
+    vec3 tangent = normalize(cross(axis,n)), bitangent = cross(n,tangent);
+    uint samples = words[8];
+    // Stable under query reordering. Distinct directions across original faces.
+    uint shift = face*0x9e3779b9u + words[10];
+    shift ^= shift >> 16;
+    shift *= 0x7feb352du;
+    shift ^= shift >> 15;
+    vec3 sum = vec3(0.);
+    bool valid = true;
+    uint visits = 0u;
+    for (uint i=lane; i<samples; i+=64u) {
+        float u = (float(i)+.5)/float(samples);
+        float angle = float(bitfieldReverse(i)^shift)*1.46291808e-9;
+        vec3 dir = (tangent*cos(angle)+bitangent*sin(angle))*sqrt(u)+n*sqrt(1.-u);
+        sum += bounce(p,dir,visits,valid);
+        if (!valid) break;
+    }
+    partial[lane] = sum;
+    counts[lane] = visits;
+    failed[lane] = valid ? 0u : 1u;
+    barrier();
+    for (uint stepSize=32u; stepSize>0u; stepSize>>=1u) {
+        if (lane<stepSize) {
+            partial[lane] += partial[lane+stepSize];
+            counts[lane] += counts[lane+stepSize];
+            failed[lane] |= failed[lane+stepSize];
+        }
+        barrier();
+    }
+    if (lane==0u) {
+        uint dst = words[7]+query*4u;
+        vec3 rgb = partial[0]/float(samples);
+        if (words[11]!=0u) {
+            uint extra = 0u;
+            bool ok = true;
+            rgb += sampleEmission(p,n,shift,extra,ok);
+            counts[0] += extra;
+            if (!ok) failed[0] = 1u;
+        }
+        bool good = failed[0]==0u && all(greaterThanEqual(rgb,vec3(0.))) && all(lessThanEqual(rgb,vec3(65504.)));
+        uvec3 bits = floatBitsToUint(good ? rgb : vec3(0.));
+        words[dst] = bits.x;
+        words[dst+1] = bits.y;
+        words[dst+2] = bits.z;
+        words[dst+3] = good ? counts[0] : miss;
+        if (!good && words[12]!=0u) atomicOr(words[14],16u);
+    }
+}

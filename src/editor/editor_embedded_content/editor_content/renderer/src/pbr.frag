@@ -6,6 +6,8 @@
 // shading. Cutouts must evaluate the alpha test before writing depth.
 #ifdef KAIJU_OPAQUE
 layout(early_fragment_tests) in;
+#define KAIJU_SURFACE_CHART
+layout(location = 10) in flat uvec2 giChartBounds;
 #endif
 
 #define SAMPLER_COUNT   4 // color, normal, metallicRoughness, emissive
@@ -34,13 +36,20 @@ layout(location = 8) in flat ivec4 fragLightIds;
 layout(location = 9) in vec3 giVertexIncident;
 #endif
 
+#ifdef KAIJU_OPAQUE
+#include "material_texels.glsl"
+#define MATERIAL_TEXEL(SLOT, SAMPLE) (hasMaterialTexels(SLOT) ? readMaterialTexel(SLOT, fragTexCoords) : SAMPLE)
+#else
+#define MATERIAL_TEXEL(SLOT, SAMPLE) SAMPLE
+#endif
+
 vec3 pbrNormal(vec3 n, vec3 dpdx, vec3 dpdy, vec2 duvdx, vec2 duvdy, inout float variance) {
-	vec3 normalSample = textureGrad(textures[1], fragTexCoords, duvdx, duvdy).rgb;
+	vec3 normalSample = MATERIAL_TEXEL(1u, textureGrad(textures[1], fragTexCoords, duvdx, duvdy)).rgb;
 	#include "pbr_tangent_frame.glsl"
 }
 
 void main() {
-	vec4 baseSample = texture(textures[0], fragTexCoords);
+	vec4 baseSample = MATERIAL_TEXEL(0u, texture(textures[0], fragTexCoords));
 	// Derivatives are undefined after divergent alpha rejection. Keep the
 	// remaining texture fetches after the discard, with explicit gradients.
 	vec3 dpdx = dFdx(fragPos);
@@ -64,7 +73,7 @@ void main() {
 #endif
 
 	vec3 albedo = clamp(pbrSrgbToLinear(baseSample.rgb) * fragColor.rgb, 0.0, 1.0);
-	vec4 mrSample = textureGrad(textures[2], fragTexCoords, duvdx, duvdy);
+	vec4 mrSample = MATERIAL_TEXEL(2u, textureGrad(textures[2], fragTexCoords, duvdx, duvdy));
 	float metallic = clamp(mrSample.b * max(fragMetallic, 0.0), 0.0, 1.0);
 	float roughness = clamp(mrSample.g * max(fragRoughness, PBR_MIN_ROUGHNESS), PBR_MIN_ROUGHNESS, 1.0);
 	float occlusion = clamp(mrSample.r, 0.0, 1.0);
@@ -72,7 +81,7 @@ void main() {
 	// materials need neither the texture lookup nor the sRGB conversion.
 	vec3 emission = vec3(0.0);
 	if (fragEmissive > 0.0) {
-		emission = pbrSrgbToLinear(textureGrad(textures[3], fragTexCoords, duvdx, duvdy).rgb)
+		emission = pbrSrgbToLinear(MATERIAL_TEXEL(3u, textureGrad(textures[3], fragTexCoords, duvdx, duvdy)).rgb)
 			* fragEmissive;
 	}
 

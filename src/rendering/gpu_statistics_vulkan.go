@@ -24,7 +24,7 @@ func (a GPUInvocationCounts) Add(b GPUInvocationCounts) GPUInvocationCounts {
 		a.Fragment + b.Fragment, a.SamplesPassed + b.SamplesPassed}
 }
 
-// GPUPipelineStatistics covers opaque, VFX and directional shadow draws in all
+// GPUPipelineStatistics covers opaque, VFX and shadow draws in all
 // views. Set KAIJU_GPU_STATS=1 before device creation and enable GPU timing.
 // Unsplit opaque draws are early. Masked denotes the stock PBR and depth
 // cutout shaders. Discard samples with any dropped query ranges.
@@ -35,8 +35,10 @@ type GPUPipelineStatistics struct {
 	LateSolid, LateMasked       GPUInvocationCounts
 	ShadowSolid, ShadowMasked   GPUInvocationCounts
 	VFX                         GPUInvocationCounts
-	// Per-cascade subsets of the totals above, including repair draws.
+	// Per-cascade subsets of ShadowSolid and ShadowMasked, including repairs.
 	Cascades [MaxCascades]struct{ Solid, Masked GPUInvocationCounts }
+	// Cube faces are separate from the directional totals and cascades.
+	PointShadowSolid, PointShadowMasked GPUInvocationCounts
 }
 
 type gpuDrawClass uint8
@@ -50,13 +52,22 @@ const (
 	shadowSolid
 	shadowMasked
 	vfxDraw
+	pointShadowSolid
+	pointShadowMasked
 )
 
 // A transparent pass can contain ordinary meshes too. Stop any active
 // range at a non-VFX shader so those fragments never inflate VFX counts.
 func (r *RenderPass) statisticsClass(shader *Shader, shadow, late bool) gpuDrawClass {
 	if shadow || r.construction.Name == "opaque" {
-		return classifyDraw(shader.data.Fragment, shadow, late)
+		class := classifyDraw(shader.data.Fragment, shadow, late)
+		if shadow && r.queries.pointShadow {
+			if class == shadowMasked {
+				return pointShadowMasked
+			}
+			return pointShadowSolid
+		}
+		return class
 	}
 	if isVFXVertex(shader.data.Vertex) {
 		return vfxDraw
@@ -155,6 +166,17 @@ type gpuDrawQueries struct {
 	slot            *gpuStatisticsSlot
 	current         gpuDrawClass
 	cascade         uint8
+	pointShadow     bool
+}
+
+// A cube face reuses the cascade-zero depth pipeline but does not contribute
+// to its directional totals. Route queries by the recorded pass name.
+func (q *gpuDrawQueries) setPass(name string) {
+	q.pointShadow = name == pointShadowPassName
+	q.cascade = 0
+	if index, ok := shadowCascadeIndex(name); ok {
+		q.cascade = uint8(index + 1)
+	}
 }
 
 func (q *gpuDrawQueries) selectClass(cmd vk.CommandBuffer, class gpuDrawClass) {
@@ -223,6 +245,7 @@ func (p *gpuStatisticsPool) sum(slot *gpuStatisticsSlot) {
 		earlySolid: &s.EarlySolid, earlyMasked: &s.EarlyMasked,
 		lateSolid: &s.LateSolid, lateMasked: &s.LateMasked,
 		shadowSolid: &s.ShadowSolid, shadowMasked: &s.ShadowMasked,
+		pointShadowSolid: &s.PointShadowSolid, pointShadowMasked: &s.PointShadowMasked,
 		vfxDraw: &s.VFX,
 	}
 	for i, class := range slot.classes[:s.Queries] {

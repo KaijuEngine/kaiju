@@ -54,8 +54,8 @@
 #endif
 
 #ifdef SHADOW_SAMPLERS
-	layout(binding = 2) uniform sampler2D shadowMap[MAX_LIGHTS];
-	layout(binding = 3) uniform samplerCube shadowCubeMap[MAX_LIGHTS];
+	layout(binding = 2) uniform sampler2D shadowMap[3];
+	layout(binding = 3) uniform samplerCube shadowCubeMap[2];
 #endif
 
 struct Light {
@@ -622,21 +622,52 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return mix(shadow, next, smoothstep(fade, end, depth));
 		}
 
+		// The selected light can vary within a draw. Dispatch only the
+		// descriptor operation to a constant slot, keeping one PCF loop per
+		// light type. Shadow maps have one level, so no implicit gradients
+		// are needed inside the potentially divergent switch.
+		// The shadow index selects a published map, independently of the
+		// scene light index. Keep the three cascade and two point slots
+		// consistent with the renderer's physical allocations.
+		#define KAIJU_SHADOW_SLOTS(OP) OP(0) OP(1) OP(2)
+
+		ivec2 spotShadowSize(int slot) {
+			#define KAIJU_SIZE(i) case i: return textureSize(shadowMap[i], 0);
+			switch (slot) {
+				KAIJU_SHADOW_SLOTS(KAIJU_SIZE)
+				default: return ivec2(1);
+			}
+			#undef KAIJU_SIZE
+		}
+
+		float spotShadowDepth(int slot, vec2 uv) {
+			#define KAIJU_SPOT(i) case i: return textureLod(shadowMap[i], uv, 0.0).r;
+			switch (slot) {
+				KAIJU_SHADOW_SLOTS(KAIJU_SPOT)
+				default: return 1.0;
+			}
+			#undef KAIJU_SPOT
+		}
+
+		float pointShadowDepth(int slot, vec3 direction) {
+			#define KAIJU_POINT(i) case i: return textureLod(shadowCubeMap[i], direction, 0.0).r;
+			switch (slot) {
+				KAIJU_POINT(0) KAIJU_POINT(1)
+				default: return 1.0;
+			}
+			#undef KAIJU_POINT
+		}
+		#undef KAIJU_SHADOW_SLOTS
+
 		float spotShadowCalculation(vec4 fragPosLightSpace, vec3 normal, vec3 lightDir, float near, float far, int lightIdx) {
+			if (lightIdx < 0 || lightIdx >= MAX_LIGHTS) return 0.0;
 			// Perform perspective divide
 			vec3 projCoords = fragPosLightSpace.xyz / fragPosLightSpace.w;
 			// Transform to [0,1] range
 			projCoords.xy = projCoords.xy * 0.5 + 0.5;
 
-			// Get closest depth value from light's perspective
-			// (using [0,1] range fragPosLight as coords)
-			float closestDepth = texture(shadowMap[lightIdx], projCoords.xy).r;
-
 			// Get depth of current fragment from light's perspective
-			float currentDepth = projCoords.z;
-
-			closestDepth = LinearizeDepth(closestDepth, near, far) / far;
-			currentDepth = LinearizeDepth(currentDepth, near, far) / far;
+			float currentDepth = LinearizeDepth(projCoords.z, near, far) / far;
 
 			float bias = max(0.001 * (1.0 - dot(normal, lightDir)), 0.001);
 			float slopeScale = max(0.005 * (1.0 - dot(normal, lightDir)), 0.002);
@@ -648,10 +679,10 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 
 			float shadow = 0.0;
 			int samples = 16;
-			vec2 texelSize = 1.0 / vec2(textureSize(shadowMap[lightIdx], 0));
+			vec2 texelSize = 1.0 / vec2(spotShadowSize(lightIdx));
 			for(int i = 0; i < samples; ++i) {
 				vec2 offset = poissonDisk[i] * texelSize * 1.5;  // Tune radius (1.0-2.0) for penumbra
-				float pcfDepth = texture(shadowMap[lightIdx], projCoords.xy + offset).r;
+				float pcfDepth = spotShadowDepth(lightIdx, projCoords.xy + offset);
 				shadow += (currentDepth - bias) > pcfDepth ? 1.0 : 0.0;
 			}
 			shadow /= float(samples);
@@ -662,22 +693,21 @@ layout(set = 0, binding = 0) readonly uniform UniformBufferObject {
 			return shadow;
 		}
 
-		float pointShadowCalculation(vec3 fragPos, vec3 lightPos, float far, int lightIdx, vec3 normal) {
+		float pointShadowCalculation(vec3 fragPos, vec3 lightPos, float nearPlane, float farPlane,
+				int lightIdx, vec3 normal) {
+			if (lightIdx < 0 || lightIdx >= MAX_LIGHTS) return 0.0;
 			vec3 delta = fragPos - lightPos;
-			float currentDepth = length(delta);
-			float shadow = 0.0;
-			//float bias = 0.15;
-			float bias = 0.15 + (1.0 - dot(normalize(delta), normal)) * 0.1;
-			int samples = 20;
-			float diskRadius = (currentDepth / far) / 25.0;
-			for (int i = 0; i < samples; ++i) {
-				float closestDepth = texture(shadowCubeMap[lightIdx], delta + pointSamplingDiskGrid[i] * diskRadius).r;
-				closestDepth *= far;   // undo mapping [0;1]
-				if ((currentDepth - bias) > closestDepth)
-					shadow += 1.0;
-			}
-			shadow /= float(samples);
-			return shadow;
+			vec3 d = abs(delta);
+			float major = max(max(d.x, d.y), d.z);
+			if (major <= nearPlane || major >= farPlane) return 0.0;
+			// The six perspective depth passes store major-axis depth.
+			// Match their reflected Y basis and positive-height viewport.
+			float facing = clamp(dot(-normalize(delta), normal), 0.0, 1.0);
+			float slope = sqrt(max(0.0, 1.0 - facing * facing)) / max(0.15, facing);
+			float biased = major * (1.0 - (0.35 + slope) / 512.0);
+			float z = (farPlane / (farPlane - nearPlane)) * (1.0 - nearPlane / biased);
+			float sampleZ = pointShadowDepth(lightIdx, delta * vec3(1.0, -1.0, 1.0));
+			return z - 1.5 / 65535.0 > sampleZ ? 1.0 : 0.0;
 		}
 	#endif
 #endif

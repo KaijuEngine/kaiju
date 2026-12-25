@@ -502,7 +502,7 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 			}
 			switch l.Kind {
 			case spirv.StorageBuffer:
-				if l.isSkyField() || l.isPostField() || l.isSurfaceGI() {
+				if l.isSkyField() || l.isPostField() || l.isSurfaceGI() || l.isMaterialTexels() {
 					if l.isSkyField() {
 						bindings.Sky = b.skylight.current
 					}
@@ -527,6 +527,12 @@ func (b *direct3D) draw(draw directDraw, view RenderViewFrame, shadows [MaxCasca
 					clear(textures)
 				} else {
 					textures = make([]*d3d12.Texture, l.Count)
+				}
+				if l.isSurfaceGIAtlas() {
+					// Surface GI is Vulkan-only. Pair the empty view
+					// buffer with a null 2D SRV, never a material map.
+					bindings.Textures[key] = textures
+					continue
 				}
 				if (key == 10 || key == 11) && sd.samplesScene {
 					input, err := b.SceneInput(key == 11)

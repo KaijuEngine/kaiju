@@ -1,8 +1,19 @@
-// Matches surfaceAtlas in rendering/surface_gi_atlas.go. The disabled
-// descriptor exposes at most four words. Never dereference its contents.
-layout(std430, set=0, binding=12) readonly buffer SurfaceIllumination {
-    uint words[];
-} surfaceGI;
+#include "surface_gi_buffer.glsl"
+
+#ifdef KAIJU_SURFACE_CHART
+layout(set=0, binding=13) uniform sampler2D giChartAtlas;
+
+vec3 giChartIncident(vec2 texel, uvec2 bounds) {
+    uvec2 first = uvec2(bounds.x & 65535u, bounds.x >> 16u);
+    uvec2 last = uvec2(bounds.y & 65535u, bounds.y >> 16u);
+    uvec2 size = uvec2(textureSize(giChartAtlas, 0));
+    // A compact chart spans at least two centers per axis. The vertex
+    // fallback supplies zero bounds, which must never address a neighbor.
+    if (any(lessThanEqual(last, first)) || any(greaterThanEqual(last, size))) return vec3(0);
+    vec2 q = clamp(texel, vec2(first) + 0.5, vec2(last) + 0.5);
+    return textureLod(giChartAtlas, q / vec2(size), 0.0).rgb;
+}
+#endif
 
 vec3 giVector(int a) {
     return uintBitsToFloat(uvec3(surfaceGI.words[a], surfaceGI.words[a+1], surfaceGI.words[a+2]));

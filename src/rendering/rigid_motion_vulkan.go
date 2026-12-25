@@ -151,7 +151,7 @@ func (t *gpuTemporal) recordRigidMotion(g *GPUDevice, view RenderViewFrame, u *G
 	}
 	scratch := &g.Painter.drawScratch
 	scratch.begin(0, len(r.construction.ImageClears))
-	r.beginNextSubpass(g, t.rasterExtent(), scratch.clears, nil)
+	r.beginNextSubpass(g, t.rasterExtent(), scratch.clears, nil, 0)
 	cmd := r.activeSecondaryCommand().buffer
 	drawBatch := func(mat *Material, b *geometryBlock, offset vk.DeviceSize, n int, meshAt func(int) *Mesh) {
 		id := &mat.Shader.RenderId

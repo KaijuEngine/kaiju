@@ -12,6 +12,7 @@ import (
 )
 
 type skySlot struct {
+	dispatch bool
 	block    *geometryBlock
 	grids    [2]lighting.Grid
 	revision uint64
@@ -107,6 +108,7 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 		if slot.block != nil {
 			g.LogicalDevice.retireGeometryBlock(slot.block)
 		}
+		clear(b.mapped[:64]) // deterministic dispatch header, including unused words
 		*slot = skySlot{block: b}
 		if !stats.Baked {
 			info := bufferInfo(vk.Buffer(b.buffer.Handle), vk.DeviceSize(b.capacity))
@@ -133,6 +135,13 @@ func (g *GPUDevice) prepareSkylight(state *globalUniformBufferSet, view RenderVi
 		sky.world.update(&v.skyScene, eye, s, g.geometry.frame, view.Options.skyVersion)
 		if slot.revision != sky.world.revision {
 			sky.solve(g, frame, &stats)
+		} else if slot.dispatch {
+			// This frame slot's fence has retired the dispatch. The first word
+			// is the grid size, the rest is scratch for the compute pass. Expose
+			// a deterministic idle header even after different partial updates.
+			clear(slot.block.mapped[4:64])
+			slot.dispatch = false
+			stats.UploadedBytes += 60
 		}
 	}
 	slot.applySkylight(ubo, s)
@@ -169,6 +178,7 @@ func (s *skyGPU) solve(g *GPUDevice, frame int, stats *SkylightStats) {
 	f := &s.slots[frame]
 	words := unsafe.Slice((*uint32)(unsafe.Pointer(&f.block.mapped[0])), f.block.capacity/4)
 	groups := s.world.packSkyUpdate(f, words, stats)
+	f.dispatch = true
 	if groups > 0 {
 		cmd, err := g.Painter.nextTargetBlitCommand(g)
 		if err != nil {

@@ -37,8 +37,14 @@ KaijuLight incidentLight(vec3 p) {
 
 // The global shadow mapping belongs to the first shadow-casting directional
 // light. Unused slots also have shadowIndex == 0, but a zero direction.
-const meshShadowPosition = `    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-    for (int i = 0; i < MAX_LIGHTS; ++i) {
+const meshShadowPosition = `    int CascadeIndex = int(ProjectionIndex);
+    gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+    if (CascadeIndex >= 8) {
+        int index = (CascadeIndex >> 3) - 1;
+        int face = CascadeIndex & 7;
+        if (index < MAX_LIGHTS && face < 6)
+            gl_Position = vertLights[index].matrix[face] * point;
+    } else for (int i = 0; i < MAX_LIGHTS; ++i) {
         if (lightInfos[i].type == 0 && lightInfos[i].shadowIndex >= 0 &&
                 dot(lightInfos[i].direction, lightInfos[i].direction) > 0.0) {
             gl_Position = vertLights[i].matrix[CascadeIndex] * point;

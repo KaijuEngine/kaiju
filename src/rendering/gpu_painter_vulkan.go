@@ -16,6 +16,9 @@ func (g *GPUPainter) executeCompute(device *GPUDevice) {
 	if len(g.computeTasks) == 0 {
 		return
 	}
+	if device.stationary.enabled {
+		device.stationary.reject("compute")
+	}
 	// TODO:  Cache this for reuse on subsequent calls
 	ds := [1]vk.DescriptorSet{}
 	computeCmd := device.beginSingleTimeCommands()

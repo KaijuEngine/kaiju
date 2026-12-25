@@ -16,6 +16,64 @@ The default project paths are `.cache/gi-production` for the original and
 `.cache/gi-live` for all other modes. Use `--project` and `--engine` to
 choose a different project and its matching Kaiju checkout.
 
+## Live first-hit sessions
+
+Use a current [Windows project and archive](../PLAY.md#live-first-hit-tour).
+Set `$serial` to the authorized Surface Duo 2 and keep the same side-by-side
+package setting throughout. Use `gallery`, `textured` or `nocturne`.
+The dedicated APK accepts 720p off and live sessions. Interactive play
+supports tour and idle without image readback. The pixel command separately
+records the raw off and live tours for offline verification.
+
+```powershell
+$env:AFTERLIGHT_SIDE_BY_SIDE = '1'
+$a = 'tools/gi-production/android'
+$scene = 'gallery'
+$out = ".cache/gi-visible-$scene-" + [guid]::NewGuid().ToString("N")
+python -B "$a/build.py" session --visible --visible-rays 32 --point-shadows --project ".cache/gi-general-$scene" --reuse-archive --output-dir $out
+$apk = (Get-ChildItem "$out/afterlight-session-visible-*.apk").FullName
+$phone = @("--apk", $apk, "--serial", $serial)
+python -B "$a/session.py" install @phone --model "Surface Duo 2" --receiver visible
+python -B "$a/session.py" play @phone --model "Surface Duo 2" --receiver visible --mode live --route tour --size 720p
+python -B "$a/visible_pixels.py" @phone --scene $scene --output "$out/tour.json" --rays 32
+python -B "$a/visible_pixels.py" --replay "$out/tour.json"
+```
+
+When comparing the original triangle paths, append `--visible-requests 1` (constant bins) or `--visible-requests 2` (guarded filtering) to the visible session build command. This sets the same gameplay selector as the Windows `KAIJU_GI_REQUESTS` option at link time. Omitting the option preserves the original tile control. Keep the APK hash with the choice, since all three use the visible session protocol. Capture with `--zero` at 32 directions before live testing. Use a fresh output file for every comparison.
+
+Add `--material-texels` to both build and capture for the alternate texture
+control. Keep ray counts identical. Replaying a failed or partial JSON
+report preserves the failure. This diagnostic does not measure frame time.
+
+## Stationary surface chart checks
+
+Use a fresh, validated project with its matching SDK and current gameplay
+files. Keep one APK per scene for all four launches. Set `$serial` to the
+authorized Surface Duo 2. Use `gallery`, `textured` or `nocturne` for the
+scene. The host checks 276, 916 or 36,308 captured faces respectively.
+
+```powershell
+$env:AFTERLIGHT_SIDE_BY_SIDE = "1"
+$env:Path = "C:\Program Files\Android\Android Studio\jbr\bin;" + $env:Path
+$a = "tools/gi-production/android"
+$ndk = "$env:LOCALAPPDATA\Android\Sdk\ndk\27.0.12077973"
+$scene = "gallery"
+$out = ".cache/gi-general-$scene-charts-" + [guid]::NewGuid().ToString("N")
+python -B "$a/build.py" session --charts --project ".cache/gi-general-$scene" --output-dir $out --ndk $ndk
+$apk = (Get-ChildItem "$out/afterlight-session-charts-*.apk").FullName
+$phone = @("--apk",$apk,"--serial",$serial,"--receiver","charts")
+python -B "$a/session.py" install @phone --model "Surface Duo 2"
+python -B "$a/receiver_pixels.py" @phone --scene $scene
+```
+
+`--charts` enables pixel verification. The runner checks the APK digest and
+launch identity, then samples 12 fixed ticks and three displayed frames per
+launch at 1280 × 720. The two disabled launches and the frozen zero atlas
+(`live`) must agree exactly within each capture method. Frozen placement
+colors (`lookup`) must change the image. Both active arms require positive
+site counts, complete geometry, one update and no fallback. These controls
+check addressing and disabled parity. Transport and timing remain untested.
+
 ## Surface Duo 2 research package
 
 Use the [resumed Windows build](../PLAY.md#reproduce-the-resumed-gallery)

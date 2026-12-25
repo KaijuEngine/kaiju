@@ -39,11 +39,16 @@ def check_edit(source, project, name):
 
 def prepare(args):
     source = args.project.resolve()
-    exe = source / "build/measure.exe"
+    exe = source / ("build/game.exe" if args.visible_black else "build/measure.exe")
+    if args.visible_black:
+        validation = json.loads(subprocess.check_output([args.editor, "validate", "--project", source], cwd=ROOT))
+        if not validation["valid"]:
+            raise ValueError("Invalid source project")
     signature = digest(exe)
     manifest = {}
     args.work.mkdir(parents=True, exist_ok=False)
-    for name, (route, mode) in CASES.items():
+    cases = {"idle-black": ("tour", "live")} if args.visible_black else CASES
+    for name, (route, mode) in cases.items():
         project = args.work / name
         for folder in ("src", "Content", "database", ".kaiju", "kaiju"):
             shutil.copytree(source / folder, project / folder)
@@ -82,6 +87,12 @@ def prepare(args):
             subprocess.run(["go", "run", "-tags=editor,debug,rawsrc,filedrop",
                             HERE / "android/archive.go", project, "surfacegi"],
                            cwd=ROOT / "src", check=True)
+        # BuildDesktopResult creates its own player. Run both archives
+        # with the unmodified control binary and verify the copy.
+        if args.visible_black:
+            shutil.copy2(exe, build / exe.name)
+        if digest(build / exe.name) != signature or digest(exe) != signature:
+            raise ValueError("Control executable identity mismatch")
         manifest[name] = dict(route=route, mode=mode, before=before, after=after,
                               executable=signature, archive=digest(build / "game.dat"))
     (args.work / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
@@ -112,7 +123,11 @@ if __name__ == "__main__":
     parser.add_argument("--work", type=Path, default=ROOT / ".cache/gi-controls")
     parser.add_argument("--editor", type=Path, default=ROOT / "kaiju-gi-live.exe")
     parser.add_argument("--output", type=Path, default=ROOT / ".cache/gi-images")
+    parser.add_argument("--visible-black", action="store_true",
+                        help="Prepare only the black instance for visible_pixels.py using the existing game.exe")
     args = parser.parse_args()
+    if args.visible_black and args.action != "prepare":
+        parser.error("Use visible_pixels.py for the visible tour")
     args.work = args.work.resolve()
     args.output = args.output.resolve()
     args.editor = args.editor.resolve()

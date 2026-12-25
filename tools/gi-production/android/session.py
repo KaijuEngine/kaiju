@@ -22,22 +22,27 @@ from toolchain import BASE_PACKAGE, build_tools
 PACKAGE = long.PACKAGE
 MODES = ("off", "lookup", "shared", "live", "indirect", "shared-indirect")
 ROUTES = ("tour", "idle", "vault", "lamp")
-RECEIVERS = ("spatial", "lattice", "adaptive", "filtered", "published", "temporal16")
+RECEIVERS = ("spatial", "lattice", "adaptive", "filtered", "published", "temporal16", "charts", "chartcost", "visible")
 FILTERED = {"off": "normal", "live": "remapped geometry without lighting",
             "lookup": "texture read", "shared": "zero texture blackout on frame 1"}
 PUBLISHED = {"off": "normal", "lookup": "first update frozen", "shared": "updating compact field"}
 TEMPORAL = {"off": "normal", "lookup": "first lit solve frozen", "shared": "adaptive temporal propagation"}
-DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED, "temporal16": TEMPORAL}
+CHARTS = {"off": "disabled", "live": "frozen zero atlas", "lookup": "frozen placement colors"}
+CHART_COST = {mode: CHARTS[mode] for mode in ("off", "lookup")}
+DIAGNOSTICS = {"filtered": FILTERED, "published": PUBLISHED, "temporal16": TEMPORAL,
+               "charts": CHARTS, "chartcost": CHART_COST,
+               "visible": {"off": "disabled", "live": "current first hits", "lookup": "visible zero comparator"}}
 LOCKED = ("published", "temporal16")
+BUILD_LOCKED = (*LOCKED, "charts", "chartcost", "visible")
 PUBLISHED_CONFIG = dict(published_diagnostic=PUBLISHED, sites=6228, directions=168)
 TEMPORAL_CONFIG = dict(temporal_diagnostic=TEMPORAL, sites=6228, directions=168, orders=16)
 
 
 def apk_version(info, receiver, install=False):
-    identity = re.search(r"versionName='(session-(?:(filtered|published|temporal16)-)?[0-9a-f]{32})'", info)
+    identity = re.search(r"versionName='(session-(?:(filtered|published|temporal16|charts|chartcost|visible)-)?[0-9a-f]{32})'", info)
     if f"package: name='{PACKAGE}'" not in info or not identity:
         raise ValueError("Expected a reusable Afterlight APK")
-    if (receiver in DIAGNOSTICS or (not install and identity[2] in LOCKED)) and receiver != identity[2]:
+    if (receiver in DIAGNOSTICS or (not install and identity[2] in BUILD_LOCKED)) and receiver != identity[2]:
         raise ValueError(f"Session APK does not match receiver {receiver}")
     return identity[1]
 
@@ -47,7 +52,7 @@ def diagnostic_markers(lines, receiver, token, version):
     if [s for s in lines if s.startswith("AFTERLIGHT_DIAGNOSTIC ")] != expected:
         raise ValueError("Wrong diagnostic receiver or token")
     builds = [s for s in lines if s.startswith("AFTERLIGHT_BUILD ")]
-    if receiver in LOCKED:
+    if receiver in BUILD_LOCKED:
         if (not re.fullmatch("session-" + receiver + "-[0-9a-f]{32}", version or "")
                 or builds != [f"AFTERLIGHT_BUILD {version} {token}"]):
             raise ValueError("Missing or mismatched " + receiver + " session build")
@@ -60,14 +65,20 @@ class ReviewRequired(Exception):
 
 
 def request(action, mode, route, receiver, subdivisions, token):
-    routes = ("tour", "door", "pressure") if action == "peak" else ROUTES
+    routes = ("tour", "door", "pressure") if action == "peak" else ((*ROUTES, "door") if receiver == "visible" else ROUTES)
     if (action not in ("short", "long", "play", "pixels", "peak") or mode not in MODES or route not in routes
             or receiver not in RECEIVERS or subdivisions not in ("6", "13")
             or (receiver == "adaptive" and subdivisions != "6")
             or (receiver in DIAGNOSTICS and (subdivisions != "6" or mode not in DIAGNOSTICS[receiver]))
             or (receiver == "filtered" and action == "long")
+            or (receiver == "charts" and (action, route) not in (("play", "idle"), ("pixels", "tour")))
+            or (receiver == "chartcost" and (action != "short" or route not in ("tour", "idle")))
+            or (receiver == "visible" and (action, route) not in (("play", "idle"), ("play", "tour"), ("pixels", "tour"),
+                                                                  ("pixels", "door"), ("short", "tour"), ("short", "idle")))
+            or (receiver == "visible" and mode == "lookup" and (action == "play" or route == "door"))
             or (action == "peak" and (receiver != "temporal16" or mode != "shared"))
-            or (action == "pixels" and (receiver != "temporal16" or route != "tour" or mode not in ("off", "shared")))
+            or (action == "pixels" and receiver not in ("charts", "visible") and
+                (receiver != "temporal16" or route != "tour" or mode not in ("off", "shared")))
             or (action == "long" and (route != "tour" or mode not in long.MODES))
             or not re.fullmatch("[0-9a-f]{16}", token)):
         raise ValueError("Unsupported Afterlight launch")
@@ -218,12 +229,12 @@ class Device:
                     if reader.is_alive():
                         raise RuntimeError("Log reader did not stop")
 
-    def short(self, path, mode, route):
+    def short(self, path, mode, route, validate=None, *, validate_saved=None):
         lines = []
         seen = False
         try:
             with self.launch_stream("short", mode, route) as (pid, spec, messages):
-                deadline = time.monotonic()+75
+                deadline = time.monotonic()+(900 if self.args.receiver == "visible" else 75)
                 check_at = 0
                 closed = False
                 while time.monotonic() < deadline:
@@ -264,10 +275,15 @@ class Device:
             path.with_suffix(".log").write_text(log, encoding="utf8")
         if not seen:
             raise RuntimeError("Unconfirmed foreground")
-        rows, passes = validate_short(log, spec, self.args.size, self.args.model, self.version)
+        rows, passes = (validate or validate_short)(log, spec, self.args.size, self.args.model, self.version)
         tmp = path.with_suffix(".partial")
         tmp.write_text("\n".join(rows)+"\n")
-        validate_passes(measure.read(tmp), passes)
+        if validate_saved is None:
+            validate_passes(measure.read(tmp), passes)
+        else:
+            if validate is None:
+                raise ValueError("A custom timing reader requires explicit launch validation")
+            validate_saved(tmp, passes)
         path.with_suffix(".passes.json").write_text(json.dumps(passes, indent=2)+"\n")
         tmp.rename(path)
 
@@ -333,7 +349,7 @@ def validate_launch(lines, spec, size, model, version=None):
     return view_dimensions(lines, size, model)
 
 
-def validate_short(log, spec, size, model, version=None):
+def validate_short(log, spec, size, model, version=None, *, validate=validate_launch):
     marker = "AFTERLIGHT_SESSION " + spec
     if log.count(marker) != 1:
         raise ValueError("Missing or repeated launch marker")
@@ -351,7 +367,7 @@ def validate_short(log, spec, size, model, version=None):
                if s.startswith("AFTERLIGHT_PASSES ")]
     if len(reports) != 1 or reports[0]["Frames"] != 120:
         raise ValueError("Expected pass statistics for 120 frames")
-    if dimensions(rows[0], size, model) != validate_launch(lines, spec, size, model, version):
+    if dimensions(rows[0], size, model) != validate(lines, spec, size, model, version):
         raise ValueError("Window changed during trial")
     return rows, reports[0]
 
@@ -586,6 +602,20 @@ def parse_args(argv=None):
         parser.error("Adaptive selects its own refinement, use subdivisions 6")
     if args.receiver in DIAGNOSTICS:
         modes = args.modes if args.action == "short" else [args.mode]
+        if args.receiver == "chartcost":
+            if args.action != "install":
+                parser.error("Use chart_cost.py for short 720p chart trials")
+            modes = []
+        if args.receiver == "charts":
+            if args.action == "install":
+                modes = []
+            elif (args.action, args.route, args.size) != ("play", "idle", "720p"):
+                parser.error("Use receiver_pixels.py for stationary 720p chart diagnostics")
+        if args.receiver == "visible":
+            if args.action == "install":
+                modes = []
+            elif args.action != "play" or args.mode == "lookup" or args.size != "720p" or args.route not in ("tour", "idle"):
+                parser.error("Use 720p live or off play, visible_pixels.py for captures or visible_cost.py for timing")
         if args.action == "long":
             if args.receiver == "filtered":
                 parser.error("Frozen filtered textures cannot measure sustained updates")

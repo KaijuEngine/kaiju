@@ -335,6 +335,7 @@ func (g *GPUDevice) setupTextureImpl(texture *Texture, data *textures.TextureDat
 	}
 	u := textureUpload{texture: texture, generation: texture.uploadGeneration, id: id, gray: gray}
 	u.uniform = g.uniformTextureMap(data, &id)
+	g.captureMaterialTexels(texture, data, id)
 	u.image, u.mask = g.rayTextureInputs(data, width, height)
 	if batch != nil {
 		batch.uploads = append(batch.uploads, u)
@@ -577,24 +578,43 @@ func (g *GPUDevice) textureReadRegionImpl(id *TextureId, rect matrix.Vec4i) ([]b
 	return g.readTextureBytes(id, rect, size)
 }
 
+// Record both transitions around the copy in one submission. A private
+// image state keeps the owner's layout intact even if submission fails.
+func submitTextureRead(id TextureId, transition func(*TextureId, gpu_types.ImageLayout, gpu_types.AccessFlags),
+	copyToHost func(vk.PipelineStageFlags, vk.PipelineStageFlags, *vk.MemoryBarrier), submit func() error) error {
+	layout, access := id.Layout, id.Access
+	const src = gpu_types.ImageLayoutTransferSrcOptimal
+	if layout != src {
+		transition(&id, src, gpu_types.AccessTransferReadBit)
+	}
+	// A fence orders host access but does not make device writes available
+	// to the host domain. Coherent memory only avoids an explicit invalidate.
+	barrier := vk.MemoryBarrier{
+		SType:         vulkan_const.StructureTypeMemoryBarrier,
+		SrcAccessMask: vk.AccessFlags(vulkan_const.AccessTransferWriteBit),
+		DstAccessMask: vk.AccessFlags(vulkan_const.AccessHostReadBit),
+	}
+	copyToHost(vk.PipelineStageFlags(vulkan_const.PipelineStageTransferBit), vk.PipelineStageFlags(vulkan_const.PipelineStageHostBit), &barrier)
+	if layout != src {
+		transition(&id, layout, access)
+	}
+	return submit()
+}
+
 func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSize uintptr) ([]byte, error) {
 	g.flushPendingImageWritesSync()
-	origLayout := id.Layout
-	origAccess := id.Access
-	const transferSrcLayout = gpu_types.ImageLayoutTransferSrcOptimal
-	if origLayout != transferSrcLayout {
-		g.TransitionImageLayout(id, transferSrcLayout, gpu_types.ImageAspectColorBit, gpu_types.AccessTransferReadBit, nil)
+	if id.Layout == gpu_types.ImageLayoutUndefined || id.Layout == gpu_types.ImageLayoutPreinitialized {
+		return nil, errors.New("cannot read a texture before its initial layout transition")
 	}
 	width, height := int(rect.Width()), int(rect.Height())
 	stagingBuf, stagingMem, err := g.CreateBuffer(bufferSize,
 		gpu_types.BufferUsageTransferDstBit,
 		gpu_types.MemoryPropertyHostVisibleBit|gpu_types.MemoryPropertyHostCoherentBit)
 	if err != nil {
-		if origLayout != transferSrcLayout {
-			g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
-		}
-		return []byte{}, fmt.Errorf("failed to create staging buffer")
+		return nil, fmt.Errorf("create texture read staging buffer: %w", err)
 	}
+	defer g.FreeMemory(stagingMem)
+	defer g.DestroyBuffer(stagingBuf)
 	cmd := g.beginSingleTimeCommands()
 	region := vk.BufferImageCopy{
 		BufferOffset:      0,
@@ -613,31 +633,23 @@ func (g *GPUDevice) readTextureBytes(id *TextureId, rect matrix.Vec4i, bufferSiz
 			Depth:  1,
 		},
 	}
-	vk.CmdCopyImageToBuffer(cmd.buffer, vk.Image(id.Image.Handle),
-		transferSrcLayout.ToVulkan(), vk.Buffer(stagingBuf.Handle), 1, &region)
-	g.endSingleTimeCommands(cmd)
+	err = submitTextureRead(*id, func(state *TextureId, layout gpu_types.ImageLayout, access gpu_types.AccessFlags) {
+		g.TransitionImageLayout(state, layout, gpu_types.ImageAspectColorBit, access, cmd)
+	}, func(src, dst vk.PipelineStageFlags, barrier *vk.MemoryBarrier) {
+		vk.CmdCopyImageToBuffer(cmd.buffer, vk.Image(id.Image.Handle),
+			vulkan_const.ImageLayoutTransferSrcOptimal, vk.Buffer(stagingBuf.Handle), 1, &region)
+		vk.CmdPipelineBarrier(cmd.buffer, src, dst, 0, 1, barrier, 0, nil, 0, nil)
+	}, func() error { return g.endSingleTimeCommands(cmd) })
+	if err != nil {
+		return nil, fmt.Errorf("submit texture read: %w", err)
+	}
 	var mapped unsafe.Pointer
 	if err = g.MapMemory(stagingMem, 0, bufferSize, 0, &mapped); err != nil {
-		g.DestroyBuffer(stagingBuf)
-		g.LogicalDevice.dbg.remove(stagingBuf.Handle)
-		g.FreeMemory(stagingMem)
-		g.LogicalDevice.dbg.remove(stagingMem.Handle)
-		if origLayout != transferSrcLayout {
-			g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
-		}
-		return []byte{}, fmt.Errorf("failed to map staging memory")
+		return nil, fmt.Errorf("map texture read staging memory: %w", err)
 	}
+	defer g.UnmapMemory(stagingMem)
 	data := make([]byte, bufferSize)
-	src := unsafe.Slice((*byte)(mapped), bufferSize)
-	copy(data, src)
-	g.UnmapMemory(stagingMem)
-	g.DestroyBuffer(stagingBuf)
-	g.LogicalDevice.dbg.remove(stagingBuf.Handle)
-	g.FreeMemory(stagingMem)
-	g.LogicalDevice.dbg.remove(stagingMem.Handle)
-	if origLayout != transferSrcLayout {
-		g.TransitionImageLayout(id, origLayout, gpu_types.ImageAspectColorBit, origAccess, nil)
-	}
+	copy(data, unsafe.Slice((*byte)(mapped), bufferSize))
 	return data, nil
 }
 

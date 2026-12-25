@@ -50,12 +50,42 @@ func mergeDescriptorLayouts(groups []ShaderLayoutGroup) (DescriptorSetLayoutStru
 		index  int
 	}
 	seen := make(map[descriptorSlot]declaration)
+	var atlas, vertexGI, fragmentGI bool
+	var fragment *ShaderLayoutGroup
 	for i := range groups {
 		g := &groups[i]
+		// Compile reads renderer-owned resources from SelectLayout's first
+		// matching stage. Never combine a partial pair across groups.
+		if g.Type == "Fragment" && fragment == nil {
+			fragment = g
+		}
 		for j := range g.Layouts {
 			l := &g.Layouts[j]
 			if l.Binding < 0 {
 				continue
+			}
+			// Check each pair before stage visibility is merged. Legacy
+			// layouts skip draw validation but still pass through here.
+			if l.Binding == materialTexelsBinding {
+				if g != fragment || !l.isMaterialTexels() {
+					return DescriptorSetLayoutStructure{}, fmt.Errorf("%s: binding %d requires one readonly fragment uint[] storage buffer in set 0", g.Type, materialTexelsBinding)
+				}
+				if !slices.ContainsFunc(g.Layouts, func(m ShaderLayout) bool {
+					return m.Binding == 1 && m.Count == 4 && len(m.Dimensions) == 1 && m.Dimensions[0] == 4 && m.isFloatSampler2D()
+				}) {
+					return DescriptorSetLayoutStructure{}, fmt.Errorf("material texels require fragment sampler2D[4] at set 0 binding 1")
+				}
+			}
+			if l.Binding == surfaceGIAtlasBinding {
+				if g.Type != "Fragment" || !l.isSurfaceGIAtlas() {
+					return DescriptorSetLayoutStructure{}, fmt.Errorf("%s: binding %d requires one fragment sampler2D in set 0", g.Type, surfaceGIAtlasBinding)
+				}
+				atlas = true
+			}
+			if l.Binding == surfaceGIBinding && l.Set == 0 && l.Kind == spirv.StorageBuffer &&
+				!l.NonReadable && len(l.Dimensions) == 0 && l.isSurfaceGI() {
+				vertexGI = vertexGI || g.Type == "Vertex"
+				fragmentGI = fragmentGI || g.Type == "Fragment"
 			}
 			key := descriptorSlot{uint32(max(0, l.Set)), uint32(l.Binding)}
 			count := uint32(max(1, l.Count))
@@ -79,6 +109,9 @@ func mergeDescriptorLayouts(groups []ShaderLayoutGroup) (DescriptorSetLayoutStru
 			seen[key] = declaration{g.Type, l, len(result.Types)}
 			result.Types = append(result.Types, DescriptorSetLayoutStructureType{Set: key.set, Binding: key.binding, Count: count, Type: kind, Flags: g.DescriptorFlag()})
 		}
+	}
+	if atlas && !(vertexGI && fragmentGI) {
+		return DescriptorSetLayoutStructure{}, fmt.Errorf("surface atlas requires the view buffer at binding %d in both vertex and fragment stages", surfaceGIBinding)
 	}
 	slices.SortFunc(result.Types, func(a, b DescriptorSetLayoutStructureType) int {
 		return cmp.Or(cmp.Compare(a.Set, b.Set), cmp.Compare(a.Binding, b.Binding))

@@ -48,6 +48,7 @@ type RenderPass struct {
 const (
 	combineRenderPassName   = "combine"
 	swapChainRenderPassName = "swapchain"
+	pointShadowPassName     = "point_shadow"
 )
 
 type RenderPassSubpass struct {
@@ -252,7 +253,16 @@ func (r *RenderPass) endSubpasses(g *GPUDevice, view RenderViewFrame) {
 	cmd.End()
 }
 
-func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute) {
+// Cube faces reuse the first directional pass, but each submission has its
+// own timing pair and never starts shared directional caster classification.
+func (r *RenderPass) timingName(pointFace int) string {
+	if pointFace != 0 {
+		return pointShadowPassName
+	}
+	return r.construction.Name
+}
+
+func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearColors []vk.ClearValue, compute *geometryCompute, pointFace int, views ...RenderViewFrame) {
 	currentFrame := g.Painter.currentFrame
 	r.frame = currentFrame
 	viewport := vk.Viewport{
@@ -286,14 +296,13 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 		if len(g.vfx.jobs) > 0 {
 			g.vfx.record(g, cmd.buffer)
 		}
-		r.timing = g.static.casters.begin(g, r, cmd.buffer)
+		timingName := r.timingName(pointFace)
+		r.timing = g.static.casters.begin(g, timingName, cmd.buffer)
 		if name := r.construction.Name; name == "opaque" || r.IsShadowPass() ||
 			name == "transparent" || name == "vfx_additive" || name == distortionPass || name == reducedPass {
 			r.queries = g.beginDrawStatistics(cmd.buffer)
 			if r.queries.slot != nil {
-				if index, ok := shadowCascadeIndex(r.construction.Name); ok {
-					r.queries.cascade = uint8(index + 1)
-				}
+				r.queries.setPass(timingName)
 			}
 		}
 		if r.queries.slot != nil && r.construction.Name == "opaque" {
@@ -307,6 +316,12 @@ func (r *RenderPass) beginNextSubpass(g *GPUDevice, extent vk.Extent2D, clearCol
 			compute.record(cmd.buffer, currentFrame)
 		}
 		if r.construction.Name == "opaque" {
+			if len(views) == 1 && views[0].Options.surfaceGI.ChartCheck.usesVisible() {
+				view := views[0]
+				if state := g.globalUniformsForView(view.Key()); state != nil && state.surface != nil && state.surface.visible != nil && state.surface.ready {
+					state.surface.visible.record(g, state, cmd.buffer, extent, view)
+				}
+			}
 			r.nextOpaqueTiming(g, cmd.buffer, "opaque-early")
 		}
 		if u := g.passes.shadowUpdate; u.w > 0 && r.IsShadowPass() {
@@ -507,6 +522,9 @@ func NewRenderPass(device *GPUDevice, setup *RenderPassDataCompiled) (*RenderPas
 }
 
 func (p *RenderPass) Recontstruct(device *GPUDevice) error {
+	if device != nil && device.stationary.enabled {
+		device.stationary.reject("reconstruct")
+	}
 	p.Destroy(device)
 	r := &p.construction
 	var err error

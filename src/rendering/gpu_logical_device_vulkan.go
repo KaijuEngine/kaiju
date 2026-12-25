@@ -46,6 +46,9 @@ func (g *GPULogicalDevice) setupImpl(inst *GPUApplicationInstance, physicalDevic
 		IndependentBlend:   vulkan_const.True,
 		//TextureCompressionASTC_LDR: vk.True,
 	}
+	if surfaceRequestStores && physicalDevice.Features.FragmentStoresAndAtomics {
+		deviceFeatures.FragmentStoresAndAtomics = vulkan_const.True
+	}
 	g.pipelineStatistics = os.Getenv("KAIJU_GPU_STATS") == "1" && physicalDevice.Features.PipelineStatisticsQuery
 	if g.pipelineStatistics {
 		deviceFeatures.PipelineStatisticsQuery = vulkan_const.True
@@ -197,6 +200,7 @@ func (g *GPULogicalDevice) freeTextureImpl(texId *TextureId) {
 		texId.View.Reset()
 	}
 	if texId.Image.IsValid() {
+		g.materialTexels.forget(texId.Image)
 		g.surfaceImages.forget(texId.Image)
 		vk.DestroyImage(vkDevice, vk.Image(texId.Image.Handle), nil)
 		g.dbg.remove(texId.Image.Handle)

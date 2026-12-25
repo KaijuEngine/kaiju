@@ -114,6 +114,9 @@ func (g *GPUDevice) GenerateMipMaps(texId *TextureId, imageFormat gpu_types.Form
 		return g.LogicalDevice.backend.regenerateMips(texId)
 	}
 	defer tracing.NewRegion("GPUDevice.GenerateMipMaps").End()
+	if g.stationary.enabled {
+		g.stationary.writes.Add(1)
+	}
 	return g.generateMipMapsImpl(texId, imageFormat, texWidth, texHeight, mipLevels, filter)
 }
 

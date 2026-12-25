@@ -36,6 +36,9 @@ func recordGallery(host *engine.Host, dir string) {
 			var w, h, rw, rh int
 			host.RunOnRenderThread(func(g *rendering.GPUDevice) {
 				pixels, err = g.ScreenshotRGBA()
+				if reportChartCapture != nil {
+					reportChartCapture(g, tick)
+				}
 				e := g.LogicalDevice.SwapChain.Extent
 				w, h = int(e.X()), int(e.Y())
 				if digests {

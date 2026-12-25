@@ -1,0 +1,65 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+layout(local_size_x=64) in;
+layout(set=0,binding=0,std430) buffer Field {uint words[];};
+
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p],words[p+1u],words[p+2u]));
+}
+#include "firsthit_guards.glsl"
+
+vec3 pointAt(uint cfg, uvec2 xy, vec3 a, vec3 n) {
+    vec3 eye=load3(cfg+4u);
+    vec3 ray=load3(cfg+8u)+float(xy.x)*load3(cfg+12u)+float(xy.y)*load3(cfg+16u);
+    float z=dot(n,a-eye)/dot(n,ray);
+    vec3 p=eye+ray*z;
+    if (!(z>0.) || any(isnan(p)) || any(isinf(p))) {
+        atomicOr(words[14],4u);
+        return a;
+    }
+    return p;
+}
+
+// The first pass is complete. Reuse the dead primary score for the
+// secondary site ID. Genuine contact bands stay private in both passes.
+void main() {
+    uint scratch=words[13], slot=gl_GlobalInvocationID.x;
+    if (scratch==0u || slot>=min(words[scratch],32768u)) return;
+    uint cfg=words[12], bins=words[cfg+19u];
+    uint pixel=words[scratch+1u+bins+slot];
+    uint width=words[cfg+1u], count=width*words[cfg+2u];
+    if (pixel>=count) { atomicOr(words[14],2u); return; }
+    uint index=words[cfg+3u]+pixel;
+    uint key=words[index];
+    if (key==0u || key>bins) { atomicOr(words[14],2u); return; }
+    uint selected=words[scratch+key]&0xfffffu;
+    uint face=words[words[cfg+11u]+key-1u]&65535u;
+    if (words[scratch+key]==0xffffffffu || selected>=count || face>=words[words[cfg]]) {
+        atomicOr(words[14],2u);
+        return;
+    }
+    uint tri=words[2]+12u*face;
+    vec3 a=load3(tri);
+    vec3 n=cross(load3(tri+4u)-a,load3(tri+8u)-a);
+    vec3 p=pointAt(cfg,uvec2(pixel%width,pixel/width),a,n);
+    if (selected!=pixel) {
+        vec3 q=pointAt(cfg,uvec2(selected%width,selected/width),a,n);
+        if (canShare(words[cfg],face,p,q)) {
+            words[index]=0x40000000u|key;
+            return;
+        }
+    }
+    uint id=atomicAdd(words[6],1u);
+    if (id>=words[15]) { atomicOr(words[14],8u); return; }
+    uint dst=words[5]+4u*id;
+    words[dst]=floatBitsToUint(p.x);
+    words[dst+1u]=floatBitsToUint(p.y);
+    words[dst+2u]=floatBitsToUint(p.z);
+    words[dst+3u]=face;
+    if (selected==pixel) {
+        words[words[cfg+15u]+key-1u]=id+1u;
+        words[index]=0x40000000u|key;
+    } else words[index]=0x80000000u|(id+1u);
+}

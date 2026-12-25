@@ -30,7 +30,19 @@ vec3 indirectLighting(vec3 radiance, vec4 position, ivec2 texel, ivec2 gBufferMa
 	const mat2 turn = mat2(0.5, 0.866025, -0.866025, 0.5);
 	float blocked = 0.0;
 	vec3 bounce = vec3(0.0);
+	// With no bounce, only occlusion beyond 1-response.z can change the
+	// result. Each remaining horizon is at most |N|-0.06 for a positive
+	// elevation (unit direction, falloff in [0,1]). Allow FP16 normals
+	// up to sqrt(1.005), round that ceiling up to 0.95, and leave a
+	// further FP32 margin on the sum. Other normals use the full loop.
+	// The smoothstep below is at most one, so compare before division by six.
+	bool bounded = bounceGain == 0.0 && dot(normal.xyz, normal.xyz) <= 1.005
+		&& sceneIndirect.y > 0.0 && response.x > 0.0 && response.x <= 1.0
+		&& response.z >= 0.0 && pixels > 1.0;
+	float limit = 6.0 * (1.0 - response.z) - 0.001;
 	for (int i = 0; i < 6; ++i, axis = turn * axis) {
+		if (bounded && (i & 1) == 0 && sceneIndirect.y * (blocked + float(6 - i) * 0.95) <= limit)
+			return radiance;
 		float horizon = 0.0;
 		for (int j = 0; j < 3; ++j) {
 			ivec2 coord = texel + ivec2(round(axis * steps[j]));

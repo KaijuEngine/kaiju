@@ -113,11 +113,14 @@ func TestCombinedTargetSignatureTracksRecreatedView(t *testing.T) {
 func TestSelectionProofIsPerDrawAndPerSignature(t *testing.T) {
 	proved := &Shader{RenderId: ShaderId{selectionFree: true}}
 	draws := []*Material{{Shader: proved}, {Shader: &Shader{}}}
-	if !selectionFreeDraws([]bool{true, false}, draws) || selectionFreeDraws([]bool{true, true}, draws) {
+	check := func(active []bool) bool {
+		return selectionFreeDraws(active, draws, []ShaderDraw{{}, {}}, nil, RenderLayerWorld, 0)
+	}
+	if !check([]bool{true, false}) || check([]bool{true, true}) {
 		t.Fatal("unknown active fragment must preserve outlines")
 	}
 	proved.RenderId = ShaderId{}
-	if selectionFreeDraws([]bool{true, false}, draws) {
+	if check([]bool{true, false}) {
 		t.Fatal("shader replacement retained the proof")
 	}
 	specs := []combinedTargetSpec{{scene: true}}

@@ -99,8 +99,12 @@ func (g *GPUDevice) refreshShadowFeedback(view RenderViewFrame, pass *RenderPass
 
 func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, lights LightsForRender, shadows []TextureId, view RenderViewFrame, layerMask RenderLayerMask) {
 	defer tracing.NewRegion("GPUDevice.drawImpl").End()
-	if view.Target() != nil {
+	if view.Target() != nil || view.pointFace != 0 {
 		if err := renderPass.useViewCommandSet(g, g.Painter.currentFrame); err != nil {
+			g.passes.shadowFailed = true
+			if g.stationary.enabled {
+				g.stationary.reject("descriptor")
+			}
 			slog.Error("failed to create render target draw command set", "renderPass", renderPass.construction.Name, "error", err)
 			return
 		}
@@ -117,6 +121,11 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		split.pass = renderPass
 	}
 	shared := drawShadowBindings{shadows: shadows}
+	if view.pointFace == 0 && view.Options.pointShadows && !renderPass.IsShadowPass() {
+		if state := g.globalUniformsForView(view.Key()); state != nil && state.points != nil {
+			shared.cubes = state.points.sampled[:]
+		}
+	}
 	for i := range drawings {
 		d := &drawings[i]
 		viewMaterials[i] = g.materialForRenderView(view, d.material)
@@ -137,6 +146,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	}
 	if renderPass.construction.Height > 0 {
 		h = int32(renderPass.construction.Height)
+	}
+	if view.pointFace != 0 {
+		w, h = pointShadowSize, pointShadowSize
 	}
 	ext := vk.Extent2D{
 		Width:  uint32(w),
@@ -171,14 +183,22 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	if renderPass.construction.Name == "opaque" {
 		scratch.selectionFreePass = nil
 		if view.ViewMode() == RenderViewModeNormal && view.Options.viewportDisplay() == nil &&
-			len(g.static.late) == 0 && selectionFreeDraws(doDrawings, viewMaterials) {
+			len(g.static.late) == 0 && selectionFreeDraws(doDrawings, viewMaterials, drawings, view.Key(), layerMask, g.Painter.currentFrame) {
 			if pos, ok := renderPass.SelectOutputAttachmentWithSuffix(".position"); ok &&
 				pos.Width == int(ext.Width) && pos.Height == int(ext.Height) {
 				scratch.selectionFreePass = renderPass
 			}
 		}
 	}
-	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute)
+	if g.stationary.enabled {
+		g.stationaryPass(renderPass, view, layerMask, drawings, viewMaterials, doDrawings, ext, clears, shadows)
+	}
+	if view.Options.surfaceGI.ChartCheck.usesVisible() && renderPass.construction.Name == "opaque" {
+		if u := g.globalUniformsForView(view.Key()); u != nil && u.surface != nil && u.surface.visible != nil && u.surface.ready {
+			u.surface.visible.orderDraws(view, layerMask, drawings, viewMaterials, doDrawings)
+		}
+	}
+	renderPass.beginNextSubpass(g, ext, clears, &g.geometry.compute, view.pointFace, view)
 	if g.passes.shadowEyeOverride && g.static.casters.recording.enqueue(g, renderPass, drawings, view, layerMask) {
 		// Reserve the primary's place in submission order now. The render
 		// thread closes it after joining the independent depth recorders.
@@ -192,6 +212,9 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 		shadow := renderPass.IsShadowPass()
 		if shadow {
 			scratch.cascade, _ = shadowCascadeIndex(renderPass.construction.Name)
+			if view.pointFace != 0 {
+				scratch.cascade = view.pointFace
+			}
 		}
 		record := func(cmd vk.CommandBuffer, late bool) {
 			start, end := 0, min(split.draw+1, len(drawings))
@@ -230,7 +253,14 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 			}
 			renderPass.queries.selectClass(cmd, noDrawClass)
 		}
+		if g.opaqueDepthEligible(renderPass, view, layerMask, drawings, viewMaterials, doDrawings) {
+			scratch.depthPhase = 1
+			record(renderPass.activeSecondaryCommand().buffer, false)
+			scratch.depthPhase = 2
+			g.opaqueDepthFrames.Add(1)
+		}
 		record(renderPass.activeSecondaryCommand().buffer, false)
+		scratch.depthPhase = 0
 		renderPass.ExecuteSecondaryCommands()
 		if len(g.static.late) != 0 {
 			// Finish storing the actual occluders before consuming their
@@ -254,7 +284,7 @@ func (g *GPUDevice) drawImpl(renderPass *RenderPass, drawings []ShaderDraw, ligh
 	}
 	for i := range renderPass.subpasses {
 		s := &renderPass.subpasses[i]
-		renderPass.beginNextSubpass(g, ext, clears, nil)
+		renderPass.beginNextSubpass(g, ext, clears, nil, view.pointFace)
 		cmd := renderPass.activeSubpassCommand(i)
 		vk.CmdBindPipeline(cmd.buffer, vulkan_const.PipelineBindPointGraphics,
 			vk.Pipeline(s.shader.RenderId.graphicsPipeline.Handle))
@@ -374,6 +404,9 @@ func (g *GPUDevice) blitTargetsImpl(passes []*RenderPass, view RenderViewFrame) 
 		gpu_types.ImageAspectColorBit, gpu_types.AccessColorAttachmentReadBit|gpu_types.AccessColorAttachmentWriteBit, cmd)
 	g.TransitionImageLayout(&swapChain.Images[idxSF], gpu_types.ImageLayoutPresentSrc,
 		gpu_types.ImageAspectColorBit, gpu_types.AccessTransferWriteBit, cmd)
+	if g.stationary.enabled {
+		g.stationary.finishBlit(len(g.Painter.writtenCommands))
+	}
 }
 
 func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *RenderTarget, view RenderViewFrame) {
@@ -423,6 +456,7 @@ func (g *GPUDevice) blitTargetsToRenderTargetImpl(passes []*RenderPass, target *
 		vk.Image(targetTexture.Image.Handle), vulkan_const.ImageLayoutTransferDstOptimal,
 		1, &g.Painter.drawScratch.blit, vulkan_const.FilterLinear)
 	targetTexture.uniform = uniformMap{}
+	g.LogicalDevice.materialTexels.invalidate(targetTexture.Image)
 	g.LogicalDevice.surfaceImages.invalidate(targetTexture.Image)
 	targetTexture.contentRevision++
 	g.TransitionImageLayout(img, gpu_types.ImageLayoutColorAttachmentOptimal,
@@ -446,6 +480,7 @@ func (group *DrawInstanceGroup) retireEmptyStatic(retire func(*DrawInstanceViewS
 // hash them once on first use, before extending the signature per group.
 type drawShadowBindings struct {
 	shadows   []TextureId
+	cubes     []TextureId
 	fallback  [2]vk.DescriptorImageInfo
 	images    [2][MaxLocalLights]vk.DescriptorImageInfo
 	signature DescriptorWriteSignature
@@ -462,6 +497,8 @@ func (b *drawShadowBindings) prepare(fallback, cube *TextureId) {
 			t := neutral
 			if j == 0 && i < len(b.shadows) && b.shadows[i].IsValid() {
 				t = &b.shadows[i]
+			} else if j == 1 && i < len(b.cubes) && b.cubes[i].IsValid() {
+				t = &b.cubes[i]
 			}
 			addTextureIdToDescriptorSignature(&b.signature, t)
 			b.images[j][i] = imageInfoVk(vk.ImageView(t.View.Handle), vk.Sampler(t.Sampler.Handle))
@@ -522,12 +559,18 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			slog.Error("failed to resize draw instance buffers", "error", err)
 			state.visibleCount = 0
 			g.passes.shadowFailed = true
+			if g.stationary.enabled {
+				g.stationary.reject("descriptor")
+			}
 			continue
 		}
 		group.UpdateDataForView(g, g.Painter.currentFrame, lights, view.Key())
 		if state.visibleCount == 0 {
 			if state.frameData.visibleCount > 0 {
 				g.passes.shadowFailed = true
+				if g.stationary.enabled {
+					g.stationary.reject("descriptor")
+				}
 			}
 			continue
 		}
@@ -541,6 +584,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		} else if group.static != nil {
 			if !g.prepareStatic(group, state, view, lights, material.Shader, depth, &shadows.static) {
 				g.passes.shadowFailed = true
+				if g.stationary.enabled {
+					g.stationary.reject("descriptor")
+				}
 				state.visibleCount = 0
 				continue
 			}
@@ -558,6 +604,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			if err != nil {
 				slog.Error("failed to resolve global uniform buffer", "error", err)
 				g.passes.shadowFailed = true
+				if g.stationary.enabled {
+					g.stationary.reject("descriptor")
+				}
 				continue
 			}
 		}
@@ -594,6 +643,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 		}
 		if !validTextures {
 			g.passes.shadowFailed = true
+			if g.stationary.enabled {
+				g.stationary.reject("descriptor")
+			}
 			continue
 		}
 		if shadowCounts != [2]int{} {
@@ -632,6 +684,9 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			seed.AddHandle(skyBuffer.GpuHandle)
 		}
 		giBuffer, giSize := globalBuffer, 16
+		var chartSource *surfaceGPU
+		giOffset := 0
+		state.chart = nil
 		state.lattice = nil
 		if sd.surfaceGI || sd.surfaceGIVertex {
 			if u := g.globalUniformsForView(view.Key()); sd.surfaceGI && u != nil && u.surface != nil && u.surface.ready {
@@ -641,12 +696,74 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 						state.lattice = d
 					}
 				}
-				if !s.settings.VertexLattice || state.lattice != nil {
+				if s.visible != nil {
+					if sd.surfaceGIAtlas && material.Shader.RenderId.visibleCompatible && group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
+						giBuffer, giOffset, giSize = s.visible.binding()
+						seed.AddInt(giOffset)
+					}
+				} else if s.chart != nil {
+					if sd.surfaceGIAtlas && surfaceGIAtlasTexture(s, nil) != nil {
+						mesh := group.Mesh.sky
+						if state.geometry.original != nil {
+							mesh = state.geometry.original.sky
+						}
+						if draw, at, ok := s.chart.bind(state, mesh, frame); ok {
+							b := s.chart.addresses
+							state.chart, chartSource, giOffset = draw, s, at
+							giBuffer, giSize = b.buffer, b.capacity-at
+							seed.AddInt(at)
+						}
+					}
+					if chartSource == nil && sd.surfaceGI && group.EffectiveLayer() != RenderLayerUI && !group.shadowCaster {
+						// The short buffer preserves ordinary rendering on a bad
+						// draw. Never count that frame as full receiver coverage.
+						if v := view.Key(); v != nil {
+							stats := s.stats
+							stats.Fallback = "surface chart binding does not match visible placements"
+							v.publishSurfaceGIStats(&view.Options, stats)
+						}
+					}
+				} else if !s.settings.VertexLattice || state.lattice != nil {
 					b := s.slots[frame].block
 					giBuffer, giSize = b.buffer, b.capacity
 				}
 			}
 			seed.AddHandle(giBuffer.GpuHandle)
+		}
+		var atlas *TextureId
+		if sd.surfaceGIAtlas {
+			atlas = surfaceGIAtlasTexture(chartSource, g.Painter.fallbackShadowMap)
+			if atlas == nil {
+				slog.Error("no valid surface atlas or fallback texture", "material", material.Id)
+				state.visibleCount = 0
+				g.passes.shadowFailed = true
+				if g.stationary.enabled {
+					g.stationary.reject("descriptor")
+				}
+				continue
+			}
+			seed.AddUint64(surfaceGIAtlasBinding)
+			seed.AddInt(giSize)
+			addTextureIdToDescriptorSignature(&seed, atlas)
+		}
+		var texels vk.DescriptorBufferInfo
+		if sd.materialTexels {
+			var ok bool
+			texels, ok = g.materialTexelDescriptor(group.MaterialInstance.Textures, state.imageInfos)
+			if !ok {
+				slog.Error("missing material texel fallback", "material", material.Id)
+				state.visibleCount = 0
+				g.passes.shadowFailed = true
+				if g.stationary.enabled {
+					g.stationary.reject("descriptor")
+				}
+				continue
+			}
+			addMaterialTexelSignature(&seed, texels)
+		}
+		if g.stationary.enabled {
+			state.stationaryTexels = texels
+			state.stationaryOffset = giOffset
 		}
 		signature := descriptorSignatureForDrawGroup(material, group, state, frame,
 			g.descriptorGeneration, set, globalBuffer, state.boundBuffers, seed)
@@ -662,8 +779,17 @@ func (g *GPUDevice) writeDrawingDescriptors(material *Material, groups []DrawIns
 			continue
 		}
 		ds := vk.DescriptorSet(set.Handle)
+		if sd.materialTexels {
+			batch.addBuffer(ds, materialTexelsBinding, vulkan_const.DescriptorTypeStorageBuffer, texels)
+		}
 		if sd.surfaceGI || sd.surfaceGIVertex {
-			batch.addBuffer(ds, surfaceGIBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(giBuffer.Handle), vk.DeviceSize(giSize)))
+			info := bufferInfo(vk.Buffer(giBuffer.Handle), vk.DeviceSize(giSize))
+			info.Offset = vk.DeviceSize(giOffset)
+			batch.addBuffer(ds, surfaceGIBinding, vulkan_const.DescriptorTypeStorageBuffer, info)
+		}
+		if atlas != nil {
+			batch.addImages(ds, surfaceGIAtlasBinding, vulkan_const.DescriptorTypeCombinedImageSampler, 1)[0] =
+				imageInfoVk(vk.ImageView(atlas.View.Handle), vk.Sampler(atlas.Sampler.Handle))
 		}
 		if sd.postField {
 			batch.addBuffer(ds, postDataBinding, vulkan_const.DescriptorTypeStorageBuffer, bufferInfo(vk.Buffer(postBuffer.Handle), vk.DeviceSize(postSize)))
@@ -780,6 +906,23 @@ func addTextureIdToDescriptorSignature(signature *DescriptorWriteSignature, id *
 	signature.AddInt(id.LayerCount)
 }
 
+// Even when the short GI buffer disables sampling, the descriptor must be
+// valid. A nil fallback is also used to test whether a chart can be drawn.
+func surfaceGIAtlasTexture(s *surfaceGPU, fallback *Texture) *TextureId {
+	ready := func(id *TextureId) bool {
+		return id != nil && id.Image.IsValid() && id.View.IsValid() && id.Sampler.IsValid() &&
+			id.LayerCount == 1 && id.Samples == gpu_types.SampleCount1Bit &&
+			id.Layout == gpu_types.ImageLayoutShaderReadOnlyOptimal
+	}
+	if s != nil && s.ready && s.settings.Mode != SurfaceGIOff && ready(s.chartTexture) {
+		return s.chartTexture
+	}
+	if fallback != nil && ready(&fallback.TextureId) {
+		return &fallback.TextureId
+	}
+	return nil
+}
+
 func descriptorTextureOrFallback(texture, fallback *Texture) *Texture {
 	if textureDescriptorReady(texture) {
 		return texture
@@ -813,6 +956,12 @@ func (g *GPUDevice) renderInstanceRange(cmd vk.CommandBuffer, groups []DrawInsta
 func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws *int, cmd vk.CommandBuffer, groups []DrawInstanceGroup, s *Shader, pushConstantData unsafe.Pointer, view RenderViewFrame, layerMask RenderLayerMask, first, count uint32) {
 	defer tracing.NewRegion("Vulkan.renderEach").End()
 	pipeline, layout := s.RenderId.graphicsPipeline, s.RenderId.pipelineLayout
+	switch scratch.depthPhase {
+	case 1:
+		pipeline = s.RenderId.depthWrite
+	case 2:
+		pipeline = s.RenderId.depthShade
+	}
 	if !s.data.uniformMaps {
 		writePushConstants(s, cmd, vk.PipelineLayout(layout.Handle), pushConstantData)
 	}
@@ -1006,6 +1155,20 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 			vk.CmdBindIndexBuffer(cmd, indices, 0, vulkan_const.IndexTypeUint32)
 		}
 		if count > 0 || (len(state.geometry.ranges) == 0 && len(state.geometry.indirect) == 0) {
+			if d := state.chart; d != nil && d.replacement != nil && s.data.surfaceGIAtlas {
+				buf := vk.Buffer(d.replacement.buffer.Handle)
+				bindMesh(buf, buf)
+				n := count
+				if n == 0 {
+					n = uint32(state.visibleCount)
+				}
+				vk.CmdDrawIndexed(cmd, d.count, n, d.first, 0, first)
+				if s.RenderId.opaqueReplacement && !scratch.replaced && !debug && !split && scratch == &g.Painter.drawScratch {
+					scratch.replaced = true
+					g.opaqueReplacementFrames.Add(1)
+				}
+				continue
+			}
 			if d := state.lattice; d != nil && s.data.surfaceGI && s.data.surfaceGIVertex {
 				buffer := vk.Buffer(d.block.buffer.Handle)
 				bindMesh(buffer, buffer)
@@ -1028,6 +1191,10 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 				n = uint32(state.visibleCount)
 			}
 			vk.CmdDrawIndexed(cmd, meshId.indexCount, n, 0, 0, first)
+			if s.RenderId.opaqueReplacement && !scratch.replaced && !debug && !split && scratch == &g.Painter.drawScratch {
+				scratch.replaced = true
+				g.opaqueReplacementFrames.Add(1)
+			}
 			continue
 		}
 		var bound *geometryPage
@@ -1071,9 +1238,19 @@ func (g *GPUDevice) recordInstanceRange(scratch *vulkanDrawScratch, shadowDraws 
 	}
 }
 
-func selectionFreeDraws(active []bool, materials []*Material) bool {
+func selectionFreeDraws(active []bool, materials []*Material, draws []ShaderDraw, view *RenderView, layers RenderLayerMask, frame int) bool {
+	if len(active) != len(materials) || len(active) != len(draws) {
+		return false
+	}
 	for i, drawn := range active {
-		if drawn && (materials[i] == nil || materials[i].Shader == nil || !materials[i].Shader.RenderId.selectionFree) {
+		if !drawn {
+			continue
+		}
+		if materials[i] == nil || materials[i].Shader == nil {
+			return false
+		}
+		s := materials[i].Shader
+		if !s.RenderId.selectionFree && !s.RenderId.stockSelection.permits(s, draws[i].instanceGroups, view, layers, frame) {
 			return false
 		}
 	}
@@ -1252,6 +1429,9 @@ func (g *GPUDevice) combineTargets(entry *combinedTargetDrawEntry, view RenderVi
 		cmd.Begin()
 	}
 	defer cmd.End()
+	if r := &g.stationary; r.enabled && r.reuse && r.phase == stationaryCombine && r.result == "hit" {
+		defer g.beginGPUTiming(cmd.buffer, "stationary-inputs").end()
+	}
 	g.Painter.forceQueueCommand(*cmd, false)
 	for i := range draws[0].instanceGroups {
 		mi := draws[0].instanceGroups[i].MaterialInstance

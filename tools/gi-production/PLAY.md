@@ -1,5 +1,38 @@
 # Afterlight
 
+## Live first-hit tour
+
+Use a validated Gallery, textured pair or Nocturne project with the current gameplay files, exported SDK and shaders. Build the release once with ordinary materials. Run the two interactive commands from a clean PowerShell session, closing each game before the next launch.
+
+```powershell
+$tools = 'tools/gi-production'
+$scene = 'gallery'
+$project = ".cache/gi-general-$scene"
+python -B "$tools/desktop.py" live --project $project --build-only
+$env:KAIJU_GI_VISIBLE = '1'
+$env:KAIJU_GI_VISIBLE_RAYS = '32'
+$env:AFTERLIGHT_RESOLUTION = '1280x720'
+python -B "$tools/desktop.py" live --project $project --reuse
+python -B "$tools/desktop.py" off --project $project --reuse
+Remove-Item Env:KAIJU_GI_VISIBLE, Env:KAIJU_GI_VISIBLE_RAYS, Env:AFTERLIGHT_RESOLUTION
+```
+
+`KAIJU_GI_VISIBLE=1` selects current first hits for `live` and ordinary point shadows for both modes. The ray count accepts 1–64 and defaults to 32. Add `--route idle` for a stationary view. Leave the setting unset for the frozen zero and placement controls. See [Android live sessions](android/README.md#live-first-hit-sessions) for the equivalent APK.
+
+Windows has two additional controls for original triangles. Before running the tour, set `$env:KAIJU_GI_REQUESTS='1'` for constant cells or `$env:KAIJU_GI_REQUESTS='2'` for guarded interpolation and shared directions. Keep this choice through paired captures, door checks and timings. Record the value with the results. Use `Remove-Item Env:KAIJU_GI_REQUESTS` to return to the original tile control. These experimental options require the corresponding SDK and stock shaders.
+
+For the separate untimed display check, choose a new JSON path. The paired command sets its own environment and captures the same executable and archive twice.
+
+```powershell
+$report = ".cache/gi-visible-$scene-" + [guid]::NewGuid().ToString("N") + ".json"
+python -B "$tools/android/visible_pixels.py" --project $project --scene $scene --output $report --rays 32
+python -B "$tools/android/visible_pixels.py" --replay $report
+```
+
+Replay checks all 363 public tour ticks in each arm. It requires matching poses, original geometry, shadow and material counters, fresh GI updates, exact blackout and a positive RGB sum change on powered ticks, including the first restored frame. Retired GPU counts describe earlier submissions. The last submissions may still be pending at the end of capture. Full-frame hashes cannot establish bounce location, isolation, transport accuracy or cost.
+
+For a Gallery authored with `--door`, use the same Windows game and choose `--route door` with `AFTERLIGHT_DIGESTS=1`, a fresh `AFTERLIGHT_CAPTURE` directory per mode, and `KAIJU_GI_VISIBLE=1`. Save each game's stderr. Run `python -B tools/gi-production/android/visible_door.py --off OFF.log --live LIVE.log` to compare ticks 10–160. The partition opens at 41 and 121 and closes at 81. Each switch must produce the expected image immediately. Only the retired receiver count may lag while the GPU completes its first submissions after a rebuild.
+
 ## Desktop test packages
 
 Extract the local `.cache/Afterlight-Gallery-Windows.zip` to an empty directory. Launch `tour-shared.cmd` to follow the camera and lamp, or `door-shared.cmd` to see the partition alternate. Each has matching `-off.cmd` and `-shared-indirect.cmd` controls. The tour uses 16 orders and temporal reuse. The partition recomputes all orders when required. [See timings and limitations](../../docs/research/gi/p1/qualification.md).

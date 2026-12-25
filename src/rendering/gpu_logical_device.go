@@ -33,6 +33,7 @@ type GPULogicalDevice struct {
 	dbg                memoryDebugger
 	renderPassCache    map[string]*RenderPass
 	surfaceImages      surfaceImages
+	materialTexels     materialTexelPool
 }
 
 type GPUImageCreateRequest struct {
@@ -105,6 +106,9 @@ func (g *GPULogicalDevice) FreeTexture(texId *TextureId) {
 
 func (g *GPULogicalDevice) RemakeSwapChain(window RenderingContainer, inst *GPUApplicationInstance, device *GPUDevice) error {
 	defer tracing.NewRegion("GPULogicalDevice.RemakeSwapChain").End()
+	if device.stationary.enabled {
+		device.stationary.reject("resize")
+	}
 	return g.remakeSwapChainImpl(window, inst, device)
 }
 

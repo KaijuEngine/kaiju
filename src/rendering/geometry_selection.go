@@ -315,6 +315,25 @@ func (s *geometryDrawState) selectRanges(pool *geometryPool, a *virtualMesh, p g
 	return stats
 }
 
+// prepareOriginal runs on the render thread. A world-space receiver may need
+// the full mesh before any of its placements enter the camera frustum.
+func (a *virtualMesh) prepareOriginal(g *GPUDevice, key string) *Mesh {
+	if a.original == nil {
+		if !a.ensureSource() {
+			return nil
+		}
+		a.original = NewMesh(key, a.vertices, a.indices)
+		if g.chartInputs.Load() && a.original.sky != nil {
+			a.original.sky.chartSource = a.vertices
+		}
+		a.original.DelayedCreate(g)
+	}
+	if !a.original.IsReady() {
+		return nil
+	}
+	return a.original
+}
+
 func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanceViewState, view RenderViewFrame, lights LightsForRender, feedbackOnly bool) {
 	s := &state.geometry
 	s.ranges = s.ranges[:0]
@@ -336,7 +355,9 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 	if shadow {
 		// Off-camera casters can contribute shadows to the visible scene.
 		p.frustum = geometry.Frustum{}
-		if mode != GeometryOriginal {
+		if view.pointFace != 0 {
+			mode = GeometryOriginal
+		} else if mode != GeometryOriginal {
 			mode = GeometryShaded
 		}
 		if cascade, ok := shadowCascadeIndex(material.renderPass.construction.Name); ok {
@@ -359,15 +380,12 @@ func (g *GPUDevice) prepareGeometry(group *DrawInstanceGroup, state *DrawInstanc
 	}
 	var stats GeometryStats
 	if mode == GeometryOriginal || material.IsTransparent() || group.EffectiveLayer() == RenderLayerUI || p.pixelScale <= 0 || len(s.models) != state.visibleCount {
-		if a.original == nil {
-			if !a.ensureSource() {
-				return
+		s.original = a.prepareOriginal(g, group.Mesh.key)
+		if s.original == nil {
+			if view.pointFace != 0 {
+				g.passes.shadowFailed = true
 			}
-			a.original = NewMesh(group.Mesh.key, a.vertices, a.indices)
-			a.original.DelayedCreate(g)
-		}
-		if a.original.IsReady() {
-			s.original = a.original
+			return
 		}
 		stats.SourceTriangles = a.sourceTriangles * state.visibleCount
 		stats.Triangles = stats.SourceTriangles

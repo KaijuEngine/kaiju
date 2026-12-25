@@ -256,16 +256,16 @@ func (m *Module) outputData(op uint32, a []uint32, defined []bool) bool {
 		if n < 4 || n%2 != 0 {
 			return false
 		}
-	case 61, 84, 100, 109, 110, 111, 112, 124, 127, 154, 155, 168, 207, 208:
+	case 61, 84, 100, 109, 110, 111, 112, 124, 127, 154, 155, 156, 168, 207, 208:
 		if n != 3 {
 			return false
 		}
-	case 87, 103, 128, 129, 130, 131, 132, 133, 135, 136, 142, 145, 148, 166, 167,
-		170, 171, 172, 173, 175, 176, 177, 180, 184, 186, 188, 190, 194, 195, 196, 197, 199:
+	case 87, 103, 128, 129, 130, 131, 132, 133, 134, 135, 136, 142, 145, 148, 166, 167,
+		170, 171, 172, 173, 174, 175, 176, 177, 178, 180, 184, 186, 188, 190, 194, 195, 196, 197, 199:
 		if n != 4 {
 			return false
 		}
-	case 95: // OpImageFetch with only an explicit Lod image operand
+	case 88, 95: // OpImageSampleExplicitLod or OpImageFetch, Lod only
 		// The mask is a literal. The following level is still an ID.
 		if n != 6 || a[4] != 2 {
 			return false
@@ -278,7 +278,7 @@ func (m *Module) outputData(op uint32, a []uint32, defined []bool) bool {
 		return false
 	}
 	for i, id := range a {
-		if op == opExtInst && i == 3 || op == 95 && i == 4 {
+		if op == opExtInst && i == 3 || (op == 88 || op == 95) && i == 4 {
 			continue // instruction number or image operands mask
 		}
 		if id == 0 || id >= uint32(len(defined)) {

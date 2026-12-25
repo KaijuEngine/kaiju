@@ -14,8 +14,8 @@ import (
 func TestBuiltinComputeLayouts(t *testing.T) {
 	const dir = "../editor/editor_embedded_content/editor_content/renderer/spv"
 	paths, err := filepath.Glob(filepath.Join(dir, "*.comp.spv"))
-	if err != nil || len(paths) != 28 {
-		t.Fatalf("expected 28 embedded compute variants, found %d: %v", len(paths), err)
+	if err != nil || len(paths) != 37 {
+		t.Fatalf("expected 37 embedded compute variants, found %d: %v", len(paths), err)
 	}
 	for _, path := range paths {
 		file := filepath.Base(path)

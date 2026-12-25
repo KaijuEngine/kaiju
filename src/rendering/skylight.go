@@ -15,12 +15,14 @@ import (
 const skyClusterIndices = 3 * 48
 
 type skySurface struct {
-	picking  surfaceCache
-	rayUV    []matrix.Vec2
-	corners  []surfaceCorner
-	points   []matrix.Vec3
-	indices  []uint32
-	clusters []geometry.AABB
+	picking       surfaceCache
+	rayUV         []matrix.Vec2
+	corners       []surfaceCorner
+	chartVertices []gpuVertex
+	chartSource   []Vertex // borrowed from the immutable virtual mesh, when available
+	points        []matrix.Vec3
+	indices       []uint32
+	clusters      []geometry.AABB
 }
 
 func (m *Mesh) setVisibilityGeometry(verts []Vertex, indices []uint32) {

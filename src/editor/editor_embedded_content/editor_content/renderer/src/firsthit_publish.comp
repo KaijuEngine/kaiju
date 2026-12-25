@@ -1,0 +1,26 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0,std430) buffer Field {uint words[];};
+
+// Retain the same PBR incident binding for the receiver comparison.
+// Only a bin's winner can write its query ID. Private samples bypass it.
+void main() {
+    uint cfg=words[12];
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uvec2 size=uvec2(words[cfg+1u],words[cfg+2u]);
+    if (any(greaterThanEqual(xy,size))) return;
+    uint index=words[cfg+3u]+xy.y*size.x+xy.x;
+    uint key=words[index],bins=words[cfg+19u];
+    vec3 light=vec3(0.);
+    if (words[14]==0u && key!=0u) {
+        uint site=key&0x7fffffffu;
+        if (key<=bins) site=words[words[cfg+15u]+bins+key-1u];
+        if (site>0u && site<=words[6] && site<=words[15]) {
+            uint at=words[7]+4u*(site-1u);
+            light=uintBitsToFloat(uvec3(words[at],words[at+1u],words[at+2u]));
+        }
+    }
+    words[index]=packHalf2x16(light.rg);
+    words[index+size.x*size.y]=packHalf2x16(vec2(light.b,0.));
+}

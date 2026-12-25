@@ -1,0 +1,107 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+#extension GL_GOOGLE_include_directive : require
+
+// Evaluate a fixed four-tap footprint on the receiving plane. No search
+// for neighboring geometry. Missing bins have no weight. Never read the
+// incident planes while another invocation is overwriting them.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0,std430) buffer Field {uint words[];};
+
+vec3 load3(uint p) {
+    return uintBitsToFloat(uvec3(words[p],words[p+1u],words[p+2u]));
+}
+#include "firsthit_guards.glsl"
+
+vec3 incident(uint id) {
+    return load3(words[7]+4u*(id-1u));
+}
+
+vec3 reconstruct(uint cfg,uint key,uvec2 xy) {
+    uint bins=words[cfg+19u];
+    bool local=(key&0x80000000u)!=0u;
+    uint base=words[cfg+15u];
+    uint site=key&0x7fffffffu;
+    if (!local && (key&0x40000000u)!=0u) {
+        uint bin=key&0x3fffffffu;
+        if (words[13]==0u || bin==0u || bin>bins) return vec3(0.);
+        site=words[base+bin-1u];
+        local=true;
+    } else if (!local) {
+        if (key>bins) return vec3(0.);
+        site=words[base+bins+key-1u];
+    }
+    if (site==0u || site>words[6] || site>words[15]) return vec3(0.);
+    vec3 fallback=incident(site);
+    if (local) return fallback;
+    uint face=words[words[cfg+11u]+key-1u]&65535u;
+    uint tri=words[2]+face*12u;
+    vec3 a=load3(tri);
+    vec3 n=cross(load3(tri+4u)-a,load3(tri+8u)-a);
+    vec3 eye=load3(cfg+4u);
+    vec3 ray=load3(cfg+8u)+float(xy.x)*load3(cfg+12u)+float(xy.y)*load3(cfg+16u);
+    vec3 p=eye+ray*(dot(n,a-eye)/dot(n,ray));
+    uint table=words[cfg+7u];
+    uint row=table+face*12u;
+    vec3 d=p-load3(row);
+    vec2 uv=vec2(dot(d,load3(row+4u)),dot(d,load3(row+8u)))-.5;
+    if (any(isnan(uv))||any(isinf(uv))||any(greaterThan(abs(uv),vec2(262145.)))) return fallback;
+    int y0=int(floor(uv.y));
+    vec2 f=fract(uv);
+    vec4 result=vec4(0.);
+    // At the longest edge both triangles use v=0, and their u axes
+    // point in opposite directions. Project x independently in each row
+    // to handle nonintegral edge lengths without shifting either grid.
+    for(int dy=0;dy<2;dy++) {
+        int y=y0+dy;
+        uint face2=face, row2=row;
+        float u=uv.x;
+        if (y<0) {
+            uint mate=words[tri+7u];
+            if (y != -1 || mate==0u || mate>words[words[cfg]] || mate==face+1u) continue;
+            face2=mate-1u;
+            if (words[words[2]+12u*face2+7u]!=face+1u) continue;
+            row2=table+12u*face2;
+            u=dot(p-load3(row2),load3(row2+4u))-.5;
+            y=0;
+        }
+        if (y>=int(words[row2+11u])) continue;
+        int cols=int(words[row2+7u]);
+        int x0=int(floor(u));
+        float fy=(dy==0)?1.-f.y:f.y;
+        for(int dx=0;dx<2;dx++) {
+            int x=x0+dx;
+            if(x<0 || x>=cols) continue;
+            uint at=words[row2+3u]+uint(y*cols+x);
+            uint id=words[at+bins];
+            if (id==0u || id>words[6] || id>words[15]) continue;
+            float weight=fy*(dx==0?1.-fract(u):fract(u));
+            if (weight<=0.) continue;
+            if (id!=site) {
+                uint q=words[5]+4u*(id-1u);
+                if (words[q+3u]!=face2) continue;
+                vec3 other=load3(q);
+                if (!canShare(words[cfg],face,p,other)) continue;
+                // Taper before the hard 25 cm support boundary.
+                weight*=1.-smoothstep(.0484,.06249997,dot(p-other,p-other));
+                if (face2!=face && !canShare(words[cfg],face2,p,other)) continue;
+            }
+            result+=weight*vec4(incident(id),1.);
+        }
+    }
+    if (result.w<=1.e-6) return fallback;
+    return result.rgb/result.w;
+}
+
+void main() {
+    uint cfg=words[12];
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    uvec2 size=uvec2(words[cfg+1u],words[cfg+2u]);
+    if(any(greaterThanEqual(xy,size))) return;
+    uint index=words[cfg+3u]+xy.y*size.x+xy.x;
+    uint key=words[index];
+    vec3 light=vec3(0.);
+    if(words[14]==0u && key!=0u) light=reconstruct(cfg,key,xy);
+    words[index]=packHalf2x16(light.rg);
+    words[index+size.x*size.y]=packHalf2x16(vec2(light.b,0.));
+}

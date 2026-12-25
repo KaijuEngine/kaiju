@@ -80,8 +80,7 @@ func (c *shadowClassification) destroy(g *GPUDevice) {
 
 // Start the first shadow timestamp before the shared work so the frame
 // and shadow measurements include classification, uploads and readback.
-func (c *shadowClassification) begin(g *GPUDevice, r *RenderPass, cmd vk.CommandBuffer) gpuTimingScope {
-	name := r.construction.Name
+func (c *shadowClassification) begin(g *GPUDevice, name string, cmd vk.CommandBuffer) gpuTimingScope {
 	if c.shader == nil || c.used || name != "light_offscreen" || g.passes.shadowCoverage.w == 0 || len(g.static.jobs) == 0 {
 		return g.beginGPUTiming(cmd, name)
 	}

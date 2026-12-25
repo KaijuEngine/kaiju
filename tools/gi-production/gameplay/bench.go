@@ -19,8 +19,11 @@ var Measure string
 
 // Newer renderer counters are optional so the original SDK control can
 // still compile and run this same measurement loop.
+var reportBeforeSamples func(rendering.GPUFrameTiming)
 var reportSceneCounters func([]rendering.GPUFrameTiming)
 var reportMeasurementState func()
+var reportChartDiagnostics func([]rendering.GPUFrameTiming)
+var reportChartCapture func(*rendering.GPUDevice, int)
 
 func startMeasurement(host *engine.Host) {
 	if path := os.Getenv("AFTERLIGHT_MEASURE"); path != "" {
@@ -88,6 +91,12 @@ func startMeasurement(host *engine.Host) {
 			}
 			printLine(fmt.Sprintf("%d,%d,%d,%d,%d,%d,%d,%d,%d", ticks[i], times[i+1]-times[i], s.Sequence, s.Duration, s.Dropped, s.CPU.Record, s.CPU.Present, s.CPU.Pacing, opaque))
 		}
+		if reportChartDiagnostics != nil {
+			reportChartDiagnostics(gpu[1:])
+		}
+		if reportBeforeSamples != nil {
+			reportBeforeSamples(gpu[0])
+		}
 		if reportSceneCounters != nil {
 			reportSceneCounters(gpu[1:])
 		}
@@ -100,6 +109,7 @@ func startMeasurement(host *engine.Host) {
 
 // Aggregate after capture. A pass can run several times per submitted frame.
 func reportPasses(samples []rendering.GPUFrameTiming) {
+
 	type passTime struct {
 		Count int
 		NS    int64

@@ -15,6 +15,26 @@ type SurfaceSources struct {
 	failure    string
 }
 
+func gatherSurfaceSources(lights LightsForRender, clustered bool, world *SurfaceSources, sun matrix.Vec3) SurfaceSources {
+	var local SurfaceSources
+	if world == nil {
+		for i := range lights.Lights {
+			local.Add(&lights.Lights[i])
+		}
+	} else {
+		local = *world
+		if local.sun > 0 && sun != (matrix.Vec3{}) {
+			local.values[local.sun-1].Direction = sun
+		}
+	}
+	if !clustered {
+		for i := 0; i < local.count; i++ {
+			local.values[i].ClusterRange = 0
+		}
+	}
+	return local
+}
+
 // Add copies only data required to shade the field, never a live Light.
 func (s *SurfaceSources) Add(l *Light) {
 	if !l.IsValid() || s.failure != "" {

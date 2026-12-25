@@ -19,7 +19,12 @@ import (
 )
 
 func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader *Shader, renderPass *RenderPass, stages []vk.PipelineShaderStageCreateInfo) bool {
+	return s.constructPipeline(device, shader, renderPass, stages, nil, nil)
+}
+
+func (s *ShaderPipelineDataCompiled) constructPipeline(device *GPUDevice, shader *Shader, renderPass *RenderPass, stages []vk.PipelineShaderStageCreateInfo, vertex, fragment []byte) bool {
 	defer tracing.NewRegion("ShaderPipelineDataCompiled.ConstructPipeline").End()
+	shader.RenderId.opaqueReplacement = false
 	usesTessellation := len(shader.data.TessellationControl) > 0 || len(shader.data.TessellationEvaluation) > 0
 	if usesTessellation && !device.PhysicalDevice.Features.TessellationShader {
 		slog.Error("device does not support tessellation", "shader", shader.data.Name)
@@ -206,13 +211,24 @@ func (s *ShaderPipelineDataCompiled) ConstructPipeline(device *GPUDevice, shader
 	}
 	success := true
 	pipelines := [1]vk.Pipeline{}
-	if vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &pipelines[0]) != vulkan_const.Success {
+	replace := device.opaqueReplacement && !usesTessellation && opaqueReplacementEligible(s, renderPass, stages, fragment)
+	result, replaced := createOpaquePipeline(replace, colorBlendAttachment, func() vulkan_const.Result {
+		return vk.CreateGraphicsPipelines(vk.Device(device.LogicalDevice.Handle), vk.PipelineCache(vk.NullHandle), 1, &pipelineInfo, nil, &pipelines[0])
+	})
+	if result != vulkan_const.Success {
 		success = false
 		slog.Error("Failed to create graphics pipeline")
 	} else {
 		device.LogicalDevice.dbg.track(unsafe.Pointer(pipelines[0]))
+		if replaced {
+			shader.RenderId.opaqueReplacement = true
+			device.opaqueReplacementCount.Add(1)
+		}
 	}
 	shader.RenderId.graphicsPipeline.Handle = unsafe.Pointer(pipelines[0])
+	if success && opaqueDepthRequested {
+		device.createOpaqueDepth(shader, renderPass, pipelineInfo, stages, colorBlendAttachment, vertex, fragment)
+	}
 	// Keep the ordinary pipeline for mixed static and dynamic draw groups.
 	// MoltenVK's portability subset can restrict zero-stride inputs.
 	if success && runtime.GOOS != "darwin" && runtime.GOOS != "ios" && os.Getenv("KAIJU_STATIC_SPLIT") != "0" {

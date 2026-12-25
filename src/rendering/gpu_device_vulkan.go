@@ -45,6 +45,12 @@ func (g *GPUDevice) unmapMemoryImpl(memory gpu_types.DeviceMemory) {
 }
 
 func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFlags, properties gpu_types.MemoryPropertyFlags) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
+	return g.createBufferLimited(size, usage, properties, math.MaxUint64)
+}
+
+// Check the driver's allocation requirement, including alignment padding,
+// before allocating memory for a resource with a fixed residency limit.
+func (g *GPUDevice) createBufferLimited(size uintptr, usage gpu_types.BufferUsageFlags, properties gpu_types.MemoryPropertyFlags, limit vk.DeviceSize) (gpu_types.Buffer, gpu_types.DeviceMemory, error) {
 	defer tracing.NewRegion("GPUDevice.createBufferImpl").End()
 	var buffer gpu_types.Buffer
 	var bufferMemory gpu_types.DeviceMemory
@@ -74,6 +80,10 @@ func (g *GPUDevice) createBufferImpl(size uintptr, usage gpu_types.BufferUsageFl
 	g.LogicalDevice.dbg.track(buffer.Handle)
 	var memRequirements vk.MemoryRequirements
 	vk.GetBufferMemoryRequirements(vk.Device(g.LogicalDevice.Handle), vk.Buffer(buffer.Handle), &memRequirements)
+	if memRequirements.Size > limit {
+		g.DestroyBuffer(buffer)
+		return gpu_types.Buffer{}, gpu_types.DeviceMemory{}, fmt.Errorf("buffer requires %d bytes, allocation limit %d", memRequirements.Size, limit)
+	}
 	aInfo := vk.MemoryAllocateInfo{
 		SType:          vulkan_const.StructureTypeMemoryAllocateInfo,
 		AllocationSize: memRequirements.Size,
@@ -362,6 +372,10 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 	t := g.timing.Load()
 	if t != nil && t.active != nil {
 		t.active.cpu.Record = t.checkpoint()
+		if opaqueDepthRequested || g.opaqueReplacement {
+			t.active.opaqueReplacementFrames = g.OpaqueReplacementFrames()
+			t.active.opaqueDepthFrames, t.active.opaqueReplacementCount = g.OpaqueDepthFrames(), g.OpaqueReplacementCount()
+		}
 	}
 	if !g.queuedCommandSubmitter().SubmitForPresent(scratch.wait[:], scratch.stages[:], scratch.signal[:], fence) {
 		return false
@@ -409,6 +423,17 @@ func (g *GPUDevice) swapFrameImpl(window RenderingContainer, inst *GPUApplicatio
 		t.checkpoint()
 	}
 	res := vk.QueuePresent(vk.Queue(g.LogicalDevice.presentQueue), &scratch.present)
+	if g.stationary.enabled {
+		// Match the swapchain policy below. A present-only suboptimal
+		// result still delivered the image. A resize invalidates the predecessor.
+		ok := res == vulkan_const.Success
+		if res == vulkan_const.Suboptimal {
+			w, h := window.GetDrawableSize()
+			e := g.LogicalDevice.SwapChain.Extent
+			ok = int32(w) == e.Width() && int32(h) == e.Height()
+		}
+		g.stationaryPresented(ok)
+	}
 	if t != nil && t.active != nil {
 		t.active.cpu.Present = t.checkpoint()
 	}
@@ -460,6 +485,10 @@ func (g *GPUDevice) flushQueuedCommandsImpl() bool {
 
 func (g *GPUDevice) readyFrameImpl(inst *GPUApplicationInstance, window RenderingContainer, camera cameras.Camera, uiCamera cameras.Camera, lights LightsForRender, runtime float32, views []RenderViewFrame) bool {
 	defer tracing.NewRegion("Vulkan.readyFrameImpl").End()
+	g.Painter.drawScratch.replaced = false
+	if g.stationary.enabled {
+		g.stationary.begin()
+	}
 	painter := &g.Painter
 	ld := &g.LogicalDevice
 

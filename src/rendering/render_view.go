@@ -40,19 +40,20 @@ type IndirectLighting struct {
 }
 
 type RenderViewOptions struct {
-	surfaceGI   SurfaceGISettings
-	viewport    *viewportState
-	skyBake     *lighting.Bake
-	skyVersion  uint64
-	Lighting    lighting.Profile
-	UIIsolation bool // Render only CSS instances owned by this offscreen view.
-	Name        string
-	Target      *RenderTarget
-	Camera      any
-	LayerMask   RenderLayerMask
-	Clear       bool
-	Sort        int
-	ViewMode    RenderViewMode
+	pointShadows bool
+	surfaceGI    SurfaceGISettings
+	viewport     *viewportState
+	skyBake      *lighting.Bake
+	skyVersion   uint64
+	Lighting     lighting.Profile
+	UIIsolation  bool // Render only CSS instances owned by this offscreen view.
+	Name         string
+	Target       *RenderTarget
+	Camera       any
+	LayerMask    RenderLayerMask
+	Clear        bool
+	Sort         int
+	ViewMode     RenderViewMode
 	// WorldBackground overrides the opaque pass clear color for views without
 	// a sky. Zero alpha preserves the render pass default.
 	WorldBackground matrix.Color
@@ -77,6 +78,7 @@ type RenderViewOptions struct {
 }
 
 type RenderView struct {
+	pointStats     PointShadowStats
 	surfaceStats   SurfaceGIStats
 	surfaceCapture surfaceCapture
 	skyScene       skyScene
@@ -91,6 +93,7 @@ type RenderView struct {
 }
 
 type RenderViewFrame struct {
+	pointFace      int // encoded cube face for a depth pass, zero in the camera view
 	surfaceSources *SurfaceSources
 	surface        *surfaceSnapshotGI
 	// Only the game output can be fitted. Offscreen views keep their own extents.

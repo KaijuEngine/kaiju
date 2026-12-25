@@ -336,12 +336,18 @@ func (d *Drawings) PreparePending(shadowCascades uint8) {
 		if d.addToRenderPassGroup(drawing, rpGroup) {
 			recompile = true
 		}
-		if shadowCascades > 0 && drawing.Material.CastsShadows && !drawing.SkipShadows {
+		// A later view can enable a point light even when the current sun
+		// has no cascades. Keep the first depth variant if it was provisioned.
+		if (shadowCascades > 0 || lightDepthMaterial[0].Value() != nil) && drawing.Material.CastsShadows && !drawing.SkipShadows {
 			// The primary camera can change or another view can request more
 			// splits. Register all passes against one caster record. The split
 			// index is a push constant and each group owns its own view streams.
 			var depth Drawing
-			for i := range uint8(MaxCascades) {
+			limit := uint8(MaxCascades)
+			if shadowCascades == 0 {
+				limit = 1
+			}
+			for i := range limit {
 				if lightDepthMaterial[i].Value() == nil {
 					break
 				}
@@ -396,7 +402,7 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 			v.skyScene = skyScene{}
 		}
 		for _, step := range d.plan {
-			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) {
+			if step.shadow && (shadowLightIndex < 0 || step.cascade >= cascades) && !(step.cascade == 0 && views[i].Options.pointShadows) {
 				continue
 			}
 			rpGroup := &d.renderPassGroups[step.group]
@@ -414,7 +420,13 @@ func (d *Drawings) CaptureFrameData(lights LightsForRender, views []RenderViewFr
 							scene.add(group)
 						}
 						if capture != nil && !step.shadow {
-							capture.add(group, views[i].Options.surfaceGI.VertexLattice)
+							if views[i].Options.surfaceGI.ChartCheck.usesVisible() && rpGroup.renderPass.construction.Name == "opaque" {
+								capture.addVisible(group, views[i].Key())
+							} else if views[i].Options.surfaceGI.ChartCheck != SurfaceChartOff {
+								capture.addCharts(group, views[i].Key())
+							} else {
+								capture.add(group, views[i].Options.surfaceGI.VertexLattice)
+							}
 						}
 						if step.cascade == 0 && len(group.Instances) < before {
 							retireShadows = true
@@ -600,18 +612,23 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 	// can also need the shadow pass when the scene has no caster.
 	sceneShadow := lights.directionalShadowLightIndex()
 	hasShadows := sceneShadow >= 0
+	hasPoint := false
 	if !hasShadows {
 		for i := range views {
 			o := &views[i].Options
+			hasPoint = hasPoint || o.pointShadows
 			if o.SkyLightOnly && o.skyKey != nil && views[i].shadowCascadeCount() > 0 {
 				hasShadows = true
 				break
 			}
 		}
 	}
+	if device.stationary.enabled {
+		device.stationaryPlan(d, views, hasShadows)
+	}
 	for _, step := range d.plan {
 		rp := d.renderPassGroups[step.group].renderPass
-		if step.shadow && !hasShadows {
+		if step.shadow && !hasShadows && !(hasPoint && step.cascade == 0) {
 			continue
 		}
 		if !rp.Buffer.IsValid() {
@@ -665,6 +682,9 @@ func (d *Drawings) Render(device *GPUDevice, lights LightsForRender, views []Ren
 		device.Painter.drawScratch.selectionFreePass = nil
 		layerMask := view.LayerMask()
 		cascades := view.shadowCascadeCount()
+		if state := device.globalUniformsForView(view.Key()); state != nil && (state.points != nil || view.Options.pointShadows) {
+			d.drawPointShadows(device, state, view, viewLights)
+		}
 		for _, step := range d.plan {
 			rpGroup := &d.renderPassGroups[step.group]
 			rp := rpGroup.renderPass

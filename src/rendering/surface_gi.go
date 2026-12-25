@@ -22,6 +22,7 @@ const (
 // SurfaceGISettings opts one Vulkan view into diffuse lighting of
 // fixed, opaque PBR geometry. Zero settings leave the feature off.
 type SurfaceGISettings struct {
+	ChartCheck               SurfaceChartCheck
 	Mode                     SurfaceGIMode
 	Subdivisions, Directions int
 	// DonorCell is the world-space size of a direct-light reuse cell.
@@ -62,6 +63,8 @@ type SurfaceGIStats struct {
 	// Applied identifies the profile used for this attempt, even on failure.
 	// Explicit diagnostic settings outside the profile leave it zero.
 	Applied lighting.SurfaceGI
+	// SiteCount and SiteFailure are read from a completed frame slot only.
+	SiteCount, SiteFailure uint32
 }
 
 // EnableSurfaceGIInputs retains UVs, lattice corner attributes and bounded
@@ -141,9 +144,12 @@ type surfaceMaterial struct {
 }
 
 type surfacePlacement struct {
-	mesh     *skySurface
-	model    matrix.Mat4
-	material surfaceMaterial
+	chart     chartPlacementKey
+	source    *virtualMesh
+	sourceKey string
+	mesh      *skySurface
+	model     matrix.Mat4
+	material  surfaceMaterial
 }
 
 type surfaceSnapshotGI struct {
@@ -201,7 +207,7 @@ func (c *surfaceCapture) add(g *DrawInstanceGroup, lattice bool) {
 			c.failure = "surface GI requires stock PBR factors and uploaded base and ORM tiles"
 			return
 		}
-		c.objects = append(c.objects, surfacePlacement{g.Mesh.sky, b.model, m})
+		c.objects = append(c.objects, surfacePlacement{mesh: g.Mesh.sky, model: b.model, material: m})
 	}
 }
 

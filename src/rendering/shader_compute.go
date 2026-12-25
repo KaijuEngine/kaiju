@@ -19,6 +19,19 @@ func newBuiltinComputeShader(path string) *Shader {
 	var images, imageBinding int
 	var buffers []int
 	switch path {
+	case "firsthit.comp.spv", "firsthit_sites.comp.spv", "firsthit_resolve.comp.spv", "firsthit_assign.comp.spv", "firsthit_publish.comp.spv", "firsthit_packet.comp.spv", "firsthit_filter.comp.spv", "firsthit_secondary.comp.spv":
+		name, buffers = path, []int{0}
+		switch path {
+		case "firsthit.comp.spv", "firsthit_packet.comp.spv", "firsthit_secondary.comp.spv":
+			local = [3]uint32{64, 1, 1}
+		case "firsthit_sites.comp.spv":
+			local = [3]uint32{128, 1, 1}
+		default:
+			local = [3]uint32{8, 8, 1}
+		}
+	case chartPublishShader:
+		name, local, push = "Surface chart publication", [3]uint32{64, 1, 1}, 4
+		buffers = []int{0}
 	case raySkinShader:
 		name, local, push = "Ray-query skinning", [3]uint32{64, 1, 1}, uint32(unsafe.Sizeof(raySkinPush{}))
 	case "atmosphere.comp.spv":

@@ -1,0 +1,30 @@
+// Copyright (c) 2015-present Brent Farris. MIT License.
+#version 450
+
+// Each invocation consumes its own two address words and overwrites
+// only those same words. No neighboring read after the replacement.
+layout(local_size_x=8,local_size_y=8) in;
+layout(set=0,binding=0,std430) buffer Field {uint words[];};
+
+vec3 readIncident(uint site) {
+    uint at=words[7]+4u*(site-1u);
+    return uintBitsToFloat(uvec3(words[at],words[at+1u],words[at+2u]));
+}
+
+void main() {
+    uint cfg=words[12];
+    uvec2 size=uvec2(words[cfg+1],words[cfg+2]);
+    uvec2 xy=gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(xy,size))) return;
+    uint at=words[cfg+3]+xy.y*size.x+xy.x;
+    uint next=at+size.x*size.y;
+    uint pair=words[at],a=pair&65535u,b=pair>>16u;
+    float u=uintBitsToFloat(words[next]);
+    vec3 light=vec3(0.);
+    if (words[14]==0u && min(a,b)>0u && max(a,b)<=words[6] && u>=0. && u<=1.) {
+        light=readIncident(a);
+        if (a!=b) light=mix(light,readIncident(b),u);
+    }
+    words[at]=packHalf2x16(light.rg);
+    words[next]=packHalf2x16(vec2(light.b,0.));
+}

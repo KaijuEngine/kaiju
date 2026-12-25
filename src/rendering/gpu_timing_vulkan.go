@@ -15,6 +15,7 @@ import (
 const maxTimedPasses = 64
 
 // GPUPassTiming includes any virtual geometry compute recorded in the pass.
+// Each recorded point light cube face contributes one "point_shadow" entry.
 // Passes can overlap on the GPU. Their durations are not additive.
 type GPUPassTiming struct {
 	Name     string
@@ -25,6 +26,10 @@ type GPUPassTiming struct {
 // measured passes, excluding CPU work and presentation. Repeated names can
 // occur in multi-view rendering. Dropped counts passes beyond the fixed cap.
 type GPUFrameTiming struct {
+	// In the visible mode, these counters belong to this exact submission.
+	SurfaceGI                                                          SurfaceGIStats
+	OpaqueDepthFrames, OpaqueReplacementCount, OpaqueReplacementFrames uint64
+	StationaryProof                                                    string
 	// Scene quads known to have no current selection. Temporal masks may
 	// still need to resolve selection from earlier submissions.
 	SelectionFreeScenes                                int
@@ -86,16 +91,22 @@ func (t *gpuTimer) checkpoint() time.Duration {
 }
 
 type gpuQuerySlot struct {
-	selectionFreeScenes     int
-	sky                     SkylightStats
-	output                  *GPUFrameTiming
-	full, pages, dispatches int
-	shadowCache             [MaxCascades]ShadowCacheCounters
-	cpu                     RenderCPUTiming
-	statistics              gpuStatisticsSlot
-	names                   [maxTimedPasses]string
-	count, dropped          int
-	submitted               bool
+	surface                                                            SurfaceGIStats
+	receiver                                                           *surfaceVisible
+	opaqueDepthFrames, opaqueReplacementCount, opaqueReplacementFrames uint64
+	stationary                                                         string
+	omitted                                                            int // one-based index of an opaque timestamp pair that was never submitted
+	stationaryCmds                                                     [maxTimedPasses]vk.CommandBuffer
+	selectionFreeScenes                                                int
+	sky                                                                SkylightStats
+	output                                                             *GPUFrameTiming
+	full, pages, dispatches                                            int
+	shadowCache                                                        [MaxCascades]ShadowCacheCounters
+	cpu                                                                RenderCPUTiming
+	statistics                                                         gpuStatisticsSlot
+	names                                                              [maxTimedPasses]string
+	count, dropped                                                     int
+	submitted                                                          bool
 }
 
 // CaptureGPUTimings assigns the next len(dst) submitted frames to dst in
@@ -196,6 +207,9 @@ func (g *GPUDevice) beginGPUTimingAt(cmd vk.CommandBuffer, name string, stage vu
 	}
 	scope := gpuTimingScope{cmd, t.pool, uint32(2 * (g.Painter.currentFrame*maxTimedPasses + slot.count))}
 	slot.names[slot.count] = name
+	if g.stationary.enabled {
+		slot.stationaryCmds[slot.count] = cmd
+	}
 	slot.count++
 	vk.CmdResetQueryPool(cmd, t.pool, scope.query, 2)
 	vk.CmdWriteTimestamp(cmd, stage, t.pool, scope.query)
@@ -254,13 +268,19 @@ func (g *GPUDevice) recycleGPUTiming(frame int) {
 	slot := &t.slots[frame]
 	if slot.submitted && slot.count > 0 {
 		count := uint32(2 * slot.count)
-		res := vk.GetQueryPoolResults(vk.Device(g.LogicalDevice.Handle), t.pool, uint32(2*maxTimedPasses*frame), count,
-			uint(count)*8, unsafe.Pointer(&t.values[0]), 8, vk.QueryResultFlags(vulkan_const.QueryResult64Bit))
+		first := uint32(2 * maxTimedPasses * frame)
+		read := func(offset, n, dst uint32) vulkan_const.Result {
+			return vk.GetQueryPoolResults(vk.Device(g.LogicalDevice.Handle), t.pool, first+offset, n, uint(n)*8, unsafe.Pointer(&t.values[dst]), 8, vk.QueryResultFlags(vulkan_const.QueryResult64Bit))
+		}
+		res := slot.readSubmitted(count, read)
 		if res == vulkan_const.Success {
 			if t.statistics != nil {
 				t.statistics.read(vk.Device(g.LogicalDevice.Handle), &slot.statistics, frame)
 			}
 			t.readJungleIDs(frame)
+			if slot.receiver != nil {
+				slot.receiver.completed(frame, &slot.surface)
+			}
 			t.publish(slot)
 		} else if res != vulkan_const.NotReady {
 			slog.Warn("GPU timestamp read failed", "result", res)
@@ -274,7 +294,11 @@ func (t *gpuTimer) publish(slot *gpuQuerySlot) {
 	sample := GPUFrameTiming{Supported: true, Count: slot.count, Dropped: slot.dropped, CPU: slot.cpu}
 	sample.Statistics = slot.statistics.sample
 	sample.Skylight = slot.sky
+	sample.SurfaceGI = slot.surface
 	sample.SelectionFreeScenes = slot.selectionFreeScenes
+	sample.OpaqueDepthFrames, sample.OpaqueReplacementCount = slot.opaqueDepthFrames, slot.opaqueReplacementCount
+	sample.StationaryProof = slot.stationary
+	sample.OpaqueReplacementFrames = slot.opaqueReplacementFrames
 	sample.FullCascades, sample.ShadowPagesUpdated, sample.ShadowDispatches = slot.full, slot.pages, slot.dispatches
 	sample.ShadowCache = slot.shadowCache
 	// Sign-extend differences from the first timestamp before converting
